@@ -49,8 +49,6 @@ import org.slf4j.LoggerFactory;
  * /remember}. Work runs on the shared review executor so the webhook 200-ack thread is never
  * blocked by GitHub API calls.
  *
- * <p><<<<<<< HEAD
- *
  * <p>A command that reaches here was acknowledged with a 👀 reaction, so a path that ends without
  * posting reads on the PR as a hang. The rule these handlers follow is therefore: an acknowledged
  * command produces exactly one visible reply — the requested output, or a one-line notice saying
@@ -59,19 +57,11 @@ import org.slf4j.LoggerFactory;
  * reaction and drops the command, since replying would let any commenter make the bot post, and the
  * handlers check again before doing anything. {@code /help} is open to anyone; for a commenter
  * without write access {@code WebhookEvents} lets it through once per pull request in each {@link
- * HelpReplyLimiter} window. =======
+ * HelpReplyLimiter} window.
  *
  * <p>{@code /fix} reaches here only as a PR-level comment, where it cannot name a finding and gets
  * a usage pointer; the finding-thread form goes from the webhook entry straight to {@code
  * FixService}.
- *
- * <p>Every recognized command is acknowledged with a 👀 reaction before it reaches here, so a path
- * that ends without posting reads on the PR as a hang. The rule these handlers follow is therefore:
- * an acknowledged command produces exactly one visible reply — the requested output, or a one-line
- * notice saying why there is none (paused, switched off, already satisfied, nothing to say). The
- * single deliberate exception is a command from someone without write access: replying there would
- * let any commenter make the bot post, so those stay silent and are only logged. >>>>>>> 31de34e3
- * (feat(config): add optional agentic /fix feature for automated PR creation)
  */
 @ApplicationScoped
 public class CommentCommandService {

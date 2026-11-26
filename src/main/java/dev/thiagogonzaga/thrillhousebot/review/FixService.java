@@ -40,13 +40,16 @@ import jakarta.enterprise.context.control.ActivateRequestContext;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.WebApplicationException;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Base64;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.RejectedExecutionException;
 import org.eclipse.microprofile.rest.client.inject.RestClient;
 
 /**
@@ -107,6 +110,9 @@ public class FixService {
   static final String PATH_CHECK_FAILED =
       "🔧 ThrillhouseBot drafted a fix that adds a file, but could not confirm with GitHub that "
           + "the path is free, so nothing was committed. Please try `/fix` again.";
+  static final String MODE_CHECK_FAILED =
+      "🔧 ThrillhouseBot drafted a fix, but could not confirm with GitHub that every edited file "
+          + "is a regular or executable file, so nothing was committed. Please try `/fix` again.";
   static final String PUSH_FAILED =
       "🔧 ThrillhouseBot drafted the fix but could not push the branch or open the PR. Check that "
           + "the GitHub App has the **contents: write** permission, then try `/fix` again.";
@@ -134,7 +140,7 @@ public class FixService {
   public FixService(
       @ReviewExecutor ExecutorService executor,
       GitHubAuthClient authClient,
-      @RestClient GitHubPullRequestClient prClient,
+      GitHubPullRequestClient prClient,
       @RestClient GitHubReviewClient reviewClient,
       @RestClient GitHubGitDataClient gitDataClient,
       ReviewDiffFormatter diffFormatter,
@@ -176,9 +182,30 @@ public class FixService {
       long rootCommentId,
       String path) {}
 
-  /** Runs the fix asynchronously off the webhook ACK path. */
-  public void handle(FixTask task) {
-    executor.execute(() -> execute(task));
+  /** Runs the fix asynchronously off the webhook ACK path; see {@link #dispatch}. */
+  public boolean handle(FixTask task) {
+    return dispatch(task, () -> execute(task));
+  }
+
+  /**
+   * Queues {@code work} on the review executor.
+   *
+   * @return {@code false} when the executor rejected it (it is shutting down), so nothing will run:
+   *     the webhook entry then rolls its dedupe back and a redelivery can retry.
+   */
+  private boolean dispatch(FixTask task, Runnable work) {
+    try {
+      executor.execute(work);
+      return true;
+    } catch (RejectedExecutionException e) {
+      Log.warnf(
+          e,
+          "Failed to queue /fix for %s/%s #%d — executor rejected task",
+          task.owner(),
+          task.repo(),
+          task.prNumber());
+      return false;
+    }
   }
 
   /**
@@ -186,15 +213,15 @@ public class FixService {
    * read as a hang. The caller has already checked the requester's write access: an unauthorized
    * commenter must not be able to make the bot post.
    */
-  public void declineDisabled(FixTask task) {
-    executor.execute(() -> tryReply(task, DISABLED));
+  public boolean declineDisabled(FixTask task) {
+    return dispatch(task, () -> tryReply(task, DISABLED));
   }
 
   /** Visible for tests: performs the whole fix on the calling thread. */
   @ActivateRequestContext
   void execute(FixTask task) {
     try {
-      var auth = authClient.getAuthHeader(task.installationId());
+      var auth = authClient.getAuthHeader(task.installationId(), task.repo());
 
       var root = loadThreadRoot(auth, task);
       if (root == null) {
@@ -259,17 +286,19 @@ public class FixService {
       }
 
       Map<String, String> changed;
+      Map<String, String> modes;
       try {
         changed = applyEdits(auth, task, pr.head().sha(), contents, response.edits());
+        modes = fileModes(auth, task, pr.head().sha(), contents, changed);
       } catch (EditApplicationException e) {
         Log.infof(
             "/fix edits did not apply on %s/%s #%d: %s",
-            task.owner(), task.repo(), task.prNumber(), e.getMessage());
+            task.owner(), task.repo(), task.prNumber(), LogSafe.oneLine(e.getMessage()));
         reply(auth, task, e.userMessage);
         return;
       }
 
-      openFixPr(auth, task, pr, response, changed);
+      openFixPr(auth, task, pr, response, changed, modes);
     } catch (RuntimeException e) {
       Log.warnf(
           e, "Failed to handle /fix on %s/%s #%d", task.owner(), task.repo(), task.prNumber());
@@ -325,12 +354,13 @@ public class FixService {
       FixTask task,
       String headSha,
       List<GitHubPullRequestClient.FileDiff> reviewable) {
-    var candidates = new ArrayList<String>();
+    // Insertion-ordered, so the flagged file stays first and a repeated path is kept once.
+    var candidates = new LinkedHashSet<String>();
     if (!isBlank(task.path())) {
       candidates.add(task.path());
     }
     for (var file : reviewable) {
-      if (!"removed".equals(file.status()) && !candidates.contains(file.filename())) {
+      if (!"removed".equals(file.status())) {
         candidates.add(file.filename());
       }
     }
@@ -493,16 +523,85 @@ public class FixService {
   }
 
   /**
+   * The git file mode to write each changed path with. A created file is a regular file; an edited
+   * one keeps the mode it has at {@code headSha}, so a fix never clears a script's executable bit.
+   * A file whose mode cannot be read, or that is a link or a submodule, abandons the fix: writing
+   * it as a regular file would change what it is.
+   */
+  private Map<String, String> fileModes(
+      String auth,
+      FixTask task,
+      String headSha,
+      Map<String, String> contents,
+      Map<String, String> changed) {
+    Map<String, String> existing = null;
+    var modes = new LinkedHashMap<String, String>();
+    for (var path : changed.keySet()) {
+      if (!contents.containsKey(path)) {
+        modes.put(path, GitHubGitDataClient.TreeEntry.REGULAR_FILE);
+        continue;
+      }
+      if (existing == null) {
+        existing = modesAt(auth, task, headSha);
+      }
+      var mode = existing.get(path);
+      if (!GitHubGitDataClient.TreeEntry.REGULAR_FILE.equals(mode)
+          && !GitHubGitDataClient.TreeEntry.EXECUTABLE_FILE.equals(mode)) {
+        throw new EditApplicationException(
+            "edited file " + path + " has mode " + mode, MODE_CHECK_FAILED);
+      }
+      modes.put(path, mode);
+    }
+    return modes;
+  }
+
+  /** The mode of every file GitHub lists in the tree at {@code ref}, keyed by path. */
+  private Map<String, String> modesAt(String auth, FixTask task, String ref) {
+    GitHubPullRequestClient.TreeResponse tree;
+    try {
+      tree = prClient.getTree(auth, ACCEPT, task.owner(), task.repo(), ref, "1");
+    } catch (RuntimeException e) {
+      throw new EditApplicationException("could not read file modes: " + e, MODE_CHECK_FAILED);
+    }
+    var modes = new HashMap<String, String>();
+    if (tree != null) {
+      for (var entry : tree.tree()) {
+        if (entry.path() != null && entry.mode() != null) {
+          modes.put(entry.path(), entry.mode());
+        }
+      }
+    }
+    return modes;
+  }
+
+  /**
    * Whether {@code path} is one {@code /fix} never writes, create or replace: workflows and the
    * rest of {@code .github/}, and {@code CODEOWNERS} wherever it lives. The model reads text the
    * pull request's participants wrote, so what it may change is bounded here, in code, and not only
    * by the prompt.
    */
   static boolean isProtectedPath(String path) {
-    var lower = path.toLowerCase(Locale.ROOT);
-    return lower.startsWith(".github/")
-        || lower.equals("codeowners")
-        || lower.endsWith("/codeowners");
+    // Compared segment by segment, with "." and empty ones dropped, so "./.github/x" and
+    // ".github//x" are the same path here as they are to git.
+    var segments =
+        Arrays.stream(path.toLowerCase(Locale.ROOT).split("/"))
+            .filter(segment -> !segment.isEmpty() && !segment.equals("."))
+            .toList();
+    return !segments.isEmpty()
+        && (segments.getFirst().equals(".github") || segments.getLast().equals("codeowners"));
+  }
+
+  /**
+   * Whether any {@code /}-separated segment of {@code path} is empty, {@code .} or {@code ..}. Two
+   * dots inside a longer segment are an ordinary file name, so only a whole segment counts.
+   */
+  private static boolean hasEmptyOrDotSegment(String path) {
+    for (var segment : path.split("/", -1)) {
+      if (segment.isEmpty() || segment.equals(".") || segment.equals("..")) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /** Rejects created paths that escape the repo or collide with an existing file. */
@@ -513,7 +612,10 @@ public class FixService {
       Map<String, String> contents,
       Map<String, String> changed,
       String path) {
-    if (path.startsWith("/") || path.contains("\\") || path.contains("..")) {
+    // An empty first segment is an absolute path and ".." climbs out of the repo; "." and empty
+    // segments are spellings git would fold away, so a path that needs them is not one the model
+    // was shown.
+    if (path.contains("\\") || hasEmptyOrDotSegment(path)) {
       throw new EditApplicationException("unsafe created path " + path, EDIT_MISMATCH);
     }
     if (contents.containsKey(path) || changed.containsKey(path)) {
@@ -549,13 +651,17 @@ public class FixService {
       FixTask task,
       GitHubPullRequestClient.PullRequestDetails pr,
       FixResponse response,
-      Map<String, String> changed) {
+      Map<String, String> changed,
+      Map<String, String> modes) {
     try {
       var headSha = pr.head().sha();
       var baseTree = gitDataClient.getCommit(auth, ACCEPT, task.owner(), task.repo(), headSha);
       var entries =
           changed.entrySet().stream()
-              .map(e -> GitHubGitDataClient.TreeEntry.file(e.getKey(), e.getValue()))
+              .map(
+                  e ->
+                      GitHubGitDataClient.TreeEntry.file(
+                          e.getKey(), modes.get(e.getKey()), e.getValue()))
               .toList();
       var tree =
           gitDataClient.createTree(
@@ -587,12 +693,12 @@ public class FixService {
           new GitHubGitDataClient.CreateRefRequest("refs/heads/" + branch, commit.sha()));
 
       var created =
-          prClient.createPullRequest(
+          gitDataClient.createPullRequest(
               auth,
               ACCEPT,
               task.owner(),
               task.repo(),
-              new GitHubPullRequestClient.CreatePullRequestRequest(
+              new GitHubGitDataClient.CreatePullRequestRequest(
                   prTitle(response),
                   prBody(task, pr, response, changed),
                   branch,
@@ -729,7 +835,7 @@ public class FixService {
   /** Best-effort failure reply for the outer catch, where even the auth header may be at fault. */
   private void tryReply(FixTask task, String body) {
     try {
-      reply(authClient.getAuthHeader(task.installationId()), task, body);
+      reply(authClient.getAuthHeader(task.installationId(), task.repo()), task, body);
     } catch (RuntimeException e) {
       Log.debugf(e, "Could not post /fix failure reply on %s/%s", task.owner(), task.repo());
     }

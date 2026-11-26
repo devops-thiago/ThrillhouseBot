@@ -42,9 +42,11 @@ import jakarta.ws.rs.WebApplicationException;
 import jakarta.ws.rs.core.Response;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.RejectedExecutionException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -96,7 +98,7 @@ class FixServiceTest {
   @BeforeEach
   void setUp() {
     MockitoAnnotations.openMocks(this);
-    when(authClient.getAuthHeader(anyLong())).thenReturn(AUTH);
+    when(authClient.getAuthHeader(anyLong(), anyString())).thenReturn(AUTH);
     when(config.review()).thenReturn(reviewConfig);
     when(reviewConfig.fix()).thenReturn(fixConfig);
     when(fixConfig.maxEditedFiles()).thenReturn(10);
@@ -151,6 +153,34 @@ class FixServiceTest {
     when(prClient.getPullRequestFiles(any(), any(), eq("owner"), eq("repo"), eq(7)))
         .thenReturn(List.of(new FileDiff("src/Foo.java", "modified", 1, 1, 2, PATCH)));
     stubFileContent("src/Foo.java", FOO_CONTENT);
+    fooIsStoredWithMode("100644");
+  }
+
+  private void fooIsStoredWithMode(String mode) {
+    when(prClient.getTree(any(), any(), eq("owner"), eq("repo"), eq(HEAD_SHA), eq("1")))
+        .thenReturn(
+            new GitHubPullRequestClient.TreeResponse(
+                "basetree",
+                List.of(
+                    new GitHubPullRequestClient.TreeEntry("src", "tree", 0, "040000"),
+                    new GitHubPullRequestClient.TreeEntry("src/Foo.java", "blob", 40, mode)),
+                false));
+  }
+
+  private void modelEditsFoo() {
+    modelReturns(
+        """
+        {"summary": "Set x to 2", "edits": [
+          {"file": "src/Foo.java", "operation": "replace",
+           "search": "int x = 1;", "replace": "int x = 2;"}
+        ], "notes": ""}
+        """);
+  }
+
+  private GitHubGitDataClient.TreeEntry writtenEntry(int index) {
+    var tree = ArgumentCaptor.forClass(GitHubGitDataClient.CreateTreeRequest.class);
+    verify(gitDataClient).createTree(any(), any(), eq("owner"), eq("repo"), tree.capture());
+    return tree.getValue().tree().get(index);
   }
 
   private void stubFileContent(String path, String text) {
@@ -170,9 +200,9 @@ class FixServiceTest {
         .thenReturn(new GitHubGitDataClient.GitObject("fixcommitsha"));
     when(gitDataClient.createRef(any(), any(), eq("owner"), eq("repo"), any()))
         .thenReturn(new GitHubGitDataClient.GitObject("fixcommitsha"));
-    when(prClient.createPullRequest(any(), any(), eq("owner"), eq("repo"), any()))
+    when(gitDataClient.createPullRequest(any(), any(), eq("owner"), eq("repo"), any()))
         .thenReturn(
-            new GitHubPullRequestClient.CreatedPullRequest(
+            new GitHubGitDataClient.CreatedPullRequest(
                 99, "https://github.com/owner/repo/pull/99"));
   }
 
@@ -193,7 +223,7 @@ class FixServiceTest {
     verify(gitDataClient, never()).createTree(any(), any(), any(), any(), any());
     verify(gitDataClient, never()).createCommit(any(), any(), any(), any(), any());
     verify(gitDataClient, never()).createRef(any(), any(), any(), any(), any());
-    verify(prClient, never()).createPullRequest(any(), any(), any(), any(), any());
+    verify(gitDataClient, never()).createPullRequest(any(), any(), any(), any(), any());
   }
 
   @Test
@@ -230,8 +260,8 @@ class FixServiceTest {
     assertTrue(ref.getValue().ref().startsWith("refs/heads/" + FixService.BRANCH_PREFIX));
     assertEquals("fixcommitsha", ref.getValue().sha());
 
-    var pr = ArgumentCaptor.forClass(GitHubPullRequestClient.CreatePullRequestRequest.class);
-    verify(prClient).createPullRequest(any(), any(), eq("owner"), eq("repo"), pr.capture());
+    var pr = ArgumentCaptor.forClass(GitHubGitDataClient.CreatePullRequestRequest.class);
+    verify(gitDataClient).createPullRequest(any(), any(), eq("owner"), eq("repo"), pr.capture());
     assertEquals("feature-branch", pr.getValue().base());
     assertTrue(pr.getValue().head().startsWith(FixService.BRANCH_PREFIX));
     assertTrue(pr.getValue().title().contains("Set x to 2"));
@@ -268,6 +298,73 @@ class FixServiceTest {
     verify(gitDataClient).createTree(any(), any(), eq("owner"), eq("repo"), tree.capture());
     assertEquals(2, tree.getValue().tree().size());
     assertEquals("src/FooValidator.java", tree.getValue().tree().get(1).path());
+    assertEquals("100644", tree.getValue().tree().get(1).mode());
+  }
+
+  @Test
+  void writesAnEditedRegularFileAsARegularFile() {
+    findingThreadExists();
+    prWithFooFile();
+    gitDataSucceeds();
+    modelEditsFoo();
+
+    service.execute(task());
+
+    assertEquals("100644", writtenEntry(0).mode());
+  }
+
+  @Test
+  void keepsTheExecutableBitOfAnEditedFile() {
+    findingThreadExists();
+    prWithFooFile();
+    fooIsStoredWithMode("100755");
+    gitDataSucceeds();
+    modelEditsFoo();
+
+    service.execute(task());
+
+    assertEquals("100755", writtenEntry(0).mode());
+  }
+
+  @Test
+  void abandonsAnEditOfALinkInsteadOfRewritingItAsAFile() {
+    findingThreadExists();
+    prWithFooFile();
+    fooIsStoredWithMode("120000");
+    modelEditsFoo();
+
+    service.execute(task());
+
+    assertEquals(FixService.MODE_CHECK_FAILED, threadReply());
+    verifyNoGitWrites();
+  }
+
+  @Test
+  void abandonsAnEditWhenTheTreeDoesNotListTheFile() {
+    findingThreadExists();
+    prWithFooFile();
+    when(prClient.getTree(any(), any(), eq("owner"), eq("repo"), eq(HEAD_SHA), eq("1")))
+        .thenReturn(new GitHubPullRequestClient.TreeResponse("basetree", List.of(), true));
+    modelEditsFoo();
+
+    service.execute(task());
+
+    assertEquals(FixService.MODE_CHECK_FAILED, threadReply());
+    verifyNoGitWrites();
+  }
+
+  @Test
+  void abandonsAnEditWhenTheFileModesCannotBeRead() {
+    findingThreadExists();
+    prWithFooFile();
+    when(prClient.getTree(any(), any(), eq("owner"), eq("repo"), eq(HEAD_SHA), eq("1")))
+        .thenThrow(new WebApplicationException(Response.status(502).build()));
+    modelEditsFoo();
+
+    service.execute(task());
+
+    assertEquals(FixService.MODE_CHECK_FAILED, threadReply());
+    verifyNoGitWrites();
   }
 
   @Test
@@ -366,6 +463,45 @@ class FixServiceTest {
 
     assertEquals(FixService.EDIT_MISMATCH, threadReply());
     verifyNoGitWrites();
+  }
+
+  @Test
+  void abortsWhenCreatedPathClimbsOutMidway() {
+    findingThreadExists();
+    prWithFooFile();
+    modelReturns(
+        """
+        {"summary": "s", "edits": [
+          {"file": "src/../../evil.sh", "operation": "create", "search": "", "replace": "x"}
+        ], "notes": ""}
+        """);
+
+    service.execute(task());
+
+    assertEquals(FixService.EDIT_MISMATCH, threadReply());
+    verifyNoGitWrites();
+  }
+
+  @Test
+  void createsFileWhoseNameMerelyContainsTwoDots() {
+    findingThreadExists();
+    prWithFooFile();
+    gitDataSucceeds();
+    when(prClient.getFileContent(
+            any(), any(), eq("owner"), eq("repo"), eq("src/notes..draft.md"), eq(HEAD_SHA)))
+        .thenThrow(new WebApplicationException(Response.status(404).build()));
+    modelReturns(
+        """
+        {"summary": "s", "edits": [
+          {"file": "src/notes..draft.md", "operation": "create", "search": "", "replace": "x"}
+        ], "notes": ""}
+        """);
+
+    service.execute(task());
+
+    var tree = ArgumentCaptor.forClass(GitHubGitDataClient.CreateTreeRequest.class);
+    verify(gitDataClient).createTree(any(), any(), eq("owner"), eq("repo"), tree.capture());
+    assertEquals("src/notes..draft.md", tree.getValue().tree().get(0).path());
   }
 
   @Test
@@ -494,7 +630,7 @@ class FixServiceTest {
     service.execute(task());
 
     assertEquals(FixService.PUSH_FAILED, threadReply());
-    verify(prClient, never()).createPullRequest(any(), any(), any(), any(), any());
+    verify(gitDataClient, never()).createPullRequest(any(), any(), any(), any(), any());
   }
 
   @Test
@@ -544,6 +680,17 @@ class FixServiceTest {
                 "Title", "Body", new Ref(HEAD_SHA, "feature-branch"), new Ref("basesha", "main")));
     when(prClient.getPullRequestFiles(any(), any(), eq("owner"), eq("repo"), eq(7)))
         .thenReturn(List.of(files));
+    when(prClient.getTree(any(), any(), eq("owner"), eq("repo"), eq(HEAD_SHA), eq("1")))
+        .thenReturn(
+            new GitHubPullRequestClient.TreeResponse(
+                "basetree",
+                Arrays.stream(files)
+                    .map(
+                        file ->
+                            new GitHubPullRequestClient.TreeEntry(
+                                file.filename(), "blob", 40, "100644"))
+                    .toList(),
+                false));
   }
 
   private static FileDiff modified(String path) {
@@ -655,7 +802,8 @@ class FixServiceTest {
 
   @Test
   void aFailureBeforeAnyCredentialIsSwallowed() {
-    when(authClient.getAuthHeader(anyLong())).thenThrow(new RuntimeException("no token"));
+    when(authClient.getAuthHeader(anyLong(), anyString()))
+        .thenThrow(new RuntimeException("no token"));
 
     assertDoesNotThrow(() -> service.execute(task()));
 
@@ -673,7 +821,7 @@ class FixServiceTest {
 
     service.execute(task());
 
-    verify(prClient).createPullRequest(any(), any(), eq("owner"), eq("repo"), any());
+    verify(gitDataClient).createPullRequest(any(), any(), eq("owner"), eq("repo"), any());
   }
 
   @Test
@@ -685,7 +833,7 @@ class FixServiceTest {
 
     service.execute(task());
 
-    verify(prClient).createPullRequest(any(), any(), eq("owner"), eq("repo"), any());
+    verify(gitDataClient).createPullRequest(any(), any(), eq("owner"), eq("repo"), any());
   }
 
   // ---- File context ----
@@ -933,11 +1081,54 @@ class FixServiceTest {
   }
 
   @Test
+  void seesThroughDotAndEmptySegmentsInFrontOfAProtectedPath() {
+    assertTrue(FixService.isProtectedPath("./.github/workflows/ci.yml"));
+    assertTrue(FixService.isProtectedPath("././.github/dependabot.yml"));
+    assertTrue(FixService.isProtectedPath(".github//workflows/ci.yml"));
+    assertProtectedPathRefused(
+        """
+        {"file": "./.github/workflows/ci.yml", "operation": "create", "search": "", "replace": "on: push"}
+        """);
+  }
+
+  @Test
+  void abortsWhenCreatedPathHasADotSegment() {
+    assertEditMismatch(
+        """
+        {"summary": "s", "edits": [
+          {"file": "./src/New.java", "operation": "create", "search": "", "replace": "b"}
+        ], "notes": ""}
+        """);
+  }
+
+  @Test
+  void abortsWhenCreatedPathHasAnEmptySegment() {
+    assertEditMismatch(
+        """
+        {"summary": "s", "edits": [
+          {"file": "src//New.java", "operation": "create", "search": "", "replace": "b"}
+        ], "notes": ""}
+        """);
+  }
+
+  @Test
+  void reportsARejectedDispatchInsteadOfThrowing() {
+    doThrow(new RejectedExecutionException("shutting down")).when(executor).execute(any());
+
+    assertFalse(service.handle(task()));
+    assertFalse(service.declineDisabled(task()));
+    verifyNoInteractions(reviewClient);
+  }
+
+  @Test
   void neverWritesACodeownersFile() {
     assertTrue(FixService.isProtectedPath("CODEOWNERS"));
     assertTrue(FixService.isProtectedPath("docs/CODEOWNERS"));
     assertFalse(FixService.isProtectedPath("src/CodeOwnersParser.java"));
     assertFalse(FixService.isProtectedPath("src/github/Client.java"));
+    assertFalse(FixService.isProtectedPath("src/.github/notes.md"));
+    assertFalse(FixService.isProtectedPath("./"));
+    assertTrue(FixService.isProtectedPath("./CODEOWNERS"));
     assertProtectedPathRefused(
         """
         {"file": "docs/CODEOWNERS", "operation": "create", "search": "", "replace": "* @someone"}
@@ -946,7 +1137,7 @@ class FixServiceTest {
 
   @Test
   void declineDisabledRepliesOnTheThreadOffTheWebhookThread() {
-    service.declineDisabled(task());
+    assertTrue(service.declineDisabled(task()));
 
     var work = ArgumentCaptor.forClass(Runnable.class);
     verify(executor).execute(work.capture());
@@ -988,8 +1179,8 @@ class FixServiceTest {
 
     service.execute(task());
 
-    var pr = ArgumentCaptor.forClass(GitHubPullRequestClient.CreatePullRequestRequest.class);
-    verify(prClient).createPullRequest(any(), any(), eq("owner"), eq("repo"), pr.capture());
+    var pr = ArgumentCaptor.forClass(GitHubGitDataClient.CreatePullRequestRequest.class);
+    verify(gitDataClient).createPullRequest(any(), any(), eq("owner"), eq("repo"), pr.capture());
     return pr.getValue().title();
   }
 
@@ -1008,7 +1199,7 @@ class FixServiceTest {
 
   @Test
   void handleRunsOnTheReviewExecutor() {
-    service.handle(task());
+    assertTrue(service.handle(task()));
     verify(executor).execute(any());
     verifyNoInteractions(reviewClient);
   }

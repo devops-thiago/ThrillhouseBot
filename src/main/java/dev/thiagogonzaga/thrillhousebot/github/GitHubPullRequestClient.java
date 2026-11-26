@@ -68,17 +68,6 @@ public interface GitHubPullRequestClient {
   CompareResponse compareCommitsOnce(
       String auth, String accept, String owner, String repo, String base, String head);
 
-  @POST
-  @Path("/repos/{owner}/{repo}/pulls")
-  @Produces(MediaType.APPLICATION_JSON)
-  @Consumes(MediaType.APPLICATION_JSON)
-  CreatedPullRequest createPullRequest(
-      @HeaderParam("Authorization") String auth,
-      @HeaderParam("Accept") String accept,
-      @PathParam("owner") String owner,
-      @PathParam("repo") String repo,
-      CreatePullRequestRequest request);
-
   /** Compares two commits, healing a rejected credential once (#626). */
   default CompareResponse compareCommits(
       String auth, String accept, String owner, String repo, String base, String head) {
@@ -198,16 +187,7 @@ public interface GitHubPullRequestClient {
   }
 
   /** The repository a PR ref lives in; used to detect fork PRs (head repo ≠ base repo). */
-  record RefRepo(@JsonProperty("full_name") String fullName) {}
-
-  record CreatePullRequestRequest(
-      String title,
-      String body,
-      String head,
-      String base,
-      @JsonProperty("maintainer_can_modify") boolean maintainerCanModify) {}
-
-  record CreatedPullRequest(int number, @JsonProperty("html_url") String htmlUrl) {}
+  record RefRepo(String fullName) {}
 
   record FileDiff(
       String filename,
@@ -264,9 +244,14 @@ public interface GitHubPullRequestClient {
       long size) {}
 
   /**
-   * One entry of a git tree listing; {@code type} is {@code blob}, {@code tree} or {@code commit}.
+   * One entry of a git tree listing; {@code type} is {@code blob}, {@code tree} or {@code commit},
+   * and {@code mode} is git's file mode, such as {@code 100644} or {@code 100755}.
    */
-  record TreeEntry(String path, String type, long size) {}
+  record TreeEntry(String path, String type, long size, String mode) {
+    public TreeEntry(String path, String type, long size) {
+      this(path, type, size, null);
+    }
+  }
 
   /**
    * A git tree listing; {@code truncated} is true when GitHub dropped entries from the response.
