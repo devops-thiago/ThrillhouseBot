@@ -37,8 +37,10 @@ import java.util.stream.Collectors;
  * under review, every run that found something was discarded and the only outcome that reached
  * GitHub was an approval from the one run that found nothing. The superseded run's findings are
  * stashed here instead, and the replacement adds those whose code the new diff still holds to its
- * own findings, where they are screened, verified and posted like any finding it raised. No reader
- * has seen them, so they are never listed to the model, or counted, as previous findings (#1411).
+ * own findings: one on a file a review call saw is screened, verified and posted like any finding
+ * that call raised, and one on a file no call saw is posted as the superseded run verified it. No
+ * reader has seen them, so they are never listed to the model, or counted, as previous findings
+ * (#1411).
  *
  * <p>The hand-off is keyed by pull request and holds one entry per pull request, so it can neither
  * leak across pull requests nor accumulate across pushes: a later abandon replaces the entry, and
