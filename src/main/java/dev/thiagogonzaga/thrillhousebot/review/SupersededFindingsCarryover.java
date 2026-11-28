@@ -214,6 +214,9 @@ public class SupersededFindingsCarryover {
       ReviewResponse response,
       List<ReviewResponse.Finding> carried,
       List<GitHubPullRequestClient.FileDiff> screened) {
+    if (carried.isEmpty()) {
+      return response;
+    }
     var names = namesOf(screened);
     return ahead(response, carried.stream().filter(f -> !names.contains(f.file())).toList());
   }
