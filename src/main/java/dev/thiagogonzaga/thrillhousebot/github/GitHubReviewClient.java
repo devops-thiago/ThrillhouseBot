@@ -210,6 +210,11 @@ public interface GitHubReviewClient {
    * result is then of the full size too, so a caller that reads the bot's own reviews apart at that
    * size ({@code ReviewListing}) still does. A header read that fails is taken the same way, so the
    * listing does not fail with it.
+   *
+   * <p>When the last page is known, a page up to it that does not come fails the listing with a
+   * {@link ProcessingException}. Reading on would leave a hole in a result of the full size, which
+   * nothing could tell from a whole one, and stopping there would return fewer reviews than that
+   * size, which a caller takes for every review there is.
    */
   default List<ReviewResponse> listReviews(
       String auth, String accept, String owner, String repo, int pullNumber) {
@@ -239,9 +244,14 @@ public interface GitHubReviewClient {
       }
     }
     for (page = from; page <= end; page++) {
-      full =
-          addedAFullPage(
-              all, listReviewsPage(auth, accept, owner, repo, pullNumber, REVIEWS_PER_PAGE, page));
+      var batch = listReviewsPage(auth, accept, owner, repo, pullNumber, REVIEWS_PER_PAGE, page);
+      if (batch == null && last != LAST_PAGE_UNKNOWN) {
+        // The pages after it would be read past a hole, and the result would look complete.
+        throw new ProcessingException(
+            "Reviews page %d of %d of %s/%s#%d did not come"
+                .formatted(page, last, owner, repo, pullNumber));
+      }
+      full = addedAFullPage(all, batch);
       if (last == LAST_PAGE_UNKNOWN && !full) {
         // With no last page known, the first short page is the end.
         break;
