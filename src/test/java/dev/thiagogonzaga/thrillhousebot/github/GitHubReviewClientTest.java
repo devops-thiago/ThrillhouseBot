@@ -380,6 +380,30 @@ class GitHubReviewClientTest {
   }
 
   @Test
+  void aPageThatDoesNotComeBeforeTheKnownLastPageFailsTheListing() {
+    // Page 11 follows the first pages; page 35 follows a jump, with the first pages dropped; page
+    // 40 is the last one itself.
+    for (int[] lastAndMissing : new int[][] {{21, 11}, {40, 35}, {40, 40}}) {
+      var client = clientWithReviewPages(lastAndMissing[0], 100);
+      when(client.listReviewsPage("auth", "json", "o", "r", 7, 100, lastAndMissing[1]))
+          .thenReturn(null);
+
+      var failure =
+          org.junit.jupiter.api.Assertions.assertThrows(
+              jakarta.ws.rs.ProcessingException.class,
+              () -> client.listReviews("auth", "json", "o", "r", 7));
+
+      assertEquals(
+          "Reviews page "
+              + lastAndMissing[1]
+              + " of "
+              + lastAndMissing[0]
+              + " of o/r#7 did not come",
+          failure.getMessage());
+    }
+  }
+
+  @Test
   void lastReviewPageFailsWhenTheHeadersAreNotServed() {
     var client = lastPageClient(reviewHeaders(502, null));
 
