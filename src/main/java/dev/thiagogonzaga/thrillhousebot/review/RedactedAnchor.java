@@ -70,27 +70,114 @@ final class RedactedAnchor {
   private static final String NOT_IN_A_VALUE = " \t\n\u000B\f\r\"'`";
 
   /** One piece of an anchor line, in the order the line holds them. */
-  private sealed interface Piece {}
+  private sealed interface Piece {
+
+    /**
+     * Marks in {@code ends} where this piece ends when it starts at one of {@code starts}, and says
+     * whether it ends anywhere.
+     */
+    boolean after(String line, boolean[] starts, boolean[] ends);
+
+    /** Whether {@code line} can start with this piece, as far as its first characters tell. */
+    default boolean canStart(String line) {
+      return true;
+    }
+
+    /** Whether {@code line} can end with this piece, as far as its last characters tell. */
+    default boolean canEnd(String line) {
+      return true;
+    }
+
+    /** The least key material this piece stands for; none when it is not key material. */
+    default long keyMaterial() {
+      return 0;
+    }
+  }
 
   /**
    * Text that stands in the diff line as it stands in the anchor. Its fallback table is worked out
    * here, once for the anchor line, because the same text is looked for in every diff line.
    */
   private static final class Text implements Piece {
-    private final String text;
+    private final String literal;
     private final int[] fallback;
 
-    Text(String text) {
-      this.text = text;
-      this.fallback = fallbacks(text);
+    Text(String literal) {
+      this.literal = literal;
+      this.fallback = new int[literal.length()];
+      int held = 0;
+      for (int at = 1; at < literal.length(); at++) {
+        held = carriedOn(held, literal.charAt(at));
+        fallback[at] = held;
+      }
+    }
+
+    @Override
+    public boolean canStart(String line) {
+      return line.startsWith(literal);
+    }
+
+    @Override
+    public boolean canEnd(String line) {
+      return line.endsWith(literal);
+    }
+
+    /**
+     * After a marker the starts can be nearly every place in the line, so the text is not compared
+     * at each of them. Every place it occurs is found in one pass of the line: {@code held} is how
+     * much of the text ends at the character just read, and when the next character does not carry
+     * it on, it falls back to the longest shorter start of the text that still ends there ({@code
+     * fallback}, by the length of the start).
+     */
+    @Override
+    public boolean after(String line, boolean[] starts, boolean[] ends) {
+      boolean any = false;
+      int held = 0;
+      for (int at = 0; at < line.length(); at++) {
+        held = carriedOn(held, line.charAt(at));
+        if (held == literal.length()) {
+          int end = at + 1;
+          // Half of a pair in the anchor is not the first half of a whole pair in the line.
+          if (starts[end - held] && !insidePair(line, end)) {
+            ends[end] = true;
+            any = true;
+          }
+          held = fallback[held - 1];
+        }
+      }
+      return any;
+    }
+
+    /** How much of the text ends at {@code next}, when {@code held} of it ended just before. */
+    private int carriedOn(int held, char next) {
+      int kept = held;
+      while (kept > 0 && literal.charAt(kept) != next) {
+        kept = fallback[kept - 1];
+      }
+      return literal.charAt(kept) == next ? kept + 1 : kept;
     }
   }
 
   /** A redacted value's characters after its shown prefix, counted as the scrub counted them. */
-  private record Value(int characters) implements Piece {}
+  private record Value(int characters) implements Piece {
+    @Override
+    public boolean after(String line, boolean[] starts, boolean[] ends) {
+      return afterValue(line, characters, starts, ends);
+    }
+  }
 
   /** Private key material: a base64 run of {@code min} characters or more. */
-  private record KeyMaterial(long min) implements Piece {}
+  private record KeyMaterial(long min) implements Piece {
+    @Override
+    public boolean after(String line, boolean[] starts, boolean[] ends) {
+      return afterKeyMaterial(line, min, starts, ends);
+    }
+
+    @Override
+    public long keyMaterial() {
+      return min;
+    }
+  }
 
   private RedactedAnchor() {}
 
@@ -148,10 +235,9 @@ final class RedactedAnchor {
 
   /** Key material right after key material is one run, as long as the two together or longer. */
   private static void add(List<Piece> pieces, Piece shape) {
-    if (shape instanceof KeyMaterial more
-        && !pieces.isEmpty()
-        && pieces.getLast() instanceof KeyMaterial before) {
-      pieces.set(pieces.size() - 1, new KeyMaterial(before.min() + more.min()));
+    if (shape.keyMaterial() > 0 && !pieces.isEmpty() && pieces.getLast().keyMaterial() > 0) {
+      pieces.set(
+          pieces.size() - 1, new KeyMaterial(pieces.getLast().keyMaterial() + shape.keyMaterial()));
     } else {
       pieces.add(shape);
     }
@@ -160,8 +246,7 @@ final class RedactedAnchor {
   /** Whether {@code pieces}, one after the other, are the whole of {@code line}. */
   private static boolean matches(List<Piece> pieces, String line) {
     // Nearly every diff line is some other line, and where it starts or ends is enough to tell.
-    if ((pieces.getFirst() instanceof Text first && !line.startsWith(first.text))
-        || (pieces.getLast() instanceof Text end && !line.endsWith(end.text))) {
+    if (!pieces.getFirst().canStart(line) || !pieces.getLast().canEnd(line)) {
       return false;
     }
     // Where in the line the pieces read so far can end.
@@ -169,69 +254,13 @@ final class RedactedAnchor {
     ends[0] = true;
     for (var piece : pieces) {
       var next = new boolean[line.length() + 1];
-      boolean any =
-          switch (piece) {
-            case Text text -> afterText(line, text, ends, next);
-            case Value value -> afterValue(line, value.characters(), ends, next);
-            case KeyMaterial key -> afterKeyMaterial(line, key.min(), ends, next);
-          };
+      boolean any = piece.after(line, ends, next);
       if (!any) {
         return false;
       }
       ends = next;
     }
     return ends[line.length()];
-  }
-
-  /**
-   * Marks in {@code ends} where {@code piece} ends when it starts at one of {@code starts}.
-   *
-   * <p>After a marker the starts can be nearly every place in the line, so the text is not compared
-   * at each of them. Every place it occurs is found in one pass of the line: {@code held} is how
-   * much of the text ends at the character just read, and when the next character does not carry it
-   * on, it falls back to the longest shorter start of the text that still ends there.
-   */
-  private static boolean afterText(String line, Text piece, boolean[] starts, boolean[] ends) {
-    String text = piece.text;
-    int[] fallback = piece.fallback;
-    boolean any = false;
-    int held = 0;
-    for (int at = 0; at < line.length(); at++) {
-      held = carriedOn(text, fallback, held, line.charAt(at));
-      if (held == text.length()) {
-        int end = at + 1;
-        // Half of a pair in the anchor is not the first half of a whole pair in the line.
-        if (starts[end - held] && !insidePair(line, end)) {
-          ends[end] = true;
-          any = true;
-        }
-        held = fallback[held - 1];
-      }
-    }
-    return any;
-  }
-
-  /**
-   * For each length of a start of {@code text}, the longest shorter start of the text that the
-   * start of that length also ends with.
-   */
-  private static int[] fallbacks(String text) {
-    var fallback = new int[text.length()];
-    int held = 0;
-    for (int at = 1; at < text.length(); at++) {
-      held = carriedOn(text, fallback, held, text.charAt(at));
-      fallback[at] = held;
-    }
-    return fallback;
-  }
-
-  /** How much of {@code text} ends at {@code next}, when {@code held} of it ended just before. */
-  private static int carriedOn(String text, int[] fallback, int held, char next) {
-    int kept = held;
-    while (kept > 0 && text.charAt(kept) != next) {
-      kept = fallback[kept - 1];
-    }
-    return text.charAt(kept) == next ? kept + 1 : kept;
   }
 
   /** Whether {@code at}, where a text of one character or more ends, splits a pair. */
