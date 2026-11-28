@@ -53,7 +53,7 @@ import org.eclipse.microprofile.rest.client.inject.RestClient;
  * their own so they cannot crowd an approval out: {@link ApprovalOnPush} reads them to tell that
  * the head the rate window covers lost its approval, and one GitHub dismissed on a push can lie
  * outside the listing just as an approval can. When that second read fails, the listing is returned
- * as it is and a warning says that an older approval was not checked.
+ * as it is and a warning says that an approval outside it was not checked.
  *
  * <p>Dismissed reviews are never taken back, so on a long pull request there can be more of the
  * bot's than one page holds, and the one for the covered head need not be among the newest. The
@@ -136,7 +136,7 @@ public class ReviewListing {
   /**
    * The pull request's reviews, oldest first: in the order of their ids once the bot's own reviews
    * from outside the listing are added. A listing that fails throws, as {@link
-   * GitHubReviewClient#listReviews} does; a failure to read the bot's older approvals does not.
+   * GitHubReviewClient#listReviews} does; a failure to read the bot's own reviews apart does not.
    */
   public List<GitHubReviewClient.ReviewResponse> list(
       String auth, String owner, String repo, int prNumber) {
@@ -151,8 +151,8 @@ public class ReviewListing {
       Log.warnf(
           e,
           "Reviews on %s/%s #%d reached the %d-review read limit and the bot's own approvals could"
-              + " not be read apart from them: the newest %d reviews are acted on, and an approval"
-              + " the bot gave before those is neither seen nor dismissed",
+              + " not be read apart from them: the newest %d reviews read are acted on, and an"
+              + " approval of the bot's outside those is neither seen nor dismissed",
           owner,
           repo,
           prNumber,
