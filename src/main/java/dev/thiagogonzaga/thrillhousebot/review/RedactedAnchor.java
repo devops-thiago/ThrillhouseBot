@@ -148,6 +148,13 @@ final class RedactedAnchor {
       return any;
     }
 
+    /** Whether {@code at}, where a text of one character or more ends, splits a pair. */
+    private static boolean insidePair(String line, int at) {
+      return at < line.length()
+          && Character.isHighSurrogate(line.charAt(at - 1))
+          && Character.isLowSurrogate(line.charAt(at));
+    }
+
     /** How much of the text ends at {@code next}, when {@code held} of it ended just before. */
     private int carriedOn(int held, char next) {
       int kept = held;
@@ -160,17 +167,78 @@ final class RedactedAnchor {
 
   /** A redacted value's characters after its shown prefix, counted as the scrub counted them. */
   private record Value(int characters) implements Piece {
+
+    /**
+     * Marks in {@code ends} where a value of {@code characters} code points ends. A start and its
+     * end move through the line together, that many characters apart, and the start counts when
+     * nothing between the two is whitespace or a quote.
+     */
     @Override
     public boolean after(String line, boolean[] starts, boolean[] ends) {
-      return afterValue(line, characters, starts, ends);
+      int end = 0;
+      // Where the last character before the end that no value holds starts.
+      int lastOther = -1;
+      for (int read = 0; read < characters; read++) {
+        if (end == line.length()) {
+          return false;
+        }
+        lastOther = inAValue(line.codePointAt(end)) ? lastOther : end;
+        end = line.offsetByCodePoints(end, 1);
+      }
+      boolean any = false;
+      int start = 0;
+      while (true) {
+        if (starts[start] && lastOther < start) {
+          ends[end] = true;
+          any = true;
+        }
+        if (end == line.length()) {
+          return any;
+        }
+        lastOther = inAValue(line.codePointAt(end)) ? lastOther : end;
+        end = line.offsetByCodePoints(end, 1);
+        start = line.offsetByCodePoints(start, 1);
+      }
+    }
+
+    private static boolean inAValue(int codePoint) {
+      return NOT_IN_A_VALUE.indexOf(codePoint) < 0;
     }
   }
 
   /** Private key material: a base64 run of {@code min} characters or more. */
   private record KeyMaterial(long min) implements Piece {
+
+    /**
+     * Marks in {@code ends} where key material ends: anywhere in a base64 run that is {@code min}
+     * characters or more past the earliest start the run holds.
+     */
     @Override
     public boolean after(String line, boolean[] starts, boolean[] ends) {
-      return afterKeyMaterial(line, min, starts, ends);
+      boolean any = false;
+      int earliest = -1;
+      for (int at = 0; at <= line.length(); at++) {
+        if (at > 0 && !base64(line.charAt(at - 1))) {
+          earliest = -1;
+        }
+        if (earliest < 0 && starts[at]) {
+          earliest = at;
+        }
+        if (earliest >= 0 && at - earliest >= min) {
+          ends[at] = true;
+          any = true;
+        }
+      }
+      return any;
+    }
+
+    private static boolean base64(char c) {
+      return (c >= 'A' && c <= 'Z')
+          || (c >= 'a' && c <= 'z')
+          || (c >= '0' && c <= '9')
+          || c == '+'
+          || c == '/'
+          || c == '=';
     }
 
     @Override
@@ -261,79 +329,5 @@ final class RedactedAnchor {
       ends = next;
     }
     return ends[line.length()];
-  }
-
-  /** Whether {@code at}, where a text of one character or more ends, splits a pair. */
-  private static boolean insidePair(String line, int at) {
-    return at < line.length()
-        && Character.isHighSurrogate(line.charAt(at - 1))
-        && Character.isLowSurrogate(line.charAt(at));
-  }
-
-  /**
-   * Marks in {@code ends} where a value of {@code characters} code points ends. A start and its end
-   * move through the line together, that many characters apart, and the start counts when nothing
-   * between the two is whitespace or a quote.
-   */
-  private static boolean afterValue(String line, int characters, boolean[] starts, boolean[] ends) {
-    int end = 0;
-    // Where the last character before the end that no value holds starts.
-    int lastOther = -1;
-    for (int read = 0; read < characters; read++) {
-      if (end == line.length()) {
-        return false;
-      }
-      lastOther = inAValue(line.codePointAt(end)) ? lastOther : end;
-      end = line.offsetByCodePoints(end, 1);
-    }
-    boolean any = false;
-    int start = 0;
-    while (true) {
-      if (starts[start] && lastOther < start) {
-        ends[end] = true;
-        any = true;
-      }
-      if (end == line.length()) {
-        return any;
-      }
-      lastOther = inAValue(line.codePointAt(end)) ? lastOther : end;
-      end = line.offsetByCodePoints(end, 1);
-      start = line.offsetByCodePoints(start, 1);
-    }
-  }
-
-  private static boolean inAValue(int codePoint) {
-    return NOT_IN_A_VALUE.indexOf(codePoint) < 0;
-  }
-
-  /**
-   * Marks in {@code ends} where key material ends: anywhere in a base64 run that is {@code min}
-   * characters or more past the earliest start the run holds.
-   */
-  private static boolean afterKeyMaterial(String line, long min, boolean[] starts, boolean[] ends) {
-    boolean any = false;
-    int earliest = -1;
-    for (int at = 0; at <= line.length(); at++) {
-      if (at > 0 && !base64(line.charAt(at - 1))) {
-        earliest = -1;
-      }
-      if (earliest < 0 && starts[at]) {
-        earliest = at;
-      }
-      if (earliest >= 0 && at - earliest >= min) {
-        ends[at] = true;
-        any = true;
-      }
-    }
-    return any;
-  }
-
-  private static boolean base64(char c) {
-    return (c >= 'A' && c <= 'Z')
-        || (c >= 'a' && c <= 'z')
-        || (c >= '0' && c <= '9')
-        || c == '+'
-        || c == '/'
-        || c == '=';
   }
 }
