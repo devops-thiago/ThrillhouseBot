@@ -125,9 +125,31 @@ class ReviewListingTest {
 
     var all = listing.list("auth", "o", "r", 1);
 
-    assertEquals(
-        List.of(4L, 9L, 6_098_573_170L), all.stream().limit(3).map(ReviewResponse::id).toList());
+    assertEquals(List.of(4L, 9L), all.stream().limit(2).map(ReviewResponse::id).toList());
     assertEquals(OTHER_BOT, all.getFirst().user().login());
+    assertEquals(6_098_573_170L, all.getLast().id());
+  }
+
+  @Test
+  void approvalNewerThanTheListedReviewsIsPutAfterThem() throws Exception {
+    // A walk with no last page known can end before the newest reviews, so an approval the
+    // listing lacks is not always older than the ones it holds.
+    var listed = fullListing();
+    ownReviewsBy(
+        BOT,
+        "{\"databaseId\":5000,\"commit\":{\"oid\":\"sha3\"}}",
+        "{\"databaseId\":7,\"commit\":{\"oid\":\"sha1\"}}");
+    approvalsBy(OTHER_BOT, "");
+
+    var all = listing.list("auth", "o", "r", 1);
+
+    assertEquals(7L, all.getFirst().id());
+    assertEquals(listed, all.subList(1, all.size() - 1));
+    assertEquals(5000L, all.getLast().id());
+    assertEquals("APPROVED", all.getLast().state());
+    assertEquals(
+        all.stream().map(ReviewResponse::id).sorted().toList(),
+        all.stream().map(ReviewResponse::id).toList());
   }
 
   @Test

@@ -36,14 +36,16 @@ import org.eclipse.microprofile.rest.client.inject.RestClient;
  * GitHubReviewClient#listReviews} reads, and, when that listing was cut, the bot's own standing
  * approvals and dismissed reviews that fell outside it.
  *
- * <p>The listing holds at most {@link #MAX_LISTED_REVIEWS} reviews, the newest ones. Every inline
- * reply adds a review, so anyone who can comment can put that many after an approval the bot gave,
- * and an approval that is not read is not dismissed when commits are pushed or a later round does
- * not approve. No window over everybody's reviews closes that, whichever end it starts from. So for
- * a listing that reached the limit the bot's approvals are asked for by author and state, which the
- * GraphQL API filters on the server: other people's reviews cannot push them out of that answer.
- * They are put in front of the listing, since they are older than everything in it, and the result
- * stays oldest first.
+ * <p>The listing holds at most {@link #MAX_LISTED_REVIEWS} reviews: the newest ones, or the newest
+ * its walk reached when GitHub did not say which page is last. Every inline reply adds a review, so
+ * anyone who can comment can put that many after an approval the bot gave, and an approval that is
+ * not read is not dismissed when commits are pushed or a later round does not approve. No window
+ * over everybody's reviews closes that, whichever end it starts from. So for a listing that reached
+ * the limit the bot's approvals are asked for by author and state, which the GraphQL API filters on
+ * the server: other people's reviews cannot push them out of that answer. Most of them are older
+ * than everything in the listing, but one can be newer when the walk stopped short of the newest
+ * reviews. So the two are merged by review id, which GitHub hands out in order, and the result is
+ * oldest first whichever side a review came from.
  *
  * <p>The reviews GitHub still counts as {@code APPROVED} are asked for, the newest {@value
  * #APPROVALS_PER_LOGIN} for each of the bot's logins; each push dismisses the ones standing, so
@@ -100,7 +102,8 @@ public class ReviewListing {
   }
 
   /**
-   * The pull request's reviews, oldest first. A listing that fails throws, as {@link
+   * The pull request's reviews, oldest first: in the order of their ids once the bot's own reviews
+   * from outside the listing are added. A listing that fails throws, as {@link
    * GitHubReviewClient#listReviews} does; a failure to read the bot's older approvals does not.
    */
   public List<GitHubReviewClient.ReviewResponse> list(
@@ -126,18 +129,17 @@ public class ReviewListing {
       return listed;
     }
     Log.infof(
-        "Reviews on %s/%s #%d reached the %d-review read limit: acting on the newest %d and on %d"
-            + " standing or dismissed review(s) of the bot's from before them",
+        "Reviews on %s/%s #%d reached the %d-review read limit: acting on the newest %d read and"
+            + " on %d standing or dismissed review(s) of the bot's from outside them",
         owner, repo, prNumber, MAX_LISTED_REVIEWS, MAX_LISTED_REVIEWS, older.size());
     var all = new ArrayList<GitHubReviewClient.ReviewResponse>(older);
     all.addAll(listed);
+    // One of the bot's can be newer than the listed reviews, so they are not simply put in front.
+    all.sort(Comparator.comparingLong(GitHubReviewClient.ReviewResponse::id));
     return all;
   }
 
-  /**
-   * The bot's standing approvals and dismissed reviews that {@code listed} does not hold, oldest
-   * first.
-   */
+  /** The bot's standing approvals and dismissed reviews that {@code listed} does not hold. */
   private List<GitHubReviewClient.ReviewResponse> ownReviewsOutside(
       List<GitHubReviewClient.ReviewResponse> listed,
       String auth,
@@ -152,7 +154,6 @@ public class ReviewListing {
       addUnseen(older, seen, own.path("reviews").path(NODES), APPROVED, login);
       addUnseen(older, seen, own.path("dismissed").path(NODES), DISMISSED, login);
     }
-    older.sort(Comparator.comparingLong(GitHubReviewClient.ReviewResponse::id));
     return older;
   }
 
