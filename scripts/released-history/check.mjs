@@ -46,12 +46,16 @@ const TITLE_UNDERLINE = /^ {0,3}=+[ \t]*$/;
 const BLANK = /^[ \t]*$/;
 const QUOTE = /^ {0,3}>[ \t]?/;
 const INDENTED = /^(?: {4}| {0,3}\t)/;
-// What ends a paragraph without a blank line, besides a code fence: a heading, a block quote, a
-// list item with text (numbered from 1), or a thematic break.
-const PARAGRAPH_END = /^ {0,3}(?:#{1,6}(?:[ \t]|$)|>|[-*+][ \t]+\S|1[.)][ \t]+\S|([*_])(?:[ \t]*\1){2,}[ \t]*$)/;
+// A thematic break: three or more dashes, stars or underscores, with spaces or tabs anywhere
+// between and after them. Its first dash or star is no bullet, whatever follows it.
+const BREAK = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
+// What ends a paragraph without a blank line, besides a code fence and a thematic break: a
+// heading, a block quote, or a list item with text (numbered from 1).
+const PARAGRAPH_END = /^ {0,3}(?:#{1,6}(?:[ \t]|$)|>|[-*+][ \t]+\S|1[.)][ \t]+\S)/;
 
 /**
  * {@code line} without the block quote and list markers it starts with, however many are nested.
+ * A thematic break is left whole, since the dash or star it starts with is no list marker.
  * A list marker takes the spaces and tabs after it when they are one to four columns wide. With
  * five or more the item's text starts one column after the marker and the rest of the line is an
  * indented code block, so it is returned with that indentation and reads as no heading or fence.
@@ -70,8 +74,13 @@ function containers(line) {
   let text = line;
   let column = 0;
   let taken = 0;
+  let last = '';
   for (let match = CONTAINER.exec(text); match; match = CONTAINER.exec(text)) {
     const marker = match[0].trim();
+    // Text left by a marker is a thematic break of that marker's character only when the text
+    // before was one too, so a run of like markers is looked at once.
+    if (marker !== last && BREAK.test(text)) break;
+    last = marker;
     const after = column + indentOf(match[0], column) + marker.length;
     const space = /^[ \t]*/.exec(text.slice(match[0].trimEnd().length))[0];
     const gap = indentOf(space, after);
@@ -204,7 +213,7 @@ function parse(text) {
 
 /** Whether {@code line} starts a block of its own, so it cannot continue a paragraph. */
 function endsParagraph(line) {
-  return PARAGRAPH_END.test(line) || fenceOpener(line) !== undefined;
+  return PARAGRAPH_END.test(line) || BREAK.test(line) || fenceOpener(line) !== undefined;
 }
 
 /**

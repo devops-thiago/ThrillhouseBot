@@ -147,6 +147,28 @@ test('a second released section is found in every form Markdown reads as a level
     ['-     code', '[1.0.0] - 2026-01-01', '---'],
     // A line of equals signs makes the paragraph above it a title and ends it.
     ['Title', '===', '[1.0.0] - 2026-01-01', '---'],
+    // A rule ends the paragraph above it, also behind a list or quote marker, and also when its
+    // first dash or star reads as a bullet: three of them with spaces between are a rule first.
+    ['text', '- ---', '[1.0.0] - 2026-01-01', '---'],
+    ['text', '* ---', '[1.0.0] - 2026-01-01', '---'],
+    ['text', '1. ---', '[1.0.0] - 2026-01-01', '---'],
+    ['text', '> ---', '[1.0.0] - 2026-01-01', '---'],
+    ['text', '-\t---', '[1.0.0] - 2026-01-01', '---'],
+    ['text', '- - ---', '[1.0.0] - 2026-01-01', '---'],
+    ['text', '> - ---', '[1.0.0] - 2026-01-01', '---'],
+    ['text', '- --', '[1.0.0] - 2026-01-01', '---'],
+    ['text', '> - --', '[1.0.0] - 2026-01-01', '---'],
+    ['text', '* **', '[1.0.0] - 2026-01-01', '---'],
+    ['text', '-- -', '[1.0.0] - 2026-01-01', '---'],
+    ['- item', '  - ---', '[1.0.0] - 2026-01-01', '---'],
+    ['text', '- ___', '[1.0.0] - 2026-01-01', '---'],
+    // A line four columns in is text of the paragraph, whatever it looks like.
+    ['[1.0.0] - 2026-01-01', '    > note', '---'],
+    ['[1.0.0] - 2026-01-01', '    ## note', '---'],
+    ['[1.0.0] - 2026-01-01', '    - item', '---'],
+    ['[1.0.0] - 2026-01-01', '    ***', '---'],
+    ['[1.0.0] - 2026-01-01', '\t> note', '---'],
+    ['[1.0.0] - 2026-01-01', '  \t## note', '---'],
   ];
   for (const heading of headings) {
     assert.deepEqual(changelogViolations(CHANGELOG, unreleasedWith(...heading, '', '- Rewritten.'), RELEASED), repeated, heading.join('\\n'));
@@ -203,6 +225,13 @@ test('a line Markdown does not read as a level-two heading is no section', () =>
     ['[1.0.0] - 2026-01-01', '> quote', '---'],
     ['[1.0.0] - 2026-01-01', '### Fixed', '---'],
     ['[1.0.0] - 2026-01-01', '***', '---'],
+    ['[1.0.0] - 2026-01-01', '- - -', '---'],
+    ['[1.0.0] - 2026-01-01', '- ---', '---'],
+    ['[1.0.0] - 2026-01-01', '-- -', '---'],
+    ['[1.0.0] - 2026-01-01', '   > note', '---'],
+    ['[1.0.0] - 2026-01-01', '   ## note', '---'],
+    // A list item with text after dashes is no rule, so its text goes on in the next line.
+    ['text', '- --- x', '[1.0.0] - 2026-01-01', '---'],
     ['[1.0.0] - 2026-01-01', '```', '---', '```'],
     ['  #1318): wrapped text of an entry that names [1.0.0]'],
   ];
@@ -213,6 +242,13 @@ test('a line Markdown does not read as a level-two heading is no section', () =>
   }
   // A paragraph that runs to the end of the file has no line under it.
   assert.deepEqual([...changelogSections('## [Unreleased]\n\n[1.0.0] - 2026-01-01\nand more').keys()], ['Unreleased']);
+});
+
+test('a long run of list markers is read in time that grows with its length', () => {
+  const started = performance.now();
+  const sections = changelogSections(`## [Unreleased]\n\n${'- '.repeat(50000)}x\n${'- '.repeat(50000)}## [1.0.0]\n`);
+  assert.deepEqual([...sections.keys()], ['Unreleased', '1.0.0']);
+  assert.ok(performance.now() - started < 5000);
 });
 
 test('a fenced example in the unreleased section adds no section', () => {
