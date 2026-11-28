@@ -429,8 +429,12 @@ comment never binds; it only keeps the title scan for pre-marker comments from b
   forward walk stopped short of the newest reviews and one of them is newer than the listing; when that call fails it warns
   and returns the listing alone. The dismissed ones are there for
   `ApprovalOnPush.forgetCoveredHeadDismissedElsewhere`; every other reader takes only `APPROVED`
-  or `PENDING` reviews, or the bot's latest. Do not read the reviews for a dismissal past `ReviewListing`,
-  and do not replace the author filter with a longer page walk. Do not narrow the walk to the
+  or `PENDING` reviews, or the bot's latest. Dismissed reviews only pile up, so the pages of them
+  before the newest are read too (`before:` the page's `startCursor`, at most
+  `MAX_DISMISSED_PAGES` pages a login); a page there that fails, or the page limit, warns and keeps
+  what was read, approvals included, and must not fail the whole read. Do not read the reviews for
+  a dismissal past `ReviewListing`, and do not replace the author filter with a longer walk over
+  everybody's reviews. Do not narrow the walk to the
   bot's latest review, and never dismiss a review the bot did not write. An approval the push
   already dismissed lists as `DISMISSED` and is skipped.
 - **No "no issues" wording while anything is open** (#933). Every surface reads

@@ -54,6 +54,12 @@ import org.eclipse.microprofile.rest.client.inject.RestClient;
  * the head the rate window covers lost its approval, and one GitHub dismissed on a push can lie
  * outside the listing just as an approval can. When that second read fails, the listing is returned
  * as it is and a warning says that an older approval was not checked.
+ *
+ * <p>Dismissed reviews are never taken back, so on a long pull request there can be more of the
+ * bot's than one page holds, and the one for the covered head need not be among the newest. The
+ * pages before the first are therefore read too, at most {@value #MAX_DISMISSED_PAGES} in all for a
+ * login. A failure there, or more pages than that, is logged at warn and keeps everything read up
+ * to it: the approvals are not given up for a dismissed review that could not be read.
  */
 @ApplicationScoped
 public class ReviewListing {
@@ -66,10 +72,16 @@ public class ReviewListing {
 
   static final int APPROVALS_PER_LOGIN = 100;
 
+  /** The most pages of one login's dismissed reviews that are read, the first one included. */
+  static final int MAX_DISMISSED_PAGES = 10;
+
   private static final String NODES = "nodes";
   private static final String DATABASE_ID = "databaseId";
   private static final String APPROVED = "APPROVED";
   private static final String DISMISSED = "DISMISSED";
+  private static final String DISMISSED_REVIEWS = "dismissed";
+  private static final String PAGE_INFO = "pageInfo";
+  private static final String START_CURSOR = "startCursor";
 
   private static final String APPROVALS_QUERY =
       """
@@ -81,11 +93,31 @@ public class ReviewListing {
             }
             dismissed: reviews(last: $last, author: $author, states: [DISMISSED]) {
               nodes { databaseId commit { oid } }
+              pageInfo { hasPreviousPage startCursor }
             }
           }
         }
       }
       """;
+
+  private static final String OLDER_DISMISSED_QUERY =
+      """
+      query($owner: String!, $name: String!, $number: Int!, $author: String!, $last: Int!,
+          $before: String!) {
+        repository(owner: $owner, name: $name) {
+          pullRequest(number: $number) {
+            dismissed: reviews(
+                last: $last, before: $before, author: $author, states: [DISMISSED]) {
+              nodes { databaseId commit { oid } }
+              pageInfo { hasPreviousPage startCursor }
+            }
+          }
+        }
+      }
+      """;
+
+  /** The pull request a read is for, with the credential to read it. */
+  private record Pull(String auth, String owner, String repo, int number) {}
 
   private final GitHubReviewClient reviewClient;
   private final GitHubGraphQLClient graphQLClient;
@@ -149,12 +181,60 @@ public class ReviewListing {
     Set<Long> seen =
         listed.stream().map(GitHubReviewClient.ReviewResponse::id).collect(Collectors.toSet());
     var older = new ArrayList<GitHubReviewClient.ReviewResponse>();
+    var pull = new Pull(auth, owner, repo, prNumber);
     for (var login : botIdentity.logins()) {
-      var own = ownReviews(auth, owner, repo, prNumber, login);
+      var own = ownReviews(pull, login);
       addUnseen(older, seen, own.path("reviews").path(NODES), APPROVED, login);
-      addUnseen(older, seen, own.path("dismissed").path(NODES), DISMISSED, login);
+      var dismissed = own.path(DISMISSED_REVIEWS);
+      addUnseen(older, seen, dismissed.path(NODES), DISMISSED, login);
+      addOlderDismissed(older, seen, dismissed, pull, login);
     }
     return older;
+  }
+
+  /**
+   * Adds {@code login}'s dismissed reviews from the pages before {@code newest}, the first page of
+   * them, for as long as GitHub says there is one before and the page limit allows. A page that
+   * cannot be read ends the walk with a warning and takes nothing back.
+   */
+  private void addOlderDismissed(
+      List<GitHubReviewClient.ReviewResponse> older,
+      Set<Long> seen,
+      JsonNode newest,
+      Pull pull,
+      String login) {
+    var page = newest;
+    for (int read = 1; hasPageBefore(page); read++) {
+      if (read >= MAX_DISMISSED_PAGES) {
+        Log.warnf(
+            "%s has more than %d dismissed reviews on %s/%s #%d and the ones before those were not"
+                + " read: a head whose approval was dismissed that long ago can stay skipped as"
+                + " reviewed when it comes back inside the rate window",
+            login, read * APPROVALS_PER_LOGIN, pull.owner(), pull.repo(), pull.number());
+        return;
+      }
+      try {
+        page = olderDismissed(pull, login, page.path(PAGE_INFO).path(START_CURSOR).asText());
+      } catch (RuntimeException e) {
+        Log.warnf(
+            e,
+            "Could not read the dismissed reviews of %s on %s/%s #%d before its newest %d: a head"
+                + " whose approval was dismissed before those can stay skipped as reviewed when it"
+                + " comes back inside the rate window",
+            login,
+            pull.owner(),
+            pull.repo(),
+            pull.number(),
+            read * APPROVALS_PER_LOGIN);
+        return;
+      }
+      addUnseen(older, seen, page.path(NODES), DISMISSED, login);
+    }
+  }
+
+  private static boolean hasPageBefore(JsonNode page) {
+    var info = page.path(PAGE_INFO);
+    return info.path("hasPreviousPage").asBoolean() && info.path(START_CURSOR).isTextual();
   }
 
   private static void addUnseen(
@@ -183,28 +263,62 @@ public class ReviewListing {
    * approvals under {@code reviews}, the dismissed ones under {@code dismissed}. An answer without
    * both lists is a read that failed, never a pull request the bot has not approved.
    */
-  private JsonNode ownReviews(String auth, String owner, String repo, int prNumber, String login) {
+  private JsonNode ownReviews(Pull pull, String login) {
     var response =
         graphQLClient.execute(
-            auth,
+            pull.auth(),
             new GitHubGraphQLClient.GraphQLRequest(
                 APPROVALS_QUERY,
                 Map.of(
                     "owner",
-                    owner,
+                    pull.owner(),
                     "name",
-                    repo,
+                    pull.repo(),
                     "number",
-                    prNumber,
+                    pull.number(),
                     "author",
                     login,
                     "last",
                     APPROVALS_PER_LOGIN)));
-    var pullRequest = response.path("data").path("repository").path("pullRequest");
+    var pullRequest = pullRequestOf(response);
     if (!pullRequest.path("reviews").path(NODES).isArray()
-        || !pullRequest.path("dismissed").path(NODES).isArray()) {
+        || !pullRequest.path(DISMISSED_REVIEWS).path(NODES).isArray()) {
       throw GitHubGraphQLException.from(response.path("errors"));
     }
     return pullRequest;
+  }
+
+  /**
+   * The page of {@code login}'s dismissed reviews that ends before {@code cursor}. An answer
+   * without the list is a read that failed.
+   */
+  private JsonNode olderDismissed(Pull pull, String login, String cursor) {
+    var response =
+        graphQLClient.execute(
+            pull.auth(),
+            new GitHubGraphQLClient.GraphQLRequest(
+                OLDER_DISMISSED_QUERY,
+                Map.of(
+                    "owner",
+                    pull.owner(),
+                    "name",
+                    pull.repo(),
+                    "number",
+                    pull.number(),
+                    "author",
+                    login,
+                    "last",
+                    APPROVALS_PER_LOGIN,
+                    "before",
+                    cursor)));
+    var dismissed = pullRequestOf(response).path(DISMISSED_REVIEWS);
+    if (!dismissed.path(NODES).isArray()) {
+      throw GitHubGraphQLException.from(response.path("errors"));
+    }
+    return dismissed;
+  }
+
+  private static JsonNode pullRequestOf(JsonNode response) {
+    return response.path("data").path("repository").path("pullRequest");
   }
 }
