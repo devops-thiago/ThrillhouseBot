@@ -40,9 +40,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
  *
  * <p>The request passed the pause, draft, branch and label filters when its event arrived. A pull
  * request paused since then is not reviewed, and neither is one that is a draft when drafts are
- * skipped, read once for a head when it is handed back ({@link HeldReviewDraftCheck}); the labels
- * and the head are read again by the review itself before its first write, and an event the filters
- * reject drops the deferred request when it arrives.
+ * skipped, read when it is handed back until a read answers for the head ({@link
+ * HeldReviewDraftCheck}); the labels and the head are read again by the review itself before its
+ * first write, and an event the filters reject drops the deferred request when it arrives.
  */
 @ApplicationScoped
 public class DeferredReviewRelease {
@@ -205,19 +205,30 @@ public class DeferredReviewRelease {
   }
 
   /**
-   * Reads whether the pull request is a draft that is skipped, once for a head: one a full queue
-   * keeps turning away comes back every 30 seconds, and a read each time would cost its
-   * installation more calls than the review itself. The read counts once it has returned, so a
-   * hand-back that failed before it (the pause lookup threw) reads on its retry. One that could not
-   * be made counts too: {@link HeldReviewDraftCheck} answers it with no skip, and repeating it on
-   * every retry while GitHub is unreachable is the cost this avoids.
+   * Reads whether the pull request is a draft that is skipped, until a read answers for the head
+   * and not after: one a full queue keeps turning away comes back every 30 seconds ({@link
+   * ReviewDispatcher#QUEUE_FULL_RETRY}), and a read each time would cost its installation more
+   * calls than the review itself. The read counts once it has answered, so a hand-back that failed
+   * before it (the pause lookup threw) reads on its retry.
+   *
+   * <p>A read that could not be made does not count. {@link HeldReviewDraftCheck} answers it with
+   * no skip and this hand-back goes ahead, but the head is read again if it comes back: counting
+   * the failure would leave a missed {@code converted_to_draft} delivery unnoticed for as long as
+   * the head is kept, after one error. The cost is one failed attempt, and one warning in the log,
+   * each time the head is handed back while GitHub cannot be read. A head is handed back again when
+   * the repository queue was full or the hand-back threw, 30 seconds later either way ({@link
+   * #RETRY}), and when the rate window still held it on its worker, once that window has ended. It
+   * is never handed back more often than every {@link #TICK}, and no longer than {@link
+   * DeferredReviews#GIVE_UP_AFTER} after its first hand-out, so a full queue through an hour
+   * without an answer costs about 120 attempts for a head.
    */
   private Optional<ReviewTriggerFilter.Skip> draftSkip(DeferredReviews.HandOut handOut) {
     if (handOut.draftRead()) {
       return Optional.empty();
     }
-    var skip = draftCheck.skipFor(handOut.request());
-    if (skip.isEmpty()) {
+    var answer = draftCheck.skipFor(handOut.request());
+    var skip = answer.skip();
+    if (answer.wasAnswered() && skip.isEmpty()) {
       deferred.draftWasRead(handOut.request());
     }
     return skip;
