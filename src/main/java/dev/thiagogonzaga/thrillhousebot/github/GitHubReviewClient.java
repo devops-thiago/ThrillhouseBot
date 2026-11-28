@@ -152,7 +152,7 @@ public interface GitHubReviewClient {
     var links = LINK.matcher(linkHeader != null ? linkHeader : "");
     while (links.find()) {
       var rel = LINK_REL.matcher(links.group(2));
-      if (rel.find() && namesLast(rel.group(1) != null ? rel.group(1) : rel.group(2))) {
+      if (rel.find() && namesLast(rel.group(rel.group(1) != null ? 1 : 2))) {
         var page = PAGE_PARAMETER.matcher(links.group(1));
         return page.find() ? Integer.parseInt(page.group(1)) : LAST_PAGE_UNKNOWN;
       }
@@ -214,59 +214,70 @@ public interface GitHubReviewClient {
   default List<ReviewResponse> listReviews(
       String auth, String accept, String owner, String repo, int pullNumber) {
     var all = new ArrayList<ReviewResponse>();
-    List<ReviewResponse> batch;
+    boolean full;
     int page = 1;
     do {
-      batch = listReviewsPage(auth, accept, owner, repo, pullNumber, REVIEWS_PER_PAGE, page);
-      if (batch != null) {
-        all.addAll(batch);
-      }
+      full =
+          addedAFullPage(
+              all, listReviewsPage(auth, accept, owner, repo, pullNumber, REVIEWS_PER_PAGE, page));
       page++;
-    } while (batch != null && batch.size() == REVIEWS_PER_PAGE && page <= MAX_REVIEW_PAGES);
-    if (batch == null || batch.size() < REVIEWS_PER_PAGE) {
+    } while (full && page <= MAX_REVIEW_PAGES);
+    if (!full) {
       return all;
     }
-    int last;
+    int kept = MAX_REVIEW_PAGES * REVIEWS_PER_PAGE;
+    int last = lastReviewPageOrUnknown(this, auth, accept, owner, repo, pullNumber);
+    int from = MAX_REVIEW_PAGES + 1;
+    int end = MAX_REVIEW_PAGES + MAX_UNGUIDED_REVIEW_PAGES;
+    if (last != LAST_PAGE_UNKNOWN) {
+      // One page more than is kept, because the last page is rarely full.
+      from = Math.max(from, last - MAX_REVIEW_PAGES);
+      end = last;
+      if (from > MAX_REVIEW_PAGES + 1) {
+        // The pages read so far stop short of the ones at the end, and none of them is kept.
+        all.clear();
+      }
+    }
+    for (page = from; page <= end; page++) {
+      full =
+          addedAFullPage(
+              all, listReviewsPage(auth, accept, owner, repo, pullNumber, REVIEWS_PER_PAGE, page));
+      if (last == LAST_PAGE_UNKNOWN && !full) {
+        // With no last page known, the first short page is the end.
+        break;
+      }
+    }
+    return new ArrayList<>(all.subList(Math.max(0, all.size() - kept), all.size()));
+  }
+
+  /** Adds {@code batch}, a page that may not have come, and says whether it was a full one. */
+  private static boolean addedAFullPage(List<ReviewResponse> all, List<ReviewResponse> batch) {
+    if (batch == null) {
+      return false;
+    }
+    all.addAll(batch);
+    return batch.size() == REVIEWS_PER_PAGE;
+  }
+
+  /**
+   * {@link #lastReviewPage}, or {@link #LAST_PAGE_UNKNOWN} when that read fails. The pages read
+   * before it are a listing already, and the forward walk reaches the newest reviews without the
+   * header: a failed read of it costs page reads, not the listing.
+   */
+  private static int lastReviewPageOrUnknown(
+      GitHubReviewClient client, String auth, String accept, String owner, String repo, int pr) {
     try {
-      last = lastReviewPage(auth, accept, owner, repo, pullNumber);
+      return client.lastReviewPage(auth, accept, owner, repo, pr);
     } catch (WebApplicationException | ProcessingException e) {
-      // The pages read so far are a listing already, and the forward walk reaches the newest
-      // reviews without the header: a failed read of it costs page reads, not the listing.
       LoggerFactory.getLogger(GitHubReviewClient.class)
           .warn(
               "Could not read the last reviews page of {}/{}#{}; walking the pages forward: {}",
               owner,
               repo,
-              pullNumber,
+              pr,
               e.getMessage());
-      last = LAST_PAGE_UNKNOWN;
+      return LAST_PAGE_UNKNOWN;
     }
-    int kept = MAX_REVIEW_PAGES * REVIEWS_PER_PAGE;
-    if (last == LAST_PAGE_UNKNOWN) {
-      int end = MAX_REVIEW_PAGES + MAX_UNGUIDED_REVIEW_PAGES;
-      for (page = MAX_REVIEW_PAGES + 1;
-          batch != null && batch.size() == REVIEWS_PER_PAGE && page <= end;
-          page++) {
-        batch = listReviewsPage(auth, accept, owner, repo, pullNumber, REVIEWS_PER_PAGE, page);
-        if (batch != null) {
-          all.addAll(batch);
-        }
-      }
-      return new ArrayList<>(all.subList(all.size() - kept, all.size()));
-    }
-    // One page more than is kept, because the last page is rarely full.
-    int from = Math.max(MAX_REVIEW_PAGES + 1, last - MAX_REVIEW_PAGES);
-    if (from > MAX_REVIEW_PAGES + 1) {
-      // The pages read so far stop short of the ones at the end, and none of them is kept.
-      all.clear();
-    }
-    for (page = from; page <= last; page++) {
-      batch = listReviewsPage(auth, accept, owner, repo, pullNumber, REVIEWS_PER_PAGE, page);
-      if (batch != null) {
-        all.addAll(batch);
-      }
-    }
-    return new ArrayList<>(all.subList(Math.max(0, all.size() - kept), all.size()));
   }
 
   // GitHub serves 30 inline comments per page by default; request the 100 max and bound the walk.
