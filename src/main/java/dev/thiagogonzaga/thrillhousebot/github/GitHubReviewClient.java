@@ -26,6 +26,7 @@ import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import org.eclipse.microprofile.rest.client.annotation.RegisterProvider;
 import org.eclipse.microprofile.rest.client.inject.RegisterRestClient;
+import org.slf4j.LoggerFactory;
 
 @RegisterRestClient(configKey = "github-api")
 @RegisterProvider(GitHubErrorLogger.class)
@@ -207,7 +208,8 @@ public interface GitHubReviewClient {
    * reviews: it goes on page by page to the first short one, for at most {@value
    * #MAX_UNGUIDED_REVIEW_PAGES} pages more, and the newest reviews it reached are returned. The
    * result is then of the full size too, so a caller that reads the bot's own reviews apart at that
-   * size ({@code ReviewListing}) still does.
+   * size ({@code ReviewListing}) still does. A header read that fails is taken the same way, so the
+   * listing does not fail with it.
    */
   default List<ReviewResponse> listReviews(
       String auth, String accept, String owner, String repo, int pullNumber) {
@@ -224,7 +226,21 @@ public interface GitHubReviewClient {
     if (batch == null || batch.size() < REVIEWS_PER_PAGE) {
       return all;
     }
-    int last = lastReviewPage(auth, accept, owner, repo, pullNumber);
+    int last;
+    try {
+      last = lastReviewPage(auth, accept, owner, repo, pullNumber);
+    } catch (WebApplicationException | ProcessingException e) {
+      // The pages read so far are a listing already, and the forward walk reaches the newest
+      // reviews without the header: a failed read of it costs page reads, not the listing.
+      LoggerFactory.getLogger(GitHubReviewClient.class)
+          .warn(
+              "Could not read the last reviews page of {}/{}#{}; walking the pages forward: {}",
+              owner,
+              repo,
+              pullNumber,
+              e.getMessage());
+      last = LAST_PAGE_UNKNOWN;
+    }
     int kept = MAX_REVIEW_PAGES * REVIEWS_PER_PAGE;
     if (last == LAST_PAGE_UNKNOWN) {
       int end = MAX_REVIEW_PAGES + MAX_UNGUIDED_REVIEW_PAGES;
