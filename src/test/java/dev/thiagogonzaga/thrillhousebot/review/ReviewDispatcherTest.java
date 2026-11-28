@@ -51,6 +51,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.AfterEach;
@@ -1856,6 +1857,41 @@ class ReviewDispatcherTest {
     order.verify(approvalOnPush).withdraw(push(2, "sha3"));
     verify(approvalOnPush, times(2)).withdraw(any());
     assertEquals(0, limits.trackedRepositories());
+  }
+
+  @Test
+  void anApprovalWithdrawalQueuedJustBeforeTheSlotWaitDoesNotWaitForTheSlotEither()
+      throws InterruptedException {
+    var limits = new AutoReviewSlots(1, 5);
+    var limited = limitedDispatcher(limits);
+    var started = new CountDownLatch(1);
+    var release = new CountDownLatch(1);
+    blockReviewUntil(started, release);
+    limited.dispatch(reviewRequest("owner", "repo", 1, "sha1"));
+    assertTrue(started.await(5, TimeUnit.SECONDS));
+    // The push arrives when the worker has taken the review and has not begun to wait for a slot:
+    // the dispatcher finds no wait to wake, and the worker must see the withdrawal before it waits.
+    var worker = new AtomicBoolean();
+    var testThread = Thread.currentThread();
+    when(rateLimiter.hold("owner", "repo", 2, "sha2"))
+        .thenAnswer(
+            call -> {
+              if (Thread.currentThread() != testThread && worker.compareAndSet(false, true)) {
+                assertEquals(0, limits.waiting(1L, TestScopes.REPOSITORY_ID));
+                assertTrue(limited.dispatchApprovalWithdrawal(push(2, "sha3")));
+              }
+              return AutoReviewRateLimiter.Hold.NONE;
+            });
+
+    limited.dispatch(reviewRequest("owner", "repo", 2, "sha2"));
+
+    verify(approvalOnPush, timeout(5000)).withdraw(push(2, "sha3"));
+    verify(orchestrator, never()).review(reviewRequest("owner", "repo", 2, "sha2"));
+    assertTrue(worker.get());
+    awaitWaiting(limits, 1);
+    release.countDown();
+    awaitEmptyDispatcherState(limited, 5, TimeUnit.SECONDS);
+    verify(orchestrator).review(reviewRequest("owner", "repo", 2, "sha2"));
   }
 
   @Test
