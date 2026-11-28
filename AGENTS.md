@@ -422,8 +422,9 @@ comment never binds; it only keeps the title scan for pre-marker comments from b
   from either end, and no window over everybody's reviews is enough. For a listing at the limit
   `ReviewListing` therefore asks GraphQL for the bot's own `APPROVED` reviews, and its `DISMISSED`
   ones under an alias of their own so they cannot crowd an approval out
-  (`reviews(author:, states:)`, filtered by GitHub, one call per `BotIdentity` login) and puts the
-  ones the listing lacks in front, so the list stays oldest first; when that call fails it warns
+  (`reviews(author:, states:)`, filtered by GitHub, one call per `BotIdentity` login) and merges
+  the ones the listing lacks into it by review id, so the list stays oldest first even when the
+  forward walk stopped short of the newest reviews and one of them is newer than the listing; when that call fails it warns
   and returns the listing alone. The dismissed ones are there for
   `ApprovalOnPush.forgetCoveredHeadDismissedElsewhere`; every other reader takes only `APPROVED`
   or `PENDING` reviews, or the bot's latest. Do not read the reviews for a dismissal past `ReviewListing`,
