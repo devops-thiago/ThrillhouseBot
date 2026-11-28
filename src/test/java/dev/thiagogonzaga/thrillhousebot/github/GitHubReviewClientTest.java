@@ -304,6 +304,42 @@ class GitHubReviewClientTest {
   }
 
   @Test
+  void relationTextInsideAnotherParametersValueIsNotTheLinksRelation() {
+    var last = ", <https://x/r?page=40>; rel=\"last\"";
+    for (var first :
+        List.of(
+            "<https://x/r?page=1>; title=\"my rel=last note\"",
+            "<https://x/r?page=1>; title=\"a; rel=last\"",
+            "<https://x/r?page=1>; title=\"a, <https://x/r?page=3>; rel=last\"",
+            "<https://x/r?page=1>; title=\"a\\\"; rel=last; b=\\\"c\"",
+            "<https://x/r?page=1>; title=\"a\"; anchor; rel=\"next\"")) {
+      assertEquals(40, GitHubReviewClient.lastPage(first + last), first);
+      assertEquals(GitHubReviewClient.LAST_PAGE_UNKNOWN, GitHubReviewClient.lastPage(first), first);
+    }
+  }
+
+  @Test
+  void onlyTheFirstRelationParameterOfALinkCounts() {
+    assertEquals(
+        GitHubReviewClient.LAST_PAGE_UNKNOWN,
+        GitHubReviewClient.lastPage("<https://x/r?page=9>; rel=\"next\"; rel=\"last\""));
+    assertEquals(
+        GitHubReviewClient.LAST_PAGE_UNKNOWN,
+        GitHubReviewClient.lastPage("<https://x/r?page=9>; rel; rel=\"last\""));
+    assertEquals(
+        GitHubReviewClient.LAST_PAGE_UNKNOWN,
+        GitHubReviewClient.lastPage("<https://x/r?page=9>; rel=; rel=\"last\""));
+  }
+
+  @Test
+  void emptyElementsBetweenTheLinksAreSkipped() {
+    assertEquals(
+        9,
+        GitHubReviewClient.lastPage(
+            ", <https://x/r?page=2>; rel=\"next\",, <https://x/r?page=9>; rel=\"last\","));
+  }
+
+  @Test
   void headerThatCannotBeReadLeavesTheLastPageUnknown() {
     for (var header :
         List.of(
@@ -314,7 +350,14 @@ class GitHubReviewClientTest {
             "<https://x/r?mypage=9>; rel=\"last\"",
             "<https://x/r?page=9>; rel=\"latest\"",
             "<https://x/r?page=9>; title=\"last\"",
-            "<https://x/r?page=9>")) {
+            "<https://x/r?page=9>",
+            // A quote that is never closed, a parameter with no name, and text that is no link
+            // before the link: what follows is not read as a link.
+            "<https://x/r?page=1>; title=\"open, <https://x/r?page=9>; rel=last",
+            "<https://x/r?page=9>; =\"a\"; rel=\"last\"",
+            "<https://x/r?page=9>; title=\"a; rel=last",
+            "<https://x/r?page=9> rel=\"last\"",
+            "next <https://x/r?page=9>; rel=\"last\"")) {
       assertEquals(
           GitHubReviewClient.LAST_PAGE_UNKNOWN, GitHubReviewClient.lastPage(header), header);
     }

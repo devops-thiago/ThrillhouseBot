@@ -124,11 +124,31 @@ public interface GitHubReviewClient {
       @PathParam("pullNumber") int pullNumber,
       @QueryParam("per_page") int perPage);
 
-  /** One link of a {@code Link} header: its address, then its parameters up to the next link. */
-  Pattern LINK = Pattern.compile("<([^<>]*)>([^<]*)");
+  /**
+   * What stands between the quotes of a quoted parameter value: any character but a quote or a
+   * backslash, or a backslash with the character it escapes.
+   */
+  String QUOTED_TEXT = "(?:[^\"\\\\]|\\\\.)*+";
 
-  /** The relations a link's parameters give it, quoted (possibly several) or bare. */
-  Pattern LINK_REL = Pattern.compile("(?i)(?:^|[;\\s])rel\\s?=\\s?(?:\"([^\"]*)\"|([^\\s;,\"]+))");
+  /**
+   * One link of a {@code Link} header: its address, then its parameters up to the comma that ends
+   * the link. A comma or an angle bracket inside a quoted value is part of that value. Each link
+   * must start where the one before it ended, so a header that cannot be read as links to that
+   * point gives no more of them.
+   */
+  Pattern LINK =
+      Pattern.compile("\\G[\\s,]*+<([^<>]*+)>((?:[^\",]|\"" + QUOTED_TEXT + "\")*+)(?=,|$)");
+
+  /** The value of a link parameter after its name: quoted, or a bare token. */
+  String LINK_PARAMETER_VALUE = "=\\s*+(?:\"(" + QUOTED_TEXT + ")\"|([^\\s;,\"]*+))";
+
+  /**
+   * One parameter of a link: its name, then its value when it has one. Each parameter must start
+   * where the one before it ended, so text inside another parameter's value is never read as a
+   * parameter of its own.
+   */
+  Pattern LINK_PARAMETER =
+      Pattern.compile("\\G\\s*+;\\s*+([^\\s=;,\"]++)\\s*+(?:" + LINK_PARAMETER_VALUE + ")?+");
 
   /** The {@code page} parameter of a link's address, wherever it stands in the query. */
   Pattern PAGE_PARAMETER = Pattern.compile("[?&]page=(\\d{1,7})(?:[&#]|$)");
@@ -146,18 +166,36 @@ public interface GitHubReviewClient {
    * The page number of the link whose relations include {@code last} in a {@code Link} header, or
    * {@link #LAST_PAGE_UNKNOWN} when the header is absent, has no such link or gives it no readable
    * {@code page}. The links may come in any order, the relation list may hold more than one
-   * relation, and {@code page} may stand anywhere in the query.
+   * relation, and {@code page} may stand anywhere in the query. Only a link's own {@code rel}
+   * parameter gives its relations, the first one when there are several: the same text inside
+   * another parameter's value does not. A header that cannot be read up to that link leaves the
+   * last page unknown.
    */
   static int lastPage(String linkHeader) {
     var links = LINK.matcher(linkHeader != null ? linkHeader : "");
     while (links.find()) {
-      var rel = LINK_REL.matcher(links.group(2));
-      if (rel.find() && namesLast(rel.group(rel.group(1) != null ? 1 : 2))) {
+      if (namesLast(relations(links.group(2)))) {
         var page = PAGE_PARAMETER.matcher(links.group(1));
         return page.find() ? Integer.parseInt(page.group(1)) : LAST_PAGE_UNKNOWN;
       }
     }
     return LAST_PAGE_UNKNOWN;
+  }
+
+  /** The value of the first {@code rel} among a link's parameters; empty when it has none. */
+  private static String relations(String parameters) {
+    var parameter = LINK_PARAMETER.matcher(parameters);
+    while (parameter.find()) {
+      if ("rel".equalsIgnoreCase(parameter.group(1))) {
+        var quoted = parameter.group(2);
+        var bare = parameter.group(3);
+        if (quoted != null) {
+          return quoted;
+        }
+        return bare != null ? bare : "";
+      }
+    }
+    return "";
   }
 
   private static boolean namesLast(String relations) {
