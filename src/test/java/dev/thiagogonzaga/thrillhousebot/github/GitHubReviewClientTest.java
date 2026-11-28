@@ -336,6 +336,22 @@ class GitHubReviewClientTest {
   }
 
   @Test
+  void aFailedLastPageReadWalksForwardInsteadOfFailingTheListing() {
+    for (RuntimeException failure :
+        List.of(
+            new WebApplicationException(502), new jakarta.ws.rs.ProcessingException("timed out"))) {
+      var client = clientWithReviewPages(13, 40);
+      when(client.lastReviewPage("auth", "json", "o", "r", 7)).thenThrow(failure);
+
+      var all = client.listReviews("auth", "json", "o", "r", 7);
+
+      assertEquals(1000, all.size());
+      assertEquals(3040L, all.getFirst().id());
+      assertEquals(13039L, all.getLast().id());
+    }
+  }
+
+  @Test
   void forwardWalkWithNoLastPageKnownIsBoundedAndStillReturnsAFullListing() {
     var client = clientWithReviewPages(500, 100);
     when(client.lastReviewPage("auth", "json", "o", "r", 7))
