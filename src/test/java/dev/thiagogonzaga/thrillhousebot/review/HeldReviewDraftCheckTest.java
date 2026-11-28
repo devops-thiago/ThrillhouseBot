@@ -16,6 +16,7 @@
 package dev.thiagogonzaga.thrillhousebot.review;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -72,7 +73,10 @@ class HeldReviewDraftCheckTest {
     draftsAreSkipped();
     pullRequestIs(true);
 
-    assertEquals(Optional.of(DRAFT), check.skipFor(req));
+    var answer = check.skipFor(req);
+
+    assertEquals(Optional.of(DRAFT), answer.skip());
+    assertTrue(answer.wasAnswered());
   }
 
   @Test
@@ -80,37 +84,52 @@ class HeldReviewDraftCheckTest {
     draftsAreSkipped();
     pullRequestIs(false);
 
-    assertTrue(check.skipFor(req).isEmpty());
+    var answer = check.skipFor(req);
+
+    assertTrue(answer.skip().isEmpty());
+    assertTrue(answer.wasAnswered());
   }
 
   @Test
   void nothingIsReadWhenDraftsAreReviewed() {
-    assertTrue(check.skipFor(req).isEmpty());
+    var answer = check.skipFor(req);
 
+    // Nothing is left to ask for the head: the answer does not depend on GitHub.
+    assertTrue(answer.skip().isEmpty());
+    assertTrue(answer.wasAnswered());
     verifyNoInteractions(authClient, prClient);
   }
 
   @Test
-  void aPullRequestGitHubReturnsNothingForIsNotSkipped() {
+  void aPullRequestGitHubReturnsNothingForIsNotSkippedAndCountsAsUnread() {
     draftsAreSkipped();
 
-    assertTrue(check.skipFor(req).isEmpty());
+    var answer = check.skipFor(req);
+
+    assertTrue(answer.skip().isEmpty());
+    assertFalse(answer.wasAnswered());
   }
 
   @Test
-  void aReadThatFailsDoesNotSkipTheReview() {
+  void aReadThatFailsDoesNotSkipTheReviewAndCountsAsUnread() {
     draftsAreSkipped();
     when(prClient.getPullRequest("Bearer t", ACCEPT, "owner", "repo", 7))
         .thenThrow(new IllegalStateException("GitHub unavailable"));
 
-    assertTrue(check.skipFor(req).isEmpty());
+    var answer = check.skipFor(req);
+
+    assertTrue(answer.skip().isEmpty());
+    assertFalse(answer.wasAnswered());
   }
 
   @Test
-  void aTokenThatCannotBeMintedDoesNotSkipTheReview() {
+  void aTokenThatCannotBeMintedDoesNotSkipTheReviewAndCountsAsUnread() {
     draftsAreSkipped();
     when(authClient.getAuthHeader(3L, "repo")).thenThrow(new IllegalStateException("no token"));
 
-    assertTrue(check.skipFor(req).isEmpty());
+    var answer = check.skipFor(req);
+
+    assertTrue(answer.skip().isEmpty());
+    assertFalse(answer.wasAnswered());
   }
 }

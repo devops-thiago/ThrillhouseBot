@@ -32,6 +32,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import dev.thiagogonzaga.thrillhousebot.github.GitHubAuthClient;
+import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
 import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
 import dev.thiagogonzaga.thrillhousebot.webhook.PrPauseService;
 import dev.thiagogonzaga.thrillhousebot.webhook.ReviewTriggerFilter;
@@ -43,6 +45,7 @@ import java.util.Optional;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicLong;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 class DeferredReviewReleaseTest {
@@ -66,6 +69,14 @@ class DeferredReviewReleaseTest {
   private final DeferredReviewRelease release =
       new DeferredReviewRelease(
           deferred, dispatcher, pauses, draftCheck, skipEmitter, vertx, executor);
+
+  /**
+   * The stubbed check answers that the pull request is not a draft unless a test says otherwise.
+   */
+  @BeforeEach
+  void thePullRequestIsNotADraft() {
+    when(draftCheck.skipFor(any())).thenReturn(HeldReviewDraftCheck.Answer.notSkipped());
+  }
 
   /** Keeps what the release submits, so a test decides when it runs. */
   private void captureSubmittedWork() {
@@ -168,7 +179,8 @@ class DeferredReviewReleaseTest {
 
   @Test
   void aPullRequestConvertedToDraftWhileItsReviewWaitedIsNotReviewed() {
-    when(draftCheck.skipFor(request(1, SHA_A))).thenReturn(Optional.of(DRAFT_SKIP));
+    when(draftCheck.skipFor(request(1, SHA_A)))
+        .thenReturn(HeldReviewDraftCheck.Answer.skipped(DRAFT_SKIP));
     when(dispatcher.dispatchDeferred(any())).thenReturn(true);
     deferred.defer(request(1, SHA_A), 0);
     deferred.defer(request(2, SHA_B), 0);
@@ -215,7 +227,8 @@ class DeferredReviewReleaseTest {
     when(pauses.isPaused(any(), any(), any(), eq(1)))
         .thenThrow(new IllegalStateException(DATABASE_DOWN))
         .thenReturn(false);
-    when(draftCheck.skipFor(request(1, SHA_A))).thenReturn(Optional.of(DRAFT_SKIP));
+    when(draftCheck.skipFor(request(1, SHA_A)))
+        .thenReturn(HeldReviewDraftCheck.Answer.skipped(DRAFT_SKIP));
     deferred.defer(request(1, SHA_A), 0);
 
     // The pause lookup fails, so the review waits again without the pull request being read.
@@ -254,6 +267,112 @@ class DeferredReviewReleaseTest {
     verify(draftCheck, times(1)).skipFor(request(1, SHA_A));
   }
 
+  /** A release that reads GitHub through the real check, with drafts skipped. */
+  private DeferredReviewRelease releaseReadingGitHub(
+      GitHubAuthClient authClient, GitHubPullRequestClient prClient) {
+    var triggerFilter = mock(ReviewTriggerFilter.class);
+    when(triggerFilter.skipsDrafts()).thenReturn(true);
+    when(triggerFilter.draftSkipReason(true)).thenReturn(Optional.of(DRAFT_SKIP));
+    when(triggerFilter.draftSkipReason(false)).thenReturn(Optional.empty());
+    return new DeferredReviewRelease(
+        deferred,
+        dispatcher,
+        pauses,
+        new HeldReviewDraftCheck(triggerFilter, authClient, prClient),
+        skipEmitter,
+        vertx,
+        executor);
+  }
+
+  private static GitHubPullRequestClient.PullRequestDetails pullRequest(boolean draft) {
+    return new GitHubPullRequestClient.PullRequestDetails(
+        "title", "", null, null, 0, 0, 0, "open", draft);
+  }
+
+  private void theDraftSkipWasRecordedOnce() {
+    verify(skipEmitter, times(1))
+        .recordSkip(
+            ReviewSkipReason.DRAFT,
+            TestScopes.INSTALLATION_ID,
+            "owner",
+            "repo",
+            1,
+            "PR is a draft; the review a limit held back for it is dropped");
+  }
+
+  @Test
+  void aDraftReadThatFailedIsMadeAgainWhenTheHeadComesBack() {
+    var authClient = mock(GitHubAuthClient.class);
+    var prClient = mock(GitHubPullRequestClient.class);
+    when(authClient.getAuthHeader(TestScopes.INSTALLATION_ID, "repo")).thenReturn("Bearer t");
+    // GitHub fails once, then says the pull request is a draft: its conversion was missed.
+    when(prClient.getPullRequest(anyString(), anyString(), eq("owner"), eq("repo"), eq(1)))
+        .thenThrow(new IllegalStateException("GitHub unavailable"))
+        .thenReturn(pullRequest(true));
+    when(dispatcher.dispatchDeferred(any())).thenReturn(true);
+    var reading = releaseReadingGitHub(authClient, prClient);
+    deferred.defer(request(1, SHA_A), 0);
+
+    // The read fails, so the review is handed back, and a full queue turns it away.
+    reading.release();
+    verify(dispatcher, times(1)).dispatchDeferred(request(1, SHA_A));
+    deferred.requeue(request(1, SHA_A), ReviewDispatcher.QUEUE_FULL_RETRY.toMillis());
+    now.set(ReviewDispatcher.QUEUE_FULL_RETRY.toMillis());
+    reading.release();
+
+    verify(prClient, times(2))
+        .getPullRequest(anyString(), anyString(), eq("owner"), eq("repo"), eq(1));
+    verify(dispatcher, times(1)).dispatchDeferred(request(1, SHA_A));
+    theDraftSkipWasRecordedOnce();
+    assertTrue(deferred.isEmpty());
+  }
+
+  @Test
+  void aDraftReadWhoseTokenCouldNotBeMintedIsMadeAgainWhenTheHandBackIsRetried() {
+    var authClient = mock(GitHubAuthClient.class);
+    var prClient = mock(GitHubPullRequestClient.class);
+    when(authClient.getAuthHeader(TestScopes.INSTALLATION_ID, "repo"))
+        .thenThrow(new IllegalStateException("no token"))
+        .thenReturn("Bearer t");
+    when(prClient.getPullRequest(anyString(), anyString(), eq("owner"), eq("repo"), eq(1)))
+        .thenReturn(pullRequest(true));
+    // The hand-back that follows the failed read throws, so the head waits and is retried.
+    when(dispatcher.dispatchDeferred(any())).thenThrow(new IllegalStateException("boom"));
+    var reading = releaseReadingGitHub(authClient, prClient);
+    deferred.defer(request(1, SHA_A), 0);
+
+    reading.release();
+    now.set(DeferredReviewRelease.RETRY.toMillis());
+    reading.release();
+
+    verify(authClient, times(2)).getAuthHeader(TestScopes.INSTALLATION_ID, "repo");
+    verify(dispatcher, times(1)).dispatchDeferred(request(1, SHA_A));
+    theDraftSkipWasRecordedOnce();
+    assertTrue(deferred.isEmpty());
+  }
+
+  @Test
+  void aDraftReadThatAnsweredIsNotMadeAgainThroughTheRealCheck() {
+    var authClient = mock(GitHubAuthClient.class);
+    var prClient = mock(GitHubPullRequestClient.class);
+    when(authClient.getAuthHeader(TestScopes.INSTALLATION_ID, "repo")).thenReturn("Bearer t");
+    when(prClient.getPullRequest(anyString(), anyString(), eq("owner"), eq("repo"), eq(1)))
+        .thenReturn(pullRequest(false));
+    when(dispatcher.dispatchDeferred(any())).thenReturn(true);
+    var reading = releaseReadingGitHub(authClient, prClient);
+    deferred.defer(request(1, SHA_A), 0);
+
+    reading.release();
+    deferred.requeue(request(1, SHA_A), ReviewDispatcher.QUEUE_FULL_RETRY.toMillis());
+    now.set(ReviewDispatcher.QUEUE_FULL_RETRY.toMillis());
+    reading.release();
+
+    verify(prClient, times(1))
+        .getPullRequest(anyString(), anyString(), eq("owner"), eq("repo"), eq(1));
+    verify(dispatcher, times(2)).dispatchDeferred(request(1, SHA_A));
+    verifyNoInteractions(skipEmitter);
+  }
+
   @Test
   void aPausedPullRequestIsNotReadToSeeWhetherItIsADraft() {
     when(pauses.isPaused(any(), eq("owner"), eq("repo"), eq(1))).thenReturn(true);
@@ -271,9 +390,9 @@ class DeferredReviewReleaseTest {
         .thenAnswer(
             invocation -> {
               deferred.defer(request(1, SHA_B), 1_000);
-              return Optional.of(DRAFT_SKIP);
+              return HeldReviewDraftCheck.Answer.skipped(DRAFT_SKIP);
             })
-        .thenReturn(Optional.empty());
+        .thenReturn(HeldReviewDraftCheck.Answer.notSkipped());
     when(dispatcher.dispatchDeferred(any())).thenReturn(true);
     deferred.defer(request(1, SHA_A), 0);
 

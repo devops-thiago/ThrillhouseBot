@@ -89,8 +89,8 @@ public class DeferredReviews {
    * @param released whether it was handed out and has not come back
    * @param firstReleasedAt epoch millis this head was first handed out, or {@link #NEVER}
    * @param fromEvent whether an event put this head here, rather than a request coming back
-   * @param draftRead whether the pull request was read for this head when it was handed back, to
-   *     see whether it is a draft now ({@link #draftWasRead})
+   * @param draftRead whether a read of the pull request answered for this head when it was handed
+   *     back, to see whether it is a draft now ({@link #draftWasRead})
    */
   record Pending(
       ReviewOrchestrator.ReviewRequest request,
@@ -104,9 +104,9 @@ public class DeferredReviews {
    * A request handed out.
    *
    * @param request the review to hand back to the dispatcher
-   * @param draftRead whether the pull request was already read for this head on an earlier
-   *     hand-back; a head a limit keeps turning away comes back every time it is due, and is read
-   *     for once
+   * @param draftRead whether a read of the pull request already answered for this head on an
+   *     earlier hand-back; a head a limit keeps turning away comes back every time it is due, and
+   *     is read for until one read answers
    */
   public record HandOut(ReviewOrchestrator.ReviewRequest request, boolean draftRead) {}
 
@@ -327,8 +327,8 @@ public class DeferredReviews {
   /**
    * Records that the pull request of {@code request} was read for this head, if its entry is still
    * the one {@link #takeDue} left, so later hand-outs of the head say so. Recorded once the read
-   * has returned, not when the head is first handed out: a hand-back that fails before the read
-   * leaves it to the next one.
+   * has answered, not when the head is first handed out: a hand-back that fails before the read, or
+   * a read that could not be made, leaves it to the next one.
    */
   public void draftWasRead(ReviewOrchestrator.ReviewRequest request) {
     pending.computeIfPresent(
