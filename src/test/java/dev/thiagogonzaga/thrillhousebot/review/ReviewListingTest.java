@@ -23,6 +23,8 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -125,9 +127,31 @@ class ReviewListingTest {
 
     var all = listing.list("auth", "o", "r", 1);
 
-    assertEquals(
-        List.of(4L, 9L, 6_098_573_170L), all.stream().limit(3).map(ReviewResponse::id).toList());
+    assertEquals(List.of(4L, 9L), all.stream().limit(2).map(ReviewResponse::id).toList());
     assertEquals(OTHER_BOT, all.getFirst().user().login());
+    assertEquals(6_098_573_170L, all.getLast().id());
+  }
+
+  @Test
+  void approvalNewerThanTheListedReviewsIsPutAfterThem() throws Exception {
+    // A walk with no last page known can end before the newest reviews, so an approval the
+    // listing lacks is not always older than the ones it holds.
+    var listed = fullListing();
+    ownReviewsBy(
+        BOT,
+        "{\"databaseId\":5000,\"commit\":{\"oid\":\"sha3\"}}",
+        "{\"databaseId\":7,\"commit\":{\"oid\":\"sha1\"}}");
+    approvalsBy(OTHER_BOT, "");
+
+    var all = listing.list("auth", "o", "r", 1);
+
+    assertEquals(7L, all.getFirst().id());
+    assertEquals(listed, all.subList(1, all.size() - 1));
+    assertEquals(5000L, all.getLast().id());
+    assertEquals("APPROVED", all.getLast().state());
+    assertEquals(
+        all.stream().map(ReviewResponse::id).sorted().toList(),
+        all.stream().map(ReviewResponse::id).toList());
   }
 
   @Test
@@ -149,6 +173,134 @@ class ReviewListingTest {
     assertEquals(BOT, all.getFirst().user().login());
     assertEquals("APPROVED", all.get(1).state());
     assertEquals(listed, all.subList(2, all.size()));
+  }
+
+  private static final String DISMISSED_50 = "{\"databaseId\":50,\"commit\":{\"oid\":\"sha5\"}}";
+
+  /** The first answer for {@code login}: one approval, one dismissed review, and a page before. */
+  private void firstPageOfManyDismissedBy(String login, String pageInfo)
+      throws JsonProcessingException {
+    when(graphQLClient.execute(
+            eq("auth"), argThat(request -> login.equals(request.variables().get("author")))))
+        .thenReturn(
+            json(
+                "{\"data\":{\"repository\":{\"pullRequest\":{\"reviews\":{\"nodes\":["
+                    + "{\"databaseId\":60,\"commit\":{\"oid\":\"sha6\"}}"
+                    + "]},\"dismissed\":{\"nodes\":["
+                    + DISMISSED_50
+                    + "],\"pageInfo\":"
+                    + pageInfo
+                    + "}}}}}"));
+  }
+
+  private org.mockito.stubbing.OngoingStubbing<JsonNode> dismissedBefore(String cursor) {
+    return when(
+        graphQLClient.execute(
+            eq("auth"), argThat(request -> cursor.equals(request.variables().get("before")))));
+  }
+
+  private static List<Long> firstIds(List<ReviewResponse> all, int count) {
+    return all.stream().limit(count).map(ReviewResponse::id).toList();
+  }
+
+  @Test
+  void dismissedReviewsBeforeTheFirstPageOfThemAreReadToo() throws Exception {
+    fullListing();
+    approvalsBy(OTHER_BOT, "");
+    firstPageOfManyDismissedBy(BOT, "{\"hasPreviousPage\":true,\"startCursor\":\"c1\"}");
+    dismissedBefore("c1")
+        .thenReturn(
+            json(
+                "{\"data\":{\"repository\":{\"pullRequest\":{\"dismissed\":{\"nodes\":["
+                    + "{\"databaseId\":7,\"commit\":{\"oid\":\"sha1\"}}"
+                    + "],\"pageInfo\":{\"hasPreviousPage\":true,\"startCursor\":\"c2\"}}}}}}"));
+    dismissedBefore("c2")
+        .thenReturn(
+            json(
+                "{\"data\":{\"repository\":{\"pullRequest\":{\"dismissed\":{\"nodes\":["
+                    + "{\"databaseId\":3,\"commit\":{\"oid\":\"sha0\"}}"
+                    + "],\"pageInfo\":{\"hasPreviousPage\":false,\"startCursor\":\"c3\"}}}}}}"));
+
+    try (var log = CapturedLog.of(ReviewListing.class)) {
+      var all = listing.list("auth", "o", "r", 1);
+
+      assertEquals(List.of(3L, 7L, 50L, 60L), firstIds(all, 4));
+      assertEquals("DISMISSED", all.getFirst().state());
+      assertEquals("sha0", all.getFirst().commitId());
+      assertEquals(BOT, all.getFirst().user().login());
+      assertEquals(List.of(), log.at(Level.WARNING));
+    }
+    verify(graphQLClient, times(3))
+        .execute(eq("auth"), argThat(request -> BOT.equals(request.variables().get("author"))));
+    verify(graphQLClient)
+        .execute(
+            eq("auth"),
+            argThat(
+                request ->
+                    "c1".equals(request.variables().get("before"))
+                        && request.query().contains("before: $before")
+                        && request.variables().get("last").equals(100)
+                        && request.variables().get("number").equals(1)));
+  }
+
+  @Test
+  void pageBeforeIsNotAskedForWithoutACursorToAskWith() throws Exception {
+    fullListing();
+    approvalsBy(OTHER_BOT, "");
+    firstPageOfManyDismissedBy(BOT, "{\"hasPreviousPage\":true,\"startCursor\":null}");
+
+    assertEquals(List.of(50L, 60L), firstIds(listing.list("auth", "o", "r", 1), 2));
+    verify(graphQLClient, times(2)).execute(eq("auth"), any());
+  }
+
+  @Test
+  void olderDismissedReviewsThatCannotBeReadKeepTheOnesAlreadyRead() throws Exception {
+    fullListing();
+    approvalsBy(OTHER_BOT, "");
+    firstPageOfManyDismissedBy(BOT, "{\"hasPreviousPage\":true,\"startCursor\":\"c1\"}");
+    dismissedBefore("c1").thenThrow(new WebApplicationException(502));
+
+    try (var log = CapturedLog.of(ReviewListing.class)) {
+      assertEquals(List.of(50L, 60L), firstIds(listing.list("auth", "o", "r", 1), 2));
+
+      var warnings = log.at(Level.WARNING);
+      assertEquals(1, warnings.size(), warnings.toString());
+      assertTrue(warnings.getFirst().contains("o/r #1"), warnings.getFirst());
+      assertTrue(warnings.getFirst().contains("before its newest 100"), warnings.getFirst());
+    }
+  }
+
+  @Test
+  void olderDismissedAnswerWithoutTheListKeepsTheOnesAlreadyRead() throws Exception {
+    fullListing();
+    approvalsBy(OTHER_BOT, "");
+    firstPageOfManyDismissedBy(BOT, "{\"hasPreviousPage\":true,\"startCursor\":\"c1\"}");
+    dismissedBefore("c1")
+        .thenReturn(json("{\"data\":{\"repository\":null},\"errors\":[{\"message\":\"nope\"}]}"));
+
+    try (var log = CapturedLog.of(ReviewListing.class)) {
+      assertEquals(List.of(50L, 60L), firstIds(listing.list("auth", "o", "r", 1), 2));
+
+      assertEquals(1, log.at(Level.WARNING).size(), log.at(Level.WARNING).toString());
+    }
+  }
+
+  @Test
+  void dismissedReviewsAreReadForABoundedNumberOfPages() throws Exception {
+    fullListing();
+    approvalsBy(OTHER_BOT, "");
+    // Every answer says there is a page before it.
+    firstPageOfManyDismissedBy(BOT, "{\"hasPreviousPage\":true,\"startCursor\":\"c1\"}");
+
+    try (var log = CapturedLog.of(ReviewListing.class)) {
+      assertEquals(List.of(50L, 60L), firstIds(listing.list("auth", "o", "r", 1), 2));
+
+      var warnings = log.at(Level.WARNING);
+      assertEquals(1, warnings.size(), warnings.toString());
+      assertTrue(warnings.getFirst().contains("more than 1000 dismissed"), warnings.getFirst());
+    }
+    verify(graphQLClient, times(ReviewListing.MAX_DISMISSED_PAGES))
+        .execute(eq("auth"), argThat(request -> BOT.equals(request.variables().get("author"))));
   }
 
   @Test

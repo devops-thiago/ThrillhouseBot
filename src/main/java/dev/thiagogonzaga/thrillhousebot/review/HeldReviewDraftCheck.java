@@ -29,11 +29,12 @@ import java.util.Optional;
  * a draft now. A {@code converted_to_draft} delivery drops the held review, but a delivery can be
  * missed, so the pull request is read again here.
  *
- * <p>{@link DeferredReviewRelease} asks once for a head, on the first hand-back that gets as far as
- * asking, not each time a full repository queue turns it away again. Nothing is read when drafts
- * are reviewed ({@code webhook.triggers.skip-drafts} off, the default). A read that fails lets the
- * review go ahead: the webhook is what normally drops it, and a review is not lost to a read that
- * could not be made.
+ * <p>{@link DeferredReviewRelease} asks until a read answers for a head, starting with the first
+ * hand-back that gets as far as asking, and not again after that each time a full repository queue
+ * turns the head away. Nothing is read when drafts are reviewed ({@code
+ * webhook.triggers.skip-drafts} off, the default). A read that fails lets the review go ahead: the
+ * webhook is what normally drops it, and a review is not lost to a read that could not be made. The
+ * {@link Answer} says the read was not made, so a head that comes back is read again.
  */
 @ApplicationScoped
 public class HeldReviewDraftCheck {
@@ -55,17 +56,76 @@ public class HeldReviewDraftCheck {
   }
 
   /**
-   * @return the draft skip when drafts are not reviewed and the pull request is a draft now; empty
-   *     when it is not, when drafts are reviewed, and when it could not be read
+   * What the check found. No skip has two meanings the caller must tell apart: the question was
+   * answered and the review may run, or the pull request could not be read and the question is
+   * still open.
    */
-  public Optional<ReviewTriggerFilter.Skip> skipFor(ReviewOrchestrator.ReviewRequest req) {
+  public static final class Answer {
+
+    private static final Answer NOT_SKIPPED = new Answer(true, null);
+    private static final Answer UNREAD = new Answer(false, null);
+
+    private final boolean answered;
+    private final ReviewTriggerFilter.Skip draft;
+
+    private Answer(boolean answered, ReviewTriggerFilter.Skip draft) {
+      this.answered = answered;
+      this.draft = draft;
+    }
+
+    /** The pull request is not a draft, or drafts are reviewed. */
+    static Answer notSkipped() {
+      return NOT_SKIPPED;
+    }
+
+    /** The pull request is a draft now and drafts are not reviewed. */
+    static Answer skipped(ReviewTriggerFilter.Skip draft) {
+      return new Answer(true, draft);
+    }
+
+    /** The pull request could not be read. */
+    static Answer unread() {
+      return UNREAD;
+    }
+
+    /**
+     * @return the draft skip when drafts are not reviewed and the pull request is a draft now
+     */
+    public Optional<ReviewTriggerFilter.Skip> skip() {
+      return Optional.ofNullable(draft);
+    }
+
+    /**
+     * @return false when the pull request could not be read, so whether it is a draft is not known
+     */
+    public boolean wasAnswered() {
+      return answered;
+    }
+  }
+
+  /**
+   * @return the draft skip when drafts are not reviewed and the pull request is a draft now; no
+   *     skip when it is not and when drafts are reviewed; no skip and not answered when it could
+   *     not be read, which includes a response without a pull request in it
+   */
+  public Answer skipFor(ReviewOrchestrator.ReviewRequest req) {
     if (!triggerFilter.skipsDrafts()) {
-      return Optional.empty();
+      return Answer.notSkipped();
     }
     try {
       var auth = authClient.getAuthHeader(req.installationId(), req.repo());
       var pr = prClient.getPullRequest(auth, ACCEPT, req.owner(), req.repo(), req.prNumber());
-      return triggerFilter.draftSkipReason(pr != null && pr.draft());
+      if (pr == null) {
+        Log.warnf(
+            "GitHub returned nothing for %s/%s #%d, so whether it is a draft is not known; handing"
+                + " its held review back",
+            req.owner(), req.repo(), req.prNumber());
+        return Answer.unread();
+      }
+      return triggerFilter
+          .draftSkipReason(pr.draft())
+          .map(Answer::skipped)
+          .orElseGet(Answer::notSkipped);
     } catch (RuntimeException e) {
       Log.warnf(
           e,
@@ -73,7 +133,7 @@ public class HeldReviewDraftCheck {
           req.owner(),
           req.repo(),
           req.prNumber());
-      return Optional.empty();
+      return Answer.unread();
     }
   }
 }
