@@ -106,10 +106,17 @@ function containers(line) {
   return { text, taken };
 }
 
-/** {@code line} without the block quote markers it starts with. */
-function withoutQuotes(line) {
+/**
+ * {@code line} without the first {@code depth} block quote markers it starts with, or undefined
+ * when it starts with fewer.
+ */
+function withoutQuotes(line, depth) {
   let text = line;
-  for (let match = QUOTE.exec(text); match; match = QUOTE.exec(text)) text = text.slice(match[0].length);
+  for (let level = 0; level < depth; level += 1) {
+    const match = QUOTE.exec(text);
+    if (!match) return undefined;
+    text = text.slice(match[0].length);
+  }
   return text;
 }
 
@@ -152,7 +159,15 @@ function fenceAt(line) {
   if (run === undefined) return null;
   const prefix = line.slice(0, taken);
   if (prefix === '') return { run, leftBy: () => false, within: (next) => next };
-  if (/^[ >]*$/.test(prefix)) return { run, leftBy: (next) => !QUOTE.test(next), within: withoutQuotes };
+  if (/^[ >]*$/.test(prefix)) {
+    // A line with fewer markers than the fence sits behind is outside the quote that holds it.
+    const depth = prefix.split('>').length - 1;
+    return {
+      run,
+      leftBy: (next) => withoutQuotes(next, depth) === undefined,
+      within: (next) => withoutQuotes(next, depth),
+    };
+  }
   if (/[>\t]/.test(prefix)) return null;
   const width = prefix.length;
   return {
