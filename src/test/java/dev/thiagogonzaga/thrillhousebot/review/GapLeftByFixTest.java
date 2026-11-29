@@ -434,7 +434,7 @@ class GapLeftByFixTest {
             "o",
             "r",
             HEAD,
-            new RoundFileChanges.Rounds(List.of(NEWEST_HEAD, RAISING_HEAD), 2, false)));
+            new RoundFileChanges.Rounds(List.of(NEWEST_HEAD, RAISING_HEAD), 2)));
   }
 
   private static ReviewResponse.PreviousFindingStatus status(String status, String key) {
