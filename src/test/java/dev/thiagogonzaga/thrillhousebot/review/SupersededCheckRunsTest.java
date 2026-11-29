@@ -61,6 +61,16 @@ class SupersededCheckRunsTest {
   }
 
   @Test
+  void aReplacedRunListedTwiceIsStillJudged() {
+    var judged =
+        SupersededCheckRuns.judge(
+            List.of(check(OLD_SUITE, "test", "cancelled")),
+            List.of(replaced(), replaced(), newer(true, true)));
+
+    assertEquals(List.of(), judged);
+  }
+
+  @Test
   void aCancelledCheckWithNoNamesakeIsLeftOutOnceTheNewestRunSucceededOrFailed() {
     var matrix = check(NEW_SUITE, "native-build (amd64)", "success");
 

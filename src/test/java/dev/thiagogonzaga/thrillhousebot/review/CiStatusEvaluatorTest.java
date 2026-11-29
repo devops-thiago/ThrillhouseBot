@@ -127,6 +127,16 @@ class CiStatusEvaluatorTest {
     }
 
     @Test
+    void theBotsOwnCancelledCheckDoesNotCauseTheWorkflowRunsToBeListed() {
+      givenCheckRuns(
+          check(1, CheckRunManager.CHECK_NAME, "cancelled", 10), check(2, "test", "success", 20));
+
+      replacing.evaluateCiChecks("auth", "owner", "repo", "sha", null);
+
+      verifyNoInteractions(tokenReads);
+    }
+
+    @Test
     void aCancelledCheckStillFailsWhenTheWorkflowRunsCannotBeListed() {
       givenCheckRuns(check(1, "test", "cancelled", 10), check(2, "test", "success", 20));
       when(tokenReads.commitWorkflowRuns(any(), any(), any(), any()))

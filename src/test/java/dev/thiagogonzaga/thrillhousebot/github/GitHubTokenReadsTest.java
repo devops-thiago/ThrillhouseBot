@@ -224,7 +224,10 @@ class GitHubTokenReadsTest {
             + "\"check_suite_url\":\"https://api.github.com/repos/o/r/check-suites/102\"},"
             + "{\"id\":44,\"workflow_id\":8,\"event\":\"push\",\"run_number\":1,"
             + "\"status\":\"in_progress\","
-            + "\"check_suite_url\":\"https://api.github.com/repos/o/r/check-suites/103\"}");
+            + "\"check_suite_url\":\"https://api.github.com/repos/o/r/check-suites/103\"},"
+            + "{\"id\":45,\"workflow_id\":9,\"event\":\"push\",\"run_number\":2,"
+            + "\"status\":\"completed\",\"conclusion\":\"failure\","
+            + "\"check_suite_url\":\"https://api.github.com/repos/o/r/check-suites/104\"}");
 
     var runs = reads.commitWorkflowRuns(DEAD, "o", "r", "abc");
 
@@ -232,7 +235,8 @@ class GitHubTokenReadsTest {
         List.of(
             new GitHubTokenReads.CommitRun(7L, "PULL_REQUEST", 3, 101L, true, false),
             new GitHubTokenReads.CommitRun(7L, "PULL_REQUEST", 4, 102L, true, true),
-            new GitHubTokenReads.CommitRun(8L, "PUSH", 1, 103L, false, false)),
+            new GitHubTokenReads.CommitRun(8L, "PUSH", 1, 103L, false, false),
+            new GitHubTokenReads.CommitRun(9L, "PUSH", 2, 104L, true, true)),
         runs);
     var runsQuery = sent().get(1);
     assertEquals(
