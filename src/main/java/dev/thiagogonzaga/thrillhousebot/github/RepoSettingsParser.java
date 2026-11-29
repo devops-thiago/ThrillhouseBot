@@ -32,6 +32,11 @@ import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
 import org.yaml.snakeyaml.constructor.DuplicateKeyException;
 import org.yaml.snakeyaml.constructor.SafeConstructor;
+import org.yaml.snakeyaml.error.YAMLException;
+import org.yaml.snakeyaml.nodes.MappingNode;
+import org.yaml.snakeyaml.nodes.Node;
+import org.yaml.snakeyaml.nodes.ScalarNode;
+import org.yaml.snakeyaml.nodes.SequenceNode;
 
 /**
  * Parses the YAML in a repository's {@code .github/thrillhousebot.yml} into {@link RepoSettings}.
@@ -250,8 +255,58 @@ final class RepoSettingsParser {
    * unreadable.
    */
   private static Object firstDocument(String yaml, LoaderOptions options) {
-    var documents = new Yaml(new SafeConstructor(options)).loadAll(yaml).iterator();
+    var documents = new Yaml(new ScalarKeyConstructor(options)).loadAll(yaml).iterator();
     return documents.hasNext() ? documents.next() : null;
+  }
+
+  /**
+   * A {@link SafeConstructor} that refuses a document holding a key that is not a scalar. The
+   * loader hashes a key as it builds the map, and a key that is a collection holding an alias to
+   * its own container ({@code ? {k: &a {self: *a}}}) hashes without end: a {@code
+   * StackOverflowError} inside the load, before {@link #expandedSize} can see the cycle. No setting
+   * is keyed by a collection, so such a document is refused like any other that cannot be read.
+   *
+   * <p>The keys are read from the parsed nodes before anything is built from them, so it does not
+   * matter which part of the loader would have hashed one: a mapping, a set, an ordered map, or a
+   * merge key folding another mapping in.
+   */
+  private static final class ScalarKeyConstructor extends SafeConstructor {
+
+    /** The nodes whose keys were read, each once however many aliases name it. */
+    private final Set<Node> read = Collections.newSetFromMap(new IdentityHashMap<>());
+
+    ScalarKeyConstructor(LoaderOptions options) {
+      super(options);
+    }
+
+    @Override
+    protected Object constructObject(Node node) {
+      requireScalarKeys(node);
+      return super.constructObject(node);
+    }
+
+    /** Reads {@code root} and every node under it, without recursion: the nesting may be deep. */
+    private void requireScalarKeys(Node root) {
+      var pending = new ArrayDeque<Node>();
+      pending.push(root);
+      while (!pending.isEmpty()) {
+        var node = pending.pop();
+        if (!read.add(node)) {
+          continue;
+        }
+        if (node instanceof SequenceNode sequence) {
+          sequence.getValue().forEach(pending::push);
+        } else if (node instanceof MappingNode mapping) {
+          for (var tuple : mapping.getValue()) {
+            if (!(tuple.getKeyNode() instanceof ScalarNode)) {
+              throw new YAMLException(
+                  "a key that is not a scalar" + tuple.getKeyNode().getStartMark());
+            }
+            pending.push(tuple.getValueNode());
+          }
+        }
+      }
+    }
   }
 
   /**
