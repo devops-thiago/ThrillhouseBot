@@ -20,7 +20,7 @@ import dev.thiagogonzaga.thrillhousebot.github.GitHubTokenReads.CommitRun;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
+import java.util.Set;
 import java.util.function.BinaryOperator;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -41,6 +41,8 @@ final class SupersededCheckRuns {
     }
   }
 
+  private record SuiteCheck(long checkSuiteId, String name) {}
+
   private SupersededCheckRuns() {}
 
   /** Whether {@code run} was cancelled and names the check suite it belongs to. */
@@ -50,7 +52,15 @@ final class SupersededCheckRuns {
 
   static List<CheckRun> judge(List<CheckRun> checkRuns, List<CommitRun> commitRuns) {
     var replacements = replacementsBySuite(commitRuns);
-    return checkRuns.stream().flatMap(run -> judged(run, checkRuns, replacements)).toList();
+    var reported = reportedChecks(checkRuns);
+    return checkRuns.stream().flatMap(run -> judged(run, reported, replacements)).toList();
+  }
+
+  private static Set<SuiteCheck> reportedChecks(List<CheckRun> checkRuns) {
+    return checkRuns.stream()
+        .filter(run -> run.checkSuite() != null)
+        .map(run -> new SuiteCheck(run.checkSuite().id(), run.name()))
+        .collect(Collectors.toSet());
   }
 
   /** The newest run of its workflow and event for the check suite of each older one. */
@@ -72,25 +82,16 @@ final class SupersededCheckRuns {
   }
 
   private static Stream<CheckRun> judged(
-      CheckRun run, List<CheckRun> checkRuns, Map<Long, CommitRun> replacements) {
+      CheckRun run, Set<SuiteCheck> reported, Map<Long, CommitRun> replacements) {
     var replacement = isCancelled(run) ? replacements.get(run.checkSuite().id()) : null;
     if (replacement == null) {
       return Stream.of(run);
     }
     if (replacement.succeededOrFailed()
-        || reports(checkRuns, replacement.checkSuiteId(), run.name())) {
+        || reported.contains(new SuiteCheck(replacement.checkSuiteId(), run.name()))) {
       return Stream.empty();
     }
     return Stream.of(replacement.completed() ? run : pending(run));
-  }
-
-  private static boolean reports(List<CheckRun> checkRuns, long checkSuiteId, String name) {
-    return checkRuns.stream()
-        .anyMatch(
-            run ->
-                run.checkSuite() != null
-                    && run.checkSuite().id() == checkSuiteId
-                    && Objects.equals(run.name(), name));
   }
 
   private static CheckRun pending(CheckRun run) {
