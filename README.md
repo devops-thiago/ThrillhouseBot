@@ -837,6 +837,33 @@ naming the highest severity still open; it is derived from the findings, not a
 model's confidence score. `REVIEW_SUMMARY_RIBBON_ENABLED=false` leaves the
 ribbon out.
 
+The ribbon also shows a **Review confidence** score from 1 to 5, with the one
+reason that caps it; `REVIEW_CONFIDENCE_ENABLED=false` leaves it out. It is
+computed from the review's own results, costs no model call and changes neither
+the verdict nor the check run. The score is the lowest that any of these allows:
+
+| What the review holds | Score |
+|---|---|
+| a critical finding open | 1 |
+| a high finding open | 2 |
+| a medium finding open | 3 |
+| part of the diff not reviewed, earlier rounds unreadable, or an earlier finding unresolved but not listed | 3 |
+| a failing CI check, when CI alone holds approval | 3 |
+| a low finding open | 4 |
+| findings that were not all verified | 4 |
+| CI pending or unreadable, when CI alone holds approval | 4 |
+| none of the above | 5 |
+
+Findings open since an earlier review count. CI counts only when it alone holds
+approval, because that is the one summary rewritten when CI completes. The
+rewrite changes only what CI says: a score lowered by anything else stays that
+low. A coding agent reads the same score from a hidden marker, with or without
+the ribbon:
+`<!-- thrillhousebot:review-confidence v=1 score=3 max=5 reason=partial-coverage -->`.
+It is the first such marker in the comment, and the commit it covers is the `head`
+of the findings line described below. This score is not the `confidence` of a
+finding.
+
 With `REVIEW_AGENT_NEXT_STEPS_ENABLED` on, the summary also carries a short
 **Agent next steps** block at the top (under the heading, or under the ribbon when there is one,
 above the overview): head SHA and whether it changed since the last edit, how many findings are still open, names of required checks

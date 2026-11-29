@@ -109,7 +109,8 @@ class CiHoldRevisitTest {
         "owner",
         "repo",
         42,
-        new CiHoldRegistry.HeldVerdict(HEAD, "main", 7L, DETAILS_URL, manualTrigger));
+        new CiHoldRegistry.HeldVerdict(
+            HEAD, "main", 7L, DETAILS_URL, manualTrigger, ReviewConfidenceTest.UNCAPPED));
   }
 
   private void labelsOnThePullRequest(List<String> labels, ReviewSkipReason gateSays) {
@@ -369,7 +370,12 @@ class CiHoldRevisitTest {
 
   @Test
   void theSummaryIsRefreshedWithTheOutcomeOfTheRecheck() {
-    hold();
+    var capped = new ReviewConfidence(ReviewConfidence.Reason.UNVERIFIED);
+    registry.hold(
+        "owner",
+        "repo",
+        42,
+        new CiHoldRegistry.HeldVerdict(HEAD, "main", 7L, DETAILS_URL, false, capped));
     when(ciStatusEvaluator.evaluate(AUTH, "owner", "repo", HEAD, "main"))
         .thenReturn(red(), green());
 
@@ -378,7 +384,7 @@ class CiHoldRevisitTest {
 
     var states = ArgumentCaptor.forClass(ReviewResult.class);
     verify(reviewPublisher, times(2))
-        .refreshCiState(eq(AUTH), eq("owner"), eq("repo"), eq(42), states.capture());
+        .refreshCiState(eq(AUTH), eq("owner"), eq("repo"), eq(42), states.capture(), eq(capped));
     assertEquals(
         List.of(ReviewState.COMMENT, ReviewState.APPROVE),
         states.getAllValues().stream().map(ReviewResult::reviewState).toList());
@@ -390,7 +396,7 @@ class CiHoldRevisitTest {
     when(ciStatusEvaluator.evaluate(AUTH, "owner", "repo", HEAD, "main")).thenReturn(green());
     doThrow(new RuntimeException("boom"))
         .when(reviewPublisher)
-        .refreshCiState(anyString(), anyString(), anyString(), anyInt(), any());
+        .refreshCiState(anyString(), anyString(), anyString(), anyInt(), any(), any());
 
     revisit.revisit(RECHECK);
 
@@ -407,6 +413,6 @@ class CiHoldRevisitTest {
     revisit.revisit(RECHECK);
 
     assertFalse(registry.heldAt("owner", "repo", 42, HEAD).isEmpty());
-    verify(reviewPublisher).refreshCiState(eq(AUTH), eq("owner"), eq("repo"), eq(42), any());
+    verify(reviewPublisher).refreshCiState(eq(AUTH), eq("owner"), eq("repo"), eq(42), any(), any());
   }
 }

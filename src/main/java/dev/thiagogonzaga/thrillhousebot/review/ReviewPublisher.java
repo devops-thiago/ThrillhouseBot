@@ -539,11 +539,17 @@ public class ReviewPublisher {
    * Rewrites the CI hold the summary comment still shows after a CI completion released or kept it
    * (#1462). A summary with nothing marked, or none at all, is left as it is.
    */
-  void refreshCiState(String auth, String owner, String repo, int prNumber, ReviewResult ci) {
+  void refreshCiState(
+      String auth,
+      String owner,
+      String repo,
+      int prNumber,
+      ReviewResult ci,
+      ReviewConfidence apartFromCi) {
     latestBotSummaryComment(auth, owner, repo, prNumber)
         .ifPresent(
             comment -> {
-              var body = CiSummarySections.refresh(comment.body(), ci);
+              var body = CiSummarySections.refresh(comment.body(), ci, apartFromCi);
               if (!body.equals(comment.body())) {
                 commentClient.updateComment(
                     auth,

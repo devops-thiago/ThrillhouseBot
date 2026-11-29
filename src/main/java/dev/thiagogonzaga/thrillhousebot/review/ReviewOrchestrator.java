@@ -695,7 +695,9 @@ public class ReviewOrchestrator {
             req.baseRef(),
             checkRunId,
             sessionUrl(session),
-            req.isManualTrigger()));
+            req.isManualTrigger(),
+            ReviewConfidence.apartFromCi(
+                result, PrSummaryGenerator.currentState(result).result())));
     Log.infof(
         "Holding the approval of %s/%s #%d on CI for %s — re-evaluated when its checks complete",
         req.owner(), req.repo(), req.prNumber(), req.commitSha());

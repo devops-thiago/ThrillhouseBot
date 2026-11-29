@@ -11,6 +11,10 @@ cannot resolve its review threads.
 
 ### Added
 
+- **A review confidence score** (#1456): the summary shows a score from 1 to 5 with the reason that
+  caps it, and carries it in a hidden `thrillhousebot:review-confidence` marker for coding agents.
+  No model call, and neither the verdict nor the check run changes.
+  `REVIEW_CONFIDENCE_ENABLED=false` leaves it out.
 - **A ribbon under the PR summary title** (#1446, #1450): the verdict, the open findings by
   severity with the double-check, description-gap and security-scan counts, `Tests touched`, `First review` or
   `Follow-up`, `Large PR`, and the first sentence of what the PR does, with no extra model call.
