@@ -26,6 +26,7 @@ import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSession;
 import dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSessionPersistence;
 import dev.thiagogonzaga.thrillhousebot.github.*;
+import dev.thiagogonzaga.thrillhousebot.github.GitHubGraphQLClient;
 import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import io.quarkiverse.githubapp.GitHubClientProvider;
@@ -111,7 +112,7 @@ class ReviewContextLoaderTest {
             reviewClient,
             new ReviewListing(
                 reviewClient,
-                mock(dev.thiagogonzaga.thrillhousebot.github.GitHubGraphQLClient.class),
+                mock(GitHubGraphQLClient.class),
                 BotIdentity.from(List.of(BOT_LOGIN))),
             commentClient,
             instructionsResolver,
@@ -920,9 +921,7 @@ class ReviewContextLoaderTest {
           prClient,
           reviewClient,
           new ReviewListing(
-              reviewClient,
-              mock(dev.thiagogonzaga.thrillhousebot.github.GitHubGraphQLClient.class),
-              BotIdentity.from(List.of(BOT_LOGIN))),
+              reviewClient, mock(GitHubGraphQLClient.class), BotIdentity.from(List.of(BOT_LOGIN))),
           commentClient,
           instructionsResolver,
           repoSettingsResolver,
@@ -1899,9 +1898,7 @@ class ReviewContextLoaderTest {
           prClient,
           reviewClient,
           new ReviewListing(
-              reviewClient,
-              mock(dev.thiagogonzaga.thrillhousebot.github.GitHubGraphQLClient.class),
-              BotIdentity.from(List.of(BOT_LOGIN))),
+              reviewClient, mock(GitHubGraphQLClient.class), BotIdentity.from(List.of(BOT_LOGIN))),
           commentClient,
           instructionsResolver,
           repoSettingsResolver,
