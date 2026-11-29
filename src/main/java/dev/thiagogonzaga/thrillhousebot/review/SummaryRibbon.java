@@ -15,6 +15,7 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
+import dev.thiagogonzaga.thrillhousebot.review.ai.SentenceBreaks;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -49,8 +50,10 @@ record SummaryRibbon(
 
   private static final int MAX_EXCERPT = 160;
 
-  private static final Pattern SENTENCE_END =
-      Pattern.compile("[.!?](?<!\\b(?:e\\.g|i\\.e|vs|cf)\\.)(?= )");
+  /** "etc." read just before a sentence end, which {@link SentenceBreaks} never ends one at. */
+  private static final Pattern ETC = Pattern.compile("\\b(?i:etc)\\.\\z");
+
+  private static final int ETC_CHARS = 4;
 
   /** What one summary's ribbon is built from. */
   record Facts(
@@ -253,16 +256,17 @@ record SummaryRibbon(
   /**
    * The first sentence of {@code purpose}, cut to {@value #MAX_EXCERPT} characters; empty when that
    * is the whole of it and fits, which "What this PR does" prints right below. A first sentence
-   * longer than the limit is shown cut even when it is the whole of the purpose. The period of
-   * "e.g.", "i.e.", "vs." or "cf." does not end the sentence.
+   * longer than the limit is shown cut even when it is the whole of the purpose. The sentence ends
+   * where {@link SentenceBreaks} ends one and a space follows, so the period of an abbreviation or
+   * of a title does not end it; the period of "etc." does, since "etc." more often closes a
+   * sentence than not and the excerpt is capped either way.
    */
   private static Optional<String> excerpt(String purpose) {
     if (purpose == null || purpose.isBlank()) {
       return Optional.empty();
     }
     var text = purpose.strip().replaceAll("\\s+", " ");
-    var end = SENTENCE_END.matcher(text);
-    var first = end.find() ? text.substring(0, end.end()) : text;
+    var first = text.substring(0, firstSentenceEnd(text));
     if (first.length() > MAX_EXCERPT) {
       var cut = first.lastIndexOf(' ', MAX_EXCERPT);
       first = first.substring(0, cut > 0 ? cut : MAX_EXCERPT) + "…";
@@ -270,5 +274,20 @@ record SummaryRibbon(
       return Optional.empty();
     }
     return Optional.of(MarkdownSafe.inline(first));
+  }
+
+  /** Where the first sentence of {@code text} ends, or its length when no sentence ends in it. */
+  private static int firstSentenceEnd(String text) {
+    for (var end = 1; end < text.length(); end++) {
+      if (text.charAt(end) == ' ' && endsSentence(text, end)) {
+        return end;
+      }
+    }
+    return text.length();
+  }
+
+  private static boolean endsSentence(String text, int end) {
+    return SentenceBreaks.endsSentenceAt(text, end)
+        || ETC.matcher(text.substring(Math.max(0, end - ETC_CHARS - 1), end)).find();
   }
 }

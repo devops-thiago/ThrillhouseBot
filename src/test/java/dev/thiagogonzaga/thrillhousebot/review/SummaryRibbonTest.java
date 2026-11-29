@@ -26,6 +26,7 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class SummaryRibbonTest {
 
@@ -184,6 +185,42 @@ class SummaryRibbonTest {
     var summary = withPurpose(first + " Also drops a log.");
 
     assertTrue(summary.contains("> " + first + "\n"), summary);
+  }
+
+  // The excerpt reads sentence ends as the rest of the review does (SentenceBreaks).
+  @ParameterizedTest
+  @ValueSource(
+      strings = {"Dr.", "Mr.", "Mrs.", "Ms.", "Prof.", "St.", "Jr.", "Sr.", "E.g.", "I.E."})
+  void doesNotEndTheFirstSentenceAtATitleOrACapitalisedAbbreviation(String abbreviation) {
+    var first = "Fixes the " + abbreviation + " Smith fixture and the retry.";
+
+    var summary = withPurpose(first + " Also drops a log.");
+
+    assertTrue(summary.contains("> " + first + "\n"), summary);
+  }
+
+  // The other direction: what ended the excerpt before still ends it.
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "Adds retries, logging, etc.",
+        "Adds retries, logging, Etc.",
+        "Waits 500 ms.",
+        "Narrows the range to a CIDR.",
+        "Is the cache warm?",
+        "Compares a != b and reads ?page=2 once."
+      })
+  void stillEndsTheFirstSentenceWhereItEnds(String first) {
+    var summary = withPurpose(first + " It also drops a flag.");
+
+    assertTrue(summary.contains("> " + first + "\n"), summary);
+  }
+
+  @Test
+  void aWordThatOnlyEndsLikeEtcIsNotTakenForIt() {
+    var summary = withPurpose("Moves the files to /etc. It also drops a flag.");
+
+    assertTrue(summary.contains("> Moves the files to /etc.\n"), summary);
   }
 
   @Test
