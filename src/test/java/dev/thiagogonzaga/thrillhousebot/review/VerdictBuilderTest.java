@@ -1665,7 +1665,7 @@ class VerdictBuilderTest {
       List.of(new ReviewResult.CiCheck("test", "check-run", "failing", "failure"));
 
   private static List<ReviewResult.PreviousFindingStatus> unresolved(int count) {
-    return java.util.stream.IntStream.rangeClosed(1, count)
+    return IntStream.rangeClosed(1, count)
         .mapToObj(id -> new ReviewResult.PreviousFindingStatus(id, "unresolved", ""))
         .toList();
   }

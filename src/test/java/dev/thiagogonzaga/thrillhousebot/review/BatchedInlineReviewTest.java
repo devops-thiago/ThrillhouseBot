@@ -853,7 +853,7 @@ class BatchedInlineReviewTest {
     post(resultWithCi(ReviewState.REQUEST_CHANGES, List.of(), true, finding(1, "Bug")));
 
     var body = submittedBody();
-    int at = body.indexOf("\n" + ReviewResult.CI_UNREADABLE_BESIDE_FINDINGS + "\n");
+    int at = body.indexOf("\nThe CI status could not be read.\n");
     assertTrue(at > 0 && at < body.indexOf(VerdictDigest.END), body);
     assertFalse(body.contains("approval is held"), body);
     assertFalse(VerdictDigest.without(body).contains("CI status"), body);
@@ -868,7 +868,7 @@ class BatchedInlineReviewTest {
 
     var body = submittedBody();
     assertNamesTheChecks(body);
-    int at = body.indexOf("\n\n" + ReviewResult.CI_REST_UNREADABLE_BESIDE_FINDINGS + "\n");
+    int at = body.indexOf("\n\nThe CI status of the other checks could not be read.\n");
     assertTrue(at > body.indexOf("- Check **lint**") && at < body.indexOf(VerdictDigest.END), body);
   }
 

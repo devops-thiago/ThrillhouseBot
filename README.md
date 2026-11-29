@@ -717,12 +717,15 @@ A GitHub Actions check that was cancelled or failed is judged by the newest run
 of the same workflow and event on the same commit, when one replaced the run it
 belongs to. This happens with `concurrency` and `cancel-in-progress`, and when a
 workflow starts again on the same commit. The older check is left out once the
-newer run reports a check of that name, or the matrix jobs of that name, and
-that newer result is the one that counts. Until then it counts as pending while
-the newer run goes on. If the newer run ends without that check, the older
-result stands, since the check never ran again. A check that nothing replaced
-counts as before. Only the newest 100 workflow runs of a commit are read, so a
-check replaced further back than that counts as before too.
+newer run reports a check of that name, and that newer result is the one that
+counts. Until then it counts as pending while the newer run goes on. If the
+newer run ends without a check of that name, a failed check still counts as
+failing, since it ran and nothing ran it again. A cancelled check is left out
+once the newer run has ended in success or failure, because a job cancelled
+before its matrix expanded reports under another name in the newer run; if that
+check is required, it then counts as pending until it reports. A check that
+nothing replaced counts as before. Only the newest 100 workflow runs of a commit
+are read, so a check replaced further back than that counts as before too.
 
 The hold is not final. The bot subscribes to `check_suite` and `status` events,
 and when CI reports on the held head it re-reads the CI gate and nothing else.

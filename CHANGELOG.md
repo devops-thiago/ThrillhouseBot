@@ -127,12 +127,13 @@ cannot resolve its review threads.
   twice on one commit, the review reported the first run's cancelled or failed checks as failures
   and held approval, although the second run passed them. This happened with `cancel-in-progress`
   and when a workflow started again on the same commit. A check that was cancelled or failed is
-  now left out when the newest run of the same workflow and event reports that check, by name or
-  as the matrix jobs of that name, and counts as pending while that run goes on without it. If
-  that run ends without the check, the older result stands. A check that nothing replaced counts
-  as before. The bot lists the commit's workflow runs, with the `Actions: Read` permission it
-  already has, only when a check completed without passing. Only the newest 100 of them are
-  read, and a check replaced further back counts as before.
+  now left out when the newest run of the same workflow and event reports a check of that name,
+  and counts as pending while that run goes on without one. A cancelled check is also left out
+  once that run has ended in success or failure; a failed check that the run ended without
+  still counts. A check that nothing replaced counts as before. The bot lists the commit's
+  workflow runs, with the `Actions: Read` permission it already has, only when a check completed
+  without passing. Only the newest 100 of them are read, and a check replaced further back
+  counts as before.
 - **A failing CI test is tied to the finding that explains it, whatever order the findings are
   in** (#1194): the summary's sentence on a failing check named the first finding in the list
   that mentioned the failing test, so a new finding that only mentioned it ("the CI-failing

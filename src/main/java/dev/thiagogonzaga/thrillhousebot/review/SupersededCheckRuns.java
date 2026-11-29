@@ -32,19 +32,19 @@ import java.util.stream.Stream;
  * workflow is started again after a failure (#1578).
  *
  * <p>One rule decides which run's result for a check is current: a check that completed without
- * passing in a replaced run is judged by the newest run. It is left out when that run reports the
- * check, whose own result then stands; it counts as pending while that run goes on without having
- * reported it; and it stands as GitHub reports it once that run has ended without it, however the
- * run ended, since a run that never ran the check says nothing about it. The newest run reports a
- * check under its name, or as the matrix jobs of that name ({@code native-build (ubuntu-latest,
- * amd64)} for {@code native-build}): a job stopped before its matrix expanded has no other
- * namesake. Every other check run stands as GitHub reports it: one that passed or is still running,
- * and one that no newer run replaced.
+ * passing in a replaced run is judged by the newest run. It is left out when that run reports a
+ * check of the same name, whose own result then stands, and counts as pending while that run goes
+ * on without having reported it. Once that run has ended without it, the older result stands, with
+ * one exception: a cancelled check is left out when the run ended in success or failure. A
+ * cancelled check did not run to a result of its own, and a job stopped before its matrix expanded
+ * or its called workflow started has no namesake in the run that replaced it ({@code native-build}
+ * against {@code native-build (ubuntu-latest, amd64)}), under whatever name the workflow gives the
+ * expanded jobs. A required check dropped this way is still awaited, since the gate adds a required
+ * check that never reported as pending. A check that failed did run, so only a newer result under
+ * its name replaces it. Every other check run stands as GitHub reports it: one that passed or is
+ * still running, and one that no newer run replaced.
  */
 final class SupersededCheckRuns {
-
-  /** What follows a job's name in the name of each of its matrix jobs. */
-  private static final String MATRIX_OPENING = " (";
 
   private record Trigger(long workflowId, String event) {
     static Trigger of(CommitRun run) {
@@ -102,16 +102,15 @@ final class SupersededCheckRuns {
     if (replacement == null) {
       return Stream.of(run);
     }
-    if (reports(reported.getOrDefault(replacement.checkSuiteId(), Set.of()), run.name())) {
+    if (reported.getOrDefault(replacement.checkSuiteId(), Set.of()).contains(run.name())
+        || (isCancelled(run) && replacement.succeededOrFailed())) {
       return Stream.empty();
     }
     return Stream.of(replacement.completed() ? run : pending(run));
   }
 
-  /** Whether {@code names} hold {@code name} or a matrix job of it. */
-  private static boolean reports(Set<String> names, String name) {
-    return names.contains(name)
-        || names.stream().anyMatch(reported -> reported.startsWith(name + MATRIX_OPENING));
+  private static boolean isCancelled(CheckRun run) {
+    return "cancelled".equalsIgnoreCase(run.conclusion());
   }
 
   private static CheckRun pending(CheckRun run) {

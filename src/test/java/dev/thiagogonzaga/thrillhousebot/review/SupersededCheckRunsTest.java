@@ -65,18 +65,16 @@ class SupersededCheckRunsTest {
 
   @Test
   void aReplacedRunListedTwiceIsStillJudged() {
-    var passed = check(NEW_SUITE, "test", "success");
-
     var judged =
         SupersededCheckRuns.judge(
-            List.of(check(OLD_SUITE, "test", "cancelled"), passed),
+            List.of(check(OLD_SUITE, "test", "cancelled")),
             List.of(replaced(), replaced(), newer(true, true)));
 
-    assertEquals(List.of(passed), judged);
+    assertEquals(List.of(), judged);
   }
 
   @Test
-  void aCancelledJobIsLeftOutForTheMatrixJobsTheNewestRunReports() {
+  void aCancelledCheckWithNoNamesakeIsLeftOutOnceTheNewestRunSucceededOrFailed() {
     var matrix = check(NEW_SUITE, "native-build (amd64)", "success");
 
     var judged =
@@ -149,10 +147,11 @@ class SupersededCheckRunsTest {
 
   /**
    * The rule, once: a check that did not pass in a replaced run is judged by the newest run of its
-   * workflow and event. That run's own result stands when it reports the check, under its name or
-   * as the matrix jobs of that name; until it does, the check is pending while the run goes on and
-   * stands as it was once the run has ended without it. How the older check failed and how the
-   * newest run ended change nothing.
+   * workflow and event. That run's own result stands when it reports a check of the same name;
+   * until it does, the check is pending while the run goes on. Once the run has ended without it, a
+   * check that failed stands, since it ran and nothing ran it again, and a cancelled one is left
+   * out when the run ended in success or failure, since a job stopped before its matrix expanded
+   * has no namesake (#1575). A newest run that was itself cancelled or skipped settles nothing.
    */
   @ParameterizedTest(name = "{0} before, newest run {1}, which reports {2}: {3}")
   @CsvSource({
@@ -160,20 +159,19 @@ class SupersededCheckRunsTest {
     "cancelled, success,   test,           LEFT_OUT",
     "cancelled, failure,   test,           LEFT_OUT",
     "cancelled, cancelled, test,           LEFT_OUT",
-    "cancelled, running,   'test (17, x)', LEFT_OUT",
-    "cancelled, success,   'test (17, x)', LEFT_OUT",
     "cancelled, running,   ,               PENDING",
-    "cancelled, success,   ,               STANDS",
-    "cancelled, failure,   ,               STANDS",
+    "cancelled, running,   'test (17, x)', PENDING",
+    "cancelled, success,   ,               LEFT_OUT",
+    "cancelled, success,   'test (17, x)', LEFT_OUT",
+    "cancelled, failure,   ,               LEFT_OUT",
     "cancelled, cancelled, ,               STANDS",
     "failure,   running,   test,           LEFT_OUT",
     "failure,   success,   test,           LEFT_OUT",
     "failure,   failure,   test,           LEFT_OUT",
     "failure,   cancelled, test,           LEFT_OUT",
-    "failure,   running,   'test (17, x)', LEFT_OUT",
-    "failure,   success,   'test (17, x)', LEFT_OUT",
     "failure,   running,   ,               PENDING",
     "failure,   success,   ,               STANDS",
+    "failure,   success,   'test (17, x)', STANDS",
     "failure,   failure,   ,               STANDS",
     "failure,   cancelled, ,               STANDS",
     "timed_out, success,   test,           LEFT_OUT",
@@ -207,23 +205,19 @@ class SupersededCheckRunsTest {
     assertTrue(judged.contains(other), "the newest run's own checks stand");
   }
 
-  /** Only a matrix job of the name stands in for it: a longer name is another job. */
+  /** A failed check is replaced only by a check of its own name: a longer name is another job. */
   @Test
-  void aCheckWhoseNameOnlyStartsTheSameIsNotItsNamesake() {
-    var cancelled = check(OLD_SUITE, "test", "cancelled");
+  void aFailedCheckIsNotReplacedByACheckWhoseNameOnlyStartsTheSame() {
     var failed = check(OLD_SUITE, "deploy", "failure");
 
     var judged =
         SupersededCheckRuns.judge(
             List.of(
-                cancelled,
                 failed,
-                check(NEW_SUITE, "test-windows", "success"),
-                check(NEW_SUITE, "tests (17)", "success"),
-                check(NEW_SUITE, "deploy(prod)", "success")),
+                check(NEW_SUITE, "deploy-docs", "success"),
+                check(NEW_SUITE, "deploy (prod)", "success")),
             List.of(replaced(), newer(true, true)));
 
-    assertTrue(judged.contains(cancelled), judged.toString());
     assertTrue(judged.contains(failed), judged.toString());
   }
 
@@ -262,20 +256,16 @@ class SupersededCheckRunsTest {
   @Test
   void aCheckRunWithNoCheckSuiteOrNoNameIsNotJudged() {
     var noSuite = new CheckRun(1L, "test", "completed", "cancelled", null);
-    var noName = check(OLD_SUITE, "x", "failure");
-    noName =
-        new CheckRun(noName.id(), null, "completed", "failure", null, null, noName.checkSuite());
-    var unnamedNewer = new CheckRun(9L, null, "completed", "success", null, null, null);
+    var noName =
+        new CheckRun(
+            2L, null, "completed", "failure", null, null, new CheckRun.CheckSuite(OLD_SUITE));
+    var unnamedNewer =
+        new CheckRun(
+            9L, null, "completed", "success", null, null, new CheckRun.CheckSuite(NEW_SUITE));
 
-    assertFalse(SupersededCheckRuns.didNotPass(noSuite));
-    assertFalse(SupersededCheckRuns.didNotPass(noName));
-    assertTrue(SupersededCheckRuns.didNotPass(check(OLD_SUITE, "test", "cancelled")));
-    assertTrue(SupersededCheckRuns.didNotPass(check(OLD_SUITE, "test", "failure")));
-    assertFalse(SupersededCheckRuns.didNotPass(check(OLD_SUITE, "test", "success")));
-    assertFalse(SupersededCheckRuns.didNotPass(check(OLD_SUITE, "test", null)));
     assertEquals(
         List.of(noSuite, noName, unnamedNewer),
         SupersededCheckRuns.judge(
-            List.of(noSuite, noName, unnamedNewer), List.of(replaced(), newer(true, true))));
+            List.of(noSuite, noName, unnamedNewer), List.of(replaced(), newer(false, false))));
   }
 }

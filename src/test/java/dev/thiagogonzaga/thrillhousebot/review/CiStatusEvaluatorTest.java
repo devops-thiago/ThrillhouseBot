@@ -153,13 +153,12 @@ class CiStatusEvaluatorTest {
     }
 
     /**
-     * A check the newest run ended without is not cleared by that run's success: with the required
-     * checks unknown nothing else would name it, and the gate would pass over a check that never
-     * ran.
+     * A failed check the newest run ended without ran and failed, and nothing ran it again: that
+     * run's success does not clear it.
      */
     @Test
-    void aCancelledCheckTheNewestRunEndedWithoutStillHoldsApproval() {
-      givenCheckRuns(check(1, "deploy-gate", "cancelled", 10), check(2, "test", "success", 20));
+    void aFailedCheckTheNewestRunEndedWithoutStillHoldsApproval() {
+      givenCheckRuns(check(1, "deploy-gate", "failure", 10), check(2, "test", "success", 20));
       givenReplacedRun();
 
       var result = replacing.evaluateCiChecks("auth", "owner", "repo", "sha", null);
@@ -167,6 +166,30 @@ class CiStatusEvaluatorTest {
       assertEquals(
           List.of("deploy-gate"),
           result.offendingChecks().stream().map(ReviewResult.CiCheck::name).toList());
+    }
+
+    /**
+     * A cancelled check the newest run succeeded without is left out (#1575: a job stopped before
+     * its matrix expanded has no namesake). When that check is required it is still awaited: a
+     * required check that never reported counts as pending.
+     */
+    @Test
+    void aCancelledRequiredCheckTheNewestRunEndedWithoutIsStillAwaited() {
+      givenCheckRuns(check(1, "deploy-gate", "cancelled", 10), check(2, "test", "success", 20));
+      givenReplacedRun();
+
+      var result =
+          replacing.evaluateCiChecks(
+              "auth", "owner", "repo", "sha", List.of("deploy-gate", "test"));
+
+      assertEquals(1, result.offendingChecks().size());
+      var awaited = result.offendingChecks().getFirst();
+      assertEquals("deploy-gate", awaited.name());
+      assertTrue(awaited.isPending());
+      assertEquals(
+          List.of(),
+          replacing.evaluateCiChecks("auth", "owner", "repo", "sha", null).offendingChecks(),
+          "with the required checks unknown, nothing else names it");
     }
 
     /** #1575's own case: the cancelled job's matrix expanded in the newest run. */
