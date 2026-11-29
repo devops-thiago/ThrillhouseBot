@@ -161,7 +161,10 @@ public final class MarkdownSafe {
    * before it reads the span, which would leave the rest of the name as prose, and a pipe escaped
    * inside a span shows its backslash anywhere else. Such a name is written as text that reads the
    * same in a paragraph and in a cell: a backslash before each punctuation character, the pipe
-   * included, {@code &lt;} for a {@code <}, and each {@code @} guarded.
+   * included, {@code &lt;} for a {@code <}, and each {@code @} guarded. GitHub looks for a
+   * reference to an issue in the text the markdown leaves, where a backslash is gone, so a {@code
+   * #} and a hyphen before a digit ({@code #12}, {@code org/repo#12}, {@code GH-12}) are followed
+   * by the zero-width space that guards a mention.
    */
   public static String codeSpan(String value) {
     var code = inlineCode(value);
@@ -181,8 +184,17 @@ public final class MarkdownSafe {
       } else {
         sb.append(ESCAPABLE.indexOf(c) >= 0 ? "\\" : "").append(c);
       }
+      if (opensReference(code, i)) {
+        sb.append(MarkdownProse.MENTION_GUARD);
+      }
     }
     return MarkdownProse.mentions(sb.toString());
+  }
+
+  /** Whether the character at {@code i} is a {@code #} or a hyphen with a digit right after it. */
+  private static boolean opensReference(String code, int i) {
+    char c = code.charAt(i);
+    return (c == '#' || c == '-') && i + 1 < code.length() && Character.isDigit(code.charAt(i + 1));
   }
 
   /**

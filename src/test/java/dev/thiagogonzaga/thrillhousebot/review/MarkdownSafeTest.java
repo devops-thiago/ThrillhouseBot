@@ -80,11 +80,28 @@ class MarkdownSafeTest {
   @Test
   void aNameHoldingAPipeCarriesNoLinkEntityOrEmphasis() {
     assertEquals(
-        "\\[x\\]\\(https\\:\\/\\/evil\\.example\\/\\@&#8203;v\\)\\|www\\.evil\\.example \\#1 \\*b\\*",
+        "\\[x\\]\\(https\\:\\/\\/evil\\.example\\/\\@&#8203;v\\)\\|www\\.evil\\.example \\#&#8203;1 \\*b\\*",
         MarkdownSafe.codeSpan("[x](https://evil.example/@v)|www.evil.example #1 *b*"));
     assertEquals(
-        "\\&\\#64\\;v\\|a\\@&#8203;b \\_\\_c\\_\\_ \\~\\~\\~",
+        "\\&\\#&#8203;64\\;v\\|a\\@&#8203;b \\_\\_c\\_\\_ \\~\\~\\~",
         MarkdownSafe.codeSpan("&#64;v|a@b __c__ ~~~"));
+  }
+
+  // A name is posted so that nothing in it is markup: no link, image, address, tag, mention or
+  // reference to an issue, with a pipe in it or without, in a paragraph and in a table cell.
+  @Test
+  void aNameIsPostedAsTextThatLinksAndReferencesNothing() {
+    for (var name : PostedNames.HOSTILE) {
+      var posted = MarkdownSafe.codeSpan(name);
+
+      PostedNames.assertInert(posted);
+      // In a row the name stays in its cell: no pipe of its own is left bare.
+      assertFalse(posted.replace("\\|", "").contains("|"), posted);
+      assertEquals(posted, MarkdownSafe.prose(posted));
+    }
+    // What is no reference keeps reading as it was written.
+    assertEquals("a\\|b\\-c \\- d", MarkdownSafe.codeSpan("a|b-c - d"));
+    assertEquals("a\\|\\#", MarkdownSafe.codeSpan("a|#"));
   }
 
   @Test

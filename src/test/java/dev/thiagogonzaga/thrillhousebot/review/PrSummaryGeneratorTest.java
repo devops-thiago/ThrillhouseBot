@@ -808,8 +808,8 @@ class PrSummaryGeneratorTest {
     assertTrue(summary.contains("Required CI Checks Status"));
     assertTrue(summary.contains("❌ Failed"));
     assertTrue(summary.contains("⏳ Pending"));
-    assertTrue(summary.contains("**build**"));
-    assertTrue(summary.contains("**test**"));
+    assertTrue(summary.contains("| `build` |"));
+    assertTrue(summary.contains("| `test` |"));
   }
 
   @Test
@@ -887,7 +887,7 @@ class PrSummaryGeneratorTest {
     assertTrue(summary.contains("Key Findings"));
     assertTrue(summary.contains("Required CI Checks Status"));
     assertTrue(summary.contains("❌ Failed"));
-    assertTrue(summary.contains("**lint**"));
+    assertTrue(summary.contains("| `lint` |"));
   }
 
   @Test
@@ -904,6 +904,30 @@ class PrSummaryGeneratorTest {
     assertFalse(summary.contains("build | strict"));
   }
 
+  // A check is named by the workflow, which a fork's pull request writes.
+  @Test
+  void aCheckNameInTheCiTableLinksAndReferencesNothing() {
+    for (var name : PostedNames.HOSTILE) {
+      var checks = List.of(new ReviewResult.CiCheck(name, "check-run", "failing", "failure"));
+      var result =
+          new ReviewResult(
+              List.of(), 0, 0, 0, 0, null, ReviewState.COMMENT, true, "", List.of(), checks, 0);
+
+      var summary = generator.generate(1, 10, 2, List.of(), null, result);
+
+      var row =
+          summary
+              .lines()
+              .filter(line -> line.endsWith("| check-run | ❌ Failed | failure |"))
+              .toList();
+      assertEquals(1, row.size(), summary);
+      var cells = row.get(0).split("(?<!\\\\)\\|", -1);
+      // The name fills the one cell before the type: the row has its four cells and no more.
+      assertEquals(6, cells.length, row.get(0));
+      PostedNames.assertInert(cells[1]);
+    }
+  }
+
   @Test
   void shouldRenderDashForNullCheckNameInCiTable() {
     var checks = List.of(new ReviewResult.CiCheck(null, "missing", "pending", null));
@@ -914,7 +938,7 @@ class PrSummaryGeneratorTest {
     var summary = generator.generate(1, 10, 2, List.of(), null, result);
 
     assertTrue(summary.contains("Required CI Checks Status"));
-    assertTrue(summary.contains("⏳ Pending"));
+    assertTrue(summary.contains("| - | missing | ⏳ Pending | - |"), summary);
   }
 
   @Test
@@ -2640,7 +2664,7 @@ class PrSummaryGeneratorTest {
 
     var checks = red.substring(red.indexOf("CI Checks Status"));
     assertFalse(checks.contains("<details>"), red);
-    assertTrue(checks.contains("| **build** |"), red);
+    assertTrue(checks.contains("| `build` |"), red);
     assertFalse(green.contains("CI Checks Status"), green);
   }
 

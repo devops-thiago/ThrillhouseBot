@@ -874,9 +874,9 @@ public class PrSummaryGenerator {
     for (var check : result.offendingCiChecks()) {
       String statusEmoji = check.isFailing() ? "❌ Failed" : "⏳ Pending";
       String detail = check.conclusion() != null ? check.conclusion() : "-";
-      sb.append("| **")
-          .append(MarkdownSafe.proseCell(check.name()))
-          .append("** | ")
+      sb.append("| ")
+          .append(check.postedName())
+          .append(" | ")
           .append(MarkdownSafe.proseCell(check.type()))
           .append(" | ")
           .append(statusEmoji)

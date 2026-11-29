@@ -197,7 +197,7 @@ class FollowUpReviewNoiseTest {
             false));
     var review = postedReview();
     assertEquals("COMMENT", review.event());
-    assertTrue(review.body().contains("Check **test** is pending"), review.body());
+    assertTrue(review.body().contains("Check `test` is pending"), review.body());
     closedOnce(review.body());
   }
 

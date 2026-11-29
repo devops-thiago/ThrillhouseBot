@@ -1497,11 +1497,7 @@ public class ReviewPublisher {
       for (var check : result.offendingCiChecks()) {
         String status = check.isFailing() ? "failed" : CI_PENDING;
         // A check's name is whatever the workflow calls its job, so it is posted as untrusted text.
-        sb.append("- Check **")
-            .append(MarkdownSafe.inline(check.name()))
-            .append("** is ")
-            .append(status)
-            .append("\n");
+        sb.append("- Check ").append(check.postedName()).append(" is ").append(status).append("\n");
       }
     }
     if (result.ciUnreadable()) {

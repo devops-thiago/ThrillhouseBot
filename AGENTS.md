@@ -1009,11 +1009,14 @@ live `fence(...)` (#604).
   Every other line keeps a span holding a `|`, which GitHub reads as code in a paragraph or a list
   item; so does `proseLine`, whose one line the caller posts as a paragraph or a list item of its
   own and never as a table row, and `proseCell`, since it escapes the pipes. A carriage return ends a line
-  as a line feed does, and every other backtick becomes `&#96;`. A name the bot did not write, a
-  changed file's path above all, is posted as a code span (`MarkdownSafe.codeSpan`, which writes a
+  as a line feed does, and every other backtick becomes `&#96;`. A name the bot did not write (a
+  changed file's path, a CI check's name) is posted as a code span, never joined in raw:
+  `MarkdownSafe.codeSpan`, and `ReviewResult.CiCheck.postedName` for a check. `codeSpan` writes a
   name holding a `|` as text with every punctuation character escaped and no span, so it reads the
-  same in a table cell) or through
-  `inline`, never joined in raw. The bot's own text, the
+  same in a table cell, and guards a `#` or a hyphen before a digit there, since GitHub still reads
+  `\#12` and `GH\-12` as references. `inline`, `proseLine` and `proseCell` are for prose: a link, an
+  image, a web address and an issue reference stay markdown in them, so a name does not go through
+  them. The bot's own text, the
   `@thrillhousebot` hints included, is never passed through these. Text read back from a posted
   comment and compared with a model's (`DescriptionGapCarryover.listedGaps`,
   `FollowUpAnalyzer.namingText` and its title scans) accepts the posted form.
