@@ -78,7 +78,7 @@ final class SourceLineCode {
 
   /** The keywords an expression can go on with right after a literal's closing quote. */
   private static final Set<String> KEYWORDS_AFTER_A_LITERAL =
-      Set.of("if", "else", "for", "in", "is", "and", "or", "not", "as");
+      Set.of("if", "else", "for", "in", "is", "and", "or", "not", "as", "instanceof", "match");
 
   private SourceLineCode() {}
 

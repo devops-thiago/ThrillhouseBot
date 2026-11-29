@@ -21,6 +21,7 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class SourceLineCodeTest {
 
@@ -161,6 +162,16 @@ class SourceLineCodeTest {
     assertEquals("", codes.get(1).strip());
     assertEquals("if cond else 0", codes.get(2).strip());
     assertEquals(")", codes.get(3));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"instanceof String ? a : b;", "match { case s => s }", "as Any"})
+  void aKeywordOfAnotherLanguageAfterTheClosingQuoteKeepsTheReadingToo(String rest) {
+    var codes =
+        SourceLineCode.ofLines(
+            List.of("var x = \"\"\"", "    Defaults to getenv(\"X\").\"\"\"" + rest));
+
+    assertEquals(rest, codes.get(1).strip());
   }
 
   @Test
