@@ -16,11 +16,16 @@
 package dev.thiagogonzaga.thrillhousebot.review;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.thiagogonzaga.thrillhousebot.review.ai.FindingVerificationService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class FindingBasisTest {
 
@@ -98,6 +103,115 @@ class FindingBasisTest {
         of check `test`
         """,
         rendered);
+  }
+
+  private static String ruleLine(String glob, String instructions) {
+    var rules =
+        new PathScopedInstructions(
+            List.of(
+                new PathScopedInstructions.AppliedScope(glob, instructions, List.of("src/A.java"))),
+            ".github/thrillhousebot.yml");
+    return new FindingBasis().render(finding("desc"), rules, CiFailureCitations.NONE);
+  }
+
+  // #1435: the Rule line names the file and the heading the scope's rules stand under.
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "'## Money handling\nUse integer cents.' | Money handling",
+        "'\n\n# Money handling\nUse integer cents.' | Money handling",
+        "'###### Money handling ######\nUse integer cents.' | Money handling",
+        "'   ## Money   handling  \nUse integer cents.' | Money handling",
+        "'## Money handling' | Money handling",
+        "'## C#' | C#",
+        "'## Money handling\r\nUse integer cents.' | Money handling"
+      })
+  void namesTheHeadingAScopesRulesOpenWith(String instructions, String heading) {
+    assertEquals(
+        """
+        **Basis**
+        - Rule: the maintainers' rules scoped to `src/**` (heading `%s`) cover this file (from \
+        `.github/thrillhousebot.yml`)
+        """
+            .formatted(heading),
+        ruleLine("src/**", instructions));
+  }
+
+  // The other direction: text that is not a heading opening the rules is never shown as one.
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "Use integer cents.",
+        "Use integer cents.\n## Money handling\nMore.",
+        "#hashtag is not a heading",
+        "####### seven marks are not a heading",
+        "##",
+        "## ",
+        "## ``",
+        "## #",
+        "\t## after a tab",
+        "    ## an indented code block",
+        "```\n## inside a fence\n```"
+      })
+  void namesNoHeadingWhenTheRulesDoNotOpenWithOne(String instructions) {
+    assertEquals(
+        """
+        **Basis**
+        - Rule: the maintainers' rules scoped to `src/**` cover this file (from \
+        `.github/thrillhousebot.yml`)
+        """,
+        ruleLine("src/**", instructions));
+  }
+
+  @Test
+  void aNullRuleTextHasNoHeading() {
+    assertFalse(ruleLine("src/**", null).contains("heading"), "no heading");
+  }
+
+  // The heading is maintainer text: it is posted on one line, neutralised and cut.
+  @Test
+  void postsTheHeadingAsInertTextOfBoundedLength() {
+    var line = ruleLine("src/**", "## Ping @octocat `now` <b>x</b> " + "y".repeat(300) + " end");
+
+    assertEquals(
+        """
+        **Basis**
+        - Rule: the maintainers' rules scoped to `src/**` (heading `Ping @octocat now <b>x</b> %s…`) \
+        cover this file (from `.github/thrillhousebot.yml`)
+        """
+            .formatted("y".repeat(80 - "Ping @octocat now <b>x</b> ".length())),
+        line);
+  }
+
+  @Test
+  void aHeadingAtTheLengthLimitIsShownWhole() {
+    var heading = "h".repeat(80);
+
+    assertTrue(ruleLine("src/**", "# " + heading).contains("(heading `" + heading + "`)"));
+    assertTrue(ruleLine("src/**", "# " + heading + "h").contains("(heading `" + heading + "…`)"));
+  }
+
+  @Test
+  void eachScopeCoveringTheFileNamesItsOwnHeading() {
+    var rules =
+        new PathScopedInstructions(
+            List.of(
+                new PathScopedInstructions.AppliedScope(
+                    "src/**", "## Nulls\nCheck nulls.", List.of("src/A.java")),
+                new PathScopedInstructions.AppliedScope(
+                    "**/*.java", "No heading here.", List.of("src/A.java")),
+                new PathScopedInstructions.AppliedScope(
+                    "docs/**", "## Docs\nNo jargon.", List.of("docs/a"))),
+            ".thrillhousebot.yml");
+
+    assertEquals(
+        """
+        **Basis**
+        - Rule: the maintainers' rules scoped to `src/**` (heading `Nulls`), `**/*.java` cover \
+        this file (from `.thrillhousebot.yml`)
+        """,
+        new FindingBasis().render(finding("desc"), rules, CiFailureCitations.NONE));
   }
 
   // #1435: the CI line carries where the cited check annotated the finding's file.

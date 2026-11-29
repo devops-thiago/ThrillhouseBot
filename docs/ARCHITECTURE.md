@@ -567,7 +567,8 @@ submitted or deleted. With `REVIEW_AGENT_PROMPT_ENABLED`, each inline finding co
 `REVIEW_SHOW_EVIDENCE`, `FindingBasis` prints under the description the covering path-scoped rules,
 the cited failing check and where it annotated the finding's file, the verifier's outcome
 (recorded per finding through `FindingEvidence.outcomes`) and the demoting review learning; names,
-paths, ids and fixed phrases only.
+paths, ids and fixed phrases only, plus the `#` heading a scope's rules open with, in a code span
+and cut to 80 characters.
 
 ## Context sections
 
