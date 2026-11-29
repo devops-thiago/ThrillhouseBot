@@ -4,6 +4,12 @@ All notable changes to ThrillhouseBot.
 
 ## [Unreleased]
 
+**Action needed on an existing installation:** the bot no longer serves plain HTTP unless it
+is asked to. Behind a proxy that terminates TLS, set `ALLOW_PLAIN_HTTP=true` before you
+upgrade; the bundled `docker-compose.yml` now sets it, so pull that file too if you use it.
+Without a proxy, set `TLS_CERT_FILE` and `TLS_KEY_FILE` instead. With neither the bot does not
+start, and its log names both options.
+
 **Action needed on an existing installation:** the App now asks for `Contents: Read & write`.
 Grant it under **Settings → Developer settings → GitHub Apps → your app → Permissions &
 events**, then accept the change on each installation. Without it the bot keeps reviewing but
@@ -236,6 +242,13 @@ cannot resolve its review threads.
 
 ### Security
 
+- **The listener serves HTTPS, and plain HTTP only when asked** (#TBD): webhook deliveries, the
+  dashboard and its session cookie arrived on a plain HTTP listener that no setting could turn
+  off. The bot now serves HTTPS on `HTTPS_PORT` (8443) with `TLS_CERT_FILE` and `TLS_KEY_FILE`
+  (new), re-read every `TLS_RELOAD_PERIOD` (new, unset) when they change, and serves plain HTTP
+  on `PORT` only with `ALLOW_PLAIN_HTTP=true` (new, default off). It does not start with
+  neither. **What you will notice:** an installation behind a proxy needs
+  `ALLOW_PLAIN_HTTP=true`; `./mvnw quarkus:dev` still serves plain HTTP without it.
 - **Patterns over pull request, CI and model text read each line once**: four of the patterns the
   review applies took time that grew much faster than the text. They were the match of a quoted line
   that holds redacted key material, the match of a quoted passage with shortened words against the

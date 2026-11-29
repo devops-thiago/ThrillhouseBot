@@ -105,8 +105,10 @@ model provider is what limits how many reviews run at once.
 
 ## Health endpoints
 
-The bot serves the SmallRye Health endpoints on its HTTP port (8080, or
-`PORT`):
+The bot serves the SmallRye Health endpoints on its listener: the plain HTTP
+port (8080, or `PORT`) with `ALLOW_PLAIN_HTTP=true`, or the HTTPS port (8443,
+or `HTTPS_PORT`) with a certificate. The examples below are for the plain
+port.
 
 | Endpoint | Checks | Use it for |
 |---|---|---|
@@ -143,14 +145,19 @@ services:
       start_period: 30s
 ```
 
-`$$` keeps Compose from reading `$status` as one of its own variables. The
+`$$` keeps Compose from reading `$status` as one of its own variables. This
+check speaks plain HTTP, so it needs `ALLOW_PLAIN_HTTP=true`; when the bot
+serves only HTTPS, check it from outside the container. The
 `-distroless` image has no shell, so this check does not work there; check it
 from outside the container, or use Kubernetes probes.
 
 ### Kubernetes
 
 Kubernetes probes make the request from the kubelet, so they work with both
-images:
+images. The manifest below is for a bot behind an ingress that terminates TLS,
+started with `ALLOW_PLAIN_HTTP=true`. When the bot serves HTTPS itself, use
+port 8443 and add `scheme: HTTPS` to each `httpGet`; the kubelet does not check
+the certificate.
 
 ```yaml
 apiVersion: apps/v1

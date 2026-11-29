@@ -1084,6 +1084,13 @@ live `fence(...)` (#604).
 - Credentials go only to `https` addresses. A new property that holds a GitHub address belongs in
   `config/GitHubAddressCheck`, which `StartupConfigValidator` runs ahead of the other start-up
   observers. `http` passes on a loopback host in Quarkus's test launch mode and nowhere else.
+- The listener serves plain HTTP only when `ALLOW_PLAIN_HTTP=true`
+  (`thrillhousebot.listener.allow-plain-http`); `config/PlainHttpInterceptor` answers
+  `quarkus.http.insecure-requests` from it, and `config/ListenerSettings` stops a start with no
+  certificate and no plain HTTP. The `%dev` profile and the test properties set it, so
+  `./mvnw quarkus:dev` and `@QuarkusTest` keep using plain HTTP; a packaged build and the images do
+  not. `PlainHttpDefaultTest` pins the shipped default and `HttpsListenerTest` boots with a
+  certificate.
 
 ## Native image
 

@@ -224,7 +224,9 @@ docker compose up -d
 ```
 
 This starts the bot and a PostgreSQL database. The bot listens on
-`http://localhost:8080`; put your reverse proxy in front of it. Set `DB_USER`
+`http://localhost:8080`; put your reverse proxy in front of it. The Compose
+file sets `ALLOW_PLAIN_HTTP=true` for that layout; without a proxy, give the
+bot a certificate instead (see [TLS](#tls)). Set `DB_USER`
 and `DB_PASSWORD` in `.env` before you expose the database, or `DATABASE_URL`
 to use a managed PostgreSQL.
 
@@ -1627,6 +1629,30 @@ send deliveries the bot accepts as GitHub's. Generate one with
 environment, then restart. Dashboard OAuth is optional: with `GITHUB_CLIENT_ID` and
 `GITHUB_CLIENT_SECRET` unset, dashboard login is disabled.
 
+The app also does not start when its listener would have nothing safe to
+serve on: see [TLS](#tls).
+
+### TLS
+
+Webhook deliveries, the dashboard and its session cookie all arrive on one
+listener. It serves HTTPS, or plain HTTP only when you ask for it:
+
+| You set | The bot serves |
+|---|---|
+| `TLS_CERT_FILE` and `TLS_KEY_FILE` | HTTPS on `HTTPS_PORT` (8443). The plain port stays closed. |
+| `ALLOW_PLAIN_HTTP=true` | Plain HTTP on `PORT` (8080), for a proxy in front that terminates TLS. |
+| Both | HTTPS and plain HTTP. |
+| Neither | Nothing: the bot does not start, and says which settings to add. |
+
+`TLS_CERT_FILE` is the certificate chain and `TLS_KEY_FILE` its private key,
+both PEM files the bot's user can read. Set `TLS_RELOAD_PERIOD` (for example
+`1h`) to have renewed files picked up without a restart. `DASHBOARD_URL` is the
+public `https://` address in both layouts.
+
+With `ALLOW_PLAIN_HTTP=true` the link between the proxy and the bot is not
+encrypted, so keep it on one host or a private network, and do not publish
+port 8080 beyond the proxy.
+
 ### Cost tracking
 
 Cost uses per-model pricing keyed by model name:
@@ -2221,6 +2247,9 @@ smee -u https://smee.io/YOUR_CHANNEL -t http://localhost:8080/api/webhook
 # Terminal 2: Quarkus dev mode
 ./mvnw quarkus:dev
 ```
+
+Dev mode serves plain HTTP on port 8080 without `ALLOW_PLAIN_HTTP`; a packaged
+build does not.
 
 ### Build the dashboard
 

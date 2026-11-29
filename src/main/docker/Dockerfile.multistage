@@ -30,6 +30,7 @@ RUN chmod 775 /work /work/application \
   && chown -R 1001 /work \
   && chmod -R "g+rwX" /work \
   && chown -R 1001:root /work
-EXPOSE 8080
+# 8080 is plain HTTP, open only with ALLOW_PLAIN_HTTP=true; 8443 is HTTPS, open with a certificate.
+EXPOSE 8080 8443
 USER 1001
 CMD ["./application", "-Dquarkus.http.host=0.0.0.0"]

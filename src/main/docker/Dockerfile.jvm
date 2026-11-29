@@ -10,7 +10,8 @@ COPY target/quarkus-app/app/ /work/app/
 COPY target/quarkus-app/quarkus/ /work/quarkus/
 COPY target/quarkus-app/quarkus-run.jar /work/
 
-EXPOSE 8080
+# 8080 is plain HTTP, open only with ALLOW_PLAIN_HTTP=true; 8443 is HTTPS, open with a certificate.
+EXPOSE 8080 8443
 USER 1001
 # Compact object headers (JEP 519): HotSpot-only; the native image already
 # uses smaller headers by design, so this applies to JVM mode alone

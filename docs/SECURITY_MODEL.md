@@ -18,8 +18,13 @@ security limits. To report a vulnerability, see
   environment. They are not stored in the database and are not written to logs.
 - Outbound connections to GitHub, the model endpoint and the notification
   webhook use HTTPS by default, with the JDK's certificate and hostname
-  verification. The notification webhook refuses a plain `http://` URL unless
-  `NOTIFICATIONS_WEBHOOK_ALLOW_HTTP=true` is set.
+  verification. A GitHub address that is not `https` stops the start. The
+  notification webhook refuses a plain `http://` URL unless
+  `NOTIFICATIONS_WEBHOOK_ALLOW_HTTP=true` is set. The model endpoint is reached
+  over plain HTTP only when you set `AI_BASE_URL` to an `http://` address.
+- The listener serves HTTPS with the certificate you configure. It serves
+  plain HTTP only when `ALLOW_PLAIN_HTTP=true` is set, and with neither the bot
+  does not start.
 - The dashboard is limited to users who can read a repository where the App is
   installed, and each user sees only the repositories GitHub lets them read,
   asked with their own sign-in. Installation-wide counters go to the account
@@ -46,9 +51,11 @@ security limits. To report a vulnerability, see
   can miss real defects, including security defects.
 - The diff and the surrounding context are sent to the model endpoint you
   configure. What that provider keeps or logs is outside the bot's control.
-- The HTTP listener on port 8080 is plain HTTP. Put a TLS-terminating reverse
-  proxy in front of it; dashboard session cookies are marked `Secure` and need
-  HTTPS to work.
+- With `ALLOW_PLAIN_HTTP=true` the listener is plain HTTP and the link from
+  your proxy to the bot is not encrypted: webhook payloads and the session
+  cookie cross it in the clear. Keep that link on one host or a private
+  network. Dashboard session cookies are marked `Secure`, so the browser must
+  reach the dashboard over HTTPS either way.
 - OAuth sessions and some review state live in memory in a single process (see
   Known limitations in the README). A restart signs dashboard users out.
 - The bot's approval of an earlier commit stays after a push only when the bot
@@ -126,7 +133,7 @@ Attackers considered:
 | GitHub to `POST /api/webhook` | Event payloads | HMAC-SHA256 signature check, delivery-ID deduplication, Jackson parsing into typed records |
 | Bot to GitHub API | Reads of PR data, writes of reviews and comments | Short-lived installation tokens over HTTPS, limited to the repository being worked on where the bot mints them itself, App permissions limited to what the bot uses; model text is posted with mentions, raw HTML and `suggestion` fences neutralized |
 | Bot to model endpoint | Prompts with untrusted PR text out, model text in | Untrusted text fenced in the prompt, model output parsed as data and verified before posting |
-| Browser to dashboard | OAuth login, session cookie, API calls | GitHub OAuth with a `state` check, per-request access checks |
+| Browser to dashboard | OAuth login, session cookie, API calls | HTTPS from the bot's own certificate or from the proxy in front of it, GitHub OAuth with a `state` check, per-request access checks |
 | Bot to notification webhook | Review outcome payload | HTTPS required by default, optional HMAC signature |
 | Bot to PostgreSQL | Review sessions, feedback, learnings, finding state, webhook delivery ids | Hibernate with bound parameters, credentials from the environment |
 
