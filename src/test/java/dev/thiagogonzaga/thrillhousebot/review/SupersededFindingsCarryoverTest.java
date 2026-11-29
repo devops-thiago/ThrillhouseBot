@@ -164,6 +164,48 @@ class SupersededFindingsCarryoverTest {
   }
 
   @Test
+  void anEntryWhoseReplacementEndedBeforeTakingItIsPointedAtTheNewerHead() {
+    carryover.stash("owner", "repo", 18, SUPERSEDED, SUPERSEDING, List.of(finding("Lost")));
+
+    var logged =
+        capturing(
+            () -> carryover.retarget("owner", "repo", 18, SUPERSEDING.toUpperCase(), "69d7bd6f"));
+
+    assertTrue(
+        logged.stream()
+            .anyMatch(
+                line ->
+                    line.startsWith("WARN")
+                        && line.contains("owner/repo #18 on head C957198 was superseded by 69d7bd6")
+                        && line.contains(
+                            "the 1 findings carried from the superseded review of" + " 23e2771")),
+        logged::toString);
+    var carried = carryover.take("owner", "repo", 18, "69d7bd6f");
+    // Still the findings of the head that was reviewed, now due to the review of the newer head.
+    assertEquals(SUPERSEDED, carried.supersededSha());
+    assertEquals("69d7bd6f", carried.supersedingSha());
+    assertEquals(List.of(finding("Lost")), carried.findings());
+  }
+
+  @Test
+  void anEntryWaitingForAnotherHeadIsNotRetargeted() {
+    carryover.stash("owner", "repo", 18, SUPERSEDED, SUPERSEDING, List.of(finding("Lost")));
+
+    var logged =
+        capturing(
+            () -> {
+              carryover.retarget("owner", "repo", 18, "ffff000", "69d7bd6f");
+              carryover.retarget("owner", "repo", 19, SUPERSEDING, "69d7bd6f");
+              carryover.retarget("owner", "repo", 18, null, "69d7bd6f");
+              carryover.retarget("owner", "repo", 18, SUPERSEDING, null);
+              carryover.retarget("owner", "repo", 18, SUPERSEDING, " ");
+            });
+
+    assertEquals(List.of(), logged);
+    assertEquals(1, carryover.take("owner", "repo", 18, SUPERSEDING).findings().size());
+  }
+
+  @Test
   void aLaterAbandonOfTheSamePullRequestReplacesTheEntry() {
     carryover.stash("owner", "repo", 18, SUPERSEDED, SUPERSEDING, List.of(finding("First")));
     carryover.stash("owner", "repo", 18, SUPERSEDING, "69d7bd6", List.of(finding("Second")));
