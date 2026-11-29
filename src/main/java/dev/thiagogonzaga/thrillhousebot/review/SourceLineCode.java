@@ -17,6 +17,7 @@ package dev.thiagogonzaga.thrillhousebot.review;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 /**
  * The code of one source line, in any of the languages {@link ConfigKeyContextResolver} reads, with
@@ -75,6 +76,10 @@ final class SourceLineCode {
   private record Reading(
       List<String> codes, Open end, int openedAt, boolean misfit, String firstQuote) {}
 
+  /** The keywords an expression can go on with right after a literal's closing quote. */
+  private static final Set<String> KEYWORDS_AFTER_A_LITERAL =
+      Set.of("if", "else", "for", "in", "is", "and", "or", "not", "as");
+
   private SourceLineCode() {}
 
   /** {@code line} without its comments and string-literal text. */
@@ -90,10 +95,10 @@ final class SourceLineCode {
    * <p>The lines may start inside a triple-quoted literal, as a hunk does, and then every quote
    * that reads as an opener is a closer and the text and the code change places. So the lines are
    * read both ways, as starting outside any literal and as starting inside one, and a quote that
-   * cannot play its part rules a reading out: a closer has no word right after it, and an opener
-   * does not follow a full stop. The reading left is taken, to the last line, so a docstring the
-   * lines cut at either end is text. When both readings are ruled out every line is read on its
-   * own, as {@link #of} reads it.
+   * cannot play its part rules a reading out: a closer has no word right after it, unless it is a
+   * keyword the expression goes on with, and an opener does not follow a full stop. The reading
+   * left is taken, to the last line, so a docstring the lines cut at either end is text. When both
+   * readings are ruled out every line is read on its own, as {@link #of} reads it.
    *
    * <p>When no quote rules a reading out, the lines are taken to start outside if that leaves no
    * literal open after the last line, and are otherwise each read on their own: reading text as
@@ -196,9 +201,20 @@ final class SourceLineCode {
     }
     var after = end + open.closer().length();
     var rest = read(" ".repeat(after) + line.substring(after));
-    var wordFollows =
-        open.literal() && after < line.length() && Character.isLetterOrDigit(line.charAt(after));
+    var wordFollows = open.literal() && wordThatEndsNoLiteralAt(line, after);
     return new Read(inside + ' ' + rest.code(), rest.open(), wordFollows || rest.misfit());
+  }
+
+  /**
+   * Whether a word starts at {@code at} that cannot follow a literal's closer. A keyword an
+   * expression goes on with can, as in {@code """if cond else 0}.
+   */
+  private static boolean wordThatEndsNoLiteralAt(String line, int at) {
+    var end = at;
+    while (end < line.length() && Character.isLetterOrDigit(line.charAt(end))) {
+      end++;
+    }
+    return end > at && !KEYWORDS_AFTER_A_LITERAL.contains(line.substring(at, end));
   }
 
   /**
