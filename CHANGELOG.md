@@ -133,6 +133,13 @@ cannot resolve its review threads.
   as before. The bot lists the commit's workflow runs, with the `Actions: Read` permission it
   already has, only when a check completed without passing. Only the newest 100 of them are
   read, and a check replaced further back counts as before.
+- **A round with findings still names the checks that have not passed**: the review body and the
+  check run summary of a round that raised a finding, or moved an earlier item to a thread, said
+  nothing about a failed or pending check, while those of a round without findings listed it.
+  The review body now lists each such check under its verdict, and the check run summary adds
+  the count after the findings, for example "26 open findings: 1 new (…), 25 still open from
+  earlier rounds. 1 required CI check(s) failed." Both also say when the CI status could not be
+  read. The body names at most 20 checks and counts the rest.
 - **A failed check is said to have failed**: the review body listed a failed check as "Check
   **test** is failed", and the check run summary counted failed checks as "still pending or
   failing". The body now reads "Check **test** failed" or "Check **test** is pending", and the

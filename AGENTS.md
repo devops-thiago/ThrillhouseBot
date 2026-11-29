@@ -446,6 +446,19 @@ comment never binds; it only keeps the title scan for pre-marker comments from b
 - **No "no issues" wording while anything is open** (#933). Every surface reads
   `ReviewResult.unresolvedPreviousCount()`; `ReviewPublisher.noIssuesBody` leads with the
   unresolved-previous message and `LargePrNudge` stays silent.
+- **A check that has not passed is named on every surface that states a verdict, whatever else
+  the round holds.** The summary comment has its CI table; the review body of a round without
+  findings has `ReviewPublisher.ciHoldSection`; the body of a round with findings carries the same
+  list inside its verdict block (`findingsOpening`, `VerdictDigest.with`), on the threaded body and
+  on both listing bodies; and the check run's counts line is followed by the CI clause
+  (`VerdictBuilder.ciBesideFindings`). A promoted double-check item is a finding of the round, so
+  a "0 new" round takes the with-findings paths too. One producer words the list
+  (`ReviewPublisher.ciSection`, `ReviewResult.CiCheck.outcome`, `offendingCiChecksBrief`). In a
+  body with findings the list sits inside the verdict block because `VerdictDigest.without` drops
+  that block before a later round reads the body back (#455); do not add it as a part of its own.
+  A new verdict branch or body path names the checks too
+  (`VerdictBuilderTest.everyCheckSummaryCountsACheckThatHasNotPassed`,
+  `BatchedInlineReviewTest.assertNamesTheChecks`).
 - **A review body that counts open findings names them** (#1436). `OpenFindingNames` prints one row
   per entry of `ReviewResult.openPreviousFindings()`, so the rows equal the count: under the
   unresolved-previous message, and under the delta section of a review that raised findings. Only

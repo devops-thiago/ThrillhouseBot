@@ -737,6 +737,16 @@ public record ReviewResult(
    */
   static final String CI_PENDING_ALSO_LEAD_IN = "Some checks are also still pending or failed:";
 
+  /**
+   * What a review body with findings says when the CI status could not be read at all. It claims no
+   * hold, since the findings decide such a verdict.
+   */
+  static final String CI_UNREADABLE_BESIDE_FINDINGS = "The CI status could not be read.";
+
+  /** {@link #CI_UNREADABLE_BESIDE_FINDINGS} under a list of the checks that could be read. */
+  static final String CI_REST_UNREADABLE_BESIDE_FINDINGS =
+      "The CI status of the other checks could not be read.";
+
   /** The unreadable-CI sibling of {@link #CI_PENDING_ALSO_LEAD_IN}. */
   static final String CI_UNREADABLE_ALSO_LEAD_IN =
       "The CI status could not be read either, so approval is held until it can be confirmed.";

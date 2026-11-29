@@ -71,6 +71,9 @@ public class ReviewPublisher {
    */
   private static final int BODY_RESERVE = 2_000;
 
+  /** How many checks that have not passed a review body names before the rest are counted. */
+  static final int MAX_CHECKS_NAMED = 20;
+
   private final GitHubReviewClient reviewClient;
   private final GitHubCommentClient commentClient;
   private final ReviewThreadService reviewThreadService;
@@ -968,7 +971,7 @@ public class ReviewPublisher {
     }
 
     var bodyParts = new ArrayList<String>();
-    bodyParts.add(verdictOpening(result, post, inline.threaded()));
+    bodyParts.add(findingsOpening(result, post, inline.threaded()));
     bodyParts.addAll(skippedFindingsBodyParts(inline, result, post));
     appendPreviousOutcome(bodyParts, result, post);
     bodyParts.addAll(reopenedDeclineNotes(result));
@@ -1016,7 +1019,7 @@ public class ReviewPublisher {
       ReviewResult result,
       PostReviewRequest post) {
     var parts = new ArrayList<String>();
-    parts.add(verdictOpening(result, post, List.of()));
+    parts.add(findingsOpening(result, post, List.of()));
     if (!unpublished.isEmpty()) {
       parts.add(unpublishedFindingsBody(unpublished));
     }
@@ -1185,6 +1188,24 @@ public class ReviewPublisher {
             PromptLabelScrubber.scrubFindings(result.openPreviousFindings()),
             blockingStrictness());
     return VerdictDigest.changesRequested(blocking, threads(post, postedNow));
+  }
+
+  /**
+   * {@link #verdictOpening} for the body of a round with findings, with the checks that have not
+   * passed named inside the block. Such a body used to say nothing of CI, since only {@link
+   * #noIssuesBody} named the checks: a round that raised or promoted one finding lost the line a
+   * round that raised none kept.
+   */
+  private String findingsOpening(
+      ReviewResult result, PostReviewRequest post, List<Finding> postedNow) {
+    var ci =
+        ciSection(
+            result,
+            ReviewResult.CI_PENDING_ALSO_LEAD_IN,
+            result.offendingCiChecks().isEmpty()
+                ? ReviewResult.CI_UNREADABLE_BESIDE_FINDINGS
+                : ReviewResult.CI_REST_UNREADABLE_BESIDE_FINDINGS);
+    return VerdictDigest.with(verdictOpening(result, post, postedNow), ci);
   }
 
   private BlockingStrictness blockingStrictness() {
@@ -1486,28 +1507,44 @@ public class ReviewPublisher {
    * this PR" ones only when no earlier finding is open, the neutral ones otherwise (#933).
    */
   private static String ciHoldSection(ReviewResult result, boolean previousOpen) {
+    return ciSection(
+        result,
+        previousOpen
+            ? ReviewResult.CI_PENDING_ALSO_LEAD_IN
+            : ReviewResult.NO_ISSUES_CI_PENDING_LEAD_IN,
+        previousOpen
+            ? ReviewResult.CI_UNREADABLE_ALSO_LEAD_IN
+            : ReviewResult.NO_ISSUES_CI_UNREADABLE_LEAD_IN);
+  }
+
+  /**
+   * The checks that have not passed under {@code checksLeadIn}, each with what it did, then {@code
+   * unreadable} when the CI status could not be read; an empty string when CI has nothing to say.
+   * {@link #MAX_CHECKS_NAMED} checks are named and the rest counted, and a name is clipped, so the
+   * section stays a bounded part of the body whatever the commit's checks are called.
+   */
+  private static String ciSection(ReviewResult result, String checksLeadIn, String unreadable) {
     var sb = new StringBuilder();
-    if (!result.offendingCiChecks().isEmpty()) {
-      sb.append(
-              previousOpen
-                  ? ReviewResult.CI_PENDING_ALSO_LEAD_IN
-                  : ReviewResult.NO_ISSUES_CI_PENDING_LEAD_IN)
-          .append("\n");
-      for (var check : result.offendingCiChecks()) {
+    var checks = result.offendingCiChecks();
+    if (!checks.isEmpty()) {
+      sb.append(checksLeadIn).append("\n");
+      for (var check : checks.subList(0, Math.min(checks.size(), MAX_CHECKS_NAMED))) {
         // A check's name is whatever the workflow calls its job, so it is posted as untrusted text.
+        var name =
+            CiFailureContextResolver.clip(
+                MarkdownSafe.oneLine(check.name()), CiFailureCitations.MAX_NAME_CHARS);
         sb.append("- Check **")
-            .append(MarkdownSafe.inline(check.name()))
+            .append(MarkdownSafe.inline(name))
             .append("** ")
             .append(check.outcome())
             .append("\n");
       }
+      if (checks.size() > MAX_CHECKS_NAMED) {
+        sb.append("- …and ").append(checks.size() - MAX_CHECKS_NAMED).append(" more\n");
+      }
     }
     if (result.ciUnreadable()) {
-      sb.append(
-              previousOpen
-                  ? ReviewResult.CI_UNREADABLE_ALSO_LEAD_IN
-                  : ReviewResult.NO_ISSUES_CI_UNREADABLE_LEAD_IN)
-          .append("\n");
+      sb.append(sb.isEmpty() ? "" : "\n").append(unreadable).append("\n");
     }
     return sb.toString();
   }

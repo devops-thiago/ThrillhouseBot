@@ -709,7 +709,9 @@ check is pending, failing or unreadable ends as `COMMENT` with a neutral check
 run instead of `APPROVE`. CI is read while the model call runs and, if that
 reading would hold approval, again after it, so a check that finished in the
 meantime counts. A verdict with findings is not held, since CI would not change
-it.
+it. Its review body and check run summary still say which checks failed or are
+pending, or that the CI status could not be read, as those of a round without
+findings do.
 
 A GitHub Actions check that was cancelled or failed is judged by the newest run
 of the same workflow and event on the same commit, when one replaced the run it

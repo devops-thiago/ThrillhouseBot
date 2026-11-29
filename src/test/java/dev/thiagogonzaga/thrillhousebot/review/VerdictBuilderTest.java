@@ -1661,6 +1661,162 @@ class VerdictBuilderTest {
             cleanRoundWithChecks(ReviewState.COMMENT, false, failed, pending)));
   }
 
+  private static final List<ReviewResult.CiCheck> TEST_FAILED =
+      List.of(new ReviewResult.CiCheck("test", "check-run", "failing", "failure"));
+
+  private static List<ReviewResult.PreviousFindingStatus> unresolved(int count) {
+    return java.util.stream.IntStream.rangeClosed(1, count)
+        .mapToObj(id -> new ReviewResult.PreviousFindingStatus(id, "unresolved", ""))
+        .toList();
+  }
+
+  /** A round with {@code findings}, read while {@code checks} had not passed. */
+  private static ReviewResult roundWithFindings(
+      List<Finding> findings,
+      List<Finding> openPrevious,
+      int stillOpen,
+      List<ReviewResult.CiCheck> checks,
+      boolean ciUnreadable,
+      int omittedFiles) {
+    return new ReviewResult(
+        findings,
+        0,
+        0,
+        findings.size(),
+        0,
+        RiskLevel.MEDIUM,
+        ReviewState.REQUEST_CHANGES,
+        stillOpen == 0,
+        "",
+        unresolved(stillOpen),
+        checks,
+        omittedFiles,
+        ciUnreadable,
+        true,
+        null,
+        0,
+        openPrevious,
+        false);
+  }
+
+  private static final Finding RIDER_LIMIT_BYPASS =
+      new Finding(
+          RiskLevel.MEDIUM,
+          "c/src/dock.c",
+          72,
+          "Rider limit is bypassed for riders whose name fills or exceeds the 24-byte field",
+          "d",
+          null,
+          null);
+
+  /**
+   * c ThrillhouseBot-test#302: the round raised one finding over 25 open ones while the check
+   * `test` had failed, and the check run said "26 open findings: 1 new (…), 25 still open from
+   * earlier rounds" and nothing of CI.
+   */
+  @Test
+  void aRoundThatRaisedAFindingStillCountsTheFailedCheckInTheCheckSummary() {
+    var round =
+        roundWithFindings(List.of(RIDER_LIMIT_BYPASS), List.of(), 25, TEST_FAILED, false, 0);
+
+    assertEquals(
+        "26 open findings: 1 new (0 critical, 0 high, 1 medium, 0 low), 25 still open from"
+            + " earlier rounds. 1 required CI check(s) failed.",
+        VerdictBuilder.checkSummaryForResult(round));
+  }
+
+  /**
+   * go ThrillhouseBot-test#304: nothing new, but a double-check item promoted to a thread is a
+   * finding of the round, so the counts line is the one that speaks: "27 open findings: 0 new (…),
+   * 27 still open from earlier rounds".
+   */
+  @Test
+  void aRoundThatOnlyPromotedAnItemStillCountsTheFailedCheckInTheCheckSummary() {
+    var promoted =
+        new Finding(RiskLevel.MEDIUM, "go/handler.go", 44, "Audit log missing", "d", null, null);
+    var round = roundWithFindings(List.of(promoted), List.of(promoted), 27, TEST_FAILED, false, 0);
+
+    assertEquals(
+        "27 open findings: 0 new (0 critical, 0 high, 0 medium, 0 low), 27 still open from"
+            + " earlier rounds. 1 required CI check(s) failed.",
+        VerdictBuilder.checkSummaryForResult(round));
+  }
+
+  /** A first review with findings, unreadable CI, and both beside a partial review. */
+  @Test
+  void theCountsLineIsFollowedByWhateverCiDidNotConfirm() {
+    var findings = List.of(RIDER_LIMIT_BYPASS);
+
+    assertEquals(
+        "1 findings: 0 critical, 0 high, 1 medium, 0 low. 1 required CI check(s) failed.",
+        VerdictBuilder.checkSummaryForResult(
+            roundWithFindings(findings, List.of(), 0, TEST_FAILED, false, 0)));
+    assertEquals(
+        "1 findings: 0 critical, 0 high, 1 medium, 0 low. The CI status could not be read.",
+        VerdictBuilder.checkSummaryForResult(
+            roundWithFindings(findings, List.of(), 0, List.of(), true, 0)));
+    var everything =
+        VerdictBuilder.checkSummaryForResult(
+            roundWithFindings(findings, List.of(), 0, TEST_FAILED, true, 2));
+    assertTrue(
+        everything.startsWith(
+            "1 findings: 0 critical, 0 high, 1 medium, 0 low. 1 required CI check(s) failed. The"
+                + " CI status for some checks could not be read. The diff was also too large"),
+        everything);
+    assertEquals(
+        "1 findings: 0 critical, 0 high, 1 medium, 0 low",
+        VerdictBuilder.checkSummaryForResult(
+            roundWithFindings(findings, List.of(), 0, List.of(), false, 0)),
+        "green CI adds nothing");
+  }
+
+  /**
+   * The invariant: while a check has not passed, the check-run summary says so whatever else the
+   * round holds: findings or none, earlier ones open or not, a partial review, any verdict, a
+   * verdict confidence decided, earlier rounds that could not be read.
+   */
+  @ParameterizedTest
+  @EnumSource(ReviewState.class)
+  void everyCheckSummaryCountsACheckThatHasNotPassed(ReviewState state) {
+    for (var findings : List.of(List.<Finding>of(), List.of(RIDER_LIMIT_BYPASS))) {
+      for (int stillOpen : List.of(0, 3)) {
+        for (int omitted : List.of(0, 2)) {
+          for (int withheld : List.of(0, 1)) {
+            for (boolean unreadableRounds : List.of(false, true)) {
+              if (unreadableRounds && state == ReviewState.APPROVE) {
+                // Earlier rounds that could not be read hold the approval: the two never meet.
+                continue;
+              }
+              var summary =
+                  VerdictBuilder.checkSummaryForResult(
+                      new ReviewResult(
+                          findings,
+                          0,
+                          0,
+                          findings.size(),
+                          0,
+                          null,
+                          state,
+                          false,
+                          "",
+                          unresolved(stillOpen),
+                          TEST_FAILED,
+                          omitted,
+                          true,
+                          true,
+                          null,
+                          withheld,
+                          List.of(),
+                          unreadableRounds));
+              assertTrue(summary.contains("1 required CI check(s) failed"), summary);
+              assertTrue(summary.contains("could not be read"), summary);
+            }
+          }
+        }
+      }
+    }
+  }
+
   private static final CiStatusEvaluator.CiEvaluation CI_OFFENDING =
       new CiStatusEvaluator.CiEvaluation(
           List.of(new ReviewResult.CiCheck("build", "check-run", "failing", "failure")), false);

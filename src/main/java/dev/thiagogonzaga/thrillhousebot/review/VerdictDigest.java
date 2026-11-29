@@ -130,6 +130,22 @@ final class VerdictDigest {
         + "\n\n</details>";
   }
 
+  /**
+   * {@code digest} with {@code paragraph} as the last paragraph inside its block, or unchanged when
+   * the paragraph is blank. What is added is the bot's own prose about the verdict, so it leaves a
+   * body with the rest of the block when a later round reads that body back.
+   */
+  static String with(String digest, String paragraph) {
+    if (paragraph.isBlank()) {
+      return digest;
+    }
+    return digest.substring(0, digest.length() - END.length())
+        + "\n"
+        + paragraph.strip()
+        + "\n"
+        + END;
+  }
+
   /** {@code body} without the verdict block that opens it, if one does. */
   static String without(String body) {
     var text = body.stripLeading();

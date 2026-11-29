@@ -618,7 +618,7 @@ public class VerdictBuilder {
   private static String verdictSummaryFor(ReviewResult result) {
     var truncationSuffix = truncationSuffixFor(result);
     if (result.hasIssues()) {
-      return newFindingsSummary(result) + truncationSuffix;
+      return newFindingsSummary(result) + ciBesideFindings(result) + truncationSuffix;
     }
     boolean approvedDespiteCi = result.reviewState() == ReviewState.APPROVE;
     // "No new issues found, but CI …" alone read as the whole story on a follow-up round whose
@@ -667,6 +667,27 @@ public class VerdictBuilder {
       return PrSummaryGenerator.ZERO_ISSUES_MESSAGE + truncationSuffix;
     }
     return ReviewResult.unresolvedPreviousMessage(unresolved) + truncationSuffix;
+  }
+
+  /**
+   * What CI did not confirm, after the counts line of a round with findings: how many checks failed
+   * or are pending, and that the status could not be read. Empty when every check passed. The
+   * counts line used to stand alone, so the check run of a round that raised or promoted one
+   * finding said nothing of a failed check that the same line named on a round that raised none. It
+   * claims no hold: the findings decide such a verdict.
+   */
+  private static String ciBesideFindings(ReviewResult result) {
+    var clause = new StringBuilder();
+    if (!result.offendingCiChecks().isEmpty()) {
+      clause.append(". ").append(result.offendingCiChecksBrief()).append('.');
+    }
+    if (result.ciUnreadable()) {
+      clause.append(
+          clause.isEmpty()
+              ? ". The CI status could not be read."
+              : " The CI status for some checks could not be read.");
+    }
+    return clause.toString();
   }
 
   /**
