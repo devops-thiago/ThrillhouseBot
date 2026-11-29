@@ -1000,10 +1000,15 @@ live `fence(...)` (#604).
   block and closes an unclosed fence. `MarkdownProse` rewrites rather than screens: a guess at what
   is code that differs from GitHub's reading posts a mention untouched, so fenced blocks are
   emitted at the top level under a fence longer than their content, code spans count only when
-  they close on their own line and hold no `|` (GitHub ends a table cell at a pipe before it reads
-  a span; only the opening run of such a span is escaped, so the runs after it on the line pair
-  anew from its closing run on, as GitHub pairs them; `proseCell` keeps such a span, since it
-  escapes the pipes), a carriage return ends a line
+  they close on their own line, and on a line that could be a table row only when they hold no `|`
+  (GitHub ends a table cell at a pipe before it reads a span; only the opening run of such a span
+  is escaped, so the runs after it on the line pair anew from its closing run on, as GitHub pairs
+  them). `MarkdownProse.block` decides which lines could be rows and errs towards a row, since a
+  row taken for a paragraph posts what the span holds as prose: the line above a delimiter-shaped
+  line, that line, and every line after it up to a line of only spaces and tabs or a fenced block.
+  Every other line keeps a span holding a `|`, which GitHub reads as code in a paragraph or a list
+  item; so does `proseLine`, whose one line the caller posts as a paragraph or a list item of its
+  own and never as a table row, and `proseCell`, since it escapes the pipes. A carriage return ends a line
   as a line feed does, and every other backtick becomes `&#96;`. A name the bot did not write, a
   changed file's path above all, is posted as a code span (`MarkdownSafe.codeSpan`, which writes a
   name holding a `|` as text with every punctuation character escaped and no span, so it reads the

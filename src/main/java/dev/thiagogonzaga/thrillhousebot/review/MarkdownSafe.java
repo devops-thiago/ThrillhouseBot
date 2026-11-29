@@ -93,10 +93,10 @@ public final class MarkdownSafe {
    *
    * <p>Code is left as written, in spans that close on their own line and in fenced blocks, but for
    * its line endings: a carriage return ends a line as a line feed does and is posted as one. A
-   * span holding a {@code |} is the exception: GitHub reads it as text in a table row, so it is
-   * posted as text, and the backticks after it on its line pair anew from its closing run on, as
-   * GitHub pairs them. See {@link MarkdownProse} for why the text is rewritten rather than only
-   * screened.
+   * span holding a {@code |} on a line that could be a table row is the exception: GitHub reads it
+   * as text there, so it is posted as text, and the backticks after it on its line pair anew from
+   * its closing run on, as GitHub pairs them. In a paragraph or a list item such a span is code and
+   * is kept. See {@link MarkdownProse} for why the text is rewritten rather than only screened.
    */
   public static String prose(String value) {
     return value == null ? "" : MarkdownProse.block(value);
@@ -111,7 +111,11 @@ public final class MarkdownSafe {
     return MarkdownProse.fenceIndentedCode(value);
   }
 
-  /** {@link #prose(String)} for a field rendered on one line, such as a list bullet. */
+  /**
+   * {@link #prose(String)} for a field rendered on one line that is a paragraph or a list item of
+   * its own, such as a list bullet: no table row, so a code span holding a {@code |} is kept. A
+   * line placed in a table cell goes through {@link #proseCell} instead.
+   */
   public static String proseLine(String value) {
     return MarkdownProse.line(oneLine(value));
   }
@@ -203,7 +207,7 @@ public final class MarkdownSafe {
     if (value == null) {
       return "-";
     }
-    return MarkdownProse.cell(value.replaceAll("[\r\n]+", " "))
+    return MarkdownProse.line(value.replaceAll("[\r\n]+", " "))
         .replace("\\", "\\\\")
         .replace("|", "\\|");
   }
