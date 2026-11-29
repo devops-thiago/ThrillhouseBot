@@ -24,8 +24,15 @@ import java.util.regex.Pattern;
  * The scannable block under the summary title (#1446, #1450): the verdict, the open findings by
  * severity, a few facts about the change and the first sentence of its purpose. All of it comes
  * from what the review already holds, with no model call of its own.
+ *
+ * <p>With {@code confidence}, the block also carries the round's {@link ReviewConfidence} (#1456):
+ * a visible line in the ribbon, or its hidden marker alone when the ribbon is off.
  */
-record SummaryRibbon(boolean enabled, boolean impactLine) {
+record SummaryRibbon(boolean enabled, boolean impactLine, boolean confidence) {
+
+  SummaryRibbon(boolean enabled, boolean impactLine) {
+    this(enabled, impactLine, false);
+  }
 
   /** Closes the ribbon, so a section added under the title can be placed after it. */
   static final String END = "<!-- /thrillhousebot:ribbon -->";
@@ -45,11 +52,14 @@ record SummaryRibbon(boolean enabled, boolean impactLine) {
       String purpose) {}
 
   String render(Facts facts) {
-    if (!enabled) {
-      return "";
-    }
     var round = facts.round();
     var open = facts.state().result();
+    if (!enabled) {
+      return confidence
+          ? confidenceSection(
+              round, CiSummarySections.CONFIDENCE_MARKER, ReviewConfidence.of(round, open).marker())
+          : "";
+    }
     var verdict = verdict(round, open, facts.state().carried().size());
     var sb = new StringBuilder();
     sb.append(
@@ -61,9 +71,19 @@ record SummaryRibbon(boolean enabled, boolean impactLine) {
     if (impactLine) {
       sb.append(impact(open)).append('\n');
     }
+    if (confidence) {
+      sb.append(
+          confidenceSection(
+              round, CiSummarySections.CONFIDENCE, ReviewConfidence.of(round, open).line()));
+    }
     sb.append('\n');
     excerpt(facts.purpose()).ifPresent(sentence -> sb.append("> ").append(sentence).append("\n\n"));
     return sb.append(END).append("\n\n").toString();
+  }
+
+  /** A CI-held round's score changes when CI completes, so it is marked for that rewrite. */
+  private static String confidenceSection(ReviewResult round, String section, String content) {
+    return round.heldOnCiOnly() ? CiSummarySections.wrap(section, content) : content + "\n";
   }
 
   /** The first line: what the review of {@code round} posts, and why it is not an approval. */

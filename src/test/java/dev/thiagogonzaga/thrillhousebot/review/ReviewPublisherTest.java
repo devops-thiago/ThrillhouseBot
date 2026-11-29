@@ -138,9 +138,9 @@ class ReviewPublisherTest {
                     78L, PrSummaryGenerator.SUMMARY_HEADING + "\n\nunmarked", bot)))
         .thenReturn(List.of());
 
-    publisher.refreshCiState("auth", "o", "r", 1, approvedOnCi());
-    publisher.refreshCiState("auth", "o", "r", 1, approvedOnCi());
-    publisher.refreshCiState("auth", "o", "r", 1, approvedOnCi());
+    publisher.refreshCiState("auth", "o", "r", 1, approvedOnCi(), ReviewConfidenceTest.UNCAPPED);
+    publisher.refreshCiState("auth", "o", "r", 1, approvedOnCi(), ReviewConfidenceTest.UNCAPPED);
+    publisher.refreshCiState("auth", "o", "r", 1, approvedOnCi(), ReviewConfidenceTest.UNCAPPED);
 
     var edited = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
     verify(commentClient)

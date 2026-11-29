@@ -59,7 +59,8 @@ public class PrSummaryGenerator {
         config.review().summaryCollapse().enabled(),
         new SummaryRibbon(
             config.review().summaryRibbon().enabled(),
-            config.review().summaryRibbon().impactLine()));
+            config.review().summaryRibbon().impactLine(),
+            config.review().reviewConfidence().enabled()));
   }
 
   /** Visible for tests; the large-PR nudge stays off, matching its shipped default. */
