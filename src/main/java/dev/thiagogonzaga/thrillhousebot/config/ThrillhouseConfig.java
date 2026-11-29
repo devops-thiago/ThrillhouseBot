@@ -94,6 +94,21 @@ public interface ThrillhouseConfig {
 
   NotificationsConfig notifications();
 
+  ListenerConfig listener();
+
+  /** The listener webhooks, the dashboard, health and metrics are served on. */
+  interface ListenerConfig {
+    /**
+     * Serve plain HTTP on {@code PORT}, for a deployment behind a proxy that terminates TLS.
+     * Without it the bot needs {@code TLS_CERT_FILE} and {@code TLS_KEY_FILE} to start.
+     *
+     * <p>Checked at boot by {@link StartupConfigValidator}.
+     */
+    @WithName("allow-plain-http")
+    @WithDefault("false")
+    boolean allowPlainHttp();
+  }
+
   interface GitHubConfig {
     /** GitHub App ID, from the App's settings page. Required. */
     @WithName("app-id")

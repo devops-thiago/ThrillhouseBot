@@ -314,6 +314,12 @@
             <version>${jazzer.version}</version>
             <scope>test</scope>
         </dependency>
+        <!-- Makes the throwaway certificate the HTTPS listener test serves -->
+        <dependency>
+            <groupId>io.smallrye.certs</groupId>
+            <artifactId>smallrye-certificate-generator</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 
     <build>

@@ -53,6 +53,8 @@ public class NativeRuntimeConfig implements QuarkusTestResourceLifecycleManager 
         "GITHUB_PRIVATE_KEY", pkcs1PrivateKeyPem(),
         "GITHUB_WEBHOOK_SECRET", WEBHOOK_SECRET,
         "AI_API_KEY", "native-it-api-key",
+        // The test talks to the binary over plain HTTP, which it serves only when asked to.
+        "ALLOW_PLAIN_HTTP", "true",
         // No collector runs beside the test; an enabled exporter would only log refusals.
         "quarkus.otel.sdk.disabled", "true");
   }

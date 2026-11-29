@@ -75,6 +75,8 @@ class StartupConfigValidatorTest {
   /** Builder for the config mock so each test tweaks only the value it cares about. */
   private static final class ConfigBuilder {
     private Map<String, String> githubAddresses = Map.of();
+    // A deployment behind a proxy, so a test of another setting is not refused for its listener.
+    private Map<String, String> listener = Map.of(ListenerSettings.INSECURE_REQUESTS, "enabled");
     private String appId = "12345";
     private String privateKey = VALID_PRIVATE_KEY;
     private String webhookSecret = "webhook-secret";
@@ -220,6 +222,11 @@ class StartupConfigValidatorTest {
       return this;
     }
 
+    ConfigBuilder listener(Map<String, String> v) {
+      this.listener = v;
+      return this;
+    }
+
     ConfigBuilder githubAddresses(Map<String, String> v) {
       this.githubAddresses = v;
       return this;
@@ -359,7 +366,7 @@ class StartupConfigValidatorTest {
           aiApiKey,
           new ActiveModelSettings(config, modelName),
           conciseMaxOutputTokens,
-          name -> Optional.ofNullable(githubAddresses.get(name)),
+          name -> Optional.ofNullable(githubAddresses.getOrDefault(name, listener.get(name))),
           false);
     }
   }
@@ -455,6 +462,33 @@ class StartupConfigValidatorTest {
     lenient().when(settings.separateOutputBudget()).thenReturn(Optional.empty());
     lenient().when(settings.contextTokens()).thenReturn(Optional.empty());
     return settings;
+  }
+
+  @Test
+  void refusesAListenerWithNoCertificateAndNoPlainHttp() {
+    var validator =
+        new ConfigBuilder()
+            .listener(Map.of(ListenerSettings.INSECURE_REQUESTS, "disabled"))
+            .build();
+
+    var message = assertFailsValidation(validator).getMessage();
+
+    assertTrue(message.contains("set ALLOW_PLAIN_HTTP=true"), message);
+    assertTrue(message.contains("TLS_CERT_FILE and TLS_KEY_FILE"), message);
+  }
+
+  @Test
+  void acceptsAListenerWithACertificateAndThePlainPortClosed() {
+    var listener =
+        Map.of(
+            ListenerSettings.INSECURE_REQUESTS,
+            "disabled",
+            "quarkus.http.ssl.certificate.files",
+            "/run/secrets/tls.crt",
+            "quarkus.http.ssl.certificate.key-files",
+            "/run/secrets/tls.key");
+
+    assertDoesNotThrow(() -> new ConfigBuilder().listener(listener).build().validate());
   }
 
   private static ConfigValidationException assertFailsValidation(StartupConfigValidator validator) {
