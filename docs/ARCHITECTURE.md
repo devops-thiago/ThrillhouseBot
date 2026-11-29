@@ -410,8 +410,9 @@ again.
    `@thrillhousebot resolved <path>:<line> — <title>`.
 4. An `unresolved` id that is repeated or names no finding is dropped, so nothing is counted twice.
 5. A "Things to double-check" item (a low-confidence medium or low finding, listed in the summary
-   without a thread) is replaced when this round or a later one raises the same defect at the same
-   or higher severity. Same defect means, in the same file, the same title, a similar title within
+   without a thread) is replaced when this round or a later one raises the same defect and either
+   posts it as a thread, at any severity, or rates it at the same or higher severity. Same defect
+   means, in the same file, the same title, a similar title within
    three lines, the same line with shared title words or a common identifier, or titles that restate
    each other; in any file, both titles naming the same key or symbol plus another shared word or
    defect class (a restatement on the paired doc or code file), or one finding citing the other's
@@ -419,7 +420,9 @@ again.
    (a race and an off-by-one), are never the same defect. The summary's "Same issue as" note on a
    double-check item uses the same test.
 6. The approval backstop replays every earlier round, oldest first. It keeps open each finding that
-   no round closed and the model did not report on, as long as its code is still in the diff. A
+   no round closed and the model did not report on, as long as its code is still in the diff.
+   Findings of different rounds that read as one defect are listed once, as the one that has a
+   review thread; two that each have a thread are both listed, and each is settled on its own. A
    decline on a finding from an older round is weighed as in step 3: the finding stays open when
    the decline is contradicted or rests on an unconfirmed premise, and otherwise counts as
    justified without holding anything open; its thread, found by marker and content, is resolved

@@ -1,0 +1,480 @@
+/*
+ * Copyright 2026 Thiago Gonzaga
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package dev.thiagogonzaga.thrillhousebot.review;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
+import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
+import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
+import dev.thiagogonzaga.thrillhousebot.github.InstructionsResolver;
+import dev.thiagogonzaga.thrillhousebot.review.DiffLineResolver.FileChange;
+import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
+import org.junit.jupiter.api.Test;
+
+/**
+ * Replays the newest review round of four ThrillhouseBot-test pull requests (#292, #298, #303,
+ * #306) over every round before it and checks the open set each surface states against the pull
+ * request itself: every review thread the bot opened is listed exactly once, no entry is listed
+ * twice, and every count equals the list it describes.
+ *
+ * <p>The data, in {@code src/test/resources/followup/corpus}, is <em>reconstructed</em> from what
+ * the bot posted on each pull request up to 2026-11-29, since the stored sessions are not
+ * available:
+ *
+ * <ul>
+ *   <li>a round is the inline comments posted up to one review that carries a body. Each inline
+ *       comment is one finding: its severity, confidence and title from the comment's header, its
+ *       description the comment's text, its line the one whose key the comment's marker carries
+ *       (checked here for every thread), and its position in the round the one the marker carries;
+ *   <li>the round's lower-confidence items come from its review body's list, at the positions no
+ *       marker holds, in the order listed, at low confidence;
+ *   <li>{@code suggestion_old} is unknown and left empty; {@code suggestion_new} is the comment's
+ *       suggestion block.
+ * </ul>
+ *
+ * <p>Every round of the four pull requests reviewed one head, so every file reads as unchanged
+ * since the round that raised its findings and no patch is needed. No thread was resolved, outdated
+ * or answered, and no review reported a finding resolved, so the stored rounds carry no statuses.
+ * The replayed round's statuses are <em>synthetic</em>: {@code unresolved} for every finding the
+ * prompt lists, as each review's own count says.
+ *
+ * <p>What must be listed is taken from the pull request, not from the code under test: one entry
+ * per thread ({@code threads}, by the key its marker carries), and the thread-less rows named per
+ * test, each from the bot's last review body.
+ */
+class OpenSetCorpusReplayTest {
+
+  private static final Path CORPUS = Path.of("src/test/resources/followup/corpus");
+  private static final ObjectMapper MAPPER = new ObjectMapper();
+  private static final BotIdentity BOT = BotIdentity.from(List.of("thrillhousebot[bot]"));
+  private static final GitHubReviewClient.ReviewResponse.User BOT_USER =
+      new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]");
+
+  private static final CiStatusEvaluator.CiEvaluation CI_CLEAR =
+      new CiStatusEvaluator.CiEvaluation(List.of(), false);
+
+  private static final DiffBudgetPlanner.BudgetPlan PLAN =
+      new DiffBudgetPlanner.BudgetPlan(
+          List.of(), List.of(), List.of(), true, null, null, null, null);
+
+  private final VerdictBuilder builder =
+      new VerdictBuilder(
+          new PrSummaryGenerator(false),
+          new FollowUpAnalyzer(MAPPER),
+          BOT,
+          BlockingStrictness.BALANCED);
+
+  /** One thread the bot opened: its root comment's id, file and marker, and the round it is of. */
+  private record PostedThread(long id, String path, String title, String marker, int round) {
+
+    String key() {
+      return SuggestionFormatter.parseFindingKey(marker).orElseThrow();
+    }
+  }
+
+  /** A pull request's rounds, oldest first, and every thread the bot opened on it. */
+  private record PullRequest(List<ReviewResponse> rounds, List<PostedThread> threads) {}
+
+  /** One manifest entry: what a reader of the summary's hidden line sees of an open finding. */
+  private record Entry(String key, String file, int line, boolean thread, boolean carried) {
+
+    String location() {
+      return file + ":" + line;
+    }
+  }
+
+  /** The replayed round as each surface states it. */
+  private record Replayed(
+      ReviewResult result, List<Entry> manifest, String summary, String delta, String checkRun) {}
+
+  private static PullRequest load(int number) throws IOException {
+    var root = MAPPER.readTree(Files.readString(CORPUS.resolve("pr" + number + ".json")));
+    var rounds = new ArrayList<ReviewResponse>();
+    var heads = new TreeSet<String>();
+    for (var round : root.get("rounds")) {
+      heads.add(round.get("head").asText());
+      var findings = new ArrayList<ReviewResponse.Finding>();
+      for (var finding : round.get("findings")) {
+        findings.add(MAPPER.treeToValue(finding, ReviewResponse.Finding.class));
+      }
+      rounds.add(new ReviewResponse(findings, List.of(), null));
+    }
+    assertEquals(1, heads.size(), "every round reviewed one head");
+    var threads = new ArrayList<PostedThread>();
+    for (var thread : root.get("threads")) {
+      threads.add(thread(thread, rounds));
+    }
+    return new PullRequest(rounds, threads);
+  }
+
+  /** A thread of the fixture, checked against the finding its marker names. */
+  private static PostedThread thread(JsonNode node, List<ReviewResponse> rounds) {
+    var thread =
+        new PostedThread(
+            node.get("id").asLong(),
+            node.get("path").asText(),
+            node.get("title").asText(),
+            node.get("marker").asText(),
+            node.get("round").asInt());
+    var position = SuggestionFormatter.parseFindingMarker(thread.marker()).orElseThrow();
+    var finding = rounds.get(thread.round()).findings().get(position - 1);
+    assertEquals(
+        thread.key(),
+        SuggestionFormatter.findingKey(finding.file(), finding.line(), finding.title()),
+        "the rebuilt finding is the one thread " + thread.id() + " was posted for");
+    return thread;
+  }
+
+  /** The bot's root comments for the threads of the rounds before {@code round}. */
+  private static List<GitHubReviewClient.PullRequestComment> threadsBefore(
+      PullRequest pullRequest, int round) {
+    return pullRequest.threads().stream()
+        .filter(thread -> thread.round() < round)
+        .map(
+            thread ->
+                new GitHubReviewClient.PullRequestComment(
+                    thread.id(),
+                    null,
+                    thread.path(),
+                    "**" + thread.title() + "**\n\n" + thread.marker(),
+                    BOT_USER,
+                    null))
+        .toList();
+  }
+
+  private static ReviewContextLoader.ReviewContext context(
+      List<ReviewResponse> priorRounds, List<GitHubReviewClient.PullRequestComment> threads) {
+    var jsons = priorRounds.stream().map(round -> MAPPER.valueToTree(round).toString()).toList();
+    var paths = new TreeSet<String>();
+    priorRounds.forEach(round -> round.findings().forEach(f -> paths.add(f.file())));
+    var files = new ArrayList<FileDiff>();
+    paths.forEach(path -> files.add(new FileDiff(path, "added", 1, 0, 1, null)));
+    DiffLineResolver.RoundChanges unchanged = (round, path) -> FileChange.UNCHANGED;
+    return new ReviewContextLoader.ReviewContext(
+            files,
+            "",
+            "",
+            0,
+            List.of(),
+            jsons,
+            priorRounds,
+            false,
+            true,
+            jsons.get(0),
+            threads,
+            "",
+            new InstructionsResolver.ResolvedInstructions("", ""),
+            PathScopedInstructions.NONE,
+            List.of(),
+            "",
+            "",
+            "",
+            "",
+            files,
+            () -> new DiffLineResolver(Map.of(), paths, DiffLineResolver.HeadFiles.NONE, unchanged),
+            null,
+            List.of(),
+            List.of())
+        .withVerifiedWriters(KnownWriters.ALL);
+  }
+
+  /**
+   * Runs the newest round of {@code pullRequest} over the rounds before it: the status screen, the
+   * open-thread guard and the verdict, as the pipeline runs them, then each surface's text.
+   */
+  private Replayed replayNewestRound(PullRequest pullRequest) throws IOException {
+    var newest = pullRequest.rounds().size() - 1;
+    var priorRounds = new ArrayList<>(pullRequest.rounds().subList(0, newest)).reversed();
+    var ctx = context(priorRounds, threadsBefore(pullRequest, newest));
+    var lineResolver = ctx.lineResolver();
+    var listing = FollowUpAnalyzer.priorListing(ctx, () -> lineResolver, BOT);
+    var statuses = new ArrayList<ReviewResponse.PreviousFindingStatus>();
+    for (var i = 0; i < listing.findings().size(); i++) {
+      var listed = listing.findings().get(i);
+      statuses.add(
+          new ReviewResponse.PreviousFindingStatus(
+              i + 1,
+              "unresolved",
+              "still there",
+              SuggestionFormatter.findingKey(listed.file(), listed.line(), listed.title())));
+    }
+    var raw = new ReviewResponse(pullRequest.rounds().get(newest).findings(), statuses, null);
+    var screened = FollowUpAnalyzer.screenModelStatuses(raw, ctx, lineResolver, BOT);
+    var guarded =
+        FollowUpAnalyzer.withoutOpenThreadDuplicates(
+            screened,
+            priorRounds,
+            ctx.inlineComments(),
+            lineResolver,
+            VerdictBuilder.renameTargets(ctx.files()),
+            BOT);
+    var result = builder.build(ctx, guarded, CI_CLEAR, PLAN);
+    return new Replayed(
+        result,
+        manifest(result),
+        new PrSummaryGenerator(false).generate(1, 1, 0, List.of(), null, result),
+        FollowUpDeltaSummary.render(result, ctx.previousFindingsList()).orElse(""),
+        VerdictBuilder.checkSummaryForResult(result));
+  }
+
+  /** The entries of the summary's manifest line for {@code result}, as the publisher writes it. */
+  private static List<Entry> manifest(ReviewResult result) throws IOException {
+    var line =
+        FindingsManifest.render(PrSummaryGenerator.currentState(PromptLabelScrubber.scrub(result)));
+    var array = line.substring(line.indexOf('['), line.lastIndexOf(']') + 1);
+    var entries = new ArrayList<Entry>();
+    for (var node : MAPPER.readTree(array)) {
+      entries.add(
+          new Entry(
+              node.get("key").asText(),
+              node.get("file").asText(),
+              node.get("line").asInt(),
+              node.get("thread").asBoolean(),
+              node.get("carried").asBoolean()));
+    }
+    return entries;
+  }
+
+  private static int count(String text, String label) {
+    var at = text.indexOf(label);
+    assertTrue(at >= 0, "no '" + label + "' in:\n" + text);
+    var from = at + label.length();
+    var end = from;
+    while (end < text.length() && Character.isDigit(text.charAt(end))) {
+      end++;
+    }
+    return Integer.parseInt(text.substring(from, end));
+  }
+
+  private static List<String> locations(List<Entry> entries) {
+    return entries.stream().map(Entry::location).sorted().toList();
+  }
+
+  /**
+   * The invariant: every thread on the pull request is in the manifest exactly once, the entries
+   * with no thread are exactly {@code threadless}, nothing is listed twice, and the summary, the
+   * status table, the review-body list, the delta section and the check run all count that list.
+   *
+   * @param threadless the {@code file:line} of each open finding with no thread
+   * @param newFindings how many entries are new this round, by the pull request's own record
+   */
+  private static void assertOpenSetIsThePullRequests(
+      PullRequest pullRequest, Replayed replayed, Set<String> threadless, int newFindings) {
+    var manifest = replayed.manifest();
+    var keys = new HashMap<String, Integer>();
+    manifest.forEach(entry -> keys.merge(entry.key(), 1, Integer::sum));
+    for (var thread : pullRequest.threads()) {
+      assertEquals(
+          1,
+          keys.getOrDefault(thread.key(), 0),
+          "thread "
+              + thread.id()
+              + " ("
+              + thread.path()
+              + ", key "
+              + thread.key()
+              + ", '"
+              + thread.title()
+              + "') is listed once; the manifest lists "
+              + locations(manifest));
+    }
+    assertEquals(Set.copyOf(keys.keySet()).size(), manifest.size(), "no key is listed twice");
+    var threadKeys = new TreeSet<String>();
+    pullRequest.threads().forEach(thread -> threadKeys.add(thread.key()));
+    var withoutThread =
+        manifest.stream().filter(entry -> !threadKeys.contains(entry.key())).toList();
+    assertEquals(
+        new TreeSet<>(threadless).stream().toList(),
+        locations(withoutThread),
+        "the entries with no thread are the pull request's open double-check items");
+    var total = pullRequest.threads().size() + threadless.size();
+    assertEquals(total, manifest.size(), "one entry per open finding");
+    assertEquals(newFindings, manifest.stream().filter(entry -> !entry.carried()).count());
+
+    var result = replayed.result();
+    var stillOpen = total - newFindings;
+    assertEquals(stillOpen, result.openPreviousFindings().size());
+    assertEquals(stillOpen, result.unresolvedPreviousCount());
+    var summary = replayed.summary();
+    assertEquals(
+        total,
+        count(summary, "| 🔴 Critical | ")
+            + count(summary, "| 🟠 High | ")
+            + count(summary, "| 🟡 Medium | ")
+            + count(summary, "| 🔵 Low | "),
+        summary);
+    assertEquals(stillOpen, count(summary, "| ⚠️ Still present | "), summary);
+    assertTrue(summary.contains(PrSummaryGenerator.carriedCountNote(stillOpen)), summary);
+    var listed =
+        OpenFindingNames.section(
+            result.openPreviousFindings(),
+            new OpenFindingNames.Threads(
+                List.of(), List.of(), BOT, "https://github.test/o/r/pull/1"),
+            Integer.MAX_VALUE);
+    assertEquals(stillOpen, count(listed, "ThrillhouseBot still lists "), listed);
+    assertEquals(stillOpen, listed.split("\n- `", -1).length - 1, listed);
+    assertSurfaceCounts(replayed, newFindings, stillOpen);
+  }
+
+  /** The delta section, when the round has one, and the check run state the same two counts. */
+  private static void assertSurfaceCounts(Replayed replayed, int newFindings, int stillOpen) {
+    var checkRun = replayed.checkRun();
+    if (newFindings == 0 && replayed.result().findings().isEmpty()) {
+      assertTrue(checkRun.contains(stillOpen + " previous finding(s) remain unresolved"), checkRun);
+      return;
+    }
+    var delta = replayed.delta();
+    assertEquals(newFindings, count(delta, "- **New findings this round:** "), delta);
+    assertEquals(stillOpen, count(delta, "- **Previous findings still open:** "), delta);
+    assertTrue(
+        checkRun.startsWith((newFindings + stillOpen) + " open findings: " + newFindings + " new"),
+        checkRun);
+  }
+
+  /**
+   * ThrillhouseBot-test#292: 20 threads and 5 double-check items are open. The thread on {@code
+   * go/manifest.go:49} ("maxManifestRecords size limit is commented and declared but never
+   * enforced", key {@code 9d3adb89}) and the later thread on line 26 ("Manifest fetch reads only
+   * page 1…") are two defects whose descriptions share the manifest's vocabulary. Read as one, the
+   * more severe was held and the other left the list, the manifest and the counts: the bot said 24.
+   */
+  @Test
+  void pr292ListsBothManifestThreadsAlthoughTheirTextOverlaps() throws IOException {
+    var pullRequest = load(292);
+    assertEquals(20, pullRequest.threads().size());
+
+    var replayed = replayNewestRound(pullRequest);
+
+    assertOpenSetIsThePullRequests(
+        pullRequest,
+        replayed,
+        Set.of(
+            "docs/CONFIG-GO.md:7",
+            "docs/CONFIG-GO.md:8",
+            "go/handler.go:12",
+            "go/handler.go:16",
+            "go/Dockerfile:6"),
+        0);
+    var manifestGo =
+        replayed.manifest().stream().filter(e -> e.file().equals("go/manifest.go")).toList();
+    assertEquals(
+        List.of("go/manifest.go:25", "go/manifest.go:26", "go/manifest.go:49", "go/manifest.go:56"),
+        locations(manifestGo));
+  }
+
+  /**
+   * ThrillhouseBot-test#303: the thread on {@code zig/src/store.zig:27} ("INSERT targets a buckets
+   * table nothing in this change creates", key {@code 4b055bd8}) raises again the double-check item
+   * on line 22 ("saveBucket assumes a buckets table that nothing in this change creates"). One
+   * defect, listed once, as the thread, where the bot listed the item and dropped the thread.
+   */
+  @Test
+  void pr303ListsTheStoreThreadAndNotTheDoubleCheckItemItRaisesAgain() throws IOException {
+    var replayed = replayNewestRound(load(303));
+
+    var locations = locations(replayed.manifest());
+    assertTrue(locations.contains("zig/src/store.zig:27"), locations.toString());
+    assertFalse(locations.contains("zig/src/store.zig:22"), locations.toString());
+  }
+
+  /**
+   * ThrillhouseBot-test#303, the other direction: the round's new thread on {@code
+   * zig/Dockerfile:2} ("Docker build and CI use different Zig compiler versions", LOW) is the open
+   * double-check item on that line ("Build stage installs zig from the alpine:3.20 package
+   * repository…", MEDIUM) raised again. One defect, listed once, as the thread, and not new, where
+   * the bot listed both, wrote "Same issue as" on the item and counted one new finding.
+   */
+  @Test
+  void pr303CountsTheDockerfileThreadOnceAsTheDoubleCheckItemItRaisesAgain() throws IOException {
+    var replayed = replayNewestRound(load(303));
+
+    var dockerfile =
+        replayed.manifest().stream().filter(e -> e.location().equals("zig/Dockerfile:2")).toList();
+    assertEquals(1, dockerfile.size(), locations(replayed.manifest()).toString());
+    assertEquals("d1096785", dockerfile.get(0).key(), "the entry is the thread");
+    assertTrue(dockerfile.get(0).carried(), "open since an earlier review, not new");
+    assertFalse(replayed.summary().contains(PrSummaryGenerator.SAME_ISSUE_PREFIX));
+    assertEquals(0, count(replayed.delta(), "- **New findings this round:** "), replayed.delta());
+    // The new thread carries the item it replaced, so the delta names it as a promotion.
+    assertTrue(
+        replayed.delta().contains("- **Earlier double-check items now posted as threads:** 1"),
+        replayed.delta());
+  }
+
+  /** ThrillhouseBot-test#303 as a whole: 22 threads and one double-check item, 23 entries. */
+  @Test
+  void pr303ListsEveryThreadOnceAndCountsWhatItLists() throws IOException {
+    var pullRequest = load(303);
+    assertEquals(22, pullRequest.threads().size());
+
+    assertOpenSetIsThePullRequests(
+        pullRequest, replayNewestRound(pullRequest), Set.of("docs/CONFIG-ZIG.md:9"), 0);
+  }
+
+  /**
+   * ThrillhouseBot-test#298: 14 threads and 3 double-check items. Three of the round's four new
+   * threads carry a double-check item each; the fourth, on the test's {@code FakeMailer}, is new
+   * beside the open item on {@code promote_next}: a finding on a test double is not the defect of
+   * the code it stands in for (#1198), so both are listed.
+   */
+  @Test
+  void pr298KeepsTheTestDoubleFindingBesideTheItemOnTheCodeItStandsInFor() throws IOException {
+    var pullRequest = load(298);
+    assertEquals(14, pullRequest.threads().size());
+
+    var replayed = replayNewestRound(pullRequest);
+
+    assertOpenSetIsThePullRequests(
+        pullRequest,
+        replayed,
+        Set.of("python/toollib/waitlist.py:47", "python/Dockerfile:6", "docs/CONFIG-PYTHON.md:7"),
+        1);
+    assertTrue(locations(replayed.manifest()).contains("python/tests/test_waitlist.py:13"));
+  }
+
+  /**
+   * ThrillhouseBot-test#306, the other direction: nothing may be merged that the pull request shows
+   * apart. Two threads sit on {@code rust/src/ingester.rs:58} (one query per reading; history never
+   * recorded) and one more beside the double-check item on {@code rust/src/main.rs:28}, which names
+   * the same missing call from another file: 27 threads and that item, 28 entries.
+   */
+  @Test
+  void pr306ListsTwoThreadsOnOneLineAndTheItemOnAnotherFile() throws IOException {
+    var pullRequest = load(306);
+    assertEquals(27, pullRequest.threads().size());
+
+    var replayed = replayNewestRound(pullRequest);
+
+    assertOpenSetIsThePullRequests(pullRequest, replayed, Set.of("rust/src/main.rs:28"), 0);
+    assertEquals(
+        2,
+        locations(replayed.manifest()).stream().filter("rust/src/ingester.rs:58"::equals).count());
+  }
+}

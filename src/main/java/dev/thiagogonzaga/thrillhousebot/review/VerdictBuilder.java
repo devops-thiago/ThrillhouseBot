@@ -394,10 +394,10 @@ public class VerdictBuilder {
     // reported unresolved twice, or one naming no finding, must not be counted either (#934).
     effectiveStatuses =
         FollowUpAnalyzer.withoutPhantomUnresolved(ctx.previousFindingsList(), effectiveStatuses);
-    // A double-check item that a later round, or this one, raised again at no lower severity is
-    // one defect with its later copy, which is the one counted (#951). An earlier round's
-    // replacement already carries it, so its status and hold leave; this round's own replacement
-    // carries it below.
+    // A double-check item that a later round, or this one, raised again as a thread, or as an
+    // item rated no lower, is one defect with its later copy, which is the one counted (#951). An
+    // earlier round's replacement already carries it, so its status and hold leave; this round's
+    // own replacement carries it below.
     // An item this round's own finding replaced was still open coming in, so it keeps a "still
     // present" status, carried by that finding, and the finding is listed as open since an
     // earlier review rather than as new (#969).

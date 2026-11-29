@@ -6968,6 +6968,45 @@ class FollowUpAnalyzerTest {
       new ReviewResponse.Finding(
           "high", "high", "src/A.java", 10, "Possible null user before logging", "d", null, null);
 
+  /**
+   * Replacement by the surface the later copy has. One that posts a thread replaces the item at any
+   * rating: the item got its thread. One that is itself only listed replaces it at no lower rating,
+   * since the guard drops a listed repeat that says less.
+   */
+  @Test
+  void aThreadReplacesAListedItemAtAnyRatingAndAListedRepeatOnlyAtNoLowerOne() {
+    var lowerThread =
+        new ReviewResponse.Finding(
+            "low", "high", "src/A.java", 10, "Possible null user before logging", "d", null, null);
+    var lowerItem =
+        new ReviewResponse.Finding(
+            "low", "low", "src/A.java", 10, "Possible null user before logging", "d", null, null);
+    var anotherKey =
+        new ReviewResponse.Finding(
+            "low", "high", "src/A.java", 10, "`MAX_USERS` is read before logging", "d", null, null);
+    var item =
+        new ReviewResponse.Finding(
+            "medium",
+            "low",
+            "src/A.java",
+            10,
+            "`MAX_ROWS` is read before logging",
+            "d",
+            null,
+            null);
+
+    assertTrue(FollowUpAnalyzer.replacesUnthreaded(lowerThread, LISTED));
+    assertFalse(FollowUpAnalyzer.replacesUnthreaded(lowerItem, LISTED));
+    assertTrue(FollowUpAnalyzer.replacesUnthreaded(LISTED_INLINE, LISTED));
+    assertFalse(
+        FollowUpAnalyzer.replacesUnthreaded(anotherKey, item),
+        "a thread about another key is another defect at any rating");
+    var roundOne = new ReviewResponse(List.of(LISTED), List.of(), null);
+    assertEquals(
+        Map.of(LISTED, lowerThread),
+        FollowUpAnalyzer.replacedThisRound(List.of(roundOne), List.of(lowerThread)));
+  }
+
   @Test
   void replacedPriorsNamesOnlyListedItemsALaterFindingRestates() {
     var inline =

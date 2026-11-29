@@ -3430,7 +3430,7 @@ public class FollowUpAnalyzer {
     var accountedThisRound = accountedFindings(replay.reportedRound(), currentStatuses);
     closeReported(replay.open(), replay.reportedRound(), currentStatuses);
     withoutReplacedByLaterRounds(replay.open(), chrono);
-    var clusters = clusterByIdentity(replay.open());
+    var clusters = clusterByIdentity(replay.open(), inlineComments, botIdentity);
     return heldFromClusters(
         clusters,
         new BackstopInputs(
@@ -3835,8 +3835,8 @@ public class FollowUpAnalyzer {
    * that would itself be listed there and {@link #restatesListed restates} such a prior, or an open
    * threaded one, is dropped the same way: it is the pairing the summary's "Same issue as" note
    * makes, so the note and the counts cannot disagree (#972). One that would post inline is kept: a
-   * re-raise is the only way such a finding can get a thread, and the prior copy it restates at no
-   * lower severity leaves the open set instead ({@link #replacedPriors}).
+   * re-raise is the only way such a finding can get a thread, and the prior copy it restates leaves
+   * the open set instead, whatever the two ratings ({@link #replacedPriors}).
    *
    * @param priorAiResponses every completed prior round's parsed response, newest first
    */
@@ -3965,8 +3965,13 @@ public class FollowUpAnalyzer {
 
   /**
    * Whether {@code finding} replaces {@code prior}, an earlier double-check item (#951): it is the
-   * same defect ({@link DefectIdentity#sameDefect}) at no lower severity. A less severe restatement
-   * does not replace it: the prior says more, and it stays listed.
+   * same defect ({@link DefectIdentity#sameDefect}), and it either posts a thread or is rated no
+   * lower. A finding that posts inline is the thread the item never had, whatever the two ratings:
+   * kept beside it, the item was listed under "Same issue as" its own thread and the defect counted
+   * twice (ThrillhouseBot-test#303, {@code zig/Dockerfile:2}). An item is rated medium at most
+   * ({@link FindingPlacement}), so the rating it gives up cannot hold a verdict. A less severe
+   * restatement that is itself only listed does not replace it: the prior says more, and the guard
+   * drops the restatement ({@link #restatesListed}).
    *
    * <p>Not {@link #isSameFinding}: its content-overlap arm has no line bound and reads two rows of
    * one config table as one defect, so a finding about one key replaced the still-open item about
@@ -3979,7 +3984,8 @@ public class FollowUpAnalyzer {
 
   /** As {@link #replacesUnthreaded(ReviewResponse.Finding, ReviewResponse.Finding)}. */
   static boolean replacesUnthreaded(Finding finding, Finding prior) {
-    return DefectIdentity.sameDefect(finding, prior) && finding.risk().compareTo(prior.risk()) <= 0;
+    return DefectIdentity.sameDefect(finding, prior)
+        && (finding.postsInline() || finding.risk().compareTo(prior.risk()) <= 0);
   }
 
   /**
@@ -4160,10 +4166,16 @@ public class FollowUpAnalyzer {
         kept.line());
   }
 
-  /** Logs each member of a cluster of more than one finding as counted once, with the first. */
-  private static void logMerged(List<OpenFinding> cluster) {
-    for (var member : cluster.subList(1, cluster.size())) {
-      logCountedOnce(member.finding(), cluster.get(0).finding());
+  /**
+   * Logs each member of a cluster that is not listed itself as counted once, with the member that
+   * is ({@link ClusterFacts#held}), or with the first when no member is still there.
+   */
+  private static void logMerged(List<OpenFinding> cluster, ClusterFacts facts) {
+    var counted = facts.held().isEmpty() ? cluster.subList(0, 1) : facts.held();
+    for (var member : cluster) {
+      if (!counted.contains(member)) {
+        logCountedOnce(member.finding(), counted.get(0).finding());
+      }
     }
   }
 
@@ -4177,13 +4189,31 @@ public class FollowUpAnalyzer {
    * round it already has one from. Merging them held one of the two, so the other left the "Still
    * present" count and the summary while its thread stayed open, and a reply on either thread
    * cleared both.
+   *
+   * <p>Nor does a cluster take a member posted on another review thread than one it already holds
+   * ({@link #rootCommentId}), for the same reason across rounds: the predicate also reads two
+   * defects that share a file's vocabulary as one (ThrillhouseBot-test#292: a size limit never
+   * enforced and a fetch that reads one page, 23 lines apart), and each thread stays open on the
+   * pull request until it is answered or fixed. A cluster is therefore one thread at most, with the
+   * copies of its defect that never got one.
    */
-  private static List<List<OpenFinding>> clusterByIdentity(Map<String, OpenFinding> open) {
+  private static List<List<OpenFinding>> clusterByIdentity(
+      Map<String, OpenFinding> open,
+      List<GitHubReviewClient.PullRequestComment> inlineComments,
+      BotIdentity botIdentity) {
     var clusters = new ArrayList<List<OpenFinding>>();
+    var threads = new HashMap<OpenFinding, Long>();
     for (var openFinding : open.values()) {
+      var thread =
+          rootCommentId(openFinding.finding(), openFinding.id(), inlineComments, botIdentity);
+      threads.put(openFinding, thread);
       List<OpenFinding> home = null;
       for (var cluster : clusters) {
-        if (cluster.stream().noneMatch(member -> member.round() == openFinding.round())
+        if (cluster.stream()
+                .noneMatch(
+                    member ->
+                        member.round() == openFinding.round()
+                            || isAnotherThread(threads.get(member), thread))
             && cluster.stream()
                 .anyMatch(member -> isSameFinding(member.finding(), openFinding.finding()))) {
           home = cluster;
@@ -4199,28 +4229,39 @@ public class FollowUpAnalyzer {
     return clusters;
   }
 
+  /** Whether two findings were each posted on a review thread, and not on the same one. */
+  private static boolean isAnotherThread(Long thread, Long other) {
+    return thread != null && other != null && !thread.equals(other);
+  }
+
   /**
    * One entry per cluster the round's own statuses do not already count: an {@code unresolved}
-   * hold, or the status that accounts for a finding the backstop no longer holds (#957).
+   * hold, or the status that accounts for a finding the backstop no longer holds (#957). A cluster
+   * held open with a second member to list ({@link #heldMembers}) gets a hold for that one too.
    */
   private List<HeldPrevious> heldFromClusters(List<List<OpenFinding>> clusters, BackstopInputs in) {
     var held = new ArrayList<HeldPrevious>();
     var directives = maintainerDeclines(in.conversationComments(), in.botIdentity(), in.writers());
     var code = in.reviewedCode() == null ? null : ReviewContextLoader.memoize(in.reviewedCode());
     for (var cluster : clusters) {
-      logMerged(cluster);
-      var entry = backstopEntry(cluster, directives, in, code);
+      var facts = clusterFacts(cluster, directives, in);
+      logMerged(cluster, facts);
+      var entry = backstopEntry(cluster, facts, in, code);
       if (entry != null) {
         held.add(entry);
+        if (entry.holdsOpen()) {
+          facts.held().stream().skip(1).forEach(member -> held.add(hold(member, HELD_NOTE)));
+        }
       }
     }
     return held;
   }
 
   /**
-   * The backstop's entry for one cluster, about its most severe still-present member (the earliest
-   * among equals). Every cluster gets one, so the summary's counts add up to the findings carried
-   * in (#957); a finding that left the open set with no status was in no bucket at all. In order:
+   * The backstop's entry for one cluster, about the member it lists while the cluster is open
+   * ({@link #heldMembers}: its thread, or its most severe still-present member). Every cluster gets
+   * one, so the summary's counts add up to the findings carried in (#957); a finding that left the
+   * open set with no status was in no bucket at all. In order:
    *
    * <ol>
    *   <li>no member's code is still in the diff and the round's own status already reported that
@@ -4262,14 +4303,10 @@ public class FollowUpAnalyzer {
    *
    * <p>The members are one defect raised again, and a round may re-rate it. The summary lists the
    * held member, so holding the first one let a later CRITICAL re-rating be listed and counted as
-   * the LOW it once was (#934); the higher severity wins.
+   * the LOW it once was (#934); the higher severity wins among members with no thread.
    */
   private HeldPrevious backstopEntry(
-      List<OpenFinding> cluster,
-      List<ConversationDecline> directives,
-      BackstopInputs in,
-      Supplier<String> code) {
-    var facts = clusterFacts(cluster, directives, in);
+      List<OpenFinding> cluster, ClusterFacts facts, BackstopInputs in, Supplier<String> code) {
     var target = facts.present();
     if (target == null
         && cluster.stream()
@@ -4352,8 +4389,8 @@ public class FollowUpAnalyzer {
 
   /**
    * What {@link #backstopEntry} decides on, read off every member of one cluster: the most severe
-   * member, the most severe one still in the diff, the first one answered on its own thread, and
-   * whether a maintainer named one in a conversation directive.
+   * member, the members listed while the cluster is open ({@link #heldMembers}), the first one
+   * answered on its own thread, and whether a maintainer named one in a conversation directive.
    *
    * @param declines the decline directives naming any member, each once: one directive naming two
    *     members (the same defect raised in two rounds) is one decline, so the one-push-back count
@@ -4361,17 +4398,62 @@ public class FollowUpAnalyzer {
    */
   private record ClusterFacts(
       OpenFinding mostSevere,
-      OpenFinding present,
+      List<OpenFinding> held,
       OpenFinding answered,
       Long answeredRoot,
       String clearedNote,
       Set<ConversationDecline> declines,
-      boolean modelResolved) {}
+      boolean modelResolved) {
+
+    /** The member the cluster's entry is about while a member is still there, else {@code null}. */
+    OpenFinding present() {
+      return held.isEmpty() ? null : held.get(0);
+    }
+  }
+
+  /**
+   * The members of a cluster that are listed while it is open, the one its entry is about first;
+   * empty when no member is still there ({@link #isStillOpen}).
+   *
+   * <p>The member posted on a review thread is the one listed: the thread is what the pull request
+   * shows, and what a maintainer answers. Holding the most severe member instead, the earliest
+   * among equals, listed a double-check item and left out the open thread a later round posted for
+   * it (ThrillhouseBot-test#303, {@code zig/src/store.zig:27}). A double-check item is carried by
+   * that thread whatever its rating: an item is rated medium at most ({@link FindingPlacement}), so
+   * the rating it loses cannot hold a verdict. A more severe member that was rated for a thread and
+   * never got one is listed beside the thread: its rating can hold the verdict, and nothing else on
+   * the pull request carries it. With no thread, the most severe member is listed, the earliest
+   * among equals (#934).
+   */
+  private static List<OpenFinding> heldMembers(List<OpenFinding> cluster, BackstopInputs in) {
+    OpenFinding mostSevere = null;
+    OpenFinding threaded = null;
+    var present =
+        cluster.stream()
+            .filter(member -> isStillOpen(member, in.lineResolver(), in.renameTargets()))
+            .toList();
+    for (var member : present) {
+      var finding = member.finding();
+      if (mostSevere == null || moreSevere(finding, mostSevere.finding())) {
+        mostSevere = member;
+      }
+      if ((threaded == null || moreSevere(finding, threaded.finding()))
+          && rootCommentId(finding, member.id(), in.inlineComments(), in.botIdentity()) != null) {
+        threaded = member;
+      }
+    }
+    if (threaded == null || threaded.equals(mostSevere)) {
+      return mostSevere == null ? List.of() : List.of(mostSevere);
+    }
+    return moreSevere(mostSevere.finding(), threaded.finding())
+            && !isListedOnly(mostSevere.finding())
+        ? List.of(mostSevere, threaded)
+        : List.of(threaded);
+  }
 
   private ClusterFacts clusterFacts(
       List<OpenFinding> cluster, List<ConversationDecline> directives, BackstopInputs in) {
     OpenFinding mostSevere = null;
-    OpenFinding present = null;
     OpenFinding answered = null;
     Long answeredRoot = null;
     String clearedNote = null;
@@ -4381,10 +4463,6 @@ public class FollowUpAnalyzer {
       var finding = member.finding();
       if (mostSevere == null || moreSevere(finding, mostSevere.finding())) {
         mostSevere = member;
-      }
-      if ((present == null || moreSevere(finding, present.finding()))
-          && isStillOpen(member, in.lineResolver(), in.renameTargets())) {
-        present = member;
       }
       modelResolved |=
           in.modelResolvedKeys()
@@ -4403,7 +4481,13 @@ public class FollowUpAnalyzer {
       declines.addAll(namingDeclines(finding, directives));
     }
     return new ClusterFacts(
-        mostSevere, present, answered, answeredRoot, clearedNote, declines, modelResolved);
+        mostSevere,
+        heldMembers(cluster, in),
+        answered,
+        answeredRoot,
+        clearedNote,
+        declines,
+        modelResolved);
   }
 
   /**

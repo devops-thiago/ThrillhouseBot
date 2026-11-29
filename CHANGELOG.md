@@ -123,6 +123,17 @@ cannot resolve its review threads.
 
 ### Fixed
 
+- **Every open review thread is listed and counted** (#1319): a finding still open on its own
+  thread could be missing from the summary's counts and lists, the review body's still-open list
+  and the check run, with nothing resolved. It happened when another round's finding in the same
+  file read as the same defect: the two were held as one, and the one listed could be the other
+  thread or a "Things to double-check" item with no thread. A reply on one of two such threads
+  also settled both. Now each thread is listed once and settled on its own, and a double-check
+  item is counted as the thread a later round posted for it.
+- **A thread posted for a "Things to double-check" item replaces it at any severity** (#1319):
+  when a round raised an open item again as an inline finding rated lower than the item, both
+  stayed listed, the item marked "Same issue as" the thread, and the defect was counted twice,
+  once as new. The thread now carries the item: listed once, as open since an earlier review.
 - **A cancelled check that a newer run replaced no longer counts as failing** (#1575): when a
   workflow with `cancel-in-progress` ran twice on one commit, the review reported the first run's
   cancelled checks as failures and held approval, although the second run passed them. A cancelled

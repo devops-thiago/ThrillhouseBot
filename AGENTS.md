@@ -479,7 +479,17 @@ comment never binds; it only keeps the title scan for pre-marker comments from b
   the same permission (`ManualReviewAuthorizer.holdsWriteAccess`), never the allowlist. Do not
   add an association-only path, or a default that treats an unverified author as a writer.
 - **Every finding carried in gets a status, and an earlier round's close is recorded once**
-  (#957, #959, #1066). `backstopEntry` gives each cluster one entry: a hold, `resolved` for a
+  (#957, #959, #1066). A cluster (`clusterByIdentity`) is one defect raised again across rounds
+  by the tolerant `isSameFinding`, which also reads two defects that share a file's vocabulary as
+  one, so it never takes two findings of one round (#934) nor two findings posted on different
+  review threads: **every open thread is listed once**, and a reply on one thread settles that
+  thread only (ThrillhouseBot-test #292, `go/manifest.go:26` and `:49`). While a cluster is open it
+  lists the member that has the thread (`heldMembers`), not the most severe one: a double-check
+  item is carried by the thread a later round posted for it whatever its rating (#303,
+  `zig/src/store.zig:27`), and a more severe member that was rated for a thread and never got one
+  is listed beside the thread. With no thread the most severe member is listed, the earliest among
+  equals. `OpenSetCorpusReplayTest` replays four corpus pull requests against their own threads.
+  `backstopEntry` gives each cluster one entry: a hold, `resolved` for a
   maintainer's clear (a conversation directive, or `@thrillhousebot resolved` replied on its own
   thread, `clearedOnOwnThread`), `superseded` when its code left the diff, `resolved` when its
   code is still there but its suggested fix landed (`suggestedFixLanded`: every line of
@@ -560,8 +570,11 @@ comment never binds; it only keeps the title scan for pre-marker comments from b
   the same removed lines, and reading those as present would hold it open for good.
 - **A "Things to double-check" item is counted once and replaced only by the same defect** (#951,
   #961). A listed-only repeat at no higher severity is dropped by the open-thread guard
-  (`restatesListed`); a finding at the same or higher severity replaces the item
-  (`replacedPriors`, `withoutReplaced`), and an item a later earlier round replaced leaves the
+  (`restatesListed`); a finding that posts inline, at any severity, or a listed one at the same or
+  higher severity replaces the item (`replacesUnthreaded`, `replacedPriors`, `withoutReplaced`).
+  The thread is the item's own, so the item is not kept beside it under "Same issue as" and counted
+  twice (ThrillhouseBot-test #303, `zig/Dockerfile:2`); an item is rated medium at most
+  (`FindingPlacement`), so the rating it gives up cannot hold a verdict. An item a later earlier round replaced leaves the
   backstop's open set before clustering (`withoutReplacedByLaterRounds`, #1319): left in, it read as
   present on an unchanged file, became its replacement's held member as the earlier of two equals,
   and took the defect out of the counts (ThrillhouseBot-test #303, 21 to 19). Every count-time
