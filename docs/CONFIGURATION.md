@@ -257,7 +257,7 @@ Prices used for cost tracking, keyed by model name (the `AI_MODEL` value) like t
 
 | Variable | Description | Type | Default |
 |---|---|---|---|
-| `REVIEW_CONFIDENCE_ENABLED`<br>`thrillhousebot.review.review-confidence.enabled` | Show the score in the ribbon and add its hidden marker to the summary. | boolean | `false` |
+| `REVIEW_CONFIDENCE_ENABLED`<br>`thrillhousebot.review.review-confidence.enabled` | Show the score in the ribbon and add its hidden marker to the summary. | boolean | `true` |
 
 ## `thrillhousebot.review.security-scan`
 

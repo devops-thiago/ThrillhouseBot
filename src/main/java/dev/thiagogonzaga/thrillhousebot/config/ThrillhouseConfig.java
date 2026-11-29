@@ -1112,7 +1112,7 @@ public interface ThrillhouseConfig {
   /** The review round's confidence score (#1456). No model call. */
   interface ReviewConfidenceConfig {
     /** Show the score in the ribbon and add its hidden marker to the summary. */
-    @WithDefault("false")
+    @WithDefault("true")
     boolean enabled();
   }
 

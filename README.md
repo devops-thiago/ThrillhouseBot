@@ -829,10 +829,10 @@ naming the highest severity still open; it is derived from the findings, not a
 model's confidence score. `REVIEW_SUMMARY_RIBBON_ENABLED=false` leaves the
 ribbon out.
 
-`REVIEW_CONFIDENCE_ENABLED=true` adds a **Review confidence** score from 1 to 5 to
-the ribbon, with the one reason that caps it. It is computed from the review's own
-results, costs no model call and changes neither the verdict nor the check run. The
-score is the lowest that any of these allows:
+The ribbon also shows a **Review confidence** score from 1 to 5, with the one
+reason that caps it; `REVIEW_CONFIDENCE_ENABLED=false` leaves it out. It is
+computed from the review's own results, costs no model call and changes neither
+the verdict nor the check run. The score is the lowest that any of these allows:
 
 | What the review holds | Score |
 |---|---|
