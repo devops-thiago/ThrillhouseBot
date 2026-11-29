@@ -1202,17 +1202,8 @@ public class StartupConfigValidator {
 
   /** Says where GitHub is reached, since two of the addresses can be derived from a third. */
   private void logListenerStatus() {
-    if (ListenerSettings.servesHttps(property)) {
-      log.info(
-          ListenerSettings.servesPlainHttp(property)
-              ? "Listener: HTTPS with the configured certificate, and plain HTTP"
-                  + " (ALLOW_PLAIN_HTTP=true)."
-              : "Listener: HTTPS with the configured certificate. The plain HTTP port is closed.");
-    } else {
-      log.info(
-          "Listener: plain HTTP (ALLOW_PLAIN_HTTP=true). The proxy in front of the bot is expected"
-              + " to terminate TLS.");
-    }
+    var status = ListenerSettings.status(property);
+    log.info(status);
   }
 
   private void logGitHubAddresses() {

@@ -73,6 +73,17 @@ final class ListenerSettings {
     return problems;
   }
 
+  /** One line for the start-up log saying what the listener serves. */
+  static String status(Function<String, Optional<String>> property) {
+    if (!servesHttps(property)) {
+      return "Listener: plain HTTP (ALLOW_PLAIN_HTTP=true). The proxy in front of the bot is"
+          + " expected to terminate TLS.";
+    }
+    return servesPlainHttp(property)
+        ? "Listener: HTTPS with the configured certificate, and plain HTTP (ALLOW_PLAIN_HTTP=true)."
+        : "Listener: HTTPS with the configured certificate. The plain HTTP port is closed.";
+  }
+
   /** Whether a certificate is configured, by the bot's variables or on Quarkus directly. */
   static boolean servesHttps(Function<String, Optional<String>> property) {
     return (text(property, CERTIFICATE).isPresent() && text(property, KEY).isPresent())

@@ -128,6 +128,39 @@ class ListenerSettingsTest {
     assertTrue(ListenerSettings.servesHttps(property));
   }
 
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "enabled | false | Listener: plain HTTP (ALLOW_PLAIN_HTTP=true). The proxy in front of the"
+            + " bot is expected to terminate TLS.",
+        "enabled | true | Listener: HTTPS with the configured certificate, and plain HTTP"
+            + " (ALLOW_PLAIN_HTTP=true).",
+        "disabled | true | Listener: HTTPS with the configured certificate. The plain HTTP port is"
+            + " closed."
+      })
+  void theStartUpLogSaysWhatTheListenerServes(
+      String insecureRequests, boolean certificate, String expected) {
+    var property =
+        certificate
+            ? properties(
+                ListenerSettings.INSECURE_REQUESTS,
+                insecureRequests,
+                CERTIFICATE,
+                "a.crt",
+                KEY,
+                "a.key")
+            : properties(ListenerSettings.INSECURE_REQUESTS, insecureRequests);
+
+    assertEquals(expected, ListenerSettings.status(property));
+  }
+
+  @Test
+  void aCertificateWithoutItsKeyServesNoHttps() {
+    assertFalse(ListenerSettings.servesHttps(properties(CERTIFICATE, "a.crt")));
+    assertFalse(ListenerSettings.servesHttps(properties(KEY, "a.key")));
+  }
+
   @Test
   void aBlankCertificateSettingIsNoCertificate() {
     var blank = Map.of(CERTIFICATE, " ", KEY, "");
