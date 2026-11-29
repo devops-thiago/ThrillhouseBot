@@ -264,6 +264,8 @@ test('a fenced example in the unreleased section adds no section', () => {
     ['> ~~~', '> ## [1.0.0] - 2026-01-01', '> ~~~'],
     // An empty quoted line is inside the quote, and a blank line is inside a list item.
     ['> ~~~', '>', '> ## [1.0.0] - 2026-01-01', '> ~~~'],
+    // A fence in a quote inside a quote, closed at its own depth.
+    ['> > ~~~', '> > ## [1.0.0] - 2026-01-01', '>> ~~~'],
     ['- ~~~', '', '  ## [1.0.0] - 2026-01-01', '  ~~~'],
     // A marked line inside a fence that is in no list item is text of the block.
     ['~~~', '- ~~~', '## [1.0.0] - 2026-01-01', '~~~'],
@@ -299,6 +301,8 @@ test('a line that only looks like a code fence hides no section', () => {
     // even when that one ends with a line that would have closed the fence.
     ['> ~~~', '', '> ## [1.0.0] - 2026-01-01', '>', '> - Rewritten.', '> ~~~', '> ~~~'],
     ['> ~~~', '  ', '> ## [1.0.0] - 2026-01-01', '', '- Rewritten.'],
+    // A line with fewer quote markers than the fence sits behind is outside the inner quote.
+    ['> > ~~~', '> ## [1.0.0] - 2026-01-01', '>', '> - Rewritten.', '> ~~~'],
     // A tab after the quote marker: the line is not read as a fence.
     ['> \t~~~', '> ## [1.0.0] - 2026-01-01', '', '- Rewritten.', '> ~~~'],
     // A marked line does not close a fence that is in no list item.
