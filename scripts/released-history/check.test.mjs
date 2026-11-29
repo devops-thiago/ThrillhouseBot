@@ -245,10 +245,14 @@ test('a line Markdown does not read as a level-two heading is no section', () =>
 });
 
 test('a long run of list markers is read in time that grows with its length', () => {
-  const started = performance.now();
-  const sections = changelogSections(`## [Unreleased]\n\n${'- '.repeat(50000)}x\n${'- '.repeat(50000)}## [1.0.0]\n`);
-  assert.deepEqual([...sections.keys()], ['Unreleased', '1.0.0']);
-  assert.ok(performance.now() - started < 5000);
+  // Like markers, markers that change at each step, and quote markers between them.
+  for (const markers of ['- ', '- * ', '- > ']) {
+    const started = performance.now();
+    const run = markers.repeat(200000 / markers.length);
+    const sections = changelogSections(`## [Unreleased]\n\n${run}x\n${run}## [1.0.0]\n`);
+    assert.deepEqual([...sections.keys()], ['Unreleased', '1.0.0'], markers);
+    assert.ok(performance.now() - started < 5000, markers);
+  }
 });
 
 test('a fenced example in the unreleased section adds no section', () => {
