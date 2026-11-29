@@ -18,6 +18,7 @@ package dev.thiagogonzaga.thrillhousebot.review;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCheckRunClient;
+import dev.thiagogonzaga.thrillhousebot.github.GitHubTokenReads;
 import io.quarkus.logging.Log;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -51,7 +52,17 @@ public class CiStatusEvaluator {
   private static final String CI_FAILING = "failing";
   private static final Set<String> PASSING_CONCLUSIONS = Set.of(CI_SUCCESS, "skipped", "neutral");
 
+  /** The workflow runs of one commit, read only when a check run on it was cancelled. */
+  @FunctionalInterface
+  interface CommitRunListing {
+    List<GitHubTokenReads.CommitRun> of(String auth, String owner, String repo, String headSha);
+  }
+
+  private static final CommitRunListing NO_COMMIT_RUNS = (auth, owner, repo, headSha) -> List.of();
+
   private final GitHubCheckRunClient checkRunClient;
+
+  private final CommitRunListing commitRuns;
 
   // Slug tokens of the configured "<slug>[bot]" logins, used for check/app matching.
   private final Set<String> botTokens;
@@ -66,10 +77,12 @@ public class CiStatusEvaluator {
   @Inject
   public CiStatusEvaluator(
       @RestClient GitHubCheckRunClient checkRunClient,
+      GitHubTokenReads tokenReads,
       BotIdentity botIdentity,
       ThrillhouseConfig config) {
     this(
         checkRunClient,
+        tokenReads::commitWorkflowRuns,
         botIdentity,
         CiGatingMode.parse(config.review().ciGating()),
         config.review().ciContext().enabled() || config.review().staticAnalysis().enabled());
@@ -90,8 +103,18 @@ public class CiStatusEvaluator {
       BotIdentity botIdentity,
       CiGatingMode ciGating,
       boolean readForContext) {
+    this(checkRunClient, NO_COMMIT_RUNS, botIdentity, ciGating, readForContext);
+  }
+
+  CiStatusEvaluator(
+      GitHubCheckRunClient checkRunClient,
+      CommitRunListing commitRuns,
+      BotIdentity botIdentity,
+      CiGatingMode ciGating,
+      boolean readForContext) {
     this.readForContext = readForContext;
     this.checkRunClient = checkRunClient;
+    this.commitRuns = commitRuns;
     this.botTokens =
         botIdentity.logins().stream()
             .map(CiStatusEvaluator::loginToken)
@@ -320,7 +343,7 @@ public class CiStatusEvaluator {
             new LinkedHashMap<>());
     var checkRunsReadable =
         collectReadable(
-            () -> checkRunClient.getAllCheckRuns(auth, ACCEPT, owner, repo, commitSha),
+            () -> currentCheckRuns(auth, owner, repo, commitSha),
             run -> addOffendingCheckRun(run, tracker),
             "check runs for commit " + commitSha);
 
@@ -363,10 +386,36 @@ public class CiStatusEvaluator {
             new LinkedHashMap<>());
     var readable =
         collectReadable(
-            () -> checkRunClient.getAllCheckRuns(auth, ACCEPT, owner, repo, commitSha),
+            () -> currentCheckRuns(auth, owner, repo, commitSha),
             run -> addOffendingCheckRun(run, tracker),
             "check runs for commit " + commitSha);
     return readable ? Optional.of(tracker.failures()) : Optional.empty();
+  }
+
+  /**
+   * The check runs of {@code commitSha}, with those of a replaced workflow run judged by the run
+   * that replaced it ({@link SupersededCheckRuns}). The workflow runs are listed only when another
+   * app's check run was cancelled; when that listing fails, every check run stands as reported.
+   */
+  private List<GitHubCheckRunClient.CheckRunsResponse.CheckRun> currentCheckRuns(
+      String auth, String owner, String repo, String commitSha) {
+    var checkRuns = checkRunClient.getAllCheckRuns(auth, ACCEPT, owner, repo, commitSha);
+    if (checkRuns.stream()
+        .noneMatch(
+            run ->
+                SupersededCheckRuns.isCancelled(run)
+                    && !isThrillhouseBotCheck(run.name(), run.app()))) {
+      return checkRuns;
+    }
+    try {
+      return SupersededCheckRuns.judge(checkRuns, commitRuns.of(auth, owner, repo, commitSha));
+    } catch (Exception e) {
+      Log.warnf(
+          e,
+          "Failed to list the workflow runs for commit %s; cancelled check runs count as reported",
+          commitSha);
+      return checkRuns;
+    }
   }
 
   /**
