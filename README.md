@@ -830,11 +830,17 @@ no section. Set `REVIEW_SUMMARY_COLLAPSE_ENABLED=false` to keep every section
 open.
 
 A ribbon under the title answers the first questions without scrolling: what the
-review posts (**Approve**, **Comment** or **Request changes**), the open
+review posts (**Approve**, **Comment** or **Request changes**), how many open
+findings block the merge, the open
 findings by severity with the double-check, description-gap and security-scan
 counts, whether tests were touched, whether this is a first review or a
 follow-up, whether the PR is over the large-PR thresholds, and the first sentence
-of what it does. It costs no model call. `REVIEW_SUMMARY_IMPACT_LINE_ENABLED=true` adds an **Impact** line
+of what it does. The blocking number is the one in the check run's title and the
+review body. When a critical or high finding does not block, a **Not blocking**
+line counts those findings and states the rule of the
+[blocking mode](https://github.com/devops-thiago/ThrillhouseBot#blocking-strictness)
+in force, and each such row under **Key Findings** says so, with the finding's
+confidence when that is what keeps it from blocking. It costs no model call. `REVIEW_SUMMARY_IMPACT_LINE_ENABLED=true` adds an **Impact** line
 naming the highest severity still open; it is derived from the findings, not a
 model's confidence score. `REVIEW_SUMMARY_RIBBON_ENABLED=false` leaves the
 ribbon out.
@@ -855,6 +861,11 @@ the verdict nor the check run. The score is the lowest that any of these allows:
 | findings that were not all verified | 4 |
 | CI pending or unreadable, when CI alone holds approval | 4 |
 | none of the above | 5 |
+
+The score counts a finding by its severity alone, while the verdict also weighs
+its confidence. When a critical or high finding caps the score and no finding of
+that severity blocks, the line reads "a critical finding is open, not blocking";
+the score and the marker stay the same.
 
 Findings open since an earlier review count. CI counts only when it alone holds
 approval, because that is the one summary rewritten when CI completes. The

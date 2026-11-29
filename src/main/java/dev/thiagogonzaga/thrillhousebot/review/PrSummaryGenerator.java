@@ -60,7 +60,9 @@ public class PrSummaryGenerator {
         new SummaryRibbon(
             config.review().summaryRibbon().enabled(),
             config.review().summaryRibbon().impactLine(),
-            config.review().reviewConfidence().enabled()));
+            config.review().reviewConfidence().enabled(),
+            BlockingStrictness.fromString(config.review().blockingStrictness())
+                .orElse(BlockingStrictness.BALANCED)));
   }
 
   /** Visible for tests; the large-PR nudge stays off, matching its shipped default. */
@@ -684,10 +686,10 @@ public class PrSummaryGenerator {
     }
   }
 
-  private static void appendFindingsOrCelebration(
+  private void appendFindingsOrCelebration(
       StringBuilder sb, ReviewResult result, Set<Finding> carried) {
     if (result.hasIssues()) {
-      appendKeyFindings(sb, result, carried);
+      appendKeyFindings(sb, result, carried, ribbon.strictness());
     } else if (hasNoUnresolvedPrevious(result)) {
       if (result.ciHoldsApproval()) {
         appendMarkedWhenHeld(sb, result, CiSummarySections.HOLD, ciHoldText(result));
@@ -704,10 +706,11 @@ public class PrSummaryGenerator {
 
   /**
    * The Key Findings list: the highest-ranked findings that post inline, then a line counting what
-   * the cap left out (#964). Nothing when no finding posts inline.
+   * the cap left out (#964). Nothing when no finding posts inline. A critical or high finding that
+   * does not block under {@code strictness} says so on its row.
    */
   private static void appendKeyFindings(
-      StringBuilder sb, ReviewResult result, Set<Finding> carried) {
+      StringBuilder sb, ReviewResult result, Set<Finding> carried, BlockingStrictness strictness) {
     var keyFindings = result.keyFindings(carried::contains);
     if (keyFindings.isEmpty()) {
       return;
@@ -724,7 +727,8 @@ public class PrSummaryGenerator {
           .append(MarkdownSafe.inlineCode(f.file()))
           .append(":")
           .append(f.line())
-          .append("`)");
+          .append("`)")
+          .append(SummaryRibbon.notBlockingNote(f, strictness));
       if (carried.contains(f)) {
         sb.append(" ").append(CARRIED_NOTE);
       }

@@ -17,6 +17,7 @@ package dev.thiagogonzaga.thrillhousebot.review;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.Map;
 
 /**
  * How far a review round supports merging, from 1 to 5 (#1456). It is the lowest score any one
@@ -30,6 +31,12 @@ import java.util.Comparator;
 record ReviewConfidence(Reason reason) {
 
   static final int MAX = 5;
+
+  /** The severity behind each reason that names an open finding the verdict may block on. */
+  private static final Map<Reason, RiskLevel> SEVERITY =
+      Map.of(
+          Reason.CRITICAL_FINDING, RiskLevel.CRITICAL,
+          Reason.HIGH_FINDING, RiskLevel.HIGH);
 
   /** What caps the score. Of two reasons with the same score, the one declared first is named. */
   enum Reason {
@@ -130,7 +137,24 @@ record ReviewConfidence(Reason reason) {
 
   /** The line a person reads, with the {@link #marker()} behind it. */
   String line() {
-    return "Review confidence: **%d/%d** (%s) %s"
-        .formatted(reason.score, MAX, reason.text, marker());
+    return line(reason.text);
+  }
+
+  /**
+   * {@link #line()} for a round whose open findings are those of {@code open}. When a critical or
+   * high finding caps the score and none of that severity blocks under {@code strictness}, the
+   * reason says so: the score counts severity alone, the verdict counts confidence too.
+   */
+  String line(ReviewResult open, BlockingStrictness strictness) {
+    var severity = SEVERITY.get(reason);
+    var blocks =
+        severity == null
+            || open.findings().stream()
+                .anyMatch(f -> f.risk() == severity && strictness.isBlocking(f));
+    return line(blocks ? reason.text : reason.text + ", not blocking");
+  }
+
+  private String line(String text) {
+    return "Review confidence: **%d/%d** (%s) %s".formatted(reason.score, MAX, text, marker());
   }
 }

@@ -39,7 +39,8 @@ final class CiSummarySections {
   /**
    * {@code body} with its marked sections showing {@code ci}: the approval when it approves, else
    * what still holds it. The score goes no higher than {@code apartFromCi}, what the held round
-   * scored with CI left out. A body without markers comes back unchanged.
+   * scored with CI left out. A body without markers comes back unchanged. The round was held on CI
+   * alone, so it has no open finding and no blocking mode changes its verdict line.
    */
   static String refresh(String body, ReviewResult ci, ReviewConfidence apartFromCi) {
     var approved = ci.reviewState() == ReviewState.APPROVE;
@@ -49,7 +50,7 @@ final class CiSummarySections {
         replace(
             replace(replace(body, HOLD, hold), CHECKS, checks),
             VERDICT,
-            SummaryRibbon.verdict(ci, ci, 0));
+            SummaryRibbon.verdict(ci, ci, 0, BlockingStrictness.BALANCED));
     var confidence = ReviewConfidence.of(ci, ci).lowest(apartFromCi);
     var scored =
         replace(

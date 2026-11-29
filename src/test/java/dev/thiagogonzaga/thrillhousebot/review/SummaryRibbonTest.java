@@ -41,7 +41,7 @@ class SummaryRibbonTest {
     assertTrue(
         summary.startsWith(
             PrSummaryGenerator.SUMMARY_HEADING
-                + "\n\n**Request changes** · 2 high\n"
+                + "\n\n**Request changes** · 2 blocking · 2 high\n"
                 + "🔴 Critical 0 · 🟠 High 2 · 🟡 Medium 0 · 🔵 Low 0\n"
                 + "`Tests touched` `Follow-up`\n\n"
                 + SummaryRibbon.END),
@@ -52,14 +52,14 @@ class SummaryRibbonTest {
   @ParameterizedTest
   @CsvSource({
     "APPROVE, , **Approve**",
-    "APPROVE, LOW, **Comment**",
-    "COMMENT, MEDIUM, **Comment**",
-    "REQUEST_CHANGES, CRITICAL, **Request changes** · 1 critical"
+    "APPROVE, LOW, **Comment** · none blocking",
+    "COMMENT, MEDIUM, **Comment** · none blocking",
+    "REQUEST_CHANGES, CRITICAL, **Request changes** · 1 blocking · 1 critical"
   })
   void statesWhatTheReviewPosts(ReviewState state, RiskLevel risk, String expected) {
     var round = risk == null ? round(state, true) : round(state, true, risk);
 
-    assertEquals(expected, SummaryRibbon.verdict(round, round, 0));
+    assertEquals(expected, SummaryRibbon.verdict(round, round, 0, BlockingStrictness.BALANCED));
   }
 
   @Test
@@ -67,7 +67,8 @@ class SummaryRibbonTest {
     var round = round(ReviewState.COMMENT, false);
 
     assertEquals(
-        "**Comment** · 2 open from an earlier review", SummaryRibbon.verdict(round, round, 2));
+        "**Comment** · 2 open from an earlier review",
+        SummaryRibbon.verdict(round, round, 2, BlockingStrictness.BALANCED));
   }
 
   @ParameterizedTest
@@ -164,7 +165,9 @@ class SummaryRibbonTest {
             List.of(check),
             0);
 
-    assertEquals("**Comment**", SummaryRibbon.verdict(round, round, 0));
+    assertEquals(
+        "**Comment** · none blocking",
+        SummaryRibbon.verdict(round, round, 0, BlockingStrictness.BALANCED));
   }
 
   @Test

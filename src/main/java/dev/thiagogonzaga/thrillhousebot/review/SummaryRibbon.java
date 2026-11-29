@@ -17,6 +17,7 @@ package dev.thiagogonzaga.thrillhousebot.review;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.regex.Pattern;
 
@@ -27,11 +28,20 @@ import java.util.regex.Pattern;
  *
  * <p>With {@code confidence}, the block also carries the round's {@link ReviewConfidence} (#1456):
  * a visible line in the ribbon, or its hidden marker alone when the ribbon is off.
+ *
+ * <p>{@code strictness} is the mode the verdict was computed under. The ribbon gives the number of
+ * findings that block under it, the one the check run's title gives, and names the critical and
+ * high findings that do not block, with the rule that leaves them out.
  */
-record SummaryRibbon(boolean enabled, boolean impactLine, boolean confidence) {
+record SummaryRibbon(
+    boolean enabled, boolean impactLine, boolean confidence, BlockingStrictness strictness) {
 
   SummaryRibbon(boolean enabled, boolean impactLine) {
     this(enabled, impactLine, false);
+  }
+
+  SummaryRibbon(boolean enabled, boolean impactLine, boolean confidence) {
+    this(enabled, impactLine, confidence, BlockingStrictness.BALANCED);
   }
 
   /** Closes the ribbon, so a section added under the title can be placed after it. */
@@ -60,13 +70,14 @@ record SummaryRibbon(boolean enabled, boolean impactLine, boolean confidence) {
               round, CiSummarySections.CONFIDENCE_MARKER, ReviewConfidence.of(round, open).marker())
           : "";
     }
-    var verdict = verdict(round, open, facts.state().carried().size());
+    var verdict = verdict(round, open, facts.state().carried().size(), strictness);
     var sb = new StringBuilder();
     sb.append(
         round.heldOnCiOnly()
             ? CiSummarySections.wrap(CiSummarySections.VERDICT, verdict)
             : verdict + "\n");
     sb.append(scorecard(open, facts.descriptionGaps())).append('\n');
+    notBlocking(open, strictness).ifPresent(line -> sb.append(line).append('\n'));
     sb.append(chips(facts)).append('\n');
     if (impactLine) {
       sb.append(impact(open)).append('\n');
@@ -74,7 +85,9 @@ record SummaryRibbon(boolean enabled, boolean impactLine, boolean confidence) {
     if (confidence) {
       sb.append(
           confidenceSection(
-              round, CiSummarySections.CONFIDENCE, ReviewConfidence.of(round, open).line()));
+              round,
+              CiSummarySections.CONFIDENCE,
+              ReviewConfidence.of(round, open).line(open, strictness)));
     }
     sb.append('\n');
     excerpt(facts.purpose()).ifPresent(sentence -> sb.append("> ").append(sentence).append("\n\n"));
@@ -86,10 +99,15 @@ record SummaryRibbon(boolean enabled, boolean impactLine, boolean confidence) {
     return round.heldOnCiOnly() ? CiSummarySections.wrap(section, content) : content + "\n";
   }
 
-  /** The first line: what the review of {@code round} posts, and why it is not an approval. */
-  static String verdict(ReviewResult round, ReviewResult open, int fromEarlier) {
+  /**
+   * The first line: what the review of {@code round} posts, how many of the open findings block the
+   * merge under {@code strictness}, and why the review is not an approval.
+   */
+  static String verdict(
+      ReviewResult round, ReviewResult open, int fromEarlier, BlockingStrictness strictness) {
     var parts = new ArrayList<String>();
     parts.add("**" + postedAs(round) + "**");
+    blockingCount(round, open, strictness).ifPresent(parts::add);
     if (open.criticalCount() > 0) {
       parts.add(open.criticalCount() + " critical");
     }
@@ -103,6 +121,68 @@ record SummaryRibbon(boolean enabled, boolean impactLine, boolean confidence) {
       parts.add("CI hold");
     }
     return String.join(" · ", parts);
+  }
+
+  /**
+   * How many open findings block, counted as {@link VerdictBuilder#checkTitleForResult} counts
+   * them. Nothing when no finding is open, and nothing on a change request whose blocking set is
+   * empty, where the check title gives no count either.
+   */
+  private static Optional<String> blockingCount(
+      ReviewResult round, ReviewResult open, BlockingStrictness strictness) {
+    if (open.findings().isEmpty()) {
+      return Optional.empty();
+    }
+    var blocking = open.findings().stream().filter(strictness::isBlocking).count();
+    if (blocking > 0) {
+      return Optional.of(blocking + " blocking");
+    }
+    return round.reviewState() == ReviewState.REQUEST_CHANGES
+        ? Optional.empty()
+        : Optional.of("none blocking");
+  }
+
+  /**
+   * The line counting the critical and high findings that do not block, with the rule of {@code
+   * strictness} that leaves them out. Empty when every one of them blocks.
+   */
+  private static Optional<String> notBlocking(ReviewResult open, BlockingStrictness strictness) {
+    var held = open.findings().stream().filter(strictness::severeButNotBlocking).toList();
+    if (held.isEmpty()) {
+      return Optional.empty();
+    }
+    var counts = new ArrayList<String>();
+    var critical = held.stream().filter(f -> f.risk() == RiskLevel.CRITICAL).count();
+    if (critical > 0) {
+      counts.add(critical + " critical");
+    }
+    if (held.size() > critical) {
+      counts.add(held.size() - critical + " high");
+    }
+    return Optional.of(
+        "Not blocking: "
+            + String.join(", ", counts)
+            + ". "
+            + strictness.rule()
+            + " (`REVIEW_BLOCKING_STRICTNESS="
+            + BlockingStrictness.normalize(strictness.name())
+            + "`).");
+  }
+
+  /**
+   * The note on a listed finding that is critical or high and does not block under {@code
+   * strictness}, naming its confidence when that is what holds it back. Empty for any other
+   * finding.
+   */
+  static String notBlockingNote(Finding finding, BlockingStrictness strictness) {
+    if (!strictness.severeButNotBlocking(finding)) {
+      return "";
+    }
+    return strictness.withheldByConfidence(finding)
+        ? " _("
+            + finding.confidence().name().toLowerCase(Locale.ROOT)
+            + " confidence, not blocking)_"
+        : " _(not blocking)_";
   }
 
   /** A review with findings is never posted as an approval, whatever its verdict. */
