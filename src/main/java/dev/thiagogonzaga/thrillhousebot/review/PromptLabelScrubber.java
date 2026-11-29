@@ -267,7 +267,7 @@ public final class PromptLabelScrubber {
    * sources and fails when they put a word before "material" that is not here.
    */
   private static final String MATERIAL_QUALIFIERS =
-      "provided|supplied|given|review|reviewed|shown|available|changed|context|established|quoted";
+      "provided|review|reviewed|shown|changed|context|established|quoted";
 
   private static final Pattern PROVIDED_MATERIAL =
       Pattern.compile(
