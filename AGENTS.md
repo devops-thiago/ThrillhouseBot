@@ -985,7 +985,10 @@ live `fence(...)` (#604).
   and spaced dashes); a part set off by a separator stays (#974, #1095). A label rewritten in place
   after a possessive or "the"/"this"/"that" drops the referent's article
   (`DescriptionGapLabels.withoutBareLabels`, #1398). `PathMentions` never cuts a name out of a code span in a finding's description, only a
-  span that fills a parenthetical. `PriorOverviewCarryover` replaces a purpose paragraph led by a size
+  span that fills a parenthetical, and never one whose clause reports an absence ("there is no
+  toollib/server.py", "the image never copies conf/site.conf"): nothing resolves a file that is
+  not there, so the failed lookup agrees with the sentence. A clause runs to sentence punctuation
+  or a blank line, and the absence word counts outside code spans and outside the names. `PriorOverviewCarryover` replaces a purpose paragraph led by a size
   statement (`sizeOnly`: the first sentence's leading clause, followed by nothing or a side note that
   opens with "with", "plus", "including" or "also", then any later sentence, the computed CI
   sentence aside) on an unchanged head (#1095).

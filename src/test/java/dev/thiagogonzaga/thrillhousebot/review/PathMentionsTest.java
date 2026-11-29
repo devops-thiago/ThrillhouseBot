@@ -515,6 +515,117 @@ class PathMentionsTest {
     assertEquals(stripped, mentions(REACT, null, REACT_TREE).withoutUnresolvedMentions(text));
   }
 
+  /** The python pull request (ThrillhouseBot-test#298): a package whose entry module is absent. */
+  private static final List<FileDiff> PYTHON =
+      List.of(
+          new FileDiff(
+              "python/Dockerfile",
+              "added",
+              10,
+              0,
+              10,
+              "+ENTRYPOINT [\"python\", \"-m\", \"toollib.server\"]"),
+          new FileDiff("python/toollib/__init__.py", "added", 1, 0, 1, "+"),
+          new FileDiff("python/toollib/db.py", "added", 9, 0, 9, "+import sqlite3"),
+          new FileDiff("python/toollib/waitlist.py", "added", 9, 0, 9, "+class Waitlist:"));
+
+  private static final Set<String> PYTHON_TREE =
+      Set.of(
+          "python/Dockerfile",
+          "python/toollib/__init__.py",
+          "python/toollib/db.py",
+          "python/toollib/waitlist.py");
+
+  /**
+   * #298, inline comment 4733006029: the finding is that the module is not there, so no file
+   * resolves its name, and the sentence saying so keeps the name, in a code span or not. The posted
+   * text read "there is no, and no withheld or omitted file list accounts for one".
+   */
+  @ParameterizedTest
+  @ValueSource(strings = {"server.py", "toollib/server.py", "python/toollib/server.py"})
+  void aFileTheSentenceReportsMissingKeepsItsName(String missing) {
+    var description =
+        "The package source added by this PR under python/toollib/ contains only __init__.py,"
+            + " db.py and waitlist.py — there is no "
+            + missing
+            + ", and no withheld or omitted file list accounts for one. The first container start"
+            + " fails with \"No module named toollib.server\".";
+
+    assertEquals(
+        description,
+        mentions(PYTHON, "", PYTHON_TREE)
+            .withoutUnresolvedMentions(description, "python/Dockerfile"));
+  }
+
+  /**
+   * Whatever words report the absence and wherever the name stands in its sentence, the name stays:
+   * nothing resolving it is what the sentence says.
+   */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "There is no %s anywhere in the diff.",
+        "No %s is added.",
+        "The image never copies %s into place.",
+        "%s is missing from the package.",
+        "%s does not exist in this change.",
+        "The package ships without %s.",
+        "Neither %s nor a fallback is present.",
+        "The loader can't find %s at start.",
+        "The loader cannot open %s, which nothing adds.",
+        "The build lacks %s.",
+        "It starts.\nThe module %s is absent; the start fails.",
+        "The image is built, but there is no\n%s in it.",
+        "The entry point (%s) was never added."
+      })
+  void anAbsenceIsReportedInManyWordsAndKeepsTheName(String frame) {
+    var mentions = mentions(REACT, null, REACT_TREE);
+    for (var name : List.of("docs/NOPE.md", "*docs/NOPE.md*", "nope.ts", "docs/NOPE.md:12")) {
+      var text = frame.formatted(name);
+
+      assertEquals(text, mentions.withoutUnresolvedMentions(text));
+    }
+  }
+
+  /**
+   * The other direction: a sentence that says the file is there still loses the name nothing
+   * resolves, and a sentence reporting an absence does not keep a name in the sentences around it.
+   */
+  @Test
+  void aNameASentenceTreatsAsPresentIsStillCut() {
+    var mentions = mentions(REACT, null, REACT_TREE);
+
+    assertEquals(
+        "The page is built from. No test covers it.",
+        mentions.withoutUnresolvedMentions(
+            "The page is built from docs/NOPE.md. No test covers it."));
+    assertEquals(
+        "Nothing is paged. The source is cited: then x.",
+        mentions.withoutUnresolvedMentions(
+            "Nothing is paged. The source is cited: docs/NOPE.md, then x."));
+    assertEquals(
+        "It is not paged;\nthe source is.",
+        mentions.withoutUnresolvedMentions("It is not paged;\nthe source is docs/NOPE.md."));
+    assertEquals(
+        "A note is kept. The source (and more) is cited!",
+        mentions.withoutUnresolvedMentions(
+            "A note is kept. The source (docs/NOPE.md and more) is cited!"));
+    assertEquals(
+        "Nothing is paged\n\nThe source is.",
+        mentions.withoutUnresolvedMentions("Nothing is paged\n\nThe source is docs/NOPE.md."));
+    assertEquals(
+        "The file no.md/x.ts is cited, and too.",
+        mentions.withoutUnresolvedMentions(
+            "The file no.md/x.ts is cited, and missing/NOPE.md too."));
+    assertEquals(
+        "The notes cite here.",
+        mentions.withoutUnresolvedMentions("The notes cite missing+x.md here."));
+    // "no" inside a word, a path or a code span reports nothing.
+    assertEquals(
+        "The notes cite and `no` more.",
+        mentions.withoutUnresolvedMentions("The notes cite docs/NOPE.md and `no` more."));
+  }
+
   /** An image tag after a path-shaped name is not a path, and a blank description stays blank. */
   @Test
   void anImageTagAndABlankDescriptionAreLeftAlone() {

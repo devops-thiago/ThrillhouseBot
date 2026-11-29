@@ -123,6 +123,13 @@ cannot resolve its review threads.
 
 ### Fixed
 
+- **A file a finding reports as missing keeps its name**: a finding's description lost every file
+  name that no changed or repository file matched, unless the name was in a code span. When the
+  finding was that the file is not there, the sentence lost what it was about: "there is no
+  toollib/server.py, and no …" was posted as "there is no, and no …". A name now stays when its
+  sentence reports an absence ("no", "not", "never", "without", "missing", "lacks" and the like),
+  with or without a code span. A name in a sentence that treats the file as present is still
+  removed.
 - **A cancelled check that a newer run replaced no longer counts as failing** (#1575): when a
   workflow with `cancel-in-progress` ran twice on one commit, the review reported the first run's
   cancelled checks as failures and held approval, although the second run passed them. A cancelled
