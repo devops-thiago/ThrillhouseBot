@@ -60,7 +60,7 @@ class SummaryRibbonTest {
   void statesWhatTheReviewPosts(ReviewState state, RiskLevel risk, String expected) {
     var round = risk == null ? round(state, true) : round(state, true, risk);
 
-    assertEquals(expected, SummaryRibbon.verdict(round, round, 0, BlockingStrictness.BALANCED));
+    assertEquals(expected, SummaryRibbon.verdict(round, round, 0));
   }
 
   @Test
@@ -68,8 +68,7 @@ class SummaryRibbonTest {
     var round = round(ReviewState.COMMENT, false);
 
     assertEquals(
-        "**Comment** · 2 open from an earlier review",
-        SummaryRibbon.verdict(round, round, 2, BlockingStrictness.BALANCED));
+        "**Comment** · 2 open from an earlier review", SummaryRibbon.verdict(round, round, 2));
   }
 
   @ParameterizedTest
@@ -166,9 +165,7 @@ class SummaryRibbonTest {
             List.of(check),
             0);
 
-    assertEquals(
-        "**Comment** · none blocking",
-        SummaryRibbon.verdict(round, round, 0, BlockingStrictness.BALANCED));
+    assertEquals("**Comment** · none blocking", SummaryRibbon.verdict(round, round, 0));
   }
 
   @Test

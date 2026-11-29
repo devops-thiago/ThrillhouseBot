@@ -103,6 +103,15 @@ record SummaryRibbon(
   }
 
   /**
+   * {@link #verdict(ReviewResult, ReviewResult, int, BlockingStrictness)} under the default mode,
+   * for a caller with no configured one: the rewrite of a CI-held summary, whose round has no open
+   * finding for a mode to weigh.
+   */
+  static String verdict(ReviewResult round, ReviewResult open, int fromEarlier) {
+    return verdict(round, open, fromEarlier, BlockingStrictness.BALANCED);
+  }
+
+  /**
    * The first line: what the review of {@code round} posts, how many of the open findings block the
    * merge under {@code strictness}, and why the review is not an approval.
    */
@@ -150,7 +159,7 @@ record SummaryRibbon(
    * strictness} that leaves them out. Empty when every one of them blocks.
    */
   private static Optional<String> notBlocking(ReviewResult open, BlockingStrictness strictness) {
-    var held = open.findings().stream().filter(strictness::severeButNotBlocking).toList();
+    var held = open.findings().stream().filter(f -> heldBack(f, strictness)).toList();
     if (held.isEmpty()) {
       return Optional.empty();
     }
@@ -166,10 +175,27 @@ record SummaryRibbon(
         "Not blocking: "
             + String.join(", ", counts)
             + ". "
-            + strictness.rule()
+            + rule(strictness)
             + " (`REVIEW_BLOCKING_STRICTNESS="
             + BlockingStrictness.normalize(strictness.name())
             + "`).");
+  }
+
+  /**
+   * Whether {@code finding} is critical or high and does not block under {@code strictness}: the
+   * findings a reader counting by severity would take for blockers. Under the lenient mode that
+   * includes a high finding at any confidence.
+   */
+  private static boolean heldBack(Finding finding, BlockingStrictness strictness) {
+    var severe = finding.risk() == RiskLevel.CRITICAL || finding.risk() == RiskLevel.HIGH;
+    return severe && !strictness.isBlocking(finding);
+  }
+
+  /** What blocks under a mode that holds a critical or high finding back; strict holds none. */
+  private static String rule(BlockingStrictness strictness) {
+    return strictness == BlockingStrictness.LENIENT
+        ? "Only a critical finding at high confidence blocks"
+        : "A critical or high finding blocks only at high confidence";
   }
 
   /**
@@ -178,7 +204,7 @@ record SummaryRibbon(
    * finding.
    */
   static String notBlockingNote(Finding finding, BlockingStrictness strictness) {
-    if (!strictness.severeButNotBlocking(finding)) {
+    if (!heldBack(finding, strictness)) {
       return "";
     }
     return strictness.withheldByConfidence(finding)

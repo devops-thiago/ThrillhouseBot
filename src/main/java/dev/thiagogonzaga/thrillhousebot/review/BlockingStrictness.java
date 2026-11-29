@@ -96,24 +96,6 @@ public enum BlockingStrictness {
     return finding != null && severityQualifies(finding.risk()) && !isBlocking(finding);
   }
 
-  /**
-   * Whether the finding is critical or high and does not block under this mode, so a reader who
-   * counts findings by severity needs telling that it holds nothing. Under {@link #LENIENT} that
-   * includes a high finding at any confidence, which {@link #withheldByConfidence} leaves out.
-   */
-  public boolean severeButNotBlocking(Finding finding) {
-    return finding != null && isCriticalOrHigh(finding.risk()) && !isBlocking(finding);
-  }
-
-  /** What blocks under this mode, as one sentence without its closing period. */
-  public String rule() {
-    return switch (this) {
-      case BALANCED -> "A critical or high finding blocks only at high confidence";
-      case STRICT -> "Every critical or high finding blocks";
-      case LENIENT -> "Only a critical finding at high confidence blocks";
-    };
-  }
-
   /** Whether the finding's risk alone meets this mode's bar, before confidence is considered. */
   private boolean severityQualifies(RiskLevel risk) {
     return this == LENIENT ? risk == RiskLevel.CRITICAL : isCriticalOrHigh(risk);

@@ -97,45 +97,6 @@ class BlockingStrictnessTest {
     assertFalse(mode.withheldByConfidence(null));
   }
 
-  // A reader counting by severity is told about every critical or high finding that holds nothing.
-  @ParameterizedTest
-  @CsvSource({
-    "BALANCED, CRITICAL, LOW, true",
-    "BALANCED, HIGH, MEDIUM, true",
-    "BALANCED, HIGH, HIGH, false",
-    "BALANCED, MEDIUM, LOW, false",
-    "STRICT, CRITICAL, LOW, false",
-    "STRICT, LOW, LOW, false",
-    "LENIENT, CRITICAL, HIGH, false",
-    "LENIENT, CRITICAL, MEDIUM, true",
-    "LENIENT, HIGH, HIGH, true",
-    "LENIENT, MEDIUM, HIGH, false"
-  })
-  void namesTheCriticalAndHighFindingsThatDoNotBlock(
-      BlockingStrictness mode, RiskLevel risk, Confidence confidence, boolean held) {
-    var finding = finding(risk, confidence);
-
-    assertEquals(held, mode.severeButNotBlocking(finding));
-    assertEquals(
-        held, risk.compareTo(RiskLevel.HIGH) <= 0 && !mode.isBlocking(finding), "by definition");
-  }
-
-  @ParameterizedTest
-  @EnumSource(BlockingStrictness.class)
-  void aNullFindingIsNotHeldBack(BlockingStrictness mode) {
-    assertFalse(mode.severeButNotBlocking(null));
-  }
-
-  @ParameterizedTest
-  @CsvSource({
-    "BALANCED, A critical or high finding blocks only at high confidence",
-    "STRICT, Every critical or high finding blocks",
-    "LENIENT, Only a critical finding at high confidence blocks"
-  })
-  void statesItsRule(BlockingStrictness mode, String rule) {
-    assertEquals(rule, mode.rule());
-  }
-
   /** A finding predating the confidence field defaults to HIGH, so it still blocks (#105). */
   @Test
   void aPreConfidenceFindingIsNotTreatedAsWithheld() {
