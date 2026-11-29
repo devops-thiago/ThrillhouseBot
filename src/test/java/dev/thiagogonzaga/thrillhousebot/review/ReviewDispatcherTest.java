@@ -1494,9 +1494,17 @@ class ReviewDispatcherTest {
               dispatcher.dispatch(newer);
               return false;
             });
+    var draftCheck = mock(HeldReviewDraftCheck.class);
+    when(draftCheck.skipFor(any())).thenReturn(HeldReviewDraftCheck.Answer.notSkipped());
     var release =
         new DeferredReviewRelease(
-            deferred, dispatcher, pauses, skipEmitter, mock(Vertx.class), reviewExecutor);
+            deferred,
+            dispatcher,
+            pauses,
+            draftCheck,
+            skipEmitter,
+            mock(Vertx.class),
+            reviewExecutor);
 
     release.release();
 
