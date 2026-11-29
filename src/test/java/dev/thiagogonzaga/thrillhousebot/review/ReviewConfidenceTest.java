@@ -73,6 +73,44 @@ class ReviewConfidenceTest {
     assertEquals(ReviewConfidence.Reason.HIGH_FINDING, of(partial(RiskLevel.HIGH)).reason());
   }
 
+  @Test
+  void countsAFileTheDiffDidNotCarryAsPartialCoverage() {
+    var round = withCaveats(List.of(), gaps(List.of("assets/logo.png"), 1, 1), false);
+
+    assertEquals(ReviewConfidence.Reason.PARTIAL_COVERAGE, of(round).reason());
+  }
+
+  @Test
+  void capsAReviewThatCouldNotReadEarlierRounds() {
+    var round = withCaveats(List.of(), ReviewResult.TruncationDetail.EMPTY, true);
+
+    var confidence = of(round);
+
+    assertEquals(3, confidence.score());
+    assertEquals(ReviewConfidence.Reason.EARLIER_ROUNDS_UNREADABLE, confidence.reason());
+  }
+
+  @Test
+  void capsAReviewWithAnUnresolvedEarlierFindingItCannotList() {
+    var unresolved = new ReviewResult.PreviousFindingStatus(1, "unresolved", "still there");
+    var round = withCaveats(List.of(unresolved), ReviewResult.TruncationDetail.EMPTY, false);
+
+    var confidence = of(round);
+
+    assertEquals(3, confidence.score());
+    assertEquals(ReviewConfidence.Reason.EARLIER_FINDING_OPEN, confidence.reason());
+  }
+
+  @Test
+  void capsAReviewWhoseFindingsWereNotAllVerified() {
+    var round = withCaveats(List.of(), gaps(List.of(), 2, 1), false);
+
+    var confidence = of(round);
+
+    assertEquals(4, confidence.score());
+    assertEquals(ReviewConfidence.Reason.UNVERIFIED, confidence.reason());
+  }
+
   @ParameterizedTest
   @CsvSource({"failing, 3, CI_FAILING", "pending, 4, CI_PENDING", "unreadable, 4, CI_UNREADABLE"})
   void capsAReviewHeldOnCiAlone(String ci, int score, ReviewConfidence.Reason reason) {
@@ -210,6 +248,44 @@ class ReviewConfidenceTest {
         List.of(),
         List.of(),
         omitted);
+  }
+
+  private static ReviewResult.TruncationDetail gaps(
+      List<String> patchless, int candidates, int verified) {
+    return new ReviewResult.TruncationDetail(
+        List.of(),
+        List.of(),
+        patchless,
+        List.of(),
+        List.of(),
+        List.of(),
+        SummaryDegradation.NONE,
+        new VerificationCoverage(candidates, verified));
+  }
+
+  private static ReviewResult withCaveats(
+      List<ReviewResult.PreviousFindingStatus> previous,
+      ReviewResult.TruncationDetail truncation,
+      boolean priorRoundsUnreadable) {
+    return new ReviewResult(
+        List.of(),
+        0,
+        0,
+        0,
+        0,
+        null,
+        ReviewState.COMMENT,
+        false,
+        "",
+        previous,
+        List.of(),
+        0,
+        false,
+        true,
+        truncation,
+        0,
+        List.of(),
+        priorRoundsUnreadable);
   }
 
   private static ReviewResult held(List<ReviewResult.CiCheck> checks, boolean unreadable) {
