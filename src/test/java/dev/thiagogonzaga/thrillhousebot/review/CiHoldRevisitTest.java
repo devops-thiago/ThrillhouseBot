@@ -61,6 +61,7 @@ class CiHoldRevisitTest {
   private final CheckRunManager checkRunManager = mock(CheckRunManager.class);
   private final ReviewPublisher reviewPublisher = mock(ReviewPublisher.class);
   private final CiHoldRegistry registry = new CiHoldRegistry();
+  private final OutdatedOutputHider outdatedOutput = mock(OutdatedOutputHider.class);
   private final ReviewSkipEmitter skipEmitter =
       new ReviewSkipEmitter(io.opentelemetry.api.OpenTelemetry.noop());
 
@@ -93,7 +94,8 @@ class CiHoldRevisitTest {
             checkRunManager,
             reviewPublisher,
             registry,
-            labelGate);
+            labelGate,
+            outdatedOutput);
     when(authClient.getAuthHeader(123L, "repo")).thenReturn(AUTH);
     when(contextLoader.currentHeadSha(eq(AUTH), any())).thenReturn(Optional.of(HEAD));
   }
@@ -217,14 +219,30 @@ class CiHoldRevisitTest {
     assertEquals(HEAD, review.getValue().commitId());
     assertTrue(
         review.getValue().body().contains("Required CI is now green"), review.getValue().body());
+    assertTrue(FollowUpAnalyzer.isSelfAuthoredStatusBody(review.getValue().body()));
 
     var update = ArgumentCaptor.forClass(CheckRunManager.CheckRunUpdate.class);
     verify(checkRunManager).updateCheckRun(update.capture());
     assertEquals(7L, update.getValue().checkRunId());
     assertEquals("completed", update.getValue().status());
     assertEquals("success", update.getValue().conclusion());
-    assertEquals(CheckRunManager.CHECK_NAME + " ✅", update.getValue().title());
+    assertEquals("Approved ✅", update.getValue().title());
     assertEquals(DETAILS_URL, update.getValue().detailsUrl());
+    assertTrue(registry.heldAt("owner", "repo", 42, HEAD).isEmpty());
+    verify(outdatedOutput).hide(eq(AUTH), any(), any(), eq(List.of()), eq(List.of()));
+  }
+
+  @Test
+  void aFailedTidyUpAfterTheApprovalIsSwallowed() {
+    hold();
+    when(ciStatusEvaluator.evaluate(AUTH, "owner", "repo", HEAD, "main")).thenReturn(green());
+    doThrow(new RuntimeException("boom"))
+        .when(outdatedOutput)
+        .hide(any(), any(), any(), any(), any());
+
+    revisit.revisit(RECHECK);
+
+    verify(checkRunManager).updateCheckRun(any());
     assertTrue(registry.heldAt("owner", "repo", 42, HEAD).isEmpty());
   }
 
@@ -240,7 +258,9 @@ class CiHoldRevisitTest {
     verify(reviewPublisher)
         .createReviewWithFallback(
             anyString(), anyString(), anyString(), anyInt(), review.capture());
-    assertTrue(review.getValue().body().startsWith("CI is now green"), review.getValue().body());
+    assertTrue(
+        review.getValue().body().startsWith(ReadBackMarkers.STATUS + "\nCI is now green"),
+        review.getValue().body());
   }
 
   @Test
@@ -255,12 +275,13 @@ class CiHoldRevisitTest {
     var update = ArgumentCaptor.forClass(CheckRunManager.CheckRunUpdate.class);
     verify(checkRunManager).updateCheckRun(update.capture());
     assertEquals("neutral", update.getValue().conclusion());
-    assertEquals(CheckRunManager.CHECK_NAME, update.getValue().title());
+    assertEquals("Held: required checks not green", update.getValue().title());
     assertTrue(
         update.getValue().summary().contains("1 required CI check(s) are still pending or failing"),
         update.getValue().summary());
     assertTrue(update.getValue().summary().endsWith(CiHoldRevisit.REVISIT_NOTE));
     assertTrue(registry.heldAt("owner", "repo", 42, HEAD).isPresent());
+    verifyNoInteractions(outdatedOutput);
   }
 
   @Test
