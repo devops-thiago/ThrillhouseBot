@@ -77,10 +77,13 @@ final class SourceLineCode {
       List<String> codes, Open end, int openedAt, boolean misfit, String firstQuote) {}
 
   /**
-   * The marks a sentence ends with: the full stop, question mark and exclamation mark, their
-   * full-width forms, the ideographic full stop and the ellipsis.
+   * The marks a sentence ends with that no code is written with right before a literal: the full
+   * stop, its full-width form and those of the question and exclamation marks, the ideographic full
+   * stop and the ellipsis. The ASCII question and exclamation marks are left out: either can stand
+   * right before a literal that opens, as in {@code cond?"""}, and ruling that reading out would
+   * take the code before it for text.
    */
-  private static final String SENTENCE_ENDS = ".?!\u3002\uff0e\uff1f\uff01\u2026";
+  private static final String SENTENCE_ENDS = ".\u3002\uff0e\uff1f\uff01\u2026";
 
   /** The keywords an expression can go on with right after a literal's closing quote. */
   private static final Set<String> KEYWORDS_AFTER_A_LITERAL =
