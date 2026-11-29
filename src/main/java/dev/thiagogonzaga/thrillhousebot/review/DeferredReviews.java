@@ -229,14 +229,21 @@ public class DeferredReviews {
    * Whether a pull request with no entry can get none: as many pull requests have one as may, over
    * every repository or in its own. The repository's entries are counted by reading the keys, which
    * only a pull request without an entry pays for, so no count has to be kept in step with every
-   * path that removes an entry.
+   * path that removes an entry. The keys are read only once the store holds as many entries as one
+   * repository may have, and the reading stops at the entry that fills the repository's share.
    */
   private boolean noPlaceFor(Key key) {
-    if (pending.size() >= maxPending) {
+    int held = pending.size();
+    if (held >= maxPending) {
       return true;
     }
+    if (held < maxPendingPerRepository) {
+      return false;
+    }
     int ofRepository = 0;
-    for (var other : pending.keySet()) {
+    var keys = pending.keySet().iterator();
+    while (ofRepository < maxPendingPerRepository && keys.hasNext()) {
+      var other = keys.next();
       if (other.installationId() == key.installationId()
           && other.repositoryId() == key.repositoryId()) {
         ofRepository++;
