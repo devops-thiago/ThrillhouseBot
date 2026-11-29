@@ -251,6 +251,20 @@ class SupersededFindingsCarryoverTest {
   }
 
   @Test
+  void aFindingOnAFileTheDiffDoesNotTouchIsLeftBehind() {
+    var resolver =
+        new DiffLineResolver(
+            Map.of("New.java", "@@ -1,3 +1,3 @@\n context();\n-removed();\n+added();\n tail();"));
+    var elsewhere = quoting("Other.java", "context();");
+    var carried =
+        new SupersededFindingsCarryover.Carried(SUPERSEDED, SUPERSEDING, List.of(elsewhere));
+
+    var kept = SupersededFindingsCarryover.stillInDiff(carried, resolver, Map.of());
+
+    assertTrue(kept.isEmpty());
+  }
+
+  @Test
   void aCallScreensTheCarriedFindingsOnItsFilesAheadOfItsOwnAndTheRestStand() {
     var seen = quoting("A.java", "a");
     var unseen = quoting("B.java", "b");

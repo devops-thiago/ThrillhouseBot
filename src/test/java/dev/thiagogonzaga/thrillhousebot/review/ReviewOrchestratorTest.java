@@ -10493,6 +10493,44 @@ class ReviewOrchestratorTest {
     }
 
     /**
+     * A replacement that is itself superseded hands the finding it was carrying on, so the run that
+     * finally posts still has it.
+     */
+    @Test
+    void aReplacementThatIsSupersededHandsTheCarriedFindingOn() {
+      when(suggestionFormatter.formatReviewComment(any(), anyBoolean(), anyInt()))
+          .thenAnswer(invocation -> invocation.<Finding>getArgument(0).title());
+      try (var mockedStatic = mockStatic(ReviewSession.class)) {
+        var session = stubbedSession();
+        mockedStatic
+            .when(
+                () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
+            .thenReturn(session);
+        stubTwoRuns();
+        when(prClient.getPullRequest(anyString(), anyString(), anyString(), anyString(), anyInt()))
+            .thenReturn(headAt("abcdefgh"))
+            .thenReturn(headAt("d4389d2aa"))
+            .thenReturn(headAt("d4389d2aa"))
+            .thenReturn(headAt("e5f60718b"));
+
+        assertFalse(orchestrator.review(requestFor("abcdefgh")));
+        assertFalse(orchestrator.review(requestFor("d4389d2aa")));
+        assertTrue(orchestrator.review(requestFor("e5f60718b")));
+
+        assertEquals(2L, skipEmitter.countsByReason(java.util.List.of(123L)).get("HEAD_MOVED"));
+        var comment =
+            ArgumentCaptor.forClass(GitHubReviewClient.CreatePullRequestCommentRequest.class);
+        verify(reviewClient)
+            .createPullRequestComment(
+                anyString(), anyString(), eq("owner"), eq("repo"), eq(42), comment.capture());
+        assertTrue(
+            comment.getValue().body().contains("Carried null dereference"),
+            comment.getValue().body());
+        assertEquals("REQUEST_CHANGES", reviewPostedByTheReplacement().event());
+      }
+    }
+
+    /**
      * A carried finding whose code the diff no longer holds is left behind: here the new head
      * rewrote the line it quoted, so it is not posted.
      */
