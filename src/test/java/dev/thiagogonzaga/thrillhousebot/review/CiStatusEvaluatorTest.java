@@ -20,7 +20,9 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
+import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCheckRunClient;
+import dev.thiagogonzaga.thrillhousebot.github.GitHubTokenReads;
 import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
@@ -49,6 +51,94 @@ class CiStatusEvaluatorTest {
                     ? invocation.callRealMethod()
                     : Answers.RETURNS_DEFAULTS.answer(invocation));
     evaluator = new CiStatusEvaluator(checkRunClient, new BotIdentity(Set.of()));
+  }
+
+  @Nested
+  class ReplacedWorkflowRuns {
+
+    private final GitHubTokenReads tokenReads = mock(GitHubTokenReads.class);
+
+    private CiStatusEvaluator replacing;
+
+    @BeforeEach
+    void setUp() {
+      var config = mock(ThrillhouseConfig.class, RETURNS_DEEP_STUBS);
+      when(config.review().ciGating()).thenReturn("strict");
+      replacing =
+          new CiStatusEvaluator(checkRunClient, tokenReads, new BotIdentity(Set.of()), config);
+      when(checkRunClient.getCombinedStatus(any(), any(), any(), any(), any(), anyInt(), anyInt()))
+          .thenReturn(new GitHubCheckRunClient.CombinedStatus("success", 0, List.of()));
+    }
+
+    private GitHubCheckRunClient.CheckRunsResponse.CheckRun check(
+        long id, String name, String conclusion, long suite) {
+      return new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
+          id,
+          name,
+          "completed",
+          conclusion,
+          null,
+          null,
+          new GitHubCheckRunClient.CheckRunsResponse.CheckRun.CheckSuite(suite));
+    }
+
+    private void givenCheckRuns(GitHubCheckRunClient.CheckRunsResponse.CheckRun... runs) {
+      when(checkRunClient.getCheckRuns(any(), any(), any(), any(), any(), anyInt(), anyInt()))
+          .thenReturn(new GitHubCheckRunClient.CheckRunsResponse(runs.length, List.of(runs)));
+    }
+
+    private void givenReplacedRun() {
+      when(tokenReads.commitWorkflowRuns("auth", "owner", "repo", "sha"))
+          .thenReturn(
+              List.of(
+                  new GitHubTokenReads.CommitRun(1L, "PULL_REQUEST", 2, 20L, true, true),
+                  new GitHubTokenReads.CommitRun(1L, "PULL_REQUEST", 1, 10L, true, false)));
+    }
+
+    @Test
+    void aReplacedCancelledCheckNeitherHoldsApprovalNorCountsAsAFailure() {
+      givenCheckRuns(check(1, "test", "cancelled", 10), check(2, "test", "success", 20));
+      givenReplacedRun();
+
+      var result = replacing.evaluateCiChecks("auth", "owner", "repo", "sha", null);
+
+      assertEquals(List.of(), result.offendingChecks());
+      assertEquals(List.of(), result.failures().failed());
+      assertFalse(result.unreadable());
+    }
+
+    @Test
+    void theCiContextReadLeavesAReplacedCancelledCheckOutToo() {
+      givenCheckRuns(check(1, "test", "cancelled", 10), check(2, "test", "success", 20));
+      givenReplacedRun();
+
+      var failures = replacing.checkRunFailures("auth", "owner", "repo", "sha").orElseThrow();
+
+      assertEquals(List.of(), failures.failed());
+    }
+
+    @Test
+    void theWorkflowRunsAreNotListedWhenNothingWasCancelled() {
+      givenCheckRuns(check(1, "test", "failure", 10));
+
+      replacing.evaluateCiChecks("auth", "owner", "repo", "sha", null);
+
+      verifyNoInteractions(tokenReads);
+    }
+
+    @Test
+    void aCancelledCheckStillFailsWhenTheWorkflowRunsCannotBeListed() {
+      givenCheckRuns(check(1, "test", "cancelled", 10), check(2, "test", "success", 20));
+      when(tokenReads.commitWorkflowRuns(any(), any(), any(), any()))
+          .thenThrow(new IllegalStateException("forbidden"));
+
+      var result = replacing.evaluateCiChecks("auth", "owner", "repo", "sha", null);
+
+      assertEquals(
+          List.of("test"),
+          result.offendingChecks().stream().map(ReviewResult.CiCheck::name).toList());
+      assertFalse(result.unreadable());
+    }
   }
 
   @Nested
@@ -725,7 +815,9 @@ class CiStatusEvaluatorTest {
               dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig.StaticAnalysisConfig.class);
       when(review.staticAnalysis()).thenReturn(staticAnalysis);
 
-      var fromConfig = new CiStatusEvaluator(checkRunClient, new BotIdentity(Set.of()), config);
+      var fromConfig =
+          new CiStatusEvaluator(
+              checkRunClient, mock(GitHubTokenReads.class), new BotIdentity(Set.of()), config);
       var result = fromConfig.evaluateCiChecks("auth", "owner", "repo", "sha", List.of("build"));
 
       assertTrue(result.offendingChecks().isEmpty());
@@ -749,7 +841,9 @@ class CiStatusEvaluatorTest {
       when(checkRunClient.getCheckRuns(any(), any(), any(), any(), any(), anyInt(), anyInt()))
           .thenReturn(new GitHubCheckRunClient.CheckRunsResponse(1, List.of(build)));
 
-      var fromConfig = new CiStatusEvaluator(checkRunClient, new BotIdentity(Set.of()), config);
+      var fromConfig =
+          new CiStatusEvaluator(
+              checkRunClient, mock(GitHubTokenReads.class), new BotIdentity(Set.of()), config);
       var result = fromConfig.evaluateCiChecks("auth", "owner", "repo", "sha", List.of("build"));
 
       assertTrue(result.offendingChecks().isEmpty());
@@ -784,7 +878,9 @@ class CiStatusEvaluatorTest {
       when(checkRunClient.getCheckRuns(any(), any(), any(), any(), any(), anyInt(), anyInt()))
           .thenReturn(new GitHubCheckRunClient.CheckRunsResponse(1, List.of(codeql)));
 
-      var fromConfig = new CiStatusEvaluator(checkRunClient, new BotIdentity(Set.of()), config);
+      var fromConfig =
+          new CiStatusEvaluator(
+              checkRunClient, mock(GitHubTokenReads.class), new BotIdentity(Set.of()), config);
       var result = fromConfig.evaluateCiChecks("auth", "owner", "repo", "sha", List.of("build"));
 
       assertTrue(result.offendingChecks().isEmpty());

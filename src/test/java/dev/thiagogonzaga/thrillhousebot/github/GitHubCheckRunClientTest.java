@@ -268,4 +268,15 @@ class GitHubCheckRunClientTest {
           .updateCheckRunOnce(anyString(), anyString(), anyString(), anyString(), anyLong(), any());
     }
   }
+
+  @Test
+  void aCheckRunIsReadWithTheCheckSuiteItBelongsTo() throws Exception {
+    var run =
+        new ObjectMapper()
+            .readValue(
+                "{\"id\":5,\"name\":\"test\",\"check_suite\":{\"id\":101}}",
+                GitHubCheckRunClient.CheckRunsResponse.CheckRun.class);
+
+    assertEquals(101L, run.checkSuite().id());
+  }
 }

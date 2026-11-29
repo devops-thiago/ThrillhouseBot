@@ -214,6 +214,45 @@ class GitHubTokenReadsTest {
   }
 
   @Test
+  void everyRunOfACommitIsReadWithWhatTellsWhichOneReplacedWhich() {
+    givenRepositoryAndRuns(
+        "{\"id\":42,\"workflow_id\":7,\"event\":\"pull_request\",\"run_number\":3,"
+            + "\"status\":\"completed\",\"conclusion\":\"cancelled\","
+            + "\"check_suite_url\":\"https://api.github.com/repos/o/r/check-suites/101\"},"
+            + "{\"id\":43,\"workflow_id\":7,\"event\":\"pull_request\",\"run_number\":4,"
+            + "\"status\":\"completed\",\"conclusion\":\"success\","
+            + "\"check_suite_url\":\"https://api.github.com/repos/o/r/check-suites/102\"},"
+            + "{\"id\":44,\"workflow_id\":8,\"event\":\"push\",\"run_number\":1,"
+            + "\"status\":\"in_progress\","
+            + "\"check_suite_url\":\"https://api.github.com/repos/o/r/check-suites/103\"}");
+
+    var runs = reads.commitWorkflowRuns(DEAD, "o", "r", "abc");
+
+    assertEquals(
+        List.of(
+            new GitHubTokenReads.CommitRun(7L, "PULL_REQUEST", 3, 101L, true, false),
+            new GitHubTokenReads.CommitRun(7L, "PULL_REQUEST", 4, 102L, true, true),
+            new GitHubTokenReads.CommitRun(8L, "PUSH", 1, 103L, false, false)),
+        runs);
+    var runsQuery = sent().get(1);
+    assertEquals(
+        List.of("head_sha=abc", "per_page=100"),
+        List.of(runsQuery.substring(runsQuery.indexOf('?') + 1).split("&")).stream()
+            .sorted()
+            .toList());
+  }
+
+  @Test
+  void anUnreadableRunListingOfACommitIsReported() {
+    givenRepositoryAndRuns("");
+    stub.on(RUNS, json(200, "not json"));
+
+    assertUnreadable(
+        assertThrows(
+            ProcessingException.class, () -> reads.commitWorkflowRuns(DEAD, "o", "r", "abc")));
+  }
+
+  @Test
   void aRunListingRejectedForItsCredentialIsRepeatedWithAFreshOne() {
     var repository = json(200, REPOSITORY_BODY);
     var rejected = json(401, "{\"message\":\"Bad credentials\"}");

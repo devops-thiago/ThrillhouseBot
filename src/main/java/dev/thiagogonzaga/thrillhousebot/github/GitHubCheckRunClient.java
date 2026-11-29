@@ -309,16 +309,32 @@ public interface GitHubCheckRunClient {
     /**
      * One check run. {@code output} is the run's own report panel — title, summary and how many
      * annotations it carries — read only by the opt-in CI-failure review context (#59); it is text
-     * the checked code controls, so every consumer treats it as untrusted.
+     * the checked code controls, so every consumer treats it as untrusted. {@code checkSuite} ties
+     * a GitHub Actions check run to its workflow run (#1575).
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record CheckRun(
-        long id, String name, String status, String conclusion, App app, CheckRunOutput output) {
+        long id,
+        String name,
+        String status,
+        String conclusion,
+        App app,
+        CheckRunOutput output,
+        @JsonProperty("check_suite") CheckSuite checkSuite) {
 
-      /** A check run with no output panel, as the CI gate reads it. */
+      /** A check run with no output panel and no known check suite. */
       public CheckRun(long id, String name, String status, String conclusion, App app) {
         this(id, name, status, conclusion, app, null);
       }
+
+      /** A check run with no known check suite. */
+      public CheckRun(
+          long id, String name, String status, String conclusion, App app, CheckRunOutput output) {
+        this(id, name, status, conclusion, app, output, null);
+      }
+
+      @JsonInclude(JsonInclude.Include.NON_NULL)
+      public record CheckSuite(long id) {}
 
       @JsonInclude(JsonInclude.Include.NON_NULL)
       public record App(@JsonProperty("id") Long id, String slug, String name) {}
