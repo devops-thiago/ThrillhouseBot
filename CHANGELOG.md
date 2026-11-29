@@ -242,7 +242,7 @@ cannot resolve its review threads.
 
 ### Security
 
-- **The listener serves HTTPS, and plain HTTP only when asked** (#TBD): webhook deliveries, the
+- **The listener serves HTTPS, and plain HTTP only when asked** (#1581): webhook deliveries, the
   dashboard and its session cookie arrived on a plain HTTP listener that no setting could turn
   off. The bot now serves HTTPS on `HTTPS_PORT` (8443) with `TLS_CERT_FILE` and `TLS_KEY_FILE`
   (new), re-read every `TLS_RELOAD_PERIOD` (new, unset) when they change, and serves plain HTTP
