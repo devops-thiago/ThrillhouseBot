@@ -132,8 +132,10 @@ Edit `.env` with the credentials from step 1:
 docker compose up -d
 ```
 
-The bot is running on `http://localhost:8080`. Point your reverse proxy at it
-to receive GitHub webhooks. Eligible pull requests on installed repositories
+The bot is running on `http://localhost:8080`, because the Compose file sets
+`ALLOW_PLAIN_HTTP=true`. Point your reverse proxy at it to receive GitHub
+webhooks, or give the bot a certificate with `TLS_CERT_FILE` and
+`TLS_KEY_FILE` to serve HTTPS itself. Eligible pull requests on installed repositories
 are reviewed automatically; drafts and configured filters can prevent a review.
 
 ## Next steps

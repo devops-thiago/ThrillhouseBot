@@ -12,6 +12,7 @@ WORKDIR /work
 COPY --from=libsource /usr/lib/*-linux-gnu/libz.so.1 /usr/lib/
 COPY --chmod=0555 target/${TARGETARCH}/*-runner /work/application
 
-EXPOSE 8080
+# 8080 is plain HTTP, open only with ALLOW_PLAIN_HTTP=true; 8443 is HTTPS, open with a certificate.
+EXPOSE 8080 8443
 USER nonroot
 ENTRYPOINT ["/work/application", "-Dquarkus.http.host=0.0.0.0"]

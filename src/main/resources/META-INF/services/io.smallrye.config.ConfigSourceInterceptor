@@ -1,2 +1,3 @@
 dev.thiagogonzaga.thrillhousebot.config.GitHubAppCredentialInterceptor
 dev.thiagogonzaga.thrillhousebot.config.GitHubAddressInterceptor
+dev.thiagogonzaga.thrillhousebot.config.PlainHttpInterceptor

@@ -95,6 +95,10 @@ void main(String[] args) throws Exception {
       GITHUB_CLIENT_SECRET=%s
       DASHBOARD_URL=%s
 
+      # --- Listener: plain HTTP, for a proxy in front that terminates TLS ---
+      # Without a proxy, set this to false and set TLS_CERT_FILE and TLS_KEY_FILE.
+      ALLOW_PLAIN_HTTP=true
+
       # --- OpenTelemetry (optional) ---
       # OTEL_EXPORTER_ENDPOINT=http://<alloy-host>:4317
       # OTEL_SDK_DISABLED=true   # no collector: export nothing

@@ -165,11 +165,13 @@ public class StartupConfigValidator {
     validateModelCallCeiling(problems, config.ai());
     validateModelRouting(problems);
     problems.addAll(NotificationSettings.problems(config.notifications().webhook()));
+    problems.addAll(ListenerSettings.problems(property));
 
     if (!problems.isEmpty()) {
       throw new ConfigValidationException(formatMessage(problems));
     }
 
+    logListenerStatus();
     logDashboardStatus();
     logGitHubAddresses();
     spendCeilingWarning(config.review()).ifPresent(log::warn);
@@ -1196,6 +1198,12 @@ public class StartupConfigValidator {
                 + " it), set the values above, and restart. Dashboard OAuth (GITHUB_CLIENT_ID /"
                 + " GITHUB_CLIENT_SECRET) is optional.");
     return sb.toString();
+  }
+
+  /** Says what the listener serves: HTTPS, plain HTTP behind a proxy, or both. */
+  private void logListenerStatus() {
+    var status = ListenerSettings.status(property);
+    log.info(status);
   }
 
   /** Says where GitHub is reached, since two of the addresses can be derived from a third. */

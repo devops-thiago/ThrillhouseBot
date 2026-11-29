@@ -23,6 +23,7 @@ These variables set Quarkus and LangChain4j keys rather than a `thrillhousebot.*
 | `DATASOURCE_DB_KIND` | `h2` or `postgresql`. Quarkus fixes this at build time, so released images are PostgreSQL builds and ignore `h2`. | `h2`; `%prod`: `postgresql` | `quarkus.datasource.db-kind` |
 | `DS_INPUT_PRICE` | Price of 1,000 input tokens on `deepseek-chat`, in US dollars. | `0.00014` | `thrillhousebot.ai.pricing.deepseek-chat.input-per-1k` |
 | `DS_OUTPUT_PRICE` | Price of 1,000 output tokens on `deepseek-chat`, in US dollars. | `0.00028` | `thrillhousebot.ai.pricing.deepseek-chat.output-per-1k` |
+| `HTTPS_PORT` | HTTPS port, used when a certificate is set. | `8443` | `quarkus.http.ssl-port` |
 | `OTEL_EXPORTER_ENDPOINT` | OTLP endpoint traces, metrics and logs are exported to. | `http://localhost:4317` | `quarkus.otel.exporter.otlp.endpoint` |
 | `OTEL_EXPORTER_TIMEOUT` | How long one OTLP export may wait for the collector. Keep it above the collector's 60-second HTTP/2 keep-alive: below it, an export after an idle pause can be sent twice. | `65s` | `quarkus.otel.exporter.otlp.traces.timeout`<br>`quarkus.otel.exporter.otlp.metrics.timeout`<br>`quarkus.otel.exporter.otlp.logs.timeout` |
 | `OTEL_HTTP_SERVER_METRICS_ENABLED` | Record Quarkus's HTTP server metrics (`http.server.request.duration`), exported over OTLP and served on `/metrics`. | `true` | `quarkus.otel.instrument.http-server-metrics` |
@@ -30,8 +31,11 @@ These variables set Quarkus and LangChain4j keys rather than a `thrillhousebot.*
 | `OTEL_LOGS_ENABLED` | Also export the bot's log records over OTLP, beside the console. Off by default, so a collector does not start receiving every log line without an opt-in. | `false` | `quarkus.otel.logs.handler.enabled` |
 | `OTEL_RESOURCE_ATTRIBUTES` | Extra OpenTelemetry resource attributes as `key1=value1,key2=value2`, added to every exported span, metric and log record. Every instance gets a `service.instance.id` of its own (the `HOSTNAME` environment variable, or a random id generated at startup when it is unset), so instances exporting to one backend keep separate series; set `service.instance.id=...` here to choose it. | _(none)_ | `quarkus.otel.resource.attributes` |
 | `OTEL_SDK_DISABLED` | Turn telemetry off: nothing is exported over OTLP and the Prometheus endpoint answers 404. | `false` | `quarkus.otel.sdk.disabled` |
-| `PORT` | HTTP port the bot listens on (webhooks, dashboard, health and metrics). | `8080` | `quarkus.http.port` |
+| `PORT` | Plain HTTP port. Open only when `ALLOW_PLAIN_HTTP=true`. | `8080` | `quarkus.http.port` |
 | `REVIEW_CONCISE_MAX_OUTPUT_TOKENS` | Response cap (`max_tokens`) for the calls on the `concise` model: the summary call, the verifier and replies. A summary cut at this cap is salvaged or replaced by a counts-only summary, and the findings are kept. Set it empty to send no cap. | `8192` | `quarkus.langchain4j.openai.concise.chat-model.max-tokens` |
+| `TLS_CERT_FILE` | Path of the listener's TLS certificate chain (PEM). Set together with `TLS_KEY_FILE` to serve HTTPS. | _(none)_ | `quarkus.http.ssl.certificate.files` |
+| `TLS_KEY_FILE` | Path of the private key (PEM) of `TLS_CERT_FILE`. | _(none)_ | `quarkus.http.ssl.certificate.key-files` |
+| `TLS_RELOAD_PERIOD` | How often the certificate files are read again when they changed, 30s or more (e.g. `1h`). Unset: read once at start. | _(none)_ | `quarkus.http.ssl.certificate.reload-period` |
 
 ## `thrillhousebot`
 
@@ -128,6 +132,12 @@ Prices used for cost tracking, keyed by model name (the `AI_MODEL` value) like t
 | `GITHUB_WRITE_MAX_WAIT`<br>`thrillhousebot.github.write-max-wait` | Longest one caller waits for its write slot before it goes out unpaced and the backoff handles any refusal. | duration | `90s` |
 | `GITHUB_WRITE_MIN_INTERVAL`<br>`thrillhousebot.github.write-min-interval` | Minimum spacing between two content-creating GitHub calls (comments, review comments, replies, reviews), shared by the whole process. GitHub's guidance is at most one per second; it answers faster writes with `403`, `429` or a `422` "was submitted too quickly". When GitHub throttles a write anyway, every queued write waits with it. `0` disables pacing. | duration | `1s` |
 | `GITHUB_WRITE_RETRY_BUDGET`<br>`thrillhousebot.github.write-retry-budget` | Longest one review may spend waiting on GitHub's rate limit across all its writes. Once spent, later throttled writes are not retried, and the review body names the findings they carried and asks for a re-run. `0` disables the limit. | duration | `5m` |
+
+## `thrillhousebot.listener`
+
+| Variable | Description | Type | Default |
+|---|---|---|---|
+| `ALLOW_PLAIN_HTTP`<br>`thrillhousebot.listener.allow-plain-http` | Serve plain HTTP on `PORT`, for a deployment behind a proxy that terminates TLS. Without it the bot needs `TLS_CERT_FILE` and `TLS_KEY_FILE` to start. | boolean | `false`; `%dev`: `true` |
 
 ## `thrillhousebot.metrics`
 
