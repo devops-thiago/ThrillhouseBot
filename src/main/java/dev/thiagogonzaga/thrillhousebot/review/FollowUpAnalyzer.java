@@ -5118,7 +5118,7 @@ public class FollowUpAnalyzer {
    * when content follows, so removing the section cannot join two paragraphs that were separate.
    */
   static String withoutClosedFindingNames(String body) {
-    var lines = body.lines().toList();
+    var lines = withoutClearingInstruction(body.lines().toList());
     var out = new ArrayList<String>(lines.size());
     var index = 0;
     while (index < lines.size()) {
@@ -5132,8 +5132,6 @@ public class FollowUpAnalyzer {
         }
       } else if (current.equals(ReadBackMarkers.STATUS)) {
         index++;
-      } else if (OpenFindingNames.isClearingInstruction(current)) {
-        index = skipWhile(lines, index + 1, String::isBlank);
       } else if (deltaEnd > index) {
         index = skipWhile(lines, deltaEnd, String::isBlank);
         if (!out.isEmpty() && index < lines.size()) {
@@ -5153,6 +5151,24 @@ public class FollowUpAnalyzer {
       }
     }
     return String.join("\n", out).strip();
+  }
+
+  /**
+   * {@code lines} without the bot's sentence on clearing an item with no thread ({@link
+   * OpenFindingNames#clearingInstruction}) and the blank lines under it.
+   */
+  private static List<String> withoutClearingInstruction(List<String> lines) {
+    var kept = new ArrayList<String>(lines.size());
+    var index = 0;
+    while (index < lines.size()) {
+      if (OpenFindingNames.isClearingInstruction(lines.get(index).strip())) {
+        index = skipWhile(lines, index + 1, String::isBlank);
+      } else {
+        kept.add(lines.get(index));
+        index++;
+      }
+    }
+    return kept;
   }
 
   /** Whether {@code line} opens a section naming previous findings, closed or still open. */
