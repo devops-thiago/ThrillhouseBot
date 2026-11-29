@@ -42,6 +42,7 @@ import java.util.List;
 import java.util.logging.Level;
 import java.util.stream.LongStream;
 import org.junit.jupiter.api.Test;
+import org.mockito.stubbing.OngoingStubbing;
 
 class ReviewListingTest {
 
@@ -193,7 +194,7 @@ class ReviewListingTest {
                     + "}}}}}"));
   }
 
-  private org.mockito.stubbing.OngoingStubbing<JsonNode> dismissedBefore(String cursor) {
+  private OngoingStubbing<JsonNode> dismissedBefore(String cursor) {
     return when(
         graphQLClient.execute(
             eq("auth"), argThat(request -> cursor.equals(request.variables().get("before")))));
