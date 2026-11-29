@@ -136,30 +136,30 @@ record SummaryRibbon(
   }
 
   /**
-   * How many open findings block, counted as {@link VerdictBuilder#checkTitleForResult} counts
-   * them. Nothing when no finding is open, and nothing on a change request whose blocking set is
-   * empty, where the check title gives no count either.
+   * How many open findings block, as {@link VerdictBuilder#checkTitleForResult} gives it: a count
+   * on a change request, and "none" on any other review that has open findings, whatever grade the
+   * summary lists them at. Nothing when no finding is open, and nothing on a change request whose
+   * blocking set is empty, where the check title gives no count either.
    */
   private static Optional<String> blockingCount(
       ReviewResult round, ReviewResult open, BlockingStrictness strictness) {
     if (open.findings().isEmpty()) {
       return Optional.empty();
     }
-    var blocking = open.findings().stream().filter(strictness::isBlocking).count();
-    if (blocking > 0) {
-      return Optional.of(blocking + " blocking");
+    if (round.reviewState() != ReviewState.REQUEST_CHANGES) {
+      return Optional.of("none blocking");
     }
-    return round.reviewState() == ReviewState.REQUEST_CHANGES
-        ? Optional.empty()
-        : Optional.of("none blocking");
+    var blocking = open.findings().stream().filter(strictness::isBlocking).count();
+    return blocking > 0 ? Optional.of(blocking + " blocking") : Optional.empty();
   }
 
   /**
-   * The line counting the critical and high findings that do not block, with the rule of {@code
-   * strictness} that leaves them out. Empty when every one of them blocks.
+   * The line counting the critical and high findings of {@code open} that do not block. It states
+   * the rule of {@code strictness} when that rule is what leaves one of them out. Empty when every
+   * one of them blocks.
    */
   private static Optional<String> notBlocking(ReviewResult open, BlockingStrictness strictness) {
-    var held = open.findings().stream().filter(f -> heldBack(f, strictness)).toList();
+    var held = open.findings().stream().filter(f -> heldBack(f, open, strictness)).toList();
     if (held.isEmpty()) {
       return Optional.empty();
     }
@@ -171,10 +171,13 @@ record SummaryRibbon(
     if (held.size() > critical) {
       counts.add(held.size() - critical + " high");
     }
+    var line = "Not blocking: " + String.join(", ", counts) + ".";
+    if (held.stream().allMatch(strictness::isBlocking)) {
+      return Optional.of(line);
+    }
     return Optional.of(
-        "Not blocking: "
-            + String.join(", ", counts)
-            + ". "
+        line
+            + " "
             + rule(strictness)
             + " (`REVIEW_BLOCKING_STRICTNESS="
             + BlockingStrictness.normalize(strictness.name())
@@ -182,16 +185,20 @@ record SummaryRibbon(
   }
 
   /**
-   * Whether {@code finding} is critical or high and does not block under {@code strictness}: the
-   * findings a reader counting by severity would take for blockers. Under the lenient mode that
-   * includes a high finding at any confidence.
+   * Whether {@code finding} is critical or high and does not block: the findings a reader counting
+   * by severity would take for blockers. Nothing blocks on a review that is not a change request;
+   * on one that is, {@code strictness} decides, and under the lenient mode that leaves out a high
+   * finding at any confidence.
    */
-  private static boolean heldBack(Finding finding, BlockingStrictness strictness) {
+  private static boolean heldBack(
+      Finding finding, ReviewResult open, BlockingStrictness strictness) {
     var severe = finding.risk() == RiskLevel.CRITICAL || finding.risk() == RiskLevel.HIGH;
-    return severe && !strictness.isBlocking(finding);
+    var blocks =
+        open.reviewState() == ReviewState.REQUEST_CHANGES && strictness.isBlocking(finding);
+    return severe && !blocks;
   }
 
-  /** What blocks under a mode that holds a critical or high finding back; strict holds none. */
+  /** What blocks under a mode whose rule holds a critical or high finding back; strict has none. */
   private static String rule(BlockingStrictness strictness) {
     return strictness == BlockingStrictness.LENIENT
         ? "Only a critical finding at high confidence blocks"
@@ -199,12 +206,12 @@ record SummaryRibbon(
   }
 
   /**
-   * The note on a listed finding that is critical or high and does not block under {@code
-   * strictness}, naming its confidence when that is what holds it back. Empty for any other
+   * The note on a finding of {@code open} that is critical or high and does not block, naming its
+   * confidence when that is what holds it back under {@code strictness}. Empty for any other
    * finding.
    */
-  static String notBlockingNote(Finding finding, BlockingStrictness strictness) {
-    if (!heldBack(finding, strictness)) {
+  static String notBlockingNote(Finding finding, ReviewResult open, BlockingStrictness strictness) {
+    if (!heldBack(finding, open, strictness)) {
       return "";
     }
     return strictness.withheldByConfidence(finding)

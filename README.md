@@ -837,7 +837,8 @@ findings by severity with the double-check, description-gap and security-scan
 counts, whether tests were touched, whether this is a first review or a
 follow-up, whether the PR is over the large-PR thresholds, and the first sentence
 of what it does. The blocking number is the one in the check run's title and the
-review body. When a critical or high finding does not block, a **Not blocking**
+review body, and a review that only comments reads `none blocking`. When a
+critical or high finding does not block, a **Not blocking**
 line counts those findings and states the rule of the
 [blocking mode](https://github.com/devops-thiago/ThrillhouseBot#blocking-strictness)
 in force, and each such row under **Key Findings** says so, with the finding's

@@ -294,6 +294,48 @@ class SummaryBlockingCountTest {
     assertFalse(ribbon.contains("Not blocking:"), ribbon);
   }
 
+  // The summary lists a finding raised again once, at the higher of its two severities and this
+  // round's confidence: a pair the verdict never weighed. A review that only comments blocks
+  // nothing, whatever that pair is, and the check title says the same.
+  @Test
+  void aReviewThatOnlyCommentsCountsNoBlockerWhateverTheListedGradeIs() {
+    var earlier =
+        new Finding(
+            RiskLevel.HIGH,
+            Confidence.MEDIUM,
+            MEAN.file(),
+            MEAN.line(),
+            MEAN.title(),
+            "old",
+            null,
+            null);
+    var again =
+        new Finding(
+            RiskLevel.MEDIUM,
+            Confidence.HIGH,
+            MEAN.file(),
+            MEAN.line(),
+            MEAN.title(),
+            "new",
+            null,
+            null);
+    var round = withOpenPrevious(ReviewState.COMMENT, List.of(again), List.of(earlier));
+
+    var summary = balanced.generate(1, 5, 0, List.of(), null, round);
+
+    var ribbon = ribbon(summary);
+    assertEquals(
+        "1 finding, none blocking",
+        VerdictBuilder.checkTitleForResult(round, BlockingStrictness.BALANCED));
+    assertEquals(
+        "**Comment** · none blocking · 1 high · 1 open from an earlier review",
+        line(ribbon, 0),
+        ribbon);
+    assertTrue(ribbon.contains("\nNot blocking: 1 high.\n"), ribbon);
+    assertTrue(summary.contains("(`zig/src/compactor.zig:114`) _(not blocking)_ "), summary);
+    assertTrue(ribbon.contains("(a high finding is open, not blocking) "), ribbon);
+  }
+
   @Test
   void findingsOpenSinceAnEarlierReviewCount() {
     var round =

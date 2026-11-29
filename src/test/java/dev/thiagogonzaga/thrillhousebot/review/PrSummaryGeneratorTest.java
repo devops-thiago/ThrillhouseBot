@@ -2035,7 +2035,9 @@ class PrSummaryGeneratorTest {
             0,
             0,
             RiskLevel.HIGH,
-            ReviewState.COMMENT,
+            // The state a high finding at high confidence gives; a comment review would mark its
+            // row.
+            ReviewState.REQUEST_CHANGES,
             false,
             "",
             List.of(

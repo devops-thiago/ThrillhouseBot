@@ -749,7 +749,7 @@ public class PrSummaryGenerator {
           .append(":")
           .append(f.line())
           .append("`)")
-          .append(SummaryRibbon.notBlockingNote(f, strictness));
+          .append(SummaryRibbon.notBlockingNote(f, result, strictness));
       if (carried.contains(f)) {
         sb.append(" ").append(CARRIED_NOTE);
       }

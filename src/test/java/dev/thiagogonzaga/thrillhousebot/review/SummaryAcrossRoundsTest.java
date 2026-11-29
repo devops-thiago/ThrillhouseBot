@@ -435,6 +435,39 @@ class SummaryAcrossRoundsTest {
     assertFalse(context.contains("resolved <path>"), context);
   }
 
+  /** The summary's blocking count is the one the review body and the check title give. */
+  @Test
+  void theSummaryTheReviewBodyAndTheCheckTitleGiveOneBlockingCount() {
+    var first = publishFirstRound();
+    var firstResult =
+        builder.build(context(List.of(), List.of(), true, false), ROUND_ONE, CI_CLEAR, plan);
+    var firstBody = postedReviewBody(firstResult, "", List.of());
+    var round =
+        new ReviewResponse(
+            List.of(NEW_IN_ROUND_TWO),
+            List.of(
+                new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there"),
+                new ReviewResponse.PreviousFindingStatus(2, "unresolved", "still there")),
+            null);
+    var result = builder.build(followUp(List.of(ROUND_ONE), List.of()), round, CI_CLEAR, plan);
+    var delta = FollowUpDeltaSummary.DELTA_HEADING + "\n\n- **Previous findings still open:** 3";
+
+    var edited = publishFollowUp(result, first);
+    var body = postedReviewBody(result, delta, List.of());
+
+    assertTrue(first.contains("\n**Request changes** · 2 blocking · 1 critical · 1 high\n"), first);
+    assertTrue(
+        firstBody.contains("**Changes requested: 2 findings block this merge.**"), firstBody);
+    assertEquals("Changes requested: 2 blocking findings", builder.checkTitle(firstResult));
+    assertTrue(
+        edited.contains(
+            "\n**Request changes** · 2 blocking · 1 critical · 1 high · 3 open from an earlier"
+                + " review\n"),
+        edited);
+    assertTrue(body.contains("**Changes requested: 2 findings block this merge.**"), body);
+    assertEquals("Changes requested: 2 blocking findings", builder.checkTitle(result));
+  }
+
   /** The other direction: nothing is added when every listed finding has a thread. */
   @Test
   void aWithFindingsReviewWhoseOpenFindingsAllHaveThreadsAddsNoInstruction() {
