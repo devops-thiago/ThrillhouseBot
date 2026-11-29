@@ -714,7 +714,8 @@ the same workflow and event on the same commit replaced it, as happens with
 `concurrency` and `cancel-in-progress`. It is left out once the newer run
 reports a check of that name or ends in success or failure, and counts as
 pending until then. A cancelled check that nothing replaced still counts as
-failing.
+failing. Only the newest 100 workflow runs of a commit are read, so a check
+replaced further back than that counts as failing too.
 
 The hold is not final. The bot subscribes to `check_suite` and `status` events,
 and when CI reports on the held head it re-reads the CI gate and nothing else.
