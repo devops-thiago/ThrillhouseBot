@@ -633,17 +633,16 @@ public class VerdictBuilder {
                   + " be confirmed.";
     }
     if (!result.offendingCiChecks().isEmpty()) {
-      var checkLabel = result.requiredContextsKnown() ? "required CI check(s)" : "CI check(s)";
       if (approvedDespiteCi) {
-        return String.format(
-                "No new issues found. Note: %d %s are still pending or failing.",
-                result.offendingCiChecks().size(), checkLabel)
+        return "No new issues found. Note: "
+            + result.offendingCiChecksBrief()
+            + "."
             + unreadableSuffix
             + truncationSuffix;
       }
-      return String.format(
-              "No new issues found, but %d %s are still pending or failing.",
-              result.offendingCiChecks().size(), checkLabel)
+      return "No new issues found, but "
+          + result.offendingCiChecksBrief()
+          + "."
           + unreadableSuffix
           + openSuffix
           + truncationSuffix;

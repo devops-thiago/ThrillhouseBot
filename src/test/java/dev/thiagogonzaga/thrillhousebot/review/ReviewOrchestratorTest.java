@@ -1672,8 +1672,7 @@ class ReviewOrchestratorTest {
 
       var summary = VerdictBuilder.checkSummaryForResult(result);
 
-      assertEquals(
-          "No new issues found, but 1 required CI check(s) are still pending or failing.", summary);
+      assertEquals("No new issues found, but 1 required CI check(s) failed.", summary);
     }
 
     @Test
@@ -1777,7 +1776,7 @@ class ReviewOrchestratorTest {
           VerdictBuilder.checkTitleForResult(result, BlockingStrictness.BALANCED).contains("✅"));
       String summary = VerdictBuilder.checkSummaryForResult(result);
       assertFalse(summary.contains("Everything's coming up Thrillhouse"));
-      assertTrue(summary.contains("required CI check(s) are still pending or failing"));
+      assertTrue(summary.contains("1 required CI check(s) failed"));
     }
 
     @Test
@@ -1803,7 +1802,7 @@ class ReviewOrchestratorTest {
 
       String summary = VerdictBuilder.checkSummaryForResult(result);
 
-      assertTrue(summary.contains("1 CI check(s) are still pending or failing"), summary);
+      assertTrue(summary.contains("1 CI check(s) failed"), summary);
       assertFalse(summary.contains("required CI check(s)"), summary);
     }
   }
@@ -10081,7 +10080,7 @@ class ReviewOrchestratorTest {
       // The name stays on its own bullet: one line per check, and none the name wrote.
       assertEquals(2, body.lines().filter(line -> line.startsWith("- Check **")).count(), body);
       assertTrue(body.contains("- Check **build @"), body);
-      assertTrue(body.contains("** is failed\n"), body);
+      assertTrue(body.contains("** failed\n"), body);
       // A name with nothing to escape is posted as it is.
       assertTrue(body.contains("- Check **unit tests (jdk 25)** is pending"), body);
     }
@@ -10123,7 +10122,7 @@ class ReviewOrchestratorTest {
                   + "No new issues in this revision, but 1 previous finding(s) remain unresolved"),
           body);
       assertTrue(body.contains("\n\n" + ReviewResult.CI_PENDING_ALSO_LEAD_IN + "\n"), body);
-      assertTrue(body.contains("- Check **build** is failed"));
+      assertTrue(body.contains("- Check **build** failed"));
       assertTrue(body.contains("- Check **lint** is pending"));
       assertFalse(body.contains("found no issues"), body);
       assertFalse(body.contains("Additionally,"), body);
@@ -10255,7 +10254,7 @@ class ReviewOrchestratorTest {
           .createReview(eq("auth"), anyString(), eq("owner"), eq("repo"), eq(5), captor.capture());
       var body = captor.getValue().body();
       assertTrue(body.contains("some checks are still pending or failed:"));
-      assertTrue(body.contains("- Check **build** is failed"));
+      assertTrue(body.contains("- Check **build** failed"));
       assertTrue(body.contains("CI status could not be read"));
     }
   }

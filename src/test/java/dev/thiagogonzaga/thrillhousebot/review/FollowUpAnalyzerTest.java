@@ -2495,6 +2495,11 @@ class FollowUpAnalyzerTest {
     assertEquals(
         "",
         analyzer.buildPreviousFindingsContext(
+            botReviews(ReviewResult.NO_ISSUES_CI_PENDING_LEAD_IN + "\n- Check **build** failed"),
+            BOT_ID));
+    assertEquals(
+        "",
+        analyzer.buildPreviousFindingsContext(
             botReviews(ReviewResult.NO_ISSUES_CI_UNREADABLE_LEAD_IN), BOT_ID));
     assertEquals(
         "",

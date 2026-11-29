@@ -480,6 +480,24 @@ public record ReviewResult(
     return findings.stream().filter(f -> !f.postsInline()).toList();
   }
 
+  /**
+   * How many of the offending checks failed and how many are still pending, as the check-run
+   * summary counts them: "1 required CI check(s) failed and 2 are still pending". A check that
+   * failed is not pending, so the two are never given as one "pending or failing" count.
+   */
+  public String offendingCiChecksBrief() {
+    long failed = offendingCiChecks.stream().filter(CiCheck::isFailing).count();
+    long pending = offendingCiChecks.size() - failed;
+    String label = requiredContextsKnown ? " required CI check(s)" : " CI check(s)";
+    if (pending == 0) {
+      return failed + label + " failed";
+    }
+    if (failed == 0) {
+      return pending + label + " are still pending";
+    }
+    return failed + label + " failed and " + pending + " are still pending";
+  }
+
   /** True when CI holds approval back: a required check is offending, or CI could not be read. */
   public boolean ciHoldsApproval() {
     // Reflects the verdict after mode-aware gating: APPROVE means CI did not hold (strict), or the
@@ -1363,6 +1381,11 @@ public record ReviewResult(
 
     public boolean isFailing() {
       return "failing".equalsIgnoreCase(status);
+    }
+
+    /** What the check did, as it follows the check's name: "failed" or "is pending". */
+    public String outcome() {
+      return isFailing() ? "failed" : "is pending";
     }
   }
 }

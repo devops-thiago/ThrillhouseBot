@@ -45,6 +45,7 @@ import java.util.Map;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
 
@@ -1604,6 +1605,62 @@ class VerdictBuilderTest {
     assertTrue(checkSummary.contains("1 file(s) without diff content from GitHub"), checkSummary);
   }
 
+  private static ReviewResult cleanRoundWithChecks(
+      ReviewState state, boolean requiredKnown, int failed, int pending) {
+    var checks = new ArrayList<ReviewResult.CiCheck>();
+    for (int i = 0; i < failed; i++) {
+      checks.add(new ReviewResult.CiCheck("failed-" + i, "check-run", "failing", "failure"));
+    }
+    for (int i = 0; i < pending; i++) {
+      checks.add(new ReviewResult.CiCheck("pending-" + i, "check-run", "pending", null));
+    }
+    return new ReviewResult(
+        List.of(),
+        0,
+        0,
+        0,
+        0,
+        null,
+        state,
+        true,
+        "",
+        List.of(),
+        checks,
+        0,
+        false,
+        requiredKnown,
+        null);
+  }
+
+  /**
+   * The check-run summary says what each check did: a failed check is not "pending or failing", and
+   * a round with both gives each count.
+   */
+  @ParameterizedTest(name = "{0} failed, {1} pending")
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "1 | 0 | 1 required CI check(s) failed.",
+        "3 | 0 | 3 required CI check(s) failed.",
+        "0 | 2 | 2 required CI check(s) are still pending.",
+        "1 | 2 | 1 required CI check(s) failed and 2 are still pending.",
+      })
+  void theCheckSummarySaysWhichChecksFailedAndWhichArePending(
+      int failed, int pending, String clause) {
+    assertEquals(
+        "No new issues found, but " + clause,
+        VerdictBuilder.checkSummaryForResult(
+            cleanRoundWithChecks(ReviewState.COMMENT, true, failed, pending)));
+    assertEquals(
+        "No new issues found. Note: " + clause,
+        VerdictBuilder.checkSummaryForResult(
+            cleanRoundWithChecks(ReviewState.APPROVE, true, failed, pending)));
+    assertEquals(
+        "No new issues found, but " + clause.replace("required CI", "CI"),
+        VerdictBuilder.checkSummaryForResult(
+            cleanRoundWithChecks(ReviewState.COMMENT, false, failed, pending)));
+  }
+
   private static final CiStatusEvaluator.CiEvaluation CI_OFFENDING =
       new CiStatusEvaluator.CiEvaluation(
           List.of(new ReviewResult.CiCheck("build", "check-run", "failing", "failure")), false);
@@ -1630,7 +1687,7 @@ class VerdictBuilderTest {
     assertTrue(result.ciHoldsApproval());
     assertFalse(result.offendingCiChecks().isEmpty());
     var summary = VerdictBuilder.checkSummaryForResult(result);
-    assertTrue(summary.contains("still pending or failing"), summary);
+    assertTrue(summary.contains("1 required CI check(s) failed"), summary);
     assertFalse(summary.contains("Note:"), summary);
   }
 
@@ -1807,7 +1864,7 @@ class VerdictBuilderTest {
     assertFalse(result.offendingCiChecks().isEmpty());
     var summary = VerdictBuilder.checkSummaryForResult(result);
     assertTrue(summary.contains("Note:"), summary);
-    assertTrue(summary.contains("still pending or failing"), summary);
+    assertTrue(summary.contains("1 required CI check(s) failed"), summary);
     assertTrue(
         VerdictBuilder.checkTitleForResult(result, BlockingStrictness.BALANCED).contains("✅"));
     assertEquals("success", VerdictBuilder.conclusionForResult(result));
@@ -1839,7 +1896,7 @@ class VerdictBuilderTest {
     assertEquals(ReviewState.APPROVE, result.reviewState());
     var summary = VerdictBuilder.checkSummaryForResult(result);
     assertTrue(summary.contains("Note:"), summary);
-    assertTrue(summary.contains("still pending or failing"), summary);
+    assertTrue(summary.contains("1 required CI check(s) failed"), summary);
     assertTrue(summary.contains("could not be read"), summary);
     assertFalse(summary.contains("holding approval"), summary);
   }

@@ -61,7 +61,6 @@ public class ReviewPublisher {
   private static final String EVENT_REQUEST_CHANGES = "REQUEST_CHANGES";
   private static final String EVENT_APPROVE = "APPROVE";
   private static final String EVENT_COMMENT = "COMMENT";
-  private static final String CI_PENDING = "pending";
   private static final String REVIEW_PENDING = "PENDING";
   private static final String REVIEW_APPROVED = "APPROVED";
   private static final String REVIEW_DISMISSED = "DISMISSED";
@@ -1495,12 +1494,11 @@ public class ReviewPublisher {
                   : ReviewResult.NO_ISSUES_CI_PENDING_LEAD_IN)
           .append("\n");
       for (var check : result.offendingCiChecks()) {
-        String status = check.isFailing() ? "failed" : CI_PENDING;
         // A check's name is whatever the workflow calls its job, so it is posted as untrusted text.
         sb.append("- Check **")
             .append(MarkdownSafe.inline(check.name()))
-            .append("** is ")
-            .append(status)
+            .append("** ")
+            .append(check.outcome())
             .append("\n");
       }
     }
