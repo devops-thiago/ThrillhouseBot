@@ -62,7 +62,8 @@ jobs:
             fuzz-corpus-${{ matrix.target }}-
       # JaCoCo is skipped because its agent and Jazzer's both instrument the classes. snakeyaml is
       # instrumented as well so coverage guides the fuzzer through the YAML parser, not only
-      # through the code that reads its result.
+      # through the code that reads its result. Jazzer splits that list on the path separator, a
+      # colon on this runner, and jazzer.max_duration replaces the duration set on a @FuzzTest.
       - name: Fuzz
         env:
           JAZZER_FUZZ: "1"

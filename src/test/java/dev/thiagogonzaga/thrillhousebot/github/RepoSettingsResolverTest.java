@@ -31,6 +31,8 @@ import java.util.logging.Level;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.kohsuke.github.GHFileNotFoundException;
 import org.kohsuke.github.HttpException;
 import org.mockito.Mock;
@@ -1080,15 +1082,14 @@ class RepoSettingsResolverTest {
    * ceiling, and SafeConstructor builds the cycle it describes. Converting that graph walked the
    * cycle until the stack was gone, which is an Error and not something the webhook path catches.
    */
-  @org.junit.jupiter.params.ParameterizedTest
-  @org.junit.jupiter.params.provider.ValueSource(
+  @ParameterizedTest
+  @ValueSource(
       strings = {
         "a: &a {self: *a}\nreview:\n  ignored-files: [x]",
         "review: &r\n  ignored-files: [*r]"
       })
   void refusesAnAliasThatNamesItsOwnContainer(String yaml) {
-    org.junit.jupiter.api.Assertions.assertEquals(
-        RepoSettings.EMPTY, RepoSettingsParser.parse(yaml, "cycle.yml"));
+    assertEquals(RepoSettings.EMPTY, RepoSettingsParser.parse(yaml, "cycle.yml"));
   }
 
   /**
@@ -1097,8 +1098,8 @@ class RepoSettingsResolverTest {
    * document with a key that is not a scalar is refused: in a mapping, in a set, and when a merge
    * key brings it in.
    */
-  @org.junit.jupiter.params.ParameterizedTest
-  @org.junit.jupiter.params.provider.ValueSource(
+  @ParameterizedTest
+  @ValueSource(
       strings = {
         "? {k: &a {self: *a}}\n: v\nreview:\n  ignored-files: [x]",
         "? [&a [*a]]\n: v\nreview:\n  ignored-files: [x]",
@@ -1107,8 +1108,7 @@ class RepoSettingsResolverTest {
         "? [a, b]\n: v\nreview:\n  ignored-files: [x]"
       })
   void refusesAKeyThatIsNotAScalar(String yaml) {
-    org.junit.jupiter.api.Assertions.assertEquals(
-        RepoSettings.EMPTY, RepoSettingsParser.parse(yaml, "key.yml"));
+    assertEquals(RepoSettings.EMPTY, RepoSettingsParser.parse(yaml, "key.yml"));
   }
 
   /** A set of plain values has only scalar keys, so the rest of the file is still read. */
@@ -1117,7 +1117,7 @@ class RepoSettingsResolverTest {
     var settings =
         RepoSettingsParser.parse("s: !!set {a, b}\nreview:\n  ignored-files: [x]", "set.yml");
 
-    org.junit.jupiter.api.Assertions.assertEquals(List.of("x"), settings.ignoredFiles());
+    assertEquals(List.of("x"), settings.ignoredFiles());
   }
 
   /**
