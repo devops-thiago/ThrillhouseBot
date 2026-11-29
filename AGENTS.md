@@ -962,6 +962,18 @@ live `fence(...)` (#604).
   untrusted accessors from the `*Response` records in `review.ai` and fails on a log call that
   splices one in, directly or through a same-file local. It cannot follow a value across a method
   boundary, so wrap early. `%d` numbers are exempt.
+- **The prompts' names for their own input are scrubbed as two word families, not phrase by
+  phrase.** A call is given "material" and is not sent what is "withheld". `PromptLabelScrubber`
+  rewrites "material" after any word the prompts put before it (`MATERIAL_QUALIFIERS`), bare "the
+  material" only where a sentence takes evidence from it (before an evidence verb, or "anywhere in
+  the material."), and "withheld" before a list, path or file or before "from" and one of the
+  review's own nouns; "the key material" and "tax withheld from the payout" stay.
+  `PromptLabelScrubberTest` reads the prompt sources (`review/ai/*Prompts.java` and
+  `FindingPipeline`) for every word written before "material" and after "withheld" and fails when
+  a copied form is not rewritten, so a prompt edit that names the input a new way ("the retrieved
+  material") must add the word to the scrubber or to the test's list of words that do not
+  describe the noun. Text the bot writes itself is fixed where it is written, not scrubbed: a
+  changed-files row without a summary reads "Not summarized".
 - **Text screens preserve code and ordinary claims.** `PromptLabelScrubber` keeps the case of a
   recovered compound identifier and removes "confirmed" only when it labels findings, never as
   the verb in "Tests confirmed findings" or "This confirmed findings" (#1098, #1102). Standalone

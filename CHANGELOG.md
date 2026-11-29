@@ -123,6 +123,15 @@ cannot resolve its review threads.
 
 ### Fixed
 
+- **The review's working words no longer reach comments in new forms**: the review calls its input
+  "the material" and the files it was not sent "withheld", and a model copies both. Only "the
+  provided material", "the withheld list" and "a withheld path" were rewritten, so summaries and
+  findings still said "the material shows", "the review material did not confirm", "withheld from
+  AI review", "no withheld or omitted file list", "the computed findings" and "G-labeled review
+  feedback". These now read "the reviewed code", "left out of AI review", "files not shown", "the
+  review's findings" and "earlier". "Material" and "withheld" about the change itself ("the key
+  material", "tax withheld from the payout") are unchanged. A changed-files row without a summary
+  reads "Not summarized", where it read "Not summarized — no model summary for this file".
 - **A file a finding reports as missing keeps its name**: a finding's description lost every file
   name that no changed or repository file matched, unless the name was in a code span. When the
   finding was that the file is not there, the sentence lost what it was about: "there is no

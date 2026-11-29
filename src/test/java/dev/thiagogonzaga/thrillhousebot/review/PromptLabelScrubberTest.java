@@ -23,10 +23,15 @@ import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.Locale;
 import java.util.Random;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -543,7 +548,6 @@ class PromptLabelScrubberTest {
         "The regex `\\[L\\d+\\]` and `[L51]` in code stay.",
         "```\nlog(\"[L51]\")\n```",
         "Ranges such as [L10-L20] stay.",
-        "Nothing in the material builds dist/bundle.js.",
         "The vendor-provided material is copied verbatim.",
         "The config key definitions in Config.java read four variables.",
         "Input not in the diff: a sensor_id of `s1; touch /tmp/pwn` passes validation.",
@@ -552,6 +556,174 @@ class PromptLabelScrubberTest {
       })
   void ordinaryBracketsAndMaterialWordsAreLeftAlone(String text) {
     assertEquals(text, PromptLabelScrubber.scrub(text));
+  }
+
+  // Round 20 (ThrillhouseBot-test#292 to #306, summaries and inline comments): the prompts' words
+  // for what a call was given, and for the files it was not sent, in the frames a model put them.
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      textBlock =
+          """
+          I could not verify from the material whether any caller relies on it. | I could not verify from the reviewed code whether any caller relies on it.
+          the retry-alert behaviors, which the review material did not confirm. | the retry-alert behaviors, which the reviewed code did not confirm.
+          but the material in this diff provides no such validation | but the reviewed code in this diff provides no such validation
+          the reviewed material shows the board never refreshes | the reviewed code shows the board never refreshes
+          rejected with error.TooManyReadings — the material shows MAX_DAILY_READINGS declared | rejected with error.TooManyReadings — the reviewed code shows MAX_DAILY_READINGS declared
+          nothing in the material shows that mount, so verify how the image is run | nothing in the reviewed code shows that mount, so verify how the image is run
+          there is no member table anywhere in the material. So joining fails. | there is no member table anywhere in the reviewed code. So joining fails.
+          Nothing in the material produces rail-ingester-cli, so the COPY fails | Nothing in the reviewed code produces rail-ingester-cli, so the COPY fails
+          Note the material shows the manifest fetch wired as code | Note the reviewed code shows the manifest fetch wired as code
+          Nothing in the material builds dist/bundle.js. | Nothing in the reviewed code builds dist/bundle.js.
+          The material does not show a caller. | The reviewed code does not show a caller.
+          no unshown material can carry the feature | no code not shown can carry the feature
+          Pure rename from README.md, carried by the PR and withheld from AI review. | Pure rename from README.md, carried by the PR and left out of AI review.
+          The only path withheld from this diff is the README.md rename | The only path left out of this diff is the README.md rename
+          there is no server module, and no withheld or omitted file list accounts for one. | there is no server module, and no list of files not shown accounts for one.
+          the withheld files hold only a rename | the files not shown hold only a rename
+          claims of webhook retry are not borne out by the computed findings. | claims of webhook retry are not borne out by the review's findings.
+          Computed findings name no test. | The review's findings name no test.
+          (already reported as G-labeled review feedback but re-affirmed here) | (already reported as earlier review feedback but re-affirmed here)
+          a G-labelled gap from the earlier round | an earlier gap from the earlier round
+          Done. G-labeled gaps remain open. | Done. Earlier gaps remain open.
+          Withheld from the diff, the lockfile cannot be read. | Left out of the diff, the lockfile cannot be read.
+          Unshown material may hold the caller. | Code not shown may hold the caller.
+          """)
+  void theWordsForWhatACallWasGivenAreRewritten(String leaked, String clean) {
+    assertEquals(clean, PromptLabelScrubber.scrub(leaked));
+    assertEquals(clean, PromptLabelScrubber.scrub(clean));
+  }
+
+  // The same words about the pull request's own subject are the author's, and stay.
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "The key material is zeroed after use.",
+        "Material UI's Button is imported twice.",
+        "The course fetches the material from the API on every render.",
+        "The material is stored in the materials table.",
+        "The material has a cover image that is never resized.",
+        "This is a material change to the public API.",
+        "It reads the strength of the material from the sample row.",
+        "The tax withheld from the payout is rounded down.",
+        "The withheld amount is computed twice.",
+        "The payment is withheld from the driver until the trip closes.",
+        "The computed finding count is cached.",
+        "G-labelling is not used here.",
+        "`the material shows` and `withheld from review` in code stay."
+      })
+  void theSameWordsAboutTheChangeAreLeftAlone(String text) {
+    assertEquals(text, PromptLabelScrubber.scrub(text));
+  }
+
+  /** The prompt sources a model reads its vocabulary from, comments taken out, on one line. */
+  private static String promptSources() throws IOException {
+    var root = Path.of("src/main/java/dev/thiagogonzaga/thrillhousebot/review");
+    var text = new StringBuilder(Files.readString(root.resolve("FindingPipeline.java")));
+    try (var files = Files.list(root.resolve("ai"))) {
+      for (var file : files.filter(f -> f.toString().endsWith("Prompts.java")).sorted().toList()) {
+        text.append('\n').append(Files.readString(file));
+      }
+    }
+    var code = text.toString().replaceAll("(?s)/\\*.*?\\*/", " ").replaceAll("(?m)^\\s*//.*$", " ");
+    return code.replaceAll("[\\s\\\\]+", " ").toLowerCase(Locale.ROOT);
+  }
+
+  /**
+   * The words found right before {@code noun} (or right after, for {@code after}) in the prompts.
+   */
+  private static Set<String> neighbours(String sources, String regex) {
+    var found = new TreeSet<String>();
+    var matcher = Pattern.compile(regex).matcher(sources);
+    while (matcher.find()) {
+      found.add(matcher.group(1));
+    }
+    return found;
+  }
+
+  /** Words the prompts write before "material" that do not describe it. */
+  private static final Set<String> NOT_A_QUALIFIER =
+      Set.of(
+          "about",
+          "and",
+          "as",
+          "behavior",
+          "but",
+          "by",
+          "calls",
+          "code",
+          "criterion",
+          "exactly",
+          "filenames",
+          "from",
+          "gap",
+          "has",
+          "holds",
+          "how",
+          "in",
+          "is",
+          "language",
+          "meet",
+          "name",
+          "no",
+          "not",
+          "of",
+          "on",
+          "outside",
+          "quote",
+          "side",
+          "that",
+          "to",
+          "when",
+          "whether",
+          "assembles");
+
+  private static final Set<String> DETERMINERS = Set.of("the", "this", "your");
+
+  /**
+   * The scrub list is held to the prompts themselves: every word the prompts put before "material",
+   * their name for what a call was given, makes a phrase a model can copy, and each of those
+   * phrases is rewritten where it names the evidence. A prompt that starts calling its input "the
+   * retrieved material" fails here until the scrubber knows the word.
+   */
+  @Test
+  void everyFormThePromptsNameTheirInputInIsRewrittenWhenAModelCopiesIt() throws IOException {
+    var before = neighbours(promptSources(), "([a-z']+)[ -]materials?\\b");
+    before.removeAll(NOT_A_QUALIFIER);
+    assertTrue(
+        before.containsAll(Set.of("the", "provided", "changed", "unshown")), before.toString());
+
+    for (var word : before) {
+      var named = DETERMINERS.contains(word) ? "the material" : "the " + word + " material";
+      for (var frame :
+          List.of(
+              "Nothing in %s shows the mount.",
+              "%s shows no producer, so the copy fails.",
+              "I could not verify from %s whether a caller relies on it.",
+              "No table is created anywhere in %s.")) {
+        var posted = PromptLabelScrubber.scrub(frame.formatted(named));
+
+        assertFalse(posted.toLowerCase(Locale.ROOT).contains("material"), word + ": " + posted);
+      }
+    }
+  }
+
+  /** The same for the files a call was not sent, which the prompts call "withheld". */
+  @Test
+  void everyFormThePromptsNameTheUnsentFilesInIsRewrittenWhenAModelCopiesIt() throws IOException {
+    var after = neighbours(promptSources(), "\\bwithheld ([a-z]+)");
+    after.removeAll(Set.of("for", "is", "any", "notice"));
+    assertTrue(after.containsAll(Set.of("from", "list", "path")), after.toString());
+
+    for (var word : after) {
+      var named = "from".equals(word) ? "withheld from review" : "withheld " + word;
+      for (var frame :
+          List.of("The only file %s is the README rename.", "No %s accounts for the module.")) {
+        var posted = PromptLabelScrubber.scrub(frame.formatted(named));
+
+        assertFalse(posted.toLowerCase(Locale.ROOT).contains("withheld"), word + ": " + posted);
+      }
+    }
   }
 
   @Test

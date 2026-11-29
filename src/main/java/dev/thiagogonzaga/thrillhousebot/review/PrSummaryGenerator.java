@@ -136,11 +136,13 @@ public class PrSummaryGenerator {
   /**
    * Summary cell for a reviewed row the model returned no per-file note for. The bare "-" it
    * replaces was indistinguishable from a rendering bug: it stated nothing about why the cell was
-   * empty, on exactly the rows a large PR leaves unsummarized (#547). Says the reason instead, for
-   * the same reason {@link #PURE_RENAME_SUMMARY} does — the two cover the whole unsummarized set,
-   * one row per cause.
+   * empty, on exactly the rows a large PR leaves unsummarized (#547). Says so instead, for the same
+   * reason {@link #PURE_RENAME_SUMMARY} does — the two cover the whole unsummarized set, one row
+   * per cause. It used to go on "— no model summary for this file", which named a part of the bot a
+   * reader of the summary never sees; {@link PromptLabelScrubber} takes that tail off a summary
+   * carried from an earlier round.
    */
-  static final String NO_MODEL_SUMMARY = "Not summarized — no model summary for this file";
+  static final String NO_MODEL_SUMMARY = "Not summarized";
 
   /** Heading of the Description vs. Implementation section when a mismatch exists. */
   static final String GAPS_HEADING = "### ⚠️ Description vs. Implementation";
