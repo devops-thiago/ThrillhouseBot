@@ -127,6 +127,39 @@ public class SupersededFindingsCarryover {
   }
 
   /**
+   * Points the entry waiting for the review of {@code stoppedHead} at {@code newHead}, for a
+   * replacement that was itself superseded before it took the entry (#1576). The run that ended
+   * reviewed nothing, so the entry keeps its superseded head and its findings; only the head whose
+   * review receives them changes. An entry waiting for any other head is left as it is.
+   */
+  public void retarget(
+      String owner, String repo, int prNumber, String stoppedHead, String newHead) {
+    if (stoppedHead == null || newHead == null || newHead.isBlank()) {
+      return;
+    }
+    var key = new PrKey(owner, repo, prNumber);
+    Carried carried;
+    synchronized (lock) {
+      carried = entries.get(key);
+      if (carried == null || !carried.supersedingSha().equalsIgnoreCase(stoppedHead)) {
+        return;
+      }
+      entries.put(key, new Carried(carried.supersededSha(), newHead, carried.findings()));
+    }
+    Log.warnf(
+        "Review of %s/%s #%d on head %s was superseded by %s before it took the %d findings carried"
+            + " from the superseded review of %s — carrying them into the review of %s instead",
+        owner,
+        repo,
+        prNumber,
+        shortSha(stoppedHead),
+        shortSha(newHead),
+        carried.findings().size(),
+        shortSha(carried.supersededSha()),
+        shortSha(newHead));
+  }
+
+  /**
    * Removes and returns what the superseded run of this pull request left for the review of {@code
    * headSha}. The entry is dropped whether or not it is released: a review of any other head is not
    * the run that displaced the superseded one, and holding the findings for a review that may never

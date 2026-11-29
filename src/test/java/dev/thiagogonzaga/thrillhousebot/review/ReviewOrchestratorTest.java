@@ -360,7 +360,8 @@ class ReviewOrchestratorTest {
             new HeadMovedGuard(newContextLoader(), carryover),
             new LabelGateGuard(labelGate),
             skipEmitter,
-            new CheckRunManager(checkRunClient)),
+            new CheckRunManager(checkRunClient),
+            carryover),
         ciHoldRegistry,
         reviewExecutor,
         notifier,
@@ -10518,6 +10519,47 @@ class ReviewOrchestratorTest {
         assertTrue(orchestrator.review(requestFor("e5f60718b")));
 
         assertEquals(2L, skipEmitter.countsByReason(java.util.List.of(123L)).get("HEAD_MOVED"));
+        var comment =
+            ArgumentCaptor.forClass(GitHubReviewClient.CreatePullRequestCommentRequest.class);
+        verify(reviewClient)
+            .createPullRequestComment(
+                anyString(), anyString(), eq("owner"), eq("repo"), eq(42), comment.capture());
+        assertTrue(
+            comment.getValue().body().contains("Carried null dereference"),
+            comment.getValue().body());
+        assertEquals("REQUEST_CHANGES", reviewPostedByTheReplacement().event());
+      }
+    }
+
+    /**
+     * #1576: a replacement superseded while its context loads ends before it takes the carried
+     * finding, so the finding is pointed at the head that superseded it and the run for that head
+     * posts it.
+     */
+    @Test
+    void aReplacementSupersededWhileLoadingLeavesTheCarriedFindingForTheNextRun() {
+      when(suggestionFormatter.formatReviewComment(any(), anyBoolean(), anyInt()))
+          .thenAnswer(invocation -> invocation.<Finding>getArgument(0).title());
+      try (var mockedStatic = mockStatic(ReviewSession.class)) {
+        var session = stubbedSession();
+        mockedStatic
+            .when(
+                () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
+            .thenReturn(session);
+        stubTwoRuns();
+        // Run 2's only read of the head, while it loads, already sees the third commit.
+        when(prClient.getPullRequest(anyString(), anyString(), anyString(), anyString(), anyInt()))
+            .thenReturn(headAt("abcdefgh"))
+            .thenReturn(headAt("d4389d2aa"))
+            .thenReturn(headAt("e5f60718b"));
+
+        assertFalse(orchestrator.review(requestFor("abcdefgh")));
+        assertFalse(orchestrator.review(requestFor("d4389d2aa")));
+        assertTrue(orchestrator.review(requestFor("e5f60718b")));
+
+        assertEquals(2L, skipEmitter.countsByReason(java.util.List.of(123L)).get("HEAD_MOVED"));
+        // Run 2 reviewed nothing: the model was called for run 1 and run 3 only.
+        verify(aiReviewService, times(2)).review(any(ReviewSession.class), any());
         var comment =
             ArgumentCaptor.forClass(GitHubReviewClient.CreatePullRequestCommentRequest.class);
         verify(reviewClient)

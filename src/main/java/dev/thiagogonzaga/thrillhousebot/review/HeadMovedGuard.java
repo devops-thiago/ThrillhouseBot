@@ -82,7 +82,7 @@ public class HeadMovedGuard implements PrePublishGuard {
   /**
    * The stand-down of a run whose head moved before its context finished loading (#1412). It is
    * counted, concluded and recorded like a stand-down before the first write; the run reviewed
-   * nothing, so there is nothing to carry over.
+   * nothing, so it has nothing of its own to carry over.
    */
   static StandDown supersededWhileLoading(ReviewOrchestrator.ReviewRequest req, String freshHead) {
     return new StandDown(

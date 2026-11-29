@@ -113,6 +113,11 @@ cannot resolve its review threads.
 
 ### Fixed
 
+- **Findings carried from a superseded review survive a replacement that is superseded while
+  loading** (#1576): a run whose head moved before its context loaded ended without taking the
+  findings an earlier superseded run had left for it, and the run for the newer head then dropped
+  them as meant for another commit. They are now pointed at the newer head, so that run receives
+  them and posts the ones whose code the diff still holds.
 - **A finding cleared from the PR conversation is not raised again on an unchanged file**
   (#1430): a later round could report the same defect in other words and count it as new,
   because only a finding answered on its own review thread was dropped. A finding closed with
