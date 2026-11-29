@@ -552,7 +552,7 @@ class CiFailureCitationsTest {
     assertEquals(
         sentences,
         citations.overviewSentences(List.of(Finding.fromAiResponse(NODE_SHORTLIST), unrelated)),
-        "the first citing finding is named wherever it stands");
+        "the citing finding is named wherever it stands");
   }
 
   /**
@@ -1399,6 +1399,271 @@ class CiFailureCitationsTest {
             + " \"rider_limit_rejects_third_code\").",
         CiFailureCitations.parse(section)
             .overviewSentences(List.of(Finding.fromAiResponse(C_302_FINDING))));
+  }
+
+  /**
+   * c ThrillhouseBot-test#302's finding 4733003378, raised a round after {@link #C_302_FINDING}: it
+   * names the failing test's function and the failure in one clause, and says there that the
+   * failure is another finding's.
+   */
+  private static final ReviewResponse.Finding C_302_BYPASS_FINDING =
+      new ReviewResponse.Finding(
+          "medium",
+          "high",
+          "c/src/dock.c",
+          72,
+          "Rider limit is bypassed for riders whose name fills or exceeds the 24-byte field",
+          "dispenser_issue stores the rider identifier truncated to 23 characters plus a NUL"
+              + " (`strncpy(it->rider, rider, sizeof it->rider - 1)` with `char rider[24]` in"
+              + " c/src/dock.h), but the limit check in count_active compares the stored string"
+              + " against the caller's original, untruncated string: `if (it->dock_id[0] &&"
+              + " strcmp(it->rider, rider) == 0 && ...)`. For any rider id of 24 characters or more"
+              + " (main.c accepts up to 31 via `sscanf(line, \"ISSUE %31s %31s %63s\", rider,"
+              + " phone, station)`), the stored entry holds `rider[0..22] + '\\0'` while the"
+              + " comparison string continues past index 23, so strcmp returns non-zero for every"
+              + " one of that rider's entries and count_active always returns 0. The DISP_LIMIT"
+              + " branch in dispenser_issue is therefore never reached for such riders, who can"
+              + " accumulate an unlimited number of codes (bounded only by MAX_ISSUED and dock"
+              + " availability). No in-diff test exercises a long rider name \u2014"
+              + " test_rider_limit uses \"rider1\" \u2014 so the green-suite path here is untested"
+              + " as well as the CI-failing off-by-one reported separately. The direction of a"
+              + " fix: reject identifiers longer than the field at issue time rather than"
+              + " truncating, or make both the stored representation and the limit comparison use"
+              + " the same bounded key.",
+          null,
+          null);
+
+  private static CiFailureCitations c302Citations() {
+    return CiFailureCitations.parse(
+        sectionFromJobLog(C_302_LOG),
+        List.of(addedAt("c/tests/test_dispenser.c", 59, C_302_TESTS)));
+  }
+
+  private static final String C_302_TIED =
+      "CI on this commit fails the check \"test\" (failing test"
+          + " \"rider_limit_rejects_third_code\"), which the finding \"Off-by-one lets a rider"
+          + " hold one more code than the configured limit\" explains.";
+
+  private static final String C_302_UNTIED =
+      "CI on this commit fails the check \"test\" (failing test"
+          + " \"rider_limit_rejects_third_code\").";
+
+  /**
+   * c ThrillhouseBot-test#302 after its re-review: the summary lists this round's finding first,
+   * and the sentence went from the off-by-one finding to the one that only mentions the failure as
+   * "reported separately". Which finding the sentence names does not depend on where it stands in
+   * the list.
+   */
+  @Test
+  void theFindingASentenceNamesDoesNotDependOnTheOrderOfTheFindings() {
+    var citations = c302Citations();
+    var offByOne = Finding.fromAiResponse(C_302_FINDING);
+    var bypass = Finding.fromAiResponse(C_302_BYPASS_FINDING);
+    var unrelated =
+        new Finding(RiskLevel.HIGH, "c/src/audit.c", 26, "Shell injection", "d", null, null);
+
+    assertEquals(C_302_TIED, citations.overviewSentences(List.of(bypass, offByOne)));
+    assertEquals(C_302_TIED, citations.overviewSentences(List.of(offByOne, bypass)));
+    assertEquals(C_302_TIED, citations.overviewSentences(List.of(bypass, unrelated, offByOne)));
+    assertEquals(C_302_UNTIED, citations.overviewSentences(List.of(bypass, unrelated)));
+  }
+
+  /**
+   * A finding that sets a failing test aside as another finding's, in the clause that names it, is
+   * not tied to that failure anywhere: not in the sentence, and not by the note that keeps a
+   * finding off low confidence.
+   */
+  @Test
+  void aFindingThatSaysTheFailureIsReportedSeparatelyDoesNotCiteIt() {
+    var citations = c302Citations();
+
+    assertFalse(citations.cites(C_302_BYPASS_FINDING));
+    assertNull(citations.noteFor(C_302_BYPASS_FINDING));
+    assertEquals(
+        List.of(),
+        citations.citedNames(C_302_BYPASS_FINDING.title(), C_302_BYPASS_FINDING.description()));
+    for (String aside :
+        List.of(
+            "test_rider_limit fails in CI, which is tracked separately.",
+            "The CI-failing test_rider_limit belongs to another finding.",
+            "test_rider_limit fails for the off-by-one, a separate finding.",
+            "The failing \"test\" check is covered separately.")) {
+      assertFalse(citations.cites(described(aside)), aside);
+      assertEquals(
+          C_302_UNTIED,
+          citations.overviewSentences(List.of(Finding.fromAiResponse(described(aside)))),
+          aside);
+    }
+  }
+
+  /**
+   * The opposite direction: what a finding sets aside in another clause is something else, so a
+   * finding that says the test fails on its line keeps the failure.
+   */
+  @Test
+  void aFindingThatSetsSomethingElseAsideStillCitesTheFailingTest() {
+    var citations = c302Citations();
+
+    for (String text :
+        List.of(
+            "test_rider_limit fails on this comparison. The truncation is reported separately.",
+            "The name truncation is another finding; test_rider_limit fails because of this line.",
+            "The \"test\" check fails on this comparison. Truncation is tracked separately.")) {
+      var finding = described(text);
+      assertTrue(citations.cites(finding), text);
+      assertTrue(
+          citations
+              .overviewSentences(List.of(Finding.fromAiResponse(finding)))
+              .endsWith("which the finding \"Copy limit off by one\" explains."),
+          text);
+    }
+  }
+
+  /**
+   * Two findings that both name a failing test, neither setting it aside: nothing read here says
+   * which of them the failure is about, so the sentence names neither, in either order. It names
+   * the one that is left when the other is gone.
+   */
+  @Test
+  void aFailingTestSeveralFindingsNameIsTiedToNone() {
+    var citations = c302Citations();
+    var offByOne = Finding.fromAiResponse(C_302_FINDING);
+    var coverage =
+        new Finding(
+            RiskLevel.LOW,
+            "c/tests/test_dispenser.c",
+            59,
+            "Rider limit test covers one rider only",
+            "test_rider_limit issues three codes to one six-character rider and never a second"
+                + " rider, so a limit shared across riders would not be caught.",
+            null,
+            null);
+
+    assertEquals(C_302_UNTIED, citations.overviewSentences(List.of(coverage, offByOne)));
+    assertEquals(C_302_UNTIED, citations.overviewSentences(List.of(offByOne, coverage)));
+    assertEquals(C_302_TIED, citations.overviewSentences(List.of(offByOne)));
+    assertEquals(
+        C_302_TIED,
+        citations.overviewSentences(List.of(offByOne, offByOne)),
+        "the same finding listed twice is one finding");
+  }
+
+  /**
+   * A test whose name holds a clause mark is named by no one clause, so what the finding says about
+   * it is read from the whole finding.
+   */
+  @Test
+  void aTestNameThatSpansAClauseMarkIsReadAgainstTheWholeFinding() {
+    var citations = fromJobLog("not ok 1 - rejects the batch; then retries the upload\n");
+
+    assertTrue(
+        citations.cites(
+            described("The test rejects the batch; then retries the upload fails on this line.")));
+    assertFalse(
+        citations.cites(
+            described(
+                "The failing rejects the batch; then retries the upload is reported"
+                    + " separately.")));
+  }
+
+  /** go ThrillhouseBot-test#304's thread 4340895266 on {@code go/allocator.go:31}. */
+  private static final ReviewResponse.Finding GO_304_FINDING =
+      new ReviewResponse.Finding(
+          "high",
+          "low",
+          "go/allocator.go",
+          31,
+          "Vehicles that exactly fill a lane are rejected (off-by-one)",
+          "The capacity check is `if l.usedCM+v.LengthCM >= l.CapacityCM { continue }`, which skips"
+              + " a lane when the vehicle would exactly fill it. Trace with the in-diff test input:"
+              + " allocator_test.go TestAllocateExactFit creates one lane with CapacityCM 1000 and"
+              + " allocates LengthCM 1000; usedCM is 0, so 0+1000 >= 1000 is true, the lane is"
+              + " skipped, and Allocate returns ErrNoCapacity \u2014 the opposite of the test's"
+              + " stated expectation that 'exact fit should be accepted'. CI will confirm this when"
+              + " TestAllocateExactFit runs; the test may pass only if the check is meant to reject"
+              + " exact fits, which the test name and Fatalf message say it is not.",
+          null,
+          null);
+
+  /** go ThrillhouseBot-test#292's thread 4336439315 on the same line, which names no test. */
+  private static final ReviewResponse.Finding GO_292_FINDING =
+      new ReviewResponse.Finding(
+          "high",
+          "low",
+          "go/allocator.go",
+          31,
+          "Capacity comparison rejects exact-fit vehicles",
+          "The check at go/allocator.go line 31, 'if l.usedCM+v.LengthCM >= l.CapacityCM {"
+              + " continue },' uses >=, so a vehicle exactly filling the free space is skipped."
+              + " Trace with the diff's own values: CapacityCM 1000, usedCM 0, request LengthCM 1000"
+              + " gives 0+1000 >= 1000, the only lane is skipped, and Allocate returns"
+              + " ErrNoCapacity. Lane 31 should reject only strictly-greater-than-capacity"
+              + " requests.",
+          null,
+          null);
+
+  /** The line {@code go test} prints for the test both pull requests' summaries name. */
+  private static final String GO_EXACT_FIT_LOG =
+      """
+      --- FAIL: TestAllocateExactFit (0.00s)
+          allocator_test.go:21: exact fit should be accepted: no capacity
+      FAIL
+      """;
+
+  /**
+   * go ThrillhouseBot-test#304: the finding names the failing test in one clause ("CI will confirm
+   * this when TestAllocateExactFit runs") and says in the next under what condition the test "may
+   * pass". A pass word outside the clause that names the test is about something else, as a failure
+   * word outside the clause that names a check is (#1194), so the finding explains the failure.
+   */
+  @Test
+  void aPassWordInAnotherClauseDoesNotWithdrawANamedFailingTest() {
+    var citations = fromJobLog(GO_EXACT_FIT_LOG);
+
+    assertEquals(
+        "CI on this commit fails the check \"test\" (failing test \"TestAllocateExactFit\"),"
+            + " which the finding \"Vehicles that exactly fill a lane are rejected (off-by-one)\""
+            + " explains.",
+        citations.overviewSentences(List.of(Finding.fromAiResponse(GO_304_FINDING))));
+    assertFalse(
+        citations.cites(GO_304_FINDING),
+        "a finding that states no failure is not lifted off low confidence");
+  }
+
+  /**
+   * The opposite direction: a finding that says, in the clause naming the test, that it passes does
+   * not explain its failure, wherever else it uses a pass word.
+   */
+  @Test
+  void aPassWordInTheClauseThatNamesTheTestWithdrawsIt() {
+    var citations = fromJobLog(GO_EXACT_FIT_LOG);
+
+    for (String text :
+        List.of(
+            "TestAllocateExactFit passes as written; the guard is fine.",
+            "The guard is fine. TestAllocateExactFit passes with this check.",
+            "Exact fits are covered: the in-diff TestAllocateExactFit succeeds.")) {
+      assertFalse(
+          citations
+              .overviewSentences(List.of(Finding.fromAiResponse(described(text))))
+              .contains("explains"),
+          text);
+    }
+  }
+
+  /**
+   * go ThrillhouseBot-test#292: the finding on the same line names no test and no check, and quotes
+   * no assertion. Nothing it says ties it to the failure, so the sentence states the failure alone
+   * rather than guess from what the finding is about.
+   */
+  @Test
+  void aFindingThatNamesNeitherTheTestNorTheCheckIsTiedToNoFailure() {
+    var citations = fromJobLog(GO_EXACT_FIT_LOG);
+
+    assertEquals(
+        "CI on this commit fails the check \"test\" (failing test \"TestAllocateExactFit\").",
+        citations.overviewSentences(List.of(Finding.fromAiResponse(GO_292_FINDING))));
+    assertFalse(citations.cites(GO_292_FINDING));
   }
 
   /**

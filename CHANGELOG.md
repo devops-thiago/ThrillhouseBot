@@ -133,6 +133,14 @@ cannot resolve its review threads.
   as before. The bot lists the commit's workflow runs, with the `Actions: Read` permission it
   already has, only when a check completed without passing. Only the newest 100 of them are
   read, and a check replaced further back counts as before.
+- **A failing CI test is tied to the finding that explains it, whatever order the findings are
+  in** (#1194): the summary's sentence on a failing check named the first finding in the list
+  that mentioned the failing test, so a new finding that only mentioned it ("the CI-failing
+  off-by-one reported separately") took the sentence from the finding that explains the failure.
+  A finding that names the test to say the failure is another finding's no longer counts, for the
+  sentence or for the confidence floor. When more than one finding names the same failing check,
+  the sentence states the failure and names none of them. A finding that names the failing test
+  is also no longer left out because another of its clauses says when the test "may pass".
 - **A round with findings still names the checks that have not passed**: the review body and the
   check run summary of a round that raised a finding, or moved an earlier item to a thread, said
   nothing about a failed or pending check, while those of a round without findings listed it.

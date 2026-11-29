@@ -869,6 +869,13 @@ Two patterns. Pick the first unless the section must sit somewhere else in the u
    summary call `TicketContextPrompts.SUMMARY_REQUEST`, each with its own fence, and the CI-failure
    section gives the summary call `PrReviewPrompts.CI_FAILURES_SUMMARY_REQUEST`
    (`ciFailuresSummarySection`, #922); the sentence it asks for is replaced by a computed one (`CiFailureOverview`, #1075).
+   That sentence ties a failing check to a finding only on what the finding says
+   (`CiFailureCitations.overviewSentences`): the one finding that names the check or one of its
+   failing tests, read in the clause that names it (a clause that calls the failure another
+   finding's, or says the test passes, cites nothing), and none when several findings cite the
+   check (`onlyCiting`). It never depends on the order of the findings, and nothing is tied by
+   what a finding is about: a wrong tie sends the reader to the wrong finding, a missing one
+   only leaves out a link.
 
    A section triggered by the diff text cannot be decided in the assembler: with budgeting on
    (the default) `ReviewContextLoader` leaves `ctx.diff()` empty. Decide it per batch in
