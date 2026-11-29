@@ -119,10 +119,9 @@ final class MarkdownProse {
       var line = lines[i];
       if (open == null) {
         open = opened(line, out);
-        table = open == null && !onlyBlanks(line) && (table || delimiterRow(line));
+        table = open == null && inTable(table, line);
         if (open == null) {
-          boolean header = i + 1 < lines.length && delimiterRow(lines[i + 1]);
-          out.add(line(line, table || header));
+          out.add(line(line, table || headsTable(lines, i)));
         }
       } else if (closes(line, open)) {
         emit(out, content, open);
@@ -143,6 +142,18 @@ final class MarkdownProse {
    */
   private static boolean onlyBlanks(String line) {
     return runOf(line, 0, BLANKS) == line.length();
+  }
+
+  /**
+   * Whether {@code line} is in a table: it goes on with one or is a delimiter row, unless blank.
+   */
+  private static boolean inTable(boolean table, String line) {
+    return !onlyBlanks(line) && (table || delimiterRow(line));
+  }
+
+  /** Whether the line at {@code i} could be a table's header: a delimiter row comes next. */
+  private static boolean headsTable(String[] lines, int i) {
+    return i + 1 < lines.length && delimiterRow(lines[i + 1]);
   }
 
   /** Whether {@code line} could be the delimiter row of a table, under any quote markers. */
