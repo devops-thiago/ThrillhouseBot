@@ -42,6 +42,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
@@ -368,6 +369,145 @@ class SummaryAcrossRoundsTest {
     assertFalse(context.contains(OpenFindingNames.REVIEW_BODY_LEAD_IN), context);
   }
 
+  private static final String CLEARING =
+      "comment `@thrillhousebot resolved <path>:<line> — <title>` on this pull request";
+
+  private static int occurrences(String text, String part) {
+    return text.split(Pattern.quote(part), -1).length - 1;
+  }
+
+  /**
+   * ThrillhouseBot-test#303, #304, #305: a review that raised a finding listed the still-open ones,
+   * some with no thread, and never said how to clear those. A later round must not read the
+   * instruction back as a finding (#455).
+   */
+  @Test
+  void aWithFindingsReviewSaysHowToClearTheListedItemsThatHaveNoThread() {
+    publishFirstRound();
+    var threads = List.of(rootComment(101L, CRITICAL, 1), rootComment(102L, HIGH, 2));
+    var round =
+        new ReviewResponse(
+            List.of(NEW_IN_ROUND_TWO),
+            List.of(
+                new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there"),
+                new ReviewResponse.PreviousFindingStatus(2, "unresolved", "still there")),
+            null);
+    var result = builder.build(followUp(List.of(ROUND_ONE), threads, PATCH), round, CI_CLEAR, plan);
+    var delta = FollowUpDeltaSummary.DELTA_HEADING + "\n\n- **Previous findings still open:** 3";
+
+    var body = postedReviewBody(threadingPublisher(), result, delta, threads);
+
+    assertFalse(body.contains("not posted inline"), body);
+    assertTrue(body.contains(DOUBLE_CHECK.title() + OpenFindingNames.DOUBLE_CHECK_MARK), body);
+    assertEquals(1, occurrences(body, CLEARING), body);
+    var instructionAt = body.indexOf(CLEARING);
+    assertTrue(instructionAt > body.indexOf(OpenFindingNames.DOUBLE_CHECK_MARK), body);
+    assertTrue(instructionAt < body.lastIndexOf(ReadBackMarkers.PREVIOUS_END), body);
+    var context = priorContextFrom(body);
+    assertFalse(context.contains("resolved <path>"), context);
+  }
+
+  /**
+   * The same round when its new finding gets no thread either: the body lists it, gives the
+   * instruction once for both lists, and a later round reads the finding back without it.
+   */
+  @Test
+  void aBodyThatListsAnUnthreadedFindingAndOpenItemsGivesTheInstructionOnce() {
+    publishFirstRound();
+    var round =
+        new ReviewResponse(
+            List.of(NEW_IN_ROUND_TWO),
+            List.of(
+                new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there"),
+                new ReviewResponse.PreviousFindingStatus(2, "unresolved", "still there")),
+            null);
+    var result = builder.build(followUp(List.of(ROUND_ONE), List.of()), round, CI_CLEAR, plan);
+    var delta = FollowUpDeltaSummary.DELTA_HEADING + "\n\n- **Previous findings still open:** 3";
+
+    var body = postedReviewBody(result, delta, List.of());
+
+    assertTrue(body.contains("not posted inline"), body);
+    assertTrue(body.contains(OpenFindingNames.DOUBLE_CHECK_MARK), body);
+    assertEquals(1, occurrences(body, CLEARING), body);
+    assertTrue(body.indexOf(CLEARING) < body.indexOf(delta), body);
+    var context = priorContextFrom(body);
+    assertTrue(context.contains(NEW_IN_ROUND_TWO.title()), context);
+    assertFalse(context.contains("resolved <path>"), context);
+  }
+
+  /** The other direction: nothing is added when every listed finding has a thread. */
+  @Test
+  void aWithFindingsReviewWhoseOpenFindingsAllHaveThreadsAddsNoInstruction() {
+    var twoThreaded = new ReviewResponse(List.of(CRITICAL, HIGH), List.of(), null);
+    publishFirstRound(twoThreaded);
+    var threads = List.of(rootComment(101L, CRITICAL, 1), rootComment(102L, HIGH, 2));
+    var round =
+        new ReviewResponse(
+            List.of(NEW_IN_ROUND_TWO),
+            List.of(
+                new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there"),
+                new ReviewResponse.PreviousFindingStatus(2, "unresolved", "still there")),
+            null);
+    var result =
+        builder.build(followUp(List.of(twoThreaded), threads, PATCH), round, CI_CLEAR, plan);
+    var delta = FollowUpDeltaSummary.DELTA_HEADING + "\n\n- **Previous findings still open:** 2";
+
+    var body = postedReviewBody(threadingPublisher(), result, delta, threads);
+
+    assertTrue(body.contains(OpenFindingNames.REVIEW_BODY_LEAD_IN + "2 "), body);
+    assertFalse(body.contains(" resolved <path>"), body);
+  }
+
+  /** A review with nothing new already gives the instruction in its opening sentence: once. */
+  @Test
+  void aReviewWithNothingNewGivesTheClearingInstructionOnce() {
+    publishFirstRound();
+    var round =
+        new ReviewResponse(
+            List.of(),
+            List.of(
+                new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there"),
+                new ReviewResponse.PreviousFindingStatus(2, "unresolved", "still there")),
+            null);
+    var result = builder.build(followUp(List.of(ROUND_ONE), List.of()), round, CI_CLEAR, plan);
+
+    var body = postedReviewBody(result, "", List.of());
+
+    assertTrue(body.contains(OpenFindingNames.DOUBLE_CHECK_MARK), body);
+    assertEquals(1, occurrences(body, " resolved <path>:<line>"), body);
+  }
+
+  /** A first review that threads nothing lists its items in the body, which have no thread. */
+  @Test
+  void aReviewBodyListingThisRoundsItemsWithNoThreadSaysHowToClearThem() {
+    var onlyDoubleCheck = new ReviewResponse(List.of(DOUBLE_CHECK), List.of(), null);
+    var result =
+        builder.build(context(List.of(), List.of(), true, false), onlyDoubleCheck, CI_CLEAR, plan);
+
+    var body = postedReviewBody(result, "", List.of());
+
+    assertTrue(body.contains("1 lower-confidence item(s)"), body);
+    assertEquals(1, occurrences(body, CLEARING), body);
+  }
+
+  /** The summary's own list of the items with no thread says how to clear one. */
+  @Test
+  void theSummarysDoubleCheckListSaysHowToClearAnItem() {
+    var summary = publishFirstRound();
+    var clean = new PrSummaryGenerator(false).generate(1, 4, 0, List.of(), null, noFindings());
+
+    var doubleCheck = section(summary, "### Things to double-check");
+    assertTrue(doubleCheck.contains(DOUBLE_CHECK.title()), summary);
+    assertEquals(1, occurrences(doubleCheck, CLEARING), summary);
+    assertEquals(1, occurrences(summary, CLEARING), summary);
+    assertFalse(clean.contains(" resolved <path>"), clean);
+  }
+
+  private static ReviewResult noFindings() {
+    return new ReviewResult(
+        List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+  }
+
   /** The same on the path where the round's new finding opens no thread and the body lists it. */
   @Test
   void aReviewThatThreadsNothingStillListsTheStillOpenFindingsUnderItsDelta() {
@@ -466,7 +606,31 @@ class SummaryAcrossRoundsTest {
             BOT);
   }
 
+  /** A publisher whose comment cap lets a round's new finding open a thread. */
+  private ReviewPublisher threadingPublisher() {
+    var config = configWithWriteBudget();
+    when(config.review().maxReviewComments()).thenReturn(10);
+    return new ReviewPublisher(
+        reviewClient,
+        commentClient,
+        mock(ReviewThreadService.class),
+        mock(SuggestionFormatter.class),
+        mock(FollowUpAnalyzer.class),
+        mock(PrLabeler.class),
+        config,
+        BOT,
+        new PendingReviewGuard());
+  }
+
   private String postedReviewBody(
+      ReviewResult result,
+      String delta,
+      List<GitHubReviewClient.PullRequestComment> inlineComments) {
+    return postedReviewBody(publisher, result, delta, inlineComments);
+  }
+
+  private String postedReviewBody(
+      ReviewPublisher publisher,
       ReviewResult result,
       String delta,
       List<GitHubReviewClient.PullRequestComment> inlineComments) {

@@ -1051,6 +1051,12 @@ becomes `COMMENT`). To close one, comment on the PR conversation:
 @thrillhousebot resolved src/main/java/com/example/Widget.java:42 — Missing null check
 ```
 
+The bot gives this instruction wherever it lists an open finding that has no
+thread: at the end of the summary's "Things to double-check" list, under a
+review's list of findings it could not post on the diff, and under a review's
+list of earlier findings still open when one of its rows has no thread link. It
+names the bot by the login the deployment answers to.
+
 Closing a finding by mistake is worse than leaving it open, so the match is
 strict, and an ambiguous comment leaves the finding held:
 

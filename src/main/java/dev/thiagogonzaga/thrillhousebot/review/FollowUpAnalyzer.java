@@ -5100,8 +5100,9 @@ public class FollowUpAnalyzer {
   }
 
   /**
-   * The body with closed names, still-open names ({@link OpenFindingNames}, #1436) and consolidated
-   * delta counts removed, wherever they sit.
+   * The body with closed names, still-open names ({@link OpenFindingNames}, #1436), consolidated
+   * delta counts and the bot's sentence on clearing an item with no thread removed, wherever they
+   * sit.
    *
    * <p>{@link #isSelfAuthoredStatusBody} only recognizes a body the section <em>leads</em>, which
    * is the no-new-findings shape. A body that also carries findings opens with those instead, so it
@@ -5131,6 +5132,8 @@ public class FollowUpAnalyzer {
         }
       } else if (current.equals(ReadBackMarkers.STATUS)) {
         index++;
+      } else if (OpenFindingNames.isClearingInstruction(current)) {
+        index = skipWhile(lines, index + 1, String::isBlank);
       } else if (deltaEnd > index) {
         index = skipWhile(lines, deltaEnd, String::isBlank);
         if (!out.isEmpty() && index < lines.size()) {

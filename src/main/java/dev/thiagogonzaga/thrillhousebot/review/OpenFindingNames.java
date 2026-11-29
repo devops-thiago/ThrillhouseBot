@@ -19,6 +19,7 @@ import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Names the previous findings a review body counts as still open (#1436), one row per entry of
@@ -30,6 +31,11 @@ import java.util.List;
  * review thread or a mark saying why there is none. Unlike the closed list there is no cap on the
  * number of names: only GitHub's body length limit cuts the list, and the cut says how many rows it
  * left out. The most severe findings come first, so a cut drops the least severe.
+ *
+ * <p>Every open item a review or the summary lists either links its thread or comes with {@link
+ * #clearingInstruction}, the comment that clears an item with no thread (#548). The section ends
+ * with it when one of its rows has no thread, inside the markers, so a later round drops it with
+ * the rows.
  */
 final class OpenFindingNames {
 
@@ -45,8 +51,15 @@ final class OpenFindingNames {
 
   static final String NEW_THREAD_MARK = " _(thread posted with this review)_";
 
-  /** Room kept for the line saying how many rows were left out, and for the end marker. */
-  private static final int REMAINDER_RESERVE = 100 + ReadBackMarkers.PREVIOUS_END.length();
+  private static final String CLEARING_OPENING =
+      "To clear an item that has no review thread, comment `@";
+
+  private static final String CLEARING_CLOSING =
+      " resolved <path>:<line> — <title>` on this pull request, with the path, line and title"
+          + " shown for it. This needs write access to the repository.";
+
+  /** Room kept for the line saying how many rows were left out. */
+  private static final int REMAINDER_RESERVE = 100;
 
   private OpenFindingNames() {}
 
@@ -65,10 +78,46 @@ final class OpenFindingNames {
       String pullRequestUrl) {}
 
   /**
+   * How to clear an open item that has no review thread: the comment {@code
+   * FollowUpAnalyzer.clearNamedInConversation} acts on, under the name the install answers to. The
+   * directive is in a code span, which that reader does not take for a directive in use.
+   */
+  static String clearingInstruction(BotIdentity botIdentity) {
+    return CLEARING_OPENING + botIdentity.primaryMention() + CLEARING_CLOSING;
+  }
+
+  /**
+   * Whether {@code line} is {@link #clearingInstruction} under some name. Both ends are required
+   * with one word between them, since the line is dropped from what a later round reads of a review
+   * body (#455).
+   */
+  static boolean isClearingInstruction(String line) {
+    var nameEnd = line.length() - CLEARING_CLOSING.length();
+    return line.startsWith(CLEARING_OPENING)
+        && line.endsWith(CLEARING_CLOSING)
+        && nameEnd > CLEARING_OPENING.length()
+        && line.substring(CLEARING_OPENING.length(), nameEnd).chars().noneMatch(c -> c == ' ');
+  }
+
+  /**
    * The section listing {@code open}, at most {@code maxLength} characters when that leaves room
-   * for its first line, or an empty string when nothing is open.
+   * for its first line, or an empty string when nothing is open. It ends with {@link
+   * #clearingInstruction} when a row has no thread.
    */
   static String section(List<Finding> open, Threads threads, int maxLength) {
+    return section(open, threads, maxLength, true);
+  }
+
+  /**
+   * {@link #section} for a body that has already given {@link #clearingInstruction} or its like
+   * above the rows, so the section does not repeat it.
+   */
+  static String sectionUnderInstruction(List<Finding> open, Threads threads, int maxLength) {
+    return section(open, threads, maxLength, false);
+  }
+
+  private static String section(
+      List<Finding> open, Threads threads, int maxLength, boolean instruct) {
     if (open.isEmpty()) {
       return "";
     }
@@ -78,33 +127,44 @@ final class OpenFindingNames {
             + REVIEW_BODY_LEAD_IN
             + open.size()
             + " previous finding(s) as open:\n\n";
-    var rows =
+    var references =
         open.stream()
             .sorted(Comparator.comparing(Finding::risk))
-            .map(finding -> row(finding, threads))
+            .map(finding -> Map.entry(finding, threadReference(finding, threads)))
             .toList();
-    var all = leadIn + String.join("", rows) + ReadBackMarkers.PREVIOUS_END;
+    var rows = references.stream().map(row -> row(row.getKey(), row.getValue())).toList();
+    var threadless = references.stream().anyMatch(row -> !hasThread(row.getValue()));
+    var closing =
+        (instruct && threadless ? "\n" + clearingInstruction(threads.botIdentity()) + "\n" : "")
+            + ReadBackMarkers.PREVIOUS_END;
+    var all = leadIn + String.join("", rows) + closing;
     if (all.length() <= maxLength) {
       return all;
     }
+    var reserve = REMAINDER_RESERVE + closing.length();
     var sb = new StringBuilder(leadIn);
     var listed = 0;
-    while (sb.length() + rows.get(listed).length() + REMAINDER_RESERVE <= maxLength) {
+    while (sb.length() + rows.get(listed).length() + reserve <= maxLength) {
       sb.append(rows.get(listed));
       listed++;
     }
     return sb.append("- …and ")
         .append(rows.size() - listed)
         .append(" more that do not fit within GitHub's comment length limit\n")
-        .append(ReadBackMarkers.PREVIOUS_END)
+        .append(closing)
         .toString();
   }
 
-  private static String row(Finding finding, Threads threads) {
+  private static String row(Finding finding, String reference) {
     return "- "
         + ClosedFindingNames.describe(finding.file(), finding.line(), finding.title())
-        + threadReference(finding, threads)
+        + reference
         + "\n";
+  }
+
+  /** Whether {@code reference}, as {@link #threadReference} gives it, points at a thread. */
+  private static boolean hasThread(String reference) {
+    return !reference.equals(NO_THREAD_MARK) && !reference.equals(DOUBLE_CHECK_MARK);
   }
 
   /** Where the thread of {@code finding} is, or the mark saying why there is none. */

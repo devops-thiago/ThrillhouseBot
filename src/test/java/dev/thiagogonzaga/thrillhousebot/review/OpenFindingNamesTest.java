@@ -24,6 +24,8 @@ import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import java.util.List;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class OpenFindingNamesTest {
 
@@ -98,6 +100,116 @@ class OpenFindingNamesTest {
             ReadBackMarkers.PREVIOUS_START
                 + "\n"
                 + "ThrillhouseBot still lists 25 previous finding(s) as open:"));
+  }
+
+  private static final String CLEARING =
+      "comment `@thrillhousebot resolved <path>:<line> — <title>` on this pull request";
+
+  // #548, #1436: every row links a thread, or the section says how to clear a row that has none.
+  @Test
+  void aSectionWithARowThatHasNoThreadSaysHowToClearIt() {
+    var doubleCheck = section(List.of(DOUBLE_CHECK), List.of(), List.of(), 10_000);
+    var lostThread = section(List.of(HIGH), List.of(), List.of(), 10_000);
+
+    for (var section : List.of(doubleCheck, lostThread)) {
+      var sentenceAt = section.indexOf(CLEARING);
+      assertTrue(sentenceAt > section.lastIndexOf("\n- "), section);
+      assertTrue(sentenceAt < section.indexOf(ReadBackMarkers.PREVIOUS_END), section);
+      assertEquals(1, rows(section).size(), section);
+    }
+  }
+
+  @Test
+  void aSectionWhoseRowsAllHaveAThreadAddsNoInstruction() {
+    var linked = section(List.of(HIGH), List.of(root(11L, HIGH)), List.of(), 10_000);
+    var postedNow = section(List.of(HIGH), List.of(), List.of(HIGH), 10_000);
+
+    assertFalse(linked.contains("resolved"), linked);
+    assertFalse(postedNow.contains("resolved"), postedNow);
+    assertTrue(linked.endsWith("#discussion_r11))\n" + ReadBackMarkers.PREVIOUS_END), linked);
+  }
+
+  @Test
+  void theInstructionNamesTheBotTheInstallAnswersTo() {
+    var acme = BotIdentity.from(List.of("acme-reviewer[bot]"));
+
+    var section =
+        OpenFindingNames.section(
+            List.of(DOUBLE_CHECK),
+            new OpenFindingNames.Threads(List.of(), List.of(), acme, PR_URL),
+            10_000);
+
+    assertTrue(section.contains("`@acme-reviewer resolved <path>:<line> — <title>`"), section);
+    assertFalse(section.contains("thrillhousebot resolved"), section);
+  }
+
+  private static String instruction(String mention) {
+    return "To clear an item that has no review thread, comment `@"
+        + mention
+        + " resolved <path>:<line> — <title>` on this pull request, with the path, line and title"
+        + " shown for it. This needs write access to the repository.";
+  }
+
+  @Test
+  void theSectionEndsWithTheWholeInstruction() {
+    var section = section(List.of(DOUBLE_CHECK), List.of(), List.of(), 10_000);
+
+    assertTrue(
+        section.endsWith(
+            OpenFindingNames.DOUBLE_CHECK_MARK
+                + "\n\n"
+                + instruction("thrillhousebot")
+                + "\n"
+                + ReadBackMarkers.PREVIOUS_END),
+        section);
+  }
+
+  // #455: the sentence is the bot's own, under any name, so a later round does not read it back.
+  @ParameterizedTest
+  @ValueSource(strings = {"thrillhousebot", "acme-reviewer"})
+  void aLaterRoundReadsABodyWithoutTheInstructionAndKeepsWhatSurroundsIt(String mention) {
+    var body = "- a finding\n\n" + instruction(mention) + "\n\nA closing paragraph.";
+
+    assertEquals(
+        "- a finding\n\nA closing paragraph.", FollowUpAnalyzer.withoutClosedFindingNames(body));
+  }
+
+  // Both ends are required: a line that only opens or only closes like it is someone's text.
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "%s And a finding follows.",
+        "Note: %s",
+        "To clear an item that has no review thread, comment `@bot resolved` and fix the leak.",
+        "To clear an item that has no review thread, comment `@bot and drop the lock resolved"
+            + " <path>:<line> — <title>` on this pull request, with the path, line and title shown"
+            + " for it. This needs write access to the repository.",
+        "To clear an item that has no review thread, comment `@ resolved <path>:<line> — <title>`"
+            + " on this pull request, with the path, line and title shown for it. This needs write"
+            + " access to the repository."
+      })
+  void aLineThatOnlyResemblesTheInstructionIsKept(String shape) {
+    var body = "- a finding\n\n" + shape.formatted(instruction("thrillhousebot"));
+
+    assertEquals(body, FollowUpAnalyzer.withoutClosedFindingNames(body));
+  }
+
+  @Test
+  void aCutSectionKeepsTheInstructionAndItsLength() {
+    var open =
+        IntStream.range(0, 40)
+            .mapToObj(i -> finding(RiskLevel.MEDIUM, Confidence.LOW, i + 1, "Doubt number " + i))
+            .toList();
+    var whole = section(open, List.of(), List.of(), 100_000);
+
+    for (var max = 700; max < whole.length(); max += 37) {
+      var cut = section(open, List.of(), List.of(), max);
+
+      assertTrue(cut.length() <= max, max + " < " + cut.length());
+      assertTrue(cut.contains(CLEARING), cut);
+      assertTrue(cut.contains(" more that do not fit within GitHub's comment length limit"), cut);
+      assertTrue(cut.endsWith(ReadBackMarkers.PREVIOUS_END), cut);
+    }
   }
 
   @Test

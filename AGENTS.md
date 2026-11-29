@@ -452,6 +452,14 @@ comment never binds; it only keeps the title scan for pre-marker comments from b
   `CommentBodyLimit` cuts the list, and it says how many rows it left out.
   `FollowUpAnalyzer.withoutClosedFindingNames` removes the section by its lead-in, so the
   review-body fallback never reads the rows back as findings (#455).
+- **An open item listed without a thread comes with the comment that clears it** (#548).
+  `OpenFindingNames.clearingInstruction` is the one sentence, under `BotIdentity.primaryMention()`:
+  the open list ends with it, inside its markers, when a row has no thread link; a review body
+  that lists this round's unthreaded findings carries it once
+  (`ReviewPublisher.withClearingInstruction`); the summary's "Things to double-check" list ends
+  with it. The no-new-findings body states it in `ReviewResult.unresolvedPreviousMessage` and so
+  takes `OpenFindingNames.sectionUnderInstruction`. A new surface that lists unthreaded findings
+  adds it too.
 - **A decline is weighed, on every round it applies to** (#169, #947). One write-access reply whose
   premise the reviewed code contradicts reopens the finding (`recheckDeclines`); a second reply
   always stands. A decline on an older round's finding goes through the same test in the backstop

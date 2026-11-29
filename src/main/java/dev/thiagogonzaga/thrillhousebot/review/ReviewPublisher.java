@@ -970,7 +970,7 @@ public class ReviewPublisher {
 
     var bodyParts = new ArrayList<String>();
     bodyParts.add(verdictOpening(result, post, inline.threaded()));
-    bodyParts.addAll(skippedFindingsBodyParts(inline, result, post));
+    bodyParts.addAll(withClearingInstruction(skippedFindingsBodyParts(inline, result, post)));
     appendPreviousOutcome(bodyParts, result, post);
     bodyParts.addAll(reopenedDeclineNotes(result));
     appendReviewNotice(bodyParts, result, post);
@@ -1018,10 +1018,12 @@ public class ReviewPublisher {
       PostReviewRequest post) {
     var parts = new ArrayList<String>();
     parts.add(verdictOpening(result, post, List.of()));
+    var listings = new ArrayList<String>();
     if (!unpublished.isEmpty()) {
-      parts.add(unpublishedFindingsBody(unpublished));
+      listings.add(unpublishedFindingsBody(unpublished));
     }
-    parts.addAll(skippedFindingsBodyParts(inline, result, post));
+    listings.addAll(skippedFindingsBodyParts(inline, result, post));
+    parts.addAll(withClearingInstruction(listings));
     appendPreviousOutcome(parts, result, post);
     parts.addAll(reopenedDeclineNotes(result));
     appendReviewNotice(parts, result, post);
@@ -1030,8 +1032,22 @@ public class ReviewPublisher {
   }
 
   /**
+   * {@code listings}, the sections naming findings this review opened no thread for, followed by
+   * how to clear such a finding (#548). Unchanged when there is no such section.
+   */
+  private List<String> withClearingInstruction(List<String> listings) {
+    if (listings.isEmpty()) {
+      return listings;
+    }
+    var parts = new ArrayList<>(listings);
+    parts.add(OpenFindingNames.clearingInstruction(botIdentity));
+    return parts;
+  }
+
+  /**
    * Names the still-open findings under a review that raised some, when its delta section states
-   * how many there are (#1436). It goes last, so the length limit can only cut this list.
+   * how many there are (#1436). It goes last, so the length limit can only cut this list. The list
+   * says how to clear a row with no thread unless the body has said it above.
    */
   private void appendOpenList(
       List<String> bodyParts,
@@ -1042,19 +1058,30 @@ public class ReviewPublisher {
       return;
     }
     var used = String.join("\n\n", bodyParts).length();
-    var section = openList(result, post, postedNow, used);
+    var instructed = bodyParts.contains(OpenFindingNames.clearingInstruction(botIdentity));
+    var section = openList(result, post, postedNow, new Room(used, instructed));
     if (!section.isEmpty()) {
       bodyParts.add(section.strip());
     }
   }
 
-  /** {@link OpenFindingNames#section}, sized to what a body of {@code used} characters leaves. */
+  /**
+   * What the body above the open list leaves it.
+   *
+   * @param used the characters the body already holds
+   * @param instructed whether the body has already said how to clear an item with no thread
+   */
+  private record Room(int used, boolean instructed) {}
+
+  /** {@link OpenFindingNames#section}, sized to what the body leaves. */
   private String openList(
-      ReviewResult result, PostReviewRequest post, List<Finding> postedNow, int used) {
-    return OpenFindingNames.section(
-        PromptLabelScrubber.scrubFindings(result.openPreviousFindings()),
-        threads(post, postedNow),
-        CommentBodyLimit.MAX_LENGTH - BODY_RESERVE - used);
+      ReviewResult result, PostReviewRequest post, List<Finding> postedNow, Room room) {
+    var open = PromptLabelScrubber.scrubFindings(result.openPreviousFindings());
+    var threads = threads(post, postedNow);
+    var maxLength = CommentBodyLimit.MAX_LENGTH - BODY_RESERVE - room.used();
+    return room.instructed()
+        ? OpenFindingNames.sectionUnderInstruction(open, threads, maxLength)
+        : OpenFindingNames.section(open, threads, maxLength);
   }
 
   /**
@@ -1472,8 +1499,9 @@ public class ReviewPublisher {
     var sb = new StringBuilder();
     if (unresolved > 0) {
       appendSection(sb, ReviewResult.unresolvedPreviousMessage(unresolved));
+      // The sentence above the list is the instruction for an item with no thread.
       var used = opening.length() + sb.length() + rest.length();
-      appendSection(sb, openList(result, post, List.of(), used));
+      appendSection(sb, openList(result, post, List.of(), new Room(used, true)));
     }
     appendSection(sb, rest.toString());
     var body = new StringBuilder(opening);

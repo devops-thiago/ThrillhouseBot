@@ -61,6 +61,9 @@ class PrSummaryGeneratorTest {
         .thenReturn(mock(ThrillhouseConfig.ReviewConfidenceConfig.class));
     when(ribbon.enabled()).thenReturn(true);
     when(ribbon.impactLine()).thenReturn(true);
+    var github = mock(ThrillhouseConfig.GitHubConfig.class);
+    when(config.github()).thenReturn(github);
+    when(github.botLogins()).thenReturn(List.of("acme-reviewer[bot]"));
 
     var fromConfig = new PrSummaryGenerator(config);
     var result =
@@ -81,6 +84,27 @@ class PrSummaryGeneratorTest {
         fromConfig
             .generate(42, 3102, 876, List.of(), null, result)
             .contains(LargePrNudge.NUDGE_HEADING));
+    // The double-check list names the bot this install answers to.
+    var doubtful =
+        new Finding(RiskLevel.LOW, Confidence.LOW, "src/A.java", 3, "Maybe", "desc", null, null);
+    var withDoubt =
+        new ReviewResult(
+            List.of(doubtful),
+            0,
+            0,
+            0,
+            1,
+            null,
+            ReviewState.COMMENT,
+            true,
+            "",
+            List.of(),
+            List.of(),
+            0);
+    assertTrue(
+        fromConfig
+            .generate(1, 5, 0, List.of(), null, withDoubt)
+            .contains("comment `@acme-reviewer resolved <path>:<line> — <title>` on this"));
   }
 
   @Test
@@ -2041,7 +2065,7 @@ class PrSummaryGeneratorTest {
         summary);
     assertTrue(
         summary.contains("Maybe racy (`src/Old.java:9`) ")
-            && summary.contains(PrSummaryGenerator.CARRIED_NOTE + "\n\n</details>"),
+            && summary.contains(PrSummaryGenerator.CARRIED_NOTE + "\n\nTo clear an item that"),
         summary);
   }
 

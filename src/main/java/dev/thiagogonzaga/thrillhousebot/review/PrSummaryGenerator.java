@@ -15,6 +15,7 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
+import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.review.ai.PrReviewPrompts;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
@@ -51,6 +52,9 @@ public class PrSummaryGenerator {
 
   private final SummaryRibbon ribbon;
 
+  // Named in the instruction for clearing a double-check item, which has no thread.
+  private final BotIdentity botIdentity;
+
   @Inject
   public PrSummaryGenerator(ThrillhouseConfig config) {
     this(
@@ -62,7 +66,8 @@ public class PrSummaryGenerator {
             config.review().summaryRibbon().impactLine(),
             config.review().reviewConfidence().enabled(),
             BlockingStrictness.fromString(config.review().blockingStrictness())
-                .orElse(BlockingStrictness.BALANCED)));
+                .orElse(BlockingStrictness.BALANCED)),
+        BotIdentity.from(config.github().botLogins()));
   }
 
   /** Visible for tests; the large-PR nudge stays off, matching its shipped default. */
@@ -85,15 +90,31 @@ public class PrSummaryGenerator {
     this(diagramEnabled, largePrNudge, true, ribbon);
   }
 
+  /** The bot's built-in logins stand in where a test pins everything else. */
   private PrSummaryGenerator(
       boolean diagramEnabled,
       LargePrNudge largePrNudge,
       boolean collapseSections,
       SummaryRibbon ribbon) {
+    this(
+        diagramEnabled,
+        largePrNudge,
+        collapseSections,
+        ribbon,
+        BotIdentity.from(BotIdentity.DEFAULT_LOGINS));
+  }
+
+  private PrSummaryGenerator(
+      boolean diagramEnabled,
+      LargePrNudge largePrNudge,
+      boolean collapseSections,
+      SummaryRibbon ribbon,
+      BotIdentity botIdentity) {
     this.diagramEnabled = diagramEnabled;
     this.largePrNudge = largePrNudge;
     this.collapseSections = collapseSections;
     this.ribbon = ribbon;
+    this.botIdentity = botIdentity;
   }
 
   private static final int TEASER_FILES = 3;
@@ -476,7 +497,7 @@ public class PrSummaryGenerator {
       sb.append(ClosedThisRound.ANCHOR);
     }
     appendFindingsOrCelebration(sb, result, carried);
-    appendDoubleCheckFindings(sb, result, carried);
+    appendDoubleCheckFindings(sb, result, carried, botIdentity);
     // After the findings sections so the note can refer back to them, and so a reader meets the
     // celebration (or the double-check list) before the caveat about how much to trust it.
     largePrNudge.render(filesChanged, additions, deletions, round).ifPresent(sb::append);
@@ -752,10 +773,11 @@ public class PrSummaryGenerator {
    * two independent defects, which is exactly the repetition-reads-as-severity failure the
    * deduplicator exists to prevent (#639). The bullet is annotated instead of dropped because it is
    * the finding's only rendered surface: it is the one place the {@code path:line} a maintainer
-   * needs to clear it from the PR conversation is printed (#548).
+   * needs to clear it from the PR conversation is printed (#548). The list ends with the comment
+   * that clears one, since none of its items has a thread to reply on.
    */
   private static void appendDoubleCheckFindings(
-      StringBuilder sb, ReviewResult result, Set<Finding> carried) {
+      StringBuilder sb, ReviewResult result, Set<Finding> carried, BotIdentity botIdentity) {
     var findings = result.doubleCheckFindings();
     if (findings.isEmpty()) {
       return;
@@ -789,6 +811,7 @@ public class PrSummaryGenerator {
           .ifPresent(published -> sb.append(" ").append(sameIssueNote(published)));
       sb.append("\n");
     }
+    sb.append('\n').append(OpenFindingNames.clearingInstruction(botIdentity)).append('\n');
     sb.append("\n</details>\n\n");
   }
 

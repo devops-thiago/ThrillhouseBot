@@ -34,6 +34,7 @@ import dev.thiagogonzaga.thrillhousebot.github.ReviewThreadService;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -146,7 +147,17 @@ class NotPostedInlineListTest {
     verify(reviewClient)
         .createReview(
             anyString(), anyString(), anyString(), anyString(), anyInt(), review.capture());
-    return VerdictDigest.without(review.getValue().body());
+    return withoutClearingInstruction(VerdictDigest.without(review.getValue().body()));
+  }
+
+  /** The listing is followed by how to clear an item with no thread; these tests read the list. */
+  private static String withoutClearingInstruction(String body) {
+    var instruction =
+        "\n\nTo clear an item that has no review thread, comment `@thrillhousebot resolved"
+            + " <path>:<line> — <title>` on this pull request, with the path, line and title shown"
+            + " for it. This needs write access to the repository.";
+    assertEquals(2, body.split(Pattern.quote(instruction), -1).length, body);
+    return body.replace(instruction, "");
   }
 
   private static String bullet(String risk, String note) {
