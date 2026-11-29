@@ -57,6 +57,8 @@ class PrSummaryGeneratorTest {
 
     var ribbon = mock(ThrillhouseConfig.SummaryRibbonConfig.class);
     when(review.summaryRibbon()).thenReturn(ribbon);
+    when(review.reviewConfidence())
+        .thenReturn(mock(ThrillhouseConfig.ReviewConfidenceConfig.class));
     when(ribbon.enabled()).thenReturn(true);
     when(ribbon.impactLine()).thenReturn(true);
 

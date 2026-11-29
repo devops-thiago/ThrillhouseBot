@@ -26,6 +26,8 @@ final class CiSummarySections {
   static final String CHECKS = "ci-checks";
   static final String AGENT_CI = "ci-agent";
   static final String VERDICT = "ci-verdict";
+  static final String CONFIDENCE = "ci-confidence";
+  static final String CONFIDENCE_MARKER = "ci-confidence-marker";
 
   private CiSummarySections() {}
 
@@ -47,7 +49,13 @@ final class CiSummarySections {
             replace(replace(body, HOLD, hold), CHECKS, checks),
             VERDICT,
             SummaryRibbon.verdict(ci, ci, 0));
-    return replace(summary, AGENT_CI, AgentNextSteps.heldCiText(ci));
+    var confidence = ReviewConfidence.of(ci, ci);
+    var scored =
+        replace(
+            replace(summary, CONFIDENCE, confidence.line()),
+            CONFIDENCE_MARKER,
+            confidence.marker());
+    return replace(scored, AGENT_CI, AgentNextSteps.heldCiText(ci));
   }
 
   private static String approvedLine() {

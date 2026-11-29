@@ -253,6 +253,12 @@ Prices used for cost tracking, keyed by model name (the `AI_MODEL` value) like t
 |---|---|---|---|
 | `REVIEW_PATCH_COVERAGE_ENABLED`<br>`thrillhousebot.review.patch-coverage.enabled` | Tell the review which added lines the repository's own coverage report never ran. Needs `coverage-artifact` in `.github/thrillhousebot.yml` (see [Repository configuration](https://github.com/devops-thiago/ThrillhouseBot#repository-configuration)). | boolean | `false` |
 
+## `thrillhousebot.review.review-confidence`
+
+| Variable | Description | Type | Default |
+|---|---|---|---|
+| `REVIEW_CONFIDENCE_ENABLED`<br>`thrillhousebot.review.review-confidence.enabled` | Show the score in the ribbon and add its hidden marker to the summary. | boolean | `false` |
+
 ## `thrillhousebot.review.security-scan`
 
 | Variable | Description | Type | Default |
