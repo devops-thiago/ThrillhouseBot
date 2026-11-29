@@ -17,12 +17,14 @@ package dev.thiagogonzaga.thrillhousebot.review;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient.IssueComment;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -1093,13 +1095,23 @@ class LinkedIssueCriteriaTest {
             "- Linked issue #267: "
                 + CRITERION_267_4
                 + LinkedIssueCriteria.FINDING_SEPARATOR
-                + linkedLimit.title()),
+                + PrSummaryGenerator.findingReference(linkedLimit)
+                + ReadBackMarkers.GAP_CRITERION_FINDING
+                + "\n"),
         rendered);
     assertFalse(
-        rendered.contains("- " + PrSummaryGenerator.GAP_FINDING_PREFIX + linkedLimit.title()),
+        rendered.contains(
+            "- "
+                + PrSummaryGenerator.GAP_FINDING_PREFIX
+                + ReadBackMarkers.GAP_FINDING
+                + linkedLimit.title()),
         rendered);
     assertTrue(
-        rendered.contains("- " + PrSummaryGenerator.GAP_FINDING_PREFIX + persistence.title()),
+        rendered.contains(
+            "- "
+                + PrSummaryGenerator.GAP_FINDING_PREFIX
+                + ReadBackMarkers.GAP_FINDING
+                + persistence.title()),
         rendered);
     assertTrue(rendered.contains(PrSummaryGenerator.GAPS_INTRO_WITH_ISSUE), rendered);
 
@@ -1137,6 +1149,11 @@ class LinkedIssueCriteriaTest {
             fixed,
             sources);
     assertFalse(round2.contains(PrSummaryGenerator.GAPS_HEADING), round2);
+    var reworded = rendered.replace(LinkedIssueCriteria.FINDING_SEPARATOR, " (relatado: ");
+    assertTrue(
+        DescriptionGapCarryover.listedGaps(reworded).stream()
+            .noneMatch(gap -> gap.contains(CRITERION_267_4)),
+        reworded);
   }
 
   /** ThrillhouseBot-test#292's issue #281 (go): the batch-size criterion is the one left unmet. */
@@ -1464,5 +1481,27 @@ class LinkedIssueCriteriaTest {
                 + " — the review of the diff found it unmet: handleManifest takes any size"),
         rendered);
     assertFalse(rendered.contains("no changed file runs a sweep"), rendered);
+  }
+
+  @Test
+  void aQuotedPassageOfEitherKindIsReadWhereverItStarts() {
+    var text = "it \"keeps 'rows\" for. a day' and \"more\"";
+
+    assertEquals(
+        List.of(
+            new QuotedPassages.Passage(3, 16),
+            new QuotedPassages.Passage(10, 28),
+            new QuotedPassages.Passage(33, 39)),
+        LinkedIssueCriteria.quotes(text));
+  }
+
+  /** Single quotes that open a passage nothing closes: the line is not read again from each. */
+  @Test
+  void aLongTextOfUnclosedQuotesIsReadOnce() {
+    var text = " 'a".repeat(130_000) + " \"kept\"";
+
+    assertEquals(
+        List.of(new QuotedPassages.Passage(390_001, 390_007)),
+        assertTimeoutPreemptively(Duration.ofSeconds(10), () -> LinkedIssueCriteria.quotes(text)));
   }
 }

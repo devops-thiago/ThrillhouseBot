@@ -49,12 +49,17 @@ public class PrSummaryGenerator {
 
   private final boolean collapseSections;
 
+  private final SummaryRibbon ribbon;
+
   @Inject
   public PrSummaryGenerator(ThrillhouseConfig config) {
     this(
         config.review().diagram().enabled(),
         LargePrNudge.from(config.review().largePrNudge()),
-        config.review().summaryCollapse().enabled());
+        config.review().summaryCollapse().enabled(),
+        new SummaryRibbon(
+            config.review().summaryRibbon().enabled(),
+            config.review().summaryRibbon().impactLine()));
   }
 
   /** Visible for tests; the large-PR nudge stays off, matching its shipped default. */
@@ -69,9 +74,23 @@ public class PrSummaryGenerator {
 
   /** Visible for tests: also pins whether the long sections are folded, as they are by default. */
   PrSummaryGenerator(boolean diagramEnabled, LargePrNudge largePrNudge, boolean collapseSections) {
+    this(diagramEnabled, largePrNudge, collapseSections, new SummaryRibbon(true, false));
+  }
+
+  /** Visible for tests: also pins the ribbon, on without the impact line by default. */
+  PrSummaryGenerator(boolean diagramEnabled, LargePrNudge largePrNudge, SummaryRibbon ribbon) {
+    this(diagramEnabled, largePrNudge, true, ribbon);
+  }
+
+  private PrSummaryGenerator(
+      boolean diagramEnabled,
+      LargePrNudge largePrNudge,
+      boolean collapseSections,
+      SummaryRibbon ribbon) {
     this.diagramEnabled = diagramEnabled;
     this.largePrNudge = largePrNudge;
     this.collapseSections = collapseSections;
+    this.ribbon = ribbon;
   }
 
   private static final int TEASER_FILES = 3;
@@ -207,10 +226,10 @@ public class PrSummaryGenerator {
    * @param claimText the PR title and description and the linked-issue section, unfenced; a finding
    *     is named under the section only when it quotes or paraphrases this text. Blank when not
    *     known, which names every description finding as before
-   * @param previouslyNamed the "Reported as a finding" bullets the previous round's summary listed,
-   *     as rendered, when this round reviews the head that round reviewed; empty otherwise. A
-   *     finding still open that one of them names is named again, so a re-review of the same commit
-   *     does not drop it
+   * @param previouslyNamed the findings the previous round's summary named under the section, as
+   *     {@link #findingReference} renders them, when this round reviews the head that round
+   *     reviewed; empty otherwise. A finding still open that one of them names is named again, so a
+   *     re-review of the same commit does not drop it
    * @param linkedIssues the unfenced linked-issue section alone, {@code ""} when none; with one
    *     issue linked, each criterion the round states unmet gets its own line ({@link
    *     LinkedIssueCriteria}, #1093)
@@ -355,6 +374,7 @@ public class PrSummaryGenerator {
     var carried = state.carried();
     var sb = new StringBuilder();
     sb.append(SUMMARY_HEADING).append("\n\n");
+    var underHeading = sb.length();
 
     // One observation must be published once. The findings are the most specific surface, so a
     // description-gap bullet — or a walkthrough clause appended after the row's file summary —
@@ -389,12 +409,21 @@ public class PrSummaryGenerator {
     gaps.addAll(criteria.lines());
     // #1148: a criterion the description shows met by code already on the base branch.
     var split = sources.baseCode().split(gaps);
-    appendDescriptionGaps(
-        sb,
-        split.unmet(),
+    var gapFindings =
         descriptionFindings(surfaces.gapFindings(), result.findings(), sources).stream()
             .filter(f -> !criteria.pointed().contains(f))
-            .toList());
+            .toList();
+    sb.insert(
+        underHeading,
+        ribbon.render(
+            new SummaryRibbon.Facts(
+                round,
+                state,
+                split.unmet().size() + gapFindings.size(),
+                changedFiles,
+                largePrNudge.overThreshold(filesChanged, additions, deletions),
+                aiSummary == null ? null : aiSummary.prPurpose())));
+    appendDescriptionGaps(sb, split.unmet(), gapFindings);
     appendMetByExistingCode(sb, split.met());
     appendWalkthroughDiagram(sb, aiSummary);
 
@@ -440,6 +469,9 @@ public class PrSummaryGenerator {
     }
 
     appendPreviousFindings(sb, result);
+    if (ClosedThisRound.any(round, sources.previousFindings())) {
+      sb.append(ClosedThisRound.ANCHOR);
+    }
     appendFindingsOrCelebration(sb, result, carried);
     appendDoubleCheckFindings(sb, result, carried);
     // After the findings sections so the note can refer back to them, and so a reader meets the
@@ -976,18 +1008,26 @@ public class PrSummaryGenerator {
     if (gaps.isEmpty() && findings.isEmpty()) {
       return;
     }
-    sb.append(GAPS_HEADING).append("\n");
+    sb.append(ReadBackMarkers.GAPS).append("\n").append(GAPS_HEADING).append("\n");
     var fromIssue = findings.stream().anyMatch(PrSummaryGenerator::mentionsLinkedIssue);
     sb.append(fromIssue ? GAPS_INTRO_WITH_ISSUE : gapsIntro(gaps));
     for (String gap : gaps) {
       // One line per gap: a gap's own line break could otherwise end the section early, and the
       // next round reads these bullets back as the gaps it carries (#923).
-      sb.append("- ").append(MarkdownSafe.proseLine(gap)).append("\n");
+      sb.append("- ").append(gapLine(gap)).append("\n");
     }
     for (Finding f : findings) {
       sb.append("- ").append(findingBullet(f)).append("\n");
     }
     sb.append("\n");
+  }
+
+  /** A gap as its bullet renders it; a criterion line pointing at a finding is marked as one. */
+  private static String gapLine(String gap) {
+    var line = MarkdownSafe.proseLine(gap);
+    return LinkedIssueCriteria.pointsAtFinding(gap)
+        ? line + ReadBackMarkers.GAP_CRITERION_FINDING
+        : line;
   }
 
   /**
@@ -1018,11 +1058,22 @@ public class PrSummaryGenerator {
 
   /**
    * The bullet naming {@code finding} under Description vs. Implementation, without the list
-   * marker: what {@link DescriptionSources#previouslyNamed} holds for the previous round.
+   * marker.
    */
   static String findingBullet(Finding finding) {
     return GAP_FINDING_PREFIX
-        + MarkdownSafe.inline(finding.title())
+        + ReadBackMarkers.GAP_FINDING
+        + findingReference(finding)
+        + ReadBackMarkers.GAP_FINDING;
+  }
+
+  /**
+   * The finding as a bullet names it, without the lead-in: what {@link
+   * DescriptionSources#previouslyNamed} holds for the previous round, so a lead-in worded
+   * differently between rounds still names the same finding (#1260).
+   */
+  static String findingReference(Finding finding) {
+    return MarkdownSafe.inline(finding.title())
         + " (`"
         + MarkdownSafe.inlineCode(finding.file())
         + ":"
@@ -1044,7 +1095,7 @@ public class PrSummaryGenerator {
       List<Finding> collapsedOnto, List<Finding> findings, DescriptionSources sources) {
     var named = new LinkedHashSet<Finding>(collapsedOnto);
     findings.stream()
-        .filter(f -> sources.previouslyNamed().contains(findingBullet(f)))
+        .filter(f -> sources.previouslyNamed().contains(findingReference(f)))
         .forEach(named::add);
     findings.stream().filter(PrSummaryGenerator::reportsDescriptionMismatch).forEach(named::add);
     return named.stream().filter(sources::echoedBy).toList();

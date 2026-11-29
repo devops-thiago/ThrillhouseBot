@@ -26,6 +26,7 @@ import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSession;
 import dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSessionPersistence;
 import dev.thiagogonzaga.thrillhousebot.github.*;
+import dev.thiagogonzaga.thrillhousebot.github.GitHubGraphQLClient;
 import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import io.quarkiverse.githubapp.GitHubClientProvider;
@@ -93,8 +94,7 @@ class ReviewContextLoaderTest {
     return states;
   }
 
-  private final SupersededFindingsCarryover carryover =
-      new SupersededFindingsCarryover(new ObjectMapper());
+  private final SupersededFindingsCarryover carryover = new SupersededFindingsCarryover();
 
   @BeforeEach
   void setUp() {
@@ -110,6 +110,10 @@ class ReviewContextLoaderTest {
         new ReviewContextLoader(
             prClient,
             reviewClient,
+            new ReviewListing(
+                reviewClient,
+                mock(GitHubGraphQLClient.class),
+                BotIdentity.from(List.of(BOT_LOGIN))),
             commentClient,
             instructionsResolver,
             repoSettingsResolver,
@@ -916,6 +920,8 @@ class ReviewContextLoaderTest {
       return new ReviewContextLoader(
           prClient,
           reviewClient,
+          new ReviewListing(
+              reviewClient, mock(GitHubGraphQLClient.class), BotIdentity.from(List.of(BOT_LOGIN))),
           commentClient,
           instructionsResolver,
           repoSettingsResolver,
@@ -985,22 +991,18 @@ class ReviewContextLoaderTest {
     }
 
     @Test
-    void carriedFindingsBecomeTheOnlyPreviousRoundOfAFirstReview() {
+    void carriedFindingsAreNeverPreviousFindingsOfAFirstReview() {
       stubLoad(List.of());
       carryover.stash("owner", "repo", 1, "oldsha1", "headsha1", List.of(CARRIED));
 
       var ctx = load();
 
-      assertTrue(ctx.hasContext());
+      assertFalse(ctx.hasContext());
       assertEquals(List.of(CARRIED), ctx.carried().findings());
       assertEquals("oldsha1", ctx.carried().supersededSha());
-      assertEquals(List.of(CARRIED), ctx.previousFindingsList());
-      assertEquals(1, ctx.priorAiResponseJsons().size());
-      assertTrue(ctx.previousAiResponseJson().contains("Carried finding"));
-      assertTrue(
-          ctx.previousFindings()
-              .contains(listed(1, "HIGH", "src/Main.java", 10, "Carried finding")),
-          ctx.previousFindings());
+      assertTrue(ctx.previousFindingsList().isEmpty());
+      assertTrue(ctx.priorAiResponseJsons().isEmpty());
+      assertEquals("", ctx.previousFindings());
       // Consumed: the next load of this pull request starts without it.
       assertTrue(carryover.take("owner", "repo", 1, "headsha1").isEmpty());
     }
@@ -1031,33 +1033,17 @@ class ReviewContextLoaderTest {
     }
 
     @Test
-    void carriedFindingsJoinedToUnreadableRoundsMakeARoundThatCanBeRead() {
-      // The carried findings are known and are held like any posted round's, so the round is
-      // judged on them; what the unreadable rounds raised stays unknown.
-      stubLoad(List.of("{not json"));
-      carryover.stash("owner", "repo", 1, "oldsha1", "headsha1", List.of(CARRIED));
-
-      var ctx = load();
-
-      assertFalse(ctx.priorRoundsUnreadable());
-      assertEquals(List.of(CARRIED), ctx.previousFindingsList());
-    }
-
-    @Test
-    void carriedFindingsTakeTheIdsAfterThePostedRoundsOwn() {
+    void carriedFindingsLeaveThePostedRoundAsItWas() {
       stubLoad(List.of(POSTED_ROUND_JSON));
       carryover.stash("owner", "repo", 1, "oldsha1", "headsha1", List.of(CARRIED));
 
       var ctx = load();
 
-      assertEquals(2, ctx.previousFindingsList().size());
+      assertEquals(1, ctx.previousFindingsList().size());
       assertEquals("Posted finding", ctx.previousFindingsList().get(0).title());
-      assertEquals(CARRIED, ctx.previousFindingsList().get(1));
       assertTrue(ctx.previousFindings().contains(listed(1, "LOW", "a.java", 1, "Posted finding")));
-      assertTrue(
-          ctx.previousFindings()
-              .contains(listed(2, "HIGH", "src/Main.java", 10, "Carried finding")));
-      assertTrue(ctx.previousAiResponseJson().contains("Carried finding"));
+      assertFalse(ctx.previousFindings().contains("Carried finding"), ctx.previousFindings());
+      assertFalse(ctx.previousAiResponseJson().contains("Carried finding"));
     }
 
     @Test
@@ -1104,27 +1090,10 @@ class ReviewContextLoaderTest {
     }
 
     @Test
-    void findingsCarriedFromAnotherHeadAreNeverMarkedUnchanged() {
-      stubLoad(List.of(POSTED_ROUND_JSON));
-      when(sessionPersistence.findAllPriorCommitShas(any(), eq(1), anyLong()))
-          .thenReturn(List.of("headsha1"));
-      carryover.stash("owner", "repo", 1, "oldsha1", "headsha1", List.of(CARRIED));
-
-      assertFalse(load().previousRoundHeadUnchanged());
-    }
-
-    @Test
     void aHistoryThatCannotBeAlignedGivesNoPreviousHead() {
-      var none = SupersededFindingsCarryover.Carried.NONE;
-      assertEquals("b", ReviewContextLoader.previousRoundHeadSha(List.of("a", "b"), 2, 1, none));
-      assertNull(ReviewContextLoader.previousRoundHeadSha(List.of("a"), 2, 0, none));
-      assertNull(ReviewContextLoader.previousRoundHeadSha(List.of(), 0, 0, none));
-      assertNull(
-          ReviewContextLoader.previousRoundHeadSha(
-              List.of("a"),
-              1,
-              0,
-              new SupersededFindingsCarryover.Carried("x", "a", List.of(CARRIED))));
+      assertEquals("b", ReviewContextLoader.previousRoundHeadSha(List.of("a", "b"), 2, 1));
+      assertNull(ReviewContextLoader.previousRoundHeadSha(List.of("a"), 2, 0));
+      assertNull(ReviewContextLoader.previousRoundHeadSha(List.of(), 0, 0));
     }
 
     @Test
@@ -1278,42 +1247,6 @@ class ReviewContextLoaderTest {
 
       try (var log = CapturedLog.of(ReviewContextLoader.class)) {
         assertTrue(loader.fetchPriorReviews("auth", "owner", "repo", 42).isEmpty());
-
-        assertTrue(log.at(Level.WARNING).isEmpty(), log.at(Level.WARNING).toString());
-      }
-    }
-
-    @Test
-    void aListingThatFilledEveryPageIsLoggedBecauseTheNewestReviewsWereNotRead() {
-      var review =
-          new GitHubReviewClient.ReviewResponse(
-              1L, "", "COMMENTED", "abc123", new GitHubReviewClient.ReviewResponse.User("u"));
-      var full = Collections.nCopies(ReviewContextLoader.MAX_LISTED_REVIEWS, review);
-      when(reviewClient.listReviews(any(), any(), eq("owner"), eq("repo"), eq(42)))
-          .thenReturn(full);
-
-      try (var log = CapturedLog.of(ReviewContextLoader.class)) {
-        assertEquals(full.size(), loader.fetchPriorReviews("auth", "owner", "repo", 42).size());
-
-        var warnings = log.at(Level.WARNING);
-        assertEquals(1, warnings.size(), warnings.toString());
-        var warning = warnings.getFirst();
-        assertTrue(warning.contains("owner/repo #42"), warning);
-        assertTrue(warning.contains("1000-review read ceiling"), warning);
-        assertTrue(warning.contains("neither seen nor dismissed"), warning);
-      }
-    }
-
-    @Test
-    void aListingOneShortOfTheCeilingIsNotLogged() {
-      var review =
-          new GitHubReviewClient.ReviewResponse(
-              1L, "", "COMMENTED", "abc123", new GitHubReviewClient.ReviewResponse.User("u"));
-      when(reviewClient.listReviews(any(), any(), eq("owner"), eq("repo"), eq(42)))
-          .thenReturn(Collections.nCopies(ReviewContextLoader.MAX_LISTED_REVIEWS - 1, review));
-
-      try (var log = CapturedLog.of(ReviewContextLoader.class)) {
-        loader.fetchPriorReviews("auth", "owner", "repo", 42);
 
         assertTrue(log.at(Level.WARNING).isEmpty(), log.at(Level.WARNING).toString());
       }
@@ -1964,6 +1897,8 @@ class ReviewContextLoaderTest {
       return new ReviewContextLoader(
           prClient,
           reviewClient,
+          new ReviewListing(
+              reviewClient, mock(GitHubGraphQLClient.class), BotIdentity.from(List.of(BOT_LOGIN))),
           commentClient,
           instructionsResolver,
           repoSettingsResolver,

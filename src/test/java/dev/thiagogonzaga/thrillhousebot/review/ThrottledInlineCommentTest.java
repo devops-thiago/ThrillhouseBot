@@ -558,6 +558,12 @@ class ThrottledInlineCommentTest {
     }
 
     @Override
+    public Response lastReviewPageOnce(
+        String auth, String accept, String owner, String repo, int pullNumber, int perPage) {
+      throw new UnsupportedOperationException();
+    }
+
+    @Override
     public List<ReviewResponse> listReviewsPageOnce(
         String auth,
         String accept,

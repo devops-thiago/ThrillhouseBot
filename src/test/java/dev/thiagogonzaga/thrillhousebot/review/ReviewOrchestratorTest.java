@@ -28,6 +28,7 @@ import dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSession;
 import dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSessionPersistence;
 import dev.thiagogonzaga.thrillhousebot.dashboard.SessionEventBroadcaster;
 import dev.thiagogonzaga.thrillhousebot.github.*;
+import dev.thiagogonzaga.thrillhousebot.github.GitHubGraphQLClient;
 import dev.thiagogonzaga.thrillhousebot.github.RepoScope;
 import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
 import dev.thiagogonzaga.thrillhousebot.notification.ReviewNotifier;
@@ -144,7 +145,7 @@ class ReviewOrchestratorTest {
   private final ReviewSkipEmitter skipEmitter =
       new ReviewSkipEmitter(io.opentelemetry.api.OpenTelemetry.noop());
 
-  private final SupersededFindingsCarryover carryover = new SupersededFindingsCarryover(mapper);
+  private final SupersededFindingsCarryover carryover = new SupersededFindingsCarryover();
 
   /** Finished-review counter; a spy so a test can tell a failure from a quiet supersede. */
   private final ReviewOutcomeMetrics outcomeMetrics =
@@ -360,7 +361,8 @@ class ReviewOrchestratorTest {
             new HeadMovedGuard(newContextLoader(), carryover),
             new LabelGateGuard(labelGate),
             skipEmitter,
-            new CheckRunManager(checkRunClient)),
+            new CheckRunManager(checkRunClient),
+            carryover),
         ciHoldRegistry,
         reviewExecutor,
         notifier,
@@ -368,11 +370,14 @@ class ReviewOrchestratorTest {
         staticAnalysis,
         ticketContext,
         learnings,
-        findingStates);
+        findingStates,
+        outdatedOutput);
   }
 
   /** The learnings store the orchestrator is built with; a mock that reports off by default. */
   private ReviewLearnings learnings = mock(ReviewLearnings.class);
+
+  private final OutdatedOutputHider outdatedOutput = mock(OutdatedOutputHider.class);
 
   /** The CI-failure context the orchestrator is built with; off unless a test switches it on. */
   private CiFailureContextResolver ciFailureContext =
@@ -390,6 +395,7 @@ class ReviewOrchestratorTest {
     return new ReviewContextLoader(
         prClient,
         reviewClient,
+        new ReviewListing(reviewClient, mock(GitHubGraphQLClient.class), BOT_ID),
         commentClient,
         instructionsResolver,
         repoSettingsResolver,
@@ -418,7 +424,8 @@ class ReviewOrchestratorTest {
         new CheckRunManager(checkRunClient),
         reviewPublisher,
         ciHoldRegistry,
-        labelGate);
+        labelGate,
+        outdatedOutput);
   }
 
   /**
@@ -1029,7 +1036,12 @@ class ReviewOrchestratorTest {
           captor
               .getValue()
               .body()
-              .startsWith("ThrillhouseBot closed 1 previous finding(s) this round:"),
+              .startsWith(
+                  ReadBackMarkers.STATUS
+                      + "\n"
+                      + ReadBackMarkers.PREVIOUS_START
+                      + "\n"
+                      + "ThrillhouseBot closed 1 previous finding(s) this round:"),
           captor.getValue().body());
     }
 
@@ -1716,9 +1728,9 @@ class ReviewOrchestratorTest {
           new ReviewResult(
               List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
 
-      String title = VerdictBuilder.checkTitleForResult(result);
+      String title = VerdictBuilder.checkTitleForResult(result, BlockingStrictness.BALANCED);
 
-      assertEquals("ThrillhouseBot Review ✅", title);
+      assertEquals("Approved ✅", title);
     }
 
     @Test
@@ -1727,7 +1739,8 @@ class ReviewOrchestratorTest {
           new ReviewResult(
               List.of(), 0, 0, 0, 0, null, ReviewState.COMMENT, true, "", List.of(), List.of(), 3);
 
-      assertFalse(VerdictBuilder.checkTitleForResult(result).contains("✅"));
+      assertFalse(
+          VerdictBuilder.checkTitleForResult(result, BlockingStrictness.BALANCED).contains("✅"));
     }
 
     @Test
@@ -1746,7 +1759,8 @@ class ReviewOrchestratorTest {
       assertEquals(ReviewState.COMMENT, result.reviewState());
       assertTrue(result.ciUnreadable());
       assertTrue(result.offendingCiChecks().isEmpty());
-      assertFalse(VerdictBuilder.checkTitleForResult(result).contains("✅"));
+      assertFalse(
+          VerdictBuilder.checkTitleForResult(result, BlockingStrictness.BALANCED).contains("✅"));
       assertEquals("neutral", VerdictBuilder.conclusionForResult(result));
       assertTrue(
           VerdictBuilder.checkSummaryForResult(result).contains("CI status could not be read"));
@@ -1759,7 +1773,8 @@ class ReviewOrchestratorTest {
           new ReviewResult(
               List.of(), 0, 0, 0, 0, null, ReviewState.COMMENT, true, "", List.of(), offending, 0);
 
-      assertFalse(VerdictBuilder.checkTitleForResult(result).contains("✅"));
+      assertFalse(
+          VerdictBuilder.checkTitleForResult(result, BlockingStrictness.BALANCED).contains("✅"));
       String summary = VerdictBuilder.checkSummaryForResult(result);
       assertFalse(summary.contains("Everything's coming up Thrillhouse"));
       assertTrue(summary.contains("required CI check(s) are still pending or failing"));
@@ -3700,6 +3715,28 @@ class ReviewOrchestratorTest {
       }
     }
 
+    private String summaryProse = PrSummaryGenerator.SUMMARY_HEADING;
+
+    @Test
+    void theSummaryListsWhatTheRoundClosedAmongThePreviousFindings() {
+      var closedList = mock(ThrillhouseConfig.SummaryClosedListConfig.class);
+      when(closedList.enabled()).thenReturn(true);
+      when(reviewConfig.summaryClosedList()).thenReturn(closedList);
+      summaryProse = PrSummaryGenerator.SUMMARY_HEADING + "\n\n" + ClosedThisRound.ANCHOR;
+      try (var mockedStatic = mockStatic(ReviewSession.class)) {
+        reviewAFollowUpWithASupersededPrevious(mockedStatic, true);
+
+        verify(commentClient)
+            .createComment(
+                anyString(),
+                anyString(),
+                anyString(),
+                anyString(),
+                anyInt(),
+                argThat(req -> req.body().contains("~~Null check~~ (`src/Main.java:5`)")));
+      }
+    }
+
     private ReviewSession reviewAFollowUpWithASupersededPrevious(
         org.mockito.MockedStatic<ReviewSession> mockedStatic, boolean forceSummary) {
       return reviewAFollowUpWithASupersededPrevious(mockedStatic, forceSummary, false);
@@ -3725,7 +3762,7 @@ class ReviewOrchestratorTest {
         List<ReviewResponse.Finding> raised) {
       when(followUpSummaryConfig.enabled()).thenReturn(true);
       when(summaryGenerator.generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), any()))
-          .thenReturn(PrSummaryGenerator.SUMMARY_HEADING);
+          .thenReturn(summaryProse);
       var session = mock(ReviewSession.class);
       session.id = 1L;
       when(session.getRepository()).thenReturn("owner/repo");
@@ -4159,6 +4196,99 @@ class ReviewOrchestratorTest {
                 anyString(), anyString(), eq("owner"), eq("repo"), eq(42), captor.capture());
         assertEquals("APPROVE", captor.getValue().event());
         verify(session).setStatus(ReviewSession.STATUS_COMPLETED);
+      }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void shouldNameTheSummaryInTheReviewBodyOnlyWhenItWasWritten(boolean summaryFails) {
+      try (var mockedStatic = mockStatic(ReviewSession.class)) {
+        var session = mock(ReviewSession.class);
+        session.id = 1L;
+        when(session.getRepository()).thenReturn("owner/repo");
+        when(session.getPrNumber()).thenReturn(42);
+        when(session.getPrTitle()).thenReturn("Test PR");
+        when(session.getCommitSha()).thenReturn("abcdefgh");
+        when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+        mockedStatic
+            .when(
+                () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
+            .thenReturn(session);
+
+        when(authClient.getAuthHeader(123L, "repo")).thenReturn("Bearer test");
+        when(checkRunClient.createCheckRun(
+                anyString(), anyString(), anyString(), anyString(), any()))
+            .thenReturn(new GitHubCheckRunClient.CheckRunResponse(1L, "http://check"));
+        doNothing()
+            .when(checkRunClient)
+            .updateCheckRun(anyString(), anyString(), anyString(), anyString(), anyLong(), any());
+        when(prClient.getPullRequestFiles(
+                anyString(), anyString(), anyString(), anyString(), anyInt()))
+            .thenReturn(List.of(fileDiffWithLine("src/Main.java", 10)));
+        when(checkRunClient.getRequiredStatusChecks(
+                anyString(), anyString(), anyString(), anyString(), anyString()))
+            .thenReturn(new GitHubCheckRunClient.RequiredStatusChecks(List.of(), List.of()));
+        when(prClient.compareCommits(
+                anyString(), anyString(), anyString(), anyString(), anyString(), anyString()))
+            .thenReturn(new GitHubPullRequestClient.CompareResponse(0, List.of()));
+        when(reviewClient.listReviews(anyString(), anyString(), anyString(), anyString(), anyInt()))
+            .thenReturn(
+                List.of(
+                    new GitHubReviewClient.ReviewResponse(
+                        1L,
+                        "",
+                        "APPROVED",
+                        "abc12345",
+                        new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))));
+        when(instructionsResolver.resolve(anyString(), anyString(), anyString(), anyLong()))
+            .thenReturn(InstructionsResolver.ResolvedInstructions.EMPTY);
+        when(summaryGenerator.generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), any()))
+            .thenReturn(PrSummaryGenerator.SUMMARY_HEADING);
+        when(aiReviewService.review(any(ReviewSession.class), any()))
+            .thenReturn(
+                new ReviewResponse(
+                    List.of(
+                        new ReviewResponse.Finding(
+                            "medium",
+                            "low",
+                            "src/Main.java",
+                            10,
+                            "Possible NPE",
+                            "verify the caller",
+                            null,
+                            null)),
+                    List.of(),
+                    null));
+        if (summaryFails) {
+          doThrow(new RuntimeException("summary post failed"))
+              .when(commentClient)
+              .createComment(anyString(), anyString(), anyString(), anyString(), anyInt(), any());
+        }
+
+        orchestrator.review(
+            new ReviewOrchestrator.ReviewRequest(
+                "owner",
+                "repo",
+                42,
+                "abcdefgh",
+                "(manual summary)",
+                "",
+                "base1234567",
+                "main",
+                123L,
+                TestScopes.REPOSITORY_ID,
+                true,
+                "main",
+                true));
+
+        var captor = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
+        verify(reviewClient)
+            .createReview(
+                anyString(), anyString(), eq("owner"), eq("repo"), eq(42), captor.capture());
+        var posted = captor.getValue().body();
+        assertTrue(posted.contains("Possible NPE"), posted);
+        assertEquals(!summaryFails, posted.contains("in the PR summary"), posted);
+        assertEquals(summaryFails, posted.contains("listed here"), posted);
       }
     }
 
@@ -4741,9 +4871,7 @@ class ReviewOrchestratorTest {
     /** A response-carrying 422 in the REST client's own exception type — a definite refusal. */
     private static RuntimeException refusal422() {
       return new org.jboss.resteasy.reactive.ClientWebApplicationException(
-          jakarta.ws.rs.core.Response.status(422)
-              .entity("{\"message\":\"Unprocessable\"}")
-              .build());
+          Response.status(422).entity("{\"message\":\"Unprocessable\"}").build());
     }
 
     @Test
@@ -4798,7 +4926,7 @@ class ReviewOrchestratorTest {
       logger.setLevel(java.util.logging.Level.ALL);
       try {
         var response =
-            jakarta.ws.rs.core.Response.status(422)
+            Response.status(422)
                 .entity(
                     "{\"message\":\"Unprocessable Entity\",\"errors\":[\"commit_id is stale\"]}")
                 .build();
@@ -4907,7 +5035,7 @@ class ReviewOrchestratorTest {
       // A response-carrying 5xx is equally ambiguous: GitHub may have applied the write.
       var serverError =
           new org.jboss.resteasy.reactive.ClientWebApplicationException(
-              jakarta.ws.rs.core.Response.status(502).build());
+              Response.status(502).build());
       doThrow(serverError)
           .when(reviewClient)
           .createReview(anyString(), anyString(), anyString(), anyString(), anyInt(), any());
@@ -4917,9 +5045,7 @@ class ReviewOrchestratorTest {
           () -> reviewPublisher.createReviewWithFallback("Bearer tok", "owner", "repo", 7, req));
 
       // A non-4xx response (however unlikely on this path) is not a refusal either.
-      var redirect =
-          new jakarta.ws.rs.WebApplicationException(
-              jakarta.ws.rs.core.Response.status(302).build());
+      var redirect = new jakarta.ws.rs.WebApplicationException(Response.status(302).build());
       doThrow(redirect)
           .when(reviewClient)
           .createReview(anyString(), anyString(), anyString(), anyString(), anyInt(), any());
@@ -6189,7 +6315,7 @@ class ReviewOrchestratorTest {
               argThat(
                   req ->
                       "COMMENT".equals(req.event())
-                          && req.body().contains("Things to double-check")
+                          && req.body().contains("listed here and not posted as inline threads")
                           && req.body().contains("Possible NPE")
                           && req.body().contains("verify the caller")
                           && req.body().contains("lower-confidence")));
@@ -6253,7 +6379,7 @@ class ReviewOrchestratorTest {
               anyInt(),
               argThat(
                   req ->
-                      req.body().contains("Things to double-check")
+                      req.body().contains("lower-confidence item(s), listed here")
                           && req.body().contains("Maybe nit")
                           && !req.body().contains("GitHub accepted no review thread")));
     }
@@ -6524,7 +6650,7 @@ class ReviewOrchestratorTest {
                       req.body().contains("Floating bug")
                           && req.body().contains("missing.java:99")
                           && req.body().contains("Null deref when the account is deleted.")
-                          && !req.body().contains("Anchored bug")));
+                          && !VerdictDigest.without(req.body()).contains("Anchored bug")));
     }
 
     @Test
@@ -6574,7 +6700,7 @@ class ReviewOrchestratorTest {
               anyInt(),
               argThat(
                   req ->
-                      req.body().contains("requested changes")
+                      req.body().contains("Changes requested")
                           && req.body().contains("Floating bug")
                           && req.body().contains("Null deref when the account is deleted.")));
     }
@@ -7466,7 +7592,8 @@ class ReviewOrchestratorTest {
               List.of());
 
       assertEquals(ReviewState.COMMENT, result.reviewState());
-      assertFalse(VerdictBuilder.checkTitleForResult(result).contains("✅"));
+      assertFalse(
+          VerdictBuilder.checkTitleForResult(result, BlockingStrictness.BALANCED).contains("✅"));
       assertTrue(
           VerdictBuilder.checkSummaryForResult(result)
               .contains("1 previous finding(s) remain unresolved"));
@@ -7531,7 +7658,8 @@ class ReviewOrchestratorTest {
               List.of());
 
       assertEquals(ReviewState.APPROVE, result.reviewState());
-      assertTrue(VerdictBuilder.checkTitleForResult(result).contains("✅"));
+      assertTrue(
+          VerdictBuilder.checkTitleForResult(result, BlockingStrictness.BALANCED).contains("✅"));
       assertTrue(VerdictBuilder.checkSummaryForResult(result).contains("No issues found"));
     }
 
@@ -7958,7 +8086,8 @@ class ReviewOrchestratorTest {
               List.of(new ReviewResult.PreviousFindingStatus(1, "unresolved", "still present")));
 
       assertEquals(ReviewState.COMMENT, result.reviewState());
-      assertFalse(VerdictBuilder.checkTitleForResult(result).contains("✅"));
+      assertFalse(
+          VerdictBuilder.checkTitleForResult(result, BlockingStrictness.BALANCED).contains("✅"));
       assertTrue(
           VerdictBuilder.checkSummaryForResult(result)
               .contains("1 previous finding(s) remain unresolved"));
@@ -7971,7 +8100,8 @@ class ReviewOrchestratorTest {
       var result = buildWithBackstop(List.of());
 
       assertEquals(ReviewState.APPROVE, result.reviewState());
-      assertTrue(VerdictBuilder.checkTitleForResult(result).contains("✅"));
+      assertTrue(
+          VerdictBuilder.checkTitleForResult(result, BlockingStrictness.BALANCED).contains("✅"));
       assertTrue(VerdictBuilder.checkSummaryForResult(result).contains("No issues found"));
     }
 
@@ -8428,17 +8558,20 @@ class ReviewOrchestratorTest {
       when(reviewThreadService.threadsByRootComment(AUTH, "owner", "repo", 5))
           .thenReturn(
               Map.of(
-                  100L, new ReviewThreadService.ThreadRef("T1", false),
+                  100L, new ReviewThreadService.ThreadRef("T1", false, "ROOT1"),
                   200L, new ReviewThreadService.ThreadRef("T2", false)));
       var errors = JsonNodeFactory.instance.arrayNode();
       errors.addObject().put("message", message);
       when(reviewThreadService.resolve(AUTH, "T1")).thenThrow(GitHubGraphQLException.from(errors));
-      when(reviewThreadService.resolve(AUTH, "T2")).thenReturn(true);
+      // T2 has no visible root comment, so its refusal leaves nothing to hide.
+      when(reviewThreadService.resolve(AUTH, "T2")).thenThrow(GitHubGraphQLException.from(errors));
 
-      reviewPublisher.resolveAddressedThreads(
-          AUTH, request(), List.of(), List.of(rootComment()), statuses);
+      var refused =
+          reviewPublisher.resolveAddressedThreads(
+              AUTH, request(), List.of(), List.of(rootComment()), statuses);
 
       verify(reviewThreadService).resolve(AUTH, "T2");
+      assertEquals(List.of("ROOT1"), refused);
     }
 
     /**
@@ -8825,6 +8958,22 @@ class ReviewOrchestratorTest {
       when(session.getPublicId()).thenReturn("test-public-id");
       when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
       return session;
+    }
+
+    @Test
+    void tidiesTheBotsOlderOutputAfterPostingTheReview() {
+      try (var mockedStatic = mockStatic(ReviewSession.class)) {
+        var session = sessionWithPublicId();
+        mockedStatic
+            .when(
+                () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
+            .thenReturn(session);
+        stubCommonReviewMocks(buildCheck("completed", "success"));
+
+        orchestrator.review(request());
+
+        verify(outdatedOutput).hide(any(), eq(request()), any(), eq(List.of()), eq(List.of()));
+      }
     }
 
     @Test
@@ -9922,7 +10071,9 @@ class ReviewOrchestratorTest {
       verify(reviewClient)
           .createReview(eq("auth"), anyString(), eq("owner"), eq("repo"), eq(5), captor.capture());
 
-      var body = captor.getValue().body();
+      var posted = captor.getValue().body();
+      assertTrue(posted.contains(ReadBackMarkers.STATUS + "\n"), posted);
+      var body = posted.replace(ReadBackMarkers.STATUS + "\n", "");
       assertFalse(body.contains("@octocat"), body);
       assertFalse(body.contains("<!--"), body);
       assertFalse(body.contains("`"), body);
@@ -9967,7 +10118,9 @@ class ReviewOrchestratorTest {
       // PR has no issues; the CI hold follows under a neutral lead-in.
       assertTrue(
           body.startsWith(
-              "No new issues in this revision, but 1 previous finding(s) remain unresolved"),
+              ReadBackMarkers.STATUS
+                  + "\n"
+                  + "No new issues in this revision, but 1 previous finding(s) remain unresolved"),
           body);
       assertTrue(body.contains("\n\n" + ReviewResult.CI_PENDING_ALSO_LEAD_IN + "\n"), body);
       assertTrue(body.contains("- Check **build** is failed"));
@@ -10005,7 +10158,10 @@ class ReviewOrchestratorTest {
       verify(reviewClient)
           .createReview(eq("auth"), anyString(), eq("owner"), eq("repo"), eq(5), captor.capture());
       var body = captor.getValue().body();
-      assertTrue(body.startsWith(ReviewResult.NO_ISSUES_CI_PENDING_LEAD_IN + "\n"), body);
+      assertTrue(
+          body.startsWith(
+              ReadBackMarkers.STATUS + "\n" + ReviewResult.NO_ISSUES_CI_PENDING_LEAD_IN + "\n"),
+          body);
       assertFalse(body.contains("remain unresolved"), body);
     }
 
@@ -10033,7 +10189,11 @@ class ReviewOrchestratorTest {
       verify(reviewClient)
           .createReview(eq("auth"), anyString(), eq("owner"), eq("repo"), eq(5), captor.capture());
       var body = captor.getValue().body();
-      assertTrue(body.startsWith("No new issues in this revision, but 1 previous finding(s)"));
+      assertTrue(
+          body.startsWith(
+              ReadBackMarkers.STATUS
+                  + "\n"
+                  + "No new issues in this revision, but 1 previous finding(s)"));
       assertTrue(body.contains(ReviewResult.CI_UNREADABLE_ALSO_LEAD_IN), body);
       assertFalse(body.contains("found no issues"), body);
     }
@@ -10062,7 +10222,10 @@ class ReviewOrchestratorTest {
       verify(reviewClient)
           .createReview(eq("auth"), anyString(), eq("owner"), eq("repo"), eq(5), captor.capture());
       var body = captor.getValue().body();
-      assertTrue(body.startsWith(ReviewResult.NO_ISSUES_CI_UNREADABLE_LEAD_IN), body);
+      assertTrue(
+          body.startsWith(
+              ReadBackMarkers.STATUS + "\n" + ReviewResult.NO_ISSUES_CI_UNREADABLE_LEAD_IN),
+          body);
       assertFalse(body.contains("remain unresolved"), body);
     }
 
@@ -10259,13 +10422,15 @@ class ReviewOrchestratorTest {
     }
 
     /**
-     * #806: a run that stands down for HEAD_MOVED has already generated and verified its findings.
-     * The coalesced run for the new head must be shown them as previous findings and asked to
-     * confirm or resolve them against the new head, instead of starting from nothing and publishing
-     * whatever a fresh pass happens to find.
+     * #806, #1411: a run that stands down for HEAD_MOVED has already generated and verified its
+     * findings. The run for the new head posts them as its own, at the grade the superseded run
+     * verified them at, and never lists them to the model as previous findings: no reader has seen
+     * them.
      */
     @Test
-    void replacementRunIsShownTheSupersededRunsVerifiedFindingsAsPreviousFindings() {
+    void theReplacementPostsTheSupersededRunsFindingAsItsOwn() {
+      when(suggestionFormatter.formatReviewComment(any(), anyBoolean(), anyInt()))
+          .thenAnswer(invocation -> invocation.<Finding>getArgument(0).title());
       try (var mockedStatic = mockStatic(ReviewSession.class)) {
         var session = stubbedSession();
         mockedStatic
@@ -10276,58 +10441,46 @@ class ReviewOrchestratorTest {
 
         assertFalse(orchestrator.review(requestFor("abcdefgh")));
         assertEquals(1L, skipEmitter.countsByReason(java.util.List.of(123L)).get("HEAD_MOVED"));
-
         assertTrue(orchestrator.review(requestFor("d4389d2aa")));
 
         var prompts = ArgumentCaptor.forClass(AiReviewService.PromptInputs.class);
         verify(aiReviewService, times(2)).review(any(ReviewSession.class), prompts.capture());
-        var replacementPrompt = prompts.getAllValues().get(1);
+        assertEquals("", prompts.getAllValues().get(1).previousFindings());
+        var comment =
+            ArgumentCaptor.forClass(GitHubReviewClient.CreatePullRequestCommentRequest.class);
+        verify(reviewClient)
+            .createPullRequestComment(
+                anyString(), anyString(), eq("owner"), eq("repo"), eq(42), comment.capture());
         assertTrue(
-            replacementPrompt.previousFindings().contains("Carried null dereference"),
-            () ->
-                "the replacement run was not shown the superseded run's verified finding;"
-                    + " its previous-findings context was: '"
-                    + replacementPrompt.previousFindings()
-                    + "'");
+            comment.getValue().body().contains("Carried null dereference"),
+            comment.getValue().body());
+        var posted = reviewPostedByTheReplacement();
+        assertEquals("REQUEST_CHANGES", posted.event());
+        assertFalse(posted.body().contains("remain unresolved"), posted.body());
+        var ctx = ArgumentCaptor.forClass(ReviewContextLoader.ReviewContext.class);
+        var result = ArgumentCaptor.forClass(ReviewResult.class);
+        verify(findingStates).prepare(any(), ctx.capture(), result.capture());
+        var rows =
+            FindingLedger.afterRound(
+                    java.util.Map.of(),
+                    new FindingLedger.Round(
+                        "d4389d2aa",
+                        result.getValue().findings(),
+                        FindingLedger.statuses(
+                            result.getValue().previousStatuses(),
+                            ctx.getValue().previousFindingsList()),
+                        java.util.Map.of(),
+                        ctx.getValue().lineResolver(),
+                        java.util.Map.of()))
+                .rows()
+                .values();
+        assertEquals(
+            result.getValue().totalFindings() + result.getValue().unresolvedPreviousCount(),
+            rows.stream().filter(row -> FindingLedger.OPEN.equals(row.status().value())).count());
+        assertEquals(1, rows.size());
         // Consumed by the replacement: a third run of the pull request starts clean.
         assertTrue(carryover.take("owner", "repo", 42, "d4389d2aa").isEmpty());
       }
-    }
-
-    /** The verdict passes the carried statuses go through, on the real analyzer. */
-    private void delegateVerdictPasses() {
-      when(followUpAnalyzer.supersedeVanished(any(), any(), any(), any(), any(), anyInt()))
-          .thenAnswer(
-              inv ->
-                  realAnalyzer.supersedeVanished(
-                      inv.getArgument(0),
-                      inv.getArgument(1),
-                      inv.getArgument(2),
-                      inv.getArgument(3),
-                      inv.getArgument(4),
-                      inv.<Integer>getArgument(5)));
-      when(followUpAnalyzer.addUnreportedVanished(any(), any(), any(), any(), any(), anyInt()))
-          .thenAnswer(
-              inv ->
-                  realAnalyzer.addUnreportedVanished(
-                      inv.getArgument(0),
-                      inv.getArgument(1),
-                      inv.getArgument(2),
-                      inv.getArgument(3),
-                      inv.getArgument(4),
-                      inv.<Integer>getArgument(5)));
-      when(followUpAnalyzer.recheckDeclines(any(), any(), any(), any(), any(), any(), any()))
-          .thenAnswer(inv -> inv.getArgument(1));
-      when(followUpAnalyzer.unresolvedFindings(
-              ArgumentMatchers.<List<ReviewResponse.Finding>>any(), any()))
-          .thenAnswer(
-              inv ->
-                  realAnalyzer.unresolvedFindings(
-                      inv.<List<ReviewResponse.Finding>>getArgument(0), inv.getArgument(1)));
-      when(followUpAnalyzer.toStatuses(any()))
-          .thenAnswer(inv -> realAnalyzer.toStatuses(inv.getArgument(0)));
-      when(followUpAnalyzer.hasUnresolved(any()))
-          .thenAnswer(inv -> realAnalyzer.hasUnresolved(inv.getArgument(0)));
     }
 
     private GitHubReviewClient.CreateReviewRequest reviewPostedByTheReplacement() {
@@ -10339,13 +10492,13 @@ class ReviewOrchestratorTest {
     }
 
     /**
-     * A carried finding the replacement confirms is held like any unresolved previous finding, at
-     * the risk and confidence the superseded run verified it at: a high-confidence high-risk one
-     * blocks the replacement outright. That is the ratchet toward silence #806 describes, undone —
-     * the quiet run no longer wins by default.
+     * A replacement that is itself superseded hands the finding it was carrying on, so the run that
+     * finally posts still has it.
      */
     @Test
-    void aCarriedFindingTheReplacementConfirmsHoldsItsApproval() {
+    void aReplacementThatIsSupersededHandsTheCarriedFindingOn() {
+      when(suggestionFormatter.formatReviewComment(any(), anyBoolean(), anyInt()))
+          .thenAnswer(invocation -> invocation.<Finding>getArgument(0).title());
       try (var mockedStatic = mockStatic(ReviewSession.class)) {
         var session = stubbedSession();
         mockedStatic
@@ -10353,40 +10506,38 @@ class ReviewOrchestratorTest {
                 () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
             .thenReturn(session);
         stubTwoRuns();
-        delegateVerdictPasses();
-        when(aiReviewService.review(any(ReviewSession.class), any()))
-            .thenReturn(new ReviewResponse(List.of(VERIFIED_BY_SUPERSEDED_RUN), List.of(), null))
-            .thenReturn(
-                new ReviewResponse(
-                    List.of(),
-                    List.of(
-                        new ReviewResponse.PreviousFindingStatus(
-                            1,
-                            "unresolved",
-                            "the guard is still gone",
-                            SuggestionFormatter.findingKey(
-                                VERIFIED_BY_SUPERSEDED_RUN.file(),
-                                VERIFIED_BY_SUPERSEDED_RUN.line(),
-                                VERIFIED_BY_SUPERSEDED_RUN.title()))),
-                    null));
+        when(prClient.getPullRequest(anyString(), anyString(), anyString(), anyString(), anyInt()))
+            .thenReturn(headAt("abcdefgh"))
+            .thenReturn(headAt("d4389d2aa"))
+            .thenReturn(headAt("d4389d2aa"))
+            .thenReturn(headAt("e5f60718b"));
 
         assertFalse(orchestrator.review(requestFor("abcdefgh")));
-        assertTrue(orchestrator.review(requestFor("d4389d2aa")));
+        assertFalse(orchestrator.review(requestFor("d4389d2aa")));
+        assertTrue(orchestrator.review(requestFor("e5f60718b")));
 
-        var posted = reviewPostedByTheReplacement();
-        assertEquals("REQUEST_CHANGES", posted.event());
+        assertEquals(2L, skipEmitter.countsByReason(java.util.List.of(123L)).get("HEAD_MOVED"));
+        var comment =
+            ArgumentCaptor.forClass(GitHubReviewClient.CreatePullRequestCommentRequest.class);
+        verify(reviewClient)
+            .createPullRequestComment(
+                anyString(), anyString(), eq("owner"), eq("repo"), eq(42), comment.capture());
         assertTrue(
-            posted.body().contains("1 previous finding(s) remain unresolved"), posted.body());
+            comment.getValue().body().contains("Carried null dereference"),
+            comment.getValue().body());
+        assertEquals("REQUEST_CHANGES", reviewPostedByTheReplacement().event());
       }
     }
 
     /**
-     * A carried finding whose code is no longer on the new head is superseded by the vanish pass,
-     * not held: the anchoring every previous-round finding gets applies to a carried one too, so a
-     * finding about a line the push removed is never posted as if the line were still there.
+     * #1576: a replacement superseded while its context loads ends before it takes the carried
+     * finding, so the finding is pointed at the head that superseded it and the run for that head
+     * posts it.
      */
     @Test
-    void aCarriedFindingWhoseCodeLeftTheNewHeadIsSupersededNotHeld() {
+    void aReplacementSupersededWhileLoadingLeavesTheCarriedFindingForTheNextRun() {
+      when(suggestionFormatter.formatReviewComment(any(), anyBoolean(), anyInt()))
+          .thenAnswer(invocation -> invocation.<Finding>getArgument(0).title());
       try (var mockedStatic = mockStatic(ReviewSession.class)) {
         var session = stubbedSession();
         mockedStatic
@@ -10394,7 +10545,44 @@ class ReviewOrchestratorTest {
                 () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
             .thenReturn(session);
         stubTwoRuns();
-        delegateVerdictPasses();
+        // Run 2's only read of the head, while it loads, already sees the third commit.
+        when(prClient.getPullRequest(anyString(), anyString(), anyString(), anyString(), anyInt()))
+            .thenReturn(headAt("abcdefgh"))
+            .thenReturn(headAt("d4389d2aa"))
+            .thenReturn(headAt("e5f60718b"));
+
+        assertFalse(orchestrator.review(requestFor("abcdefgh")));
+        assertFalse(orchestrator.review(requestFor("d4389d2aa")));
+        assertTrue(orchestrator.review(requestFor("e5f60718b")));
+
+        assertEquals(2L, skipEmitter.countsByReason(java.util.List.of(123L)).get("HEAD_MOVED"));
+        // Run 2 reviewed nothing: the model was called for run 1 and run 3 only.
+        verify(aiReviewService, times(2)).review(any(ReviewSession.class), any());
+        var comment =
+            ArgumentCaptor.forClass(GitHubReviewClient.CreatePullRequestCommentRequest.class);
+        verify(reviewClient)
+            .createPullRequestComment(
+                anyString(), anyString(), eq("owner"), eq("repo"), eq(42), comment.capture());
+        assertTrue(
+            comment.getValue().body().contains("Carried null dereference"),
+            comment.getValue().body());
+        assertEquals("REQUEST_CHANGES", reviewPostedByTheReplacement().event());
+      }
+    }
+
+    /**
+     * A carried finding whose code the diff no longer holds is left behind: here the new head
+     * rewrote the line it quoted, so it is not posted.
+     */
+    @Test
+    void aCarriedFindingWhoseCodeLeftTheNewHeadIsNotPosted() {
+      try (var mockedStatic = mockStatic(ReviewSession.class)) {
+        var session = stubbedSession();
+        mockedStatic
+            .when(
+                () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
+            .thenReturn(session);
+        stubTwoRuns();
         // The new head rewrote the line the finding anchored on.
         when(prClient.getPullRequestFiles(
                 anyString(), anyString(), anyString(), anyString(), anyInt()))
@@ -10403,20 +10591,14 @@ class ReviewOrchestratorTest {
                 List.of(
                     new GitHubPullRequestClient.FileDiff(
                         "src/Main.java", "modified", 1, 1, 2, "@@ -10,1 +10,1 @@\n-old\n+other")));
-        when(aiReviewService.review(any(ReviewSession.class), any()))
-            .thenReturn(new ReviewResponse(List.of(VERIFIED_BY_SUPERSEDED_RUN), List.of(), null))
-            .thenReturn(
-                new ReviewResponse(
-                    List.of(),
-                    List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still")),
-                    null));
-
         assertFalse(orchestrator.review(requestFor("abcdefgh")));
         assertTrue(orchestrator.review(requestFor("d4389d2aa")));
 
         var posted = reviewPostedByTheReplacement();
         assertEquals("APPROVE", posted.event());
-        assertFalse(posted.body().contains("remain unresolved"), posted.body());
+        verify(reviewClient, never())
+            .createPullRequestComment(
+                anyString(), anyString(), anyString(), anyString(), anyInt(), any());
       }
     }
   }

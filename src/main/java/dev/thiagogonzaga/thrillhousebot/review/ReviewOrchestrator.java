@@ -34,6 +34,8 @@ import io.quarkus.logging.Log;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.context.control.ActivateRequestContext;
 import jakarta.inject.Inject;
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
@@ -127,6 +129,7 @@ public class ReviewOrchestrator {
   private final ReviewNotifier notifier;
 
   private final FindingStates findingStates;
+  private final OutdatedOutputHider outdatedOutput;
 
   /**
    * Parameter object for the {@link #review(ReviewRequest)} method.
@@ -164,6 +167,17 @@ public class ReviewOrchestrator {
       boolean isManualTrigger,
       String baseRef,
       boolean forceSummary) {
+
+    /**
+     * The title and the description are held with their runs of combining marks bounded ({@link
+     * CombiningMarks}). Every screen that matches them with a word boundary reads them from here,
+     * so none of them has to bound its own copy. Neither is posted back to the pull request; the
+     * title shown in a notification and on the dashboard is this one.
+     */
+    public ReviewRequest {
+      prTitle = prTitle == null ? null : CombiningMarks.bounded(prTitle);
+      prDescription = prDescription == null ? null : CombiningMarks.bounded(prDescription);
+    }
 
     /** The installation and repository every row this review stores is scoped to. */
     public RepoScope scope() {
@@ -263,7 +277,9 @@ public class ReviewOrchestrator {
       StaticAnalysisContextResolver staticAnalysis,
       TicketContextResolver ticketContext,
       ReviewLearnings learnings,
-      FindingStates findingStates) {
+      FindingStates findingStates,
+      OutdatedOutputHider outdatedOutput) {
+    this.outdatedOutput = outdatedOutput;
     this.config = config;
     this.authClient = authClient;
     this.broadcaster = broadcaster;
@@ -291,16 +307,12 @@ public class ReviewOrchestrator {
   }
 
   /**
-   * Publishes the summary and reports whether it stands in for the review: only on a round that
-   * moved a finding, or when {@code /summary} asked for it (#1319).
+   * Whether the summary just written stands in for the review: only on a round that moved a
+   * finding, or when {@code /summary} asked for it (#1319).
    */
-  private boolean summaryStandsIn(
-      String auth,
-      ReviewRequest req,
-      ReviewResult result,
-      ReviewContextLoader.ReviewContext ctx,
-      boolean moved) {
-    return publishSummaryBestEffort(auth, req, result, ctx) && (moved || req.forceSummary());
+  private static boolean summaryStandsIn(
+      ReviewPublisher.SummaryOutcome summary, ReviewRequest req, boolean moved) {
+    return summary.standsIn() && (moved || req.forceSummary());
   }
 
   /** The follow-up delta, or {@code ""} on a round that moved no finding (#1319). */
@@ -325,6 +337,7 @@ public class ReviewOrchestrator {
    */
   @ActivateRequestContext
   public boolean review(ReviewRequest request) {
+    var startedAt = Instant.now();
     Log.infof(
         "Starting review for %s/%s #%d (sha: %s)",
         request.owner(), request.repo(), request.prNumber(), request.commitSha());
@@ -455,7 +468,7 @@ public class ReviewOrchestrator {
                   evidence.criterionVerdicts().all()));
 
       String conclusion = VerdictBuilder.conclusionForResult(result);
-      String checkTitle = VerdictBuilder.checkTitleForResult(result);
+      String checkTitle = verdictBuilder.checkTitle(result);
       String checkSummary = VerdictBuilder.checkSummaryForResult(result);
       // #704/#1021: the model call can run for minutes. A push landing in that window supersedes
       // this run (the dispatcher already queued a coalesced run for the new head), and a label
@@ -476,7 +489,8 @@ public class ReviewOrchestrator {
       // summary nor the delta; the summary may still be edited in place, which notifies nobody.
       var findingRound = findingStates.prepare(req, ctx, result);
       var moved = findingRound.moved(result);
-      boolean summaryPosted = summaryStandsIn(auth, req, result, ctx, moved);
+      var summary = publishSummaryBestEffort(auth, req, result, ctx);
+      boolean summaryPosted = summaryStandsIn(summary, req, moved);
       // The optional delta enriches the review, never a second notification beside it.
       var followUpDelta = movedDelta(moved, result, summaryPosted, req, previousFindings);
       reviewPublisher.dismissPendingBotReviews(
@@ -501,6 +515,7 @@ public class ReviewOrchestrator {
                       ? finding ->
                           evidence.basis().render(finding, ctx.pathInstructions(), ciCitations)
                       : finding -> "",
+                  summary.listsDoubleCheck(),
                   inlineComments));
 
       resultSurfaced = true;
@@ -522,12 +537,20 @@ public class ReviewOrchestrator {
                       checkTitle,
                       checkSummary,
                       sessionUrl(session))));
+      var refusedThreads = new ArrayList<String>();
       runPostResultStep(
           doneReq,
           "resolve addressed threads",
           () ->
-              reviewPublisher.resolveAddressedThreads(
-                  auth, doneReq, previousFindings, inlineComments, result.previousStatuses()));
+              refusedThreads.addAll(
+                  reviewPublisher.resolveAddressedThreads(
+                      auth, doneReq, previousFindings, inlineComments, result.previousStatuses())));
+      runPostResultStep(
+          doneReq,
+          "hide outdated bot output",
+          () ->
+              outdatedOutput.hide(
+                  auth, doneReq, startedAt, refusedThreads, result.openPreviousFindings()));
       runPostResultStep(
           doneReq,
           "capture finding feedback",
@@ -739,15 +762,15 @@ public class ReviewOrchestrator {
    * itself, so a transient failure here must not abort before {@code postReview} and surface a hard
    * FAILED check for a review that would otherwise post.
    *
-   * @return {@code true} when the summary comment stands in for the round's outcome (see {@link
-   *     ReviewPublisher#publishSummary}) — {@code false} on a skip, an ordinary follow-up edit, or
-   *     a swallowed failure, so the summary-only review skip never fires without a summary on the
-   *     PR.
+   * @return what the write left on the pull request (see {@link ReviewPublisher.SummaryOutcome});
+   *     {@link ReviewPublisher.SummaryOutcome#NONE} on a swallowed failure, so neither the
+   *     summary-only review skip nor the review body relies on a summary that is not on the PR
    */
-  private boolean publishSummaryBestEffort(
+  private ReviewPublisher.SummaryOutcome publishSummaryBestEffort(
       String auth, ReviewRequest req, ReviewResult result, ReviewContextLoader.ReviewContext ctx) {
     try {
-      return reviewPublisher.publishSummary(auth, req, result, ctx.lineResolver());
+      return reviewPublisher.publishSummary(
+          auth, req, result, ctx.lineResolver(), ctx.previousFindingsList());
     } catch (RuntimeException e) {
       Log.warnf(
           e,
@@ -755,7 +778,7 @@ public class ReviewOrchestrator {
           req.owner(),
           req.repo(),
           req.prNumber());
-      return false;
+      return ReviewPublisher.SummaryOutcome.NONE;
     }
   }
 

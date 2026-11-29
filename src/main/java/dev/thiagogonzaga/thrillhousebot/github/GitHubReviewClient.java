@@ -19,11 +19,14 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.ws.rs.*;
 import jakarta.ws.rs.core.MediaType;
+import jakarta.ws.rs.core.Response;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Supplier;
+import java.util.regex.Pattern;
 import org.eclipse.microprofile.rest.client.annotation.RegisterProvider;
 import org.eclipse.microprofile.rest.client.inject.RegisterRestClient;
+import org.slf4j.LoggerFactory;
 
 @RegisterRestClient(configKey = "github-api")
 @RegisterProvider(GitHubErrorLogger.class)
@@ -110,26 +113,219 @@ public interface GitHubReviewClient {
             listReviewsPageOnce(credential, accept, owner, repo, pullNumber, perPage, page));
   }
 
+  /** One HTTP attempt at the headers of a PR's review listing. */
+  @HEAD
+  @Path("/repos/{owner}/{repo}/pulls/{pullNumber}/reviews")
+  Response lastReviewPageOnce(
+      @HeaderParam("Authorization") String auth,
+      @HeaderParam("Accept") String accept,
+      @PathParam("owner") String owner,
+      @PathParam("repo") String repo,
+      @PathParam("pullNumber") int pullNumber,
+      @QueryParam("per_page") int perPage);
+
   /**
-   * Lists a PR's reviews, walking pages of {@value #REVIEWS_PER_PAGE} up to {@value
-   * #MAX_REVIEW_PAGES} pages so a long-lived PR's reviews are not silently truncated. A single-page
-   * fetch caps at GitHub's 30-per-page default, which would hide a prior bot review (skewing
-   * first-review detection and the backstop) and leave a pending bot review past page one
-   * undismissed. Stops at the first short/empty page.
+   * What stands between the quotes of a quoted parameter value: any character but a quote or a
+   * backslash, or a backslash with the character it escapes.
+   */
+  String QUOTED_TEXT = "(?:[^\"\\\\]|\\\\.)*+";
+
+  /**
+   * One link of a {@code Link} header: its address, then its parameters up to the comma that ends
+   * the link. A comma or an angle bracket inside a quoted value is part of that value. Each link
+   * must start where the one before it ended, so a header that cannot be read as links to that
+   * point gives no more of them.
+   */
+  Pattern LINK =
+      Pattern.compile("\\G[\\s,]*+<([^<>]*+)>((?:[^\",]|\"" + QUOTED_TEXT + "\")*+)(?=,|$)");
+
+  /** The value of a link parameter after its name: quoted, or a bare token. */
+  String LINK_PARAMETER_VALUE = "=\\s*+(?:\"(" + QUOTED_TEXT + ")\"|([^\\s;,\"]*+))";
+
+  /**
+   * One parameter of a link: its name, then its value when it has one. Each parameter must start
+   * where the one before it ended, so text inside another parameter's value is never read as a
+   * parameter of its own.
+   */
+  Pattern LINK_PARAMETER =
+      Pattern.compile("\\G\\s*+;\\s*+([^\\s=;,\"]++)\\s*+(?:" + LINK_PARAMETER_VALUE + ")?+");
+
+  /** The {@code page} parameter of a link's address, wherever it stands in the query. */
+  Pattern PAGE_PARAMETER = Pattern.compile("[?&]page=(\\d{1,7})(?:[&#]|$)");
+
+  /** What {@link #lastReviewPage} answers when the header does not say which page is last. */
+  int LAST_PAGE_UNKNOWN = 0;
+
+  /**
+   * How many pages past the first {@value #MAX_REVIEW_PAGES} {@link #listReviews} walks forward
+   * when the last page is not known.
+   */
+  int MAX_UNGUIDED_REVIEW_PAGES = 50;
+
+  /**
+   * The page number of the link whose relations include {@code last} in a {@code Link} header, or
+   * {@link #LAST_PAGE_UNKNOWN} when the header is absent, has no such link or gives it no readable
+   * {@code page}. The links may come in any order, the relation list may hold more than one
+   * relation, and {@code page} may stand anywhere in the query. Only a link's own {@code rel}
+   * parameter gives its relations, the first one when there are several: the same text inside
+   * another parameter's value does not. A header that cannot be read up to that link leaves the
+   * last page unknown.
+   */
+  static int lastPage(String linkHeader) {
+    var links = LINK.matcher(linkHeader != null ? linkHeader : "");
+    while (links.find()) {
+      if (namesLast(relations(links.group(2)))) {
+        var page = PAGE_PARAMETER.matcher(links.group(1));
+        return page.find() ? Integer.parseInt(page.group(1)) : LAST_PAGE_UNKNOWN;
+      }
+    }
+    return LAST_PAGE_UNKNOWN;
+  }
+
+  /** The value of the first {@code rel} among a link's parameters; empty when it has none. */
+  private static String relations(String parameters) {
+    var parameter = LINK_PARAMETER.matcher(parameters);
+    while (parameter.find()) {
+      if ("rel".equalsIgnoreCase(parameter.group(1))) {
+        var quoted = parameter.group(2);
+        var bare = parameter.group(3);
+        if (quoted != null) {
+          return quoted;
+        }
+        return bare != null ? bare : "";
+      }
+    }
+    return "";
+  }
+
+  private static boolean namesLast(String relations) {
+    for (var relation : relations.trim().split("\\s+")) {
+      if ("last".equalsIgnoreCase(relation)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * The number of the last page of a PR's reviews at {@value #REVIEWS_PER_PAGE} a page, from the
+   * {@code Link} header GitHub answers the listing with ({@link #lastPage}); {@link
+   * #LAST_PAGE_UNKNOWN} when the header does not say. Only the page number is taken from the
+   * header, never an address.
+   */
+  default int lastReviewPage(
+      String auth, String accept, String owner, String repo, int pullNumber) {
+    return GitHubTokenRefresh.SHARED.retrying(
+        "last reviews page of " + owner + "/" + repo + "#" + pullNumber,
+        auth,
+        credential -> {
+          try (var response =
+              lastReviewPageOnce(credential, accept, owner, repo, pullNumber, REVIEWS_PER_PAGE)) {
+            if (response.getStatus() != 200) {
+              throw new WebApplicationException(response.getStatus());
+            }
+            return lastPage(response.getHeaderString("Link"));
+          }
+        });
+  }
+
+  /**
+   * Lists a PR's reviews, oldest first, walking pages of {@value #REVIEWS_PER_PAGE} so a long-lived
+   * PR's reviews are not silently truncated. A single-page fetch caps at GitHub's 30-per-page
+   * default, which would hide a prior bot review (skewing first-review detection and the backstop)
+   * and leave a pending bot review past page one undismissed. Stops at the first short/empty page.
+   *
+   * <p>At most {@value #MAX_REVIEW_PAGES} pages' worth is returned. GitHub lists oldest first and
+   * every inline reply adds a review, so anyone can push a PR past that many. When the first pages
+   * are all full, the number of the last page is read ({@link #lastReviewPage}) and the pages at
+   * the end are walked too, so what is returned is the newest reviews, not the oldest: the bot's
+   * latest verdict and a pending review of its own are among those. A result of exactly that size
+   * means older reviews may have been left out.
+   *
+   * <p>When the header does not say which page is last, the walk does not stop at the oldest
+   * reviews: it goes on page by page to the first short one, for at most {@value
+   * #MAX_UNGUIDED_REVIEW_PAGES} pages more, and the newest reviews it reached are returned. The
+   * result is then of the full size too, so a caller that reads the bot's own reviews apart at that
+   * size ({@code ReviewListing}) still does. A header read that fails is taken the same way, so the
+   * listing does not fail with it.
+   *
+   * <p>When the last page is known, a page up to it that does not come fails the listing with a
+   * {@link ProcessingException}. Reading on would leave a hole in a result of the full size, which
+   * nothing could tell from a whole one, and stopping there would return fewer reviews than that
+   * size, which a caller takes for every review there is.
    */
   default List<ReviewResponse> listReviews(
       String auth, String accept, String owner, String repo, int pullNumber) {
     var all = new ArrayList<ReviewResponse>();
-    List<ReviewResponse> batch;
+    boolean full;
     int page = 1;
     do {
-      batch = listReviewsPage(auth, accept, owner, repo, pullNumber, REVIEWS_PER_PAGE, page);
-      if (batch != null) {
-        all.addAll(batch);
-      }
+      full =
+          addedAFullPage(
+              all, listReviewsPage(auth, accept, owner, repo, pullNumber, REVIEWS_PER_PAGE, page));
       page++;
-    } while (batch != null && batch.size() == REVIEWS_PER_PAGE && page <= MAX_REVIEW_PAGES);
-    return all;
+    } while (full && page <= MAX_REVIEW_PAGES);
+    if (!full) {
+      return all;
+    }
+    int kept = MAX_REVIEW_PAGES * REVIEWS_PER_PAGE;
+    int last = lastReviewPageOrUnknown(this, auth, accept, owner, repo, pullNumber);
+    int from = MAX_REVIEW_PAGES + 1;
+    int end = MAX_REVIEW_PAGES + MAX_UNGUIDED_REVIEW_PAGES;
+    if (last != LAST_PAGE_UNKNOWN) {
+      // One page more than is kept, because the last page is rarely full.
+      from = Math.max(from, last - MAX_REVIEW_PAGES);
+      end = last;
+      if (from > MAX_REVIEW_PAGES + 1) {
+        // The pages read so far stop short of the ones at the end, and none of them is kept.
+        all.clear();
+      }
+    }
+    for (page = from; page <= end; page++) {
+      var batch = listReviewsPage(auth, accept, owner, repo, pullNumber, REVIEWS_PER_PAGE, page);
+      if (batch == null && last != LAST_PAGE_UNKNOWN) {
+        // The pages after it would be read past a hole, and the result would look complete.
+        throw new ProcessingException(
+            "Reviews page %d of %d of %s/%s#%d did not come"
+                .formatted(page, last, owner, repo, pullNumber));
+      }
+      full = addedAFullPage(all, batch);
+      if (last == LAST_PAGE_UNKNOWN && !full) {
+        // With no last page known, the first short page is the end.
+        break;
+      }
+    }
+    return new ArrayList<>(all.subList(Math.max(0, all.size() - kept), all.size()));
+  }
+
+  /** Adds {@code batch}, a page that may not have come, and says whether it was a full one. */
+  private static boolean addedAFullPage(List<ReviewResponse> all, List<ReviewResponse> batch) {
+    if (batch == null) {
+      return false;
+    }
+    all.addAll(batch);
+    return batch.size() == REVIEWS_PER_PAGE;
+  }
+
+  /**
+   * {@link #lastReviewPage}, or {@link #LAST_PAGE_UNKNOWN} when that read fails. The pages read
+   * before it are a listing already, and the forward walk reaches the newest reviews without the
+   * header: a failed read of it costs page reads, not the listing.
+   */
+  private static int lastReviewPageOrUnknown(
+      GitHubReviewClient client, String auth, String accept, String owner, String repo, int pr) {
+    try {
+      return client.lastReviewPage(auth, accept, owner, repo, pr);
+    } catch (WebApplicationException | ProcessingException e) {
+      LoggerFactory.getLogger(GitHubReviewClient.class)
+          .warn(
+              "Could not read the last reviews page of {}/{}#{}; walking the pages forward: {}",
+              owner,
+              repo,
+              pr,
+              e.getMessage());
+      return LAST_PAGE_UNKNOWN;
+    }
   }
 
   // GitHub serves 30 inline comments per page by default; request the 100 max and bound the walk.

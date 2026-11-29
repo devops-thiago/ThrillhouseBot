@@ -66,8 +66,9 @@ class ReviewStandDownTest {
   private final CheckRunManager checkRunManager = mock(CheckRunManager.class);
   private final ReviewSkipEmitter skipEmitter =
       new ReviewSkipEmitter(io.opentelemetry.api.OpenTelemetry.noop());
+  private final SupersededFindingsCarryover carryover = new SupersededFindingsCarryover();
   private final ReviewStandDown standDown =
-      new ReviewStandDown(List.of(first, second), skipEmitter, checkRunManager);
+      new ReviewStandDown(List.of(first, second), skipEmitter, checkRunManager, carryover);
 
   @Test
   void theFirstGuardThatStandsTheRunDownWinsAndLaterOnesAreNotAsked() {
@@ -162,6 +163,22 @@ class ReviewStandDownTest {
   }
 
   @Test
+  void aHeadThatMovedWhileLoadingPointsTheFindingsTheRunWasDueAtTheNewHead() {
+    // #1576: the run ended before it took what an earlier superseded run left for it.
+    var finding =
+        new dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse.Finding(
+            "high", "high", "src/Main.java", 10, "Lost", "d", "guard(x)", "guard(x, y)");
+    carryover.stash("owner", "repo", 42, "oldhead1", "abcdefgh", List.of(finding));
+    var req = PrePublishGuardFixtures.request(false);
+
+    standDown.supersededWhileLoading(AUTH, req, 9L, DETAILS, "newhead1");
+
+    var carried = carryover.take(req.owner(), req.repo(), req.prNumber(), "newhead1");
+    assertEquals("oldhead1", carried.supersededSha());
+    assertEquals(List.of(finding), carried.findings());
+  }
+
+  @Test
   void theHeadIsGuardedBeforeTheLabels() {
     var headMoved = mock(HeadMovedGuard.class);
     var labelGate = mock(LabelGateGuard.class);
@@ -169,7 +186,7 @@ class ReviewStandDownTest {
     when(headMoved.check(run)).thenReturn(Optional.of(SUPERSEDED));
     when(labelGate.check(run)).thenReturn(Optional.of(LABEL_GATED));
 
-    var wired = new ReviewStandDown(headMoved, labelGate, skipEmitter, checkRunManager);
+    var wired = new ReviewStandDown(headMoved, labelGate, skipEmitter, checkRunManager, carryover);
 
     assertSame(SUPERSEDED, wired.beforeFirstWrite(run).orElseThrow());
     verify(labelGate, never()).check(any());

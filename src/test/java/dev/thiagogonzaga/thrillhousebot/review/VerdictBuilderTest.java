@@ -672,7 +672,8 @@ class VerdictBuilderTest {
 
   @Test
   void theFindingsThePreviousRoundNamedAreHandedOnOnlyOnTheSameHead() {
-    var bullet = PrSummaryGenerator.GAP_FINDING_PREFIX + "Board never refreshes (`a.java:3`)";
+    var reference = "Board never refreshes (`a.java:3`)";
+    var bullet = PrSummaryGenerator.GAP_FINDING_PREFIX + reference;
     var plan =
         new DiffBudgetPlanner.BudgetPlan(
             List.of(), List.of(), List.of(), true, null, null, null, null);
@@ -686,7 +687,7 @@ class VerdictBuilderTest {
     var unchanged = sources.getAllValues().get(0);
     var moved = sources.getAllValues().get(1);
     assertEquals("PR text", unchanged.claimText());
-    assertEquals(java.util.Set.of(bullet), unchanged.previouslyNamed());
+    assertEquals(java.util.Set.of(reference), unchanged.previouslyNamed());
     assertEquals(java.util.Set.of(), moved.previouslyNamed());
   }
 
@@ -1633,6 +1634,168 @@ class VerdictBuilderTest {
     assertFalse(summary.contains("Note:"), summary);
   }
 
+  private static ReviewResult titled(
+      ReviewState state,
+      List<Finding> findings,
+      List<ReviewResult.CiCheck> checks,
+      int omitted,
+      boolean ciUnreadable,
+      boolean contextsKnown) {
+    return new ReviewResult(
+        findings,
+        0,
+        0,
+        0,
+        0,
+        null,
+        state,
+        false,
+        "",
+        List.of(),
+        checks,
+        omitted,
+        ciUnreadable,
+        contextsKnown,
+        ReviewResult.TruncationDetail.EMPTY);
+  }
+
+  private static String title(ReviewResult result) {
+    return VerdictBuilder.checkTitleForResult(result, BlockingStrictness.BALANCED);
+  }
+
+  @Test
+  void checkTitleCountsTheBlockingFindings() {
+    var high = new Finding(RiskLevel.HIGH, "a.java", 1, "A", "d", null, null);
+    var other = new Finding(RiskLevel.CRITICAL, "a.java", 2, "B", "d", null, null);
+    var low = new Finding(RiskLevel.LOW, "a.java", 3, "C", "d", null, null);
+
+    assertEquals(
+        "Changes requested: 1 blocking finding",
+        title(titled(ReviewState.REQUEST_CHANGES, List.of(high, low), List.of(), 0, false, true)));
+    assertEquals(
+        "Changes requested: 2 blocking findings",
+        title(
+            titled(ReviewState.REQUEST_CHANGES, List.of(high, other), List.of(), 0, false, true)));
+    assertEquals(
+        "Changes requested",
+        title(titled(ReviewState.REQUEST_CHANGES, List.of(), List.of(), 0, false, true)));
+    assertEquals(
+        "1 finding, none blocking",
+        title(titled(ReviewState.COMMENT, List.of(low), List.of(), 0, false, true)));
+    assertEquals(
+        "2 findings, none blocking",
+        title(titled(ReviewState.COMMENT, List.of(low, high), List.of(), 0, false, true)));
+  }
+
+  @Test
+  void checkTitleCountsAReRaisedOpenFindingOnce() {
+    var again = new Finding(RiskLevel.HIGH, "a.java", 1, "A", "reworded", null, null);
+    var earlier = new Finding(RiskLevel.HIGH, "a.java", 1, "A", "d", null, null);
+    var round = titled(ReviewState.REQUEST_CHANGES, List.of(again), List.of(), 0, false, true);
+
+    assertEquals(
+        "Changes requested: 1 blocking finding", title(withOpenPrevious(round, List.of(earlier))));
+  }
+
+  @Test
+  void checkTitleTakesTheStatusCountWhenTheListHoldsFewer() {
+    var unlisted = new ReviewResult.PreviousFindingStatus(1, "unresolved", "still there");
+    var round =
+        new ReviewResult(
+            List.of(),
+            0,
+            0,
+            0,
+            0,
+            null,
+            ReviewState.COMMENT,
+            false,
+            "",
+            List.of(unlisted),
+            List.of(),
+            0,
+            false,
+            true,
+            ReviewResult.TruncationDetail.EMPTY);
+
+    assertEquals("1 finding, none blocking", title(round));
+  }
+
+  @Test
+  void checkTitleDoesNotBlameCiWhenSomethingElseHoldsToo() {
+    var failing = List.of(new ReviewResult.CiCheck("build", "check_run", "completed", "failure"));
+
+    assertEquals(
+        "Held: partial review",
+        title(titled(ReviewState.COMMENT, List.of(), failing, 2, false, true)));
+  }
+
+  private static ReviewResult withOpenPrevious(ReviewResult round, List<Finding> open) {
+    return new ReviewResult(
+        round.findings(),
+        round.criticalCount(),
+        round.highCount(),
+        round.mediumCount(),
+        round.lowCount(),
+        round.highestRisk(),
+        round.reviewState(),
+        round.isFirstReview(),
+        round.summaryMarkdown(),
+        round.previousStatuses(),
+        round.offendingCiChecks(),
+        round.omittedFiles(),
+        round.ciUnreadable(),
+        round.requiredContextsKnown(),
+        round.truncation(),
+        round.blockingWithheldByConfidence(),
+        open,
+        round.priorRoundsUnreadable());
+  }
+
+  @Test
+  void checkTitleSaysWhatHeldAFindingsFreeComment() {
+    var failing = List.of(new ReviewResult.CiCheck("build", "check_run", "completed", "failure"));
+
+    assertEquals(
+        "Held: required checks not green",
+        title(titled(ReviewState.COMMENT, List.of(), failing, 0, false, true)));
+    assertEquals(
+        "Held: checks not green",
+        title(titled(ReviewState.COMMENT, List.of(), failing, 0, false, false)));
+    assertEquals(
+        "Held: CI could not be read",
+        title(titled(ReviewState.COMMENT, List.of(), List.of(), 0, true, true)));
+    assertEquals(
+        "Held: partial review",
+        title(titled(ReviewState.COMMENT, List.of(), List.of(), 2, false, true)));
+    assertEquals(
+        "No new findings",
+        title(titled(ReviewState.COMMENT, List.of(), List.of(), 0, false, true)));
+    var held = titled(ReviewState.COMMENT, List.of(), List.of(), 0, false, true);
+    assertEquals(
+        "Held: earlier rounds could not be read",
+        title(
+            new ReviewResult(
+                held.findings(),
+                held.criticalCount(),
+                held.highCount(),
+                held.mediumCount(),
+                held.lowCount(),
+                held.highestRisk(),
+                held.reviewState(),
+                held.isFirstReview(),
+                held.summaryMarkdown(),
+                held.previousStatuses(),
+                held.offendingCiChecks(),
+                held.omittedFiles(),
+                held.ciUnreadable(),
+                held.requiredContextsKnown(),
+                held.truncation(),
+                held.blockingWithheldByConfidence(),
+                held.openPreviousFindings(),
+                true)));
+  }
+
   @Test
   void warnModeAllowsApproveButNotesOffendingCi() {
     var result =
@@ -1645,7 +1808,8 @@ class VerdictBuilderTest {
     var summary = VerdictBuilder.checkSummaryForResult(result);
     assertTrue(summary.contains("Note:"), summary);
     assertTrue(summary.contains("still pending or failing"), summary);
-    assertTrue(VerdictBuilder.checkTitleForResult(result).contains("✅"));
+    assertTrue(
+        VerdictBuilder.checkTitleForResult(result, BlockingStrictness.BALANCED).contains("✅"));
     assertEquals("success", VerdictBuilder.conclusionForResult(result));
   }
 
@@ -1938,8 +2102,7 @@ class VerdictBuilderTest {
     var result = realSummaryBuilder.build(ctx, CLEAN_RESPONSE, CI_CLEAR, FULL_COVERAGE);
 
     assertTrue(
-        result
-            .summaryMarkdown()
+        belowRibbon(result.summaryMarkdown())
             .startsWith(
                 PrSummaryGenerator.SUMMARY_HEADING
                     + "\n\n> **AI review scope:** 1 file excluded from AI review by the ignore"
@@ -1986,8 +2149,7 @@ class VerdictBuilderTest {
 
     assertEquals(ReviewState.APPROVE, result.reviewState());
     assertTrue(
-        result
-            .summaryMarkdown()
+        belowRibbon(result.summaryMarkdown())
             .startsWith(
                 PrSummaryGenerator.SUMMARY_HEADING
                     + "\n\n> **AI review scope:** 1 pure rename omitted from AI review "
@@ -2013,8 +2175,7 @@ class VerdictBuilderTest {
     var result = realSummaryBuilder.build(ctx, CLEAN_RESPONSE, CI_CLEAR, FULL_COVERAGE);
 
     assertTrue(
-        result
-            .summaryMarkdown()
+        belowRibbon(result.summaryMarkdown())
             .startsWith(
                 PrSummaryGenerator.SUMMARY_HEADING
                     + "\n\n> **AI review scope:** 2 ignore globs declared in this repository's"
@@ -2046,8 +2207,7 @@ class VerdictBuilderTest {
     var result = scanning.build(ctx, CLEAN_RESPONSE, CI_CLEAR, FULL_COVERAGE);
 
     assertTrue(
-        result
-            .summaryMarkdown()
+        belowRibbon(result.summaryMarkdown())
             .startsWith(
                 PrSummaryGenerator.SUMMARY_HEADING
                     + "\n\n> **AI review scope:** 1 line the security scan matched was not"
@@ -2083,15 +2243,15 @@ class VerdictBuilderTest {
     var result = realSummaryBuilder.build(ctx, CLEAN_RESPONSE, CI_CLEAR, FULL_COVERAGE);
 
     assertTrue(
-        result
-            .summaryMarkdown()
+        belowRibbon(result.summaryMarkdown())
             .startsWith(
                 PrSummaryGenerator.SUMMARY_HEADING
                     + "\n\n> **AI review scope:** 1 ignore glob declared in this repository's"
                     + " ThrillhouseBot config matched no file in this pull request (`payments/`)"
                     + "\n>\n> 2 findings from the review of superseded head `23e2771`, abandoned"
-                    + " when the pull request head moved, were carried into this review as"
-                    + " previous findings and re-checked against the current head\n\n"),
+                    + " when the pull request head moved, were carried into this review and"
+                    + " checked against the current head. What still holds is posted with this"
+                    + " review's findings\n\n"),
         result.summaryMarkdown());
   }
 
@@ -2113,8 +2273,7 @@ class VerdictBuilderTest {
     var result = realSummaryBuilder.build(ctx, CLEAN_RESPONSE, CI_CLEAR, FULL_COVERAGE);
 
     assertTrue(
-        result
-            .summaryMarkdown()
+        belowRibbon(result.summaryMarkdown())
             .startsWith(
                 PrSummaryGenerator.SUMMARY_HEADING
                     + "\n\n> **AI review scope:** the configured coverage artifact was not read:"
@@ -2145,8 +2304,7 @@ class VerdictBuilderTest {
             contextWithUnmatchedGlobs(List.of()), CLEAN_RESPONSE, CI_CLEAR, plan);
 
     assertTrue(
-        result
-            .summaryMarkdown()
+        belowRibbon(result.summaryMarkdown())
             .startsWith(
                 PrSummaryGenerator.SUMMARY_HEADING
                     + "\n\n> **AI review scope:** this review ran at a lower reasoning effort after"
@@ -2179,8 +2337,7 @@ class VerdictBuilderTest {
             contextWithUnmatchedGlobs(List.of()), CLEAN_RESPONSE, CI_CLEAR, stoppedOnly);
 
     assertTrue(
-        result
-            .summaryMarkdown()
+        belowRibbon(result.summaryMarkdown())
             .startsWith(
                 PrSummaryGenerator.SUMMARY_HEADING
                     + "\n\n> **AI review scope:** a model call spent its whole output allowance"
@@ -2221,8 +2378,7 @@ class VerdictBuilderTest {
     var result = realSummaryBuilder.build(ctx, CLEAN_RESPONSE, CI_CLEAR, plan);
 
     assertTrue(
-        result
-            .summaryMarkdown()
+        belowRibbon(result.summaryMarkdown())
             .startsWith(
                 PrSummaryGenerator.SUMMARY_HEADING
                     + "\n\n> **AI review scope:** 1 ignore glob declared in this repository's"
@@ -2230,8 +2386,9 @@ class VerdictBuilderTest {
                     + "\n>\n> the configured coverage artifact was not read: it could not be read"
                     + " as a zip archive"
                     + "\n>\n> 1 finding from the review of superseded head `23e2771`, abandoned"
-                    + " when the pull request head moved, was carried into this review as"
-                    + " previous findings and re-checked against the current head"
+                    + " when the pull request head moved, was carried into this review and"
+                    + " checked against the current head. What still holds is posted with this"
+                    + " review's findings"
                     + "\n>\n> this review ran at a lower reasoning effort after the model spent its"
                     + " whole output allowance reasoning and produced no answer on its first"
                     + " attempt\n\n"),
@@ -2264,6 +2421,18 @@ class VerdictBuilderTest {
   private static ReviewContextLoader.ReviewContext contextCarrying(
       List<String> unmatched, SupersededFindingsCarryover.Carried carried) {
     return scopedContext(unmatched, carried, "");
+  }
+
+  /**
+   * The summary with its ribbon cut out, after asserting that the ribbon opens it: the review-scope
+   * note follows the ribbon.
+   */
+  private static String belowRibbon(String summary) {
+    var heading = PrSummaryGenerator.SUMMARY_HEADING + "\n\n";
+    var end = SummaryRibbon.END + "\n\n";
+    var ribbonEnd = summary.indexOf(end);
+    assertTrue(summary.startsWith(heading + "**") && ribbonEnd > 0, summary);
+    return heading + summary.substring(ribbonEnd + end.length());
   }
 
   /** The same one-file context, carrying only a refused coverage artifact's reason (#813). */

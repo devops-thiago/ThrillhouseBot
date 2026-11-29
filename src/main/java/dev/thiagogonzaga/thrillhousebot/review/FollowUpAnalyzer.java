@@ -27,6 +27,8 @@ import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import io.quarkus.logging.Log;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
+import java.time.Instant;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -65,7 +67,7 @@ public class FollowUpAnalyzer {
    */
   static final String STATUS_SUPERSEDED = "superseded";
 
-  private static final String SUPERSEDED_NOTE =
+  static final String SUPERSEDED_NOTE =
       "The code this finding targeted is no longer in this revision's diff (removed by a"
           + " force-push or a later commit) — superseded.";
 
@@ -791,7 +793,7 @@ public class FollowUpAnalyzer {
       return response;
     }
     List<List<ReviewResponse.Finding>> priorRounds = parseAllFindings(priorAiResponseJsons);
-    if (priorRounds.isEmpty()) {
+    if (priorRounds.stream().allMatch(List::isEmpty)) {
       return response;
     }
 
@@ -823,18 +825,16 @@ public class FollowUpAnalyzer {
         FindingVerificationService.recount(response.summary(), kept));
   }
 
+  /**
+   * Each prior round's findings, in the order of {@code aiResponseJsons} (newest first). A round
+   * that raised none, or that cannot be read, keeps its place with no findings, so a round's
+   * position here is the one {@link DiffLineResolver#fileChangeSince} reads.
+   */
   private List<List<ReviewResponse.Finding>> parseAllFindings(List<String> aiResponseJsons) {
-    if (aiResponseJsons == null || aiResponseJsons.isEmpty()) {
+    if (aiResponseJsons == null) {
       return List.of();
     }
-    var rounds = new ArrayList<List<ReviewResponse.Finding>>();
-    for (String json : aiResponseJsons) {
-      var findings = parsePreviousFindings(json);
-      if (!findings.isEmpty()) {
-        rounds.add(findings);
-      }
-    }
-    return rounds;
+    return aiResponseJsons.stream().map(this::parsePreviousFindings).toList();
   }
 
   private static ReviewResponse.Finding findRepliedDuplicate(
@@ -844,9 +844,9 @@ public class FollowUpAnalyzer {
       BotIdentity botIdentity,
       VerifiedWriters writers,
       Fixes fixes) {
-    for (List<ReviewResponse.Finding> previous : priorRounds) {
-      for (var prior : previous) {
-        if (!isSameFinding(finding, prior) || leftByFix(finding, prior, fixes)) {
+    for (var round = 0; round < priorRounds.size(); round++) {
+      for (var prior : priorRounds.get(round)) {
+        if (!isSameFinding(finding, prior) || leftByFix(finding, prior, round, fixes)) {
           continue;
         }
         // Marker indices are only meaningful within their own round; across rounds the same index
@@ -857,6 +857,110 @@ public class FollowUpAnalyzer {
       }
     }
     return null;
+  }
+
+  /**
+   * Drops a finding that is the same defect as an earlier one a maintainer closed with the resolved
+   * directive on the PR conversation, while the earlier finding's file is unchanged since the round
+   * that raised it (#1430). A finding with no thread can only be closed there, so {@link
+   * #dropRepliedDuplicates} never sees it. A changed file, or one whose change cannot be told,
+   * leaves the finding raised: a change can bring the defect back. So does a change to another file
+   * the earlier finding names ({@link NamedFiles}). The "left by the fix" exception (#1388) has no
+   * counterpart here, because no fix has touched a file that is unchanged.
+   *
+   * <p>A directive covers only the rounds that started before it was written. Once a changed file
+   * lets the finding be raised again, an old directive that names the same line and title does not
+   * close the new one. A comment or a round with no known time covers nothing.
+   *
+   * @param priorRounds every completed prior round's parsed response, newest first, the order
+   *     {@link DiffLineResolver#fileChangeSince} reads
+   * @param priorRoundStarts when each of {@code priorRounds} started, in the same order
+   */
+  public static ReviewResponse withoutConversationCleared(
+      ReviewResponse response,
+      List<ReviewResponse> priorRounds,
+      List<Instant> priorRoundStarts,
+      List<GitHubCommentClient.IssueComment> conversationComments,
+      DiffLineResolver lineResolver,
+      BotIdentity botIdentity,
+      VerifiedWriters writers) {
+    if (response.findings().isEmpty() || conversationComments.isEmpty()) {
+      return response;
+    }
+    var kept = new ArrayList<ReviewResponse.Finding>();
+    for (var finding : response.findings()) {
+      var cleared =
+          findClearedDuplicate(
+              finding,
+              priorRounds,
+              priorRoundStarts,
+              conversationComments,
+              lineResolver,
+              botIdentity,
+              writers);
+      if (cleared == null) {
+        kept.add(finding);
+        continue;
+      }
+      Log.infof(
+          "Dropping re-raised finding '%s' (%s:%d); a maintainer already cleared the prior finding"
+              + " '%s' from the PR conversation and its file is unchanged since",
+          LogSafe.oneLine(finding.title()),
+          LogSafe.oneLine(finding.file()),
+          finding.line(),
+          LogSafe.oneLine(cleared.title()));
+    }
+    if (kept.size() == response.findings().size()) {
+      return response;
+    }
+    return new ReviewResponse(
+        kept,
+        response.previousFindingsStatus(),
+        FindingVerificationService.recount(response.summary(), kept));
+  }
+
+  private static ReviewResponse.Finding findClearedDuplicate(
+      ReviewResponse.Finding finding,
+      List<ReviewResponse> priorRounds,
+      List<Instant> priorRoundStarts,
+      List<GitHubCommentClient.IssueComment> conversationComments,
+      DiffLineResolver lineResolver,
+      BotIdentity botIdentity,
+      VerifiedWriters writers) {
+    var rounds = Math.min(priorRounds.size(), priorRoundStarts.size());
+    for (var round = 0; round < rounds; round++) {
+      var answering = writtenAfter(conversationComments, priorRoundStarts.get(round));
+      for (var prior : priorRounds.get(round).findings()) {
+        // The file comparisons come last: they are the checks that can call GitHub.
+        if (isSameFinding(finding, prior)
+            && namedByClearDirective(prior, answering, botIdentity, writers)
+            && unchangedSince(round, prior, lineResolver)
+            && !NamedFiles.changedSince(round, prior, lineResolver)) {
+          return prior;
+        }
+      }
+    }
+    return null;
+  }
+
+  private static List<GitHubCommentClient.IssueComment> writtenAfter(
+      List<GitHubCommentClient.IssueComment> comments, Instant start) {
+    if (start == null) {
+      return List.of();
+    }
+    return comments.stream().filter(comment -> writtenAfter(comment, start)).toList();
+  }
+
+  private static boolean writtenAfter(GitHubCommentClient.IssueComment comment, Instant start) {
+    if (comment.createdAt() == null) {
+      return false;
+    }
+    try {
+      return Instant.parse(comment.createdAt()).isAfter(start);
+    } catch (DateTimeParseException e) {
+      Log.debugf("Comment %d has an unreadable creation time", comment.id());
+      return false;
+    }
   }
 
   /**
@@ -888,16 +992,20 @@ public class FollowUpAnalyzer {
    * quoted: neither quote holds the other, so a larger snippet around the prior code, or a part of
    * it, is still the prior code. The quote must also reach code the pull request adds ({@link
    * DiffLineResolver#quotesOnlyUnchangedLines}): a fix leaves its gap in the code it wrote, so a
-   * quote of a neighbouring unchanged line is the prior finding again. A quote the diff cannot
-   * place is not held against the finding. The fix replaced the flagged code, and the replacement
-   * can carry the same defect class through another mechanism, as the {@code madeOn} rewrite on
-   * #1342 matched names by substring where the code it replaced attributed every call to every
-   * file. That finding names the same defect and so reads as a re-raise, yet it is about other
-   * code, and the prior's thread is about to close. A finding with no quote cannot show it is about
-   * other code, so it is still read as a re-raise.
+   * quote of a neighbouring unchanged line is the prior finding again. Nor is the code a fix wrote
+   * older than the finding it fixes: a quote that sits only on lines unchanged since the head of
+   * the round that raised {@code prior}, the prior round at {@code priorRound} (newest first), is
+   * the prior finding again too, though the pull request added those lines ({@link
+   * DiffLineResolver#quotesOnlyLinesUnchangedSince}). A quote the diff cannot place is not held
+   * against the finding, and neither is a round whose changed lines are not known. The fix replaced
+   * the flagged code, and the replacement can carry the same defect class through another
+   * mechanism, as the {@code madeOn} rewrite on #1342 matched names by substring where the code it
+   * replaced attributed every call to every file. That finding names the same defect and so reads
+   * as a re-raise, yet it is about other code, and the prior's thread is about to close. A finding
+   * with no quote cannot show it is about other code, so it is still read as a re-raise.
    */
   static boolean leftByFix(
-      ReviewResponse.Finding finding, ReviewResponse.Finding prior, Fixes fixes) {
+      ReviewResponse.Finding finding, ReviewResponse.Finding prior, int priorRound, Fixes fixes) {
     if (finding.suggestionOld() == null || finding.suggestionOld().isBlank()) {
       return false;
     }
@@ -910,9 +1018,10 @@ public class FollowUpAnalyzer {
     if (!priorQuoted.isEmpty() && (quoted.contains(priorQuoted) || priorQuoted.contains(quoted))) {
       return false;
     }
-    return !fixes
-        .lineResolver()
-        .quotesOnlyUnchangedLines(finding.file(), finding.suggestionOld(), finding.line());
+    var diff = fixes.lineResolver();
+    return !diff.quotesOnlyUnchangedLines(finding.file(), finding.suggestionOld(), finding.line())
+        && !diff.quotesOnlyLinesUnchangedSince(
+            priorRound, finding.file(), finding.suggestionOld(), finding.line());
   }
 
   /** {@code quote} with its whitespace runs collapsed, so a re-indented quote is the same code. */
@@ -1595,6 +1704,25 @@ public class FollowUpAnalyzer {
       List<GitHubCommentClient.IssueComment> conversationComments,
       BotIdentity botIdentity,
       VerifiedWriters writers) {
+    if (!namedByClearDirective(finding, conversationComments, botIdentity, writers)) {
+      return false;
+    }
+    Log.infof(
+        "Clearing previous finding '%s' (%s) — a maintainer named it in an"
+            + " @thrillhousebot resolved comment on the PR conversation",
+        LogSafe.oneLine(finding.title()),
+        // The locator is composed from the finding's own file, so it is model-supplied in the
+        // same way the title is; the matching reads the unsanitized value (#764).
+        LogSafe.oneLine(finding.file() + ":" + finding.line()));
+    return true;
+  }
+
+  /** Whether a maintainer's resolved directive on the PR conversation names {@code finding}. */
+  private static boolean namedByClearDirective(
+      ReviewResponse.Finding finding,
+      List<GitHubCommentClient.IssueComment> conversationComments,
+      BotIdentity botIdentity,
+      VerifiedWriters writers) {
     if (conversationComments == null || conversationComments.isEmpty() || finding.file() == null) {
       return false;
     }
@@ -1603,25 +1731,14 @@ public class FollowUpAnalyzer {
       return false;
     }
     String locator = finding.file() + ":" + finding.line();
-    for (var comment : conversationComments) {
-      if (!isMaintainerConversationComment(comment, botIdentity, writers)
-          || !isClearDirective(comment.body(), botIdentity)) {
-        continue;
-      }
-      // The naming may sit in backticks (the shape the summary prints); only the directive token
-      // may not — see isClearDirective.
-      if (namesFinding(namingText(comment.body()), locator, anchor)) {
-        Log.infof(
-            "Clearing previous finding '%s' (%s) — a maintainer named it in an"
-                + " @thrillhousebot resolved comment on the PR conversation",
-            LogSafe.oneLine(finding.title()),
-            // The locator is composed from the finding's own file, so it is model-supplied in the
-            // same way the title is; the matching above reads the unsanitized value (#764).
-            LogSafe.oneLine(locator));
-        return true;
-      }
-    }
-    return false;
+    // The naming may sit in backticks (the shape the summary prints); only the directive token
+    // may not — see isClearDirective.
+    return conversationComments.stream()
+        .anyMatch(
+            comment ->
+                isMaintainerConversationComment(comment, botIdentity, writers)
+                    && isClearDirective(comment.body(), botIdentity)
+                    && namesFinding(namingText(comment.body()), locator, anchor));
   }
 
   /**
@@ -4969,7 +5086,7 @@ public class FollowUpAnalyzer {
     if (body == null || isSelfAuthoredStatusBody(body)) {
       return "";
     }
-    return withoutClosedFindingNames(body);
+    return withoutClosedFindingNames(VerdictDigest.without(body));
   }
 
   /** {@code index} advanced past the run of lines from it that satisfy {@code matching}. */
@@ -5004,13 +5121,22 @@ public class FollowUpAnalyzer {
     var out = new ArrayList<String>(lines.size());
     var index = 0;
     while (index < lines.size()) {
+      var current = lines.get(index).strip();
       var deltaEnd = FollowUpDeltaSummary.endOfSection(lines, index);
-      if (deltaEnd > index) {
+      if (current.equals(ReadBackMarkers.PREVIOUS_START)) {
+        index = skipWhile(lines, index, at -> !at.strip().equals(ReadBackMarkers.PREVIOUS_END));
+        index = skipWhile(lines, Math.min(index + 1, lines.size()), String::isBlank);
+        if (!out.isEmpty() && index < lines.size()) {
+          out.add("");
+        }
+      } else if (current.equals(ReadBackMarkers.STATUS)) {
+        index++;
+      } else if (deltaEnd > index) {
         index = skipWhile(lines, deltaEnd, String::isBlank);
         if (!out.isEmpty() && index < lines.size()) {
           out.add("");
         }
-      } else if (isNamedListLeadIn(lines.get(index).strip())) {
+      } else if (isNamedListLeadIn(current)) {
         index++;
         index = skipWhile(lines, index, String::isBlank);
         index = skipWhile(lines, index, line -> line.strip().startsWith("- "));
@@ -5039,7 +5165,8 @@ public class FollowUpAnalyzer {
    * about its own verdict would be handed back to it as an issue to account for, and re-counted
    * every round (#455). The bot must never treat its own output as its input.
    *
-   * <p>Recognition is by the body's first non-blank line against the producers' own constants — the
+   * <p>Recognition is by the body's first non-blank line: a {@link ReadBackMarkers} line, or, for a
+   * body posted before the markers existed (#1260), the producers' own English constants — the
    * unresolved-previous status sentence, the closed-findings section (#737), the clean-review
    * message, the two CI-hold notices, and the partial-review banner — so the check cannot drift
    * from the text it recognizes. The closed-findings section is the sharpest case of the rule: it
@@ -5048,12 +5175,19 @@ public class FollowUpAnalyzer {
    * with none of them and is preserved.
    */
   static boolean isSelfAuthoredStatusBody(String body) {
-    var first = body.lines().map(String::strip).filter(line -> !line.isEmpty()).findFirst();
+    var first =
+        VerdictDigest.without(body)
+            .lines()
+            .map(String::strip)
+            .filter(line -> !line.isEmpty())
+            .findFirst();
     if (first.isEmpty()) {
       return true;
     }
     var line = first.get();
-    return ReviewResult.isUnresolvedPreviousMessage(line)
+    return line.equals(ReadBackMarkers.STATUS)
+        || line.equals(ReadBackMarkers.PREVIOUS_START)
+        || ReviewResult.isUnresolvedPreviousMessage(line)
         || line.equals(FollowUpDeltaSummary.DELTA_HEADING)
         || isNamedListLeadIn(line)
         || line.startsWith(ReviewResult.NO_ISSUES_CI_PENDING_LEAD_IN)

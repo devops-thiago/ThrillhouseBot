@@ -11,6 +11,11 @@ cannot resolve its review threads.
 
 ### Added
 
+- **A ribbon under the PR summary title** (#1446, #1450): the verdict, the open findings by
+  severity with the double-check, description-gap and security-scan counts, `Tests touched`, `First review` or
+  `Follow-up`, `Large PR`, and the first sentence of what the PR does, with no extra model call.
+  `REVIEW_SUMMARY_RIBBON_ENABLED=false` (new, default on) leaves it out;
+  `REVIEW_SUMMARY_IMPACT_LINE_ENABLED=true` (new, default off) adds the highest severity still open.
 - **`GITHUB_URL` alone points the bot at another GitHub** (#1489): an unset or blank
   `GITHUB_API_URL` and `GITHUB_GRAPHQL_URL` are now derived from it, as
   `https://api.github.com` for `github.com`, `https://api.<subdomain>.ghe.com` for a `ghe.com`
@@ -34,9 +39,29 @@ cannot resolve its review threads.
   agents need not infer next work from several sections. A hidden `thrillhousebot:head` line
   fingerprints the head between edits; a fixed command cheat sheet makes the summary
   self-sufficient for agents without the repository's AGENTS.md. No extra model call.
+- **Hide the bot's outdated output** (#1441): with `REVIEW_HIDE_OUTDATED_ENABLED` on (off by
+  default), each posted review is followed by minimizing, as outdated, the bot's older reviews,
+  older summary comments, earlier status notices and command acknowledgements, and the root comment
+  of an addressed thread GitHub would not resolve. The newest summary and review, a standing request
+  for changes, the review body that alone describes a still-open finding, open threads, answers
+  someone asked for and other people's comments stay visible.
+  Nothing is deleted.
+- **The summary names the findings a round closed** (#1449): a folded **Closed this round** list
+  with each title struck through, its file and line, whether it was resolved or superseded, the
+  reviewed commit and, when it is one of the bot's fixed sentences, the reason. On by default;
+  `REVIEW_SUMMARY_CLOSED_LIST_ENABLED=false` leaves it out. No extra model call.
+- **The open-findings line names the reviewed commit** (#1548): the hidden
+  `<!-- thrillhousebot:findings v=1 ... -->` line in the summary comment now carries
+  `head=<sha>`, so an agent or script can tell whether the list covers the latest push. The
+  entries and `v=1` are unchanged; a consumer that expects `[` right after `v=1` has to allow
+  the new header attribute.
 
 ### Changed
 
+- **The check run title says the verdict** (#1541): `Changes requested: 2 blocking findings`,
+  `3 findings, none blocking`, `Approved ✅`, or what held the approval, in place of a title that
+  repeated the check's name. The name stays `ThrillhouseBot Review`, so branch protection is not
+  affected.
 - **The PR summary folds its long sections** (#1445): **Changes Overview**, **Changed Files** and
   **Previous Findings Status** now open on a click, with their counts in the line you click, and so
   does **Risk Assessment** when there is no critical or high finding. A line above the folded file
@@ -74,8 +99,31 @@ cannot resolve its review threads.
   writes no file, commit or branch.
 - **A GitHub Enterprise setup guide**: `docs/GITHUB_ENTERPRISE.md` and a docs-site page say which
   GitHub Enterprise products work and what to set up on GitHub for an organization (#1488).
+- **The bot finds its own earlier output by hidden marker, not by its English wording** (#1260):
+  review bodies and the summary comment now carry HTML comments that say which part is a status
+  line, which names earlier findings and which lists description gaps. A later round reads those,
+  so a heading or lead-in can be worded differently without losing what the earlier round said.
+  Comments posted before this change are still read, and nothing you see on GitHub changes.
+- **A review says whether anything in it blocks the merge** (#1542): a change request opens with
+  how many findings block, which ones (this round's and the earlier ones still open) with their
+  threads, and how to clear them, in place of the fixed "requested changes, see inline comments"
+  line. Listings under it that hold nothing blocking are folded. A comment review that has findings
+  opens by saying that nothing in it blocks, and says when an earlier change request of the bot's
+  still stands. Which findings block is unchanged.
+
 ### Fixed
 
+- **Findings carried from a superseded review survive a replacement that is superseded while
+  loading** (#1576): a run whose head moved before its context loaded ended without taking the
+  findings an earlier superseded run had left for it, and the run for the newer head then dropped
+  them as meant for another commit. They are now pointed at the newer head, so that run receives
+  them and posts the ones whose code the diff still holds.
+- **A finding cleared from the PR conversation is not raised again on an unchanged file**
+  (#1430): a later round could report the same defect in other words and count it as new,
+  because only a finding answered on its own review thread was dropped. A finding closed with
+  `@thrillhousebot resolved` on the conversation is now dropped too while its file, and the other
+  changed files it names, are unchanged since the round that raised it. A change to one of them
+  still raises it, and the older comment does not close the finding raised after that change.
 - **A review no longer drifts into another language** (#1467): no prompt said which language to
   write in, so a model could answer an English pull request with a summary in another one. Every
   prompt now asks for English prose, with code, identifiers, paths and quotations left as they are.
@@ -169,9 +217,39 @@ cannot resolve its review threads.
   token skipped its labels with only a warning. Label writes, check-run creation, reactions and the
   read of an installation's repository are now repeated once with the replacement token, as the
   other calls are. Label writes also take their turn with the bot's other writes, one second apart.
+- **A finding raised again on unchanged lines no longer opens a second thread (#1553)**: when a
+  round resolved a finding and raised one like it, the new one was kept as a gap the fix left
+  without a check that the quoted lines had changed since the earlier finding. One that quotes only
+  lines unchanged since then is now dropped as already answered; when that cannot be established the
+  finding is kept. A round that raised nothing also keeps its place among the rounds, so a finding
+  is compared with its own round.
+- **The review body's list of findings without a thread renders like the summary** (#1438): code
+  quoted in a description, indented by two spaces or more, shows as a code block inside its bullet,
+  each bullet carries the finding's confidence note, and a bare carriage return can no longer end a
+  bullet. The list of lower-confidence items sends the reader to **Things to double-check** only
+  when this round's summary comment was written with them, and otherwise says the review itself
+  lists them.
+- **Findings from a superseded review are now posted** (#1411): the review that replaces it posts
+  the ones whose code its diff still holds, as its own findings. Before, they were never posted but
+  were counted as "open since an earlier review", and some stayed open without appearing anywhere on
+  the pull request.
 
 ### Security
 
+- **Patterns over pull request, CI and model text read each line once**: four of the patterns the
+  review applies took time that grew much faster than the text. They were the match of a quoted line
+  that holds redacted key material, the match of a quoted passage with shortened words against the
+  description, the single-quoted passages of a linked issue's criteria, and every word-boundary
+  pattern on a long run of combining marks. Text written for the purpose, in a diff, a description,
+  an issue or a model's answer, could keep a review worker busy for minutes. Each of the first three
+  is now read in one pass, and a run of combining marks is cut to 30 where added lines, the pull
+  request's title and description, CI output and issue text enter the review. Ordinary text matches
+  as before.
+- **The bot's approval is found on a pull request with more than 1,000 reviews**: reviews were read
+  oldest first, up to 1,000, and every reply on a review thread counts as one. Past that point a
+  later approval by the bot was not seen, so it was not dismissed when a round ended without
+  approving, and anyone who can comment could take a pull request there. The newest 1,000 are now
+  read, and at that limit the bot also asks GitHub for its own approvals.
 - **A declined secret finding no longer covers a different secret**: a decline is matched on later
   rounds by the hidden marker at the end of the finding, and the comparison also accepted the
   unkeyed value that v0.7.0 wrote. Anyone can compute that value, so a pull request's author could

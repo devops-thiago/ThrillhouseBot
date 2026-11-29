@@ -103,7 +103,8 @@ same diff.
 |---|---|
 | Dispatch, per-PR serialization, coalescing, the per-PR window and the per-repository slots for automatic reviews, and the reviews those limits hold back | `review/ReviewDispatcher` (with `AutoReviewRateLimiter`, `AutoReviewSlots`, `DeferredReviews`, `DeferredReviewRelease`) |
 | Top-level run: check run, context, plan, pipeline, verdict, publish | `review/ReviewOrchestrator` |
-| Stand down before the first write: a chain of `review/PrePublishGuard`s run in order, first stand-down wins, shared consequences (skip counted, check run skipped) applied once. Order: head moved (#704, with the #806 carry-over), then a rejecting label gate (#1021). A new guard is added to the coordinator's list, not to the orchestrator. A head that moved while the context loaded (`ReviewContextLoader.StaleReviewException.headMoved`) gets the same consequences without the carry-over and is not a failure: no failure notice, failed-outcome metric or failure notification (#1412); an unreadable head stays a failure | `review/ReviewStandDown.beforeFirstWrite` over `HeadMovedGuard` (with `SupersededFindingsCarryover`), `LabelGateGuard` (with `PullRequestLabelGate`); `ReviewStandDown.supersededWhileLoading` from `ReviewOrchestrator.closeSupersededWhileLoading` |
+| Opt-in tidying after a posted review: minimize the bot's superseded reviews, summaries, status notices and the roots of addressed threads GitHub would not resolve. Only the bot's own entries, never a delete; a new notice or acknowledgement is built from an opening constant there that `NOTICE_OPENINGS` lists, or is pinned in a test | `review/OutdatedOutputHider.hide`, the last write step in `ReviewOrchestrator` and after the held approval in `CiHoldRevisit`, over `github/CommentVisibilityService` |
+| Stand down before the first write: a chain of `review/PrePublishGuard`s run in order, first stand-down wins, shared consequences (skip counted, check run skipped) applied once. Order: head moved (#704, with the #806 carry-over), then a rejecting label gate (#1021). A new guard is added to the coordinator's list, not to the orchestrator. A head that moved while the context loaded (`ReviewContextLoader.StaleReviewException.headMoved`) gets the same consequences and is not a failure; it stashes nothing, and an entry it was due to take is pointed at the new head (`SupersededFindingsCarryover.retarget`, #1576): no failure notice, failed-outcome metric or failure notification (#1412); an unreadable head stays a failure | `review/ReviewStandDown.beforeFirstWrite` over `HeadMovedGuard` (with `SupersededFindingsCarryover`), `LabelGateGuard` (with `PullRequestLabelGate`); `ReviewStandDown.supersededWhileLoading` from `ReviewOrchestrator.closeSupersededWhileLoading` |
 | Load diff, every earlier round (from the stored `ReviewSession.aiResponseJson`), threads and conversation, instructions, labels, project stack, config-key and patch-coverage context | `review/ReviewContextLoader` (with `PatchCoverageResolver`, `ConfigKeyContextResolver`, `BugFixContextResolver`, `SupersededFindingsCarryover`) |
 | Previous-findings prompt section: the numbered effective round, then the unnumbered "still open from earlier rounds" and "answered in earlier rounds" sections, then the older rounds' open findings a `resolved` could stand for (file changed, change unknown, or a named file changed), numbered on after the effective round's (#1319, #1316) | `review/FollowUpAnalyzer.buildPreviousFindingsContext` (with `effectivePreviousRoundIndex`, `openEarlierRoundFindings`), `FollowUpAnalyzer.priorListing` / `formatEarlierListed` (`review/PriorListing`), joined in `ReviewContextLoader.load` |
 | Early CI reading and the opt-in CI-failure section | `review/CiStatusEvaluator`, `review/CiFailureContextResolver`; TAP `TODO` and `SKIP` directives are expected outcomes, excluded both when collecting failed tests and when reading them back via `CiFailureCitations` (#1110). When the early reading counted a pending check or saw no check besides the bot's own (`CiFailures.reported`), the summary's citations are read from a section refreshed after the model call (`ReviewOrchestrator.refreshCiFailures` → `CiStatusEvaluator.checkRunFailures`, or the gate's own re-read, then `CiFailureContextResolver.refresh`, #1092), and `FindingVerificationService.floorCiCitedConfidence` lifts a low-confidence finding citing it, the round persisted again (`floorOnRefreshedCi`); the review and verifier calls keep the review-start section |
@@ -124,8 +125,8 @@ same diff.
 | Follow-up status reconciliation, in order: supersede, decline re-check, conversation clears, phantom ids, double-check replacement, approval backstop, still-open set | `review/VerdictBuilder.build` over `FollowUpAnalyzer` (`supersedeVanished`, `recheckDeclines`, `clearNamedInConversation`, `withoutPhantomUnresolved`, `replacedPriors`, `heldPreviousFindings`, `stillOpenFindings`) |
 | Verdict and check-run text | `review/VerdictBuilder.buildResult` |
 | Inline thread or "Things to double-check": one severity × confidence table, read through `Finding.postsInline` by every surface, on the grade after the verifier's floors and the calibrator (#1077). Critical and high are inline at any confidence; medium and low go to double-check only at low confidence | `review/FindingPlacement` |
-| Post review, inline comments, thread resolution. With `REVIEW_BATCHED_INLINE_REVIEW_ENABLED`, one pending review per round when `hasInlinePostCandidates` sees at least one changed-file finding that posts inline: inline threads attach through the GraphQL `addPullRequestReviewThread` mutation on the pending review's `node_id` (`ReviewThreadService.addPendingReviewThread`; the REST comment route documents no review-id input), with the same per-thread fallbacks as the REST path, then a single submit (#1434); off, each comment is its own write as before. A stranded bot PENDING review is deleted by `dismissPendingBotReviews`, which the orchestrator runs over the reviews it already listed; the publisher lists nothing again. A round that will not end in an `APPROVE` review first dismisses the bot's own `APPROVED` reviews from that same listing (`ApprovalWithdrawals.afterRound`); a push dismisses them earlier through the same walk (`ApprovalWithdrawals.afterPush`, from `ApprovalOnPush`). `ApprovalWithdrawals` is a plain class the publisher builds and owns, not a bean. A refused submit, or an ambiguous one (timeout, 5xx) after which `getReview` still reads `PENDING`, deletes the pending review first and then posts a review whose body lists every finding it held, like the no-inline path; an ambiguous failure whose review reads as submitted is a success, and one whose state cannot be read throws `ReviewPostException`. `PendingReviewGuard` is held from opening the pending review to its submit or delete, and `MaintainerReplyService` waits for it (bounded, two minutes) before a thread reply, since GitHub keeps one pending review per user. With `REVIEW_AGENT_PROMPT_ENABLED`, `AgentPromptBlock` appends a collapsed agent prompt to each inline (not file-level) finding comment (#1432), ahead of the hidden `finding=` marker so the marker stays the last one in the comment (`SuggestionFormatter.withBlockBeforeMarker`; every reader takes the last match), and a comment with no marker gets no block whose text is shaped like one; the path in its code span goes through `MarkdownSafe.inlineCode`, the repeated paragraph is cut at `MAX_PROBLEM_CHARS`, and the block is dropped when it would push the comment past `CommentBodyLimit.MAX_LENGTH`, so the cap never cuts inside `<details>`. A finding on a path the pull request does not change (`DiffLineResolver.isChangedFile`, over every changed file, patch or not) is listed in the review body without trying a route (#925) and does not open a pending shell in batched mode. A finding whose `suggestion_old` is on no head-side line but on lines the patch removes, selected by its line (`DiffLineResolver.locateRemovedQuote`, never by being the only match), is posted on those lines with `side: LEFT` and no suggestion block; `finding.line` stays a head-side number (#1321) | `review/ReviewPublisher`, `review/AgentPromptBlock`, `review/CheckRunManager` |
-| Summary comment: render over the round plus the still-open set, edit in place by marker. The Description vs. Implementation section names each description finding (`descriptionFindings`) instead of a boilerplate line (#964), only one that quotes or paraphrases the PR text or linked issue (`DescriptionGapScreen.echoes`, over `PrSummaryGenerator.DescriptionSources` the orchestrator hands `VerdictBuilder.build`), plus, on an unchanged head, every open finding the previous summary named there (`DescriptionGapCarryover.previousFindingBullets`, #1074). A gap restating a finding is dropped only when the first inline finding it restates is one the section names (`SummarySurfaceDeduplicator.collapse`, given `DescriptionSources.echoedBy`); otherwise the gap stays, and a later named match does not take it. Gap is compared with gap without the gap template's wording, a run of two or more `FRAME_WORDS` such as "no changed file declares any" (`gapClaim`, #1205). A gap crediting its claim to a review pass or a finding (`DescriptionGapScreen.creditsReview`: a review or finding noun within five words of a crediting verb in one clause the description is not said to state; "shows", "indicates" and "reveals" count only with that noun as their subject or after their "by", as in "the FindingPipeline finding shows"; a noun a "no", "not", "nor", "never" or "n't" negates, up to four words before it with no determiner but "any" and no "and" between them, is no credit, as in "no changed file or finding shows", and so is a verb such a negation binds, between the noun and the verb ("the review did not flag") or up to four words before a verb the noun follows ("wasn't flagged by the reviewer"), #1203) is rendered only while a finding of the round plus the still-open set states it, demoted ones included (`PrSummaryGenerator.backedByFindings`, #1127); a gap restating a finding the round resolved leaves, unless the two name different identifiers (`DescriptionGapCarryover.withoutResolved`, the same restatement test plus the #1383 identifier veto), and so does a gap that only says the material does not show or cannot confirm something ("(unconfirmed)", "no changed file shows", "nothing confirms") with no mismatch of its own in any clause and every code name it gives (a code span, a camel-case or snake-case name) on an added line of the pull request, comments and documentation included, a removed line not (`DescriptionGapScreen.withoutAnsweredByDiff`, over `DescriptionSources.previousFindings` and `addedCode`, #1387); the next round carries only what was rendered. With exactly one issue linked, every criterion the round states unmet (an open finding citing the issue, an overview sentence saying it is not met, or a negated walkthrough clause, matched by content words) gets a `Linked issue #N: <criterion>` line unless a linked-issue gap names it; a line pointing at a finding replaces that finding's bullet and is not carried as a gap (`LinkedIssueCriteria`, read from `DescriptionSources.linkedIssues`, never from the claim text, #1093). The review call also judges each criterion against the diff (`linked_issue_criteria`: met, unmet or unclear, `TicketContextPrompts.REVIEW_REQUEST`). The parser reads that field apart and leniently, the pipeline records each call's verdicts on `ReviewEvidence.criterionVerdicts` before anything rebuilds the response, and the orchestrator hands them to the summary through `VerdictBuilder.LinkedIssueContext`. A criterion some call judged met is met; one judged unmet by a call and met by none gets its line even when nothing else names it. A met criterion gets no line from the overview or the walkthrough, and a `Linked issue` gap naming it leaves (`LinkedIssueCriteria.withoutMet`), since only the review call reads the diff (#1200). Its overview sentence boundaries use `SentenceBreaks`, so common abbreviations and name titles keep a citation with its unmet criterion; punctuation inside a quoted passage never splits it. The overview's sentence on each failing CI check is computed when the summary is rendered, over the round plus the still-open set, by the same citation reading as the confidence floor; the summary call's own sentences of that kind are removed (`CiFailureOverview`, from `VerdictBuilder.buildResult`, #1075) | `review/PrSummaryGenerator` (`currentState`), `review/ReviewPublisher.publishSummary` / `upsertSummaryComment` |
+| Post review, inline comments, thread resolution. With `REVIEW_BATCHED_INLINE_REVIEW_ENABLED`, one pending review per round when `hasInlinePostCandidates` sees at least one changed-file finding that posts inline: inline threads attach through the GraphQL `addPullRequestReviewThread` mutation on the pending review's `node_id` (`ReviewThreadService.addPendingReviewThread`; the REST comment route documents no review-id input), with the same per-thread fallbacks as the REST path, then a single submit (#1434); off, each comment is its own write as before. A stranded bot PENDING review is deleted by `dismissPendingBotReviews`, which the orchestrator runs over the reviews it already listed; the publisher lists nothing again. A round that will not end in an `APPROVE` review first dismisses the bot's own `APPROVED` reviews from that same listing (`ApprovalWithdrawals.afterRound`); a push dismisses them earlier through the same walk (`ApprovalWithdrawals.afterPush`, from `ApprovalOnPush`). `ApprovalWithdrawals` is a plain class the publisher builds and owns, not a bean. A refused submit, or an ambiguous one (timeout, 5xx) after which `getReview` still reads `PENDING`, deletes the pending review first and then posts a review whose body lists every finding it held, like the no-inline path; an ambiguous failure whose review reads as submitted is a success, and one whose state cannot be read throws `ReviewPostException`. `PendingReviewGuard` is held from opening the pending review to its submit or delete, and `MaintainerReplyService` waits for it (bounded, two minutes) before a thread reply, since GitHub keeps one pending review per user. With `REVIEW_AGENT_PROMPT_ENABLED`, `AgentPromptBlock` appends a collapsed agent prompt to each inline (not file-level) finding comment (#1432), ahead of the hidden `finding=` marker so the marker stays the last one in the comment (`SuggestionFormatter.withBlockBeforeMarker`; every reader takes the last match), and a comment with no marker gets no block whose text is shaped like one; the path in its code span goes through `MarkdownSafe.inlineCode`, the repeated paragraph is cut at `MAX_PROBLEM_CHARS`, and the block is dropped when it would push the comment past `CommentBodyLimit.MAX_LENGTH`, so the cap never cuts inside `<details>`. Every review-body list of unthreaded findings goes through `ReviewPublisher.appendFindingList`: indented code is fenced first (`MarkdownSafe.fenceIndentedCode`, before `prose`, so its content stays byte for byte), and the confidence-routed list names the summary only when `publishSummary` reported `SummaryOutcome.listsDoubleCheck` (an in-place edit counts, a failed or skipped write does not). A finding on a path the pull request does not change (`DiffLineResolver.isChangedFile`, over every changed file, patch or not) is listed in the review body without trying a route (#925) and does not open a pending shell in batched mode. A finding whose `suggestion_old` is on no head-side line but on lines the patch removes, selected by its line (`DiffLineResolver.locateRemovedQuote`, never by being the only match), is posted on those lines with `side: LEFT` and no suggestion block; `finding.line` stays a head-side number (#1321) | `review/ReviewPublisher`, `review/AgentPromptBlock`, `review/CheckRunManager` |
+| Summary comment: render over the round plus the still-open set, edit in place by marker. The Description vs. Implementation section names each description finding (`descriptionFindings`) instead of a boilerplate line (#964), only one that quotes or paraphrases the PR text or linked issue (`DescriptionGapScreen.echoes`, over `PrSummaryGenerator.DescriptionSources` the orchestrator hands `VerdictBuilder.build`), plus, on an unchanged head, every open finding the previous summary named there (`DescriptionGapCarryover.previousFindingReferences`, #1074). A gap restating a finding is dropped only when the first inline finding it restates is one the section names (`SummarySurfaceDeduplicator.collapse`, given `DescriptionSources.echoedBy`); otherwise the gap stays, and a later named match does not take it. Gap is compared with gap without the gap template's wording, a run of two or more `FRAME_WORDS` such as "no changed file declares any" (`gapClaim`, #1205). A gap crediting its claim to a review pass or a finding (`DescriptionGapScreen.creditsReview`: a review or finding noun within five words of a crediting verb in one clause the description is not said to state; "shows", "indicates" and "reveals" count only with that noun as their subject or after their "by", as in "the FindingPipeline finding shows"; a noun a "no", "not", "nor", "never" or "n't" negates, up to four words before it with no determiner but "any" and no "and" between them, is no credit, as in "no changed file or finding shows", and so is a verb such a negation binds, between the noun and the verb ("the review did not flag") or up to four words before a verb the noun follows ("wasn't flagged by the reviewer"), #1203) is rendered only while a finding of the round plus the still-open set states it, demoted ones included (`PrSummaryGenerator.backedByFindings`, #1127); a gap restating a finding the round resolved leaves, unless the two name different identifiers (`DescriptionGapCarryover.withoutResolved`, the same restatement test plus the #1383 identifier veto), and so does a gap that only says the material does not show or cannot confirm something ("(unconfirmed)", "no changed file shows", "nothing confirms") with no mismatch of its own in any clause and every code name it gives (a code span, a camel-case or snake-case name) on an added line of the pull request, comments and documentation included, a removed line not (`DescriptionGapScreen.withoutAnsweredByDiff`, over `DescriptionSources.previousFindings` and `addedCode`, #1387); the next round carries only what was rendered. With exactly one issue linked, every criterion the round states unmet (an open finding citing the issue, an overview sentence saying it is not met, or a negated walkthrough clause, matched by content words) gets a `Linked issue #N: <criterion>` line unless a linked-issue gap names it; a line pointing at a finding replaces that finding's bullet and is not carried as a gap (`LinkedIssueCriteria`, read from `DescriptionSources.linkedIssues`, never from the claim text, #1093). The review call also judges each criterion against the diff (`linked_issue_criteria`: met, unmet or unclear, `TicketContextPrompts.REVIEW_REQUEST`). The parser reads that field apart and leniently, the pipeline records each call's verdicts on `ReviewEvidence.criterionVerdicts` before anything rebuilds the response, and the orchestrator hands them to the summary through `VerdictBuilder.LinkedIssueContext`. A criterion some call judged met is met; one judged unmet by a call and met by none gets its line even when nothing else names it. A met criterion gets no line from the overview or the walkthrough, and a `Linked issue` gap naming it leaves (`LinkedIssueCriteria.withoutMet`), since only the review call reads the diff (#1200). Its overview sentence boundaries use `SentenceBreaks`, so common abbreviations and name titles keep a citation with its unmet criterion; punctuation inside a quoted passage never splits it. The overview's sentence on each failing CI check is computed when the summary is rendered, over the round plus the still-open set, by the same citation reading as the confidence floor; the summary call's own sentences of that kind are removed (`CiFailureOverview`, from `VerdictBuilder.buildResult`, #1075) | `review/PrSummaryGenerator` (`currentState`), `review/ReviewPublisher.publishSummary` / `upsertSummaryComment` |
 | CI hold and revisit | `review/CiHoldRegistry`, `review/CiHoldRevisit` |
 | Withdrawing the bot's approval when commits are pushed | `review/ApprovalOnPush` (queued by `WebhookEvents`, run by `ReviewDispatcher`, dismissed through `ReviewPublisher.withdrawApprovalsAfterPush`, which hands the walk to `review/ApprovalWithdrawals`) |
 | Opt-in review learnings: capture after the post, from the round's final statuses | `review/ReviewLearnings.captureSurvivingDeclines` → `review/FollowUpAnalyzer.survivingDeclines` → `review/ReviewLearningService.save` |
@@ -344,6 +345,11 @@ comment never binds; it only keeps the title scan for pre-marker comments from b
   effective round, see #1316 below), and `FollowUpAnalyzer.withoutOpenThreadDuplicates` drops a restatement
   that gets through anyway, in `FindingPipeline.finish` so every lane and retry is covered.
   `SecurityScan.merge` applies the same rule to scan detections.
+- **A finding cleared from the PR conversation is not raised again while its code is unchanged**
+  (#1430). `FollowUpAnalyzer.withoutConversationCleared` needs the earlier finding's file, and
+  every other changed file its text names (`NamedFiles`, #1316), unchanged since the round that
+  raised it. A directive counts only for rounds that started before it was written, so a finding
+  raised again after a change needs its own clear. A missing round or comment time drops nothing.
 - **The still-open set is one entry per open finding, by identity** (#917, #934).
   `FollowUpAnalyzer.stillOpenFindings` is the distinct in-range `unresolved` ids plus the backstop's
   holds; the two cannot overlap because the backstop skips ids the round reported. The summary's
@@ -371,7 +377,11 @@ comment never binds; it only keeps the title scan for pre-marker comments from b
   which is exactly when an approval of the old one would otherwise stay. It never runs on the
   webhook thread. The pull request's worker runs it after a review in flight (so an approval that
   review posts is seen) and before the review the push queued, takes no repository slot and makes
-  no model call. It lists the reviews once; nothing records the bot's last verdict per pull
+  no model call. It does not wait for a slot either: when the worker is waiting for one with an
+  earlier review (`AutoReviewSlots.acquire` has no time limit), `dispatchApprovalWithdrawal`
+  wakes it (`recheckWaiters`, outside the state's monitor), `ReviewDispatcher.acquireSlot` runs
+  the withdrawal and asks for a slot again, and the withdrawal stays pending so it runs once
+  more after that review, which is of a head from before the push and may still approve it. It lists the reviews once; nothing records the bot's last verdict per pull
   request reliably (`reviewsession` has no verdict, the limiter and the CI hold are in memory), so
   do not skip the listing on such a signal. While a standing bot approval is for the head, nothing
   is dismissed (a force-push back to the approved commit keeps it). Otherwise the head is read
@@ -384,7 +394,14 @@ comment never binds; it only keeps the title scan for pre-marker comments from b
   before it runs loses it. When at least one approval was dismissed, `ApprovalOnPush` calls
   `AutoReviewRateLimiter.forgetCoveredHead`: the window stays, but the head its review covered is
   forgotten, so a force-push back to that commit inside the window is deferred to the window's
-  end (`AutoReviewRateLimiter.hold`) and reviewed, not skipped as covered with no approval left. The
+  end (`AutoReviewRateLimiter.hold`) and reviewed, not skipped as covered with no approval left. It
+  does the same when the listing shows the covered head's approval already `DISMISSED` with none
+  standing for it (`forgetCoveredHeadDismissedElsewhere`, through the overload that takes a test
+  of the covered head): with GitHub's "Dismiss stale pull request approvals" on, GitHub dismisses
+  the approval at the push and the bot finds nothing to dismiss. A covered head whose approval
+  still stands (a dismissal that failed) or that has no dismissed review of the bot's stays
+  covered. A covered head with both an old dismissed approval and a later comment-only review
+  is forgotten too, since one more review is the cheaper mistake. The
   ready-for-review lift memory is separate; leave it alone there.
 - **A round that does not approve withdraws the bot's standing approvals.** GitHub keeps counting
   an `APPROVED` review after its author posts a `COMMENT` one, so `ReviewPublisher.publishReview`
@@ -399,9 +416,31 @@ comment never binds; it only keeps the title scan for pre-marker comments from b
   429 or rate-limit 403 that `GitHubWriteRetry` gave up on. So one such failure does not leave the
   older ones counting; do not widen the stop back to every 4xx. The listing is
   `ReviewContextLoader.fetchPriorReviews`: a listing that fails is logged at warn (the round then
-  dismisses nothing, because the earlier approvals could not be checked) and so is one that fills
-  the 1,000-review walk, where the unread reviews are the newest. A pull request with no reviews
-  lists as empty without failing, so keep the failure at warn. Do not narrow the walk to the
+  dismisses nothing, because the earlier approvals could not be checked). A pull request with no
+  reviews lists as empty without failing, so keep the failure at warn. Both this listing and the
+  push's go through `ReviewListing`. `GitHubReviewClient.listReviews` returns at most 1,000
+  reviews, and past that the newest ones (it reads the last page number from the `Link` header
+  and walks the pages at the end; `lastPage` finds the link whose `rel` holds `last` and reads
+  `page` wherever it stands; it reads the links and each link's parameters one after the other,
+  quoted values whole, so `rel=last` inside another parameter's value is not a relation, and a
+  header it cannot read that way leaves the last page unknown, and when the header does not say or its read fails, the walk goes forward page by page,
+  bounded, and never settles for the oldest; a page up to a known last page that does not come
+  fails the listing, since reading past it or stopping at it would return a hole or a short list
+  that looks whole): every inline reply adds a review, so anyone can fill a window
+  from either end, and no window over everybody's reviews is enough. For a listing at the limit
+  `ReviewListing` therefore asks GraphQL for the bot's own `APPROVED` reviews, and its `DISMISSED`
+  ones under an alias of their own so they cannot crowd an approval out
+  (`reviews(author:, states:)`, filtered by GitHub, one call per `BotIdentity` login) and merges
+  the ones the listing lacks into it by review id, so the list stays oldest first even when the
+  forward walk stopped short of the newest reviews and one of them is newer than the listing; when that call fails it warns
+  and returns the listing alone. The dismissed ones are there for
+  `ApprovalOnPush.forgetCoveredHeadDismissedElsewhere`; every other reader takes only `APPROVED`
+  or `PENDING` reviews, or the bot's latest. Dismissed reviews only pile up, so the pages of them
+  before the newest are read too (`before:` the page's `startCursor`, at most
+  `MAX_DISMISSED_PAGES` pages a login); a page there that fails, or the page limit, warns and keeps
+  what was read, approvals included, and must not fail the whole read. Do not read the reviews for
+  a dismissal past `ReviewListing`, and do not replace the author filter with a longer walk over
+  everybody's reviews. Do not narrow the walk to the
   bot's latest review, and never dismiss a review the bot did not write. An approval the push
   already dismissed lists as `DISMISSED` and is skipped.
 - **No "no issues" wording while anything is open** (#933). Every surface reads
@@ -478,9 +517,13 @@ comment never binds; it only keeps the title scan for pre-marker comments from b
   `DiffLineResolver.fileChangeSince(round, path)` with the round's position newest first. The
   comparison is three-dot, so it is read only when the head is `ahead` of the round's head or
   `identical` to it; a diverged (force-pushed) history, a failed call, a listing at GitHub's
-  300-file cap, a history whose heads do not line up with its responses, and carried findings
-  (#806) all answer `UNKNOWN`, and then everything behaves as before. A pure rename (no changes)
-  is unchanged. The order: a file `UNCHANGED` since the raising round is open, never superseded,
+  300-file cap and a history whose heads do not line up with its responses all answer
+  `UNKNOWN`, and then everything behaves as before. A pure rename (no changes)
+  is unchanged. The comparison's patches also give the lines added since a round
+  (`RoundChanges.addedLinesSince`, unknown for a file listed with no patch): a re-raised finding
+  is a gap its prior's fix left (`FollowUpAnalyzer.leftByFix`, #1388) only when its quote reaches
+  a line added since the round that raised the prior, and a quote on older lines is dropped as a
+  replied duplicate; lines not known keep the finding. The order: a file `UNCHANGED` since the raising round is open, never superseded,
   never model-resolved and never asked about (`isStillOpen`, `unchangedSince`, `hasVanished`,
   `addUnreportedVanished`), unless another changed file its title or description names (by path,
   or by a file name with an extension no other changed file shares) changed since that round
@@ -590,12 +633,31 @@ comment never binds; it only keeps the title scan for pre-marker comments from b
   Direct publisher callers and disabled/failed enrichment still name closures by default.
   `FollowUpAnalyzer` removes the delta's bounded counts/closed-name section from fallback prior
   context, preserving subsequent findings; leading delta status prose is never a prior finding.
+- **The bot reads its own posted text back by marker, never by English wording** (#1260), so a
+  heading, lead-in or prefix can change (a rewording, a configured language) without a later round
+  losing it. `review/ReadBackMarkers` holds them: `STATUS` opens a status review body (one with no
+  finding of its own), whose findings-like rows are never prior findings;
+  `PREVIOUS_START`/`PREVIOUS_END` bound the delta and closed or open finding names inside a body
+  that also carries this round's findings; `GAPS` sits above the Description vs. Implementation
+  heading; `GAP_FINDING` and `GAP_CRITERION_FINDING` end a bullet that names a finding. A reader
+  takes a bullet marker only at the end, so a bullet quoting one in code is not mistaken for it
+  (model text is escaped everywhere else and cannot spell one). Each marker carries `v=1`, and a
+  section closes with its own name. Comments posted before the markers are still read by their
+  English wording: keep those paths, and give any new read-back a marker.
+  A few shapes are read as they are and must stay fixed, or gain a marker first: the inline
+  comment header (`" — " + title + "**"`, `FollowUpAnalyzer.bodyCarriesOwnContent`), the printed
+  `path:line — title` row (`PRINTED_SEPARATOR`, `namesLocator`), the markers `SuggestionFormatter`
+  writes, the scan's titles and `PROVENANCE` line, which are its findings' identity
+  (`SecurityRule.fromTitle`, `SecurityScan.raisedByScan`), and the `Linked issue #N:` opening of a
+  gap, which the prompts ask the model for, `LinkedIssueCriteria` writes and
+  `DescriptionGapCarryover.linkedIssueGap` parses (the carry-over, `stillLinked`, `named`,
+  `withoutMet`). The last two stay in English whatever language a review is written in.
 - **The summary comment is found by its marker every round** (`<!-- thrillhousebot:summary -->`,
   or the heading for summaries from before #868), never by an id held in memory, so a restart
   loses nothing. An unchanged body is not rewritten; a failed edit posts a new comment.
 - **The summary carries a machine-readable manifest of the open findings** (#1433).
   `ReviewPublisher.publishSummary` writes one hidden line under the summary marker, after the
-  `pr-text` fingerprint: `<!-- thrillhousebot:findings v=1 [...] -->`
+  `pr-text` fingerprint: `<!-- thrillhousebot:findings v=1 head=<sha> [...] -->`
   (`FindingsManifest.render`, over `PrSummaryGenerator.currentState(PromptLabelScrubber.scrub(result))`,
   so it lists exactly the set the summary renders and its `key` equals the inline marker's, which is
   computed over the scrubbed title). It is a view, never a source of truth: nothing reads it back.
@@ -625,6 +687,11 @@ comment never binds; it only keeps the title scan for pre-marker comments from b
   `MAX_ARRAY_CHARS` rendered characters (the path has no length bound) is cut with `omitted=N` in
   the header. `v=1` is a contract version (#1379, #1378): a field removed or renamed bumps it. The
   line is written outside `PromptLabelScrubber.scrubMarkdown`, so the scrub cannot rewrite it.
+- **Closed this round** (#1449, `REVIEW_SUMMARY_CLOSED_LIST_ENABLED`): `PrSummaryGenerator` only
+  marks the place with `ClosedThisRound.ANCHOR`; `ReviewPublisher.publishSummary`, which has the
+  reviewed head, replaces it with the list or removes it. It names what `ClosedFindingNames` names,
+  and shows a status note only when it is one of the bot's fixed sentences: a new deterministic
+  closure note joins that set in `ClosedThisRound.render`.
 - **Opt-in Agent next steps** (#1442, `REVIEW_AGENT_NEXT_STEPS_ENABLED`): when on,
   `ReviewPublisher.publishSummary` writes a hidden `<!-- thrillhousebot:head=… -->` line after the
   `pr-text` fingerprint, then embeds `AgentNextSteps.render` directly under
@@ -639,6 +706,9 @@ comment never binds; it only keeps the title scan for pre-marker comments from b
   verified findings to the next run through `SupersededFindingsCarryover`, so two runs never edit
   the summary at once and nothing is posted against a diff that changed. This is `HeadMovedGuard`,
   run by `ReviewStandDown` before `LabelGateGuard`; the orchestrator only closes out the session.
+  The next run adds the carried findings whose code its diff still holds to its own findings,
+  ahead of the screens, never to the previous ones: no reader has seen them, so they have no
+  thread, status or "still open" count (#1411).
 - **The label gates read the labels the pull request carries now, not only the payload's** (#1021).
   Dependabot labels a pull request a second or two after opening it, so `WebhookEvents` reads
   them from the API on `opened`, `reopened` and `ready_for_review` (payload fallback on a failed
@@ -668,7 +738,9 @@ comment never binds; it only keeps the title scan for pre-marker comments from b
   reads the clock and the window once, so a caller never asks twice about one event), and
   records a skip for the head already reviewed and when the store refuses, which includes a
   hand-back that failed for an hour (`DeferredReviewRelease.release`). The store holds one
-  request per pull request (the latest wins), at most 10,000, and gives up on a head that keeps
+  request per pull request (the latest wins), at most 10,000 and at most 1,000 of one repository
+  (a full repository queue sends the rest of a burst here, so one repository could otherwise take
+  every place), and gives up on a head that keeps
   coming back for an hour. "Latest" is decided by where the request comes from: an event's request
   goes in through `defer` and replaces the entry, while a request the dispatcher's worker puts
   back goes in through `requeue`, which leaves a different head an event
@@ -684,7 +756,9 @@ comment never binds; it only keeps the title scan for pre-marker comments from b
   an event for the head already reviewed, on an event the
   pause or trigger filters reject, on `converted_to_draft` when drafts are skipped (a recorded skip when the review
   still waited), on a hand-back
-  that finds the pull request paused or that the executor refuses (both recorded skips), and at
+  that finds the pull request paused, that finds it a draft while drafts are skipped
+  (`HeldReviewDraftCheck` reads the pull request for a head until one read answers, starting with the first hand-back that reaches the read, in case the
+  delivery was missed, and not on each retry of a full queue after that; a failed read hands the review back and does not count as the read, so the head is read again if it comes back) or that the executor refuses (all recorded skips), and at
   shutdown; a restart loses them all. Handing an entry out does not remove it: unless one of those
   removes it, it stays, counted towards the 10,000, for an hour after its first hand-out. A new drop path for automatic reviews must defer the same way.
 - **Nothing is written for a commenter before the write-access check.** `WebhookEvents`
@@ -701,7 +775,10 @@ comment never binds; it only keeps the title scan for pre-marker comments from b
   `WebhookPayload` and route exactly as the former hand-rolled controller did. Every listener
   method declares event/action qualifiers and takes only the raw event, so a delivery builds no
   hub4j payload and no installation client on the ack path; `WebhookEventsObserversTest` pins the
-  wiring (a lost qualifier silently drops deliveries), and the dedupe, the dispatch-rejected
+  wiring (a lost qualifier silently drops deliveries). An action the extension has no qualifier
+  for is named with `@RawEvent(event, action)` on an observer of its own, as `converted_to_draft`
+  is; `WebhookDraftConversionDeliveryTest` posts that delivery to the route, because a test that
+  calls the observer method passes whether or not the action is delivered. The dedupe, the dispatch-rejected
   rollback and the duplicate-skip recording lived with the routing. HTTP corner cases come from
   the extension's `Routes`: missing mandatory headers `400`, signature mismatch `400`, signed
   non-JSON body `500`, accepted delivery `200` with an empty body (`NativeImageIT` pins these).
@@ -964,6 +1041,26 @@ live `fence(...)` (#604).
 - **Learnings are scoped per installation and repository.** Every `ReviewLearningService` read
   and write filters on both (`listForAudit` is the dashboard's repo-access-checked exception), and
   `retract` treats an id from another repository as not found.
+- **Bound combining marks before a `\b` pattern reads an added line.** `java.util.regex` steps
+  back over a run of combining marks at every place it tries `\b`, so a long run costs its length
+  squared whatever the pattern is. `IacScanner`, `HeuristicCodeDetector` and
+  `ConfigKeyContextResolver.extractTokens` match on `CombiningMarks.bounded` text (runs cut to 30
+  marks); a new reader of added lines whose patterns use `\b` does the same. Bound the copy that is
+  matched only: a scan hit, an anchor, a fingerprint and a redaction literal keep the line as the
+  patch holds it. No line is skipped for its length by this, so a finding on a minified line stays.
+  Three texts are bounded where they enter instead, so their readers need no call of their own:
+  the pull request's title and description (`ReviewOrchestrator.ReviewRequest`'s constructor),
+  and CI output and linked-issue text (`CiFailureContextResolver.clean`). Those go to prompts,
+  notifications, the dashboard and the summary's CI lines, so a run over 30 marks is cut there too.
+  `BugFixContextResolver` and `FindingFeedbackCaptureService.isNotUsefulReply` bound their own
+  copy. Review comments elsewhere and the model's response are not bounded: a finding's anchor
+  and quotes must match the diff as it stands, so cutting them would lose findings on a line
+  that holds such a run.
+- **An anchor or quote from the model is matched without backtracking into it.**
+  `RedactedAnchor` matches piece by piece rather than with a compiled pattern, finds a text
+  piece's occurrences in one pass of the line, and reads a line of more than 64 pieces as text;
+  `DescriptionGapScreen.needle` writes each stem ending so no letter is read twice. Both are held
+  to the patterns they replaced by generated-input tests; keep those when changing either.
 - **A detected secret is never echoed.** Only `SecretScanner.redact` output (first characters and
   length) goes into a scan finding's title and description, and a secret finding has no
   `suggestion_old`, because the anchor is persisted with the session and shown on the dashboard.

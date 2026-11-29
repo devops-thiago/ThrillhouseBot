@@ -69,11 +69,15 @@ security limits. To report a vulnerability, see
   attempt. Any other failure (a timeout, a server error, a rate limit, or a 404
   or 422 for one review) leaves that approval in place and the bot goes on to
   its older ones. A later push, or a later review that does not approve, tries
-  again. The bot reads at most 1,000 reviews per pull request, oldest first,
-  and logs a warning when it reaches that limit, since an approval past it is
-  not seen. The dismissal waits for a review of the same pull request that is
-  already running or waiting for a review slot, so for that long the old
-  approval still counts. If the
+  again. The bot reads at most 1,000 reviews per pull request, the newest
+  ones. On a pull request with more, it asks GitHub separately for its own
+  approvals, so one that older reviews or a flood of replies pushed out of
+  that window is still found and dismissed. If that second request fails, an
+  approval older than the newest 1,000 reviews is not seen that time, and the
+  bot logs a warning. The dismissal waits for a review of the same pull request that is
+  already running, so for that long the old approval still counts. It does
+  not wait for a review that is itself waiting for one of the repository's
+  review slots. If the
   bot's approval counts towards a required review, also turn on "Dismiss stale
   pull request approvals when new commits are pushed" for the branch, so
   GitHub drops it on the push whatever happens to the bot.
@@ -81,7 +85,8 @@ security limits. To report a vulnerability, see
   kept and reviewed late instead of skipped, so timing a push to land inside
   the window does not by itself avoid the review. That later review is held in
   memory. It does not run if the bot restarts while it waits, if 10,000 pull
-  requests already have one kept, if the repository's queue stays full for an
+  requests, or 1,000 of the same repository, already have one kept, if the
+  repository's queue stays full for an
   hour, if the review cannot be started (the executor refuses it, or starting
   it fails for an hour), or if the pull request is paused meanwhile, or
   converted to a draft while drafts are skipped. The approval of the old head
@@ -244,7 +249,7 @@ manager and rotated with a restart, without rebuilding.
 | Guessable session IDs (CWE-330) | 256-bit IDs from `SecureRandom`, 8-hour expiry | `dashboard/DashboardSessionStore` |
 | SQL injection (CWE-89) | Panache and JPQL queries with bound parameters only | `dashboard/`, `review/FindingFeedbackService` |
 | Improper certificate validation (CWE-295) | No custom `TrustManager`, `HostnameVerifier` or trust-all setting; the JDK and Vert.x defaults verify certificates and host names | `config/HttpClientProducer`, `application.properties` |
-| Slow or failing parsers on hostile text (CWE-1333, CWE-400) | The patterns run on a pull request's description and added lines read a bounded stretch of text from each place they can start, and an added line over 1,000 characters is not scanned for parser-like code. Ignore and path-scope globs from a repository's settings are matched without backtracking, in time proportional to the glob's length times the path's, and a glob over 500 characters is dropped. A hunk header whose line number fits no `int` opens no hunk instead of failing the review. The screens that look in the model's findings and description gaps for quoted passages, URLs and file names read a run of letters, digits, quotes or punctuation once rather than again from each of its characters | `review/HeuristicCodeDetector`, `review/BugFixContextResolver`, `review/LinearGlob`, `review/PatchIndex`, `review/QuotedPassages`, `review/PathMentions`, `review/DescriptionGapScreen` |
+| Slow or failing parsers on hostile text (CWE-1333, CWE-400) | The patterns run on a pull request's description and added lines read a bounded stretch of text forward from each place they can start, and an added line over 1,000 characters is not scanned for parser-like code. A word boundary also reads backward over a run of combining marks, so the text is bounded where it comes in: a review holds the pull request's title and description with each such run cut to 30 marks, and CI output and linked-issue text are cut the same way where they are cleaned. Review comments and the model's own answers are not bounded this way. Ignore and path-scope globs from a repository's settings are matched without backtracking, in time proportional to the glob's length times the path's, and a glob over 500 characters is dropped. A hunk header whose line number fits no `int` opens no hunk instead of failing the review. The screens that look in the model's findings and description gaps for quoted passages, URLs and file names read a run of letters, digits, quotes or punctuation once rather than again from each of its characters; that covers the linked-issue criteria's quoted passages and a quoted word's inflected endings. A finding's redacted anchor line is matched against a diff line in one pass per redaction marker, however many markers it holds. Added lines read for risky infrastructure settings, parser-like code and documented configuration keys, and a reply read for a not-useful signal, are matched on a copy cut the same way; no line is skipped for it | `review/HeuristicCodeDetector`, `review/BugFixContextResolver`, `review/LinearGlob`, `review/PatchIndex`, `review/QuotedPassages`, `review/PathMentions`, `review/DescriptionGapScreen`, `review/RedactedAnchor`, `review/CombiningMarks`, `review/ReviewOrchestrator`, `review/CiFailureContextResolver` |
 | Unchecked input (CWE-20) | Webhook event types and dashboard parameters are matched against fixed lists, page sizes are clamped, configuration ranges are checked at startup | `webhook/WebhookEvents`, `dashboard/DashboardResource`, `config/StartupConfigValidator` |
 | Vulnerable dependencies (CWE-1395) | Dependabot, Dependency Review on every pull request, Trivy on the source tree and images, weekly scheduled scans | `.github/dependabot.yml`, `.github/workflows/` |
 

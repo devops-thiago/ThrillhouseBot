@@ -18,14 +18,22 @@ package dev.thiagogonzaga.thrillhousebot.review;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
+import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
+import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.CompareResponse;
+import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 
@@ -40,6 +48,13 @@ class GapLeftByFixTest {
 
   private static final String FILE =
       "src/main/java/dev/thiagogonzaga/thrillhousebot/review/RelatedReferences.java";
+
+  private static final String HEAD = "headsha1";
+
+  /** The head the newest prior round reviewed, and the head of the round that raised the prior. */
+  private static final String NEWEST_HEAD = "newestsha";
+
+  private static final String RAISING_HEAD = "raisingsha";
 
   private static final String PRIOR_QUOTE =
       "    referred.forEach(entry -> entry.members.addAll(members));";
@@ -171,8 +186,8 @@ class GapLeftByFixTest {
     var larger = finding(272, gap.title(), "    for (var entry : referred) {\n" + PRIOR_QUOTE);
     var part = finding(272, gap.title(), "entry.members.addAll(members)");
 
-    assertFalse(FollowUpAnalyzer.leftByFix(larger, prior, resolvedNow));
-    assertFalse(FollowUpAnalyzer.leftByFix(part, prior, resolvedNow));
+    assertFalse(FollowUpAnalyzer.leftByFix(larger, prior, 0, resolvedNow));
+    assertFalse(FollowUpAnalyzer.leftByFix(part, prior, 0, resolvedNow));
   }
 
   @Test
@@ -200,17 +215,18 @@ class GapLeftByFixTest {
             "    var referred = candidates(changed);\n    for (var entry : referred) {");
     var elsewhere = finding(272, gap.title(), "    return namedAfter(receiver, other);");
 
-    assertTrue(FollowUpAnalyzer.leftByFix(reaching, prior, fixes));
-    assertTrue(FollowUpAnalyzer.leftByFix(elsewhere, prior, fixes));
+    assertTrue(FollowUpAnalyzer.leftByFix(reaching, prior, 0, fixes));
+    assertTrue(FollowUpAnalyzer.leftByFix(elsewhere, prior, 0, fixes));
   }
 
   @Test
   void aFindingWithNoQuoteCannotShowItIsAboutOtherCode() {
     var resolvedNow = new FollowUpAnalyzer.Fixes(Set.of(priorKey), diff);
 
-    assertFalse(FollowUpAnalyzer.leftByFix(finding(272, gap.title(), null), prior, resolvedNow));
-    assertFalse(FollowUpAnalyzer.leftByFix(finding(272, gap.title(), " \n"), prior, resolvedNow));
-    assertTrue(FollowUpAnalyzer.leftByFix(gap, prior, resolvedNow));
+    assertFalse(FollowUpAnalyzer.leftByFix(finding(272, gap.title(), null), prior, 0, resolvedNow));
+    assertFalse(
+        FollowUpAnalyzer.leftByFix(finding(272, gap.title(), " \n"), prior, 0, resolvedNow));
+    assertTrue(FollowUpAnalyzer.leftByFix(gap, prior, 0, resolvedNow));
   }
 
   @Test
@@ -219,7 +235,7 @@ class GapLeftByFixTest {
 
     assertTrue(
         FollowUpAnalyzer.leftByFix(
-            gap, unquoted, new FollowUpAnalyzer.Fixes(Set.of(key(unquoted)), diff)));
+            gap, unquoted, 0, new FollowUpAnalyzer.Fixes(Set.of(key(unquoted)), diff)));
   }
 
   @Test
@@ -233,6 +249,192 @@ class GapLeftByFixTest {
         analyzer
             .dropRepliedDuplicates(response, json(roundOne), threads, BOT, KnownWriters.ALL, diff)
             .findings());
+  }
+
+  @Test
+  void aQuoteOfLinesAsOldAsThePriorFindingIsARestatement() throws Exception {
+    // The round that raised the prior finding already had the quoted line, line 276; the fix
+    // since then wrote lines 270 to 274 only. The newest round raised nothing and still keeps its
+    // place: its head had part of the fix, so the lines added since it are among the older
+    // round's.
+    var since = diffKnowing(Map.of(0, Set.of(272, 273), 1, Set.of(270, 271, 272, 273, 274)));
+    var response = new ReviewResponse(List.of(gap), List.of(status("resolved", priorKey)), null);
+
+    assertTrue(
+        analyzer
+            .dropRepliedDuplicates(response, rounds(), threads, BOT, KnownWriters.ALL, since)
+            .findings()
+            .isEmpty(),
+        "a second thread would open on the defect the maintainer already answered");
+  }
+
+  @Test
+  void aQuoteReachingALineWrittenSinceThePriorFindingIsStillAGap() throws Exception {
+    var since = diffKnowing(Map.of(0, Set.of(), 1, Set.of(275, 276)));
+    var response = new ReviewResponse(List.of(gap), List.of(status("resolved", priorKey)), null);
+    var reaching =
+        finding(274, gap.title(), "    }\n      for (var symbol : symbols) {\n" + GAP_QUOTE + "\n");
+
+    assertEquals(
+        List.of(gap),
+        analyzer
+            .dropRepliedDuplicates(response, rounds(), threads, BOT, KnownWriters.ALL, since)
+            .findings());
+    assertTrue(
+        FollowUpAnalyzer.leftByFix(
+            reaching,
+            prior,
+            1,
+            new FollowUpAnalyzer.Fixes(Set.of(priorKey), diffKnowing(Map.of(1, Set.of(275))))));
+  }
+
+  @Test
+  void aQuoteOfLinesAsOldAsThePriorFindingIsARestatementByTheComparisonsPatches() throws Exception {
+    // What the comparisons with the two round heads list: the fix wrote lines 270 to 274 after the
+    // round that raised the prior finding, and the newest round's head already had two of them.
+    var since =
+        diffComparing(
+            Map.of(
+                NEWEST_HEAD,
+                """
+                @@ -270,3 +270,5 @@
+                     for (var entry : referred) {
+                       calls.stream()
+                +          .filter(call -> call.madeOn(entry.symbols))
+                +          .forEach(call -> entry.members.add(call.member()));
+                     }
+                """,
+                RAISING_HEAD,
+                """
+                @@ -268,5 +268,10 @@
+                     var calls = memberCalls(changed);
+                     var referred = candidates(changed);
+                +    for (var entry : referred) {
+                +      calls.stream()
+                +          .filter(call -> call.madeOn(entry.symbols))
+                +          .forEach(call -> entry.members.add(call.member()));
+                +    }
+                       for (var symbol : symbols) {
+                         if (receiver == null ? line.contains(symbol) : namedAfter(receiver, symbol)) {
+                           return true;
+                """));
+    var response = new ReviewResponse(List.of(gap), List.of(status("resolved", priorKey)), null);
+
+    assertTrue(since.quotesOnlyLinesUnchangedSince(1, FILE, GAP_QUOTE, gap.line()));
+    assertTrue(
+        analyzer
+            .dropRepliedDuplicates(response, rounds(), threads, BOT, KnownWriters.ALL, since)
+            .findings()
+            .isEmpty(),
+        "a second thread would open on the defect the maintainer already answered");
+  }
+
+  @Test
+  void aQuoteOfALineWrittenSinceThePriorFindingIsAGapByTheComparisonsPatches() throws Exception {
+    // The newest round's head already had the quoted line, which the round before it did not.
+    var since =
+        diffComparing(
+            Map.of(
+                NEWEST_HEAD,
+                """
+                @@ -273,2 +273,3 @@
+                           .forEach(call -> entry.members.add(call.member()));
+                +    }
+                       for (var symbol : symbols) {
+                """,
+                RAISING_HEAD,
+                """
+                @@ -268,2 +268,10 @@
+                     var calls = memberCalls(changed);
+                     var referred = candidates(changed);
+                +    for (var entry : referred) {
+                +      calls.stream()
+                +          .filter(call -> call.madeOn(entry.symbols))
+                +          .forEach(call -> entry.members.add(call.member()));
+                +    }
+                +      for (var symbol : symbols) {
+                +        if (receiver == null ? line.contains(symbol) : namedAfter(receiver, symbol)) {
+                +          return true;
+                """));
+    var response = new ReviewResponse(List.of(gap), List.of(status("resolved", priorKey)), null);
+
+    assertTrue(since.quotesOnlyLinesUnchangedSince(0, FILE, GAP_QUOTE, gap.line()));
+    assertEquals(
+        List.of(gap),
+        analyzer
+            .dropRepliedDuplicates(response, rounds(), threads, BOT, KnownWriters.ALL, since)
+            .findings());
+  }
+
+  @Test
+  void aRoundWhoseChangedLinesAreNotKnownKeepsTheGap() throws Exception {
+    var response = new ReviewResponse(List.of(gap), List.of(status("resolved", priorKey)), null);
+
+    assertEquals(
+        List.of(gap),
+        analyzer
+            .dropRepliedDuplicates(
+                response, rounds(), threads, BOT, KnownWriters.ALL, diffKnowing(Map.of()))
+            .findings());
+  }
+
+  /** The newest round, which raised nothing, and then the round that raised the prior finding. */
+  private List<String> rounds() throws JsonProcessingException {
+    var mapper = new ObjectMapper();
+    return List.of(
+        mapper.writeValueAsString(new ReviewResponse(List.of(), List.of(), null)),
+        mapper.writeValueAsString(roundOne));
+  }
+
+  /** The diff, knowing the lines of the file added since each of the given prior rounds. */
+  private static DiffLineResolver diffKnowing(Map<Integer, Set<Integer>> addedSince) {
+    return new DiffLineResolver(
+        Map.of(FILE, PATCH),
+        List.of(),
+        DiffLineResolver.HeadFiles.NONE,
+        new DiffLineResolver.RoundChanges() {
+          @Override
+          public DiffLineResolver.FileChange since(int round, String path) {
+            return DiffLineResolver.FileChange.CHANGED;
+          }
+
+          @Override
+          public Optional<Set<Integer>> addedLinesSince(int round, String path) {
+            return FILE.equals(path)
+                ? Optional.ofNullable(addedSince.get(round))
+                : Optional.empty();
+          }
+        });
+  }
+
+  /**
+   * The diff, reading the lines added since each prior round from the comparison of that round's
+   * head with the current head, as a review does.
+   *
+   * @param patchSince the file's patch in the comparison with each round head
+   */
+  private static DiffLineResolver diffComparing(Map<String, String> patchSince) {
+    var prClient = mock(GitHubPullRequestClient.class);
+    patchSince.forEach(
+        (roundHead, patch) ->
+            when(prClient.compareCommits(
+                    anyString(), anyString(), eq("o"), eq("r"), eq(roundHead), eq(HEAD)))
+                .thenReturn(
+                    new CompareResponse(
+                        1,
+                        List.of(new FileDiff(FILE, "modified", 1, 0, 1, patch, null)),
+                        "ahead")));
+    return new DiffLineResolver(
+        Map.of(FILE, PATCH),
+        List.of(),
+        DiffLineResolver.HeadFiles.NONE,
+        RoundFileChanges.of(
+            prClient,
+            "auth",
+            "o",
+            "r",
+            HEAD,
+            new RoundFileChanges.Rounds(List.of(NEWEST_HEAD, RAISING_HEAD), 2)));
   }
 
   private static ReviewResponse.PreviousFindingStatus status(String status, String key) {
