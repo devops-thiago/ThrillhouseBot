@@ -569,6 +569,9 @@ class PathMentionsTest {
         "The image never copies %s into place.",
         "%s is missing from the package.",
         "%s does not exist in this change.",
+        "%s isn't included in the image.",
+        "%s was never committed, so the copy fails.",
+        "%s is still not in the diff.",
         "The package ships without %s.",
         "Neither %s nor a fallback is present.",
         "The loader can't find %s at start.",
@@ -620,6 +623,17 @@ class PathMentionsTest {
     assertEquals(
         "The notes cite here.",
         mentions.withoutUnresolvedMentions("The notes cite missing+x.md here."));
+    // A negation after the name says what the file does not do, and treats it as present.
+    assertEquals(
+        "The retry in never backs off.",
+        mentions.withoutUnresolvedMentions("The retry in docs/NOPE.md never backs off."));
+    assertEquals(
+        "does not handle nulls, and is not thread-safe.",
+        mentions.withoutUnresolvedMentions(
+            "docs/NOPE.md does not handle nulls, and is not thread-safe."));
+    assertEquals(
+        "The source is, which is not cited.",
+        mentions.withoutUnresolvedMentions("The source is docs/NOPE.md, which is not cited."));
     // "no" inside a word, a path or a code span reports nothing.
     assertEquals(
         "The notes cite and `no` more.",

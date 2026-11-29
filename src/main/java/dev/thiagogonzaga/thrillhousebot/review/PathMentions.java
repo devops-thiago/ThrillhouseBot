@@ -65,10 +65,11 @@ import java.util.regex.Pattern;
  * <p>A token none of these resolves is invented: its sentence leaves the summary text, and the
  * mention (with a parenthetical holding only it) leaves a finding's description, unless the name is
  * missing on purpose: the model put it in a code span ("no {@code package-lock.json} is added",
- * #1095), or its clause reports an absence in so many words ("there is no toollib/server.py").
- * Cutting such a name left the sentence without what it is about. A finding is never dropped, and
- * its title and file are never touched. When the repository could not be listed, or the listing was
- * truncated, a token the earlier steps do not resolve is left as written: it may exist.
+ * #1095), or its clause reports it absent in so many words ("there is no toollib/server.py",
+ * "toollib/server.py is missing"). Cutting such a name left the sentence without what it is about.
+ * A finding is never dropped, and its title and file are never touched. When the repository could
+ * not be listed, or the listing was truncated, a token the earlier steps do not resolve is left as
+ * written: it may exist.
  *
  * <p>Two more checks on findings (#1094). A code span in a finding's description that quotes a line
  * of the finding's file with an absolute path the line does not hold ({@code COPY --from=build
@@ -317,14 +318,33 @@ final class PathMentions {
   private static final Pattern CLAUSE_END = Pattern.compile("[.;!?](?=\\s)|\\n(?=[ \\t]*+\\n)");
 
   /**
-   * A word that reports something as not there or not done: "no", "not", "never", "without",
-   * "missing", "lacks", a contraction; never part of a name ("no.md", "missing/x"). A path nothing
-   * resolves is what its clause says when one of these is in it ({@link #reportedAbsent}).
+   * A word that reports what follows it as not there or not done: "no", "not", "never", "without",
+   * "missing", "lacks", a contraction; never part of a name ("no.md", "missing/x"). Before a path
+   * nothing resolves, in its clause, it makes the clause a report of an absence ({@link
+   * #reportedAbsent}).
    */
   private static final Pattern ABSENCE =
       Pattern.compile(
           "(?i)(?<![\\w./-])(?:no|not|none|never|nor|neither|cannot|without|missing|absent"
               + "|lacks?|lacking)(?![\\w/-]|\\.\\w)|n['’]t\\b");
+
+  /** What a file is not, when a sentence says it is not there: "not added", "never committed". */
+  private static final String THERE =
+      "(?:there|present|added|included|committed|created|shipped|copied|found|provided|in|part)\\b";
+
+  /**
+   * The same report made after the path: "… is missing", "… is absent", "… was never added", "… is
+   * not in the diff", "… does not exist". Only a statement that the file is not there: "… never
+   * backs off" and "… does not handle nulls" say what a file does, and treat it as present.
+   */
+  private static final Pattern ABSENT_AFTER =
+      Pattern.compile(
+          "(?i)(?::\\d++(?:-\\d++)?+)?+[*`)]*+ (?:(?:is|are|was|were)(?: still| also)? (?:missing\\b"
+              + "|absent\\b|(?:not|never) "
+              + THERE
+              + ")|(?:is|are|was|were)n['’]t "
+              + THERE
+              + "|(?:does|did)(?:n['’]t| not) exist\\b)");
 
   private static final Pattern BLANK_BEFORE_PUNCTUATION = Pattern.compile(" ([.,;:!?])");
 
@@ -596,9 +616,8 @@ final class PathMentions {
   /**
    * {@code text} without its mentions of paths nothing resolves, mapped paths replaced: a mention
    * goes with the parenthetical when that holds only the mention. A mention inside a code span
-   * stays unless the span fills such a parenthetical (#1095), and so does one in a clause that
-   * reports an absence ({@link #reportedAbsent}). Text that would be left blank is returned as it
-   * was.
+   * stays unless the span fills such a parenthetical (#1095), and so does one its clause reports as
+   * absent ({@link #reportedAbsent}). Text that would be left blank is returned as it was.
    */
   String withoutUnresolvedMentions(String text) {
     return withoutUnresolvedMentions(text, null);
@@ -652,33 +671,36 @@ final class PathMentions {
   }
 
   /**
-   * Which of {@code mentions}, in text order, stand in a clause of {@code text} that reports an
-   * absence: one holding an {@link #ABSENCE} word outside its code spans and outside the mentions
-   * themselves. A model names a file that is not there to say so ("no package-lock.json is added",
-   * "the image never copies conf/site.conf"), with or without a code span, and that name is not
-   * invented. Clauses are read once, in order, whatever the number of mentions.
+   * Which of {@code mentions}, in text order, their clause of {@code text} reports as absent: an
+   * {@link #ABSENCE} word stands before the mention in the clause, outside its code spans and
+   * outside the mentions themselves, or {@link #ABSENT_AFTER} follows it. A model names a file that
+   * is not there to say so ("no package-lock.json is added", "the image never copies
+   * conf/site.conf", "toollib/server.py is missing"), with or without a code span, and that name is
+   * not invented. Clauses are read once, in order, whatever the number of mentions.
    */
   private static BitSet reportedAbsent(String text, List<int[]> mentions, List<int[]> code) {
     var absent = new BitSet(mentions.size());
     var ends = CLAUSE_END.matcher(text);
     var words = ABSENCE.matcher(text);
+    var after = ABSENT_AFTER.matcher(text);
     var inCode = new SpanCursor(code);
     var inMention = new SpanCursor(mentions);
-    int clauseStart = 0;
     int clauseEnd = -1;
-    boolean reports = false;
+    int firstReport = Integer.MAX_VALUE;
     for (int i = 0; i < mentions.size(); i++) {
       int at = mentions.get(i)[0];
       while (clauseEnd < at) {
-        clauseStart = clauseEnd + 1;
+        int clauseStart = clauseEnd + 1;
         clauseEnd = ends.find(clauseStart) ? ends.start() : text.length();
-        reports = false;
+        firstReport = Integer.MAX_VALUE;
         words.region(clauseStart, clauseEnd);
-        while (!reports && words.find()) {
-          reports = !inCode.covers(words.start()) && !inMention.covers(words.start());
+        while (firstReport == Integer.MAX_VALUE && words.find()) {
+          if (!inCode.covers(words.start()) && !inMention.covers(words.start())) {
+            firstReport = words.start();
+          }
         }
       }
-      absent.set(i, reports);
+      absent.set(i, firstReport < at || after.region(mentions.get(i)[1], clauseEnd).lookingAt());
     }
     return absent;
   }

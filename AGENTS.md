@@ -964,7 +964,8 @@ live `fence(...)` (#604).
   boundary, so wrap early. `%d` numbers are exempt.
 - **The prompts' names for their own input are scrubbed as two word families, not phrase by
   phrase.** A call is given "material" and is not sent what is "withheld". `PromptLabelScrubber`
-  rewrites "material" after any word the prompts put before it (`MATERIAL_QUALIFIERS`), bare "the
+  rewrites "material" after any word the prompts put before it (`MATERIAL_QUALIFIERS`, with
+  "review" and "reviewed", which models write in their place), bare "the
   material" only where a sentence takes evidence from it (before an evidence verb, or "anywhere in
   the material."), and "withheld" before a list, path or file or before "from" and one of the
   review's own nouns; "the key material" and "tax withheld from the payout" stay.
@@ -997,10 +998,14 @@ live `fence(...)` (#604).
   and spaced dashes); a part set off by a separator stays (#974, #1095). A label rewritten in place
   after a possessive or "the"/"this"/"that" drops the referent's article
   (`DescriptionGapLabels.withoutBareLabels`, #1398). `PathMentions` never cuts a name out of a code span in a finding's description, only a
-  span that fills a parenthetical, and never one whose clause reports an absence ("there is no
-  toollib/server.py", "the image never copies conf/site.conf"): nothing resolves a file that is
-  not there, so the failed lookup agrees with the sentence. A clause runs to sentence punctuation
-  or a blank line, and the absence word counts outside code spans and outside the names. `PriorOverviewCarryover` replaces a purpose paragraph led by a size
+  span that fills a parenthetical, and never one its clause reports as absent: an absence word stands
+  before it ("there is no toollib/server.py", "the image never copies conf/site.conf") or the
+  clause says right after it that the file is not there ("… is missing", "… does not exist").
+  Nothing resolves a file that is not there, so the failed lookup agrees with the sentence. A
+  clause runs to sentence punctuation or a blank line, and the absence word counts outside code
+  spans and outside the names. A negation after the name that says what the file does ("… never
+  backs off") keeps nothing: the cut still leaves such a sentence without its name, as
+  `PathMentionsTest.aMentionIsStrippedWhereverItStands` pins. `PriorOverviewCarryover` replaces a purpose paragraph led by a size
   statement (`sizeOnly`: the first sentence's leading clause, followed by nothing or a side note that
   opens with "with", "plus", "including" or "also", then any later sentence, the computed CI
   sentence aside) on an unchanged head (#1095).
@@ -1030,8 +1035,10 @@ live `fence(...)` (#604).
   name holding a `|` as text with every punctuation character escaped and no span, so it reads the
   same in a table cell, and guards a `#` or a hyphen before a digit there, since GitHub still reads
   `\#12` and `GH\-12` as references. `inline`, `proseLine` and `proseCell` are for prose: a link, an
-  image, a web address and an issue reference stay markdown in them, so a name does not go through
-  them. The bot's own text, the
+  image, a web address and an issue reference stay markdown in them, so a name posted on its own
+  does not go through them. One place still does: the overview's CI sentence
+  (`CiFailureCitations.overviewSentences`) quotes a check's and a failing test's name inside the
+  purpose paragraph, which is posted through `inline`. The bot's own text, the
   `@thrillhousebot` hints included, is never passed through these. Text read back from a posted
   comment and compared with a model's (`DescriptionGapCarryover.listedGaps`,
   `FollowUpAnalyzer.namingText` and its title scans) accepts the posted form.
