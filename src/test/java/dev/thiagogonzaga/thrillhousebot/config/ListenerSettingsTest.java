@@ -137,7 +137,9 @@ class ListenerSettingsTest {
         "enabled | true | Listener: HTTPS with the configured certificate, and plain HTTP"
             + " (ALLOW_PLAIN_HTTP=true).",
         "disabled | true | Listener: HTTPS with the configured certificate. The plain HTTP port is"
-            + " closed."
+            + " closed.",
+        "Redirect | true | Listener: HTTPS with the configured certificate. The plain HTTP port is"
+            + " open only to redirect to it."
       })
   void theStartUpLogSaysWhatTheListenerServes(
       String insecureRequests, boolean certificate, String expected) {

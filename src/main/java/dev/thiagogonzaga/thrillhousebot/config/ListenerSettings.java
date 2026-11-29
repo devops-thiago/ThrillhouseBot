@@ -49,6 +49,7 @@ final class ListenerSettings {
           "quarkus.tls.key-store.jks.path");
 
   private static final String ENABLED = "enabled";
+  private static final String REDIRECT = "redirect";
 
   private ListenerSettings() {}
 
@@ -79,8 +80,13 @@ final class ListenerSettings {
       return "Listener: plain HTTP (ALLOW_PLAIN_HTTP=true). The proxy in front of the bot is"
           + " expected to terminate TLS.";
     }
-    return servesPlainHttp(property)
-        ? "Listener: HTTPS with the configured certificate, and plain HTTP (ALLOW_PLAIN_HTTP=true)."
+    if (servesPlainHttp(property)) {
+      return "Listener: HTTPS with the configured certificate, and plain HTTP"
+          + " (ALLOW_PLAIN_HTTP=true).";
+    }
+    return insecureRequests(property).filter(REDIRECT::equals).isPresent()
+        ? "Listener: HTTPS with the configured certificate. The plain HTTP port is open only to"
+            + " redirect to it."
         : "Listener: HTTPS with the configured certificate. The plain HTTP port is closed.";
   }
 
@@ -95,10 +101,12 @@ final class ListenerSettings {
    * request to the HTTPS port, which is not serving plain HTTP.
    */
   static boolean servesPlainHttp(Function<String, Optional<String>> property) {
-    return text(property, INSECURE_REQUESTS)
-        .map(value -> value.toLowerCase(Locale.ROOT))
-        .filter(ENABLED::equals)
-        .isPresent();
+    return insecureRequests(property).filter(ENABLED::equals).isPresent();
+  }
+
+  /** What Quarkus is told to do with the plain HTTP port, in lower case. */
+  private static Optional<String> insecureRequests(Function<String, Optional<String>> property) {
+    return text(property, INSECURE_REQUESTS).map(value -> value.toLowerCase(Locale.ROOT));
   }
 
   private static Optional<String> text(Function<String, Optional<String>> property, String name) {
