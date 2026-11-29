@@ -28,6 +28,7 @@ import dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSession;
 import dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSessionPersistence;
 import dev.thiagogonzaga.thrillhousebot.dashboard.SessionEventBroadcaster;
 import dev.thiagogonzaga.thrillhousebot.github.*;
+import dev.thiagogonzaga.thrillhousebot.github.GitHubGraphQLClient;
 import dev.thiagogonzaga.thrillhousebot.github.RepoScope;
 import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
 import dev.thiagogonzaga.thrillhousebot.notification.ReviewNotifier;
@@ -394,10 +395,7 @@ class ReviewOrchestratorTest {
     return new ReviewContextLoader(
         prClient,
         reviewClient,
-        new ReviewListing(
-            reviewClient,
-            mock(dev.thiagogonzaga.thrillhousebot.github.GitHubGraphQLClient.class),
-            BOT_ID),
+        new ReviewListing(reviewClient, mock(GitHubGraphQLClient.class), BOT_ID),
         commentClient,
         instructionsResolver,
         repoSettingsResolver,
@@ -4873,9 +4871,7 @@ class ReviewOrchestratorTest {
     /** A response-carrying 422 in the REST client's own exception type — a definite refusal. */
     private static RuntimeException refusal422() {
       return new org.jboss.resteasy.reactive.ClientWebApplicationException(
-          jakarta.ws.rs.core.Response.status(422)
-              .entity("{\"message\":\"Unprocessable\"}")
-              .build());
+          Response.status(422).entity("{\"message\":\"Unprocessable\"}").build());
     }
 
     @Test
@@ -4930,7 +4926,7 @@ class ReviewOrchestratorTest {
       logger.setLevel(java.util.logging.Level.ALL);
       try {
         var response =
-            jakarta.ws.rs.core.Response.status(422)
+            Response.status(422)
                 .entity(
                     "{\"message\":\"Unprocessable Entity\",\"errors\":[\"commit_id is stale\"]}")
                 .build();
@@ -5039,7 +5035,7 @@ class ReviewOrchestratorTest {
       // A response-carrying 5xx is equally ambiguous: GitHub may have applied the write.
       var serverError =
           new org.jboss.resteasy.reactive.ClientWebApplicationException(
-              jakarta.ws.rs.core.Response.status(502).build());
+              Response.status(502).build());
       doThrow(serverError)
           .when(reviewClient)
           .createReview(anyString(), anyString(), anyString(), anyString(), anyInt(), any());
@@ -5049,9 +5045,7 @@ class ReviewOrchestratorTest {
           () -> reviewPublisher.createReviewWithFallback("Bearer tok", "owner", "repo", 7, req));
 
       // A non-4xx response (however unlikely on this path) is not a refusal either.
-      var redirect =
-          new jakarta.ws.rs.WebApplicationException(
-              jakarta.ws.rs.core.Response.status(302).build());
+      var redirect = new jakarta.ws.rs.WebApplicationException(Response.status(302).build());
       doThrow(redirect)
           .when(reviewClient)
           .createReview(anyString(), anyString(), anyString(), anyString(), anyInt(), any());

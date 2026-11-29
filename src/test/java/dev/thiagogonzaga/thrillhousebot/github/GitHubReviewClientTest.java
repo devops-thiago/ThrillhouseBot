@@ -18,6 +18,7 @@ package dev.thiagogonzaga.thrillhousebot.github;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -39,6 +40,7 @@ import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.ReviewResponse
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.PUT;
 import jakarta.ws.rs.Path;
+import jakarta.ws.rs.ProcessingException;
 import jakarta.ws.rs.WebApplicationException;
 import jakarta.ws.rs.core.Response;
 import java.lang.reflect.Method;
@@ -381,8 +383,7 @@ class GitHubReviewClientTest {
   @Test
   void aFailedLastPageReadWalksForwardInsteadOfFailingTheListing() {
     for (RuntimeException failure :
-        List.of(
-            new WebApplicationException(502), new jakarta.ws.rs.ProcessingException("timed out"))) {
+        List.of(new WebApplicationException(502), new ProcessingException("timed out"))) {
       var client = clientWithReviewPages(13, 40);
       when(client.lastReviewPage("auth", "json", "o", "r", 7)).thenThrow(failure);
 
@@ -432,9 +433,8 @@ class GitHubReviewClientTest {
           .thenReturn(null);
 
       var failure =
-          org.junit.jupiter.api.Assertions.assertThrows(
-              jakarta.ws.rs.ProcessingException.class,
-              () -> client.listReviews("auth", "json", "o", "r", 7));
+          assertThrows(
+              ProcessingException.class, () -> client.listReviews("auth", "json", "o", "r", 7));
 
       assertEquals(
           "Reviews page "
@@ -451,7 +451,7 @@ class GitHubReviewClientTest {
     var client = lastPageClient(reviewHeaders(502, null));
 
     var failure =
-        org.junit.jupiter.api.Assertions.assertThrows(
+        assertThrows(
             WebApplicationException.class,
             () -> client.lastReviewPage("auth", "json", "o", "r", 7));
     assertEquals(502, failure.getResponse().getStatus());
