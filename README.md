@@ -666,6 +666,14 @@ thrillhousebot.ai.models.some-separate-budget-model.separate-output-budget=true
 `REQUEST_CHANGES` and fail the check run. Other findings are posted as comments
 with a neutral check.
 
+The review says which of the two it is. A change request opens with how many
+findings block, names each one with its thread and says how to clear it; the
+listings below that hold nothing blocking are folded. A comment review that has
+findings opens by saying that nothing in it blocks the merge, and adds when an
+earlier change request of the bot's still stands. With
+`REVIEW_BATCHED_INLINE_REVIEW_ENABLED` off, a comment round whose findings all got
+threads and that has nothing else to say posts no review body, as before.
+
 | Mode | Blocks merge when |
 |---|---|
 | `balanced` (default) | CRITICAL or HIGH risk at HIGH confidence |
@@ -685,6 +693,12 @@ LOW-confidence finding at MEDIUM or LOW risk goes to the summary's
 HIGH findings stay inline at any confidence. Placement reads the finding's final
 grade, after the verifier and the deterministic confidence floors, the same way
 on every review lane.
+
+The check run's title says the verdict, so a pull request's check list shows why
+a check is red or grey: `Changes requested: 2 blocking findings`,
+`3 findings, none blocking`, `Approved ✅`, or what held the approval, such as
+`Held: required checks not green`. The check's name stays
+`ThrillhouseBot Review`.
 
 ### CI gating
 
@@ -775,6 +789,26 @@ Where the bot's approval counts towards a required review, also turn on
 branch protection rule or ruleset, so GitHub drops it on the push whatever
 happens to the bot.
 
+### Hiding outdated output
+
+With `REVIEW_HIDE_OUTDATED_ENABLED` on, each posted review is followed by a
+tidy-up of what the bot wrote before. It minimizes these as outdated, and a
+reader can still expand every one of them:
+
+- earlier reviews that have a body;
+- summary comments other than the newest;
+- status notices and command acknowledgements posted before the review started,
+  such as a failure notice or the answer to `/resolve`;
+- the root comment of a thread whose finding is addressed when GitHub would not
+  resolve the thread.
+
+The same tidy-up follows an approval that was held back for CI and posted once it
+turned green. The newest summary, the newest review, a request for changes that
+still stands, the newest review body that describes a still-open finding in full,
+open threads, answers to `/describe`, `/help` and other requests for content, and
+everything other people wrote stay as they are. A refusal from GitHub is logged
+with its reason and the review is unaffected.
+
 ### Summary comment
 
 The summary keeps its long sections folded: **Changes Overview**, **Changed
@@ -785,14 +819,31 @@ findings and the checks that are not green are never folded, and a green CI adds
 no section. Set `REVIEW_SUMMARY_COLLAPSE_ENABLED=false` to keep every section
 open.
 
+A ribbon under the title answers the first questions without scrolling: what the
+review posts (**Approve**, **Comment** or **Request changes**), the open
+findings by severity with the double-check, description-gap and security-scan
+counts, whether tests were touched, whether this is a first review or a
+follow-up, whether the PR is over the large-PR thresholds, and the first sentence
+of what it does. It costs no model call. `REVIEW_SUMMARY_IMPACT_LINE_ENABLED=true` adds an **Impact** line
+naming the highest severity still open; it is derived from the findings, not a
+model's confidence score. `REVIEW_SUMMARY_RIBBON_ENABLED=false` leaves the
+ribbon out.
+
 With `REVIEW_AGENT_NEXT_STEPS_ENABLED` on, the summary also carries a short
-**Agent next steps** block at the top (under the heading, above the overview): head SHA and
-whether it changed since the last edit, how many findings are still open, names of required checks
+**Agent next steps** block at the top (under the heading, or under the ribbon when there is one,
+above the overview): head SHA and whether it changed since the last edit, how many findings are still open, names of required checks
 that are not green yet, situation-specific command hints, and a fixed **on this pull request** cheat
 sheet titled from the configured bot login (`GITHUB_BOT_LOGINS`) with `@`-mentions (`/review`,
 `/summary`, `/help`, `resolved` vs `/resolve`, auto-review). It is
 deterministic and uses no extra model call, so agents need no repository AGENTS.md; when the
 manifest line lists open findings, the block points at that line instead of repeating file paths.
+
+When a round closes findings, the summary lists them folded under **Closed this round**: each
+title struck through with its file and line, whether it was resolved or superseded, and the commit
+the round reviewed. That commit is where the closure was checked, not necessarily the one that fixed
+it. A reason is shown only when it is one of the bot's fixed sentences (a maintainer's `resolved`,
+the suggested change landing, the code leaving the diff, the model reporting the finding fixed on a
+file that changed); the model's own wording is not repeated. The list covers the latest round only. `REVIEW_SUMMARY_CLOSED_LIST_ENABLED=false` leaves it out.
 
 Each PR has one summary comment. The first round posts it; every later round
 finds it by its `<!-- thrillhousebot:summary -->` marker (or, for a summary
@@ -809,7 +860,9 @@ earlier ones are open then lists the open ones under those counts. The review ke
 a definite review refusal preserves the same outcome as a regular comment.
 
 The comment also carries one hidden, machine-readable line listing the open
-findings: `<!-- thrillhousebot:findings v=1 [...] -->`. Each entry gives the
+findings: `<!-- thrillhousebot:findings v=1 head=<sha> [...] -->`. `head` is the
+commit that review covered: when it differs from the pull request's head, the
+list is behind the latest push. Each entry gives the
 finding's `key` (the one in its thread marker), `file`, `line`, `risk`,
 `confidence`, `status` (`open`), `thread`, `hasSuggestion` and `carried` (open
 since an earlier review), most severe first. `thread` is `true` when the review
@@ -976,6 +1029,13 @@ strict, and an ambiguous comment leaves the finding held:
 One comment may name several findings; each is matched on its own. A finding
 with neither title nor description cannot be named, so fix it or reply on its
 thread if it has one. The next review records a named finding resolved.
+
+While the finding's file, and any other changed file its text names, is
+unchanged since the round that raised it, a later review does not raise the same
+defect again, even worded differently. After a change to one of them, or when
+the bot cannot tell whether the finding's file changed (a force push, for
+example), the finding can be raised again. A comment covers only what was raised
+before it was written: if the finding comes back after a change, clear it again.
 
 The bot's reply says which open findings on record the comment matched, and for
 a `path:line` named with a different title it shows the title on record. A title

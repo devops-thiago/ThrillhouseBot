@@ -441,8 +441,8 @@ The summary is one comment per pull request, marked with `<!-- thrillhousebot:su
 first round posts it. Every later round finds the newest bot comment carrying the marker (or, for
 summaries posted before 0.7.0, the summary heading) and replaces its body. An unchanged body is
 not rewritten. A new comment is posted when the old one was deleted or the edit failed, and when
-`/summary` asks for one. Under the marker, a hidden `<!-- thrillhousebot:findings v=1 [...] -->`
-line lists the open findings the summary renders (key, file, line, risk, confidence, thread,
+`/summary` asks for one. Under the marker, a hidden `<!-- thrillhousebot:findings v=1 head=<sha> [...] -->`
+line names the reviewed commit and lists the open findings the summary renders (key, file, line, risk, confidence, thread,
 suggestion, carried) for other tools to read; the bot never reads it back (`FindingsManifest`).
 On its own opt-in, the outcome webhook sends the same entries (`OpenFindings`).
 
@@ -554,7 +554,9 @@ unresolved instead of calling the PR clean, and lists them: one row per finding 
 delta section on, a review that raises findings lists the open ones too. Findings are posted as individual inline comments, with
 a committable suggestion where the range resolves. A comment GitHub refuses is retried without the
 suggestion, then as a file-level comment. Low-confidence medium and low findings go to the
-summary's "Things to double-check" list instead. At most `thrillhousebot.review.max-review-comments` (default 50)
+summary's "Things to double-check" list instead. The review body lists them too, and every other
+finding without a thread, with the confidence note and with indented code fenced inside its bullet;
+it names the summary only when this round's summary comment was written with those items. At most `thrillhousebot.review.max-review-comments` (default 50)
 findings are posted inline. With `REVIEW_BATCHED_INLINE_REVIEW_ENABLED` (off by default), the round
 opens one pending review, attaches every inline comment to it (GraphQL `addPullRequestReviewThread`)
 and submits it once with the verdict. When the submit is refused, or fails without an answer and
