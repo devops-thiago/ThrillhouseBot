@@ -152,6 +152,16 @@ class OpenSetCorpusReplayTest {
     return thread;
   }
 
+  /** The rebuilt finding at {@code file:line} whose title starts with {@code title}. */
+  private static ReviewResponse.Finding finding(
+      PullRequest pullRequest, String file, int line, String title) {
+    return pullRequest.rounds().stream()
+        .flatMap(round -> round.findings().stream())
+        .filter(f -> f.file().equals(file) && f.line() == line && f.title().startsWith(title))
+        .findFirst()
+        .orElseThrow();
+  }
+
   /** The bot's root comments for the threads of the rounds before {@code round}. */
   private static List<GitHubReviewClient.PullRequestComment> threadsBefore(
       PullRequest pullRequest, int round) {
@@ -210,7 +220,11 @@ class OpenSetCorpusReplayTest {
    * open-thread guard and the verdict, as the pipeline runs them, then each surface's text.
    */
   private Replayed replayNewestRound(PullRequest pullRequest) throws IOException {
-    var newest = pullRequest.rounds().size() - 1;
+    return replayRound(pullRequest, pullRequest.rounds().size() - 1);
+  }
+
+  /** As {@link #replayNewestRound}, for the round at {@code newest} over the rounds before it. */
+  private Replayed replayRound(PullRequest pullRequest, int newest) throws IOException {
     var priorRounds = new ArrayList<>(pullRequest.rounds().subList(0, newest)).reversed();
     var ctx = context(priorRounds, threadsBefore(pullRequest, newest));
     var lineResolver = ctx.lineResolver();
@@ -457,6 +471,9 @@ class OpenSetCorpusReplayTest {
         Set.of("python/toollib/waitlist.py:47", "python/Dockerfile:6", "docs/CONFIG-PYTHON.md:7"),
         1);
     assertTrue(locations(replayed.manifest()).contains("python/tests/test_waitlist.py:13"));
+    var fake = finding(pullRequest, "python/tests/test_waitlist.py", 13, "FakeMailer accepts");
+    var item = finding(pullRequest, "python/toollib/waitlist.py", 47, "promote_next sends");
+    assertFalse(DefectIdentity.sameDefect(fake, item));
     // The one finding counted as new is named under its count.
     assertTrue(
         replayed
@@ -481,8 +498,45 @@ class OpenSetCorpusReplayTest {
     var replayed = replayNewestRound(pullRequest);
 
     assertOpenSetIsThePullRequests(pullRequest, replayed, Set.of("rust/src/main.rs:28"), 0);
+    // Why the item is not the thread beside it: it cites the thread's line, but the thread's title
+    // names no symbol the item's text could be held to, which the pairing across files requires.
+    var history = finding(pullRequest, "rust/src/ingester.rs", 58, "History is queried");
+    var item = finding(pullRequest, "rust/src/main.rs", 28, "Reading history is never written");
+    assertFalse(DefectIdentity.sameDefect(history, item));
     assertEquals(
         2,
         locations(replayed.manifest()).stream().filter("rust/src/ingester.rs:58"::equals).count());
+  }
+
+  /**
+   * The same check at every round of the four pull requests, each replayed over the rounds before
+   * it, with nothing taken from the code under test: every thread posted by an earlier round is
+   * listed exactly once, no key is listed twice, and each count is the size of its list. No thread
+   * was ever resolved or answered on these pull requests, so none may leave.
+   */
+  @Test
+  void everyRoundListsEveryEarlierThreadOnceAndCountsWhatItLists() throws IOException {
+    for (var number : List.of(292, 298, 303, 306)) {
+      var pullRequest = load(number);
+      for (var round = 1; round < pullRequest.rounds().size(); round++) {
+        var replayed = replayRound(pullRequest, round);
+        var at = "#" + number + " round " + round + ": " + locations(replayed.manifest());
+        var keys = new HashMap<String, Integer>();
+        replayed.manifest().forEach(entry -> keys.merge(entry.key(), 1, Integer::sum));
+        for (var thread : pullRequest.threads()) {
+          if (thread.round() < round) {
+            assertEquals(
+                1, keys.getOrDefault(thread.key(), 0), thread.path() + " " + thread.title() + at);
+          }
+        }
+        assertEquals(keys.size(), replayed.manifest().size(), "no key is listed twice, " + at);
+        var result = replayed.result();
+        var carried = replayed.manifest().stream().filter(Entry::carried).count();
+        assertEquals(result.openPreviousFindings().size(), carried, at);
+        assertEquals(result.unresolvedPreviousCount(), carried, at);
+        assertEquals(
+            replayed.manifest().size() - carried, FollowUpDeltaSummary.newFindingCount(result), at);
+      }
+    }
   }
 }
