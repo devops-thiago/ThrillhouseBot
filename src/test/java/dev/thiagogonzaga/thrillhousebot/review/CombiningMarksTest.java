@@ -74,6 +74,23 @@ class CombiningMarksTest {
     }
   }
 
+  /** The marks bounding leaves alone are ones the boundary does not walk over. */
+  @Test
+  void aWordBoundaryReadsARunOfTheMarksLeftAloneInOnePass() {
+    var word = Pattern.compile("\\bacl\\b");
+
+    // A spacing mark, an enclosing one, and a non-spacing one outside the basic plane.
+    for (var other : new String[] {"\u0903", "\u20dd", "\ud834\udd67"}) {
+      var line = "acl = 1 # " + other.repeat(200_000) + " acl";
+      assertSame(line, CombiningMarks.bounded(line));
+      assertEquals(
+          2L,
+          assertTimeoutPreemptively(
+              Duration.ofSeconds(10), () -> word.matcher(line).results().count()),
+          Integer.toHexString(other.codePointAt(0)));
+    }
+  }
+
   /** Every reader of a review's title and description gets them from its request. */
   @Test
   void aReviewRequestHoldsItsTitleAndDescriptionBounded() {
