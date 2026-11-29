@@ -95,7 +95,7 @@ class SourceLineCodeTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {".", "?", "!", "\u3002", "\uff0e", "\uff1f", "\uff01", "\u2026"})
+  @ValueSource(strings = {".", "\u3002", "\uff0e", "\uff1f", "\uff01", "\u2026"})
   void aQuoteThatCannotOpenShowsTheLinesStartInsideALiteral(String end) {
     assertEquals(
         List.of("", " ", "return getenv(  )"),
@@ -104,6 +104,17 @@ class SourceLineCodeTest {
                 "    Defaults to getenv(\"Y\") when",
                 "    unset" + end + "\"\"\"",
                 "    return getenv(\"X\")")));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"?", "!"})
+  void aMarkCodeIsWrittenWithBeforeAnOpeningQuoteKeepsTheCodeBeforeIt(String mark) {
+    // A literal may open right after either mark, so the read on the first line stays code.
+    assertEquals(
+        "var a = getenv(  );",
+        SourceLineCode.ofLines(
+                List.of("var a = getenv(\"B\");", "String s = cond" + mark + "\"\"\""))
+            .get(0));
   }
 
   @Test
