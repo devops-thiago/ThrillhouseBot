@@ -240,7 +240,9 @@ class SummaryRibbonTest {
             0);
 
     var summary = generator.generate(1, 5, 0, List.of(), null, held);
-    var released = CiSummarySections.refresh(summary, round(ReviewState.APPROVE, true));
+    var released =
+        CiSummarySections.refresh(
+            summary, round(ReviewState.APPROVE, true), ReviewConfidenceTest.UNCAPPED);
 
     assertTrue(summary.contains("\n**Comment** · CI hold\n"), summary);
     assertTrue(released.contains("\n**Approve**\n"), released);

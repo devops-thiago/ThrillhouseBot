@@ -714,6 +714,10 @@ public interface ThrillhouseConfig {
     @WithName("summary-ribbon")
     SummaryRibbonConfig summaryRibbon();
 
+    /** The 1 to 5 score of a review round in its summary (#1456). */
+    @WithName("review-confidence")
+    ReviewConfidenceConfig reviewConfidence();
+
     /** Minimizing of the bot's superseded comments and reviews (#1441). */
     @WithName("hide-outdated")
     HideOutdatedConfig hideOutdated();
@@ -1103,6 +1107,13 @@ public interface ThrillhouseConfig {
     @WithName("impact-line")
     @WithDefault("false")
     boolean impactLine();
+  }
+
+  /** The review round's confidence score (#1456). No model call. */
+  interface ReviewConfidenceConfig {
+    /** Show the score in the ribbon and add its hidden marker to the summary. */
+    @WithDefault("true")
+    boolean enabled();
   }
 
   /**

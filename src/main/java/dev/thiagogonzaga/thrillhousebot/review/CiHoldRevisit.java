@@ -192,7 +192,7 @@ public class CiHoldRevisit {
           evaluation.offendingChecks().size(),
           evaluation.unreadable());
       var stillHeld = resultFor(ReviewState.COMMENT, evaluation);
-      refreshSummary(auth, task, stillHeld);
+      refreshSummary(auth, task, verdict, stillHeld);
       updateCheckRun(
           auth,
           task,
@@ -217,7 +217,7 @@ public class CiHoldRevisit {
         "CI on %s for %s/%s #%d is green — posted the held approval",
         task.headSha(), task.owner(), task.repo(), task.prNumber());
     var approved = resultFor(ReviewState.APPROVE, evaluation);
-    refreshSummary(auth, task, approved);
+    refreshSummary(auth, task, verdict, approved);
     // The approval is on the pull request; concluding the check run is best-effort after it, as
     // it is for a review's own post-result steps.
     try {
@@ -249,9 +249,11 @@ public class CiHoldRevisit {
   }
 
   /** Best-effort: a summary that cannot be edited costs neither the approval nor the hold. */
-  private void refreshSummary(String auth, Recheck task, ReviewResult ci) {
+  private void refreshSummary(
+      String auth, Recheck task, CiHoldRegistry.HeldVerdict verdict, ReviewResult ci) {
     try {
-      reviewPublisher.refreshCiState(auth, task.owner(), task.repo(), task.prNumber(), ci);
+      reviewPublisher.refreshCiState(
+          auth, task.owner(), task.repo(), task.prNumber(), ci, verdict.apartFromCi());
     } catch (RuntimeException e) {
       Log.warnf(
           e,

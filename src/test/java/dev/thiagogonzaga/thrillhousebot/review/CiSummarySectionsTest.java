@@ -63,7 +63,9 @@ class CiSummarySectionsTest {
     assertTrue(held.contains("**CI:** pending or failing"), held);
     assertTrue(held.contains("Fix failing CI"), held);
 
-    var released = CiSummarySections.refresh(held, ci(ReviewState.APPROVE, List.of()));
+    var released =
+        CiSummarySections.refresh(
+            held, ci(ReviewState.APPROVE, List.of()), ReviewConfidenceTest.UNCAPPED);
 
     assertTrue(released.contains("**CI:** required checks green."), released);
     assertFalse(released.contains("pending or failing"), released);
@@ -74,7 +76,10 @@ class CiSummarySectionsTest {
   @Test
   void aKeptHoldShowsTheFailingCheckInTheAgentNextStepsSection() {
     var kept =
-        CiSummarySections.refresh(heldAgentSection(), ci(ReviewState.COMMENT, List.of(FAILED)));
+        CiSummarySections.refresh(
+            heldAgentSection(),
+            ci(ReviewState.COMMENT, List.of(FAILED)),
+            ReviewConfidenceTest.UNCAPPED);
 
     assertTrue(kept.contains("**CI:** pending or failing"), kept);
     assertTrue(kept.contains('`' + FAILED.name() + '`'), kept);
@@ -87,20 +92,26 @@ class CiSummarySectionsTest {
     assertTrue(held.contains("cannot be approved"), held);
     assertTrue(held.contains("Pending"), held);
 
-    var released = CiSummarySections.refresh(held, ci(ReviewState.APPROVE, List.of()));
+    var released =
+        CiSummarySections.refresh(
+            held, ci(ReviewState.APPROVE, List.of()), ReviewConfidenceTest.UNCAPPED);
 
     assertFalse(released.contains("cannot be approved"), released);
     assertFalse(released.contains("Pending"), released);
     assertTrue(released.contains("the held approval was posted"), released);
     assertTrue(released.contains("All required checks are green."), released);
     assertTrue(released.contains("Reply with `/review` to re-run."), released);
-    assertEquals(released, CiSummarySections.refresh(released, ci(ReviewState.APPROVE, List.of())));
+    assertEquals(
+        released,
+        CiSummarySections.refresh(
+            released, ci(ReviewState.APPROVE, List.of()), ReviewConfidenceTest.UNCAPPED));
   }
 
   @Test
   void aStillHeldSummaryShowsTheCheckThatHasSinceFailed() {
     var refreshed =
-        CiSummarySections.refresh(heldSummary(), ci(ReviewState.COMMENT, List.of(FAILED)));
+        CiSummarySections.refresh(
+            heldSummary(), ci(ReviewState.COMMENT, List.of(FAILED)), ReviewConfidenceTest.UNCAPPED);
 
     assertTrue(refreshed.contains("cannot be approved"), refreshed);
     assertTrue(refreshed.contains("❌ Failed"), refreshed);
@@ -127,7 +138,8 @@ class CiSummarySectionsTest {
                 0,
                 false,
                 false,
-                ReviewResult.TruncationDetail.EMPTY));
+                ReviewResult.TruncationDetail.EMPTY),
+            ReviewConfidenceTest.UNCAPPED);
 
     assertTrue(released.contains("All checks are green."), released);
   }
@@ -140,7 +152,10 @@ class CiSummarySectionsTest {
         "x\nquoted <!-- thrillhousebot:ci-checks --> inline\n<!-- /thrillhousebot:ci-checks -->"
       })
   void aBodyWithoutAMarkedSectionIsLeftAlone(String body) {
-    assertEquals(body, CiSummarySections.refresh(body, ci(ReviewState.APPROVE, List.of())));
+    assertEquals(
+        body,
+        CiSummarySections.refresh(
+            body, ci(ReviewState.APPROVE, List.of()), ReviewConfidenceTest.UNCAPPED));
   }
 
   @Test
