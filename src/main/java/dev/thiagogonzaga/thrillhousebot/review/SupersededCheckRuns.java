@@ -20,7 +20,6 @@ import dev.thiagogonzaga.thrillhousebot.github.GitHubTokenReads.CommitRun;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.function.BinaryOperator;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -64,18 +63,17 @@ final class SupersededCheckRuns {
 
   static List<CheckRun> judge(List<CheckRun> checkRuns, List<CommitRun> commitRuns) {
     var replacements = replacementsBySuite(commitRuns);
-    var reported = reportedNames(checkRuns);
+    var reported = reportedChecks(checkRuns);
     return checkRuns.stream().flatMap(run -> judged(run, reported, replacements)).toList();
   }
 
-  /** The names of the checks each check suite reports. */
-  private static Map<Long, Set<String>> reportedNames(List<CheckRun> checkRuns) {
+  /** The named checks each check suite reports, by name. */
+  private static Map<Long, Map<String, List<CheckRun>>> reportedChecks(List<CheckRun> checkRuns) {
     return checkRuns.stream()
         .filter(run -> run.checkSuite() != null && run.name() != null)
         .collect(
             Collectors.groupingBy(
-                run -> run.checkSuite().id(),
-                Collectors.mapping(CheckRun::name, Collectors.toSet())));
+                run -> run.checkSuite().id(), Collectors.groupingBy(CheckRun::name)));
   }
 
   /** The newest run of its workflow and event for the check suite of each older one. */
@@ -97,16 +95,50 @@ final class SupersededCheckRuns {
   }
 
   private static Stream<CheckRun> judged(
-      CheckRun run, Map<Long, Set<String>> reported, Map<Long, CommitRun> replacements) {
+      CheckRun run,
+      Map<Long, Map<String, List<CheckRun>>> reported,
+      Map<Long, CommitRun> replacements) {
     var replacement = didNotPass(run) ? replacements.get(run.checkSuite().id()) : null;
     if (replacement == null) {
       return Stream.of(run);
     }
-    if (reported.getOrDefault(replacement.checkSuiteId(), Set.of()).contains(run.name())
-        || (isCancelled(run) && replacement.succeededOrFailed())) {
+    var namesakes =
+        reported
+            .getOrDefault(replacement.checkSuiteId(), Map.of())
+            .getOrDefault(run.name(), List.of());
+    if (!namesakes.isEmpty()) {
+      return againstNamesakes(run, namesakes);
+    }
+    if (isCancelled(run) && replacement.succeededOrFailed()) {
       return Stream.empty();
     }
     return Stream.of(replacement.completed() ? run : pending(run));
+  }
+
+  /**
+   * {@code run} judged by the checks of its name in the newer run. A cancelled check never ran to a
+   * result, so any namesake replaces it. A check that failed is replaced only when every namesake
+   * ran the check again to a result of its own: it succeeded, or it failed and now counts in its
+   * place. While one is still running the check is pending, and a namesake that was skipped, ended
+   * neutral or was cancelled leaves the failure standing, since nothing has shown it gone.
+   */
+  private static Stream<CheckRun> againstNamesakes(CheckRun run, List<CheckRun> namesakes) {
+    if (isCancelled(run) || namesakes.stream().allMatch(SupersededCheckRuns::ranToAResult)) {
+      return Stream.empty();
+    }
+    boolean running = namesakes.stream().anyMatch(namesake -> !isCompleted(namesake));
+    return Stream.of(running ? pending(run) : run);
+  }
+
+  /** Whether {@code run} succeeded, or failed other than by being cancelled. */
+  private static boolean ranToAResult(CheckRun run) {
+    return isCompleted(run)
+        && ("success".equalsIgnoreCase(run.conclusion())
+            || (CiStatusEvaluator.failed(run) && !isCancelled(run)));
+  }
+
+  private static boolean isCompleted(CheckRun run) {
+    return "completed".equalsIgnoreCase(run.status());
   }
 
   private static boolean isCancelled(CheckRun run) {

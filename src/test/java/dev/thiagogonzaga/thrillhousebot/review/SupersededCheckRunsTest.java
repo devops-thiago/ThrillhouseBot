@@ -205,6 +205,77 @@ class SupersededCheckRunsTest {
     assertTrue(judged.contains(other), "the newest run's own checks stand");
   }
 
+  /**
+   * What the namesake in the newest run did decides for a check that failed: only a namesake that
+   * succeeded clears the failure, and one that failed takes its place. A namesake that was skipped,
+   * ended neutral or was cancelled did not run the check again, so the failure stands; one still
+   * running makes it pending. A cancelled check never ran to a result, so any namesake replaces it
+   * (#1575).
+   */
+  @ParameterizedTest(name = "{0} before, namesake in the newest run {1}: {2}")
+  @CsvSource({
+    "failure,   success,   LEFT_OUT",
+    "failure,   failure,   LEFT_OUT",
+    "failure,   timed_out, LEFT_OUT",
+    "failure,   skipped,   STANDS",
+    "failure,   neutral,   STANDS",
+    "failure,   cancelled, STANDS",
+    "failure,   running,   PENDING",
+    "timed_out, success,   LEFT_OUT",
+    "timed_out, skipped,   STANDS",
+    "timed_out, running,   PENDING",
+    "cancelled, success,   LEFT_OUT",
+    "cancelled, failure,   LEFT_OUT",
+    "cancelled, skipped,   LEFT_OUT",
+    "cancelled, neutral,   LEFT_OUT",
+    "cancelled, cancelled, LEFT_OUT",
+    "cancelled, running,   LEFT_OUT",
+  })
+  void aFailedCheckIsClearedOnlyByANamesakeThatSucceeded(
+      String before, String namesakeDid, String expected) {
+    boolean running = "running".equals(namesakeDid);
+    var old = check(OLD_SUITE, "test", before);
+    var namesake = check(NEW_SUITE, "test", running ? null : namesakeDid);
+
+    var judged =
+        SupersededCheckRuns.judge(
+            List.of(old, namesake), List.of(replaced(), newer(!running, !running)));
+
+    var mine = judged.stream().filter(run -> run.checkSuite().id() == OLD_SUITE).toList();
+    switch (expected) {
+      case "LEFT_OUT" -> assertEquals(List.of(), mine);
+      case "STANDS" -> assertEquals(List.of(old), mine);
+      default -> {
+        assertEquals(1, mine.size());
+        assertEquals("queued", mine.getFirst().status());
+        assertNull(mine.getFirst().conclusion());
+      }
+    }
+    assertTrue(judged.contains(namesake), "the newest run's own check stands");
+  }
+
+  /** Two checks of the name in the newest run: one that did not succeed keeps the failure. */
+  @Test
+  void aFailedCheckStandsUnlessEveryNamesakeSucceeded() {
+    var failed = check(OLD_SUITE, "test", "failure");
+    var passed = new CheckRun(71L, "test", "completed", "success", null, null, suite(NEW_SUITE));
+    var skipped = new CheckRun(72L, "test", "completed", "skipped", null, null, suite(NEW_SUITE));
+    var running = new CheckRun(73L, "test", "in_progress", null, null, null, suite(NEW_SUITE));
+
+    assertTrue(
+        SupersededCheckRuns.judge(
+                List.of(failed, passed, skipped), List.of(replaced(), newer(true, true)))
+            .contains(failed));
+    var pending =
+        SupersededCheckRuns.judge(
+            List.of(failed, passed, running), List.of(replaced(), newer(false, false)));
+    assertEquals("queued", pending.getFirst().status());
+  }
+
+  private static CheckRun.CheckSuite suite(long id) {
+    return new CheckRun.CheckSuite(id);
+  }
+
   /** A failed check is replaced only by a check of its own name: a longer name is another job. */
   @Test
   void aFailedCheckIsNotReplacedByACheckWhoseNameOnlyStartsTheSame() {

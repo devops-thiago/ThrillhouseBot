@@ -134,6 +134,27 @@ class CiStatusEvaluatorTest {
           replacing.checkRunFailures("auth", "owner", "repo", "sha").orElseThrow().failed());
     }
 
+    /**
+     * A workflow started again by another action of the event can skip the job: a skipped namesake
+     * did not run the check again, so the failure still holds approval.
+     */
+    @Test
+    void aFailedCheckTheNewestRunSkippedStillHoldsApproval() {
+      givenCheckRuns(check(1, "test", "failure", 10), check(2, "test", "skipped", 20));
+      givenReplacedRun();
+
+      var result = replacing.evaluateCiChecks("auth", "owner", "repo", "sha", null);
+
+      assertEquals(
+          List.of("test"),
+          result.offendingChecks().stream().map(ReviewResult.CiCheck::name).toList());
+      assertEquals(
+          List.of(1L),
+          result.failures().failed().stream()
+              .map(CiStatusEvaluator.FailedCheck::checkRunId)
+              .toList());
+    }
+
     /** The opposite direction: the newest run's own failure is the one that counts. */
     @Test
     void aCheckTheNewestRunFailsStillHoldsApproval() {
