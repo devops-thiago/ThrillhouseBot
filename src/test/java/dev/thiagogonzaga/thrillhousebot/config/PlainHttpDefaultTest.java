@@ -60,12 +60,17 @@ class PlainHttpDefaultTest {
         .build();
   }
 
+  /** The value of {@code name} with its expressions expanded, or null when it has none. */
+  private static String valueOf(SmallRyeConfig config, String name) {
+    return config.getConfigValue(name).getValue();
+  }
+
   @Test
   void thePlainPortShipsClosedAndTheBotThenRefusesToStart() throws IOException {
     var config = shipped(Map.of());
 
-    assertEquals("false", config.getRawValue(ListenerSettings.ALLOW_PLAIN_HTTP));
-    assertEquals("disabled", config.getRawValue(ListenerSettings.INSECURE_REQUESTS));
+    assertEquals("false", valueOf(config, ListenerSettings.ALLOW_PLAIN_HTTP));
+    assertEquals("disabled", valueOf(config, ListenerSettings.INSECURE_REQUESTS));
     assertEquals(
         1, ListenerSettings.problems(name -> config.getOptionalValue(name, String.class)).size());
   }
@@ -75,7 +80,7 @@ class PlainHttpDefaultTest {
   void thePlainPortFollowsTheBotsOwnSetting(String allowed, String expected) throws IOException {
     var config = shipped(Map.of(ListenerSettings.ALLOW_PLAIN_HTTP, allowed));
 
-    assertEquals(expected, config.getRawValue(ListenerSettings.INSECURE_REQUESTS));
+    assertEquals(expected, valueOf(config, ListenerSettings.INSECURE_REQUESTS));
   }
 
   @Test
@@ -88,7 +93,7 @@ class PlainHttpDefaultTest {
                 ListenerSettings.INSECURE_REQUESTS,
                 "redirect"));
 
-    assertEquals("redirect", config.getRawValue(ListenerSettings.INSECURE_REQUESTS));
+    assertEquals("redirect", valueOf(config, ListenerSettings.INSECURE_REQUESTS));
   }
 
   @Test
@@ -101,7 +106,7 @@ class PlainHttpDefaultTest {
     var problems = ListenerSettings.problems(name -> config.getOptionalValue(name, String.class));
 
     assertEquals(List.of(), problems);
-    assertEquals("disabled", config.getRawValue(ListenerSettings.INSECURE_REQUESTS));
+    assertEquals("disabled", valueOf(config, ListenerSettings.INSECURE_REQUESTS));
   }
 
   @Test
@@ -118,6 +123,6 @@ class PlainHttpDefaultTest {
 
   @Test
   void anotherPropertyIsLeftAsItIs() throws IOException {
-    assertNull(shipped(Map.of()).getRawValue("thrillhousebot.no-such-setting"));
+    assertNull(valueOf(shipped(Map.of()), "thrillhousebot.no-such-setting"));
   }
 }

@@ -1649,6 +1649,11 @@ both PEM files the bot's user can read. Set `TLS_RELOAD_PERIOD` (for example
 `1h`) to have renewed files picked up without a restart. `DASHBOARD_URL` is the
 public `https://` address in both layouts.
 
+The bundled `docker-compose.yml` is the proxy layout and sets
+`ALLOW_PLAIN_HTTP=true` unless `.env` says otherwise. To serve HTTPS from the
+container instead, set `ALLOW_PLAIN_HTTP=false`, `TLS_CERT_FILE` and
+`TLS_KEY_FILE` in `.env`, mount the two files, and publish port 8443.
+
 With `ALLOW_PLAIN_HTTP=true` the link between the proxy and the bot is not
 encrypted, so keep it on one host or a private network, and do not publish
 port 8080 beyond the proxy.

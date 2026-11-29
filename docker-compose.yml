@@ -6,8 +6,10 @@
 # This layout is for a proxy that terminates TLS in front of the bot: the bot serves plain HTTP
 # on :8080 because ALLOW_PLAIN_HTTP is set below. Point the proxy at it and your GitHub App
 # webhook at https://<your-host>/api/webhook (see README "GitHub App Setup").
-# With no proxy, remove ALLOW_PLAIN_HTTP, mount a certificate and its key, set TLS_CERT_FILE and
-# TLS_KEY_FILE to their paths in the container, and publish 8443 instead of 8080 (README "TLS").
+# With no proxy, set ALLOW_PLAIN_HTTP=false in .env (that one line reaches the container both
+# through the value below and through env_file), mount a certificate and its key, set
+# TLS_CERT_FILE and TLS_KEY_FILE in .env to their paths in the container, and publish 8443 instead
+# of 8080 (README "TLS").
 services:
   thrillhousebot:
     image: ghcr.io/devops-thiago/thrillhousebot:${IMAGE_TAG:-latest}

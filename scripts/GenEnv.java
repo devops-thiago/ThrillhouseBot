@@ -96,7 +96,7 @@ void main(String[] args) throws Exception {
       DASHBOARD_URL=%s
 
       # --- Listener: plain HTTP, for a proxy in front that terminates TLS ---
-      # Without a proxy, remove this and set TLS_CERT_FILE and TLS_KEY_FILE instead.
+      # Without a proxy, set this to false and set TLS_CERT_FILE and TLS_KEY_FILE.
       ALLOW_PLAIN_HTTP=true
 
       # --- OpenTelemetry (optional) ---
