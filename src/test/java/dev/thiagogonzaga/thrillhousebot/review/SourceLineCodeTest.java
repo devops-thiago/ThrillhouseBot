@@ -146,6 +146,33 @@ class SourceLineCodeTest {
   }
 
   @Test
+  void aKeywordWrittenRightAfterTheClosingQuoteDoesNotRuleTheReadingOut() {
+    // The closer is followed by a word, but one an expression goes on with, so the literal the
+    // second line opens still closes on the third and the read it names is text.
+    var codes =
+        SourceLineCode.ofLines(
+            List.of(
+                "value = (",
+                "    \"\"\"docstring text",
+                "    Defaults to os.getenv(\"X\").\"\"\"if cond else 0",
+                ")"));
+
+    assertEquals("value = (", codes.get(0));
+    assertEquals("", codes.get(1).strip());
+    assertEquals("if cond else 0", codes.get(2).strip());
+    assertEquals(")", codes.get(3));
+  }
+
+  @Test
+  void aWordThatOnlyStartsLikeAKeywordStillRulesTheReadingOut() {
+    // Read as starting outside, the last line's closer would run into "info": the lines start
+    // inside a literal, and the read on the second line is code.
+    assertEquals(
+        List.of(" ", "v = getenv(  )", ""),
+        SourceLineCode.ofLines(List.of("text\"\"\"", "v = getenv(\"X\")", "\"\"\"info on it")));
+  }
+
+  @Test
   void aQuoteThatReopensAfterAFullStopOnTheClosingLineCannotOpen() {
     // Read as starting outside, the second line closes the literal and opens another right after
     // a full stop. So the lines start inside one, and the read on the last line is code.
