@@ -117,13 +117,101 @@ class CiStatusEvaluatorTest {
       assertEquals(List.of(), failures.failed());
     }
 
+    /**
+     * #1578: a check judged by its newest run, whether the replaced one was cancelled or failed.
+     */
     @Test
-    void theWorkflowRunsAreNotListedWhenNothingWasCancelled() {
-      givenCheckRuns(check(1, "test", "failure", 10));
+    void aFailedCheckTheNewestRunPassesNeitherHoldsApprovalNorCountsAsAFailure() {
+      givenCheckRuns(check(1, "test", "failure", 10), check(2, "test", "success", 20));
+      givenReplacedRun();
+
+      var result = replacing.evaluateCiChecks("auth", "owner", "repo", "sha", null);
+
+      assertEquals(List.of(), result.offendingChecks());
+      assertEquals(List.of(), result.failures().failed());
+      assertEquals(
+          List.of(),
+          replacing.checkRunFailures("auth", "owner", "repo", "sha").orElseThrow().failed());
+    }
+
+    /** The opposite direction: the newest run's own failure is the one that counts. */
+    @Test
+    void aCheckTheNewestRunFailsStillHoldsApproval() {
+      givenCheckRuns(check(1, "test", "failure", 10), check(2, "test", "failure", 20));
+      givenReplacedRun();
+
+      var result = replacing.evaluateCiChecks("auth", "owner", "repo", "sha", null);
+
+      assertEquals(
+          List.of("test"),
+          result.offendingChecks().stream().map(ReviewResult.CiCheck::name).toList());
+      assertEquals(
+          List.of(2L),
+          result.failures().failed().stream()
+              .map(CiStatusEvaluator.FailedCheck::checkRunId)
+              .toList());
+    }
+
+    /**
+     * A check the newest run ended without is not cleared by that run's success: with the required
+     * checks unknown nothing else would name it, and the gate would pass over a check that never
+     * ran.
+     */
+    @Test
+    void aCancelledCheckTheNewestRunEndedWithoutStillHoldsApproval() {
+      givenCheckRuns(check(1, "deploy-gate", "cancelled", 10), check(2, "test", "success", 20));
+      givenReplacedRun();
+
+      var result = replacing.evaluateCiChecks("auth", "owner", "repo", "sha", null);
+
+      assertEquals(
+          List.of("deploy-gate"),
+          result.offendingChecks().stream().map(ReviewResult.CiCheck::name).toList());
+    }
+
+    /** #1575's own case: the cancelled job's matrix expanded in the newest run. */
+    @Test
+    void aCancelledMatrixJobTheNewestRunExpandedDoesNotHoldApproval() {
+      givenCheckRuns(
+          check(1, "native-build", "cancelled", 10),
+          check(2, "native-build (ubuntu-latest, amd64)", "success", 20),
+          check(3, "native-build (ubuntu-24.04-arm, arm64)", "success", 20));
+      givenReplacedRun();
+
+      var result = replacing.evaluateCiChecks("auth", "owner", "repo", "sha", null);
+
+      assertEquals(List.of(), result.offendingChecks());
+    }
+
+    @Test
+    void theWorkflowRunsAreNotListedWhenEveryCheckPassedOrIsStillRunning() {
+      givenCheckRuns(
+          check(1, "test", "success", 10),
+          check(2, "docs", "skipped", 10),
+          new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
+              3L,
+              "lint",
+              "in_progress",
+              null,
+              null,
+              null,
+              new GitHubCheckRunClient.CheckRunsResponse.CheckRun.CheckSuite(10L)));
 
       replacing.evaluateCiChecks("auth", "owner", "repo", "sha", null);
 
       verifyNoInteractions(tokenReads);
+    }
+
+    @Test
+    void theWorkflowRunsAreListedForAFailedCheckToo() {
+      givenCheckRuns(check(1, "test", "failure", 10));
+
+      var result = replacing.evaluateCiChecks("auth", "owner", "repo", "sha", null);
+
+      verify(tokenReads).commitWorkflowRuns("auth", "owner", "repo", "sha");
+      assertEquals(
+          List.of("test"),
+          result.offendingChecks().stream().map(ReviewResult.CiCheck::name).toList());
     }
 
     @Test

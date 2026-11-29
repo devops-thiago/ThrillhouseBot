@@ -123,13 +123,15 @@ cannot resolve its review threads.
 
 ### Fixed
 
-- **A cancelled check that a newer run replaced no longer counts as failing** (#1575): when a
-  workflow with `cancel-in-progress` ran twice on one commit, the review reported the first run's
-  cancelled checks as failures and held approval, although the second run passed them. A cancelled
-  check is now left out when the newer run of the same workflow and event reports that check or
-  has ended in success or failure, and counts as pending while that run goes on. One that nothing
-  replaced counts as before. The bot lists the commit's workflow runs, with the `Actions: Read`
-  permission it already has, only when a check was cancelled. Only the newest 100 of them are
+- **A check that a newer run replaced is judged by that newer run** (#1575): when a workflow ran
+  twice on one commit, the review reported the first run's cancelled or failed checks as failures
+  and held approval, although the second run passed them. This happened with `cancel-in-progress`
+  and when a workflow started again on the same commit. A check that was cancelled or failed is
+  now left out when the newest run of the same workflow and event reports that check, by name or
+  as the matrix jobs of that name, and counts as pending while that run goes on without it. If
+  that run ends without the check, the older result stands. A check that nothing replaced counts
+  as before. The bot lists the commit's workflow runs, with the `Actions: Read` permission it
+  already has, only when a check completed without passing. Only the newest 100 of them are
   read, and a check replaced further back counts as before.
 - **Findings carried from a superseded review survive a replacement that is superseded while
   loading** (#1576): a run whose head moved before its context loaded ended without taking the

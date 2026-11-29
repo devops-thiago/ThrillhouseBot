@@ -52,7 +52,9 @@ public class CiStatusEvaluator {
   private static final String CI_FAILING = "failing";
   private static final Set<String> PASSING_CONCLUSIONS = Set.of(CI_SUCCESS, "skipped", "neutral");
 
-  /** The workflow runs of one commit, read only when a check run on it was cancelled. */
+  /**
+   * The workflow runs of one commit, read only when a check run on it completed without passing.
+   */
   @FunctionalInterface
   interface CommitRunListing {
     List<GitHubTokenReads.CommitRun> of(String auth, String owner, String repo, String headSha);
@@ -395,7 +397,8 @@ public class CiStatusEvaluator {
   /**
    * The check runs of {@code commitSha}, with those of a replaced workflow run judged by the run
    * that replaced it ({@link SupersededCheckRuns}). The workflow runs are listed only when another
-   * app's check run was cancelled; when that listing fails, every check run stands as reported.
+   * app's check run completed without passing; when that listing fails, every check run stands as
+   * reported.
    */
   private List<GitHubCheckRunClient.CheckRunsResponse.CheckRun> currentCheckRuns(
       String auth, String owner, String repo, String commitSha) {
@@ -403,7 +406,7 @@ public class CiStatusEvaluator {
     if (checkRuns.stream()
         .noneMatch(
             run ->
-                SupersededCheckRuns.isCancelled(run)
+                SupersededCheckRuns.didNotPass(run)
                     && !isThrillhouseBotCheck(run.name(), run.app()))) {
       return checkRuns;
     }
@@ -412,7 +415,7 @@ public class CiStatusEvaluator {
     } catch (Exception e) {
       Log.warnf(
           e,
-          "Failed to list the workflow runs for commit %s; cancelled check runs count as reported",
+          "Failed to list the workflow runs for commit %s; every check run counts as reported",
           commitSha);
       return checkRuns;
     }
@@ -573,6 +576,11 @@ public class CiStatusEvaluator {
 
   private static boolean isNotRequired(String name, List<String> requiredContexts) {
     return requiredContexts != null && !requiredContexts.contains(name);
+  }
+
+  /** Whether {@code run} completed without passing. */
+  static boolean failed(GitHubCheckRunClient.CheckRunsResponse.CheckRun run) {
+    return CI_FAILING.equals(classifyCheckRun(run.status(), run.conclusion()));
   }
 
   /** Maps a check-run status/conclusion pair to one of success/pending/failing. */
