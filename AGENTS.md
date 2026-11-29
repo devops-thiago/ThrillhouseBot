@@ -584,7 +584,8 @@ comment never binds; it only keeps the title scan for pre-marker comments from b
   summary folds it into the round's entry as open since an earlier review; the delta section does
   not count it as new (`FollowUpDeltaSummary.newFindingCount`, #969). It names the thread on its
   own line instead (`FollowUpDeltaSummary.promotedThreads`, from the statuses under `REPLACED_NOTE`),
-  and the new-findings count says how many new findings have no thread (#1312); the item's
+  and the new-findings count says how many new findings have no thread (#1312) and names each new
+  finding under it, so no count of the section stands without its list; the item's
   `finding_state` row becomes `replaced` (`FindingLedger.REPLACED`). The check run's counts line
   takes its new findings from the same place (`PrSummaryGenerator.CurrentState.newFindings`), so its
   open total and new count match the summary and the delta (#1199). The guard also drops a new

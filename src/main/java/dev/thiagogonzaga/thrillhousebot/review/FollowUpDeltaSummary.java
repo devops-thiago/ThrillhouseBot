@@ -39,7 +39,10 @@ import java.util.regex.Pattern;
  * <p>A thread this round posted for a finding that was only a "Things to double-check" item before
  * is counted under still open, as the item it carries (#969), so the section names it on a line of
  * its own; a new finding that went only under "Things to double-check" is counted as new, and the
- * new count says how many of those have no thread (#1312). Neither changes a count.
+ * new count says how many of those have no thread (#1312). Neither changes a count. The new
+ * findings are named under their count like the closed ones and those threads, so every count of
+ * the section has its list: a round that posted four threads, three of them for earlier items, read
+ * "New findings this round: 1" and named the new one nowhere (ThrillhouseBot-test#298).
  *
  * <p>Only a new finding, a closure or such a thread earns a delta. Findings that merely stay open
  * never add a section on their own. A superseded finding refreshing the PR summary does not
@@ -99,6 +102,7 @@ final class FollowUpDeltaSummary {
             + newFindings.size()
             + unthreadedClause(newFindings)
             + "\n"
+            + ClosedFindingNames.bulletList(newFindings, NAME_INDENT)
             + RESOLVED_COUNT
             + resolved
             + "\n"
@@ -137,12 +141,14 @@ final class FollowUpDeltaSummary {
     while (at < lines.size() && lines.get(at).isBlank()) {
       at++;
     }
-    if (at + 1 >= lines.size()
-        || !hasCount(lines.get(at), NEW_COUNT)
-        || !hasCount(lines.get(at + 1), RESOLVED_COUNT)) {
+    if (at >= lines.size() || !hasCount(lines.get(at), NEW_COUNT)) {
       return start;
     }
-    at = afterNames(lines, at + 2);
+    at = afterNames(lines, at + 1);
+    if (at >= lines.size() || !hasCount(lines.get(at), RESOLVED_COUNT)) {
+      return start;
+    }
+    at = afterNames(lines, at + 1);
     if (at < lines.size() && hasCount(lines.get(at), SUPERSEDED_COUNT)) {
       at = afterNames(lines, at + 1);
     }
@@ -155,7 +161,7 @@ final class FollowUpDeltaSummary {
         : at;
   }
 
-  /** The first line from {@code at} that is not a named closure under a count. */
+  /** The first line from {@code at} that is not a finding named under a count. */
   private static int afterNames(List<String> lines, int at) {
     var next = at;
     while (next < lines.size() && lines.get(next).startsWith(NAME_INDENT + "- ")) {

@@ -161,6 +161,46 @@ class FollowUpDeltaSummaryTest {
     assertTrue(lastLineOfSection(body).contains("ExpiryTrackerTest.java:74"), body);
   }
 
+  /**
+   * ThrillhouseBot-test#298: the review said "New findings this round: 1" and named the finding
+   * nowhere, beside three promoted threads it did name. Every count of the section has its list.
+   */
+  @Test
+  void theNewFindingsAreNamedUnderTheirCount() {
+    var position = listed("python/toollib/waitlist.py", 34, "position returns a 0-based index");
+    var positionThread =
+        inline("python/toollib/waitlist.py", 34, "position() returns a 0-based index");
+    var fake =
+        inline(
+            "python/tests/test_waitlist.py",
+            13,
+            "FakeMailer accepts recipients the real Mailer.send rejects");
+    var result =
+        withOpen(
+            List.of(Finding.fromAiResponse(positionThread), Finding.fromAiResponse(fake)),
+            List.of(replaced(1)),
+            List.of(Finding.fromAiResponse(positionThread)));
+
+    var body = FollowUpDeltaSummary.render(result, List.of(position)).orElseThrow();
+
+    assertTrue(
+        body.contains(
+            """
+            - **New findings this round:** 1
+              - `python/tests/test_waitlist.py:13` — FakeMailer accepts recipients the real \
+            Mailer.send rejects
+            - **Previous findings resolved:** 0
+            - **Previous findings still open:** 1
+            - **Earlier double-check items now posted as threads:** 1
+              - `python/toollib/waitlist.py:34` — position() returns a 0-based index
+            """),
+        body);
+    assertTrue(lastLineOfSection(body).contains("waitlist.py:34"), body);
+    // A later round reading the review back takes the whole section out, names included.
+    assertEquals(
+        "", FollowUpAnalyzer.withoutClosedFindingNames(String.join("\n", englishOnly(body))));
+  }
+
   @Test
   void theRound294ShapeCountsOneNewFindingAndNamesTwoPromotedThreads() {
     // #1312, ThrillhouseBot-test#294: one new finding, and two threads for earlier double-check
@@ -185,6 +225,7 @@ class FollowUpDeltaSummaryTest {
         body.contains(
             """
             - **New findings this round:** 1
+              - `src/Pricing.kt:9` — Rounding drops the last cent
             - **Previous findings resolved:** 0
             - **Previous findings still open:** 2
             - **Earlier double-check items now posted as threads:** 2
@@ -214,6 +255,8 @@ class FollowUpDeltaSummaryTest {
         body.contains(
             """
             - **New findings this round:** 2 (1 under Things to double-check)
+              - `src/Main.scala:4` — Reader leaks the file handle
+              - `docs/CONFIG-SCALA.md:8` — COLDCHAIN_API_TOKEN default is undocumented
             - **Previous findings resolved:** 0
             - **Previous findings still open:** 1
             """),

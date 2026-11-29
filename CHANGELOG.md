@@ -138,6 +138,11 @@ cannot resolve its review threads.
   "noted 1 lower-confidence item(s) under Things to double-check in the PR summary" while that
   section listed 3, the other two open since earlier rounds. The sentence now reads "noted 1
   lower-confidence item(s) in this round, listed under Things to double-check in the PR summary".
+- **The follow-up delta names the new findings it counts**: with
+  `REVIEW_FOLLOW_UP_SUMMARY_ENABLED` on, "New findings this round: N" stood alone while resolved,
+  superseded and promoted findings were named under their counts, so a round that posted several
+  threads did not say which one was new. Each new finding is now named under the count, by
+  `path:line` and title, up to ten.
 - **A cancelled check that a newer run replaced no longer counts as failing** (#1575): when a
   workflow with `cancel-in-progress` ran twice on one commit, the review reported the first run's
   cancelled checks as failures and held approval, although the second run passed them. A cancelled

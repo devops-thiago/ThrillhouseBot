@@ -457,6 +457,14 @@ class OpenSetCorpusReplayTest {
         Set.of("python/toollib/waitlist.py:47", "python/Dockerfile:6", "docs/CONFIG-PYTHON.md:7"),
         1);
     assertTrue(locations(replayed.manifest()).contains("python/tests/test_waitlist.py:13"));
+    // The one finding counted as new is named under its count.
+    assertTrue(
+        replayed
+            .delta()
+            .contains(
+                "- **New findings this round:** 1\n  - `python/tests/test_waitlist.py:13` — FakeMailer"
+                    + " accepts recipients the real Mailer.send rejects\n"),
+        replayed.delta());
   }
 
   /**

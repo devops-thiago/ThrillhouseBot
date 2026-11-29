@@ -468,6 +468,7 @@ what changed since the last round inside that review, replacing its default clos
 A thread the round posted for a finding that was only a "Things to double-check" item before is
 counted under still open, as that item, and named on a line of its own; the new-findings count says
 how many new findings went only under "Things to double-check" (#1312). Neither changes a count.
+The new findings are named under their count, as the closed ones are.
 One review notification therefore carries the verdict, counts and closed identities. A definite
 review refusal keeps the same body in the existing comment fallback; an ambiguous failure does
 not risk posting it twice. An explicit `/summary` that posts its summary adds no delta section.
