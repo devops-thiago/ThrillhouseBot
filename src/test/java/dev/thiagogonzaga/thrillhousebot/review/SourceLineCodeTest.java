@@ -94,14 +94,15 @@ class SourceLineCodeTest {
             List.of("    \"\"\"", "    return getenv(\"X\")", "    \"\"\"Next docstring.")));
   }
 
-  @Test
-  void aQuoteThatCannotOpenShowsTheLinesStartInsideALiteral() {
+  @ParameterizedTest
+  @ValueSource(strings = {".", "?", "!", "\u3002", "\uff0e", "\uff1f", "\uff01", "\u2026"})
+  void aQuoteThatCannotOpenShowsTheLinesStartInsideALiteral(String end) {
     assertEquals(
         List.of("", " ", "return getenv(  )"),
         SourceLineCode.ofLines(
             List.of(
                 "    Defaults to getenv(\"Y\") when",
-                "    unset.\"\"\"",
+                "    unset" + end + "\"\"\"",
                 "    return getenv(\"X\")")));
   }
 
