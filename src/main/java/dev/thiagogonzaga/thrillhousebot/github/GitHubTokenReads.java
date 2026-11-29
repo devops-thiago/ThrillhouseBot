@@ -79,6 +79,9 @@ public class GitHubTokenReads {
 
   static final int LABELS_PER_PAGE = 100;
 
+  /** Runs of one commit in any state read in one call; GitHub's maximum page size. */
+  static final int COMMIT_RUNS_PER_PAGE = 100;
+
   /** Past this many, every cached repository is dropped: tokens are replaced within the hour. */
   static final int MAX_CACHED_REPOSITORIES = 64;
 
@@ -106,6 +109,18 @@ public class GitHubTokenReads {
       return artifactListing.get();
     }
   }
+
+  /**
+   * One workflow run of a commit in any state, with what telling which run replaced which needs
+   * (#1575). {@code succeededOrFailed} is false while the run goes on and for any other conclusion.
+   */
+  public record CommitRun(
+      long workflowId,
+      String event,
+      long runNumber,
+      long checkSuiteId,
+      boolean completed,
+      boolean succeededOrFailed) {}
 
   /**
    * One uploaded artifact; {@code expired} artifacts have had their bytes deleted by GitHub. Asking
@@ -285,6 +300,46 @@ public class GitHubTokenReads {
     } catch (IOException | GHException e) {
       throw unreadable(e);
     }
+  }
+
+  /**
+   * The newest {@value #COMMIT_RUNS_PER_PAGE} workflow runs of exactly one commit, whatever their
+   * state, healing a rejected credential once (#626). A run that replaced another is newer than it,
+   * so one page holds every replacement of a run it lists.
+   */
+  public List<CommitRun> commitWorkflowRuns(
+      String auth, String owner, String repo, String headSha) {
+    var slug = owner + "/" + repo;
+    return GitHubTokenRefresh.SHARED.retrying(
+        "all workflow runs of " + headSha + " on " + slug,
+        auth,
+        credential -> {
+          try {
+            var runs =
+                repository(credential, slug)
+                    .queryWorkflowRuns()
+                    .headSha(headSha)
+                    .list()
+                    .withPageSize(COMMIT_RUNS_PER_PAGE)
+                    .iterator();
+            return firstPage(runs).stream().map(GitHubTokenReads::commitRun).toList();
+          } catch (IOException | GHException e) {
+            throw unreadable(e);
+          }
+        });
+  }
+
+  private static CommitRun commitRun(GHWorkflowRun run) {
+    var conclusion = run.getConclusion();
+    var suite = run.getCheckSuiteUrl().getPath();
+    return new CommitRun(
+        run.getWorkflowId(),
+        String.valueOf(run.getEvent()),
+        run.getRunNumber(),
+        Long.parseLong(suite.substring(suite.lastIndexOf('/') + 1)),
+        run.getStatus() == GHWorkflowRun.Status.COMPLETED,
+        conclusion == GHWorkflowRun.Conclusion.SUCCESS
+            || conclusion == GHWorkflowRun.Conclusion.FAILURE);
   }
 
   private WorkflowRun workflowRun(String auth, String slug, GHWorkflowRun run) {

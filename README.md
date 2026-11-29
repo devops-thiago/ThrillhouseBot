@@ -711,6 +711,14 @@ reading would hold approval, again after it, so a check that finished in the
 meantime counts. A verdict with findings is not held, since CI would not change
 it.
 
+A cancelled GitHub Actions check is not counted as failing when a newer run of
+the same workflow and event on the same commit replaced it, as happens with
+`concurrency` and `cancel-in-progress`. It is left out once the newer run
+reports a check of that name or ends in success or failure, and counts as
+pending until then. A cancelled check that nothing replaced still counts as
+failing. Only the newest 100 workflow runs of a commit are read, so a check
+replaced further back than that counts as failing too.
+
 The hold is not final. The bot subscribes to `check_suite` and `status` events,
 and when CI reports on the held head it re-reads the CI gate and nothing else.
 If the required checks are green, it posts the `APPROVE` the review earned and
