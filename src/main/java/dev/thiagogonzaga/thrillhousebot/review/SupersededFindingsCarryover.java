@@ -53,7 +53,10 @@ import java.util.stream.Collectors;
 @ApplicationScoped
 public class SupersededFindingsCarryover {
 
-  /** Findings kept per superseded run. A longer set loses its tail. */
+  /**
+   * Findings kept per superseded run. A longer set keeps the first ones the run's response lists
+   * and drops the rest, whatever their grade.
+   */
   static final int MAX_FINDINGS = 50;
 
   /** Pull requests held at once; the entry least recently stashed is evicted past this. */
@@ -190,6 +193,9 @@ public class SupersededFindingsCarryover {
       ReviewResponse response,
       List<ReviewResponse.Finding> carried,
       List<GitHubPullRequestClient.FileDiff> files) {
+    if (carried.isEmpty()) {
+      return response;
+    }
     var names = namesOf(files);
     return ahead(
         response,

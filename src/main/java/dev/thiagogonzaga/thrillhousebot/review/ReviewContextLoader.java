@@ -692,7 +692,7 @@ public class ReviewContextLoader {
     var roundChanges =
         findingStates.roundChanges(
             req,
-            rounds.heads().size() != rounds.count() ? List.of() : priorCommitShas,
+            rounds.heads().size() == rounds.count() ? priorCommitShas : List.of(),
             files,
             RoundFileChanges.of(prClient, auth, req.owner(), req.repo(), req.commitSha(), rounds));
     Supplier<DiffLineResolver> lineResolverSupplier =
