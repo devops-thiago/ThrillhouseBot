@@ -58,8 +58,8 @@ final class SourceLineCode {
   /**
    * The code of one line, what the line leaves open ({@code null} when nothing), and whether a
    * triple quote on it does not fit the part it was read in: one read as a closer with a word right
-   * after it, as in {@code """Summary}, or one read as an opener right after a full stop, as in
-   * {@code unset."""}.
+   * after it, as in {@code """Summary}, or one read as an opener right after a mark that ends a
+   * sentence, as in {@code unset."""}.
    */
   private record Read(String code, Open open, boolean misfit) {}
 
@@ -75,6 +75,12 @@ final class SourceLineCode {
    */
   private record Reading(
       List<String> codes, Open end, int openedAt, boolean misfit, String firstQuote) {}
+
+  /**
+   * The marks a sentence ends with: the full stop, question mark and exclamation mark, their
+   * full-width forms, the ideographic full stop and the ellipsis.
+   */
+  private static final String SENTENCE_ENDS = ".?!\u3002\uff0e\uff1f\uff01\u2026";
 
   /** The keywords an expression can go on with right after a literal's closing quote. */
   private static final Set<String> KEYWORDS_AFTER_A_LITERAL =
@@ -96,9 +102,9 @@ final class SourceLineCode {
    * that reads as an opener is a closer and the text and the code change places. So the lines are
    * read both ways, as starting outside any literal and as starting inside one, and a quote that
    * cannot play its part rules a reading out: a closer has no word right after it, unless it is a
-   * keyword the expression goes on with, and an opener does not follow a full stop. The reading
-   * left is taken, to the last line, so a docstring the lines cut at either end is text. When both
-   * readings are ruled out every line is read on its own, as {@link #of} reads it.
+   * keyword the expression goes on with, and an opener does not follow a mark that ends a sentence.
+   * The reading left is taken, to the last line, so a docstring the lines cut at either end is
+   * text. When both readings are ruled out every line is read on its own, as {@link #of} reads it.
    *
    * <p>When no quote rules a reading out, the lines are taken to start outside if that leaves no
    * literal open after the last line, and are otherwise each read on their own: reading text as
@@ -179,11 +185,16 @@ final class SourceLineCode {
       var next = next(line, first, i, code);
       if (next == line.length()) {
         open = leftOpenAt(line, i);
-        misfit = open != null && open.literal() && i > 0 && line.charAt(i - 1) == '.';
+        misfit = open != null && open.literal() && i > 0 && endsASentence(line.charAt(i - 1));
       }
       i = next;
     }
     return new Read(code.toString(), open, misfit);
+  }
+
+  /** Whether {@code c} is a mark prose ends a sentence with: a full stop, or one read like it. */
+  private static boolean endsASentence(char c) {
+    return SENTENCE_ENDS.indexOf(c) >= 0;
   }
 
   /**
