@@ -123,6 +123,11 @@ cannot resolve its review threads.
 
 ### Fixed
 
+- **A listed finding with no thread comes with the comment that clears it** (#548): the summary's
+  "Things to double-check" list and a review's list of findings it could not post on the diff
+  named findings that have no thread to reply on, and did not say how to clear one. Both now end
+  with the `@thrillhousebot resolved <path>:<line> — <title>` instruction, under the login the
+  deployment answers to.
 - **A cancelled check that a newer run replaced no longer counts as failing** (#1575): when a
   workflow with `cancel-in-progress` ran twice on one commit, the review reported the first run's
   cancelled checks as failures and held approval, although the second run passed them. A cancelled

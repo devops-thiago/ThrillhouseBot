@@ -150,6 +150,79 @@ class OpenFindingNamesTest {
         + " shown for it. This needs write access to the repository.";
   }
 
+  // ThrillhouseBot-test#303, review 6104619023: three of its 23 rows had no thread, and the body
+  // said only "reply on its thread".
+  @Test
+  void theOpenListOfTestPr303SaysHowToClearItsThreeRowsWithNoThread() {
+    var injection =
+        new Finding(
+            RiskLevel.CRITICAL,
+            Confidence.LOW,
+            "zig/src/reading.zig",
+            24,
+            "Hive ids with SQL and shell metacharacters reach an sqlite3 shell command",
+            "d",
+            null,
+            null);
+    var table =
+        new Finding(
+            RiskLevel.MEDIUM,
+            Confidence.LOW,
+            "zig/src/store.zig",
+            22,
+            "saveBucket assumes a buckets table that nothing in this change creates",
+            "d",
+            null,
+            null);
+    var image =
+        new Finding(
+            RiskLevel.MEDIUM,
+            Confidence.LOW,
+            "zig/Dockerfile",
+            2,
+            "Build stage installs zig from the alpine:3.20 package repository — verify the package"
+                + " exists there",
+            "d",
+            null,
+            null);
+    var docs =
+        new Finding(
+            RiskLevel.LOW,
+            Confidence.LOW,
+            "docs/CONFIG-ZIG.md",
+            9,
+            "Config table omits DB_PATH default and HIVE_IDS list separator",
+            "d",
+            null,
+            null);
+    var url = "https://github.com/devops-thiago/ThrillhouseBot-test/pull/303";
+
+    var section =
+        OpenFindingNames.section(
+            List.of(injection, table, image, docs),
+            new OpenFindingNames.Threads(
+                List.of(root(4336432865L, injection)), List.of(), BOT_ID, url),
+            60_000);
+
+    assertEquals(
+        List.of(
+            "- `zig/src/reading.zig:24` — Hive ids with SQL and shell metacharacters reach an"
+                + " sqlite3 shell command ([thread]("
+                + url
+                + "#discussion_r4336432865))",
+            "- `zig/src/store.zig:22` — saveBucket assumes a buckets table that nothing in this"
+                + " change creates _(double-check item, no thread)_",
+            "- `zig/Dockerfile:2` — Build stage installs zig from the alpine:3.20 package"
+                + " repository — verify the package exists there _(double-check item, no thread)_",
+            "- `docs/CONFIG-ZIG.md:9` — Config table omits DB_PATH default and HIVE_IDS list"
+                + " separator _(double-check item, no thread)_"),
+        rows(section));
+    assertTrue(
+        section.endsWith(
+            "\n\n" + instruction("thrillhousebot") + "\n" + ReadBackMarkers.PREVIOUS_END),
+        section);
+  }
+
   @Test
   void theSectionEndsWithTheWholeInstruction() {
     var section = section(List.of(DOUBLE_CHECK), List.of(), List.of(), 10_000);
