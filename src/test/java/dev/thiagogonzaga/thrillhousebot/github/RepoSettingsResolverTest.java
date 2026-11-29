@@ -1095,8 +1095,8 @@ class RepoSettingsResolverTest {
   /**
    * A key that is a collection is hashed while the document loads. One that holds an alias to its
    * own container hashes without end, a StackOverflowError before the cycle check runs, so a
-   * document with a key that is not a scalar is refused: in a mapping, in a set, and when a merge
-   * key brings it in.
+   * document with a key that is not a scalar is refused: in a mapping, in a set, in an ordered map
+   * or a list of pairs, and when a merge key brings it in.
    */
   @ParameterizedTest
   @ValueSource(
@@ -1105,19 +1105,25 @@ class RepoSettingsResolverTest {
         "? [&a [*a]]\n: v\nreview:\n  ignored-files: [x]",
         "s: !!set\n  ? {k: &a {self: *a}}\nreview:\n  ignored-files: [x]",
         "base: &b\n  ? {k: &a {self: *a}}\n  : v\nreview:\n  <<: *b\n  ignored-files: [x]",
-        "? [a, b]\n: v\nreview:\n  ignored-files: [x]"
+        "? [a, b]\n: v\nreview:\n  ignored-files: [x]",
+        "x: !!omap\n- ? [&a [*a]]\n  : v\nreview:\n  ignored-files: [x]",
+        "review:\n  <<:\n    ? [&a [*a]]\n    : v\n  ignored-files: [x]",
+        "x: !!pairs\n- ? [&a [*a]]\n  : v\nreview:\n  ignored-files: [x]"
       })
   void refusesAKeyThatIsNotAScalar(String yaml) {
     assertEquals(RepoSettings.EMPTY, RepoSettingsParser.parse(yaml, "key.yml"));
   }
 
-  /** A set of plain values has only scalar keys, so the rest of the file is still read. */
-  @Test
-  void readsAFileThatHoldsASetOfScalars() {
-    var settings =
-        RepoSettingsParser.parse("s: !!set {a, b}\nreview:\n  ignored-files: [x]", "set.yml");
-
-    assertEquals(List.of("x"), settings.ignoredFiles());
+  /** Collections keyed by plain values, and one named twice, leave the rest of the file read. */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "s: !!set {a, b}\nreview:\n  ignored-files: [x]",
+        "o: !!omap [a: 1, b: 2]\nreview:\n  ignored-files: [x]",
+        "base: &b {a: [1, 2]}\nagain: *b\nreview:\n  ignored-files: [x]"
+      })
+  void readsAFileWhoseCollectionsHaveScalarKeys(String yaml) {
+    assertEquals(List.of("x"), RepoSettingsParser.parse(yaml, "scalar.yml").ignoredFiles());
   }
 
   /**
