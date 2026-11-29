@@ -77,7 +77,8 @@ class CiStatusEvaluatorTest {
           name,
           "completed",
           conclusion,
-          null,
+          new GitHubCheckRunClient.CheckRunsResponse.CheckRun.App(
+              15368L, "github-actions", "GitHub Actions"),
           null,
           new GitHubCheckRunClient.CheckRunsResponse.CheckRun.CheckSuite(suite));
     }
@@ -244,6 +245,38 @@ class CiStatusEvaluatorTest {
       replacing.evaluateCiChecks("auth", "owner", "repo", "sha", null);
 
       verifyNoInteractions(tokenReads);
+    }
+
+    /**
+     * Only a GitHub Actions check belongs to a workflow run. Another app's failed or cancelled
+     * check, or one with no app named, can never be replaced by one, so it costs no listing.
+     */
+    @Test
+    void aFailedCheckOfAnotherAppDoesNotCauseTheWorkflowRunsToBeListed() {
+      var suite = new GitHubCheckRunClient.CheckRunsResponse.CheckRun.CheckSuite(10L);
+      var sonar =
+          new GitHubCheckRunClient.CheckRunsResponse.CheckRun.App(
+              5L, "sonarqubecloud", "SonarQube Cloud");
+      givenCheckRuns(
+          new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
+              1L, "SonarCloud Code Analysis", "completed", "failure", sonar, null, suite),
+          new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
+              2L, "codecov/patch", "completed", "cancelled", sonar, null, suite),
+          new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
+              3L, "unnamed-app", "completed", "failure", null, null, suite),
+          new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
+              4L,
+              "no-slug",
+              "completed",
+              "failure",
+              new GitHubCheckRunClient.CheckRunsResponse.CheckRun.App(6L, null, "Other"),
+              null,
+              suite));
+
+      var result = replacing.evaluateCiChecks("auth", "owner", "repo", "sha", null);
+
+      verifyNoInteractions(tokenReads);
+      assertEquals(4, result.offendingChecks().size());
     }
 
     @Test
