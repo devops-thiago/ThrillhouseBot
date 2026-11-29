@@ -214,6 +214,12 @@ Prices used for cost tracking, keyed by model name (the `AI_MODEL` value) like t
 |---|---|---|---|
 | `REVIEW_FOLLOW_UP_SUMMARY_ENABLED`<br>`thrillhousebot.review.follow-up-summary.enabled` | Include new, resolved and still-open counts in the follow-up review outcome, naming closed findings once. No separate delta comment; nothing is added when no finding is raised or closed. | boolean | `false` |
 
+## `thrillhousebot.review.hide-outdated`
+
+| Variable | Description | Type | Default |
+|---|---|---|---|
+| `REVIEW_HIDE_OUTDATED_ENABLED`<br>`thrillhousebot.review.hide-outdated.enabled` | Minimize the bot's superseded comments and reviews after posting a review. | boolean | `false` |
+
 ## `thrillhousebot.review.labels`
 
 | Variable | Description | Type | Default |
@@ -263,11 +269,24 @@ Prices used for cost tracking, keyed by model name (the `AI_MODEL` value) like t
 | `REVIEW_STATIC_ANALYSIS_ENABLED`<br>`thrillhousebot.review.static-analysis.enabled` | Include the annotations that completed checks attached to the changed files. See [Static-analysis context](https://github.com/devops-thiago/ThrillhouseBot#static-analysis-context). | boolean | `false` |
 | `REVIEW_STATIC_ANALYSIS_MAX_CHARS`<br>`thrillhousebot.review.static-analysis.max-chars` | Character cap on the static-analysis section (500–20000). | integer | `3000` |
 
+## `thrillhousebot.review.summary-closed-list`
+
+| Variable | Description | Type | Default |
+|---|---|---|---|
+| `REVIEW_SUMMARY_CLOSED_LIST_ENABLED`<br>`thrillhousebot.review.summary-closed-list.enabled` | List the findings the round closed, folded, under the previous findings status. | boolean | `true` |
+
 ## `thrillhousebot.review.summary-collapse`
 
 | Variable | Description | Type | Default |
 |---|---|---|---|
 | `REVIEW_SUMMARY_COLLAPSE_ENABLED`<br>`thrillhousebot.review.summary-collapse.enabled` | Fold the change totals, the changed-files table and the previous-findings counts, and the risk table when there is no critical or high finding. | boolean | `true` |
+
+## `thrillhousebot.review.summary-ribbon`
+
+| Variable | Description | Type | Default |
+|---|---|---|---|
+| `REVIEW_SUMMARY_RIBBON_ENABLED`<br>`thrillhousebot.review.summary-ribbon.enabled` | Show the verdict, the severity counts, the change facts and a one-sentence purpose. | boolean | `true` |
+| `REVIEW_SUMMARY_IMPACT_LINE_ENABLED`<br>`thrillhousebot.review.summary-ribbon.impact-line` | Add a line naming the highest severity still open. | boolean | `false` |
 
 ## `thrillhousebot.review.ticket-context`
 

@@ -710,6 +710,18 @@ public interface ThrillhouseConfig {
     @WithName("summary-collapse")
     SummaryCollapseConfig summaryCollapse();
 
+    /** The ribbon under the summary title (#1446, #1450). */
+    @WithName("summary-ribbon")
+    SummaryRibbonConfig summaryRibbon();
+
+    /** Minimizing of the bot's superseded comments and reviews (#1441). */
+    @WithName("hide-outdated")
+    HideOutdatedConfig hideOutdated();
+
+    /** The summary's folded list of the findings the round closed (#1449). */
+    @WithName("summary-closed-list")
+    SummaryClosedListConfig summaryClosedList();
+
     @WithName("large-pr-nudge")
     LargePrNudgeConfig largePrNudge();
 
@@ -1081,6 +1093,18 @@ public interface ThrillhouseConfig {
     boolean enabled();
   }
 
+  /** The scannable block under the summary title (#1446, #1450). No model call. */
+  interface SummaryRibbonConfig {
+    /** Show the verdict, the severity counts, the change facts and a one-sentence purpose. */
+    @WithDefault("true")
+    boolean enabled();
+
+    /** Add a line naming the highest severity still open. */
+    @WithName("impact-line")
+    @WithDefault("false")
+    boolean impactLine();
+  }
+
   /**
    * Progressive disclosure in the summary comment (#1445). On by default: the content stays in the
    * comment, one click away.
@@ -1095,12 +1119,29 @@ public interface ThrillhouseConfig {
   }
 
   /**
+   * Opt-in tidying of a pull request after each review (#1441): the bot's superseded reviews,
+   * summaries and status notices are minimized as outdated. Nothing is deleted.
+   */
+  interface HideOutdatedConfig {
+    /** Minimize the bot's superseded comments and reviews after posting a review. */
+    @WithDefault("false")
+    boolean enabled();
+  }
+
+  /**
    * Opt-in procedural block for agents at the top of the summary comment (#1442). Defaults off so
    * existing summaries stay unchanged until an operator turns it on.
    */
   interface AgentNextStepsConfig {
     /** Add the Agent next steps subsection under the summary heading. */
     @WithDefault("false")
+    boolean enabled();
+  }
+
+  /** The summary's list of the findings the round closed (#1449). No model call. */
+  interface SummaryClosedListConfig {
+    /** List the findings the round closed, folded, under the previous findings status. */
+    @WithDefault("true")
     boolean enabled();
   }
 

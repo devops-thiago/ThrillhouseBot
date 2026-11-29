@@ -36,24 +36,28 @@ public class ReviewStandDown {
   private final List<PrePublishGuard> guards;
   private final ReviewSkipEmitter skipEmitter;
   private final CheckRunManager checkRunManager;
+  private final SupersededFindingsCarryover carryover;
 
   @Inject
   public ReviewStandDown(
       HeadMovedGuard headMoved,
       LabelGateGuard labelGate,
       ReviewSkipEmitter skipEmitter,
-      CheckRunManager checkRunManager) {
-    this(List.of(headMoved, labelGate), skipEmitter, checkRunManager);
+      CheckRunManager checkRunManager,
+      SupersededFindingsCarryover carryover) {
+    this(List.of(headMoved, labelGate), skipEmitter, checkRunManager, carryover);
   }
 
   /** The guards run in list order. Visible for tests. */
   ReviewStandDown(
       List<PrePublishGuard> guards,
       ReviewSkipEmitter skipEmitter,
-      CheckRunManager checkRunManager) {
+      CheckRunManager checkRunManager,
+      SupersededFindingsCarryover carryover) {
     this.guards = List.copyOf(guards);
     this.skipEmitter = skipEmitter;
     this.checkRunManager = checkRunManager;
+    this.carryover = carryover;
   }
 
   /**
@@ -75,8 +79,9 @@ public class ReviewStandDown {
 
   /**
    * Stands down a run whose head moved before its context finished loading (#1412): nothing was
-   * reviewed yet, so there are no findings to hand over, and the dispatcher already queued the
-   * review of the new head. The consequences are those of a pre-publish stand-down.
+   * reviewed yet, so the run has no findings of its own to hand over, and the dispatcher already
+   * queued the review of the new head. Findings an earlier superseded run left for this one are
+   * pointed at that review instead (#1576). The consequences are those of a pre-publish stand-down.
    *
    * @return the stand-down the caller closes the session with
    */
@@ -86,6 +91,7 @@ public class ReviewStandDown {
       long checkRunId,
       String detailsUrl,
       String freshHead) {
+    carryover.retarget(req.owner(), req.repo(), req.prNumber(), req.commitSha(), freshHead);
     var standDown = HeadMovedGuard.supersededWhileLoading(req, freshHead);
     apply(auth, req, checkRunId, detailsUrl, standDown);
     return standDown;
