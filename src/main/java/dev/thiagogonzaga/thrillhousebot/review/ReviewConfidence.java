@@ -63,6 +63,17 @@ record ReviewConfidence(Reason reason) {
    * those of {@code open}.
    */
   static ReviewConfidence of(ReviewResult round, ReviewResult open) {
+    var confidence = apartFromCi(round, open);
+    return round.heldOnCiOnly()
+        ? confidence.lowest(new ReviewConfidence(ciReason(round)))
+        : confidence;
+  }
+
+  /**
+   * The score of {@code round} with CI left out. A CI-held round keeps it once CI has completed,
+   * because the completion reads CI alone.
+   */
+  static ReviewConfidence apartFromCi(ReviewResult round, ReviewResult open) {
     var reasons = new ArrayList<Reason>();
     if (open.criticalCount() > 0) {
       reasons.add(Reason.CRITICAL_FINDING);
@@ -88,15 +99,16 @@ record ReviewConfidence(Reason reason) {
     if (round.truncation().verification().disclosed()) {
       reasons.add(Reason.UNVERIFIED);
     }
-    if (round.heldOnCiOnly()) {
-      reasons.add(ciReason(round));
-    }
-    return new ReviewConfidence(
-        reasons.stream()
-            .min(
-                Comparator.<Reason>comparingInt(r -> r.score)
-                    .thenComparing(Comparator.naturalOrder()))
-            .orElse(Reason.NOTHING_OPEN));
+    return reasons.stream()
+        .map(ReviewConfidence::new)
+        .reduce(new ReviewConfidence(Reason.NOTHING_OPEN), ReviewConfidence::lowest);
+  }
+
+  /** The lower of the two scores; of two equal ones, the reason declared first. */
+  ReviewConfidence lowest(ReviewConfidence other) {
+    var order =
+        Comparator.<Reason>comparingInt(r -> r.score).thenComparing(Comparator.naturalOrder());
+    return order.compare(other.reason, reason) < 0 ? other : this;
   }
 
   private static Reason ciReason(ReviewResult round) {

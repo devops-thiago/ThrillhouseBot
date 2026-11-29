@@ -847,8 +847,10 @@ the verdict nor the check run. The score is the lowest that any of these allows:
 | none of the above | 5 |
 
 Findings open since an earlier review count. CI counts only when it alone holds
-approval, because that is the one summary rewritten when CI completes. A coding
-agent reads the same score from a hidden marker, with or without the ribbon:
+approval, because that is the one summary rewritten when CI completes. The
+rewrite changes only what CI says: a score lowered by anything else stays that
+low. A coding agent reads the same score from a hidden marker, with or without
+the ribbon:
 `<!-- thrillhousebot:review-confidence v=1 score=3 max=5 reason=partial-coverage -->`.
 It is the first such marker in the comment, and the commit it covers is the `head`
 of the findings line described below. This score is not the `confidence` of a

@@ -56,10 +56,16 @@ public class CiHoldRegistry {
    * What a re-evaluation needs to post the verdict a review held on CI: the head it reviewed, the
    * base branch its required contexts are resolved against, the check run to conclude, and the
    * dashboard link that check run carries, and whether a manual {@code /review} earned it, which
-   * the label gates do not apply to (#1021).
+   * the label gates do not apply to (#1021), and the confidence score the round has with CI left
+   * out (#1456), which the rewritten summary does not exceed.
    */
   public record HeldVerdict(
-      String headSha, String baseRef, long checkRunId, String detailsUrl, boolean manualTrigger) {}
+      String headSha,
+      String baseRef,
+      long checkRunId,
+      String detailsUrl,
+      boolean manualTrigger,
+      ReviewConfidence apartFromCi) {}
 
   private record PrKey(String owner, String repo, int prNumber) {}
 

@@ -28,6 +28,9 @@ import org.junit.jupiter.params.provider.CsvSource;
 
 class ReviewConfidenceTest {
 
+  static final ReviewConfidence UNCAPPED =
+      new ReviewConfidence(ReviewConfidence.Reason.NOTHING_OPEN);
+
   private static final ReviewResult.CiCheck PENDING =
       new ReviewResult.CiCheck("build", "check-run", "pending", null);
   private static final ReviewResult.CiCheck FAILED =
@@ -185,7 +188,7 @@ class ReviewConfidenceTest {
   void rewritesTheScoreWhenAHeldApprovalIsReleased() {
     var summary = generate(withRibbon, held(List.of(PENDING), false));
 
-    var released = CiSummarySections.refresh(summary, round(ReviewState.APPROVE));
+    var released = CiSummarySections.refresh(summary, round(ReviewState.APPROVE), UNCAPPED);
 
     assertTrue(summary.contains("**4/5** (CI has not finished)"), summary);
     assertTrue(released.contains("**5/5** (no open findings)"), released);
@@ -196,7 +199,7 @@ class ReviewConfidenceTest {
   void rewritesTheScoreWhenAHeldCheckFails() {
     var summary = generate(withRibbon, held(List.of(PENDING), false));
 
-    var kept = CiSummarySections.refresh(summary, held(List.of(FAILED), false));
+    var kept = CiSummarySections.refresh(summary, held(List.of(FAILED), false), UNCAPPED);
 
     assertTrue(kept.contains("**3/5** (a CI check is failing)"), kept);
   }
@@ -205,10 +208,57 @@ class ReviewConfidenceTest {
   void rewritesTheBareMarkerWithoutAddingALine() {
     var summary = generate(withoutRibbon, held(List.of(PENDING), false));
 
-    var released = CiSummarySections.refresh(summary, round(ReviewState.APPROVE));
+    var released = CiSummarySections.refresh(summary, round(ReviewState.APPROVE), UNCAPPED);
 
     assertTrue(released.contains("score=5 max=5 reason=no-open-findings"), released);
     assertFalse(released.contains("Review confidence:"), released);
+  }
+
+  @Test
+  void aReleasedHoldKeepsTheCapOfAFileTheReviewDidNotSee() {
+    var heldRound = heldWith(gaps(List.of("assets/logo.png"), 1, 1), PENDING);
+    var summary = generate(withRibbon, heldRound);
+
+    var released = release(summary, heldRound);
+
+    assertTrue(summary.contains("**3/5** (part of the diff was not reviewed)"), summary);
+    assertTrue(released.contains("**3/5** (part of the diff was not reviewed)"), released);
+  }
+
+  @Test
+  void aReleasedHoldKeepsAnUnverifiedCapThatAFailingCheckOutweighed() {
+    var heldRound = heldWith(gaps(List.of(), 2, 1), FAILED);
+    var summary = generate(withoutRibbon, heldRound);
+
+    var released = release(summary, heldRound);
+
+    assertTrue(summary.contains("score=3 max=5 reason=ci-failing"), summary);
+    assertTrue(released.contains("score=4 max=5 reason=unverified-findings"), released);
+  }
+
+  private static String release(String summary, ReviewResult heldRound) {
+    return CiSummarySections.refresh(
+        summary, round(ReviewState.APPROVE), ReviewConfidence.apartFromCi(heldRound, heldRound));
+  }
+
+  private static ReviewResult heldWith(
+      ReviewResult.TruncationDetail truncation, ReviewResult.CiCheck check) {
+    return new ReviewResult(
+        List.of(),
+        0,
+        0,
+        0,
+        0,
+        null,
+        ReviewState.COMMENT,
+        true,
+        "",
+        List.of(),
+        List.of(check),
+        0,
+        false,
+        true,
+        truncation);
   }
 
   private static String generate(PrSummaryGenerator generator, ReviewResult round) {

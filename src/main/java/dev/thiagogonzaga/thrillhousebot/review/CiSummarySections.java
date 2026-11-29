@@ -38,9 +38,10 @@ final class CiSummarySections {
 
   /**
    * {@code body} with its marked sections showing {@code ci}: the approval when it approves, else
-   * what still holds it. A body without markers comes back unchanged.
+   * what still holds it. The score goes no higher than {@code apartFromCi}, what the held round
+   * scored with CI left out. A body without markers comes back unchanged.
    */
-  static String refresh(String body, ReviewResult ci) {
+  static String refresh(String body, ReviewResult ci, ReviewConfidence apartFromCi) {
     var approved = ci.reviewState() == ReviewState.APPROVE;
     var hold = approved ? approvedLine() : PrSummaryGenerator.ciHoldText(ci);
     var checks = approved ? greenChecks(ci) : PrSummaryGenerator.ciChecksText(ci);
@@ -49,7 +50,7 @@ final class CiSummarySections {
             replace(replace(body, HOLD, hold), CHECKS, checks),
             VERDICT,
             SummaryRibbon.verdict(ci, ci, 0));
-    var confidence = ReviewConfidence.of(ci, ci);
+    var confidence = ReviewConfidence.of(ci, ci).lowest(apartFromCi);
     var scored =
         replace(
             replace(summary, CONFIDENCE, confidence.line()),
