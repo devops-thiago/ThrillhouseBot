@@ -276,6 +276,90 @@ class SupersededCheckRunsTest {
     return new CheckRun.CheckSuite(id);
   }
 
+  private static final long LATEST_SUITE = 30L;
+
+  private static CommitRun latest(boolean completed, boolean succeededOrFailed) {
+    return new CommitRun(CI, "PULL_REQUEST", 3, LATEST_SUITE, completed, succeededOrFailed);
+  }
+
+  /**
+   * A check is judged by the newest run that reported a check of its name, not only by the newest
+   * run: the first run fails {@code test}, the second passes it, and a third that has no such job
+   * leaves the second run's result the current one.
+   */
+  @Test
+  void aCheckIsJudgedByTheNewestRunThatReportedItsName() {
+    var failed = check(OLD_SUITE, "test", "failure");
+    var passed = check(NEW_SUITE, "test", "success");
+    var lint = check(LATEST_SUITE, "lint", "success");
+
+    var judged =
+        SupersededCheckRuns.judge(
+            List.of(failed, passed, lint),
+            List.of(latest(true, true), newer(true, true), replaced()));
+
+    assertEquals(List.of(passed, lint), judged);
+  }
+
+  /** The opposite directions of the same rule, each over three runs of one workflow. */
+  @Test
+  void theNewestRunThatReportedTheNameDecidesWhateverTheOlderOnesDid() {
+    var failed = check(OLD_SUITE, "test", "failure");
+    var runs = List.of(replaced(), newer(true, true), latest(true, true));
+
+    var skippedSince = check(NEW_SUITE, "test", "skipped");
+    assertTrue(
+        SupersededCheckRuns.judge(List.of(failed, skippedSince), runs).contains(failed),
+        "skipped in the second run, absent from the third: the failure stands");
+
+    var passedThenFailed =
+        List.of(
+            failed, check(NEW_SUITE, "test", "success"), check(LATEST_SUITE, "test", "failure"));
+    assertEquals(
+        List.of(passedThenFailed.get(1), passedThenFailed.get(2)),
+        SupersededCheckRuns.judge(passedThenFailed, runs),
+        "the third run's failure is the one that counts");
+
+    var passedThenSkipped =
+        List.of(
+            failed, check(NEW_SUITE, "test", "success"), check(LATEST_SUITE, "test", "skipped"));
+    assertTrue(
+        SupersededCheckRuns.judge(passedThenSkipped, runs).contains(failed),
+        "the newest run to report the name skipped it: the failure stands");
+  }
+
+  /** A newer run still going on may yet report the check, so an older pass does not settle it. */
+  @Test
+  void aCheckIsPendingWhileARunNewerThanItsNamesakeIsStillGoingOn() {
+    var failed = check(OLD_SUITE, "test", "failure");
+    var passed = check(NEW_SUITE, "test", "success");
+
+    var whileTheNewestRuns =
+        SupersededCheckRuns.judge(
+            List.of(failed, passed), List.of(replaced(), newer(true, true), latest(false, false)));
+    assertEquals("queued", whileTheNewestRuns.getFirst().status());
+
+    var whileTheSecondRuns =
+        SupersededCheckRuns.judge(
+            List.of(failed), List.of(replaced(), newer(false, false), latest(true, true)));
+    assertEquals("queued", whileTheSecondRuns.getFirst().status());
+  }
+
+  /** With no run reporting the name, the newest run still decides for a cancelled check (#1575). */
+  @Test
+  void aCancelledCheckNoNewerRunReportedIsJudgedByHowTheNewestRunEnded() {
+    var cancelled = check(OLD_SUITE, "native-build", "cancelled");
+
+    assertEquals(
+        List.of(),
+        SupersededCheckRuns.judge(
+            List.of(cancelled), List.of(replaced(), newer(true, false), latest(true, true))));
+    assertEquals(
+        List.of(cancelled),
+        SupersededCheckRuns.judge(
+            List.of(cancelled), List.of(replaced(), newer(true, true), latest(true, false))));
+  }
+
   /** A failed check is replaced only by a check of its own name: a longer name is another job. */
   @Test
   void aFailedCheckIsNotReplacedByACheckWhoseNameOnlyStartsTheSame() {

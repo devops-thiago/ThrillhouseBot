@@ -18,10 +18,9 @@ package dev.thiagogonzaga.thrillhousebot.review;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCheckRunClient.CheckRunsResponse.CheckRun;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubTokenReads.CommitRun;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.function.BinaryOperator;
-import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -51,6 +50,10 @@ final class SupersededCheckRuns {
     }
   }
 
+  /** The order the runs of one workflow and event ran in. */
+  private static final Comparator<CommitRun> OLDEST_FIRST =
+      Comparator.comparingLong(CommitRun::runNumber);
+
   private SupersededCheckRuns() {}
 
   /**
@@ -62,9 +65,9 @@ final class SupersededCheckRuns {
   }
 
   static List<CheckRun> judge(List<CheckRun> checkRuns, List<CommitRun> commitRuns) {
-    var replacements = replacementsBySuite(commitRuns);
+    var newerRuns = newerRunsBySuite(commitRuns);
     var reported = reportedChecks(checkRuns);
-    return checkRuns.stream().flatMap(run -> judged(run, reported, replacements)).toList();
+    return checkRuns.stream().flatMap(run -> judged(run, reported, newerRuns)).toList();
   }
 
   /** The named checks each check suite reports, by name. */
@@ -76,43 +79,52 @@ final class SupersededCheckRuns {
                 run -> run.checkSuite().id(), Collectors.groupingBy(CheckRun::name)));
   }
 
-  /** The newest run of its workflow and event for the check suite of each older one. */
-  private static Map<Long, CommitRun> replacementsBySuite(List<CommitRun> commitRuns) {
-    var newest =
-        commitRuns.stream()
-            .collect(
-                Collectors.toMap(
-                    Trigger::of,
-                    Function.identity(),
-                    BinaryOperator.maxBy(Comparator.comparingLong(CommitRun::runNumber))));
-    return commitRuns.stream()
-        .filter(run -> newest.get(Trigger.of(run)).runNumber() > run.runNumber())
-        .collect(
-            Collectors.toMap(
-                CommitRun::checkSuiteId,
-                run -> newest.get(Trigger.of(run)),
-                (first, second) -> first));
+  /** The runs of its workflow and event newer than the run of each check suite, newest first. */
+  private static Map<Long, List<CommitRun>> newerRunsBySuite(List<CommitRun> commitRuns) {
+    var newerRuns = new HashMap<Long, List<CommitRun>>();
+    for (var runs : commitRuns.stream().collect(Collectors.groupingBy(Trigger::of)).values()) {
+      for (CommitRun older : runs) {
+        var newer =
+            runs.stream()
+                .filter(run -> OLDEST_FIRST.compare(run, older) > 0)
+                .sorted(OLDEST_FIRST.reversed())
+                .toList();
+        if (!newer.isEmpty()) {
+          newerRuns.putIfAbsent(older.checkSuiteId(), newer);
+        }
+      }
+    }
+    return newerRuns;
   }
 
+  /**
+   * {@code run} judged by the newest run that reported a check of its name. A newer run that has
+   * not reported one and is still going on may yet do so, which makes the check pending. With no
+   * such check in any newer run, a cancelled check is left out when the newest run ended in success
+   * or failure (#1575), and every other check stands.
+   */
   private static Stream<CheckRun> judged(
       CheckRun run,
       Map<Long, Map<String, List<CheckRun>>> reported,
-      Map<Long, CommitRun> replacements) {
-    var replacement = didNotPass(run) ? replacements.get(run.checkSuite().id()) : null;
-    if (replacement == null) {
-      return Stream.of(run);
+      Map<Long, List<CommitRun>> newerRuns) {
+    var newer =
+        didNotPass(run)
+            ? newerRuns.getOrDefault(run.checkSuite().id(), List.<CommitRun>of())
+            : List.<CommitRun>of();
+    for (CommitRun candidate : newer) {
+      var namesakes =
+          reported
+              .getOrDefault(candidate.checkSuiteId(), Map.of())
+              .getOrDefault(run.name(), List.of());
+      if (!namesakes.isEmpty()) {
+        return againstNamesakes(run, namesakes);
+      }
+      if (!candidate.completed()) {
+        return Stream.of(pending(run));
+      }
     }
-    var namesakes =
-        reported
-            .getOrDefault(replacement.checkSuiteId(), Map.of())
-            .getOrDefault(run.name(), List.of());
-    if (!namesakes.isEmpty()) {
-      return againstNamesakes(run, namesakes);
-    }
-    if (isCancelled(run) && replacement.succeededOrFailed()) {
-      return Stream.empty();
-    }
-    return Stream.of(replacement.completed() ? run : pending(run));
+    boolean leftOut = !newer.isEmpty() && isCancelled(run) && newer.getFirst().succeededOrFailed();
+    return leftOut ? Stream.empty() : Stream.of(run);
   }
 
   /**
