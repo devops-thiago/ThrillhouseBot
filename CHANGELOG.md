@@ -136,6 +136,13 @@ cannot resolve its review threads.
   findings an earlier superseded run had left for it, and the run for the newer head then dropped
   them as meant for another commit. They are now pointed at the newer head, so that run receives
   them and posts the ones whose code the diff still holds.
+- **Findings carried from a superseded review reach the next review, whichever commit it is of**:
+  the findings a review had verified when a push superseded it were handed to the review of the
+  commit that superseded it, and to no other. When that review never started (a newer push
+  replaced it while it waited, or a limit held it back), the next one dropped them as meant for
+  another commit; when it took them and then failed or was stopped by a label gate, they were
+  lost with it. They are now kept until a review of the pull request is posted, and the next
+  review posts the ones whose code its diff still holds.
 - **A finding cleared from the PR conversation is not raised again on an unchanged file**
   (#1430): a later round could report the same defect in other words and count it as new,
   because only a finding answered on its own review thread was dropped. A finding closed with

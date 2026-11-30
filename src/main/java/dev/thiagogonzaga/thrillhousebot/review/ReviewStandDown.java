@@ -28,7 +28,7 @@ import java.util.Optional;
  * labels say. A stand-down counts the skip under the guard's reason and concludes the check run as
  * skipped; nothing is posted to the pull request, and the caller closes out the session with the
  * returned {@link PrePublishGuard.StandDown}. A new guard is added to the list here, not to the
- * orchestrator.
+ * orchestrator. A run that was not stood down says so once it has posted ({@link #published}).
  */
 @ApplicationScoped
 public class ReviewStandDown {
@@ -80,8 +80,9 @@ public class ReviewStandDown {
   /**
    * Stands down a run whose head moved before its context finished loading (#1412): nothing was
    * reviewed yet, so the run has no findings of its own to hand over, and the dispatcher already
-   * queued the review of the new head. Findings an earlier superseded run left for this one are
-   * pointed at that review instead (#1576). The consequences are those of a pre-publish stand-down.
+   * queued the review of the new head. Findings an earlier superseded run left stay where they are,
+   * for the next review of the pull request (#1576). The consequences are those of a pre-publish
+   * stand-down.
    *
    * @return the stand-down the caller closes the session with
    */
@@ -91,10 +92,18 @@ public class ReviewStandDown {
       long checkRunId,
       String detailsUrl,
       String freshHead) {
-    carryover.retarget(req.owner(), req.repo(), req.prNumber(), req.commitSha(), freshHead);
     var standDown = HeadMovedGuard.supersededWhileLoading(req, freshHead);
     apply(auth, req, checkRunId, detailsUrl, standDown);
     return standDown;
+  }
+
+  /**
+   * Records that the run did post: the findings a superseded run left for the pull request were
+   * taken by this run and need not be carried further ({@link SupersededFindingsCarryover#posted}).
+   * Until then they stay, so a run that fails or stands down leaves them to the next one.
+   */
+  public void published(ReviewOrchestrator.ReviewRequest req) {
+    carryover.posted(req.owner(), req.repo(), req.prNumber());
   }
 
   private void apply(PrePublishGuard.Review review, PrePublishGuard.StandDown standDown) {

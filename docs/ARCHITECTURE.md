@@ -134,8 +134,8 @@ queued, and it runs even when the pause, a trigger filter or the rate window sto
 7. Check that the round may still post (`ReviewStandDown.beforeFirstWrite`, which runs the
    `PrePublishGuard`s in order and stops at the first that stands the round down). Read the PR
    head again (`HeadMovedGuard`): if it moved during the round, mark the check run `skipped`, hand
-   the verified findings to the run queued for the new head (`SupersededFindingsCarryover`) and
-   stop. Then, for an automatic run with a label gate configured, read the PR's labels again
+   the verified findings to the next review of the pull request (`SupersededFindingsCarryover`,
+   which keeps them until a review is posted, whichever head it is of) and stop. Then, for an automatic run with a label gate configured, read the PR's labels again
    (`LabelGateGuard`): if a gate now rejects the PR, mark the check run `skipped` and stop. A
    failed read of either lets the round post.
 8. Publish the summary comment and the PR review with its optional delta section, then conclude the

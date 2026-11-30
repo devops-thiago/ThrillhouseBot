@@ -520,6 +520,7 @@ public class ReviewOrchestrator {
 
       resultSurfaced = true;
       final var doneReq = req;
+      standDown.published(doneReq);
       final var concludedCheckRunId = checkRunId;
       heldOnCi = holdVerdictOnCi(doneReq, session, concludedCheckRunId, result);
       runPostResultStep(

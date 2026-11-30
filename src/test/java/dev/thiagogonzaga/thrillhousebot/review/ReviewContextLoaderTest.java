@@ -1003,8 +1003,8 @@ class ReviewContextLoaderTest {
       assertTrue(ctx.previousFindingsList().isEmpty());
       assertTrue(ctx.priorAiResponseJsons().isEmpty());
       assertEquals("", ctx.previousFindings());
-      // Consumed: the next load of this pull request starts without it.
-      assertTrue(carryover.take("owner", "repo", 1, "headsha1").isEmpty());
+      // Not used up by the load: a run that ends before it posts leaves it to the next one.
+      assertEquals(List.of(CARRIED), carryover.take("owner", "repo", 1, "headsha1").findings());
     }
 
     @Test
@@ -1071,14 +1071,15 @@ class ReviewContextLoaderTest {
     }
 
     @Test
-    void aReviewOfAnotherHeadCarriesNothingAndStartsClean() {
+    void aReviewOfAnotherHeadThanTheSupersedingOneStillCarriesThem() {
+      // The run queued for someothersha never started; this is the next review of the pull request.
       stubLoad(List.of());
       carryover.stash("owner", "repo", 1, "oldsha1", "someothersha", List.of(CARRIED));
 
       var ctx = load();
 
       assertFalse(ctx.hasContext());
-      assertTrue(ctx.carried().isEmpty());
+      assertEquals(List.of(CARRIED), ctx.carried().findings());
       assertEquals("", ctx.previousFindings());
     }
 

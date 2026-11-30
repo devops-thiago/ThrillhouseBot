@@ -10578,6 +10578,112 @@ class ReviewOrchestratorTest {
       }
     }
 
+    private void assertTheCarriedFindingWasPostedOnce() {
+      var comment =
+          ArgumentCaptor.forClass(GitHubReviewClient.CreatePullRequestCommentRequest.class);
+      verify(reviewClient)
+          .createPullRequestComment(
+              anyString(), anyString(), eq("owner"), eq("repo"), eq(42), comment.capture());
+      assertTrue(
+          comment.getValue().body().contains("Carried null dereference"),
+          comment.getValue().body());
+      assertEquals("REQUEST_CHANGES", reviewPostedByTheReplacement().event());
+    }
+
+    /**
+     * The run queued for the superseding head never starts: a newer request replaced it while it
+     * waited for a repository slot, or a limit held it back. The review that does run is of a third
+     * commit, and it still posts what the superseded run verified.
+     */
+    @Test
+    void aReviewOfANewerHeadPostsTheCarriedFindingWhenTheReplacementNeverStarted() {
+      when(suggestionFormatter.formatReviewComment(any(), anyBoolean(), anyInt()))
+          .thenAnswer(invocation -> invocation.<Finding>getArgument(0).title());
+      try (var mockedStatic = mockStatic(ReviewSession.class)) {
+        var session = stubbedSession();
+        mockedStatic
+            .when(
+                () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
+            .thenReturn(session);
+        stubTwoRuns();
+        when(prClient.getPullRequest(anyString(), anyString(), anyString(), anyString(), anyInt()))
+            .thenReturn(headAt("abcdefgh"))
+            .thenReturn(headAt("d4389d2aa"))
+            .thenReturn(headAt("e5f60718b"));
+
+        assertFalse(orchestrator.review(requestFor("abcdefgh")));
+        // No run for d4389d2aa: the next review of the pull request is of e5f60718b.
+        assertTrue(orchestrator.review(requestFor("e5f60718b")));
+
+        assertTheCarriedFindingWasPostedOnce();
+        // Posted: a later run of the pull request starts clean.
+        assertTrue(carryover.take("owner", "repo", 42, "e5f60718b").isEmpty());
+      }
+    }
+
+    /**
+     * The replacement takes the carried finding and then fails before it posts. The finding is not
+     * lost with it: the next run of the pull request posts it.
+     */
+    @Test
+    void aReplacementThatFailsLeavesTheCarriedFindingForTheNextRun() {
+      when(suggestionFormatter.formatReviewComment(any(), anyBoolean(), anyInt()))
+          .thenAnswer(invocation -> invocation.<Finding>getArgument(0).title());
+      try (var mockedStatic = mockStatic(ReviewSession.class)) {
+        var session = stubbedSession();
+        mockedStatic
+            .when(
+                () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
+            .thenReturn(session);
+        stubTwoRuns();
+        when(aiReviewService.review(any(ReviewSession.class), any()))
+            .thenReturn(new ReviewResponse(List.of(VERIFIED_BY_SUPERSEDED_RUN), List.of(), null))
+            .thenThrow(new IllegalStateException("model unavailable"))
+            .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+
+        assertFalse(orchestrator.review(requestFor("abcdefgh")));
+        assertFalse(orchestrator.review(requestFor("d4389d2aa")));
+        assertTrue(orchestrator.review(requestFor("d4389d2aa")));
+
+        assertTheCarriedFindingWasPostedOnce();
+      }
+    }
+
+    /**
+     * The replacement takes the carried finding and a label gate then stands it down. The finding
+     * stays for the next run of the pull request.
+     */
+    @Test
+    void aReplacementALabelGateStandsDownLeavesTheCarriedFindingForTheNextRun() {
+      when(suggestionFormatter.formatReviewComment(any(), anyBoolean(), anyInt()))
+          .thenAnswer(invocation -> invocation.<Finding>getArgument(0).title());
+      try (var mockedStatic = mockStatic(ReviewSession.class)) {
+        var session = stubbedSession();
+        mockedStatic
+            .when(
+                () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
+            .thenReturn(session);
+        stubTwoRuns();
+        // The gate is read by the second run only: the first stands down for its moved head.
+        var labels = List.of("skip-review");
+        when(labelGate.configured()).thenReturn(true);
+        when(labelGate.currentLabels("Bearer test", "owner", "repo", 42))
+            .thenReturn(Optional.of(labels))
+            .thenReturn(Optional.of(List.of()));
+        when(labelGate.skipFor(labels))
+            .thenReturn(
+                Optional.of(
+                    new ReviewTriggerFilter.Skip(
+                        ReviewSkipReason.EXCLUDED_LABEL, "label skip-review is excluded")));
+
+        assertFalse(orchestrator.review(requestFor("abcdefgh")));
+        assertFalse(orchestrator.review(requestFor("d4389d2aa")));
+        assertTrue(orchestrator.review(requestFor("d4389d2aa")));
+
+        assertTheCarriedFindingWasPostedOnce();
+      }
+    }
+
     /**
      * A carried finding whose code the diff no longer holds is left behind: here the new head
      * rewrote the line it quoted, so it is not posted.

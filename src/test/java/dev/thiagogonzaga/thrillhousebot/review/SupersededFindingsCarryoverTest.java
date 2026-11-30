@@ -96,7 +96,7 @@ class SupersededFindingsCarryoverTest {
   }
 
   @Test
-  void theReplacementTakesWhatTheSupersededRunLeftExactlyOnce() {
+  void whatTheSupersededRunLeftStaysUntilAReviewOfThePullRequestIsPosted() {
     carryover.stash("owner", "repo", 18, SUPERSEDED, SUPERSEDING, List.of(finding("Lost")));
 
     var carried = carryover.take("owner", "repo", 18, SUPERSEDING);
@@ -104,8 +104,24 @@ class SupersededFindingsCarryoverTest {
     assertEquals(SUPERSEDED, carried.supersededSha());
     assertEquals(SUPERSEDING, carried.supersedingSha());
     assertEquals(List.of(finding("Lost")), carried.findings());
-    // Dropped once consumed: a third push must not be shown findings a replacement already took.
+    // The run that took it may still fail or stand down: the next one finds it again.
+    assertEquals(carried, carryover.take("owner", "repo", 18, SUPERSEDING));
+
+    carryover.posted("owner", "repo", 18);
+
+    // On the pull request now: a later push must not be shown findings a review already posted.
     assertTrue(carryover.take("owner", "repo", 18, SUPERSEDING).isEmpty());
+  }
+
+  @Test
+  void aPostedReviewUsesUpOnlyItsOwnPullRequestsEntry() {
+    carryover.stash("owner", "repo", 18, SUPERSEDED, SUPERSEDING, List.of(finding("Lost")));
+
+    carryover.posted("owner", "repo", 19);
+    carryover.posted("owner", "other", 18);
+    carryover.posted("someone", "repo", 18);
+
+    assertEquals(1, carryover.take("owner", "repo", 18, SUPERSEDING).findings().size());
   }
 
   @Test
@@ -132,76 +148,6 @@ class SupersededFindingsCarryoverTest {
     assertTrue(carryover.take("owner", "other", 18, SUPERSEDING).isEmpty());
     assertTrue(carryover.take("someone", "repo", 18, SUPERSEDING).isEmpty());
     // The entry for #18 is untouched by the misses.
-    assertEquals(1, carryover.take("owner", "repo", 18, SUPERSEDING).findings().size());
-  }
-
-  @Test
-  void aReviewOfAnotherHeadIsNotTheReplacementAndDropsTheEntry() {
-    carryover.stash("owner", "repo", 18, SUPERSEDED, SUPERSEDING, List.of(finding("Lost")));
-
-    var logged =
-        capturing(() -> assertTrue(carryover.take("owner", "repo", 18, "ffff000").isEmpty()));
-
-    assertTrue(
-        logged.stream()
-            .anyMatch(
-                line ->
-                    line.startsWith("WARN")
-                        && line.contains("Dropping 1 findings carried from the superseded review")
-                        && line.contains("owner/repo #18 on head 23e2771")
-                        && line.contains("this review is of ffff000")
-                        && line.contains("(c957198)")),
-        logged::toString);
-    // Dropped, not held for a review that may never come.
-    assertTrue(carryover.take("owner", "repo", 18, SUPERSEDING).isEmpty());
-  }
-
-  @Test
-  void aReviewWithNoHeadAtAllIsNotTheReplacementEither() {
-    carryover.stash("owner", "repo", 18, SUPERSEDED, SUPERSEDING, List.of(finding("Lost")));
-
-    assertTrue(carryover.take("owner", "repo", 18, null).isEmpty());
-  }
-
-  @Test
-  void anEntryWhoseReplacementEndedBeforeTakingItIsPointedAtTheNewerHead() {
-    carryover.stash("owner", "repo", 18, SUPERSEDED, SUPERSEDING, List.of(finding("Lost")));
-
-    var logged =
-        capturing(
-            () -> carryover.retarget("owner", "repo", 18, SUPERSEDING.toUpperCase(), "69d7bd6f"));
-
-    assertTrue(
-        logged.stream()
-            .anyMatch(
-                line ->
-                    line.startsWith("WARN")
-                        && line.contains("owner/repo #18 on head C957198 was superseded by 69d7bd6")
-                        && line.contains(
-                            "the 1 findings carried from the superseded review of" + " 23e2771")),
-        logged::toString);
-    var carried = carryover.take("owner", "repo", 18, "69d7bd6f");
-    // Still the findings of the head that was reviewed, now due to the review of the newer head.
-    assertEquals(SUPERSEDED, carried.supersededSha());
-    assertEquals("69d7bd6f", carried.supersedingSha());
-    assertEquals(List.of(finding("Lost")), carried.findings());
-  }
-
-  @Test
-  void anEntryWaitingForAnotherHeadIsNotRetargeted() {
-    carryover.stash("owner", "repo", 18, SUPERSEDED, SUPERSEDING, List.of(finding("Lost")));
-
-    var logged =
-        capturing(
-            () -> {
-              carryover.retarget("owner", "repo", 18, "ffff000", "69d7bd6f");
-              carryover.retarget("owner", "repo", 19, SUPERSEDING, "69d7bd6f");
-              carryover.retarget("owner", "repo", 18, null, "69d7bd6f");
-              carryover.retarget("owner", "repo", 18, SUPERSEDING, null);
-              carryover.retarget("owner", "repo", 18, SUPERSEDING, " ");
-            });
-
-    assertEquals(List.of(), logged);
     assertEquals(1, carryover.take("owner", "repo", 18, SUPERSEDING).findings().size());
   }
 

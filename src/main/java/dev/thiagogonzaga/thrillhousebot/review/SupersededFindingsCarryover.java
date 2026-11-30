@@ -43,12 +43,18 @@ import java.util.stream.Collectors;
  * (#1411).
  *
  * <p>The hand-off is keyed by pull request and holds one entry per pull request, so it can neither
- * leak across pull requests nor accumulate across pushes: a later abandon replaces the entry, and
- * the replacement run takes it exactly once. It is released only to the review of the head that
- * superseded the run — any other next review of the pull request drops it, because that review is
- * not the one that displaced it. The entry itself is capped in findings, and the store in pull
- * requests, so a burst of abandoned runs cannot grow it without bound. State is per replica and
- * lost on restart, which is the same bound the dispatcher's own coalescing state has.
+ * leak across pull requests nor accumulate across pushes: a later abandon replaces the entry. The
+ * entry goes to the next review of the pull request, whichever head that review is of: the run
+ * queued for the superseding head may never start (a newer request replaced it while it waited, a
+ * limit held it back, a filter skipped it), and {@link #stillInDiff} keeps only the findings whose
+ * code the reviewed diff still holds anyway. A run that takes the entry does not use it up. It
+ * stays until a review of the pull request has been posted ({@link #posted}), so a run that fails
+ * or stands down after taking it leaves it for the next one; a run that stands down for a moved
+ * head replaces it with what that run verified, the carried findings it kept included. The entry
+ * itself is capped in findings, and the store in pull requests, so a burst of abandoned runs cannot
+ * grow it without bound: past the cap the pull request least recently stashed loses its entry.
+ * State is per replica and lost on restart, which is the same bound the dispatcher's own coalescing
+ * state has; the review of the new head reads the whole diff again either way.
  */
 @ApplicationScoped
 public class SupersededFindingsCarryover {
@@ -90,9 +96,11 @@ public class SupersededFindingsCarryover {
 
   /**
    * Records the verified findings of a run that stood down because {@code supersedingSha} displaced
-   * {@code supersededSha} while it reviewed. A run that verified nothing leaves nothing behind. The
-   * count carried is logged at WARN: a replacement that then posts a quiet review must be readable
-   * as "carried N and cleared them", never mistaken for a clean pass over a clean head.
+   * {@code supersededSha} while it reviewed, in place of whatever waited for the pull request: the
+   * run took that, and its findings hold what it kept of it. A run that verified nothing leaves
+   * nothing behind. The count carried is logged at WARN: a replacement that then posts a quiet
+   * review must be readable as "carried N and cleared them", never mistaken for a clean pass over a
+   * clean head.
    */
   public void stash(
       String owner,
@@ -101,11 +109,15 @@ public class SupersededFindingsCarryover {
       String supersededSha,
       String supersedingSha,
       List<ReviewResponse.Finding> findings) {
+    var key = new PrKey(owner, repo, prNumber);
     if (findings.isEmpty()) {
+      // The run took whatever waited for the pull request and kept none of it.
+      synchronized (lock) {
+        entries.remove(key);
+      }
       return;
     }
     var kept = findings.size() > MAX_FINDINGS ? findings.subList(0, MAX_FINDINGS) : findings;
-    var key = new PrKey(owner, repo, prNumber);
     synchronized (lock) {
       // Re-inserted so the entry counts as the newest for eviction purposes.
       entries.remove(key);
@@ -127,63 +139,16 @@ public class SupersededFindingsCarryover {
   }
 
   /**
-   * Points the entry waiting for the review of {@code stoppedHead} at {@code newHead}, for a
-   * replacement that was itself superseded before it took the entry (#1576). The run that ended
-   * reviewed nothing, so the entry keeps its superseded head and its findings; only the head whose
-   * review receives them changes. An entry waiting for any other head is left as it is.
-   */
-  public void retarget(
-      String owner, String repo, int prNumber, String stoppedHead, String newHead) {
-    if (stoppedHead == null || newHead == null || newHead.isBlank()) {
-      return;
-    }
-    var key = new PrKey(owner, repo, prNumber);
-    Carried carried;
-    synchronized (lock) {
-      carried = entries.get(key);
-      if (carried == null || !carried.supersedingSha().equalsIgnoreCase(stoppedHead)) {
-        return;
-      }
-      entries.put(key, new Carried(carried.supersededSha(), newHead, carried.findings()));
-    }
-    Log.warnf(
-        "Review of %s/%s #%d on head %s was superseded by %s before it took the %d findings carried"
-            + " from the superseded review of %s — carrying them into the review of %s instead",
-        owner,
-        repo,
-        prNumber,
-        shortSha(stoppedHead),
-        shortSha(newHead),
-        carried.findings().size(),
-        shortSha(carried.supersededSha()),
-        shortSha(newHead));
-  }
-
-  /**
-   * Removes and returns what the superseded run of this pull request left for the review of {@code
-   * headSha}. The entry is dropped whether or not it is released: a review of any other head is not
-   * the run that displaced the superseded one, and holding the findings for a review that may never
-   * come would leak them into an unrelated later run.
+   * What the superseded run of this pull request left, for the review of {@code headSha}, which
+   * need not be the head that superseded it: the run for that head may never have started. The
+   * entry stays until {@link #posted}, so a run that ends without posting leaves it to the next.
    */
   public Carried take(String owner, String repo, int prNumber, String headSha) {
     Carried carried;
     synchronized (lock) {
-      carried = entries.remove(new PrKey(owner, repo, prNumber));
+      carried = entries.get(new PrKey(owner, repo, prNumber));
     }
     if (carried == null) {
-      return Carried.NONE;
-    }
-    if (!carried.supersedingSha().equalsIgnoreCase(headSha)) {
-      Log.warnf(
-          "Dropping %d findings carried from the superseded review of %s/%s #%d on head %s: this"
-              + " review is of %s, not the head that superseded it (%s)",
-          carried.findings().size(),
-          owner,
-          repo,
-          prNumber,
-          shortSha(carried.supersededSha()),
-          shortSha(headSha),
-          shortSha(carried.supersedingSha()));
       return Carried.NONE;
     }
     Log.infof(
@@ -196,6 +161,16 @@ public class SupersededFindingsCarryover {
         shortSha(carried.supersededSha()),
         shortSha(headSha));
     return carried;
+  }
+
+  /**
+   * Records that a review of the pull request was posted: the findings the run took are on the pull
+   * request, or were screened out by a run that got that far, and nothing is carried further.
+   */
+  public void posted(String owner, String repo, int prNumber) {
+    synchronized (lock) {
+      entries.remove(new PrKey(owner, repo, prNumber));
+    }
   }
 
   /**
