@@ -130,7 +130,17 @@ public record BrandChrome(boolean iconEnabled, boolean siteLinksEnabled) {
    * or a custom App slug's display name).
    */
   public String summaryHeading(BotIdentity botIdentity) {
-    return summaryHeading(displayNameOf(botIdentity));
+    return summaryHeading(displayName(botIdentity));
+  }
+
+  /**
+   * Renders a structured heading at {@code level} for {@code botIdentity} followed by {@code
+   * suffix} (e.g. {@code "commands"} or {@code "— suggested title & description"}).
+   */
+  public String botHeading(int level, BotIdentity botIdentity, String suffix) {
+    var name = displayName(botIdentity);
+    var title = suffix == null || suffix.isBlank() ? name : name + " " + suffix.strip();
+    return heading(level, title);
   }
 
   /**
@@ -194,7 +204,7 @@ public record BrandChrome(boolean iconEnabled, boolean siteLinksEnabled) {
    * ·}.
    */
   public String summaryFooter(BotIdentity botIdentity, List<String> extraSegments) {
-    return summaryFooter(displayNameOf(botIdentity), extraSegments);
+    return summaryFooter(displayName(botIdentity), extraSegments);
   }
 
   /**
@@ -235,7 +245,12 @@ public record BrandChrome(boolean iconEnabled, boolean siteLinksEnabled) {
         + "\" align=\"absmiddle\" alt=\"\" />";
   }
 
-  private static String displayNameOf(BotIdentity botIdentity) {
+  /**
+   * Returns the display name for {@code botIdentity}, preserving {@value #DEFAULT_DISPLAY_NAME}
+   * casing for the default slugs and falling back to {@value #DEFAULT_DISPLAY_NAME} when {@code
+   * null}.
+   */
+  public static String displayName(BotIdentity botIdentity) {
     if (botIdentity == null) {
       return DEFAULT_DISPLAY_NAME;
     }

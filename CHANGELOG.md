@@ -17,6 +17,11 @@ cannot resolve its review threads.
 
 ### Added
 
+- **Branded headings and site links on command replies and suggestion generators** (#1585):
+  `/help`, `/learnings`, `/describe`, `/changelog`, and `/generate-tests` now render their
+  top-level heading and compact `<sub>` footer through `BrandChrome`, respecting
+  `REVIEW_BRANDING_ICON_ENABLED`, `REVIEW_BRANDING_SITE_LINKS_ENABLED`, and `BotIdentity`, while
+  keeping one-line status notices unadorned.
 - **Unified `BrandChrome` styling for inline findings, follow-up delta, and generator comments**
   (#1584): inline finding comments now use `BrandChrome.severityPill` headers with a subtle `<sub>`
   reaction feedback cue above the hidden finding marker (omitted near GitHub's body limit),
