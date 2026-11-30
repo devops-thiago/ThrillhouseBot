@@ -51,9 +51,9 @@ import java.util.stream.IntStream;
  * stashed here instead, and the next review adds those whose code the new diff still holds to its
  * own findings: one whose code a review call got is screened, verified and posted like any finding
  * that call raised ({@link #received}), and one whose code no call got is posted as the superseded
- * run verified it while its file is the file that run reviewed, and unable to block otherwise
- * ({@link #joinedUnscreened}). No reader has seen them, so they are never listed to the model, or
- * counted, as previous findings (#1411).
+ * run left it while its file is the file that run reviewed, and at low confidence otherwise ({@link
+ * #joinedUnscreened}). No reader has seen them, so they are never listed to the model, or counted,
+ * as previous findings (#1411).
  *
  * <p>The hand-off is keyed by pull request, by the installation and repository ids of the signed
  * webhook payload and not by name, so a renamed repository keeps its entries and a repository made
@@ -66,12 +66,14 @@ import java.util.stream.IntStream;
  * {@link #stillInDiff}, {@link #received} and the file's blob SHA ({@link Placed#unchanged}). A run
  * that takes the entry does not use it up, and gets a copy of its own ({@link #take}). The entry
  * stays until a review of the pull request has been posted ({@link #posted}), so a run that fails
- * or stands down after taking it leaves it for the next one; a run that stands down for a moved
- * head replaces it with what that run hands on. It goes when the pull request is closed. The entry
- * itself is capped in findings, and the store in pull requests, so a burst of abandoned runs cannot
- * grow it without bound: past the cap the pull request least recently stashed loses its entry.
- * State is per replica and lost on restart, which is the same bound the dispatcher's own coalescing
- * state has; the review of the new head reads the whole diff again either way.
+ * before its review calls are done leaves it for the next one as it was; a run that stands down for
+ * a moved head replaces it with what that run hands on ({@link #stash}), and a run that ends
+ * unposted after its checks were made with what its checks left of it ({@link #keep}). It goes when
+ * the pull request is closed. The entry itself is capped in findings, and the store in pull
+ * requests, so a burst of abandoned runs cannot grow it without bound: past the cap the pull
+ * request least recently stashed loses its entry. State is per replica and lost on restart, which
+ * is the same bound the dispatcher's own coalescing state has; the review of the new head reads the
+ * whole diff again either way.
  */
 @ApplicationScoped
 public class SupersededFindingsCarryover {
@@ -242,12 +244,12 @@ public class SupersededFindingsCarryover {
    *
    * <p>What is handed on, said once. A finding this run posted without a review call that got its
    * code ({@code previous}'s {@link NotGot}) is still the earlier run's: it is handed on as that
-   * run verified it, with its grade, suggestion, file SHA and head, whether this run could show it
-   * standing or only unable to block. Every other finding is handed on as this run left it: its own
-   * findings, and a carried one a call of its got and screened, at the grade its screens and
-   * verifier gave it, with this head and this head's file SHA. A carried finding this run's
-   * verifier turned down, or whose code left the diff, is not among the findings and is not handed
-   * on. The entry replaces any other for the pull request.
+   * run verified it, with its grade, suggestion, file SHA and head, whatever this run posted it as.
+   * Every other finding is handed on as this run left it: its own findings, and a carried one a
+   * call of its got and screened, at the grade its screens and verifier gave it, with this head and
+   * this head's file SHA. A carried finding this run's verifier turned down, or whose code left the
+   * diff, is not among the findings and is not handed on. The entry replaces any other for the pull
+   * request.
    *
    * @param files the pull request's files at the head the run reviewed
    * @param previous what the run was itself carrying

@@ -537,8 +537,8 @@ comment never binds; it only keeps the title scan for pre-marker comments from b
   `MIN_FIX_LINE_CHARS`; lean to hold, a false close is worse than a missed one), `justified` for a
   conversation decline (re-checked like the effective round's), or the thread decline's outcome.
   A clear is checked before presence, so it is not swallowed by the supersede. Each backstop
-  status carries `ReviewResult.EarlierRound`; its id is relative to its own round, so
-  `HeadMovedGuard.findingsToCarry` skips it. A `resolved` or `superseded` entry
+  status carries `ReviewResult.EarlierRound`; its id is relative to its own round, and
+  `HeadMovedGuard` hands on findings, never statuses, so it is not carried. A `resolved` or `superseded` entry
   (`PreviousFindingStatus.closesEarlierRound`) also carries its own thread's root
   (`clusterThreadRoot`: marker and own content, no reply required), so `resolveAddressedThreads`
   resolves it; it counts in `ReviewResult.resolvedPreviousCount` and `ClosedFindingNames` names it
@@ -770,32 +770,51 @@ comment never binds; it only keeps the title scan for pre-marker comments from b
   written under a name another file can have, so nothing is read as sent of it. A finding
   whose code no call got (the file was clipped to fit the budget, cut at the line cap, left
   out past it, its call failed or no call was made) was verified against an older head, so it
-  stands as verified only while its file has the blob SHA it had then (`Verified.fileSha`,
-  from the pull request's file listing, no extra call); any change to the file, or an unknown
-  SHA, posts it with low confidence and without its suggestion. A fix in another file (a
-  caller) leaves it standing: the accepted limit of a finding this run could not read. Both
-  joins split on `received` alone, never on what the screens left. A finding of this run has
-  passed this run's screens and verifier and stays, with one exception: where it is the same
-  defect on the lines of a carried finding no call got, one of the two is posted, and it is
-  the carried one only when that one stands as verified and this run's is the weaker statement
-  (low confidence, or no quote). A run that is superseded hands each finding on as one record
-  (`Verified`: the finding, its file's SHA, the head it was verified on, and an identity kept
-  for as long as it is handed on). A carried finding it posted without a call that got its
-  code (`NotGot`, a note kept on the `Carried` the run took, under the posted finding's file,
-  line and title, so one `Carried` instance serves one run and `take` gives each run a copy
-  with an empty note) is handed on as it was verified,
-  standing or demoted, because the demotion is what one round could show; every other finding is handed on as this run left it, with
-  this head; one its verifier turned down is not handed on. The entry always replaces the
-  pull request's earlier one, never adds to it, and a run that stands down with no finding
-  removes it. The entry stays until a review of the pull request is posted
-  (`ReviewStandDown.published`) or the pull request is closed, whichever head the next review
-  is of. The summary's scope note names the head each finding was verified on and counts the
-  carried findings by what this review did with each (`Outcome`, noted on `NotGot` where the
-  decision is made and read by `formatScopeNote` against the findings the review ended with):
-  put through this review's own checks and posted, posted as verified on an unchanged file,
-  listed at low confidence, left out (raised again here, or turned down by a check), or
-  dropped because the diff no longer holds its code. A new lane that decides what happens to
-  a carried finding notes its outcome there; the note must never claim a check no call made.
+  stands as the earlier review left it only while its file has the blob SHA it had then
+  (`Verified.fileSha`, from the pull request's file listing, no extra call); any change to the
+  file, or an unknown SHA, posts it with low confidence and without its suggestion. Low
+  confidence cannot hold approval, except under strict mode, like any low-confidence
+  high-severity finding. A fix in another file (a caller) leaves it standing: the accepted
+  limit of a finding this run could not read. Both joins split on `received` alone, never on
+  what the screens left. No call screens a finding no call got, so the last step holds it to
+  what holds any finding (`FindingPipeline.carriedNoCallGot`): one the pull request already
+  answered is left out (the replied-duplicate, conversation-cleared and litigated-anchor
+  filters), and so is one whose claim the verifier rejected on this head in an earlier round
+  (`VerifierRejectionMemory`, #711). A finding of this run has passed this run's screens and
+  verifier and stays, with one exception: where it is the same defect on the lines of a
+  carried finding no call got, one of the two is posted, and it is the carried one only when
+  that one stands on an unchanged file and this run's is at low confidence.
+  A carried finding has its record's identity on it for the whole run
+  (`ReviewResponse.Finding.carriedId`, set when it is placed, never read from or written to
+  JSON, and no part of `equals`, `hashCode` or `toString`). **A step that changes a finding
+  builds the result with `Finding.with`, never with `new ReviewResponse.Finding(...)`**: the
+  constructor drops the identity, and the summary would then count a posted finding as left
+  out (`CarriedFindingIdentityTest` lists the three places that make a finding from nothing).
+  What became of each record is read at the end, off the findings the review ended with
+  (`NotGot.outcomeOf`), never from a finding's title, line or grade, which later steps
+  change. A run that is superseded hands each finding on as one record (`Verified`: the
+  finding, its file's SHA, the head it was verified on, and an identity kept for as long as
+  it is handed on). A carried finding it posted without a call that got its code (noted on
+  `NotGot`, kept on the `Carried` the run took, so one `Carried` instance serves one run and
+  `take` gives each run a copy with empty notes) is handed on as it was verified, whatever
+  this run posted it as, because that is what one round could show; every other finding is
+  handed on as this run left it, with this head; one its verifier turned down is not handed
+  on. The entry always replaces the pull request's earlier one, never adds to it, and a run
+  that stands down with no finding removes it. The entry stays until a review of the pull
+  request is posted (`ReviewStandDown.published`) or the pull request is closed, whichever
+  head the next review is of. A run whose review calls and checks were done and which then
+  ends with no review posted and no moved head (a label gate, a failure on the way to
+  posting) writes back what it made of the entry (`ReviewStandDown.endedUnposted`, called
+  from the one `finally` of `ReviewOrchestrator.review`; `SupersededFindingsCarryover.keep`):
+  the same hand-on rule over the carried findings it ended with, without its own findings,
+  each record still under the head it was first verified on. A run that fails before its
+  review calls are done leaves the entry as it was. The summary's scope note names the head
+  each finding was verified on and puts each record in exactly one count (`Outcome`): put
+  through this review's own checks and posted, posted as the earlier review left it on an
+  unchanged file, listed at low confidence (said only of a finding whose final confidence is
+  low), posted at a confidence a later step set, left out (raised again here, turned down by
+  a check, or already answered), or dropped because the diff no longer holds its code. The
+  note must never claim a check no call made.
 - **The label gates read the labels the pull request carries now, not only the payload's** (#1021).
   Dependabot labels a pull request a second or two after opening it, so `WebhookEvents` reads
   them from the API on `opened`, `reopened` and `ready_for_review` (payload fallback on a failed

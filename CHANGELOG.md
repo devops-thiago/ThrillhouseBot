@@ -145,21 +145,21 @@ cannot resolve its review threads.
   replaced counts as before. The bot lists the commit's workflow runs, with the `Actions: Read`
   permission it already has, only when a check was cancelled. Only the newest 100 of them are
   read, and a check replaced further back counts as before.
-- **Findings carried from a superseded review survive a replacement that is superseded while
-  loading** (#1576): a run whose head moved before its context loaded ended without taking the
-  findings an earlier superseded run had left for it, and the run for the newer head then dropped
-  them as meant for another commit. They now stay for the next review of the pull request, which
-  posts the ones whose code the diff still holds.
-- **Findings carried from a superseded review reach the next review, whichever commit it is of**:
-  the findings a review had verified when a push superseded it were handed to the review of the
-  commit that superseded it, and to no other. When that review never ran (the rate window, a
-  pause or a trigger filter skipped it, or it failed before it took them), the next one dropped
-  them as meant for another commit; when it took them and then failed or was stopped by a label
-  gate, they were lost with it. They are now kept until a review of the pull request is posted,
-  and the next review uses the ones whose code its diff still holds, whichever commit it is of:
-  one whose code a review call reads goes through that review's checks, and one no call reads is
-  posted as verified only while its file is unchanged, and at low confidence otherwise. They are
-  kept by repository id, not name, and dropped when the pull request is closed.
+- **Findings carried from a superseded review reach the next review, whichever commit it is of**
+  (#1576): the findings a review had verified when a push superseded it were handed to the review
+  of the commit that superseded it, and to no other. When that review never ran (the rate window,
+  a pause or a trigger filter skipped it, its head moved again while its context loaded, or it
+  failed before it took them), the next one dropped them as meant for another commit; when it
+  took them and then failed or was stopped by a label gate, they were lost with it. They are now
+  kept until a review of the pull request is posted, and the next review uses the ones whose code
+  its diff still holds, whichever commit it is of: one whose code a review call reads goes
+  through that review's checks, and one no call reads is posted as the earlier review left it
+  only while its file is unchanged, and at low confidence otherwise (which cannot hold approval,
+  except under strict mode, like any low-confidence high-severity finding). One the verifier
+  rejected on the same commit, or that the pull request already answered, is not posted again. A
+  review that checked them and then ended without posting keeps what its checks found, so a
+  finding its verifier turned down is not handed to the next review. They are kept by repository
+  id, not name, and dropped when the pull request is closed.
 - **A commit a manual `/review` just reviewed is not reviewed again by the automatic review that
   waited behind it**: a push event that arrived while a `/review` of the same commit was running
   was queued and ran a second full review of that commit when the first finished. It is now
@@ -283,10 +283,11 @@ cannot resolve its review threads.
 - **Findings from a superseded review are now posted** (#1411): the review that replaces it posts
   the ones whose code its diff still holds, as its own findings. Before, they were never posted but
   were counted as "open since an earlier review", and some stayed open without appearing anywhere on
-  the pull request. The summary's review-scope note now counts them by what the review did with
-  each: put through its own checks and posted, posted as the earlier review verified it because
-  the file is unchanged, listed at low confidence because it could not be confirmed, left out, or
-  dropped because the diff no longer holds its code.
+  the pull request. The summary's review-scope note now counts each of them once, by what the
+  review ended with: put through its own checks and posted, posted as the earlier review left it
+  because the file is unchanged, listed at low confidence because it could not be confirmed,
+  posted at a confidence a later step of the review set, left out, or dropped because the diff no
+  longer holds its code.
 - **A pending review the bot could not delete is logged as a warning**: deleting a pending review
   that an earlier round left behind, and a failure to delete it, were logged at debug only, so the
   default log did not say why later rounds posted their inline comments one by one. The delete is
