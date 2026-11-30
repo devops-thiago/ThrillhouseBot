@@ -411,7 +411,10 @@ again.
 4. An `unresolved` id that is repeated or names no finding is dropped, so nothing is counted twice.
 5. A "Things to double-check" item (a low-confidence medium or low finding, listed in the summary
    without a thread) is replaced when this round or a later one raises the same defect and either
-   posts it as a thread, at any severity, or rates it at the same or higher severity. Same defect
+   posts it as a thread, at any severity, or rates it at the same or higher severity. The thread
+   has to be on the pull request: a copy whose thread was refused or fell past the comment cap
+   leaves the item listed. The open-thread guard drops a new finding that is the same defect as
+   an open thread at no higher severity. Same defect
    means, in the same file, the same title, a similar title within
    three lines, the same line with shared title words or a common identifier, or titles that restate
    each other; in any file, both titles naming the same key or symbol plus another shared word or
@@ -421,8 +424,11 @@ again.
    double-check item uses the same test.
 6. The approval backstop replays every earlier round, oldest first. It keeps open each finding that
    no round closed and the model did not report on, as long as its code is still in the diff.
-   Findings of different rounds that read as one defect are listed once, as the one that has a
-   review thread; two that each have a thread are both listed, and each is settled on its own. A
+   Each open finding is one entry: it is listed, counted and closed on its own, and nothing is
+   merged at this step. A reply or a `resolved` on a thread settles that thread's finding only; a
+   finding with no thread stays open until it is cleared by name on the PR conversation or its
+   code changes. Two stored findings that restate each other (a restatement rated higher than the
+   thread it restates is posted on purpose) are two entries in every round. A
    decline on a finding from an older round is weighed as in step 3: the finding stays open when
    the decline is contradicted or rests on an unconfirmed premise, and otherwise counts as
    justified without holding anything open; its thread, found by marker and content, is resolved

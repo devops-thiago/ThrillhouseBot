@@ -28,6 +28,12 @@ import org.junit.jupiter.api.Test;
 /** Unit tests for {@link FollowUpDeltaSummary}'s delta detection and rendering. */
 class FollowUpDeltaSummaryTest {
 
+  /**
+   * No thread is read: a finding of the round being built counts as threaded when rated for one.
+   */
+  private static final FollowUpAnalyzer.Threads RATED =
+      new FollowUpAnalyzer.Threads(null, null, f -> Finding.fromAiResponse(f).postsInline());
+
   private static ReviewResult.PreviousFindingStatus status(int id, String state) {
     return new ReviewResult.PreviousFindingStatus(id, state, "note");
   }
@@ -128,12 +134,12 @@ class FollowUpDeltaSummaryTest {
             "Test stub returns a sentinel value the sensor contract forbids, leaving the offline"
                 + " path untested");
     var prior = List.of(new ReviewResponse(List.of(item), List.of(), null));
-    var replacedNow = FollowUpAnalyzer.replacedThisRound(prior, List.of(thread));
+    var replacedNow = FollowUpAnalyzer.replacedThisRound(prior, List.of(thread), RATED);
     var statuses =
         FollowUpAnalyzer.withoutReplaced(
             List.of(item),
             List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there")),
-            FollowUpAnalyzer.replacedPriors(prior, List.of(thread)),
+            FollowUpAnalyzer.replacedPriors(prior, List.of(thread), RATED),
             replacedNow);
     var result =
         withOpen(

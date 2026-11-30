@@ -41,6 +41,12 @@ import org.junit.jupiter.api.Test;
  */
 class ContentStatusTest {
 
+  /**
+   * No thread is read: a finding of the round being built counts as threaded when rated for one.
+   */
+  private static final FollowUpAnalyzer.Threads RATED =
+      new FollowUpAnalyzer.Threads(null, null, f -> Finding.fromAiResponse(f).postsInline());
+
   private static final ObjectMapper MAPPER = new ObjectMapper();
   private static final BotIdentity BOT = BotIdentity.from(List.of("thrillhousebot[bot]"));
   private static final String FILE = "src/A.java";
@@ -501,7 +507,7 @@ class ContentStatusTest {
             DiffLineResolver.HeadFiles.NONE,
             (round, path) -> FileChange.UNCHANGED);
     assertTrue(FollowUpAnalyzer.isSameFinding(crlfThread, crlfItem), "one defect, two rounds");
-    var replaced = FollowUpAnalyzer.replacedPriors(priors, List.of());
+    var replaced = FollowUpAnalyzer.replacedPriors(priors, List.of(), RATED);
     assertEquals(Set.of(crlfItem), Set.copyOf(replaced));
 
     var held =

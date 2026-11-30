@@ -46,6 +46,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BiPredicate;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
@@ -552,17 +553,38 @@ public class FollowUpAnalyzer {
     if (positionMarkedOnFile(finding, findingId, inlineComments, botIdentity)) {
       return null;
     }
-    return rootCommentByTitle(finding, inlineComments, botIdentity);
+    return rootCommentByTitle(finding, unmarked(inlineComments), botIdentity);
   }
 
   /**
-   * The newest bot root comment on the finding's file that is the finding's own: it carries the
-   * finding's {@code findingId} marker and is its comment ({@link #isOwnComment}), or {@code null}
-   * when none is. Markers reuse the same indices every review round, so a PR with several rounds
-   * carries several comments with the same position; restricting to the finding's file and taking
-   * the newest match binds the latest round's findings to their own threads. Title-independent for
-   * a keyed marker, so it locates a null-title finding's thread that {@link #rootCommentsByTitle}
-   * cannot.
+   * The comments that carry no finding marker: the ones the title scan is for. A comment with a
+   * marker is the thread of the finding its marker names, and a finding with no thread of its own
+   * must not be read as posted, or as answered, on the strength of sharing a title with it.
+   */
+  private static List<GitHubReviewClient.PullRequestComment> unmarked(
+      List<GitHubReviewClient.PullRequestComment> inlineComments) {
+    var roots =
+        inlineComments.stream()
+            .filter(c -> c.inReplyToId() == null)
+            .filter(
+                c ->
+                    c.body() != null
+                        && SuggestionFormatter.parseFindingMarker(c.body()).isPresent())
+            .map(GitHubReviewClient.PullRequestComment::id)
+            .collect(Collectors.toSet());
+    return inlineComments.stream()
+        .filter(c -> !roots.contains(c.id()) && !roots.contains(c.inReplyToId()))
+        .toList();
+  }
+
+  /**
+   * The newest bot root comment on the finding's file that is the finding's own ({@link
+   * #isOwnMarkedComment}): it carries the finding's key, or the finding's {@code findingId} marker
+   * and its content, or {@code null} when none is. Markers reuse the same indices every review
+   * round, so a PR with several rounds carries several comments with the same position; restricting
+   * to the finding's file and taking the newest match binds the latest round's findings to their
+   * own threads. Title-independent for a keyed marker, so it locates a null-title finding's thread
+   * that {@link #rootCommentsByTitle} cannot.
    *
    * <p>Position and file alone are not enough when the finding had <em>no</em> thread of its own
    * that round (its line was outside the diff, so it was summary-only): the newest {@code
@@ -580,11 +602,29 @@ public class FollowUpAnalyzer {
       BotIdentity botIdentity) {
     var key = SuggestionFormatter.findingKey(finding.file(), finding.line(), finding.title());
     var own =
-        markedOnFile(finding, findingId, inlineComments, botIdentity)
-            .filter(c -> isOwnComment(finding.title(), finding.description(), key, c.body()))
+        botRootComments(inlineComments, botIdentity)
+            .filter(c -> c.body() != null)
+            .filter(c -> finding.file() == null || FilePaths.same(finding.file(), c.path()))
+            .filter(c -> isOwnMarkedComment(finding, findingId, key, c.body()))
             .map(GitHubReviewClient.PullRequestComment::id)
             .toList();
     return own.isEmpty() ? null : own.get(own.size() - 1);
+  }
+
+  /**
+   * Whether a marked comment is {@code finding}'s own: a keyed marker by its key, whatever position
+   * it carries, since the key is the finding's file, line and title and a finding stored again at
+   * another position keeps its thread; a marker posted before #927 by the position and the
+   * finding's own content.
+   */
+  private static boolean isOwnMarkedComment(
+      ReviewResponse.Finding finding, int findingId, String key, String body) {
+    return SuggestionFormatter.parseFindingKey(body)
+        .map(key::equals)
+        .orElseGet(
+            () ->
+                SuggestionFormatter.parseFindingMarker(body).orElse(-1) == findingId
+                    && bodyCarriesOwnContent(finding.title(), finding.description(), body));
   }
 
   /**
@@ -736,7 +776,7 @@ public class FollowUpAnalyzer {
     if (positionMarkedOnFile(finding, findingId, inlineComments, botIdentity)) {
       return null;
     }
-    return answeredRootComment(finding, inlineComments, botIdentity, writers);
+    return answeredRootComment(finding, unmarked(inlineComments), botIdentity, writers);
   }
 
   /** All bot root comments matching the finding's file and title, oldest first. */
@@ -3429,10 +3469,12 @@ public class FollowUpAnalyzer {
         reportedKeys(replay.reportedRound(), currentStatuses, STATUS_SUPERSEDED);
     var accountedThisRound = accountedFindings(replay.reportedRound(), currentStatuses);
     closeReported(replay.open(), replay.reportedRound(), currentStatuses);
-    withoutReplacedByLaterRounds(replay.open(), chrono);
-    var clusters = clusterByIdentity(replay.open(), inlineComments, botIdentity);
-    return heldFromClusters(
-        clusters,
+    withoutReplacedByLaterRounds(
+        replay.open(),
+        chrono,
+        (finding, position) -> isPosted(finding, position, inlineComments, botIdentity));
+    return heldEntries(
+        replay.open().values(),
         new BackstopInputs(
             inlineComments,
             conversationComments,
@@ -3512,7 +3554,7 @@ public class FollowUpAnalyzer {
     return keys;
   }
 
-  /** What {@link #heldFromClusters} reads besides the clusters themselves. */
+  /** What {@link #heldEntries} reads besides the open findings themselves. */
   private record BackstopInputs(
       List<GitHubReviewClient.PullRequestComment> inlineComments,
       List<GitHubCommentClient.IssueComment> conversationComments,
@@ -3784,30 +3826,32 @@ public class FollowUpAnalyzer {
   }
 
   /**
-   * Whether a new finding would be a second thread for {@code prior}'s defect (#939). Identity is
-   * the one definition the summary folds a re-raise by, {@link PrSummaryGenerator#reRaises} — the
-   * same file, line and title — and an identical finding is always a duplicate.
+   * Whether a new finding would be a second thread for {@code prior}'s defect (#939). An identical
+   * finding ({@link PrSummaryGenerator#reRaises}: the same file, line and title) is always a
+   * duplicate.
    *
    * <p>Identity alone does not stop the duplicates this guard exists for: the model rewords a
    * finding it raises again and anchors it a line or two away, which is what re-posted the threads
-   * on ThrillhouseBot-test#146. So a {@link #isSameFinding restatement} of the prior is a duplicate
-   * too, but only when it is <em>no more severe</em> than the prior. The summary's fold stays exact
-   * because folding a distinct finding there removes an open one from the list (#934); here the
-   * direction that loses something is dropping a finding that says more than the open thread does,
-   * and an escalation — a critical whose text overlaps an open low — is the case where a
-   * restatement may be a distinct, worse defect. That one is posted. So is a restatement whose
-   * title names other identifiers than the prior's ({@link
-   * DefectIdentity#namesDifferentIdentifiers} — a different config key on the next row of the same
-   * table, #961): it is a different defect however much the two descriptions share.
+   * on ThrillhouseBot-test#146. So a restatement of the prior is a duplicate too, but only when it
+   * is <em>no more severe</em> than the prior: an escalation, a critical restating an open low, may
+   * be a distinct, worse defect, and that one is posted.
+   *
+   * <p>A restatement is the same defect by {@link DefectIdentity#sameDefect}, the one test
+   * replacement and the summary's "Same issue as" note use. The guard used the looser {@link
+   * #isSameFinding}, whose content-overlap arm has no line bound: a new finding that shared a
+   * file's vocabulary with an open thread, at the same or a lower severity, was dropped as its
+   * repeat although it was another defect, and it was never posted anywhere
+   * (ThrillhouseBot-test#292: a fetch that reads one page, beside the thread on a size limit never
+   * enforced 23 lines away). A reworded repeat the strict test does not recognize is posted and
+   * listed as a second entry, which is the safe direction.
    */
   static boolean duplicatesOpenThread(
       ReviewResponse.Finding finding, ReviewResponse.Finding prior) {
     var raised = Finding.fromAiResponse(finding);
     var earlier = Finding.fromAiResponse(prior);
     return PrSummaryGenerator.reRaises(raised, earlier)
-        || (isSameFinding(finding, prior)
-            && raised.risk().compareTo(earlier.risk()) >= 0
-            && !DefectIdentity.namesDifferentIdentifiers(finding.title(), prior.title()));
+        || (DefectIdentity.sameDefect(raised, earlier)
+            && raised.risk().compareTo(earlier.risk()) >= 0);
   }
 
   /**
@@ -3901,9 +3945,43 @@ public class FollowUpAnalyzer {
   }
 
   /**
+   * Where a finding's review thread is looked for when a rule depends on the thread existing rather
+   * than on the finding being rated for one. A finding of a stored round has a thread when the pull
+   * request carries the bot's root comment for it ({@link #rootCommentId}): a thread GitHub
+   * refused, one past the comment cap and one never published are not there. A finding of the round
+   * being built has none yet, so {@code announced} says whether the round is set to post one.
+   *
+   * @param inlineComments the pull request's review comments, or {@code null} when none were read,
+   *     in which case no stored finding counts as threaded
+   * @param announced whether a finding of the round being built is set to get a thread
+   */
+  public record Threads(
+      List<GitHubReviewClient.PullRequestComment> inlineComments,
+      BotIdentity botIdentity,
+      Predicate<ReviewResponse.Finding> announced) {
+
+    /**
+     * Whether the stored {@code finding}, at the 1-based {@code position} of its round, has one.
+     */
+    boolean posted(ReviewResponse.Finding finding, int position) {
+      return isPosted(finding, position, inlineComments, botIdentity);
+    }
+  }
+
+  /** Whether the pull request carries the bot's thread for a stored finding at {@code position}. */
+  private static boolean isPosted(
+      ReviewResponse.Finding finding,
+      int position,
+      List<GitHubReviewClient.PullRequestComment> inlineComments,
+      BotIdentity botIdentity) {
+    return inlineComments != null
+        && rootCommentId(finding, position, inlineComments, botIdentity) != null;
+  }
+
+  /**
    * The prior "Things to double-check" items ({@link #isListedOnly}) that a later finding replaced
    * (#951), by identity: each such item a round raised that a finding of a later round, or of
-   * {@code current}, {@link #replacesUnthreaded replaces}.
+   * {@code current}, {@link #replaces replaces}.
    *
    * <p>An item listed only under "Things to double-check" can get a thread only by being raised
    * again, and a later round that raises it inline — the verifier now confident enough to post it,
@@ -3919,9 +3997,12 @@ public class FollowUpAnalyzer {
    *
    * @param priorAiResponses every completed prior round's parsed response, newest first
    * @param current this round's findings
+   * @param threads where a replacing finding's thread is looked for
    */
   public static Set<ReviewResponse.Finding> replacedPriors(
-      List<ReviewResponse> priorAiResponses, List<ReviewResponse.Finding> current) {
+      List<ReviewResponse> priorAiResponses,
+      List<ReviewResponse.Finding> current,
+      Threads threads) {
     Set<ReviewResponse.Finding> replaced = Collections.newSetFromMap(new IdentityHashMap<>());
     if (priorAiResponses == null) {
       return replaced;
@@ -3931,10 +4012,10 @@ public class FollowUpAnalyzer {
       if (chrono.get(r) == null) {
         continue;
       }
-      var later = laterFindings(chrono, r, current);
       for (var prior : chrono.get(r).findings()) {
         if (isListedOnly(prior)
-            && later.stream().anyMatch(finding -> replacesUnthreaded(finding, prior))) {
+            && (laterReplacement(chrono, r, prior, threads::posted).isPresent()
+                || currentReplacement(current, prior, threads).isPresent())) {
           replaced.add(prior);
         }
       }
@@ -3950,33 +4031,60 @@ public class FollowUpAnalyzer {
     return !Finding.fromAiResponse(finding).postsInline();
   }
 
-  /** The findings every round after {@code round} raised, then {@code current}. */
-  private static List<ReviewResponse.Finding> laterFindings(
-      List<ReviewResponse> chrono, int round, List<ReviewResponse.Finding> current) {
-    var later = new ArrayList<ReviewResponse.Finding>();
+  /** The first finding of a stored round after {@code round} that replaces {@code prior}. */
+  private static Optional<ReviewResponse.Finding> laterReplacement(
+      List<ReviewResponse> chrono,
+      int round,
+      ReviewResponse.Finding prior,
+      BiPredicate<ReviewResponse.Finding, Integer> posted) {
     for (var r = round + 1; r < chrono.size(); r++) {
-      if (chrono.get(r) != null) {
-        later.addAll(chrono.get(r).findings());
+      var later =
+          chrono.get(r) == null ? List.<ReviewResponse.Finding>of() : chrono.get(r).findings();
+      for (var i = 0; i < later.size(); i++) {
+        if (replaces(later.get(i), prior, posted.test(later.get(i), i + 1))) {
+          return Optional.of(later.get(i));
+        }
       }
     }
-    later.addAll(current);
-    return later;
+    return Optional.empty();
+  }
+
+  /** The first of the findings of the round being built that replaces {@code prior}. */
+  private static Optional<ReviewResponse.Finding> currentReplacement(
+      List<ReviewResponse.Finding> current, ReviewResponse.Finding prior, Threads threads) {
+    return current.stream()
+        .filter(finding -> replaces(finding, prior, threads.announced().test(finding)))
+        .findFirst();
   }
 
   /**
    * Whether {@code finding} replaces {@code prior}, an earlier double-check item (#951): it is the
-   * same defect ({@link DefectIdentity#sameDefect}), and it either posts a thread or is rated no
-   * lower. A finding that posts inline is the thread the item never had, whatever the two ratings:
-   * kept beside it, the item was listed under "Same issue as" its own thread and the defect counted
-   * twice (ThrillhouseBot-test#303, {@code zig/Dockerfile:2}). An item is rated medium at most
-   * ({@link FindingPlacement}), so the rating it gives up cannot hold a verdict. A less severe
-   * restatement that is itself only listed does not replace it: the prior says more, and the guard
-   * drops the restatement ({@link #restatesListed}).
+   * same defect ({@link DefectIdentity#sameDefect}), and it either has a review thread ({@code
+   * threaded}) or is rated no lower. A finding with a thread is the thread the item never had,
+   * whatever the two ratings: kept beside it, the item was listed under "Same issue as" its own
+   * thread and the defect counted twice (ThrillhouseBot-test#303, {@code zig/Dockerfile:2}). An
+   * item is rated medium at most ({@link FindingPlacement}), so the rating it gives up cannot hold
+   * a verdict. The thread must exist ({@link Threads}): a lower-rated copy whose thread never
+   * reached the pull request leaves the item listed at its own rating. A less severe restatement
+   * with no thread does not replace it either: the prior says more, and the guard drops a listed
+   * one ({@link #restatesListed}).
    *
    * <p>Not {@link #isSameFinding}: its content-overlap arm has no line bound and reads two rows of
    * one config table as one defect, so a finding about one key replaced the still-open item about
    * the next (#961). Replacement removes the prior from the counts even when the model reports it
    * {@code unresolved} this round, so it takes the anchored identity alone.
+   */
+  static boolean replaces(
+      ReviewResponse.Finding finding, ReviewResponse.Finding prior, boolean threaded) {
+    var raised = Finding.fromAiResponse(finding);
+    var earlier = Finding.fromAiResponse(prior);
+    return DefectIdentity.sameDefect(raised, earlier)
+        && (threaded || raised.risk().compareTo(earlier.risk()) <= 0);
+  }
+
+  /**
+   * {@link #replaces} for a finding of the round being built, which has no thread yet: rated for
+   * one ({@link Finding#postsInline}) stands for having one.
    */
   static boolean replacesUnthreaded(ReviewResponse.Finding finding, ReviewResponse.Finding prior) {
     return replacesUnthreaded(Finding.fromAiResponse(finding), Finding.fromAiResponse(prior));
@@ -4083,9 +4191,12 @@ public class FollowUpAnalyzer {
    * An item an earlier round replaced was carried by that round's finding instead.
    *
    * @param priorAiResponses every completed prior round's parsed response, newest first
+   * @param threads where a replacing finding's thread is looked for
    */
   public static Map<ReviewResponse.Finding, ReviewResponse.Finding> replacedThisRound(
-      List<ReviewResponse> priorAiResponses, List<ReviewResponse.Finding> current) {
+      List<ReviewResponse> priorAiResponses,
+      List<ReviewResponse.Finding> current,
+      Threads threads) {
     Map<ReviewResponse.Finding, ReviewResponse.Finding> replaced = new IdentityHashMap<>();
     if (priorAiResponses == null) {
       return replaced;
@@ -4095,13 +4206,9 @@ public class FollowUpAnalyzer {
       if (chrono.get(r) == null) {
         continue;
       }
-      var laterRounds = laterFindings(chrono, r, List.of());
       for (var prior : chrono.get(r).findings()) {
-        if (isListedOnly(prior)
-            && laterRounds.stream().noneMatch(finding -> replacesUnthreaded(finding, prior))) {
-          current.stream()
-              .filter(finding -> replacesUnthreaded(finding, prior))
-              .findFirst()
+        if (isListedOnly(prior) && laterReplacement(chrono, r, prior, threads::posted).isEmpty()) {
+          currentReplacement(current, prior, threads)
               .ifPresent(finding -> replaced.put(prior, finding));
         }
       }
@@ -4130,24 +4237,22 @@ public class FollowUpAnalyzer {
   /**
    * Removes from the backstop's open set every double-check item a later earlier round's finding
    * replaced (#951), logging both. The later copy is the one the pull request shows and the one
-   * counted; the replaced copy leaves the open set (#1319). Left in, it joined the later copy's
-   * cluster, and once an unchanged file read both copies as still there it became the held member
-   * as the earlier of two equals. A replaced copy is not counted, so the defect left the counts
-   * with it: ThrillhouseBot-test #303's total fell from 21 to 19 with nothing resolved. An item
-   * this round's own finding replaces stays: it is held and carried by that finding ({@link
-   * #carriedByReplacement}).
+   * counted; the replaced copy leaves the open set (#1319): a replaced copy is not counted, so left
+   * in and held it took the defect out of the counts (ThrillhouseBot-test #303's total fell from 21
+   * to 19 with nothing resolved). An item this round's own finding replaces stays: it is held and
+   * carried by that finding ({@link #carriedByReplacement}).
    */
   private static void withoutReplacedByLaterRounds(
-      Map<String, OpenFinding> open, List<ReviewResponse> chrono) {
+      Map<String, OpenFinding> open,
+      List<ReviewResponse> chrono,
+      BiPredicate<ReviewResponse.Finding, Integer> posted) {
     open.values()
         .removeIf(
             member -> {
               var prior = member.finding();
               var replacement =
                   isListedOnly(prior)
-                      ? laterFindings(chrono, member.round(), List.of()).stream()
-                          .filter(finding -> replacesUnthreaded(finding, prior))
-                          .findFirst()
+                      ? laterReplacement(chrono, member.round(), prior, posted)
                       : Optional.<ReviewResponse.Finding>empty();
               replacement.ifPresent(finding -> logCountedOnce(prior, finding));
               return replacement.isPresent();
@@ -4167,118 +4272,67 @@ public class FollowUpAnalyzer {
   }
 
   /**
-   * Logs each member of a cluster that is not listed itself as counted once, with the member that
-   * is ({@link ClusterFacts#held}), or with the first when no member is still there.
-   */
-  private static void logMerged(List<OpenFinding> cluster, ClusterFacts facts) {
-    var counted = facts.held().isEmpty() ? cluster.subList(0, 1) : facts.held();
-    for (var member : cluster) {
-      if (!counted.contains(member)) {
-        logCountedOnce(member.finding(), counted.get(0).finding());
-      }
-    }
-  }
-
-  /**
-   * Groups the open findings into clusters of tolerant ({@link #isSameFinding}) identity: one
-   * defect the model raised again in a later round, reworded or drifted.
+   * One entry per open finding the round's own statuses do not already count: an {@code unresolved}
+   * hold, or the status that accounts for a finding the backstop no longer holds (#957).
    *
-   * <p>Two findings one round raised are two findings, however alike they read: the round posted
-   * each under its own marker and thread, and the tolerant predicate cannot tell a re-raise from a
-   * second defect on the same line (#934). A cluster therefore never takes a second member from a
-   * round it already has one from. Merging them held one of the two, so the other left the "Still
-   * present" count and the summary while its thread stayed open, and a reply on either thread
-   * cleared both.
+   * <p>An open finding is the unit that is listed, counted and closed. Whether two findings are one
+   * defect is decided once, when the later one is raised, by the one test ({@link
+   * DefectIdentity#sameDefect}): the guard drops a repeat of an open thread ({@link
+   * #withoutOpenThreadDuplicates}) and a thread replaces the double-check item it was raised for
+   * ({@link #replacedPriors}), and the stored rounds carry that decision. Nothing is merged here
+   * afterwards. The backstop used to group the open findings of different rounds that read alike by
+   * the looser {@link #isSameFinding} and keep one entry per group, which made the open set depend
+   * on things that change from round to round with nothing resolved:
    *
-   * <p>Nor does a cluster take a member posted on another review thread than one it already holds
-   * ({@link #rootCommentId}), for the same reason across rounds: the predicate also reads two
-   * defects that share a file's vocabulary as one (ThrillhouseBot-test#292: a size limit never
-   * enforced and a fetch that reads one page, 23 lines apart), and each thread stays open on the
-   * pull request until it is answered or fixed. A cluster is therefore one thread at most, with the
-   * copies of its defect that never got one.
+   * <ul>
+   *   <li>the member kept was the most severe, the earliest among equals, so an open thread left
+   *       the list for a double-check item or for another thread (ThrillhouseBot-test#292, #303);
+   *   <li>a finding the round's model reported on was not in a group at all, so the same two
+   *       findings were two entries while the newer was reported and one once it was not, and the
+   *       total fell a round or two after the newer was raised;
+   *   <li>a reply or a {@code resolved} on one member's thread settled every member, including a
+   *       more severe one with no thread.
+   * </ul>
+   *
+   * <p>Two findings the strict test would pair and that were both stored, a restatement more severe
+   * than the open thread it restates, are two entries in every round: listing a defect twice is the
+   * safe direction, and an entry that leaves with no status is not.
    */
-  private static List<List<OpenFinding>> clusterByIdentity(
-      Map<String, OpenFinding> open,
-      List<GitHubReviewClient.PullRequestComment> inlineComments,
-      BotIdentity botIdentity) {
-    var clusters = new ArrayList<List<OpenFinding>>();
-    var threads = new HashMap<OpenFinding, Long>();
-    for (var openFinding : open.values()) {
-      var thread =
-          rootCommentId(openFinding.finding(), openFinding.id(), inlineComments, botIdentity);
-      threads.put(openFinding, thread);
-      List<OpenFinding> home = null;
-      for (var cluster : clusters) {
-        if (cluster.stream()
-                .noneMatch(
-                    member ->
-                        member.round() == openFinding.round()
-                            || isAnotherThread(threads.get(member), thread))
-            && cluster.stream()
-                .anyMatch(member -> isSameFinding(member.finding(), openFinding.finding()))) {
-          home = cluster;
-          break;
-        }
-      }
-      if (home == null) {
-        home = new ArrayList<>();
-        clusters.add(home);
-      }
-      home.add(openFinding);
-    }
-    return clusters;
-  }
-
-  /** Whether two findings were each posted on a review thread, and not on the same one. */
-  private static boolean isAnotherThread(Long thread, Long other) {
-    return thread != null && other != null && !thread.equals(other);
-  }
-
-  /**
-   * One entry per cluster the round's own statuses do not already count: an {@code unresolved}
-   * hold, or the status that accounts for a finding the backstop no longer holds (#957). A cluster
-   * held open with a second member to list ({@link #heldMembers}) gets a hold for that one too.
-   */
-  private List<HeldPrevious> heldFromClusters(List<List<OpenFinding>> clusters, BackstopInputs in) {
+  private List<HeldPrevious> heldEntries(Collection<OpenFinding> open, BackstopInputs in) {
     var held = new ArrayList<HeldPrevious>();
     var directives = maintainerDeclines(in.conversationComments(), in.botIdentity(), in.writers());
     var code = in.reviewedCode() == null ? null : ReviewContextLoader.memoize(in.reviewedCode());
-    for (var cluster : clusters) {
-      var facts = clusterFacts(cluster, directives, in);
-      logMerged(cluster, facts);
-      var entry = backstopEntry(cluster, facts, in, code);
+    for (var member : open) {
+      var entry = backstopEntry(member, entryFacts(member, directives, in), in, code);
       if (entry != null) {
         held.add(entry);
-        if (entry.holdsOpen()) {
-          facts.held().stream().skip(1).forEach(member -> held.add(hold(member, HELD_NOTE)));
-        }
       }
     }
     return held;
   }
 
   /**
-   * The backstop's entry for one cluster, about the member it lists while the cluster is open
-   * ({@link #heldMembers}: its thread, or its most severe still-present member). Every cluster gets
-   * one, so the summary's counts add up to the findings carried in (#957); a finding that left the
-   * open set with no status was in no bucket at all. In order:
+   * The backstop's entry for one open finding. Every open finding gets one, so the summary's counts
+   * add up to the findings carried in (#957); a finding that left the open set with no status was
+   * in no bucket at all. In order:
    *
    * <ol>
-   *   <li>no member's code is still in the diff and the round's own status already reported that
-   *       finding superseded: no entry ({@code null});
-   *   <li>a maintainer cleared a member, from the PR conversation ({@link #clearedInConversation})
-   *       or with a directive replied on its own thread ({@link #clearedOnOwnThread}): {@code
+   *   <li>its code is no longer in the diff and the round's own status already reported it
+   *       superseded: no entry ({@code null});
+   *   <li>a maintainer cleared it, from the PR conversation ({@link #clearedInConversation}) or
+   *       with a directive replied on its own thread ({@link #clearedOnOwnThread}): {@code
    *       resolved}, as {@link #clearNamedInConversation} records it, whether or not its code is
    *       still in the diff, so the clear is not swallowed by the supersede below and the cleared
    *       thread still gets its reply (#1066);
-   *   <li>no member's code is still in the diff: {@code superseded}, as the effective previous
-   *       round's finding whose code left the diff is;
-   *   <li>a maintainer declined a member from the PR conversation: re-checked as {@link
+   *   <li>this round's model reported it {@code resolved} under its key (#1319): {@code resolved};
+   *   <li>its code is no longer in the diff: {@code superseded}, as the effective previous round's
+   *       finding whose code left the diff is, or {@code resolved} when its suggested replacement
+   *       is in the file;
+   *   <li>a maintainer declined it from the PR conversation: re-checked as {@link
    *       #declineNamedInConversation} re-checks it — {@code justified}, or held when a lone
    *       decline's premise is contradicted by the reviewed code;
-   *   <li>no member's thread carries a maintainer reply: {@code resolved} when every present
-   *       member's suggested fix is now in the diff ({@link #suggestedFixLanded}, #1066), else an
-   *       {@code unresolved} hold;
+   *   <li>its thread carries no maintainer reply: {@code resolved} when its suggested fix is now in
+   *       the diff ({@link #suggestedFixLanded}, #1066), else an {@code unresolved} hold;
    *   <li>else the outcome of that reply ({@link #heldPreviousFindings(List, List, List, List,
    *       DiffLineResolver, BotIdentity, VerifiedWriters, Map, Supplier)}).
    * </ol>
@@ -4292,7 +4346,7 @@ public class FollowUpAnalyzer {
    * <p>Every status but a hold carries {@link #EARLIER_ROUND_ID}, and every status carries the
    * finding itself ({@link ReviewResult.EarlierRound}), which is how the consumers that would read
    * a round-relative id tell it apart (#959). A {@code resolved} or {@code superseded} entry also
-   * carries the root of the finding's own thread ({@link #clusterThreadRoot}), so the thread is
+   * carries the root of the finding's own thread ({@link #markerRootComment}), so the thread is
    * resolved, and the round records the close ({@link ReviewResponse#closedEarlierRound}), so a
    * later round's replay no longer carries the finding and neither resolves nor names it again
    * (#1066, #470). A hold and a standing decline are recomputed every round.
@@ -4300,54 +4354,41 @@ public class FollowUpAnalyzer {
    * <p>Presence is resolved through {@code renameTargets} the same way {@link #hasVanished} does:
    * the finding's flagged code lives at its rename target, not its pre-rename path, when the file
    * was renamed-and-edited (F5).
-   *
-   * <p>The members are one defect raised again, and a round may re-rate it. The summary lists the
-   * held member, so holding the first one let a later CRITICAL re-rating be listed and counted as
-   * the LOW it once was (#934); the higher severity wins among members with no thread.
    */
   private HeldPrevious backstopEntry(
-      List<OpenFinding> cluster, ClusterFacts facts, BackstopInputs in, Supplier<String> code) {
-    var target = facts.present();
-    if (target == null
-        && cluster.stream()
-            .anyMatch(m -> in.supersededThisRound().contains(findingKey(m.finding())))) {
+      OpenFinding member, EntryFacts facts, BackstopInputs in, Supplier<String> code) {
+    if (!facts.present() && in.supersededThisRound().contains(findingKey(member.finding()))) {
       return null;
     }
     if (facts.clearedNote() != null) {
-      var cleared = target != null ? target : facts.mostSevere();
-      return closed(cluster, cleared, STATUS_RESOLVED, facts.clearedNote(), in);
+      return closed(member, STATUS_RESOLVED, facts.clearedNote(), in);
     }
     if (facts.modelResolved()) {
-      var resolved = target != null ? target : facts.mostSevere();
-      return closed(cluster, resolved, STATUS_RESOLVED, MODEL_RESOLVED_NOTE, in);
+      return closed(member, STATUS_RESOLVED, MODEL_RESOLVED_NOTE, in);
     }
-    if (target == null) {
-      return vanishedEntry(cluster, facts.mostSevere(), in);
+    if (!facts.present()) {
+      return vanishedEntry(member, in);
     }
     if (!facts.declines().isEmpty()) {
-      return conversationDeclineEntry(target, facts, in, code);
+      return conversationDeclineEntry(member, facts, in, code);
     }
-    if (facts.answered() == null) {
-      return suggestedFixLandedEverywhere(cluster, in)
-          ? closed(cluster, target, STATUS_RESOLVED, FIX_LANDED_NOTE, in)
-          : hold(target, HELD_NOTE);
+    if (facts.answeredRoot() == null) {
+      return suggestedFixLanded(member.finding(), in.lineResolver(), in.renameTargets())
+          ? closed(member, STATUS_RESOLVED, FIX_LANDED_NOTE, in)
+          : hold(member, HELD_NOTE);
     }
-    return threadReplyEntry(target, facts, in, code);
+    return threadReplyEntry(member, facts, in, code);
   }
 
   /**
-   * {@link #backstopEntry}'s entry for a cluster no member of which is still there: {@code
-   * resolved} when a member's suggested replacement is in the file ({@link #replacementLanded}),
-   * else {@code superseded}.
+   * {@link #backstopEntry}'s entry for a finding whose code is no longer there: {@code resolved}
+   * when its suggested replacement is in the file ({@link #replacementLanded}), else {@code
+   * superseded}.
    */
-  private static HeldPrevious vanishedEntry(
-      List<OpenFinding> cluster, OpenFinding mostSevere, BackstopInputs in) {
-    var landed =
-        cluster.stream()
-            .anyMatch(m -> replacementLanded(m.finding(), in.lineResolver(), in.renameTargets()));
-    return landed
-        ? closed(cluster, mostSevere, STATUS_RESOLVED, REPLACEMENT_LANDED_NOTE, in)
-        : closed(cluster, mostSevere, STATUS_SUPERSEDED, SUPERSEDED_NOTE, in);
+  private static HeldPrevious vanishedEntry(OpenFinding member, BackstopInputs in) {
+    return replacementLanded(member.finding(), in.lineResolver(), in.renameTargets())
+        ? closed(member, STATUS_RESOLVED, REPLACEMENT_LANDED_NOTE, in)
+        : closed(member, STATUS_SUPERSEDED, SUPERSEDED_NOTE, in);
   }
 
   /**
@@ -4355,7 +4396,7 @@ public class FollowUpAnalyzer {
    * conversation: re-checked as {@link #declineNamedInConversation} re-checks it.
    */
   private HeldPrevious conversationDeclineEntry(
-      OpenFinding target, ClusterFacts facts, BackstopInputs in, Supplier<String> code) {
+      OpenFinding target, EntryFacts facts, BackstopInputs in, Supplier<String> code) {
     var reviewed = declineRecheckEnabled && code != null ? code.get() : null;
     var status =
         conversationDeclineStatus(
@@ -4375,133 +4416,48 @@ public class FollowUpAnalyzer {
    * on that thread.
    */
   private HeldPrevious threadReplyEntry(
-      OpenFinding target, ClusterFacts facts, BackstopInputs in, Supplier<String> code) {
-    var answered = facts.answered();
-    var reopened = reopenedEarlierDecline(answered, facts.answeredRoot(), in, code);
+      OpenFinding target, EntryFacts facts, BackstopInputs in, Supplier<String> code) {
+    var reopened = reopenedEarlierDecline(target, facts.answeredRoot(), in, code);
     return reopened != null
         ? hold(target, reopened)
         : settled(
             target,
             STATUS_JUSTIFIED,
             STANDING_DECLINE_NOTE,
-            ownThreadRoot(answered, facts.answeredRoot(), in));
+            ownThreadRoot(target, facts.answeredRoot(), in));
   }
 
   /**
-   * What {@link #backstopEntry} decides on, read off every member of one cluster: the most severe
-   * member, the members listed while the cluster is open ({@link #heldMembers}), the first one
-   * answered on its own thread, and whether a maintainer named one in a conversation directive.
-   *
-   * @param declines the decline directives naming any member, each once: one directive naming two
-   *     members (the same defect raised in two rounds) is one decline, so the one-push-back count
-   *     is not doubled. Kept by identity, since the directives are parsed once per round
+   * What {@link #backstopEntry} decides on for one open finding: whether it is still there ({@link
+   * #isStillOpen}), the root of its own thread when a maintainer answered there, the note a
+   * maintainer's clear closes it under, the conversation directives declining it, and whether this
+   * round's model reported it {@code resolved} under its key.
    */
-  private record ClusterFacts(
-      OpenFinding mostSevere,
-      List<OpenFinding> held,
-      OpenFinding answered,
+  private record EntryFacts(
+      boolean present,
       Long answeredRoot,
       String clearedNote,
-      Set<ConversationDecline> declines,
-      boolean modelResolved) {
+      List<ConversationDecline> declines,
+      boolean modelResolved) {}
 
-    /** The member the cluster's entry is about while a member is still there, else {@code null}. */
-    OpenFinding present() {
-      return held.isEmpty() ? null : held.get(0);
-    }
-  }
-
-  /**
-   * The members of a cluster that are listed while it is open, the one its entry is about first;
-   * empty when no member is still there ({@link #isStillOpen}).
-   *
-   * <p>The member posted on a review thread is the one listed: the thread is what the pull request
-   * shows, and what a maintainer answers. Holding the most severe member instead, the earliest
-   * among equals, listed a double-check item and left out the open thread a later round posted for
-   * it (ThrillhouseBot-test#303, {@code zig/src/store.zig:27}). A double-check item is carried by
-   * that thread whatever its rating: an item is rated medium at most ({@link FindingPlacement}), so
-   * the rating it loses cannot hold a verdict. A more severe member that was rated for a thread and
-   * never got one is listed beside the thread: its rating can hold the verdict, and nothing else on
-   * the pull request carries it. With no thread, the most severe member is listed, the earliest
-   * among equals (#934).
-   */
-  private static List<OpenFinding> heldMembers(List<OpenFinding> cluster, BackstopInputs in) {
-    OpenFinding mostSevere = null;
-    OpenFinding threaded = null;
-    var present =
-        cluster.stream()
-            .filter(member -> isStillOpen(member, in.lineResolver(), in.renameTargets()))
-            .toList();
-    for (var member : present) {
-      var finding = member.finding();
-      if (mostSevere == null || moreSevere(finding, mostSevere.finding())) {
-        mostSevere = member;
-      }
-      if ((threaded == null || moreSevere(finding, threaded.finding()))
-          && rootCommentId(finding, member.id(), in.inlineComments(), in.botIdentity()) != null) {
-        threaded = member;
-      }
-    }
-    if (threaded == null || threaded.equals(mostSevere)) {
-      return mostSevere == null ? List.of() : List.of(mostSevere);
-    }
-    return moreSevere(mostSevere.finding(), threaded.finding())
-            && !isListedOnly(mostSevere.finding())
-        ? List.of(mostSevere, threaded)
-        : List.of(threaded);
-  }
-
-  private ClusterFacts clusterFacts(
-      List<OpenFinding> cluster, List<ConversationDecline> directives, BackstopInputs in) {
-    OpenFinding mostSevere = null;
-    OpenFinding answered = null;
-    Long answeredRoot = null;
-    String clearedNote = null;
-    var modelResolved = false;
-    var declines = Collections.<ConversationDecline>newSetFromMap(new IdentityHashMap<>());
-    for (var member : cluster) {
-      var finding = member.finding();
-      if (mostSevere == null || moreSevere(finding, mostSevere.finding())) {
-        mostSevere = member;
-      }
-      modelResolved |=
-          in.modelResolvedKeys()
-              .contains(
-                  SuggestionFormatter.findingKey(finding.file(), finding.line(), finding.title()));
-      var root =
-          answered == null
-              ? answeredRootComment(
-                  finding, member.id(), in.inlineComments(), in.botIdentity(), in.writers())
-              : null;
-      if (root != null) {
-        answered = member;
-        answeredRoot = root;
-      }
-      clearedNote = strongerClear(clearedNote, member, in);
-      declines.addAll(namingDeclines(finding, directives));
-    }
-    return new ClusterFacts(
-        mostSevere,
-        heldMembers(cluster, in),
-        answered,
-        answeredRoot,
-        clearedNote,
-        declines,
-        modelResolved);
-  }
-
-  /**
-   * Whether every member of a cluster whose flagged code is still in the diff has its suggested fix
-   * in the diff too ({@link #suggestedFixLanded}), so an earlier round's finding fixed in place is
-   * closed rather than held (#1066). Every present member must agree: the members are one defect,
-   * and a fix that landed for one copy but not another leaves it open.
-   */
-  private static boolean suggestedFixLandedEverywhere(
-      List<OpenFinding> cluster, BackstopInputs in) {
-    return cluster.stream()
-        .filter(member -> isStillOpen(member, in.lineResolver(), in.renameTargets()))
-        .map(OpenFinding::finding)
-        .allMatch(finding -> suggestedFixLanded(finding, in.lineResolver(), in.renameTargets()));
+  private static EntryFacts entryFacts(
+      OpenFinding member, List<ConversationDecline> directives, BackstopInputs in) {
+    var finding = member.finding();
+    return new EntryFacts(
+        isStillOpen(member, in.lineResolver(), in.renameTargets()),
+        answeredRootComment(
+            finding, member.id(), in.inlineComments(), in.botIdentity(), in.writers()),
+        clearedNote(
+            finding,
+            member.id(),
+            in.conversationComments(),
+            in.inlineComments(),
+            in.botIdentity(),
+            in.writers()),
+        namingDeclines(finding, directives),
+        in.modelResolvedKeys()
+            .contains(
+                SuggestionFormatter.findingKey(finding.file(), finding.line(), finding.title())));
   }
 
   /**
@@ -4590,50 +4546,6 @@ public class FollowUpAnalyzer {
   }
 
   /**
-   * The note a cluster is cleared under after reading {@code member}: a conversation clear wins
-   * over a clear replied on a thread, because only the conversation one still needs the reply on
-   * the thread that records the close ({@code ReviewPublisher.resolveAddressedThreads}).
-   */
-  private static String strongerClear(String clearedNote, OpenFinding member, BackstopInputs in) {
-    if (conversationClearedNote(in.botIdentity()).equals(clearedNote)) {
-      return clearedNote;
-    }
-    var note =
-        clearedNote(
-            member.finding(),
-            member.id(),
-            in.conversationComments(),
-            in.inlineComments(),
-            in.botIdentity(),
-            in.writers());
-    return note != null ? note : clearedNote;
-  }
-
-  /**
-   * The root of a settled cluster's own review thread, so the thread is resolved with it (#1066):
-   * {@code preferred}'s thread located by its marker and own key or content ({@link
-   * #markerRootComment}, no reply required), else the first other member's, else {@code null}. One
-   * defect raised in two rounds may have a thread per round; the status carries one.
-   */
-  private static Long clusterThreadRoot(
-      List<OpenFinding> cluster, OpenFinding preferred, BackstopInputs in) {
-    var own =
-        markerRootComment(
-            preferred.finding(), preferred.id(), in.inlineComments(), in.botIdentity());
-    if (own != null) {
-      return own;
-    }
-    for (var member : cluster) {
-      var root =
-          markerRootComment(member.finding(), member.id(), in.inlineComments(), in.botIdentity());
-      if (root != null) {
-        return root;
-      }
-    }
-    return null;
-  }
-
-  /**
    * The root of the thread a standing decline was written on when it is the answered finding's own
    * thread by marker and own key or content ({@link #markerRootComment}), else {@code null}. A
    * thread found only by the title scan for pre-marker comments is not resolved or learned from on
@@ -4656,31 +4568,26 @@ public class FollowUpAnalyzer {
   }
 
   /**
-   * An entry that closes a cluster (#1066): {@code target}'s status, carrying its own thread's root
-   * ({@link #clusterThreadRoot}) and every member, so the close is recorded for each round's copy.
+   * An entry that closes an open finding (#1066): its status, carrying its own thread's root
+   * ({@link #markerRootComment}: its marker and own key or content, no reply required), so the
+   * thread is resolved and the close is recorded. It is not named again when the round's own status
+   * already closes the effective round's copy of the same defect.
    */
   private static HeldPrevious closed(
-      List<OpenFinding> cluster,
-      OpenFinding target,
-      String status,
-      String note,
-      BackstopInputs in) {
+      OpenFinding target, String status, String note, BackstopInputs in) {
+    var finding = target.finding();
     return new HeldPrevious(
         new ReviewResult.PreviousFindingStatus(
             EARLIER_ROUND_ID,
             status,
             note,
             new ReviewResult.EarlierRound(
-                target.finding(),
-                clusterThreadRoot(cluster, target, in),
-                cluster.stream().map(OpenFinding::finding).toList(),
-                cluster.stream()
-                    .anyMatch(
-                        member ->
-                            in.accountedThisRound().stream()
-                                .anyMatch(
-                                    accounted -> isSameFinding(member.finding(), accounted))))),
-        target.finding());
+                finding,
+                markerRootComment(finding, target.id(), in.inlineComments(), in.botIdentity()),
+                List.of(finding),
+                in.accountedThisRound().stream()
+                    .anyMatch(accounted -> DefectIdentity.sameDefect(finding, accounted)))),
+        finding);
   }
 
   /** An entry that accounts for a finding the backstop does not hold, under no round's id. */
@@ -4913,8 +4820,8 @@ public class FollowUpAnalyzer {
    * target) leaves the anchor resolvable at neither path but the finding unchanged, so it counts as
    * present — the same way {@link #addUnreportedVanished} keeps it {@code unresolved}.
    *
-   * <p>The {@code file() == null} guard is defensive: {@link #backstopEntry} only passes cluster
-   * members, and {@link #addOpenFindings} admits a finding to a cluster only when {@link
+   * <p>The {@code file() == null} guard is defensive: {@link #backstopEntry} only passes open
+   * findings, and {@link #addOpenFindings} admits a finding to the open set only when {@link
    * #findingKey} is non-null — which it never is for a null-file finding — so no production caller
    * can reach it with a null file. Package-private (not {@code private}) so that contract can be
    * pinned directly by a unit test rather than left as an unreachable branch.
@@ -4953,11 +4860,6 @@ public class FollowUpAnalyzer {
       int priorRound, ReviewResponse.Finding finding, DiffLineResolver lineResolver) {
     return lineResolver.fileChangeSince(priorRound, finding.file())
         == DiffLineResolver.FileChange.UNCHANGED;
-  }
-
-  /** Whether {@code finding} is rated strictly more severe than {@code than}. */
-  private static boolean moreSevere(ReviewResponse.Finding finding, ReviewResponse.Finding than) {
-    return RiskLevel.fromString(finding.risk()).compareTo(RiskLevel.fromString(than.risk())) < 0;
   }
 
   /**

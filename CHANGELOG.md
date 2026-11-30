@@ -68,6 +68,11 @@ cannot resolve its review threads.
 
 ### Changed
 
+- **The follow-up delta names the new findings it counts**: with
+  `REVIEW_FOLLOW_UP_SUMMARY_ENABLED` on, "New findings this round: N" stood alone while resolved,
+  superseded and promoted findings were named under their counts, so a round that posted several
+  threads did not say which one was new. Each new finding is now named under the count, by
+  `path:line` and title, up to ten.
 - **The check run title says the verdict** (#1541): `Changes requested: 2 blocking findings`,
   `3 findings, none blocking`, `Approved ✅`, or what held the approval, in place of a title that
   repeated the check's name. The name stays `ThrillhouseBot Review`, so branch protection is not
@@ -123,26 +128,30 @@ cannot resolve its review threads.
 
 ### Fixed
 
-- **Every open review thread is listed and counted** (#1319): a finding still open on its own
-  thread could be missing from the summary's counts and lists, the review body's still-open list
-  and the check run, with nothing resolved. It happened when another round's finding in the same
-  file read as the same defect: the two were held as one, and the one listed could be the other
-  thread or a "Things to double-check" item with no thread. A reply on one of two such threads
-  also settled both. Now each thread is listed once and settled on its own, and a double-check
-  item is counted as the thread a later round posted for it.
+- **Every open review thread is listed and counted, and nothing leaves the open set without a
+  status** (#1319): a finding still open on its own thread could be missing from the summary's
+  counts and lists, the review body's still-open list and the check run, with nothing resolved.
+  Findings of different rounds that read alike were held as one entry, so the one listed could be
+  another thread or a "Things to double-check" item, the total could fall a round or two after a
+  finding was raised, and a reply on one thread settled the others, a more severe finding
+  included. Each open finding is now its own entry: listed, counted and closed on its own. Two
+  findings that only read alike are listed as two.
 - **A thread posted for a "Things to double-check" item replaces it at any severity** (#1319):
   when a round raised an open item again as an inline finding rated lower than the item, both
   stayed listed, the item marked "Same issue as" the thread, and the defect was counted twice,
-  once as new. The thread now carries the item: listed once, as open since an earlier review.
+  once as new. The thread now carries the item: listed once, as open since an earlier review. The
+  thread has to reach the pull request; if GitHub refuses it or the comment cap is reached, the
+  item is listed again from the next round.
+- **A new finding is no longer dropped for sharing a file's wording with an open thread** (#1319):
+  the check that keeps an open finding from being posted twice compared descriptions with no
+  limit on how far apart the two were, so a different defect in the same file, rated no higher
+  than the open thread, was dropped and posted nowhere. It now uses the same test as the rest of
+  the follow-up rules, across files too. A repeat reworded beyond that test is posted as its own
+  thread instead of being dropped.
 - **The review's count of lower-confidence items says it is this round's**: the review body read
   "noted 1 lower-confidence item(s) under Things to double-check in the PR summary" while that
   section listed 3, the other two open since earlier rounds. The sentence now reads "noted 1
   lower-confidence item(s) in this round, listed under Things to double-check in the PR summary".
-- **The follow-up delta names the new findings it counts**: with
-  `REVIEW_FOLLOW_UP_SUMMARY_ENABLED` on, "New findings this round: N" stood alone while resolved,
-  superseded and promoted findings were named under their counts, so a round that posted several
-  threads did not say which one was new. Each new finding is now named under the count, by
-  `path:line` and title, up to ten.
 - **A cancelled check that a newer run replaced no longer counts as failing** (#1575): when a
   workflow with `cancel-in-progress` ran twice on one commit, the review reported the first run's
   cancelled checks as failures and held approval, although the second run passed them. A cancelled

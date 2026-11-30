@@ -156,7 +156,9 @@ class OpenThreadDuplicateGuardTest {
   /**
    * #972: a new double-check item that is the same defect as an open threaded finding, raised on
    * another file, is the pair the summary would mark "Same issue as", so it is not listed and
-   * counted beside it. Posted inline it would be kept: a re-raise is held to the thread's own test.
+   * counted beside it. Rated for a thread it is dropped the same way: the guard asks one question
+   * of a listed repeat and of an inline one. An inline repeat on another file used to be posted as
+   * a second thread for the defect, because the thread's own test needed the same file.
    */
   @Test
   void aListedRestatementOfAnOpenThreadOnAnotherFileIsDropped() {
@@ -170,7 +172,7 @@ class OpenThreadDuplicateGuardTest {
             "d",
             null,
             null);
-    // The same restatement, confident enough to post inline: the guard keeps it.
+    // The same restatement, confident enough to post inline: no second thread for the defect.
     var inline =
         new ReviewResponse.Finding(
             "medium", "high", listed.file(), 3, listed.title(), "d", null, null);
@@ -182,7 +184,7 @@ class OpenThreadDuplicateGuardTest {
         List.of(nan),
         guard(new ReviewResponse(List.of(listed, nan), List.of(), null), threads).findings());
     assertEquals(
-        List.of(inline, nan),
+        List.of(nan),
         guard(new ReviewResponse(List.of(inline, nan), List.of(), null), threads).findings());
   }
 

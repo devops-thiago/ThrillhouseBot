@@ -395,15 +395,19 @@ public class VerdictBuilder {
     effectiveStatuses =
         FollowUpAnalyzer.withoutPhantomUnresolved(ctx.previousFindingsList(), effectiveStatuses);
     // A double-check item that a later round, or this one, raised again as a thread, or as an
-    // item rated no lower, is one defect with its later copy, which is the one counted (#951). An
+    // item rated no lower, is one defect with its later copy, which is the one counted (#951). A
+    // stored round's copy counts as a thread only when its thread is on the pull request. An
     // earlier round's replacement already carries it, so its status and hold leave; this round's
     // own replacement carries it below.
     // An item this round's own finding replaced was still open coming in, so it keeps a "still
     // present" status, carried by that finding, and the finding is listed as open since an
     // earlier review rather than as new (#969).
-    var replaced = FollowUpAnalyzer.replacedPriors(ctx.priorAiResponses(), aiResponse.findings());
+    var threads =
+        new FollowUpAnalyzer.Threads(ctx.inlineComments(), botIdentity, f -> isSetToPost(f, ctx));
+    var replaced =
+        FollowUpAnalyzer.replacedPriors(ctx.priorAiResponses(), aiResponse.findings(), threads);
     var replacedNow =
-        FollowUpAnalyzer.replacedThisRound(ctx.priorAiResponses(), aiResponse.findings());
+        FollowUpAnalyzer.replacedThisRound(ctx.priorAiResponses(), aiResponse.findings(), threads);
     effectiveStatuses =
         FollowUpAnalyzer.withoutReplaced(
             ctx.previousFindingsList(), effectiveStatuses, replaced, replacedNow);
@@ -474,6 +478,18 @@ public class VerdictBuilder {
         ciEvaluation,
         backstopStatuses,
         ctx.priorRoundsUnreadable());
+  }
+
+  /**
+   * Whether this round is set to post a review thread for {@code finding}: it is rated for one
+   * ({@link Finding#postsInline}) and sits on a file the pull request changes. The verdict is built
+   * before anything is posted, so a thread GitHub then refuses, or one past the comment cap, is
+   * found missing only by the next round ({@link FollowUpAnalyzer.Threads}).
+   */
+  private static boolean isSetToPost(
+      ReviewResponse.Finding finding, ReviewContextLoader.ReviewContext ctx) {
+    return Finding.fromAiResponse(finding).postsInline()
+        && ctx.lineResolver().isChangedFile(finding.file());
   }
 
   /**

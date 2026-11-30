@@ -40,6 +40,12 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 class FollowUpAnalyzerTest {
 
+  /**
+   * No thread is read: a finding of the round being built counts as threaded when rated for one.
+   */
+  private static final FollowUpAnalyzer.Threads RATED =
+      new FollowUpAnalyzer.Threads(null, null, f -> Finding.fromAiResponse(f).postsInline());
+
   private final FollowUpAnalyzer analyzer = new FollowUpAnalyzer(new ObjectMapper());
 
   private static final String BOT = "thrillhousebot";
@@ -2646,7 +2652,9 @@ class FollowUpAnalyzerTest {
   }
 
   @Test
-  void unreportedUnresolvedShouldDeduplicateDriftedReRaisedFindingAcrossRounds() {
+  void unreportedUnresolvedShouldHoldEachStoredCopyOfADriftedReRaise() {
+    // Each stored copy was posted in its own round and is open on its own: two entries. They used
+    // to be held as one, the open set then depending on which copy a round reported on.
     var round1 =
         """
         {"findings": [
@@ -2673,12 +2681,14 @@ class FollowUpAnalyzerTest {
         analyzer.unreportedUnresolvedStatuses(
             List.of(round2, round1), List.of(), List.of(), resolver, BOT_ID, KnownWriters.ALL);
 
-    assertEquals(1, held.size());
-    assertEquals("unresolved", held.get(0).status());
+    assertEquals(2, held.size());
+    assertTrue(held.stream().allMatch(status -> "unresolved".equals(status.status())));
   }
 
   @Test
-  void unreportedUnresolvedShouldExcludeDriftedReRaisedFindingIfAnyMemberHasReply() {
+  void aReplyOnOneCopysThreadLeavesTheOtherCopyHeld() {
+    // The reply settles the thread it was written on. The copy a later round raised has no reply,
+    // so it stays held; held as one, a reply on either thread cleared both.
     var round1 =
         """
         {"findings": [
@@ -2710,7 +2720,9 @@ class FollowUpAnalyzerTest {
         analyzer.unreportedUnresolvedStatuses(
             List.of(round2, round1), List.of(), comments, resolver, BOT_ID, KnownWriters.ALL);
 
-    assertTrue(held.isEmpty());
+    assertEquals(1, held.size());
+    assertEquals("unresolved", held.get(0).status());
+    assertEquals("SQL injection in database query", held.get(0).earlierRound().finding().title());
   }
 
   // --- recheckDeclines: a maintainer's decline is a claim to verify, not ground truth (#169) ---
@@ -6283,11 +6295,12 @@ class FollowUpAnalyzerTest {
   }
 
   /**
-   * One defect raised in two rounds: the most severe member has no thread of its own, so the root
-   * is the other member's thread.
+   * One defect raised in two rounds, both gone from the diff: each copy is superseded on its own,
+   * and only the copy that has a thread carries a thread's root. Closed as one entry, the more
+   * severe copy took the other copy's thread.
    */
   @Test
-  void aSupersededClusterCarriesTheRootOfAnyMembersOwnThread() {
+  void eachSupersededCopyCarriesOnlyItsOwnThreadsRoot() {
     var roundOne =
         """
         {"findings": [
@@ -6323,10 +6336,13 @@ class FollowUpAnalyzerTest {
             Map.of(),
             () -> "+unrelated();");
 
-    var gone = entryFor(entries, "SQL injection");
-    assertEquals("superseded", gone.status().status());
-    assertEquals("critical", gone.finding().risk());
-    assertEquals(300L, gone.status().earlierRound().threadRootId());
+    var gone = entries.stream().filter(e -> "SQL injection".equals(e.finding().title())).toList();
+    assertEquals(2, gone.size());
+    assertTrue(gone.stream().allMatch(e -> "superseded".equals(e.status().status())));
+    var threaded = gone.stream().filter(e -> "low".equals(e.finding().risk())).findFirst();
+    var unthreaded = gone.stream().filter(e -> "critical".equals(e.finding().risk())).findFirst();
+    assertEquals(300L, threaded.orElseThrow().status().earlierRound().threadRootId());
+    assertNull(unthreaded.orElseThrow().status().earlierRound().threadRootId());
   }
 
   /** A round that recorded an earlier round's close takes the finding out of every later replay. */
@@ -6919,14 +6935,15 @@ class FollowUpAnalyzerTest {
             "high", "high", "src/A.java", 10, "Possible null user before logging", "d", null, null);
     var roundOne = new ReviewResponse(List.of(item), List.of(), null);
 
-    assertTrue(FollowUpAnalyzer.replacedThisRound(null, List.of(inline)).isEmpty());
+    assertTrue(FollowUpAnalyzer.replacedThisRound(null, List.of(inline), RATED).isEmpty());
     var now =
         FollowUpAnalyzer.replacedThisRound(
-            java.util.Arrays.asList(null, roundOne), List.of(inline));
+            java.util.Arrays.asList(null, roundOne), List.of(inline), RATED);
     assertSame(inline, now.get(item));
     var roundTwo = new ReviewResponse(List.of(inline), List.of(), null);
     assertTrue(
-        FollowUpAnalyzer.replacedThisRound(List.of(roundTwo, roundOne), List.of(inline)).isEmpty(),
+        FollowUpAnalyzer.replacedThisRound(List.of(roundTwo, roundOne), List.of(inline), RATED)
+            .isEmpty(),
         "round two replaced it already, so it is not this round's replacement");
   }
 
@@ -7004,7 +7021,7 @@ class FollowUpAnalyzerTest {
     var roundOne = new ReviewResponse(List.of(LISTED), List.of(), null);
     assertEquals(
         Map.of(LISTED, lowerThread),
-        FollowUpAnalyzer.replacedThisRound(List.of(roundOne), List.of(lowerThread)));
+        FollowUpAnalyzer.replacedThisRound(List.of(roundOne), List.of(lowerThread), RATED));
   }
 
   @Test
@@ -7017,13 +7034,13 @@ class FollowUpAnalyzerTest {
         new ReviewResponse.Finding(
             "low", "low", "src/A.java", 10, "Possible null user before logging", "d", null, null);
 
-    assertTrue(FollowUpAnalyzer.replacedPriors(null, List.of(LISTED_INLINE)).isEmpty());
+    assertTrue(FollowUpAnalyzer.replacedPriors(null, List.of(LISTED_INLINE), RATED).isEmpty());
     assertTrue(
-        FollowUpAnalyzer.replacedPriors(List.of(roundOne), List.of(lessSevere)).isEmpty(),
+        FollowUpAnalyzer.replacedPriors(List.of(roundOne), List.of(lessSevere), RATED).isEmpty(),
         "a less severe restatement says less and replaces nothing");
     var replaced =
         FollowUpAnalyzer.replacedPriors(
-            java.util.Arrays.asList(null, roundOne), List.of(LISTED_INLINE, inline));
+            java.util.Arrays.asList(null, roundOne), List.of(LISTED_INLINE, inline), RATED);
     assertEquals(1, replaced.size());
     assertTrue(replaced.contains(LISTED), "the inline finding restated exactly is never replaced");
   }
@@ -7160,9 +7177,12 @@ class FollowUpAnalyzerTest {
         "the same guard added elsewhere in the file");
   }
 
-  /** One defect raised twice: a fix that landed for one present copy only leaves it open. */
+  /**
+   * One defect raised twice with two suggested fixes: the copy whose fix landed is resolved, and
+   * the copy whose fix did not stays held. Each copy is judged by its own suggestion.
+   */
   @Test
-  void aClusterStaysHeldUnlessEveryPresentMembersFixLanded() {
+  void aCopyStaysHeldUntilItsOwnSuggestedFixLands() {
     var roundOne =
         new ReviewResponse(
             List.of(
@@ -7207,7 +7227,11 @@ class FollowUpAnalyzerTest {
             Map.of(),
             () -> "+unrelated();");
 
-    assertTrue(entryFor(entries, "SQL injection").holdsOpen());
+    var copies = entries.stream().filter(e -> "SQL injection".equals(e.finding().title())).toList();
+    assertEquals(2, copies.size());
+    assertEquals(
+        List.of("resolved", "unresolved"), copies.stream().map(e -> e.status().status()).toList());
+    assertEquals("critical", copies.get(1).finding().risk());
   }
 
   /** A reply from a deleted account carries no author, so it clears nothing. */
