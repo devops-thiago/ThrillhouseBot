@@ -77,8 +77,10 @@ const INDENTED = /^(?: {4}| {0,3}\t)/;
 // A heading written with hashes, of any level.
 const HEADING = /^ {0,3}#{1,6}(?:[ \t]|$)/;
 // What raw HTML starts with, block or inline: a tag, a closing tag, a comment, a declaration, a
-// processing instruction. `a < b`, `<3` and `<-` are none of these.
-const TAG = /<[A-Za-z/!?]/g;
+// processing instruction. An address in angle brackets counts with them, whatever it starts
+// with: like a tag it is read before any code span, and it may hold a backtick. `a < b`, `<3`
+// and `<-` are none of these.
+const TAG = /<(?:[A-Za-z/!?]|[^\s<>]+>)/g;
 // What every link and footnote definition has after its name.
 const DEFINITION = /\]:/g;
 // A line that starts a block of its own, so no code span opened above it goes on into it: a
@@ -454,9 +456,10 @@ export function changelogViolations(base, head, released) {
   const repeated = new Set(after.headings.filter(({ name, line }) => line < above.length - 1 && names.has(name)).map(({ name }) => name));
   const violations = [...repeated].map((name) => `CHANGELOG.md: the released section [${name}] appears more than once`);
   violations.push(...aboveViolations(above, first.name), ...lookalike(above, released, repeated));
-  // The next pull request is checked against this file, so the reader must find the locked text
-  // where it starts.
-  if (violations.length === 0 && !after.headings.some(({ name, line }) => line === above.length - 1 && name === first.name)) {
+  // The next pull request is checked against this file, so its lock must start at the same
+  // heading, or above it at a released section this pull request brings in.
+  const next = lockStart(after, released);
+  if (violations.length === 0 && !(next?.line <= above.length - 1)) {
     violations.push(`CHANGELOG.md: the released section [${first.name}] is not read as a section where it starts`);
   }
   return violations;
@@ -583,7 +586,7 @@ function inlineViolations(lines) {
 /**
  * The code spans of {@code line} as CommonMark pairs them, each from its opening run of backticks
  * to its closing one, the next run of the same length; and whether that pairing is sure: every
- * run has its match and no backtick has a backslash before it.
+ * run has its match, no backtick has a backslash before it and no span holds a `|`.
  */
 function codeSpans(line) {
   work.read += line.length + 1;
@@ -603,6 +606,9 @@ function codeSpans(line) {
       index = match[index];
     }
   }
+  // A table row is cut into cells at each `|` before its code spans are read, so a span with
+  // one in it may be no span.
+  if (spans.some(([from, to]) => line.slice(from, to).includes('|'))) sure = false;
   return { spans, sure };
 }
 

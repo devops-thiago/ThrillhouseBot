@@ -542,7 +542,8 @@ const PLAIN_LINES = [
   '> A quoted note with `<kbd>` in code.',
   '## Notes on 1.0.0',
   '## [2.0.0] is planned',
-  '| `<td>` | a < b |',
+  '| `<td>` | a < b | `x` and `y` |',
+  '- A pipe in code, `a | b`, on a line with no tag.',
 ];
 
 /** Every head of this file that the check accepts for {@link CHANGELOG} as the base. */
@@ -586,6 +587,8 @@ test('raw HTML above the released sections is refused wherever it is on the line
     // A code span that is not sure hides nothing: one closed on another line, a backtick with a
     // backslash before it, a run of backticks with no match on the line.
     '- `a` <s> `b`', '- \\`<s>\\`', '- ``<s>`', '- `<s>`` x', '- `<s>', '- <s>`', '- `a`<s>', '- `` ` `` <s> `` ` ``',
+    // An address in angle brackets may hold a backtick, and is read before any code span.
+    '- <1`@example.com> <s> `', '<1@example.com>', '- <_`a@example.com> </s>`',
   ];
   const html = (line) => new RegExp(`^CHANGELOG\\.md: line ${line} has raw HTML above the released sections`);
   const wrong = [];
@@ -604,6 +607,16 @@ test('raw HTML above the released sections is refused wherever it is on the line
     ['text \\`', '`<s>`'],
   ];
   for (const text of carried) {
+    const violations = changelogViolations(CHANGELOG, unreleasedWith(...text), RELEASED);
+    if (violations.length !== 1 || !html(6 + text.length).test(violations[0])) wrong.push(`${text.join('\\n')}: ${JSON.stringify(violations)}`);
+  }
+  // A table row is cut into cells at each `|` before its code spans are read.
+  const rows = [
+    ['| a | b |', '|---|---|', '| `</table><details> | x` |'],
+    ['a | b', '--- | ---', '`<s> | x`'],
+    ['- `<s> | x`'],
+  ];
+  for (const text of rows) {
     const violations = changelogViolations(CHANGELOG, unreleasedWith(...text), RELEASED);
     if (violations.length !== 1 || !html(6 + text.length).test(violations[0])) wrong.push(`${text.join('\\n')}: ${JSON.stringify(violations)}`);
   }
@@ -684,6 +697,14 @@ test('the lock starts at a heading on a line of its own under [Unreleased]', () 
     // Once it is out, it cannot come back.
     assert.equal(changelogViolations(CHANGELOG, base, RELEASED).length, 1, line);
   }
+  // The file a pull request leaves must start its lock at or above the same heading: a second
+  // [Unreleased] heading inside the locked text would otherwise take over once the first is gone.
+  const second = `${CHANGELOG}\n## [Unreleased]\n\n## [0.9.0] - 2025-12-01\n\n- Added first.\n`;
+  const three = new Set([...RELEASED, '0.9.0']);
+  assert.deepEqual(changelogViolations(second, second.replace('## [Unreleased]\n', '## [Unreleased]\n\n- Fixed c.\n'), three), []);
+  const gone = second.replace('## [Unreleased]\n\n## [1.1.0]', '## Next\n\n## [1.1.0]');
+  assert.deepEqual(changelogViolations(second, gone, three), ['CHANGELOG.md: the released section [1.1.0] is not read as a section where it starts']);
+  assert.deepEqual(changelogViolations(gone, gone.replace('- Added b.', '- Rewritten.'), three), []);
   // The text above [Unreleased] stays free where a released heading is the first line under it.
   assert.deepEqual(changelogViolations(CHANGELOG, swapped('# Changelog\n', '# Changelog\n\nAll notable changes.\n'), RELEASED), []);
 });
