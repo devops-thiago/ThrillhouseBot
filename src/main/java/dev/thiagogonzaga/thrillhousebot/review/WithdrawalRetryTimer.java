@@ -29,9 +29,10 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Brings the approval withdrawals that did not conclude back to {@link ReviewDispatcher} when they
- * are due ({@link WithdrawalRetries}). It works as {@link DeferredReviewRelease} does for deferred
- * reviews, at the same pace: one periodic timer serves every pull request, and the work runs off
- * the event loop, one pass at a time.
+ * are due ({@link WithdrawalRetries}). It mirrors {@link DeferredReviewRelease} on purpose, a
+ * second periodic timer of the same shape and at the same pace: one timer serves every pull
+ * request, and the work runs off the event loop, one pass at a time. The two could share one tick;
+ * that is left to whoever changes {@link DeferredReviewRelease}.
  */
 @ApplicationScoped
 public class WithdrawalRetryTimer {

@@ -556,7 +556,7 @@ class ApprovalOnPushTest {
                 .readTree(
                     """
                     {"data":{"repository":{"pullRequest":{"reviews":{"nodes":[
-                      {"fullDatabaseId":"1","commit":{"oid":"sha1"}}]},"dismissed":{"nodes":[]},
+                      {"fullDatabaseId":"1","commit":{"oid":"sha1"}}],"pageInfo":{"hasPreviousPage":false}},"dismissed":{"nodes":[]},
                       "pending":{"nodes":[]}}}}}"""));
 
     approvalOnPush.withdraw(PUSH);
@@ -578,7 +578,7 @@ class ApprovalOnPushTest {
             new ObjectMapper()
                 .readTree(
                     """
-                    {"data":{"repository":{"pullRequest":{"reviews":{"nodes":[]},
+                    {"data":{"repository":{"pullRequest":{"reviews":{"nodes":[],"pageInfo":{"hasPreviousPage":false}},
                       "dismissed":{"nodes":[{"fullDatabaseId":"1","commit":{"oid":"sha1"}}]},
                       "pending":{"nodes":[]}}}}}"""));
 

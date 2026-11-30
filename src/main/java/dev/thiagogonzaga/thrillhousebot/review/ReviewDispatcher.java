@@ -414,6 +414,8 @@ public final class ReviewDispatcher {
    * retired before it ran ({@link #retire}).
    */
   public void retryDueWithdrawals() {
+    // Each is handed over by itself: one the executor does not take goes back to waiting through
+    // the retiring of its worker ({@link #queueOnWorker}), and the rest are still handed over.
     withdrawalRetries.takeDue().forEach(this::queueWithdrawal);
   }
 
@@ -465,9 +467,11 @@ public final class ReviewDispatcher {
       if (outcome == PerPrState.RecheckOutcome.STARTED) {
         try {
           reviewExecutor.execute(() -> runSerialized(key, state));
-        } catch (RejectedExecutionException e) {
+        } catch (RuntimeException e) {
+          // A rejection, or anything else that kept the executor from taking the task: no worker
+          // runs, so the state must not stay behind as one that does.
           log.warn(
-              "Failed to queue {} for {}/{} #{} — executor rejected task",
+              "Failed to queue {} for {}/{} #{} — the executor did not take the task",
               work,
               key.owner(),
               key.repo(),
@@ -505,7 +509,7 @@ public final class ReviewDispatcher {
     while (true) {
       var next = state.takeNext();
       if (next.withdrawal() != null) {
-        withdrawApproval(key, next);
+        withdrawApproval(key, state, next);
       } else if (next.recheck() != null) {
         var task = next.recheck();
         inRunSpan(CI_RECHECK_SPAN, key, task.headSha(), next.served(), () -> recheckCi(task));
@@ -581,7 +585,7 @@ public final class ReviewDispatcher {
   private void withdrawWhatArrivedSince(PerPrState state, ReviewOrchestrator.ReviewRequest req) {
     var due = state.withdrawalDueBeforeReview();
     if (due != null) {
-      withdrawApproval(new PrKey(req.owner(), req.repo(), req.prNumber()), due);
+      withdrawApproval(new PrKey(req.owner(), req.repo(), req.prNumber()), state, due);
     }
   }
 
@@ -677,7 +681,7 @@ public final class ReviewDispatcher {
         }
         var due = state.withdrawalDueInSlotWait();
         if (due != null) {
-          withdrawApproval(key, due);
+          withdrawApproval(key, state, due);
         }
       }
     } finally {
@@ -730,21 +734,21 @@ public final class ReviewDispatcher {
   /**
    * Makes one run at the approval withdrawal {@code next} holds: up to three attempts, with {@link
    * #WITHDRAWAL_RETRY_DELAYS} between them. A run that concludes ends the matter ({@link
-   * ApprovalOnPush} says what concludes one; a dismissal GitHub turned down for good does). A run
-   * that does not conclude, because reads or dismissals failed, is handed to {@link
+   * ApprovalOnPush} says what concludes one; a dismissal GitHub refused for want of permission
+   * does). A run that does not conclude, because reads or dismissals failed, is handed to {@link
    * WithdrawalRetries}, which has it made again later, a bounded number of times, and logs what
    * becomes of it. It never costs the pull request its queued review.
    *
    * <p>Runs that fail in a row are therefore at most {@code 1 + WithdrawalRetries.BACKOFF.size()},
    * five, of {@code 1 + WITHDRAWAL_RETRY_DELAYS.size()} attempts each: 15 attempts, each of them
    * what {@link ApprovalOnPush} states, however many events arrive for the pull request meanwhile.
-   * A run that concludes ends the count; the run after a review of the old head (the withdrawal
-   * runs once more there) starts a count of its own.
+   * Only a run that concludes ends the count. The run made before or in the middle of a review of
+   * the old head and the run made after that review are two runs of the same count: when the first
+   * fails, the second is its next one.
    */
-  private void withdrawApproval(PrKey key, PerPrState.Next next) {
+  private void withdrawApproval(PrKey key, PerPrState state, PerPrState.Next next) {
     var push = next.withdrawal();
-    // What stopped the run, until it reports: a worker that dies in it is a run that failed.
-    Throwable failure = new IllegalStateException("the run did not end");
+    var reported = false;
     try {
       var ended = new AtomicReference<Throwable>();
       inRunSpan(
@@ -753,12 +757,18 @@ public final class ReviewDispatcher {
           push.headSha(),
           next.served(),
           () -> ended.set(runWithdrawal(push)));
-      failure = ended.get();
-    } finally {
+      var failure = ended.get();
+      reported = true;
       if (failure == null) {
         withdrawalRetries.settle(key);
       } else {
         withdrawalRetries.failed(key, push, failure);
+      }
+    } finally {
+      if (!reported) {
+        // An Error is on its way up and ends the worker. The withdrawal goes back to the state,
+        // so that retiring it reports the run once, whether or not it was still queued there.
+        state.putBack(push);
       }
     }
   }
@@ -1240,6 +1250,13 @@ public final class ReviewDispatcher {
         retired = true;
         running = false;
         return true;
+      }
+    }
+
+    /** Puts back a withdrawal whose run an Error ended, for {@link #markRetired} to hand over. */
+    void putBack(ApprovalOnPush.Push push) {
+      synchronized (lock) {
+        pendingWithdrawal = push;
       }
     }
 

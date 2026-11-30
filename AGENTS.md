@@ -403,18 +403,23 @@ comment never binds; it only keeps the title scan for pre-marker comments from b
   something established**: every standing approval dismissed; an approval of the head GitHub
   reports; no approval in a read known to be complete (`ReviewListing.read`,
   `Listed.approvalsComplete`); a closed pull request, whose approval is left alone; or a dismissal
-  GitHub turned down for good (a permission refusal, a 404 or a 422: final for this head, logged
-  once by the walk, never retried; GitHub's API description gives the 422 no body that tells a
-  branch rule from another validation failure, so none is read). Anything else throws
+  GitHub refused for want of permission (a 403 that is not a throttle: final for this head, logged
+  once by the walk, which stops there, and never retried). Anything else throws
   `ApprovalOnPush.NotConcluded` (the credential, the listing, the by-author read at the limit, the
-  pull request, a dismissal that failed without such an answer). A failed read is never "nothing
+  pull request, any other failed dismissal). A 404 or a 422 on a dismissal is such a failure, not
+  a final answer: it is about one review, or comes from a proxy during an outage, and the next
+  attempt's fresh listing shows whether the review is gone or dismissed. **A read that is not
+  known to be complete concludes nothing, whatever else it showed**, a refusal and a dismissal of
+  everything listed included: an approval outside the listing was never read. The approved list's
+  `pageInfo` must say there are no more; absent means unknown. A failed read is never "nothing
   to dismiss", and nothing is dismissed on the strength of one: an unreadable head dismisses
   nothing. One run is three attempts (`ReviewDispatcher.WITHDRAWAL_RETRY_DELAYS`, 2 s and 10 s, on
   the pull request's own virtual-thread worker, never with a repository slot held). A run that
   does not conclude waits in `WithdrawalRetries` and is made again by time alone, after 1, 5, 15
   and 30 minutes (`WithdrawalRetryTimer`, the pattern and tick of `DeferredReviewRelease`), then
-  given up with one warning naming the pull request: five runs in a row at most, 15 attempts (a
-  run that concludes ends the count, and the run after a review of the old head starts its own).
+  given up with one warning naming the pull request: five runs in a row at most, 15 attempts (only
+  a run that concludes ends the count; the run before or inside a review of the old head and the
+  run after it are two runs of the same count). A worker an `Error` ends reports its run once.
   A withdrawal that waited on a worker that is retired (`ReviewDispatcher.retire`) is handed to
   `WithdrawalRetries` too, not dropped. **No event
   brings a waiting withdrawal back**: do not add a retry on comments, reviews or CI events, which
@@ -422,9 +427,10 @@ comment never binds; it only keeps the title scan for pre-marker comments from b
   replaces what waits with its own run; at most 100 pull requests of a repository wait, one more
   gets no later run and a warning, and nobody else's is dropped for it; a restart loses what
   waits, and nothing works it out again at start-up. What repairs an approval left that way: the
-  next push, the next round that does not approve (`afterRound`), and a round that approves,
-  which dismisses the bot's approvals of other commits first
-  (`ApprovalWithdrawals.beforeApproving`). The dismissals go
+  next push and the next round that does not approve (`afterRound`), which dismiss every standing
+  approval whatever its commit. A round that approves dismisses nothing: it posts a newer
+  approval, which is the reviewer's latest review; do not add a dismissal there, since a post that
+  then fails would leave the pull request with no approval where it had one. The dismissals go
   through `ReviewPublisher.withdrawApprovalsAfterPush` to `ApprovalWithdrawals.afterPush`, the walk
   below with `approvalWithdrawnOnPushMessage`: a fixed text, no model or user text. A failure is logged at
   warn and never stops the queued review (`ReviewDispatcher.withdrawApproval`); a rejected
@@ -441,13 +447,6 @@ comment never binds; it only keeps the title scan for pre-marker comments from b
   covered. A covered head with both an old dismissed approval and a later comment-only review
   is forgotten too, since one more review is the cheaper mistake. The
   ready-for-review lift memory is separate; leave it alone there.
-- **A round that approves withdraws the bot's approvals of other commits.** Before it posts,
-  `ReviewPublisher.publishReview` calls `ApprovalWithdrawals.beforeApproving`: every standing
-  approval of the bot's in the run's listing whose commit is not the one approved is dismissed,
-  with `approvalReplacedMessage`. GitHub counts a reviewer's latest review, so the new approval
-  would stand in for the old one; the bot does not rely on what happens to the old one when the
-  new one is dismissed later. This costs no extra read and is what repairs an approval a failed
-  or lost withdrawal left behind. A round that stands down posts nothing and dismisses nothing.
 - **A round that does not approve withdraws the bot's standing approvals.** GitHub keeps counting
   an `APPROVED` review after its author posts a `COMMENT` one, so `ReviewPublisher.publishReview`
   calls `ApprovalWithdrawals.afterRound` before any post unless the round ends in an `APPROVE` review

@@ -65,27 +65,11 @@ final class WithdrawalRetries {
 
   /**
    * Records that the run for {@code push} did not conclude, and logs at warn, once, what becomes of
-   * it: when it is made again, that it is given up, or that it gets no later run.
+   * it: when it is made again, that it is given up, or that it gets no later run. The line is
+   * written after the monitor is given up, which the timer's thread also takes.
    */
-  synchronized void failed(ReviewDispatcher.PrKey key, ApprovalOnPush.Push push, Throwable why) {
-    var before = waiting.get(key);
-    int laterRuns = before == null ? 0 : before.laterRuns();
-    if (before == null && waitingOf(key) >= MAX_PER_REPOSITORY) {
-      warn(key, push, "and gets no later run, because too many of the repository wait", why);
-      return;
-    }
-    if (laterRuns == BACKOFF.size()) {
-      waiting.remove(key);
-      warn(key, push, "after " + (laterRuns + 1) + " runs, and is given up", why);
-      return;
-    }
-    var delay = BACKOFF.get(laterRuns);
-    waiting.put(key, new Waiting(push, laterRuns + 1, clock.getAsLong() + delay.toMillis()));
-    warn(key, push, "and is run again in " + delay.toMinutes() + " minute(s)", why);
-  }
-
-  private static void warn(
-      ReviewDispatcher.PrKey key, ApprovalOnPush.Push push, String fate, Throwable why) {
+  void failed(ReviewDispatcher.PrKey key, ApprovalOnPush.Push push, Throwable why) {
+    var fate = fateOf(key, push);
     log.warn(
         "The withdrawal of the bot's approval on {}/{} #{} after the event for {} did not conclude"
             + " {} — an approval it gave may still count until a later push, a review that does"
@@ -96,6 +80,23 @@ final class WithdrawalRetries {
         push.headSha(),
         fate,
         LogSafe.oneLine(why + (why.getCause() == null ? "" : " (" + why.getCause() + ")")));
+  }
+
+  /** Books the run that did not conclude and says what becomes of the withdrawal. */
+  private synchronized String fateOf(ReviewDispatcher.PrKey key, ApprovalOnPush.Push push) {
+    var before = waiting.get(key);
+    int laterRuns = before == null ? 0 : before.laterRuns();
+    // One that waits already keeps its place: the limit is on taking a new one in.
+    if (before == null && waitingOf(key) >= MAX_PER_REPOSITORY) {
+      return "and gets no later run, because too many of the repository wait";
+    }
+    if (laterRuns == BACKOFF.size()) {
+      waiting.remove(key);
+      return "after " + (laterRuns + 1) + " runs, and is given up";
+    }
+    var delay = BACKOFF.get(laterRuns);
+    waiting.put(key, new Waiting(push, laterRuns + 1, clock.getAsLong() + delay.toMillis()));
+    return "and is run again in " + delay.toMinutes() + " minute(s)";
   }
 
   private long waitingOf(ReviewDispatcher.PrKey key) {

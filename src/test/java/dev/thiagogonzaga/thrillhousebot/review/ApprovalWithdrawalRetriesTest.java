@@ -25,6 +25,8 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atMost;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -246,7 +248,7 @@ class ApprovalWithdrawalRetriesTest {
           .readTree(
               "{\"data\":{\"repository\":{\"pullRequest\":{\"reviews\":{\"nodes\":["
                   + (stands.get() ? node : "")
-                  + "]},\"dismissed\":{\"nodes\":["
+                  + "],\"pageInfo\":{\"hasPreviousPage\":false}},\"dismissed\":{\"nodes\":["
                   + (stands.get() ? "" : node)
                   + "]},\"pending\":{\"nodes\":[]}}}}}");
     }
@@ -385,29 +387,131 @@ class ApprovalWithdrawalRetriesTest {
   }
 
   @Test
-  void dismissalGitHubTurnsDownIsFinalForTheHeadAndNeverTriedAgain() {
-    // A permission refusal, and the two answers GitHub documents for a dismissal it turns down.
-    for (int status : new int[] {403, 422, 404}) {
-      var world = world();
-      when(world.reviewClient.dismissReview(
-              anyString(), anyString(), anyString(), anyString(), anyInt(), eq(1L), anyString()))
-          .thenThrow(new WebApplicationException(status));
+  void dismissalGitHubRefusesForWantOfPermissionIsFinalForTheHeadAndNeverTriedAgain() {
+    var world = world();
+    when(world.reviewClient.dismissReview(
+            anyString(), anyString(), anyString(), anyString(), anyInt(), eq(1L), anyString()))
+        .thenThrow(new WebApplicationException(403));
 
-      try (var log = CapturedLog.of(ApprovalWithdrawals.class)) {
-        assertTrue(world.dispatcher.dispatchApprovalWithdrawal(push("shaB")));
-        world.awaitIdle();
-
-        assertEquals(1, log.at(Level.WARNING).size(), "logged once: " + status);
-      }
-      assertEquals(0, world.waiting(), "HTTP " + status);
-      assertEquals(List.of(), world.pauses);
+    try (var refusals = CapturedLog.of(ApprovalWithdrawals.class);
+        var retries = CapturedLog.of(WithdrawalRetries.class)) {
+      assertTrue(world.dispatcher.dispatchApprovalWithdrawal(push("shaB")));
+      world.awaitIdle();
       // However long it is left and however often the timer looks, nothing calls GitHub again.
       for (int tick = 0; tick < 200; tick++) {
         world.laterRun();
       }
-      world.verifyCallsWithin(1, "HTTP " + status);
-      assertTrue(world.stands.get());
+
+      // One warning in all, the one that names the approval GitHub would not let go.
+      assertEquals(1, refusals.at(Level.WARNING).size(), refusals.at(Level.WARNING).toString());
+      assertEquals(List.of(), retries.at(Level.WARNING));
     }
+    assertEquals(0, world.waiting());
+    assertEquals(List.of(), world.pauses);
+    world.verifyCallsWithin(1, "HTTP 403");
+    assertTrue(world.stands.get());
+  }
+
+  @Test
+  void dismissalGitHubAnswersAboutTheOneReviewIsTriedAgainOnAFreshListing() {
+    // The two answers GitHub documents for a dismissal: about one review, or a proxy's.
+    for (int status : new int[] {404, 422}) {
+      // The answer was passing: the next attempt dismisses.
+      var passing = world();
+      passing.fail(Point.DISMISS, 1);
+      when(passing.reviewClient.dismissReview(
+              anyString(), anyString(), anyString(), anyString(), anyInt(), eq(1L), anyString()))
+          .thenThrow(new WebApplicationException(status))
+          .thenAnswer(
+              call -> {
+                passing.stands.set(false);
+                return null;
+              });
+      assertTrue(passing.dispatcher.dispatchApprovalWithdrawal(push("shaB")));
+      passing.awaitIdle();
+      assertFalse(passing.stands.get(), "HTTP " + status);
+      assertEquals(0, passing.waiting());
+      verify(passing.reviewClient, times(2)).listReviews("auth", ACCEPT, "o", "r", 1);
+
+      // The review was dismissed by someone else meanwhile: the fresh listing shows it, and the
+      // withdrawal concludes without another dismissal.
+      var gone = world();
+      when(gone.reviewClient.dismissReview(
+              anyString(), anyString(), anyString(), anyString(), anyInt(), eq(1L), anyString()))
+          .thenAnswer(
+              call -> {
+                gone.stands.set(false);
+                throw new WebApplicationException(status);
+              });
+      assertTrue(gone.dispatcher.dispatchApprovalWithdrawal(push("shaB")));
+      gone.awaitIdle();
+      assertEquals(0, gone.waiting(), "HTTP " + status);
+      verify(gone.reviewClient, times(1))
+          .dismissReview(
+              anyString(), anyString(), anyString(), anyString(), anyInt(), anyLong(), anyString());
+
+      // The answer never changes: tried within the bound, then given up with a warning.
+      var stuck = world();
+      when(stuck.reviewClient.dismissReview(
+              anyString(), anyString(), anyString(), anyString(), anyInt(), eq(1L), anyString()))
+          .thenThrow(new WebApplicationException(status));
+      try (var log = CapturedLog.of(WithdrawalRetries.class)) {
+        assertTrue(stuck.dispatcher.dispatchApprovalWithdrawal(push("shaB")));
+        stuck.awaitIdle();
+        assertEquals(1, stuck.waiting(), "HTTP " + status);
+        for (int run = 0; run < 10; run++) {
+          stuck.laterRun();
+        }
+        assertEquals(0, stuck.waiting());
+        assertTrue(log.at(Level.WARNING).getLast().contains("is given up"));
+      }
+      stuck.verifyCallsWithin(ATTEMPTS_A_PUSH, "HTTP " + status);
+    }
+  }
+
+  @Test
+  void refusalDoesNotConcludeAWithdrawalWhoseReadWasNotComplete() {
+    // Past the read limit the by-author read fails, so an approval outside the listing was never
+    // read. One inside it is refused.
+    var world = world();
+    world.fail(Point.BY_AUTHOR, Integer.MAX_VALUE);
+    var listed =
+        new ArrayList<>(
+            Collections.nCopies(
+                ReviewListing.MAX_LISTED_REVIEWS - 2, review(9_000L, "COMMENTED", "someone")));
+    listed.add(review(1L, "APPROVED", BOT));
+    listed.add(review(2L, "APPROVED", BOT));
+    when(world.reviewClient.listReviews("auth", ACCEPT, "o", "r", 1)).thenReturn(listed);
+    when(world.reviewClient.dismissReview(
+            anyString(), anyString(), anyString(), anyString(), anyInt(), anyLong(), anyString()))
+        .thenThrow(new WebApplicationException(403));
+
+    assertThrows(NotConcluded.class, () -> world.approvalOnPush.withdraw(push("shaB")));
+
+    // The refusal still stops the walk: the older approval is not tried in this attempt.
+    verify(world.reviewClient, times(1))
+        .dismissReview(
+            anyString(), anyString(), anyString(), anyString(), anyInt(), anyLong(), anyString());
+    verify(world.reviewClient)
+        .dismissReview(
+            anyString(), anyString(), anyString(), anyString(), anyInt(), eq(2L), anyString());
+
+    // And the run is made again later, since nothing was established.
+    assertTrue(world.dispatcher.dispatchApprovalWithdrawal(push("shaB")));
+    world.awaitIdle();
+    assertEquals(1, world.waiting());
+  }
+
+  @Test
+  void refusalConcludesAWithdrawalWhoseReadWasComplete() {
+    var world = world();
+    when(world.reviewClient.dismissReview(
+            anyString(), anyString(), anyString(), anyString(), anyInt(), eq(1L), anyString()))
+        .thenThrow(new WebApplicationException(403));
+
+    world.approvalOnPush.withdraw(push("shaB"));
+
+    assertTrue(world.stands.get());
   }
 
   @Test
@@ -417,6 +521,8 @@ class ApprovalWithdrawalRetriesTest {
             new WebApplicationException(502),
             new WebApplicationException(429),
             new WebApplicationException(401),
+            new WebApplicationException(404),
+            new WebApplicationException(422),
             new WebApplicationException(408),
             new WebApplicationException(409),
             new WebApplicationException(
@@ -812,6 +918,116 @@ class ApprovalWithdrawalRetriesTest {
     verify(world.reviewClient, times(ATTEMPTS_A_RUN)).listReviews("auth", ACCEPT, "o", "r", 1);
   }
 
+  @Test
+  void dueRunThatCannotBeQueuedGoesBackToWaitingAndTheOthersAreStillQueued()
+      throws InterruptedException {
+    var approvalOnPush = mock(ApprovalOnPush.class);
+    doThrow(new NotConcluded("still failing", null)).when(approvalOnPush).withdraw(any());
+    var world = world();
+    var threads = Executors.newCachedThreadPool();
+    var refuseTheNext = new AtomicBoolean();
+    // An executor that fails one hand-over, the second of three, in a way nothing expects.
+    var executor = mock(ExecutorService.class);
+    var handedOver = new AtomicInteger();
+    doAnswer(
+            call -> {
+              if (refuseTheNext.get() && handedOver.incrementAndGet() == 2) {
+                throw new IllegalStateException("simulated");
+              }
+              threads.execute(call.getArgument(0));
+              return null;
+            })
+        .when(executor)
+        .execute(any());
+    var dispatcher =
+        new ReviewDispatcher(
+            executor,
+            world.orchestrator,
+            world.limiter,
+            new AutoReviewSlots(4, 50),
+            world.deferred,
+            world.skipEmitter,
+            world.ciHoldRevisit,
+            approvalOnPush,
+            mock(RunningReviewCoverage.class),
+            OpenTelemetry.noop());
+    dispatcher.timeWithdrawalsBy(delay -> true, world.now::get);
+    try {
+      for (int pr = 1; pr <= 3; pr++) {
+        dispatcher.dispatchApprovalWithdrawal(new ApprovalOnPush.Push("o", "r", pr, "sha", 77L));
+      }
+      awaitNoState(dispatcher);
+      assertEquals(3, dispatcher.withdrawalsWaiting());
+      clearInvocations(approvalOnPush);
+
+      refuseTheNext.set(true);
+      world.now.addAndGet(WithdrawalRetries.BACKOFF.getFirst().toMillis());
+      dispatcher.retryDueWithdrawals();
+      awaitNoState(dispatcher);
+
+      // Two ran; the one that could not be handed over is not stranded as under way.
+      verify(approvalOnPush, times(2 * ATTEMPTS_A_RUN)).withdraw(any());
+      assertEquals(3, dispatcher.withdrawalsWaiting());
+      clearInvocations(approvalOnPush);
+      world.now.addAndGet(WithdrawalRetries.BACKOFF.get(1).toMillis());
+      dispatcher.retryDueWithdrawals();
+      awaitNoState(dispatcher);
+      verify(approvalOnPush, times(3 * ATTEMPTS_A_RUN)).withdraw(any());
+    } finally {
+      threads.shutdownNow();
+      assertTrue(threads.awaitTermination(5, TimeUnit.SECONDS));
+    }
+  }
+
+  @Test
+  void runThatAnErrorEndsWhileItsWithdrawalStillWaitsIsCountedOnce() {
+    var approvalOnPush = mock(ApprovalOnPush.class);
+    var world = world();
+    var worker = new AtomicBoolean();
+    var testThread = Thread.currentThread();
+    var rateLimiter = mock(AutoReviewRateLimiter.class);
+    var dispatcher = new AtomicReference<ReviewDispatcher>();
+    // The push arrives after the worker took a review: the run before the review leaves the
+    // withdrawal queued for the run after it, and an Error ends that first run and the worker.
+    when(rateLimiter.hold("o", "r", 1, "shaA"))
+        .thenAnswer(
+            call -> {
+              if (Thread.currentThread() != testThread && worker.compareAndSet(false, true)) {
+                assertTrue(dispatcher.get().dispatchApprovalWithdrawal(push("shaB")));
+              }
+              return AutoReviewRateLimiter.Hold.NONE;
+            });
+    doThrow(new StackOverflowError("simulated")).doNothing().when(approvalOnPush).withdraw(any());
+    dispatcher.set(
+        new ReviewDispatcher(
+            world.executor,
+            world.orchestrator,
+            rateLimiter,
+            new AutoReviewSlots(4, 50),
+            world.deferred,
+            world.skipEmitter,
+            world.ciHoldRevisit,
+            approvalOnPush,
+            mock(RunningReviewCoverage.class),
+            OpenTelemetry.noop()));
+    dispatcher.get().timeWithdrawalsBy(world.pauses::add, world.now::get);
+
+    try (var log = CapturedLog.of(WithdrawalRetries.class)) {
+      assertTrue(dispatcher.get().dispatch(request("shaA")));
+      awaitNoState(dispatcher.get());
+
+      var warnings = log.at(Level.WARNING);
+      assertEquals(1, warnings.size(), warnings.toString());
+    }
+    assertEquals(1, dispatcher.get().withdrawalsWaiting());
+    // One run was counted: it is due after the first wait, not the second.
+    world.now.addAndGet(WithdrawalRetries.BACKOFF.getFirst().toMillis());
+    dispatcher.get().retryDueWithdrawals();
+    awaitNoState(dispatcher.get());
+    verify(approvalOnPush, times(2)).withdraw(push("shaB"));
+    assertEquals(0, dispatcher.get().withdrawalsWaiting());
+  }
+
   private static void awaitNoState(ReviewDispatcher dispatcher) {
     var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
     while (dispatcher.stateCount() > 0 && System.nanoTime() < deadline) {
@@ -824,28 +1040,28 @@ class ApprovalWithdrawalRetriesTest {
   void workerShutDownWhileItWaitsToTryAgainStopsTheRun() throws InterruptedException {
     var world = world();
     world.fail(Point.LISTING, Integer.MAX_VALUE);
-    // The dispatcher as it ships, with the real wait between attempts, which the shutdown ends.
-    var executor = Executors.newSingleThreadExecutor();
-    var dispatcher =
-        new ReviewDispatcher(
-            executor,
-            world.orchestrator,
-            world.limiter,
-            new AutoReviewSlots(4, 50),
-            world.deferred,
-            world.skipEmitter,
-            world.ciHoldRevisit,
-            world.approvalOnPush,
-            mock(RunningReviewCoverage.class),
-            OpenTelemetry.noop());
+    var waiting = new CountDownLatch(1);
+    // A wait that only an interrupt ends, as the shipped one is ended by a shutdown.
+    world.dispatcher.timeWithdrawalsBy(
+        delay -> {
+          waiting.countDown();
+          try {
+            new CountDownLatch(1).await();
+            return true;
+          } catch (InterruptedException _) {
+            Thread.currentThread().interrupt();
+            return false;
+          }
+        },
+        world.now::get);
 
-    assertTrue(dispatcher.dispatchApprovalWithdrawal(push("shaB")));
-    verify(world.reviewClient, timeout(5000)).listReviews("auth", ACCEPT, "o", "r", 1);
-    executor.shutdownNow();
+    assertTrue(world.dispatcher.dispatchApprovalWithdrawal(push("shaB")));
+    assertTrue(waiting.await(5, TimeUnit.SECONDS));
+    world.executor.shutdownNow();
 
-    assertTrue(executor.awaitTermination(5, TimeUnit.SECONDS));
+    assertTrue(world.executor.awaitTermination(5, TimeUnit.SECONDS));
     verify(world.reviewClient, times(1)).listReviews("auth", ACCEPT, "o", "r", 1);
-    assertEquals(1, dispatcher.withdrawalsWaiting());
+    assertEquals(1, world.waiting());
   }
 
   @Test
@@ -886,8 +1102,13 @@ class ApprovalWithdrawalRetriesTest {
     now.addAndGet(WithdrawalRetries.BACKOFF.getFirst().toMillis());
     assertEquals(WithdrawalRetries.MAX_PER_REPOSITORY + 2, retries.takeDue().size());
     assertEquals(List.of(), retries.takeDue(), "each is handed out once");
-    retries.failed(new ReviewDispatcher.PrKey("o", "r", 1), push("sha"), why);
+    retries.failed(new ReviewDispatcher.PrKey("o", "r", 1), push("sha-of-1"), why);
     assertEquals(WithdrawalRetries.MAX_PER_REPOSITORY + 2, retries.size());
+    // It is not left under way: it is due again after the second wait, and only it is.
+    now.addAndGet(WithdrawalRetries.BACKOFF.get(1).toMillis() - 1);
+    assertEquals(List.of(), retries.takeDue());
+    now.addAndGet(1);
+    assertEquals(List.of(push("sha-of-1")), retries.takeDue());
     retries.settle(new ReviewDispatcher.PrKey("o", "r", 1));
     assertEquals(WithdrawalRetries.MAX_PER_REPOSITORY + 1, retries.size());
     assertFalse(retries.isEmpty());
@@ -910,6 +1131,23 @@ class ApprovalWithdrawalRetriesTest {
     loginUnread.fail(Point.BY_AUTHOR, 1);
     assertFalse(listing(loginUnread).read("auth", "o", "r", 1).approvalsComplete());
 
+    // More standing approvals than the one answer holds, and an answer that does not say.
+    for (var pageInfo : List.of(",\"pageInfo\":{\"hasPreviousPage\":true}", "")) {
+      var moreThanRead = world();
+      moreThanRead.atTheReadLimit = true;
+      when(moreThanRead.graphQLClient.execute(eq("auth"), any()))
+          .thenReturn(
+              new ObjectMapper()
+                  .readTree(
+                      "{\"data\":{\"repository\":{\"pullRequest\":{\"reviews\":{\"nodes\":[]"
+                          + pageInfo
+                          + "},\"dismissed\":{\"nodes\":[]},\"pending\":{\"nodes\":[]}}}}}"));
+      assertFalse(listing(moreThanRead).read("auth", "o", "r", 1).approvalsComplete(), pageInfo);
+      // No approval was seen, and the withdrawal does not take that for none.
+      assertThrows(
+          NotConcluded.class, () -> moreThanRead.approvalOnPush.withdraw(push("shaB")), pageInfo);
+    }
+
     var approvalWithoutAnId = world();
     approvalWithoutAnId.atTheReadLimit = true;
     when(approvalWithoutAnId.graphQLClient.execute(eq("auth"), any()))
@@ -918,7 +1156,7 @@ class ApprovalWithdrawalRetriesTest {
                 .readTree(
                     """
                     {"data":{"repository":{"pullRequest":{"reviews":{"nodes":[
-                      {"fullDatabaseId":null,"commit":{"oid":"shaA"}}]},
+                      {"fullDatabaseId":null,"commit":{"oid":"shaA"}}],"pageInfo":{"hasPreviousPage":false}},
                       "dismissed":{"nodes":[{"fullDatabaseId":null,"commit":{"oid":"sha0"}}]},
                       "pending":null}}}}"""));
     assertFalse(listing(approvalWithoutAnId).read("auth", "o", "r", 1).approvalsComplete());
@@ -931,7 +1169,7 @@ class ApprovalWithdrawalRetriesTest {
             new ObjectMapper()
                 .readTree(
                     """
-                    {"data":{"repository":{"pullRequest":{"reviews":{"nodes":[]},
+                    {"data":{"repository":{"pullRequest":{"reviews":{"nodes":[],"pageInfo":{"hasPreviousPage":false}},
                       "dismissed":{"nodes":[{"fullDatabaseId":null,"commit":{"oid":"sha0"}}]},
                       "pending":null}}}}"""));
     assertTrue(listing(onlyTheOthersUnread).read("auth", "o", "r", 1).approvalsComplete());
@@ -950,7 +1188,7 @@ class ApprovalWithdrawalRetriesTest {
             new ObjectMapper()
                 .readTree(
                     """
-                    {"data":{"repository":{"pullRequest":{"reviews":{"nodes":[]},
+                    {"data":{"repository":{"pullRequest":{"reviews":{"nodes":[],"pageInfo":{"hasPreviousPage":false}},
                       "dismissed":{"nodes":[]},"pending":{"nodes":[
                         {"fullDatabaseId":"5","commit":{"oid":"shaA"}}]}}}}}"""));
     var listing = listing(world);

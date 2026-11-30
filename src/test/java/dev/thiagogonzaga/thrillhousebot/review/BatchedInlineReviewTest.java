@@ -748,7 +748,7 @@ class BatchedInlineReviewTest {
             new ObjectMapper()
                 .readTree(
                     """
-                    {"data":{"repository":{"pullRequest":{"reviews":{"nodes":[]},
+                    {"data":{"repository":{"pullRequest":{"reviews":{"nodes":[],"pageInfo":{"hasPreviousPage":false}},
                       "dismissed":{"nodes":[]},"pending":{"nodes":[
                         {"databaseId":%d,"fullDatabaseId":"%d","commit":{"oid":"sha"}}]}}}}}"""
                         .formatted(pendingId, pendingId)));

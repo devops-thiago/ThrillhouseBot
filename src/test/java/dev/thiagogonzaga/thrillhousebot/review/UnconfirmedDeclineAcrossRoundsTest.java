@@ -321,6 +321,8 @@ class UnconfirmedDeclineAcrossRoundsTest {
   }
 
   @Test
+  // A guard of the way out: one held round ends the hold, so an unreadable row cannot hold a pull
+  // request for good. It passes where no round is held past the first readable one as well.
   void theHoldEndsOnceACleanRoundWasHeldForTheUnreadableOne() {
     // The round that was held is stored as held, so an unreadable row does not hold the pull
     // request for good.

@@ -1953,6 +1953,8 @@ class ReviewDispatcherTest {
   }
 
   @Test
+  // A guard of the place a worker keeps while it steps out for a withdrawal: an Error in that
+  // withdrawal must give the place up. It passes without the step-out too, where no place is kept.
   void aWithdrawalThatDoesNotReturnGivesTheKeptPlaceUp() throws InterruptedException {
     var limits = new AutoReviewSlots(1, 1);
     var limited = limitedDispatcher(limits);

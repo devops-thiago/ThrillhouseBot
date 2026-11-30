@@ -46,12 +46,15 @@ import java.util.stream.Collectors;
  * <p>An attempt concludes the withdrawal when something was established: every standing approval
  * was dismissed; the bot has an approval of the head GitHub reports; a read known to be complete
  * shows the bot has no approval; the pull request is closed, where an approval gates nothing; or
- * GitHub turned the dismissal down in a way the same call would meet again (a permission refusal, a
- * 404 or a 422), which is final for this head and logged once at warn by the walk. Anything else
- * throws {@link NotConcluded}: the credential, the listing, the read of the bot's own approvals
- * past the listing's limit, the pull request or a dismissal failed. A failed read is never taken
- * for "nothing to dismiss", and nothing is ever dismissed on the strength of one: a head that could
- * not be read dismisses nothing. {@link ReviewDispatcher} makes the attempts and the later retries.
+ * GitHub refused the dismissal for want of permission (a 403 that is not a throttle), which is
+ * final for this head and logged once at warn by the walk, which stops there. Anything else throws
+ * {@link NotConcluded}: the credential, the listing, the read of the bot's own approvals past the
+ * listing's limit, the pull request or a dismissal failed. A 404 or a 422 on a dismissal is such a
+ * failure: it is about one review, and the next attempt's fresh listing shows whether that review
+ * is gone or dismissed. A read that is not known to be complete concludes nothing, whatever else it
+ * showed, a refusal included. A failed read is never taken for "nothing to dismiss", and nothing is
+ * ever dismissed on the strength of one: a head that could not be read dismisses nothing. {@link
+ * ReviewDispatcher} makes the attempts and the later retries.
  *
  * <p>Nothing is dismissed while the bot has a standing approval of the current head, so a
  * force-push back to the approved commit keeps it. Otherwise every standing approval goes, through
@@ -153,10 +156,9 @@ public class ApprovalOnPush {
     if (walk.failed()) {
       throw notConcluded(push, "an approval of the bot's could not be dismissed", null);
     }
-    if (!walk.refused()) {
-      // GitHub turning a dismissal down is final for this head; otherwise the read must be whole.
-      concludeWhenComplete(push, standing);
-    }
+    // A refusal for want of permission is final for this head, and so is having dismissed them
+    // all; neither concludes anything when approvals outside the listing were never read.
+    concludeWhenComplete(push, standing);
   }
 
   /** The credential and the bot's standing approvals, or {@link NotConcluded} when one fails. */

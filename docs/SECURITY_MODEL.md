@@ -64,9 +64,11 @@ security limits. To report a vulnerability, see
   when the bot did not receive the push event (the bot was down, or the
   delivery failed and was not redelivered); when the repository's account was
   taken off `GITHUB_ALLOWED_ACCOUNTS` after the approval (the bot then ignores
-  every event from it); when GitHub turns the dismissal down, which a branch
-  protection rule that restricts who may dismiss reviews does (the bot logs one
-  warning and does not try again for that head); and in the three cases below.
+  every event from it); when GitHub refuses the dismissal for want of permission, which
+  a branch protection rule that restricts who may dismiss reviews does (the bot
+  logs one warning for that push and does not try again for that head, unless
+  it could not read all of its approvals, in which case it retries as below and
+  logs one warning for each try); and in the three cases below.
   An event that arrives late, out of order or again decides nothing by the
   commit it names: the bot reads the pull request's head and keeps its approval
   only when it is of that head. The bot trusts that read; GitHub documents no
@@ -88,9 +90,9 @@ security limits. To report a vulnerability, see
   - **More than 100 pull requests of one repository waiting for a retry.** One
     more gets no retry, and a warning.
   In each of these the approval is withdrawn by the next push to the pull
-  request, by the next review of it that does not approve, and by the next
-  review that does approve, which first dismisses the bot's approvals of other
-  commits (a manual `/review` runs such a review). The bot reads at most 1,000 reviews per pull request, the newest
+  request and by the next review of it that does not approve; a manual
+  `/review` runs a review. A review that approves withdraws nothing: it posts
+  a newer approval, of the commit it reviewed. The bot reads at most 1,000 reviews per pull request, the newest
   ones. On a pull request with more, it asks GitHub separately for its own
   approvals, so one that older reviews or a flood of replies pushed out of
   that window is still found and dismissed. If that second request fails, an

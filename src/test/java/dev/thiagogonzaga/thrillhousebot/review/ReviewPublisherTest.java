@@ -1001,62 +1001,27 @@ class ReviewPublisherTest {
             anyString(), anyString(), anyString(), anyString(), anyInt(), eq(1L), anyString());
   }
 
-  private static ReviewResult approving() {
-    return new ReviewResult(
-        List.of(),
-        0,
-        0,
-        0,
-        0,
-        null,
-        ReviewState.APPROVE,
-        false,
-        "summary",
-        List.of(),
-        List.of(),
-        0);
-  }
-
   @Test
-  void roundThatApprovesDismissesAnApprovalLeftOnAnEarlierCommit() {
-    // Left over from a withdrawal that did not happen: the round's own listing shows it.
-    post(
-        "sha2",
-        approving(),
-        List.of(
-            review(1L, "APPROVED", "sha1", BOT_LOGIN),
-            review(2L, "APPROVED", null, BOT_LOGIN),
-            review(3L, "APPROVED", "sha1", "maintainer"),
-            review(4L, "DISMISSED", "sha0", BOT_LOGIN)));
+  void roundThatApprovesAgainKeepsTheEarlierApproval() {
+    var approving =
+        new ReviewResult(
+            List.of(),
+            0,
+            0,
+            0,
+            0,
+            null,
+            ReviewState.APPROVE,
+            false,
+            "summary",
+            List.of(),
+            List.of(),
+            0);
 
-    var reason =
-        "ThrillhouseBot withdrew this approval: it was given for an earlier commit, and its"
-            + " review round for sha2 approves that commit.";
-    for (long earlier : new long[] {1L, 2L}) {
-      verify(reviewClient)
-          .dismissReview("auth", "application/vnd.github+json", "o", "r", 1, earlier, reason);
-    }
-    verify(reviewClient, times(2))
-        .dismissReview(
-            anyString(), anyString(), anyString(), anyString(), anyInt(), anyLong(), anyString());
-    assertEquals("APPROVE", postedReviewEvent());
-  }
-
-  @Test
-  void roundThatApprovesAgainKeepsItsApprovalOfTheSameCommit() {
-    post("sha2", approving(), List.of(review(1L, "APPROVED", "SHA2", BOT_LOGIN)));
+    post("sha2", approving, List.of(review(1L, "APPROVED", "sha1", BOT_LOGIN)));
 
     verifyNothingDismissed();
     assertEquals("APPROVE", postedReviewEvent());
-  }
-
-  @Test
-  void roundThatApprovesWithoutACommitToNameDismissesNothing() {
-    for (var head : new String[] {null, " "}) {
-      post(head, approving(), List.of(review(1L, "APPROVED", "sha1", BOT_LOGIN)));
-    }
-
-    verifyNothingDismissed();
   }
 
   @Test

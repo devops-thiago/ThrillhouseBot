@@ -265,19 +265,27 @@ public class ReviewListing {
   }
 
   /**
-   * Whether {@code login} has more standing approvals than the one answer read. Each push dismisses
-   * the ones standing, so that many means dismissals kept failing; the ones before the newest
-   * {@value #APPROVALS_PER_LOGIN} are not read, and the read says it is not complete.
+   * Whether {@code login} may have more standing approvals than the one answer read: GitHub says
+   * there are more, or does not say. Each push dismisses the ones standing, so more than {@value
+   * #APPROVALS_PER_LOGIN} means dismissals kept failing; the ones before the newest are not read,
+   * and the read says it is not complete. An answer without the page information is not taken for
+   * "no more": what was not said is not known.
    */
   private static boolean moreApprovalsThanWereRead(JsonNode approved, Pull pull, String login) {
-    boolean more = approved.path(PAGE_INFO).path("hasPreviousPage").asBoolean();
-    if (more) {
-      Log.warnf(
-          "%s has more than %d standing approvals on %s/%s #%d and the ones before the newest"
-              + " were not read: they are neither seen nor dismissed this time",
-          login, APPROVALS_PER_LOGIN, pull.owner(), pull.repo(), pull.number());
+    var hasMore = approved.path(PAGE_INFO).path("hasPreviousPage");
+    if (hasMore.isBoolean() && !hasMore.asBoolean()) {
+      return false;
     }
-    return more;
+    Log.warnf(
+        "%s %s than %d standing approvals on %s/%s #%d, and the ones before the newest were not"
+            + " read: they are neither seen nor dismissed this time",
+        login,
+        hasMore.isBoolean() ? "has more" : "may have more",
+        APPROVALS_PER_LOGIN,
+        pull.owner(),
+        pull.repo(),
+        pull.number());
+    return true;
   }
 
   /**

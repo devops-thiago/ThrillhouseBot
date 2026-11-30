@@ -21,7 +21,6 @@ import dev.thiagogonzaga.thrillhousebot.github.GitHubApiError;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubWriteBudget;
 import io.quarkus.logging.Log;
-import jakarta.ws.rs.WebApplicationException;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -105,44 +104,6 @@ final class ApprovalWithdrawals {
   }
 
   /**
-   * Dismisses the approvals this bot still has for a commit other than {@code commitSha}, for a
-   * round that approves {@code commitSha}. Such an approval is left over from a withdrawal that did
-   * not happen (a restart, reads that kept failing), and the round's own listing shows it at no
-   * extra cost. GitHub counts a reviewer's latest review, so the new approval would stand in for
-   * the old one; whether the old one counts again once the new one is dismissed is not something
-   * the bot relies on, so the old one is dismissed here. An approval of {@code commitSha} itself is
-   * kept. The same walk and rules as {@link #afterRound}.
-   *
-   * @return whether at least one approval was dismissed
-   */
-  boolean beforeApproving(
-      String auth,
-      String owner,
-      String repo,
-      int prNumber,
-      String commitSha,
-      List<GitHubReviewClient.ReviewResponse> priorReviews) {
-    if (commitSha == null || commitSha.isBlank()) {
-      // Nothing says which approval is of the commit this round approves.
-      return false;
-    }
-    var ofOtherCommits =
-        priorReviews.stream()
-            .filter(review -> !commitSha.equalsIgnoreCase(review.commitId()))
-            .toList();
-    return withdraw(
-            new Withdrawal(
-                auth,
-                owner,
-                repo,
-                prNumber,
-                approvalReplacedMessage(commitSha),
-                "it is of another commit than " + commitSha + ", which this round approves"),
-            ofOtherCommits)
-        .dismissed();
-  }
-
-  /**
    * Dismisses the approvals this bot still has in {@code reviews} because commits were pushed after
    * them and {@code headSha}, the pull request's head now, has no review yet ({@link
    * ApprovalOnPush}). The same walk and rules as a round that does not approve, with the message
@@ -181,10 +142,9 @@ final class ApprovalWithdrawals {
 
   /**
    * How a walk over the bot's standing approvals ended: whether at least one was dismissed, whether
-   * GitHub turned a dismissal down in a way the same call would meet again ({@link
-   * Dismissal#REFUSED} or {@link Dismissal#REJECTED}), and whether at least one dismissal failed in
-   * a way a later call may not. With neither of the last two, no approval the walk was given still
-   * stands.
+   * GitHub refused a dismissal for want of permission (the walk stopped there), and whether at
+   * least one dismissal failed otherwise. With neither of the last two, no approval the walk was
+   * given still stands.
    */
   record Walk(boolean dismissed, boolean refused, boolean failed) {
     static final Walk NOTHING = new Walk(false, false, false);
@@ -208,7 +168,6 @@ final class ApprovalWithdrawals {
   /** The walk: every standing approval, newest first, until GitHub refuses one. */
   private Walk withdraw(Withdrawal withdrawal, List<GitHubReviewClient.ReviewResponse> reviews) {
     var dismissed = false;
-    var rejected = false;
     var failed = false;
     for (var approval : reviews.reversed().stream().filter(this::isStandingBotApproval).toList()) {
       var outcome = dismissApproval(withdrawal, approval);
@@ -216,10 +175,9 @@ final class ApprovalWithdrawals {
         return new Walk(dismissed, true, failed);
       }
       dismissed |= outcome == Dismissal.DONE;
-      rejected |= outcome == Dismissal.REJECTED;
       failed |= outcome == Dismissal.FAILED;
     }
-    return new Walk(dismissed, rejected, failed);
+    return new Walk(dismissed, false, failed);
   }
 
   /**
@@ -235,13 +193,9 @@ final class ApprovalWithdrawals {
     /** GitHub answered 403 without throttling: the App may not dismiss reviews here. */
     REFUSED,
     /**
-     * GitHub answered 404 or 422 without throttling, the two answers its API description gives for
-     * a dismissal it turns down: it understood the call and would turn it down again. Its API
-     * description gives 422 no body that tells a branch rule from another validation failure, so
-     * none is read: the walk goes on to the older approvals, and the call is not made again.
+     * No answer, a server error, a throttle, or a 404 or 422 about this review: the next call, on a
+     * fresh listing, may work or may find the review gone or dismissed.
      */
-    REJECTED,
-    /** No answer, a server error or a throttle: the next call may work. */
     FAILED
   }
 
@@ -266,7 +220,7 @@ final class ApprovalWithdrawals {
           withdrawal.cause());
       return Dismissal.DONE;
     } catch (RuntimeException e) {
-      var outcome = outcomeOf(e);
+      var refused = isPermissionRefusal(e);
       Log.warnf(
           e,
           "Could not dismiss approval %d on %s/%s #%d although %s — it still counts towards the"
@@ -276,32 +230,9 @@ final class ApprovalWithdrawals {
           withdrawal.repo(),
           withdrawal.prNumber(),
           withdrawal.cause(),
-          outcome == Dismissal.REFUSED ? DISMISSAL_REFUSED_HINT : DISMISSAL_FAILED_HINT);
-      return outcome;
+          refused ? DISMISSAL_REFUSED_HINT : DISMISSAL_FAILED_HINT);
+      return refused ? Dismissal.REFUSED : Dismissal.FAILED;
     }
-  }
-
-  /** How a dismissal that threw ended: refused for good, turned down for good, or failed. */
-  private static Dismissal outcomeOf(RuntimeException failure) {
-    if (isPermissionRefusal(failure)) {
-      return Dismissal.REFUSED;
-    }
-    return ReviewPublisher.webApplicationFailure(failure)
-        .filter(ApprovalWithdrawals::isFinalClientError)
-        .map(_ -> Dismissal.REJECTED)
-        .orElse(Dismissal.FAILED);
-  }
-
-  /**
-   * A 404 or a 422 that is not a throttle: the two answers GitHub's API description gives for a
-   * dismissal it turns down. A 422 can also be "the endpoint has been spammed", which {@link
-   * GitHubApiError#isThrottled()} reads from the body and which is tried again. Any other status is
-   * not known to be final, and is tried again too: the retries are bounded.
-   */
-  private static boolean isFinalClientError(WebApplicationException failure) {
-    int status = failure.getResponse().getStatus();
-    return (status == 404 || status == 422)
-        && GitHubApiError.of(failure).filter(GitHubApiError::isThrottled).isEmpty();
   }
 
   /**
@@ -335,16 +266,5 @@ final class ApprovalWithdrawals {
     return "ThrillhouseBot withdrew this approval: commits were pushed after it, and "
         + headSha
         + " has not been reviewed yet.";
-  }
-
-  /**
-   * The reason beside an approval of an earlier commit dismissed by a round that approves {@code
-   * commitSha}.
-   */
-  static String approvalReplacedMessage(String commitSha) {
-    return "ThrillhouseBot withdrew this approval: it was given for an earlier commit, and its"
-        + " review round for "
-        + commitSha
-        + " approves that commit.";
   }
 }

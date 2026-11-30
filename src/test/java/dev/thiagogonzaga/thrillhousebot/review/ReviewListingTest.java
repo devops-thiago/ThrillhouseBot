@@ -181,7 +181,7 @@ class ReviewListingTest {
             json(
                 "{\"data\":{\"repository\":{\"pullRequest\":{\"reviews\":{\"nodes\":["
                     + "{\"fullDatabaseId\":\"60\",\"commit\":{\"oid\":\"sha6\"}}"
-                    + "]},\"dismissed\":{\"nodes\":["
+                    + "],\"pageInfo\":{\"hasPreviousPage\":false}},\"dismissed\":{\"nodes\":["
                     + DISMISSED_50
                     + "],\"pageInfo\":"
                     + pageInfo
@@ -303,7 +303,8 @@ class ReviewListingTest {
     var listed = fullListing();
     when(graphQLClient.execute(eq("auth"), any()))
         .thenReturn(
-            json("{\"data\":{\"repository\":{\"pullRequest\":{\"reviews\":{\"nodes\":[]}}}}}"));
+            json(
+                "{\"data\":{\"repository\":{\"pullRequest\":{\"reviews\":{\"nodes\":[],\"pageInfo\":{\"hasPreviousPage\":false}}}}}}"));
 
     try (var log = CapturedLog.of(ReviewListing.class)) {
       assertSame(listed, listing.list("auth", "o", "r", 1));
@@ -350,7 +351,7 @@ class ReviewListingTest {
             eq("auth"), argThat(request -> BOT.equals(request.variables().get("author")))))
         .thenReturn(
             json(
-                "{\"data\":{\"repository\":{\"pullRequest\":{\"reviews\":{\"nodes\":[]},"
+                "{\"data\":{\"repository\":{\"pullRequest\":{\"reviews\":{\"nodes\":[],\"pageInfo\":{\"hasPreviousPage\":false}},"
                     + "\"dismissed\":{\"nodes\":["
                     + node(50L, "sha5")
                     + "],\"pageInfo\":{\"hasPreviousPage\":true,\"startCursor\":\"c1\"}},"
@@ -488,7 +489,7 @@ class ReviewListingTest {
             json(
                 "{\"data\":{\"repository\":{\"pullRequest\":{\"reviews\":{\"nodes\":["
                     + approved
-                    + "]},\"dismissed\":{\"nodes\":["
+                    + "],\"pageInfo\":{\"hasPreviousPage\":false}},\"dismissed\":{\"nodes\":["
                     + dismissed
                     + "]},\"pending\":{\"nodes\":["
                     + pending
@@ -536,6 +537,8 @@ class ReviewListingTest {
   }
 
   @Test
+  // A guard of the merge by review id: a pending review the listing already holds must not be
+  // added again from the by-author read. It passes without that read too, which adds nothing.
   void pendingReviewAlreadyInTheListingIsNotAddedTwice() throws Exception {
     var listed = fullListing();
     listed.set(
@@ -557,7 +560,7 @@ class ReviewListingTest {
             json(
                 "{\"data\":{\"repository\":{\"pullRequest\":{\"reviews\":{\"nodes\":["
                     + nodeWithBothIds(8L, "sha2")
-                    + "]},\"dismissed\":{\"nodes\":["
+                    + "],\"pageInfo\":{\"hasPreviousPage\":false}},\"dismissed\":{\"nodes\":["
                     + nodeWithBothIds(7L, "sha1")
                     + "]},\"pending\":null}}},\"errors\":[{\"message\":\"nope\"}]}"));
     approvalsBy(OTHER_BOT, "");

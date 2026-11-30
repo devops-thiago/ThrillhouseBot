@@ -876,10 +876,6 @@ public class ReviewPublisher {
       // REQUEST_CHANGES whatever its verdict. Before the round's own post, so a review GitHub
       // refuses or loses cannot skip it.
       approvalWithdrawals.afterRound(auth, owner, repo, prNumber, commitSha, post.priorReviews());
-    } else {
-      // A round that approves: an approval left on an earlier commit does not stay beside it.
-      approvalWithdrawals.beforeApproving(
-          auth, owner, repo, prNumber, commitSha, post.priorReviews());
     }
     if (!result.hasIssues()) {
       // Summary-only re-run: skip restating a clean verdict when the summary re-posted and the
