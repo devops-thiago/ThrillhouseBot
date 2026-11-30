@@ -380,7 +380,7 @@ comment never binds; it only keeps the title scan for pre-marker comments from b
   no model call. It does not wait for a slot either: when the worker is waiting for one with an
   earlier review (`AutoReviewSlots.acquire` has no time limit), `dispatchApprovalWithdrawal`
   wakes it (`recheckWaiters`, outside the state's monitor), `ReviewDispatcher.acquireSlot` runs
-  the withdrawal and asks for a slot again, and the withdrawal stays pending so it runs once
+  the withdrawal and goes back to waiting (`AutoReviewSlots.Outcome.STEPPED_OUT`, then `resume`: the worker stays counted among the repository's waiters while the withdrawal runs, so a review that arrives meanwhile cannot fill the queue and have this one turned away as `QUEUE_FULL`; a withdrawal that does not return gives the place up with `leave`), and the withdrawal stays pending so it runs once
   more after that review, which is of a head from before the push and may still approve it. It lists the reviews once; nothing records the bot's last verdict per pull
   request reliably (`reviewsession` has no verdict, the limiter and the CI hold are in memory), so
   do not skip the listing on such a signal. When the listing holds a standing bot approval, the head is read

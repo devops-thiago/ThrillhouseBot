@@ -578,9 +578,11 @@ public final class ReviewDispatcher {
    * pull request. A request that arrives for the pull request during the wait replaces this one:
    * the wait ends and the worker takes the newer request next, at once when it is a manual review.
    *
-   * <p>An approval withdrawal that arrives during the wait ends it too, without replacing the
+   * <p>An approval withdrawal that arrives during the wait interrupts it too, without replacing the
    * review: the slot can be minutes away, and until the withdrawal runs the approval of the old
-   * head counts. The worker runs it and asks for a slot again, at the back of the queue.
+   * head counts. The worker runs it and goes back to waiting. It keeps its place among the waiters
+   * meanwhile, so the queue limit cannot turn it away on the way back, but it waits behind the
+   * reviews that were waiting with it.
    */
   private void reviewWithinRepositoryLimit(
       PerPrState state, PerPrState.ReviewBatch batch, PerPrState.Served served) {
@@ -603,34 +605,57 @@ public final class ReviewDispatcher {
 
   /**
    * Asks for a repository slot for {@code req}, running each approval withdrawal that arrives while
-   * the worker waits and then asking again. The state knows the wait for as long as it lasts, so
-   * {@link #dispatchApprovalWithdrawal} can wake the worker.
+   * the worker waits and then going back to waiting. The worker keeps its place in the repository's
+   * queue while the withdrawal runs ({@link AutoReviewSlots.Outcome#STEPPED_OUT}), so a review that
+   * arrives meanwhile cannot fill the queue and have this one turned away when it comes back. The
+   * state knows the wait for as long as it lasts, so {@link #dispatchApprovalWithdrawal} can wake
+   * the worker.
    */
   private AutoReviewSlots.Outcome acquireSlot(
       PerPrState state, ReviewOrchestrator.ReviewRequest req) {
     var key = new PrKey(req.owner(), req.repo(), req.prNumber());
     state.beginSlotWait(req);
+    var steppedOut = false;
     try {
       while (true) {
-        var outcome =
-            autoReviewSlots.acquire(
-                req.installationId(), req.repositoryId(), state::slotWaitShouldEnd);
-        var due =
-            outcome == AutoReviewSlots.Outcome.SUPERSEDED ? state.withdrawalDueInSlotWait() : null;
-        if (due == null) {
+        var outcome = waitForSlot(state, req, steppedOut);
+        steppedOut = outcome == AutoReviewSlots.Outcome.STEPPED_OUT;
+        if (!steppedOut) {
           return outcome;
         }
-        var push = due.withdrawal();
-        inRunSpan(
-            APPROVAL_WITHDRAWAL_SPAN,
-            key,
-            push.headSha(),
-            due.served(),
-            () -> withdrawApproval(push));
+        var due = state.withdrawalDueInSlotWait();
+        if (due != null) {
+          var push = due.withdrawal();
+          inRunSpan(
+              APPROVAL_WITHDRAWAL_SPAN,
+              key,
+              push.headSha(),
+              due.served(),
+              () -> withdrawApproval(push));
+        }
       }
     } finally {
+      if (steppedOut) {
+        // The withdrawal did not return: the place it left in the queue is given up.
+        autoReviewSlots.leave(req.installationId(), req.repositoryId());
+      }
       state.endSlotWait();
     }
+  }
+
+  private AutoReviewSlots.Outcome waitForSlot(
+      PerPrState state, ReviewOrchestrator.ReviewRequest req, boolean steppedOut) {
+    return steppedOut
+        ? autoReviewSlots.resume(
+            req.installationId(),
+            req.repositoryId(),
+            state::replacedInSlotWait,
+            state::withdrawalDueNow)
+        : autoReviewSlots.acquire(
+            req.installationId(),
+            req.repositoryId(),
+            state::replacedInSlotWait,
+            state::withdrawalDueNow);
   }
 
   /** Runs the review whose slot is held, unless the rate window now covers it, then frees it. */
@@ -932,12 +957,22 @@ public final class ReviewDispatcher {
     }
 
     /**
-     * Whether the wait for a repository slot should stop: a newer request replaces the review that
-     * waits, or an approval withdrawal arrived, which needs no slot and must not wait for one.
+     * Whether a newer request replaces the review that waits for a repository slot, which ends the
+     * wait and gives the place in the queue up.
      */
-    boolean slotWaitShouldEnd() {
+    boolean replacedInSlotWait() {
       synchronized (lock) {
-        return latestRequest != null || withdrawalDue;
+        return latestRequest != null;
+      }
+    }
+
+    /**
+     * Whether an approval withdrawal arrived that has not run yet. It needs no slot and must not
+     * wait for one, so the worker steps out of the wait to run it and keeps its place.
+     */
+    boolean withdrawalDueNow() {
+      synchronized (lock) {
+        return withdrawalDue;
       }
     }
 

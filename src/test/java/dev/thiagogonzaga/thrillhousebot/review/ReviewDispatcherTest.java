@@ -1867,6 +1867,127 @@ class ReviewDispatcherTest {
     assertEquals(0, limits.trackedRepositories());
   }
 
+  /** Blocks the withdrawal for {@code push} until {@code done} is counted down. */
+  private void blockWithdrawalUntil(
+      ApprovalOnPush.Push push, CountDownLatch running, CountDownLatch done) {
+    doAnswer(
+            invocation -> {
+              running.countDown();
+              done.await(5, TimeUnit.SECONDS);
+              return null;
+            })
+        .when(approvalOnPush)
+        .withdraw(push);
+  }
+
+  @Test
+  void aReviewWokenForAWithdrawalKeepsItsPlaceInAFullQueue() throws InterruptedException {
+    var limits = new AutoReviewSlots(1, 1);
+    var limited = limitedDispatcher(limits);
+    var started = new CountDownLatch(1);
+    var release = new CountDownLatch(1);
+    blockReviewUntil(started, release);
+    limited.dispatch(reviewRequest("owner", "repo", 1, "sha1"));
+    assertTrue(started.await(5, TimeUnit.SECONDS));
+    limited.dispatch(reviewRequest("owner", "repo", 2, "sha2"));
+    awaitWaiting(limits, 1);
+    var withdrawing = new CountDownLatch(1);
+    var withdrawn = new CountDownLatch(1);
+    blockWithdrawalUntil(push(2, "sha3"), withdrawing, withdrawn);
+
+    // The review of #2 is woken for a withdrawal. While that runs, a review of #3 arrives for
+    // the one place in the queue, which is still #2's.
+    assertTrue(limited.dispatchApprovalWithdrawal(push(2, "sha3")));
+    assertTrue(withdrawing.await(5, TimeUnit.SECONDS));
+    assertTrue(limited.dispatch(reviewRequest("owner", "repo", 3, "sha9")));
+    verify(rateLimiter, timeout(5000)).hold("owner", "repo", 3, "sha9");
+    awaitWaiting(limits, 1);
+    withdrawn.countDown();
+
+    // #3 is the one the full queue turns away, and it is kept for later, as any review past the
+    // limit is. #2 was in the queue before it and is reviewed once the slot is free.
+    awaitDeferred(1);
+    release.countDown();
+    verify(orchestrator, timeout(5000)).review(reviewRequest("owner", "repo", 2, "sha2"));
+    awaitEmptyDispatcherState(limited, 5, TimeUnit.SECONDS);
+    verify(orchestrator, never()).review(reviewRequest("owner", "repo", 3, "sha9"));
+    verify(skipEmitter, never()).recordSkip(any(), anyLong(), any(), any(), anyInt(), any());
+    now.addAndGet(ReviewDispatcher.QUEUE_FULL_RETRY.toMillis());
+    assertEquals(List.of(reviewRequest("owner", "repo", 3, "sha9")), deferred.takeDue());
+    assertEquals(0, limits.trackedRepositories());
+  }
+
+  @Test
+  void aNewerReviewThatArrivesDuringTheWithdrawalStillReplacesTheOneThatWaited()
+      throws InterruptedException {
+    var limits = new AutoReviewSlots(1, 1);
+    var limited = limitedDispatcher(limits);
+    var started = new CountDownLatch(1);
+    var release = new CountDownLatch(1);
+    blockReviewUntil(started, release);
+    limited.dispatch(reviewRequest("owner", "repo", 1, "sha1"));
+    assertTrue(started.await(5, TimeUnit.SECONDS));
+    limited.dispatch(reviewRequest("owner", "repo", 2, "sha2"));
+    awaitWaiting(limits, 1);
+    var withdrawing = new CountDownLatch(1);
+    var withdrawn = new CountDownLatch(1);
+    blockWithdrawalUntil(push(2, "sha3"), withdrawing, withdrawn);
+
+    assertTrue(limited.dispatchApprovalWithdrawal(push(2, "sha3")));
+    assertTrue(withdrawing.await(5, TimeUnit.SECONDS));
+    // The place is kept while the withdrawal runs, and given up for the newer request after it.
+    assertEquals(1, limits.waiting(1L, TestScopes.REPOSITORY_ID));
+    limited.dispatch(reviewRequest("owner", "repo", 2, "sha3"));
+    withdrawn.countDown();
+    // The worker drops the review that waited, runs the withdrawal that stayed pending and waits
+    // again with the newer review. The slot is freed only then: one that is free when the worker
+    // comes back is taken without asking, as it is on any first call.
+    verify(approvalOnPush, timeout(5000).times(2)).withdraw(push(2, "sha3"));
+    awaitWaiting(limits, 1);
+
+    release.countDown();
+    verify(orchestrator, timeout(5000)).review(reviewRequest("owner", "repo", 2, "sha3"));
+    awaitEmptyDispatcherState(limited, 5, TimeUnit.SECONDS);
+    verify(orchestrator, never()).review(reviewRequest("owner", "repo", 2, "sha2"));
+    assertEquals(0, limits.trackedRepositories());
+  }
+
+  @Test
+  void aWithdrawalThatDoesNotReturnGivesTheKeptPlaceUp() throws InterruptedException {
+    var limits = new AutoReviewSlots(1, 1);
+    var limited = limitedDispatcher(limits);
+    var started = new CountDownLatch(1);
+    var release = new CountDownLatch(1);
+    blockReviewUntil(started, release);
+    limited.dispatch(reviewRequest("owner", "repo", 1, "sha1"));
+    assertTrue(started.await(5, TimeUnit.SECONDS));
+    limited.dispatch(reviewRequest("owner", "repo", 2, "sha2"));
+    awaitWaiting(limits, 1);
+    // Not a RuntimeException, so nothing between the withdrawal and the worker catches it.
+    doThrow(new StackOverflowError("simulated")).when(approvalOnPush).withdraw(push(2, "sha3"));
+
+    assertTrue(limited.dispatchApprovalWithdrawal(push(2, "sha3")));
+
+    // A place that stayed counted would shrink the repository's queue for good.
+    awaitWaiting(limits, 0);
+    awaitNoState(limited, 2);
+    limited.dispatch(reviewRequest("owner", "repo", 3, "sha9"));
+    awaitWaiting(limits, 1);
+    release.countDown();
+    verify(orchestrator, timeout(5000)).review(reviewRequest("owner", "repo", 3, "sha9"));
+    awaitEmptyDispatcherState(limited, 5, TimeUnit.SECONDS);
+    assertEquals(0, limits.trackedRepositories());
+  }
+
+  /** Spins until only {@code remaining} pull requests have a worker. */
+  private static void awaitNoState(ReviewDispatcher dispatcher, int remaining) {
+    var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+    while (dispatcher.stateCount() >= remaining && System.nanoTime() < deadline) {
+      Thread.onSpinWait();
+    }
+    assertTrue(dispatcher.stateCount() < remaining);
+  }
+
   @Test
   void anApprovalWithdrawalQueuedJustBeforeTheSlotWaitDoesNotWaitForTheSlotEither()
       throws InterruptedException {
@@ -1948,11 +2069,15 @@ class ReviewDispatcherTest {
     var trigger = SpanContext.getInvalid();
     state.onDispatch(reviewRequest("owner", "repo", 42, "sha2"), trigger);
     state.takeNext();
-    assertFalse(state.slotWaitShouldEnd());
+    assertFalse(state.replacedInSlotWait());
+    assertFalse(state.withdrawalDueNow());
 
+    // A withdrawal makes the worker step out of the wait; only a newer request ends it.
     state.onWithdrawal(push(42, "sha3"), trigger);
-    assertTrue(state.slotWaitShouldEnd());
+    assertTrue(state.withdrawalDueNow());
+    assertFalse(state.replacedInSlotWait());
     state.onDispatch(reviewRequest("owner", "repo", 42, "sha3"), trigger);
+    assertTrue(state.replacedInSlotWait());
 
     // The worker drops the review that waited and takes the withdrawal next, with no slot.
     assertNull(state.withdrawalDueInSlotWait());

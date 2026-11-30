@@ -35,11 +35,12 @@ import java.util.function.BooleanSupplier;
  * reviewed a few at a time instead of being dropped. A freed slot goes to the longest waiter unless
  * a review arriving at that moment takes it first; the limit holds either way. {@link
  * ReviewDispatcher} keeps one worker per pull request, so the queue holds one entry per pull
- * request however often it is pushed. Only a review past the queue limit is refused. Manual reviews
- * never come here, and a waiting review gives its place up when a newer request for its pull
- * request arrives ({@link #recheckWaiters}), so a manual review is not held behind the automatic
- * one it replaces. State is in memory per replica, and a repository's entry is removed when nothing
- * of it runs or waits.
+ * request however often it is pushed. Only a review past the queue limit is refused; a waiter that
+ * steps out for other work ({@link Outcome#STEPPED_OUT}) keeps its place and is not refused when it
+ * comes back. Manual reviews never come here, and a waiting review gives its place up when a newer
+ * request for its pull request arrives ({@link #recheckWaiters}), so a manual review is not held
+ * behind the automatic one it replaces. State is in memory per replica, and a repository's entry is
+ * removed when nothing of it runs or waits.
  */
 @ApplicationScoped
 public class AutoReviewSlots {
@@ -53,7 +54,13 @@ public class AutoReviewSlots {
     /** The wait was interrupted (shutdown); the interrupt flag is set again. */
     INTERRUPTED,
     /** The caller's own test said, while it waited, that the review is no longer wanted. */
-    SUPERSEDED
+    SUPERSEDED,
+    /**
+     * The caller's own test said, while it waited, that it has other work to do first. It is still
+     * counted among the waiters, so its place cannot go to a review that arrives meanwhile, and it
+     * must come back with {@link #resume} or give the place up with {@link #leave}.
+     */
+    STEPPED_OUT
   }
 
   /** A repository as the signed webhook payload names it: installation and repository id. */
@@ -99,6 +106,23 @@ public class AutoReviewSlots {
    *     dispatcher calls {@code acquire}, {@code release} or {@code recheckWaiters}.
    */
   public Outcome acquire(long installationId, long repositoryId, BooleanSupplier superseded) {
+    return acquire(installationId, repositoryId, superseded, () -> false);
+  }
+
+  /**
+   * {@link #acquire(long, long, BooleanSupplier)} for a waiter that may have other work to do while
+   * it waits.
+   *
+   * @param stepsOut asked before each wait, after {@code superseded} and under the same rules;
+   *     {@code true} ends the wait with {@link Outcome#STEPPED_OUT}. The waiter keeps its place in
+   *     the queue: it still counts towards the queue limit, so a review that arrives while it is
+   *     away is the one turned away, not this one when it comes back with {@link #resume}.
+   */
+  public Outcome acquire(
+      long installationId,
+      long repositoryId,
+      BooleanSupplier superseded,
+      BooleanSupplier stepsOut) {
     if (maxConcurrent <= 0) {
       return Outcome.ACQUIRED;
     }
@@ -115,27 +139,76 @@ public class AutoReviewSlots {
         return Outcome.QUEUE_FULL;
       }
       state.waiting++;
-      try {
-        while (state.running >= maxConcurrent) {
-          if (superseded.getAsBoolean()) {
-            return leaveQueue(repository, state, Outcome.SUPERSEDED);
-          }
-          state.freed.await();
-        }
-      } catch (InterruptedException _) {
-        Thread.currentThread().interrupt();
-        return leaveQueue(repository, state, Outcome.INTERRUPTED);
-      }
-      if (Thread.currentThread().isInterrupted()) {
-        // A shutdown can free the slot and interrupt the waiter together; the review is not run.
-        return leaveQueue(repository, state, Outcome.INTERRUPTED);
-      }
-      state.waiting--;
-      state.running++;
-      return Outcome.ACQUIRED;
+      return awaitSlot(repository, state, superseded, stepsOut);
     } finally {
       lock.unlock();
     }
+  }
+
+  /**
+   * Goes back to waiting for a slot after {@link Outcome#STEPPED_OUT}, in the place that was kept.
+   * The outcomes are those of {@link #acquire(long, long, BooleanSupplier, BooleanSupplier)},
+   * except that the queue is never full for a waiter that is already in it. Only for a caller whose
+   * last outcome for the repository was {@link Outcome#STEPPED_OUT}.
+   */
+  public Outcome resume(
+      long installationId,
+      long repositoryId,
+      BooleanSupplier superseded,
+      BooleanSupplier stepsOut) {
+    var repository = new Key(installationId, repositoryId);
+    lock.lock();
+    try {
+      return awaitSlot(repository, repositories.get(repository), superseded, stepsOut);
+    } finally {
+      lock.unlock();
+    }
+  }
+
+  /**
+   * Gives up the place kept after {@link Outcome#STEPPED_OUT}, for a caller that will not come back
+   * with {@link #resume}. Only for a caller whose last outcome for the repository was {@link
+   * Outcome#STEPPED_OUT}.
+   */
+  public void leave(long installationId, long repositoryId) {
+    var repository = new Key(installationId, repositoryId);
+    lock.lock();
+    try {
+      leaveQueue(repository, repositories.get(repository), Outcome.SUPERSEDED);
+    } finally {
+      lock.unlock();
+    }
+  }
+
+  /**
+   * Waits for a slot as a waiter already counted in {@code state.waiting}. Called with the lock
+   * held. Every outcome but {@link Outcome#STEPPED_OUT} takes the waiter out of the count.
+   */
+  private Outcome awaitSlot(
+      Key repository, Repository state, BooleanSupplier superseded, BooleanSupplier stepsOut) {
+    try {
+      while (state.running >= maxConcurrent) {
+        if (superseded.getAsBoolean()) {
+          return leaveQueue(repository, state, Outcome.SUPERSEDED);
+        }
+        if (stepsOut.getAsBoolean()) {
+          // The signal this waiter may have consumed goes to the next one; the place is kept.
+          state.freed.signal();
+          return Outcome.STEPPED_OUT;
+        }
+        state.freed.await();
+      }
+    } catch (InterruptedException _) {
+      Thread.currentThread().interrupt();
+      return leaveQueue(repository, state, Outcome.INTERRUPTED);
+    }
+    if (Thread.currentThread().isInterrupted()) {
+      // A shutdown can free the slot and interrupt the waiter together; the review is not run.
+      return leaveQueue(repository, state, Outcome.INTERRUPTED);
+    }
+    state.waiting--;
+    state.running++;
+    return Outcome.ACQUIRED;
   }
 
   /** Takes a waiter out of the queue without a slot. Called with the lock held. */
