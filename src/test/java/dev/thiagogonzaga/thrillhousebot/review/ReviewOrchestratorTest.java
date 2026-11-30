@@ -1804,7 +1804,7 @@ class ReviewOrchestratorTest {
       assertTrue(result.offendingCiChecks().isEmpty());
       assertFalse(
           VerdictBuilder.checkTitleForResult(result, BlockingStrictness.BALANCED).contains("✅"));
-      assertEquals("neutral", VerdictBuilder.conclusionForResult(result));
+      assertEquals("neutral", result.checkRunConclusion());
       assertTrue(CheckSummaries.of(result).contains("CI status could not be read"));
     }
 
@@ -6009,7 +6009,7 @@ class ReviewOrchestratorTest {
               List.of(),
               0);
 
-      String conclusion = VerdictBuilder.conclusionForResult(result);
+      String conclusion = result.checkRunConclusion();
 
       assertEquals("success", conclusion);
     }
@@ -6031,7 +6031,7 @@ class ReviewOrchestratorTest {
               List.of(),
               0);
 
-      assertEquals("failure", VerdictBuilder.conclusionForResult(result));
+      assertEquals("failure", result.checkRunConclusion());
     }
 
     @Test
@@ -6051,7 +6051,7 @@ class ReviewOrchestratorTest {
               List.of(),
               0);
 
-      assertEquals("neutral", VerdictBuilder.conclusionForResult(result));
+      assertEquals("neutral", result.checkRunConclusion());
     }
   }
 
@@ -13873,6 +13873,146 @@ class ReviewOrchestratorTest {
       return List.of(
           new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
               1L, "build", "in_progress", null, null));
+    }
+  }
+
+  @Nested
+  class CheckRunFailOnThreshold {
+
+    private void runCheckFailOnReview(
+        ReviewResponse response, GitHubPullRequestClient.FileDiff... files) {
+      try (var mockedStatic = mockStatic(ReviewSession.class)) {
+        var session = mock(ReviewSession.class);
+        session.id = 1L;
+        when(session.getRepository()).thenReturn("owner/repo");
+        when(session.getPrNumber()).thenReturn(42);
+        when(session.getPrTitle()).thenReturn("Test PR");
+        when(session.getCommitSha()).thenReturn("abcdefgh");
+        when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+        mockedStatic
+            .when(
+                () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
+            .thenReturn(session);
+        when(authClient.getAuthHeader(123L, "repo")).thenReturn("Bearer test");
+        when(checkRunClient.createCheckRun(
+                anyString(), anyString(), anyString(), anyString(), any()))
+            .thenReturn(new GitHubCheckRunClient.CheckRunResponse(1L, "http://check"));
+        when(prClient.getPullRequestFiles(
+                anyString(), anyString(), anyString(), anyString(), anyInt()))
+            .thenReturn(List.of(files));
+        when(prClient.compareCommits(
+                anyString(), anyString(), anyString(), anyString(), anyString(), anyString()))
+            .thenReturn(new GitHubPullRequestClient.CompareResponse(0, List.of()));
+        when(reviewClient.listReviews(anyString(), anyString(), anyString(), anyString(), anyInt()))
+            .thenReturn(List.of());
+        when(instructionsResolver.resolve(anyString(), anyString(), anyString(), anyLong()))
+            .thenReturn(InstructionsResolver.ResolvedInstructions.EMPTY);
+        when(aiReviewService.review(any(ReviewSession.class), any())).thenReturn(response);
+
+        orchestrator.review(
+            new ReviewOrchestrator.ReviewRequest(
+                "owner",
+                "repo",
+                42,
+                "abcdefgh",
+                "Test PR",
+                "",
+                "base1234567",
+                "main",
+                123L,
+                TestScopes.REPOSITORY_ID,
+                false));
+      }
+    }
+
+    @Test
+    void repoCheckFailOnMediumFailsCheckRunWhileKeepingCommentReviewEvent() {
+      when(repoSettingsResolver.resolve(anyString(), anyString(), anyString(), anyLong()))
+          .thenReturn(
+              new RepoSettings(
+                  List.of(), List.of(), "", "medium", ".github/thrillhousebot.yml", ""));
+      var mediumFinding =
+          new ReviewResponse.Finding(
+              "medium",
+              "low",
+              "Main.java",
+              1,
+              "Non-null assumption",
+              "The parameter may be null here.",
+              null,
+              null);
+
+      runCheckFailOnReview(
+          new ReviewResponse(List.of(mediumFinding), List.of(), null),
+          new GitHubPullRequestClient.FileDiff(
+              "Main.java", "modified", 1, 0, 1, "@@ -1,0 +1,1 @@\n+int a = 1;"));
+
+      var reviewCaptor = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
+      verify(reviewClient)
+          .createReview(any(), any(), any(), any(), anyInt(), reviewCaptor.capture());
+      assertEquals("COMMENT", reviewCaptor.getValue().event());
+
+      var checkCaptor = ArgumentCaptor.forClass(GitHubCheckRunClient.UpdateCheckRunRequest.class);
+      verify(checkRunClient)
+          .updateCheckRun(any(), any(), any(), any(), anyLong(), checkCaptor.capture());
+      assertEquals("failure", checkCaptor.getValue().conclusion());
+    }
+
+    @Test
+    void deploymentCheckFailOnAnyFailsCheckRunOnLowFindingWhileCleanCiHoldStaysNeutral() {
+      verdictBuilder =
+          new VerdictBuilder(summaryGenerator, followUpAnalyzer, BOT_ID, CheckFailOn.ANY);
+      orchestrator = newOrchestrator();
+      var lowFinding =
+          new ReviewResponse.Finding(
+              "low",
+              "high",
+              "Main.java",
+              1,
+              "Minor naming nit",
+              "Use a clearer local name.",
+              null,
+              null);
+
+      runCheckFailOnReview(
+          new ReviewResponse(List.of(lowFinding), List.of(), null),
+          new GitHubPullRequestClient.FileDiff(
+              "Main.java", "modified", 1, 0, 1, "@@ -1,0 +1,1 @@\n+int a = 1;"));
+
+      verify(reviewClient).createPullRequestComment(any(), any(), any(), any(), anyInt(), any());
+      verify(reviewClient, never()).createReview(any(), any(), any(), any(), anyInt(), any());
+
+      var checkCaptor = ArgumentCaptor.forClass(GitHubCheckRunClient.UpdateCheckRunRequest.class);
+      verify(checkRunClient)
+          .updateCheckRun(any(), any(), any(), any(), anyLong(), checkCaptor.capture());
+      assertEquals("failure", checkCaptor.getValue().conclusion());
+    }
+
+    @Test
+    void cleanReviewHeldOnCiStaysNeutralEvenUnderCheckFailOnAny() {
+      verdictBuilder =
+          new VerdictBuilder(summaryGenerator, followUpAnalyzer, BOT_ID, CheckFailOn.ANY);
+      orchestrator = newOrchestrator();
+      when(checkRunClient.getAllCheckRuns(any(), any(), any(), any(), any()))
+          .thenReturn(
+              List.of(
+                  new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
+                      99L, "ci-build", "in_progress", null, null, null, null)));
+
+      runCheckFailOnReview(
+          new ReviewResponse(List.of(), List.of(), null),
+          new GitHubPullRequestClient.FileDiff(
+              "Main.java", "modified", 1, 0, 1, "@@ -1,0 +1,1 @@\n+int a = 1;"));
+
+      var reviewCaptor = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
+      verify(reviewClient)
+          .createReview(any(), any(), any(), any(), anyInt(), reviewCaptor.capture());
+      assertEquals("COMMENT", reviewCaptor.getValue().event());
+
+      var checkCaptor = ArgumentCaptor.forClass(GitHubCheckRunClient.UpdateCheckRunRequest.class);
+      verify(checkRunClient)
+          .updateCheckRun(any(), any(), any(), any(), anyLong(), checkCaptor.capture());
+      assertEquals("neutral", checkCaptor.getValue().conclusion());
     }
   }
 }

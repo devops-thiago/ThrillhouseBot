@@ -324,7 +324,8 @@ class ReviewConfidenceTest {
         0,
         0,
         null,
-        ReviewState.COMMENT,
+        new ReviewResult.Verdict(
+            ReviewState.COMMENT, priorRoundsUnreadable, ReviewResult.CheckRunSettings.DEFAULT),
         false,
         "",
         previous,
@@ -334,8 +335,7 @@ class ReviewConfidenceTest {
         true,
         truncation,
         0,
-        List.of(),
-        priorRoundsUnreadable);
+        List.of());
   }
 
   private static ReviewResult held(List<ReviewResult.CiCheck> checks, boolean unreadable) {

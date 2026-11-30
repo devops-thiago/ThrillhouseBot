@@ -16,6 +16,7 @@
 package dev.thiagogonzaga.thrillhousebot.review;
 
 import dev.thiagogonzaga.thrillhousebot.github.InstructionsResolver;
+import dev.thiagogonzaga.thrillhousebot.github.RepoSettings;
 import java.util.List;
 import java.util.Map;
 
@@ -27,39 +28,7 @@ final class ReviewContexts {
   /** {@code ctx} with its review language set to {@code language}. */
   static ReviewContextLoader.ReviewContext inLanguage(
       ReviewContextLoader.ReviewContext ctx, String language) {
-    return new ReviewContextLoader.ReviewContext(
-        ctx.files(),
-        ctx.diff(),
-        ctx.baseComparison(),
-        ctx.omittedFiles(),
-        ctx.priorReviews(),
-        ctx.priorAiResponseJsons(),
-        ctx.priorAiResponses(),
-        ctx.isFirstVisibleReview(),
-        ctx.hasContext(),
-        ctx.previousAiResponseJson(),
-        ctx.inlineComments(),
-        ctx.previousFindings(),
-        ctx.instructions(),
-        ctx.pathInstructions(),
-        ctx.repoLabels(),
-        ctx.projectStack(),
-        ctx.linkedIssuesContext(),
-        ctx.configKeyContext(),
-        ctx.patchCoverage(),
-        ctx.reviewableFiles(),
-        ctx.lineResolverSupplier(),
-        ctx.prTotals(),
-        ctx.conversationComments(),
-        ctx.unmatchedIgnoreGlobs(),
-        ctx.carried(),
-        ctx.coverageArtifactRefusal(),
-        ctx.previousRoundHeadUnchanged(),
-        ctx.verifiedWriters(),
-        ctx.priorRoundStarts(),
-        ctx.inlineCommentsComplete(),
-        language,
-        ctx.repositoryListing());
+    return ctx.withReviewLanguage(language);
   }
 
   /** A first-round context with no files, in {@code language}. */
@@ -94,8 +63,8 @@ final class ReviewContexts {
         false,
         KnownWriters.ALL,
         List.of(),
+        new RepoSettings(List.of(), List.of(), "", null, "none", language),
         true,
-        language,
         CitedLocationResolver.RepositoryListing.NONE);
   }
 }

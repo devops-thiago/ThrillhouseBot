@@ -191,7 +191,7 @@ public class CiHoldRevisit {
           task.prNumber(),
           evaluation.offendingChecks().size(),
           evaluation.unreadable());
-      var stillHeld = resultFor(ReviewState.COMMENT, evaluation);
+      var stillHeld = resultFor(ReviewState.COMMENT, evaluation, verdict.checkRunSettings());
       refreshSummary(auth, task, verdict, stillHeld);
       updateCheckRun(
           auth,
@@ -216,7 +216,7 @@ public class CiHoldRevisit {
     Log.infof(
         "CI on %s for %s/%s #%d is green — posted the held approval",
         task.headSha(), task.owner(), task.repo(), task.prNumber());
-    var approved = resultFor(ReviewState.APPROVE, evaluation);
+    var approved = resultFor(ReviewState.APPROVE, evaluation, verdict.checkRunSettings());
     refreshSummary(auth, task, verdict, approved);
     // The approval is on the pull request; concluding the check run is best-effort after it, as
     // it is for a review's own post-result steps.
@@ -288,7 +288,9 @@ public class CiHoldRevisit {
    * render through the same copy a review's own verdict uses.
    */
   private static ReviewResult resultFor(
-      ReviewState state, CiStatusEvaluator.CiEvaluation evaluation) {
+      ReviewState state,
+      CiStatusEvaluator.CiEvaluation evaluation,
+      ReviewResult.CheckRunSettings checkRunSettings) {
     return new ReviewResult(
         List.of(),
         0,
@@ -296,7 +298,7 @@ public class CiHoldRevisit {
         0,
         0,
         null,
-        state,
+        new ReviewResult.Verdict(state, false, checkRunSettings),
         false,
         "",
         List.of(),
@@ -304,7 +306,9 @@ public class CiHoldRevisit {
         0,
         evaluation.unreadable(),
         evaluation.requiredContextsKnown(),
-        ReviewResult.TruncationDetail.EMPTY);
+        ReviewResult.TruncationDetail.EMPTY,
+        0,
+        List.of());
   }
 
   private void updateCheckRun(
@@ -320,7 +324,7 @@ public class CiHoldRevisit {
             task.repo(),
             verdict.checkRunId(),
             "completed",
-            VerdictBuilder.conclusionForResult(result),
+            result.checkRunConclusion(),
             verdictBuilder.checkTitle(result),
             summary,
             verdict.detailsUrl()));

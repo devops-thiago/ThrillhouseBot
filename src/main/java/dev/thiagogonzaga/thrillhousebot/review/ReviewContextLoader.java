@@ -15,6 +15,7 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
+import dev.thiagogonzaga.thrillhousebot.LogSafe;
 import dev.thiagogonzaga.thrillhousebot.config.ActiveModelSettings;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSession;
@@ -171,8 +172,8 @@ public class ReviewContextLoader {
       boolean previousRoundHeadUnchanged,
       VerifiedWriters verifiedWriters,
       List<Instant> priorRoundStarts,
+      RepoSettings repoSettings,
       boolean inlineCommentsComplete,
-      String reviewLanguage,
       CitedLocationResolver.RepositoryListing repositoryListing) {
     public ReviewContext {
       files = List.copyOf(files);
@@ -185,7 +186,27 @@ public class ReviewContextLoader {
       conversationComments = List.copyOf(conversationComments);
       unmatchedIgnoreGlobs = List.copyOf(unmatchedIgnoreGlobs);
       priorRoundStarts = Collections.unmodifiableList(new ArrayList<>(priorRoundStarts));
-      reviewLanguage = reviewLanguage == null ? "" : reviewLanguage;
+      repoSettings = repoSettings == null ? RepoSettings.EMPTY : repoSettings;
+    }
+
+    /** The repository's normalized override, parsed at the review boundary. */
+    public CheckFailOn repoCheckFailOn() {
+      var raw = repoSettings.checkFailOn();
+      if (raw == null) {
+        return null;
+      }
+      var parsed = CheckFailOn.fromString(raw);
+      if (parsed.isEmpty()) {
+        Log.warnf(
+            "Repository config %s: invalid review.check-fail-on '%s'; using deployment setting",
+            repoSettings.source(), LogSafe.oneLine(raw));
+      }
+      return parsed.orElse(null);
+    }
+
+    /** Configured review prose language (#1255). */
+    public String reviewLanguage() {
+      return repoSettings.language();
     }
 
     /**
@@ -252,8 +273,8 @@ public class ReviewContextLoader {
           previousRoundHeadUnchanged,
           verifiedWriters,
           List.of(),
+          RepoSettings.EMPTY,
           true,
-          "",
           CitedLocationResolver.RepositoryListing.NONE);
     }
 
@@ -289,8 +310,8 @@ public class ReviewContextLoader {
           previousRoundHeadUnchanged,
           writers,
           priorRoundStarts,
+          repoSettings,
           inlineCommentsComplete,
-          reviewLanguage,
           repositoryListing);
     }
 
@@ -301,6 +322,49 @@ public class ReviewContextLoader {
      */
     public InlineComments inlineCommentsRead() {
       return new InlineComments(inlineComments, inlineCommentsComplete);
+    }
+
+    /** This context with {@code language} as the configured review prose language (#1255). */
+    public ReviewContext withReviewLanguage(String language) {
+      return new ReviewContext(
+          files,
+          diff,
+          baseComparison,
+          omittedFiles,
+          priorReviews,
+          priorAiResponseJsons,
+          priorAiResponses,
+          isFirstVisibleReview,
+          hasContext,
+          previousAiResponseJson,
+          inlineComments,
+          previousFindings,
+          instructions,
+          pathInstructions,
+          repoLabels,
+          projectStack,
+          linkedIssuesContext,
+          configKeyContext,
+          patchCoverage,
+          reviewableFiles,
+          lineResolverSupplier,
+          prTotals,
+          conversationComments,
+          unmatchedIgnoreGlobs,
+          carried,
+          coverageArtifactRefusal,
+          previousRoundHeadUnchanged,
+          verifiedWriters,
+          priorRoundStarts,
+          new RepoSettings(
+              repoSettings.ignoredFiles(),
+              repoSettings.pathInstructions(),
+              repoSettings.coverageArtifact(),
+              repoSettings.checkFailOn(),
+              repoSettings.source(),
+              language),
+          inlineCommentsComplete,
+          repositoryListing);
     }
 
     /**
@@ -882,8 +946,8 @@ public class ReviewContextLoader {
                 req.commitSha()),
             verifiedWriters,
             priorRoundStarts,
+            repoSettings,
             inlineCommentsRead.complete(),
-            repoSettings.language(),
             repositoryListing));
   }
 
