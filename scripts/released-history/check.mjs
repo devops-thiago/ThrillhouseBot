@@ -88,7 +88,7 @@ const DEFINITION = /\]:/g;
 const BLOCK_START = /^ {0,3}(?:[-*+][ \t]+\S|#{1,6}(?:[ \t]|$))/;
 // The line under a table's row of headings: dashes, with colons, pipes and spaces. A line of
 // dashes alone reads as one here, which is the safe side.
-const TABLE_RULE = /^[ \t>]*[|: \t]*-[|:\- \t]*$/;
+const TABLE_RULE = /^[ \t>|:]*-[|:\- \t]*$/;
 // A released version in brackets at the start of a heading's text, as a reader takes it.
 const VERSION_NAME = /^\[\s*v?(\d+\.\d+\.\d+)\s*\]/;
 // A character written as a reference: by number, or by one of the names that matter here.
