@@ -391,7 +391,8 @@ would push past GitHub's size limit is posted without it.
 
 `REVIEW_SHOW_EVIDENCE=true` adds a **Basis** block under each finding's
 description on its inline or file-level comment: the path-scoped rules covering
-the file, the failing check the finding cites with up to three places where that
+the file, each with the heading its `instructions` open with when they open with
+a Markdown `#` heading, the failing check the finding cites with up to three places where that
 check annotated the finding's file, what the second pass did with it, and the
 review learning that demoted it. A line is left out when the review has
 nothing for it. It says what the review had, not what the model was thinking, and
@@ -709,15 +710,49 @@ check is pending, failing or unreadable ends as `COMMENT` with a neutral check
 run instead of `APPROVE`. CI is read while the model call runs and, if that
 reading would hold approval, again after it, so a check that finished in the
 meantime counts. A verdict with findings is not held, since CI would not change
-it.
+it. Its review body still lists the checks that failed or are pending, and its
+check run summary gives how many did, as those of a round without findings do.
+Both say when the CI status could not be read.
 
-A cancelled GitHub Actions check is not counted as failing when a newer run of
-the same workflow and event on the same commit replaced it, as happens with
-`concurrency` and `cancel-in-progress`. It is left out once the newer run
-reports a check of that name or ends in success or failure, and counts as
-pending until then. A cancelled check that nothing replaced still counts as
-failing. Only the newest 100 workflow runs of a commit are read, so a check
-replaced further back than that counts as failing too.
+A GitHub Actions check that was cancelled or failed is judged by a newer check
+of the same name, when another run of the same workflow and event, for the same
+head repository, head branch and commit, ran one after it. This happens with
+`concurrency` and `cancel-in-progress`, and when a workflow starts again on the
+same commit. The newest such check decides.
+
+- A failed check is replaced only by a check that started after it. It is left
+  out when that newer check succeeded, or failed itself and counts in its
+  place. While the newer check is still running the older one counts as
+  pending. If the newer check was skipped, ended neutral or was cancelled, the
+  failure still counts.
+- A cancelled check is left out as soon as a check of that name ran after it:
+  one that started after it, or one that a later-started run ran itself.
+  GitHub stamps a job that never started with the time it was cancelled, which
+  can be after its replacement started.
+- After "Re-run failed jobs", the jobs that were not run again keep their
+  earlier checks. Those started before their run's new start, and they replace
+  nothing: not a failure, and not a cancelled check that another run reported
+  since.
+- While a run that started later is still going on without a check of that
+  name, the older check counts as pending. This holds when that run started
+  after the newest check of that name, or at the same moment.
+- When no check of that name ran after it, a failed check still counts as
+  failing. A cancelled check is left out only if no later-started run has a
+  check of that name at all and the one that started last ended in success or
+  failure, because a job cancelled before its matrix expanded reports under
+  another name in the newer run; if that check is required, it then counts as
+  pending until it reports.
+
+Of two runs that started at the same moment, the one created later is the later
+one. When a time that would decide is missing or tied, nothing is replaced. A
+check that nothing replaced counts as before. So does a check from an app other
+than GitHub Actions, and a check of a run that GitHub lists without its head
+repository (a fork that has since been deleted), head branch or start time, or
+whose event the bot's GitHub client cannot name, such as `pull_request_target`.
+Two pull requests from one branch into two base branches share their runs on a
+commit, because GitHub's run listing does not say which pull request a run was
+started for. Only the newest 100 workflow runs of a commit are read, so a check
+replaced further back than that counts as before too.
 
 The hold is not final. The bot subscribes to `check_suite` and `status` events,
 and when CI reports on the held head it re-reads the CI gate and nothing else.
@@ -830,11 +865,26 @@ no section. Set `REVIEW_SUMMARY_COLLAPSE_ENABLED=false` to keep every section
 open.
 
 A ribbon under the title answers the first questions without scrolling: what the
-review posts (**Approve**, **Comment** or **Request changes**), the open
+review posts (**Approve**, **Comment** or **Request changes**), how many open
+findings block the merge, the open
 findings by severity with the double-check, description-gap and security-scan
 counts, whether tests were touched, whether this is a first review or a
 follow-up, whether the PR is over the large-PR thresholds, and the first sentence
-of what it does. It costs no model call. `REVIEW_SUMMARY_IMPACT_LINE_ENABLED=true` adds an **Impact** line
+of what it does. The blocking number is the one in the check run's title and the
+review body: all three read one list of the open findings. When findings are
+open and none blocks it reads `none blocking`, as the check title does. When a
+critical or high finding does not block, a **Not blocking** line counts those
+findings by what keeps them from blocking, their confidence or the severity the
+[blocking mode](https://github.com/devops-thiago/ThrillhouseBot#blocking-strictness)
+blocks on, and states that mode's rule; each such row under **Key Findings**
+says the same. A finding raised again by a later round is listed once, at the
+grade of one of its two copies: the one that blocks under the configured mode,
+else one whose grade is posted on the diff (any critical or high finding, and a
+medium or low one above low confidence), else the more severe. So a medium
+finding at low confidence that a later round raises again as low at higher
+confidence is listed as low, with its thread, where the earlier round counted a
+medium.
+It costs no model call. `REVIEW_SUMMARY_IMPACT_LINE_ENABLED=true` adds an **Impact** line
 naming the highest severity still open; it is derived from the findings, not a
 model's confidence score. `REVIEW_SUMMARY_RIBBON_ENABLED=false` leaves the
 ribbon out.
@@ -855,6 +905,11 @@ the verdict nor the check run. The score is the lowest that any of these allows:
 | findings that were not all verified | 4 |
 | CI pending or unreadable, when CI alone holds approval | 4 |
 | none of the above | 5 |
+
+The score counts a finding by its severity alone, while the verdict also weighs
+its confidence. When a critical or high finding caps the score and no finding of
+that severity blocks, the line reads "a critical finding is open, not blocking";
+the score and the marker stay the same.
 
 Findings open since an earlier review count. CI counts only when it alone holds
 approval, because that is the one summary rewritten when CI completes. The
@@ -910,17 +965,18 @@ request, past the cap, or whose thread GitHub refused; the review body lists a
 refused finding. The summary is written before the review posts, so the line
 first holds the threads the review expects, and the bot edits it once the review
 has posted if GitHub refused a thread or a refusal let a finding past the cap
-take the freed slot. For a finding carried from an earlier review it says only
-that the finding is one that posts inline. An empty list is `[]`. The list stops
-at 100 entries or 16,000 characters, and `omitted=N` after `v=1` counts the
-entries left out. It contains no model-written text.
+take the freed slot. For a finding carried from an earlier review it is `true`
+when the pull request carries the bot's thread for it. An empty list is `[]`.
+The list stops at 100 entries or 16,000 characters, and `omitted=N` after `v=1`
+counts the entries left out. It contains no model-written text.
 
 The risk counts, Key Findings and "Things to double-check" cover the round's
 new findings and every earlier finding still open, each listed once and marked
 "open since an earlier review". Key Findings ranks both together by severity. A
 finding leaves the summary once it is resolved, declined, cleared with
 `@thrillhousebot resolved`, or its code leaves the diff. A later finding replaces
-an open double-check item only when it is the same defect. A finding about one
+an open double-check item only when it is the same defect, and a thread posted
+for the item replaces it whatever the two severities. A finding about one
 config key does not replace an item about the key on the next row, but the same
 key restated on its paired doc or code file does. The same test decides when a
 double-check item is marked "Same issue as" an inline finding; location or a
@@ -1039,6 +1095,13 @@ becomes `COMMENT`). To close one, comment on the PR conversation:
 ```
 @thrillhousebot resolved src/main/java/com/example/Widget.java:42 — Missing null check
 ```
+
+The bot gives this comment, and the `declined` one described below, wherever it
+lists an open finding that has no thread: at the end of the summary's "Things to
+double-check" list (or in the Agent next steps block when that is on), and once
+in a review body that names a blocking finding with no thread, lists findings it
+could not post on the diff, or lists earlier findings still open of which one
+has no thread link. It names the bot by the login the deployment answers to.
 
 Closing a finding by mistake is worse than leaving it open, so the match is
 strict, and an ambiguous comment leaves the finding held:
@@ -1346,10 +1409,17 @@ is clipped, and the list sits inside the untrusted-data fence. The model is told
 to use a failure to find the changed line that causes it, to name the failing
 test in the finding that explains it, to quote the failure it relied on, and not
 to report a failure the diff does not explain. The summary's overview then
-says, for each failing check, which open finding explains it or that none does.
-That sentence is computed rather than written by the model: a finding explains
-a check when it names the check or one of the failing tests listed for it, and
-findings still open from earlier reviews count.
+says, for each failing check, which open finding explains it, or states the
+failure alone. That sentence is computed rather than written by the model: a
+finding explains a check when it names the check or one of the failing tests
+listed for it, and findings still open from earlier reviews count. A finding
+that names the test to say the failure is reported separately does not explain
+it, and neither does one that uses a word such as "passes" without saying that
+anything fails; only such a word inside the test's own name, written as one
+identifier like `test_pass_through_quota`, is not counted. Each failing test is
+tied to the one finding that names it; a test that more than one finding names
+is tied to none of them. Two entries with the same file, title and description
+are one finding.
 
 Checks still running add only a count next to a failure. An automatic review
 usually starts before CI finishes, so the review call often sees no failure.

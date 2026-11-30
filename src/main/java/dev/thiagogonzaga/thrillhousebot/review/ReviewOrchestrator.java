@@ -41,6 +41,7 @@ import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 @ApplicationScoped
@@ -321,10 +322,8 @@ public class ReviewOrchestrator {
       ReviewResult result,
       boolean summaryPosted,
       ReviewRequest req,
-      List<ReviewResponse.Finding> previousFindings) {
-    return moved
-        ? followUpDeltaBestEffort(result, summaryPosted && req.forceSummary(), previousFindings)
-        : "";
+      ReviewContextLoader.ReviewContext ctx) {
+    return moved ? followUpDeltaBestEffort(result, summaryPosted && req.forceSummary(), ctx) : "";
   }
 
   /**
@@ -476,7 +475,7 @@ public class ReviewOrchestrator {
 
       String conclusion = VerdictBuilder.conclusionForResult(result);
       String checkTitle = verdictBuilder.checkTitle(result);
-      String checkSummary = VerdictBuilder.checkSummaryForResult(result);
+      String checkSummary = verdictBuilder.checkSummary(result, inlineComments);
       // #704/#1021: the model call can run for minutes. A push landing in that window supersedes
       // this run (the dispatcher already queued a coalesced run for the new head), and a label
       // added meanwhile — Dependabot labels a pull request a second or two after opening it — can
@@ -499,7 +498,7 @@ public class ReviewOrchestrator {
       var summary = publishSummaryBestEffort(auth, req, result, ctx);
       boolean summaryPosted = summaryStandsIn(summary, req, moved);
       // The optional delta enriches the review, never a second notification beside it.
-      var followUpDelta = movedDelta(moved, result, summaryPosted, req, previousFindings);
+      var followUpDelta = movedDelta(moved, result, summaryPosted, req, ctx);
       reviewPublisher.dismissPendingBotReviews(
           auth, req.owner(), req.repo(), req.prNumber(), priorReviews);
       // summaryPosted gates the redundant-review skips: a failed summary post leaves review
@@ -610,7 +609,12 @@ public class ReviewOrchestrator {
       // #73: the verdict is final for this run once it is on the pull request. A superseded run
       // returned above without reaching here, and a verdict held on CI is announced now, not again
       // when CiHoldRevisit posts the approval.
-      var openFindings = openFindingsOf(result, postedThreads);
+      var openFindings =
+          openFindingsOf(
+              result,
+              postedThreads,
+              blockingStrictness(),
+              verdictBuilder.carriedThread(inlineComments));
       runPostResultStep(
           doneReq,
           "send the outcome notification",
@@ -704,7 +708,7 @@ public class ReviewOrchestrator {
             sessionUrl(session),
             req.isManualTrigger(),
             ReviewConfidence.apartFromCi(
-                result, PrSummaryGenerator.currentState(result).result())));
+                result, PrSummaryGenerator.currentState(result, blockingStrictness()).result())));
     Log.infof(
         "Holding the approval of %s/%s #%d on CI for %s — re-evaluated when its checks complete",
         req.owner(), req.repo(), req.prNumber(), req.commitSha());
@@ -779,7 +783,7 @@ public class ReviewOrchestrator {
       String auth, ReviewRequest req, ReviewResult result, ReviewContextLoader.ReviewContext ctx) {
     try {
       return reviewPublisher.publishSummary(
-          auth, req, result, ctx.lineResolver(), ctx.previousFindingsList());
+          auth, req, result, ctx.lineResolver(), ctx.previousFindingsList(), ctx.inlineComments());
     } catch (RuntimeException e) {
       Log.warnf(
           e,
@@ -793,11 +797,10 @@ public class ReviewOrchestrator {
 
   /** Optional delta rendering cannot suppress the review if enrichment fails. */
   private String followUpDeltaBestEffort(
-      ReviewResult result,
-      boolean summaryCommandPosted,
-      List<ReviewResponse.Finding> previousFindings) {
+      ReviewResult result, boolean summaryCommandPosted, ReviewContextLoader.ReviewContext ctx) {
     try {
-      return reviewPublisher.followUpDeltaSection(result, summaryCommandPosted, previousFindings);
+      return reviewPublisher.followUpDeltaSection(
+          result, summaryCommandPosted, ctx.previousFindingsList(), ctx.lineResolver());
     } catch (RuntimeException e) {
       Log.warn("Failed to render the follow-up delta — continuing with the review outcome", e);
       return "";
@@ -919,13 +922,22 @@ public class ReviewOrchestrator {
         evaluation.offendingChecks().stream().map(check -> LogSafe.oneLine(check.name())).toList());
   }
 
+  /** The mode the verdict was computed under, which the summary's listing follows. */
+  private BlockingStrictness blockingStrictness() {
+    return BlockingStrictness.fromString(config.review().blockingStrictness())
+        .orElse(BlockingStrictness.BALANCED);
+  }
+
   /**
    * The open findings, computed when asked. Static so the supplier holds only what it reads, not
    * the orchestrator and everything it references.
    */
   private static Supplier<OpenFindings> openFindingsOf(
-      ReviewResult result, ManifestThreads.PostedThreads posted) {
-    return () -> ManifestThreads.openFindings(result, posted);
+      ReviewResult result,
+      ManifestThreads.PostedThreads posted,
+      BlockingStrictness strictness,
+      Predicate<Finding> carriedThread) {
+    return () -> ManifestThreads.openFindings(result, posted, strictness, carriedThread);
   }
 
   /**

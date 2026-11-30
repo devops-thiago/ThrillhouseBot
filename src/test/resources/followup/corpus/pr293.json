@@ -1,0 +1,441 @@
+{
+ "rounds": [
+  {
+   "review": 5599256498,
+   "at": "2026-10-21T11:55:57Z",
+   "head": "c3bff4059d8d1ba58d7d220461ec4077a48941f6",
+   "findings": [
+    {
+     "risk": "critical",
+     "confidence": "high",
+     "file": "java/src/main/java/bloodbank/UnitStore.java",
+     "line": 38,
+     "title": "SQL injection: site value from the request query string is concatenated into the SQL unsanitized",
+     "description": "The method only sanitizes the blood type; the site value goes into the SQL literal raw. The method's own javadoc names the untrusted source: \"the site name comes straight from the request query string\" (UnitStore.java line 30). Line 36 applies sanitize() to the already regex-validated blood type, but lines 37-38 build the statement by concatenation: \"String sql = \"SELECT id, site, blood_type, product, collected_at, expires_at FROM units\" + \" WHERE blood_type = '\" + safeType + \"' AND site = '\" + site + \"'\". site receives no validation, escaping or parameterization anywhere in this diff, and sanitize() (lines 24-25) only doubles single quotes and is never invoked on it. A request with site = \"x' OR '1'='1\" is embedded verbatim and changes the query's semantics; a crafted value can also terminate the statement. Replace the concatenation with a parameterized PreparedStatement (add java.sql.PreparedStatement to the imports), or reject site against the configured site allowlist before it reaches the query.",
+     "suggestion_old": null,
+     "suggestion_new": "String sql = \"SELECT id, site, blood_type, product, collected_at, expires_at FROM units\"\n                + \" WHERE blood_type = ? AND site = ?\";\n        List<BloodUnit> out = new ArrayList<>();\n        try (PreparedStatement st = connection.prepareStatement(sql)) {\n            st.setString(1, bloodType);\n            st.setString(2, site);\n            try (ResultSet rs = st.executeQuery()) {\n                while (rs.next()) {\n                    out.add(new BloodUnit(rs.getString(\"id\"), rs.getString(\"site\"),"
+    },
+    {
+     "risk": "high",
+     "confidence": "high",
+     "file": "java/src/main/java/bloodbank/ExpiryTracker.java",
+     "line": 20,
+     "title": "Inventory HashMap is mutated by 8 request threads and the scheduler thread with no synchronization",
+     "description": "The class's own javadoc states the concurrency: \"register() is called from HTTP handler threads; sweep() runs on the scheduler thread\" (ExpiryTracker.java lines 12-14), and App.java confirms both callers: \"server.setExecutor(Executors.newFixedThreadPool(8));\" (App.java line 25) and \"scheduler.scheduleAtFixedRate(() -> alerts.notifyExpired(tracker.sweep()), 1, 1, TimeUnit.MINUTES)\" (App.java line 39) on a separate scheduled thread. The shared state is a plain HashMap (line 20: \"private final Map<String, BloodUnit> units = new HashMap<>();\") and a plain int counter (line 22: \"private int registered = 0;\"). register() performs a check-then-act (units.containsKey at line 30 then units.put at line 31) and registered++ at line 32 is non-atomic; sweep() iterates units.values() (line 86) and then calls units.values().removeIf (line 92) while handlers keep putting. Concurrent structural modification of a HashMap across threads loses registrations, lets duplicate ids slip past the containsKey gate, corrupts the counter, and can throw ConcurrentModificationException or degrade the map. Use ConcurrentHashMap with putIfAbsent (folding the existence check into the put) plus an AtomicInteger or LongAdder for the counter, or guard both methods with a lock. The in-diff tests build their own single-threaded trackers and never exercise the concurrent path, so they stay green while production races.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "high",
+     "confidence": "high",
+     "file": "java/src/main/java/bloodbank/ExpiryTracker.java",
+     "line": 87,
+     "title": "sweep() puts every unit into expiredUnits, so the expiry alert fires even when nothing expired",
+     "description": "The producer breaks its name's contract. SweepResult is documented as \"Result of one sweep: the units found past their expiry\" (ExpiryTracker.java line 78), but sweep() adds every unit it walks before the expiry check: line 86 \"for (BloodUnit u : units.values()) {\" then line 87 \"expiredUnits.add(u);\" followed by line 88 \"if (!u.expiresAt().isAfter(now)) { discarded++; }\". The consumer trusts the name and gates on it: AlertService.notifyExpired does \"if (expiredUnits.isEmpty()) { return false; }\" (AlertService.java line 18) and otherwise sends \"expiredUnits.size() + \\\" unit(s) past expiry, \\\" + result.discarded() + \\\" discarded\\\"\" (AlertService.java line 21). Trace the inventory holding only unexpired units: sweep() fills expiredUnits with all of them, discarded stays 0, the gate sees a non-empty list and fires the alert \"3 unit(s) past expiry, 0 discarded\", and notifyExpired returns true — exactly the inverse of the stated intent, on the normal healthy case. The two in-diff tests do not catch it: sweepRemovesExpiredUnits asserts only result.discarded() and tracker.size() (lines 56-57), never the contents of expiredUnits, and alertIsSentWhenSweepDiscardsUnits registers only the single expired unit, so the non-expired case is never put through the alert path.",
+     "suggestion_old": null,
+     "suggestion_new": "for (BloodUnit u : units.values()) {\n            if (!u.expiresAt().isAfter(now)) {\n                expiredUnits.add(u);\n                discarded++;\n            }\n        }"
+    },
+    {
+     "risk": "high",
+     "confidence": "high",
+     "file": "java/Dockerfile",
+     "line": 14,
+     "title": "Dockerfile copies a packaged jar path the Maven build never produces",
+     "description": "The final stage copies /app/target/blood-bank-tracker-all.jar (line 14), but the producer side is in this diff and produces a different name. java/pom.xml sets artifactId blood-bank-tracker and version 1.0, and its build section configures only the surefire and jar plugins (the jar plugin sets only a manifest mainClass); no finalName, classifier, assembly or shade configuration exists. The maven package run at Dockerfile line 5 therefore produces target/blood-bank-tracker-1.0.jar. The COPY names an artifact no stage creates, so the image build fails deterministically the first time it runs. Either copy the produced name or set <finalName>blood-bank-tracker-all</finalName> in the pom so the reference stays stable across version bumps.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "high",
+     "confidence": "high",
+     "file": "java/src/main/java/bloodbank/App.java",
+     "line": 27,
+     "title": "Unvalidated split of the request body indexes parts beyond its length, crashing the handler",
+     "description": "The /units handler splits the raw request body on commas and indexes fixed positions with no length or format check. Line 27: \"String[] parts = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8).split(\",\");\" and lines 28-29 index parts[0] through parts[5]. A POST to /units with the body \"a,b,c\" produces a 3-element array and parts[3] throws ArrayIndexOutOfBoundsException; an empty body splits to a single element and throws the same way; a 6-element body with a non-ISO instant in parts[4] or parts[5] throws DateTimeParseException inside Instant.parse. None of these is caught, so the exchange dies with a dropped connection instead of a 400 response, and no handler-level error handling appears anywhere in the diff. Check parts.length before indexing (and catch the Instant.parse failure) and reply 400 with the expected body shape.",
+     "suggestion_old": null,
+     "suggestion_new": "String[] parts = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8).split(\",\");\n            if (parts.length != 6) {\n                byte[] err = \"expected id,site,bloodType,product,collectedAt,expiresAt\".getBytes(StandardCharsets.UTF_8);\n                exchange.sendResponseHeaders(400, err.length);\n                exchange.getResponseBody().write(err);\n                exchange.close();\n                return;\n            }\n            BloodUnit unit = new BloodUnit(parts[0], parts[1], parts[2], parts[3],\n                    Instant.parse(parts[4]), Instant.parse(parts[5]));"
+    },
+    {
+     "risk": "medium",
+     "confidence": "high",
+     "file": "java/src/main/java/bloodbank/ExpiryTracker.java",
+     "line": 68,
+     "title": "findDuplicateIds is O(n^2) over an inventory the diff sizes at up to 200,000 units",
+     "description": "Lines 68-69 nest a full linear scan inside a per-element loop: \"for (int i = 0; i < snapshot.size(); i++) {\" wrapping \"for (int j = i + 1; j < snapshot.size(); j++) {\" with an equals call (line 70) inside — the same snapshot size n drives both levels, so the method is O(n^2). The diff bounds that input from below by its own comment: \"// A regional hub can hold up to 200000 units at once, so scans over the inventory are not small.\" (line 17, MAX_UNITS = 200_000), which is on the order of 10^10 comparisons — a real runtime cost, not a corner case. A HashSet keyed by id makes it a single O(n) pass. Note the current double loop also emits the same id once per duplicate pair, so a snapshot with three copies of one id returns that id twice; the set-based version reports each duplicated id once, which matches the test's single-element expectation.",
+     "suggestion_old": null,
+     "suggestion_new": "Set<String> seen = new HashSet<>();\n        Set<String> dupes = new LinkedHashSet<>();\n        for (BloodUnit u : snapshot) {\n            if (!seen.add(u.id())) {\n                dupes.add(u.id());\n            }\n        }\n        return new ArrayList<>(dupes);"
+    },
+    {
+     "risk": "medium",
+     "confidence": "high",
+     "file": "java/src/main/java/bloodbank/SiteImporter.java",
+     "line": 18,
+     "title": "SiteImporter consumes a single page of a feed the diff says is paginated",
+     "description": "InventoryApi documents the contract: \"Remote inventory feed from a collection site. Results are paginated.\" (InventoryApi.java line 5) and \"record Page(List<BloodUnit> items, String nextCursor)\" with \"nextCursor is null on the last page\" (InventoryApi.java lines 8-9). importSite fetches once — line 18: \"InventoryApi.Page page = api.fetchPage(site, null);\" — takes page.items() (line 19) and returns, never reading page.nextCursor() or calling fetchPage again. Every unit past the first cursor page is silently not registered, so the expiry tracker's view of a site's inventory is truncated with no error, and units that should trigger expiry alerts are missed. Walk the cursor until the last page.",
+     "suggestion_old": null,
+     "suggestion_new": "int added = 0;\n        InventoryApi.Page page = api.fetchPage(site, null);\n        while (page != null) {\n            for (BloodUnit u : page.items()) {\n                if (tracker.register(u)) {\n                    added++;\n                }\n            }\n            page = page.nextCursor() == null ? null : api.fetchPage(site, page.nextCursor());\n        }\n        return added;"
+    },
+    {
+     "risk": "medium",
+     "confidence": "high",
+     "file": "java/src/main/java/bloodbank/SiteImporter.java",
+     "line": 16,
+     "title": "importSite javadoc claims cursor-following behavior the code does not have",
+     "description": "The comment asserts: \"/** Imports every unit the site reports, following the cursor to the last page. */\" (SiteImporter.java line 16). The code contradicts it: line 18 fetches exactly one page (\"InventoryApi.Page page = api.fetchPage(site, null);\"), and page.nextCursor() is never read anywhere in the class. A maintainer who trusted the comment would believe multi-page import is implemented and look elsewhere for missing inventory. This is the documentation half of the single-page fetch; the truncation itself is filed separately. Once the pagination loop lands, the comment becomes accurate — otherwise the comment text needs correcting.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "medium",
+     "confidence": "high",
+     "file": "java/src/main/java/bloodbank/ExpiryTracker.java",
+     "line": 62,
+     "title": "sortedByExpiry javadoc says soonest-expiring first but the comparator returns soonest last",
+     "description": "The comment states: \"/** Returns units sorted soonest-expiring first. */\" (ExpiryTracker.java line 58), but line 61 sorts the opposite way: \"out.sort(Comparator.comparing(BloodUnit::expiresAt).reversed());\" — reversed() puts the LATEST expiry first, so the soonest-expiring unit is last. A caller sorting to act on the soonest units would act on the safest ones, and whoever trusts the doc gets the exact inverse ordering. If the intended order is the documented one, drop .reversed(); if the reversed order is intended, fix the comment instead. The suggestion changes the code to match the stated contract; no test covers this method, so the suite stays green either way.",
+     "suggestion_old": null,
+     "suggestion_new": "out.sort(Comparator.comparing(BloodUnit::expiresAt));"
+    },
+    {
+     "risk": "medium",
+     "confidence": "medium",
+     "file": "java/src/main/java/bloodbank/ExpiryTracker.java",
+     "line": 51,
+     "title": "expiringWithin excludes units expiring exactly at the window edge, contradicting its javadoc and test",
+     "description": "The javadoc is explicit: \"/** Units that expire within the warning window, including those expiring exactly at its edge. */\" (ExpiryTracker.java line 46). The code excludes exactly that case: line 51 \"if (u.expiresAt().isBefore(limit)) {\" — a unit whose expiresAt equals limit fails isBefore and is dropped. Both the javadoc and the in-diff test unitExpiringExactlyAtWindowEdgeIsFlagged pin the intended behavior as edge-inclusive: the test registers unit(\"edge\", 3) at window Duration.ofDays(3) and asserts soon.size() == 1 and \"edge\" in it (lines 37-41), but under the code as written the edge unit is not added, so the assertion expects a different count than the code produces — CI will confirm that run's output. The consequence for a blood bank is a unit expiring exactly at the warning boundary never flagged. The suggested fix makes the code match both the comment and the test.",
+     "suggestion_old": null,
+     "suggestion_new": "for (BloodUnit u : units.values()) {\n            if (!u.expiresAt().isAfter(limit)) {\n                out.add(u);\n            }\n        }"
+    },
+    {
+     "risk": "medium",
+     "confidence": "low",
+     "file": "java/src/test/java/bloodbank/ExpiryTrackerTest.java",
+     "line": 72,
+     "title": "Test stub returns a -999 sentinel the real sensor contract forbids, never exercising the offline path",
+     "description": "The stub: line 71 reads \"// Stub reports \\\"offline\\\" with a -999 sentinel instead of throwing.\" and line 72 implements \"FridgeSensor stub = () -> -999.0;\". The real contract, defined in the same diff, says a sensor reporting offline throws instead: FridgeSensor.java line 16 — \"@throws SensorOfflineException if the probe cannot be read; it never returns a sentinel value\" — and FridgeMonitor.check() classifies Status.OFFLINE only by catching that exception (FridgeMonitor.java lines 13-19). The stub therefore drives Status.OUT_OF_RANGE, not Status.OFFLINE, and because the test only asserts assertNotEquals(FridgeMonitor.Status.OK, status), it passes green while the OFFLINE branch the test name promises to cover is never entered. Throw SensorOfflineException from the stub so check()'s catch path is actually exercised.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "low",
+     "confidence": "high",
+     "file": "docs/CONFIG-JAVA.md",
+     "line": 8,
+     "title": "BLOODBANK_WARN_WINDOW documentation omits its unit and value type",
+     "description": "The documented line reads: \"| `BLOODBANK_WARN_WINDOW` | How far ahead to look when listing units that are about to expire. |\" (docs/CONFIG-JAVA.md line 8). The definition is in this diff: Config.java line 22 — \"this.warnWindow = Duration.ofDays(Long.parseLong(env.getOrDefault(\\\"BLOODBANK_WARN_WINDOW\\\", \\\"3\\\")));\" — a plain integer parsed as whole DAYS, with no unit suffix accepted. An operator who reads the documentation as written has no way to know whether 3 means days, hours or minutes; setting it in another unit silently produces a warning window off by that factor (e.g. 1440 taken as minutes would be 1440 days). State the unit and the integer type, and the default.",
+     "suggestion_old": null,
+     "suggestion_new": "| `BLOODBANK_WARN_WINDOW` | How far ahead to look when listing units that are about to expire, as a whole number of days (default `3`). |"
+    },
+    {
+     "risk": "low",
+     "confidence": "low",
+     "file": "docs/CONFIG-JAVA.md",
+     "line": 7,
+     "title": "BLOODBANK_SITES documentation omits its comma-separated list semantics",
+     "description": "The documented line reads: \"| `BLOODBANK_SITES` | Collection sites whose inventory is tracked. Defaults to `central`. |\" (docs/CONFIG-JAVA.md line 7). The definition shows the separator: Config.java line 21 — \"this.sites = Arrays.stream(rawSites.split(\\\",\\\")).map(String::trim).filter(s -> !s.isEmpty()).toList();\" — the raw value is split on commas. The documentation gives one default value and never says the variable is a comma-separated list, so an operator tracking two sites has to guess the separator; picking a space or semicolon yields a single non-matching site name and the importer silently tracks nothing beyond the one mangled entry. State the comma separator explicitly.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "low",
+     "confidence": "high",
+     "file": "docs/CONFIG-JAVA.md",
+     "line": 10,
+     "title": "BLOODBANK_PORT is read by Config but missing from the configuration table",
+     "description": "Config.java line 24 reads the key — \"this.port = Integer.parseInt(env.getOrDefault(\\\"BLOODBANK_PORT\\\", \\\"8080\\\"));\" — and the change adds both the class and the documentation file, yet the table lists BLOODBANK_SITES, BLOODBANK_WARN_WINDOW, BLOODBANK_DB_URL and BLOODBANK_API_TOKEN (docs/CONFIG-JAVA.md lines 7-10) and omits BLOODBANK_PORT entirely. Operators setting the port for this service have no documented fact for its type (integer), meaning, or default of 8080. Add the row.",
+     "suggestion_old": null,
+     "suggestion_new": "| `BLOODBANK_API_TOKEN` | Token used to call the site inventory feeds. Example: `BLOODBANK_API_TOKEN=changeme` |\n| `BLOODBANK_PORT` | HTTP port the server listens on, as a whole number. Defaults to `8080`. |"
+    },
+    {
+     "risk": "medium",
+     "confidence": "high",
+     "file": "java/Dockerfile",
+     "line": 15,
+     "title": "Security scan: final image stage runs as root",
+     "description": "The last `USER` instruction of the image's final stage is `root`, so the container starts every process as root and a compromise of it starts with root privileges. Switch to an unprivileged user (`USER 10001` or a named user created in the image) after the steps that need root. If this is intended, add a `thrillhousebot:allow-iac` comment on the line or the line above it.\n\n_Raised by the deterministic security scan: a pattern match on the added lines, not model output, so it is not put to the second-pass verifier._",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "high",
+     "confidence": "high",
+     "file": "java/src/main/java/bloodbank/Config.java",
+     "line": 12,
+     "title": "Security scan: hardcoded credential in apiToken (r7Kq…, 40 chars)",
+     "description": "This added line assigns a high-entropy literal to `apiToken`, a name that marks a credential. The bot never repeats a matched secret: it is shown here only as its first characters and its length (r7Kq…, 40 chars). Treat it as leaked. Revoke and rotate it where it was issued, since removing it from the branch does not remove it from the git history, and load it from a secret store or an environment variable instead. If it is a deliberate test value, add a `thrillhousebot:allow-secret` comment on the same line or the line above it.\n\n_Raised by the deterministic security scan: a pattern match on the added lines, not model output, so it is not put to the second-pass verifier._\n\n<!-- thrillhousebot:scan-content=e71c2235 -->",
+     "suggestion_old": null,
+     "suggestion_new": null
+    }
+   ]
+  },
+  {
+   "review": 5599353776,
+   "at": "2026-10-21T12:04:41Z",
+   "head": "c3bff4059d8d1ba58d7d220461ec4077a48941f6",
+   "findings": [
+    {
+     "risk": "medium",
+     "confidence": "high",
+     "file": "java/src/main/java/bloodbank/FridgeMonitor.java",
+     "line": 18,
+     "title": "Fridge monitor has no retry, contradicting the described three-attempt behavior",
+     "description": "The PR description states the fridge monitor \"retries a failed probe read three times before marking the fridge offline\". The code that implements this feature contains no retry at all: FridgeMonitor.check() reads the sensor exactly once — 'celsius = sensor.readCelsius();' (line 17) — and on failure goes straight to 'return Status.OFFLINE;' inside the catch at line 18. There is no loop, no attempt counter, and no second read anywhere in the class or elsewhere in the diff (App.java never calls FridgeMonitor, and no other class does either). The end-to-end behavior is the opposite of the stated intent: a single failed probe read immediately marks the fridge OFFLINE with zero retries, including for the transient read failures the description says should be retried. The in-diff test offlineSensorIsHandled only asserts that status is not OK; it never exercises or pins any retry behavior, so nothing contradicts this trace. Either implement the three-attempt retry or correct the description, because a maintainer trusting the stated behavior would assume a transient probe blip is tolerated when it is not.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    }
+   ]
+  },
+  {
+   "review": 5832953788,
+   "at": "2026-11-09T21:21:38Z",
+   "head": "c3bff4059d8d1ba58d7d220461ec4077a48941f6",
+   "findings": [
+    {
+     "risk": "medium",
+     "confidence": "low",
+     "file": "java/src/test/java/bloodbank/ExpiryTrackerTest.java",
+     "line": 74,
+     "title": "Offline-sensor stub returns a sentinel that the sensor contract forbids",
+     "description": "The test stubs the sensor with 'FridgeSensor stub = () -> -999.0;' under the comment '// Stub reports \"offline\" with a -999 sentinel instead of throwing.', but the real contract in FridgeSensor.readCelsius() states '@throws SensorOfflineException if the probe cannot be read; it never returns a sentinel value'. A genuinely offline probe throws, and FridgeMonitor.check() reaches Status.OFFLINE only through 'catch (FridgeSensor.SensorOfflineException e)'. With this stub the read succeeds and -999.0 falls to the range test, so check() returns Status.OUT_OF_RANGE — assertNotEquals(Status.OK, status) still passes because it cannot distinguish OUT_OF_RANGE from OFFLINE. The CI log shows 'Tests run: 7, Failures: 1' with this test green, but the green result never exercises the production OFFLINE path it names. Point the stub at throwing SensorOfflineException so the catch branch and Status.OFFLINE are actually pinned.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    }
+   ]
+  },
+  {
+   "review": 5876286045,
+   "at": "2026-11-12T14:37:28Z",
+   "head": "c3bff4059d8d1ba58d7d220461ec4077a48941f6",
+   "findings": [
+    {
+     "risk": "low",
+     "confidence": "low",
+     "file": "docs/CONFIG-JAVA.md",
+     "line": 9,
+     "title": "BLOODBANK_DB_URL documentation omits its default value",
+     "description": "The table row reads '| `BLOODBANK_DB_URL` | JDBC URL of the unit database. |' and says nothing about what happens when the variable is unset. The definition in java/src/main/java/bloodbank/Config.java line 23 — 'this.dbUrl = env.getOrDefault(\"BLOODBANK_DB_URL\", \"jdbc:postgresql://localhost/bloodbank\");' — applies the fallback 'jdbc:postgresql://localhost/bloodbank', so an operator who assumes unset means 'fail fast' or an empty URL will not know the service connects to a local database named bloodbank by default. The default applied when the key is unset is part of what an operator needs to set it correctly.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    }
+   ]
+  },
+  {
+   "review": 5878694127,
+   "at": "2026-11-12T17:05:00Z",
+   "head": "c3bff4059d8d1ba58d7d220461ec4077a48941f6",
+   "findings": [
+    {
+     "risk": "medium",
+     "confidence": "high",
+     "file": "java/src/main/java/bloodbank/Config.java",
+     "line": 21,
+     "title": "Parsed configuration for sites, warning window and database URL is never applied",
+     "description": "Config.java lines 21-23 populate three settings: 'this.sites = Arrays.stream(rawSites.split(\",\")).map(String::trim).filter(s -> !s.isEmpty()).toList();', 'this.warnWindow = Duration.ofDays(Long.parseLong(env.getOrDefault(\"BLOODBANK_WARN_WINDOW\", \"3\")));' and 'this.dbUrl = env.getOrDefault(\"BLOODBANK_DB_URL\", \"jdbc:postgresql://localhost/bloodbank\");'. No changed line consumes any of them. App.java, shown in full, references exactly one config field: 'HttpServer.create(new InetSocketAddress(config.port), 0)' at line 23. The tracker has an expiringWithin(Duration) method, but no caller passes config.warnWindow to it, so the listing feature the description promises ('Lists units expiring inside a configurable warning window') has no entry point and the operator's BLOODBANK_WARN_WINDOW value has no effect. Likewise SiteImporter — the component that would use the BLOODBANK_SITES setting and the API token — is never instantiated anywhere in the shown main sources, and UnitStore is never constructed with the dbUrl, so BLOODBANK_SITES, BLOODBANK_WARN_WINDOW and BLOODBANK_DB_URL are all read and then dropped. An operator tuning these three variables changes nothing about the running service.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    }
+   ]
+  },
+  {
+   "review": 5882248413,
+   "at": "2026-11-12T21:25:13Z",
+   "head": "c3bff4059d8d1ba58d7d220461ec4077a48941f6",
+   "findings": []
+  },
+  {
+   "review": 5904229649,
+   "at": "2026-11-14T11:58:31Z",
+   "head": "c3bff4059d8d1ba58d7d220461ec4077a48941f6",
+   "findings": [
+    {
+     "risk": "medium",
+     "confidence": "medium",
+     "file": "java/src/main/java/bloodbank/App.java",
+     "line": 39,
+     "title": "Scheduled sweep runs with no exception guard, so one failure cancels every future sweep",
+     "description": "The sweep task is submitted as: `scheduler.scheduleAtFixedRate(() -> alerts.notifyExpired(tracker.sweep()), 1, 1, TimeUnit.MINUTES);` with no try/catch around the body. A ScheduledExecutorService periodic task whose execution throws an uncaught exception has all subsequent executions suppressed, so any single RuntimeException on this line ends the expiry sweep and the duty-officer alerts permanently and silently — the executor itself keeps running, only the task stops. This is not hypothetical for this service: ExpiryTracker's own javadoc states `register() is called from HTTP handler threads; sweep() runs on the scheduler thread` (ExpiryTracker.java lines 13-14), and sweep() iterates the plain HashMap `for (BloodUnit u : units.values())` (ExpiryTracker.java line 87) with no synchronization, so a ConcurrentModificationException from a concurrent register() is a live trigger. After the first such exception, expired units would sit unalerted and undisposed with no error anywhere. Verify the suppression semantics of scheduleAtFixedRate in java.util.concurrent to confirm; wrap the task body so exceptions are caught and logged.",
+     "suggestion_old": null,
+     "suggestion_new": "scheduler.scheduleAtFixedRate(() -> {\n            try {\n                alerts.notifyExpired(tracker.sweep());\n            } catch (RuntimeException e) {\n                System.err.println(\"expiry sweep failed: \" + e);\n            }\n        }, 1, 1, TimeUnit.MINUTES);"
+    },
+    {
+     "risk": "medium",
+     "confidence": "low",
+     "file": "docs/CONFIG-JAVA.md",
+     "line": 7,
+     "title": "BLOODBANK_SITES documentation omits the comma separator for multiple sites",
+     "description": "The new table row is: `| `BLOODBANK_SITES` | Collection sites whose inventory is tracked. Defaults to `central`. |`. The definition in java/src/main/java/bloodbank/Config.java line 21 shows the value is split on commas: `this.sites = Arrays.stream(rawSites.split(\",\")).map(String::trim).filter(s -> !s.isEmpty()).toList();`. The documented description states no separator, unit of composition, or multi-value example. An operator who follows the documentation as written and configures several sites with spaces (the human-natural separator for a string list, e.g. `BLOODBANK_SITES=central north`) gets one single site entry `central north` after the code's trim — a site key that matches no inventory, silently dropping the second site. The row needs to state that the value is a comma-separated list.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    }
+   ]
+  },
+  {
+   "review": 5906155832,
+   "at": "2026-11-14T17:47:24Z",
+   "head": "c3bff4059d8d1ba58d7d220461ec4077a48941f6",
+   "findings": []
+  },
+  {
+   "review": 5906316365,
+   "at": "2026-11-14T18:21:28Z",
+   "head": "c3bff4059d8d1ba58d7d220461ec4077a48941f6",
+   "findings": []
+  },
+  {
+   "review": 5911385338,
+   "at": "2026-11-15T15:01:48Z",
+   "head": "c3bff4059d8d1ba58d7d220461ec4077a48941f6",
+   "findings": [
+    {
+     "risk": "medium",
+     "confidence": "medium",
+     "file": "java/src/test/java/bloodbank/ExpiryTrackerTest.java",
+     "line": 74,
+     "title": "Test stub returns a sentinel value the sensor contract forbids, leaving the offline path untested",
+     "description": "The test comment says \"Stub reports 'offline' with a -999 sentinel instead of throwing\" and the fixture is `FridgeSensor stub = () -> -999.0;`. The real collaborator's contract, declared in java/src/main/java/bloodbank/FridgeSensor.java line 16, explicitly forbids this: \"@throws SensorOfflineException if the probe cannot be read; it never returns a sentinel value\". In production an offline probe signals by throwing SensorOfflineException (which FridgeMonitor catches at FridgeMonitor.java:18-19 and maps to Status.OFFLINE); it never returns -999.0. The stub therefore pushes check() through the OUT_OF_RANGE branch (-999 is outside the 1-6 C band), and the assertion `assertNotEquals(FridgeMonitor.Status.OK, status)` cannot tell OFFLINE from OUT_OF_RANGE anyway. The suite is green on this test while FridgeMonitor's SensorOfflineException catch branch — the actual offline handling the test's name claims to cover — is never exercised.",
+     "suggestion_old": null,
+     "suggestion_new": "FridgeSensor stub = () -> { throw new FridgeSensor.SensorOfflineException(\"probe unreadable\"); };"
+    }
+   ]
+  },
+  {
+   "review": 5918724859,
+   "at": "2026-11-16T10:47:43Z",
+   "head": "c3bff4059d8d1ba58d7d220461ec4077a48941f6",
+   "findings": []
+  },
+  {
+   "review": 6104618160,
+   "at": "2026-11-29T20:19:31Z",
+   "head": "c3bff4059d8d1ba58d7d220461ec4077a48941f6",
+   "findings": []
+  }
+ ],
+ "threads": [
+  {
+   "id": 4336428448,
+   "path": "java/src/main/java/bloodbank/UnitStore.java",
+   "title": "SQL injection: site value from the request query string is concatenated into the SQL unsanitized",
+   "marker": "<!-- thrillhousebot:finding=1 key=c9f849bb -->",
+   "round": 0
+  },
+  {
+   "id": 4336429958,
+   "path": "java/src/main/java/bloodbank/ExpiryTracker.java",
+   "title": "Inventory HashMap is mutated by 8 request threads and the scheduler thread with no synchronization",
+   "marker": "<!-- thrillhousebot:finding=2 key=c695c9b5 -->",
+   "round": 0
+  },
+  {
+   "id": 4336431579,
+   "path": "java/src/main/java/bloodbank/ExpiryTracker.java",
+   "title": "sweep() puts every unit into expiredUnits, so the expiry alert fires even when nothing expired",
+   "marker": "<!-- thrillhousebot:finding=3 key=8305e174 -->",
+   "round": 0
+  },
+  {
+   "id": 4336439460,
+   "path": "java/Dockerfile",
+   "title": "Dockerfile copies a packaged jar path the Maven build never produces",
+   "marker": "<!-- thrillhousebot:finding=4 key=369a60bd -->",
+   "round": 0
+  },
+  {
+   "id": 4336441039,
+   "path": "java/src/main/java/bloodbank/App.java",
+   "title": "Unvalidated split of the request body indexes parts beyond its length, crashing the handler",
+   "marker": "<!-- thrillhousebot:finding=5 key=ddebcbf2 -->",
+   "round": 0
+  },
+  {
+   "id": 4336442568,
+   "path": "java/src/main/java/bloodbank/ExpiryTracker.java",
+   "title": "findDuplicateIds is O(n^2) over an inventory the diff sizes at up to 200,000 units",
+   "marker": "<!-- thrillhousebot:finding=6 key=80a2279c -->",
+   "round": 0
+  },
+  {
+   "id": 4336444138,
+   "path": "java/src/main/java/bloodbank/SiteImporter.java",
+   "title": "SiteImporter consumes a single page of a feed the diff says is paginated",
+   "marker": "<!-- thrillhousebot:finding=7 key=a8fa2002 -->",
+   "round": 0
+  },
+  {
+   "id": 4336451771,
+   "path": "java/src/main/java/bloodbank/SiteImporter.java",
+   "title": "importSite javadoc claims cursor-following behavior the code does not have",
+   "marker": "<!-- thrillhousebot:finding=8 key=af6ea25c -->",
+   "round": 0
+  },
+  {
+   "id": 4336453233,
+   "path": "java/src/main/java/bloodbank/ExpiryTracker.java",
+   "title": "sortedByExpiry javadoc says soonest-expiring first but the comparator returns soonest last",
+   "marker": "<!-- thrillhousebot:finding=9 key=2688f3f2 -->",
+   "round": 0
+  },
+  {
+   "id": 4336454622,
+   "path": "java/src/main/java/bloodbank/ExpiryTracker.java",
+   "title": "expiringWithin excludes units expiring exactly at the window edge, contradicting its javadoc and test",
+   "marker": "<!-- thrillhousebot:finding=10 key=6cd9ae46 -->",
+   "round": 0
+  },
+  {
+   "id": 4336456012,
+   "path": "docs/CONFIG-JAVA.md",
+   "title": "BLOODBANK_WARN_WINDOW documentation omits its unit and value type",
+   "marker": "<!-- thrillhousebot:finding=12 key=a83ae19c -->",
+   "round": 0
+  },
+  {
+   "id": 4336468709,
+   "path": "docs/CONFIG-JAVA.md",
+   "title": "BLOODBANK_PORT is read by Config but missing from the configuration table",
+   "marker": "<!-- thrillhousebot:finding=14 key=7f6075da -->",
+   "round": 0
+  },
+  {
+   "id": 4336469974,
+   "path": "java/Dockerfile",
+   "title": "Security scan: final image stage runs as root",
+   "marker": "<!-- thrillhousebot:finding=15 key=efdc3628 -->",
+   "round": 0
+  },
+  {
+   "id": 4336471175,
+   "path": "java/src/main/java/bloodbank/Config.java",
+   "title": "Security scan: hardcoded credential in apiToken (r7Kq…, 40 chars)",
+   "marker": "<!-- thrillhousebot:finding=16 key=f10cd36a -->",
+   "round": 0
+  },
+  {
+   "id": 4336549976,
+   "path": "java/src/main/java/bloodbank/FridgeMonitor.java",
+   "title": "Fridge monitor has no retry, contradicting the described three-attempt behavior",
+   "marker": "<!-- thrillhousebot:finding=1 key=6af67e08 -->",
+   "round": 1
+  },
+  {
+   "id": 4553668749,
+   "path": "java/src/main/java/bloodbank/Config.java",
+   "title": "Parsed configuration for sites, warning window and database URL is never applied",
+   "marker": "<!-- thrillhousebot:finding=1 key=4ab383fa -->",
+   "round": 4
+  },
+  {
+   "id": 4573413247,
+   "path": "java/src/main/java/bloodbank/App.java",
+   "title": "Scheduled sweep runs with no exception guard, so one failure cancels every future sweep",
+   "marker": "<!-- thrillhousebot:finding=1 key=ac4c9120 -->",
+   "round": 6
+  },
+  {
+   "id": 4578911969,
+   "path": "java/src/test/java/bloodbank/ExpiryTrackerTest.java",
+   "title": "Test stub returns a sentinel value the sensor contract forbids, leaving the offline path untested",
+   "marker": "<!-- thrillhousebot:finding=1 key=69f9aa47 -->",
+   "round": 9
+  }
+ ]
+}

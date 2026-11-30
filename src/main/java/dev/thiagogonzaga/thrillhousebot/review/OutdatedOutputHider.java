@@ -206,9 +206,9 @@ public class OutdatedOutputHider {
     var kept = new HashSet<String>();
     var candidates = Stream.concat(reviews.stream(), refusedReviews(comments).stream()).toList();
     for (var finding : PromptLabelScrubber.scrubFindings(findings)) {
-      var listing = ReviewPublisher.listingKey(finding);
+      var listings = ReviewPublisher.listingKeys(finding);
       candidates.stream()
-          .filter(e -> e.body().contains(listing))
+          .filter(e -> listings.stream().anyMatch(e.body()::contains))
           .max(Comparator.comparing(Entry::createdAt))
           .ifPresent(e -> kept.add(e.id()));
     }

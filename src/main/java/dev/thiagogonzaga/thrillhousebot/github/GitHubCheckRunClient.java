@@ -310,7 +310,9 @@ public interface GitHubCheckRunClient {
      * One check run. {@code output} is the run's own report panel — title, summary and how many
      * annotations it carries — read only by the opt-in CI-failure review context (#59); it is text
      * the checked code controls, so every consumer treats it as untrusted. {@code checkSuite} ties
-     * a GitHub Actions check run to its workflow run (#1575).
+     * a GitHub Actions check run to its workflow run (#1575). {@code startedAt} is GitHub's {@code
+     * started_at}, an ISO 8601 instant: when this check run began, which a job that is not run
+     * again keeps while its workflow run is started again (#1578).
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record CheckRun(
@@ -320,7 +322,20 @@ public interface GitHubCheckRunClient {
         String conclusion,
         App app,
         CheckRunOutput output,
-        @JsonProperty("check_suite") CheckSuite checkSuite) {
+        @JsonProperty("check_suite") CheckSuite checkSuite,
+        @JsonProperty("started_at") String startedAt) {
+
+      /** A check run whose start time is not known. */
+      public CheckRun(
+          long id,
+          String name,
+          String status,
+          String conclusion,
+          App app,
+          CheckRunOutput output,
+          CheckSuite checkSuite) {
+        this(id, name, status, conclusion, app, output, checkSuite, null);
+      }
 
       /** A check run with no output panel and no known check suite. */
       public CheckRun(long id, String name, String status, String conclusion, App app) {

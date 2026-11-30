@@ -480,6 +480,54 @@ public record ReviewResult(
     return findings.stream().filter(f -> !f.postsInline()).toList();
   }
 
+  /**
+   * How many of the offending checks failed and how many are still pending, as the check-run
+   * summary counts them: "1 required CI check(s) failed and 2 are still pending". A check that
+   * failed is not pending, so the two are never given as one "pending or failing" count.
+   */
+  public String offendingCiChecksBrief() {
+    long failed = offendingCiChecks.stream().filter(CiCheck::isFailing).count();
+    long pending = offendingCiChecks.size() - failed;
+    String label = requiredContextsKnown ? " required CI check(s)" : " CI check(s)";
+    if (pending == 0) {
+      return failed + label + " failed";
+    }
+    if (failed == 0) {
+      return pending + label + " are still pending";
+    }
+    return failed + label + " failed and " + pending + " are still pending";
+  }
+
+  /** How many checks that have not passed a surface names before the rest are counted. */
+  static final int MAX_CI_CHECKS_NAMED = 20;
+
+  /** Characters of a check's name a surface repeats; the pull request's workflow writes names. */
+  static final int MAX_CI_CHECK_NAME_CHARS = 120;
+
+  /**
+   * The checks that have not passed as a surface names them: the first {@link
+   * #MAX_CI_CHECKS_NAMED}, each name on one line and clipped, so that what is posted stays bounded
+   * whatever the commit's checks are called. {@link #ciChecksNotNamed()} counts the rest.
+   */
+  public List<CiCheck> namedCiChecks() {
+    return offendingCiChecks.stream()
+        .limit(MAX_CI_CHECKS_NAMED)
+        .map(
+            check ->
+                new CiCheck(
+                    CiFailureContextResolver.clip(
+                        MarkdownSafe.oneLine(check.name()), MAX_CI_CHECK_NAME_CHARS),
+                    check.type(),
+                    check.status(),
+                    check.conclusion()))
+        .toList();
+  }
+
+  /** How many checks {@link #namedCiChecks()} leaves out. */
+  public int ciChecksNotNamed() {
+    return Math.max(0, offendingCiChecks.size() - MAX_CI_CHECKS_NAMED);
+  }
+
   /** True when CI holds approval back: a required check is offending, or CI could not be read. */
   public boolean ciHoldsApproval() {
     // Reflects the verdict after mode-aware gating: APPROVE means CI did not hold (strict), or the
@@ -519,17 +567,15 @@ public record ReviewResult(
   }
 
   /**
-   * How many previous findings this round gives {@code status}, each defect once (#1319). This is
+   * How many previous findings this round gives {@code status} (#1319): the number of statuses, the
+   * effective previous round's and the backstop's, each of which is about one open finding. This is
    * the one count the summary's status table, the delta section, the review body and the check run
-   * read, so their numbers cannot drift (#1199, #934). An earlier round's close that only repeats
-   * the round's own status on the same defect ({@link EarlierRound#namedByTheRound}) is not counted
-   * a second time; every other status, the effective previous round's and the backstop's, is.
+   * read, so their numbers cannot drift (#1199, #934), and it is never less than the findings that
+   * left the open set: a close of an older finding used to go uncounted when the round's own status
+   * closed a finding that read like it, so two findings could leave with one counted.
    */
   public long previousCount(String status) {
-    return previousStatuses.stream()
-        .filter(s -> status.equalsIgnoreCase(s.status()))
-        .filter(s -> !s.fromEarlierRound() || !s.earlierRound().namedByTheRound())
-        .count();
+    return previousStatuses.stream().filter(s -> status.equalsIgnoreCase(s.status())).count();
   }
 
   /** How many previous findings the model (or the backstop) still reports as unresolved. */
@@ -566,13 +612,12 @@ public record ReviewResult(
    * The earlier rounds' findings this round closed (#1066): each {@code resolved} (a maintainer's
    * clear, its suggested fix landed, or the model reported it resolved on a changed file) or {@code
    * superseded} (its code left the diff) status the backstop gave a finding raised before the
-   * effective previous round, one per defect, in status order, leaving out a defect the round's own
-   * status already names. They are named under the round's closures.
+   * effective previous round, one per finding, in status order. They are named under the round's
+   * closures.
    */
   public List<ReviewResponse.Finding> earlierRoundCloses() {
     return previousStatuses.stream()
         .filter(PreviousFindingStatus::closesEarlierRound)
-        .filter(s -> !s.earlierRound().namedByTheRound())
         .map(s -> s.earlierRound().finding())
         .toList();
   }
@@ -588,21 +633,17 @@ public record ReviewResult(
   List<PreviousFindingStatus> earlierRoundClosingStatuses(String status) {
     return previousStatuses.stream()
         .filter(PreviousFindingStatus::closesEarlierRound)
-        .filter(s -> !s.earlierRound().namedByTheRound())
         .filter(s -> status.equalsIgnoreCase(s.status()))
         .toList();
   }
 
   /**
-   * Every stored copy of the defects {@link #earlierRoundCloses} names: what the round persists
-   * ({@code ReviewResponse.closedEarlierRound}) so that no later round carries any copy of a closed
-   * defect and closes or names it again (#1066).
+   * The findings {@link #earlierRoundCloses} names: what the round persists ({@code
+   * ReviewResponse.closedEarlierRound}) so that no later round carries a closed finding and closes
+   * or names it again (#1066).
    */
   public List<ReviewResponse.Finding> earlierRoundClosedMembers() {
-    return previousStatuses.stream()
-        .filter(PreviousFindingStatus::closesEarlierRound)
-        .flatMap(s -> s.earlierRound().members().stream())
-        .toList();
+    return earlierRoundCloses();
   }
 
   /**
@@ -636,10 +677,10 @@ public record ReviewResult(
   }
 
   /**
-   * The "previous findings are still open" status line, which must state every way a maintainer can
-   * close one. A finding raised below the inline-posting bar has no review thread at all, so
-   * pointing only at threads left it uncloseable by any action (#548); the message now names the PR
-   * conversation directive that reaches it, instead of admitting the gap with a parenthetical.
+   * The "previous findings are still open" status line. A finding with no review thread is cleared
+   * from the pull request conversation (#548); the comment for that is given once per body by
+   * {@link OpenFindingNames#clearingInstruction}, under the login the deployment answers to, with
+   * the list of what is open, so this sentence no longer spells it out.
    */
   public static String unresolvedPreviousMessage(long unresolved) {
     return UNRESOLVED_PREVIOUS_PREFIX + unresolved + UNRESOLVED_PREVIOUS_SUFFIX;
@@ -648,6 +689,15 @@ public record ReviewResult(
   private static final String UNRESOLVED_PREVIOUS_PREFIX = "No new issues in this revision, but ";
 
   private static final String UNRESOLVED_PREVIOUS_SUFFIX =
+      " previous finding(s) remain unresolved — fix them, or reply on their review thread with why"
+          + " they are deferred.";
+
+  /**
+   * The wording up to v0.9.3 and the builds after it, which spelt the clearing comment out under
+   * the bot's default login. Kept verbatim for the same reason as {@link
+   * #UNRESOLVED_PREVIOUS_SUFFIX_LEGACY}.
+   */
+  private static final String UNRESOLVED_PREVIOUS_SUFFIX_DEFAULT_LOGIN =
       " previous finding(s) remain unresolved — fix them, or reply on their review thread with why"
           + " they are deferred. A finding listed only under \"Things to double-check\" has no"
           + " thread: clear it by commenting `@thrillhousebot resolved <path>:<line> — <the"
@@ -695,6 +745,7 @@ public record ReviewResult(
     var stripped = text.strip();
     return stripped.startsWith(UNRESOLVED_PREVIOUS_PREFIX)
         && (stripped.endsWith(UNRESOLVED_PREVIOUS_SUFFIX)
+            || stripped.endsWith(UNRESOLVED_PREVIOUS_SUFFIX_DEFAULT_LOGIN)
             || stripped.endsWith(UNRESOLVED_PREVIOUS_SUFFIX_EXAMPLE_PATH)
             || stripped.endsWith(UNRESOLVED_PREVIOUS_SUFFIX_LEGACY));
   }
@@ -718,6 +769,16 @@ public record ReviewResult(
    * while any finding is open (#933).
    */
   static final String CI_PENDING_ALSO_LEAD_IN = "Some checks are also still pending or failed:";
+
+  /**
+   * What a review body with findings says when the CI status could not be read at all. It claims no
+   * hold, since the findings decide such a verdict.
+   */
+  static final String CI_UNREADABLE_BESIDE_FINDINGS = "The CI status could not be read.";
+
+  /** {@link #CI_UNREADABLE_BESIDE_FINDINGS} under a list of the checks that could be read. */
+  static final String CI_REST_UNREADABLE_BESIDE_FINDINGS =
+      "The CI status of the other checks could not be read.";
 
   /** The unreadable-CI sibling of {@link #CI_PENDING_ALSO_LEAD_IN}. */
   static final String CI_UNREADABLE_ALSO_LEAD_IN =
@@ -1331,29 +1392,9 @@ public record ReviewResult(
    * @param threadRootId the root comment of the finding's own thread, located by marker and
    *     content: the thread a standing decline was written on, or the thread of a finding the round
    *     closed (cleared or superseded, #1066); {@code null} when there is no such thread
-   * @param members every round's copy of the defect the status accounts for (one defect raised in
-   *     several rounds is several stored findings), so a close is recorded for all of them and no
-   *     later round carries a copy it left behind (#1066)
-   * @param namedByTheRound whether the round's own status already names this defect (the effective
-   *     previous round's copy of it reported resolved, justified or superseded), so a close of an
-   *     older copy resolves its thread and is recorded but is not counted or named a second time
    */
   @RegisterForReflection
-  public record EarlierRound(
-      ReviewResponse.Finding finding,
-      Long threadRootId,
-      List<ReviewResponse.Finding> members,
-      boolean namedByTheRound) {
-
-    public EarlierRound {
-      members = List.copyOf(members);
-    }
-
-    /** The status of a defect raised in one round only. */
-    public EarlierRound(ReviewResponse.Finding finding, Long threadRootId) {
-      this(finding, threadRootId, List.of(finding), false);
-    }
-  }
+  public record EarlierRound(ReviewResponse.Finding finding, Long threadRootId) {}
 
   @RegisterForReflection
   public record CiCheck(String name, String type, String status, String conclusion) {
@@ -1363,6 +1404,21 @@ public record ReviewResult(
 
     public boolean isFailing() {
       return "failing".equalsIgnoreCase(status);
+    }
+
+    /** What the check did, as it follows the check's name: "failed" or "is pending". */
+    public String outcome() {
+      return isFailing() ? "failed" : "is pending";
+    }
+
+    /**
+     * The name as a comment posts it. A workflow names its jobs and a status its context, so the
+     * name is text a pull request can choose: it is written as {@link MarkdownSafe#codeSpan} writes
+     * a name, where nothing is a link, an image, a mention or a reference. A check without a name
+     * reads {@code (unnamed)}.
+     */
+    public String postedName() {
+      return MarkdownSafe.codeSpan(name);
     }
   }
 }

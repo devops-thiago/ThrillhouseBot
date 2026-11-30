@@ -1,0 +1,482 @@
+{
+ "rounds": [
+  {
+   "review": 5599253770,
+   "at": "2026-10-21T11:55:42Z",
+   "head": "3f11477d80197036420eeebc692ed1e9475d2d84",
+   "findings": [
+    {
+     "risk": "critical",
+     "confidence": "medium",
+     "file": "csharp/src/LiftPassValidator/PassStore.cs",
+     "line": 38,
+     "title": "SQL injection: HTTP-supplied holder is concatenated into the SQL string",
+     "description": "FindByHolder builds its query by string concatenation: \"WHERE holder = '\" + holder + \"' AND zones LIKE '%\" + safeZone + \"%'\". The holder value is not parameterized and Escape() is applied only to zone, so holder reaches the SQL parser raw. The only caller visible in the diff is the HTTP route in Program.cs — app.MapGet(\"/passes\", (string holder, string zone, IPassStore store) => Results.Ok(store.FindByHolder(holder, zone))) — which binds holder straight from the request query string. A request like GET /passes?holder='+OR+'1'='1 makes the WHERE clause always true and returns every pass in the store; a holder containing '; DROP TABLE passes;-- is executed as a second statement. No sanitization of holder is visible anywhere in the reviewed code, and no test covers SqlitePassStore.FindByHolder, so nothing would catch it.\n\n_Unverified: the second-pass audit returned no verdict on this finding, so its confidence is capped at medium._",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "critical",
+     "confidence": "medium",
+     "file": "csharp/src/LiftPassValidator/PassSweeper.cs",
+     "line": 21,
+     "title": "The hourly sweep revokes every pass in the store, not just expired ones",
+     "description": "Sweep's list is named expiredPasses and its report record declares SweepReport(List<LiftPass> ExpiredPasses), but the loop adds every pass it walks: 'foreach (var pass in _store.All()) { expiredPasses.Add(pass); }' — no expiry check of any kind. The consumer in RevokeExpired trusts the name: '_store.Revoke(report.ExpiredPasses.Select(p => p.Id))', and IPassStore.Revoke deletes those rows. Program.cs wires RevokeExpired to a Timer that fires every minute, so after one minute in production every pass — valid, unused, or far from expiry — is deleted from the database. This also means Revoke almost always takes the multi-row path and the 'report.ExpiredPasses.Count == 0' early return effectively never triggers while passes exist.\n\n_Unverified: the second-pass audit returned no verdict on this finding, so its confidence is capped at medium._",
+     "suggestion_old": null,
+     "suggestion_new": "        foreach (var pass in _store.All())\n        {\n            if (pass.ValidUntil <= now) expiredPasses.Add(pass);\n        }"
+    },
+    {
+     "risk": "critical",
+     "confidence": "medium",
+     "file": "csharp/src/LiftPassValidator/ScanService.cs",
+     "line": 47,
+     "title": "PurgeStale removes entries while enumerating the dictionary, throwing InvalidOperationException",
+     "description": "PurgeStale iterates '_lastEntry' directly and calls '_lastEntry.Remove(id)' on that same dictionary inside the foreach: 'foreach (var (id, last) in _lastEntry) { if (now - last > _settings.PassbackWindow) _lastEntry.Remove(id); }'. Removing an entry from a Dictionary<T> while it is being enumerated throws InvalidOperationException, unconditionally — removing the current element is exactly the forbidden case. The path is reachable from production: Scan stores an entry at '_lastEntry[passId] = now', and once any entry becomes older than the passback window the next timer tick (RevokeExpired → Sweep → PurgeStale in Program.cs) hits the Remove and the exception propagates out of the Timer callback. The scan for entry p1 at Noon with the 10-minute window in TestSettings reproduces it deterministically at t > 10 minutes.\n\n_Unverified: the second-pass audit returned no verdict on this finding, so its confidence is capped at medium._",
+     "suggestion_old": null,
+     "suggestion_new": "        var stale = _lastEntry.Where(kvp => now - kvp.Value > _settings.PassbackWindow)\n                              .Select(kvp => kvp.Key)\n                              .ToList();\n        foreach (var id in stale) _lastEntry.Remove(id);"
+    },
+    {
+     "risk": "high",
+     "confidence": "medium",
+     "file": "csharp/src/LiftPassValidator/ScanService.cs",
+     "line": 8,
+     "title": "Passback state dictionary is mutated from concurrent request threads without synchronization",
+     "description": "Scan reads and writes 'private readonly Dictionary<string, DateTime> _lastEntry = new();' on every request: '_lastEntry.TryGetValue(passId, out var last)' and '_lastEntry[passId] = now;'. Program.cs runs ScanService as a singleton behind Kestrel and its own comment states the exposure: 'Kestrel runs each request on its own thread-pool thread, so many scans are in flight at once.' Concurrent TryGetValue plus indexer writes on a plain Dictionary can corrupt its internal buckets and cause behavior under load; PurgeStale (called on the timer thread) races the request threads as well. ConcurrentDictionary<string, DateTime> provides the same operations safely.\n\n_Unverified: the second-pass audit returned no verdict on this finding, so its confidence is capped at medium._",
+     "suggestion_old": null,
+     "suggestion_new": "    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTime> _lastEntry = new();"
+    },
+    {
+     "risk": "high",
+     "confidence": "medium",
+     "file": "csharp/Dockerfile",
+     "line": 10,
+     "title": "COPY of appsettings.Production.json, which nothing in this change produces",
+     "description": "The runtime stage copies 'COPY --from=build /app/publish/appsettings.Production.json ./appsettings.Production.json'. The build stage runs 'COPY src/LiftPassValidator/ ./' and 'dotnet publish -c Release -o /app/publish'; the source it copies is exactly the set of files this pull request adds to csharp/src/LiftPassValidator/ (the .csproj and the nine .cs files) and SDK 'dotnet publish' emits no appsettings.Production.json when none exists in the project directory. No appsettings file is committed anywhere in the reviewed code, so this COPY has no input and the docker build terminates with 'failed to copy: ... not found' on every build, for everyone, before the image can even be produced.\n\n_Unverified: the second-pass audit returned no verdict on this finding, so its confidence is capped at medium._",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "medium",
+     "confidence": "low",
+     "file": "csharp/src/LiftPassValidator/ScanService.cs",
+     "line": 30,
+     "title": "XML docs say ValidUntil is inclusive, but the code expires a pass at exactly ValidUntil",
+     "description": "The summary on Scan states \"A pass is valid from ValidFrom through ValidUntil, both ends inclusive.\" The next check contradicts it: 'if (now >= pass.ValidUntil) return new ScanResult(ScanOutcome.Expired, passId);' — at now == ValidUntil the pass is rejected as Expired, not inclusive. The test Scan_AtExactValidUntil_IsGranted in csharp/tests/LiftPassValidator.Tests/ScanServiceTests.cs encodes the documented contract ('Pass(\"p1\", Noon)' then expects ScanOutcome.Granted at 'svc.Scan(\"p1\", \"lift-1\", Noon)'), so CI's test run will show it failing against the code as written. Either the endpoint comparison or the doc comment must change; switching to '>' matches both the comment and the test while keeping the Expired test (one minute earlier) passing.\n\n_Unverified: the second-pass audit returned no verdict on this finding, so its confidence is capped at medium._",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "medium",
+     "confidence": "medium",
+     "file": "csharp/src/LiftPassValidator/Settings.cs",
+     "line": 16,
+     "title": "Comment says the passback window is in seconds, the code reads it as minutes",
+     "description": "The inline comment states \"The passback window is configured in seconds.\" but the parse is applied to minutes: 'var window = int.Parse(Environment.GetEnvironmentVariable(\"LIFTPASS_PASSBACK_WINDOW\") ?? \"10\");' followed by 'return new Settings(dbPath, zones, TimeSpan.FromMinutes(window), gateApi);'. An operator who follows the comment and sets LIFTPASS_PASSBACK_WINDOW=30 to mean 30 seconds actually gets a 30-minute anti-passback block. The tests confirm minutes is the real unit (TestSettings passes TimeSpan.FromMinutes(10), and Scan_SecondEntryInsideWindow_IsBlocked blocks at 11 minutes past), so the comment is the wrong half.\n\n_Unverified: the second-pass audit returned no verdict on this finding, so its confidence is capped at medium._",
+     "suggestion_old": null,
+     "suggestion_new": "        // The passback window is configured in minutes."
+    },
+    {
+     "risk": "medium",
+     "confidence": "medium",
+     "file": "csharp/tests/LiftPassValidator.Tests/ScanServiceTests.cs",
+     "line": 24,
+     "title": "Test stub contradicts the real lift feed's contract for unknown lifts",
+     "description": "StubLifts.Get answers every id: 'public LiftStatus Get(string liftId) => liftId == \"lift-closed\" ? new LiftStatus(liftId, false, \"valley\") : new LiftStatus(liftId, true, \"valley\");'. The real implementation it replaces is documented and implemented otherwise — ILiftStatusFeed's doc comment says \"Throws KeyNotFoundException when the lift id is not known to the resort.\" and LiftStatusFeed.Get does '_lifts[liftId]'. Because of the stub, Scan_AtUnknownLift_IsGranted ('svc.Scan(\"p1\", \"lift-does-not-exist\", Noon)') asserts Granted, but on the /scan production route in Program.cs an unknown lift id would throw KeyNotFoundException and surface as a 500, never as a Granted scan. The green test therefore vouches for behavior the production collaborator cannot deliver.\n\n_Unverified: the second-pass audit returned no verdict on this finding, so its confidence is capped at medium._",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "medium",
+     "confidence": "medium",
+     "file": "csharp/src/LiftPassValidator/ScanLog.cs",
+     "line": 15,
+     "title": "Dedupe is O(n^2) over a 5,000,000-line daily file",
+     "description": "Dedupe scans a List for membership per line: 'if (!unique.Contains(line)) unique.Add(line);'. List<T>.Contains is a linear walk, so with the outer foreach over the same input this is O(n^2) — and the file documents the scale itself: 'A busy resort writes up to 5,000,000 scan lines per day into a single file.' with 'public const int ExpectedDailyLines = 5_000_000;'. At that size the Contains checks alone approach 10^13 comparisons. A HashSet<string> for the seen test makes it O(n); streaming with File.ReadLines also avoids materializing all lines at once.\n\n_Unverified: the second-pass audit returned no verdict on this finding, so its confidence is capped at medium._",
+     "suggestion_old": null,
+     "suggestion_new": "        var seen = new HashSet<string>();\n        var unique = new List<string>();\n        foreach (var line in File.ReadLines(path))\n        {\n            if (seen.Add(line)) unique.Add(line);\n        }\n        return unique;"
+    },
+    {
+     "risk": "medium",
+     "confidence": "medium",
+     "file": "csharp/src/LiftPassValidator/GateClient.cs",
+     "line": 24,
+     "title": "GetGatesAsync reads only page 1 and never follows NextPage",
+     "description": "The method is documented as \"Lists every gate registered with the gate controller.\" but fetches a single page: 'var page = await _http.GetFromJsonAsync<GatePage>(\"/gates?page=1\");' and returns 'page?.Items ?? new List<string>()'. The GatePage record itself declares 'public sealed record GatePage(List<string> Items, int? NextPage);' — the endpoint explicitly reports more pages, yet NextPage is never read and no loop walks further pages, so every gate beyond the first page is silently dropped from GET /gates. The pagination behavior (page size at which the controller starts a second page) should be verified against the gate controller API to confirm the truncation point.\n\n_Unverified: the second-pass audit returned no verdict on this finding, so its confidence is capped at medium._",
+     "suggestion_old": null,
+     "suggestion_new": "        var all = new List<string>();\n        int? nextPage = 1;\n        while (nextPage is not null)\n        {\n            var page = await _http.GetFromJsonAsync<GatePage>(\"/gates?page=\" + nextPage.Value);\n            if (page is null) break;\n            all.AddRange(page.Items);\n            nextPage = page.NextPage;\n        }\n        return all;"
+    },
+    {
+     "risk": "low",
+     "confidence": "low",
+     "file": "docs/CONFIG-CSHARP.md",
+     "line": 9,
+     "title": "LIFTPASS_PASSBACK_WINDOW table row states no unit",
+     "description": "The row reads '| `LIFTPASS_PASSBACK_WINDOW` | How long a pass is blocked from entering again after a successful scan. | 10 |' — no unit is given for the value or the default. The definition in the diff, Settings.cs: 'return new Settings(dbPath, zones, TimeSpan.FromMinutes(window), gateApi);' establishes the variable is parsed with int.Parse and applied as minutes, so an operator who reads the table alone has to guess whether 10 is seconds or minutes (and the in-code comment says seconds). The unit is a format-critical fact for setting this key.\n\n_Unverified: the second-pass audit returned no verdict on this finding, so its confidence is capped at medium._",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "low",
+     "confidence": "medium",
+     "file": "docs/CONFIG-CSHARP.md",
+     "line": 8,
+     "title": "LIFTPASS_ALLOWED_ZONES table row omits the list separator",
+     "description": "The row reads '| `LIFTPASS_ALLOWED_ZONES` | Zones this validator will admit passes to, for example `valley` and `summit`. | `valley` |' and never says how multiple zones are supplied. The definition line in Settings.cs establishes it: '.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)' — the key is a comma-separated list. Nothing in the documentation table states the separator, leaving an operator to guess (csharp/.env.example happens to show commas, but the configuration reference an operator reads does not).\n\n_Unverified: the second-pass audit returned no verdict on this finding, so its confidence is capped at medium._",
+     "suggestion_old": null,
+     "suggestion_new": "| `LIFTPASS_ALLOWED_ZONES` | Zones this validator will admit passes to, for example `valley` and `summit`. Multiple zones are separated by commas. | `valley` |"
+    },
+    {
+     "risk": "low",
+     "confidence": "low",
+     "file": "docs/CONFIG-CSHARP.md",
+     "line": 10,
+     "title": "LIFTPASS_GATE_API_URL table row shows no default although one exists",
+     "description": "The row reads '| `LIFTPASS_GATE_API_URL` | Base URL of the gate controller API used by `GET /gates`. | |' — an empty Default column. The definition in Settings.cs has a fallback: 'var gateApi = Environment.GetEnvironmentVariable(\"LIFTPASS_GATE_API_URL\") ?? \"http://gates.internal:8080\";', so the service does not require this variable and will silently send gate API traffic to that internal host when unset. The applied default is exactly the fact the row claims to document.\n\n_Unverified: the second-pass audit returned no verdict on this finding, so its confidence is capped at medium._",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "medium",
+     "confidence": "high",
+     "file": "csharp/Dockerfile",
+     "line": 15,
+     "title": "Security scan: final image stage runs as root",
+     "description": "The last `USER` instruction of the image's final stage is `root`, so the container starts every process as root and a compromise of it starts with root privileges. Switch to an unprivileged user (`USER 10001` or a named user created in the image) after the steps that need root. If this is intended, add a `thrillhousebot:allow-iac` comment on the line or the line above it.\n\n_Raised by the deterministic security scan: a pattern match on the added lines, not model output, so it is not put to the second-pass verifier._",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "high",
+     "confidence": "high",
+     "file": "csharp/src/LiftPassValidator/GateClient.cs",
+     "line": 10,
+     "title": "Security scan: hardcoded credential in apiToken (Qy2K…, 40 chars)",
+     "description": "This added line assigns a high-entropy literal to `apiToken`, a name that marks a credential. The bot never repeats a matched secret: it is shown here only as its first characters and its length (Qy2K…, 40 chars). Treat it as leaked. Revoke and rotate it where it was issued, since removing it from the branch does not remove it from the git history, and load it from a secret store or an environment variable instead. If it is a deliberate test value, add a `thrillhousebot:allow-secret` comment on the same line or the line above it.\n\n_Raised by the deterministic security scan: a pattern match on the added lines, not model output, so it is not put to the second-pass verifier._\n\n<!-- thrillhousebot:scan-content=7ffcdeac -->",
+     "suggestion_old": null,
+     "suggestion_new": null
+    }
+   ]
+  },
+  {
+   "review": 5599354681,
+   "at": "2026-10-21T12:04:46Z",
+   "head": "3f11477d80197036420eeebc692ed1e9475d2d84",
+   "findings": [
+    {
+     "risk": "high",
+     "confidence": "high",
+     "file": "csharp/src/LiftPassValidator/ScanService.cs",
+     "line": 24,
+     "title": "The denied-scan JSON audit file promised in the PR body is never written",
+     "description": "The PR description states: \"Every denied scan is also appended to a JSON audit file under the data directory so operators can review refusals later.\" No code in the change does this. Every denial path in Scan returns early with nothing written: \nif (pass is null) return new ScanResult(ScanOutcome.UnknownPass, passId);\nif (!lift.Open) return new ScanResult(ScanOutcome.LiftClosed, passId);\nif (now < pass.ValidFrom) return new ScanResult(ScanOutcome.NotYetValid, passId);\nif (now >= pass.ValidUntil) return new ScanResult(ScanOutcome.Expired, passId);\nand the WrongZone and PassbackBlocked returns likewise. There is no audit writer anywhere in the nine source files this PR adds; the only file-adjacent code, ScanLog.Dedupe, deduplicates an existing file and is never called, and the DI setup in Program.cs registers no audit service. The Dockerfile's only withheld path in this change is a README rename, so no unshown source can carry the feature either.Operators who rely on the described refusals audit will find no refusals recorded anywhere; fixing this needs a writer invoked on all six denial returns (and should also cover the unhandled KeyNotFoundException path for unknown lifts).",
+     "suggestion_old": null,
+     "suggestion_new": null
+    }
+   ]
+  },
+  {
+   "review": 5832960577,
+   "at": "2026-11-09T21:22:06Z",
+   "head": "3f11477d80197036420eeebc692ed1e9475d2d84",
+   "findings": [
+    {
+     "risk": "high",
+     "confidence": "medium",
+     "file": "csharp/src/LiftPassValidator/ScanService.cs",
+     "line": 30,
+     "title": "Pass denied at exact ValidUntil, contradicting the documented and tested inclusive contract",
+     "description": "The XML doc on the method states the opposite of what the code does: '/// A pass is valid from ValidFrom through / /// ValidUntil, both ends inclusive.' (lines 18-19), but line 30 reads 'if (now >= pass.ValidUntil) return new ScanResult(ScanOutcome.Expired, passId);', which rejects a scan at the exact ValidUntil instant. The in-diff test Scan_AtExactValidUntil_IsGranted sets ValidUntil to Noon and asserts Scan(\"p1\", \"lift-1\", Noon).Outcome == ScanOutcome.Granted; tracing that input: Find succeeds, lift open, now < ValidFrom false, then 'now >= pass.ValidUntil' is true at Noon == ValidUntil, so Scan returns Expired and the assertion fails. This is measured: CI on this commit already failed — check 'test' (csharp-ci.yml job), failing test named in the job log: 'Failed LiftPassValidator.Tests.ScanServiceTests.Scan_AtExactValidUntil_IsGranted [1 ms]', annotation '.github:30 [failure] Process completed with exit code 1.' Change >= to > so the exact ValidUntil instant is granted as the comment and the test require.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "high",
+     "confidence": "medium",
+     "file": "csharp/Dockerfile",
+     "line": 14,
+     "title": "RUN mkdir executes after USER app, so the build fails with permission denied",
+     "description": "Line 13 switches the build stage's user to a non-root user ('USER app') and line 14 then runs 'RUN mkdir -p /app/data'. /app was created root-owned by the 'WORKDIR /app' instruction in this stage, so a non-root user cannot create the subdirectory: this COPY/RUN instruction fails deterministically with 'Permission denied' the first time the image is built, for everyone. The mkdir must run before the user switch, and the directory must be owned by the runtime user or the writes at LIFTPASS_DB_PATH would fail next. Verify with a plain 'docker build .' of this Dockerfile.",
+     "suggestion_old": null,
+     "suggestion_new": "RUN mkdir -p /app/data && chown app /app/data\nUSER app"
+    }
+   ]
+  },
+  {
+   "review": 5876292125,
+   "at": "2026-11-12T14:37:52Z",
+   "head": "3f11477d80197036420eeebc692ed1e9475d2d84",
+   "findings": [
+    {
+     "risk": "high",
+     "confidence": "high",
+     "file": "csharp/src/LiftPassValidator/ScanService.cs",
+     "line": 26,
+     "title": "POST /scan throws KeyNotFoundException (500) for any lift id not in the hardcoded registry",
+     "description": "Scan resolves the lift with `var lift = _lifts.Get(liftId);` (ScanService.cs line 26). The real feed's contract is explicit — LiftStatusFeed.cs documents 'Throws KeyNotFoundException when the lift id is not known to the resort' and line 21 implements it with the indexer `public LiftStatus Get(string liftId) => _lifts[liftId];`. Program.cs lines 8-12 register exactly 'lift-1' and 'lift-2'. Concrete trace: a gate posts {\"passId\":\"p1\",\"liftId\":\"lift-3\"} with p1 present in the store — Scan passes the non-null Find check at line 24, then `_lifts.Get(\"lift-3\")` reaches the dictionary indexer, which throws KeyNotFoundException; no try/catch exists anywhere on this path (the MapPost lambda at Program.cs lines 21-22 propagates it), so the endpoint answers 500 instead of a ScanOutcome for every scan the misconfigured gate sends. The in-diff test Scan_AtUnknownLift_IsGranted cannot refute this: StubLifts returns `new LiftStatus(liftId, true, \"valley\")` for any unknown id, so the test never reaches the real LiftStatusFeed. Either degrade an unknown lift to a defined ScanOutcome (e.g. try/catch around Get in Scan, or a TryGetValue-based feed returning LiftClosed) or align the test's expectation — the exact intended semantics need a decision, so no direct replacement is proposed here.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "medium",
+     "confidence": "low",
+     "file": "docs/CONFIG-CSHARP.md",
+     "line": 9,
+     "title": "LIFTPASS_PASSBACK_WINDOW table row states no unit, and the code's own comment points to the wrong one",
+     "description": "The documentation row reads: 'LIFTPASS_PASSBACK_WINDOW | How long a pass is blocked from entering again after a successful scan. | 10' — it states no unit. The definition that establishes the omitted fact is the parsing in Settings.cs line 17 (`var window = int.Parse(Environment.GetEnvironmentVariable(\"LIFTPASS_PASSBACK_WINDOW\") ?? \"10\");`) and line 22, which applies it as `TimeSpan.FromMinutes(window)` — the unit is minutes. A maintainer has a plausible misreading available: the comment immediately above the parse states 'The passback window is configured in seconds.', so an operator reconciling the docs against the code comment will set a seconds value (e.g. 600 intending 10 minutes) and silently configure a 10-hour lockout, because the code applies the value as minutes. State 'in minutes' — and the matching default unit — in the table row.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    }
+   ]
+  },
+  {
+   "review": 5878694661,
+   "at": "2026-11-12T17:05:02Z",
+   "head": "3f11477d80197036420eeebc692ed1e9475d2d84",
+   "findings": []
+  },
+  {
+   "review": 5882247437,
+   "at": "2026-11-12T21:25:08Z",
+   "head": "3f11477d80197036420eeebc692ed1e9475d2d84",
+   "findings": [
+    {
+     "risk": "medium",
+     "confidence": "medium",
+     "file": "csharp/src/LiftPassValidator/PassStore.cs",
+     "line": 19,
+     "title": "Single SqliteConnection opened once in the constructor and shared by all request threads and the sweep timer",
+     "description": "SqlitePassStore opens one connection in its constructor and keeps it for the lifetime of the singleton: 'public SqlitePassStore(string dbPath) { _conn = new SqliteConnection($\"Data Source={dbPath}\"); _conn.Open(); }'. Program.cs line 7 registers it as a singleton ('builder.Services.AddSingleton<IPassStore>(_ => new SqlitePassStore(settings.DbPath));'), and Program.cs lines 19-22 document that Kestrel runs each /scan request on its own thread-pool thread, while Program.cs lines 29-35 fire RevokeExpired every minute on a timer thread. Every Find (line 25-29), All (line 42-47), FindByHolder (line 32-40) and Revoke (line 49-58) therefore executes commands concurrently on the same connection object. Microsoft.Data.Sqlite permits only one active reader/command stream per connection, so a scan overlapping another scan or the sweep's ReadAll can fail at runtime with an invalid-operation error; the store holds no lock and no per-request connection. Verify against the Microsoft.Data.Sqlite concurrency documentation for the target version (8.0.10 in LiftPassValidator.csproj line 8), but the sharing itself is visible in the diff. The fix direction is one connection per operation (open/dispose inside each method, relying on SQLite connection pooling) or a serialized accessor.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    }
+   ]
+  },
+  {
+   "review": 5904230746,
+   "at": "2026-11-14T11:58:52Z",
+   "head": "3f11477d80197036420eeebc692ed1e9475d2d84",
+   "findings": [
+    {
+     "risk": "medium",
+     "confidence": "medium",
+     "file": "csharp/src/LiftPassValidator/PassStore.cs",
+     "line": 38,
+     "title": "FindByHolder matches zones as a LIKE substring, returning passes for the wrong zone",
+     "description": "The SQL implementation builds \"WHERE holder = '\" + holder + \"' AND zones LIKE '%\" + safeZone + \"%'\" — a substring match over the comma-joined zone list. The zone-list contract is exact membership: the test fake at csharp/tests/LiftPassValidator.Tests/ScanServiceTests.cs line 16 uses \"_passes.Where(p => p.Holder == holder && p.Zones.Contains(zone))\". A pass whose zones are \"valley,summit\" will be returned for a queried zone \"sum\" or \"mit\", and a pass with zones \"valley2\" is returned for zone \"valley\"; GET /passes therefore reports passes the holder cannot use on that zone. Additionally the helper at line 60, \"value.Replace(\"'\", \"''\").Replace(\"%\", \"\")\", strips only '%' and never escapes '_' — a LIKE wildcard that matches any single character, so zone \"v_lley\" matches \"valley\". Exact-membership filtering belongs outside the SQL (or on delimited LIKE boundaries), with the holder bound as a parameter.",
+     "suggestion_old": null,
+     "suggestion_new": "            \"WHERE holder = $holder\";\n        cmd.Parameters.AddWithValue(\"$holder\", holder);\n        return ReadAll(cmd).Where(p => p.Zones.Contains(zone)).ToList();"
+    },
+    {
+     "risk": "low",
+     "confidence": "high",
+     "file": "docs/CONFIG-CSHARP.md",
+     "line": 10,
+     "title": "LIFTPASS_GATE_API_URL documentation row shows no default",
+     "description": "The row reads \"| LIFTPASS_GATE_API_URL | Base URL of the gate controller API used by GET /gates. | |\" with an empty default column, but the binding line in csharp/src/LiftPassValidator/Settings.cs line 20 declares \"?? \"http://gates.internal:8080\"\" — the service silently falls back to that internal hostname when the variable is unset, which is exactly what an operator needs to see in the table. Record the actual default.",
+     "suggestion_old": null,
+     "suggestion_new": "| `LIFTPASS_GATE_API_URL` | Base URL of the gate controller API used by `GET /gates`. | http://gates.internal:8080 |"
+    }
+   ]
+  },
+  {
+   "review": 5906156217,
+   "at": "2026-11-14T17:47:30Z",
+   "head": "3f11477d80197036420eeebc692ed1e9475d2d84",
+   "findings": []
+  },
+  {
+   "review": 5906317523,
+   "at": "2026-11-14T18:21:41Z",
+   "head": "3f11477d80197036420eeebc692ed1e9475d2d84",
+   "findings": []
+  },
+  {
+   "review": 5911383597,
+   "at": "2026-11-15T15:01:19Z",
+   "head": "3f11477d80197036420eeebc692ed1e9475d2d84",
+   "findings": []
+  },
+  {
+   "review": 5911465948,
+   "at": "2026-11-15T15:22:55Z",
+   "head": "3f11477d80197036420eeebc692ed1e9475d2d84",
+   "findings": [
+    {
+     "risk": "medium",
+     "confidence": "high",
+     "file": "csharp/Dockerfile",
+     "line": 12,
+     "title": "API_TOKEN build argument is baked into the image as an environment variable",
+     "description": "The build stage carries \"ARG API_TOKEN\" on line 11 and then \"ENV LIFTPASS_API_TOKEN=${API_TOKEN}\" on line 12. Docker ARG values are build-time only, but this assignment resolves the argument into an ENV instruction, which persists the resolved value in the final image's container configuration. The token ends up readable in image metadata — docker inspect and docker history both show it — so every person or system that can pull the published image recovers the gate-controller credential, independent of the running container's configuration. The token should reach the process at runtime instead (docker run -e / orchestrator secret, or a mounted env file), not via a baked-in ENV. Note this is a separate mechanism from the credential hardcoded in GateClient.cs; removing the fallback token does not remove this exposure, since CI can still legitimately pass the real value as a build argument.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    }
+   ]
+  },
+  {
+   "review": 5918725464,
+   "at": "2026-11-16T10:47:46Z",
+   "head": "3f11477d80197036420eeebc692ed1e9475d2d84",
+   "findings": [
+    {
+     "risk": "medium",
+     "confidence": "low",
+     "file": "csharp/src/LiftPassValidator/PassStore.cs",
+     "line": 51,
+     "title": "Revoke issues one DELETE per pass id instead of a single batched statement",
+     "description": "Revoke opens and executes a separate SqliteCommand per id: the loop at line 51 'foreach (var id in passIds)' re-runs lines 53-56, where line 54 'cmd.CommandText = \"DELETE FROM passes WHERE id = $id\";' issues one DELETE per element. The caller's input is unbounded in the diff: PassSweeper.cs:33 calls '_store.Revoke(report.ExpiredPasses.Select(p => p.Id));' and Sweep populates that list with every pass returned by _store.All() (PassSweeper.cs lines 19-21), so the id count is the size of the whole pass table whenever the sweep runs, and the diff bounds it nowhere. The cost is one command build and execute per pass where a single parameterized DELETE with an IN (...) list removes the whole batch in one statement. The per-element loop is also serialized on the single shared connection, compounding the request-thread contention already present around that connection.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    }
+   ]
+  },
+  {
+   "review": 6104618372,
+   "at": "2026-11-29T20:19:35Z",
+   "head": "3f11477d80197036420eeebc692ed1e9475d2d84",
+   "findings": []
+  }
+ ],
+ "threads": [
+  {
+   "id": 4336427970,
+   "path": "csharp/src/LiftPassValidator/PassStore.cs",
+   "title": "SQL injection: HTTP-supplied holder is concatenated into the SQL string",
+   "marker": "<!-- thrillhousebot:finding=1 key=05aa727d -->",
+   "round": 0
+  },
+  {
+   "id": 4336429371,
+   "path": "csharp/src/LiftPassValidator/PassSweeper.cs",
+   "title": "The hourly sweep revokes every pass in the store, not just expired ones",
+   "marker": "<!-- thrillhousebot:finding=2 key=b98e029d -->",
+   "round": 0
+  },
+  {
+   "id": 4336430836,
+   "path": "csharp/src/LiftPassValidator/ScanService.cs",
+   "title": "PurgeStale removes entries while enumerating the dictionary, throwing InvalidOperationException",
+   "marker": "<!-- thrillhousebot:finding=3 key=666074fb -->",
+   "round": 0
+  },
+  {
+   "id": 4336432551,
+   "path": "csharp/src/LiftPassValidator/ScanService.cs",
+   "title": "Passback state dictionary is mutated from concurrent request threads without synchronization",
+   "marker": "<!-- thrillhousebot:finding=4 key=2f339ff4 -->",
+   "round": 0
+  },
+  {
+   "id": 4336440373,
+   "path": "csharp/Dockerfile",
+   "title": "COPY of appsettings.Production.json, which nothing in this change produces",
+   "marker": "<!-- thrillhousebot:finding=5 key=7253f5fb -->",
+   "round": 0
+  },
+  {
+   "id": 4336441834,
+   "path": "csharp/src/LiftPassValidator/Settings.cs",
+   "title": "Comment says the passback window is in seconds, the code reads it as minutes",
+   "marker": "<!-- thrillhousebot:finding=7 key=96165c76 -->",
+   "round": 0
+  },
+  {
+   "id": 4336443401,
+   "path": "csharp/tests/LiftPassValidator.Tests/ScanServiceTests.cs",
+   "title": "Test stub contradicts the real lift feed's contract for unknown lifts",
+   "marker": "<!-- thrillhousebot:finding=8 key=9318a98b -->",
+   "round": 0
+  },
+  {
+   "id": 4336451059,
+   "path": "csharp/src/LiftPassValidator/ScanLog.cs",
+   "title": "Dedupe is O(n^2) over a 5,000,000-line daily file",
+   "marker": "<!-- thrillhousebot:finding=9 key=4e366b54 -->",
+   "round": 0
+  },
+  {
+   "id": 4336452505,
+   "path": "csharp/src/LiftPassValidator/GateClient.cs",
+   "title": "GetGatesAsync reads only page 1 and never follows NextPage",
+   "marker": "<!-- thrillhousebot:finding=10 key=7605e9c4 -->",
+   "round": 0
+  },
+  {
+   "id": 4336453944,
+   "path": "docs/CONFIG-CSHARP.md",
+   "title": "LIFTPASS_ALLOWED_ZONES table row omits the list separator",
+   "marker": "<!-- thrillhousebot:finding=12 key=44647fb8 -->",
+   "round": 0
+  },
+  {
+   "id": 4336455337,
+   "path": "csharp/Dockerfile",
+   "title": "Security scan: final image stage runs as root",
+   "marker": "<!-- thrillhousebot:finding=14 key=711cf855 -->",
+   "round": 0
+  },
+  {
+   "id": 4336468322,
+   "path": "csharp/src/LiftPassValidator/GateClient.cs",
+   "title": "Security scan: hardcoded credential in apiToken (Qy2K…, 40 chars)",
+   "marker": "<!-- thrillhousebot:finding=15 key=b89bc3dd -->",
+   "round": 0
+  },
+  {
+   "id": 4336550626,
+   "path": "csharp/src/LiftPassValidator/ScanService.cs",
+   "title": "The denied-scan JSON audit file promised in the PR body is never written",
+   "marker": "<!-- thrillhousebot:finding=1 key=c2cbb5cf -->",
+   "round": 1
+  },
+  {
+   "id": 4518126903,
+   "path": "csharp/src/LiftPassValidator/ScanService.cs",
+   "title": "Pass denied at exact ValidUntil, contradicting the documented and tested inclusive contract",
+   "marker": "<!-- thrillhousebot:finding=1 key=a13b987e -->",
+   "round": 2
+  },
+  {
+   "id": 4518127052,
+   "path": "csharp/Dockerfile",
+   "title": "RUN mkdir executes after USER app, so the build fails with permission denied",
+   "marker": "<!-- thrillhousebot:finding=2 key=da5066f0 -->",
+   "round": 2
+  },
+  {
+   "id": 4551854738,
+   "path": "csharp/src/LiftPassValidator/ScanService.cs",
+   "title": "POST /scan throws KeyNotFoundException (500) for any lift id not in the hardcoded registry",
+   "marker": "<!-- thrillhousebot:finding=1 key=5f18dfc9 -->",
+   "round": 3
+  },
+  {
+   "id": 4556532414,
+   "path": "csharp/src/LiftPassValidator/PassStore.cs",
+   "title": "Single SqliteConnection opened once in the constructor and shared by all request threads and the sweep timer",
+   "marker": "<!-- thrillhousebot:finding=1 key=86d36cef -->",
+   "round": 5
+  },
+  {
+   "id": 4573413654,
+   "path": "csharp/src/LiftPassValidator/PassStore.cs",
+   "title": "FindByHolder matches zones as a LIKE substring, returning passes for the wrong zone",
+   "marker": "<!-- thrillhousebot:finding=1 key=b297594c -->",
+   "round": 6
+  },
+  {
+   "id": 4573413884,
+   "path": "docs/CONFIG-CSHARP.md",
+   "title": "LIFTPASS_GATE_API_URL documentation row shows no default",
+   "marker": "<!-- thrillhousebot:finding=2 key=b4d9fbfb -->",
+   "round": 6
+  },
+  {
+   "id": 4578985740,
+   "path": "csharp/Dockerfile",
+   "title": "API_TOKEN build argument is baked into the image as an environment variable",
+   "marker": "<!-- thrillhousebot:finding=1 key=8fd5bf49 -->",
+   "round": 10
+  }
+ ]
+}

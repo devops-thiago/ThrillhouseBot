@@ -28,6 +28,12 @@ import org.junit.jupiter.api.Test;
 /** Unit tests for {@link FollowUpDeltaSummary}'s delta detection and rendering. */
 class FollowUpDeltaSummaryTest {
 
+  /**
+   * No thread is read: a finding of the round being built counts as threaded when rated for one.
+   */
+  private static final FollowUpAnalyzer.Threads RATED =
+      new FollowUpAnalyzer.Threads(null, null, f -> Finding.fromAiResponse(f).postsInline());
+
   private static ReviewResult.PreviousFindingStatus status(int id, String state) {
     return new ReviewResult.PreviousFindingStatus(id, state, "note");
   }
@@ -55,7 +61,7 @@ class FollowUpDeltaSummaryTest {
 
   /** Renders with no previous round to name closed findings from — the counts-only assertions. */
   private static Optional<String> render(ReviewResult result) {
-    return FollowUpDeltaSummary.render(result, List.of());
+    return FollowUpDeltaSummary.render(result, List.of(), Finding::postsInline);
   }
 
   private static ReviewResponse.Finding previous(String file, int line, String title) {
@@ -128,12 +134,12 @@ class FollowUpDeltaSummaryTest {
             "Test stub returns a sentinel value the sensor contract forbids, leaving the offline"
                 + " path untested");
     var prior = List.of(new ReviewResponse(List.of(item), List.of(), null));
-    var replacedNow = FollowUpAnalyzer.replacedThisRound(prior, List.of(thread));
+    var replacedNow = FollowUpAnalyzer.replacedThisRound(prior, List.of(thread), RATED);
     var statuses =
         FollowUpAnalyzer.withoutReplaced(
             List.of(item),
             List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there")),
-            FollowUpAnalyzer.replacedPriors(prior, List.of(thread)),
+            FollowUpAnalyzer.replacedPriors(prior, List.of(thread), RATED),
             replacedNow);
     var result =
         withOpen(
@@ -143,7 +149,8 @@ class FollowUpDeltaSummaryTest {
                 .toList(),
             FollowUpAnalyzer.stillOpenFindings(List.of(item), statuses, List.of(), replacedNow));
 
-    var body = FollowUpDeltaSummary.render(result, List.of(item)).orElseThrow();
+    var body =
+        FollowUpDeltaSummary.render(result, List.of(item), Finding::postsInline).orElseThrow();
 
     assertTrue(
         body.contains(
@@ -159,6 +166,47 @@ class FollowUpDeltaSummaryTest {
     assertEquals(0, FollowUpDeltaSummary.newFindingCount(result));
     assertEquals(1, result.unresolvedPreviousCount());
     assertTrue(lastLineOfSection(body).contains("ExpiryTrackerTest.java:74"), body);
+  }
+
+  /**
+   * ThrillhouseBot-test#298: the review said "New findings this round: 1" and named the finding
+   * nowhere, beside three promoted threads it did name. Every count of the section has its list.
+   */
+  @Test
+  void theNewFindingsAreNamedUnderTheirCount() {
+    var position = listed("python/toollib/waitlist.py", 34, "position returns a 0-based index");
+    var positionThread =
+        inline("python/toollib/waitlist.py", 34, "position() returns a 0-based index");
+    var fake =
+        inline(
+            "python/tests/test_waitlist.py",
+            13,
+            "FakeMailer accepts recipients the real Mailer.send rejects");
+    var result =
+        withOpen(
+            List.of(Finding.fromAiResponse(positionThread), Finding.fromAiResponse(fake)),
+            List.of(replaced(1)),
+            List.of(Finding.fromAiResponse(positionThread)));
+
+    var body =
+        FollowUpDeltaSummary.render(result, List.of(position), Finding::postsInline).orElseThrow();
+
+    assertTrue(
+        body.contains(
+            """
+            - **New findings this round:** 1
+              - `python/tests/test_waitlist.py:13` — FakeMailer accepts recipients the real \
+            Mailer.send rejects
+            - **Previous findings resolved:** 0
+            - **Previous findings still open:** 1
+            - **Earlier double-check items now posted as threads:** 1
+              - `python/toollib/waitlist.py:34` — position() returns a 0-based index
+            """),
+        body);
+    assertTrue(lastLineOfSection(body).contains("waitlist.py:34"), body);
+    // A later round reading the review back takes the whole section out, names included.
+    assertEquals(
+        "", FollowUpAnalyzer.withoutClosedFindingNames(String.join("\n", englishOnly(body))));
   }
 
   @Test
@@ -179,12 +227,15 @@ class FollowUpDeltaSummaryTest {
             List.of(replaced(1), replaced(2)),
             List.of(Finding.fromAiResponse(discountThread), Finding.fromAiResponse(scanThread)));
 
-    var body = FollowUpDeltaSummary.render(result, List.of(discount, scan)).orElseThrow();
+    var body =
+        FollowUpDeltaSummary.render(result, List.of(discount, scan), Finding::postsInline)
+            .orElseThrow();
 
     assertTrue(
         body.contains(
             """
             - **New findings this round:** 1
+              - `src/Pricing.kt:9` — Rounding drops the last cent
             - **Previous findings resolved:** 0
             - **Previous findings still open:** 2
             - **Earlier double-check items now posted as threads:** 2
@@ -214,6 +265,8 @@ class FollowUpDeltaSummaryTest {
         body.contains(
             """
             - **New findings this round:** 2 (1 under Things to double-check)
+              - `src/Main.scala:4` — Reader leaks the file handle
+              - `docs/CONFIG-SCALA.md:8` — COLDCHAIN_API_TOKEN default is undocumented
             - **Previous findings resolved:** 0
             - **Previous findings still open:** 1
             """),
@@ -246,13 +299,15 @@ class FollowUpDeltaSummaryTest {
                     new ReviewResult.EarlierRound(older, null))),
             List.of(Finding.fromAiResponse(thread), Finding.fromAiResponse(stillListed)));
 
-    var promoted = FollowUpDeltaSummary.promotedThreads(result, List.of(older, restated));
+    var promoted =
+        FollowUpDeltaSummary.promotedThreads(
+            result, List.of(older, restated), Finding::postsInline);
 
     assertEquals(List.of(Finding.fromAiResponse(thread)), promoted);
     // With no previous round to look ids up in, only the older round's item can be named.
     assertEquals(
         List.of(Finding.fromAiResponse(thread)),
-        FollowUpDeltaSummary.promotedThreads(result, null));
+        FollowUpDeltaSummary.promotedThreads(result, null, Finding::postsInline));
   }
 
   @Test
@@ -294,7 +349,8 @@ class FollowUpDeltaSummaryTest {
             0);
 
     var body =
-        FollowUpDeltaSummary.render(result, List.of(gone, previous("a.java", 1, "open")))
+        FollowUpDeltaSummary.render(
+                result, List.of(gone, previous("a.java", 1, "open")), Finding::postsInline)
             .orElseThrow();
 
     assertTrue(
@@ -368,7 +424,7 @@ class FollowUpDeltaSummaryTest {
             previous("src/main/java/B.java", 20, "Still open"),
             previous("src/main/java/C.java", 30, "Close the stream"));
 
-    var body = FollowUpDeltaSummary.render(result, previous).orElseThrow();
+    var body = FollowUpDeltaSummary.render(result, previous, Finding::postsInline).orElseThrow();
 
     assertTrue(body.contains("**Previous findings resolved:** 2"), body);
     assertTrue(body.contains("  - `src/main/java/A.java:10` — Guard the null token\n"), body);
@@ -392,7 +448,9 @@ class FollowUpDeltaSummaryTest {
     }
 
     var body =
-        FollowUpDeltaSummary.render(followUp(List.of(), statuses, 0), previous).orElseThrow();
+        FollowUpDeltaSummary.render(
+                followUp(List.of(), statuses, 0), previous, Finding::postsInline)
+            .orElseThrow();
 
     assertTrue(body.contains("  - `src/F10.java:10` — Finding 10\n"), body);
     assertFalse(body.contains("src/F11.java"), body);
@@ -411,7 +469,8 @@ class FollowUpDeltaSummaryTest {
     var body =
         FollowUpDeltaSummary.render(
                 followUp(List.of(), List.of(status(1, "resolved"), status(2, "resolved")), 0),
-                previous)
+                previous,
+                Finding::postsInline)
             .orElseThrow();
 
     assertTrue(body.contains("  - `src/A.java:10`\n"), body);
@@ -426,11 +485,14 @@ class FollowUpDeltaSummaryTest {
     var statuses = List.of(status(1, "resolved"), status(7, "resolved"));
 
     var unnamed = render(followUp(List.of(), statuses, 0)).orElseThrow();
-    var absent = FollowUpDeltaSummary.render(followUp(List.of(), statuses, 0), null).orElseThrow();
+    var absent =
+        FollowUpDeltaSummary.render(followUp(List.of(), statuses, 0), null, Finding::postsInline)
+            .orElseThrow();
     var outOfRange =
         FollowUpDeltaSummary.render(
                 followUp(List.of(), List.of(status(0, "resolved"), status(7, "resolved")), 0),
-                List.of(previous("src/A.java", 10, "Only finding")))
+                List.of(previous("src/A.java", 10, "Only finding")),
+                Finding::postsInline)
             .orElseThrow();
 
     assertTrue(unnamed.contains("**Previous findings resolved:** 2"), unnamed);

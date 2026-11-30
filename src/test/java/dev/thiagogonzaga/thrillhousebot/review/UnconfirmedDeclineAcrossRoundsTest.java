@@ -292,7 +292,7 @@ class UnconfirmedDeclineAcrossRoundsTest {
     assertFalse(summary.contains(PrSummaryGenerator.ZERO_ISSUES_MESSAGE), summary);
     assertEquals(
         "No new issues found. " + ReviewResult.PRIOR_ROUNDS_UNREADABLE_BRIEF,
-        VerdictBuilder.checkSummaryForResult(result));
+        CheckSummaries.of(result));
   }
 
   @Test
@@ -363,7 +363,7 @@ class UnconfirmedDeclineAcrossRoundsTest {
     assertTrue(result.priorRoundsUnreadable());
     // The CI revisit posts the approval a round held on CI alone earned; this one earned none.
     assertFalse(result.heldOnCiOnly());
-    var checkSummary = VerdictBuilder.checkSummaryForResult(result);
+    var checkSummary = CheckSummaries.of(result);
     assertTrue(checkSummary.startsWith("No new issues found, but 1 "), checkSummary);
     assertTrue(checkSummary.endsWith(ReviewResult.PRIOR_ROUNDS_UNREADABLE_BRIEF), checkSummary);
     assertTrue(
@@ -394,7 +394,7 @@ class UnconfirmedDeclineAcrossRoundsTest {
             List.of(),
             true);
 
-    var checkSummary = VerdictBuilder.checkSummaryForResult(partial);
+    var checkSummary = CheckSummaries.of(partial);
 
     assertTrue(
         checkSummary.contains("this is a partial review, so approval is held."), checkSummary);
