@@ -30,6 +30,7 @@ import org.slf4j.LoggerFactory;
 
 @RegisterRestClient(configKey = "github-api")
 @RegisterProvider(GitHubErrorLogger.class)
+@RegisterProvider(GitHubRestClientOptions.class)
 public interface GitHubReviewClient {
 
   /** One HTTP attempt at posting a review. Callers want {@link #createReview} instead. */

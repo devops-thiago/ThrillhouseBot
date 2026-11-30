@@ -27,6 +27,7 @@ import org.eclipse.microprofile.rest.client.inject.RegisterRestClient;
 
 @RegisterRestClient(configKey = "github-api")
 @RegisterProvider(GitHubErrorLogger.class)
+@RegisterProvider(GitHubRestClientOptions.class)
 public interface GitHubCheckRunClient {
 
   // GitHub serves 30 rows per page by default; 100 is the maximum.

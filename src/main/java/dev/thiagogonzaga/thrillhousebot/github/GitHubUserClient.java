@@ -33,6 +33,7 @@ import org.eclipse.microprofile.rest.client.inject.RegisterRestClient;
  */
 @RegisterRestClient(configKey = "github-api")
 @RegisterProvider(GitHubErrorLogger.class)
+@RegisterProvider(GitHubRestClientOptions.class)
 public interface GitHubUserClient {
 
   @GET

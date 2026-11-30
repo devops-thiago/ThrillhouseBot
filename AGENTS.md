@@ -806,10 +806,11 @@ comment never binds; it only keeps the title scan for pre-marker comments from b
   - `FailFastGitHubCustomizer` puts `BoundedGitHubConnector` (`HTTP_REQUEST_TIMEOUT` per request)
     on every client the extension builds, the ones that mint installation tokens included.
   - The GitHub REST clients get `GitHubRestClientOptions`: a connection with no byte in either
-    direction for the global `quarkus.rest-client.read-timeout` is closed. It is registered by
-    name in `github-api/mp-rest/providers` and `github-graphql/mp-rest/providers`, so a new REST
-    client config key needs its own line; never make it a global `@Provider`, the model's client
-    streams.
+    direction for the global `quarkus.rest-client.read-timeout` is closed. Each REST client
+    interface carries `@RegisterProvider(GitHubRestClientOptions.class)`, which the build reads,
+    so nothing is looked up by name in the native binary; a new client needs the same line, and
+    `GitHubRestClientOptionsTest.everyGitHubRestClientCarriesTheOptions` fails without it. Never
+    make it a global `@Provider`, the model's client streams.
   - A blocking call with no limit of its own runs inside `config/BoundedCall.within`, and the
     caller closes what the call reads: the body of an `ArtifactZipFetcher` download (two minutes),
     and the extension's GraphQL client in `GitHubIssuesProvider` (one `HTTP_REQUEST_TIMEOUT` for

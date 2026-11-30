@@ -15,7 +15,6 @@
  */
 package dev.thiagogonzaga.thrillhousebot.github;
 
-import io.quarkus.runtime.annotations.RegisterForReflection;
 import io.vertx.core.http.HttpClientOptions;
 import jakarta.ws.rs.ext.ContextResolver;
 import java.util.concurrent.TimeUnit;
@@ -34,11 +33,11 @@ import org.eclipse.microprofile.config.ConfigProvider;
  * <p>The time is the global {@code quarkus.rest-client.read-timeout}, 30 seconds unless set. A read
  * timeout set for one client alone is not followed here.
  *
- * <p>Registered for the {@code github-api} and {@code github-graphql} clients only, by name in
- * {@code application.properties}, hence the reflection: the model's client streams and may stay
- * silent for longer than that while the model works.
+ * <p>Each GitHub REST client names this class in a {@code @RegisterProvider}, which the build
+ * reads, so nothing is looked up by name when the application runs. It is never a global
+ * {@code @Provider}: the model's client streams and may stay silent for longer than that while the
+ * model works.
  */
-@RegisterForReflection
 public class GitHubRestClientOptions implements ContextResolver<HttpClientOptions> {
 
   static final String READ_TIMEOUT = "quarkus.rest-client.read-timeout";
