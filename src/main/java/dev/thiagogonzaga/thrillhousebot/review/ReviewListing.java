@@ -273,14 +273,15 @@ public class ReviewListing {
    */
   private static boolean moreApprovalsThanWereRead(JsonNode approved, Pull pull, String login) {
     var hasMore = approved.path(PAGE_INFO).path("hasPreviousPage");
-    if (hasMore.isBoolean() && !hasMore.asBoolean()) {
+    boolean said = hasMore.isBoolean();
+    if (said && !hasMore.asBoolean()) {
       return false;
     }
     Log.warnf(
         "%s %s than %d standing approvals on %s/%s #%d, and the ones before the newest were not"
             + " read: they are neither seen nor dismissed this time",
         login,
-        hasMore.isBoolean() ? "has more" : "may have more",
+        said ? "has more" : "may have more",
         APPROVALS_PER_LOGIN,
         pull.owner(),
         pull.repo(),
