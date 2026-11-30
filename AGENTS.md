@@ -1058,7 +1058,12 @@ live `fence(...)` (#604).
   that holds such a run.
 - **An anchor or quote from the model is matched without backtracking into it.**
   `RedactedAnchor` matches piece by piece rather than with a compiled pattern, finds a text
-  piece's occurrences in one pass of the line, and reads a line of more than 64 pieces as text;
+  piece's occurrences in one pass, and has each piece read only the stretch of the diff line it
+  can start and end in. What the pieces read is added up and the line is given up past 64
+  readings of it (`MAX_READINGS`), so the cost of a diff line never follows the anchor's size. Text
+  and a redacted value end in one place, so a line of any number of redacted values is read once
+  (a cap on the pieces instead made a line of 21 or more values unmatchable, #932 again); only
+  key material markers that share one base64 run piece after piece use the readings up;
   `DescriptionGapScreen.needle` writes each stem ending so no letter is read twice. Both are held
   to the patterns they replaced by generated-input tests; keep those when changing either.
 - **A detected secret is never echoed.** Only `SecretScanner.redact` output (first characters and
