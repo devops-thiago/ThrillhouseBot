@@ -144,9 +144,11 @@ public record BrandChrome(boolean iconEnabled, boolean siteLinksEnabled) {
   /**
    * Renders a native GitHub Alert callout ({@code > [!TIP]}, {@code > [!IMPORTANT]}, etc.).
    *
-   * <p>Every line in {@code lines} — including embedded line breaks — is prefixed with {@code > }
-   * (or {@code >} for blank lines), so no embedded newline can break out of the callout block.
-   * {@code null} elements are skipped.
+   * <p>Every line in {@code lines} — including embedded line breaks — is routed through {@link
+   * MarkdownSafe#proseLine} and prefixed with {@code > } (or {@code >} for blank lines), so inline
+   * Markdown (bold, code spans, links) renders normally while raw HTML, {@code @mentions}, and
+   * embedded line breaks cannot escape or abuse the callout block. {@code null} elements are
+   * skipped.
    */
   public static String alertCard(AlertKind kind, List<String> lines) {
     Objects.requireNonNull(kind, "kind");
@@ -160,7 +162,8 @@ public record BrandChrome(boolean iconEnabled, boolean siteLinksEnabled) {
         var normalized = entry.replace("\r\n", "\n").replace('\r', '\n');
         var split = normalized.split("\n", -1);
         for (var line : split) {
-          sb.append('\n').append(line.isEmpty() ? ">" : "> " + line);
+          var safeLine = MarkdownSafe.proseLine(line);
+          sb.append('\n').append(safeLine.isEmpty() ? ">" : "> " + safeLine);
         }
       }
     }
