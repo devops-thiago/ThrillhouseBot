@@ -32,12 +32,14 @@ security limits. To report a vulnerability, see
 - Features that send more data to the model or to a third party are off by
   default (CI-failure context, linked-issue context, review learnings, outgoing
   notifications, the security scan).
-- When earlier reviews are stored for a pull request and the latest of them
-  cannot be read, a review that finds nothing does not approve. It ends as `COMMENT` and
-  says why, because the bot cannot confirm that what that review raised is
-  closed. This lasts one review: the held review is stored and can be read, so
-  the next one is judged against it and what the unreadable reviews raised is
-  no longer tracked.
+- When an earlier review stored for a pull request cannot be read, the next
+  review that finds nothing does not approve. It ends as `COMMENT` and says
+  why, because the bot cannot confirm that what that review raised is closed.
+  A review that does not approve for another reason does not count as that
+  one, so the hold waits for the first review that would otherwise approve.
+  It is given once for each unreadable review: after it, what that review
+  raised is no longer tracked. A review whose result could not be stored
+  counts as unreadable; one that never reached a result does not.
 - The bot's approval is for one commit. When commits are pushed to a pull
   request the bot approved, it dismisses its approval at once, before any
   review of the new head and whether or not one will run, so an approval of an

@@ -1506,6 +1506,20 @@ class ReviewResponseParserTest {
     assertTrue(parsed.closedEarlierRound().isEmpty());
   }
 
+  /** Only the verdict records that a round was held for an unreadable one; an answer cannot. */
+  @Test
+  void aModelAnswerCannotRecordAHoldForAnUnreadableRound() throws Exception {
+    var parsed =
+        parser.parse(
+            """
+            {"findings": [], "previous_findings_status": [],
+             "held_for_unreadable_round": true}
+            """);
+
+    var stored = new ObjectMapper().writeValueAsString(parsed);
+    assertFalse(stored.contains("held_for_unreadable_round"), stored);
+  }
+
   @Test
   void criterionVerdictsAreReadBesideTheFindings() {
     // #1200: the review call's verdict on each linked-issue criterion.

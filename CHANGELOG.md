@@ -194,13 +194,14 @@ cannot resolve its review threads.
 - **A failed read of a pull request's reviews is logged as a warning**: it was a debug line that
   read as a normal first review. Reaching the limit of 1,000 reviews read per pull request is logged
   too.
-- **A review does not approve when the latest earlier review of the pull request cannot be
-  read**: when the stored result of the latest earlier review was missing or unreadable, a
-  follow-up review had nothing to check what it raised against and approved if it found nothing
-  new. It now ends as `COMMENT`, and the summary, the review body and the check run say that the
-  latest earlier review could not be read. This holds whether or not older reviews can be read,
-  and lasts one review. A first review, and a pull request whose latest earlier review can be
-  read, are unchanged.
+- **A review does not approve when an earlier review of the pull request cannot be read**: when
+  the stored result of an earlier review was unreadable, or could not be stored, a follow-up
+  review had nothing to check what it raised against and approved if it found nothing new. The
+  first review that would otherwise approve now ends as `COMMENT`, and the summary, the review
+  body and the check run say that an earlier review could not be read. This is done once for each
+  such review, whether or not other reviews can be read. A first review, and a pull request whose
+  earlier reviews can all be read, are unchanged. **What you will notice:** a pull request that
+  already has an unreadable stored review gets one such `COMMENT` round after the upgrade.
 - **A re-raised finding that quotes unchanged code is a repeat, not a gap (#1397)**: a finding
   raised again after its fix was kept as "a gap the fix left" even when its quote sat only on lines
   the pull request did not change. It is now dropped as a repeat of the answered finding.

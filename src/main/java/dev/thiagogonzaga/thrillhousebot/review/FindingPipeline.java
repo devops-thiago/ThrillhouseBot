@@ -1866,11 +1866,25 @@ public class FindingPipeline {
     return aiResponse;
   }
 
+  /**
+   * What is stored for a round whose result could not be written: valid JSON that reads as no
+   * response at all. The round is then in the history as one that could not be read, so the next
+   * clean round is held for it ({@link ReviewContextLoader.ReviewContext#priorRoundsUnreadable()}).
+   * A session with nothing stored is left out of that history and holds nothing, which is right for
+   * a review that never reached a result and wrong for one that did.
+   */
+  static final String RESULT_NOT_STORED = "null";
+
   void persistAiResponse(ReviewSession session, ReviewResponse aiResponse) {
     try {
       session.setAiResponseJson(mapper.writeValueAsString(aiResponse));
     } catch (JsonProcessingException e) {
-      Log.warn("Failed to serialize AI response for session persistence", e);
+      // Not left as it was: an earlier step's draft would be replayed as this round's result.
+      session.setAiResponseJson(RESULT_NOT_STORED);
+      Log.warn(
+          "Failed to serialize AI response for session persistence; the round is stored as one"
+              + " whose result was lost, and the next clean round is held for it",
+          e);
     }
   }
 

@@ -599,23 +599,32 @@ public class ReviewContextLoader {
     }
 
     /**
-     * Whether earlier rounds are stored for this pull request and the newest of them could not be
-     * read: its stored response was blank or did not parse. The rounds are newest first. What that
-     * round raised is then listed nowhere: not to the model, not among the ids its statuses can
-     * name, not to the approve backstop, whatever older rounds were read. So nothing from it can
-     * hold the verdict, and a clean round says nothing about it.
+     * Whether an earlier round is stored for this pull request that could not be read (its stored
+     * response was blank or did not parse) and no clean round has been held for it yet. What such a
+     * round raised is listed nowhere: not to the model, not among the ids its statuses can name,
+     * not to the approve backstop, whatever other rounds were read. So nothing from it can hold the
+     * verdict, and a clean round says nothing about it.
      *
-     * <p>Only the newest round is asked. The round that follows it is stored and can be read, so
-     * that one is the newest next time and this ends there. Asking for every round would hold a
-     * pull request for as long as one unreadable row stays stored. So this is one round's notice,
-     * not a lasting hold: a round that ends without approving for a reason of its own (a finding,
-     * an open earlier one) carries no notice, and the round after it is judged without the
-     * unreadable one too. A first review stores no round, and a round that was read and raised
-     * nothing is a round that was read, so neither is this.
+     * <p>Each unreadable round is owed one clean round that is held and says so. The round that was
+     * held records it ({@link ReviewResponse#heldForUnreadableRound()}), so the rounds are read
+     * from the newest back: a round held that way comes first when the hold was given, an
+     * unreadable one when it was not. A round that does not approve for a reason of its own (a
+     * finding, an open earlier one) is not that round and records nothing, so the hold waits for
+     * the first round that would otherwise approve. It is given once, which keeps one unreadable
+     * row from holding the pull request for as long as it is stored. A first review stores no
+     * round, and a round that was read and raised nothing is a round that was read, so neither is
+     * this.
      */
     public boolean priorRoundsUnreadable() {
-      return !priorAiResponses.isEmpty()
-          && !FollowUpAnalyzer.isPersistedResponse(priorAiResponses.getFirst());
+      for (var round : priorAiResponses) {
+        if (!FollowUpAnalyzer.isPersistedResponse(round)) {
+          return true;
+        }
+        if (round.heldForUnreadableRound()) {
+          return false;
+        }
+      }
+      return false;
     }
   }
 
@@ -846,9 +855,10 @@ public class ReviewContextLoader {
   }
 
   /**
-   * {@code ctx}, after a warning when the newest stored earlier round of the pull request could not
-   * be read ({@link ReviewContext#priorRoundsUnreadable()}). Such a round does not approve, and the
-   * log is where an operator learns which pull request's stored results went bad.
+   * {@code ctx}, after a warning when a stored earlier round of the pull request could not be read
+   * and no round has been held for it ({@link ReviewContext#priorRoundsUnreadable()}). A round that
+   * finds nothing then does not approve, and the log is where an operator learns which pull
+   * request's stored results went bad.
    */
   private static ReviewContext warnWhenPriorRoundsUnreadable(
       ReviewOrchestrator.ReviewRequest req, ReviewContext ctx) {
@@ -856,9 +866,9 @@ public class ReviewContextLoader {
       var readable =
           ctx.priorAiResponses().stream().filter(FollowUpAnalyzer::isPersistedResponse).count();
       Log.warnf(
-          "The newest of the %d stored earlier review round(s) of %s/%s #%d could not be read"
-              + " (%d of them could) — this round will not approve",
-          ctx.priorAiResponses().size(), req.owner(), req.repo(), req.prNumber(), readable);
+          "A stored earlier review round of %s/%s #%d could not be read (%d of %d could) and no"
+              + " round has been held for it yet — this round will not approve",
+          req.owner(), req.repo(), req.prNumber(), readable, ctx.priorAiResponses().size());
     }
     return ctx;
   }

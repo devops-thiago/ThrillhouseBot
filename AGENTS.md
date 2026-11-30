@@ -360,21 +360,25 @@ comment never binds; it only keeps the title scan for pre-marker comments from b
   `VerdictBuilder.buildResult` passes both to `ReviewState.fromFindings`, so a backstop hold can
   request changes, not only downgrade an approval
   (`SummaryAcrossRoundsTest.anEarlierCriticalStillOpenRequestsChangesWhenTheNewFindingsAreLow`).
-- **A round whose newest stored earlier round is unreadable does not approve.**
-  `ReviewContext.priorRoundsUnreadable` is true when prior responses are stored and the newest is
-  not a persisted one (`FollowUpAnalyzer.isPersistedResponse`), whatever the older ones are: what
-  that round raised is not listed to the model, its statuses are dropped and the backstop does not
-  replay it. Only the newest is asked, on purpose: the round that follows is stored readable and is the
-  newest next time, so this lasts one round; holding on any unreadable round would hold the
-  pull request for as long as the row is stored. It is one round's notice, not a lasting hold: a
-  round that does not approve for a reason of its own carries no notice
-  (`heldOnUnreadableRounds` needs a verdict that was `APPROVE`), and the round after it is judged
-  without the unreadable one as well. The loader logs a
+- **A clean round is held once for every stored earlier round that cannot be read.**
+  `ReviewContext.priorRoundsUnreadable` reads the stored rounds from the newest back and is true
+  when it meets one that is not a persisted response (`FollowUpAnalyzer.isPersistedResponse`)
+  before one stored as held (`ReviewResponse.heldForUnreadableRound`, written by
+  `ReviewResult.recordedResponse` and by nothing else; `ReviewResponseParser` drops the field from
+  a model answer). What an unreadable round raised is not listed to the model, its statuses are
+  dropped and the backstop does not replay it, so the first round that would otherwise approve is
+  held for it and says so. A round that does not approve for a reason of its own is not that
+  round and records nothing (`heldOnUnreadableRounds` needs a verdict that was `APPROVE`), so the
+  hold waits; do not key it on "the newest round" again, which lost the hold after such a round.
+  It is given once, so one bad row does not hold the pull request for as long as it is stored. A
+  round whose result cannot be serialised is stored as `FindingPipeline.RESULT_NOT_STORED`, which
+  reads as unreadable; a session with nothing stored (a review that never reached a result) is
+  left out of the history by `PRIOR_ROUNDS_QUERY` and holds nothing. The loader logs a
   WARN naming the pull request; `buildResult` holds a clean verdict at `COMMENT` and sets
   `ReviewResult.priorRoundsUnreadable` (copies of the result must carry it), which the
   summary banner, the review body, the check-run summary and `heldOnCiOnly` (no CI revisit) read.
-  A first review, a readable round that raised nothing, and an unreadable round behind a readable
-  newest one are not this
+  A first review, a readable round that raised nothing, and an unreadable round behind a round
+  held for it are not this
   (`UnconfirmedDeclineAcrossRoundsTest`).
 - **A push withdraws the bot's approval of an earlier head, with or without a review.** A
   `pull_request` `synchronize` or `reopened` event (a closed pull request's branch can gain
