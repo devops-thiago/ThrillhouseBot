@@ -555,9 +555,39 @@ export class Git {
   show(commit, path) {
     try { return this.run('show', `${commit}:${path}`); } catch { return null; }
   }
+  /** The mode and size of the file at {@code path} in {@code commit}, or null when it has none. */
+  entry(commit, path) {
+    const listed = this.run('ls-tree', '-l', '-z', commit, '--', path).split('\0').find((line) => line.endsWith(`\t${path}`));
+    if (listed === undefined) return null;
+    const [mode, , , size] = listed.split('\t')[0].split(/ +/);
+    return { mode, size: Number(size) };
+  }
+  /** The text of the file at {@code path} in {@code commit}. Throws when it cannot be read. */
+  read(commit, path) { return this.run('show', `${commit}:${path}`); }
   archivedVersions(commit) {
     const listed = this.run('ls-tree', '-r', '--name-only', commit, '--', 'website/src/content/docs', 'website/src/assets', 'website/src/content/versions');
     return new Set(listed.split('\n').map(archivedVersion).filter(Boolean));
+  }
+}
+
+// A changelog larger than this is not read. The file is a few hundred kilobytes.
+const CHANGELOG_LIMIT = 8 * 1024 * 1024;
+
+/**
+ * The text of CHANGELOG.md in {@code commit}, empty when the commit has none, or the violation
+ * that it cannot be checked: it is no regular file (a symbolic link's text is a path, and GitHub
+ * shows the file it points to), it is too large, or reading it failed. A file that cannot be read
+ * is never taken for an empty one, which would lock nothing.
+ */
+function changelogAt(git, commit, where) {
+  try {
+    const entry = git.entry(commit, CHANGELOG);
+    if (entry === null) return { text: '' };
+    if (!/^100(?:644|755)$/.test(entry.mode)) return { violation: `CHANGELOG.md: on ${where} it is not a regular file (mode ${entry.mode})` };
+    if (entry.size > CHANGELOG_LIMIT) return { violation: `CHANGELOG.md: on ${where} it is too large to check (${entry.size} bytes, the limit is ${CHANGELOG_LIMIT})` };
+    return { text: git.read(commit, CHANGELOG) };
+  } catch (error) {
+    return { violation: `CHANGELOG.md: on ${where} it could not be read (${String(error.message ?? error).split('\n')[0]})` };
   }
 }
 
@@ -572,7 +602,10 @@ export function check(git, baseSha, headSha) {
   // a branch cut before the archive landed would otherwise add to it as if it were new.
   const violations = archiveViolations(changes, released, git.archivedVersions(baseSha));
   if (changes.some(({ path }) => path === CHANGELOG)) {
-    violations.push(...changelogViolations(git.show(base, CHANGELOG) ?? '', git.show(headSha, CHANGELOG) ?? '', released));
+    const before = changelogAt(git, base, 'the base branch');
+    const after = changelogAt(git, headSha, 'the pull request');
+    const unread = [before.violation, after.violation].filter(Boolean);
+    violations.push(...(unread.length > 0 ? unread : changelogViolations(before.text, after.text, released)));
   }
   if (changes.some(({ path }) => path === VERSIONS)) {
     violations.push(...versionsViolations(git.show(base, VERSIONS), git.show(headSha, VERSIONS)));

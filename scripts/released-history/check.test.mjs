@@ -766,6 +766,73 @@ test('the whole check against a real repository', () => {
   }
 });
 
+test('a changelog that is no regular file, too large or unreadable fails the check', () => {
+  const r = repo();
+  try {
+    r.write('CHANGELOG.md', CHANGELOG);
+    const base = r.commit('release');
+    r.git('tag', 'v1.0.0');
+    r.git('tag', 'v1.1.0');
+    const entry = CHANGELOG.replace('## [Unreleased]\n', '## [Unreleased]\n\n- Fixed c.\n');
+    const sized = (violations) => violations.map((violation) => violation.replace(/\d{7,} bytes/, 'N bytes'));
+
+    // A symbolic link whose text is the changelog with an entry: GitHub shows the file the text
+    // names, not the text.
+    rmSync(join(r.dir, 'CHANGELOG.md'));
+    r.write('target', entry);
+    r.git('add', 'target');
+    r.git('update-index', '--add', '--cacheinfo', `120000,${r.git('hash-object', '-w', 'target')},CHANGELOG.md`);
+    r.git('commit', '-q', '-m', 'link');
+    const linked = r.git('rev-parse', 'HEAD');
+    assert.deepEqual(check(new Git(r.dir), base, linked), ['CHANGELOG.md: on the pull request it is not a regular file (mode 120000)']);
+    // A base in that state fails too, whatever the pull request holds.
+    r.git('rm', '-q', '--cached', 'CHANGELOG.md');
+    r.write('CHANGELOG.md', entry);
+    const file = r.commit('a file again');
+    assert.deepEqual(check(new Git(r.dir), linked, file), ['CHANGELOG.md: on the base branch it is not a regular file (mode 120000)']);
+    // An executable file is a regular one.
+    r.git('update-index', '--chmod=+x', 'CHANGELOG.md');
+    r.git('commit', '-q', '-m', 'mode');
+    const executable = r.git('rev-parse', 'HEAD');
+    assert.deepEqual(check(new Git(r.dir), file, executable), []);
+
+    // Too large to read, as the pull request's file and as the base's.
+    r.write('CHANGELOG.md', CHANGELOG.replace('## [Unreleased]\n', `## [Unreleased]\n\n${'x'.repeat(8 * 1024 * 1024)}\n`));
+    const large = r.commit('large');
+    assert.deepEqual(sized(check(new Git(r.dir), executable, large)), ['CHANGELOG.md: on the pull request it is too large to check (N bytes, the limit is 8388608)']);
+    r.write('CHANGELOG.md', entry);
+    const small = r.commit('small');
+    assert.deepEqual(sized(check(new Git(r.dir), large, small)), ['CHANGELOG.md: on the base branch it is too large to check (N bytes, the limit is 8388608)']);
+
+    // A file that is there and cannot be read is not taken for an empty one: with an empty base
+    // nothing would be locked, and the edit of a released section under it would pass.
+    r.write('CHANGELOG.md', entry.replace('- Added a.', '- Rewritten.'));
+    const edited = r.commit('edit');
+    class Unreadable extends Git {
+      constructor(dir, commit) { super(dir); this.commit = commit; }
+      read(commit, path) {
+        if (commit === this.commit) throw new Error('spawnSync git ETIMEDOUT\nmore');
+        return super.read(commit, path);
+      }
+    }
+    assert.deepEqual(check(new Unreadable(r.dir, small), small, edited), ['CHANGELOG.md: on the base branch it could not be read (spawnSync git ETIMEDOUT)']);
+    assert.deepEqual(check(new Unreadable(r.dir, edited), small, edited), ['CHANGELOG.md: on the pull request it could not be read (spawnSync git ETIMEDOUT)']);
+    assert.deepEqual(check(new Git(r.dir), small, edited), ['CHANGELOG.md: the released section [1.0.0] was changed']);
+
+    // A changelog the pull request deletes, and one it adds where the base has none.
+    r.git('rm', '-q', 'CHANGELOG.md');
+    const deleted = r.commit('delete');
+    assert.deepEqual(check(new Git(r.dir), small, deleted), [
+      'CHANGELOG.md: the released section [1.1.0] was removed or renamed',
+      'CHANGELOG.md: the released section [1.0.0] was removed or renamed',
+    ]);
+    r.write('CHANGELOG.md', CHANGELOG);
+    assert.deepEqual(check(new Git(r.dir), deleted, r.commit('add')), []);
+  } finally {
+    r.cleanup();
+  }
+});
+
 test('a file name with spaces is read whole', () => {
   const r = repo();
   try {
