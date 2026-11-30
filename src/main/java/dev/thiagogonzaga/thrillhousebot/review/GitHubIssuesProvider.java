@@ -120,6 +120,17 @@ public class GitHubIssuesProvider implements IssueTrackerProvider {
 
   @Override
   public List<LinkedTicket> linkedTickets(TicketLookup lookup, int limit) {
+    return links(lookup, limit).tickets();
+  }
+
+  /**
+   * The linked issues that could be read, with the key of every issue the pull request links: the
+   * numbers come from the PR body and GitHub's closing references before any issue is fetched, so
+   * an issue that cannot be read this time is still known to be linked. The list is complete unless
+   * the closing references were needed and could not be read.
+   */
+  @Override
+  public Links links(TicketLookup lookup, int limit) {
     GHRepository repository = null;
     try {
       repository =
@@ -133,7 +144,9 @@ public class GitHubIssuesProvider implements IssueTrackerProvider {
           "Could not resolve repository %s/%s: %s", lookup.owner(), lookup.repo(), e.toString());
     }
     var tickets = new ArrayList<LinkedTicket>();
-    for (var candidate : candidates(lookup, limit).entrySet()) {
+    var complete = new boolean[] {true};
+    var candidates = candidates(lookup, limit, complete);
+    for (var candidate : candidates.entrySet()) {
       if (tickets.size() >= limit) {
         break;
       }
@@ -142,11 +155,16 @@ public class GitHubIssuesProvider implements IssueTrackerProvider {
         tickets.add(ticket);
       }
     }
-    return tickets;
+    return new Links(
+        candidates.keySet().stream().map(number -> "#" + number).toList(), complete[0], tickets);
   }
 
-  /** Candidate issue numbers, in precedence order, each with how it was linked. */
-  private Map<Integer, String> candidates(TicketLookup lookup, int limit) {
+  /**
+   * Candidate issue numbers, in precedence order, each with how it was linked. {@code complete[0]}
+   * is cleared when the closing references could not be read: an issue linked only there is then
+   * missing from the candidates.
+   */
+  private Map<Integer, String> candidates(TicketLookup lookup, int limit, boolean[] complete) {
     var candidates = new LinkedHashMap<Integer, String>();
     for (int number : bodyReferences(lookup.prBody(), lookup.owner(), lookup.repo())) {
       addCandidate(candidates, lookup, number, VIA_BODY);
@@ -155,6 +173,7 @@ public class GitHubIssuesProvider implements IssueTrackerProvider {
       return candidates;
     }
     var links = readLinks(lookup);
+    complete[0] = !links.isMissingNode();
     for (int number : closingReferences(links, lookup.owner(), lookup.repo())) {
       addCandidate(candidates, lookup, number, VIA_CLOSING_REFERENCE);
     }

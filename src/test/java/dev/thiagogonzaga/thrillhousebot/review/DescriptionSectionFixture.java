@@ -104,16 +104,27 @@ final class DescriptionSectionFixture {
         String linkedIssues,
         String prText,
         List<ReviewResponse.CriterionVerdict> verdicts) {
+      return next(gaps, findings, TicketContextResolver.Linked.of(linkedIssues), prText, verdicts);
+    }
+
+    /** The next round when the pull request links {@code links}, read or not. */
+    Round next(
+        List<String> gaps,
+        List<Finding> findings,
+        TicketContextResolver.Linked links,
+        String prText,
+        List<ReviewResponse.CriterionVerdict> verdicts) {
+      var linkedIssues = links.section();
       var carried =
           new DescriptionGapCarryover.Carry(
                   DescriptionGapCarryover.listedGaps(posted), linkedIssues, prText, true)
               .apply(summary(gaps, List.of()));
       var response =
           PromptLabelScrubber.scrub(new ReviewResponse(List.of(), List.of(), carried))
-              .withLinkedIssueCriteria(LinkedIssueRecords.ofRound(verdicts, linkedIssues));
+              .withLinkedIssueCriteria(LinkedIssueRecords.toStore(verdicts, linkedIssues, stored));
       var records =
           LinkedIssueRecords.current(
-              LinkedIssueRecords.latest(response.linkedIssueCriteria(), stored), linkedIssues);
+              LinkedIssueRecords.latest(response.linkedIssueCriteria(), stored), links);
       var sources =
           new PrSummaryGenerator.DescriptionSources(
                   prText + "\n" + linkedIssues,

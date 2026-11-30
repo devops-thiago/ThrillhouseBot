@@ -143,9 +143,9 @@ final class EvidenceText {
    * between a backslash and the character it escapes, or inside a run of backticks. One inside a
    * code span closes the span with the run that opened it, after a blank when the code kept ends in
    * a backtick, so the code is still shown as code and the span cannot run on; one inside a span's
-   * opening run keeps nothing of the span. When that leaves nothing at all, the backticks go and
-   * the text is cut as text ({@link #opening}). A limit with no room for a character and the
-   * ellipsis gives the ellipsis alone, or nothing.
+   * opening run keeps nothing of the span. When that leaves nothing at all, the backticks go, with
+   * the backslash before an escaped one, and the text is cut as text ({@link #opening}). A limit
+   * with no room for a character and the ellipsis gives the ellipsis alone, or nothing.
    */
   static String cut(String text, int limit) {
     if (text.length() <= limit) {
@@ -165,7 +165,7 @@ final class EvidenceText {
     }
     // Nothing whole fits: the text opens with a run of backticks, or with one character, longer
     // than the room. It is kept as text, without its backticks.
-    var plain = text.replace("`", "");
+    var plain = text.replace("\\`", "").replace("`", "");
     return plain.length() <= limit ? plain : opening(plain, room) + "…";
   }
 

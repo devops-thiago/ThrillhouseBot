@@ -197,12 +197,17 @@ class CriterionRecordAcrossRoundsTest {
     var bare = next(moved, ISSUE_9, verdict(SIZE, "unmet", " "));
     assertEquals(List.of(line(9, SIZE, "no change in the diff meets it")), counted(bare));
 
-    // "unclear" is no judgement, and neither is a verdict on other words.
-    var unclear =
-        next(bare, ISSUE_9, verdict(SIZE, "unclear", "?"), verdict(SIZE + ".", "met", "close"));
-    assertEquals(counted(bare), counted(unclear));
+    // A verdict on another criterion's words, or on a number the criterion does not hold, judges
+    // nothing here.
+    var other =
+        next(
+            bare,
+            ISSUE_9,
+            verdict("Uploads larger than 20 MB are rejected with HTTP 413", "met", "close"),
+            verdict("Each upload is stored once under its checksum", "met", "sha256"));
+    assertEquals(counted(bare), counted(other));
 
-    var met = next(unclear, ISSUE_9, verdict(SIZE, "met", "MAX_BYTES in upload.py:12"));
+    var met = next(other, ISSUE_9, verdict(SIZE + ".", "met", "MAX_BYTES in upload.py:12"));
     assertEquals(List.of(), counted(met));
     staysListed(met, ISSUE_9);
   }
@@ -221,10 +226,15 @@ class CriterionRecordAcrossRoundsTest {
     var judged = next(afterEdit, editedIssue, verdict(edited, "unmet", "still no size check"));
     assertEquals(List.of(line(9, edited, "still no size check")), counted(judged));
 
-    // Removed altogether, and then listed again in the same words: the record holds again.
+    // Removed altogether: the record ends with the round that read the issue without it. Listed
+    // again in the same words it is a criterion no call has judged since.
     var removed = next(judged, issue(9, "Upload service", TYPE));
     assertEquals(List.of(), counted(removed));
-    assertEquals(counted(judged), counted(next(removed, editedIssue)));
+    var listedAgain = next(removed, editedIssue);
+    assertEquals(List.of(), counted(listedAgain));
+    assertEquals(
+        List.of(line(9, edited, "no size check yet")),
+        counted(next(listedAgain, editedIssue, verdict(edited, "unmet", "no size check yet"))));
   }
 
   @Test
@@ -236,7 +246,15 @@ class CriterionRecordAcrossRoundsTest {
             verdict(SIZE, "unmet", "no size check"),
             verdict(TYPE, "unmet", "no type check"));
 
-    var unread = next(first, "");
+    // The issue is linked and could not be read: the list cannot be checked, so nothing changes,
+    // order included.
+    var unread =
+        first.next(
+            List.of(),
+            List.of(),
+            new TicketContextResolver.Linked("", List.of("#9"), true),
+            PR_TEXT,
+            List.of());
 
     assertEquals(counted(first), counted(unread));
     assertEquals(counted(first), counted(next(unread, ISSUE_9)));
@@ -257,10 +275,11 @@ class CriterionRecordAcrossRoundsTest {
             verdict("Downloads resume after a drop", "unmet", "no Range header is read"),
             verdict(TYPE, "unmet", "no type check"));
 
+    // In the order the issues are linked in.
     assertEquals(
         List.of(
-            line(10, "Downloads resume after a drop", "no Range header is read"),
-            line(9, TYPE, "no type check")),
+            line(9, TYPE, "no type check"),
+            line(10, "Downloads resume after a drop", "no Range header is read")),
         counted(first));
     staysListed(first, both);
 

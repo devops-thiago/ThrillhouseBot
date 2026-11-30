@@ -1266,12 +1266,16 @@ class LinkedIssueCriteriaTest {
                     "runInvoices in InvoiceController.kt takes every enrolment")),
             List.of());
 
+    // Both criteria have a record. The summary's gap states the first one's criterion, so it
+    // gives way to that record's line, which holds what the review of the diff found.
     assertEquals(
         List.of(
+            "Linked issue #290: Households with two or more enrolled students receive a 10% sibling"
+                + " discount — unmet: InvoiceService.kt applies it above two students",
             "Linked issue #290: An invoice run covering more than 500 enrolments is rejected with"
-                + " HTTP 413 — unmet: runInvoices in"
-                + " InvoiceController.kt takes every enrolment"),
+                + " HTTP 413 — unmet: runInvoices in InvoiceController.kt takes every enrolment"),
         lines.lines());
+    assertEquals(List.of(discount), lines.replaced());
   }
 
   @Test
@@ -1306,6 +1310,48 @@ class LinkedIssueCriteriaTest {
     }
   }
 
+  @Test
+  void whichIssuesCriterionAGapStatesDecidesWhetherItGivesWayToARecord() {
+    var record = new ReviewResponse.CriterionVerdict(CRITERION_281_4, "unmet", "x", "#281");
+    var unnumbered = "Linked issue: " + CRITERION_281_4 + " — nothing answers 413.";
+    var otherIssue = "Linked issue #290: " + CRITERION_281_4 + " — nothing answers 413.";
+    var twoIssues = "Linked issue #281, #290: " + CRITERION_281_4 + " — nothing answers 413.";
+    var pointing =
+        "Linked issue #281: "
+            + CRITERION_281_4
+            + LinkedIssueCriteria.FINDING_SEPARATOR
+            + "no size limit (`go/handler.go:12`)";
+    var gaps = List.of(unnumbered, otherIssue, twoIssues, pointing);
+
+    // With one issue linked a gap naming no number means that issue. One naming another issue,
+    // or two, or already pointing at a finding, is not the record's.
+    assertEquals(
+        List.of(unnumbered),
+        LinkedIssueCriteria.unmet(
+                ISSUE_281, gaps, List.of(), null, Map.of(), List.of(), List.of(record))
+            .replaced());
+    // With two linked, the gap naming none could mean either.
+    var both = ISSUE_281.replace("linked to: #281", "linked to: #281, #290");
+    assertEquals(
+        List.of(),
+        LinkedIssueCriteria.unmet(both, gaps, List.of(), null, Map.of(), List.of(), List.of(record))
+            .replaced());
+    // A record of another issue than the one the gap names is not the gap's either.
+    var elsewhere = new ReviewResponse.CriterionVerdict(CRITERION_281_4, "unmet", "x", "#290");
+    assertEquals(
+        List.of(),
+        LinkedIssueCriteria.unmet(
+                both,
+                List.of("Linked issue #281: " + CRITERION_281_4 + " — nothing answers 413."),
+                List.of(),
+                null,
+                Map.of(),
+                List.of(),
+                List.of(elsewhere))
+            .replaced());
+  }
+
+  /** A guard: the records the summary is given are already held to the section. */
   @Test
   void aRecordOfACriterionTheSectionDoesNotListPlacesNoLine() {
     var record =
@@ -1440,19 +1486,23 @@ class LinkedIssueCriteriaTest {
   }
 
   @Test
-  void verdictsAddNothingWhenTwoIssuesAreLinked() {
+  void aVerdictKeepsItsLineUnderItsOwnIssueWhenTwoIssuesAreLinked() {
+    // A record names its issue, so it needs no guess; findings, the overview and the walkthrough
+    // still add nothing with two issues linked.
     var twoIssues = ISSUE_281.replace("linked to: #281", "linked to: #281, #290");
-    assertEquals(
-        List.of(),
+    var lines =
         LinkedIssueCriteria.unmet(
-                twoIssues,
-                List.of(),
-                List.of(),
-                null,
-                Map.of(),
-                List.of(verdict(CRITERION_281_4, "unmet", "x")),
-                List.of())
-            .lines());
+            twoIssues,
+            List.of(),
+            List.of(LIMIT),
+            "The linked issue's HTTP 413 limit on manifest batches is missing.",
+            Map.of(),
+            List.of(verdict(CRITERION_281_4, "unmet", "x")),
+            List.of());
+
+    assertEquals(List.of("Linked issue #281: " + CRITERION_281_4 + " — unmet: x"), lines.lines());
+    assertEquals(Set.copyOf(lines.lines()), lines.records());
+    assertEquals(Set.of(), lines.pointed());
   }
 
   private static List<String> verdictLines(List<ReviewResponse.CriterionVerdict> verdicts) {

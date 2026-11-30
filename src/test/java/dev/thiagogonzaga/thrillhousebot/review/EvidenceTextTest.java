@@ -105,5 +105,8 @@ class EvidenceTextTest {
     var run = "`".repeat(LIMIT);
 
     assertEquals("short", EvidenceText.cut(run + "short" + run, LIMIT));
+    // The backslash that escaped a backtick goes with it.
+    assertEquals(
+        "a tick b", EvidenceText.cut(run + "a \\`tick\\` b" + run, LIMIT).replace("  ", " "));
   }
 }

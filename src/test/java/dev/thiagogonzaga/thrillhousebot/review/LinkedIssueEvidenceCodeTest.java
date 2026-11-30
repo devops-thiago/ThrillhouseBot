@@ -66,7 +66,10 @@ class LinkedIssueEvidenceCodeTest {
             issue,
             BaseCodeCitations.NONE,
             List.of(new ReviewResponse.CriterionVerdict(criterion, "unmet", note)));
-    return bullets(render(List.of(), List.of(), sources));
+    // The line is a record's and ends in the bot's own marker, which is not model text.
+    return bullets(render(List.of(), List.of(), sources)).stream()
+        .map(bullet -> bullet.replace(ReadBackMarkers.GAP_CRITERION_RECORD, ""))
+        .toList();
   }
 
   @Test

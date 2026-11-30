@@ -53,6 +53,7 @@ import java.util.Optional;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -2079,6 +2080,156 @@ class ReviewOrchestratorTest {
                     + "\"status\":\"unmet\",\"evidence\":\"no retry loop\",\"issue\":\"#7\"}]"),
             last);
       }
+    }
+
+    /**
+     * One round through the orchestrator on the pull request linked to issue #7: the review call
+     * answers {@code verdicts}, the earlier rounds are the stored JSON {@code earlier} (newest
+     * first), read back as the follow-up path reads it. Returns the JSON this round is stored with
+     * and the summary it renders.
+     */
+    private String[] roundOnTheLinkedPullRequest(
+        List<String> earlier, List<ReviewResponse.CriterionVerdict> verdicts) throws Exception {
+      try (var mockedStatic = mockStatic(ReviewSession.class)) {
+        var session = mock(ReviewSession.class);
+        session.id = 1L;
+        when(session.getRepository()).thenReturn("owner/repo");
+        when(session.getPrNumber()).thenReturn(42);
+        when(session.getPrTitle()).thenReturn("Test PR");
+        when(session.getCommitSha()).thenReturn("abcdefgh");
+        when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+        mockedStatic
+            .when(
+                () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
+            .thenReturn(session);
+        when(authClient.getAuthHeader(123L, "repo")).thenReturn("Bearer test");
+        when(checkRunClient.createCheckRun(
+                anyString(), anyString(), anyString(), anyString(), any()))
+            .thenReturn(new GitHubCheckRunClient.CheckRunResponse(1L, "http://check"));
+        when(prClient.getPullRequestFiles(
+                anyString(), anyString(), anyString(), anyString(), anyInt()))
+            .thenReturn(List.of());
+        when(checkRunClient.getRequiredStatusChecks(
+                anyString(), anyString(), anyString(), anyString(), anyString()))
+            .thenReturn(
+                new GitHubCheckRunClient.RequiredStatusChecks(
+                    List.of("required-build"), List.of()));
+        when(prClient.compareCommits(
+                anyString(), anyString(), anyString(), anyString(), anyString(), anyString()))
+            .thenReturn(new GitHubPullRequestClient.CompareResponse(0, List.of()));
+        when(reviewClient.listReviews(anyString(), anyString(), anyString(), anyString(), anyInt()))
+            .thenReturn(List.of());
+        when(instructionsResolver.resolve(anyString(), anyString(), anyString(), anyLong()))
+            .thenReturn(InstructionsResolver.ResolvedInstructions.EMPTY);
+        when(sessionPersistence.findAllPriorAiResponseJsons(any(), anyInt(), anyLong()))
+            .thenReturn(earlier);
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        var parsed = new ArrayList<ReviewResponse>();
+        for (var json : earlier) {
+          parsed.add(mapper.readValue(json, ReviewResponse.class));
+        }
+        when(followUpAnalyzer.parsePreviousResponses(earlier)).thenReturn(parsed);
+        when(aiReviewService.review(any(ReviewSession.class), any()))
+            .thenReturn(
+                new ReviewResponse(List.of(), List.of(), null).withLinkedIssueCriteria(verdicts));
+
+        orchestrator.review(
+            new ReviewOrchestrator.ReviewRequest(
+                "owner",
+                "repo",
+                42,
+                "abcdefgh",
+                "Test PR",
+                "",
+                "base1234567",
+                "main",
+                123L,
+                TestScopes.REPOSITORY_ID,
+                false));
+
+        var stored = ArgumentCaptor.forClass(String.class);
+        verify(session, org.mockito.Mockito.atLeastOnce()).setAiResponseJson(stored.capture());
+        var result = ArgumentCaptor.forClass(ReviewResult.class);
+        verify(notifier, org.mockito.Mockito.atLeastOnce())
+            .reviewCompleted(any(), any(), result.capture(), any());
+        return new String[] {
+          stored.getAllValues().getLast(), result.getAllValues().getLast().summaryMarkdown()
+        };
+      }
+    }
+
+    @Test
+    void theLineOfAnUnmetCriterionIsTheSameOnThreeRoundsThroughTheOrchestrator() throws Exception {
+      ticketContext =
+          new TicketContextResolver(
+              List.of(linkingProvider(new ArrayList<>())), true, "github", 3, 6000, false);
+      verdictBuilder =
+          new VerdictBuilder(
+              new PrSummaryGenerator(false), followUpAnalyzer, BOT_ID, BlockingStrictness.BALANCED);
+      orchestrator = newOrchestrator();
+      var line =
+          "- Linked issue #7: retries three times — unmet: the client may give up after one try"
+              + ReadBackMarkers.GAP_CRITERION_RECORD
+              + "\n";
+
+      // The call copies the criterion with its task mark, and hedges its evidence.
+      var first =
+          roundOnTheLinkedPullRequest(
+              List.of(),
+              List.of(
+                  new ReviewResponse.CriterionVerdict(
+                      "- [ ] retries three times",
+                      "unmet",
+                      "the client may give up after one try")));
+      var second = roundOnTheLinkedPullRequest(List.of(first[0]), List.of());
+      var third = roundOnTheLinkedPullRequest(List.of(second[0], first[0]), List.of());
+
+      for (var round : List.of(first, second, third)) {
+        assertEquals(1, round[1].split(Pattern.quote(line), -1).length - 1, round[1]);
+        assertTrue(round[1].contains("Description gaps 1"), round[1]);
+        assertTrue(round[0].contains("\"issue\":\"#7\""), round[0]);
+      }
+      // The issue is still linked and cannot be read for a round: the line stays as it was.
+      ticketContext =
+          new TicketContextResolver(
+              List.of(
+                  new IssueTrackerProvider() {
+                    @Override
+                    public String name() {
+                      return "github";
+                    }
+
+                    @Override
+                    public List<LinkedTicket> linkedTickets(TicketLookup lookup, int limit) {
+                      return List.of();
+                    }
+
+                    @Override
+                    public Links links(TicketLookup lookup, int limit) {
+                      return new Links(List.of("#7"), true, List.of());
+                    }
+                  }),
+              true,
+              "github",
+              3,
+              6000,
+              false);
+      orchestrator = newOrchestrator();
+      var unread = roundOnTheLinkedPullRequest(List.of(third[0], second[0], first[0]), List.of());
+      assertEquals(1, unread[1].split(Pattern.quote(line), -1).length - 1, unread[1]);
+      assertTrue(unread[1].contains("Description gaps 1"), unread[1]);
+      ticketContext =
+          new TicketContextResolver(
+              List.of(linkingProvider(new ArrayList<>())), true, "github", 3, 6000, false);
+      orchestrator = newOrchestrator();
+
+      // A met verdict on the next round ends it.
+      var fourth =
+          roundOnTheLinkedPullRequest(
+              List.of(third[0], second[0], first[0]),
+              List.of(
+                  new ReviewResponse.CriterionVerdict("retries three times.", "met", "a loop")));
+      assertFalse(fourth[1].contains("Linked issue #7"), fourth[1]);
     }
 
     @Test

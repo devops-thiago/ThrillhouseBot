@@ -319,8 +319,9 @@ class DescriptionGapDuplicatesTest {
 
   @Test
   void theSummaryOf302KeepsTheParaphraseAndTheVerdictOfTheRiderLimit() {
-    // c #302: accepted as two bullets. Whether the summary call's wording means this criterion
-    // is a judgement on words.
+    // c #302: accepted as two bullets. The gap's wording is not the criterion's, nor its opening
+    // words, and it lacks the criterion's number: whether it means this criterion is a judgement
+    // on words, which nothing here makes (CriterionText.ofGap).
     var round =
         Round.NONE.next(
             List.of(RIDER_LIMIT_PARAPHRASE),

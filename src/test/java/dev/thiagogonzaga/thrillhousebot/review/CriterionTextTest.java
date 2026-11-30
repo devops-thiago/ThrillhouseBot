@@ -1,0 +1,173 @@
+/*
+ * Copyright 2026 Thiago Gonzaga
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package dev.thiagogonzaga.thrillhousebot.review;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import java.util.List;
+import java.util.Set;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+
+/** Which criterion a verdict or a gap speaks about. */
+class CriterionTextTest {
+
+  private static final List<String> CRITERIA =
+      List.of(
+          "Rejects **batches** larger than `500` readings with “HTTP 413”.",
+          "Stale readings (older than 15 minutes) are dropped before smoothing",
+          "A rider may hold at most 2 unexpired codes at once; further requests are refused",
+          "Batches larger than 5000 rows are rejected with HTTP 400",
+          "`GET /history` rejects stores this instance is not configured for with 400",
+          "Owners without a phone number on file are skipped and counted separately");
+
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      quoteCharacter = '\0',
+      textBlock =
+          """
+          0 | Rejects **batches** larger than `500` readings with “HTTP 413”.
+          0 | - [ ] Rejects **batches** larger than `500` readings with “HTTP 413”.
+          0 | [x] Rejects **batches** larger than `500` readings with “HTTP 413”.
+          0 | 1. Rejects batches larger than 500 readings with "HTTP 413"
+          0 | rejects batches larger than 500 readings with "http 413"
+          0 | “Rejects batches larger than 500 readings with HTTP 413.”
+          0 | Rejects batches larger than 500 readings with HTTP 413
+          0 | Batches larger than 500 readings are rejected with HTTP 413
+          1 | Stale readings (older than 15 minutes) are dropped before smoothing.
+          1 | * Stale readings (older than 15 minutes) are dropped before smoothing
+          1 | Stale readings older than 15 minutes are dropped before smoothing
+          2 | A rider may hold at most 2 unexpired codes at once; further requests are refused.
+          2 | A rider may hold at most 2 unexpired codes at once – further requests are refused
+          2 | a rider may hold at most 2 unexpired codes at once; further requests are refused
+          3 | Batches larger than 5000 rows are rejected with HTTP 400
+          3 | 'Batches larger than 5000 rows are rejected with HTTP 400'
+          4 | GET /history rejects stores this instance is not configured for with 400
+          4 | `GET /history` rejects stores this instance is not configured for with 400.
+          5 | Owners without a phone number on file are skipped and counted separately
+          5 | Owners without a phone number on file are skipped, and counted separately.
+          -1 | Rejects batches larger than 500 readings with HTTP 400
+          -1 | Batches larger than 500 rows are rejected with HTTP 413
+          -1 | Rejects batches larger than 5000 readings with HTTP 413
+          -1 | Rejects large batches
+          -1 | Stale readings are dropped
+          -1 | Readings are smoothed
+          -1 | The service exports a nightly CSV
+          -1 | A rider may hold at most 3 unexpired codes at once; further requests are refused
+          -1 | GET /history rejects unknown stores with 404
+          -1 | Owners are skipped
+          """)
+  void aVerdictNamesTheCriterionItCopiesOrRestatesWithTheSameNumbers(int expected, String stated) {
+    assertEquals(expected, CriterionText.ofVerdict(stated, CRITERIA), stated);
+  }
+
+  @Test
+  void anEmptyOrMissingTextNamesNoCriterion() {
+    assertEquals(-1, CriterionText.ofVerdict(null, CRITERIA));
+    assertEquals(-1, CriterionText.ofVerdict(" ", CRITERIA));
+    assertEquals(-1, CriterionText.ofVerdict("- [ ] ", CRITERIA));
+    assertEquals(-1, CriterionText.ofVerdict(CRITERIA.getFirst(), List.of()));
+  }
+
+  @Test
+  void criteriaWithOneCanonicalFormAreToldApartOnlyByTheirTextAsWritten() {
+    var twins = List.of("Export works", "export works", "**Export** works.");
+
+    assertEquals(0, CriterionText.ofVerdict("Export works", twins));
+    assertEquals(1, CriterionText.ofVerdict(" export  works ", twins));
+    assertEquals(2, CriterionText.ofVerdict("**Export** works.", twins));
+    // Written as none of them: no telling which is meant.
+    assertEquals(-1, CriterionText.ofVerdict("EXPORT WORKS", twins));
+    assertEquals(
+        -1, CriterionText.ofVerdict("Export works", List.of("Export works", "Export works")));
+  }
+
+  @Test
+  void theCanonicalFormLeavesMarksOutAndKeepsWordsAndDigits() {
+    assertEquals(
+        "rejects batches larger than 500 readings with \"http 413\"",
+        CriterionText.canonical(
+            "  - [ ] Rejects __batches__ larger than `500` readings with “HTTP 413”…!"));
+    assertEquals(
+        "max_codes_per_rider is read", CriterionText.canonical("`max_codes_per_rider` is read."));
+    assertEquals(
+        "escapes & and < in `names`".replace("`", ""),
+        CriterionText.canonical("Escapes &amp; and &lt; in &#96;names&#96;"));
+    assertEquals("it's done", CriterionText.canonical("'It’s done'"));
+    assertEquals("a - b", CriterionText.canonical("\"a — b\";"));
+    assertEquals("", CriterionText.canonical(null));
+    assertEquals(
+        Set.of("15", "500"), CriterionText.numbers("500 readings in 15 minutes, 500 again"));
+  }
+
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      quoteCharacter = '\0',
+      textBlock =
+          """
+          0 | Rejects batches larger than 500 readings — no path in the change touches the ingest handler
+          0 | "Rejects batches larger than 500 readings with HTTP 413" — nothing answers 413
+          0 | Rejects **batches** larger than `500` readings with “HTTP 413”. — the review of the diff found it unmet: no check
+          3 | Batches larger than 5000 rows - no cap
+          2 | A rider may hold at most 2 unexpired codes... — the third code is issued
+          -1 | Rejects batches larger than 50 — a number cut short
+          -1 | Rejects batches — too few words to be the opening of one
+          -1 | Rejects batches larger than 500 rows — other words
+          -1 | The rider limit must refuse further requests after the configured maximum — in other words
+          -1 | Exports a nightly CSV of every lane — not a criterion
+          """)
+  void aGapNamesTheCriterionItStatesOrShortens(int expected, String afterTheColon) {
+    assertEquals(expected, CriterionText.ofGap(" " + afterTheColon, CRITERIA), afterTheColon);
+  }
+
+  @Test
+  void anOpeningSharedByTwoCriteriaNamesNeitherAndAWholeCriterionWithItsDashNamesTheLongest() {
+    var uploads =
+        List.of(
+            "Uploads larger than 10 MB are rejected with HTTP 413",
+            "Uploads larger than 10 MB are logged with their size");
+    assertEquals(-1, CriterionText.ofGap("Uploads larger than 10 MB — nothing checks", uploads));
+    assertEquals(1, CriterionText.ofGap("Uploads larger than 10 MB are logged — no log", uploads));
+
+    var exports = List.of("Export works", "Export works — unmet: is shown in red");
+    assertEquals(0, CriterionText.ofGap("Export works — nothing exports", exports));
+    assertEquals(
+        1,
+        CriterionText.ofGap("Export works — unmet: is shown in red — no colour is set", exports));
+    // Whichever of the two the issue lists first.
+    assertEquals(
+        0,
+        CriterionText.ofGap(
+            "Export works — unmet: is shown in red — x",
+            List.of("Export works — unmet: is shown in red", "Export works")));
+  }
+
+  @Test
+  void aVerdictInOtherWordsIsOneThatJudgesNoneAndHoldsNoNumberTheCriterionLacks() {
+    assertEquals(
+        0, CriterionText.inOtherWords("Rejects batches larger than 500 readings", CRITERIA));
+    // It judges the criterion, so it is not merely in other words.
+    assertEquals(-1, CriterionText.inOtherWords(CRITERIA.getFirst(), CRITERIA));
+    assertEquals(
+        -1,
+        CriterionText.inOtherWords(
+            "Rejects batches larger than 500 readings with HTTP 400", CRITERIA));
+    assertEquals(-1, CriterionText.inOtherWords("Exports a nightly CSV", CRITERIA));
+  }
+}

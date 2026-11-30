@@ -129,21 +129,26 @@ cannot resolve its review threads.
   of the review for a reason to drop the line, so the list and its count changed between rounds
   on an unchanged commit. Each round is now stored with what the review judged of every
   criterion, and the line is rebuilt from the stored rounds: it shows the newest verdict's
-  evidence and stays until the review judges the criterion met, the issue no longer lists the
-  criterion in the same words, or the issue is no longer linked. A finding that cites the issue
-  for the criterion takes the line's place while it is open. The line reads
-  `Linked issue #N: <criterion> — unmet: <evidence>`. On a pull request reviewed before the
-  upgrade no round has stored verdicts, so a line already posted is an ordinary gap until the
-  next review that judges its criterion writes the record.
+  evidence and stays until the review judges the criterion met, the issue no longer lists it in
+  the same words, or the issue is no longer linked. A linked issue that cannot be read for a
+  round keeps its lines as they were. A finding that cites the issue for the criterion takes
+  the line's place while it is open, and the summary's own gap on the same criterion gives way
+  to it. The line reads `Linked issue #N: <criterion> — unmet: <evidence>`. On a pull request
+  reviewed before the upgrade no round has stored verdicts: a line already posted is dropped on
+  the next round as before unless a finding restates it, and a review that judges its criterion
+  writes the stored line in its place.
 - **The evidence of a linked-issue criterion is shown as written and cut where it can be read**
   (#1200): code quoted in the evidence or in a walkthrough clause showed between literal
   backticks, not as code, and evidence longer than 200 characters was cut at the 199th, inside a
   word or a code span. Code spans are kept, a backtick with no partner no longer joins one in the
   criterion, and the cut falls between two words, or inside a word too long to drop, with any
   code span it meets closed. A mention or an HTML tag in the line is still made harmless.
-- **Two criteria that differ only by a number are told apart** (#1200): a verdict on "… 500 rows
-  … HTTP 413" and one on "… 5000 rows … HTTP 400" matched both criteria equally and neither got
-  its line. A verdict that gives a criterion word for word now names that criterion.
+- **A verdict is tied to its criterion however the criterion was copied** (#1200): a verdict
+  that repeated a criterion with its task mark, without its full stop, with straight quotes or
+  without its emphasis was matched by shared words, so two criteria differing only by a number
+  ("… 500 rows … HTTP 413", "… 5000 rows … HTTP 400") tied and neither got its line. Texts are
+  now compared without those marks, and a restated criterion counts only when it holds the same
+  numbers.
 - **A cancelled check that a newer run replaced no longer counts as failing** (#1575): when a
   workflow with `cancel-in-progress` ran twice on one commit, the review reported the first run's
   cancelled checks as failures and held approval, although the second run passed them. A cancelled

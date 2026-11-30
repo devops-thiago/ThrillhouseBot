@@ -195,9 +195,48 @@ class VerdictBuilderTest {
         .generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), sources.capture());
     assertEquals(
         List.of(
-            stored,
-            new ReviewResponse.CriterionVerdict(small, "unmet", "no row count check", "#12")),
+            new ReviewResponse.CriterionVerdict(small, "unmet", "no row count check", "#12"),
+            stored),
         sources.getValue().records());
+  }
+
+  @Test
+  void aLinkedIssueThatCouldNotBeReadKeepsItsStoredRecordsAndAnUnlinkedOneLosesThem() {
+    var stored =
+        new ReviewResponse.CriterionVerdict("Batches are capped", "unmet", "no cap", "#12");
+    var ctx = contextAfterAnOverviewOnTheSameHead(true, List.of(stored));
+    var plan =
+        new DiffBudgetPlanner.BudgetPlan(
+            List.of(), List.of(), List.of(), true, null, null, null, null);
+    var sources = ArgumentCaptor.forClass(PrSummaryGenerator.DescriptionSources.class);
+
+    // Linked, not read this time: no section, but the key is known.
+    builder.build(
+        ctx,
+        CLEAN_RESPONSE,
+        CI_CLEAR,
+        plan,
+        "claims",
+        CiFailureCitations.NONE,
+        new VerdictBuilder.LinkedIssueContext(
+            "",
+            BaseCodeCitations.NONE,
+            List.of(),
+            new TicketContextResolver.Linked("", List.of("#12"), true)));
+    // Not linked any more.
+    builder.build(
+        ctx,
+        CLEAN_RESPONSE,
+        CI_CLEAR,
+        plan,
+        "claims",
+        CiFailureCitations.NONE,
+        new VerdictBuilder.LinkedIssueContext("", BaseCodeCitations.NONE, List.of()));
+
+    verify(summaryGenerator, org.mockito.Mockito.times(2))
+        .generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), sources.capture());
+    assertEquals(List.of(stored), sources.getAllValues().get(0).records());
+    assertEquals(List.of(), sources.getAllValues().get(1).records());
   }
 
   @Test

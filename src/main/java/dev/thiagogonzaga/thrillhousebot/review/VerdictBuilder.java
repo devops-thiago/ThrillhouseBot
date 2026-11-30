@@ -216,12 +216,25 @@ public class VerdictBuilder {
    *     branch is listed as met by existing code, not as unmet
    * @param verdicts the review calls' verdicts on the issue's criteria (#1200); a criterion they
    *     judge unmet gets its line even when nothing else the round wrote names it
+   * @param links the issues the pull request links, read or not: a criterion's record is shown only
+   *     for an issue linked now ({@link LinkedIssueRecords#current})
    */
   record LinkedIssueContext(
-      String section, BaseCodeCitations baseCode, List<ReviewResponse.CriterionVerdict> verdicts) {
+      String section,
+      BaseCodeCitations baseCode,
+      List<ReviewResponse.CriterionVerdict> verdicts,
+      TicketContextResolver.Linked links) {
 
     LinkedIssueContext {
       verdicts = List.copyOf(Objects.requireNonNullElse(verdicts, List.of()));
+    }
+
+    /** The context of a review that knows no more of the links than the section holds. */
+    LinkedIssueContext(
+        String section,
+        BaseCodeCitations baseCode,
+        List<ReviewResponse.CriterionVerdict> verdicts) {
+      this(section, baseCode, verdicts, TicketContextResolver.Linked.of(section));
     }
 
     /** The context of a review whose calls judged no criterion. */
@@ -476,9 +489,10 @@ public class VerdictBuilder {
                 .withRecords(
                     LinkedIssueRecords.current(
                         LinkedIssueRecords.latest(
-                            LinkedIssueRecords.ofRound(linked.verdicts(), linked.section()),
+                            LinkedIssueRecords.toStore(
+                                linked.verdicts(), linked.section(), ctx.priorAiResponses()),
                             ctx.priorAiResponses()),
-                        linked.section()))),
+                        linked.links()))),
         ciEvaluation,
         backstopStatuses,
         ctx.priorRoundsUnreadable());

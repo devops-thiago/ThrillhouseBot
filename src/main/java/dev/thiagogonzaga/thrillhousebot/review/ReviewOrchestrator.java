@@ -399,14 +399,15 @@ public class ReviewOrchestrator {
       var ciFailures = ciFailuresIn(auth, req, earlyReading);
       var staticFindings = staticFindingsIn(auth, req, earlyReading, ctx);
       // #58: the linked issues' text, read-only and best-effort; "" when the feature is off.
-      var linkedIssues =
-          ticketContext.resolve(
+      var links =
+          ticketContext.resolveLinked(
               auth,
               req.owner(),
               req.repo(),
               req.prNumber(),
               req.prDescription(),
               req.installationId());
+      var linkedIssues = links.section();
 
       // #38: what maintainers taught the review on earlier pull requests, bounded and relevant to
       // the files this one changes; blank when the feature is off.
@@ -453,7 +454,8 @@ public class ReviewOrchestrator {
           floorOnRefreshedCi(
                   session, reviewed, ciFailures, renderedCiFailures, ctx.reviewableFiles())
               .withLinkedIssueCriteria(
-                  LinkedIssueRecords.ofRound(evidence.criterionVerdicts().all(), linkedIssues));
+                  LinkedIssueRecords.toStore(
+                      evidence.criterionVerdicts().all(), linkedIssues, ctx.priorAiResponses()));
 
       var ciCitations = CiFailureCitations.parse(renderedCiFailures, ctx.reviewableFiles());
       // #1074: the description findings the summary names must quote or paraphrase this text.
@@ -470,7 +472,8 @@ public class ReviewOrchestrator {
                   linkedIssues,
                   BaseCodeCitations.of(req.prDescription(), ctx.files(), evidence.citedLocations()),
                   // #1200: the calls are done, so every batch's verdicts are in.
-                  evidence.criterionVerdicts().all()));
+                  evidence.criterionVerdicts().all(),
+                  links));
 
       String conclusion = VerdictBuilder.conclusionForResult(result);
       String checkTitle = verdictBuilder.checkTitle(result);

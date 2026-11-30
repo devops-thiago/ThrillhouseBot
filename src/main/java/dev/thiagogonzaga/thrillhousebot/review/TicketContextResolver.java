@@ -156,25 +156,66 @@ public class TicketContextResolver {
    */
   String resolve(
       String auth, String owner, String repo, int prNumber, String prBody, long installationId) {
+    return resolveLinked(auth, owner, repo, prNumber, prBody, installationId).section();
+  }
+
+  /**
+   * What a pull request links and what could be read of it.
+   *
+   * @param section the linked-issue section as {@link #resolve} gives it, {@code ""} when no linked
+   *     issue was read
+   * @param keys the keys of the issues the pull request links, read or not, in precedence order
+   * @param complete whether {@code keys} is every linked issue; false when that could not be found
+   *     out, so an issue missing from {@code keys} may still be linked
+   */
+  record Linked(String section, List<String> keys, boolean complete) {
+
+    /** Nothing linked, for certain: the feature is off, or the pull request names no issue. */
+    static final Linked NOTHING = new Linked("", List.of(), true);
+
+    Linked {
+      section = section == null ? "" : section;
+      keys = List.copyOf(keys);
+    }
+
+    /** What {@code section} alone tells: the issues it holds are the ones linked. */
+    static Linked of(String section) {
+      return new Linked(section, linkedKeys(section), true);
+    }
+
+    /** Whether {@code issue} may be linked: it is named, or the list of links is not complete. */
+    boolean mayLink(String issue) {
+      return !complete || keys.contains(issue);
+    }
+  }
+
+  /**
+   * {@link #resolve} together with the keys of the linked issues, which are known before any issue
+   * is fetched: a linked issue that could not be read is told apart from one that is not linked.
+   */
+  Linked resolveLinked(
+      String auth, String owner, String repo, int prNumber, String prBody, long installationId) {
     if (provider == null) {
-      return "";
+      return Linked.NOTHING;
     }
     try {
-      var tickets =
-          provider.linkedTickets(
+      var links =
+          provider.links(
               new IssueTrackerProvider.TicketLookup(
                   auth, owner, repo, prNumber, prBody, fromBranch, installationId),
               maxIssues);
-      if (tickets == null || tickets.isEmpty()) {
-        return "";
-      }
-      return CiFailureContextResolver.cap(
-          render(tickets.subList(0, Math.min(tickets.size(), maxIssues))),
-          maxChars,
-          TRUNCATION_NOTE);
+      var tickets = links.tickets();
+      var section =
+          tickets.isEmpty()
+              ? ""
+              : CiFailureContextResolver.cap(
+                  render(tickets.subList(0, Math.min(tickets.size(), maxIssues))),
+                  maxChars,
+                  TRUNCATION_NOTE);
+      return new Linked(section, links.linked(), links.complete());
     } catch (RuntimeException e) {
       Log.warn("Linked-issue context could not be built, continuing without it", e);
-      return "";
+      return new Linked("", List.of(), false);
     }
   }
 
@@ -185,6 +226,10 @@ public class TicketContextResolver {
 
   /** Opening of each issue's heading, followed by its key. */
   static final String ISSUE_HEADING = "### Issue ";
+
+  /** A line of an issue's body that opens as an issue's heading does. */
+  private static final Pattern HEADING_IN_BODY =
+      Pattern.compile("(?m)^" + Pattern.quote(ISSUE_HEADING));
 
   /**
    * The keys of the issues a section built by {@link #resolve} is linked to ({@code "#114"} for a
@@ -258,7 +303,15 @@ public class TicketContextResolver {
     var body = extracted.rest().strip();
     var room = share - sb.length() - "Issue body:\n".length() - 1;
     if (!body.isEmpty() && room > 0) {
-      sb.append("Issue body:\n").append(CiFailureContextResolver.clip(body, room)).append('\n');
+      // A line of the body that reads as an issue's heading is set in by a blank: the section of
+      // an issue is found by that heading at the start of a line, and one issue's body must not
+      // supply another's criteria.
+      sb.append("Issue body:\n")
+          .append(
+              HEADING_IN_BODY
+                  .matcher(CiFailureContextResolver.clip(body, room))
+                  .replaceAll(" " + ISSUE_HEADING))
+          .append('\n');
     }
     return sb.toString();
   }

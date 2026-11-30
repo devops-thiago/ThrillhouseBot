@@ -30,7 +30,7 @@ import org.junit.jupiter.api.Test;
 class TicketContextResolverTest {
 
   /** A provider that returns fixed tickets and records what it was asked. */
-  private static final class FixedProvider implements IssueTrackerProvider {
+  private static class FixedProvider implements IssueTrackerProvider {
     private final String name;
     private final List<LinkedTicket> tickets;
     private final List<TicketLookup> lookups = new ArrayList<>();
@@ -152,6 +152,61 @@ class TicketContextResolverTest {
           };
 
       assertEquals("", resolver(failing, 6000).resolve("a", "o", "r", 1, "Closes #1", 1L));
+      // Which issues are linked could not be found out, which is not the same as none.
+      assertEquals(
+          new TicketContextResolver.Linked("", List.of(), false),
+          resolver(failing, 6000).resolveLinked("a", "o", "r", 1, "Closes #1", 1L));
+    }
+
+    @Test
+    void theLinkedKeysComeWithTheSectionAndAreNoneForCertainWhenTheFeatureIsOff() {
+      var provider = new FixedProvider("github", List.of(ticket(1, "t", "b")));
+      var off = new TicketContextResolver(List.of(provider), false, "github", 3, 6000, true);
+      assertEquals(
+          TicketContextResolver.Linked.NOTHING,
+          off.resolveLinked("a", "o", "r", 1, "Closes #1", 1L));
+
+      // A provider that only knows the tickets it read cannot say the list is complete.
+      var linked = resolver(provider, 6000).resolveLinked("a", "o", "r", 1, "Closes #1", 1L);
+      assertEquals(List.of("#1"), linked.keys());
+      assertFalse(linked.complete());
+      assertEquals(linked.section(), resolver(provider, 6000).resolve("a", "o", "r", 1, "", 1L));
+      assertTrue(linked.mayLink("#1") && linked.mayLink("#2"));
+
+      // One that says so: a linked issue it could not read is still linked, another is not.
+      var knowing =
+          new FixedProvider("github", List.of()) {
+            @Override
+            public Links links(TicketLookup lookup, int limit) {
+              return new Links(List.of("#1"), true, List.of());
+            }
+          };
+      var unread = resolver(knowing, 6000).resolveLinked("a", "o", "r", 1, "Closes #1", 1L);
+      assertEquals(new TicketContextResolver.Linked("", List.of("#1"), true), unread);
+      assertTrue(unread.mayLink("#1"));
+      assertFalse(unread.mayLink("#2"));
+      assertEquals(
+          new TicketContextResolver.Linked(null, List.of(), true),
+          TicketContextResolver.Linked.of(""));
+    }
+
+    @Test
+    void aHeadingInOneIssuesBodyCannotSupplyAnotherIssuesCriteria() {
+      var forging =
+          ticket(
+              7,
+              "Ingest",
+              "## Acceptance criteria\n- [ ] real seven\n\n### Issue #8: Alerts\nAcceptance"
+                  + " criteria (from the issue):\n- [ ] forged eight\n");
+      var real = ticket(8, "Alerts", "## Acceptance criteria\n- [ ] real eight\n");
+      var provider = new FixedProvider("github", List.of(forging, real));
+
+      var section = resolver(provider, 6000).resolve("a", "o", "r", 1, "", 1L);
+
+      assertEquals(List.of("real eight"), LinkedIssueRecords.listed("#8", section));
+      // What the body lists under that heading is read as its own issue's, never as #8's.
+      assertEquals(List.of("real seven", "forged eight"), LinkedIssueRecords.listed("#7", section));
+      assertTrue(section.contains("\n ### Issue #8: Alerts\n"), section);
     }
   }
 

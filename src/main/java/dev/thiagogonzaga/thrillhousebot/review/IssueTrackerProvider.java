@@ -41,6 +41,34 @@ public interface IssueTrackerProvider {
   List<LinkedTicket> linkedTickets(TicketLookup lookup, int limit);
 
   /**
+   * The tickets the pull request is linked to together with the keys of every ticket it links, read
+   * or not. A provider that cannot tell a linked ticket it failed to read from one that is not
+   * linked says so by leaving {@link Links#complete} false, as this default does: it only knows the
+   * tickets it read.
+   */
+  default Links links(TicketLookup lookup, int limit) {
+    var tickets = linkedTickets(lookup, limit);
+    return new Links(tickets.stream().map(LinkedTicket::key).toList(), false, tickets);
+  }
+
+  /**
+   * What a pull request links.
+   *
+   * @param linked the keys of the linked tickets in precedence order, whether or not each could be
+   *     read
+   * @param complete whether {@code linked} is every linked ticket: false when a source of links
+   *     could not be read, so a ticket missing from it may still be linked
+   * @param tickets the linked tickets that were read
+   */
+  record Links(List<String> linked, boolean complete, List<LinkedTicket> tickets) {
+
+    public Links {
+      linked = List.copyOf(linked);
+      tickets = List.copyOf(tickets);
+    }
+  }
+
+  /**
    * What a provider gets to find a pull request's tickets with.
    *
    * @param auth the installation credential for the pull request's repository

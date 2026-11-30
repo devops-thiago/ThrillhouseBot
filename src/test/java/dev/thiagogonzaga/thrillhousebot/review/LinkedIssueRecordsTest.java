@@ -66,20 +66,40 @@ class LinkedIssueRecordsTest {
   }
 
   @Test
-  void aVerdictOnOtherWordsThanACriterionsIsNotStored() {
+  void aVerdictThatJudgesNoCriterionIsNotStored() {
     assertEquals(
         List.of(),
         LinkedIssueRecords.ofRound(
             List.of(
-                verdict("Uploads larger than 10 MB are rejected", "unmet", "a shorter copy"),
-                verdict(SIZE + ".", "unmet", "a full stop more"),
-                verdict(SIZE.toLowerCase(), "unmet", "another case"),
+                verdict("Uploads larger than 10 MB are rejected", "unmet", "a number is missing"),
+                verdict(SIZE.replace("413", "400"), "unmet", "another number"),
                 verdict("Exports a nightly CSV", "unmet", "not a criterion"),
                 verdict(null, "unmet", "no criterion"),
-                verdict(SIZE, "unclear", "no judgement"),
+                verdict(SIZE, "partly", "no known status"),
                 verdict(SIZE, null, "no status")),
             ISSUE_9));
     assertEquals(List.of(), LinkedIssueRecords.ofRound(List.of(verdict(SIZE, "unmet", "x")), ""));
+  }
+
+  @Test
+  void aCriterionOnlyCalledUnclearIsStoredAsThatAndLeavesAnOlderVerdictWithoutItsEvidence() {
+    var unclear = LinkedIssueRecords.ofRound(List.of(verdict(SIZE, "Unclear", "?")), ISSUE_9);
+    assertEquals(List.of(stored("#9", SIZE, "unclear", "")), unclear);
+    // Beside a judgement in the same round it says nothing.
+    assertEquals(
+        List.of(stored("#9", SIZE, "unmet", "none")),
+        LinkedIssueRecords.ofRound(
+            List.of(verdict(SIZE, "unclear", "?"), verdict(SIZE, "unmet", "none")), ISSUE_9));
+
+    // After an unmet verdict: still unmet, the evidence no longer shown as current.
+    var afterUnmet =
+        LinkedIssueRecords.latest(unclear, List.of(round(stored("#9", SIZE, "unmet", "l.40"))));
+    assertEquals(List.of(stored("#9", SIZE, "unmet", "")), afterUnmet);
+    // After a met verdict, or after nothing, it changes nothing.
+    assertEquals(
+        List.of(stored("#9", SIZE, "met", "ok")),
+        LinkedIssueRecords.latest(unclear, List.of(round(stored("#9", SIZE, "met", "ok")))));
+    assertEquals(List.of(), LinkedIssueRecords.latest(unclear, List.of()));
   }
 
   @Test
@@ -109,6 +129,7 @@ class LinkedIssueRecordsTest {
             "Export works",
             "Export works — unmet: is shown in red",
             "export works",
+            "**Export** works.",
             "Export - CSV is offered",
             "Export - PDF is offered",
             "Batches larger than 500 rows are rejected with HTTP 413",
@@ -119,7 +140,8 @@ class LinkedIssueRecordsTest {
       var round = LinkedIssueRecords.ofRound(List.of(verdict(judged, "unmet", "no")), issue);
 
       assertEquals(List.of(stored("#12", judged, "unmet", "no")), round);
-      assertEquals(round, LinkedIssueRecords.current(round, issue));
+      assertEquals(
+          round, LinkedIssueRecords.current(round, TicketContextResolver.Linked.of(issue)));
     }
   }
 
@@ -131,9 +153,10 @@ class LinkedIssueRecordsTest {
     var oldest = round(stored("#9", SIZE, "unmet", "none"), stored("#9", TYPE, "unmet", "v1"));
     var earlier = List.of(newest, silent, middle, oldest);
 
-    // Stored rounds come newest first; a round that judged nothing changes nothing.
+    // Stored rounds come newest first; a round that judged nothing changes nothing. The order
+    // is the newest round's that stored each criterion.
     assertEquals(
-        List.of(stored("#9", SIZE, "unmet", "still none"), stored("#9", TYPE, "unmet", "v2")),
+        List.of(stored("#9", TYPE, "unmet", "v2"), stored("#9", SIZE, "unmet", "still none")),
         LinkedIssueRecords.latest(List.of(), earlier));
     // This round's verdict is newer than any stored one.
     var now = List.of(stored("#9", TYPE, "met", "has it now"));
@@ -141,10 +164,21 @@ class LinkedIssueRecordsTest {
     assertEquals(
         List.of(stored("#9", SIZE, "unmet", "still none"), stored("#9", TYPE, "met", "has it now")),
         latest);
+
+    // What this round is stored with: every judged criterion of the issue in the issue's order,
+    // and the end of the record of a criterion the issue was read without.
+    var edited = issue(9, "Upload service", TYPE, SIZE.replace("413", "414"));
+    assertEquals(
+        List.of(stored("#9", TYPE, "met", "has it now"), stored("#9", SIZE, "withdrawn", "")),
+        LinkedIssueRecords.toStore(List.of(verdict(TYPE, "met", "has it now")), edited, earlier));
+    assertEquals(
+        List.of(stored("#9", SIZE, "unmet", "still none"), stored("#9", TYPE, "unmet", "v2")),
+        LinkedIssueRecords.toStore(List.of(), ISSUE_9, earlier));
+    assertEquals(List.of(), LinkedIssueRecords.toStore(List.of(), "", earlier));
     // Only what the newest verdict leaves unmet stands.
     assertEquals(
         List.of(stored("#9", SIZE, "unmet", "still none")),
-        LinkedIssueRecords.current(latest, ISSUE_9));
+        LinkedIssueRecords.current(latest, TicketContextResolver.Linked.of(ISSUE_9)));
   }
 
   @Test
@@ -155,18 +189,54 @@ class LinkedIssueRecordsTest {
             stored("#9", "Uploads larger than 10 MB are rejected with HTTP 414", "unmet", "old"),
             stored("#10", SIZE, "unmet", "another issue"));
 
-    assertEquals(List.of(latest.getFirst()), LinkedIssueRecords.current(latest, ISSUE_9));
-    assertEquals(List.of(), LinkedIssueRecords.current(latest, issue(9, "Upload service", TYPE)));
+    assertEquals(
+        List.of(latest.getFirst()),
+        LinkedIssueRecords.current(latest, TicketContextResolver.Linked.of(ISSUE_9)));
+    assertEquals(
+        List.of(),
+        LinkedIssueRecords.current(
+            latest, TicketContextResolver.Linked.of(issue(9, "Upload service", TYPE))));
   }
 
   @Test
-  void withNoIssueReadTheRecordsStayAsTheyWere() {
-    var latest = List.of(stored("#9", SIZE, "unmet", "none"), stored("#9", TYPE, "met", "ok"));
+  void aRecordStandsOnlyForAnIssueLinkedNow() {
+    var latest =
+        List.of(
+            stored("#10", "Downloads resume", "unmet", "no Range"),
+            stored("#9", TYPE, "unmet", "no type check"),
+            stored("#9", SIZE, "unmet", "none"),
+            stored("#9", "A criterion since removed", "unmet", "old"),
+            stored("#9", "Another one judged met", "met", "ok"));
+    var unmet = latest.subList(0, 4);
 
-    // The read failed, or nothing is linked: the list cannot be checked.
-    for (var section : new String[] {"", "The issue could not be read."}) {
-      assertEquals(List.of(latest.getFirst()), LinkedIssueRecords.current(latest, section));
-    }
+    // Nothing linked, or the feature off: no record is shown.
+    assertEquals(
+        List.of(), LinkedIssueRecords.current(latest, TicketContextResolver.Linked.NOTHING));
+    // Linked and not read: the issue's records as they were stored, in that order.
+    assertEquals(
+        List.of(unmet.get(1), unmet.get(2), unmet.get(3)),
+        LinkedIssueRecords.current(
+            latest, new TicketContextResolver.Linked("", List.of("#9"), true)));
+    // Both linked, #10 first, neither read.
+    assertEquals(
+        unmet,
+        LinkedIssueRecords.current(
+            latest, new TicketContextResolver.Linked("", List.of("#10", "#9"), true)));
+    // #9 read: its records by what it lists now, in its order; #10 unread, linked after it.
+    assertEquals(
+        List.of(unmet.get(2), unmet.get(1), unmet.get(0)),
+        LinkedIssueRecords.current(
+            latest, new TicketContextResolver.Linked(ISSUE_9, List.of("#9", "#10"), true)));
+    // #10 unlinked in favour of #9.
+    assertEquals(
+        List.of(unmet.get(2), unmet.get(1)),
+        LinkedIssueRecords.current(latest, TicketContextResolver.Linked.of(ISSUE_9)));
+    // Which issues are linked could not be found out: a record is not dropped on a guess, and
+    // the issues not known to be linked come after, by key.
+    assertEquals(
+        List.of(unmet.get(2), unmet.get(1), unmet.get(0)),
+        LinkedIssueRecords.current(
+            latest, new TicketContextResolver.Linked(ISSUE_9, List.of("#9"), false)));
   }
 
   @Test
@@ -189,8 +259,12 @@ class LinkedIssueRecordsTest {
             stored("#10", SIZE, "unmet", "no limit"),
             stored("#10", "Downloads resume", "met", "ok")),
         round);
-    assertEquals(round.subList(0, 2), LinkedIssueRecords.current(round, both));
-    assertEquals(round.subList(0, 1), LinkedIssueRecords.current(round, ISSUE_9));
+    assertEquals(
+        round.subList(0, 2),
+        LinkedIssueRecords.current(round, TicketContextResolver.Linked.of(both)));
+    assertEquals(
+        round.subList(0, 1),
+        LinkedIssueRecords.current(round, TicketContextResolver.Linked.of(ISSUE_9)));
   }
 
   @Test
