@@ -10081,7 +10081,7 @@ class ReviewOrchestratorTest {
       // The name stays on its own bullet: one line per check, and none the name wrote.
       var bullets = body.lines().filter(line -> line.startsWith("- Check ")).toList();
       assertEquals(2, bullets.size(), body);
-      assertTrue(bullets.get(0).startsWith("- Check build "), body);
+      assertTrue(bullets.get(0).startsWith("- Check <code>build "), body);
       assertTrue(bullets.get(0).endsWith(" is failed"), body);
       bullets.forEach(PostedNames::assertInert);
       // A name is posted in a code span, where nothing is markup.

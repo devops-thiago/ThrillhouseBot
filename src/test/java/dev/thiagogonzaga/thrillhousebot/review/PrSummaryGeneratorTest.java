@@ -900,7 +900,7 @@ class PrSummaryGeneratorTest {
 
     var summary = generator.generate(1, 10, 2, List.of(), null, result);
 
-    assertTrue(summary.contains("build \\| strict"));
+    assertTrue(summary.contains("| <code>build &#124; strict</code> | check-run |"), summary);
     assertFalse(summary.contains("build | strict"));
   }
 
@@ -950,7 +950,7 @@ class PrSummaryGeneratorTest {
     var summary = generator.generate(1, 10, 2, List.of(), null, result);
 
     assertTrue(summary.contains("Required CI Checks Status"));
-    assertTrue(summary.contains("| - | missing | ⏳ Pending | - |"), summary);
+    assertTrue(summary.contains("| (unnamed) | missing | ⏳ Pending | - |"), summary);
   }
 
   @Test

@@ -552,7 +552,8 @@ class ReviewResultTest {
                     List.of(),
                     List.of(),
                     SummaryDegradation.NONE))
-            .contains("(x\\/\\@&#8203;victim\\|y, a\\|b\\.txt)"));
+            .contains(
+                "(<code>x&#47;&#64;<span></span>victim&#124;y</code>, <code>a&#124;b&#46;txt</code>)"));
   }
 
   @Test

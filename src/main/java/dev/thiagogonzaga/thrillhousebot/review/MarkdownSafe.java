@@ -152,49 +152,56 @@ public final class MarkdownSafe {
     return oneLine(value).replace("`", "");
   }
 
+  /** What stands for a name with nothing in it, which a code span cannot show. */
+  static final String UNNAMED = "(unnamed)";
+
+  private static final String CODE_OPEN = "<code>";
+
+  private static final String CODE_CLOSE = "</code>";
+
   /**
-   * A name the bot did not write (a changed file's path, say), written so that nothing in it is
-   * read as a mention, a tag, a link or any other markdown: as a code span of its own, {@link
-   * #inlineCode} between backticks.
+   * A name the bot did not write (a changed file's path, a CI check's name), written so that
+   * nothing in it is read as a mention, a tag, a link, a reference or any other markdown: as a code
+   * span of its own, {@link #inlineCode} between backticks. A name with nothing to show reads
+   * {@value #UNNAMED}, since GitHub shows an empty span as two backticks.
    *
-   * <p>A name holding a {@code |} gets no span. In a table row GitHub ends the cell at the pipe
-   * before it reads the span, which would leave the rest of the name as prose, and a pipe escaped
-   * inside a span shows its backslash anywhere else. Such a name is written as text that reads the
-   * same in a paragraph and in a cell: a backslash before each punctuation character, the pipe
-   * included, {@code &lt;} for a {@code <}, and each {@code @} guarded. GitHub looks for a
-   * reference to an issue in the text the markdown leaves, where a backslash is gone, so a {@code
-   * #} and a hyphen before a digit ({@code #12}, {@code org/repo#12}, {@code GH-12}) are followed
-   * by the zero-width space that guards a mention.
+   * <p>A name holding a {@code |} gets no backticks. In a table row GitHub ends the cell at the
+   * pipe before it reads the span, which would leave the rest of the name as prose. Such a name is
+   * a {@code <code>} element with every ASCII character that is no letter, digit or space written
+   * as a character reference: GitHub reads no markdown, mention, issue or commit reference and no
+   * address in it, in a paragraph and in a cell, and shows the name as it is. An {@code @} is
+   * followed by an empty element, without which an address around it is linked as an email. The
+   * name holds no invisible character, so one copied from the comment is the name.
    */
   public static String codeSpan(String value) {
     var code = inlineCode(value);
-    return code.indexOf('|') < 0 ? "`" + code + "`" : escapedText(code);
+    if (code.isBlank()) {
+      return UNNAMED;
+    }
+    return codeSpanStart(code) + (code.indexOf('|') < 0 ? "`" : CODE_CLOSE);
   }
 
-  /** The ASCII punctuation a backslash escapes, less the backtick and the {@code <}. */
-  private static final String ESCAPABLE = "\\|!\"#$%&'()*+,-./:;=>?@[]^_{}~";
-
-  /** {@code code}, which holds no backtick, as text with no markdown reading at all. */
-  private static String escapedText(String code) {
-    var sb = new StringBuilder(code.length() * 2);
+  /**
+   * What {@link #codeSpan} writes for a name that starts with {@code value}, up to the end of
+   * {@code value}: the part of a posted name that stays the same whatever follows it.
+   */
+  static String codeSpanStart(String value) {
+    var code = inlineCode(value);
+    if (code.indexOf('|') < 0) {
+      return "`" + code;
+    }
+    var sb = new StringBuilder(CODE_OPEN);
     for (int i = 0; i < code.length(); i++) {
       char c = code.charAt(i);
-      if (c == '<') {
-        sb.append("&lt;");
+      if (c == '@') {
+        sb.append("&#64;<span></span>");
+      } else if (c == ' ' || c > '~' || Character.isLetterOrDigit(c)) {
+        sb.append(c);
       } else {
-        sb.append(ESCAPABLE.indexOf(c) >= 0 ? "\\" : "").append(c);
-      }
-      if (opensReference(code, i)) {
-        sb.append(MarkdownProse.MENTION_GUARD);
+        sb.append("&#").append((int) c).append(';');
       }
     }
-    return MarkdownProse.mentions(sb.toString());
-  }
-
-  /** Whether the character at {@code i} is a {@code #} or a hyphen with a digit right after it. */
-  private static boolean opensReference(String code, int i) {
-    char c = code.charAt(i);
-    return (c == '#' || c == '-') && i + 1 < code.length() && Character.isDigit(code.charAt(i + 1));
+    return sb.toString();
   }
 
   /**

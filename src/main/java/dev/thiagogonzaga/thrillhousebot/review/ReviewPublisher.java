@@ -1360,7 +1360,13 @@ public class ReviewPublisher {
    */
   private static void appendFindingList(StringBuilder sb, List<Finding> findings) {
     for (Finding f : findings) {
-      sb.append("- **").append(f.risk().name()).append(listingKey(f)).append(f.line()).append("`)");
+      sb.append("- **")
+          .append(f.risk().name())
+          .append(":** ")
+          .append(MarkdownSafe.inline(f.title()))
+          .append(" (")
+          .append(MarkdownSafe.codeSpan(location(f) + f.line()))
+          .append(')');
       var disclaimer = SuggestionFormatter.confidenceDisclaimer(f.confidence());
       if (!disclaimer.isEmpty()) {
         sb.append(' ').append(disclaimer);
@@ -1377,11 +1383,12 @@ public class ReviewPublisher {
    * OutdatedOutputHider} looks for before hiding a body (#1441).
    */
   static String listingKey(Finding f) {
-    return ":** "
-        + MarkdownSafe.inline(f.title())
-        + " (`"
-        + MarkdownSafe.inlineCode(f.file())
-        + ":";
+    return ":** " + MarkdownSafe.inline(f.title()) + " (" + MarkdownSafe.codeSpanStart(location(f));
+  }
+
+  /** The finding's file and the colon its line follows; a finding without a file has the colon. */
+  private static String location(Finding f) {
+    return (f.file() == null ? "" : f.file()) + ":";
   }
 
   /**

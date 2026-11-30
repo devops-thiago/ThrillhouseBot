@@ -1369,10 +1369,10 @@ public record ReviewResult(
      * The name as a comment posts it. A workflow names its jobs and a status its context, so the
      * name is text a pull request can choose: it is written as {@link MarkdownSafe#codeSpan} writes
      * a name, where nothing is a link, an image, a mention or a reference. A check without a name
-     * reads {@code -}.
+     * reads {@code (unnamed)}.
      */
     public String postedName() {
-      return name == null ? "-" : MarkdownSafe.codeSpan(name);
+      return MarkdownSafe.codeSpan(name);
     }
   }
 }

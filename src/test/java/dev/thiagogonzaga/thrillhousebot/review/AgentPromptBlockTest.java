@@ -154,7 +154,10 @@ class AgentPromptBlockTest {
           .forEach(PostedNames::assertInert);
       assertEquals(
           2,
-          block.lines().filter(line -> line.contains("line 4") || line.contains(":4")).count(),
+          block
+              .lines()
+              .filter(line -> line.contains("line 4") || line.startsWith("Scope:"))
+              .count(),
           block);
     }
   }
@@ -168,7 +171,7 @@ class AgentPromptBlockTest {
     var block = AgentPromptBlock.render(finding, false);
 
     assertTrue(block.contains("Fix this review finding in `src/a|bc.java` (line 4)."), block);
-    assertTrue(block.contains("Scope: src\\/a\\|bc\\.java\\:4."), block);
+    assertTrue(block.contains("Scope: <code>src&#47;a&#124;bc&#46;java&#58;4</code>."), block);
     assertFalse(block.contains("`src/a\\|b"), block);
   }
 

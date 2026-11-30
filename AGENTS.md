@@ -1041,10 +1041,14 @@ live `fence(...)` (#604).
   own and never as a table row, and `proseCell`, since it escapes the pipes. A carriage return ends a line
   as a line feed does, and every other backtick becomes `&#96;`. A name the bot did not write (a
   changed file's path, a CI check's name) is posted as a code span, never joined in raw:
-  `MarkdownSafe.codeSpan`, and `ReviewResult.CiCheck.postedName` for a check. `codeSpan` writes a
-  name holding a `|` as text with every punctuation character escaped and no span, so it reads the
-  same in a table cell, and guards a `#` or a hyphen before a digit there, since GitHub still reads
-  `\#12` and `GH\-12` as references. `inline`, `proseLine` and `proseCell` are for prose: a link, an
+  `MarkdownSafe.codeSpan`, and `ReviewResult.CiCheck.postedName` for a check. A name holding a `|`
+  is a `<code>` element instead, with every ASCII character that is no letter, digit or space as a
+  character reference and an empty `<span>` after each `@`: checked against GitHub's renderer,
+  that form reads no mention, issue or commit reference, address or email and cuts no table cell,
+  and it holds no invisible character, so a name copied from a comment is the name (a backslash
+  does not stop `\#12`, `GH\-12` or a commit id). A name with nothing to show reads `(unnamed)`.
+  The unthreaded-findings bullet (`ReviewPublisher.appendFindingList`) posts its path the same
+  way, and `listingKey` is the start of that name (`codeSpanStart`). `inline`, `proseLine` and `proseCell` are for prose: a link, an
   image, a web address and an issue reference stay markdown in them, so a name posted on its own
   does not go through them. One place still does: the overview's CI sentence
   (`CiFailureCitations.overviewSentences`) quotes a check's and a failing test's name inside the

@@ -252,6 +252,36 @@ class NotPostedInlineListTest {
         body);
   }
 
+  // A changed file may hold a pipe in its name, and the description starts on the line under the
+  // bullet: with both as written, GitHub read the bullet as a table's header and the path's cells
+  // as prose. The path is a name, and a delimiter row that opens the description opens no table.
+  @Test
+  void neitherThePathNorTheDescriptionMakesTheBulletATableHeader() {
+    var hostile =
+        new Finding(
+            RiskLevel.MEDIUM,
+            Confidence.LOW,
+            "a | @cli <b>x</b>",
+            12,
+            "T",
+            "|-|-|\nrow `p | q` @octocat",
+            null,
+            null);
+
+    var body = postedBody(false, "", hostile);
+
+    assertEquals(
+        LISTED_HEADER
+            + "- **MEDIUM:** T (<code>a &#124; &#64;<span></span>cli &#60;b&#62;x&#60;&#47;b&#62;"
+            + "&#58;12</code>) "
+            + LOW_NOTE
+            + "\n  \\|-|-|\n  row `p | q` @&#8203;octocat\n",
+        body);
+    assertTrue(body.contains(ReviewPublisher.listingKey(hostile)), body);
+    var plain = new Finding(RiskLevel.LOW, Confidence.LOW, null, 3, "T", null, null, null);
+    assertEquals(":** T (`:", ReviewPublisher.listingKey(plain));
+  }
+
   @Test
   void capSkippedAndConfidenceSkippedBulletsRenderAlike() {
     var capped = finding(RiskLevel.MEDIUM, Confidence.MEDIUM, "Quoted:\n\n  call();");

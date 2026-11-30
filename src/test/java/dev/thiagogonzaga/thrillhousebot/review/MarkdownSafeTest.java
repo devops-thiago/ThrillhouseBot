@@ -59,63 +59,47 @@ class MarkdownSafeTest {
   void aCodeSpanTakesOutACarriageReturnLikeAnyOtherLineBreak() {
     assertEquals("`x <img src=x>`", MarkdownSafe.codeSpan("x\r<img src=x>"));
     assertEquals("`x <img src=x>`", MarkdownSafe.codeSpan("x\r\n<img src=x>"));
-    assertEquals("x \\| y", MarkdownSafe.codeSpan("x\r| y"));
+    assertEquals("<code>x &#124; y</code>", MarkdownSafe.codeSpan("x\r| y"));
   }
 
-  // In a table row GitHub ends the cell at a pipe before it reads the span, and a pipe escaped
-  // inside a span shows its backslash in a paragraph, so such a name is text that reads one way.
+  // In a table row GitHub ends the cell at a pipe before it reads a span, so a name holding one is
+  // a code element instead, with every punctuation character written as a character reference:
+  // GitHub reads nothing in it, in a cell and in a paragraph, and it shows the name as it is.
   @Test
-  void aNameHoldingAPipeIsPostedAsEscapedTextRatherThanACodeSpan() {
-    assertEquals("a\\|b\\.txt", MarkdownSafe.codeSpan("a|b.txt"));
-    assertEquals("x\\/\\@&#8203;victim\\|y", MarkdownSafe.codeSpan("x/@victim|y"));
-    assertEquals("a\\|&lt;img src\\=x\\> b", MarkdownSafe.codeSpan("a|<img src=x>`\nb"));
+  void aNameHoldingAPipeIsACodeElementOfCharacterReferences() {
+    assertEquals("<code>a&#124;b&#46;txt</code>", MarkdownSafe.codeSpan("a|b.txt"));
     assertEquals(
-        "a\\|&lt;\\!\\-\\- thrillhousebot\\:finding\\=1 \\-\\-\\>",
-        MarkdownSafe.codeSpan("a|<!-- thrillhousebot:finding=1 -->"));
-    // A backslash before the pipe cannot take the escape for itself.
-    assertEquals("a\\\\\\|b", MarkdownSafe.codeSpan("a\\|b"));
+        "<code>x&#47;&#64;<span></span>victim&#124;y</code>", MarkdownSafe.codeSpan("x/@victim|y"));
+    assertEquals(
+        "<code>a&#124;&#60;img src&#61;x&#62; b</code>",
+        MarkdownSafe.codeSpan("a|<img src=x>`\nb"));
+    assertEquals("<code>a&#92;&#124;b ü</code>", MarkdownSafe.codeSpan("a\\|b ü"));
   }
 
-  // Without a span the name would be markdown, so nothing in it is left to read as any.
-  @Test
-  void aNameHoldingAPipeCarriesNoLinkEntityOrEmphasis() {
-    assertEquals(
-        "\\[x\\]\\(https\\:\\/\\/evil\\.example\\/\\@&#8203;v\\)\\|www\\.evil\\.example \\#&#8203;1 \\*b\\*",
-        MarkdownSafe.codeSpan("[x](https://evil.example/@v)|www.evil.example #1 *b*"));
-    assertEquals(
-        "\\&\\#&#8203;64\\;v\\|a\\@&#8203;b \\_\\_c\\_\\_ \\~\\~\\~",
-        MarkdownSafe.codeSpan("&#64;v|a@b __c__ ~~~"));
-  }
-
-  // A name is posted so that nothing in it is markup: no link, image, address, tag, mention or
-  // reference to an issue, with a pipe in it or without, in a paragraph and in a table cell.
+  // A name is posted so that nothing in it is markup: no link, image, address, tag, mention,
+  // commit or reference to an issue, with a pipe in it or without, in a paragraph and in a table
+  // cell. It holds no invisible character, so a name copied from the comment is the name.
   @Test
   void aNameIsPostedAsTextThatLinksAndReferencesNothing() {
     for (var name : PostedNames.HOSTILE) {
       var posted = MarkdownSafe.codeSpan(name);
 
       PostedNames.assertInert(posted);
-      // In a row the name stays in its cell: no pipe of its own is left bare.
-      assertFalse(posted.replace("\\|", "").contains("|"), posted);
-      assertEquals(posted, MarkdownSafe.prose(posted));
+      // In a row the name stays in its cell: it holds no pipe.
+      assertEquals(name.indexOf('|') < 0, posted.startsWith("`"), posted);
+      assertFalse(name.indexOf('|') >= 0 && posted.contains("|"), posted);
+      assertEquals(name, PostedNames.copied(posted));
     }
-    // What is no reference keeps reading as it was written.
-    assertEquals("a\\|b\\-c \\- d", MarkdownSafe.codeSpan("a|b-c - d"));
-    assertEquals("a\\|\\#", MarkdownSafe.codeSpan("a|#"));
   }
 
+  // A span with nothing in it is two backticks to GitHub, which it shows as they are.
   @Test
-  void aNameHoldingAPipeStaysInOneTableCellAndReadsTheSameOutOfATable() {
-    var mention = MarkdownSafe.codeSpan("x/@victim|y");
-    var row = "| " + mention + " | " + MarkdownSafe.codeSpan("a|b.txt") + " |";
-
-    assertEquals("| x\\/\\@&#8203;victim\\|y | a\\|b\\.txt |", row);
-    // Two cells: the only bare pipes are the three the row itself writes.
-    assertEquals(3, row.replace("\\|", "").chars().filter(c -> c == '|').count());
-    assertEquals(row, MarkdownSafe.prose(row));
-    assertEquals("On " + mention + ".", MarkdownSafe.prose("On " + mention + "."));
-    var crafted = MarkdownSafe.codeSpan("[x](https://evil.example/@v)|&#64;v ~~~ <b>");
-    assertEquals(crafted, MarkdownSafe.prose(crafted));
+  void aNameWithNothingToShowIsNamedAsSuch() {
+    assertEquals("(unnamed)", MarkdownSafe.codeSpan(null));
+    assertEquals("(unnamed)", MarkdownSafe.codeSpan(""));
+    assertEquals("(unnamed)", MarkdownSafe.codeSpan(" \n\t"));
+    assertEquals("(unnamed)", MarkdownSafe.codeSpan("``"));
+    assertEquals("(unnamed)", MarkdownSafe.codeSpan("` `"));
   }
 
   @Test

@@ -18,13 +18,17 @@ package dev.thiagogonzaga.thrillhousebot.review;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 
 import java.util.List;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
  * Reads one posted line the way GitHub does, to tell whether a name written into it is still
- * markup. Checked against GitHub's own renderer: a code span holds nothing active, and a backslash
- * stops a link, an image and a bare address but not a reference. {@code \#1} and {@code GH\-1} are
- * still linked to the issue, since GitHub looks for references in the text the markdown leaves.
+ * markup. Checked against GitHub's own renderer: a code span holds nothing active; a {@code <code>}
+ * element whose every punctuation character is a character reference holds nothing active either
+ * (no mention, reference, commit or compare link, address, and no cell boundary in a table row),
+ * once an empty element after each {@code @} keeps an address from being read as an email. A
+ * backslash stops a link, an image and a bare address but not a reference: {@code \#1} and {@code
+ * GH\-1} are still linked.
  */
 final class PostedNames {
 
@@ -39,7 +43,18 @@ final class PostedNames {
           "[x][ref] <!-- hidden --> <img src=x>",
           "a|[y](https://example.invalid/c)|#5|GH-6|@octocat",
           "a | https://example.invalid/d | some-org/some-repo#7 | www.example.invalid",
-          "docs/[z](https://example.invalid/e)#8.md");
+          "docs/[z](https://example.invalid/e)#8.md",
+          "0123456789abcdef0123456789abcdef01234567 and 1a2b3c4...5d6e7f8",
+          "a|0123456789abcdef0123456789abcdef01234567|1a2b3c4...5d6e7f8|some-org/some-repo@1a2b3c4",
+          "build someone@example.invalid www.example.invalid",
+          "a|someone@example.invalid|www.example.invalid|__init__.py|*b*|~~~");
+
+  /** A name written as a {@code <code>} element: letters, digits, blanks and references only. */
+  private static final Pattern CODE_ELEMENT =
+      Pattern.compile("<code>((?:[A-Za-z0-9 ]|[^\\x00-\\x7F]|&#\\d{1,3};|<span></span>)*+)</code>");
+
+  /** An {@code @} in a {@code <code>} element that nothing keeps from opening an email address. */
+  private static final Pattern BARE_AT = Pattern.compile("&#64;(?!<span></span>)");
 
   /** A link or an image: a square bracket no backslash escapes. */
   private static final Pattern LINK = Pattern.compile("(?<!\\\\)[\\[\\]]");
@@ -53,22 +68,43 @@ final class PostedNames {
   /** A backslash escape, which GitHub reads as the character alone. */
   private static final Pattern ESCAPE = Pattern.compile("\\\\(\\p{Punct})");
 
+  /** An issue or pull request reference, or a mention, in the text the markdown leaves. */
+  private static final Pattern REFERENCE = Pattern.compile("#\\d|(?i)gh-\\d|(?<![A-Za-z0-9])@");
+
+  /** An email address, which GitHub links wherever it is text. */
+  private static final Pattern EMAIL = Pattern.compile("[A-Za-z0-9]@[A-Za-z0-9-]+\\.[A-Za-z]");
+
+  /** A commit id, alone or as either end of a compare range. */
+  private static final Pattern COMMIT =
+      Pattern.compile("(?<![0-9a-zA-Z])[0-9a-f]{7,40}(?![0-9a-zA-Z])");
+
   /**
-   * An issue or pull request reference, or a mention, in the text the markdown leaves. A zero-width
-   * space after the {@code #}, the hyphen or the {@code @} is what keeps GitHub from reading one.
+   * {@code posted} as a reader copies it from the rendered comment: the code span or element
+   * without its markup, references read as their characters.
    */
-  private static final Pattern REFERENCE =
-      Pattern.compile("#\\d|(?i)gh-\\d|(?<![A-Za-z0-9])@(?!\u200B)");
+  static String copied(String posted) {
+    var text = posted.replace("<span></span>", "").replaceAll("^(?:`|<code>)|(?:`|</code>)$", "");
+    var matcher = Pattern.compile("&#(\\d{1,3});").matcher(text);
+    return matcher.replaceAll(
+        m -> Matcher.quoteReplacement(String.valueOf((char) Integer.parseInt(m.group(1)))));
+  }
 
   private PostedNames() {}
 
   /** Fails when {@code posted}, one line of a paragraph or one table cell, holds live markup. */
   static void assertInert(String posted) {
-    var prose = withoutSpans(posted);
+    assertFalse(posted.contains("&#8203;") || posted.contains("\u200B"), "invisible: " + posted);
+    var elements = CODE_ELEMENT.matcher(posted);
+    while (elements.find()) {
+      assertFalse(BARE_AT.matcher(elements.group(1)).find(), "an email in: " + posted);
+    }
+    var prose = withoutSpans(elements.replaceAll(" "));
     assertFalse(LINK.matcher(prose).find(), "a link in: " + posted);
     assertFalse(ADDRESS.matcher(prose).find(), "an address in: " + posted);
     assertFalse(TAG.matcher(prose).find(), "a tag in: " + posted);
-    var text = ESCAPE.matcher(prose).replaceAll("$1").replace("&#8203;", "\u200B");
+    var text = ESCAPE.matcher(prose).replaceAll("$1");
+    assertFalse(EMAIL.matcher(text).find(), "an email in: " + posted);
+    assertFalse(COMMIT.matcher(text).find(), "a commit in: " + posted);
     assertFalse(REFERENCE.matcher(text).find(), "a reference or a mention in: " + posted);
   }
 
