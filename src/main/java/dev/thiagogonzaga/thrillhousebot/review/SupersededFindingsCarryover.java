@@ -68,9 +68,6 @@ public class SupersededFindingsCarryover {
   /** Pull requests held at once; the entry least recently stashed is evicted past this. */
   static final int MAX_PULL_REQUESTS = 256;
 
-  /** Lines on each side of a finding's quote that count as the code it was verified against. */
-  static final int LINES_AROUND = 3;
-
   /**
    * What one superseded run hands to its replacement: the head it reviewed, the head that displaced
    * it, the findings it had verified by the time it stood down, and beside each a mark of the code
@@ -105,8 +102,8 @@ public class SupersededFindingsCarryover {
    * A carried finding on the current head.
    *
    * @param finding the finding, on the path the diff has its file at
-   * @param unchanged whether the lines it quotes and those around them are in the head file as the
-   *     superseded run reviewed them ({@link #around})
+   * @param unchanged whether the hunk its quote is in holds the lines of the head file the
+   *     superseded run reviewed ({@link #around})
    */
   record Placed(ReviewResponse.Finding finding, boolean unchanged) {}
 
@@ -114,7 +111,11 @@ public class SupersededFindingsCarryover {
    * What one review call got: the files it was given and the diff text written for them, which may
    * hold a file in part or not at all.
    */
-  record Sent(List<GitHubPullRequestClient.FileDiff> files, String text) {}
+  record Sent(List<GitHubPullRequestClient.FileDiff> files, String text) {
+    Sent {
+      files = List.copyOf(files);
+    }
+  }
 
   private record PrKey(String owner, String repo, int prNumber) {}
 
@@ -264,26 +265,37 @@ public class SupersededFindingsCarryover {
   }
 
   /**
-   * A mark of the code a finding was verified against: the lines its quote sits on in the head file
-   * and the {@value #LINES_AROUND} on each side of them that the diff holds, as a digest, so no
-   * line of the diff is kept. Empty when the quote is not on lines of the head file (it is gone, or
-   * sits only among the lines the pull request removes) or fits several places. The same mark from
-   * a later head says those lines are as they were, wherever in the file they now are.
+   * A mark of the code a finding was verified against: every line of the head file that the diff
+   * shows in one stretch with the lines its quote sits on, which is the hunk the quote is in, as a
+   * digest, so no line of the diff is kept. Empty when the quote is not on lines of the head file
+   * (it is gone, or sits only among the lines the pull request removes) or fits several places. The
+   * same mark from a later head says no line of that hunk was added, rewritten or removed, wherever
+   * in the file the hunk now is. A push that touches the hunk anywhere changes the mark, also far
+   * from the quote: what the finding was verified against is then not what is there.
    */
   static String around(DiffLineResolver lineResolver, ReviewResponse.Finding finding) {
     return lineResolver
         .locateQuote(finding.file(), finding.suggestionOld(), finding.line())
-        .map(
-            at ->
-                SuggestionFormatter.findingKey(
-                    "",
-                    at.endLine() - at.startLine(),
-                    IntStream.rangeClosed(
-                            at.startLine() - LINES_AROUND, at.endLine() + LINES_AROUND)
-                        .mapToObj(line -> lineResolver.getLineText(finding.file(), line))
-                        .map(String::valueOf)
-                        .collect(Collectors.joining("\n"))))
+        .map(at -> hunkMark(lineResolver, finding.file(), at))
         .orElse("");
+  }
+
+  private static String hunkMark(
+      DiffLineResolver lineResolver, String file, DiffLineResolver.LineRange quote) {
+    int first = quote.startLine();
+    while (lineResolver.getLineText(file, first - 1) != null) {
+      first--;
+    }
+    int last = quote.endLine();
+    while (lineResolver.getLineText(file, last + 1) != null) {
+      last++;
+    }
+    return SuggestionFormatter.findingKey(
+        "",
+        last - first,
+        IntStream.rangeClosed(first, last)
+            .mapToObj(line -> lineResolver.getLineText(file, line))
+            .collect(Collectors.joining("\n")));
   }
 
   /**

@@ -10634,6 +10634,9 @@ class ReviewOrchestratorTest {
 
     private int failedCalls;
 
+    /** What each of the replacement's review calls answers, when not its fixed findings. */
+    private org.mockito.stubbing.Answer<ReviewResponse> ownAnswer;
+
     private List<Finding> replacementFindings(
         List<GitHubPullRequestClient.FileDiff> reviewed,
         List<GitHubPullRequestClient.FileDiff> files,
@@ -10652,10 +10655,17 @@ class ReviewOrchestratorTest {
         when(prClient.getPullRequest(anyString(), anyString(), anyString(), anyString(), anyInt()))
             .thenReturn(headAt("d4389d2aa"));
         when(aiReviewService.review(any(ReviewSession.class), any()))
-            .thenReturn(new ReviewResponse(ownFindings, List.of(), null));
+            .thenAnswer(
+                invocation ->
+                    ownAnswer != null
+                        ? ownAnswer.answer(invocation)
+                        : new ReviewResponse(ownFindings, List.of(), null));
         when(aiReviewService.reviewBatch(any(ReviewSession.class), any(), anyInt(), anyInt()))
             .thenAnswer(
                 invocation -> {
+                  if (ownAnswer != null) {
+                    return ownAnswer.answer(invocation);
+                  }
                   var diff = invocation.<AiReviewService.PromptInputs>getArgument(1).diff();
                   if (failingCallOn != null && diff.contains(failingCallOn)) {
                     failedCalls++;
@@ -11004,9 +11014,11 @@ class ReviewOrchestratorTest {
           "@@ -0,0 +1," + lines.size() + " @@\n+" + String.join("\n+", lines));
     }
 
-    /** What the superseded run verified on the eightieth of the lines it reviewed. */
-    private static ReviewResponse.Finding verifiedByTheSupersededRun() {
-      return verifiedOnTheTail("src/Main.java", 80);
+    /** The line the superseded run's finding cites: the eightieth of the lines it reviewed. */
+    private int citedBySupersededRun = 80;
+
+    private ReviewResponse.Finding verifiedByTheSupersededRun() {
+      return verifiedOnTheTail("src/Main.java", citedBySupersededRun);
     }
 
     private final List<String> rejectedByTheVerifier = new ArrayList<>();
@@ -11091,6 +11103,38 @@ class ReviewOrchestratorTest {
       }
     }
 
+    /**
+     * A file the pull request changes in one hunk at line 500, holding {@code body} with the
+     * flagged line and any guard added, and, when {@code fillerAbove} is positive, in a hunk of
+     * that many added lines at its top, which moves the other hunk down and leaves it as it was.
+     */
+    private static GitHubPullRequestClient.FileDiff inAHunkOfItsOwn(
+        int fillerAbove, List<String> body) {
+      var patch = new StringBuilder();
+      if (fillerAbove > 0) {
+        patch.append("@@ -1,1 +1,").append(fillerAbove + 1).append(" @@\n first();");
+        fillerLines(fillerAbove).forEach(line -> patch.append("\n+").append(line));
+        patch.append('\n');
+      }
+      long added = body.stream().filter(line -> !line.contains("reviewed")).count();
+      patch
+          .append("@@ -500,")
+          .append(body.size() - added)
+          .append(" +")
+          .append(500 + fillerAbove)
+          .append(',')
+          .append(body.size())
+          .append(" @@");
+      body.forEach(line -> patch.append(line.contains("reviewed") ? "\n " : "\n+").append(line));
+      return new GitHubPullRequestClient.FileDiff(
+          "src/Main.java",
+          "modified",
+          (int) added + fillerAbove,
+          0,
+          (int) added + fillerAbove,
+          patch.toString());
+    }
+
     /** The reviewed lines first: the replacement's call gets them, clipped or not. */
     private static GitHubPullRequestClient.FileDiff receivedByTheCall(Lane lane) {
       return addedFile("src/Main.java", joinedLines(reviewedLines(), fillerLines(lane.filler)));
@@ -11172,38 +11216,65 @@ class ReviewOrchestratorTest {
     }
 
     /**
-     * Row 5: the call did not get the finding's code, and the lines around it are as the superseded
-     * run reviewed them: the finding stands as that run verified it.
+     * Row 5: the call did not get the finding's code, and the hunk it is in is as the superseded
+     * run reviewed it (the push added lines in a hunk above): the finding stands as that run
+     * verified it.
      */
     @ParameterizedTest
     @EnumSource(Lane.class)
-    void aCarriedFindingTheCallDidNotGetStandsWhenItsCodeIsAsItWasReviewed(Lane lane) {
+    void aCarriedFindingTheCallDidNotGetStandsWhenItsHunkIsAsItWasReviewed(Lane lane) {
+      citedBySupersededRun = 579;
+
       var findings =
           replacementAfterASupersededRun(
-              lane, reviewedBySupersededRun(), notReceivedByTheCall(lane), List.of());
+              lane,
+              inAHunkOfItsOwn(0, reviewedLines()),
+              inAHunkOfItsOwn(lane.filler, reviewedLines()),
+              List.of());
 
       assertEquals(
-          List.of(CARRIED + "@" + (lane.filler + 80) + " HIGH with its suggestion"), findings);
+          List.of(CARRIED + "@" + (lane.filler + 579) + " HIGH with its suggestion"), findings);
       assertEquals(List.of(), putToTheReplacementsVerifier, "shown the file without its code");
     }
 
     /**
-     * Row 6: the call did not get the code, and the push changed a line beside it (a guard above):
-     * the finding was verified against other code, so it is posted unable to block and without its
-     * suggestion.
+     * Row 6: the call did not get the code, and the push changed the hunk it is in: a guard beside
+     * it, or a line at the far end of the hunk. The finding was verified against other code, so it
+     * is posted unable to block and without its suggestion.
      */
     @ParameterizedTest
     @EnumSource(Lane.class)
-    void aCarriedFindingTheCallDidNotGetIsDemotedWhenTheLinesAroundItChanged(Lane lane) {
+    void aCarriedFindingTheCallDidNotGetIsDemotedWhenItsHunkChanged(Lane lane) {
+      citedBySupersededRun = 579;
       var guarded = reviewedLines();
       guarded.add(79, "    if (!cache.containsKey(key)) return EMPTY_VALUE;");
-      var after = addedFile("src/Main.java", joinedLines(fillerLines(lane.filler), guarded));
 
       var findings =
-          replacementAfterASupersededRun(lane, reviewedBySupersededRun(), after, List.of());
+          replacementAfterASupersededRun(
+              lane,
+              inAHunkOfItsOwn(0, reviewedLines()),
+              inAHunkOfItsOwn(lane.filler, guarded),
+              List.of());
 
-      assertEquals(List.of(CARRIED + "@" + (lane.filler + 81) + " LOW no suggestion"), findings);
+      assertEquals(List.of(CARRIED + "@" + (lane.filler + 580) + " LOW no suggestion"), findings);
       assertEquals(List.of(), putToTheReplacementsVerifier);
+    }
+
+    @ParameterizedTest
+    @EnumSource(Lane.class)
+    void aCarriedFindingTheCallDidNotGetIsDemotedWhenItsHunkChangedFarFromIt(Lane lane) {
+      citedBySupersededRun = 579;
+      var changedAtTheTop = reviewedLines();
+      changedAtTheTop.add(2, "    earlyReturn(input);");
+
+      var findings =
+          replacementAfterASupersededRun(
+              lane,
+              inAHunkOfItsOwn(0, reviewedLines()),
+              inAHunkOfItsOwn(lane.filler, changedAtTheTop),
+              List.of());
+
+      assertEquals(List.of(CARRIED + "@" + (lane.filler + 580) + " LOW no suggestion"), findings);
     }
 
     /** A file that held the reviewed lines before the pull request, which adds lines above. */
@@ -11241,6 +11312,84 @@ class ReviewOrchestratorTest {
       assertEquals("LOW", String.valueOf(findings.get(0).confidence()), findings.toString());
       assertNull(findings.get(0).suggestionNew(), findings.toString());
       assertEquals(List.of(), carriedTitlesPutToTheVerifier());
+    }
+
+    /**
+     * Row 7b: the flagged line was already among the removed ones when the superseded run reviewed
+     * it, the push left it so, and no call got it. There is no line of the head file to tell
+     * whether the code is as it was, so the finding is posted unable to block here too.
+     */
+    @ParameterizedTest
+    @EnumSource(Lane.class)
+    void aCarriedFindingOnALineRemovedAllAlongIsDemotedWhenNoCallGotIt(Lane lane) {
+      if (lane.budget > 0) {
+        budgetEachCallTo(lane.budget);
+      }
+      var files = filesOf(lane, modifiedFile(lane.filler, true));
+
+      var findings =
+          replacementFindings(
+              files, files, verifiedOnTheTail("src/Main.java", lane.filler + 80), List.of());
+
+      assertEquals(1, findings.size(), findings.toString());
+      assertEquals("LOW", String.valueOf(findings.get(0).confidence()), findings.toString());
+      assertNull(findings.get(0).suggestionNew(), findings.toString());
+    }
+
+    /**
+     * A carried finding's quote is stored with its secret redacted, and the call that raises the
+     * finding again quotes the line as the diff has it. The two are the same defect on the same
+     * line, so one is posted: the fresh one.
+     */
+    @ParameterizedTest
+    @EnumSource(Lane.class)
+    void aCarriedFindingWithARedactedQuoteGivesWayToTheSameFindingQuotedRaw(Lane lane) {
+      if (lane.budget > 0) {
+        budgetEachCallTo(lane.budget);
+      }
+      var token = "ghp_" + "Zq8vK2mX7tR4nB6yH1cJ5fL3wD9gS0aEuT4p";
+      var secretLine = "    String apiToken = \"" + token + "\";";
+      var lines = fillerLines(lane.filler + 100);
+      lines.set(11, secretLine);
+      var files = filesOf(lane, addedFile("src/Main.java", lines));
+      var carried =
+          new ReviewResponse.Finding(
+              "critical",
+              "high",
+              "src/Main.java",
+              12,
+              "Hardcoded credential in apiToken",
+              "the token is committed",
+              "String apiToken = \"[redacted: ghp_\u2026, 40 chars]\";",
+              null);
+      var fresh =
+          new ReviewResponse.Finding(
+              "critical",
+              "high",
+              "src/Main.java",
+              12,
+              "Hardcoded secret assigned to apiToken",
+              "a credential is committed in source",
+              secretLine.strip(),
+              null);
+      org.mockito.stubbing.Answer<ReviewResponse> raisesItAgain =
+          invocation ->
+              new ReviewResponse(
+                  invocation
+                          .<AiReviewService.PromptInputs>getArgument(1)
+                          .diff()
+                          .contains("### src/Main.java")
+                      ? List.of(fresh)
+                      : List.of(),
+                  List.of(),
+                  null);
+      ownAnswer = raisesItAgain;
+
+      var findings = replacementFindings(files, files, List.of(carried), List.of());
+
+      assertEquals(
+          List.of("Hardcoded secret assigned to apiToken"),
+          findings.stream().map(Finding::title).toList());
     }
 
     /**

@@ -480,52 +480,64 @@ class SupersededFindingsCarryoverTest {
     return kept.get(0).unchanged();
   }
 
+  /** A hunk of a file the pull request changes: its lines of the head file, from {@code start}. */
+  private static String hunk(int start, String... lines) {
+    return "@@ -"
+        + start
+        + ","
+        + lines.length
+        + " +"
+        + start
+        + ","
+        + lines.length
+        + " @@\n "
+        + String.join("\n ", lines).replace("\n flagged();", "\n+flagged();");
+  }
+
   /**
-   * A carried finding's code is as the superseded run reviewed it while the lines it quotes and the
-   * three on each side are the same text, wherever the push moved them to.
+   * A carried finding's code is as the superseded run reviewed it while the hunk its quote is in
+   * holds the same lines of the head file, wherever the push moved the hunk to. A change anywhere
+   * in that hunk ends it, far from the quote too; a change in another hunk does not.
    */
   @Test
-  void aFindingsCodeIsUnchangedWhileItsLinesAndTheThreeAroundThemAreTheSame() {
-    var finding = at(A, 5, "flagged();");
-    var before =
-        lines("a();", "b();", "c();", "d();", "flagged();", "e();", "f();", "g();", "h();");
+  void aFindingsCodeIsUnchangedWhileTheHunkItsQuoteIsInHoldsTheSameLines() {
+    var finding = at(A, 54, "flagged();");
+    var reviewed = hunk(50, "a();", "b();", "c();", "d();", "flagged();", "e();", "f();", "g();");
 
-    assertTrue(unchangedFrom(before, before, finding));
+    assertTrue(unchangedFrom(reviewed, reviewed, finding));
     assertTrue(
         unchangedFrom(
-            before,
-            lines(
-                "new1();",
-                "new2();",
-                "a();",
-                "b();",
-                "c();",
-                "d();",
-                "flagged();",
-                "e();",
-                "f();",
-                "g();",
-                "h2();"),
+            reviewed,
+            "@@ -1,1 +1,3 @@\n top();\n+new1();\n+new2();\n"
+                + reviewed.replace("+50,8", "+52,8")
+                + "\n@@ -90,1 +92,2 @@\n ninety();\n+new3();",
             finding),
-        "moved down, and changed four lines below");
+        "moved down by lines added in a hunk above, with another hunk changed below");
     assertFalse(
         unchangedFrom(
-            before,
-            lines("a();", "b();", "c();", "guard();", "d();", "flagged();", "e();", "f();", "g();"),
-            finding),
-        "a line added just above");
-    assertFalse(
-        unchangedFrom(
-            before,
-            lines("a();", "b();", "c();", "d();", "flagged();", "e();", "f();", "G();", "h();"),
+            reviewed,
+            hunk(50, "a();", "b();", "c();", "d();", "flagged();", "e();", "f();", "G();"),
             finding),
         "the third line below rewritten");
     assertFalse(
         unchangedFrom(
-            before,
-            lines("a();", "c();", "d();", "flagged();", "e();", "f();", "g();", "h();"),
+            reviewed,
+            hunk(50, "A();", "b();", "c();", "d();", "flagged();", "e();", "f();", "g();"),
             finding),
-        "the third line above removed");
+        "the fourth line above rewritten: the same hunk, far from the quote");
+    assertFalse(
+        unchangedFrom(
+            reviewed,
+            hunk(50, "a();", "b();", "c();", "d();", "flagged();", "e();", "f();"),
+            finding),
+        "the last line of the hunk removed");
+    assertFalse(
+        unchangedFrom(
+            reviewed,
+            hunk(
+                49, "new();", "a();", "b();", "c();", "d();", "flagged();", "e();", "f();", "g();"),
+            finding),
+        "a line added at the top of the hunk");
   }
 
   @Test

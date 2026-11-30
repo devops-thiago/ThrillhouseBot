@@ -716,9 +716,9 @@ comment never binds; it only keeps the title scan for pre-marker comments from b
   (`ReviewDiffFormatter.sentPatch`), never from headers found in the text, so a crafted file
   name cannot add to them. A finding whose code no call got (the file was clipped to fit the
   budget, cut at the line cap, left out past it, or its call failed) was verified against an
-  older head, so it stands as verified only while the lines it quotes and the three on each
-  side are the text the superseded run reviewed (a digest taken when the run stands down,
-  `around`); otherwise it is posted with low confidence and without its suggestion. Both joins
+  older head, so it stands as verified only while the hunk its quote is in holds the lines of
+  the head file the superseded run reviewed (a digest taken when the run stands down,
+  `around`, so a push that touches that hunk anywhere ends it); otherwise it is posted with low confidence and without its suggestion. Both joins
   split on `received` alone, never on what the screens left.
 - **The label gates read the labels the pull request carries now, not only the payload's** (#1021).
   Dependabot labels a pull request a second or two after opening it, so `WebhookEvents` reads
