@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
+import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -140,6 +141,58 @@ class AgentNextStepsTest {
         AgentNextSteps.heldCiText(held)
             .startsWith("**CI:** `build` failed, `lint` is pending.\n\n"),
         AgentNextSteps.heldCiText(held));
+  }
+
+  /**
+   * A check's name is the workflow's own text and a commit can carry any number of checks, so the
+   * line names twenty, clips each name and counts the rest, as the review body does.
+   */
+  @Test
+  void theCiLineIsBounded() {
+    var checks = new ArrayList<ReviewResult.CiCheck>();
+    for (int i = 0; i < 25; i++) {
+      checks.add(
+          new ReviewResult.CiCheck(
+              "job-" + i + "-" + "x".repeat(500), "check-run", "failing", "f"));
+    }
+    var held =
+        new ReviewResult(
+            List.of(),
+            0,
+            0,
+            0,
+            0,
+            null,
+            ReviewState.COMMENT,
+            true,
+            "summary",
+            List.of(),
+            checks,
+            0);
+
+    var line = AgentNextSteps.heldCiText(held).lines().findFirst().orElseThrow();
+
+    assertEquals(20, line.split("` failed", -1).length - 1, line);
+    assertTrue(line.endsWith("` failed, and 5 more."), line);
+    assertTrue(line.length() < 20 * 140, line);
+    assertTrue(line.contains("`job-19-"), line);
+    assertFalse(line.contains("job-20-"), line);
+
+    var atTheLimit =
+        new ReviewResult(
+            List.of(),
+            0,
+            0,
+            0,
+            0,
+            null,
+            ReviewState.COMMENT,
+            true,
+            "summary",
+            List.of(),
+            checks.subList(0, 20),
+            0);
+    assertFalse(AgentNextSteps.heldCiText(atTheLimit).contains("more"));
   }
 
   @Test

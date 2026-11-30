@@ -498,6 +498,36 @@ public record ReviewResult(
     return failed + label + " failed and " + pending + " are still pending";
   }
 
+  /** How many checks that have not passed a surface names before the rest are counted. */
+  static final int MAX_CI_CHECKS_NAMED = 20;
+
+  /** Characters of a check's name a surface repeats; the pull request's workflow writes names. */
+  static final int MAX_CI_CHECK_NAME_CHARS = 120;
+
+  /**
+   * The checks that have not passed as a surface names them: the first {@link
+   * #MAX_CI_CHECKS_NAMED}, each name on one line and clipped, so that what is posted stays bounded
+   * whatever the commit's checks are called. {@link #ciChecksNotNamed()} counts the rest.
+   */
+  public List<CiCheck> namedCiChecks() {
+    return offendingCiChecks.stream()
+        .limit(MAX_CI_CHECKS_NAMED)
+        .map(
+            check ->
+                new CiCheck(
+                    CiFailureContextResolver.clip(
+                        MarkdownSafe.oneLine(check.name()), MAX_CI_CHECK_NAME_CHARS),
+                    check.type(),
+                    check.status(),
+                    check.conclusion()))
+        .toList();
+  }
+
+  /** How many checks {@link #namedCiChecks()} leaves out. */
+  public int ciChecksNotNamed() {
+    return Math.max(0, offendingCiChecks.size() - MAX_CI_CHECKS_NAMED);
+  }
+
   /** True when CI holds approval back: a required check is offending, or CI could not be read. */
   public boolean ciHoldsApproval() {
     // Reflects the verdict after mode-aware gating: APPROVE means CI did not hold (strict), or the

@@ -209,10 +209,13 @@ final class AgentNextSteps {
       return;
     }
     var checks = new ArrayList<String>();
-    for (CiCheck check : result.offendingCiChecks()) {
+    for (CiCheck check : result.namedCiChecks()) {
       checks.add('`' + MarkdownSafe.inlineCode(check.name()) + "` " + check.outcome());
     }
     sb.append(String.join(", ", checks));
+    if (result.ciChecksNotNamed() > 0) {
+      sb.append(", and ").append(result.ciChecksNotNamed()).append(" more");
+    }
     sb.append(".\n\n");
   }
 

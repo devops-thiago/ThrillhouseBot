@@ -71,9 +71,6 @@ public class ReviewPublisher {
    */
   private static final int BODY_RESERVE = 2_000;
 
-  /** How many checks that have not passed a review body names before the rest are counted. */
-  static final int MAX_CHECKS_NAMED = 20;
-
   private final GitHubReviewClient reviewClient;
   private final GitHubCommentClient commentClient;
   private final ReviewThreadService reviewThreadService;
@@ -1520,27 +1517,23 @@ public class ReviewPublisher {
   /**
    * The checks that have not passed under {@code checksLeadIn}, each with what it did, then {@code
    * unreadable} when the CI status could not be read; an empty string when CI has nothing to say.
-   * {@link #MAX_CHECKS_NAMED} checks are named and the rest counted, and a name is clipped, so the
-   * section stays a bounded part of the body whatever the commit's checks are called.
+   * The checks are those of {@link ReviewResult#namedCiChecks()}, the rest counted, so the section
+   * stays a bounded part of the body whatever the commit's checks are called.
    */
   private static String ciSection(ReviewResult result, String checksLeadIn, String unreadable) {
     var sb = new StringBuilder();
-    var checks = result.offendingCiChecks();
-    if (!checks.isEmpty()) {
+    if (!result.offendingCiChecks().isEmpty()) {
       sb.append(checksLeadIn).append("\n");
-      for (var check : checks.subList(0, Math.min(checks.size(), MAX_CHECKS_NAMED))) {
-        // A check's name is whatever the workflow calls its job, so it is posted as untrusted text.
-        var name =
-            CiFailureContextResolver.clip(
-                MarkdownSafe.oneLine(check.name()), CiFailureCitations.MAX_NAME_CHARS);
+      // A check's name is whatever the workflow calls its job, so it is posted as untrusted text.
+      for (var check : result.namedCiChecks()) {
         sb.append("- Check **")
-            .append(MarkdownSafe.inline(name))
+            .append(MarkdownSafe.inline(check.name()))
             .append("** ")
             .append(check.outcome())
             .append("\n");
       }
-      if (checks.size() > MAX_CHECKS_NAMED) {
-        sb.append("- …and ").append(checks.size() - MAX_CHECKS_NAMED).append(" more\n");
+      if (result.ciChecksNotNamed() > 0) {
+        sb.append("- …and ").append(result.ciChecksNotNamed()).append(" more\n");
       }
     }
     if (result.ciUnreadable()) {

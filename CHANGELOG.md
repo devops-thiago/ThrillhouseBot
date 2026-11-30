@@ -157,8 +157,7 @@ cannot resolve its review threads.
   **test** is failed", and the check run summary counted failed checks as "still pending or
   failing". The body now reads "Check **test** failed" or "Check **test** is pending", and the
   check run summary gives each count, for example "1 required CI check(s) failed and 2 are still
-  pending". The agent section's CI line says the same of each check instead of "pending or
-  failing".
+  pending".
 - **Findings carried from a superseded review survive a replacement that is superseded while
   loading** (#1576): a run whose head moved before its context loaded ended without taking the
   findings an earlier superseded run had left for it, and the run for the newer head then dropped
