@@ -494,34 +494,41 @@ public class ReviewOrchestrator {
       // summary nor the delta; the summary may still be edited in place, which notifies nobody.
       var findingRound = findingStates.prepare(req, ctx, result);
       var moved = findingRound.moved(result);
-      var summary = publishSummaryBestEffort(auth, req, result, ctx);
-      boolean summaryPosted = summaryStandsIn(summary, req, moved);
-      // The optional delta enriches the review, never a second notification beside it.
-      var followUpDelta = movedDelta(moved, result, summaryPosted, req, previousFindings);
-      reviewPublisher.dismissPendingBotReviews(
-          auth, req.owner(), req.repo(), req.prNumber(), priorReviews);
-      // summaryPosted gates the redundant-review skips: a failed summary post leaves review
-      // posting enabled.
-      var postedThreads =
-          reviewPublisher.postReview(
-              new ReviewPublisher.PostReviewRequest(
-                  auth,
-                  req.owner(),
-                  req.repo(),
-                  req.prNumber(),
-                  req.commitSha(),
-                  result,
-                  lineResolver,
-                  summaryPosted,
-                  previousFindings,
-                  followUpDelta,
-                  priorReviews,
-                  config.review().showEvidence()
-                      ? finding ->
-                          evidence.basis().render(finding, ctx.pathInstructions(), ciCitations)
-                      : finding -> "",
-                  summary.listsDoubleCheck(),
-                  inlineComments));
+      ManifestThreads.PostedThreads postedThreads;
+      try {
+        var summary = publishSummaryBestEffort(auth, req, result, ctx);
+        boolean summaryPosted = summaryStandsIn(summary, req, moved);
+        // The optional delta enriches the review, never a second notification beside it.
+        var followUpDelta = movedDelta(moved, result, summaryPosted, req, previousFindings);
+        reviewPublisher.dismissPendingBotReviews(
+            auth, req.owner(), req.repo(), req.prNumber(), priorReviews);
+        // summaryPosted gates the redundant-review skips: a failed summary post leaves review
+        // posting enabled.
+        postedThreads =
+            reviewPublisher.postReview(
+                new ReviewPublisher.PostReviewRequest(
+                    auth,
+                    req.owner(),
+                    req.repo(),
+                    req.prNumber(),
+                    req.commitSha(),
+                    result,
+                    lineResolver,
+                    summaryPosted,
+                    previousFindings,
+                    followUpDelta,
+                    priorReviews,
+                    config.review().showEvidence()
+                        ? finding ->
+                            evidence.basis().render(finding, ctx.pathInstructions(), ciCitations)
+                        : finding -> "",
+                    summary.listsDoubleCheck(),
+                    inlineComments));
+      } finally {
+        // The summary comment the publisher kept for this round is the round's own until the
+        // review has posted. However this part ends, an Error included, nothing keeps it after.
+        reviewPublisher.roundEnded(req.owner(), req.repo(), req.prNumber());
+      }
 
       resultSurfaced = true;
       final var doneReq = req;

@@ -46,6 +46,7 @@ import io.opentelemetry.api.OpenTelemetry;
 import jakarta.ws.rs.WebApplicationException;
 import jakarta.ws.rs.core.Response;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -3232,6 +3233,96 @@ class ReviewOrchestratorTest {
                 .getValue()
                 .description()
                 .contains("**Basis**\n- Verified: not screened by the second pass"));
+      }
+    }
+
+    /**
+     * An {@code Error} ends a round between its summary and its review. The summary was written, so
+     * the publisher held its comment id for the review that was to follow; once the round has ended
+     * nothing may hold it. Nothing the publisher does shows what it holds, so the test reads its
+     * {@code summaryOfRound} map.
+     */
+    @Test
+    void nothingIsKeptOfARoundAnErrorEndsBetweenItsSummaryAndItsReview() throws Exception {
+      try (var mockedStatic = mockStatic(ReviewSession.class)) {
+        var session = mock(ReviewSession.class);
+        session.id = 1L;
+        when(session.getRepository()).thenReturn("owner/repo");
+        when(session.getPrNumber()).thenReturn(42);
+        when(session.getPrTitle()).thenReturn("Test PR");
+        when(session.getCommitSha()).thenReturn("abcdefgh");
+        when(session.getTimestamp()).thenReturn(Instant.parse("2025-06-01T12:00:00Z"));
+        mockedStatic
+            .when(
+                () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
+            .thenReturn(session);
+        when(authClient.getAuthHeader(123L, "repo")).thenReturn("Bearer test");
+        when(checkRunClient.createCheckRun(
+                anyString(), anyString(), anyString(), anyString(), any()))
+            .thenReturn(new GitHubCheckRunClient.CheckRunResponse(1L, "http://check"));
+        when(prClient.getPullRequestFiles(
+                anyString(), anyString(), anyString(), anyString(), anyInt()))
+            .thenReturn(List.of(fileDiffWithLine("src/Main.java", 10)));
+        when(prClient.compareCommits(
+                anyString(), anyString(), anyString(), anyString(), anyString(), anyString()))
+            .thenReturn(new GitHubPullRequestClient.CompareResponse(0, List.of()));
+        // A pending review an earlier round left: the round deletes it between its summary and
+        // its review, and that call is where the Error is thrown.
+        when(reviewClient.listReviews(anyString(), anyString(), anyString(), anyString(), anyInt()))
+            .thenReturn(
+                List.of(
+                    new GitHubReviewClient.ReviewResponse(
+                        99L,
+                        "",
+                        "PENDING",
+                        "sha",
+                        new GitHubReviewClient.ReviewResponse.User(BOT_LOGIN))));
+        doThrow(new StackOverflowError("simulated"))
+            .when(reviewClient)
+            .deletePendingReview(
+                anyString(), anyString(), anyString(), anyString(), anyInt(), anyLong());
+        when(instructionsResolver.resolve(anyString(), anyString(), anyString(), anyLong()))
+            .thenReturn(InstructionsResolver.ResolvedInstructions.EMPTY);
+        when(summaryGenerator.generate(eq(1), eq(1), eq(1), any(), any(), any(), any()))
+            .thenReturn("## ThrillhouseBot PR Summary");
+        when(suggestionFormatter.formatReviewComment(any())).thenReturn("**Medium** - fix this");
+        when(commentClient.createComment(
+                anyString(), anyString(), anyString(), anyString(), anyInt(), any()))
+            .thenReturn(new GitHubCommentClient.CommentResponse(77L, "http://comment"));
+        when(aiReviewService.review(any(ReviewSession.class), any()))
+            .thenReturn(
+                new ReviewResponse(
+                    List.of(
+                        new ReviewResponse.Finding(
+                            "medium", "src/Main.java", 10, "Style", "Improve naming", null, null)),
+                    List.of(),
+                    null));
+
+        assertThrows(
+            StackOverflowError.class,
+            () ->
+                orchestrator.review(
+                    new ReviewOrchestrator.ReviewRequest(
+                        "owner",
+                        "repo",
+                        42,
+                        "abcdefgh",
+                        "Test PR",
+                        "",
+                        "base1234567",
+                        "main",
+                        123L,
+                        TestScopes.REPOSITORY_ID,
+                        false)));
+
+        // The summary was written and the review was not posted.
+        verify(commentClient)
+            .createComment(anyString(), anyString(), eq("owner"), eq("repo"), eq(42), any());
+        verify(reviewClient, never())
+            .createReview(anyString(), anyString(), anyString(), anyString(), anyInt(), any());
+        var kept = ReviewPublisher.class.getDeclaredField("summaryOfRound");
+        kept.setAccessible(true);
+        assertEquals(Map.of(), kept.get(reviewPublisher));
       }
     }
 
