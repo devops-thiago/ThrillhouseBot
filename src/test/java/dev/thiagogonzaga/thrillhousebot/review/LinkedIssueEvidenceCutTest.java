@@ -152,13 +152,26 @@ class LinkedIssueEvidenceCutTest {
 
   @Test
   void oneWordLongerThanTheLimitIsCutInsideItButNeverInsideACharacter() {
-    // Each of these is one character written as two chars; the limit lands inside one.
-    var shown = evidence("😀".repeat(LinkedIssueCriteria.MAX_EVIDENCE_CHARS));
-    var kept = kept(shown);
+    // Each of these is one character written as two chars; with or without a letter before
+    // them, the limit lands inside one.
+    for (var lead : List.of("", "x")) {
+      var shown = evidence(lead + "\uD83D\uDE00".repeat(LinkedIssueCriteria.MAX_EVIDENCE_CHARS));
+      var kept = kept(shown);
 
-    assertFalse(Character.isHighSurrogate(kept.charAt(kept.length() - 1)), shown);
-    assertTrue(shown.length() <= LinkedIssueCriteria.MAX_EVIDENCE_CHARS, shown);
-    assertTrue(kept.length() >= LinkedIssueCriteria.MAX_EVIDENCE_CHARS - 3, shown);
+      assertFalse(Character.isHighSurrogate(kept.charAt(kept.length() - 1)), shown);
+      assertTrue(shown.length() <= LinkedIssueCriteria.MAX_EVIDENCE_CHARS, shown);
+      assertTrue(kept.length() >= LinkedIssueCriteria.MAX_EVIDENCE_CHARS - 4, shown);
+    }
+  }
+
+  @Test
+  void aLongWordAfterNothingButPunctuationIsCutInsideItToo() {
+    // Ending at the only blank would keep the dash alone, and then nothing.
+    var shown = evidence("- " + "x".repeat(2 * LinkedIssueCriteria.MAX_EVIDENCE_CHARS));
+
+    assertTrue(shown.startsWith("- xxx"), shown);
+    assertTrue(shown.endsWith("x…"), shown);
+    assertTrue(shown.length() >= LinkedIssueCriteria.MAX_EVIDENCE_CHARS - 2, shown);
   }
 
   @Test

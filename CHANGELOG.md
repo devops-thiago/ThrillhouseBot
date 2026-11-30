@@ -129,8 +129,7 @@ cannot resolve its review threads.
   scope covers X; it does not mention the Dockerfile …" was kept, although the description names
   the Dockerfile. That wording is now read as an omission too.
 - **Description vs. Implementation lists a gap once** (#1205): the section could list one gap two
-  or three times, and "Description gaps" in the ribbon counted each copy. Three cases are now one
-  bullet. A linked-issue criterion whose evidence names a finding listed in the section (the
+  or three times. Three cases are now one bullet. A linked-issue criterion whose evidence names a finding listed in the section (the
   finding's file with its line, or its file with the finding's title restated) becomes
   `Linked issue #N: <criterion> — reported as a finding: …` in place of both bullets. Two gaps
   naming the same criterion keep the one worded closest to the criterion. A gap restating the
@@ -140,8 +139,10 @@ cannot resolve its review threads.
   criterion the review judged unmet read "the review of the diff found it unmet". The next round
   took those words for a gap that credits the review and dropped the line unless a finding
   restated it, so a criterion the review did not judge again left the section while still unmet.
-  The line now reads `Linked issue #N: <criterion> — not met: <evidence>`, or `— no change in the
-  diff meets it` without evidence, and is carried like any other gap.
+  The line now reads `Linked issue #N: <criterion> — unmet: <evidence>`, or `— unmet: no change
+  in the diff meets it` without evidence, and is carried like any other gap. A line written
+  before this change is still dropped once when no finding restates it, and comes back when the
+  review judges the criterion again.
 - **The evidence of a linked-issue criterion is no longer cut inside a word** (#1200): evidence
   longer than 200 characters was cut at the 199th, which could end a `Linked issue #N:` line in
   the middle of a word ("for this com…") or of a code span. It is now cut between two words,

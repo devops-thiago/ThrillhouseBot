@@ -89,12 +89,15 @@ final class LinkedIssueCriteria {
    * What joins a criterion a review call judged unmet to the call's evidence. It says what is wrong
    * and not who found it: "the review of the diff found it unmet" told the reader how the bot
    * works, and the next round read it as a gap crediting the review ({@link
-   * DescriptionGapScreen#creditsReview}) and dropped the line unless a finding restated it.
+   * DescriptionGapScreen#creditsReview}) and dropped the line unless a finding restated it. The
+   * word "unmet" stays: it is what keeps a line whose evidence says "no changed line shows …" from
+   * being read as a gap that only reports what the summary call could not see ({@link
+   * DescriptionGapScreen#answeredByDiff}); the review call did read the diff.
    */
-  static final String NOT_MET = " — not met: ";
+  static final String NOT_MET = " — unmet: ";
 
   /** What ends the line of a criterion a review call judged unmet without giving evidence. */
-  static final String NOTHING_MEETS_IT = " — no change in the diff meets it";
+  static final String NOTHING_MEETS_IT = " — unmet: no change in the diff meets it";
 
   /** What a cut leaves hanging at the end of the evidence it keeps. */
   private static final String DANGLING = " ,;:.([{—–-";
@@ -566,11 +569,11 @@ final class LinkedIssueCriteria {
     }
     // Room for the backtick that may close a span, and for the ellipsis.
     var room = MAX_EVIDENCE_CHARS - 2;
-    var end = line.lastIndexOf(' ', room);
-    if (end <= 0) {
-      end = Character.isHighSurrogate(line.charAt(room - 1)) ? room - 1 : room;
+    var kept = withoutDangling(line.substring(0, Math.max(0, line.lastIndexOf(' ', room))));
+    if (kept.isEmpty()) {
+      // No word ends inside the room: the cut falls inside the one that fills it.
+      kept = line.substring(0, Character.isHighSurrogate(line.charAt(room - 1)) ? room - 1 : room);
     }
-    var kept = withoutDangling(line.substring(0, end));
     if (kept.chars().filter(c -> c == '`').count() % 2 != 0) {
       kept =
           kept.endsWith("`") ? withoutDangling(kept.substring(0, kept.length() - 1)) : kept + "`";

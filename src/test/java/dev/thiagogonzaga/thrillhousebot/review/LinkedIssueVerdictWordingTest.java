@@ -73,10 +73,10 @@ class LinkedIssueVerdictWordingTest {
   @Test
   void theLineSaysTheCriterionIsNotMetAndGivesTheEvidence() {
     assertEquals(
-        List.of("Linked issue #281: " + CRITERION + " — not met: " + NOTE_304),
+        List.of("Linked issue #281: " + CRITERION + " — unmet: " + NOTE_304),
         bullets(render(List.of(), List.of(), sources(unmet(NOTE_304)))));
     assertEquals(
-        List.of("Linked issue #281: " + CRITERION + " — no change in the diff meets it"),
+        List.of("Linked issue #281: " + CRITERION + " — unmet: no change in the diff meets it"),
         bullets(render(List.of(), List.of(), sources(unmet(null)))));
   }
 
@@ -107,6 +107,29 @@ class LinkedIssueVerdictWordingTest {
 
     assertEquals(listed, bullets(second), second);
     assertEquals(1, ribbonCount(second), second);
+  }
+
+  @Test
+  void aLineWhoseEvidenceSaysNothingShowsCodeTheDiffAddsIsStillAGap() {
+    // The review call read the diff, so its "no changed line shows" is a finding of fact, unlike
+    // the summary call's; the line must not leave as a gap the diff answers (#1387).
+    var note = "no changed line shows a size check in `handleManifest`";
+    var first = render(List.of(), List.of(), sources(unmet(note)));
+    var listed = bullets(first);
+    assertEquals(1, listed.size(), first);
+
+    var carried =
+        new DescriptionGapCarryover.Carry(
+                DescriptionGapCarryover.listedGaps(first), ISSUE_281, PR_TEXT, true)
+            .apply(summary(List.of(), List.of()));
+    var added = "func handleManifest(w http.ResponseWriter, r *http.Request) {";
+    var second = render(carried, List.of(), sources(List.of()).withRound(List.of(), added));
+
+    assertEquals(listed, bullets(second), second);
+    assertFalse(
+        DescriptionGapScreen.answeredByDiff(
+            listed.getFirst(), DescriptionGapScreen.identifiers(added)),
+        listed.getFirst());
   }
 
   @Test

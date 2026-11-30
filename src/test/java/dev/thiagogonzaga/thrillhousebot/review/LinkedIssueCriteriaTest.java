@@ -1228,7 +1228,7 @@ class LinkedIssueCriteriaTest {
         List.of(
             "Linked issue #281: "
                 + CRITERION_281_4
-                + " — not met: handleManifest in go/handler.go"
+                + " — unmet: handleManifest in go/handler.go"
                 + " decodes any number of vehicles; nothing answers 413"),
         lines.lines());
     assertEquals(Set.of(), lines.pointed());
@@ -1263,7 +1263,7 @@ class LinkedIssueCriteriaTest {
     assertEquals(
         List.of(
             "Linked issue #290: An invoice run covering more than 500 enrolments is rejected with"
-                + " HTTP 413 — not met: runInvoices in"
+                + " HTTP 413 — unmet: runInvoices in"
                 + " InvoiceController.kt takes every enrolment"),
         lines.lines());
   }
@@ -1300,7 +1300,8 @@ class LinkedIssueCriteriaTest {
   @Test
   void aVerdictsEvidenceIsOneBoundedLineOrTheVerdictAlone() {
     assertEquals(
-        List.of("Linked issue #281: " + CRITERION_281_4 + " — no change in the diff meets it"),
+        List.of(
+            "Linked issue #281: " + CRITERION_281_4 + " — unmet: no change in the diff meets it"),
         verdictLines(List.of(verdict(CRITERION_281_4, "unmet", null))));
 
     var line =
@@ -1475,9 +1476,7 @@ class LinkedIssueCriteriaTest {
 
     assertTrue(
         rendered.contains(
-            "- Linked issue #281: "
-                + CRITERION_281_4
-                + " — not met: handleManifest takes any size"),
+            "- Linked issue #281: " + CRITERION_281_4 + " — unmet: handleManifest takes any size"),
         rendered);
     assertFalse(rendered.contains("no changed file runs a sweep"), rendered);
   }
