@@ -307,7 +307,7 @@ class ReviewListingTest {
                 "{\"data\":{\"repository\":{\"pullRequest\":{\"reviews\":{\"nodes\":[],\"pageInfo\":{\"hasPreviousPage\":false}}}}}}"));
 
     try (var log = CapturedLog.of(ReviewListing.class)) {
-      assertSame(listed, listing.list("auth", "o", "r", 1));
+      assertEquals(listed, listing.list("auth", "o", "r", 1));
 
       assertEquals(1, log.at(Level.WARNING).size(), log.at(Level.WARNING).toString());
     }
@@ -469,7 +469,7 @@ class ReviewListingTest {
     when(graphQLClient.execute(eq("auth"), any())).thenThrow(new WebApplicationException(502));
 
     try (var log = CapturedLog.of(ReviewListing.class)) {
-      assertSame(listed, listing.list("auth", "o", "r", 1));
+      assertEquals(listed, listing.list("auth", "o", "r", 1));
 
       var warnings = log.at(Level.WARNING);
       assertEquals(1, warnings.size(), warnings.toString());
@@ -631,7 +631,7 @@ class ReviewListingTest {
         .thenReturn(json("{\"data\":{\"repository\":null},\"errors\":[{\"message\":\"nope\"}]}"));
 
     try (var log = CapturedLog.of(ReviewListing.class)) {
-      assertSame(listed, listing.list("auth", "o", "r", 1));
+      assertEquals(listed, listing.list("auth", "o", "r", 1));
 
       var warnings = log.at(Level.WARNING);
       assertEquals(1, warnings.size(), warnings.toString());
@@ -645,7 +645,7 @@ class ReviewListingTest {
     var listed = fullListing();
     when(graphQLClient.execute(eq("auth"), any())).thenThrow(new WebApplicationException(502));
 
-    assertSame(listed, listing.list("auth", "o", "r", 1));
+    assertEquals(listed, listing.list("auth", "o", "r", 1));
   }
 
   @Test

@@ -298,8 +298,35 @@ public interface GitHubReviewClient {
   }
 
   /** The pull request whose review pages a listing reads, with the credential to read them. */
-  record ReviewPages(
-      GitHubReviewClient client, String auth, String accept, String owner, String repo, int pr) {
+  final class ReviewPages {
+    private final GitHubReviewClient client;
+    private final String auth;
+    private final String accept;
+    private final String owner;
+    private final String repo;
+    private final int pr;
+
+    ReviewPages(
+        GitHubReviewClient client, String auth, String accept, String owner, String repo, int pr) {
+      this.client = client;
+      this.auth = auth;
+      this.accept = accept;
+      this.owner = owner;
+      this.repo = repo;
+      this.pr = pr;
+    }
+
+    String owner() {
+      return owner;
+    }
+
+    String repo() {
+      return repo;
+    }
+
+    int pr() {
+      return pr;
+    }
 
     /** The page as the client returned it: {@code null} when it did not come. */
     List<ReviewResponse> pageOrNull(int page) {
