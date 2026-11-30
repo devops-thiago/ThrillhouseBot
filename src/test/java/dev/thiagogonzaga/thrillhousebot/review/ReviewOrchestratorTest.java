@@ -56,6 +56,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
@@ -1551,7 +1552,7 @@ class ReviewOrchestratorTest {
           new ReviewResult(
               List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
 
-      String summary = VerdictBuilder.checkSummaryForResult(result);
+      String summary = CheckSummaries.of(result);
 
       assertTrue(summary.contains("Everything's coming up Thrillhouse"));
       assertTrue(summary.contains("No issues found"));
@@ -1563,7 +1564,7 @@ class ReviewOrchestratorTest {
           new ReviewResult(
               List.of(), 0, 0, 0, 0, null, ReviewState.COMMENT, true, "", List.of(), List.of(), 3);
 
-      String summary = VerdictBuilder.checkSummaryForResult(result);
+      String summary = CheckSummaries.of(result);
 
       assertFalse(summary.contains("Everything's coming up Thrillhouse"));
       assertTrue(summary.contains("partial review"));
@@ -1577,7 +1578,7 @@ class ReviewOrchestratorTest {
           new ReviewResult(
               List.of(), 0, 0, 0, 0, null, ReviewState.COMMENT, true, "", List.of(), checks, 2);
 
-      String summary = VerdictBuilder.checkSummaryForResult(result);
+      String summary = CheckSummaries.of(result);
 
       assertTrue(summary.contains("required CI check(s)"), summary);
       assertTrue(summary.contains("too large to review in full"), summary);
@@ -1603,7 +1604,7 @@ class ReviewOrchestratorTest {
               0,
               true);
 
-      String summary = VerdictBuilder.checkSummaryForResult(result);
+      String summary = CheckSummaries.of(result);
 
       assertTrue(summary.contains("required CI check(s)"), summary);
       assertTrue(summary.contains("could not be read"), summary);
@@ -1653,7 +1654,7 @@ class ReviewOrchestratorTest {
               4);
 
       for (var result : List.of(ciHeld, unreadable, truncated)) {
-        var summary = VerdictBuilder.checkSummaryForResult(result);
+        var summary = CheckSummaries.of(result);
         assertTrue(summary.contains(" 2 previous finding(s) remain unresolved."), summary);
         assertFalse(summary.contains("No issues found"), summary);
       }
@@ -1677,10 +1678,9 @@ class ReviewOrchestratorTest {
               checks,
               0);
 
-      var summary = VerdictBuilder.checkSummaryForResult(result);
+      var summary = CheckSummaries.of(result);
 
-      assertEquals(
-          "No new issues found, but 1 required CI check(s) are still pending or failing.", summary);
+      assertEquals("No new issues found, but 1 required CI check(s) failed.", summary);
     }
 
     @Test
@@ -1700,7 +1700,7 @@ class ReviewOrchestratorTest {
               List.of(),
               0);
 
-      String summary = VerdictBuilder.checkSummaryForResult(result);
+      String summary = CheckSummaries.of(result);
 
       assertEquals("1 findings: 0 critical, 1 high, 0 medium, 0 low", summary);
     }
@@ -1722,7 +1722,7 @@ class ReviewOrchestratorTest {
               List.of(),
               5);
 
-      String summary = VerdictBuilder.checkSummaryForResult(result);
+      String summary = CheckSummaries.of(result);
 
       assertTrue(summary.contains("1 findings: 0 critical, 1 high, 0 medium, 0 low"), summary);
       assertTrue(summary.contains("5 file(s) omitted"), summary);
@@ -1769,8 +1769,7 @@ class ReviewOrchestratorTest {
       assertFalse(
           VerdictBuilder.checkTitleForResult(result, BlockingStrictness.BALANCED).contains("✅"));
       assertEquals("neutral", VerdictBuilder.conclusionForResult(result));
-      assertTrue(
-          VerdictBuilder.checkSummaryForResult(result).contains("CI status could not be read"));
+      assertTrue(CheckSummaries.of(result).contains("CI status could not be read"));
     }
 
     @Test
@@ -1782,9 +1781,9 @@ class ReviewOrchestratorTest {
 
       assertFalse(
           VerdictBuilder.checkTitleForResult(result, BlockingStrictness.BALANCED).contains("✅"));
-      String summary = VerdictBuilder.checkSummaryForResult(result);
+      String summary = CheckSummaries.of(result);
       assertFalse(summary.contains("Everything's coming up Thrillhouse"));
-      assertTrue(summary.contains("required CI check(s) are still pending or failing"));
+      assertTrue(summary.contains("1 required CI check(s) failed"));
     }
 
     @Test
@@ -1808,9 +1807,9 @@ class ReviewOrchestratorTest {
               false,
               ReviewResult.TruncationDetail.EMPTY);
 
-      String summary = VerdictBuilder.checkSummaryForResult(result);
+      String summary = CheckSummaries.of(result);
 
-      assertTrue(summary.contains("1 CI check(s) are still pending or failing"), summary);
+      assertTrue(summary.contains("1 CI check(s) failed"), summary);
       assertFalse(summary.contains("required CI check(s)"), summary);
     }
   }
@@ -2012,6 +2011,230 @@ class ReviewOrchestratorTest {
       assertEquals("owner", seen.get(0).owner());
       assertEquals("repo", seen.get(0).repo());
       assertEquals(42, seen.get(0).prNumber());
+    }
+
+    @Test
+    void theRoundIsStoredWithItsVerdictsUnderTheIssuesKeyAndTheCriterionAsListed() {
+      ticketContext =
+          new TicketContextResolver(
+              List.of(linkingProvider(new ArrayList<>())), true, "github", 3, 6000, false);
+      orchestrator = newOrchestrator();
+      try (var mockedStatic = mockStatic(ReviewSession.class)) {
+        var session = mock(ReviewSession.class);
+        session.id = 1L;
+        when(session.getRepository()).thenReturn("owner/repo");
+        when(session.getPrNumber()).thenReturn(42);
+        when(session.getPrTitle()).thenReturn("Test PR");
+        when(session.getCommitSha()).thenReturn("abcdefgh");
+        when(session.getTimestamp()).thenReturn(Instant.parse("2025-06-01T12:00:00Z"));
+        mockedStatic
+            .when(
+                () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
+            .thenReturn(session);
+        when(authClient.getAuthHeader(123L, "repo")).thenReturn("Bearer test");
+        when(checkRunClient.createCheckRun(
+                anyString(), anyString(), anyString(), anyString(), any()))
+            .thenReturn(new GitHubCheckRunClient.CheckRunResponse(1L, "http://check"));
+        when(prClient.getPullRequestFiles(
+                anyString(), anyString(), anyString(), anyString(), anyInt()))
+            .thenReturn(List.of());
+        when(checkRunClient.getRequiredStatusChecks(
+                anyString(), anyString(), anyString(), anyString(), anyString()))
+            .thenReturn(
+                new GitHubCheckRunClient.RequiredStatusChecks(
+                    List.of("required-build"), List.of()));
+        when(prClient.compareCommits(
+                anyString(), anyString(), anyString(), anyString(), anyString(), anyString()))
+            .thenReturn(new GitHubPullRequestClient.CompareResponse(0, List.of()));
+        when(reviewClient.listReviews(anyString(), anyString(), anyString(), anyString(), anyInt()))
+            .thenReturn(List.of());
+        when(instructionsResolver.resolve(anyString(), anyString(), anyString(), anyLong()))
+            .thenReturn(InstructionsResolver.ResolvedInstructions.EMPTY);
+        // The call copies one criterion word for word and words another its own way; it also
+        // names an issue of its own, which a parsed answer never carries.
+        when(aiReviewService.review(any(ReviewSession.class), any()))
+            .thenReturn(
+                new ReviewResponse(List.of(), List.of(), null)
+                    .withLinkedIssueCriteria(
+                        List.of(
+                            new ReviewResponse.CriterionVerdict(
+                                " retries three times ", "UNMET", "no retry loop", "#999", "h"),
+                            new ReviewResponse.CriterionVerdict(
+                                "retries 3 times", "unmet", "other words"))));
+
+        orchestrator.review(
+            new ReviewOrchestrator.ReviewRequest(
+                "owner",
+                "repo",
+                42,
+                "abcdefgh",
+                "Test PR",
+                "",
+                "base1234567",
+                "main",
+                123L,
+                TestScopes.REPOSITORY_ID,
+                false));
+
+        var stored = ArgumentCaptor.forClass(String.class);
+        verify(session, atLeastOnce()).setAiResponseJson(stored.capture());
+        var last = stored.getAllValues().getLast();
+        assertTrue(
+            last.contains(
+                "\"linked_issue_criteria\":[{\"criterion\":\"retries three times\","
+                    + "\"status\":\"unmet\",\"evidence\":\"no retry loop\",\"issue\":\"#7\","
+                    + "\"head\":\"abcdefgh\"}]"),
+            last);
+      }
+    }
+
+    /**
+     * One round through the orchestrator on the pull request linked to issue #7: the review call
+     * answers {@code verdicts}, the earlier rounds are the stored JSON {@code earlier} (newest
+     * first), read back as the follow-up path reads it. Returns the JSON this round is stored with
+     * and the summary it renders.
+     */
+    private String[] roundOnTheLinkedPullRequest(
+        String head, List<String> earlier, List<ReviewResponse.CriterionVerdict> verdicts)
+        throws Exception {
+      try (var mockedStatic = mockStatic(ReviewSession.class)) {
+        var session = mock(ReviewSession.class);
+        session.id = 1L;
+        when(session.getRepository()).thenReturn("owner/repo");
+        when(session.getPrNumber()).thenReturn(42);
+        when(session.getPrTitle()).thenReturn("Test PR");
+        when(session.getCommitSha()).thenReturn(head);
+        when(prClient.getPullRequest(any(), any(), any(), any(), anyInt()))
+            .thenReturn(
+                new GitHubPullRequestClient.PullRequestDetails(
+                    "Test PR",
+                    "",
+                    new GitHubPullRequestClient.Ref(head),
+                    new GitHubPullRequestClient.Ref("base-sha"),
+                    1,
+                    1,
+                    1));
+        when(session.getTimestamp()).thenReturn(Instant.parse("2025-06-01T12:00:00Z"));
+        mockedStatic
+            .when(
+                () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
+            .thenReturn(session);
+        when(authClient.getAuthHeader(123L, "repo")).thenReturn("Bearer test");
+        when(checkRunClient.createCheckRun(
+                anyString(), anyString(), anyString(), anyString(), any()))
+            .thenReturn(new GitHubCheckRunClient.CheckRunResponse(1L, "http://check"));
+        when(prClient.getPullRequestFiles(
+                anyString(), anyString(), anyString(), anyString(), anyInt()))
+            .thenReturn(List.of());
+        when(checkRunClient.getRequiredStatusChecks(
+                anyString(), anyString(), anyString(), anyString(), anyString()))
+            .thenReturn(
+                new GitHubCheckRunClient.RequiredStatusChecks(
+                    List.of("required-build"), List.of()));
+        when(prClient.compareCommits(
+                anyString(), anyString(), anyString(), anyString(), anyString(), anyString()))
+            .thenReturn(new GitHubPullRequestClient.CompareResponse(0, List.of()));
+        when(reviewClient.listReviews(anyString(), anyString(), anyString(), anyString(), anyInt()))
+            .thenReturn(List.of());
+        when(instructionsResolver.resolve(anyString(), anyString(), anyString(), anyLong()))
+            .thenReturn(InstructionsResolver.ResolvedInstructions.EMPTY);
+        when(sessionPersistence.findAllPriorAiResponseJsons(any(), anyInt(), anyLong()))
+            .thenReturn(earlier);
+        var parsed = new ArrayList<ReviewResponse>();
+        for (var json : earlier) {
+          parsed.add(mapper.readValue(json, ReviewResponse.class));
+        }
+        when(followUpAnalyzer.parsePreviousResponses(earlier)).thenReturn(parsed);
+        when(aiReviewService.review(any(ReviewSession.class), any()))
+            .thenReturn(
+                new ReviewResponse(List.of(), List.of(), null).withLinkedIssueCriteria(verdicts));
+
+        orchestrator.review(
+            new ReviewOrchestrator.ReviewRequest(
+                "owner",
+                "repo",
+                42,
+                head,
+                "Test PR",
+                "",
+                "base1234567",
+                "main",
+                123L,
+                TestScopes.REPOSITORY_ID,
+                false));
+
+        var stored = ArgumentCaptor.forClass(String.class);
+        verify(session, atLeastOnce()).setAiResponseJson(stored.capture());
+        var result = ArgumentCaptor.forClass(ReviewResult.class);
+        verify(notifier, atLeastOnce()).reviewCompleted(any(), any(), result.capture(), any());
+        return new String[] {
+          stored.getAllValues().getLast(), result.getAllValues().getLast().summaryMarkdown()
+        };
+      }
+    }
+
+    @Test
+    void theLineOfAnUnmetCriterionIsTheSameOnThreeRoundsThroughTheOrchestrator() throws Exception {
+      ticketContext =
+          new TicketContextResolver(
+              List.of(linkingProvider(new ArrayList<>())), true, "github", 3, 6000, false);
+      verdictBuilder =
+          new VerdictBuilder(
+              new PrSummaryGenerator(false), followUpAnalyzer, BOT_ID, BlockingStrictness.BALANCED);
+      orchestrator = newOrchestrator();
+      var line =
+          "- Linked issue #7: retries three times — unmet: the client may give up after one try"
+              + ReadBackMarkers.GAP_CRITERION_RECORD
+              + "\n";
+
+      // The call copies the criterion with its task mark, and hedges its evidence.
+      var first =
+          roundOnTheLinkedPullRequest(
+              "abcdefgh",
+              List.of(),
+              List.of(
+                  new ReviewResponse.CriterionVerdict(
+                      "- [ ] retries three times",
+                      "unmet",
+                      "the client may give up after one try")));
+      var second = roundOnTheLinkedPullRequest("abcdefgh", List.of(first[0]), List.of());
+      var third = roundOnTheLinkedPullRequest("ABCDEFGH", List.of(second[0], first[0]), List.of());
+
+      for (var round : List.of(first, second, third)) {
+        assertEquals(1, round[1].split(Pattern.quote(line), -1).length - 1, round[1]);
+        assertTrue(round[1].contains("Description gaps 1"), round[1]);
+      }
+      // Only the round that judged the criterion is stored with a verdict on it, under the
+      // issue and the commit.
+      assertTrue(first[0].contains("\"issue\":\"#7\",\"head\":\"abcdefgh\""), first[0]);
+      assertFalse(second[0].contains("linked_issue_criteria"), second[0]);
+      assertFalse(third[0].contains("linked_issue_criteria"), third[0]);
+
+      // A push: the stored verdict was given on other code, so the round shows no line of its
+      // own accord, and one with its own evidence once a call judges the criterion again.
+      var history = List.of(third[0], second[0], first[0]);
+      var pushed = roundOnTheLinkedPullRequest("12345678", history, List.of());
+      assertFalse(pushed[1].contains("Linked issue #7"), pushed[1]);
+      var rejudged =
+          roundOnTheLinkedPullRequest(
+              "12345678",
+              List.of(pushed[0], third[0], second[0], first[0]),
+              List.of(
+                  new ReviewResponse.CriterionVerdict(
+                      "retries three times", "unmet", "the loop runs twice")));
+      assertTrue(
+          rejudged[1].contains(
+              "- Linked issue #7: retries three times — unmet: the loop runs twice"),
+          rejudged[1]);
+
+      // A met verdict that restates the criterion with a full stop ends it.
+      var met =
+          roundOnTheLinkedPullRequest(
+              "12345678",
+              List.of(rejudged[0], pushed[0], third[0], second[0], first[0]),
+              List.of(
+                  new ReviewResponse.CriterionVerdict("retries three times.", "met", "a loop")));
+      assertFalse(met[1].contains("Linked issue #7"), met[1]);
     }
 
     @Test
@@ -6378,7 +6601,7 @@ class ReviewOrchestratorTest {
                       req.body().contains("Possible NPE, ask @&#8203;octocat (`src/Main.java:10`)")
                           && req.body()
                               .contains(
-                                  "\n  cc @&#8203;acme/security\n  ```\n  evil();\n  ```\n  &lt;img src=x>")
+                                  "\n\n  cc @&#8203;acme/security\n  \n  ```\n  evil();\n  ```\n  \n  &lt;img src=x>")
                           && !req.body().contains("suggestion")
                           && !req.body().contains("@octocat")
                           && !req.body().contains("@acme")));
@@ -7703,9 +7926,7 @@ class ReviewOrchestratorTest {
       assertEquals(ReviewState.COMMENT, result.reviewState());
       assertFalse(
           VerdictBuilder.checkTitleForResult(result, BlockingStrictness.BALANCED).contains("✅"));
-      assertTrue(
-          VerdictBuilder.checkSummaryForResult(result)
-              .contains("1 previous finding(s) remain unresolved"));
+      assertTrue(CheckSummaries.of(result).contains("1 previous finding(s) remain unresolved"));
     }
 
     @Test
@@ -7769,7 +7990,7 @@ class ReviewOrchestratorTest {
       assertEquals(ReviewState.APPROVE, result.reviewState());
       assertTrue(
           VerdictBuilder.checkTitleForResult(result, BlockingStrictness.BALANCED).contains("✅"));
-      assertTrue(VerdictBuilder.checkSummaryForResult(result).contains("No issues found"));
+      assertTrue(CheckSummaries.of(result).contains("No issues found"));
     }
 
     @Test
@@ -7943,7 +8164,7 @@ class ReviewOrchestratorTest {
       verify(reviewClient)
           .createReview(eq("auth"), anyString(), eq("owner"), eq("repo"), eq(5), captor.capture());
       assertEquals("COMMENT", captor.getValue().event());
-      assertTrue(captor.getValue().body().contains("**build**"));
+      assertTrue(captor.getValue().body().contains("Check `build` is "));
     }
 
     @Test
@@ -7969,7 +8190,7 @@ class ReviewOrchestratorTest {
       verify(reviewClient)
           .createReview(eq("auth"), anyString(), eq("owner"), eq("repo"), eq(5), captor.capture());
       assertEquals("COMMENT", captor.getValue().event());
-      assertTrue(captor.getValue().body().contains("**build**"));
+      assertTrue(captor.getValue().body().contains("Check `build` is "));
     }
 
     private static GitHubReviewClient.ReviewResponse priorReview(
@@ -8098,7 +8319,7 @@ class ReviewOrchestratorTest {
 
       var posted = postedReview();
       assertEquals("COMMENT", posted.event());
-      assertTrue(posted.body().contains("**build**"), posted.body());
+      assertTrue(posted.body().contains("Check `build` is "), posted.body());
     }
 
     @Test
@@ -8197,9 +8418,7 @@ class ReviewOrchestratorTest {
       assertEquals(ReviewState.COMMENT, result.reviewState());
       assertFalse(
           VerdictBuilder.checkTitleForResult(result, BlockingStrictness.BALANCED).contains("✅"));
-      assertTrue(
-          VerdictBuilder.checkSummaryForResult(result)
-              .contains("1 previous finding(s) remain unresolved"));
+      assertTrue(CheckSummaries.of(result).contains("1 previous finding(s) remain unresolved"));
     }
 
     @Test
@@ -8211,7 +8430,7 @@ class ReviewOrchestratorTest {
       assertEquals(ReviewState.APPROVE, result.reviewState());
       assertTrue(
           VerdictBuilder.checkTitleForResult(result, BlockingStrictness.BALANCED).contains("✅"));
-      assertTrue(VerdictBuilder.checkSummaryForResult(result).contains("No issues found"));
+      assertTrue(CheckSummaries.of(result).contains("No issues found"));
     }
 
     @Test
@@ -10189,14 +10408,38 @@ class ReviewOrchestratorTest {
       var body = posted.replace(ReadBackMarkers.STATUS + "\n", "");
       assertFalse(body.contains("@octocat"), body);
       assertFalse(body.contains("<!--"), body);
-      assertFalse(body.contains("`"), body);
+      assertFalse(body.contains("`passed`"), body);
       assertFalse(body.contains(" | "), body);
       // The name stays on its own bullet: one line per check, and none the name wrote.
-      assertEquals(2, body.lines().filter(line -> line.startsWith("- Check **")).count(), body);
-      assertTrue(body.contains("- Check **build @"), body);
-      assertTrue(body.contains("** is failed\n"), body);
-      // A name with nothing to escape is posted as it is.
-      assertTrue(body.contains("- Check **unit tests (jdk 25)** is pending"), body);
+      var bullets = body.lines().filter(line -> line.startsWith("- Check ")).toList();
+      assertEquals(2, bullets.size(), body);
+      assertTrue(bullets.get(0).startsWith("- Check <code>build "), body);
+      assertTrue(bullets.get(0).endsWith("</code> failed"), body);
+      bullets.forEach(PostedNames::assertInert);
+      // A name is posted in a code span, where nothing is markup.
+      assertEquals("- Check `unit tests (jdk 25)` is pending", bullets.get(1));
+    }
+
+    // Nor does the name link anywhere, show an image or refer to an issue of another repository.
+    @Test
+    void shouldPostAnOffendingCheckNameThatLinksAndReferencesNothing() {
+      var offending =
+          PostedNames.HOSTILE.stream()
+              .map(name -> new ReviewResult.CiCheck(name, "check-run", "failing", "failure"))
+              .toList();
+      var result =
+          new ReviewResult(
+              List.of(), 0, 0, 0, 0, null, ReviewState.COMMENT, false, "", List.of(), offending, 0);
+
+      reviewPublisher.postReview("auth", "owner", "repo", 5, "sha", result, resolverFor());
+
+      var captor = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
+      verify(reviewClient)
+          .createReview(eq("auth"), anyString(), eq("owner"), eq("repo"), eq(5), captor.capture());
+      var bullets =
+          captor.getValue().body().lines().filter(line -> line.startsWith("- Check ")).toList();
+      assertEquals(PostedNames.HOSTILE.size(), bullets.size(), captor.getValue().body());
+      bullets.forEach(PostedNames::assertInert);
     }
 
     @Test
@@ -10236,8 +10479,8 @@ class ReviewOrchestratorTest {
                   + "No new issues in this revision, but 1 previous finding(s) remain unresolved"),
           body);
       assertTrue(body.contains("\n\n" + ReviewResult.CI_PENDING_ALSO_LEAD_IN + "\n"), body);
-      assertTrue(body.contains("- Check **build** is failed"));
-      assertTrue(body.contains("- Check **lint** is pending"));
+      assertTrue(body.contains("- Check `build` failed"));
+      assertTrue(body.contains("- Check `lint` is pending"));
       assertFalse(body.contains("found no issues"), body);
       assertFalse(body.contains("Additionally,"), body);
       // The first line stays the bot's own status sentence, so a later round's previous-findings
@@ -10368,7 +10611,7 @@ class ReviewOrchestratorTest {
           .createReview(eq("auth"), anyString(), eq("owner"), eq("repo"), eq(5), captor.capture());
       var body = captor.getValue().body();
       assertTrue(body.contains("some checks are still pending or failed:"));
-      assertTrue(body.contains("- Check **build** is failed"));
+      assertTrue(body.contains("- Check `build` failed"));
       assertTrue(body.contains("CI status could not be read"));
     }
   }

@@ -258,7 +258,8 @@ class AutoReviewSlotsStepOutTest {
             approvalOnPush,
             mock(RunningReviewCoverage.class),
             mock(HeldReviewDraftCheck.class),
-            OpenTelemetry.noop()));
+            OpenTelemetry.noop(),
+            new WithdrawalTiming()));
     try {
       dispatcher.get().dispatch(request("sha2"));
 

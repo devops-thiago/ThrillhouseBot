@@ -94,7 +94,8 @@ class ReviewDispatcherTracingTest {
             approvalOnPush,
             coverage,
             mock(HeldReviewDraftCheck.class),
-            openTelemetry);
+            openTelemetry,
+            new WithdrawalTiming());
   }
 
   @AfterEach

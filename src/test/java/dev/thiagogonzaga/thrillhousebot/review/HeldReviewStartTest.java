@@ -93,7 +93,8 @@ class HeldReviewStartTest {
           mock(ApprovalOnPush.class),
           mock(RunningReviewCoverage.class),
           draftCheck,
-          OpenTelemetry.noop());
+          OpenTelemetry.noop(),
+          new WithdrawalTiming());
 
   HeldReviewStartTest() {
     when(window.hold(any(), any(), anyInt(), any())).thenReturn(AutoReviewRateLimiter.Hold.NONE);
@@ -409,7 +410,8 @@ class HeldReviewStartTest {
             mock(ApprovalOnPush.class),
             mock(RunningReviewCoverage.class),
             draftCheck,
-            OpenTelemetry.noop());
+            OpenTelemetry.noop(),
+            new WithdrawalTiming());
     var started = new CountDownLatch(1);
     var finish = new CountDownLatch(1);
     when(orchestrator.review(request(1, "sha1")))
@@ -502,7 +504,8 @@ class HeldReviewStartTest {
             mock(ApprovalOnPush.class),
             mock(RunningReviewCoverage.class),
             draftCheck,
-            OpenTelemetry.noop());
+            OpenTelemetry.noop(),
+            new WithdrawalTiming());
     var started = new CountDownLatch(1);
     var finish = new CountDownLatch(1);
     when(orchestrator.review(request(1, "sha1")))
@@ -565,7 +568,8 @@ class HeldReviewStartTest {
             mock(ApprovalOnPush.class),
             mock(RunningReviewCoverage.class),
             draftCheck,
-            OpenTelemetry.noop());
+            OpenTelemetry.noop(),
+            new WithdrawalTiming());
     var reading = new CountDownLatch(1);
     var answer = new CountDownLatch(1);
     when(draftCheck.skipFor(request(1, "sha1")))

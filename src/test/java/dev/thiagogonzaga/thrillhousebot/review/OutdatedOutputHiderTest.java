@@ -155,6 +155,20 @@ class OutdatedOutputHiderTest {
     assertEquals(List.of("OLDER", "NAMES"), hidden());
   }
 
+  // A path holding a pipe was written between backticks before it was a code element: a body
+  // posted then still describes the finding, and stays while nothing newer does.
+  @Test
+  void keepsABodyThatNamesAPathHoldingAPipeAsItWasWrittenBefore() {
+    var open =
+        new Finding(
+            RiskLevel.HIGH, Confidence.HIGH, "a|b.java", 3, "Null check", "why", null, null);
+    stillOpen.add(open);
+    reviews.add(review("BEFORE", "- **HIGH:** Null check (`a|b.java:3`)\n  why", "COMMENTED", 1));
+    reviews.add(review("LAST", "latest", "COMMENTED", 2));
+
+    assertEquals(List.of(), hidden());
+  }
+
   @Test
   void recognizesTheAnswerForThreadsLeftOpenWhateverTheCount() {
     assertTrue(

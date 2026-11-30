@@ -25,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -3415,6 +3416,66 @@ class FindingPipelineTest {
     assertEquals("unresolved", result.previousFindingsStatus().get(0).status());
     assertEquals("resolved", result.previousFindingsStatus().get(1).status());
     assertEquals("unresolved", result.previousFindingsStatus().get(2).status());
+  }
+
+  // The status is free text from the model. A close written with a capital letter is still a
+  // close to every later reader, so a batch that never saw the finding's file may not give it.
+  @Test
+  void aCloseInAnotherLetterCaseFromABatchThatNeverSawTheFileIsDemotedToUnresolved() {
+    var session =
+        ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "Big PR", "sha");
+    var ctx = reviewContextAfterPrior();
+    var template = new AiReviewService.PromptInputs("d", "ctx", "base", "stack", "tests", "", "");
+    when(followUpAnalyzer.previousFindingFilesById(anyList()))
+        .thenReturn(Map.of(1, "b.java", 2, "a.java"));
+    when(aiReviewService.reviewBatch(eq(session), any(), eq(1), anyInt()))
+        .thenReturn(
+            new ReviewResponse(
+                List.of(),
+                List.of(
+                    keyed(1, "Resolved", "looks done"),
+                    keyed(2, "RESOLVED", "fixed here"),
+                    keyed(3, "Justified", "no map entry")),
+                null));
+    when(aiReviewService.reviewBatch(eq(session), any(), eq(2), anyInt()))
+        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+    when(aiReviewService.summarize(eq(session), any()))
+        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+
+    var result =
+        pipeline.run(
+            session,
+            template,
+            ctx,
+            multiBatchPlan(),
+            new DiffLineResolver(Map.of()),
+            ReviewEvidence.NONE);
+
+    assertEquals(
+        List.of("unresolved", "RESOLVED", "unresolved"),
+        result.previousFindingsStatus().stream()
+            .map(ReviewResponse.PreviousFindingStatus::status)
+            .toList());
+  }
+
+  // The other direction: the batch that saw the file closes the finding in any letter case, over
+  // a batch that reported it unresolved for want of the file.
+  @Test
+  void mergeBatchStatusesReadsAClosingStatusInAnyLetterCase() {
+    var unresolvedOne = new ReviewResponse.PreviousFindingStatus(1, "unresolved", "not here");
+    var resolvedOne = new ReviewResponse.PreviousFindingStatus(1, "Resolved", "fixed in slice");
+    var unresolvedTwo = new ReviewResponse.PreviousFindingStatus(2, "Unresolved", "not here");
+    var justifiedTwo = new ReviewResponse.PreviousFindingStatus(2, "JUSTIFIED", "author reply");
+    var resolvedThree = new ReviewResponse.PreviousFindingStatus(3, "RESOLVED", "fixed");
+    var justifiedThree = new ReviewResponse.PreviousFindingStatus(3, "Justified", "reply");
+
+    var merged =
+        FindingPipeline.mergeBatchStatuses(
+            List.of(
+                List.of(unresolvedOne, unresolvedTwo, justifiedThree),
+                List.of(resolvedOne, justifiedTwo, resolvedThree)));
+
+    assertEquals(List.of(resolvedOne, justifiedTwo, resolvedThree), merged);
   }
 
   @Test

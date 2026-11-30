@@ -74,7 +74,8 @@ class ReviewedHeadIsNotReviewedAgainTest {
           mock(ApprovalOnPush.class),
           coverage,
           mock(HeldReviewDraftCheck.class),
-          OpenTelemetry.noop());
+          OpenTelemetry.noop(),
+          new WithdrawalTiming());
 
   @AfterEach
   void stop() {

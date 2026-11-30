@@ -62,9 +62,26 @@ import java.util.stream.Stream;
  *       line, since it quotes the changed code.
  * </ul>
  *
+ * <p>A line is model text, as a gap of the summary call is: the criterion, a review call's evidence
+ * and a walkthrough clause are written into it on one line, and the section renders every gap with
+ * {@link MarkdownSafe#proseLine}, which keeps a code span and guards a mention or a tag. Escaping a
+ * part here as well showed the code a call quoted as {@code &#96;code&#96;}. Each part keeps its
+ * code spans to itself ({@link EvidenceText#selfContained}).
+ *
+ * <p>What the review calls judged is also kept as data with the stored rounds ({@link
+ * LinkedIssueRecords}), each verdict with the head commit it was given on: a criterion a call
+ * judged unmet has a record, and the record gives its line on every round that reviews that commit
+ * and whose section lists the criterion, until a call judges it met. On another commit a line is
+ * there only when that round's calls judge the criterion. A verdict gets no other kind of line. The
+ * line is rebuilt from the record each round and marked ({@link
+ * ReadBackMarkers#GAP_CRITERION_RECORD}) so the next round does not read it back as a gap; nothing
+ * in a posted comment or in the summary call's answer makes or keeps a record. A gap that states a
+ * recorded criterion ({@link CriterionText#ofGap}) gives way to the record's line.
+ *
  * <p>Words match when equal after {@link SummarySurfaceDeduplicator#claim}'s crude stem, or when
  * one of at least {@value #MIN_FAMILY_CHARS} letters starts the other ("lock" and "lockout"). With
- * two linked issues or more nothing is added: which issue a sentence means is then a guess.
+ * two linked issues or more nothing is added, records included: which issue a sentence or a verdict
+ * means is then a guess.
  */
 final class LinkedIssueCriteria {
 
@@ -79,6 +96,16 @@ final class LinkedIssueCriteria {
   /** Characters of a review call's evidence kept in the line it backs. */
   static final int MAX_EVIDENCE_CHARS = 200;
 
+  /**
+   * What joins a criterion a review call judged unmet to the call's evidence. It says what is wrong
+   * and not who found it. The word "unmet" also keeps a line whose evidence says "no changed line
+   * shows …" from reading as a gap that states no mismatch.
+   */
+  static final String NOT_MET = " — unmet: ";
+
+  /** The evidence written for a criterion a review call judged unmet without giving any. */
+  static final String NOTHING_MEETS_IT = "no change in the diff meets it";
+
   /** The status a review call gives a criterion it judged met. */
   static final String VERDICT_MET = "met";
 
@@ -87,9 +114,6 @@ final class LinkedIssueCriteria {
 
   /** What joins a criterion to the finding that reports it, in the line naming both. */
   static final String FINDING_SEPARATOR = " — reported as a finding: ";
-
-  /** The line opening the criteria list of one issue in the linked-issue section. */
-  private static final String CRITERIA_HEADING = "Acceptance criteria (from the issue):";
 
   /** The section's line counting the criteria it left out. */
   private static final Pattern MORE_NOT_SHOWN = Pattern.compile("^- \\(\\d++ more not shown\\)$");
@@ -300,18 +324,26 @@ final class LinkedIssueCriteria {
   private static final Pattern NON_ALPHANUMERIC = Pattern.compile("[^\\p{L}\\p{N}]+");
 
   /**
-   * The criterion lines to render, and the findings whose own bullet one of them replaces.
+   * The criterion lines to render, the findings whose own bullet one of them replaces, and the
+   * section's gaps that leave it.
    *
    * @param lines the lines, in criteria order
    * @param pointed the findings a line points at
+   * @param replaced the gaps given to {@link #unmet} that state a criterion a record stands for
+   *     ({@link CriterionText#ofGap}); the record's line stands for them
+   * @param records the lines among {@code lines} that are a record's ({@link LinkedIssueRecords}),
+   *     which the section marks so the next round does not carry them as gaps
    */
-  record Lines(List<String> lines, Set<Finding> pointed) {
+  record Lines(
+      List<String> lines, Set<Finding> pointed, List<String> replaced, Set<String> records) {
 
-    static final Lines NONE = new Lines(List.of(), Set.of());
+    static final Lines NONE = new Lines(List.of(), Set.of(), List.of(), Set.of());
 
     Lines {
       lines = List.copyOf(lines);
       pointed = Set.copyOf(pointed);
+      replaced = List.copyOf(replaced);
+      records = Set.copyOf(records);
     }
   }
 
@@ -324,8 +356,14 @@ final class LinkedIssueCriteria {
    * @param findings the pull request's open findings
    * @param overview the summary's "What this PR does" text, {@code null} when none
    * @param fileSummaries the walkthrough notes by path
-   * @param verdicts the review calls' verdicts on the criteria (#1200): one judged unmet and by no
-   *     call met gets a line even when nothing else the round wrote names it
+   * @param verdicts this round's review calls' verdicts on the criteria (#1200), as the model wrote
+   *     them: a criterion one judges met gets no line from the overview or the walkthrough, and an
+   *     unmet one that names no criterion but shares a criterion's words gets its line for the
+   *     round
+   * @param records the criteria that stand unmet by the stored rounds and this one ({@link
+   *     LinkedIssueRecords#standing}). Each gets its line, with the record's evidence, unless a
+   *     finding citing the issue already takes the criterion's; a gap that states a recorded
+   *     criterion gives way to the line
    */
   static Lines unmet(
       String linkedIssues,
@@ -333,23 +371,82 @@ final class LinkedIssueCriteria {
       List<Finding> findings,
       String overview,
       Map<String, String> fileSummaries,
-      List<ReviewResponse.CriterionVerdict> verdicts) {
+      List<ReviewResponse.CriterionVerdict> verdicts,
+      List<ReviewResponse.CriterionVerdict> records) {
     var keys = TicketContextResolver.linkedKeys(linkedIssues);
     if (keys.size() != 1) {
       return Lines.NONE;
     }
-    var placed = new Placed(keys.getFirst(), criteria(linkedIssues), gaps);
-    var judged = Judged.of(verdicts, placed.criteria());
+    var copies = gaps.stream().filter(gap -> repeatsARecord(gap, records, linkedIssues)).toList();
+    var kept = gaps.stream().filter(gap -> !copies.contains(gap)).toList();
+    var placed = new Placed(keys.getFirst(), criteria(linkedIssues), kept);
+    var met = met(verdicts, placed.criteria());
     placeFindings(placed, findings);
     // The overview and the walkthrough are written without the diff; a call that read it and judged
     // the criterion met outweighs them. A finding does not: it quotes the changed line.
-    placeOverview(placed, overview, judged.met());
-    placeWalkthrough(placed, fileSummaries, judged.met());
-    // Last, so a criterion another surface names keeps that line: a finding is the stronger proof.
-    for (var unmet : judged.unmet().entrySet()) {
-      placed.place(unmet.getKey(), unmet.getValue());
+    placeOverview(placed, overview, met);
+    placeWalkthrough(placed, fileSummaries, met);
+    // Last, so a criterion a finding states keeps the finding's line: the stronger proof. A
+    // record's line gives way to nothing else: a gap that states its criterion has given way to it
+    // already, and whether any other gap means it is a judgement on words, so both are listed.
+    var own = new LinkedHashSet<String>();
+    // The records come on the criteria's text as the section lists it.
+    var listed = placed.criteria().stream().map(MarkdownSafe::oneLine).toList();
+    for (var record : records) {
+      var at = listed.indexOf(record.criterion());
+      if (at >= 0
+          && placed.lines().putIfAbsent(at, placed.line(at, evidence(record.note()))) == null) {
+        own.add(placed.lines().get(at));
+      }
     }
-    return new Lines(List.copyOf(new TreeMap<>(placed.lines()).values()), placed.pointed());
+    return new Lines(
+        List.copyOf(new TreeMap<>(placed.lines()).values()), placed.pointed(), copies, own);
+  }
+
+  /**
+   * Whether {@code gap} states a criterion one of {@code records} stands for ({@link
+   * CriterionText#ofGap}): the summary call's own gap on it, which the prompt asks to shorten the
+   * criterion, or a line an earlier version posted for the verdict. A gap naming another issue than
+   * the linked one states none of its criteria.
+   */
+  private static boolean repeatsARecord(
+      String gap, List<ReviewResponse.CriterionVerdict> records, String linkedIssues) {
+    var linked = DescriptionGapCarryover.linkedIssueGap(gap);
+    if (linked == null || records.isEmpty() || pointsAtFinding(gap)) {
+      return false;
+    }
+    var named = DescriptionGapCarryover.issuesNamed(linked.group(1));
+    if (!named.isEmpty()
+        && !named.equals(Set.copyOf(TicketContextResolver.linkedKeys(linkedIssues)))) {
+      return false;
+    }
+    var criteria = criteria(linkedIssues);
+    var at = CriterionText.ofGap(linked.group(2), criteria);
+    return at >= 0
+        && records.stream()
+            .anyMatch(record -> record.criterion().equals(MarkdownSafe.oneLine(criteria.get(at))));
+  }
+
+  /** The criteria a call of this round judged met ({@link CriterionText#ofVerdict}). */
+  private static Set<Integer> met(
+      List<ReviewResponse.CriterionVerdict> verdicts, List<String> criteria) {
+    var met = new HashSet<Integer>();
+    for (var verdict : verdicts) {
+      if (VERDICT_MET.equalsIgnoreCase(Objects.toString(verdict.status()).strip())) {
+        met.add(CriterionText.ofVerdict(verdict.criterion(), criteria));
+      }
+    }
+    met.remove(-1);
+    return met;
+  }
+
+  /** The line of {@code criterion} of {@code issue}, ending in {@code ending}. */
+  private static String line(String issue, String criterion, String ending) {
+    return "Linked issue "
+        + issue
+        + ": "
+        + EvidenceText.selfContained(MarkdownSafe.oneLine(criterion))
+        + ending;
   }
 
   /** Places the line of each criterion an open finding citing the issue states unmet. */
@@ -385,7 +482,7 @@ final class LinkedIssueCriteria {
             " — `"
                 + MarkdownSafe.inlineCode(row.getKey())
                 + "`: "
-                + MarkdownSafe.inline(clause.strip()));
+                + EvidenceText.selfContained(MarkdownSafe.oneLine(clause)));
       }
     }
   }
@@ -402,7 +499,7 @@ final class LinkedIssueCriteria {
       return gaps;
     }
     var criteria = criteria(linkedIssues);
-    var met = Judged.of(verdicts, criteria).met();
+    var met = met(verdicts, criteria);
     if (met.isEmpty()) {
       return gaps;
     }
@@ -412,51 +509,34 @@ final class LinkedIssueCriteria {
               var linked = DescriptionGapCarryover.linkedIssueGap(gap);
               return linked == null
                   || pointsAtFinding(gap)
-                  || !met.contains(
-                      sharedHalf(
-                          words(DescriptionGapCarryover.criterionOf(linked.group(2))), criteria));
+                  || !met.contains(stated(linked.group(2), criteria));
             })
         .toList();
   }
 
   /**
-   * The criteria the review calls judged (#1200). A call sees only its own batch of files, so a
-   * criterion one call judges met is met, whatever another judged; one judged unmet by a call and
-   * met by none is unmet, with the first call's evidence. A verdict whose criterion matches none of
-   * the issue's, or whose status is neither, says nothing.
-   *
-   * @param met the criteria some call judged met
-   * @param unmet the line ending of each criterion judged unmet, by position
+   * The criterion a carried gap states, given what it says after {@code Linked issue #N:}: as a
+   * record's gap is read ({@link CriterionText#ofGap}), and with none, the one what stands before
+   * its dash shares half the words of, as before, so a gap in the summary call's own words still
+   * leaves when its criterion is judged met.
    */
-  private record Judged(Set<Integer> met, Map<Integer, String> unmet) {
+  private static int stated(String afterTheColon, List<String> criteria) {
+    var at = CriterionText.ofGap(afterTheColon, criteria);
+    return at >= 0 ? at : sharedHalf(DescriptionGapCarryover.criterionOf(afterTheColon), criteria);
+  }
 
-    static Judged of(List<ReviewResponse.CriterionVerdict> verdicts, List<String> criteria) {
-      var met = new HashSet<Integer>();
-      var unmet = new TreeMap<Integer, String>();
-      for (var verdict : verdicts) {
-        var at = sharedHalf(words(verdict.criterion()), criteria);
-        var status = verdict.status().strip().toLowerCase(Locale.ROOT);
-        if (at >= 0 && VERDICT_MET.equals(status)) {
-          met.add(at);
-        } else if (at >= 0 && VERDICT_UNMET.equals(status)) {
-          unmet.putIfAbsent(at, evidence(verdict.note()));
-        }
-      }
-      unmet.keySet().removeAll(met);
-      return new Judged(met, unmet);
-    }
+  /**
+   * The line ending naming a call's evidence, or saying nothing meets the criterion when it gave
+   * none: one line, its code spans its own, held to {@value #MAX_EVIDENCE_CHARS} characters ({@link
+   * EvidenceText}).
+   */
+  private static String evidence(String line) {
+    return NOT_MET + (line.isEmpty() ? NOTHING_MEETS_IT : shown(line));
+  }
 
-    /** The line ending naming a call's evidence, or the verdict alone when it gave none. */
-    private static String evidence(String evidence) {
-      var line = MarkdownSafe.oneLine(evidence).strip();
-      if (line.isEmpty()) {
-        return " — the review of the diff found no change that meets it";
-      }
-      if (line.length() > MAX_EVIDENCE_CHARS) {
-        line = line.substring(0, MAX_EVIDENCE_CHARS - 1).strip() + "…";
-      }
-      return " — the review of the diff found it unmet: " + MarkdownSafe.inline(line);
-    }
+  /** One line of evidence as a line shows it, which is also all of it a round stores. */
+  static String shown(String line) {
+    return EvidenceText.cut(EvidenceText.selfContained(line), MAX_EVIDENCE_CHARS);
   }
 
   /**
@@ -487,9 +567,13 @@ final class LinkedIssueCriteria {
       if (at < 0 || lines.containsKey(at) || named(criteria.get(at))) {
         return false;
       }
-      lines.put(
-          at, "Linked issue " + key + ": " + MarkdownSafe.oneLine(criteria.get(at)) + evidence);
+      lines.put(at, line(at, evidence));
       return true;
+    }
+
+    /** Criterion {@code at}'s line, ending in {@code ending}. */
+    String line(int at, String ending) {
+      return LinkedIssueCriteria.line(key, criteria.get(at), ending);
     }
 
     /** Whether a {@code Linked issue} gap of {@link #gaps} names {@code criterion}. */
@@ -521,13 +605,22 @@ final class LinkedIssueCriteria {
   static List<String> criteria(String linkedIssues) {
     var criteria = new ArrayList<String>();
     var listing = false;
+    var listed = 0;
     for (var raw : linkedIssues.split("\n", -1)) {
       var line = raw.strip();
-      if (line.equals(CRITERIA_HEADING)) {
+      // The heading is the exact line the section builder writes; a line of an issue's body that
+      // reads like it is set in by a blank there.
+      if (raw.equals(TicketContextResolver.CRITERIA_HEADING)) {
         listing = true;
+        listed = 0;
       } else if (listing && line.startsWith("- ") && !MORE_NOT_SHOWN.matcher(line).matches()) {
         // The section keeps the issue's task-list mark ("[ ] "); the criterion is what follows.
-        criteria.add(TASK_MARK.matcher(line.substring(2).strip()).replaceFirst(""));
+        // The builder's limits hold here too, whatever wrote the lines.
+        var criterion = TASK_MARK.matcher(line.substring(2).strip()).replaceFirst("");
+        if (listed++ < TicketContextResolver.MAX_CRITERIA
+            && criterion.length() <= TicketContextResolver.MAX_LINE_CHARS) {
+          criteria.add(criterion);
+        }
       } else if (listing) {
         listing = false;
       }
@@ -847,6 +940,11 @@ final class LinkedIssueCriteria {
             .toList();
     var best = clearBest(words, holding);
     return best >= 0 ? criteria.indexOf(holding.get(best)) : -1;
+  }
+
+  /** The criterion {@code text} shares half the words of, or -1: the word rule a verdict had. */
+  static int sharedHalf(String text, List<String> criteria) {
+    return sharedHalf(words(text), criteria);
   }
 
   /** The criterion {@code words} share half the words of, or -1. */

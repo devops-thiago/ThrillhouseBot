@@ -36,7 +36,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
-import java.util.function.LongSupplier;
 import java.util.function.Predicate;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -134,13 +133,8 @@ public final class ReviewDispatcher {
   static final List<Duration> WITHDRAWAL_RETRY_DELAYS =
       List.of(Duration.ofSeconds(2), Duration.ofSeconds(10));
 
-  /** A wait between two attempts; {@code false} when it was interrupted. */
-  interface Pause {
-    boolean pause(Duration delay);
-  }
-
-  private Pause withdrawalRetryPause = ReviewDispatcher::sleep;
-  private WithdrawalRetries withdrawalRetries = new WithdrawalRetries(System::currentTimeMillis);
+  private final WithdrawalTiming withdrawalTiming;
+  private final WithdrawalRetries withdrawalRetries;
 
   @Inject
   public ReviewDispatcher(
@@ -154,7 +148,8 @@ public final class ReviewDispatcher {
       ApprovalOnPush approvalOnPush,
       RunningReviewCoverage coverage,
       HeldReviewDraftCheck heldDraftCheck,
-      OpenTelemetry openTelemetry) {
+      OpenTelemetry openTelemetry,
+      WithdrawalTiming withdrawalTiming) {
     this.reviewExecutor = reviewExecutor;
     this.orchestrator = orchestrator;
     this.autoReviewRateLimiter = autoReviewRateLimiter;
@@ -166,6 +161,8 @@ public final class ReviewDispatcher {
     this.coverage = coverage;
     this.heldDraftCheck = heldDraftCheck;
     this.tracer = openTelemetry.getTracer("thrillhousebot");
+    this.withdrawalTiming = withdrawalTiming;
+    this.withdrawalRetries = new WithdrawalRetries(withdrawalTiming::now);
   }
 
   /**
@@ -983,7 +980,7 @@ public final class ReviewDispatcher {
     var failure = attempt(push);
     for (var delay : WITHDRAWAL_RETRY_DELAYS) {
       // A failure the withdrawal did not expect is not one that a moment's wait clears.
-      if (!(failure instanceof ApprovalOnPush.NotConcluded) || !withdrawalRetryPause.pause(delay)) {
+      if (!(failure instanceof ApprovalOnPush.NotConcluded) || !withdrawalTiming.pause(delay)) {
         return failure;
       }
       failure = attempt(push);
@@ -1000,31 +997,6 @@ public final class ReviewDispatcher {
       recordFailure(e);
       return e;
     }
-  }
-
-  /** The wait between two attempts as it ships; visible for tests. */
-  static boolean sleep(Duration delay) {
-    try {
-      Thread.sleep(delay);
-      return true;
-    } catch (InterruptedException _) {
-      Thread.currentThread().interrupt();
-      return false;
-    }
-  }
-
-  /**
-   * Visible for tests: what stands in for the wait between two attempts of a run, and the clock the
-   * later runs are timed by. What waited before is dropped.
-   */
-  void timeWithdrawalsBy(Pause pause, LongSupplier clock) {
-    withdrawalRetryPause = pause;
-    withdrawalRetries = new WithdrawalRetries(clock);
-  }
-
-  /** Visible for tests: how many pull requests have a withdrawal waiting to be run again. */
-  int withdrawalsWaiting() {
-    return withdrawalRetries.size();
   }
 
   private void reviewBatch(

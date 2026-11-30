@@ -21,9 +21,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class OpenFindingNamesTest {
 
@@ -98,6 +101,244 @@ class OpenFindingNamesTest {
             ReadBackMarkers.PREVIOUS_START
                 + "\n"
                 + "ThrillhouseBot still lists 25 previous finding(s) as open:"));
+  }
+
+  private static final String CLEARING =
+      "comment `@thrillhousebot resolved <path>:<line> — <title>` on this pull request";
+
+  // #548, #1436: every row links a thread, or the section says how to clear a row that has none.
+  @Test
+  void aSectionWithARowThatHasNoThreadSaysHowToClearIt() {
+    var doubleCheck = section(List.of(DOUBLE_CHECK), List.of(), List.of(), 10_000);
+    var lostThread = section(List.of(HIGH), List.of(), List.of(), 10_000);
+
+    for (var section : List.of(doubleCheck, lostThread)) {
+      var sentenceAt = section.indexOf(CLEARING);
+      assertTrue(sentenceAt > section.lastIndexOf("\n- "), section);
+      assertTrue(sentenceAt < section.indexOf(ReadBackMarkers.PREVIOUS_END), section);
+      assertEquals(1, rows(section).size(), section);
+    }
+  }
+
+  @Test
+  void aSectionWhoseRowsAllHaveAThreadAddsNoInstruction() {
+    var linked = section(List.of(HIGH), List.of(root(11L, HIGH)), List.of(), 10_000);
+    var postedNow = section(List.of(HIGH), List.of(), List.of(HIGH), 10_000);
+
+    assertFalse(linked.contains("resolved"), linked);
+    assertFalse(postedNow.contains("resolved"), postedNow);
+    assertTrue(linked.endsWith("#discussion_r11))\n" + ReadBackMarkers.PREVIOUS_END), linked);
+  }
+
+  @Test
+  void theInstructionNamesTheBotTheInstallAnswersTo() {
+    var acme = BotIdentity.from(List.of("acme-reviewer[bot]"));
+
+    var section =
+        OpenFindingNames.section(
+            List.of(DOUBLE_CHECK),
+            new OpenFindingNames.Threads(List.of(), List.of(), acme, PR_URL),
+            10_000);
+
+    assertTrue(section.contains("`@acme-reviewer resolved <path>:<line> — <title>`"), section);
+    assertFalse(section.contains("thrillhousebot resolved"), section);
+  }
+
+  private static String instruction(String mention) {
+    return "To clear an item that has no review thread, comment `@"
+        + mention
+        + " resolved <path>:<line> — <title>` on this pull request once it is fixed, or `@"
+        + mention
+        + " declined <path>:<line> — <title>` with the reason on the next line, using the item's"
+        + " own path, line and title. Both need write access to the repository.";
+  }
+
+  // ThrillhouseBot-test#303, review 6104619023: three of its 23 rows had no thread, and the body
+  // said only "reply on its thread".
+  @Test
+  void theOpenListOfTestPr303SaysHowToClearItsThreeRowsWithNoThread() {
+    var injection =
+        new Finding(
+            RiskLevel.CRITICAL,
+            Confidence.LOW,
+            "zig/src/reading.zig",
+            24,
+            "Hive ids with SQL and shell metacharacters reach an sqlite3 shell command",
+            "d",
+            null,
+            null);
+    var table =
+        new Finding(
+            RiskLevel.MEDIUM,
+            Confidence.LOW,
+            "zig/src/store.zig",
+            22,
+            "saveBucket assumes a buckets table that nothing in this change creates",
+            "d",
+            null,
+            null);
+    var image =
+        new Finding(
+            RiskLevel.MEDIUM,
+            Confidence.LOW,
+            "zig/Dockerfile",
+            2,
+            "Build stage installs zig from the alpine:3.20 package repository — verify the package"
+                + " exists there",
+            "d",
+            null,
+            null);
+    var docs =
+        new Finding(
+            RiskLevel.LOW,
+            Confidence.LOW,
+            "docs/CONFIG-ZIG.md",
+            9,
+            "Config table omits DB_PATH default and HIVE_IDS list separator",
+            "d",
+            null,
+            null);
+    var url = "https://github.com/devops-thiago/ThrillhouseBot-test/pull/303";
+
+    var section =
+        OpenFindingNames.section(
+            List.of(injection, table, image, docs),
+            new OpenFindingNames.Threads(
+                List.of(root(4336432865L, injection)), List.of(), BOT_ID, url),
+            60_000);
+
+    assertEquals(
+        List.of(
+            "- `zig/src/reading.zig:24` — Hive ids with SQL and shell metacharacters reach an"
+                + " sqlite3 shell command ([thread]("
+                + url
+                + "#discussion_r4336432865))",
+            "- `zig/src/store.zig:22` — saveBucket assumes a buckets table that nothing in this"
+                + " change creates _(double-check item, no thread)_",
+            "- `zig/Dockerfile:2` — Build stage installs zig from the alpine:3.20 package"
+                + " repository — verify the package exists there _(double-check item, no thread)_",
+            "- `docs/CONFIG-ZIG.md:9` — Config table omits DB_PATH default and HIVE_IDS list"
+                + " separator _(double-check item, no thread)_"),
+        rows(section));
+    assertTrue(
+        section.endsWith(
+            "\n\n" + instruction("thrillhousebot") + "\n" + ReadBackMarkers.PREVIOUS_END),
+        section);
+  }
+
+  @Test
+  void theSectionEndsWithTheWholeInstruction() {
+    var section = section(List.of(DOUBLE_CHECK), List.of(), List.of(), 10_000);
+
+    assertTrue(
+        section.endsWith(
+            OpenFindingNames.DOUBLE_CHECK_MARK
+                + "\n\n"
+                + instruction("thrillhousebot")
+                + "\n"
+                + ReadBackMarkers.PREVIOUS_END),
+        section);
+  }
+
+  // #455: the sentence is the bot's own, under any name, so a later round does not read it back.
+  @ParameterizedTest
+  @ValueSource(strings = {"thrillhousebot", "acme-reviewer"})
+  void aLaterRoundReadsABodyWithoutTheInstructionAndKeepsWhatSurroundsIt(String mention) {
+    var body = "- a finding\n\n" + instruction(mention) + "\n\nA closing paragraph.";
+
+    assertEquals(
+        "- a finding\n\nA closing paragraph.", FollowUpAnalyzer.withoutClosedFindingNames(body));
+  }
+
+  // Both ends are required: a line that only opens or only closes like it is someone's text.
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "%s And a finding follows.",
+        "Note: %s",
+        "To clear an item that has no review thread, comment `@bot resolved` and fix the leak.",
+        "To clear an item that has no review thread, comment `@bot and drop the lock resolved"
+            + " <path>:<line> — <title>` on this pull request once it is fixed, or `@bot declined"
+            + " <path>:<line> — <title>` with the reason on the next line, using the item's own"
+            + " path, line and title. Both need write access to the repository.",
+        "To clear an item that has no review thread, comment `@one resolved <path>:<line> —"
+            + " <title>` on this pull request once it is fixed, or `@other declined <path>:<line>"
+            + " — <title>` with the reason on the next line, using the item's own path, line and"
+            + " title. Both need write access to the repository.",
+        "To clear an item that has no review thread, comment `@ resolved <path>:<line> — <title>`"
+            + " on this pull request once it is fixed, or `@ declined <path>:<line> — <title>`"
+            + " with the reason on the next line, using the item's own path, line and title. Both"
+            + " need write access to the repository."
+      })
+  void aLineThatOnlyResemblesTheInstructionIsKept(String shape) {
+    var body = "- a finding\n\n" + shape.formatted(instruction("thrillhousebot"));
+
+    assertEquals(body, FollowUpAnalyzer.withoutClosedFindingNames(body));
+  }
+
+  // A body cut by GitHub's length limit must not end inside the sentence: a later round removes
+  // it only whole. At every length the section carries all of it or none of it, and fits.
+  @Test
+  void theSectionNeverCarriesAPartOfTheInstruction() {
+    var open =
+        IntStream.range(0, 6)
+            .mapToObj(i -> finding(RiskLevel.MEDIUM, Confidence.LOW, i + 1, "Doubt number " + i))
+            .toList();
+    var whole = section(open, List.of(), List.of(), 100_000);
+    var instruction = instruction("thrillhousebot");
+    var firstLine = whole.indexOf("\n\n") + 2;
+    var withInstruction = 0;
+
+    for (var max = firstLine + 200; max <= whole.length(); max++) {
+      var cut = section(open, List.of(), List.of(), max);
+
+      assertTrue(cut.length() <= max, max + " < " + cut.length());
+      assertTrue(cut.endsWith(ReadBackMarkers.PREVIOUS_END), cut);
+      assertEquals(cut.contains(instruction), cut.contains("To clear"), cut);
+      withInstruction += cut.contains(instruction) ? 1 : 0;
+    }
+    assertTrue(withInstruction > 0, "the instruction is kept where it fits");
+    assertTrue(section(open, List.of(), List.of(), whole.length()).contains(instruction));
+  }
+
+  // The instruction also serves the rows a cut left out, so it speaks of the item, not of a row.
+  @Test
+  void theInstructionStandsWhenTheRowsWithNoThreadWereCutAway() {
+    var threaded = finding(RiskLevel.CRITICAL, Confidence.HIGH, 1, "Injection");
+    var open = new ArrayList<Finding>(List.of(threaded));
+    IntStream.range(0, 30)
+        .forEach(i -> open.add(finding(RiskLevel.LOW, Confidence.LOW, i + 2, "Doubt " + i)));
+
+    var cut =
+        IntStream.range(500, 2_000)
+            .mapToObj(max -> section(open, List.of(root(7L, threaded)), List.of(), max))
+            .filter(section -> rows(section).size() == 2)
+            .findFirst()
+            .orElseThrow();
+
+    assertTrue(rows(cut).get(0).contains("[thread]"), cut);
+    assertTrue(rows(cut).get(1).startsWith("- …and 30 more"), cut);
+    assertFalse(cut.contains(OpenFindingNames.DOUBLE_CHECK_MARK), cut);
+    assertTrue(cut.contains(instruction("thrillhousebot")), cut);
+    assertFalse(instruction("thrillhousebot").contains("shown"));
+  }
+
+  @Test
+  void aCutSectionKeepsTheInstructionAndItsLength() {
+    var open =
+        IntStream.range(0, 40)
+            .mapToObj(i -> finding(RiskLevel.MEDIUM, Confidence.LOW, i + 1, "Doubt number " + i))
+            .toList();
+    var whole = section(open, List.of(), List.of(), 100_000);
+
+    for (var max = 700; max < whole.length(); max += 37) {
+      var cut = section(open, List.of(), List.of(), max);
+
+      assertTrue(cut.length() <= max, max + " < " + cut.length());
+      assertTrue(cut.contains(CLEARING), cut);
+      assertTrue(cut.contains(" more that do not fit within GitHub's comment length limit"), cut);
+      assertTrue(cut.endsWith(ReadBackMarkers.PREVIOUS_END), cut);
+    }
   }
 
   @Test

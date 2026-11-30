@@ -261,7 +261,8 @@ class ApprovalOnPushTest {
             approvalOnPush,
             mock(RunningReviewCoverage.class),
             mock(HeldReviewDraftCheck.class),
-            OpenTelemetry.noop());
+            OpenTelemetry.noop(),
+            new WithdrawalTiming());
     try {
       // The review of A approves it and opens the rate window.
       dispatcher.dispatch(request("shaA"));
@@ -474,7 +475,8 @@ class ApprovalOnPushTest {
               approvalOnPush,
               mock(RunningReviewCoverage.class),
               mock(HeldReviewDraftCheck.class),
-              OpenTelemetry.noop());
+              OpenTelemetry.noop(),
+              new WithdrawalTiming());
       try {
         var stands = approvalOfShaAStands();
         // B was pushed and the branch forced back to A: the event for B finds A the head again.

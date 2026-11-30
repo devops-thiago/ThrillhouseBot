@@ -99,7 +99,8 @@ class ReviewDispatcherTest {
             approvalOnPush,
             coverage,
             mock(HeldReviewDraftCheck.class),
-            OpenTelemetry.noop());
+            OpenTelemetry.noop(),
+            new WithdrawalTiming());
   }
 
   private static CiHoldRevisit.Recheck recheck(int prNumber, String sha) {
@@ -237,7 +238,8 @@ class ReviewDispatcherTest {
             approvalOnPush,
             coverage,
             mock(HeldReviewDraftCheck.class),
-            OpenTelemetry.noop());
+            OpenTelemetry.noop(),
+            new WithdrawalTiming());
 
     assertFalse(saturated.dispatchApprovalWithdrawal(push(42, "sha2")));
     assertEquals(0, saturated.stateCount());
@@ -429,7 +431,8 @@ class ReviewDispatcherTest {
             approvalOnPush,
             coverage,
             mock(HeldReviewDraftCheck.class),
-            OpenTelemetry.noop());
+            OpenTelemetry.noop(),
+            new WithdrawalTiming());
 
     assertFalse(saturated.dispatchCiRecheck(recheck(42, "sha1")));
     assertEquals(0, saturated.stateCount());
@@ -581,7 +584,8 @@ class ReviewDispatcherTest {
             approvalOnPush,
             coverage,
             mock(HeldReviewDraftCheck.class),
-            OpenTelemetry.noop());
+            OpenTelemetry.noop(),
+            new WithdrawalTiming());
 
     dispatcher.dispatch(reviewRequest("owner", "repo", 10, "sha1"));
     verify(orchestrator, after(500).never()).review(any(ReviewOrchestrator.ReviewRequest.class));
@@ -728,7 +732,8 @@ class ReviewDispatcherTest {
             approvalOnPush,
             coverage,
             mock(HeldReviewDraftCheck.class),
-            OpenTelemetry.noop());
+            OpenTelemetry.noop(),
+            new WithdrawalTiming());
 
     // A rejected task means no review will run, so callers can roll back dedup state.
     assertFalse(dispatcher.dispatch(reviewRequest("owner", "repo", 10, "sha1")));
@@ -764,7 +769,8 @@ class ReviewDispatcherTest {
             approvalOnPush,
             coverage,
             mock(HeldReviewDraftCheck.class),
-            OpenTelemetry.noop());
+            OpenTelemetry.noop(),
+            new WithdrawalTiming());
 
     dispatcher.dispatch(reviewRequest("owner", "repo", 8, "sha1"));
     dispatcher.dispatch(reviewRequest("owner", "repo", 8, "sha2"));
@@ -1200,7 +1206,8 @@ class ReviewDispatcherTest {
         approvalOnPush,
         coverage,
         mock(HeldReviewDraftCheck.class),
-        OpenTelemetry.noop());
+        OpenTelemetry.noop(),
+        new WithdrawalTiming());
   }
 
   private void awaitDeferred(int expected) {
@@ -1225,7 +1232,8 @@ class ReviewDispatcherTest {
         approvalOnPush,
         coverage,
         mock(HeldReviewDraftCheck.class),
-        OpenTelemetry.noop());
+        OpenTelemetry.noop(),
+        new WithdrawalTiming());
   }
 
   private static void awaitWaiting(AutoReviewSlots limits, int expected) {
@@ -1422,7 +1430,8 @@ class ReviewDispatcherTest {
             approvalOnPush,
             coverage,
             mock(HeldReviewDraftCheck.class),
-            OpenTelemetry.noop());
+            OpenTelemetry.noop(),
+            new WithdrawalTiming());
     var push = reviewRequest("owner", "repo", 42, "sha2");
 
     assertEquals(ReviewDispatcher.RateWindowHold.KEPT, atTheBoundary.holdForRateWindow(push));
@@ -1537,7 +1546,8 @@ class ReviewDispatcherTest {
             approvalOnPush,
             coverage,
             mock(HeldReviewDraftCheck.class),
-            OpenTelemetry.noop());
+            OpenTelemetry.noop(),
+            new WithdrawalTiming());
     var older = reviewRequest("owner", "repo", 42, "sha1");
     var newer = reviewRequest("owner", "repo", 42, "sha2");
     deferred.defer(older, 0);

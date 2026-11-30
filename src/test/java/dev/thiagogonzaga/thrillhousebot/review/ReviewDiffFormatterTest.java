@@ -1350,14 +1350,15 @@ class ReviewDiffFormatterTest {
 
     // A name holding a pipe would split its span in a table row, so it is escaped text instead.
     @Test
-    void pureRenameRollupWritesANameHoldingAPipeAsEscapedText() {
+    void pureRenameRollupWritesANameHoldingAPipeAsACodeElement() {
       var renames =
           List.of(
               new GitHubPullRequestClient.FileDiff(
                   "x/@victim|y", "renamed", 0, 0, 0, null, "a|b.txt"));
 
       assertEquals(
-          "1 pure rename omitted from AI review (a\\|b\\.txt → x\\/\\@&#8203;victim\\|y)\n",
+          "1 pure rename omitted from AI review (<code>a&#124;b&#46;txt</code> →"
+              + " <code>x&#47;&#64;<span></span>victim&#124;y</code>)\n",
           ReviewDiffFormatter.formatPureRenameRollup(renames));
     }
 

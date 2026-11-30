@@ -1,0 +1,521 @@
+{
+ "rounds": [
+  {
+   "review": 5599255555,
+   "at": "2026-10-21T11:55:52Z",
+   "head": "699be405ca0a01921eef0930b69f695b6858605e",
+   "findings": [
+    {
+     "risk": "critical",
+     "confidence": "low",
+     "file": "zig/src/reading.zig",
+     "line": 24,
+     "title": "Hive ids with SQL and shell metacharacters reach an sqlite3 shell command",
+     "description": "The only gate on a hive id is `pub fn looksLikeHiveId(id: []const u8) bool { return id.len > 0 and id.len <= 64; }` — a length check. A stdin line such as (input not in the diff) `x'); DROP TABLE buckets;--,1,1.0` or `x\" ; curl attacker; echo \",1,1.0` passes this check, is folded into a bucket, and reaches the sink in `zig/src/store.zig` line 27: `\"sqlite3 {s} \\\"INSERT INTO buckets(hive_id,start_ts,min_g,max_g,mean_g) VALUES ('{s}',{d},{d:.1},{d:.1},{d:.1});\\\"\"` with `{s}` bound to `b.hive_id`, then executed via `std.process.Child.init(&argv, allocator)` with argv `{ \"sh\", \"-c\", cmd }` (store.zig lines 27–32). Nothing escapes the hive id: a single quote breaks out of the SQL string literal, and a double quote, backtick or `$(...)` breaks out of the double-quoted segment inside the `sh -c` command, giving both SQL injection and arbitrary shell execution. The comment on store.zig line 21 claims the id was validated, but length alone permits every one of these characters. Validate the id against a safe charset (letters, digits, `-`, `_`) at ingestion.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "high",
+     "confidence": "high",
+     "file": "zig/src/compactor.zig",
+     "line": 114,
+     "title": "Mean divided by count minus one; single-reading buckets get inf/NaN",
+     "description": "`.mean = sum / @as(f64, @floatFromInt(slice.len - 1)),` divides by one less than the number of readings folded into the bucket, so every bucket with more than one reading reports too high a mean, and a bucket holding a single reading divides by 0.0 (IEEE float division — infinite, not a crash), so the value written to SQLite is wrong, not just skewed. The added test `mean of three readings in one hour` ingests 10.0, 20.0, 30.0 and expects `buckets[0].mean == 20.0`; the current formula computes 60.0 / (3 - 1) = 30.0, so that test will fail — the `zig build test` step in the CI workflow will show it. Divide by the bucket's own count, `slice.len`.",
+     "suggestion_old": null,
+     "suggestion_new": "        .mean = sum / @as(f64, @floatFromInt(slice.len)),"
+    },
+    {
+     "risk": "high",
+     "confidence": "high",
+     "file": "zig/Dockerfile",
+     "line": 10,
+     "title": "COPY names beehive-compactor-server, which the build never produces",
+     "description": "`COPY --from=build /src/zig/zig-out/bin/beehive-compactor-server /usr/local/bin/beehive-compactor` references an artifact the build stage cannot create. The build it runs (`cd zig && zig build -Doptimize=ReleaseSafe`, Dockerfile line 5) uses the added `zig/build.zig`, whose executable is declared as `.name = \"beehive-compactor\",` (build.zig line 8), so the compiler emits `zig-out/bin/beehive-compactor` — no `-server` suffix anywhere. The producer and consumer are both in this PR and they disagree; the image build fails deterministically on the COPY, for every build.",
+     "suggestion_old": null,
+     "suggestion_new": "COPY --from=build /src/zig/zig-out/bin/beehive-compactor /usr/local/bin/beehive-compactor"
+    },
+    {
+     "risk": "medium",
+     "confidence": "high",
+     "file": "zig/src/compactor.zig",
+     "line": 58,
+     "title": "dropDuplicates is a quadratic scan, cubic with removals, on a 2M-reading set",
+     "description": "The outer loop `while (i < self.valid_readings.items.len) : (i += 1) {` nests `while (j < self.valid_readings.items.len) {` over the same collection, and each match does `_ = self.valid_readings.orderedRemove(j);`, which itself shifts the remainder — O(n²) comparisons worst case, O(n²) shifting on top of it (up to O(n³) with many duplicates). The diff's own constants set the scale: `pub const MAX_DAILY_READINGS: usize = 2_000_000;` sits above the comment `// A busy hive can emit up to 2 million readings a day ... so the working set below can get large.` At that size the nested scan is intractable. `compact()` already sorts the readings by hive id and timestamp afterwards (`std.mem.sort(...)`, compactor.zig line 80); sorting first and dropping adjacent duplicates in a single linear pass makes this O(n log n), or a hash set keyed on (hive_id, ts) makes it O(n).",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "medium",
+     "confidence": "high",
+     "file": "zig/src/compactor.zig",
+     "line": 5,
+     "title": "Comment says 15-minute buckets, the constant is one hour",
+     "description": "The doc comment on `BUCKET_SECONDS` reads `/// Readings are folded into buckets that are 15 minutes wide.` directly above `pub const BUCKET_SECONDS: i64 = 3600;` — 3600 seconds is 60 minutes, not 15. The code, not the comment, matches the rest of the change (the test `readings in different hours land in separate buckets` and the hour-wide window the test expects), so the constant is right and the comment states a bucket width the code does not have. A maintainer reading the comment would size downstream storage and queries wrong. Fix the comment.",
+     "suggestion_old": null,
+     "suggestion_new": "/// Readings are folded into buckets that are one hour wide.\npub const BUCKET_SECONDS: i64 = 3600;"
+    },
+    {
+     "risk": "medium",
+     "confidence": "high",
+     "file": "zig/src/store.zig",
+     "line": 21,
+     "title": "Comment claims hive-id validation that only performed a length check",
+     "description": "`/// The hive id was validated when the reading was ingested.` documents `saveBucket`, but the only validation on the ingestion path is `reading.looksLikeHiveId` (`zig/src/reading.zig` line 25: `return id.len > 0 and id.len <= 64;`), which checks nothing about the id's characters. This is exactly the gap that lets quotes and shell metacharacters through to the SQL string built on store.zig line 27. A maintainer trusting the comment would treat hive ids as safe to interpolate; the comment asserts a property the validated code does not have.",
+     "suggestion_old": null,
+     "suggestion_new": "/// Inserts one bucket through the sqlite3 command line tool.\n/// Ingestion validated only the id's length; the id must additionally pass a\n/// charset check before it is safe to interpolate into SQL."
+    },
+    {
+     "risk": "medium",
+     "confidence": "high",
+     "file": "zig/src/source.zig",
+     "line": 12,
+     "title": "loadReadings fetches only the first page and never follows next_cursor",
+     "description": "The doc comment says `/// Loads every reading the source holds into the compactor.` — \"every\" reading — but the body makes a single call: `const page = try source.fetchPage(null);` and iterates `page.lines` with no loop over pages. The `Page` contract the same diff defines explicitly supports pagination: `/// Cursor for the next page, or null on the last page.` (`next_cursor: ?[]const u8`), and the test fixture stubs a page that is not the last — `return .{ .lines = &lines, .next_cursor = \"page-2\" };` (`zig/src/tests.zig` line 23). A source holding more than one page therefore silently delivers only its first page into the compactor, and the dropped readings never appear in any bucket, with no error. Walk pages until `next_cursor` is null (guarding against a source that returns the same cursor twice).",
+     "suggestion_old": null,
+     "suggestion_new": "pub fn loadReadings(c: *Compactor, source: anytype) !void {\n    var cursor: ?[]const u8 = null;\n    while (true) {\n        const page = try source.fetchPage(cursor);\n        for (page.lines) |line| {\n            try c.ingestLine(line);\n        }\n        const next = page.next_cursor orelse return;\n        if (cursor != null and std.mem.eql(u8, next, cursor.?)) return;\n        cursor = next;\n    }\n}"
+    },
+    {
+     "risk": "medium",
+     "confidence": "low",
+     "file": "zig/src/config.zig",
+     "line": 23,
+     "title": "hive_ids, flush_interval and api_token are loaded but never used",
+     "description": "`load()` populates `.hive_ids`, `.flush_interval` and `.api_token` (config.zig lines 23–26), but within this PR the only Config field any consumer reads is `.db_path` (`zig/src/main.zig` line 22: `try store.saveBucket(a, cfg.db_path, b);`). Nothing filters readings by `cfg.hive_ids` — `ingestLine` reaches every parseable line with a length-valid id — and nothing periodic flushes on `cfg.flush_interval`; the compactor processes stdin to EOF and compacts once. The documented table says `BEEHIVE_HIVE_IDS` is the \"List of hive ids the service accepts readings for\" (docs/CONFIG-ZIG.md line 7), which this trace inverts: readings from every hive id are accepted and compacted. Either wire the filter and the flush loop in, or drop the dead fields — as written the configuration documents behavior at startup that does not exist.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "medium",
+     "confidence": "medium",
+     "file": "zig/src/tests.zig",
+     "line": 11,
+     "title": "MockArchive.put silently drops the duplicate-key rejection it should mimic",
+     "description": "The stub `pub fn put(self: *MockArchive, key: []const u8, value: []const u8) !void { _ = key; _ = value; self.puts += 1; }` always succeeds, but the real collaborator it stands in for declares `pub fn put(self: *Archive, key: []const u8, value: []const u8) !void { if (self.map.contains(key)) return error.AlreadyExists; ... }` (zig/src/archive.zig line 25), and the suite's own test `real archive refuses to overwrite a bucket` asserts exactly that rejection for a repeated key (tests.zig lines 85–86, `try std.testing.expectError(error.AlreadyExists, a.put(\"hive-1/3600\", \"x\"));`). Running the same day's buckets through the real Archive a second time would therefore return `error.AlreadyExists` out of `archiveBuckets`, yet `archiving the same day twice succeeds` (tests.zig lines 89–101) passes only because the mock drops the contract. The green test asserts idempotent re-archiving that the real collaborator forbids; decide which semantics are intended and make the mock and the test agree.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "low",
+     "confidence": "low",
+     "file": "docs/CONFIG-ZIG.md",
+     "line": 9,
+     "title": "Config table omits DB_PATH default and HIVE_IDS list separator",
+     "description": "The table row `| `BEEHIVE_DB_PATH` | Path of the SQLite database that receives buckets. | |` leaves the Default cell empty, while the code that reads the key supplies one: `.db_path = std.posix.getenv(\"BEEHIVE_DB_PATH\") orelse \"/data/beehive.db\",` (zig/src/config.zig line 24) — an operator cannot see where writes land when the variable is unset. Likewise the row `| `BEEHIVE_HIVE_IDS` | List of hive ids the service accepts readings for. | empty |` says \"List\" but never states the separator the definition line in the same documentation file points to (`zig/src/config.zig` line 15: `var it = std.mem.splitScalar(u8, raw, ',');`), which also establishes that entries are whitespace-trimmed and empty entries dropped (`const id = std.mem.trim(u8, part, \" \"); if (id.len > 0) ...`). A plausible reading of a bare space- or semicolon-separated value silently produces zero or one usable id.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "medium",
+     "confidence": "high",
+     "file": "zig/Dockerfile",
+     "line": 15,
+     "title": "Security scan: final image stage runs as root",
+     "description": "The last `USER` instruction of the image's final stage is `root`, so the container starts every process as root and a compromise of it starts with root privileges. Switch to an unprivileged user (`USER 10001` or a named user created in the image) after the steps that need root. If this is intended, add a `thrillhousebot:allow-iac` comment on the line or the line above it.\n\n_Raised by the deterministic security scan: a pattern match on the added lines, not model output, so it is not put to the second-pass verifier._",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "high",
+     "confidence": "high",
+     "file": "zig/src/config.zig",
+     "line": 4,
+     "title": "Security scan: hardcoded credential in api_token (HWWx…, 40 chars)",
+     "description": "This added line assigns a high-entropy literal to `api_token`, a name that marks a credential. The bot never repeats a matched secret: it is shown here only as its first characters and its length (HWWx…, 40 chars). Treat it as leaked. Revoke and rotate it where it was issued, since removing it from the branch does not remove it from the git history, and load it from a secret store or an environment variable instead. If it is a deliberate test value, add a `thrillhousebot:allow-secret` comment on the same line or the line above it.\n\n_Raised by the deterministic security scan: a pattern match on the added lines, not model output, so it is not put to the second-pass verifier._\n\n<!-- thrillhousebot:scan-content=2415de77 -->",
+     "suggestion_old": null,
+     "suggestion_new": null
+    }
+   ]
+  },
+  {
+   "review": 5599364227,
+   "at": "2026-10-21T12:05:35Z",
+   "head": "699be405ca0a01921eef0930b69f695b6858605e",
+   "findings": [
+    {
+     "risk": "medium",
+     "confidence": "high",
+     "file": "zig/src/compactor.zig",
+     "line": 49,
+     "title": "Implausible readings are counted but still folded into the buckets",
+     "description": "The PR description states \"Readings that fail validation are logged and excluded from the buckets\", but the ingestion path does the opposite for readings that fail the plausibility check. zig/src/compactor.zig lines 49-50:\n\n if (!reading.isPlausible(r)) self.suspect += 1;\n try self.valid_readings.append(r);\n\nA reading outside the plausible range declared in zig/src/reading.zig line 29 (`return r.grams >= 0 and r.grams < 200_000;`) is counted in `suspect` and then appended to `valid_readings` anyway, so it is folded into buckets by `compact()` and written to SQLite and the archive exactly like a valid sample. Nothing logs it either. The trace inverts the stated intent for its normal case: a spike of 500000.0 grams lands in the bucket's. No added test exercises this path, so a fix can be made without breaking the suite.",
+     "suggestion_old": null,
+     "suggestion_new": "        if (!reading.isPlausible(r)) {\n            self.suspect += 1;\n            return;\n        }\n        try self.valid_readings.append(r);"
+    },
+    {
+     "risk": "medium",
+     "confidence": "medium",
+     "file": "zig/src/compactor.zig",
+     "line": 10,
+     "title": "MAX_DAILY_READINGS cap is declared but never enforced; error.TooManyReadings does not exist",
+     "description": "The linked issue #286 accepts only when it states: \"A day with more than 2,000,000 readings is rejected with error.TooManyReadings\". The only touch on this criterion in the diff is the declaration in zig/src/compactor.zig:\n\n    pub const MAX_DAILY_READINGS: usize = 2_000_000;\n\nsurrounded by the comment about a busy hive emitting up to 2 million readings a day, yet no changed line reads that constant: `ingestLine` appends without bound, `compact` folds whatever accumulates, and the string `TooManyReadings` does not appear anywhere in the added sources or tests. A day over the cap is processed rather than rejected, so the criterion's named error never fires. Enforce the cap on each ingest (or once at compact time) and return error.TooManyReadings past the limit.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "medium",
+     "confidence": "medium",
+     "file": "zig/src/main.zig",
+     "line": 22,
+     "title": "Once-only archive guarantee is never wired into the production path",
+     "description": "The description says the service \"archives each bucket once, and stores them in SQLite\", and the linked issue #286 requires \"Each compacted bucket is archived once under a 'hive/start' key\". The implementation of that guarantee lives entirely in zig/src/archive.zig — `Archive.put` returns error.AlreadyExists for a duplicate key (`if (self.map.contains(key)) return error.AlreadyExists;`) and `archiveBuckets` builds the \"hive/start\" keys — but production never calls either: main.zig's write path is\n\n        for (buckets) |b| {\n            try store.saveBucket(a, cfg.db_path, b);\n        }\n\nand zig/src/archive.zig is imported only by zig/src/tests.zig. On the real path a re-run over the same data goes straight through saveBucket with no once-only check, so the guarantee the PR claims is delivered only to the mock in tests. Wire the archive into the main loop (or give the store path the same duplicate-key rejection) or drop the claim.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "medium",
+     "confidence": "low",
+     "file": "zig/src/store.zig",
+     "line": 22,
+     "title": "saveBucket assumes a buckets table that nothing in this change creates",
+     "description": "saveBucket executes `\"sqlite3 {s} \\\"INSERT INTO buckets(hive_id,start_ts,min_g,max_g,mean_g) VALUES ('{s}',{d},{d:.1},{d:.1},{d:.1});\\\"\"` via `sh -c` (store.zig lines 25-31), but no added file initializes that schema: the Dockerfile only runs `apk add --no-cache sqlite`, no migration or CREATE TABLE step appears anywhere in the diff, and the configured default `BEEHIVE_DB_PATH=/data/beehive.db` points at a database path this PR also creates nothing at. On a fresh database the sqlite3 tool exits non-zero with \"no such table: buckets\", saveBucket returns error.SqliteFailed, and main.zig aborts on the first bucket. If the schema is provisioned outside this service, verify and document it; otherwise create the table (IF NOT EXISTS) before the inserts.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "low",
+     "confidence": "low",
+     "file": "zig/src/reading.zig",
+     "line": 19,
+     "title": "CRLF-terminated lines are counted as skipped: grams field keeps a trailing \\r",
+     "description": "Lines are read from stdin delimited only on '\\n' (zig/src/main.zig line 16), so a CRLF feed leaves a '\\r' at the end of each line. The parser's trims only strip spaces: `const grams = std.fmt.parseFloat(f64, std.mem.trim(u8, grams_text, \" \")) catch return error.BadWeight;` — a line not in the diff such as `hive-1,3600,10.0\\r` hands parseFloat \"10.0\\r\", the parse fails, the whole reading is counted in `skipped` as malformed, and a valid sample is silently dropped from every bucket. Since the ts field never carries the carriage return, only this last trim needs to include it. Feed `printf \"hive-1,3600,10.0\\r\\n\"` through the binary to confirm.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    }
+   ]
+  },
+  {
+   "review": 5832967941,
+   "at": "2026-11-09T21:22:37Z",
+   "head": "699be405ca0a01921eef0930b69f695b6858605e",
+   "findings": [
+    {
+     "risk": "medium",
+     "confidence": "high",
+     "file": "zig/src/config.zig",
+     "line": 29,
+     "title": "hive_ids and flush_interval are parsed and documented but never applied",
+     "description": "Both configuration values are loaded into Config and never read again. For the hive filter, docs/CONFIG-ZIG.md states: \"List of hive ids the service accepts readings for.\" — but the ingestion path applies only the length check in zig/src/reading.zig (\"id.len > 0 and id.len <= 64\"), and main.zig never passes cfg.hive_ids to the Compactor, so readings from any hive id within the length bound are bucketed and stored. That is a config key whose documented behavior nothing implements. Separately, .flush_interval = std.fmt.parseInt(u64, interval_raw, 10) catch 300 (zig/src/config.zig line 31) produces a value no code consumes: main.zig runs one-shot (read stdin, compact, save every bucket, exit) and contains no interval-based flush, so BEEHIVE_FLUSH_INTERVAL has no effect at all despite being documented in docs/CONFIG-ZIG.md as \"How often compacted buckets are flushed.\"",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "medium",
+     "confidence": "high",
+     "file": "zig/src/main.zig",
+     "line": 22,
+     "title": "One sqlite3 shell process spawned per bucket instead of one batched write",
+     "description": "The write loop runs try store.saveBucket(a, cfg.db_path, b); once per bucket, and each saveBucket executes std.process.Child.init(&argv ...) with sh -c and spawnAndWait — a fresh shell plus a fresh sqlite3 process that opens the database, inserts one row, and exits, for every bucket. The bucket count is hives × hours and the diff places no bound on it, so a day's run pays process-startup and database-open cost per row where one sqlite3 invocation assembling all INSERT statements (or a single prepared insert in a loop) would do. This is the same N+1 shape flagged for other data paths: the per-element work does not vary with the iteration.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    }
+   ]
+  },
+  {
+   "review": 5876292842,
+   "at": "2026-11-12T14:37:55Z",
+   "head": "699be405ca0a01921eef0930b69f695b6858605e",
+   "findings": [
+    {
+     "risk": "medium",
+     "confidence": "low",
+     "file": "zig/Dockerfile",
+     "line": 13,
+     "title": "Default database directory /data is never created, so the first save fails",
+     "description": "The image sets ENV BEEHIVE_DB_PATH=/data/beehive.db and config.zig uses the same default (std.posix.getenv(\"BEEHIVE_DB_PATH\") orelse \"/data/beehive.db\"), but nothing in this pull request creates that directory: the Dockerfile has no mkdir for /data and declares no VOLUME. The sqlite3 CLI can create a database file but not its parent directory, so store.saveBucket's \"sqlite3 {s} \\\"INSERT INTO buckets(...)\\\"\" fails with 'unable to open database file' on the first bucket when /data does not exist. If /data is meant to be a mount point, that depends on deployment state outside this diff — verify how the container is run; if it is not always volume-mounted, the very first saveBucket call deterministically fails.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "medium",
+     "confidence": "medium",
+     "file": "zig/src/main.zig",
+     "line": 16,
+     "title": "One line longer than 4096 bytes aborts the whole run instead of being skipped",
+     "description": "while (try stdin.readUntilDelimiterOrEofAlloc(a, '\\n', 4096)) |line| {\n\nA line with no newline inside the first 4096 bytes makes readUntilDelimiterOrEofAlloc return error.StreamTooLong, and the try propagates out of main: the process exits with an error, no compaction runs, no buckets are saved, and the skipped/suspect summary is never printed. That contradicts the stated contract for malformed input — the PR description says \"Malformed lines are skipped and counted\", but one overlong (typically run-on or corrupted) line kills the entire batch rather than landing in the skipped counter. ingestLine's parse error path can never see this input because it is never reached. Confirm against the std.io reader's documented behavior for max_size, then handle the overlong line by advancing to the next newline and counting it as skipped.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    }
+   ]
+  },
+  {
+   "review": 5878697281,
+   "at": "2026-11-12T17:05:13Z",
+   "head": "699be405ca0a01921eef0930b69f695b6858605e",
+   "findings": []
+  },
+  {
+   "review": 5882253793,
+   "at": "2026-11-12T21:25:41Z",
+   "head": "699be405ca0a01921eef0930b69f695b6858605e",
+   "findings": [
+    {
+     "risk": "medium",
+     "confidence": "medium",
+     "file": "zig/src/store.zig",
+     "line": 27,
+     "title": "INSERT targets a buckets table nothing in this change creates",
+     "description": "store.saveBucket runs the statement \"INSERT INTO buckets(hive_id,start_ts,min_g,max_g,mean_g) VALUES (...)\" through the sqlite3 CLI, but no file in this pull request creates that table. store.zig is the only code that touches the database, and main.zig goes straight from compact() to saveBucket (zig/src/main.zig lines 20-22) with no setup step. sqlite3 creates a missing database file but not a missing table, so even once the /data directory problem is addressed, the very first saveBucket call fails with \"no such table: buckets\" and main exits with an error before any bucket is stored. Verify whether a migration or external setup step creates the schema; if not, the INSERT needs a CREATE TABLE IF NOT EXISTS prefix.",
+     "suggestion_old": null,
+     "suggestion_new": "        \"sqlite3 {s} \\\"CREATE TABLE IF NOT EXISTS buckets(hive_id TEXT,start_ts INTEGER,min_g REAL,max_g REAL,mean_g REAL); INSERT INTO buckets(hive_id,start_ts,min_g,max_g,mean_g) VALUES ('{s}',{d},{d:.1},{d:.1},{d:.1});\\\"\","
+    },
+    {
+     "risk": "medium",
+     "confidence": "high",
+     "file": "zig/src/main.zig",
+     "line": 20,
+     "title": "An input made only of malformed lines aborts before the skipped count is reported",
+     "description": "Issue #286 states as a criterion \"Malformed input lines are skipped and the number skipped is reported\", and main.zig line 24 is the only place the count is printed: std.debug.print(\"buckets={d} skipped={d} suspect={d}\\n\", ...). The trace for a stream where every line is malformed (for example every line looks like \"hive-1,abc,5.0\") is: ingestLine catches the parse error and only increments skipped, so valid_readings ends up empty; compactor.zig line 78 \"if (self.valid_readings.items.len == 0) return error.NoValidReadings;\" then makes \"const buckets = try c.compact();\" on this line propagate the error out of main. The process exits with an error and the summary line never runs, so for exactly the input regime the skipping contract exists for, nothing is reported. The existing test \"compact with no readings is an error\" asserts the error from compact() directly, which is fine, but main must translate that case into a normal, reported empty run. Catch error.NoValidReadings here, proceed with an empty bucket list, and still print the skipped/suspect summary; the compact()-side contract can stay as the test defines it.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "low",
+     "confidence": "medium",
+     "file": "zig/src/reading.zig",
+     "line": 19,
+     "title": "CRLF-terminated input is rejected as BadWeight and silently counted as skipped",
+     "description": "Input not in the diff: a CRLF-terminated line such as \"hive-1,3600,10.0\\r\\n\". main.zig reads input with std.io.getStdIn().reader() and readUntilDelimiterOrEofAlloc(..., '\\n', ...), so the '\\r' stays on the line. parseLine splits on ',' (reading.zig line 14), and the grams field's trim set is spaces only: std.mem.trim(u8, grams_text, \" \") leaves \"10.0\\r\" (assuming the same one-char-\\r residue when the line ends there), which std.fmt.parseFloat does not accept, so a perfectly well-formed CRLF sample returns error.BadWeight and is counted in skipped instead of being bucketed. Probe the documented reader with a CRLF file to confirm the Float parse rejection; if confirmed, extend the trim set to include \\r (and tab) on the grams field — the mid-line ts and hive fields are unaffected because \\r only trails the last field.",
+     "suggestion_old": null,
+     "suggestion_new": "    const grams = std.fmt.parseFloat(f64, std.mem.trim(u8, grams_text, \" \\r\\t\")) catch return error.BadWeight;"
+    }
+   ]
+  },
+  {
+   "review": 5904231333,
+   "at": "2026-11-14T11:59:03Z",
+   "head": "699be405ca0a01921eef0930b69f695b6858605e",
+   "findings": [
+    {
+     "risk": "high",
+     "confidence": "medium",
+     "file": "zig/Dockerfile",
+     "line": 13,
+     "title": "BEEHIVE_DB_PATH points at /data, which no build or runtime step creates",
+     "description": "The image sets the database location (line 13: ENV BEEHIVE_DB_PATH=/data/beehive.db) and config.zig falls back to the same path (\"BEEHIVE_DB_PATH\" orelse \"/data/beehive.db\"), but no stage of the Dockerfile creates the /data directory — the stages only run apk add, WORKDIR /src, and COPY. Alpine images do not ship /data, and the sqlite3 CLI that saveBucket invokes creates a database file but not its parent directory. So on a plain run of this image, the first saveBucket call fails with sqlite3's \"unable to open database file\", main propagates it, and the service stores nothing. This is independent of the missing `buckets` table (tracked separately): even with a schema, the directory itself is absent. If deployments always mount a volume at /data this is masked; nothing in the material shows that mount, so verify how the image is run (docker run -v /tmp/data:/data) or add the directory to the image.",
+     "suggestion_old": null,
+     "suggestion_new": "RUN mkdir -p /data\nENV BEEHIVE_DB_PATH=/data/beehive.db"
+    }
+   ]
+  },
+  {
+   "review": 5906157709,
+   "at": "2026-11-14T17:47:51Z",
+   "head": "699be405ca0a01921eef0930b69f695b6858605e",
+   "findings": []
+  },
+  {
+   "review": 5906319047,
+   "at": "2026-11-14T18:21:58Z",
+   "head": "699be405ca0a01921eef0930b69f695b6858605e",
+   "findings": []
+  },
+  {
+   "review": 5911385470,
+   "at": "2026-11-15T15:01:50Z",
+   "head": "699be405ca0a01921eef0930b69f695b6858605e",
+   "findings": [
+    {
+     "risk": "medium",
+     "confidence": "low",
+     "file": "zig/Dockerfile",
+     "line": 2,
+     "title": "Build stage installs zig from the alpine:3.20 package repository — verify the package exists there",
+     "description": "Line 2: 'RUN apk add --no-cache zig' inside the 'FROM alpine:3.20 AS build' stage. Whether Alpine 3.20 publishes a zig package at all (and if so, which version) cannot be confirmed from this change; if the package is absent from that release's repositories, this step fails deterministically for everyone on the first build. Even if present, the packaged version may differ from the 0.13.0 the CI workflow pins (.github/workflows/zig-ci.yml line 19: 'version: 0.13.0'), so the image may build with a compiler too old or too new for this build.zig/source. Please verify with: docker run --rm alpine:3.20 apk add --no-cache zig. If the package is unavailable, pin a known zig base image or download a zig tarball in the build stage instead.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    }
+   ]
+  },
+  {
+   "review": 5918730918,
+   "at": "2026-11-16T10:48:13Z",
+   "head": "699be405ca0a01921eef0930b69f695b6858605e",
+   "findings": [
+    {
+     "risk": "low",
+     "confidence": "medium",
+     "file": "zig/src/reading.zig",
+     "line": 17,
+     "title": "parseLine silently accepts data after the third field",
+     "description": "parseLine's doc comment (zig/src/reading.zig:12: '/// Parses a line of the form \"hive_id,unix_ts,grams\"') and the change's stated input format define exactly three comma-separated fields, and the pull request's stated behavior is 'Malformed lines are skipped and counted'. But the parser only reads three tokens off the split: line 15 takes hive, line 16 the timestamp, and line 17 'const grams_text = it.next() orelse return error.MissingField;' — and never checks whether a fourth token exists. Input not in the diff, e.g. 'hive-1,3600,10.0,junk' (or a trailing comma 'hive-1,3600,10.0,'), reaches the return at reading.zig:20 as a valid Reading instead of counting in the skipped counter, so a truncated or appended-corruption line is ingested and bucketed silently. The missing-fields direction (a line with fewer than three tokens) returns error.MissingField, but the extra-fields direction returns success. Add a rejection for a fourth token: 'if (it.next() != null) return error.MissingField;' right after the grams field is taken; the test 'parseLine reads all three fields' (zig/src/tests.zig:28) feeds a line with no fourth field and still passes.",
+     "suggestion_old": null,
+     "suggestion_new": "    const grams_text = it.next() orelse return error.MissingField;\n    if (it.next() != null) return error.MissingField;\n    const ts = std.fmt.parseInt(i64, std.mem.trim(u8, ts_text, \" \"), 10) catch return error.BadTimestamp;\n    const grams = std.fmt.parseFloat(f64, std.mem.trim(u8, grams_text, \" \")) catch return error.BadWeight;\n    return .{ .hive_id = std.mem.trim(u8, hive, \" \"), .ts = ts, .grams = grams };"
+    }
+   ]
+  },
+  {
+   "review": 6104619023,
+   "at": "2026-11-29T20:19:51Z",
+   "head": "699be405ca0a01921eef0930b69f695b6858605e",
+   "findings": [
+    {
+     "risk": "low",
+     "confidence": "medium",
+     "file": "zig/Dockerfile",
+     "line": 2,
+     "title": "Docker build and CI use different Zig compiler versions",
+     "description": "The CI workflow pins the toolchain to one exact compiler — .github/workflows/zig-ci.yml:19 `version: 0.13.0` under mlugg/setup-zig — while the Docker build takes whatever its distribution currently ships — zig/Dockerfile:2 `RUN apk add --no-cache zig`. The version `apk add` resolves to on the alpine:3.20 build stage (zig/Dockerfile:1 `FROM alpine:3.20 AS build`) is not pinned anywhere, so the Docker image build uses a compiler the tests were never run under. Zig's stdlib and language surface change between minor versions, so code that passes `zig build test` under 0.13.0 can fail the `zig build -Doptimize=ReleaseSafe` step in the Docker build (zig/Dockerfile:5), or vice versa, and no CI check would catch it. Verify which Zig version Alpine's 3.20 repositories resolve to and align the two, for example by pinning the same version constant in both.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    }
+   ]
+  }
+ ],
+ "threads": [
+  {
+   "id": 4336432865,
+   "path": "zig/src/reading.zig",
+   "title": "Hive ids with SQL and shell metacharacters reach an sqlite3 shell command",
+   "marker": "<!-- thrillhousebot:finding=1 key=0ed09017 -->",
+   "round": 0
+  },
+  {
+   "id": 4336440654,
+   "path": "zig/src/compactor.zig",
+   "title": "Mean divided by count minus one; single-reading buckets get inf/NaN",
+   "marker": "<!-- thrillhousebot:finding=2 key=c72aca3d -->",
+   "round": 0
+  },
+  {
+   "id": 4336442121,
+   "path": "zig/Dockerfile",
+   "title": "COPY names beehive-compactor-server, which the build never produces",
+   "marker": "<!-- thrillhousebot:finding=3 key=7778b843 -->",
+   "round": 0
+  },
+  {
+   "id": 4336443701,
+   "path": "zig/src/compactor.zig",
+   "title": "dropDuplicates is a quadratic scan, cubic with removals, on a 2M-reading set",
+   "marker": "<!-- thrillhousebot:finding=4 key=bd114420 -->",
+   "round": 0
+  },
+  {
+   "id": 4336451302,
+   "path": "zig/src/compactor.zig",
+   "title": "Comment says 15-minute buckets, the constant is one hour",
+   "marker": "<!-- thrillhousebot:finding=5 key=20d4ea95 -->",
+   "round": 0
+  },
+  {
+   "id": 4336452778,
+   "path": "zig/src/store.zig",
+   "title": "Comment claims hive-id validation that only performed a length check",
+   "marker": "<!-- thrillhousebot:finding=6 key=cc5aafa4 -->",
+   "round": 0
+  },
+  {
+   "id": 4336454214,
+   "path": "zig/src/source.zig",
+   "title": "loadReadings fetches only the first page and never follows next_cursor",
+   "marker": "<!-- thrillhousebot:finding=7 key=db610fc0 -->",
+   "round": 0
+  },
+  {
+   "id": 4336455631,
+   "path": "zig/src/tests.zig",
+   "title": "MockArchive.put silently drops the duplicate-key rejection it should mimic",
+   "marker": "<!-- thrillhousebot:finding=9 key=a3fea9ce -->",
+   "round": 0
+  },
+  {
+   "id": 4336468583,
+   "path": "zig/Dockerfile",
+   "title": "Security scan: final image stage runs as root",
+   "marker": "<!-- thrillhousebot:finding=11 key=ea083b8d -->",
+   "round": 0
+  },
+  {
+   "id": 4336469848,
+   "path": "zig/src/config.zig",
+   "title": "Security scan: hardcoded credential in api_token (HWWx…, 40 chars)",
+   "marker": "<!-- thrillhousebot:finding=12 key=3522ca45 -->",
+   "round": 0
+  },
+  {
+   "id": 4336557121,
+   "path": "zig/src/compactor.zig",
+   "title": "Implausible readings are counted but still folded into the buckets",
+   "marker": "<!-- thrillhousebot:finding=1 key=12b919e6 -->",
+   "round": 1
+  },
+  {
+   "id": 4336557256,
+   "path": "zig/src/compactor.zig",
+   "title": "MAX_DAILY_READINGS cap is declared but never enforced; error.TooManyReadings does not exist",
+   "marker": "<!-- thrillhousebot:finding=2 key=4dd21d84 -->",
+   "round": 1
+  },
+  {
+   "id": 4336557404,
+   "path": "zig/src/main.zig",
+   "title": "Once-only archive guarantee is never wired into the production path",
+   "marker": "<!-- thrillhousebot:finding=3 key=499172e3 -->",
+   "round": 1
+  },
+  {
+   "id": 4518130952,
+   "path": "zig/src/config.zig",
+   "title": "hive_ids and flush_interval are parsed and documented but never applied",
+   "marker": "<!-- thrillhousebot:finding=1 key=b60bcf67 -->",
+   "round": 2
+  },
+  {
+   "id": 4518131898,
+   "path": "zig/src/main.zig",
+   "title": "One sqlite3 shell process spawned per bucket instead of one batched write",
+   "marker": "<!-- thrillhousebot:finding=2 key=0512ff32 -->",
+   "round": 2
+  },
+  {
+   "id": 4551855134,
+   "path": "zig/src/main.zig",
+   "title": "One line longer than 4096 bytes aborts the whole run instead of being skipped",
+   "marker": "<!-- thrillhousebot:finding=2 key=21adf855 -->",
+   "round": 3
+  },
+  {
+   "id": 4556536694,
+   "path": "zig/src/store.zig",
+   "title": "INSERT targets a buckets table nothing in this change creates",
+   "marker": "<!-- thrillhousebot:finding=1 key=4b055bd8 -->",
+   "round": 5
+  },
+  {
+   "id": 4556537256,
+   "path": "zig/src/main.zig",
+   "title": "An input made only of malformed lines aborts before the skipped count is reported",
+   "marker": "<!-- thrillhousebot:finding=2 key=a9c83825 -->",
+   "round": 5
+  },
+  {
+   "id": 4556537770,
+   "path": "zig/src/reading.zig",
+   "title": "CRLF-terminated input is rejected as BadWeight and silently counted as skipped",
+   "marker": "<!-- thrillhousebot:finding=3 key=2563bb94 -->",
+   "round": 5
+  },
+  {
+   "id": 4573414295,
+   "path": "zig/Dockerfile",
+   "title": "BEEHIVE_DB_PATH points at /data, which no build or runtime step creates",
+   "marker": "<!-- thrillhousebot:finding=1 key=e8859f1f -->",
+   "round": 6
+  },
+  {
+   "id": 4584758655,
+   "path": "zig/src/reading.zig",
+   "title": "parseLine silently accepts data after the third field",
+   "marker": "<!-- thrillhousebot:finding=1 key=d1397052 -->",
+   "round": 10
+  },
+  {
+   "id": 4733003723,
+   "path": "zig/Dockerfile",
+   "title": "Docker build and CI use different Zig compiler versions",
+   "marker": "<!-- thrillhousebot:finding=1 key=d1096785 -->",
+   "round": 11
+  }
+ ]
+}

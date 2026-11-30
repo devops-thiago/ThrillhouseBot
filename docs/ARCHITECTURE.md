@@ -406,7 +406,10 @@ again.
    directive from such an author on the PR conversation restores it in step 3. This runs whatever
    `REVIEW_DECLINE_RECHECK_ENABLED` says.
 2. A finding whose targeted code left the diff becomes `superseded`, unless the head is the one the
-   finding was raised on.
+   finding was raised on. Only the bot writes that status. The model may answer `resolved`,
+   `justified` or `unresolved` for a previous finding; any other value is read as `unresolved`
+   before it is weighed or stored. A `superseded` the model wrote in a round stored by an earlier
+   release does not close the finding either: the code is checked again.
 3. A maintainer's decline is a claim, not ground truth (`REVIEW_DECLINE_RECHECK_ENABLED`, on by
    default). When the only write-access reply on a thread rests on a premise the reviewed code
    contradicts, the finding goes back to `unresolved` for one more round. A second reply always
@@ -415,8 +418,28 @@ again.
    `@thrillhousebot resolved <path>:<line> — <title>`.
 4. An `unresolved` id that is repeated or names no finding is dropped, so nothing is counted twice.
 5. A "Things to double-check" item (a low-confidence medium or low finding, listed in the summary
-   without a thread) is replaced when this round or a later one raises the same defect at the same
-   or higher severity. Same defect means, in the same file, the same title, a similar title within
+   without a thread) is replaced when this round or a later one raises the same defect and either
+   posts it as a thread, at any severity, or rates it at the same or higher severity. The thread
+   has to be on the pull request: a copy whose thread was refused or fell past the comment cap
+   leaves the item listed. The round that raises the copy goes by what it is set to post (rated
+   for a thread, on a changed file, within the comment cap). The open-thread guard drops a new
+   finding only when it is certainly a repeat of an open thread at no higher severity, and the
+   test differs by grade. A HIGH or CRITICAL finding is a repeat only by identity: the same title
+   (the same words in the same order, whatever the case and punctuation) within three lines in the
+   same file; or a finding the MEDIUM rule below already takes for the open one, within nine
+   lines, that also quotes the same line of code under a title that agrees. A quoted line is
+   never enough alone (two findings on one line always quote the same code), and resemblance is
+   never enough alone, because two blocking defects can differ by one word of their titles. A
+   MEDIUM or LOW finding is a repeat on a similar title within three lines, or on shared content
+   within nine lines, in the same file, and further away only when it is also the same defect by
+   the test below. The nine lines are a judgement, not a measured value. The cost is accepted: a
+   blocking defect the model raises again in new words gets a thread for every wording (six
+   wordings, six threads; ten, ten) and, after a maintainer declined it, comes back under the new
+   title to be answered again. Six wordings of a MEDIUM one end as two or three threads. A
+   duplicate thread can be seen and answered; a dropped blocking finding is neither. The prompt
+   lists the open threads as not to be raised again, which is what keeps the model from rewording
+   one. Same defect
+   means, in the same file, the same title, a similar title within
    three lines, the same line with shared title words or a common identifier, or titles that restate
    each other; in any file, both titles naming the same key or symbol plus another shared word or
    defect class (a restatement on the paired doc or code file), or one finding citing the other's
@@ -424,7 +447,18 @@ again.
    (a race and an off-by-one), are never the same defect. The summary's "Same issue as" note on a
    double-check item uses the same test.
 6. The approval backstop replays every earlier round, oldest first. It keeps open each finding that
-   no round closed and the model did not report on, as long as its code is still in the diff. A
+   no round closed and the model did not report on, as long as its code is still in the diff.
+   Each open finding is one entry: it is listed, counted and closed on its own, and nothing is
+   merged at this step. A finding raised again under its own file, line and title keeps the grade
+   that blocks: a lower re-raise does not take an open blocker out of the verdict. A reply or a
+   `resolved` on a thread settles that thread's finding only. A later repeat of an answered
+   or cleared finding is not posted again when it is certainly that finding by the same rule as
+   the open-thread guard: a MEDIUM or LOW repeat by resemblance within nine lines is dropped, a
+   HIGH or CRITICAL one is posted unless it has the same title within three lines, or resembles
+   the finding within nine lines and quotes the same code. A
+   finding with no thread stays open until it is cleared by name on the PR conversation or its
+   code changes. Two stored findings that restate each other (a restatement rated higher than the
+   thread it restates is posted on purpose) are two entries in every round. A
    decline on a finding from an older round is weighed as in step 3: the finding stays open when
    the decline is contradicted or rests on an unconfirmed premise, and otherwise counts as
    justified without holding anything open; its thread, found by marker and content, is resolved
@@ -470,6 +504,7 @@ what changed since the last round inside that review, replacing its default clos
 A thread the round posted for a finding that was only a "Things to double-check" item before is
 counted under still open, as that item, and named on a line of its own; the new-findings count says
 how many new findings went only under "Things to double-check" (#1312). Neither changes a count.
+The new findings are named under their count, as the closed ones are.
 One review notification therefore carries the verdict, counts and closed identities. A definite
 review refusal keeps the same body in the existing comment fallback; an ambiguous failure does
 not risk posting it twice. An explicit `/summary` that posts its summary adds no delta section.
@@ -572,7 +607,8 @@ submitted or deleted. With `REVIEW_AGENT_PROMPT_ENABLED`, each inline finding co
 `REVIEW_SHOW_EVIDENCE`, `FindingBasis` prints under the description the covering path-scoped rules,
 the cited failing check and where it annotated the finding's file, the verifier's outcome
 (recorded per finding through `FindingEvidence.outcomes`) and the demoting review learning; names,
-paths, ids and fixed phrases only.
+paths, ids and fixed phrases only, plus the `#` heading a scope's rules open with, in a code span
+and cut to 80 characters.
 
 ## Context sections
 

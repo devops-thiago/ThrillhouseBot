@@ -84,7 +84,8 @@ class HeldReviewRuledOutTest {
           mock(ApprovalOnPush.class),
           mock(RunningReviewCoverage.class),
           draftCheck,
-          OpenTelemetry.noop());
+          OpenTelemetry.noop(),
+          new WithdrawalTiming());
 
   HeldReviewRuledOutTest() {
     when(window.hold(any(), any(), anyInt(), any())).thenReturn(AutoReviewRateLimiter.Hold.NONE);

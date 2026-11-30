@@ -45,6 +45,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -60,6 +61,9 @@ class FindingsManifestThreadTest {
   private static final String PATCH = "@@ -1,2 +1,3 @@\n a\n+b\n+c\n";
   private static final String LONG_PATCH = "@@ -1,2 +1,6 @@\n a\n+b\n+c\n+d\n+e\n+f\n";
   private static final long SUMMARY_ID = 77L;
+
+  /** A pull request that carries no thread from an earlier round. */
+  private static final Predicate<Finding> NO_EARLIER_THREAD = finding -> false;
 
   private final GitHubCommentClient commentClient = mock(GitHubCommentClient.class);
   private final GitHubReviewClient reviewClient = mock(GitHubReviewClient.class);
@@ -124,12 +128,21 @@ class FindingsManifestThreadTest {
         false);
   }
 
-  /** {@code thread} by entry line. */
+  /** {@code thread} by entry line, on a pull request that carries no inline comment. */
   private Map<Integer, Boolean> threads(ReviewResult result, DiffLineResolver resolver)
+      throws Exception {
+    return threads(result, resolver, List.of());
+  }
+
+  /** {@code thread} by entry line, on a pull request that carries {@code inlineComments}. */
+  private Map<Integer, Boolean> threads(
+      ReviewResult result,
+      DiffLineResolver resolver,
+      List<GitHubReviewClient.PullRequestComment> inlineComments)
       throws Exception {
     publisher.publishSummary(
         new ReviewPublisher.SummaryRequest(
-            "auth", "o", "r", 1, result, false, null, resolver, null));
+            "auth", "o", "r", 1, result, false, null, resolver, null, List.of(), inlineComments));
     var body = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
     verify(commentClient)
         .createComment(anyString(), anyString(), eq("o"), eq("r"), eq(1), body.capture());
@@ -154,14 +167,24 @@ class FindingsManifestThreadTest {
                     finding(RiskLevel.MEDIUM, Confidence.LOW, "src/A.java", 3),
                     finding(RiskLevel.HIGH, Confidence.HIGH, "src/A.java", 4),
                     finding(RiskLevel.HIGH, Confidence.HIGH, "src/A.java", 5)),
-                List.of(finding(RiskLevel.HIGH, Confidence.HIGH, "src/Gone.java", 9))),
-            changed);
+                List.of(
+                    finding(RiskLevel.HIGH, Confidence.HIGH, "src/Gone.java", 9),
+                    finding(RiskLevel.HIGH, Confidence.HIGH, "src/Gone.java", 10))),
+            changed,
+            List.of(
+                new GitHubReviewClient.PullRequestComment(
+                    900L,
+                    null,
+                    "src/Gone.java",
+                    "**HIGH — T9**\n\nd",
+                    new GitHubReviewClient.ReviewResponse.User("thrillhousebot"),
+                    null)));
 
     assertEquals(
-        Map.of(1, false, 2, true, 3, false, 4, true, 5, false, 9, true),
+        Map.of(1, false, 2, true, 3, false, 4, true, 5, false, 9, true, 10, false),
         threads,
         "outside the diff, listed only and past the cap of two expect no thread; a carried"
-            + " finding keeps its inline routing");
+            + " finding has one when the pull request carries its thread, whatever its grade");
   }
 
   @Test
@@ -313,7 +336,11 @@ class FindingsManifestThreadTest {
         "only the manifest line changes");
     assertEquals(
         Map.of(2, false, 4, true, 5, true),
-        threadsIn(ManifestThreads.openFindings(result, posted).entries(), false));
+        threadsIn(
+            ManifestThreads.openFindings(
+                    result, posted, BlockingStrictness.BALANCED, NO_EARLIER_THREAD)
+                .entries(),
+            false));
   }
 
   // The correction compares the line the summary wrote, which is rendered from scrubbed findings,
@@ -329,8 +356,10 @@ class FindingsManifestThreadTest {
                 labelled(5, "Unbounded loop (dimension 1)")),
             List.of());
     assertNotEquals(
-        manifestKeys(PrSummaryGenerator.currentState(result)),
-        manifestKeys(PrSummaryGenerator.currentState(PromptLabelScrubber.scrub(result))),
+        manifestKeys(PrSummaryGenerator.currentState(result, BlockingStrictness.BALANCED)),
+        manifestKeys(
+            PrSummaryGenerator.currentState(
+                PromptLabelScrubber.scrub(result), BlockingStrictness.BALANCED)),
         "the scrubber changes the keys of this round");
     var summary = publishedSummary(result, resolver);
     assertEquals(Map.of(2, true, 4, true, 5, false), threadsIn(summary, true));
@@ -343,7 +372,10 @@ class FindingsManifestThreadTest {
     assertEquals(keysIn(summary), keysIn(edited), "the edit keeps the keys the summary wrote");
     assertEquals(
         keysIn(summary),
-        keysOf(ManifestThreads.openFindings(result, posted).entries()),
+        keysOf(
+            ManifestThreads.openFindings(
+                    result, posted, BlockingStrictness.BALANCED, NO_EARLIER_THREAD)
+                .entries()),
         "the notification lists the same keys");
   }
 
@@ -381,7 +413,11 @@ class FindingsManifestThreadTest {
     verify(commentClient, never()).updateComment(any(), any(), any(), any(), anyLong(), any());
     assertEquals(
         Map.of(2, true, 4, true, 5, false),
-        threadsIn(ManifestThreads.openFindings(result, posted).entries(), false));
+        threadsIn(
+            ManifestThreads.openFindings(
+                    result, posted, BlockingStrictness.BALANCED, NO_EARLIER_THREAD)
+                .entries(),
+            false));
   }
 
   @Test
@@ -417,7 +453,11 @@ class FindingsManifestThreadTest {
     verify(commentClient, never()).updateComment(any(), any(), any(), any(), anyLong(), any());
     assertEquals(
         Map.of(2, false, 4, true, 5, true),
-        threadsIn(ManifestThreads.openFindings(result, posted).entries(), false));
+        threadsIn(
+            ManifestThreads.openFindings(
+                    result, posted, BlockingStrictness.BALANCED, NO_EARLIER_THREAD)
+                .entries(),
+            false));
   }
 
   @Test
@@ -615,7 +655,11 @@ class FindingsManifestThreadTest {
     verify(commentClient).createComment(any(), any(), any(), any(), anyInt(), any());
     assertEquals(
         Map.of(2, false, 4, true, 5, true),
-        threadsIn(ManifestThreads.openFindings(result, posted).entries(), false));
+        threadsIn(
+            ManifestThreads.openFindings(
+                    result, posted, BlockingStrictness.BALANCED, NO_EARLIER_THREAD)
+                .entries(),
+            false));
   }
 
   @Test
@@ -637,6 +681,10 @@ class FindingsManifestThreadTest {
     assertEquals(Map.of(2, false, 4, false, 5, false), threadsIn(editedSummary(), true));
     assertEquals(
         Map.of(2, false, 4, false, 5, false),
-        threadsIn(ManifestThreads.openFindings(result, posted).entries(), false));
+        threadsIn(
+            ManifestThreads.openFindings(
+                    result, posted, BlockingStrictness.BALANCED, NO_EARLIER_THREAD)
+                .entries(),
+            false));
   }
 }

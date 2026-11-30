@@ -41,6 +41,7 @@ import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -1516,8 +1517,14 @@ public class FindingPipeline {
     return List.copyOf(merged.values());
   }
 
+  /**
+   * How far a status goes towards closing its finding. The status is free text from the model and
+   * every later reader takes it in any letter case, so it is ranked that way here too: read
+   * case-sensitively, a {@code Resolved} ranked as no close, passed {@link #scopeStatusesToBatch}
+   * from a batch that never saw the finding's file, and was then read as a close.
+   */
   private static int statusRank(String status) {
-    return switch (status == null ? "" : status) {
+    return switch (status == null ? "" : status.toLowerCase(Locale.ROOT)) {
       case "resolved" -> 2;
       case "justified" -> 1;
       default -> 0;

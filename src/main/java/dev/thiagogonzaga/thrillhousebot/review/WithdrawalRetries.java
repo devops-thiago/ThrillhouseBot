@@ -128,9 +128,4 @@ final class WithdrawalRetries {
   synchronized boolean isEmpty() {
     return waiting.isEmpty();
   }
-
-  /** Visible for tests: how many pull requests have a withdrawal waiting or under way. */
-  synchronized int size() {
-    return waiting.size();
-  }
 }

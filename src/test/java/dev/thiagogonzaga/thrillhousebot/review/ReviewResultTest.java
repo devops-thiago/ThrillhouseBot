@@ -385,7 +385,17 @@ class ReviewResultTest {
     var message = ReviewResult.unresolvedPreviousMessage(15);
     assertFalse(message.contains("path/to/File.java"), message);
     assertFalse(message.contains(".java"), message);
-    assertTrue(message.contains("`@thrillhousebot resolved <path>:<line> — "), message);
+    // The clearing comment is no longer spelt out here, under a login the deployment may not have.
+    assertFalse(message.contains("@thrillhousebot"), message);
+    var defaultLogin =
+        "No new issues in this revision, but 15 previous finding(s) remain unresolved — fix them,"
+            + " or reply on their review thread with why they are deferred. A finding listed only"
+            + " under \"Things to double-check\" has no thread: clear it by commenting"
+            + " `@thrillhousebot resolved <path>:<line> — <the finding's title>` on this PR, with"
+            + " the path and line the summary prints for it.";
+    assertTrue(
+        ReviewResult.isUnresolvedPreviousMessage(defaultLogin),
+        "the wording of v0.9.3 is still the bot's own prose");
 
     var released =
         "No new issues in this revision, but 15 previous finding(s) remain unresolved — fix them,"
@@ -552,7 +562,8 @@ class ReviewResultTest {
                     List.of(),
                     List.of(),
                     SummaryDegradation.NONE))
-            .contains("(x\\/\\@&#8203;victim\\|y, a\\|b\\.txt)"));
+            .contains(
+                "(<code>x&#47;&#64;<span></span>victim&#124;y</code>, <code>a&#124;b&#46;txt</code>)"));
   }
 
   @Test
@@ -1369,18 +1380,17 @@ class ReviewResultTest {
   }
 
   /**
-   * #548 — a finding raised below the inline-posting bar has no review thread, so guidance that
-   * points only at threads leaves it uncloseable by any maintainer action. The status line must
-   * spell out the conversation directive that reaches it.
+   * #548 — a finding raised below the inline-posting bar has no review thread. The comment that
+   * clears it is given once per body with the list of what is open, under the deployment's own
+   * login ({@code OpenFindingNames.clearingInstruction}), so the status line names no login.
    */
   @Test
-  void unresolvedPreviousMessageShouldStateHowToClearAThreadlessFinding() {
+  void unresolvedPreviousMessageLeavesTheClearingCommentToTheListUnderIt() {
     var message = ReviewResult.unresolvedPreviousMessage(2);
 
     assertTrue(message.contains("2 previous finding(s) remain unresolved"), message);
     assertTrue(message.contains("reply on their review thread"), message);
-    assertTrue(message.contains("Things to double-check"), message);
-    assertTrue(message.contains("@thrillhousebot resolved"), message);
+    assertFalse(message.contains("@thrillhousebot"), message);
     assertFalse(
         message.contains("where one exists"),
         "the gap must be closed with a path, not admitted in a parenthetical");
