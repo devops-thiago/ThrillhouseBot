@@ -141,9 +141,8 @@ queued, and it runs even when the pause, a trigger filter or the rate window sto
    which keeps them until a review is posted, whichever head it is of) and stop. Then, for an
    automatic run with a label gate configured, read the PR's labels again (`LabelGateGuard`): if
    a gate now rejects the PR, mark the check run `skipped` and stop. A failed read of either lets
-   the round post. A round that took findings from a superseded review and ends here, or fails
-   on the way to posting, keeps what its checks made of them for the next review
-   (`ReviewStandDown.endedUnposted`).
+   the round post. A round that took findings from a superseded review and ends here, or
+   fails, leaves them for the next review as it found them.
 8. Publish the summary comment and the PR review with its optional delta section, then conclude the
    check run.
 9. Run the post-result steps. Each may fail without undoing the review: resolve the threads of

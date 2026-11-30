@@ -156,10 +156,8 @@ cannot resolve its review threads.
   through that review's checks, and one no call reads is posted as the earlier review left it
   only while its file is unchanged, and at low confidence otherwise (which cannot hold approval,
   except under strict mode, like any low-confidence high-severity finding). One the verifier
-  rejected on the same commit, or that the pull request already answered, is not posted again. A
-  review that checked them and then ended without posting keeps what its checks found, so a
-  finding its verifier turned down is not handed to the next review. They are kept by repository
-  id, not name, and dropped when the pull request is closed.
+  rejected on the same commit, or that the pull request already answered, is not posted again.
+  They are kept by repository id, not name, and dropped when the pull request is closed.
 - **A commit a manual `/review` just reviewed is not reviewed again by the automatic review that
   waited behind it**: a push event that arrived while a `/review` of the same commit was running
   was queued and ran a second full review of that commit when the first finished. It is now
@@ -286,7 +284,7 @@ cannot resolve its review threads.
   the pull request. The summary's review-scope note now counts each of them once, by what the
   review ended with: put through its own checks and posted, posted as the earlier review left it
   because the file is unchanged, listed at low confidence because it could not be confirmed,
-  posted at a confidence a later step of the review set, left out, or dropped because the diff no
+  posted with a grade a later step of the review set, left out, or dropped because the diff no
   longer holds its code.
 - **A pending review the bot could not delete is logged as a warning**: deleting a pending review
   that an earlier round left behind, and a failure to delete it, were logged at debug only, so the

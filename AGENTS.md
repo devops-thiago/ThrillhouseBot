@@ -104,7 +104,7 @@ same diff.
 | Dispatch, per-PR serialization, coalescing, the per-PR window and the per-repository slots for automatic reviews, and the reviews those limits hold back | `review/ReviewDispatcher` (with `AutoReviewRateLimiter`, `AutoReviewSlots`, `DeferredReviews`, `DeferredReviewRelease`) |
 | Top-level run: check run, context, plan, pipeline, verdict, publish | `review/ReviewOrchestrator` |
 | Opt-in tidying after a posted review: minimize the bot's superseded reviews, summaries, status notices and the roots of addressed threads GitHub would not resolve. Only the bot's own entries, never a delete; a new notice or acknowledgement is built from an opening constant there that `NOTICE_OPENINGS` lists, or is pinned in a test | `review/OutdatedOutputHider.hide`, the last write step in `ReviewOrchestrator` and after the held approval in `CiHoldRevisit`, over `github/CommentVisibilityService` |
-| Stand down before the first write: a chain of `review/PrePublishGuard`s run in order, first stand-down wins, shared consequences (skip counted, check run skipped) applied once. Order: head moved (#704, with the #806 carry-over), then a rejecting label gate (#1021). A new guard is added to the coordinator's list, not to the orchestrator. A head that moved while the context loaded (`ReviewContextLoader.StaleReviewException.headMoved`) gets the same consequences and is not a failure; it stashes nothing, and an entry it was due to take stays for the next review of the pull request (#1576; `SupersededFindingsCarryover.take` hands the entry to a review of any head and does not use it up, `ReviewStandDown.published` does once a review is posted, so a run that fails, is label-gated or never starts loses nothing; do not drop the entry for a head again. The entry is keyed by installation id, repository id and number, never by name, and goes on closure. No head is compared: what a carried finding may claim is decided for each finding against the code the review has, by the rule under "A run whose head moved stands down before its first write" below): no failure notice, failed-outcome metric or failure notification (#1412); an unreadable head stays a failure | `review/ReviewStandDown.beforeFirstWrite` over `HeadMovedGuard` (with `SupersededFindingsCarryover`), `LabelGateGuard` (with `PullRequestLabelGate`); `ReviewStandDown.supersededWhileLoading` from `ReviewOrchestrator.closeSupersededWhileLoading` |
+| Stand down before the first write: a chain of `review/PrePublishGuard`s run in order, first stand-down wins, shared consequences (skip counted, check run skipped) applied once. Order: head moved (#704, with the #806 carry-over), then a rejecting label gate (#1021). A new guard is added to the coordinator's list, not to the orchestrator. A head that moved while the context loaded (`ReviewContextLoader.StaleReviewException.headMoved`) gets the same consequences and is not a failure; it stashes nothing, and an entry it was due to take stays for the next review of the pull request (#1576; `SupersededFindingsCarryover.take` hands the entry to a review of any head and does not use it up, `ReviewStandDown.published` does once a review is posted, so a run that fails, is label-gated or never starts loses nothing and changes nothing: only a run that stands down for a moved head replaces the entry, and a run that ends without posting for any other reason leaves it exactly as it found it; do not drop the entry for a head again, and do not write it back from a run that was not superseded. The entry is keyed by installation id, repository id and number, never by name, and goes on closure. No head is compared: what a carried finding may claim is decided for each finding against the code the review has, by the rule under "A run whose head moved stands down before its first write" below): no failure notice, failed-outcome metric or failure notification (#1412); an unreadable head stays a failure | `review/ReviewStandDown.beforeFirstWrite` over `HeadMovedGuard` (with `SupersededFindingsCarryover`), `LabelGateGuard` (with `PullRequestLabelGate`); `ReviewStandDown.supersededWhileLoading` from `ReviewOrchestrator.closeSupersededWhileLoading` |
 | Load diff, every earlier round (from the stored `ReviewSession.aiResponseJson`), threads and conversation, instructions, labels, project stack, config-key and patch-coverage context | `review/ReviewContextLoader` (with `PatchCoverageResolver`, `ConfigKeyContextResolver`, `BugFixContextResolver`, `SupersededFindingsCarryover`) |
 | Previous-findings prompt section: the numbered effective round, then the unnumbered "still open from earlier rounds" and "answered in earlier rounds" sections, then the older rounds' open findings a `resolved` could stand for (file changed, change unknown, or a named file changed), numbered on after the effective round's (#1319, #1316) | `review/FollowUpAnalyzer.buildPreviousFindingsContext` (with `effectivePreviousRoundIndex`, `openEarlierRoundFindings`), `FollowUpAnalyzer.priorListing` / `formatEarlierListed` (`review/PriorListing`), joined in `ReviewContextLoader.load` |
 | Early CI reading and the opt-in CI-failure section | `review/CiStatusEvaluator`, `review/CiFailureContextResolver`; a cancelled check run whose workflow run a newer run of the same workflow and event replaced on the commit is judged by that newer run (`review/SupersededCheckRuns`, #1575), and the commit's workflow runs are listed (`GitHubTokenReads.commitWorkflowRuns`) only when a check run was cancelled, a failed listing leaving every check run as reported; TAP `TODO` and `SKIP` directives are expected outcomes, excluded both when collecting failed tests and when reading them back via `CiFailureCitations` (#1110). When the early reading counted a pending check or saw no check besides the bot's own (`CiFailures.reported`), the summary's citations are read from a section refreshed after the model call (`ReviewOrchestrator.refreshCiFailures` → `CiStatusEvaluator.checkRunFailures`, or the gate's own re-read, then `CiFailureContextResolver.refresh`, #1092), and `FindingVerificationService.floorCiCitedConfidence` lifts a low-confidence finding citing it, the round persisted again (`floorOnRefreshedCi`); the review and verifier calls keep the review-start section |
@@ -780,7 +780,8 @@ comment never binds; it only keeps the title scan for pre-marker comments from b
   what holds any finding (`FindingPipeline.carriedNoCallGot`): one the pull request already
   answered is left out (the replied-duplicate, conversation-cleared and litigated-anchor
   filters), and so is one whose claim the verifier rejected on this head in an earlier round
-  (`VerifierRejectionMemory`, #711). A finding of this run has passed this run's screens and
+  (`VerifierRejectionMemory`, #711). Both are asked of the finding at the grade it was
+  verified with; one on a changed file is lowered only after them, when it joins. A finding of this run has passed this run's screens and
   verifier and stays, with one exception: where it is the same defect on the lines of a
   carried finding no call got, one of the two is posted, and it is the carried one only when
   that one stands on an unchanged file and this run's is at low confidence.
@@ -802,18 +803,26 @@ comment never binds; it only keeps the title scan for pre-marker comments from b
   on. The entry always replaces the pull request's earlier one, never adds to it, and a run
   that stands down with no finding removes it. The entry stays until a review of the pull
   request is posted (`ReviewStandDown.published`) or the pull request is closed, whichever
-  head the next review is of. A run whose review calls and checks were done and which then
-  ends with no review posted and no moved head (a label gate, a failure on the way to
-  posting) writes back what it made of the entry (`ReviewStandDown.endedUnposted`, called
-  from the one `finally` of `ReviewOrchestrator.review`; `SupersededFindingsCarryover.keep`):
-  the same hand-on rule over the carried findings it ended with, without its own findings,
-  each record still under the head it was first verified on. A run that fails before its
-  review calls are done leaves the entry as it was. The summary's scope note names the head
+  head the next review is of. Only a run that stands down for a moved head replaces the
+  entry (`stash`). A run that ends with no review posted for any other reason (a label gate,
+  a failure before or after its review calls) leaves the entry exactly as it found it, and
+  nothing writes back what that run's checks made of it: the findings it ended with do not
+  say which carried findings it dropped for good and which it raised again itself, and
+  those of its own are gone with it. Accepted for that reason: a carried finding such a
+  run's verifier rejected can still be posted by a later review no call of which gets its
+  code, when that review is of another head and the finding's file is byte for byte the file
+  it was verified on. Two verifier passes disagreed on identical code, and the review holds
+  rather than drops. On the same head the rejection is remembered and the finding is left
+  out (`VerifierRejectionMemory`, above). Of two findings a superseded run ended with that
+  are one in file, line, title and quote, the one of the higher risk is handed on, then of
+  the higher confidence, then the first. The summary's scope note names the head
   each finding was verified on and puts each record in exactly one count (`Outcome`): put
   through this review's own checks and posted, posted as the earlier review left it on an
   unchanged file, listed at low confidence (said only of a finding whose final confidence is
-  low), posted at a confidence a later step set, left out (raised again here, turned down by
-  a check, or already answered), or dropped because the diff no longer holds its code. The
+  low), posted with a grade a later step set (its risk or its confidence differs from what
+  it joined with; a reworded title or description does not count), left out (raised again
+  here, turned down by a check, or already answered), or dropped because the diff no longer
+  holds its code. The
   note must never claim a check no call made.
 - **The label gates read the labels the pull request carries now, not only the payload's** (#1021).
   Dependabot labels a pull request a second or two after opening it, so `WebhookEvents` reads
