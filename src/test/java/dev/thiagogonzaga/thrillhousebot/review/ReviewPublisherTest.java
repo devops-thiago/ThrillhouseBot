@@ -30,6 +30,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import dev.thiagogonzaga.thrillhousebot.CapturedLog;
+import dev.thiagogonzaga.thrillhousebot.CombiningMarks;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
@@ -123,6 +124,71 @@ class ReviewPublisherTest {
 
   private static ReviewResult approvedOnCi() {
     return followUpResult(List.of());
+  }
+
+  private static final String LONG_RUN_PATH =
+      "src/A" + "\u0301".repeat(CombiningMarks.MAX_RUN + 10) + ".java";
+
+  /**
+   * The summary on the pull request is edited from the text GitHub holds. A path it names can hold
+   * a longer run of combining marks than a comment keeps when it is read, and written back from the
+   * cut text the comment named another file.
+   */
+  @Test
+  void refreshingTheCiStateWritesTheRestOfTheSummaryBackAsItWasPosted() {
+    var bot = new GitHubReviewClient.ReviewResponse.User("thrillhousebot");
+    var marked =
+        PrSummaryGenerator.SUMMARY_HEADING
+            + "\n\n- `"
+            + LONG_RUN_PATH
+            + ":3`\n\n"
+            + CiSummarySections.wrap(CiSummarySections.HOLD, "cannot be approved");
+    when(commentClient.listComments(anyString(), anyString(), anyString(), anyString(), anyInt()))
+        .thenReturn(List.of(new GitHubCommentClient.IssueComment(77L, marked, bot)));
+
+    publisher.refreshCiState("auth", "o", "r", 1, approvedOnCi(), ReviewConfidenceTest.UNCAPPED);
+
+    var edited = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
+    verify(commentClient)
+        .updateComment(
+            anyString(), anyString(), anyString(), anyString(), eq(77L), edited.capture());
+    assertTrue(edited.getValue().body().contains("- `" + LONG_RUN_PATH + ":3`"));
+    assertFalse(edited.getValue().body().contains("cannot be approved"));
+  }
+
+  /** A round that renders the summary GitHub already holds spends no write, long run or not. */
+  @Test
+  void aSummaryHoldingALongRunOfMarksIsNotRewrittenWhenItIsUnchanged() {
+    reviewStubs();
+    var bot = new GitHubReviewClient.ReviewResponse.User("thrillhousebot");
+    var summary = PrSummaryGenerator.SUMMARY_HEADING + "\n\n- `" + LONG_RUN_PATH + ":3`\n";
+    var round =
+        new ReviewResult(
+            List.of(),
+            0,
+            0,
+            0,
+            0,
+            null,
+            ReviewState.APPROVE,
+            false,
+            summary,
+            List.of(),
+            List.of(),
+            0);
+    publisher.publishSummary("auth", "o", "r", 1, round, true);
+    var created = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
+    verify(commentClient)
+        .createComment(anyString(), anyString(), eq("o"), eq("r"), eq(1), created.capture());
+    assertTrue(created.getValue().body().contains(LONG_RUN_PATH));
+    when(commentClient.listComments(anyString(), anyString(), anyString(), anyString(), anyInt()))
+        .thenReturn(
+            List.of(new GitHubCommentClient.IssueComment(77L, created.getValue().body(), bot)));
+
+    publisher.publishSummary("auth", "o", "r", 1, round, false);
+
+    verify(commentClient, never())
+        .updateComment(anyString(), anyString(), anyString(), anyString(), anyLong(), any());
   }
 
   @Test

@@ -1566,6 +1566,13 @@ live `fence(...)` (#604).
   comments, so a run over 30 marks is cut there too. A new record that carries such text bounds it
   in its constructor, and `UntrustedTextBoundTest` walks a parsed answer for a string field that
   does not.
+  One reader needs the text as GitHub holds it: the edit in place of the bot's own summary. A
+  path is posted as written, so the summary can hold a longer run than its cut copy, and the
+  copy does not contain the manifest line the bot wrote, is never equal to a new render, and
+  written back names another file. `GitHubCommentClient.IssueComment.rawBody` keeps that text
+  (never read from JSON), and only `ReviewPublisher`'s three edits take it: `correctManifest`,
+  the unchanged-body check in `upsertSummaryComment` and `refreshCiState`. Nothing matches a
+  pattern on it.
   Four fields of a model's answer stay as written, because they are matched line by line against
   the diff or committed as code and cutting them would lose findings on a line that holds such a
   run: a finding's `file`, `suggestion_old` and `suggestion_new`, and a file summary's `path`. No

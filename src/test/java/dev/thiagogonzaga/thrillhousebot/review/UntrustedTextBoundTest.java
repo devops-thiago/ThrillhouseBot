@@ -16,6 +16,7 @@
 package dev.thiagogonzaga.thrillhousebot.review;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -33,6 +34,7 @@ import dev.thiagogonzaga.thrillhousebot.webhook.WebhookPayload;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import org.junit.jupiter.api.Test;
@@ -333,6 +335,24 @@ class UntrustedTextBoundTest {
 
     var entry = new CommentVisibilityService.Entry("id", RUN, "bot", null, false, "");
     assertEquals(CUT, entry.body());
+  }
+
+  /**
+   * A conversation comment read from GitHub comes in cut, and keeps beside it the text GitHub
+   * holds, for the edit in place of the bot's own comment and for nothing else. That text is not a
+   * field of the answer: a comment's JSON cannot set it.
+   */
+  @Test
+  void aConversationCommentComesInCutAndKeepsTheTextGitHubHolds() throws Exception {
+    var json =
+        new ObjectMapper()
+            .writeValueAsString(Map.of("id", 7, "body", RUN, "rawBody", "set by the JSON"));
+
+    var comment = new ObjectMapper().readValue(json, GitHubCommentClient.IssueComment.class);
+
+    assertEquals(CUT, comment.body());
+    assertEquals(RUN, comment.rawBody());
+    assertFalse(new ObjectMapper().writeValueAsString(comment).contains("rawBody"));
   }
 
   /**

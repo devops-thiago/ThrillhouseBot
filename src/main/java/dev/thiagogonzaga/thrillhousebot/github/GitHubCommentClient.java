@@ -15,6 +15,7 @@
  */
 package dev.thiagogonzaga.thrillhousebot.github;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import dev.thiagogonzaga.thrillhousebot.CombiningMarks;
 import io.quarkus.runtime.annotations.RegisterForReflection;
@@ -234,17 +235,35 @@ public interface GitHubCommentClient {
    * it is the first check on who may clear an approve hold from the conversation. It grants nothing
    * by itself: the follow-up analyzer also requires GitHub's confirmation that the author holds
    * write access, so neither a drive-by commenter's comment nor a read-only member's counts.
+   *
+   * @param body the comment's text as every reader takes it, with its runs of combining marks cut
+   * @param rawBody the text as GitHub holds it. It is never read from JSON: it is kept from {@code
+   *     body} as that came in. Only what edits the bot's own comment in place takes it, to find in
+   *     the comment what it wrote there and to write the rest back unchanged: a path the bot posted
+   *     as written can hold a longer run than {@code body} keeps
    */
   record IssueComment(
       long id,
       String body,
       GitHubReviewClient.ReviewResponse.User user,
       @JsonProperty("author_association") String authorAssociation,
-      @JsonProperty("created_at") String createdAt) {
+      @JsonProperty("created_at") String createdAt,
+      @JsonIgnore String rawBody) {
 
     /** The text comes in with its runs of combining marks cut ({@link CombiningMarks}). */
     public IssueComment {
+      rawBody = rawBody == null ? body : rawBody;
       body = CombiningMarks.bounded(body);
+    }
+
+    /** A comment as it is read: its text is both what is kept as it came and what is cut. */
+    public IssueComment(
+        long id,
+        String body,
+        GitHubReviewClient.ReviewResponse.User user,
+        String authorAssociation,
+        String createdAt) {
+      this(id, body, user, authorAssociation, createdAt, null);
     }
 
     /** Back-compat convenience for callers/tests that carry no creation time. */

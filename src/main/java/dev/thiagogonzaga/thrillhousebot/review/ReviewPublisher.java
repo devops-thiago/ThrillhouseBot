@@ -506,7 +506,7 @@ public class ReviewPublisher {
     try {
       latestBotSummaryComment(post.auth(), post.owner(), post.repo(), post.prNumber())
           .filter(comment -> comment.id() == written)
-          .filter(comment -> comment.body().contains(announced))
+          .filter(comment -> comment.rawBody().contains(announced))
           .ifPresent(
               comment ->
                   commentClient.updateComment(
@@ -517,7 +517,7 @@ public class ReviewPublisher {
                       comment.id(),
                       new GitHubCommentClient.CreateCommentRequest(
                           instructingOnUnthreaded(
-                              comment.body().replace(announced, opened), state, landed))));
+                              comment.rawBody().replace(announced, opened), state, landed))));
     } catch (RuntimeException e) {
       Log.warnf(
           e,
@@ -579,7 +579,7 @@ public class ReviewPublisher {
     }
     var comment = existing.get();
     summaryOfRound.put(summaryKey(owner, repo, prNumber), comment.id());
-    if (request.body().equals(comment.body())) {
+    if (request.body().equals(comment.rawBody())) {
       Log.debugf(
           "Summary comment %d on %s/%s #%d is already current — not editing it",
           comment.id(), owner, repo, prNumber);
@@ -635,8 +635,9 @@ public class ReviewPublisher {
     latestBotSummaryComment(auth, owner, repo, prNumber)
         .ifPresent(
             comment -> {
-              var body = CiSummarySections.refresh(comment.body(), ci, apartFromCi);
-              if (!body.equals(comment.body())) {
+              // The text GitHub holds: what is written back is the comment but for its CI state.
+              var body = CiSummarySections.refresh(comment.rawBody(), ci, apartFromCi);
+              if (!body.equals(comment.rawBody())) {
                 commentClient.updateComment(
                     auth,
                     ACCEPT,
