@@ -147,17 +147,22 @@ class NotPostedInlineListTest {
     verify(reviewClient)
         .createReview(
             anyString(), anyString(), anyString(), anyString(), anyInt(), review.capture());
-    return withoutClearingInstruction(VerdictDigest.without(review.getValue().body()));
+    return withoutClearingInstruction(review.getValue().body());
   }
 
-  /** The listing is followed by how to clear an item with no thread; these tests read the list. */
-  private static String withoutClearingInstruction(String body) {
+  /**
+   * A body that lists findings with no thread says once how to clear one, in its opening or above
+   * the list; these tests read the list.
+   */
+  private static String withoutClearingInstruction(String posted) {
     var instruction =
-        "\n\nTo clear an item that has no review thread, comment `@thrillhousebot resolved"
-            + " <path>:<line> — <title>` on this pull request, with the path, line and title shown"
-            + " for it. This needs write access to the repository.";
-    assertEquals(2, body.split(Pattern.quote(instruction), -1).length, body);
-    return body.replace(instruction, "");
+        "To clear an item that has no review thread, comment `@thrillhousebot resolved"
+            + " <path>:<line> — <title>` on this pull request once it is fixed, or"
+            + " `@thrillhousebot declined <path>:<line> — <title>` with the reason on the next"
+            + " line, using the item's own path, line and title. Both need write access to the"
+            + " repository.\n\n";
+    assertEquals(2, posted.split(Pattern.quote(instruction.strip()), -1).length, posted);
+    return VerdictDigest.without(posted).replace(instruction, "");
   }
 
   private static String bullet(String risk, String note) {

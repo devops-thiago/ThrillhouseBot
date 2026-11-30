@@ -330,6 +330,9 @@ public class ReviewPublisher {
     if (!agentEnabled) {
       return prose;
     }
+    // The block gives the resolved and declined comments, so the double-check list's sentence on
+    // them would say it a second time in one comment.
+    prose = prose.replace("\n" + OpenFindingNames.clearingInstruction(botIdentity) + "\n", "");
     var section =
         AgentNextSteps.render(result, commitSha, priorHead, state, manifestLine, botIdentity);
     var scrubbedSection = PromptLabelScrubber.scrubMarkdown(section, result.findings());
@@ -970,7 +973,7 @@ public class ReviewPublisher {
 
     var bodyParts = new ArrayList<String>();
     bodyParts.add(verdictOpening(result, post, inline.threaded()));
-    bodyParts.addAll(withClearingInstruction(skippedFindingsBodyParts(inline, result, post)));
+    addUnderClearingInstruction(bodyParts, skippedFindingsBodyParts(inline, result, post));
     appendPreviousOutcome(bodyParts, result, post);
     bodyParts.addAll(reopenedDeclineNotes(result));
     appendReviewNotice(bodyParts, result, post);
@@ -1023,7 +1026,7 @@ public class ReviewPublisher {
       listings.add(unpublishedFindingsBody(unpublished));
     }
     listings.addAll(skippedFindingsBodyParts(inline, result, post));
-    parts.addAll(withClearingInstruction(listings));
+    addUnderClearingInstruction(parts, listings);
     appendPreviousOutcome(parts, result, post);
     parts.addAll(reopenedDeclineNotes(result));
     appendReviewNotice(parts, result, post);
@@ -1032,16 +1035,21 @@ public class ReviewPublisher {
   }
 
   /**
-   * {@code listings}, the sections naming findings this review opened no thread for, followed by
-   * how to clear such a finding (#548). Unchanged when there is no such section.
+   * Adds {@code listings}, the sections naming findings this review opened no thread for, under the
+   * sentence on clearing such a finding (#548), unless the body's opening has given it. The
+   * sentence comes first, where GitHub's length limit cannot cut it: the listings have no bound.
    */
-  private List<String> withClearingInstruction(List<String> listings) {
-    if (listings.isEmpty()) {
-      return listings;
+  private void addUnderClearingInstruction(List<String> bodyParts, List<String> listings) {
+    if (!listings.isEmpty() && !instructed(bodyParts)) {
+      bodyParts.add(OpenFindingNames.clearingInstruction(botIdentity));
     }
-    var parts = new ArrayList<>(listings);
-    parts.add(OpenFindingNames.clearingInstruction(botIdentity));
-    return parts;
+    bodyParts.addAll(listings);
+  }
+
+  /** Whether a part of the body already says how to clear an item with no thread. */
+  private boolean instructed(List<String> bodyParts) {
+    var instruction = OpenFindingNames.clearingInstruction(botIdentity);
+    return bodyParts.stream().anyMatch(part -> part.contains(instruction));
   }
 
   /**
@@ -1058,8 +1066,7 @@ public class ReviewPublisher {
       return;
     }
     var used = String.join("\n\n", bodyParts).length();
-    var instructed = bodyParts.contains(OpenFindingNames.clearingInstruction(botIdentity));
-    var section = openList(result, post, postedNow, new Room(used, instructed));
+    var section = openList(result, post, postedNow, new Room(used, instructed(bodyParts)));
     if (!section.isEmpty()) {
       bodyParts.add(section.strip());
     }
@@ -1304,8 +1311,8 @@ public class ReviewPublisher {
                       ? "each either until its retries ran out or, once this review's write-retry"
                           + " budget was spent, on its only attempt"
                       : "each until its retries ran out")
-                  + ". Without a thread they cannot be replied to, declined or resolved;"
-                  + " re-running `/review` once GitHub stops throttling may post them._\n");
+                  + ". They have no thread to reply on; re-running `/review` once GitHub stops"
+                  + " throttling may post them._\n");
     }
     var outside = inline.outsidePullRequest();
     if (outside > 0) {
@@ -1498,9 +1505,12 @@ public class ReviewPublisher {
     var sb = new StringBuilder();
     if (unresolved > 0) {
       appendSection(sb, ReviewResult.unresolvedPreviousMessage(unresolved));
-      // The sentence above the list is the instruction for an item with no thread.
       var used = opening.length() + sb.length() + rest.length();
-      appendSection(sb, openList(result, post, List.of(), new Room(used, true)));
+      var room = new Room(used, instructed(List.of(opening)));
+      var list = openList(result, post, List.of(), room);
+      // With no finding to list, nothing tells which of the open ones has a thread, so the
+      // sentence on clearing one without stands in the list's place (#548).
+      appendSection(sb, list.isEmpty() ? OpenFindingNames.clearingInstruction(botIdentity) : list);
     }
     appendSection(sb, rest.toString());
     var body = new StringBuilder(opening);

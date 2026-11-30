@@ -460,13 +460,16 @@ comment never binds; it only keeps the title scan for pre-marker comments from b
   `FollowUpAnalyzer.withoutClosedFindingNames` removes the section by its lead-in, so the
   review-body fallback never reads the rows back as findings (#455).
 - **An open item listed without a thread comes with the comment that clears it** (#548).
-  `OpenFindingNames.clearingInstruction` is the one sentence, under `BotIdentity.primaryMention()`:
-  the open list ends with it, inside its markers, when a row has no thread link; a review body
-  that lists this round's unthreaded findings carries it once
-  (`ReviewPublisher.withClearingInstruction`); the summary's "Things to double-check" list ends
-  with it. The no-new-findings body states it in `ReviewResult.unresolvedPreviousMessage` and so
-  takes `OpenFindingNames.sectionUnderInstruction`. A new surface that lists unthreaded findings
-  adds it too.
+  `OpenFindingNames.clearingInstruction` is the one sentence, under `BotIdentity.primaryMention()`,
+  with both the `resolved` and the `declined` comment. A review body carries it once: in the
+  verdict opening when a blocking finding has no thread, else above the listings of this round's
+  unthreaded findings (`ReviewPublisher.addUnderClearingInstruction`), else at the end of the open
+  list, inside its markers, when a row has no thread link. It always stands above text of
+  unbounded length and the open list takes it whole or not at all, so GitHub's length cut never
+  leaves a part of it; `FollowUpAnalyzer.withoutClosedFindingNames` drops it on read-back only
+  whole. The summary's "Things to double-check" list ends with it unless the Agent next steps
+  block, which gives both comments, is in the comment. No other sentence names a login or says
+  such a finding cannot be resolved. A new surface that lists unthreaded findings adds it too.
 - **A decline is weighed, on every round it applies to** (#169, #947). One write-access reply whose
   premise the reviewed code contradicts reopens the finding (`recheckDeclines`); a second reply
   always stands. A decline on an older round's finding goes through the same test in the backstop

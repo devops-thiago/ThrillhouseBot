@@ -44,12 +44,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.logging.Level;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 
 /**
@@ -305,6 +307,61 @@ class ReviewPublisherTest {
     assertTrue(text.contains(AgentNextSteps.SECTION_HEADING));
     assertTrue(text.contains("Overview sentence."));
     assertTrue(text.indexOf(AgentNextSteps.SECTION_HEADING) < text.indexOf("Overview sentence."));
+  }
+
+  // The agent block already gives the resolved and declined comments, so the summary gives them
+  // once per comment: the double-check list's sentence is left out when the block is there.
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void theSummaryGivesTheClearingCommentOnceWithOrWithoutTheAgentBlock(boolean agentBlock) {
+    when(agentNextStepsConfig.enabled()).thenReturn(agentBlock);
+    var doubtful =
+        new Finding(RiskLevel.LOW, Confidence.LOW, "src/B.java", 9, "Check me", "d", null, null);
+    var counts =
+        new ReviewResult(
+            List.of(doubtful),
+            0,
+            0,
+            0,
+            1,
+            null,
+            ReviewState.COMMENT,
+            true,
+            "",
+            List.of(),
+            List.of(),
+            0);
+    var summary = new PrSummaryGenerator(false).generate(1, 5, 0, List.of(), null, counts);
+    var round =
+        new ReviewResult(
+            List.of(doubtful),
+            0,
+            0,
+            0,
+            1,
+            null,
+            ReviewState.COMMENT,
+            true,
+            summary,
+            List.of(),
+            List.of(),
+            0);
+
+    publisher.publishSummary(
+        new ReviewPublisher.SummaryRequest(
+            "auth", "o", "r", 1, round, false, null, null, "abcdef1234567890"));
+
+    var body = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
+    verify(commentClient)
+        .createComment(anyString(), anyString(), eq("o"), eq("r"), eq(1), body.capture());
+    var text = body.getValue().body();
+    assertTrue(summary.contains("To clear an item that has no review thread"), summary);
+    assertEquals(
+        1, text.split(Pattern.quote(" resolved <path>:<line> — <title>`"), -1).length - 1, text);
+    assertEquals(agentBlock, text.contains(AgentNextSteps.SECTION_HEADING), text);
+    assertEquals(!agentBlock, text.contains("To clear an item that has no review thread"), text);
+    assertTrue(text.contains("Check me"), text);
+    assertFalse(text.contains("\n\n\n\n</details>"), text);
   }
 
   @Test

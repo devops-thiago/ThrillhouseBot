@@ -40,10 +40,6 @@ final class VerdictDigest {
       "To clear a finding, push a fix, or reply on its thread with the reason for declining it."
           + " Declining needs write access to the repository.";
 
-  private static final String CLEAR_WITHOUT_THREAD =
-      " For one with no thread, comment `@%s declined <path>:<line> — <title>` on the pull"
-          + " request, with the reason on the next line.";
-
   private VerdictDigest() {}
 
   /** The opening of a change-request review whose blocking findings are {@code blocking}. */
@@ -76,7 +72,7 @@ final class VerdictDigest {
     }
     text.append('\n').append(CLEAR_ON_THREAD);
     if (threadless) {
-      text.append(CLEAR_WITHOUT_THREAD.formatted(threads.botIdentity().primaryMention()));
+      text.append("\n\n").append(OpenFindingNames.clearingInstruction(threads.botIdentity()));
     }
     return wrap(text.toString());
   }

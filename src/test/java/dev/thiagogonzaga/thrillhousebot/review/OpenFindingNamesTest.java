@@ -146,8 +146,10 @@ class OpenFindingNamesTest {
   private static String instruction(String mention) {
     return "To clear an item that has no review thread, comment `@"
         + mention
-        + " resolved <path>:<line> — <title>` on this pull request, with the path, line and title"
-        + " shown for it. This needs write access to the repository.";
+        + " resolved <path>:<line> — <title>` on this pull request once it is fixed, or `@"
+        + mention
+        + " declined <path>:<line> — <title>` with the reason on the next line, using the item's"
+        + " own path, line and title. Both need write access to the repository.";
   }
 
   // ThrillhouseBot-test#303, review 6104619023: three of its 23 rows had no thread, and the body
@@ -255,16 +257,69 @@ class OpenFindingNamesTest {
         "Note: %s",
         "To clear an item that has no review thread, comment `@bot resolved` and fix the leak.",
         "To clear an item that has no review thread, comment `@bot and drop the lock resolved"
-            + " <path>:<line> — <title>` on this pull request, with the path, line and title shown"
-            + " for it. This needs write access to the repository.",
+            + " <path>:<line> — <title>` on this pull request once it is fixed, or `@bot declined"
+            + " <path>:<line> — <title>` with the reason on the next line, using the item's own"
+            + " path, line and title. Both need write access to the repository.",
+        "To clear an item that has no review thread, comment `@one resolved <path>:<line> —"
+            + " <title>` on this pull request once it is fixed, or `@other declined <path>:<line>"
+            + " — <title>` with the reason on the next line, using the item's own path, line and"
+            + " title. Both need write access to the repository.",
         "To clear an item that has no review thread, comment `@ resolved <path>:<line> — <title>`"
-            + " on this pull request, with the path, line and title shown for it. This needs write"
-            + " access to the repository."
+            + " on this pull request once it is fixed, or `@ declined <path>:<line> — <title>`"
+            + " with the reason on the next line, using the item's own path, line and title. Both"
+            + " need write access to the repository."
       })
   void aLineThatOnlyResemblesTheInstructionIsKept(String shape) {
     var body = "- a finding\n\n" + shape.formatted(instruction("thrillhousebot"));
 
     assertEquals(body, FollowUpAnalyzer.withoutClosedFindingNames(body));
+  }
+
+  // A body cut by GitHub's length limit must not end inside the sentence: a later round removes
+  // it only whole. At every length the section carries all of it or none of it, and fits.
+  @Test
+  void theSectionNeverCarriesAPartOfTheInstruction() {
+    var open =
+        IntStream.range(0, 6)
+            .mapToObj(i -> finding(RiskLevel.MEDIUM, Confidence.LOW, i + 1, "Doubt number " + i))
+            .toList();
+    var whole = section(open, List.of(), List.of(), 100_000);
+    var instruction = instruction("thrillhousebot");
+    var firstLine = whole.indexOf("\n\n") + 2;
+    var withInstruction = 0;
+
+    for (var max = firstLine + 200; max <= whole.length(); max++) {
+      var cut = section(open, List.of(), List.of(), max);
+
+      assertTrue(cut.length() <= max, max + " < " + cut.length());
+      assertTrue(cut.endsWith(ReadBackMarkers.PREVIOUS_END), cut);
+      assertEquals(cut.contains(instruction), cut.contains("To clear"), cut);
+      withInstruction += cut.contains(instruction) ? 1 : 0;
+    }
+    assertTrue(withInstruction > 0, "the instruction is kept where it fits");
+    assertTrue(section(open, List.of(), List.of(), whole.length()).contains(instruction));
+  }
+
+  // The instruction also serves the rows a cut left out, so it speaks of the item, not of a row.
+  @Test
+  void theInstructionStandsWhenTheRowsWithNoThreadWereCutAway() {
+    var threaded = finding(RiskLevel.CRITICAL, Confidence.HIGH, 1, "Injection");
+    var open = new java.util.ArrayList<Finding>(List.of(threaded));
+    IntStream.range(0, 30)
+        .forEach(i -> open.add(finding(RiskLevel.LOW, Confidence.LOW, i + 2, "Doubt " + i)));
+
+    var cut =
+        IntStream.range(500, 2_000)
+            .mapToObj(max -> section(open, List.of(root(7L, threaded)), List.of(), max))
+            .filter(section -> rows(section).size() == 2)
+            .findFirst()
+            .orElseThrow();
+
+    assertTrue(rows(cut).get(0).contains("[thread]"), cut);
+    assertTrue(rows(cut).get(1).startsWith("- …and 30 more"), cut);
+    assertFalse(cut.contains(OpenFindingNames.DOUBLE_CHECK_MARK), cut);
+    assertTrue(cut.contains(instruction("thrillhousebot")), cut);
+    assertFalse(instruction("thrillhousebot").contains("shown"));
   }
 
   @Test

@@ -54,12 +54,17 @@ final class OpenFindingNames {
   private static final String CLEARING_OPENING =
       "To clear an item that has no review thread, comment `@";
 
+  private static final String CLEARING_MIDDLE =
+      " resolved <path>:<line> — <title>` on this pull request once it is fixed, or `@";
+
   private static final String CLEARING_CLOSING =
-      " resolved <path>:<line> — <title>` on this pull request, with the path, line and title"
-          + " shown for it. This needs write access to the repository.";
+      " declined <path>:<line> — <title>` with the reason on the next line, using the item's own"
+          + " path, line and title. Both need write access to the repository.";
 
   /** Room kept for the line saying how many rows were left out. */
   private static final int REMAINDER_RESERVE = 100;
+
+  private static final int END_LENGTH = ReadBackMarkers.PREVIOUS_END.length();
 
   private OpenFindingNames() {}
 
@@ -78,31 +83,38 @@ final class OpenFindingNames {
       String pullRequestUrl) {}
 
   /**
-   * How to clear an open item that has no review thread: the comment {@code
-   * FollowUpAnalyzer.clearNamedInConversation} acts on, under the name the install answers to. The
-   * directive is in a code span, which that reader does not take for a directive in use.
+   * How to clear or decline an open item that has no review thread: the two comments {@code
+   * FollowUpAnalyzer} acts on from the pull request conversation, under the name the install
+   * answers to. The directives are in code spans, which that reader does not take for directives in
+   * use. It speaks of the item, not of a row, since it also serves the rows a length cut left out.
    */
   static String clearingInstruction(BotIdentity botIdentity) {
-    return CLEARING_OPENING + botIdentity.primaryMention() + CLEARING_CLOSING;
+    return clearingInstruction(botIdentity.primaryMention());
+  }
+
+  private static String clearingInstruction(String mention) {
+    return CLEARING_OPENING + mention + CLEARING_MIDDLE + mention + CLEARING_CLOSING;
   }
 
   /**
-   * Whether {@code line} is {@link #clearingInstruction} under some name. Both ends are required
-   * with one word between them, since the line is dropped from what a later round reads of a review
-   * body (#455).
+   * Whether {@code line} is {@link #clearingInstruction} under some one-word name, the whole of it
+   * and nothing more, since the line is dropped from what a later round reads of a review body
+   * (#455).
    */
   static boolean isClearingInstruction(String line) {
-    var nameEnd = line.length() - CLEARING_CLOSING.length();
-    return line.startsWith(CLEARING_OPENING)
-        && line.endsWith(CLEARING_CLOSING)
-        && nameEnd > CLEARING_OPENING.length()
-        && line.substring(CLEARING_OPENING.length(), nameEnd).chars().noneMatch(c -> c == ' ');
+    if (!line.startsWith(CLEARING_OPENING)) {
+      return false;
+    }
+    var nameEnd = line.indexOf(' ', CLEARING_OPENING.length());
+    return nameEnd > CLEARING_OPENING.length()
+        && line.equals(clearingInstruction(line.substring(CLEARING_OPENING.length(), nameEnd)));
   }
 
   /**
    * The section listing {@code open}, at most {@code maxLength} characters when that leaves room
    * for its first line, or an empty string when nothing is open. It ends with {@link
-   * #clearingInstruction} when a row has no thread.
+   * #clearingInstruction} when a row has no thread, listed or left out by the length cut, and the
+   * whole instruction fits.
    */
   static String section(List<Finding> open, Threads threads, int maxLength) {
     return section(open, threads, maxLength, true);
@@ -134,13 +146,20 @@ final class OpenFindingNames {
             .toList();
     var rows = references.stream().map(row -> row(row.getKey(), row.getValue())).toList();
     var threadless = references.stream().anyMatch(row -> !hasThread(row.getValue()));
-    var closing =
-        (instruct && threadless ? "\n" + clearingInstruction(threads.botIdentity()) + "\n" : "")
-            + ReadBackMarkers.PREVIOUS_END;
-    var all = leadIn + String.join("", rows) + closing;
+    var instruction =
+        instruct && threadless ? "\n" + clearingInstruction(threads.botIdentity()) + "\n" : "";
+    var all = leadIn + String.join("", rows) + instruction + ReadBackMarkers.PREVIOUS_END;
     if (all.length() <= maxLength) {
       return all;
     }
+    // The instruction goes in whole or not at all: a body cut inside it would keep a fragment
+    // that a later round no longer recognises. Where it fits, rows give way to it.
+    var fits = leadIn.length() + REMAINDER_RESERVE + instruction.length() <= maxLength - END_LENGTH;
+    var bare = leadIn + String.join("", rows) + ReadBackMarkers.PREVIOUS_END;
+    if (!fits && bare.length() <= maxLength) {
+      return bare;
+    }
+    var closing = (fits ? instruction : "") + ReadBackMarkers.PREVIOUS_END;
     var reserve = REMAINDER_RESERVE + closing.length();
     var sb = new StringBuilder(leadIn);
     var listed = 0;

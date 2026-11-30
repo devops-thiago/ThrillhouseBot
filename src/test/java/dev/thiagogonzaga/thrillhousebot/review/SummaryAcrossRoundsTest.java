@@ -706,6 +706,130 @@ class SummaryAcrossRoundsTest {
     assertEquals(List.of(), failures, String.join("\n", failures));
   }
 
+  private static final BotIdentity ACME = BotIdentity.from(List.of("acme-reviewer[bot]"));
+
+  private static final String ACME_INSTRUCTION =
+      "To clear an item that has no review thread, comment `@acme-reviewer resolved <path>:<line>"
+          + " — <title>` on this pull request once it is fixed, or `@acme-reviewer declined"
+          + " <path>:<line> — <title>` with the reason on the next line, using the item's own path,"
+          + " line and title. Both need write access to the repository.";
+
+  private static void assertInstructsOnceAsAcme(String posted) {
+    assertEquals(1, occurrences(posted, ACME_INSTRUCTION), posted);
+    assertEquals(1, occurrences(posted, " resolved <path>"), posted);
+    assertEquals(1, occurrences(posted, " declined <path>"), posted);
+    assertFalse(posted.contains("@thrillhousebot"), posted);
+  }
+
+  /**
+   * A deployment under another login: every surface that lists an item with no thread gives the one
+   * instruction, once, under that login, with both the comment that clears and the one that
+   * declines, and nothing beside it says the item cannot be resolved.
+   */
+  @Test
+  void everySurfaceGivesOneInstructionUnderTheLoginTheDeploymentAnswersTo() {
+    var config = summaryConfig(BlockingStrictness.BALANCED);
+    when(config.github().botLogins()).thenReturn(List.of("acme-reviewer[bot]"));
+    var verdicts =
+        new VerdictBuilder(
+            new PrSummaryGenerator(config),
+            new FollowUpAnalyzer(mapper),
+            ACME,
+            BlockingStrictness.BALANCED);
+    var posting =
+        new ReviewPublisher(
+            reviewClient,
+            commentClient,
+            mock(ReviewThreadService.class),
+            mock(SuggestionFormatter.class),
+            mock(FollowUpAnalyzer.class),
+            mock(PrLabeler.class),
+            config,
+            ACME,
+            new PendingReviewGuard());
+    var delta = FollowUpDeltaSummary.DELTA_HEADING + "\n\n- delta";
+    var stillOpen =
+        List.of(
+            new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there"),
+            new ReviewResponse.PreviousFindingStatus(2, "unresolved", "still there"));
+    var onlyDoubt = new ReviewResponse(List.of(DOUBLE_CHECK), List.of(), null);
+
+    var first =
+        verdicts.build(context(List.of(), List.of(), true, false), ROUND_ONE, CI_CLEAR, plan);
+    var nothingNew =
+        verdicts.build(
+            followUp(List.of(ROUND_ONE), List.of()),
+            new ReviewResponse(List.of(), stillOpen, null),
+            CI_CLEAR,
+            plan);
+    var nothingNewOverADoubt =
+        verdicts.build(
+            followUp(List.of(onlyDoubt), List.of()),
+            new ReviewResponse(List.of(), List.of(), null),
+            CI_CLEAR,
+            plan);
+    var oneNew =
+        verdicts.build(
+            followUp(List.of(ROUND_ONE), List.of()),
+            new ReviewResponse(List.of(NEW_IN_ROUND_TWO), stillOpen, null),
+            CI_CLEAR,
+            plan);
+    var oneNewOverADoubt =
+        verdicts.build(
+            followUp(List.of(onlyDoubt), List.of()),
+            new ReviewResponse(List.of(NEW_IN_ROUND_TWO), List.of(), null),
+            CI_CLEAR,
+            plan);
+
+    // The summary's double-check list.
+    assertInstructsOnceAsAcme(first.summaryMarkdown());
+    // A change request whose blocking findings have no thread, with the lists under it.
+    assertInstructsOnceAsAcme(postedReviewBody(posting, first, "", List.of()));
+    assertInstructsOnceAsAcme(postedReviewBody(posting, nothingNew, "", List.of()));
+    assertInstructsOnceAsAcme(postedReviewBody(posting, oneNew, delta, List.of()));
+    // A comment review: nothing blocks, and the open list or the listing carries it.
+    assertEquals(ReviewState.COMMENT, nothingNewOverADoubt.reviewState());
+    assertInstructsOnceAsAcme(postedReviewBody(posting, nothingNewOverADoubt, "", List.of()));
+    assertInstructsOnceAsAcme(postedReviewBody(posting, oneNewOverADoubt, delta, List.of()));
+  }
+
+  /** The instruction comes before the lists it serves, where a length cut cannot reach it. */
+  @Test
+  void theInstructionStandsAboveTheListsOfABodyThatCouldBeCut() {
+    publishFirstRound();
+    var round =
+        new ReviewResponse(
+            List.of(NEW_IN_ROUND_TWO),
+            List.of(
+                new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there"),
+                new ReviewResponse.PreviousFindingStatus(2, "unresolved", "still there")),
+            null);
+    var result = builder.build(followUp(List.of(ROUND_ONE), List.of()), round, CI_CLEAR, plan);
+
+    var body = postedReviewBody(result, FollowUpDeltaSummary.DELTA_HEADING + "\n\n- d", List.of());
+
+    var at = body.indexOf("To clear an item that has no review thread");
+    assertTrue(at >= 0 && at < body.indexOf("not posted inline"), body);
+    assertTrue(at < body.indexOf(OpenFindingNames.REVIEW_BODY_LEAD_IN), body);
+    assertFalse(body.contains("For one with no thread"), body);
+  }
+
+  /** A body an earlier version posted still reads as the bot's own on a later round (#455). */
+  @Test
+  void aBodyWithTheEarlierWordingOfTheUnresolvedSentenceIsStillTheBotsOwn() {
+    var earlier =
+        "No new issues in this revision, but 2 previous finding(s) remain unresolved — fix them, or"
+            + " reply on their review thread with why they are deferred. A finding listed only"
+            + " under \"Things to double-check\" has no thread: clear it by commenting"
+            + " `@thrillhousebot resolved <path>:<line> — <the finding's title>` on this PR, with"
+            + " the path and line the summary prints for it.";
+
+    assertTrue(ReviewResult.isUnresolvedPreviousMessage(earlier));
+    assertEquals("", priorContextFrom(earlier));
+    assertEquals("", priorContextFrom(ReadBackMarkers.STATUS + "\n" + earlier));
+    assertTrue(ReviewResult.isUnresolvedPreviousMessage(ReviewResult.unresolvedPreviousMessage(2)));
+  }
+
   /** The other direction: nothing is added when every listed finding has a thread. */
   @Test
   void aWithFindingsReviewWhoseOpenFindingsAllHaveThreadsAddsNoInstruction() {
@@ -731,7 +855,7 @@ class SummaryAcrossRoundsTest {
 
   /** A review with nothing new already gives the instruction in its opening sentence: once. */
   @Test
-  void aReviewWithNothingNewGivesTheClearingInstructionOnce() {
+  void guardAReviewWithNothingNewGivesTheClearingInstructionOnlyOnce() {
     publishFirstRound();
     var round =
         new ReviewResponse(
