@@ -169,12 +169,25 @@ class ReviewStandDownTest {
     var finding =
         new ReviewResponse.Finding(
             "high", "high", "src/Main.java", 10, "Lost", "d", "guard(x)", "guard(x, y)");
-    carryover.stash("owner", "repo", 42, "oldhead1", "abcdefgh", List.of(finding));
+    carryover.stash(
+        PrePublishGuardFixtures.request(false).scope(),
+        "owner",
+        "repo",
+        42,
+        "oldhead1",
+        "abcdefgh",
+        List.of(finding));
     var req = PrePublishGuardFixtures.request(false);
 
     standDown.supersededWhileLoading(AUTH, req, 9L, DETAILS, "newhead1");
 
-    var carried = carryover.take(req.owner(), req.repo(), req.prNumber(), "newhead1");
+    var carried =
+        carryover.take(
+            PrePublishGuardFixtures.request(false).scope(),
+            req.owner(),
+            req.repo(),
+            req.prNumber(),
+            "newhead1");
     assertEquals("oldhead1", carried.supersededSha());
     assertEquals(List.of(finding), carried.findings());
   }
@@ -186,11 +199,25 @@ class ReviewStandDownTest {
             "high", "high", "src/Main.java", 10, "Lost", "d", "guard(x)", "guard(x, y)");
     var req = PrePublishGuardFixtures.request(false);
     carryover.stash(
-        req.owner(), req.repo(), req.prNumber(), "oldhead1", "abcdefgh", List.of(finding));
+        PrePublishGuardFixtures.request(false).scope(),
+        req.owner(),
+        req.repo(),
+        req.prNumber(),
+        "oldhead1",
+        "abcdefgh",
+        List.of(finding));
 
     standDown.published(req);
 
-    assertTrue(carryover.take(req.owner(), req.repo(), req.prNumber(), "abcdefgh").isEmpty());
+    assertTrue(
+        carryover
+            .take(
+                PrePublishGuardFixtures.request(false).scope(),
+                req.owner(),
+                req.repo(),
+                req.prNumber(),
+                "abcdefgh")
+            .isEmpty());
   }
 
   @Test

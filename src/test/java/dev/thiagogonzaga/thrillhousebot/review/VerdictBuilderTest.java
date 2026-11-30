@@ -2228,6 +2228,7 @@ class VerdictBuilderTest {
     var carried =
         new SupersededFindingsCarryover.Carried(
             "23e277100000000",
+            "c957198",
             List.of(
                 new ReviewResponse.Finding("high", "high", "a.java", 1, "t", "d", null, null),
                 new ReviewResponse.Finding("low", "low", "b.java", 2, "u", "d", null, null)));
@@ -2360,6 +2361,7 @@ class VerdictBuilderTest {
     var carried =
         new SupersededFindingsCarryover.Carried(
             "23e277100000000",
+            "c957198",
             List.of(new ReviewResponse.Finding("high", "high", "a.java", 1, "t", "d", null, null)));
     var ctx = scopedContext(List.of("payments/"), carried, "it could not be read as a zip archive");
     var plan =

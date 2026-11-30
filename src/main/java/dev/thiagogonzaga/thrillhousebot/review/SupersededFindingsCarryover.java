@@ -16,9 +16,12 @@
 package dev.thiagogonzaga.thrillhousebot.review;
 
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
+import dev.thiagogonzaga.thrillhousebot.github.PullRequestClosure;
+import dev.thiagogonzaga.thrillhousebot.github.RepoScope;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import io.quarkus.logging.Log;
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.event.Observes;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -42,7 +45,9 @@ import java.util.stream.Collectors;
  * reader has seen them, so they are never listed to the model, or counted, as previous findings
  * (#1411).
  *
- * <p>The hand-off is keyed by pull request and holds one entry per pull request, so it can neither
+ * <p>The hand-off is keyed by pull request, by the installation and repository ids of the signed
+ * webhook payload and not by name, so a renamed repository keeps its entries and a repository made
+ * later under an old name gets none of them. It holds one entry per pull request, so it can neither
  * leak across pull requests nor accumulate across pushes: a later abandon replaces the entry. The
  * entry goes to the next review of the pull request, whichever head that review is of: the run
  * queued for the superseding head may never start (a newer request replaced it while it waited, a
@@ -69,25 +74,60 @@ public class SupersededFindingsCarryover {
   static final int MAX_PULL_REQUESTS = 256;
 
   /**
-   * What one superseded run hands to the next review of its pull request: the head it reviewed and
-   * the findings it had verified by the time it stood down. The head that displaced it is not kept:
-   * the review that receives the findings need not be of that head.
+   * What one superseded run hands to the next review of its pull request: the head it reviewed, the
+   * head that displaced it, and the findings it had verified by the time it stood down.
+   *
+   * @param ofAnotherHead whether the review that took this is of another head than the one that
+   *     displaced the run. The findings were verified against the superseded head, and only the
+   *     review of the head that displaced it follows that run directly. A review of any other head
+   *     uses a carried finding where one of its own calls screens it, and nowhere else: see {@link
+   *     #standUnjudged}
    */
-  public record Carried(String supersededSha, List<ReviewResponse.Finding> findings) {
+  public record Carried(
+      String supersededSha,
+      String supersedingSha,
+      List<ReviewResponse.Finding> findings,
+      boolean ofAnotherHead) {
 
     /** No superseded run to carry from — the shape every ordinary review sees. */
-    public static final Carried NONE = new Carried("", List.of());
+    public static final Carried NONE = new Carried("", "", List.of());
 
     public Carried {
       findings = List.copyOf(findings);
     }
 
+    /** What a run leaves, before any review has taken it. */
+    public Carried(
+        String supersededSha, String supersedingSha, List<ReviewResponse.Finding> findings) {
+      this(supersededSha, supersedingSha, findings, false);
+    }
+
     public boolean isEmpty() {
       return findings.isEmpty();
     }
+
+    /**
+     * Whether the findings may be posted as the superseded run verified them where no call of this
+     * review screens them (a file no call saw, a review that makes no call): only in the review of
+     * the head that displaced that run. In a review of another head they are left out there, and
+     * the review reads the diff itself.
+     */
+    public boolean standUnjudged() {
+      return !ofAnotherHead;
+    }
+
+    private Carried forAnotherHead() {
+      return new Carried(supersededSha, supersedingSha, findings, true);
+    }
   }
 
-  private record PrKey(String owner, String repo, int prNumber) {}
+  /** A pull request as the signed webhook payload names it, so a rename changes nothing. */
+  private record PrKey(long installationId, long repositoryId, int prNumber) {
+
+    static PrKey of(RepoScope scope, int prNumber) {
+      return new PrKey(scope.installationId(), scope.repositoryId(), prNumber);
+    }
+  }
 
   private final Object lock = new Object();
 
@@ -103,13 +143,14 @@ public class SupersededFindingsCarryover {
    * clean head.
    */
   public void stash(
+      RepoScope scope,
       String owner,
       String repo,
       int prNumber,
       String supersededSha,
       String supersedingSha,
       List<ReviewResponse.Finding> findings) {
-    var key = new PrKey(owner, repo, prNumber);
+    var key = PrKey.of(scope, prNumber);
     if (findings.isEmpty()) {
       // The run took whatever waited for the pull request and kept none of it.
       synchronized (lock) {
@@ -121,7 +162,7 @@ public class SupersededFindingsCarryover {
     synchronized (lock) {
       // Re-inserted so the entry counts as the newest for eviction purposes.
       entries.remove(key);
-      entries.put(key, new Carried(supersededSha, kept));
+      entries.put(key, new Carried(supersededSha, supersedingSha, kept));
       while (entries.size() > MAX_PULL_REQUESTS) {
         entries.remove(entries.keySet().iterator().next());
       }
@@ -142,15 +183,18 @@ public class SupersededFindingsCarryover {
    * What the superseded run of this pull request left, for the review of {@code headSha}, which
    * need not be the head that superseded it: the run for that head may never have started. The
    * entry stays until {@link #posted}, so a run that ends without posting leaves it to the next.
+   * What is returned says whether {@code headSha} is the head that superseded the run ({@link
+   * Carried#ofAnotherHead}).
    */
-  public Carried take(String owner, String repo, int prNumber, String headSha) {
-    Carried carried;
+  public Carried take(RepoScope scope, String owner, String repo, int prNumber, String headSha) {
+    Carried kept;
     synchronized (lock) {
-      carried = entries.get(new PrKey(owner, repo, prNumber));
+      kept = entries.get(PrKey.of(scope, prNumber));
     }
-    if (carried == null) {
+    if (kept == null) {
       return Carried.NONE;
     }
+    var carried = kept.supersedingSha().equalsIgnoreCase(headSha) ? kept : kept.forAnotherHead();
     Log.infof(
         "Carrying %d findings from the superseded review of %s/%s #%d on head %s into the review"
             + " of %s",
@@ -167,9 +211,16 @@ public class SupersededFindingsCarryover {
    * Records that a review of the pull request was posted: the findings the run took are on the pull
    * request, or were screened out by a run that got that far, and nothing is carried further.
    */
-  public void posted(String owner, String repo, int prNumber) {
+  public void posted(RepoScope scope, int prNumber) {
     synchronized (lock) {
-      entries.remove(new PrKey(owner, repo, prNumber));
+      entries.remove(PrKey.of(scope, prNumber));
+    }
+  }
+
+  /** A closed or merged pull request gets no further review. In memory only. */
+  void onClosure(@Observes PullRequestClosure closure) {
+    if (closure.closed()) {
+      posted(closure.scope(), closure.prNumber());
     }
   }
 

@@ -623,7 +623,7 @@ public class FindingPipeline {
       PathMentions mentions) {
     refined =
         SupersededFindingsCarryover.joinedUnscreened(
-            refined, carriedStillInDiff(ctx, lineResolver), screened);
+            refined, carriedThatStandUnjudged(ctx, lineResolver), screened);
     refined =
         DeclineLearningGuard.apply(
             refined,
@@ -645,6 +645,17 @@ public class FindingPipeline {
             lineResolver,
             VerdictBuilder.renameTargets(ctx.files()),
             botIdentity));
+  }
+
+  /**
+   * The carried findings that may be posted where no call of this review screens them: all of
+   * {@link #carriedStillInDiff} in the review of the head that superseded the run, and none in a
+   * review of another head, which was not verified against ({@link
+   * SupersededFindingsCarryover.Carried#standUnjudged}).
+   */
+  private List<ReviewResponse.Finding> carriedThatStandUnjudged(
+      ReviewContextLoader.ReviewContext ctx, DiffLineResolver lineResolver) {
+    return ctx.carried().standUnjudged() ? carriedStillInDiff(ctx, lineResolver) : List.of();
   }
 
   /**

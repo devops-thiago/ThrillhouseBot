@@ -705,7 +705,8 @@ public class ReviewContextLoader {
     // A run of this pull request that stood down for this head (#806) left its verified findings
     // behind; the pipeline adds them to this round's own (#1411). The superseded session itself is
     // FAILED and never enters the persisted history (#624), so this is the only way back in.
-    var carried = carryover.take(req.owner(), req.repo(), req.prNumber(), req.commitSha());
+    var carried =
+        carryover.take(req.scope(), req.owner(), req.repo(), req.prNumber(), req.commitSha());
     // #1319: which files changed since the head each earlier round reviewed: from the stored
     // finding rows' blob SHAs first, else compared on first use.
     var rounds = new RoundFileChanges.Rounds(priorCommitShas, priorAiResponseJsons.size());

@@ -43,6 +43,7 @@ import dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSession;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
 import dev.thiagogonzaga.thrillhousebot.github.InstructionsResolver;
+import dev.thiagogonzaga.thrillhousebot.github.RepoScope;
 import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
 import dev.thiagogonzaga.thrillhousebot.review.ai.AiApiKeyRejectedException;
 import dev.thiagogonzaga.thrillhousebot.review.ai.AiResponseTruncatedException;
@@ -1979,6 +1980,115 @@ class FindingPipelineTest {
         overview);
     assertFalse(overview.contains("assets/logo.png (added"), overview);
     assertFalse(overview.contains("exceeded the review call budget"), overview);
+  }
+
+  // --- Findings a superseded run carried, where no call of this review judges them ---
+
+  private static final String CHANGED = "@@ -1 +1 @@\n+x\n";
+
+  /** Verified against the superseded head. It quotes no line, so any diff of b.java holds it. */
+  private static final ReviewResponse.Finding CARRIED_ON_B =
+      new ReviewResponse.Finding("high", "high", "b.java", 0, "Carried on b", "d", "", "");
+
+  /**
+   * The context of a review of {@code reviewedHead}, after a run of {@code oldhead} that {@code
+   * superseding} displaced left {@link #CARRIED_ON_B}. The diff changes a.java and b.java.
+   */
+  private static ReviewContextLoader.ReviewContext contextCarryingInto(String reviewedHead) {
+    var scope = new RepoScope(TestScopes.INSTALLATION_ID, TestScopes.REPOSITORY_ID);
+    var store = new SupersededFindingsCarryover();
+    store.stash(scope, "owner", "repo", 1, "oldhead", "superseding", List.of(CARRIED_ON_B));
+    var files =
+        List.of(
+            new FileDiff("a.java", "modified", 3, 0, 3, CHANGED),
+            new FileDiff("b.java", "modified", 2, 0, 2, CHANGED));
+    return new ReviewContextLoader.ReviewContext(
+        files,
+        "raw legacy diff",
+        "",
+        0,
+        List.of(),
+        List.of(),
+        List.of(),
+        true,
+        false,
+        null,
+        List.of(),
+        "",
+        new InstructionsResolver.ResolvedInstructions("", ""),
+        PathScopedInstructions.NONE,
+        List.of(),
+        "",
+        "",
+        "",
+        "",
+        files,
+        () -> new DiffLineResolver(Map.of("a.java", CHANGED, "b.java", CHANGED)),
+        null,
+        List.of(),
+        List.of(),
+        store.take(scope, "owner", "repo", 1, reviewedHead),
+        "",
+        false,
+        KnownWriters.ALL);
+  }
+
+  private List<String> findingsOfAReviewWhoseOnlyCallReadsAJava(String reviewedHead) {
+    var session = persistedSession();
+    when(aiReviewService.review(eq(session), any()))
+        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+    var result =
+        pipeline.run(
+            session,
+            new AiReviewService.PromptInputs("d", "ctx", "base", "stack", "tests", "", ""),
+            contextCarryingInto(reviewedHead),
+            singleBatchPlan(batch("a.java"), List.of("b.java")),
+            new DiffLineResolver(Map.of("a.java", CHANGED, "b.java", CHANGED)),
+            ReviewEvidence.NONE);
+    return result.findings().stream().map(ReviewResponse.Finding::title).toList();
+  }
+
+  private List<String> findingsOfAReviewThatMakesNoReviewCall(String reviewedHead) {
+    var session = persistedSession();
+    var result =
+        pipeline.run(
+            session,
+            new AiReviewService.PromptInputs("raw legacy diff", "ctx", "base", "s", "t", "", ""),
+            contextCarryingInto(reviewedHead),
+            new DiffBudgetPlanner.BudgetPlan(
+                List.of(), List.of("a.java", "b.java"), List.of(), true, null, null, null, null),
+            new DiffLineResolver(Map.of("a.java", CHANGED, "b.java", CHANGED)),
+            ReviewEvidence.NONE);
+    verify(aiReviewService, never()).review(any(), any());
+    return result.findings().stream().map(ReviewResponse.Finding::title).toList();
+  }
+
+  /**
+   * No call reads b.java, so nothing in this review judges the finding carried on it. The review of
+   * the head that superseded the run follows that run directly and posts it as it was verified.
+   */
+  @Test
+  void onAFileNoCallReadsTheReviewOfTheSupersedingHeadKeepsTheCarriedFinding() {
+    assertEquals(List.of("Carried on b"), findingsOfAReviewWhoseOnlyCallReadsAJava("SUPERSEDING"));
+  }
+
+  /**
+   * In a review of any other head the finding was verified against a commit this review does not
+   * follow. With no call to judge it, it is left out, although the diff still changes its file.
+   */
+  @Test
+  void onAFileNoCallReadsTheReviewOfAnotherHeadLeavesTheCarriedFindingOut() {
+    assertEquals(List.of(), findingsOfAReviewWhoseOnlyCallReadsAJava("anotherhead"));
+  }
+
+  @Test
+  void aReviewThatMakesNoReviewCallKeepsTheCarriedFindingForTheSupersedingHead() {
+    assertEquals(List.of("Carried on b"), findingsOfAReviewThatMakesNoReviewCall("superseding"));
+  }
+
+  @Test
+  void aReviewOfAnotherHeadThatMakesNoReviewCallLeavesTheCarriedFindingOut() {
+    assertEquals(List.of(), findingsOfAReviewThatMakesNoReviewCall("anotherhead"));
   }
 
   /** #628: a plan whose only gap is patchless still skips the review call, like all-omitted. */

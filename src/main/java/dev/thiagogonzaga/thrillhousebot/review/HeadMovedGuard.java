@@ -55,6 +55,7 @@ public class HeadMovedGuard implements PrePublishGuard {
     }
     var freshHead = movedHead.get();
     carryover.stash(
+        req.scope(),
         req.owner(),
         req.repo(),
         req.prNumber(),

@@ -10586,7 +10586,11 @@ class ReviewOrchestratorTest {
             rows.stream().filter(row -> FindingLedger.OPEN.equals(row.status().value())).count());
         assertEquals(1, rows.size());
         // Consumed by the replacement: a third run of the pull request starts clean.
-        assertTrue(carryover.take("owner", "repo", 42, "d4389d2aa").isEmpty());
+        assertTrue(
+            carryover
+                .take(
+                    new RepoScope(123L, TestScopes.REPOSITORY_ID), "owner", "repo", 42, "d4389d2aa")
+                .isEmpty());
       }
     }
 
@@ -10716,7 +10720,11 @@ class ReviewOrchestratorTest {
 
         assertTheCarriedFindingWasPostedOnce();
         // Posted: a later run of the pull request starts clean.
-        assertTrue(carryover.take("owner", "repo", 42, "e5f60718b").isEmpty());
+        assertTrue(
+            carryover
+                .take(
+                    new RepoScope(123L, TestScopes.REPOSITORY_ID), "owner", "repo", 42, "e5f60718b")
+                .isEmpty());
       }
     }
 

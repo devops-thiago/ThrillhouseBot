@@ -18,6 +18,8 @@ package dev.thiagogonzaga.thrillhousebot.review;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.thiagogonzaga.thrillhousebot.github.RepoScope;
+import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -35,6 +37,9 @@ class CarriedFindingsReachTheNextReviewTest {
   private static final String SUPERSEDING = "c957198bbbb";
   private static final String NEWER = "69d7bd6cccc";
 
+  private static final RepoScope SCOPE =
+      new RepoScope(TestScopes.INSTALLATION_ID, TestScopes.REPOSITORY_ID);
+
   private final SupersededFindingsCarryover carryover = new SupersededFindingsCarryover();
 
   private static ReviewResponse.Finding finding(String title) {
@@ -43,33 +48,33 @@ class CarriedFindingsReachTheNextReviewTest {
   }
 
   private List<ReviewResponse.Finding> takenFor(String head) {
-    return carryover.take("owner", "repo", 18, head).findings();
+    return carryover.take(SCOPE, "owner", "repo", 18, head).findings();
   }
 
   @Test
   void aReviewOfANewerHeadGetsThemWhenTheRunForTheSupersedingHeadNeverStarted() {
-    carryover.stash("owner", "repo", 18, REVIEWED, SUPERSEDING, List.of(finding("Lost")));
+    carryover.stash(SCOPE, "owner", "repo", 18, REVIEWED, SUPERSEDING, List.of(finding("Lost")));
 
     assertEquals(List.of(finding("Lost")), takenFor(NEWER));
   }
 
   @Test
   void aReviewWhoseHeadIsNotKnownGetsThem() {
-    carryover.stash("owner", "repo", 18, REVIEWED, SUPERSEDING, List.of(finding("Lost")));
+    carryover.stash(SCOPE, "owner", "repo", 18, REVIEWED, SUPERSEDING, List.of(finding("Lost")));
 
     assertEquals(List.of(finding("Lost")), takenFor(null));
   }
 
   @Test
   void aReviewOfTheSupersededHeadItselfGetsThemWhenTheBranchWentBackToIt() {
-    carryover.stash("owner", "repo", 18, REVIEWED, SUPERSEDING, List.of(finding("Lost")));
+    carryover.stash(SCOPE, "owner", "repo", 18, REVIEWED, SUPERSEDING, List.of(finding("Lost")));
 
     assertEquals(List.of(finding("Lost")), takenFor(REVIEWED));
   }
 
   @Test
   void aRunThatTookThemAndEndedWithoutPostingLeavesThemForTheNextRun() {
-    carryover.stash("owner", "repo", 18, REVIEWED, SUPERSEDING, List.of(finding("Lost")));
+    carryover.stash(SCOPE, "owner", "repo", 18, REVIEWED, SUPERSEDING, List.of(finding("Lost")));
 
     takenFor(SUPERSEDING);
 
@@ -79,22 +84,22 @@ class CarriedFindingsReachTheNextReviewTest {
 
   @Test
   void aRunThatTookThemAndStoodDownHandsOnWhatItVerifiedOnce() {
-    carryover.stash("owner", "repo", 18, REVIEWED, SUPERSEDING, List.of(finding("Lost")));
+    carryover.stash(SCOPE, "owner", "repo", 18, REVIEWED, SUPERSEDING, List.of(finding("Lost")));
     takenFor(SUPERSEDING);
 
     // Its findings hold the carried one it kept beside its own; one copy of each goes on.
     carryover.stash(
-        "owner", "repo", 18, SUPERSEDING, NEWER, List.of(finding("Lost"), finding("Own")));
+        SCOPE, "owner", "repo", 18, SUPERSEDING, NEWER, List.of(finding("Lost"), finding("Own")));
 
     assertEquals(List.of(finding("Lost"), finding("Own")), takenFor(NEWER));
   }
 
   @Test
   void aRunThatTookThemKeptNoneAndStoodDownHandsOnNothing() {
-    carryover.stash("owner", "repo", 18, REVIEWED, SUPERSEDING, List.of(finding("Lost")));
+    carryover.stash(SCOPE, "owner", "repo", 18, REVIEWED, SUPERSEDING, List.of(finding("Lost")));
     takenFor(SUPERSEDING);
 
-    carryover.stash("owner", "repo", 18, SUPERSEDING, NEWER, List.of());
+    carryover.stash(SCOPE, "owner", "repo", 18, SUPERSEDING, NEWER, List.of());
 
     assertTrue(takenFor(NEWER).isEmpty());
   }

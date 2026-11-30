@@ -993,7 +993,8 @@ class ReviewContextLoaderTest {
     @Test
     void carriedFindingsAreNeverPreviousFindingsOfAFirstReview() {
       stubLoad(List.of());
-      carryover.stash("owner", "repo", 1, "oldsha1", "headsha1", List.of(CARRIED));
+      carryover.stash(
+          request().scope(), "owner", "repo", 1, "oldsha1", "headsha1", List.of(CARRIED));
 
       var ctx = load();
 
@@ -1004,7 +1005,9 @@ class ReviewContextLoaderTest {
       assertTrue(ctx.priorAiResponseJsons().isEmpty());
       assertEquals("", ctx.previousFindings());
       // Not used up by the load: a run that ends before it posts leaves it to the next one.
-      assertEquals(List.of(CARRIED), carryover.take("owner", "repo", 1, "headsha1").findings());
+      assertEquals(
+          List.of(CARRIED),
+          carryover.take(request().scope(), "owner", "repo", 1, "headsha1").findings());
     }
 
     @Test
@@ -1059,7 +1062,8 @@ class ReviewContextLoaderTest {
     @Test
     void carriedFindingsLeaveThePostedRoundAsItWas() {
       stubLoad(List.of(POSTED_ROUND_JSON));
-      carryover.stash("owner", "repo", 1, "oldsha1", "headsha1", List.of(CARRIED));
+      carryover.stash(
+          request().scope(), "owner", "repo", 1, "oldsha1", "headsha1", List.of(CARRIED));
 
       var ctx = load();
 
@@ -1074,7 +1078,8 @@ class ReviewContextLoaderTest {
     void aReviewOfAnotherHeadThanTheSupersedingOneStillCarriesThem() {
       // The run queued for someothersha never started; this is the next review of the pull request.
       stubLoad(List.of());
-      carryover.stash("owner", "repo", 1, "oldsha1", "someothersha", List.of(CARRIED));
+      carryover.stash(
+          request().scope(), "owner", "repo", 1, "oldsha1", "someothersha", List.of(CARRIED));
 
       var ctx = load();
 

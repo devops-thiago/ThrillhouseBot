@@ -21,6 +21,9 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
+import dev.thiagogonzaga.thrillhousebot.github.PullRequestClosure;
+import dev.thiagogonzaga.thrillhousebot.github.RepoScope;
+import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.ArrayList;
 import java.util.List;
@@ -36,6 +39,13 @@ class SupersededFindingsCarryoverTest {
 
   private static final String SUPERSEDED = "23e277100000000000000000000000000000abcd";
   private static final String SUPERSEDING = "c957198000000000000000000000000000000abcd";
+
+  private static final RepoScope SCOPE =
+      new RepoScope(TestScopes.INSTALLATION_ID, TestScopes.REPOSITORY_ID);
+  private static final RepoScope OTHER_REPOSITORY =
+      new RepoScope(TestScopes.INSTALLATION_ID, TestScopes.REPOSITORY_ID + 1);
+  private static final RepoScope OTHER_INSTALLATION =
+      new RepoScope(TestScopes.INSTALLATION_ID + 1, TestScopes.REPOSITORY_ID);
 
   private final SupersededFindingsCarryover carryover = new SupersededFindingsCarryover();
 
@@ -97,65 +107,117 @@ class SupersededFindingsCarryoverTest {
 
   @Test
   void whatTheSupersededRunLeftStaysUntilAReviewOfThePullRequestIsPosted() {
-    carryover.stash("owner", "repo", 18, SUPERSEDED, SUPERSEDING, List.of(finding("Lost")));
+    carryover.stash(SCOPE, "owner", "repo", 18, SUPERSEDED, SUPERSEDING, List.of(finding("Lost")));
 
-    var carried = carryover.take("owner", "repo", 18, SUPERSEDING);
+    var carried = carryover.take(SCOPE, "owner", "repo", 18, SUPERSEDING);
 
     assertEquals(SUPERSEDED, carried.supersededSha());
+    assertEquals(SUPERSEDING, carried.supersedingSha());
     assertEquals(List.of(finding("Lost")), carried.findings());
     // The run that took it may still fail or stand down: the next one finds it again.
-    assertEquals(carried, carryover.take("owner", "repo", 18, SUPERSEDING));
+    assertEquals(carried, carryover.take(SCOPE, "owner", "repo", 18, SUPERSEDING));
 
-    carryover.posted("owner", "repo", 18);
+    carryover.posted(SCOPE, 18);
 
     // On the pull request now: a later push must not be shown findings a review already posted.
-    assertTrue(carryover.take("owner", "repo", 18, SUPERSEDING).isEmpty());
+    assertTrue(carryover.take(SCOPE, "owner", "repo", 18, SUPERSEDING).isEmpty());
   }
 
   @Test
   void aPostedReviewUsesUpOnlyItsOwnPullRequestsEntry() {
-    carryover.stash("owner", "repo", 18, SUPERSEDED, SUPERSEDING, List.of(finding("Lost")));
+    carryover.stash(SCOPE, "owner", "repo", 18, SUPERSEDED, SUPERSEDING, List.of(finding("Lost")));
 
-    carryover.posted("owner", "repo", 19);
-    carryover.posted("owner", "other", 18);
-    carryover.posted("someone", "repo", 18);
+    carryover.posted(SCOPE, 19);
+    carryover.posted(OTHER_REPOSITORY, 18);
+    carryover.posted(OTHER_INSTALLATION, 18);
 
-    assertEquals(1, carryover.take("owner", "repo", 18, SUPERSEDING).findings().size());
+    assertEquals(1, carryover.take(SCOPE, "owner", "repo", 18, SUPERSEDING).findings().size());
   }
 
   @Test
   void theHeadThatSupersededTheRunIsMatchedCaseInsensitively() {
-    carryover.stash("owner", "repo", 18, SUPERSEDED, SUPERSEDING, List.of(finding("Lost")));
+    carryover.stash(SCOPE, "owner", "repo", 18, SUPERSEDED, SUPERSEDING, List.of(finding("Lost")));
 
-    assertFalse(carryover.take("owner", "repo", 18, SUPERSEDING.toUpperCase()).isEmpty());
+    assertFalse(carryover.take(SCOPE, "owner", "repo", 18, SUPERSEDING.toUpperCase()).isEmpty());
   }
 
   @Test
   void aRunThatVerifiedNothingLeavesNothingBehind() {
     var logged =
-        capturing(() -> carryover.stash("owner", "repo", 18, SUPERSEDED, SUPERSEDING, List.of()));
+        capturing(
+            () -> carryover.stash(SCOPE, "owner", "repo", 18, SUPERSEDED, SUPERSEDING, List.of()));
 
-    assertTrue(carryover.take("owner", "repo", 18, SUPERSEDING).isEmpty());
+    assertTrue(carryover.take(SCOPE, "owner", "repo", 18, SUPERSEDING).isEmpty());
     assertEquals(List.of(), logged);
   }
 
   @Test
-  void nothingIsCarriedAcrossPullRequestsOrRepositories() {
-    carryover.stash("owner", "repo", 18, SUPERSEDED, SUPERSEDING, List.of(finding("Lost")));
+  void nothingIsCarriedAcrossPullRequestsRepositoriesOrInstallations() {
+    carryover.stash(SCOPE, "owner", "repo", 18, SUPERSEDED, SUPERSEDING, List.of(finding("Lost")));
 
-    assertTrue(carryover.take("owner", "repo", 19, SUPERSEDING).isEmpty());
-    assertTrue(carryover.take("owner", "other", 18, SUPERSEDING).isEmpty());
-    assertTrue(carryover.take("someone", "repo", 18, SUPERSEDING).isEmpty());
+    assertTrue(carryover.take(SCOPE, "owner", "repo", 19, SUPERSEDING).isEmpty());
+    assertTrue(carryover.take(OTHER_REPOSITORY, "owner", "repo", 18, SUPERSEDING).isEmpty());
+    assertTrue(carryover.take(OTHER_INSTALLATION, "owner", "repo", 18, SUPERSEDING).isEmpty());
     // The entry for #18 is untouched by the misses.
-    assertEquals(1, carryover.take("owner", "repo", 18, SUPERSEDING).findings().size());
+    assertEquals(1, carryover.take(SCOPE, "owner", "repo", 18, SUPERSEDING).findings().size());
+  }
+
+  /** A repository is known by the ids of the signed payload, whatever it is called. */
+  @Test
+  void aRenamedRepositoryKeepsItsEntry() {
+    carryover.stash(SCOPE, "owner", "repo", 18, SUPERSEDED, SUPERSEDING, List.of(finding("Lost")));
+
+    var carried = carryover.take(SCOPE, "new-owner", "renamed", 18, SUPERSEDING);
+
+    assertEquals(List.of(finding("Lost")), carried.findings());
+  }
+
+  /** The old name can be given to a new repository, whose pull requests start at 1 again. */
+  @Test
+  void aRepositoryMadeLaterUnderTheOldNameGetsNothingOfTheOldOne() {
+    carryover.stash(SCOPE, "owner", "repo", 18, SUPERSEDED, SUPERSEDING, List.of(finding("Lost")));
+
+    assertTrue(carryover.take(OTHER_REPOSITORY, "owner", "repo", 18, SUPERSEDING).isEmpty());
+    assertTrue(carryover.take(OTHER_REPOSITORY, "owner", "repo", 18, "ffff000").isEmpty());
+  }
+
+  @Test
+  void closingThePullRequestDropsItsEntryAndReopeningItDoesNot() {
+    carryover.stash(SCOPE, "owner", "repo", 18, SUPERSEDED, SUPERSEDING, List.of(finding("Lost")));
+
+    carryover.onClosure(new PullRequestClosure(SCOPE, 18, false));
+    carryover.onClosure(new PullRequestClosure(SCOPE, 19, true));
+    carryover.onClosure(new PullRequestClosure(OTHER_REPOSITORY, 18, true));
+    assertFalse(carryover.take(SCOPE, "owner", "repo", 18, SUPERSEDING).isEmpty());
+
+    carryover.onClosure(new PullRequestClosure(SCOPE, 18, true));
+    assertTrue(carryover.take(SCOPE, "owner", "repo", 18, SUPERSEDING).isEmpty());
+  }
+
+  @Test
+  void whatIsTakenSaysWhetherTheReviewIsOfTheHeadThatSupersededTheRun() {
+    carryover.stash(SCOPE, "owner", "repo", 18, SUPERSEDED, SUPERSEDING, List.of(finding("Lost")));
+
+    var followsTheRun = carryover.take(SCOPE, "owner", "repo", 18, SUPERSEDING.toUpperCase());
+    var anotherHead = carryover.take(SCOPE, "owner", "repo", 18, "ffff000");
+    var noHead = carryover.take(SCOPE, "owner", "repo", 18, null);
+
+    assertTrue(followsTheRun.standUnjudged());
+    assertFalse(anotherHead.standUnjudged());
+    assertFalse(noHead.standUnjudged());
+    // The same findings either way: what differs is where they may be used.
+    assertEquals(followsTheRun.findings(), anotherHead.findings());
+    assertEquals(SUPERSEDING, anotherHead.supersedingSha());
+    // Nothing was carried: nothing is held back.
+    assertTrue(SupersededFindingsCarryover.Carried.NONE.standUnjudged());
   }
 
   @Test
   void aLaterAbandonOfTheSamePullRequestReplacesTheEntry() {
-    carryover.stash("owner", "repo", 18, SUPERSEDED, SUPERSEDING, List.of(finding("First")));
-    carryover.stash("owner", "repo", 18, SUPERSEDING, "69d7bd6", List.of(finding("Second")));
+    carryover.stash(SCOPE, "owner", "repo", 18, SUPERSEDED, SUPERSEDING, List.of(finding("First")));
+    carryover.stash(SCOPE, "owner", "repo", 18, SUPERSEDING, "69d7bd6", List.of(finding("Second")));
 
-    var carried = carryover.take("owner", "repo", 18, "69d7bd6");
+    var carried = carryover.take(SCOPE, "owner", "repo", 18, "69d7bd6");
 
     assertEquals(SUPERSEDING, carried.supersededSha());
     assertEquals(List.of(finding("Second")), carried.findings());
@@ -167,6 +229,7 @@ class SupersededFindingsCarryoverTest {
         capturing(
             () ->
                 carryover.stash(
+                    SCOPE,
                     "owner",
                     "repo",
                     18,
@@ -190,9 +253,9 @@ class SupersededFindingsCarryoverTest {
     var over = findings(SupersededFindingsCarryover.MAX_FINDINGS + 1);
 
     var logged =
-        capturing(() -> carryover.stash("owner", "repo", 18, SUPERSEDED, SUPERSEDING, over));
+        capturing(() -> carryover.stash(SCOPE, "owner", "repo", 18, SUPERSEDED, SUPERSEDING, over));
 
-    var carried = carryover.take("owner", "repo", 18, SUPERSEDING);
+    var carried = carryover.take(SCOPE, "owner", "repo", 18, SUPERSEDING);
     assertEquals(SupersededFindingsCarryover.MAX_FINDINGS, carried.findings().size());
     assertEquals(over.subList(0, SupersededFindingsCarryover.MAX_FINDINGS), carried.findings());
     assertTrue(
@@ -203,12 +266,13 @@ class SupersededFindingsCarryoverTest {
   void thePullRequestsHeldAreCappedByEvictingTheLeastRecentlyStashed() {
     var cap = SupersededFindingsCarryover.MAX_PULL_REQUESTS;
     for (var pr = 1; pr <= cap + 1; pr++) {
-      carryover.stash("owner", "repo", pr, SUPERSEDED, SUPERSEDING, List.of(finding("Lost")));
+      carryover.stash(
+          SCOPE, "owner", "repo", pr, SUPERSEDED, SUPERSEDING, List.of(finding("Lost")));
     }
 
-    assertTrue(carryover.take("owner", "repo", 1, SUPERSEDING).isEmpty());
-    assertFalse(carryover.take("owner", "repo", 2, SUPERSEDING).isEmpty());
-    assertFalse(carryover.take("owner", "repo", cap + 1, SUPERSEDING).isEmpty());
+    assertTrue(carryover.take(SCOPE, "owner", "repo", 1, SUPERSEDING).isEmpty());
+    assertFalse(carryover.take(SCOPE, "owner", "repo", 2, SUPERSEDING).isEmpty());
+    assertFalse(carryover.take(SCOPE, "owner", "repo", cap + 1, SUPERSEDING).isEmpty());
   }
 
   private static ReviewResponse.Finding quoting(String file, String quote) {
@@ -228,7 +292,8 @@ class SupersededFindingsCarryoverTest {
     var removed = quoting("New.java", "removed();");
     var rewritten = quoting("New.java", "gone();");
     var carried =
-        new SupersededFindingsCarryover.Carried(SUPERSEDED, List.of(added, removed, rewritten));
+        new SupersededFindingsCarryover.Carried(
+            SUPERSEDED, SUPERSEDING, List.of(added, removed, rewritten));
 
     var kept =
         SupersededFindingsCarryover.stillInDiff(carried, resolver, Map.of("Old.java", "New.java"));
@@ -242,7 +307,8 @@ class SupersededFindingsCarryoverTest {
         new DiffLineResolver(
             Map.of("New.java", "@@ -1,3 +1,3 @@\n context();\n-removed();\n+added();\n tail();"));
     var elsewhere = quoting("Other.java", "context();");
-    var carried = new SupersededFindingsCarryover.Carried(SUPERSEDED, List.of(elsewhere));
+    var carried =
+        new SupersededFindingsCarryover.Carried(SUPERSEDED, SUPERSEDING, List.of(elsewhere));
 
     var kept = SupersededFindingsCarryover.stillInDiff(carried, resolver, Map.of());
 
@@ -311,10 +377,11 @@ class SupersededFindingsCarryoverTest {
 
   @Test
   void theScopeNoteNamesTheCountAndTheSupersededHead() {
-    var one = new SupersededFindingsCarryover.Carried(SUPERSEDED, List.of(finding("Lost")));
+    var one =
+        new SupersededFindingsCarryover.Carried(SUPERSEDED, SUPERSEDING, List.of(finding("Lost")));
     var two =
         new SupersededFindingsCarryover.Carried(
-            SUPERSEDED, List.of(finding("Lost"), finding("Also")));
+            SUPERSEDED, SUPERSEDING, List.of(finding("Lost"), finding("Also")));
 
     assertEquals(
         "", SupersededFindingsCarryover.formatScopeNote(SupersededFindingsCarryover.Carried.NONE));

@@ -103,7 +103,7 @@ public class ReviewStandDown {
    * Until then they stay, so a run that fails or stands down leaves them to the next one.
    */
   public void published(ReviewOrchestrator.ReviewRequest req) {
-    carryover.posted(req.owner(), req.repo(), req.prNumber());
+    carryover.posted(req.scope(), req.prNumber());
   }
 
   private void apply(PrePublishGuard.Review review, PrePublishGuard.StandDown standDown) {

@@ -65,7 +65,7 @@ class HeadMovedGuardTest {
         "Superseded: the PR head moved to movedsha during the review", standDown.sessionError());
     assertEquals("superseded", standDown.kind());
     verify(contextLoader).currentHeadSha(AUTH, request(false));
-    var carried = carryover.take("owner", "repo", 42, "movedsha");
+    var carried = carryover.take(request(false).scope(), "owner", "repo", 42, "movedsha");
     assertEquals("abcdefgh", carried.supersededSha());
     assertEquals(List.of(VERIFIED), carried.findings());
   }
@@ -85,7 +85,7 @@ class HeadMovedGuardTest {
     headAt(null);
     assertTrue(guard.check(review(false, 9L)).isEmpty());
 
-    assertTrue(carryover.take("owner", "repo", 42, "abcdefgh").isEmpty());
+    assertTrue(carryover.take(request(false).scope(), "owner", "repo", 42, "abcdefgh").isEmpty());
   }
 
   @Test
