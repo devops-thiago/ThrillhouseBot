@@ -104,6 +104,17 @@ final class DescriptionSectionFixture {
         String linkedIssues,
         String prText,
         List<ReviewResponse.CriterionVerdict> verdicts) {
+      return nextOn(HEAD, gaps, findings, linkedIssues, prText, verdicts);
+    }
+
+    /** The next round, reviewing the commit {@code head}. */
+    Round nextOn(
+        String head,
+        List<String> gaps,
+        List<Finding> findings,
+        String linkedIssues,
+        String prText,
+        List<ReviewResponse.CriterionVerdict> verdicts) {
       var carried =
           new DescriptionGapCarryover.Carry(
                   DescriptionGapCarryover.listedGaps(posted), linkedIssues, prText, true)
@@ -111,9 +122,9 @@ final class DescriptionSectionFixture {
       // The two calls the orchestrator and the verdict builder make, not a copy of what they do.
       var response =
           PromptLabelScrubber.scrub(new ReviewResponse(List.of(), List.of(), carried))
-              .withLinkedIssueCriteria(LinkedIssueRecords.ofRound(verdicts, linkedIssues));
+              .withLinkedIssueCriteria(LinkedIssueRecords.ofRound(verdicts, linkedIssues, head));
       var records =
-          LinkedIssueRecords.standing(response.linkedIssueCriteria(), stored, linkedIssues);
+          LinkedIssueRecords.standing(response.linkedIssueCriteria(), stored, linkedIssues, head);
       var sources =
           new PrSummaryGenerator.DescriptionSources(
                   prText + "\n" + linkedIssues,
@@ -144,6 +155,9 @@ final class DescriptionSectionFixture {
       }
     }
   }
+
+  /** The commit a round reviews unless a test says otherwise. */
+  static final String HEAD = "1111111aaaaaaa";
 
   private static final String BOT_LOGIN = "thrillhousebot[bot]";
 

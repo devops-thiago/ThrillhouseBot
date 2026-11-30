@@ -99,6 +99,7 @@ public record ReviewResponse(
    * @param note one line on what the call looked for, written as {@code evidence}, or {@code null}
    * @param issue the key of the issue listing the criterion, on a stored round; {@code null} on a
    *     call's answer and on a round stored before the key was kept
+   * @param head the head commit the verdict was given on, on a stored round; {@code null} else
    */
   @RegisterForReflection
   public record CriterionVerdict(
@@ -108,11 +109,14 @@ public record ReviewResponse(
       // The key of the issue that lists the criterion. Written only on a stored round, by the bot,
       // from the linked-issue section (LinkedIssueRecords); never read from a model answer, which
       // ReviewResponseParser builds through the three-argument constructor.
-      @JsonInclude(JsonInclude.Include.NON_NULL) String issue) {
+      @JsonInclude(JsonInclude.Include.NON_NULL) String issue,
+      // The head commit the round that gave the verdict reviewed, written with the issue's key:
+      // a stored verdict speaks only for that commit.
+      @JsonInclude(JsonInclude.Include.NON_NULL) String head) {
 
-    /** A verdict as a review call gives it: on a criterion, with no issue named. */
+    /** A verdict as a review call gives it: on a criterion, with no issue or commit named. */
     public CriterionVerdict(String criterion, String status, String note) {
-      this(criterion, status, note, null);
+      this(criterion, status, note, null, null);
     }
   }
 

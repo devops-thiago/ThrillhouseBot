@@ -2054,7 +2054,7 @@ class ReviewOrchestratorTest {
                     .withLinkedIssueCriteria(
                         List.of(
                             new ReviewResponse.CriterionVerdict(
-                                " retries three times ", "UNMET", "no retry loop", "#999"),
+                                " retries three times ", "UNMET", "no retry loop", "#999", "h"),
                             new ReviewResponse.CriterionVerdict(
                                 "retries 3 times", "unmet", "other words"))));
 
@@ -2078,7 +2078,8 @@ class ReviewOrchestratorTest {
         assertTrue(
             last.contains(
                 "\"linked_issue_criteria\":[{\"criterion\":\"retries three times\","
-                    + "\"status\":\"unmet\",\"evidence\":\"no retry loop\",\"issue\":\"#7\"}]"),
+                    + "\"status\":\"unmet\",\"evidence\":\"no retry loop\",\"issue\":\"#7\","
+                    + "\"head\":\"abcdefgh\"}]"),
             last);
       }
     }
@@ -2090,14 +2091,25 @@ class ReviewOrchestratorTest {
      * and the summary it renders.
      */
     private String[] roundOnTheLinkedPullRequest(
-        List<String> earlier, List<ReviewResponse.CriterionVerdict> verdicts) throws Exception {
+        String head, List<String> earlier, List<ReviewResponse.CriterionVerdict> verdicts)
+        throws Exception {
       try (var mockedStatic = mockStatic(ReviewSession.class)) {
         var session = mock(ReviewSession.class);
         session.id = 1L;
         when(session.getRepository()).thenReturn("owner/repo");
         when(session.getPrNumber()).thenReturn(42);
         when(session.getPrTitle()).thenReturn("Test PR");
-        when(session.getCommitSha()).thenReturn("abcdefgh");
+        when(session.getCommitSha()).thenReturn(head);
+        when(prClient.getPullRequest(any(), any(), any(), any(), anyInt()))
+            .thenReturn(
+                new GitHubPullRequestClient.PullRequestDetails(
+                    "Test PR",
+                    "",
+                    new GitHubPullRequestClient.Ref(head),
+                    new GitHubPullRequestClient.Ref("base-sha"),
+                    1,
+                    1,
+                    1));
         when(session.getTimestamp()).thenReturn(Instant.parse("2025-06-01T12:00:00Z"));
         mockedStatic
             .when(
@@ -2138,7 +2150,7 @@ class ReviewOrchestratorTest {
                 "owner",
                 "repo",
                 42,
-                "abcdefgh",
+                head,
                 "Test PR",
                 "",
                 "base1234567",
@@ -2174,30 +2186,51 @@ class ReviewOrchestratorTest {
       // The call copies the criterion with its task mark, and hedges its evidence.
       var first =
           roundOnTheLinkedPullRequest(
+              "abcdefgh",
               List.of(),
               List.of(
                   new ReviewResponse.CriterionVerdict(
                       "- [ ] retries three times",
                       "unmet",
                       "the client may give up after one try")));
-      var second = roundOnTheLinkedPullRequest(List.of(first[0]), List.of());
-      var third = roundOnTheLinkedPullRequest(List.of(second[0], first[0]), List.of());
+      var second = roundOnTheLinkedPullRequest("abcdefgh", List.of(first[0]), List.of());
+      var third = roundOnTheLinkedPullRequest("ABCDEFGH", List.of(second[0], first[0]), List.of());
 
       for (var round : List.of(first, second, third)) {
         assertEquals(1, round[1].split(Pattern.quote(line), -1).length - 1, round[1]);
         assertTrue(round[1].contains("Description gaps 1"), round[1]);
       }
-      // Only the round that judged the criterion is stored with a verdict on it.
-      assertTrue(first[0].contains("\"issue\":\"#7\""), first[0]);
+      // Only the round that judged the criterion is stored with a verdict on it, under the
+      // issue and the commit.
+      assertTrue(first[0].contains("\"issue\":\"#7\",\"head\":\"abcdefgh\""), first[0]);
       assertFalse(second[0].contains("linked_issue_criteria"), second[0]);
       assertFalse(third[0].contains("linked_issue_criteria"), third[0]);
-      // A met verdict that restates the criterion with a full stop ends it.
-      var fourth =
+
+      // A push: the stored verdict was given on other code, so the round shows no line of its
+      // own accord, and one with its own evidence once a call judges the criterion again.
+      var history = List.of(third[0], second[0], first[0]);
+      var pushed = roundOnTheLinkedPullRequest("12345678", history, List.of());
+      assertFalse(pushed[1].contains("Linked issue #7"), pushed[1]);
+      var rejudged =
           roundOnTheLinkedPullRequest(
-              List.of(third[0], second[0], first[0]),
+              "12345678",
+              List.of(pushed[0], third[0], second[0], first[0]),
+              List.of(
+                  new ReviewResponse.CriterionVerdict(
+                      "retries three times", "unmet", "the loop runs twice")));
+      assertTrue(
+          rejudged[1].contains(
+              "- Linked issue #7: retries three times — unmet: the loop runs twice"),
+          rejudged[1]);
+
+      // A met verdict that restates the criterion with a full stop ends it.
+      var met =
+          roundOnTheLinkedPullRequest(
+              "12345678",
+              List.of(rejudged[0], pushed[0], third[0], second[0], first[0]),
               List.of(
                   new ReviewResponse.CriterionVerdict("retries three times.", "met", "a loop")));
-      assertFalse(fourth[1].contains("Linked issue #7"), fourth[1]);
+      assertFalse(met[1].contains("Linked issue #7"), met[1]);
     }
 
     @Test

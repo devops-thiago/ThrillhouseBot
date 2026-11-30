@@ -24,8 +24,6 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Random;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * {@link EvidenceText#cut} always returns: a text that opens with one character drawn from more
@@ -59,17 +57,6 @@ class EvidenceTextTest {
         assertFalse(Character.isHighSurrogate(shown.charAt(shown.length() - 2)), shown);
         assertFalse(shown.contains("`"), shown);
       }
-    }
-  }
-
-  @ParameterizedTest
-  @ValueSource(ints = {-1, 0, 1, 2, 3, 4, 7})
-  void aLimitWithNoRoomForTextStillReturns(int limit) {
-    for (var text : List.of("word and more", "😀😀😀", "`code and more`", "ab")) {
-      var shown = EvidenceText.cut(text, limit);
-
-      assertTrue(shown.length() <= Math.max(limit, 0) || shown.equals(text), shown);
-      assertTrue(text.length() <= limit ? shown.equals(text) : limit < 1 || shown.endsWith("…"));
     }
   }
 
@@ -108,5 +95,16 @@ class EvidenceTextTest {
     // The backslash that escaped a backtick goes with it.
     assertEquals(
         "a tick b", EvidenceText.cut(run + "a \\`tick\\` b" + run, LIMIT).replace("  ", " "));
+  }
+
+  @Test
+  void aLimitWithNoRoomForTextGivesTheEllipsisOrNothing() {
+    assertEquals("", EvidenceText.cut("some words", 0));
+    assertEquals("…", EvidenceText.cut("some words", 1));
+  }
+
+  @Test
+  void aBackslashEndingATextEscapesNothing() {
+    assertEquals("a \\` b \\", EvidenceText.selfContained("a ` b \\"));
   }
 }

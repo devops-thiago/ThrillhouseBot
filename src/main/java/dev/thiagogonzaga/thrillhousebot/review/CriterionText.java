@@ -30,12 +30,12 @@ import java.util.regex.Pattern;
  *
  * <p>A model rarely copies a criterion byte for byte: it keeps the list or task mark, numbers it
  * ("AC1:"), drops the full stop, straightens the quotes, takes the emphasis out. Texts are compared
- * in a canonical form ({@link #canonical}) that leaves those out and keeps every word, digit and
- * other character. A text names the one criterion whose canonical form is its own. When none is, or
- * several are, the word rule the section had before decides ({@link #byWords}), but only when it
- * picks one criterion, the text holds every number of that criterion, and the two agree in negation
- * outside an aside in parentheses: a verdict on "HTTP 400" never answers a criterion on "HTTP 413",
- * nor one on "can" a criterion on "cannot". Otherwise the text is about no criterion.
+ * in a canonical form ({@link #canonical}) that leaves those out and keeps every word and digit. A
+ * text names the one criterion whose canonical form is its own. When none is, or several are, the
+ * word rule the section had before decides ({@link #byWords}), but only when it picks one
+ * criterion, the text holds every number of that criterion, and the two agree in negation: a
+ * verdict on "HTTP 400" never answers a criterion on "HTTP 413", nor one on "can" a criterion on
+ * "cannot". Otherwise the text is about no criterion.
  */
 final class CriterionText {
 
@@ -56,16 +56,20 @@ final class CriterionText {
   /**
    * A mark or a label opening a text in canonical form, with the blank after it: a list mark ("-",
    * "+", "1.", "1)"), a task mark ("[ ]", "[x]"), or a number given to the criterion ("ac1:",
-   * "criterion 1 -", "(1)", "#1", "1:").
+   * "criterion 1 -", "(1)"). An issue reference ("#12 is fixed") and a number before a colon ("404:
+   * returned when …") are what the criterion says, not a label.
    */
   private static final Pattern LEADING_MARK =
       Pattern.compile(
-          "(?:[-+]|\\[[ x]]|\\d{1,4}[.):]|\\(\\d{1,4}\\)|#\\d{1,4}"
-              + "|ac ?\\d{1,4}[.):]?|criterion \\d{1,4} ?[-.):]?)(?: |$)");
+          "(?:[-+]|\\[[ x]]|\\d{1,4}[.)]|\\(\\d{1,4}\\)"
+              + "|ac ?\\d{1,4}[-.):]|criterion \\d{1,4} ?[-.):])(?: |$)");
 
-  /** An underscore run that is emphasis: at the edge of a word, not inside a name. */
-  private static final Pattern EMPHASIS_UNDERSCORES =
-      Pattern.compile("(?<![\\p{L}\\p{N}])_++|_++(?![\\p{L}\\p{N}])");
+  /**
+   * A run of emphasis or code marks where it is one: at the edge of a word. Between two letters or
+   * digits the same character is part of what is written ("2*3", "max_codes", "a~b").
+   */
+  private static final Pattern MARKS =
+      Pattern.compile("(?<![\\p{L}\\p{N}])[*~`_]++|[*~`_]++(?![\\p{L}\\p{N}])");
 
   /** A number: digits, with the separators and the decimal mark written inside it. */
   private static final Pattern NUMBER = Pattern.compile("\\d++(?:[.,]\\d++)*+");
@@ -73,60 +77,37 @@ final class CriterionText {
   /** A separator of thousands inside a number: three digits follow it, and no fourth. */
   private static final Pattern THOUSANDS = Pattern.compile("[.,](?=\\d{3}(?!\\d))");
 
-  /** An aside in parentheses, which says nothing of the criterion's own polarity. */
-  private static final Pattern ASIDE = Pattern.compile("\\([^()]{0,200}+\\)");
-
   /** What may close a sentence, dropped from the end of a text. */
   private static final String SENTENCE_END = ".!?;:,";
 
   /** What may end the criterion a gap states, besides a dash. */
   private static final List<String> GAP_SEPARATORS = List.of(": ", ", but ");
 
-  /** The entities a rendered line may hold for a character the issue wrote. */
-  private static final List<String[]> ENTITIES =
-      List.of(
-          new String[] {"&lt;", "<"},
-          new String[] {"&gt;", ">"},
-          new String[] {"&#96;", "`"},
-          new String[] {"&quot;", "\""},
-          new String[] {"&#39;", "'"},
-          new String[] {"&amp;", "&"});
-
   /**
-   * {@code text} as it is compared: blanks folded, emphasis and code marks removed ({@code *},
-   * {@code ~}, backticks, underscores around a word), typographic quotes and dashes written
-   * plainly, full-width digits as digits, the common entities read as their character, case folded,
-   * and the marks or label before it, the quotes around it and the punctuation closing it dropped.
-   * Digits, and every other character, stay. Only the first {@value #MAX_TEXT_CHARS} characters are
-   * read.
+   * {@code text} as it is compared: blanks folded, emphasis and code marks at the edges of words
+   * removed ({@code *}, {@code ~}, backticks, underscores), typographic quotes and dashes written
+   * plainly, case folded, and the marks or label before it, the quotes around it and the
+   * punctuation closing it dropped. Every word and digit stays, and so does a mark written inside a
+   * word or a number. Only the first {@value #MAX_TEXT_CHARS} characters are read.
    */
   static String canonical(String text) {
     var read = text == null ? "" : text;
     var plain =
         BLANKS
             .matcher(read.length() > MAX_TEXT_CHARS ? read.substring(0, MAX_TEXT_CHARS) : read)
-            .replaceAll(" ");
-    for (var entity : ENTITIES) {
-      plain = plain.replace(entity[0], entity[1]);
-    }
-    var written = new StringBuilder(plain.length());
-    for (var i = 0; i < plain.length(); i++) {
-      written.append(plainly(plain.charAt(i)));
-    }
-    plain = EMPHASIS_UNDERSCORES.matcher(written).replaceAll("");
+            .replaceAll(" ")
+            .replace('“', '"')
+            .replace('”', '"')
+            .replace('„', '"')
+            .replace('‘', '\'')
+            .replace('’', '\'')
+            .replace('—', '-')
+            .replace('–', '-')
+            .replace('‑', '-')
+            .replace('−', '-')
+            .replace("…", "...");
+    plain = MARKS.matcher(plain).replaceAll("");
     return unwrapped(BLANKS.matcher(plain).replaceAll(" ").toLowerCase(Locale.ROOT));
-  }
-
-  /** {@code c} as it is compared: {@code ""} for a mark that is left out. */
-  private static String plainly(char c) {
-    return switch (c) {
-      case '“', '”', '„' -> "\"";
-      case '‘', '’' -> "'";
-      case '—', '–', '‑', '−' -> "-";
-      case '…' -> "...";
-      case '*', '~', '`' -> "";
-      default -> c >= '０' && c <= '９' ? String.valueOf((char) (c - '０' + '0')) : String.valueOf(c);
-    };
   }
 
   /**
@@ -219,12 +200,11 @@ final class CriterionText {
     var read = stated == null ? "" : stated;
     var text = read.length() > MAX_TEXT_CHARS ? read.substring(0, MAX_TEXT_CHARS) : read;
     var at = LinkedIssueCriteria.sharedHalf(text, criteria);
-    return at >= 0 && negates(text) == negates(criteria.get(at)) ? at : -1;
-  }
-
-  /** Whether {@code text} negates what it says, an aside in parentheses left out: "(not 500)". */
-  private static boolean negates(String text) {
-    return SummarySurfaceDeduplicator.claim(ASIDE.matcher(text).replaceAll(" ")).negated();
+    return at >= 0
+            && SummarySurfaceDeduplicator.claim(text).negated()
+                == SummarySurfaceDeduplicator.claim(criteria.get(at)).negated()
+        ? at
+        : -1;
   }
 
   /**

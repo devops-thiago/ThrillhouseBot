@@ -175,14 +175,15 @@ class VerdictBuilderTest {
             + "\n- [ ] "
             + large
             + "\n";
-    var earlier = new ReviewResponse.CriterionVerdict(large, "unmet", "no cap at all", "#12");
-    var thisRound = new ReviewResponse.CriterionVerdict(small, "unmet", "no row check", "#12");
+    var earlier = new ReviewResponse.CriterionVerdict(large, "unmet", "no cap at all", "#12", "h");
+    var thisRound = new ReviewResponse.CriterionVerdict(small, "unmet", "no row check", "#12", "h");
     var ctx = contextAfterAnOverviewOnTheSameHead(true, List.of(earlier));
     var plan =
         new DiffBudgetPlanner.BudgetPlan(
             List.of(), List.of(), List.of(), true, null, null, null, null);
 
-    // The response carries this round's verdicts as the orchestrator stores them.
+    // The response carries this round's verdicts as the orchestrator stores them, and the
+    // context names the head under review, which is the head both were given on.
     builder.build(
         ctx,
         CLEAN_RESPONSE.withLinkedIssueCriteria(List.of(thisRound)),
@@ -190,12 +191,25 @@ class VerdictBuilderTest {
         plan,
         "claims",
         CiFailureCitations.NONE,
-        section);
+        new VerdictBuilder.LinkedIssueContext(section, BaseCodeCitations.NONE, List.of(), "H"));
 
     var sources = ArgumentCaptor.forClass(PrSummaryGenerator.DescriptionSources.class);
     verify(summaryGenerator)
         .generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), sources.capture());
     assertEquals(List.of(thisRound, earlier), sources.getValue().records());
+
+    // On another head neither speaks.
+    builder.build(
+        ctx,
+        CLEAN_RESPONSE.withLinkedIssueCriteria(List.of(thisRound)),
+        CI_CLEAR,
+        plan,
+        "claims",
+        CiFailureCitations.NONE,
+        new VerdictBuilder.LinkedIssueContext(section, BaseCodeCitations.NONE, List.of(), "other"));
+    verify(summaryGenerator, times(2))
+        .generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), sources.capture());
+    assertEquals(List.of(), sources.getValue().records());
   }
 
   @Test

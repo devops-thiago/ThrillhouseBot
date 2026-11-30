@@ -99,15 +99,18 @@ class CriterionTextTest {
 
   @Test
   void theCanonicalFormLeavesMarksOutAndKeepsWordsAndDigits() {
+    // An issue reference and a number before a colon are what the criterion says.
+    assertEquals("#12 is fixed", CriterionText.canonical("#12 is fixed."));
+    assertEquals(
+        "404: returned when unknown", CriterionText.canonical("404: returned when unknown"));
+    assertEquals(
+        "returned when unknown", CriterionText.canonical("(2) AC3: 1. Returned when unknown"));
     assertEquals(
         "rejects batches larger than 500 readings with \"http 413\"",
         CriterionText.canonical(
             "  - [ ] Rejects __batches__ larger than `500` readings with “HTTP 413”…!"));
     assertEquals(
         "max_codes_per_rider is read", CriterionText.canonical("`max_codes_per_rider` is read."));
-    assertEquals(
-        "escapes & and < in `names`".replace("`", ""),
-        CriterionText.canonical("Escapes &amp; and &lt; in &#96;names&#96;"));
     assertEquals("it's done", CriterionText.canonical("'It’s done'"));
     assertEquals("a - b", CriterionText.canonical("\"a — b\";"));
     assertEquals("", CriterionText.canonical(null));

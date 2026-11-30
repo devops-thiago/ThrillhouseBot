@@ -1601,7 +1601,8 @@ class ReviewResponseParserTest {
     var verdicts = ReviewResponseParser.criterionVerdicts(answer);
 
     assertEquals(
-        List.of(new ReviewResponse.CriterionVerdict("Rejects big uploads", "unmet", "x", null)),
+        List.of(
+            new ReviewResponse.CriterionVerdict("Rejects big uploads", "unmet", "x", null, null)),
         verdicts);
   }
 }

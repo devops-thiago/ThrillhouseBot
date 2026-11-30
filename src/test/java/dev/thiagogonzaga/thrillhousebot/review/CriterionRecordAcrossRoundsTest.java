@@ -244,4 +244,40 @@ class CriterionRecordAcrossRoundsTest {
 
     assertEquals(List.of(longer, line(12, "Export works", "no export")), counted(rendered));
   }
+
+  private static Round on(String head, Round round, CriterionVerdict... verdicts) {
+    return round.nextOn(head, List.of(), List.of(), ISSUE_9, PR_TEXT, List.of(verdicts));
+  }
+
+  @Test
+  void aRecordSpeaksOnlyForTheCommitItWasJudgedOn() {
+    var first =
+        on("aaaa111", Round.NONE, verdict(SIZE, "unmet", "the handler in `a.py` reads it all"));
+    var judged = List.of(line(9, SIZE, "the handler in `a.py` reads it all"));
+    assertEquals(judged, counted(first));
+
+    // Reviewed again on the same commit, with no verdict or an unclear one: the same line.
+    var again = on("aaaa111", first);
+    var unclear = on("AAAA111", again, verdict(SIZE, "unclear", "not in this diff"));
+    assertEquals(judged, counted(again));
+    assertEquals(judged, counted(unclear));
+
+    // A push: the code the evidence describes may be gone, so no line without a verdict on the
+    // new commit, however many rounds pass.
+    var pushed = on("bbbb222", unclear);
+    var stillUnclear = on("bbbb222", pushed, verdict(SIZE, "unclear", "not in this diff"));
+    assertEquals(List.of(), counted(pushed));
+    assertEquals(List.of(), counted(stillUnclear));
+    assertEquals(List.of(), counted(on("cccc333", stillUnclear)));
+
+    // A verdict on the new commit shows with its own evidence, and stays for that commit.
+    var rejudged = on("bbbb222", stillUnclear, verdict(SIZE, "unmet", "`b.py` has no limit"));
+    assertEquals(List.of(line(9, SIZE, "`b.py` has no limit")), counted(rejudged));
+    assertEquals(counted(rejudged), counted(on("bbbb222", rejudged)));
+
+    // Forced back to the first commit: it was judged on exactly this code.
+    assertEquals(judged, counted(on("aaaa111", rejudged)));
+    // A round that does not know its commit shows nothing from the store.
+    assertEquals(List.of(), counted(on("", rejudged)));
+  }
 }

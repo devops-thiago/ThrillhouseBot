@@ -22,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import dev.thiagogonzaga.thrillhousebot.review.DescriptionSectionFixture.Round;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse.CriterionVerdict;
+import java.util.LinkedHashMap;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -89,9 +90,10 @@ class CriterionScopeTest {
         "AC1: Returns 404 when the store is unknown",
         "Criterion 1 - Returns 404 when the store is unknown",
         "(1) Returns 404 when the store is unknown",
+        // A reference or a number before a colon is no label; these two name the criterion by
+        // its words and its number.
         "#1 Returns 404 when the store is unknown",
         "1: Returns 404 when the store is unknown",
-        "Returns 404 when the store is unknown (not 500)",
         "Returns 404 when the store is unknown (currently 500)"
       })
   void aVerdictThatLabelsTheCriterionOrAddsANumberStillNamesIt(String stated) {
@@ -119,6 +121,11 @@ class CriterionScopeTest {
     assertEquals(
         0,
         CriterionText.ofVerdict(
+            "Rejects batches larger than 500 readings with an HTTP 413 answer (was 200)", limits));
+    // A negation counts wherever it stands, an aside included.
+    assertEquals(
+        -1,
+        CriterionText.ofVerdict(
             "Rejects batches larger than 500 readings with an HTTP 413 answer (not 200)", limits));
 
     // "can" restated with the other criterion's words is not "cannot", either way round.
@@ -143,9 +150,6 @@ class CriterionScopeTest {
 
     assertEquals(
         0, CriterionText.ofVerdict("Rejects a day with more than 2000000 readings", criteria));
-    assertEquals(
-        0,
-        CriterionText.ofVerdict("A day with more than ２,０００,０００ readings is rejected.", criteria));
     assertEquals(-1, CriterionText.ofVerdict("The protocol is spoken in version 1.5", criteria));
     assertEquals(1, CriterionText.ofVerdict("The protocol is spoken in version 5.1", criteria));
   }
@@ -212,8 +216,6 @@ class CriterionScopeTest {
     assertEquals("", CriterionText.canonical("- ".repeat(500_000) + "x"));
     assertEquals(
         CriterionText.MAX_TEXT_CHARS, CriterionText.canonical("x".repeat(1_000_000)).length());
-    // Full-width digits are digits; a full-width letter stays what it is.
-    assertEquals("ｈttp 413", CriterionText.canonical("Ｈttp ４１３"));
     // Marks, quotes and punctuation in any number are walked once, from both ends.
     var wrapped = "- [ ] 1. \"'".repeat(20) + "kept" + ".'\"!".repeat(20);
     assertEquals(
@@ -247,5 +249,38 @@ class CriterionScopeTest {
             List.of(short_),
             issue(7, "Allocator", batches, "Lists every lane"),
             List.of(verdict(batches, "met", "maxManifestVehicles"))));
+  }
+
+  /**
+   * A met verdict on one of two criteria that differ by a word: where it lands. A copy lands on its
+   * criterion; a restatement lands on it, on nothing, or, when it uses the other's word, on the
+   * other. Since a stored verdict speaks only for the commit it was given on, a miss or a wrong
+   * landing lasts for that commit and is judged afresh on the next.
+   */
+  @Test
+  void whereAVerdictOnOneOfTwoSiblingCriteriaLands() {
+    var siblings = List.of(UNKNOWN, DISABLED);
+    var landed = new LinkedHashMap<String, Integer>();
+    for (var stated :
+        List.of(
+            UNKNOWN,
+            "- [x] " + UNKNOWN + ".",
+            "AC1: " + UNKNOWN,
+            "Returns 404 when the store is unknown or missing",
+            "404 is returned when the store is unknown",
+            "An unknown store returns 404",
+            "Unknown stores get a 404",
+            "Returns 404 for unknown stores",
+            "The store lookup returns 404",
+            "Returns 404 when the store is not known",
+            "Returns 404 when the store is unknown, unlike a disabled one",
+            "Returns a 404 when the store cannot be found")) {
+      landed.put(stated, CriterionText.ofVerdict(stated, siblings));
+    }
+
+    assertEquals(
+        List.of(0, 0, 0, 0, 0, 0, 0, 0, -1, -1, -1, -1),
+        List.copyOf(landed.values()),
+        landed.toString());
   }
 }

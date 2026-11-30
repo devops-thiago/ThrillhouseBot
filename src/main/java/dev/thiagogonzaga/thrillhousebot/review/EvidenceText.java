@@ -16,6 +16,7 @@
 package dev.thiagogonzaga.thrillhousebot.review;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 
 /**
@@ -30,18 +31,7 @@ final class EvidenceText {
   private EvidenceText() {}
 
   /** What a cut between two words leaves hanging at the end of what it keeps. */
-  private static final String DANGLING = " ,;:.([{—–-\\";
-
-  /** Characters of an entity after its ampersand, at most: "#x1F600;" and "thinsp;" fit. */
-  private static final int MAX_ENTITY_CHARS = 10;
-
-  /** What joins two signs into one character: the zero-width joiner. */
-  private static final int JOINER = 0x200D;
-
-  /** The first and the last of the skin tones that follow a sign and belong to it. */
-  private static final int FIRST_TONE = 0x1F3FB;
-
-  private static final int LAST_TONE = 0x1F3FF;
+  private static final String DANGLING = " ,:.([{—–-";
 
   /**
    * A code span of a text.
@@ -87,73 +77,94 @@ final class EvidenceText {
     return out.toString();
   }
 
-  /** The code spans of {@code text}, in order. */
+  /**
+   * The code spans of {@code text}, in order, read in one pass: the runs of backticks are found
+   * once, and each run that may open a span looks its closing run up among the later runs of its
+   * length.
+   */
   private static List<Span> spans(String text) {
-    var spans = new ArrayList<Span>();
+    var starts = new ArrayList<Integer>();
+    var byLength = new HashMap<Integer, List<Integer>>();
     var i = 0;
     while (i < text.length()) {
-      var c = text.charAt(i);
-      if (c == '\\') {
-        i += 2;
-      } else if (c == '`') {
-        var content = runEnd(text, i);
-        var close = closingRun(text, content, content - i);
-        if (close >= 0) {
-          spans.add(new Span(i, content, close, close + content - i));
-        }
-        i = close < 0 ? content : close + content - i;
-      } else {
+      if (text.charAt(i) != '`') {
         i++;
+        continue;
       }
+      var end = i;
+      while (end < text.length() && text.charAt(end) == '`') {
+        end++;
+      }
+      byLength.computeIfAbsent(end - i, length -> new ArrayList<>()).add(starts.size() / 2);
+      starts.add(i);
+      starts.add(end);
+      i = end;
+    }
+    var spans = new ArrayList<Span>();
+    var next = new HashMap<Integer, Integer>();
+    var run = 0;
+    while (run < starts.size() / 2) {
+      var start = starts.get(2 * run);
+      var end = starts.get(2 * run + 1);
+      // Outside a span a backslash takes the backtick after it: the run opens one later.
+      var open = start + (escaped(text, start) ? 1 : 0);
+      var closing = closingRun(byLength.get(end - open), next, end - open, run);
+      if (open < end && closing >= 0) {
+        spans.add(new Span(open, end, starts.get(2 * closing), starts.get(2 * closing + 1)));
+        run = closing;
+      }
+      run++;
     }
     return spans;
   }
 
-  /** Where the run of backticks holding position {@code at} ends. */
-  private static int runEnd(String text, int at) {
-    var end = at;
-    while (end < text.length() && text.charAt(end) == '`') {
-      end++;
+  /**
+   * The first run after run {@code after} among {@code runs}, the runs of one length in order, or
+   * -1. {@code next} remembers how far each length's list was read, so every list is walked once.
+   */
+  private static int closingRun(
+      List<Integer> runs, HashMap<Integer, Integer> next, int length, int after) {
+    if (runs == null) {
+      return -1;
     }
-    return end;
+    var at = next.getOrDefault(length, 0);
+    while (at < runs.size() && runs.get(at) <= after) {
+      at++;
+    }
+    next.put(length, at);
+    return at < runs.size() ? runs.get(at) : -1;
   }
 
-  /** Where the next run of exactly {@code length} backticks starts from {@code from} on, or -1. */
-  private static int closingRun(String text, int from, int length) {
-    var close = text.indexOf('`', from);
-    while (close >= 0) {
-      var closeEnd = runEnd(text, close);
-      if (closeEnd - close == length) {
-        return close;
-      }
-      close = text.indexOf('`', closeEnd);
+  /** Whether the character at {@code at} follows a backslash that escapes it. */
+  private static boolean escaped(String text, int at) {
+    var slashes = 0;
+    while (slashes < at && text.charAt(at - 1 - slashes) == '\\') {
+      slashes++;
     }
-    return -1;
+    return slashes % 2 != 0;
   }
 
   /**
    * {@code text} held to {@code limit} characters, an ellipsis ending one that was longer. It ends
    * between two words, at the last blank that fits, with the punctuation left hanging there dropped
-   * ("issued; (" reads "issued…"), when that keeps six tenths of the limit. Otherwise a long word
+   * ("issued, (" reads "issued…"), when that keeps six tenths of the limit. Otherwise a long word
    * fills the room and the cut falls inside it: "See " before a 300-character path keeps the path's
    * start rather than "See…".
    *
-   * <p>A cut never falls inside a character written as several {@code char}s (a surrogate pair, a
-   * letter with its combining marks, signs joined into one), inside an entity ("&amp;amp;"),
-   * between a backslash and the character it escapes, or inside a run of backticks. One inside a
-   * code span closes the span with the run that opened it, after a blank when the code kept ends in
-   * a backtick, so the code is still shown as code and the span cannot run on; one inside a span's
-   * opening run keeps nothing of the span. When that leaves nothing at all, the backticks go, with
-   * the backslash before an escaped one, and the text is cut as text ({@link #opening}). A limit
-   * with no room for a character and the ellipsis gives the ellipsis alone, or nothing.
+   * <p>A cut never falls between the two {@code char}s of one character or inside a run of
+   * backticks. One inside a code span closes the span with the run that opened it, after a blank
+   * when the code kept ends in a backtick, so the code is still shown as code and the span cannot
+   * run on; one inside a span's opening run keeps nothing of the span. When that leaves nothing at
+   * all (the text opens with a run of backticks longer than the room), the backticks go, with the
+   * backslash before an escaped one, and the text is cut as text. A limit of one character gives
+   * the ellipsis alone, and one with no room nothing.
    */
   static String cut(String text, int limit) {
     if (text.length() <= limit) {
       return text;
     }
-    if (limit < 2) {
-      // No room for a character and the ellipsis.
-      return limit < 1 ? "" : "…";
+    if (limit < 1) {
+      return "";
     }
     var spans = spans(text);
     var room = limit - 1;
@@ -163,24 +174,8 @@ final class EvidenceText {
     if (!kept.isEmpty()) {
       return kept.stripTrailing() + "…";
     }
-    // Nothing whole fits: the text opens with a run of backticks, or with one character, longer
-    // than the room. It is kept as text, without its backticks.
     var plain = text.replace("\\`", "").replace("`", "");
-    return plain.length() <= limit ? plain : opening(plain, room) + "…";
-  }
-
-  /**
-   * The first {@code room} characters of {@code text}, which holds no backtick and is longer: up to
-   * the last position that splits nothing, or, when one character fills the room (a letter under
-   * hundreds of combining marks), up to the last code point that fits. Part of such a character is
-   * shown then; there is no whole one to show.
-   */
-  private static String opening(String text, int room) {
-    var at = whole(text, room);
-    if (at == 0) {
-      at = Character.isLowSurrogate(text.charAt(room)) ? room - 1 : room;
-    }
-    return text.substring(0, at);
+    return plain.length() <= limit ? plain : plain.substring(0, whole(plain, room)) + "…";
   }
 
   /** The longest part of {@code text} ending at {@code from} or before it that fits the room. */
@@ -209,87 +204,24 @@ final class EvidenceText {
     return text.substring(0, at);
   }
 
-  /** The last position at {@code at} or before it that splits nothing a reader sees as one. */
+  /**
+   * The last position at {@code at}, which is inside {@code text}, or before it that splits neither
+   * a character written as two {@code char}s nor a run of backticks.
+   */
   private static int whole(String text, int at) {
     var position = at;
-    var settled = false;
-    while (!settled && position > 0) {
-      var back = stepBack(text, position);
-      settled = back == position;
-      position = back;
+    while (position > 0
+        && (Character.isLowSurrogate(text.charAt(position))
+            || (text.charAt(position) == '`' && text.charAt(position - 1) == '`'))) {
+      position--;
     }
     return position;
   }
 
-  /** {@code at}, or the position before it when a cut at {@code at} would split something. */
-  private static int stepBack(String text, int at) {
-    var before = text.codePointBefore(at);
-    if (Character.isLowSurrogate(text.charAt(at))
-        || (text.charAt(at) == '`' && text.charAt(at - 1) == '`')
-        || escapes(text, at)) {
-      return at - 1;
-    }
-    if (belongsToThePrevious(text.codePointAt(at)) || before == JOINER) {
-      return at - Character.charCount(before);
-    }
-    var entity = entityStart(text, at);
-    return entity < 0 ? at : entity;
-  }
-
-  /** Whether the character before {@code at} is a backslash escaping the one at {@code at}. */
-  private static boolean escapes(String text, int at) {
-    var slashes = 0;
-    while (slashes < at && text.charAt(at - 1 - slashes) == '\\') {
-      slashes++;
-    }
-    return slashes % 2 != 0;
-  }
-
-  /** Whether {@code codePoint} is drawn as part of the character before it. */
-  private static boolean belongsToThePrevious(int codePoint) {
-    var type = Character.getType(codePoint);
-    return type == Character.NON_SPACING_MARK
-        || type == Character.ENCLOSING_MARK
-        || type == Character.COMBINING_SPACING_MARK
-        || codePoint == JOINER
-        || (codePoint >= FIRST_TONE && codePoint <= LAST_TONE);
-  }
-
-  /**
-   * Where the entity that position {@code at} falls inside starts, or -1: an ampersand at most
-   * {@value #MAX_ENTITY_CHARS} letters, digits or {@code #} before it, with a semicolon closing the
-   * same run at {@code at} or after it.
-   */
-  private static int entityStart(String text, int at) {
-    var start = at - 1;
-    while (start > 0 && at - start <= MAX_ENTITY_CHARS && entityCharacter(text.charAt(start))) {
-      start--;
-    }
-    if (start < 0 || text.charAt(start) != '&') {
-      return -1;
-    }
-    var end = at;
-    while (end < text.length()
-        && end - start <= MAX_ENTITY_CHARS
-        && entityCharacter(text.charAt(end))) {
-      end++;
-    }
-    return end < text.length() && text.charAt(end) == ';' ? start : -1;
-  }
-
-  private static boolean entityCharacter(char c) {
-    return c == '#' || (c < 128 && Character.isLetterOrDigit(c));
-  }
-
-  /**
-   * {@code text} without the blanks and the opening or joining punctuation it ends with. A
-   * semicolon that closes an entity stays, and so does what a code span ends with.
-   */
+  /** {@code text} without the blanks and the opening or joining punctuation it ends with. */
   private static String withoutDangling(String text) {
     var end = text.length();
-    while (end > 0
-        && DANGLING.indexOf(text.charAt(end - 1)) >= 0
-        && !(text.charAt(end - 1) == ';' && entityStart(text, end - 1) >= 0)) {
+    while (end > 0 && DANGLING.indexOf(text.charAt(end - 1)) >= 0) {
       end--;
     }
     return text.substring(0, end);

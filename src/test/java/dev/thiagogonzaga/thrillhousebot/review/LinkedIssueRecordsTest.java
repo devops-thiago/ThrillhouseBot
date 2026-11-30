@@ -48,7 +48,7 @@ class LinkedIssueRecordsTest {
 
   private static CriterionVerdict stored(
       String issue, String criterion, String status, String note) {
-    return new CriterionVerdict(criterion, status, note, issue);
+    return new CriterionVerdict(criterion, status, note, issue, "h");
   }
 
   private static ReviewResponse round(CriterionVerdict... stored) {
@@ -62,7 +62,8 @@ class LinkedIssueRecordsTest {
             List.of(
                 verdict("- [ ] " + TYPE + ". \n", " UNMET ", "no type\ncheck"),
                 verdict(SIZE, "met", "MAX_BYTES")),
-            ISSUE_9);
+            ISSUE_9,
+            "h");
 
     // In the issue's order, on the issue's text, with the status in lower case and one line.
     assertEquals(
@@ -84,7 +85,8 @@ class LinkedIssueRecordsTest {
                 verdict(SIZE, "unclear", "cannot tell"),
                 verdict(SIZE, "partly", "no known status"),
                 verdict(SIZE, null, "no status")),
-            ISSUE_9));
+            ISSUE_9,
+            "h"));
   }
 
   @Test
@@ -93,10 +95,11 @@ class LinkedIssueRecordsTest {
     var earlier = List.of(round(stored("#9", SIZE, "unmet", "x")));
 
     for (var section : List.of("", TWO_ISSUES)) {
-      assertEquals(List.of(), LinkedIssueRecords.ofRound(verdicts, section));
+      assertEquals(List.of(), LinkedIssueRecords.ofRound(verdicts, section, "h"));
       assertEquals(
           List.of(),
-          LinkedIssueRecords.standing(List.of(stored("#9", TYPE, "unmet", "z")), earlier, section));
+          LinkedIssueRecords.standing(
+              List.of(stored("#9", TYPE, "unmet", "z")), earlier, section, "h"));
     }
   }
 
@@ -109,18 +112,18 @@ class LinkedIssueRecordsTest {
     for (var verdicts : List.of(List.of(without, with, later), List.of(with, without, later))) {
       assertEquals(
           List.of(stored("#9", SIZE, "unmet", "api.py:3 lacks it")),
-          LinkedIssueRecords.ofRound(verdicts, ISSUE_9));
+          LinkedIssueRecords.ofRound(verdicts, ISSUE_9, "h"));
     }
     assertEquals(
         List.of(stored("#9", SIZE, "unmet", "")),
-        LinkedIssueRecords.ofRound(List.of(without), ISSUE_9));
+        LinkedIssueRecords.ofRound(List.of(without), ISSUE_9, "h"));
     for (var verdicts :
         List.of(
             List.of(with, verdict(SIZE + ".", "met", "another batch has the check"), later),
             List.of(verdict(SIZE + ".", "met", "another batch has the check"), with))) {
       assertEquals(
           List.of(stored("#9", SIZE, "met", "another batch has the check")),
-          LinkedIssueRecords.ofRound(verdicts, ISSUE_9));
+          LinkedIssueRecords.ofRound(verdicts, ISSUE_9, "h"));
     }
   }
 
@@ -136,16 +139,16 @@ class LinkedIssueRecordsTest {
     // is the section's.
     assertEquals(
         List.of(stored("#9", SIZE, "unmet", "still none"), stored("#9", TYPE, "unmet", "v2")),
-        LinkedIssueRecords.standing(List.of(), earlier, ISSUE_9));
+        LinkedIssueRecords.standing(List.of(), earlier, ISSUE_9, "h"));
     // This round's verdict is newer than any stored one, and a met one leaves nothing standing.
     assertEquals(
         List.of(stored("#9", SIZE, "unmet", "still none")),
         LinkedIssueRecords.standing(
-            List.of(stored("#9", TYPE, "met", "has it now")), earlier, ISSUE_9));
+            List.of(stored("#9", TYPE, "met", "has it now")), earlier, ISSUE_9, "h"));
     assertEquals(
         List.of(stored("#9", TYPE, "unmet", "v2")),
         LinkedIssueRecords.standing(
-            List.of(stored("#9", SIZE, "met", "has it now")), earlier, ISSUE_9));
+            List.of(stored("#9", SIZE, "met", "has it now")), earlier, ISSUE_9, "h"));
   }
 
   @Test
@@ -159,23 +162,23 @@ class LinkedIssueRecordsTest {
 
     assertEquals(
         List.of(stored("#9", SIZE, "unmet", "none")),
-        LinkedIssueRecords.standing(List.of(), earlier, ISSUE_9));
+        LinkedIssueRecords.standing(List.of(), earlier, ISSUE_9, "h"));
     // Edited: the verdict on the old text does not stand for the new one.
     assertEquals(
         List.of(),
         LinkedIssueRecords.standing(
-            List.of(), earlier, issue(9, "Upload service", SIZE.replace("413", "414"), TYPE)));
+            List.of(), earlier, issue(9, "Upload service", SIZE.replace("413", "414"), TYPE), "h"));
     // Rewritten in its marks only, it is the same criterion, shown as the issue writes it now.
     var marked = "**Uploads** larger than `10 MB` are rejected with HTTP 413.";
     assertEquals(
         List.of(stored("#9", marked, "unmet", "none")),
-        LinkedIssueRecords.standing(List.of(), earlier, issue(9, "Upload service", marked)));
+        LinkedIssueRecords.standing(List.of(), earlier, issue(9, "Upload service", marked), "h"));
     // Left out by the section's cap, or the issue not read: nothing stands, nothing is lost.
     assertEquals(
         List.of(),
         LinkedIssueRecords.standing(
-            List.of(), earlier, issue(9, "Upload service", TYPE) + "- (1 more not shown)\n"));
-    assertEquals(List.of(), LinkedIssueRecords.standing(List.of(), earlier, ""));
+            List.of(), earlier, issue(9, "Upload service", TYPE) + "- (1 more not shown)\n", "h"));
+    assertEquals(List.of(), LinkedIssueRecords.standing(List.of(), earlier, "", "h"));
   }
 
   @Test
@@ -198,13 +201,49 @@ class LinkedIssueRecordsTest {
                     + "\",\"status\":\"unmet\",\"evidence\":\"none\"}]}",
                 ReviewResponse.class));
     assertNull(older.get(1).linkedIssueCriteria().getFirst().issue());
-    assertEquals(List.of(), LinkedIssueRecords.standing(List.of(), older, ISSUE_9));
+    assertEquals(List.of(), LinkedIssueRecords.standing(List.of(), older, ISSUE_9, "h"));
     // Nor is an entry with an issue and no criterion one.
     assertEquals(
         List.of(),
-        LinkedIssueRecords.standing(List.of(stored("#9", null, "unmet", "x")), List.of(), ISSUE_9));
+        LinkedIssueRecords.standing(
+            List.of(stored("#9", null, "unmet", "x")), List.of(), ISSUE_9, "h"));
     // A verdict without an issue serialises without the field, as a released build wrote it.
     assertFalse(
         mapper.writeValueAsString(round(verdict(SIZE, "unmet", "none"))).contains("\"issue\""));
+  }
+
+  @Test
+  void aVerdictStandsOnlyOnTheHeadItWasGivenOn() {
+    var onA = new CriterionVerdict(SIZE, "unmet", "on a", "#9", "aaa");
+    var metOnB = new CriterionVerdict(SIZE, "met", "on b", "#9", "bbb");
+    var noHead = new CriterionVerdict(TYPE, "unmet", "from an earlier build", "#9", null);
+    var earlier = List.of(round(metOnB), round(onA, noHead));
+
+    assertEquals(List.of(onA), LinkedIssueRecords.standing(List.of(), earlier, ISSUE_9, "AAA"));
+    assertEquals(List.of(), LinkedIssueRecords.standing(List.of(), earlier, ISSUE_9, "bbb"));
+    assertEquals(List.of(), LinkedIssueRecords.standing(List.of(), earlier, ISSUE_9, "ccc"));
+    for (var unknown : new String[] {null, "", " "}) {
+      assertEquals(List.of(), LinkedIssueRecords.standing(List.of(onA), earlier, ISSUE_9, unknown));
+    }
+    // A round stored without knowing its commit is no record for another that does not either.
+    var blank = new CriterionVerdict(SIZE, "unmet", "on none", "#9", "");
+    assertEquals(
+        List.of(), LinkedIssueRecords.standing(List.of(), List.of(round(blank)), ISSUE_9, ""));
+    // The head is the round's, whatever a verdict handed in claims.
+    assertEquals("ccc", LinkedIssueRecords.ofRound(List.of(onA), ISSUE_9, "ccc").getFirst().head());
+  }
+
+  @Test
+  void aRoundStoresNoMoreEvidenceThanALineShows() {
+    var stored =
+        LinkedIssueRecords.ofRound(
+            List.of(verdict(SIZE, "unmet", "the ` sign and a long tale " + "word ".repeat(5_000))),
+            ISSUE_9,
+            "h");
+
+    var note = stored.getFirst().note();
+    assertEquals(
+        true, note.length() <= LinkedIssueCriteria.MAX_EVIDENCE_CHARS && note.endsWith("…"));
+    assertEquals(true, stored.getFirst().note().startsWith("the \\` sign"));
   }
 }

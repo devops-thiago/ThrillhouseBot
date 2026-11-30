@@ -27,12 +27,13 @@ import java.util.Locale;
  * kept as data with the stored rounds of a pull request and never read back from a posted comment.
  *
  * <p>A round stores the verdicts its calls gave on a criterion of the issue ({@link #ofRound}),
- * under the issue's key and the criterion's text as the issue listed it that round, both filled in
- * from the linked-issue section and never taken from a model. Which criterion a verdict judges is
- * {@link CriterionText#ofVerdict}'s to say; a verdict it ties to none is not stored. The record of
- * a criterion is the newest stored verdict on it. Nothing else is stored: a record whose criterion
- * a round's section does not list is simply not shown that round ({@link #standing}), and shows
- * again when the criterion is listed again.
+ * under the issue's key, the criterion's text as the issue listed it that round and the head commit
+ * the round reviewed, all filled in by the bot and never taken from a model. Which criterion a
+ * verdict judges is {@link CriterionText#ofVerdict}'s to say; a verdict it ties to none is not
+ * stored. A stored verdict speaks only for its commit: a round shows a criterion's line from the
+ * newest verdict given on the head it reviews ({@link #standing}), its own or an earlier round's,
+ * and from none given on another head. Re-reviews of one head therefore show the same lines, and
+ * after a push a line is there only if this round judged the criterion.
  *
  * <p>With two issues linked or more, which issue a verdict means is a guess, as it always was:
  * nothing is stored and no record is shown.
@@ -48,7 +49,8 @@ final class LinkedIssueRecords {
    * met; one judged unmet and by no call met is unmet, with the evidence of the first call that
    * gave some. Any other status, "unclear" included, judges nothing and stores nothing.
    */
-  static List<CriterionVerdict> ofRound(List<CriterionVerdict> verdicts, String linkedIssues) {
+  static List<CriterionVerdict> ofRound(
+      List<CriterionVerdict> verdicts, String linkedIssues, String head) {
     var issues = TicketContextResolver.linkedKeys(linkedIssues);
     if (issues.size() != 1) {
       return List.of();
@@ -57,7 +59,7 @@ final class LinkedIssueRecords {
     var judged = new CriterionVerdict[criteria.size()];
     for (var verdict : verdicts) {
       var at = CriterionText.ofVerdict(verdict.criterion(), criteria);
-      var said = at < 0 ? null : stored(verdict, criteria.get(at), issues.getFirst());
+      var said = at < 0 ? null : stored(verdict, criteria.get(at), issues.getFirst(), head);
       if (said != null && (judged[at] == null || weight(said) > weight(judged[at]))) {
         judged[at] = said;
       }
@@ -72,12 +74,17 @@ final class LinkedIssueRecords {
   }
 
   /** {@code verdict} as it is stored for {@code criterion}; {@code null} when it judges nothing. */
-  private static CriterionVerdict stored(CriterionVerdict verdict, String criterion, String issue) {
+  private static CriterionVerdict stored(
+      CriterionVerdict verdict, String criterion, String issue, String head) {
     var status = verdict.status() == null ? "" : verdict.status().strip().toLowerCase(Locale.ROOT);
     return LinkedIssueCriteria.VERDICT_MET.equals(status)
             || LinkedIssueCriteria.VERDICT_UNMET.equals(status)
         ? new CriterionVerdict(
-            MarkdownSafe.oneLine(criterion), status, MarkdownSafe.oneLine(verdict.note()), issue)
+            MarkdownSafe.oneLine(criterion),
+            status,
+            LinkedIssueCriteria.shown(MarkdownSafe.oneLine(verdict.note())),
+            issue,
+            head)
         : null;
   }
 
@@ -90,54 +97,73 @@ final class LinkedIssueRecords {
   }
 
   /**
-   * The criteria that stand unmet when a round is rendered: for each criterion the one issue of
-   * {@code linkedIssues} lists now, the newest stored verdict on it, when that verdict is unmet.
-   * The newest is this round's ({@code round}, as {@link #ofRound} gives it) or else that of the
-   * newest earlier round that judged the criterion; a verdict stored without its issue's key, as a
-   * build before this one could only have written, is not a record. Each is returned on the
-   * criterion's text as the section lists it now, in the section's order.
+   * The criteria that stand unmet when a round on {@code head} is rendered: for each criterion the
+   * one issue of {@code linkedIssues} lists now, the newest verdict stored on it for that head,
+   * when that verdict is unmet. The newest is this round's ({@code round}, as {@link #ofRound}
+   * gives it) or else that of the newest earlier round on the same head that judged the criterion.
+   * Each is returned on the criterion's text as the section lists it now, in the section's order.
+   *
+   * <p>A stored verdict speaks only for the commit it was given on: on another head the code it
+   * describes may be gone, so a round shows no line from it and needs a verdict of its own, as it
+   * did before records were kept. A round on the same head again (another {@code /review}, a head a
+   * force-push brought back) shows the line as it was. A verdict stored without its commit or its
+   * issue's key, as a build before this one could only have written, is not a record.
    *
    * <p>A record is matched to a listed criterion by its canonical form ({@link
-   * CriterionText#canonical}) under the same issue. So nothing is shown for an issue that was not
-   * read this round (the read failed, the issue is no longer linked, the feature is off), for a
-   * criterion that was edited, or for one the section's size cap left out; the stored verdict
-   * waits, and shows again when the same criterion is listed again.
+   * CriterionText#canonical}), and by its text as written when two listed criteria share one form,
+   * so two criteria never share a record. Nothing is shown for an issue that was not read this
+   * round, for a criterion that was edited, or for one the section's size cap left out.
    *
    * @param earlier the stored rounds of the pull request, newest first
    */
   static List<CriterionVerdict> standing(
-      List<CriterionVerdict> round, List<ReviewResponse> earlier, String linkedIssues) {
+      List<CriterionVerdict> round,
+      List<ReviewResponse> earlier,
+      String linkedIssues,
+      String head) {
     var issues = TicketContextResolver.linkedKeys(linkedIssues);
-    if (issues.size() != 1) {
+    if (issues.size() != 1 || head == null || head.isBlank()) {
       return List.of();
     }
+    var criteria = LinkedIssueCriteria.criteria(linkedIssues);
+    var forms = criteria.stream().map(CriterionText::canonical).toList();
     var newest = new LinkedHashMap<String, CriterionVerdict>();
+    var judged = new ArrayList<CriterionVerdict>();
     for (var at = earlier.size() - 1; at >= 0; at--) {
-      keep(newest, earlier.get(at).linkedIssueCriteria(), issues.getFirst());
+      judged.addAll(earlier.get(at).linkedIssueCriteria());
     }
-    keep(newest, round, issues.getFirst());
+    judged.addAll(round);
+    for (var verdict : judged) {
+      if (issues.getFirst().equals(verdict.issue())
+          && head.equalsIgnoreCase(verdict.head())
+          && verdict.criterion() != null) {
+        newest.put(key(verdict.criterion(), forms), verdict);
+      }
+    }
     var standing = new ArrayList<CriterionVerdict>();
-    for (var criterion : LinkedIssueCriteria.criteria(linkedIssues)) {
-      var verdict = newest.remove(CriterionText.canonical(criterion));
+    for (var criterion : criteria) {
+      var verdict = newest.get(key(criterion, forms));
       if (verdict != null && LinkedIssueCriteria.VERDICT_UNMET.equals(verdict.status())) {
         standing.add(
             new CriterionVerdict(
                 MarkdownSafe.oneLine(criterion),
                 verdict.status(),
                 verdict.note(),
-                verdict.issue()));
+                verdict.issue(),
+                verdict.head()));
       }
     }
     return standing;
   }
 
-  /** Takes the verdicts {@code stored} holds on {@code issue}'s criteria into {@code newest}. */
-  private static void keep(
-      LinkedHashMap<String, CriterionVerdict> newest, List<CriterionVerdict> stored, String issue) {
-    for (var verdict : stored) {
-      if (issue.equals(verdict.issue()) && verdict.criterion() != null) {
-        newest.put(CriterionText.canonical(verdict.criterion()), verdict);
-      }
-    }
+  /**
+   * What a criterion's record is kept under: its canonical form, or its text as written when {@code
+   * forms}, the listed criteria's, hold that form more than once.
+   */
+  private static String key(String criterion, List<String> forms) {
+    var form = CriterionText.canonical(criterion);
+    return forms.indexOf(form) == forms.lastIndexOf(form)
+        ? form
+        : "=" + MarkdownSafe.oneLine(criterion);
   }
 }

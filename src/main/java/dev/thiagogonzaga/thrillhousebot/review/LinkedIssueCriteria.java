@@ -113,9 +113,6 @@ final class LinkedIssueCriteria {
   /** What joins a criterion to the finding that reports it, in the line naming both. */
   static final String FINDING_SEPARATOR = " — reported as a finding: ";
 
-  /** The line opening the criteria list of one issue in the linked-issue section. */
-  private static final String CRITERIA_HEADING = "Acceptance criteria (from the issue):";
-
   /** The section's line counting the criteria it left out. */
   private static final Pattern MORE_NOT_SHOWN = Pattern.compile("^- \\(\\d++ more not shown\\)$");
 
@@ -391,9 +388,10 @@ final class LinkedIssueCriteria {
     // record's line gives way to nothing else: a gap that states its criterion has given way to it
     // already, and whether any other gap means it is a judgement on words, so both are listed.
     var own = new LinkedHashSet<String>();
-    var listed = placed.criteria().stream().map(CriterionText::canonical).toList();
+    // The records come on the criteria's text as the section lists it.
+    var listed = placed.criteria().stream().map(MarkdownSafe::oneLine).toList();
     for (var record : records) {
-      var at = listed.indexOf(CriterionText.canonical(record.criterion()));
+      var at = listed.indexOf(record.criterion());
       if (at >= 0
           && placed.lines().putIfAbsent(at, placed.line(at, evidence(record.note()))) == null) {
         own.add(placed.lines().get(at));
@@ -435,10 +433,7 @@ final class LinkedIssueCriteria {
     var at = CriterionText.ofGap(linked.group(2), criteria);
     return at >= 0
         && records.stream()
-            .anyMatch(
-                record ->
-                    CriterionText.canonical(record.criterion())
-                        .equals(CriterionText.canonical(criteria.get(at))));
+            .anyMatch(record -> record.criterion().equals(MarkdownSafe.oneLine(criteria.get(at))));
   }
 
   /** The criteria a call of this round judged met ({@link CriterionText#ofVerdict}). */
@@ -545,10 +540,12 @@ final class LinkedIssueCriteria {
    * EvidenceText}).
    */
   private static String evidence(String line) {
-    return NOT_MET
-        + (line.isEmpty()
-            ? NOTHING_MEETS_IT
-            : EvidenceText.cut(EvidenceText.selfContained(line), MAX_EVIDENCE_CHARS));
+    return NOT_MET + (line.isEmpty() ? NOTHING_MEETS_IT : shown(line));
+  }
+
+  /** One line of evidence as a line shows it, which is also all of it a round stores. */
+  static String shown(String line) {
+    return EvidenceText.cut(EvidenceText.selfContained(line), MAX_EVIDENCE_CHARS);
   }
 
   /**
@@ -617,14 +614,22 @@ final class LinkedIssueCriteria {
   static List<String> criteria(String linkedIssues) {
     var criteria = new ArrayList<String>();
     var listing = false;
+    var listed = 0;
     for (var raw : linkedIssues.split("\n", -1)) {
       var line = raw.strip();
-      // The heading opens its line; a line of an issue's body that reads like it is set in.
-      if (raw.stripTrailing().equals(CRITERIA_HEADING)) {
+      // The heading is the exact line the section builder writes; a line of an issue's body that
+      // reads like it is set in by a blank there.
+      if (raw.equals(TicketContextResolver.CRITERIA_HEADING)) {
         listing = true;
+        listed = 0;
       } else if (listing && line.startsWith("- ") && !MORE_NOT_SHOWN.matcher(line).matches()) {
         // The section keeps the issue's task-list mark ("[ ] "); the criterion is what follows.
-        criteria.add(TASK_MARK.matcher(line.substring(2).strip()).replaceFirst(""));
+        // The builder's limits hold here too, whatever wrote the lines.
+        var criterion = TASK_MARK.matcher(line.substring(2).strip()).replaceFirst("");
+        if (listed++ < TicketContextResolver.MAX_CRITERIA
+            && criterion.length() <= TicketContextResolver.MAX_LINE_CHARS) {
+          criteria.add(criterion);
+        }
       } else if (listing) {
         listing = false;
       }

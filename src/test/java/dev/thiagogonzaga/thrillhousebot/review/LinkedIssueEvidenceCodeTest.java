@@ -65,7 +65,7 @@ class LinkedIssueEvidenceCodeTest {
                 "", Set.of(), issue, BaseCodeCitations.NONE, verdicts)
             .withRecords(
                 LinkedIssueRecords.standing(
-                    LinkedIssueRecords.ofRound(verdicts, issue), List.of(), issue));
+                    LinkedIssueRecords.ofRound(verdicts, issue, "h"), List.of(), issue, "h"));
     // The line is a record's and ends in the bot's own marker, which is not model text.
     return bullets(render(List.of(), List.of(), sources)).stream()
         .map(bullet -> bullet.replace(ReadBackMarkers.GAP_CRITERION_RECORD, ""))

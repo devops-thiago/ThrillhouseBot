@@ -23,7 +23,6 @@ import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
-import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -55,8 +54,6 @@ class LinkedIssueEvidenceCutTest {
           + " d->cfg->max_codes_per_rider`, so the third code is issued; the CI job 'test' names"
           + " FAIL rider_limit_rejects_third_code for this commit.";
 
-  private static final Pattern ENTITY_CUT = Pattern.compile("&#?[0-9A-Za-z]{0,10}…$");
-
   /** What follows the criterion and the dash in the line {@code note} gets. */
   private static String evidence(String note) {
     var line =
@@ -70,9 +67,11 @@ class LinkedIssueEvidenceCutTest {
                 LinkedIssueRecords.standing(
                     LinkedIssueRecords.ofRound(
                         List.of(new ReviewResponse.CriterionVerdict(CRITERION, "unmet", note)),
-                        ISSUE_282),
+                        ISSUE_282,
+                        "h"),
                     List.of(),
-                    ISSUE_282))
+                    ISSUE_282,
+                    "h"))
             .lines()
             .getFirst();
     var lead = "Linked issue #282: " + CRITERION + " — ";
@@ -126,7 +125,7 @@ class LinkedIssueEvidenceCutTest {
   void punctuationLeftAtAWordCutIsDropped() {
     var lead = "word ".repeat((LIMIT - 10) / 5);
 
-    assertTrue(evidence(lead + "ends; (then some more words follow here").endsWith("ends…"));
+    assertTrue(evidence(lead + "ends, (then some more words follow here").endsWith("ends…"));
   }
 
   @Test
@@ -171,56 +170,13 @@ class LinkedIssueEvidenceCutTest {
   }
 
   @Test
-  void aLongWordIsNeverCutInsideACharacterAnEntityOrAnEscape() {
+  void aLongWordIsNeverCutBetweenTheTwoCharsOfOneCharacter() {
     for (var lead : List.of("", "x", "xy")) {
-      // One character written as two chars.
-      var emoji = evidence(lead + "😀".repeat(LIMIT));
+      var emoji = evidence(lead + "\uD83D\uDE00".repeat(LIMIT));
+
       assertFalse(Character.isHighSurrogate(emoji.charAt(emoji.length() - 2)), emoji);
-      // A letter with a combining mark after it.
-      var marks = evidence(lead + "é".repeat(LIMIT));
-      assertEquals('́', marks.charAt(marks.length() - 2), marks);
-      // A person and a skin tone joined to another sign.
-      var joined = evidence(lead + "🧑🏽‍💻".repeat(LIMIT));
-      assertEquals(0xDCBB, joined.charAt(joined.length() - 2), joined);
-      var entity = evidence(lead + "&amp;".repeat(LIMIT));
-      assertTrue(entity.endsWith("&amp;…"), entity);
-      var numeric = evidence(lead + "&#8203;".repeat(LIMIT));
-      assertTrue(numeric.endsWith("&#8203;…"), numeric);
-      var slashes = evidence(lead + "\\*".repeat(LIMIT));
-      assertTrue(slashes.endsWith("\\*…"), slashes);
-      for (var shown : List.of(emoji, marks, joined, entity, numeric, slashes)) {
-        assertTrue(shown.length() <= LIMIT && shown.length() >= LIMIT - 12, shown);
-      }
+      assertTrue(emoji.length() <= LIMIT && emoji.length() >= LIMIT - 2, emoji);
     }
-  }
-
-  @Test
-  void marksOfEveryKindStayWithTheirLetter() {
-    // A circle around a letter, a mark that takes room of its own, and a sign with a skin tone.
-    for (var mark : List.of("\u20DD", "\u0903", "\uD83C\uDFFD")) {
-      for (var lead : List.of("", "x")) {
-        var shown = evidence(lead + ("a" + mark).repeat(LIMIT));
-        assertTrue(shown.endsWith(mark + "…"), shown);
-      }
-    }
-  }
-
-  @Test
-  void whatOnlyLooksLikeAnEntityOrAnEscapeIsCutLikeAnyWord() {
-    // An ampersand with no semicolon after it, near and far, and one that the text ends in.
-    var open = evidence("x".repeat(LIMIT - 5) + "&abc" + "d".repeat(LIMIT));
-    assertTrue(open.endsWith("&abc…") && open.length() == LIMIT, open);
-    var ending = evidence("x".repeat(LIMIT - 4) + "&abcd");
-    assertTrue(ending.endsWith("&ab…") && ending.length() == LIMIT, ending);
-
-    // Backslashes escaping each other all the way, and one the text ends in.
-    var slashes = evidence("\\".repeat(LIMIT + 1));
-    assertTrue(slashes.endsWith("\\\\…") && slashes.length() >= LIMIT - 1, slashes);
-    assertEquals("the path ends in C:\\", evidence("the path ends in C:\\"));
-
-    // Punctuation all the way back to a semicolon that closes nothing.
-    var marks = evidence("; - - " + "x".repeat(300));
-    assertTrue(marks.startsWith("; - - xxx") && marks.endsWith("x…"), marks);
   }
 
   @Test
@@ -277,7 +233,6 @@ class LinkedIssueEvidenceCutTest {
       assertTrue(spansClosed(shown), message);
       // Nothing is left open to take in what a later text on the line holds.
       assertTrue(MarkdownSafe.proseLine(shown + " `tail`").endsWith(" `tail`"), message);
-      assertFalse(ENTITY_CUT.matcher(shown).find(), message);
       assertFalse(Character.isHighSurrogate(shown.charAt(shown.length() - 2)), message);
       assertFalse(shown.endsWith("\\…") && !shown.endsWith("\\\\…"), message);
     }

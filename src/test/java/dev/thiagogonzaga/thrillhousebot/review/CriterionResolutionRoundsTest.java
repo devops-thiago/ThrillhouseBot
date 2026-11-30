@@ -195,23 +195,4 @@ class CriterionResolutionRoundsTest {
         List.of(gap, line(9, "Uploads larger than 10 MB are rejected with HTTP 413", "no check")),
         counted(round));
   }
-
-  @Test
-  void aLineAnEarlierVersionPostedGivesWayToTheRecordWhenItsCriterionHoldsEntities() {
-    // The criterion holds literal entity text; the posted line reads back with the characters.
-    var criterion = "Escapes &amp; and &lt; in sensor names";
-    var issue = issue(7, "Rail ingest", criterion, STALE);
-    var earlier =
-        new Round(
-            PrSummaryGenerator.GAPS_HEADING
-                + "\nThe PR description or its linked issue does not fully match the change:\n"
-                + "- Linked issue #7: Escapes & and < in sensor names — the review of the diff found"
-                + " it unmet: names are written raw\n\n### Changes Overview\n",
-            List.of());
-
-    var round = next(earlier, issue, verdict(criterion, "unmet", "names are written raw"));
-
-    assertEquals(1, counted(round).size(), round.posted());
-    assertEquals(true, counted(round).getFirst().endsWith(ReadBackMarkers.GAP_CRITERION_RECORD));
-  }
 }

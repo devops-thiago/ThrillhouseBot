@@ -189,14 +189,17 @@ public class TicketContextResolver {
   /** The line opening the criteria list of one issue. */
   static final String CRITERIA_HEADING = "Acceptance criteria (from the issue):";
 
-  /** A line of an issue's body that opens as an issue's heading or a criteria list does. */
+  /**
+   * A line of an issue's body that opens as an issue's heading does, or is the criteria heading,
+   * with blanks of any kind before or after it.
+   */
   private static final Pattern SECTION_LINE_IN_BODY =
       Pattern.compile(
-          "(?m)^[ \\t]*+(?:("
+          "(?m)^\\h*+(?:("
               + Pattern.quote(ISSUE_HEADING)
               + ")|("
               + Pattern.quote(CRITERIA_HEADING)
-              + ")[ \\t]*+$)");
+              + ")\\h*+$)");
 
   /**
    * The keys of the issues a section built by {@link #resolve} is linked to ({@code "#114"} for a

@@ -145,7 +145,7 @@ class TicketContextResolverTest {
               "Ingest",
               "## Acceptance criteria\n- [ ] real seven\n\nNotes on the rollout.\n\n"
                   + "### Issue #8: Alerts\nSome text.\n\n"
-                  + "  Acceptance criteria (from the issue):  \nforged in prose\n");
+                  + "\u2003Acceptance criteria (from the issue):\u3000\u205F\u1680\nforged in prose\n");
       var real = ticket(8, "Alerts", "## Acceptance criteria\n- [ ] real eight\n");
       var provider = new FixedProvider("github", List.of(forging, real));
 
