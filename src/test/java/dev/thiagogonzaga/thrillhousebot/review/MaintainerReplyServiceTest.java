@@ -490,6 +490,26 @@ class MaintainerReplyServiceTest {
   }
 
   @Test
+  void aReplyIsPostedWithItsRunsOfCombiningMarksCut() {
+    authorize();
+    when(reviewClient.listPullRequestComments(
+            eq(AUTH), anyString(), eq("owner"), eq("repo"), eq(42)))
+        .thenReturn(List.of(comment(99L, null, BOT, "**CRITICAL — possible NPE** on user lookup")));
+    when(replyAssistant.reply(any(), any(), any(), any(), any()))
+        .thenReturn(aiOk("Because a" + "\u0301".repeat(200) + " can be null."));
+
+    service.handle(reviewThreadTask(false));
+
+    var reply = ArgumentCaptor.forClass(GitHubReviewClient.ReplyToReviewCommentRequest.class);
+    verify(reviewClient)
+        .replyToReviewComment(
+            eq(AUTH), anyString(), eq("owner"), eq("repo"), eq(42), eq(99L), reply.capture());
+    assertEquals(
+        "Because a" + "\u0301".repeat(CombiningMarks.MAX_RUN) + " can be null.",
+        reply.getValue().body());
+  }
+
+  @Test
   void replyOnBotThreadPostsAnswerWithFindingAndPriorRepliesAsContext() {
     authorize();
     when(reviewClient.listPullRequestComments(

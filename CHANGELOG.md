@@ -270,6 +270,15 @@ cannot resolve its review threads.
   on `PORT` only with `ALLOW_PLAIN_HTTP=true` (new, default off). It does not start with
   neither. **What you will notice:** an installation behind a proxy needs
   `ALLOW_PLAIN_HTTP=true`; `./mvnw quarkus:dev` still serves plain HTTP without it.
+- **A long run of combining marks in a comment or a model's answer no longer slows a review**:
+  a word-boundary pattern reads back over such a run at every place it is tried, and only added
+  lines, the pull request's title and description, CI output and issue text had their runs cut.
+  A comment, a reply on a review thread, a `/forget` or `/remember` command and the text of a
+  model's answer were read as they came, so text written for the purpose could keep a worker busy
+  for seconds per pattern. Their runs are now cut to 30 marks where the text comes in, also when
+  the answer writes the marks as JSON escapes and when an earlier round's stored answer is read
+  back. A finding's file path and suggested code are kept as written. Ordinary text reads as
+  before.
 - **Patterns over pull request, CI and model text read each line once**: four of the patterns the
   review applies took time that grew much faster than the text. They were the match of a quoted line
   that holds redacted key material, the match of a quoted passage with shortened words against the

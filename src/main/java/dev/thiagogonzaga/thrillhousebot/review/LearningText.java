@@ -102,8 +102,11 @@ final class LearningText {
     if (text == null || text.isEmpty()) {
       return false;
     }
+    // A path or a stored learning comes here as it was written, so its runs of combining marks are
+    // cut on the copy the word-boundary shapes read.
+    var read = CombiningMarks.bounded(text);
     for (var shape : CREDENTIAL_SHAPES) {
-      if (shape.matcher(text).find()) {
+      if (shape.matcher(read).find()) {
         return true;
       }
     }

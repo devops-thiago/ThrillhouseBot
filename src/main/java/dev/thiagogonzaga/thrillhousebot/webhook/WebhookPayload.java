@@ -17,6 +17,7 @@ package dev.thiagogonzaga.thrillhousebot.webhook;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import dev.thiagogonzaga.thrillhousebot.review.CombiningMarks;
 import io.quarkus.runtime.annotations.RegisterForReflection;
 import java.util.List;
 import java.util.Objects;
@@ -70,6 +71,8 @@ public record WebhookPayload(
       boolean draft,
       List<Label> labels) {
     public PullRequest {
+      title = CombiningMarks.bounded(title);
+      body = CombiningMarks.bounded(body);
       labels = labels == null ? List.of() : List.copyOf(labels);
     }
   }
@@ -120,6 +123,11 @@ public record WebhookPayload(
       String state,
       @JsonProperty("pull_request") PullRequestLink pullRequest) {
 
+    public Issue {
+      title = CombiningMarks.bounded(title);
+      body = CombiningMarks.bounded(body);
+    }
+
     /** An issue whose state is not known, which reads as open. */
     public Issue(int number, String title, String body, PullRequestLink pullRequest) {
       this(number, title, body, null, pullRequest);
@@ -151,7 +159,17 @@ public record WebhookPayload(
       // Fields below are populated only on pull_request_review_comment events; null otherwise.
       @JsonProperty("in_reply_to_id") Long inReplyToId,
       String path,
-      @JsonProperty("diff_hunk") String diffHunk) {}
+      @JsonProperty("diff_hunk") String diffHunk) {
+
+    /**
+     * A comment's text is read by word-boundary patterns before anything is known about its author
+     * (the command and mention detection), so its runs of combining marks are cut where it comes in
+     * ({@link CombiningMarks}). The diff hunk stays as GitHub sent it.
+     */
+    public Comment {
+      body = CombiningMarks.bounded(body);
+    }
+  }
 
   @RegisterForReflection
   @JsonIgnoreProperties(ignoreUnknown = true)

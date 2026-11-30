@@ -16,8 +16,8 @@
 package dev.thiagogonzaga.thrillhousebot.review;
 
 /**
- * Bounds the runs of combining marks in a line a pull request adds, before a pattern with a word
- * boundary reads it.
+ * Bounds the runs of combining marks in text the bot did not write, before a pattern with a word
+ * boundary reads it: a line a pull request adds, a comment, a model's answer.
  *
  * <p>To tell whether a combining mark is part of a word, {@code \b} in {@code java.util.regex}
  * steps back over the marks before it to the character they stand on. It does so again at every
@@ -27,22 +27,26 @@ package dev.thiagogonzaga.thrillhousebot.review;
  * <p>Only the marks {@code \b} steps over count: the non-spacing ones of the basic plane. One
  * outside it is two characters, neither a mark on its own, and stops the walk.
  */
-final class CombiningMarks {
+public final class CombiningMarks {
 
   /**
    * The longest run kept. Written text stacks a few marks on a character; Unicode's stream-safe
    * format (UAX #15) allows 30, so no text in that format is changed.
    */
-  static final int MAX_RUN = 30;
+  public static final int MAX_RUN = 30;
 
   private CombiningMarks() {}
 
   /**
    * {@code line} with every run of combining marks cut to its first {@value #MAX_RUN}; the line
    * itself when it has no longer run, which is nearly always. What a pattern finds beside a run is
-   * the same either way: the character the marks stand on is kept, and marks still follow it.
+   * the same either way: the character the marks stand on is kept, and marks still follow it. No
+   * text ({@code null}) stays none.
    */
-  static String bounded(String line) {
+  public static String bounded(String line) {
+    if (line == null) {
+      return null;
+    }
     int run = 0;
     for (int at = 0; at < line.length(); at++) {
       run = isMark(line.charAt(at)) ? run + 1 : 0;

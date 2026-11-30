@@ -1063,14 +1063,25 @@ live `fence(...)` (#604).
   marks); a new reader of added lines whose patterns use `\b` does the same. Bound the copy that is
   matched only: a scan hit, an anchor, a fingerprint and a redaction literal keep the line as the
   patch holds it. No line is skipped for its length by this, so a finding on a minified line stays.
-  Three texts are bounded where they enter instead, so their readers need no call of their own:
-  the pull request's title and description (`ReviewOrchestrator.ReviewRequest`'s constructor),
-  and CI output and linked-issue text (`CiFailureContextResolver.clean`). Those go to prompts,
-  notifications, the dashboard and the summary's CI lines, so a run over 30 marks is cut there too.
-  `BugFixContextResolver` and `FindingFeedbackCaptureService.isNotUsefulReply` bound their own
-  copy. Review comments elsewhere and the model's response are not bounded: a finding's anchor
-  and quotes must match the diff as it stands, so cutting them would lose findings on a line
-  that holds such a run.
+  Text that reaches many readers is bounded where it enters instead, so no reader needs a call of
+  its own: the pull request's title and description (`ReviewOrchestrator.ReviewRequest`'s
+  constructor, and `WebhookPayload.PullRequest` and `Issue` for the paths that read the payload),
+  CI output and linked-issue text (`CiFailureContextResolver.clean`), every comment and review body
+  (the constructors of `WebhookPayload.Comment`, `GitHubCommentClient.IssueComment`,
+  `GitHubReviewClient.PullRequestComment` and `ReviewResponse`), and the prose of a model's answer
+  (the constructors of the `ReviewResponse` records, after JSON decoding, so a run written as
+  `\u0301` escapes is cut too, and on an answer read back from an earlier round; a reply in
+  `MaintainerReplyService`). Those go to prompts, notifications, the dashboard and posted
+  comments, so a run over 30 marks is cut there too. A new record that carries such text bounds it
+  in its constructor, and `UntrustedTextBoundTest` walks a parsed answer for a string field that
+  does not.
+  Three fields of a model's answer stay as written, because they are compared with the diff or
+  committed as code and cutting them would lose findings on a line that holds such a run: a
+  finding's `file`, `suggestion_old` and `suggestion_new`, and a file summary's `path`. No
+  word-boundary pattern reads them directly; a reader that needs one bounds its own copy, as
+  `LearningText.containsCredential` does for a learning's path. `BugFixContextResolver`,
+  `FindingFeedbackCaptureService.isNotUsefulReply` and `RebuttalContradiction.heldPremiseNote`
+  (reviewed code) bound their own copy too.
 - **An anchor or quote from the model is matched without backtracking into it.**
   `RedactedAnchor` matches piece by piece rather than with a compiled pattern, finds a text
   piece's occurrences in one pass of the line, and reads a line of more than 64 pieces as text;

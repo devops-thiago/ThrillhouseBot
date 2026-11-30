@@ -16,6 +16,7 @@
 package dev.thiagogonzaga.thrillhousebot.github;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import dev.thiagogonzaga.thrillhousebot.review.CombiningMarks;
 import io.quarkus.runtime.annotations.RegisterForReflection;
 import jakarta.ws.rs.*;
 import jakarta.ws.rs.core.MediaType;
@@ -233,6 +234,11 @@ public interface GitHubCommentClient {
       GitHubReviewClient.ReviewResponse.User user,
       @JsonProperty("author_association") String authorAssociation,
       @JsonProperty("created_at") String createdAt) {
+
+    /** The text comes in with its runs of combining marks cut ({@link CombiningMarks}). */
+    public IssueComment {
+      body = CombiningMarks.bounded(body);
+    }
 
     /** Back-compat convenience for callers/tests that carry no creation time. */
     public IssueComment(
