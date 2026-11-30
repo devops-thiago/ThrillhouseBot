@@ -607,6 +607,7 @@ class SupersededFindingsCarryoverTest {
             "high", "low", "src/B.java", 3, "Low all along", "d", "b();", null);
     var verifiedAgain = at("src/D.java", 4, "d();");
     var stoodOnTheSameBlob = at("src/E.java", 4, "e();");
+    var blobNeverKnown = at("src/F.java", 4, "f();");
     var carriedIn =
         new SupersededFindingsCarryover.Carried(
             "head-one",
@@ -616,6 +617,7 @@ class SupersededFindingsCarryoverTest {
                     at(A, 9, "another finding on the file"), "sha-a0", "head-zero"),
                 new SupersededFindingsCarryover.Verified(verifiedAgain, "sha-d1", "head-one"),
                 new SupersededFindingsCarryover.Verified(stoodOnTheSameBlob, "sha-e1", "head-one"),
+                new SupersededFindingsCarryover.Verified(blobNeverKnown, "", "head-one"),
                 new SupersededFindingsCarryover.Verified(verified, "sha-a1", "head-one"),
                 new SupersededFindingsCarryover.Verified(loweredByThisRun, "sha-b0", "head-one")));
 
@@ -631,7 +633,8 @@ class SupersededFindingsCarryoverTest {
             loweredByThisRun,
             demoted(at("src/C.java", 2, "flagged();")),
             verifiedAgain,
-            stoodOnTheSameBlob),
+            stoodOnTheSameBlob,
+            blobNeverKnown),
         List.of(
             blob(A, patch, "sha-a2"),
             blob("src/B.java", patch, "sha-b2"),
@@ -649,7 +652,9 @@ class SupersededFindingsCarryoverTest {
             // Verified anew by this run: its record is this run's, not the one it came in with.
             new SupersededFindingsCarryover.Verified(verifiedAgain, "sha-d2", SUPERSEDED),
             // Its file is the blob it was verified against: the record keeps the head that was.
-            new SupersededFindingsCarryover.Verified(stoodOnTheSameBlob, "sha-e1", "head-one")),
+            new SupersededFindingsCarryover.Verified(stoodOnTheSameBlob, "sha-e1", "head-one"),
+            // No blob known then or now says nothing of the file: this run's record.
+            new SupersededFindingsCarryover.Verified(blobNeverKnown, "", SUPERSEDED)),
         carryover.take("owner", "repo", 9, SUPERSEDING).verified());
   }
 
