@@ -81,7 +81,7 @@ final class DescriptionSectionFixture {
             List.of(),
             List.of(),
             0);
-    return new PrSummaryGenerator(false).generate(4, 50, 0, List.of(), summary, round, sources);
+    return new PrSummaryGenerator(false).generate(4, 50, 0, List.of(), summary, round, sources, "");
   }
 
   /**

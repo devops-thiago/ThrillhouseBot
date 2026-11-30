@@ -108,7 +108,9 @@ class VerdictBuilderTest {
               return statuses == null ? List.of() : statuses;
             });
     lenient()
-        .when(summaryGenerator.generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), any()))
+        .when(
+            summaryGenerator.generate(
+                anyInt(), anyInt(), anyInt(), any(), any(), any(), any(), any()))
         .thenReturn("");
   }
 
@@ -199,7 +201,7 @@ class VerdictBuilderTest {
 
     var sources = ArgumentCaptor.forClass(PrSummaryGenerator.DescriptionSources.class);
     verify(summaryGenerator)
-        .generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), sources.capture());
+        .generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), sources.capture(), any());
     assertEquals(List.of(thisRound, earlier), sources.getValue().records());
 
     // On another head the stored round does not speak; this round's verdict is its own.
@@ -212,7 +214,7 @@ class VerdictBuilderTest {
         CiFailureCitations.NONE,
         new VerdictBuilder.LinkedIssueContext(section, BaseCodeCitations.NONE, List.of(), "other"));
     verify(summaryGenerator, times(2))
-        .generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), sources.capture());
+        .generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), sources.capture(), any());
     assertEquals(List.of(thisRound), sources.getValue().records());
   }
 
@@ -230,7 +232,7 @@ class VerdictBuilderTest {
 
     var sources = ArgumentCaptor.forClass(PrSummaryGenerator.DescriptionSources.class);
     verify(summaryGenerator)
-        .generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), sources.capture());
+        .generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), sources.capture(), any());
     assertEquals(linked, sources.getValue().linkedIssues());
     assertEquals("claims", sources.getValue().claimText());
   }
@@ -742,7 +744,7 @@ class VerdictBuilderTest {
     builder.build(contextAfterNaming(bullet, false), CLEAN_RESPONSE, CI_CLEAR, plan, "PR text");
 
     verify(summaryGenerator, times(2))
-        .generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), sources.capture());
+        .generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), sources.capture(), any());
     var unchanged = sources.getAllValues().get(0);
     var moved = sources.getAllValues().get(1);
     assertEquals("PR text", unchanged.claimText());
@@ -1213,7 +1215,7 @@ class VerdictBuilderTest {
     builder.build(ctx, CLEAN_RESPONSE, CI_CLEAR, plan);
 
     verify(summaryGenerator)
-        .generate(anyInt(), anyInt(), anyInt(), rowsCaptor.capture(), any(), any(), any());
+        .generate(anyInt(), anyInt(), anyInt(), rowsCaptor.capture(), any(), any(), any(), any());
     assertTrue(rowsCaptor.getValue().isEmpty(), rowsCaptor.getValue().toString());
   }
 
@@ -1238,7 +1240,7 @@ class VerdictBuilderTest {
     builder.build(ctx, CLEAN_RESPONSE, CI_CLEAR, plan);
 
     verify(summaryGenerator)
-        .generate(anyInt(), anyInt(), anyInt(), rowsCaptor.capture(), any(), any(), any());
+        .generate(anyInt(), anyInt(), anyInt(), rowsCaptor.capture(), any(), any(), any(), any());
     assertEquals(
         List.of(new PrSummaryGenerator.ChangedFile("reviewed.java", "modified")),
         rowsCaptor.getValue(),
@@ -1267,7 +1269,7 @@ class VerdictBuilderTest {
     builder.build(ctx, CLEAN_RESPONSE, CI_CLEAR, plan);
 
     verify(summaryGenerator)
-        .generate(anyInt(), anyInt(), anyInt(), rowsCaptor.capture(), any(), any(), any());
+        .generate(anyInt(), anyInt(), anyInt(), rowsCaptor.capture(), any(), any(), any(), any());
     assertEquals(
         List.of(new PrSummaryGenerator.ChangedFile(null, "modified")),
         rowsCaptor.getValue(),

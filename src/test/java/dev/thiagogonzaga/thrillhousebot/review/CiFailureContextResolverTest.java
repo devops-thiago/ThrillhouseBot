@@ -149,7 +149,7 @@ class CiFailureContextResolverTest {
                   + "1 other check(s) had not finished"),
           section);
       assertEquals(
-          CiFailureCitations.SENTENCE_OPENING + "\"test\".",
+          CiFailureCitations.SENTENCE_OPENING + "`test`.",
           CiFailureCitations.parse(section).overviewSentences(List.of()));
     }
 
@@ -178,10 +178,9 @@ class CiFailureContextResolverTest {
 
       verify(tokenReads, times(1)).jobLogLocation(any(), any(), any(), anyLong());
       var sentences = CiFailureCitations.parse(refreshed).overviewSentences(List.of());
-      assertTrue(sentences.contains("\"job6\""), "the named-only check is still read");
+      assertTrue(sentences.contains("`job6`"), "the named-only check is still read");
       assertTrue(
-          sentences.contains("\"auth tests\" (failing test \"refuses an expired token\")"),
-          sentences);
+          sentences.contains("`auth tests` (failing test `refuses an expired token`)"), sentences);
     }
 
     @Test

@@ -221,9 +221,11 @@ class ClosedThisRoundTest {
     var sources = PrSummaryGenerator.DescriptionSources.NONE.withRound(previous, "");
 
     var closed =
-        generator.generate(1, 1, 0, List.of(), null, round(status(1, "resolved", null)), sources);
+        generator.generate(
+            1, 1, 0, List.of(), null, round(status(1, "resolved", null)), sources, "");
     var open =
-        generator.generate(1, 1, 0, List.of(), null, round(status(1, "unresolved", null)), sources);
+        generator.generate(
+            1, 1, 0, List.of(), null, round(status(1, "unresolved", null)), sources, "");
 
     assertTrue(closed.contains(ClosedThisRound.ANCHOR), closed);
     assertFalse(open.contains(ClosedThisRound.ANCHOR), open);

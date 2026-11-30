@@ -32,7 +32,8 @@ import java.util.regex.Pattern;
  * overview's sentences of that kind are removed, and one sentence per failing check is added from
  * {@link CiFailureCitations#overviewSentences}, over every finding the summary lists. It runs when
  * the summary is rendered, so a carried overview loses a stale sentence too: the call's, and a
- * computed one, which need not speak of a finding at all (#1091).
+ * computed one, which need not speak of a finding at all (#1091). The computed sentences are handed
+ * to the summary beside the call's purpose, not inside it ({@link Overview}).
  */
 final class CiFailureOverview {
 
@@ -56,25 +57,36 @@ final class CiFailureOverview {
   private CiFailureOverview() {}
 
   /**
+   * What the summary renders of the overview: the call's {@code summary} without its own sentences
+   * on CI, and the computed sentences apart. The two are never joined before they are posted: the
+   * purpose is prose a model wrote and is escaped as prose, while the sentences are the bot's own
+   * text with each name already written as a name, so escaping them again would break those.
+   *
+   * @param summary the call's summary, {@code null} when it wrote none
+   * @param ciSentences the sentences on the failing checks, empty when the call wrote no purpose
+   */
+  record Overview(ReviewResponse.Summary summary, String ciSentences) {}
+
+  /**
    * {@code summary} with the call's own sentences on whether a finding explains a CI failure
-   * removed from its assessment and purpose, and the computed sentences appended to the purpose
-   * when it has one. The same instance when nothing changed; {@code null} stays {@code null}.
+   * removed from its assessment and purpose, and the computed sentences beside it when the call
+   * wrote a purpose, even one that held only its own CI verdict. The summary is the same instance
+   * when nothing was removed; {@code null} stays {@code null}.
    *
    * @param open the findings the summary lists: this round's, then the earlier rounds' still open
    */
-  static ReviewResponse.Summary apply(
+  static Overview apply(
       ReviewResponse.Summary summary, CiFailureCitations citations, List<Finding> open) {
     if (summary == null) {
-      return null;
+      return new Overview(null, "");
     }
+    var wrote = summary.prPurpose() != null && !summary.prPurpose().isBlank();
+    return new Overview(withoutCiVerdicts(summary), wrote ? citations.overviewSentences(open) : "");
+  }
+
+  private static ReviewResponse.Summary withoutCiVerdicts(ReviewResponse.Summary summary) {
     var assessment = withoutCiVerdicts(summary.overallAssessment());
     var purpose = withoutCiVerdicts(summary.prPurpose());
-    var sentences = citations.overviewSentences(open);
-    // A purpose the call wrote gets the sentences, even one that held only its own CI verdict.
-    var wrote = summary.prPurpose() != null && !summary.prPurpose().isBlank();
-    if (wrote && !sentences.isEmpty()) {
-      purpose = (purpose.strip() + " " + sentences).strip();
-    }
     if (Objects.equals(assessment, summary.overallAssessment())
         && Objects.equals(purpose, summary.prPurpose())) {
       return summary;

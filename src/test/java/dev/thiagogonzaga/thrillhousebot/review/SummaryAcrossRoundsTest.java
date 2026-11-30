@@ -1501,8 +1501,8 @@ class SummaryAcrossRoundsTest {
     var purpose = section(result.summaryMarkdown(), "### What this PR does");
     assertTrue(
         purpose.contains(
-            "Adds order totals. CI on this commit fails the check \"test\" (failing test \"order"
-                + " total survives a large cart\"), which the finding \"Integer overflow on order"
+            "Adds order totals. CI on this commit fails the check `test` (failing test `order"
+                + " total survives a large cart`), which the finding \"Integer overflow on order"
                 + " total\" explains."),
         purpose);
     assertFalse(purpose.contains("no finding"), purpose);

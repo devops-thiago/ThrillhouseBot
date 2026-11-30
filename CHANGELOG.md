@@ -542,9 +542,12 @@ cannot resolve its review threads.
   no control or format character and no mark that turns the direction of text, except a
   zero-width joiner or non-joiner between two visible characters, which some scripts need in a
   path; a name with nothing a reader can see reads `(unnamed)`. The path in the bullet of a
-  finding that got no thread is written the same way. A check's or a failing test's name quoted in
-  the overview's CI sentence
-  is handled in a separate change.
+  finding that got no thread is written the same way. So are the names in the sentence the
+  summary writes on each failing check under "What this PR does": the check, its failing tests as
+  the job log prints them, and the place of a finding that has no title (`test`, where it was
+  "test"). That sentence is now written after the paragraph the model wrote, not as a part of
+  it, and the line under the summary's title that quotes the paragraph's first sentence quotes
+  the model's text only: when that text was nothing but a remark on CI, the line is left out.
 - **Text a model wrote can no longer notify people, post raw HTML or offer its own suggestion**:
   a finding's title and description, a status note, a file summary, a description gap, a reply and
   the `/describe` and `/changelog` drafts were posted as the model wrote them, so text steered by a

@@ -1249,15 +1249,17 @@ public class VerdictBuilder {
       state = ReviewState.COMMENT;
     }
 
+    // The overview's sentence on each failing check is computed over every finding the summary
+    // lists, the earlier rounds' still open included (#1075).
+    var overview =
+        CiFailureOverview.apply(aiResponse.summary(), summaryInputs.ciCitations(), outstanding);
     var summaryMarkdown =
         summaryGenerator.generate(
             diffStats.filesChanged(),
             diffStats.additions(),
             diffStats.deletions(),
             changedFiles,
-            // The overview's sentence on each failing check is computed over every finding the
-            // summary lists, the earlier rounds' still open included (#1075).
-            CiFailureOverview.apply(aiResponse.summary(), summaryInputs.ciCitations(), outstanding),
+            overview.summary(),
             new ReviewResult(
                 tally.findings(),
                 tally.critical(),
@@ -1277,7 +1279,8 @@ public class VerdictBuilder {
                 withheldByConfidence,
                 summaryInputs.openPrevious(),
                 heldOnUnreadableRounds),
-            summaryInputs.descriptionSources());
+            summaryInputs.descriptionSources(),
+            overview.ciSentences());
     var scopeNote = reviewScopeNote(summaryInputs);
     if (!scopeNote.isEmpty()) {
       summaryMarkdown =

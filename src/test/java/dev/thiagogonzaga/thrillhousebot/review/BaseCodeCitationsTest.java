@@ -508,7 +508,8 @@ class BaseCodeCitationsTest {
             List.of(),
             new ReviewResponse.Summary(0, 0, 0, 0, 0, "ok", "Fixes #952.", gaps),
             empty,
-            sources);
+            sources,
+            "");
   }
 
   /** The gaps the next round carries from a summary comment holding {@code rendered}. */

@@ -58,8 +58,17 @@ class CiFailureOverviewTest {
         1, 0, 1, 0, 0, assessment, purpose, List.of(), List.of(), List.of(), null, List.of());
   }
 
+  private static final String PULLS =
+      "Introduces a new TypeScript service under node/ that pulls open grant applications.";
+
+  /** The sentence on the check, up to where it names a finding or ends. */
+  private static final String FAILS =
+      "CI on this commit fails the check `test` (failing test `returns exactly slots applications"
+          + " when enough are eligible`)";
+
   /**
-   * An open finding cites the failing test: the model's "no finding explains" sentence is replaced.
+   * An open finding cites the failing test: the model's "no finding explains" sentence goes, and
+   * the computed one, which names that finding, is handed back beside the purpose.
    */
   @Test
   void aCitedFailureReplacesTheModelsSentenceWithTheExplainingFinding() {
@@ -70,13 +79,13 @@ class CiFailureOverviewTest {
             CiFailureCitations.parse(SECTION),
             List.of(SHORTLIST));
 
+    assertEquals(PULLS, applied.summary().prPurpose());
     assertEquals(
-        "Introduces a new TypeScript service under node/ that pulls open grant applications. CI on"
-            + " this commit fails the check \"test\" (failing test \"returns exactly `slots`"
-            + " applications when enough are eligible\"), which the finding \"Shortlist returns"
-            + " slots-1 items, violating the 25-slot contract\" explains.",
-        applied.prPurpose());
-    assertEquals("Request changes.", applied.overallAssessment());
+        FAILS
+            + ", which the finding \"Shortlist returns slots-1 items, violating the 25-slot"
+            + " contract\" explains.",
+        applied.ciSentences());
+    assertEquals("Request changes.", applied.summary().overallAssessment());
   }
 
   /** No open finding cites the failure: the computed sentence states it alone (#1091). */
@@ -91,16 +100,14 @@ class CiFailureOverviewTest {
             CiFailureCitations.parse(SECTION),
             List.of(unrelated));
 
-    assertEquals(
-        "Introduces a new TypeScript service under node/ that pulls open grant applications. CI on"
-            + " this commit fails the check \"test\" (failing test \"returns exactly `slots`"
-            + " applications when enough are eligible\").",
-        applied.prPurpose());
+    assertEquals(PULLS, applied.summary().prPurpose());
+    assertEquals(FAILS + ".", applied.ciSentences());
   }
 
   /**
-   * A purpose that already holds the computed sentence, in either form, gets it once: the stated
-   * failure names no finding, so it is removed by its opening rather than as a verdict (#1091).
+   * A purpose that already holds a computed sentence, as an earlier version stored it, loses it:
+   * the stated failure names no finding, so it is removed by its opening rather than as a verdict
+   * (#1091). Applying again to what was handed back changes nothing.
    */
   @Test
   void applyingTwiceKeepsOneSentencePerCheck() {
@@ -111,18 +118,20 @@ class CiFailureOverviewTest {
     for (var open : List.of(List.of(SHORTLIST), List.of(unrelated))) {
       var once =
           CiFailureOverview.apply(summary("Request changes.", NODE_PURPOSE), citations, open);
-      var twice = CiFailureOverview.apply(once, citations, open);
+      var twice = CiFailureOverview.apply(once.summary(), citations, open);
 
-      assertEquals(once.prPurpose(), twice.prPurpose());
+      assertEquals(PULLS, once.summary().prPurpose());
+      assertSame(once.summary(), twice.summary());
+      assertEquals(once.ciSentences(), twice.ciSentences());
     }
     var stated =
         "Adds a scheduler. CI on this commit fails the check \"test\" (failing test \"returns"
             + " exactly `slots` applications when enough are eligible\").";
-    assertEquals(
-        "Adds a scheduler.",
+    var earlier =
         CiFailureOverview.apply(
-                summary("Request changes.", stated), CiFailureCitations.NONE, List.of())
-            .prPurpose());
+            summary("Request changes.", stated), CiFailureCitations.NONE, List.of());
+    assertEquals("Adds a scheduler.", earlier.summary().prPurpose());
+    assertEquals("", earlier.ciSentences());
   }
 
   /**
@@ -135,17 +144,18 @@ class CiFailureOverviewTest {
         CiFailureOverview.apply(
             summary("Request changes.", NODE_PURPOSE), CiFailureCitations.NONE, List.of());
 
-    assertEquals(
-        "Introduces a new TypeScript service under node/ that pulls open grant applications.",
-        applied.prPurpose());
+    assertEquals(PULLS, applied.summary().prPurpose());
+    assertEquals("", applied.ciSentences());
     var clean = summary("Request changes.", "Adds a scheduler.");
-    assertSame(clean, CiFailureOverview.apply(clean, CiFailureCitations.NONE, List.of()));
-    assertNull(CiFailureOverview.apply(null, CiFailureCitations.parse(SECTION), List.of()));
+    assertSame(clean, CiFailureOverview.apply(clean, CiFailureCitations.NONE, List.of()).summary());
+    var none = CiFailureOverview.apply(null, CiFailureCitations.parse(SECTION), List.of());
+    assertNull(none.summary());
+    assertEquals("", none.ciSentences());
   }
 
-  /** A purpose that held only the call's CI verdict is replaced by the computed sentence. */
+  /** A purpose that held only the call's CI verdict is left empty, beside the computed sentence. */
   @Test
-  void aPurposeOfOnlyTheCallsVerdictBecomesTheComputedSentence() {
+  void aPurposeOfOnlyTheCallsVerdictLeavesTheComputedSentenceAlone() {
     var onlyVerdict =
         "CI on this commit fails the check 'test', which no finding among the three verified above"
             + " explains.";
@@ -156,11 +166,12 @@ class CiFailureOverviewTest {
             CiFailureCitations.parse(SECTION),
             List.of(SHORTLIST));
 
+    assertEquals("", applied.summary().prPurpose());
     assertEquals(
-        "CI on this commit fails the check \"test\" (failing test \"returns exactly `slots`"
-            + " applications when enough are eligible\"), which the finding \"Shortlist returns"
-            + " slots-1 items, violating the 25-slot contract\" explains.",
-        applied.prPurpose());
+        FAILS
+            + ", which the finding \"Shortlist returns slots-1 items, violating the 25-slot"
+            + " contract\" explains.",
+        applied.ciSentences());
   }
 
   /** A summary with no purpose paragraph gets no lone CI sentence. */
@@ -168,9 +179,12 @@ class CiFailureOverviewTest {
   void aBlankPurposeGetsNoSentence() {
     var blank = summary("Request changes.", "");
 
-    assertSame(blank, CiFailureOverview.apply(blank, CiFailureCitations.parse(SECTION), List.of()));
-    var none = summary("Request changes.", null);
-    assertSame(none, CiFailureOverview.apply(none, CiFailureCitations.parse(SECTION), List.of()));
+    for (var summary : List.of(blank, summary("Request changes.", null))) {
+      var applied = CiFailureOverview.apply(summary, CiFailureCitations.parse(SECTION), List.of());
+
+      assertSame(summary, applied.summary());
+      assertEquals("", applied.ciSentences());
+    }
   }
 
   /** Sentences about the change that mention checks, findings or explanations stay. */

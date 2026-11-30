@@ -1538,11 +1538,17 @@ live `fence(...)` (#604).
   of that name (`codeSpanStart`), and `listingKeys` adds the key a path holding a `|` had
   between backticks, which `OutdatedOutputHider` still accepts. `inline`, `proseLine` and
   `proseCell` are for prose: a link, an image, a web address and an issue reference stay
-  markdown in them, so a name posted on its own does not go through them. One place still does: the
-  overview's CI sentence
-  (`CiFailureCitations.overviewSentences`) quotes a check's and a failing test's name inside the
-  purpose paragraph, which is posted through `inline`. The bot's own text, the
-  `@thrillhousebot` hints included, is never passed through these. Text read back from a posted
+  markdown in them, so a name posted on its own does not go through them. The summary's sentence
+  on each failing check (`CiFailureCitations.overviewSentences`) is the bot's own text: a
+  check's name, a failing test's name and an untitled finding's `file:line` are code spans in
+  it and a finding's title goes through `inline` inside its quotes. `CiFailureOverview.apply`
+  hands the sentences back beside the summary call's purpose (`Overview`), never inside it, and
+  `PrSummaryGenerator.appendPrPurpose` writes `inline(purpose)` and then the sentences as they
+  are. Do not join them earlier, and do not tell them apart at render by the sentence's
+  opening words, which a purpose can hold itself. The ribbon's excerpt
+  (`SummaryRibbon.excerpt`) reads the call's purpose alone, so it shows nothing when the
+  purpose held only the call's own remark on CI (`OverviewCiNamesTest`). The bot's own text,
+  the `@thrillhousebot` hints included, is never passed through these. Text read back from a posted
   comment and compared with a model's (`DescriptionGapCarryover.listedGaps`,
   `FollowUpAnalyzer.namingText` and its title scans) accepts the posted form.
 - **Installation tokens are minted for one repository.** `GitHubAuthClient.getAuthHeader(id,

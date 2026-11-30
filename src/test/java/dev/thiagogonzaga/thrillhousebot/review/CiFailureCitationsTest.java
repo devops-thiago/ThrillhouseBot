@@ -335,8 +335,7 @@ class CiFailureCitationsTest {
     assertFalse(citations.cites(described("The overflow fails when the queue is full.")));
     assertFalse(citations.cites(described("It parses and fails on the empty case.")));
     assertFalse(citations.cites(described("test_y fails on the empty case.")));
-    assertEquals(
-        "CI on this commit fails the check \"ci\".", citations.overviewSentences(List.of()));
+    assertEquals("CI on this commit fails the check `ci`.", citations.overviewSentences(List.of()));
   }
 
   /**
@@ -523,13 +522,15 @@ class CiFailureCitationsTest {
 
     assertFalse(citations.cites(described("ABCDEFGHIJ fails on this line.")));
     assertEquals(
-        "CI on this commit fails the check \"test\", which the finding at src/app.ts:7 explains.",
+        "CI on this commit fails the check `test`, which the finding at `src/app.ts:7`"
+            + " explains.",
         citations.overviewSentences(List.of(untitled)));
     var blankTitle =
         new Finding(
             RiskLevel.HIGH, "src/app.ts", 9, " ", "The test check fails on this line.", null, null);
     assertEquals(
-        "CI on this commit fails the check \"test\", which the finding at src/app.ts:9 explains.",
+        "CI on this commit fails the check `test`, which the finding at `src/app.ts:9`"
+            + " explains.",
         citations.overviewSentences(List.of(blankTitle)));
   }
 
@@ -547,10 +548,10 @@ class CiFailureCitationsTest {
         citations.overviewSentences(List.of(unrelated, Finding.fromAiResponse(NODE_SHORTLIST)));
 
     assertEquals(
-        "CI on this commit fails the check \"test\" (failing test \"returns exactly `slots`"
-            + " applications when enough are eligible\"), which the finding \"Shortlist returns"
-            + " slots-1 items, violating the 25-slot contract\" explains. CI on this commit fails"
-            + " the check \"unit\" (failing test \"topCandidatesReturnsAtMostLimit\").",
+        "CI on this commit fails the check `test` (failing test `returns exactly slots"
+            + " applications when enough are eligible`), which the finding \"Shortlist returns"
+            + " slots-1 items, violating the 25-slot contract\" explains. CI on this commit"
+            + " fails the check `unit` (failing test `topCandidatesReturnsAtMostLimit`).",
         sentences);
     assertEquals(
         sentences,
@@ -567,7 +568,7 @@ class CiFailureCitationsTest {
     var citations = CiFailureCitations.parse(ROUND_12_SECTION);
 
     assertEquals(
-        "CI on this commit fails the check \"test\".", citations.overviewSentences(List.of()));
+        "CI on this commit fails the check `test`.", citations.overviewSentences(List.of()));
     assertEquals("", CiFailureCitations.NONE.overviewSentences(List.of()));
   }
 
@@ -586,8 +587,8 @@ class CiFailureCitationsTest {
             """);
 
     assertEquals(
-        "CI on this commit fails the check \"test\" (failing tests \"TestParseConfig\","
-            + " \"TestRejectsBlank\" and 1 more).",
+        "CI on this commit fails the check `test` (failing tests `TestParseConfig`,"
+            + " `TestRejectsBlank` and 1 more).",
         citations.overviewSentences(List.of()));
   }
 
@@ -646,9 +647,9 @@ class CiFailureCitationsTest {
             null);
 
     assertEquals(
-        "CI on this commit fails the check \"test\" (failing test"
-            + " \"TryHold_CanTakeEveryRemainingTicketInASlot\"), which the finding \"Hold rejected"
-            + " when the request exactly fills the remaining slot capacity\" explains.",
+        "CI on this commit fails the check `test` (failing test"
+            + " `TryHold_CanTakeEveryRemainingTicketInASlot`), which the finding \"Hold"
+            + " rejected when the request exactly fills the remaining slot capacity\" explains.",
         citations.overviewSentences(List.of(Finding.fromAiResponse(finding))));
     assertFalse(citations.cites(finding), "the floor still wants the failure stated");
   }
@@ -690,9 +691,9 @@ class CiFailureCitationsTest {
 
     assertTrue(citations.cites(finding));
     assertEquals(
-        "CI on this commit fails the check \"test\" (failing test \"a single-day booking is billed"
-            + " as one day\"), which the finding \"billableDays is off by one: inclusive date range"
-            + " returns one day too few\" explains.",
+        "CI on this commit fails the check `test` (failing test `a single-day booking is"
+            + " billed as one day`), which the finding \"billableDays is off by one: inclusive"
+            + " date range returns one day too few\" explains.",
         citations.overviewSentences(List.of(Finding.fromAiResponse(finding))));
   }
 
@@ -812,8 +813,8 @@ class CiFailureCitationsTest {
     var citations = fromJobLog(RUST_279_LOG);
 
     assertEquals(
-        "CI on this commit fails the check \"test\" (failing test"
-            + " \"rms_uses_exactly_the_last_window_values\").",
+        "CI on this commit fails the check `test` (failing test"
+            + " `rms_uses_exactly_the_last_window_values`).",
         citations.overviewSentences(List.of(Finding.fromAiResponse(RUST_279_FINDING))));
     assertFalse(citations.cites(RUST_279_FINDING));
     assertFalse(
@@ -936,12 +937,12 @@ class CiFailureCitationsTest {
             null);
 
     assertEquals(
-        "CI on this commit fails the check \"test\" (failing test \"recall rules > schedules one"
-            + " reminder per attempt, starting when the lead window opens\").",
+        "CI on this commit fails the check `test` (failing test `recall rules > schedules"
+            + " one reminder per attempt, starting when the lead window opens`).",
         angular.overviewSentences(List.of(angularFinding)));
     assertEquals(
-        "CI on this commit fails the check \"test\" (failing test \"capacity > marks a shift full"
-            + " when signups reach capacity\"), which the finding \"isFull uses a strict"
+        "CI on this commit fails the check `test` (failing test `capacity > marks a shift"
+            + " full when signups reach capacity`), which the finding \"isFull uses a strict"
             + " greater-than comparison\" explains.",
         react.overviewSentences(List.of(naming)));
   }
@@ -968,8 +969,8 @@ class CiFailureCitationsTest {
     assertTrue(citations.overviewSentences(List.of(naming)).contains("explains"));
     assertFalse(citations.overviewSentences(List.of(tailOnly)).contains("explains"));
     assertEquals(
-        "CI on this commit fails the check \"test\" (failing test \"timers > skips the run when"
-            + " count > limit\").",
+        "CI on this commit fails the check `test` (failing test `timers > skips the run"
+            + " when count > limit`).",
         citations.overviewSentences(List.of()));
   }
 
@@ -994,8 +995,8 @@ class CiFailureCitationsTest {
             """);
 
     assertEquals(
-        "CI on this commit fails the check \"test\" (failing test \"accepts a team of exactly"
-            + " maxTeamSize members\").",
+        "CI on this commit fails the check `test` (failing test `accepts a team of"
+            + " exactly maxTeamSize members`).",
         citations.overviewSentences(List.of()));
   }
 
@@ -1050,13 +1051,13 @@ class CiFailureCitationsTest {
             null);
 
     assertEquals(
-        "CI on this commit fails the check \"test\" (failing test \"compact counts every reading in"
-            + " the window\"), which the finding \"compact() drops the last reading of every batch,"
-            + " and the new unit test fails on it\" explains.",
+        "CI on this commit fails the check `test` (failing test `compact counts every"
+            + " reading in the window`), which the finding \"compact() drops the last reading"
+            + " of every batch, and the new unit test fails on it\" explains.",
         zig.overviewSentences(List.of(zigFinding)));
     assertEquals(
-        "CI on this commit fails the check \"test\" (failing test"
-            + " \"test_find_free_uses_last_locker\"), which the finding \"locker_find_free never"
+        "CI on this commit fails the check `test` (failing test"
+            + " `test_find_free_uses_last_locker`), which the finding \"locker_find_free never"
             + " examines the last locker in the bank\" explains.",
         c.overviewSentences(List.of(cFinding)));
   }
@@ -1188,7 +1189,7 @@ class CiFailureCitationsTest {
     var citations = fromJobLog(NODE_299_LOG);
 
     assertEquals(
-        "CI on this commit fails the check \"test\".",
+        "CI on this commit fails the check `test`.",
         citations.overviewSentences(List.of(Finding.fromAiResponse(NODE_299_FINDING))));
     assertFalse(citations.cites(NODE_299_FINDING));
   }
@@ -1229,7 +1230,7 @@ class CiFailureCitationsTest {
             """);
 
     assertEquals(
-        "CI on this commit fails the check \"test\".",
+        "CI on this commit fails the check `test`.",
         citations.overviewSentences(List.of(Finding.fromAiResponse(REACT_300_FINDING))));
     assertFalse(citations.cites(REACT_300_FINDING));
   }
@@ -1393,13 +1394,13 @@ class CiFailureCitationsTest {
             section, List.of(addedAt("c/tests/test_dispenser.c", 59, C_302_TESTS)));
 
     assertEquals(
-        "CI on this commit fails the check \"test\" (failing test"
-            + " \"rider_limit_rejects_third_code\"), which the finding \"Off-by-one lets a rider"
+        "CI on this commit fails the check `test` (failing test"
+            + " `rider_limit_rejects_third_code`), which the finding \"Off-by-one lets a rider"
             + " hold one more code than the configured limit\" explains.",
         withTests.overviewSentences(List.of(Finding.fromAiResponse(C_302_FINDING))));
     assertEquals(
-        "CI on this commit fails the check \"test\" (failing test"
-            + " \"rider_limit_rejects_third_code\").",
+        "CI on this commit fails the check `test` (failing test"
+            + " `rider_limit_rejects_third_code`).",
         CiFailureCitations.parse(section)
             .overviewSentences(List.of(Finding.fromAiResponse(C_302_FINDING))));
   }
@@ -1443,13 +1444,13 @@ class CiFailureCitationsTest {
   }
 
   private static final String C_302_TIED =
-      "CI on this commit fails the check \"test\" (failing test"
-          + " \"rider_limit_rejects_third_code\"), which the finding \"Off-by-one lets a rider"
+      "CI on this commit fails the check `test` (failing test"
+          + " `rider_limit_rejects_third_code`), which the finding \"Off-by-one lets a rider"
           + " hold one more code than the configured limit\" explains.";
 
   private static final String C_302_UNTIED =
-      "CI on this commit fails the check \"test\" (failing test"
-          + " \"rider_limit_rejects_third_code\").";
+      "CI on this commit fails the check `test` (failing test"
+          + " `rider_limit_rejects_third_code`).";
 
   /**
    * c ThrillhouseBot-test#302 after its re-review: the summary lists this round's finding first,
@@ -1625,7 +1626,7 @@ class CiFailureCitationsTest {
     var citations = fromJobLog(GO_EXACT_FIT_LOG);
 
     assertEquals(
-        "CI on this commit fails the check \"test\" (failing test \"TestAllocateExactFit\").",
+        "CI on this commit fails the check `test` (failing test `TestAllocateExactFit`).",
         citations.overviewSentences(List.of(Finding.fromAiResponse(GO_304_FINDING))));
     assertFalse(citations.cites(GO_304_FINDING));
   }
@@ -1667,7 +1668,7 @@ class CiFailureCitationsTest {
             "The in-diff tests pass; TestAllocateExactFit pins the boundary.",
             "TestAllocateExactFit exercises the exact fit and the run succeeded.")) {
       assertEquals(
-          "CI on this commit fails the check \"test\" (failing test \"TestAllocateExactFit\").",
+          "CI on this commit fails the check `test` (failing test `TestAllocateExactFit`).",
           citations.overviewSentences(List.of(Finding.fromAiResponse(described(text)))),
           text);
     }
@@ -1688,7 +1689,7 @@ class CiFailureCitationsTest {
       })
   void aFindingThatUsesAPassWordAndStatesNoFailureIsTiedToNothing(String text) {
     assertEquals(
-        "CI on this commit fails the check \"test\" (failing test \"TestAllocateExactFit\").",
+        "CI on this commit fails the check `test` (failing test `TestAllocateExactFit`).",
         fromJobLog(GO_EXACT_FIT_LOG)
             .overviewSentences(List.of(Finding.fromAiResponse(described(text)))));
   }
@@ -1858,8 +1859,8 @@ class CiFailureCitationsTest {
     var exactFit = naming("Exact fits are rejected", "CI will confirm with TestAllocateExactFit.");
     var sweep = naming("Sweep keeps expired holds", "CI will confirm with TestSweepExpiresHolds.");
     var expected =
-        "CI on this commit fails the check \"test\" (failing tests \"TestAllocateExactFit\","
-            + " \"TestSweepExpiresHolds\"), which the findings \"Exact fits are rejected\" and"
+        "CI on this commit fails the check `test` (failing tests `TestAllocateExactFit`,"
+            + " `TestSweepExpiresHolds`), which the findings \"Exact fits are rejected\" and"
             + " \"Sweep keeps expired holds\" explain.";
 
     assertEquals(expected, citations.overviewSentences(List.of(exactFit, sweep)));
@@ -1874,8 +1875,8 @@ class CiFailureCitationsTest {
     var alsoExactFit = naming("Lane math is unclear", "See TestAllocateExactFit for the inputs.");
     var sweep = naming("Sweep keeps expired holds", "CI will confirm with TestSweepExpiresHolds.");
     var expected =
-        "CI on this commit fails the check \"test\" (failing tests \"TestAllocateExactFit\","
-            + " \"TestSweepExpiresHolds\"), which the finding \"Sweep keeps expired holds\""
+        "CI on this commit fails the check `test` (failing tests `TestAllocateExactFit`,"
+            + " `TestSweepExpiresHolds`), which the finding \"Sweep keeps expired holds\""
             + " explains.";
 
     assertEquals(expected, citations.overviewSentences(List.of(exactFit, alsoExactFit, sweep)));
@@ -2052,7 +2053,7 @@ class CiFailureCitationsTest {
             null,
             null);
     var tied =
-        "CI on this commit fails the check \"test\" (failing test \"TestAllocateExactFit\"),"
+        "CI on this commit fails the check `test` (failing test `TestAllocateExactFit`),"
             + " which the finding \"Exact fits\" explains.";
 
     assertEquals(tied, citations.overviewSentences(List.of(raised, earlier)));
@@ -2073,7 +2074,7 @@ class CiFailureCitationsTest {
     assertTrue(
         citations
             .overviewSentences(List.of(untitled, untitledElsewhere))
-            .endsWith("which the finding at go/allocator.go:31 explains."),
+            .endsWith("which the finding at `go/allocator.go:31` explains."),
         "with no title, the same words in the same file are one finding too");
     var untitledOtherWords =
         new Finding(
@@ -2143,7 +2144,7 @@ class CiFailureCitationsTest {
     var citations = fromJobLog(GO_EXACT_FIT_LOG);
 
     assertEquals(
-        "CI on this commit fails the check \"test\" (failing test \"TestAllocateExactFit\").",
+        "CI on this commit fails the check `test` (failing test `TestAllocateExactFit`).",
         citations.overviewSentences(List.of(Finding.fromAiResponse(GO_292_FINDING))));
     assertFalse(citations.cites(GO_292_FINDING));
   }
@@ -2239,8 +2240,8 @@ class CiFailureCitationsTest {
                     "scala/src/test/scala/coldchain/ColdchainSpec.scala", 14, SCALA_297_TESTS)));
 
     assertEquals(
-        "CI on this commit fails the check \"test\" (failing test \"rolling average covers"
-            + " exactly the last n readings\"), which the finding \"rollingAverage averages the"
+        "CI on this commit fails the check `test` (failing test `rolling average covers"
+            + " exactly the last n readings`), which the finding \"rollingAverage averages the"
             + " last n-1 readings while its docstring promises the last n\" explains.",
         citations.overviewSentences(List.of(Finding.fromAiResponse(SCALA_297_FINDING))));
     assertTrue(citations.cites(SCALA_297_FINDING));
