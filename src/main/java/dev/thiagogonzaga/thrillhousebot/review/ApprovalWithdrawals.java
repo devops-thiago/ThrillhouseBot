@@ -235,8 +235,8 @@ final class ApprovalWithdrawals {
     /** GitHub answered 403 without throttling: the App may not dismiss reviews here. */
     REFUSED,
     /**
-     * GitHub answered with another client error that is not a throttle or an expired credential,
-     * 404 or 422 for this call: it understood the call and turned it down, and would again. Its API
+     * GitHub answered 404 or 422 without throttling, the two answers its API description gives for
+     * a dismissal it turns down: it understood the call and would turn it down again. Its API
      * description gives 422 no body that tells a branch rule from another validation failure, so
      * none is read: the walk goes on to the older approvals, and the call is not made again.
      */
@@ -292,12 +292,15 @@ final class ApprovalWithdrawals {
         .orElse(Dismissal.FAILED);
   }
 
-  /** A 4xx the same call would get again: not a throttle, and not an expired credential. */
+  /**
+   * A 404 or a 422 that is not a throttle: the two answers GitHub's API description gives for a
+   * dismissal it turns down. A 422 can also be "the endpoint has been spammed", which {@link
+   * GitHubApiError#isThrottled()} reads from the body and which is tried again. Any other status is
+   * not known to be final, and is tried again too: the retries are bounded.
+   */
   private static boolean isFinalClientError(WebApplicationException failure) {
     int status = failure.getResponse().getStatus();
-    return status >= 400
-        && status < 500
-        && status != 401
+    return (status == 404 || status == 422)
         && GitHubApiError.of(failure).filter(GitHubApiError::isThrottled).isEmpty();
   }
 

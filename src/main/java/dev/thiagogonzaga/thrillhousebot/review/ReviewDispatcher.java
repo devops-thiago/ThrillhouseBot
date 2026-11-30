@@ -410,17 +410,11 @@ public final class ReviewDispatcher {
   /**
    * Queues every approval withdrawal that is due to be run again ({@link WithdrawalRetries}). Time
    * is the only thing that brings one back: no event on the pull request does. One the executor
-   * turns away counts as a run that did not conclude.
+   * turns away counts as a run that did not conclude, as any withdrawal does whose worker is
+   * retired before it ran ({@link #retire}).
    */
   public void retryDueWithdrawals() {
-    for (var push : withdrawalRetries.takeDue()) {
-      if (!queueWithdrawal(push)) {
-        withdrawalRetries.failed(
-            new PrKey(push.owner(), push.repo(), push.prNumber()),
-            push,
-            new RejectedExecutionException("the review executor rejected the run"));
-      }
-    }
+    withdrawalRetries.takeDue().forEach(this::queueWithdrawal);
   }
 
   private boolean queueWithdrawal(ApprovalOnPush.Push task) {
@@ -741,9 +735,11 @@ public final class ReviewDispatcher {
    * WithdrawalRetries}, which has it made again later, a bounded number of times, and logs what
    * becomes of it. It never costs the pull request its queued review.
    *
-   * <p>One push therefore costs at most {@code (1 + WithdrawalRetries.BACKOFF.size()) * (1 +
-   * WITHDRAWAL_RETRY_DELAYS.size())} attempts, 15, each of them what {@link ApprovalOnPush} states,
-   * however many events arrive for the pull request meanwhile.
+   * <p>Runs that fail in a row are therefore at most {@code 1 + WithdrawalRetries.BACKOFF.size()},
+   * five, of {@code 1 + WITHDRAWAL_RETRY_DELAYS.size()} attempts each: 15 attempts, each of them
+   * what {@link ApprovalOnPush} states, however many events arrive for the pull request meanwhile.
+   * A run that concludes ends the count; the run after a review of the old head (the withdrawal
+   * runs once more there) starts a count of its own.
    */
   private void withdrawApproval(PrKey key, PerPrState.Next next) {
     var push = next.withdrawal();
@@ -893,7 +889,12 @@ public final class ReviewDispatcher {
 
   /** Marks the state dead so a racing dispatch never revives it, then unmaps it. */
   private void retire(PrKey key, PerPrState state) {
-    state.markRetired();
+    var dropped = state.markRetired();
+    if (dropped != null) {
+      // A withdrawal that waited on this worker is not lost with it: it is run again later.
+      withdrawalRetries.failed(
+          key, dropped, new IllegalStateException("its worker stopped before it ran"));
+    }
     states.remove(key, state);
   }
 
@@ -1242,10 +1243,14 @@ public final class ReviewDispatcher {
       }
     }
 
-    void markRetired() {
+    /** Retires the state and hands over the approval withdrawal that waited on it, if any. */
+    ApprovalOnPush.Push markRetired() {
       synchronized (lock) {
         retired = true;
         running = false;
+        var dropped = pendingWithdrawal;
+        pendingWithdrawal = null;
+        return dropped;
       }
     }
   }

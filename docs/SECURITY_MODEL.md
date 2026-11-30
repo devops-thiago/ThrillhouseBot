@@ -79,8 +79,8 @@ security limits. To report a vulnerability, see
     reviews or the head is never taken for "nothing to dismiss", and no
     approval is dismissed because a read failed. The bot tries three times
     within about twelve seconds, then again after 1, 5, 15 and 30 minutes, and
-    then gives up with a warning that names the pull request: at most 15
-    attempts for one push. If every one of them fails, the approval stays on a
+    then gives up with a warning that names the pull request: five tries in a row,
+    three attempts each. If every one of them fails, the approval stays on a
     head nobody reviewed. Only time brings these retries: no comment, review or
     CI event does.
   - **A restart.** The dismissal and its retries are held in memory. A restart

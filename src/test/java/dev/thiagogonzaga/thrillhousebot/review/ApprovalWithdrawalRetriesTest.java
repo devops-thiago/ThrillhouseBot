@@ -417,6 +417,12 @@ class ApprovalWithdrawalRetriesTest {
             new WebApplicationException(502),
             new WebApplicationException(429),
             new WebApplicationException(401),
+            new WebApplicationException(408),
+            new WebApplicationException(409),
+            new WebApplicationException(
+                Response.status(422)
+                    .entity("{\"message\":\"You have exceeded a secondary rate limit\"}")
+                    .build()),
             new WebApplicationException(Response.status(302).build()),
             new ProcessingException("timed out"))) {
       var world = world();
@@ -692,6 +698,35 @@ class ApprovalWithdrawalRetriesTest {
     assertEquals(List.of(0, 0), slotsHeldWhileWaiting);
     assertTrue(dismissedBeforeTheReview.get());
     assertEquals(0, dispatcher.get().withdrawalsWaiting());
+  }
+
+  @Test
+  void withdrawalThatWaitedOnAWorkerAnErrorEndsIsRunAgainLater() throws InterruptedException {
+    var world = world();
+    var reviewing = new CountDownLatch(1);
+    var release = new CountDownLatch(1);
+    when(world.orchestrator.review(any()))
+        .thenAnswer(
+            call -> {
+              reviewing.countDown();
+              release.await(5, TimeUnit.SECONDS);
+              // Not a RuntimeException: it ends the worker, with the withdrawal still queued.
+              throw new StackOverflowError("simulated");
+            });
+    world.dispatcher.dispatch(
+        new ReviewOrchestrator.ReviewRequest(
+            "o", "r", 1, "shaA", "title", "", "base", "main", 77L, 7L, true, "main"));
+    assertTrue(reviewing.await(5, TimeUnit.SECONDS));
+    assertTrue(world.dispatcher.dispatchApprovalWithdrawal(push("shaB")));
+
+    release.countDown();
+    world.awaitIdle();
+
+    assertTrue(world.stands.get());
+    assertEquals(1, world.waiting(), "not dropped with the worker, and not left under way");
+    world.laterRun();
+    assertFalse(world.stands.get());
+    assertEquals(0, world.waiting());
   }
 
   @Test

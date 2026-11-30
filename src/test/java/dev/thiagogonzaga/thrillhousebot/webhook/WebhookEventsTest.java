@@ -1534,6 +1534,18 @@ class WebhookEventsTest {
               buildIssueCommentPayload("created", 77, "owner/repo", author, "any comment " + event)
                   .getBytes(StandardCharsets.UTF_8)));
     }
+    for (int event = 0; event < 50; event++) {
+      deliver(
+          "pull_request_review_comment",
+          event(
+              "pull_request_review_comment",
+              "00000000-0000-0000-0001-" + String.format("%012d", event),
+              buildReviewCommentPayload(
+                      "created", 77, "owner/repo", "octocat", "a reply " + event, 1L, 500L + event)
+                  .getBytes(StandardCharsets.UTF_8)));
+    }
+    deliver("check_suite", buildCheckSuitePayload("completed", "owner/repo", "sha", 77));
+    deliver("status", buildStatusPayload("owner/repo", "sha", "success"));
     deliver("pull_request", buildPullRequestPayload("closed", 42, "owner/repo", "sha", "main"));
 
     assertEquals(List.of(), withdrawalCalls());

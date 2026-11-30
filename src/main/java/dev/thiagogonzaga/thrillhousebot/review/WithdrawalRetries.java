@@ -15,6 +15,7 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
+import dev.thiagogonzaga.thrillhousebot.LogSafe;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -94,7 +95,7 @@ final class WithdrawalRetries {
         key.prNumber(),
         push.headSha(),
         fate,
-        String.valueOf(why));
+        LogSafe.oneLine(why + (why.getCause() == null ? "" : " (" + why.getCause() + ")")));
   }
 
   private long waitingOf(ReviewDispatcher.PrKey key) {
