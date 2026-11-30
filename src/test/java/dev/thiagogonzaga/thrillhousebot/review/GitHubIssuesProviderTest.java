@@ -21,10 +21,12 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -34,11 +36,16 @@ import static org.mockito.Mockito.when;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.thiagogonzaga.thrillhousebot.CapturedLog;
+import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
+import dev.thiagogonzaga.thrillhousebot.github.StalledCalls;
 import io.quarkiverse.githubapp.GitHubClientProvider;
 import io.smallrye.graphql.client.Response;
 import io.smallrye.graphql.client.dynamic.api.DynamicGraphQLClient;
 import jakarta.ws.rs.WebApplicationException;
+import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
@@ -84,7 +91,14 @@ class GitHubIssuesProviderTest {
               when(issue.isPullRequest()).thenReturn(false);
               return issue;
             });
-    provider = new GitHubIssuesProvider(clientProvider);
+    provider = providerWaiting(Duration.ofSeconds(StalledCalls.PATIENCE_SECONDS));
+  }
+
+  /** A provider that gives the links query {@code linksTimeout}. */
+  private GitHubIssuesProvider providerWaiting(Duration linksTimeout) {
+    var config = mock(ThrillhouseConfig.class);
+    when(config.httpRequestTimeout()).thenReturn(linksTimeout);
+    return new GitHubIssuesProvider(clientProvider, config);
   }
 
   private static IssueTrackerProvider.TicketLookup lookup(String body, boolean fromBranch) {
@@ -738,15 +752,63 @@ class GitHubIssuesProviderTest {
 
     @Test
     void anInterruptedClosingReferenceReadKeepsTheBodyLinksAndTheInterrupt() throws Exception {
-      doThrow(new InterruptedException("stop"))
+      // The query runs on a thread of its own now, so the interrupt that matters is the one on the
+      // thread waiting for it: the review's.
+      var released = new CountDownLatch(1);
+      doAnswer(
+              _ -> {
+                released.await();
+                return null;
+              })
           .when(graphQLClient)
           .executeSync(anyString(), any(java.util.Map.class));
+      Thread.currentThread().interrupt();
       try {
         assertEquals(List.of("#1"), keys(provider.linkedTickets(lookup("Closes #1", true), 3)));
         assertTrue(Thread.currentThread().isInterrupted());
       } finally {
         Thread.interrupted();
+        released.countDown();
       }
+    }
+
+    @Test
+    void aClosingReferenceReadThatIsNeverAnsweredKeepsTheBodyLinksAndClosesTheClient()
+        throws Exception {
+      var asked = new CountDownLatch(1);
+      var givenUp = new CountDownLatch(1);
+      doAnswer(
+              _ -> {
+                asked.countDown();
+                try {
+                  return new CountDownLatch(1)
+                      .await(StalledCalls.PATIENCE_SECONDS, TimeUnit.SECONDS);
+                } finally {
+                  givenUp.countDown();
+                }
+              })
+          .when(graphQLClient)
+          .executeSync(anyString(), any(java.util.Map.class));
+      var impatient = providerWaiting(Duration.ofSeconds(1));
+
+      var outcome =
+          StalledCalls.outcomeOf(() -> keys(impatient.linkedTickets(lookup("Closes #1", true), 3)));
+
+      assertEquals(List.of("#1"), outcome.value());
+      assertTrue(asked.await(0, TimeUnit.SECONDS), "the query was never sent");
+      assertTrue(
+          givenUp.await(StalledCalls.PATIENCE_SECONDS, TimeUnit.SECONDS),
+          "the query is still waiting");
+      verify(graphQLClient, timeout(StalledCalls.PATIENCE_SECONDS * 1000L)).close();
+    }
+
+    @Test
+    void theClientIsClosedAfterAnAnsweredRead() throws Exception {
+      graphQl(links("fix/9-x", "o/r", "3"));
+
+      provider.linkedTickets(lookup("Closes #1", true), 3);
+
+      verify(graphQLClient).close();
     }
 
     @Test
@@ -768,6 +830,8 @@ class GitHubIssuesProviderTest {
     verify(repository, times(2)).getIssue(anyInt());
     verifyNoMoreInteractions(repository);
     verify(graphQLClient).executeSync(anyString(), any(java.util.Map.class));
+    // Closing the client is not a write: it releases the connection the query used.
+    verify(graphQLClient).close();
     verifyNoMoreInteractions(graphQLClient);
   }
 

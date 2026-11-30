@@ -123,6 +123,21 @@ cannot resolve its review threads.
 
 ### Fixed
 
+- **A GitHub connection that stalls no longer holds a review or a dashboard request.** Several
+  outbound calls had no time limit of their own, or one that stopped at the response headers, so a
+  connection that accepted a request and then went silent kept the review, its worker and its
+  repository slot until the connection closed. Now:
+  - The installation reads (repository settings, the instructions file, the project stack, linked
+    issues, dashboard membership) and the token request behind them end within
+    `HTTP_REQUEST_TIMEOUT`, as does the linked-issues GraphQL query; a read that runs out of time
+    is logged and treated like any other failed read, never cached as "no file".
+  - `HTTP_REQUEST_TIMEOUT` now covers the response body too for dashboard sign-in and sign-out, and
+    `NOTIFICATIONS_WEBHOOK_TIMEOUT` for a notification receiver; a receiver that stalls mid-answer
+    counts as a timeout and is retried like one.
+  - The GitHub REST clients close a connection that has delivered nothing for the REST read
+    timeout (`quarkus.rest-client.read-timeout`, 30 seconds by default), so a body that stalls
+    fails the call as a silent GitHub already did.
+  - The body of a coverage artifact or job log download has two minutes once its headers arrive.
 - **A cancelled check that a newer run replaced no longer counts as failing** (#1575): when a
   workflow with `cancel-in-progress` ran twice on one commit, the review reported the first run's
   cancelled checks as failures and held approval, although the second run passed them. A cancelled

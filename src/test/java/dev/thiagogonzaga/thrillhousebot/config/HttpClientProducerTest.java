@@ -16,10 +16,18 @@
 package dev.thiagogonzaga.thrillhousebot.config;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import dev.thiagogonzaga.thrillhousebot.github.GitHubStub;
+import dev.thiagogonzaga.thrillhousebot.github.StalledCalls;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
 
@@ -55,6 +63,40 @@ class HttpClientProducerTest {
 
     var client = new HttpClientProducer(config).httpClient();
 
-    assertEquals(java.net.http.HttpClient.Redirect.NEVER, client.followRedirects());
+    assertEquals(HttpClient.Redirect.NEVER, client.followRedirects());
+  }
+
+  @Test
+  void aSendWhoseBodyNeverArrivesEndsAtTheRequestsTimeout() throws Exception {
+    try (var stub = GitHubStub.start()) {
+      stub.on("GET /stalled", stub.stalledBody());
+      var request =
+          HttpRequest.newBuilder(URI.create(stub.url() + "/stalled"))
+              .timeout(Duration.ofMillis(300))
+              .build();
+      var client = TestHttpClients.shared(Duration.ofHours(1));
+
+      var outcome =
+          StalledCalls.outcomeOf(() -> client.send(request, HttpResponse.BodyHandlers.ofString()));
+
+      assertInstanceOf(HttpTimeoutException.class, outcome.failure());
+      assertEquals(1, stub.received().size());
+    }
+  }
+
+  @Test
+  void aSendWithNoTimeoutOfItsOwnEndsAtTheConfiguredRequestTimeout() throws Exception {
+    try (var stub = GitHubStub.start()) {
+      stub.on("GET /silent", stub.silent());
+      var request = HttpRequest.newBuilder(URI.create(stub.url() + "/silent")).build();
+      var client = TestHttpClients.shared(Duration.ofMillis(300));
+
+      var outcome =
+          StalledCalls.outcomeOf(
+              () -> client.send(request, HttpResponse.BodyHandlers.discarding()));
+
+      assertInstanceOf(HttpTimeoutException.class, outcome.failure());
+      assertEquals(1, stub.received().size());
+    }
   }
 }

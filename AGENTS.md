@@ -795,6 +795,17 @@ comment never binds; it only keeps the title scan for pre-marker comments from b
   builds hub4j with the caller's `Authorization` header, never an installation client from
   `GitHubClientProvider`, which reaches the whole installation. It uses `GitHubAppConnector`, and
   its listings keep the page bounds the REST clients had.
+- **Every outbound call ends within a time limit, the response body included.** A JDK
+  `HttpRequest.timeout` and a REST client's read timeout both stop at the response headers, and the
+  extension's hub4j connector and GraphQL client set none. So: take the shared `HttpClient` bean,
+  which is a `config/BoundedHttpClient` whose `send` ends within the request's timeout or
+  `HTTP_REQUEST_TIMEOUT`; `FailFastGitHubCustomizer` puts `BoundedGitHubConnector` on every client
+  the extension builds, the ones that mint installation tokens included; a new REST client config
+  key gets `GitHubRestClientOptions` in its `mp-rest/providers` (never as a global `@Provider`: the
+  model's client streams); and a blocking call with no limit of its own (a streamed body, the
+  extension's GraphQL client) runs inside `config/BoundedCall.within`, with the caller closing
+  what the call reads. `StalledGitHubWiringTest` and `GitHubStub.silent()`/`stalledBody()` are the
+  pattern for the test: a stub that never answers, and one that stalls after the headers.
 - **Where hub4j has no method, `GitHubAppConnector` covers it** and its Javadoc links the upstream
   issue: the redirect of an artifact or job-log download is handed back, never followed
   (hub4j/github-api#2351), and a user token's installation repository listing is sent to the user
