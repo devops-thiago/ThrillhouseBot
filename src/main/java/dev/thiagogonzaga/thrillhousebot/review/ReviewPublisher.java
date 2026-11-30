@@ -2222,12 +2222,14 @@ public class ReviewPublisher {
   }
 
   /**
-   * Deletes any pending review left by this bot — GitHub allows only one pending review per user.
-   * Reuses the reviews already fetched for this run instead of re-listing: no review is created
-   * between that fetch and here, so a second {@code listReviews} would only spend extra rate-limit
-   * budget. A delete is logged at info and one that fails at warn, each with the pull request and
-   * the review, because a pending review that stays is why the round then posts its inline comments
-   * one by one. A failure never stops the round or the delete of another pending review.
+   * Deletes any pending review left by this bot, before the round opens its own: the code treats a
+   * second one as something GitHub may turn down ({@link #openPendingReview} then falls back to
+   * posting the inline comments one by one), and does not rely on it being turned down. Reuses the
+   * reviews already fetched for this run instead of re-listing: no review is created between that
+   * fetch and here, so a second {@code listReviews} would only spend extra rate-limit budget. A
+   * delete is logged at info and one that fails at warn, each with the pull request and the review,
+   * because a pending review that stays is why the round then posts its inline comments one by one.
+   * A failure never stops the round or the delete of another pending review.
    */
   void dismissPendingBotReviews(
       String auth,
@@ -2255,9 +2257,9 @@ public class ReviewPublisher {
     } catch (RuntimeException e) {
       Log.warnf(
           e,
-          "Could not delete pending review %d that an earlier round left on %s/%s #%d — while it"
-              + " stands GitHub lets the bot open no other, so inline comments are posted one by"
-              + " one",
+          "Could not delete pending review %d that an earlier round left on %s/%s #%d — if"
+              + " GitHub turns down this round's own pending review because of it, the inline"
+              + " comments are posted one by one",
           reviewId,
           owner,
           repo,
