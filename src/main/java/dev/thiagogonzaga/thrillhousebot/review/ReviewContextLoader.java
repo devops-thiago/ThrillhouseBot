@@ -917,12 +917,17 @@ public class ReviewContextLoader {
   }
 
   /**
-   * Manual /review triggers arrive from issue_comment webhooks, which carry no PR head/base or
-   * title — fetch them so the check run gets a valid head_sha (GitHub rejects blank with 422).
+   * Reads what the request does not carry of its pull request. A manual /review arrives from an
+   * issue_comment webhook, which carries no head, base or title: they are read so the check run
+   * gets a valid head_sha (GitHub rejects blank with 422). A review a limit held back names its
+   * head and carries no description ({@link DeferredReviews}): its title, description and base are
+   * read, and the head it names is kept, so it is still the review of that commit and stands down
+   * like any other when the head has moved.
    */
   ReviewOrchestrator.ReviewRequest resolveMissingPrDetails(
       String auth, ReviewOrchestrator.ReviewRequest req) {
-    if (req.commitSha() != null && !req.commitSha().isBlank()) {
+    var namesHead = req.commitSha() != null && !req.commitSha().isBlank();
+    if (namesHead && req.prDescription() != null) {
       return req;
     }
     var pr = prClient.getPullRequest(auth, ACCEPT, req.owner(), req.repo(), req.prNumber());
@@ -930,7 +935,7 @@ public class ReviewContextLoader {
         req.owner(),
         req.repo(),
         req.prNumber(),
-        pr.head() != null ? pr.head().sha() : "",
+        namesHead ? req.commitSha() : headOf(pr),
         pr.title() != null ? pr.title() : req.prTitle(),
         pr.body() != null ? pr.body() : "",
         pr.base() != null ? pr.base().sha() : "",
@@ -940,6 +945,10 @@ public class ReviewContextLoader {
         req.isManualTrigger(),
         pr.base() != null ? pr.base().ref() : "",
         req.forceSummary());
+  }
+
+  private static String headOf(GitHubPullRequestClient.PullRequestDetails pr) {
+    return pr.head() != null ? pr.head().sha() : "";
   }
 
   /**

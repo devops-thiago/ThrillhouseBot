@@ -641,6 +641,11 @@ class DeferredReviewReleaseTest {
     assertTrue(deferred.isEmpty());
   }
 
+  /**
+   * A request as {@link DeferredReviews} hands it out, with no description and no base: the tests
+   * compare what comes back from the store with what went in. {@code HeldReviewMemoryTest} covers
+   * what the store keeps of a request that carries both.
+   */
   private static ReviewOrchestrator.ReviewRequest request(int prNumber, String sha) {
     return new ReviewOrchestrator.ReviewRequest(
         "owner",
@@ -648,8 +653,8 @@ class DeferredReviewReleaseTest {
         prNumber,
         sha,
         "title",
+        null,
         "",
-        "base",
         "main",
         TestScopes.INSTALLATION_ID,
         TestScopes.REPOSITORY_ID,

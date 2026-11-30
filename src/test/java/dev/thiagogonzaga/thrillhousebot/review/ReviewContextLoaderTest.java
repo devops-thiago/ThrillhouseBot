@@ -1355,6 +1355,60 @@ class ReviewContextLoaderTest {
       verifyNoInteractions(prClient);
     }
 
+    /** A review a limit held back, as {@link DeferredReviews} hands it out. */
+    private ReviewOrchestrator.ReviewRequest heldRequest(String sha) {
+      return new ReviewOrchestrator.ReviewRequest(
+          "owner",
+          "repo",
+          7,
+          sha,
+          "old title",
+          null,
+          "",
+          "main",
+          123L,
+          TestScopes.REPOSITORY_ID,
+          false);
+    }
+
+    @Test
+    void aReviewThatCarriesNoDescriptionReadsItAndKeepsTheHeadItNames() {
+      when(prClient.getPullRequest(anyString(), anyString(), eq("owner"), eq("repo"), eq(7)))
+          .thenReturn(
+              new GitHubPullRequestClient.PullRequestDetails(
+                  "new title",
+                  "Adds a new API endpoint",
+                  new GitHubPullRequestClient.Ref("movedhead99"),
+                  new GitHubPullRequestClient.Ref("basesha5678", "release")));
+
+      var resolved = loader.resolveMissingPrDetails("Bearer tok", heldRequest("heldhead11"));
+
+      // Still the review of the commit the limit held back; the head guards see that it moved.
+      assertEquals("heldhead11", resolved.commitSha());
+      assertEquals("new title", resolved.prTitle());
+      assertEquals("Adds a new API endpoint", resolved.prDescription());
+      assertEquals("basesha5678", resolved.baseSha());
+      assertEquals("release", resolved.baseRef());
+      assertEquals("main", resolved.defaultBranch());
+      assertFalse(resolved.isManualTrigger());
+    }
+
+    @Test
+    void aReviewThatCarriesNoDescriptionAndNoHeadReadsBoth() {
+      when(prClient.getPullRequest(anyString(), anyString(), eq("owner"), eq("repo"), eq(7)))
+          .thenReturn(
+              new GitHubPullRequestClient.PullRequestDetails(
+                  "new title",
+                  null,
+                  new GitHubPullRequestClient.Ref("headsha1234"),
+                  new GitHubPullRequestClient.Ref("basesha5678")));
+
+      var resolved = loader.resolveMissingPrDetails("Bearer tok", heldRequest(" "));
+
+      assertEquals("headsha1234", resolved.commitSha());
+      assertEquals("", resolved.prDescription());
+    }
+
     @Test
     void shouldTolerateMissingRefsInPrDetails() {
       when(prClient.getPullRequest(anyString(), anyString(), eq("owner"), eq("repo"), eq(7)))

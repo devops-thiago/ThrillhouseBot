@@ -501,6 +501,11 @@ class DeferredReviewsTest {
     return request(TestScopes.INSTALLATION_ID, repositoryId, prNumber, sha);
   }
 
+  /**
+   * A request as {@link DeferredReviews} hands it out, with no description and no base: the tests
+   * compare what comes back from the store with what went in. {@code HeldReviewMemoryTest} covers
+   * what the store keeps of a request that carries both.
+   */
   private static ReviewOrchestrator.ReviewRequest request(
       long installationId, long repositoryId, int prNumber, String sha) {
     return new ReviewOrchestrator.ReviewRequest(
@@ -509,8 +514,8 @@ class DeferredReviewsTest {
         prNumber,
         sha,
         "title",
+        null,
         "",
-        "base",
         "main",
         installationId,
         repositoryId,

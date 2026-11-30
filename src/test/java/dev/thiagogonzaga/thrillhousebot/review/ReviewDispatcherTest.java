@@ -2166,19 +2166,14 @@ class ReviewDispatcherTest {
         true);
   }
 
+  /**
+   * A request as {@link DeferredReviews} hands it out, with no description and no base: the tests
+   * compare what comes back from the store with what went in. {@code HeldReviewMemoryTest} covers
+   * what the store keeps of a request that carries both.
+   */
   private static ReviewOrchestrator.ReviewRequest reviewRequest(
       String owner, String repo, int prNumber, String sha) {
     return new ReviewOrchestrator.ReviewRequest(
-        owner,
-        repo,
-        prNumber,
-        sha,
-        "title",
-        "",
-        "base",
-        "main",
-        1L,
-        TestScopes.REPOSITORY_ID,
-        false);
+        owner, repo, prNumber, sha, "title", null, "", "main", 1L, TestScopes.REPOSITORY_ID, false);
   }
 }

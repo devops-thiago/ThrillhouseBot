@@ -139,7 +139,9 @@ public class ReviewOrchestrator {
    * @param prNumber pull request number
    * @param commitSha HEAD commit SHA
    * @param prTitle PR title
-   * @param prDescription PR body as written by the author (may be empty)
+   * @param prDescription PR body as written by the author (may be empty); {@code null} when the
+   *     request does not carry it, as for a review a limit held back ({@link DeferredReviews}), and
+   *     {@link ReviewContextLoader#resolveMissingPrDetails} then reads it
    * @param baseSha base branch SHA (for comparison)
    * @param defaultBranch repo default branch name
    * @param installationId GitHub App installation ID

@@ -52,6 +52,15 @@ import java.util.function.Predicate;
  * same head that comes back after that long (a repository queue that stays full) is refused and its
  * entry removed, instead of retried without end.
  *
+ * <p>Memory. An entry keeps what names the review ({@link Held}) and not the pull request's
+ * description, which GitHub allows to be 65,536 characters long and whoever opens the pull request
+ * writes: the review reads the description again, with the title and the base, when it starts
+ * ({@link ReviewContextLoader#resolveMissingPrDetails}). The text an entry keeps is at most {@link
+ * #MAX_HELD_CHARS} characters, and a request with more is refused like one the store has no place
+ * for. That is at most 4 KiB of text for an entry (two bytes a character), 4 MiB for the {@link
+ * #MAX_PENDING_PER_REPOSITORY} entries of one repository and 40 MiB for all {@link #MAX_PENDING},
+ * beside a few hundred bytes of fixed size for each.
+ *
  * <p>A request handed out is still the pull request's only while its entry is the one {@link
  * #takeDue} left. An event that arrives before the request is handed back replaces or removes that
  * entry, so {@link DeferredReviewRelease} goes through {@link #handBack}, {@link #dropHandedOut}
@@ -73,6 +82,13 @@ public class DeferredReviews {
    */
   static final int MAX_PENDING_PER_REPOSITORY = 1_000;
 
+  /**
+   * Most characters of text one entry keeps ({@link Held#chars}). GitHub's own limits (a login of
+   * 39, a repository name of 100, a title of 256, a branch name of 255, a commit id of 64) add up
+   * to less than half of it.
+   */
+  static final int MAX_HELD_CHARS = 2_048;
+
   /** How long after its first hand-out the same head may be deferred again. */
   static final Duration GIVE_UP_AFTER = Duration.ofHours(1);
 
@@ -82,9 +98,69 @@ public class DeferredReviews {
   record Key(long installationId, long repositoryId, int prNumber) {}
 
   /**
+   * What an entry keeps of the review to run: enough to name the pull request and its head. The
+   * description is not kept, and neither are the base commit and branch, which the review reads
+   * with it when it starts. Every component that holds text is counted by {@link #chars}.
+   */
+  record Held(
+      String owner,
+      String repo,
+      int prNumber,
+      String commitSha,
+      String prTitle,
+      String defaultBranch,
+      long installationId,
+      long repositoryId) {
+
+    static Held of(ReviewOrchestrator.ReviewRequest request) {
+      return new Held(
+          request.owner(),
+          request.repo(),
+          request.prNumber(),
+          request.commitSha(),
+          request.prTitle(),
+          request.defaultBranch(),
+          request.installationId(),
+          request.repositoryId());
+    }
+
+    /** How many characters of text this keeps. */
+    int chars() {
+      return length(owner)
+          + length(repo)
+          + length(commitSha)
+          + length(prTitle)
+          + length(defaultBranch);
+    }
+
+    private static int length(String text) {
+      return text == null ? 0 : text.length();
+    }
+
+    /**
+     * The automatic review to hand out. It carries no description, which tells the review to read
+     * the pull request's title, description and base when it starts.
+     */
+    ReviewOrchestrator.ReviewRequest request() {
+      return new ReviewOrchestrator.ReviewRequest(
+          owner,
+          repo,
+          prNumber,
+          commitSha,
+          prTitle,
+          null,
+          "",
+          defaultBranch,
+          installationId,
+          repositoryId,
+          false);
+    }
+  }
+
+  /**
    * One pull request's entry.
    *
-   * @param request the review to run, for the latest head a limit held back
+   * @param held the review to run, for the latest head a limit held back
    * @param dueAt epoch millis from which the review may be handed out
    * @param released whether it was handed out and has not come back
    * @param firstReleasedAt epoch millis this head was first handed out, or {@link #NEVER}
@@ -93,7 +169,7 @@ public class DeferredReviews {
    *     back, to see whether it is a draft now ({@link #draftWasRead})
    */
   record Pending(
-      ReviewOrchestrator.ReviewRequest request,
+      Held held,
       long dueAt,
       boolean released,
       long firstReleasedAt,
@@ -162,7 +238,9 @@ public class DeferredReviews {
    *
    * @return {@code false} when it was not kept, so the caller records the skip: as many pull
    *     requests have an entry as may, over every repository or in this one, and this one has none,
-   *     or this head has been coming back for {@link #GIVE_UP_AFTER}
+   *     this head has been coming back for {@link #GIVE_UP_AFTER}, or the request holds more text
+   *     than an entry may keep ({@link #MAX_HELD_CHARS}), in which case nothing is left waiting for
+   *     the pull request
    */
   public boolean defer(ReviewOrchestrator.ReviewRequest request, long dueAt) {
     return keep(request, dueAt, true) == Outcome.KEPT;
@@ -197,6 +275,7 @@ public class DeferredReviews {
     long now = clock.getAsLong();
     var outcome = new Outcome[] {Outcome.REFUSED};
     var key = key(request);
+    var held = Held.of(request);
     pending.compute(
         key,
         (_, previous) -> {
@@ -206,7 +285,7 @@ public class DeferredReviews {
           }
           boolean sameHead = sameHead(previous, request);
           long retryingSince = sameHead ? previous.firstReleasedAt() : NEVER;
-          if (previous == null && noPlaceFor(key)) {
+          if (held.chars() > MAX_HELD_CHARS || (previous == null && noPlaceFor(key))) {
             return null;
           }
           if (retryingSince != NEVER && now - retryingSince >= GIVE_UP_AFTER.toMillis()) {
@@ -214,7 +293,7 @@ public class DeferredReviews {
           }
           outcome[0] = Outcome.KEPT;
           return new Pending(
-              request,
+              held,
               dueAt,
               false,
               retryingSince,
@@ -280,21 +359,22 @@ public class DeferredReviews {
       Pending previous, ReviewOrchestrator.ReviewRequest request) {
     return previous != null
         && previous.fromEvent()
-        && previous.request().commitSha() != null
+        && previous.held().commitSha() != null
         && request.commitSha() != null
-        && !previous.request().commitSha().equalsIgnoreCase(request.commitSha());
+        && !previous.held().commitSha().equalsIgnoreCase(request.commitSha());
   }
 
   private static boolean sameHead(Pending previous, ReviewOrchestrator.ReviewRequest request) {
     return previous != null
-        && previous.request().commitSha() != null
-        && previous.request().commitSha().equalsIgnoreCase(request.commitSha());
+        && previous.held().commitSha() != null
+        && previous.held().commitSha().equalsIgnoreCase(request.commitSha());
   }
 
   /**
    * Hands out the requests that are due, each once: an entry stays, marked as handed out, until a
    * request for its pull request is kept in its place, its pull request is forgotten, or {@link
-   * #GIVE_UP_AFTER} has passed since its first hand-out.
+   * #GIVE_UP_AFTER} has passed since its first hand-out. A request handed out carries no
+   * description ({@link Held#request}).
    */
   public List<ReviewOrchestrator.ReviewRequest> takeDue() {
     return takeDueHandOuts().stream().map(HandOut::request).toList();
@@ -321,9 +401,9 @@ public class DeferredReviews {
     if (entry.dueAt() > now) {
       return entry;
     }
-    due.add(new HandOut(entry.request(), entry.draftRead()));
+    due.add(new HandOut(entry.held().request(), entry.draftRead()));
     return new Pending(
-        entry.request(),
+        entry.held(),
         entry.dueAt(),
         true,
         entry.firstReleasedAt() == NEVER ? now : entry.firstReleasedAt(),
@@ -343,7 +423,7 @@ public class DeferredReviews {
         (_, entry) ->
             handedOut(entry, request)
                 ? new Pending(
-                    entry.request(),
+                    entry.held(),
                     entry.dueAt(),
                     true,
                     entry.firstReleasedAt(),
@@ -423,7 +503,7 @@ public class DeferredReviews {
           }
           fate[0] = HandedOut.WAITS_AGAIN;
           return new Pending(
-              request,
+              entry.held(),
               now + delay.toMillis(),
               false,
               entry.firstReleasedAt(),
@@ -438,7 +518,7 @@ public class DeferredReviews {
    * request kept since, for the same head or another, is not handed out yet.
    */
   private static boolean handedOut(Pending entry, ReviewOrchestrator.ReviewRequest request) {
-    return entry.released() && entry.request().equals(request);
+    return entry.released() && entry.held().equals(Held.of(request));
   }
 
   /** Drops whatever is kept for the pull request: a newer event decides about it now. */

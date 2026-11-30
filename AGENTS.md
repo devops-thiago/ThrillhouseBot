@@ -790,7 +790,12 @@ comment never binds; it only keeps the title scan for pre-marker comments from b
   request per pull request (the latest wins), at most 10,000 and at most 1,000 of one repository
   (a full repository queue sends the rest of a burst here, so one repository could otherwise take
   every place), and gives up on a head that keeps
-  coming back for an hour. "Latest" is decided by where the request comes from: an event's request
+  coming back for an hour. An entry keeps what names the review and never the description
+  (`DeferredReviews.Held`: at most `MAX_HELD_CHARS`, 2,048 characters of text, so 4 MiB for one
+  repository's 1,000 entries; a request with more is refused like one with no place): the request
+  handed out carries a `null` description, and `ReviewContextLoader.resolveMissingPrDetails` reads
+  title, description and base when the review starts, keeping the head the request names. Do not
+  add a field to `Held` that `chars` does not count (`HeldReviewMemoryTest` walks the entry). "Latest" is decided by where the request comes from: an event's request
   goes in through `defer` and replaces the entry, while a request the dispatcher's worker puts
   back goes in through `requeue`, which leaves a different head an event
   deferred in place, because that request can be older than the push that arrived while it waited. `DeferredReviewRelease` runs one timer for all of them and hands a due
