@@ -844,7 +844,8 @@ findings by what keeps them from blocking, their confidence or the severity the
 [blocking mode](https://github.com/devops-thiago/ThrillhouseBot#blocking-strictness)
 blocks on, and states that mode's rule; each such row under **Key Findings**
 says the same. A finding raised again by a later round is listed once, at the
-grade of the copy that blocks when either does.
+grade of one of its two copies: the one that blocks under the configured mode,
+else one that has a review thread, else the more severe.
 It costs no model call. `REVIEW_SUMMARY_IMPACT_LINE_ENABLED=true` adds an **Impact** line
 naming the highest severity still open; it is derived from the findings, not a
 model's confidence score. `REVIEW_SUMMARY_RIBBON_ENABLED=false` leaves the
