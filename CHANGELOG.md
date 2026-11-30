@@ -295,10 +295,11 @@ cannot resolve its review threads.
   In all three places the name is now a code span (`build`, where it was **build**), in which
   GitHub reads no markdown. A name holding a `|` is a `<code>` element with its punctuation
   written as character references, which reads the same way in a table cell. A posted name holds
-  no control or format character and no mark that turns the direction of text, and a name with
-  nothing a reader can see reads `(unnamed)`. The path in the bullet of a finding that got no thread
-  is
-  written the same way. A check's or a failing test's name quoted in the overview's CI sentence
+  no control or format character and no mark that turns the direction of text, except a
+  zero-width joiner or non-joiner between two visible characters, which some scripts need in a
+  path; a name with nothing a reader can see reads `(unnamed)`. The path in the bullet of a
+  finding that got no thread is written the same way. A check's or a failing test's name quoted in
+  the overview's CI sentence
   is handled in a separate change.
 - **Text a model wrote can no longer notify people, post raw HTML or offer its own suggestion**:
   a finding's title and description, a status note, a file summary, a description gap, a reply and

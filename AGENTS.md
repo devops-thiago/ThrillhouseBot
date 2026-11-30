@@ -1034,6 +1034,14 @@ live `fence(...)` (#604).
   `MarkdownFenceRendered.json` the rendered proof. Where this class decides that a line is
   blank it asks for spaces and tabs only (`blank`), as GitHub does; Java's `isBlank` and `\s`
   also accept characters GitHub reads as text.
+  Known limits of how exactly a block is carried over, all of them posted guarded and none of
+  them new: with two list markers before a fence (`- - ```…`) the line is not read as a fence,
+  so the block's lines are posted as prose with their backticks escaped; in the bullet path an
+  indented block that holds a fence opener indented two columns takes that line as content; a
+  closing run is accepted at any indentation and behind quote markers, so a block can close
+  earlier than GitHub would close it and the rest is posted as prose; in the bullet path a
+  vertical tab inside a code line becomes a line break (`\R`); and a content line indented with
+  a tab loses the columns the tab spans beyond the fence's indentation.
   `ReviewPublisher.appendFindingList` puts a blank line between its bullet and the description,
   so no description can go on with the bullet's paragraph and make it a heading or a table's
   header (`UnthreadedBulletRendered.json` holds the rendered proof); the description's lines are
@@ -1045,21 +1053,20 @@ live `fence(...)` (#604).
   `MarkdownSafe.codeSpan`, and `ReviewResult.CiCheck.postedName` for a check. A name holding a `|`
   is the same `<code>` element instead: checked against GitHub's renderer, that form reads no
   mention, issue or commit reference, address or email and cuts no table cell (a backslash does
-  not stop `\#12`, `GH\-12` or a commit id). A posted name holds no control or format character (a
-  zero-width
-  space, a soft hyphen, a byte order mark, the marks that turn the direction of the text), no
-  tag character (U+E0000–E007F) and no combining mark without a character before it, so a name
-  copied from a comment is the name it shows. A joiner (U+200C, U+200D) between two characters
-  stays, since a path in a script that needs one is another path without it. A name with
-  nothing a reader can see, blanks of any kind and the letters that show as blanks (U+115F,
-  U+1160, U+3164, U+2800) included, reads `(unnamed)`.
-  The unthreaded-findings bullet (`ReviewPublisher.appendFindingList`) posts
-  its path the same way; `listingKey` is the start of that name (`codeSpanStart`), and
-  `listingKeys` adds the key a path holding a `|` had between backticks, which
-  `OutdatedOutputHider` still accepts. `inline`, `proseLine` and `proseCell` are for prose: a link,
-  an
-  image, a web address and an issue reference stay markdown in them, so a name posted on its own
-  does not go through them. One place still does: the overview's CI sentence
+  not stop `\#12`, `GH\-12` or a commit id). A posted name holds no control or format character
+  (a zero-width space, a soft hyphen, a byte order mark, the marks that turn the direction of
+  the text), no tag character (U+E0000–E007F) and no combining mark without a character before
+  it, so a name copied from a comment is the name it shows. A joiner (U+200C, U+200D) between
+  two visible characters stays, since a path in a script that needs one is another path without
+  it; at an end of the name or beside a blank of any kind it goes. A name with nothing a reader
+  can see, blanks of any kind and the letters that show as blanks (U+115F, U+1160, U+3164,
+  U+2800) included, reads `(unnamed)`. The unthreaded-findings bullet
+  (`ReviewPublisher.appendFindingList`) posts its path the same way; `listingKey` is the start
+  of that name (`codeSpanStart`), and `listingKeys` adds the key a path holding a `|` had
+  between backticks, which `OutdatedOutputHider` still accepts. `inline`, `proseLine` and
+  `proseCell` are for prose: a link, an image, a web address and an issue reference stay
+  markdown in them, so a name posted on its own does not go through them. One place still does: the
+  overview's CI sentence
   (`CiFailureCitations.overviewSentences`) quotes a check's and a failing test's name inside the
   purpose paragraph, which is posted through `inline`. The bot's own text, the
   `@thrillhousebot` hints included, is never passed through these. Text read back from a posted
