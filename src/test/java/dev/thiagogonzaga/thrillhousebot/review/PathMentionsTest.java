@@ -620,6 +620,9 @@ class PathMentionsTest {
         "The loader in reads b/two.py, which is missing.",
         mentions.withoutUnresolvedMentions(
             "The loader in a/one.py reads b/two.py, which is missing."));
+    assertEquals(
+        "The loader in reads.",
+        mentions.withoutUnresolvedMentions("The loader in a/one.py reads b/two.py."));
     var far = "a/one.py" + " ".repeat(130) + "and b/two.py are missing.";
     assertEquals("and b/two.py are missing.", mentions.withoutUnresolvedMentions(far));
   }
