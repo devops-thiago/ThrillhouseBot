@@ -208,12 +208,11 @@ final class AgentNextSteps {
       }
       return;
     }
-    sb.append("pending or failing — ");
-    var names = new ArrayList<String>();
+    var checks = new ArrayList<String>();
     for (CiCheck check : result.offendingCiChecks()) {
-      names.add('`' + MarkdownSafe.inlineCode(check.name()) + '`');
+      checks.add('`' + MarkdownSafe.inlineCode(check.name()) + "` " + check.outcome());
     }
-    sb.append(String.join(", ", names));
+    sb.append(String.join(", ", checks));
     sb.append(".\n\n");
   }
 

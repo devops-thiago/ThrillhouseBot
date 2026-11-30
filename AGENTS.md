@@ -452,8 +452,11 @@ comment never binds; it only keeps the title scan for pre-marker comments from b
   list inside its verdict block (`findingsOpening`, `VerdictDigest.with`), on the threaded body and
   on both listing bodies; and the check run's counts line is followed by the CI clause
   (`VerdictBuilder.ciBesideFindings`). A promoted double-check item is a finding of the round, so
-  a "0 new" round takes the with-findings paths too. One producer words the list
-  (`ReviewPublisher.ciSection`, `ReviewResult.CiCheck.outcome`, `offendingCiChecksBrief`). In a
+  a "0 new" round takes the with-findings paths too. What a check did is worded by
+  `ReviewResult.CiCheck.outcome` ("failed", "is pending") in the review bodies
+  (`ReviewPublisher.ciSection`) and the agent section (`AgentNextSteps.appendCi`), and counted by
+  `offendingCiChecksBrief` in the check run summary; the summary comment's CI table has its own
+  header and status column (`PrSummaryGenerator.appendOffendingCiChecks`). In a
   body with findings the list sits inside the verdict block because `VerdictDigest.without` drops
   that block before a later round reads the body back (#455); do not add it as a part of its own.
   A new verdict branch or body path names the checks too

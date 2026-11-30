@@ -60,7 +60,7 @@ class CiSummarySectionsTest {
   @Test
   void aReleasedHoldAlsoUpdatesTheAgentNextStepsSection() {
     var held = heldAgentSection();
-    assertTrue(held.contains("**CI:** pending or failing"), held);
+    assertTrue(held.contains("**CI:** `" + PENDING.name() + "` is pending."), held);
     assertTrue(held.contains("Fix failing CI"), held);
 
     var released =
@@ -68,7 +68,7 @@ class CiSummarySectionsTest {
             held, ci(ReviewState.APPROVE, List.of()), ReviewConfidenceTest.UNCAPPED);
 
     assertTrue(released.contains("**CI:** required checks green."), released);
-    assertFalse(released.contains("pending or failing"), released);
+    assertFalse(released.contains("is pending"), released);
     assertFalse(released.contains("Fix failing CI"), released);
     assertTrue(released.endsWith("outro"), released);
   }
@@ -81,8 +81,7 @@ class CiSummarySectionsTest {
             ci(ReviewState.COMMENT, List.of(FAILED)),
             ReviewConfidenceTest.UNCAPPED);
 
-    assertTrue(kept.contains("**CI:** pending or failing"), kept);
-    assertTrue(kept.contains('`' + FAILED.name() + '`'), kept);
+    assertTrue(kept.contains("**CI:** `" + FAILED.name() + "` failed."), kept);
     assertTrue(kept.contains("Fix failing CI"), kept);
   }
 

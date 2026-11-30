@@ -116,6 +116,32 @@ class AgentNextStepsTest {
     assertTrue(section.contains("@acme-reviewer review"));
   }
 
+  /** The CI line says of each check what it did: a failed check is not "pending or failing". */
+  @Test
+  void theCiLineSaysWhichCheckFailedAndWhichIsPending() {
+    var held =
+        new ReviewResult(
+            List.of(),
+            0,
+            0,
+            0,
+            0,
+            null,
+            ReviewState.COMMENT,
+            true,
+            "summary",
+            List.of(),
+            List.of(
+                new ReviewResult.CiCheck("build", "check-run", "failing", "failure"),
+                new ReviewResult.CiCheck("lint", "check-run", "pending", null)),
+            0);
+
+    assertTrue(
+        AgentNextSteps.heldCiText(held)
+            .startsWith("**CI:** `build` failed, `lint` is pending.\n\n"),
+        AgentNextSteps.heldCiText(held));
+  }
+
   @Test
   void renderNamesFailingChecksAndDefersCommandsUntilCiIsGreen() {
     var checks = List.of(new ReviewResult.CiCheck("build", "check-run", "failing", "failure"));
@@ -139,8 +165,7 @@ class AgentNextStepsTest {
     var section =
         AgentNextSteps.render(round, SHA, null, state, FindingsManifest.render(state), BOT);
 
-    assertTrue(section.contains("pending or failing"));
-    assertTrue(section.contains("`build`"));
+    assertTrue(section.contains("**CI:** `build` failed."), section);
     assertTrue(section.contains("Fix failing CI"));
     assertFalse(section.contains("After addressing findings"));
     assertFalse(section.contains("@thrillhousebot resolved `src/B.java:9`"));
