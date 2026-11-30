@@ -1391,7 +1391,7 @@ inside the untrusted-data fence. The model is told to use an annotation only to
 find a defect the changed code itself shows, to argue the finding from that
 code (naming the tool as attribution at most, never one that is not in the
 list), and not to repeat a style remark the tool already reports. Only the review call gets the section, and the
-audit pass does not see it, so a finding raised from it stands on the diff. A
+verifier does not see it, so a finding raised from it stands on the diff. A
 review that starts before the analysis finishes sees nothing from it; comment
 `/review` once the checks are done.
 
@@ -1432,7 +1432,7 @@ section sits inside the untrusted-data fence.
 The review call reads the issue as intent: a changed line that contradicts a
 criterion is a finding and must quote it, but work the diff does not contain is
 not. The summary call checks each criterion against the PR description, the
-changed-file list and the findings, and lists the ones the change shows it does
+list of changed files and the findings, and lists the ones the change shows it does
 not address under Description vs. Implementation, each starting with
 `Linked issue #N:`. A missing criterion is a question of scope, so it never
 becomes a finding or changes the verdict. The summary call does not see the

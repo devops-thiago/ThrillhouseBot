@@ -216,7 +216,7 @@ that fits without adding a batch or leaving out another file.
 
 The review call (`PrReviewer`) returns findings and the status of each earlier finding, nothing
 else. The summary call (`PrSummarizer`) writes every summary field (purpose, description gaps, file
-walkthrough, labels, diagram) from the verified findings and the changed-file list. The summary,
+walkthrough, labels, diagram) from the verified findings and the list of changed files. The summary,
 the verifier and the conversational replies run on the `concise` model binding, with their own
 output cap (`REVIEW_CONCISE_MAX_OUTPUT_TOKENS`, default 8192) and reasoning setting.
 
