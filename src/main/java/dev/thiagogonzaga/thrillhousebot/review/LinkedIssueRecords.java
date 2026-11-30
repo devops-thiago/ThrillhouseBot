@@ -154,7 +154,7 @@ final class LinkedIssueRecords {
     judged.addAll(round);
     var newest = new LinkedHashMap<String, CriterionVerdict>();
     for (var verdict : judged) {
-      if (issues.getFirst().equals(verdict.issue()) && verdict.criterion() != null) {
+      if (issues.getFirst().equals(verdict.issueKey()) && verdict.criterion() != null) {
         newest.put(key(verdict.criterion(), forms), verdict);
       }
     }
@@ -167,8 +167,8 @@ final class LinkedIssueRecords {
                 MarkdownSafe.oneLine(criterion),
                 verdict.status(),
                 verdict.note(),
-                verdict.issue(),
-                verdict.head()));
+                verdict.issueKey(),
+                verdict.verdictHead()));
       }
     }
     return standing;
@@ -176,7 +176,7 @@ final class LinkedIssueRecords {
 
   /** Whether a stored {@code verdict} was given on {@code head}; an unknown commit is no commit. */
   private static boolean onHead(CriterionVerdict verdict, String head) {
-    return head != null && !head.isBlank() && head.equalsIgnoreCase(verdict.head());
+    return head != null && !head.isBlank() && head.equalsIgnoreCase(verdict.verdictHead());
   }
 
   /**

@@ -201,7 +201,7 @@ class LinkedIssueRecordsTest {
                     + SIZE
                     + "\",\"status\":\"unmet\",\"evidence\":\"none\"}]}",
                 ReviewResponse.class));
-    assertNull(older.get(1).linkedIssueCriteria().getFirst().issue());
+    assertNull(older.get(1).linkedIssueCriteria().getFirst().issueKey());
     assertEquals(List.of(), LinkedIssueRecords.standing(List.of(), older, ISSUE_9, "h"));
     // Nor is an entry with an issue and no criterion one.
     assertEquals(
@@ -234,7 +234,8 @@ class LinkedIssueRecordsTest {
     assertEquals(
         List.of(), LinkedIssueRecords.standing(List.of(), List.of(round(blank)), ISSUE_9, ""));
     // The head is the round's, whatever a verdict handed in claims.
-    assertEquals("ccc", LinkedIssueRecords.ofRound(List.of(onA), ISSUE_9, "ccc").getFirst().head());
+    assertEquals(
+        "ccc", LinkedIssueRecords.ofRound(List.of(onA), ISSUE_9, "ccc").getFirst().verdictHead());
   }
 
   @Test
