@@ -554,7 +554,7 @@ comment never binds; it only keeps the title scan for pre-marker comments from b
   a supersede, a re-checked decline or a replacement the verdict applied is what later rounds
   replay, and a stored `superseded` closes like `resolved` and `justified`
   (`closesStoredFinding`); before #1409 a finding the code closed was replayed open and closed
-  again the next round. Folding carried findings into a round (`SupersededFindingsCarryover.merge`)
+  again the next round. Folding carried findings into a round (`SupersededFindingsCarryover.joined`, `joinedUnscreened`)
   keeps that round's `closedEarlierRound`. `hasSupersededPrevious` still leaves earlier rounds out, so an older close
   never re-posts the summary. Holds and standing declines are recomputed every round. The
   summary's status table counts every status.

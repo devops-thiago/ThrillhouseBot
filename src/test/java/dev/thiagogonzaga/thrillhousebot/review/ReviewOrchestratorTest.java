@@ -11372,6 +11372,28 @@ class ReviewOrchestratorTest {
           carriedNoteOfTheReplacement());
     }
 
+    /**
+     * The call raised the carried finding again in the same words, on the same line. What is posted
+     * is the call's own finding, and the summary says the carried one was left out: the note is
+     * kept by the call that got the code, not read off the title that was posted.
+     */
+    @ParameterizedTest
+    @EnumSource(Lane.class)
+    void aCarriedFindingRaisedAgainWordForWordIsCountedAsLeftOut(Lane lane) {
+      var findings =
+          replacementAfterASupersededRun(
+              lane,
+              reviewedBySupersededRun(),
+              receivedByTheCall(lane),
+              List.of(verifiedByTheSupersededRun()));
+
+      assertEquals(List.of(CARRIED + "@80 HIGH with its suggestion"), findings);
+      assertEquals(
+          "1 left out, because this review raised the same defect itself or its "
+              + "checks rejected it",
+          carriedNoteOfTheReplacement());
+    }
+
     /** Row 4: raised again, and the verifier turns the fresh one down: nothing is posted. */
     @ParameterizedTest
     @EnumSource(Lane.class)

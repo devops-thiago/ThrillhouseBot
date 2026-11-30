@@ -561,7 +561,7 @@ class SupersededFindingsCarryoverTest {
   }
 
   @Test
-  void anEntryPointedAtANewerHeadKeepsWhatEachFindingWasVerifiedAgainst() {
+  void aReviewOfAnyHeadIsHandedEachFindingAsItWasVerified() {
     var patch = lines("a();", "flagged();", "b();");
     var finding = at(A, 2, "flagged();");
     var files = List.of(blob(A, patch, "sha-a1"));
