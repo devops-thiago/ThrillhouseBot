@@ -760,7 +760,7 @@ class RepoSettingsResolverTest {
     }
 
     @Test
-    void leavesCheckFailOnUnsetWhenAbsentOrNullWithoutWarning() throws Exception {
+    void leavesCheckFailOnUnsetWhenAbsentOrNullWithoutWarning() {
       try (var log = CapturedLog.of(RepoSettingsParser.class)) {
         assertNull(RepoSettings.EMPTY.checkFailOn());
         assertNull(RepoSettingsParser.parse("review:\n  check-fail-on:\n", YML).checkFailOn());

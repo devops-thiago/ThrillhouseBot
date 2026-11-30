@@ -668,10 +668,10 @@ public class VerdictBuilder {
                             checkedInputs)),
                 inputs.sessionUrl(),
                 inputs.commitSha(),
-                "")),
+                ""),
+            effectiveCheckFailOn(ctx.repoCheckFailOn())),
         ciEvaluation,
         backstopStatuses,
-        effectiveCheckFailOn(ctx.repoCheckFailOn()),
         ctx.priorRoundsUnreadable());
   }
 
@@ -812,6 +812,7 @@ public class VerdictBuilder {
   }
 
   static String conclusionForResult(ReviewResult result, CheckFailOn failOn) {
+    Objects.requireNonNull(result, "result");
     var mode = failOn == null ? CheckFailOn.BLOCKING : failOn;
     return mode.failsCheck(result) ? "failure" : result.reviewState().checkRunConclusion();
   }
@@ -1328,7 +1329,8 @@ public class VerdictBuilder {
       List<Finding> openPrevious,
       boolean overviewCarried,
       CiFailureCitations ciCitations,
-      PrSummaryGenerator.SummaryInputs summaryInputs) {}
+      PrSummaryGenerator.SummaryInputs summaryInputs,
+      CheckFailOn checkFailOn) {}
 
   /**
    * The verdict of a round given its inputs directly, with no loaded context: the entry the tests
@@ -1364,10 +1366,10 @@ public class VerdictBuilder {
             unresolvedPrevious,
             false,
             CiFailureCitations.NONE,
-            PrSummaryGenerator.SummaryInputs.NONE),
+            PrSummaryGenerator.SummaryInputs.NONE,
+            checkFailOn),
         ciEvaluation,
         backstopStatuses,
-        checkFailOn,
         false);
   }
 
@@ -1378,7 +1380,6 @@ public class VerdictBuilder {
       SummaryInputs summaryInputs,
       CiStatusEvaluator.CiEvaluation ciEvaluation,
       List<ReviewResult.PreviousFindingStatus> backstopStatuses,
-      CheckFailOn effectiveCheckFailOn,
       boolean priorRoundsUnreadable) {
     var changedFiles = summaryInputs.changedFiles();
     var offendingCiChecks = ciEvaluation.offendingChecks();
@@ -1460,7 +1461,7 @@ public class VerdictBuilder {
             withheldByConfidence,
             summaryInputs.openPrevious(),
             heldOnUnreadableRounds,
-            effectiveCheckFailOn);
+            summaryInputs.checkFailOn());
     var summaryMarkdown =
         !summaryGenerator.deepLinksEnabled()
                 || (footerInputs.sessionUrl() == null && footerInputs.commitSha() == null)
@@ -1516,7 +1517,7 @@ public class VerdictBuilder {
         withheldByConfidence,
         summaryInputs.openPrevious(),
         heldOnUnreadableRounds,
-        effectiveCheckFailOn);
+        summaryInputs.checkFailOn());
   }
 
   /**

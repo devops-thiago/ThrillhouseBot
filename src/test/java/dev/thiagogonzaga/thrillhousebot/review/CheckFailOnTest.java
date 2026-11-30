@@ -18,7 +18,10 @@ package dev.thiagogonzaga.thrillhousebot.review;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
+import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
@@ -84,7 +87,12 @@ class CheckFailOnTest {
 
   @Test
   void allowedListMatchesDocumentedOrder() {
-    assertEquals(List.of("blocking", "medium", "any"), CheckFailOn.ALLOWED);
+    assertEquals(CheckFailOn.ALLOWED, List.of("blocking", "medium", "any"));
+  }
+
+  @Test
+  void normalizeTrimsAndLowercases() {
+    assertEquals("blocking", CheckFailOn.normalize("  BLOCKING  "));
   }
 
   @ParameterizedTest
@@ -160,13 +168,31 @@ class CheckFailOnTest {
 
   @Test
   void nullFindingOrNullRiskDoesNotFailMediumMode() {
-    var nullRisk = finding(null);
-    var r = result(ReviewState.COMMENT, List.of(nullRisk), List.of(), List.of());
-    assertFalse(CheckFailOn.MEDIUM.failsCheck(r));
-    assertTrue(CheckFailOn.ANY.failsCheck(r));
+    var mockResult = mock(ReviewResult.class);
+    when(mockResult.findings()).thenReturn(Collections.singletonList(null));
+    when(mockResult.openPreviousFindings()).thenReturn(List.of());
+    assertFalse(CheckFailOn.MEDIUM.failsCheck(mockResult));
+    assertTrue(CheckFailOn.ANY.failsCheck(mockResult));
+
+    var mockPrevious = mock(ReviewResult.class);
+    when(mockPrevious.findings()).thenReturn(List.of());
+    when(mockPrevious.openPreviousFindings()).thenReturn(Collections.singletonList(null));
+    assertFalse(CheckFailOn.MEDIUM.failsCheck(mockPrevious));
+    assertTrue(CheckFailOn.ANY.failsCheck(mockPrevious));
+
+    var withNullRisk = result(ReviewState.COMMENT, List.of(finding(null)), List.of(), List.of());
+    assertFalse(CheckFailOn.MEDIUM.failsCheck(withNullRisk));
+    assertTrue(CheckFailOn.ANY.failsCheck(withNullRisk));
+
+    var withNullPreviousRisk =
+        result(ReviewState.COMMENT, List.of(), List.of(finding(null)), List.of());
+    assertFalse(CheckFailOn.MEDIUM.failsCheck(withNullPreviousRisk));
+    assertTrue(CheckFailOn.ANY.failsCheck(withNullPreviousRisk));
 
     var nullEntry = result(ReviewState.COMMENT, List.of(), List.of(), List.of());
     assertFalse(CheckFailOn.MEDIUM.failsCheck(nullEntry));
+    assertFalse(CheckFailOn.ANY.failsCheck(nullEntry));
+    assertFalse(CheckFailOn.BLOCKING.failsCheck(nullEntry));
   }
 
   @Test

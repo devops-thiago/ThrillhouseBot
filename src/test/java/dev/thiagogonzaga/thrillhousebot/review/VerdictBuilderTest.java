@@ -18,6 +18,7 @@ package dev.thiagogonzaga.thrillhousebot.review;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -3745,6 +3746,32 @@ class VerdictBuilderTest {
             CI_CLEAR,
             plan);
     assertEquals("neutral", VerdictBuilder.conclusionForResult(fallbackRes));
+  }
+
+  @Test
+  void nullCheckFailOnDefaultsToBlockingInConstructorAndConclusionForResult() {
+    var nullBuilder =
+        new VerdictBuilder(
+            summaryGenerator,
+            followUpAnalyzer,
+            BotIdentity.from(List.of("thrillhousebot[bot]")),
+            (CheckFailOn) null);
+    var plan =
+        new DiffBudgetPlanner.BudgetPlan(
+            List.of(), List.of(), List.of(), false, null, null, null, null);
+    var med = new ReviewResponse.Finding("medium", "high", "a.java", 1, "Med", "d", null, null);
+    var res =
+        nullBuilder.build(
+            contextWithRepoCheckFailOn(null),
+            new ReviewResponse(List.of(med), List.of(), null),
+            CI_CLEAR,
+            plan);
+    assertEquals("neutral", VerdictBuilder.conclusionForResult(res));
+    assertEquals("neutral", VerdictBuilder.conclusionForResult(res, null));
+    assertEquals("failure", VerdictBuilder.conclusionForResult(res, CheckFailOn.MEDIUM));
+    assertThrows(
+        NullPointerException.class,
+        () -> VerdictBuilder.conclusionForResult(null, CheckFailOn.BLOCKING));
   }
 
   private VerdictBuilder builderForFailOn(CheckFailOn checkFailOn) {
