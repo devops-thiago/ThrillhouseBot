@@ -136,8 +136,8 @@ final class RoundFileChanges implements DiffLineResolver.RoundChanges {
    * The added lines of {@code path}'s patch in the comparison with the round's head. The head is
    * ahead of the round's head, so the patch's new side is the head file and its line numbers are
    * the ones the review's diff uses. A file the comparison lists with no patch (binary, or too
-   * large to diff) is not known, and neither is a path variant that fits two listed files: another
-   * file's lines would say nothing about this one.
+   * large to diff) is not known, and neither is the name a renamed file had, nor a path variant
+   * that fits two listed names: another file's lines would say nothing about this one.
    */
   @Override
   public Optional<Set<Integer>> addedLinesSince(int round, String path) {
@@ -147,19 +147,24 @@ final class RoundFileChanges implements DiffLineResolver.RoundChanges {
       case CHANGED ->
           changedByBase
               .get(roundHeads.get(round).toLowerCase(Locale.ROOT))
-              .flatMap(changed -> patchOf(changed.patches(), path))
+              .flatMap(changed -> patchOf(changed, path))
               .map(RoundFileChanges::addedLines);
     };
   }
 
-  /** The patch listed under {@code path}, or under the one listed name that is a variant of it. */
-  private static Optional<String> patchOf(Map<String, String> patches, String path) {
-    var exact = patches.get(path);
-    if (exact != null) {
-      return Optional.of(exact);
-    }
-    var variants = patches.keySet().stream().filter(name -> FilePaths.same(name, path)).toList();
-    return variants.size() == 1 ? Optional.of(patches.get(variants.get(0))) : Optional.empty();
+  /**
+   * The patch of the file {@code path} names. The file is settled among every listed name before
+   * its patch is read: the path's own name when the comparison lists it, else the one listed name
+   * that is a variant of it. Empty when two listed names fit, or the file has no patch.
+   */
+  private static Optional<String> patchOf(Changed changed, String path) {
+    var named =
+        changed.paths().contains(path)
+            ? List.of(path)
+            : changed.paths().stream().filter(name -> FilePaths.same(name, path)).toList();
+    return named.size() == 1
+        ? Optional.ofNullable(changed.patches().get(named.get(0)))
+        : Optional.empty();
   }
 
   private static Set<Integer> addedLines(String patch) {
@@ -207,7 +212,7 @@ final class RoundFileChanges implements DiffLineResolver.RoundChanges {
         if (file.previousFilename() != null) {
           changed.add(file.previousFilename());
         }
-        if (file.patch() != null) {
+        if (file.patch() != null && !file.patch().isBlank()) {
           patches.put(file.filename(), file.patch());
         }
       }
