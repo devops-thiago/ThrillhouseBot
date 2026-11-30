@@ -155,7 +155,7 @@ final class CopiedLineNumbers {
     for (var section : sectionsFor(finding.file())) {
       var copied = copied(section, lines);
       if (copied != null) {
-        return new ReviewResponse.Finding(
+        return finding.with(
             finding.risk(),
             finding.confidence(),
             finding.file(),

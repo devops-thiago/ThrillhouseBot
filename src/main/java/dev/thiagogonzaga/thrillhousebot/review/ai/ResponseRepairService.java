@@ -422,7 +422,7 @@ public class ResponseRepairService {
         finding.line(),
         LogSafe.oneLine(file),
         line);
-    return new ReviewResponse.Finding(
+    return finding.with(
         finding.risk(),
         finding.confidence(),
         file,

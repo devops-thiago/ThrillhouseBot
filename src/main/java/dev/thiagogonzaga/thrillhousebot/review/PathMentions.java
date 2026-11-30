@@ -461,7 +461,7 @@ final class PathMentions {
       } else {
         changedAny = true;
         findings.add(
-            new ReviewResponse.Finding(
+            finding.with(
                 finding.risk(),
                 finding.confidence(),
                 finding.file(),

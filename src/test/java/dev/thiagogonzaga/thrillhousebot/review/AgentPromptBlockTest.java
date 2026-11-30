@@ -140,15 +140,38 @@ class AgentPromptBlockTest {
     assertTrue(out.contains("apply the suggested change in the comment above"));
   }
 
-  // A path is placed in a code span once and in prose once; each gets the escaping its place needs.
+  // A changed file is named by the pull request, so its path is posted as a name both times.
   @Test
-  void aPathInTheCodeSpanIsNotEntityEscapedAndProseStillIs() {
+  void aPathLinksAndReferencesNothing() {
+    for (var name : PostedNames.HOSTILE) {
+      var finding = new Finding(RiskLevel.HIGH, name, 4, "T", "d", null, null);
+
+      var block = AgentPromptBlock.render(finding, false);
+
+      block
+          .lines()
+          .filter(line -> line.startsWith("Fix this review finding") || line.startsWith("Scope:"))
+          .forEach(PostedNames::assertInert);
+      assertEquals(
+          2,
+          block
+              .lines()
+              .filter(line -> line.contains("line 4") || line.startsWith("Scope:"))
+              .count(),
+          block);
+    }
+  }
+
+  // A path is written as a name both times. One holding a pipe is text with every punctuation
+  // character escaped where the line is also given, and a backtick is taken out of both.
+  @Test
+  void aPathHoldingAPipeOrABacktickIsWrittenAsAName() {
     var finding = new Finding(RiskLevel.HIGH, "src/a|b`c.java", 4, "T", "d", null, null);
 
     var block = AgentPromptBlock.render(finding, false);
 
     assertTrue(block.contains("Fix this review finding in `src/a|bc.java` (line 4)."), block);
-    assertTrue(block.contains("Scope: src/a\\|b&#96;c.java:4."), block);
+    assertTrue(block.contains("Scope: <code>src&#47;a&#124;bc&#46;java&#58;4</code>."), block);
     assertFalse(block.contains("`src/a\\|b"), block);
   }
 

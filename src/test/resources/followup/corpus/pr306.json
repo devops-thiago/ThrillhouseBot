@@ -1,0 +1,558 @@
+{
+ "rounds": [
+  {
+   "review": 5604904305,
+   "at": "2026-10-21T19:13:10Z",
+   "head": "8e9592bd707a9e6a993c0ef3920c455901fab012",
+   "findings": [
+    {
+     "risk": "critical",
+     "confidence": "high",
+     "file": "rust/src/reading.rs",
+     "line": 61,
+     "title": "Empty history window yields Some(NaN) instead of None, so the service can never raise an alert",
+     "description": "The doc comment on line 57 promises 'or `None` when there is nothing to average', but line 61 always wraps the result in Some: 'Some(slice.iter().sum::<f64>() / slice.len() as f64)'. For an empty slice the sum is 0.0 and the length is 0, so the division is 0.0/0.0 = NaN and the function returns Some(NaN), never None. The concrete failure path runs entirely inside this PR: in production main.rs's LogDb::query always returns Vec::new() (main.rs line 15), so history_for in store.rs collects an empty vector; ingest_batch then takes the 'Some(avg) => avg' arm (rust/src/ingester.rs lines 59-62) and hands NaN to classify. Both comparisons in classify ('if temp_c >= threshold_c + 10.0' and 'else if temp_c >= threshold_c') are false for NaN, so every reading falls through to None and is skipped — the ingester send zero alerts, ever, regardless of temperature. The in-diff test average_of_empty_window_is_none (rust/tests/ingester_tests.rs line 66) asserts recent_average(&[], 5) is None, so the CI cargo-test run will also surface this; the production no-alert behavior above follows from the code as written regardless.",
+     "suggestion_old": null,
+     "suggestion_new": "pub fn recent_average(temps: &[f64], window: usize) -> Option<f64> {\n    let start = temps.len().saturating_sub(window);\n    let slice = &temps[start..];\n    if slice.is_empty() {\n        return None;\n    }\n    Some(slice.iter().sum::<f64>() / slice.len() as f64)\n}"
+    },
+    {
+     "risk": "high",
+     "confidence": "low",
+     "file": "rust/src/sink.rs",
+     "line": 33,
+     "title": "Untrusted sensor_id and zone are interpolated into the webhook JSON without escaping",
+     "description": "Lines 32-34 build the payload with format!: '{{\\\"url\\\":\\\"{}\\\",\\\"sensor\\\":\\\"{}\\\",\\\"zone\\\":\\\"{}\\\",\\\"temp_c\\\":{},\\\"severity\\\":\\\"{:?}\\\"}}' fed directly with alert.sensor_id and alert.zone. Neither field is escaped or validated for JSON: parse_line only checks that sensor_id is non-empty and at most 64 characters (reading.rs lines 24-26) and stores zone verbatim ('zone: zone.to_string()', reading.rs line 29). An attacker-facing path is fully visible in the PR: main.rs binds '0.0.0.0:8088' and feeds any accepted connection's body into ingest_batch with no authentication, so a batch line like 's1\",\"p\":\"x,north,70.0,1000' injects arbitrary JSON structure into the alert delivered to the on-call webhook — spoofed fields, broken payloads, or paging noise. No sanitization, encoding or validation is visible anywhere in the reviewed code.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "high",
+     "confidence": "high",
+     "file": "rust/Dockerfile",
+     "line": 11,
+     "title": "Dockerfile copies and runs a binary name the build never produces",
+     "description": "The build stage compiles the crate declared in rust/Cargo.toml, whose binary section reads '[[bin]]' / 'name = \"rail-ingester\"', so cargo produces target/release/rail-ingester. Line 11 copies a different artifact: 'COPY --from=build /app/target/release/rail-ingester-cli /usr/local/bin/rail-ingester-cli', and line 16 runs it: 'ENTRYPOINT [\"rail-ingester-cli\"]'. Nothing in the material produces rail-ingester-cli, so the COPY fails deterministically the first time the image is built, and even if the copy were fixed the ENTRYPOINT would fail at container start as long as it keeps the old name. Rename both to rail-ingester.",
+     "suggestion_old": null,
+     "suggestion_new": "COPY --from=build /app/target/release/rail-ingester /usr/local/bin/rail-ingester\nENTRYPOINT [\"rail-ingester\"]"
+    },
+    {
+     "risk": "high",
+     "confidence": "high",
+     "file": "rust/src/ingester.rs",
+     "line": 76,
+     "title": "critical_alerts and page_oncall are populated with Warning alerts, not just Critical",
+     "description": "The field name and the gate assert criticality, but the producer appends every alert that passed the threshold, including warnings. In ingest_batch, severity comes from classify (lines 63-66) and can be Severity::Warning; line 76 pushes unconditionally: 'critical_alerts.push(alert.clone());', and line 83 gates paging on the collection: 'report.page_oncall = !critical_alerts.is_empty();'. So the ordinary warning case — a reading exactly at the threshold, which hot_reading_with_history_raises_alert silently exercises (it sends one alert whose severity is Warning) — sets page_oncall to true and returns a 'critical_alerts' list holding Warning-severity alerts. Any consumer that trusts the name, or that pages on-call when page_oncall is set, pages for ordinary warnings, inverting the split the classifier exists to make.",
+     "suggestion_old": null,
+     "suggestion_new": "            if severity == crate::alert::Severity::Critical {\n                critical_alerts.push(alert.clone());\n            }"
+    },
+    {
+     "risk": "high",
+     "confidence": "medium",
+     "file": "rust/src/client.rs",
+     "line": 23,
+     "title": "Sensor roster loading reads only page 1 and drops every later page",
+     "description": "The trait documents paging: 'next_page is None on the last page' (line 17), and the module header says the registry 'serves sensors 100 at a time' (line 1). load_sensors ignores that: lines 23-24 are 'let first = api.list_sensors(1);' / 'first.items' — no walk of next_page. The poller in main.rs (line 35) feeds exactly load_sensors's result into ingest_batch, so every sensor beyond the first page of 100 is never polled and its readings never produce alerts, silently, with no error. The in-diff test roster_includes_first_page constructs 3 sensors against a page size of 5, so it never crosses a page boundary and cannot catch the truncation. Verify the real registry's roster size against the 100-per-page size the module states; if it exceeds one page, this is a monitoring blackout for those sensors.",
+     "suggestion_old": null,
+     "suggestion_new": "pub fn load_sensors(api: &dyn SensorApi) -> Vec<Sensor> {\n    let mut page = 1u32;\n    let mut out = Vec::new();\n    loop {\n        let p = api.list_sensors(page);\n        out.extend(p.items);\n        match p.next_page {\n            Some(next) => page = next,\n            None => break,\n        }\n    }\n    out\n}"
+    },
+    {
+     "risk": "high",
+     "confidence": "high",
+     "file": "rust/src/reading.rs",
+     "line": 49,
+     "title": "Dedupe scans its output linearly per reading — O(n^2) on batches the diff sizes at 50,000",
+     "description": "The outer loop pushes into 'out' and, per reading, scans the whole accumulated list: lines 47-49 are 'let seen = out' / '.iter()' / '.any(|o| o.sensor_id == r.sensor_id && o.epoch == r.epoch);'. Both levels are sized by the same input — the batch — and the diff itself sizes that input at line 15: 'A single batch can hold up to 50_000 readings when a gateway replays its backlog.' Duplicate-heavy replay batches are exactly the case this function exists for, so the cost is up to ~2.5e9 pairwise comparisons per batch on the per-connection TCP hot path. A HashSet keyed by (sensor_id, epoch) makes the same pass linear.",
+     "suggestion_old": null,
+     "suggestion_new": "pub fn dedupe(readings: Vec<Reading>) -> Vec<Reading> {\n    let mut seen = std::collections::HashSet::new();\n    let mut out: Vec<Reading> = Vec::new();\n    for r in readings {\n        if seen.insert((r.sensor_id.clone(), r.epoch)) {\n            out.push(r);\n        }\n    }\n    out\n}"
+    },
+    {
+     "risk": "medium",
+     "confidence": "high",
+     "file": "rust/src/alert.rs",
+     "line": 19,
+     "title": "Doc comment says critical starts 15 degrees above the threshold; the code uses 10",
+     "description": "Lines 19-20 state: 'A reading is a warning at the threshold and critical once the rail is' / '15 degrees above it.' The code on line 22 switches to Critical at 'if temp_c >= threshold_c + 10.0'. The comment asserts a boundary the code does not have; the in-diff test classify_boundaries agrees with the code, not the comment (it expects Critical at 65.0 against a 55.0 threshold, i.e. +10). A maintainer trusting the doc would predict Critical at 70.0 and get it ten degrees early.",
+     "suggestion_old": null,
+     "suggestion_new": "/// A reading is a warning at the threshold and critical once the rail is\n/// 10 degrees above it."
+    },
+    {
+     "risk": "medium",
+     "confidence": "low",
+     "file": "rust/src/main.rs",
+     "line": 28,
+     "title": "Reading history is never written, so the smoothing feature is a no-op even with the averaging bug fixed",
+     "description": "SensorHistory::record exists in store.rs (lines 24-31, the INSERT into 'readings'), but no line in the PR calls it: main.rs wires SensorHistory::new(Arc::new(LogDb)) at line 28 and only ingest_batch uses the history, and ingest_batch calls only history_for (rust/src/ingester.rs line 58). Every query therefore runs against an empty table, recent_average always sees an empty slice, and the effective temperature silently degenerates to the raw reading via the 'None => r.temp_c' arm in ingest_batch. The PR's stated smoothing against recent history never happens because the producer side of the history is never invoked.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "medium",
+     "confidence": "high",
+     "file": "rust/src/main.rs",
+     "line": 29,
+     "title": "RAIL_ZONES and RAIL_API_TOKEN are parsed and documented but never applied",
+     "description": "docs/CONFIG-RUST.md line 7 says RAIL_ZONES lists 'Track zones the ingester accepts readings for', and config.rs lines 17-19 parse it into cfg.zones. But main.rs line 29 constructs the ingester with 'Ingester::new(sink, history, cfg.threshold_c, 300)' — zones is dropped; ingest_batch calls history_for with the reading's own zone (rust/src/ingester.rs line 58) and filters by nothing, so readings from any zone produce alerts exactly as before the key existed. Likewise cfg.api_token (config.rs line 22) is never read by any consumer in the PR — the registry polling in main.rs uses InMemoryApi with no token, and the webhook takes no token. An operator who sets either key sees no behavior change.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "medium",
+     "confidence": "high",
+     "file": "rust/src/ingester.rs",
+     "line": 77,
+     "title": "PR description claims retry with exponential backoff, but no retry path exists anywhere in the change",
+     "description": "The description states 'Alerts are retried up to 3 times with exponential backoff when the webhook is unavailable.' The entire service is in this diff and the delivery path sends exactly once: lines 77-79 are 'match self.sink.send(&alert) { Ok(_) => report.sent += 1, Err(_) => report.failed += 1 }' — a failed send is counted and dropped. WebhookSink::send (rust/src/sink.rs lines 27-36) has no loop, and SinkError::Unavailable is defined but never constructed or handled anywhere. A transient webhook outage during an alert drops that alert permanently, the opposite of the stated retry behavior.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "medium",
+     "confidence": "low",
+     "file": "rust/tests/ingester_tests.rs",
+     "line": 32,
+     "title": "FakeSink accepts alerts the real WebhookSink rejects, so the empty-zone test proves nothing",
+     "description": "The FakeSink stub at line 34 always succeeds: 'Ok(Receipt { payload: String::new() })'. The real collaborator visible in the same PR, WebhookSink::send (rust/src/sink.rs lines 28-30), rejects exactly the case this test is about: 'if alert.zone.trim().is_empty() { return Err(SinkError::EmptyZone); }'. The test alert_with_empty_zone_is_delivered (lines 93-97) feeds \"s9,,70.0,1000\" and asserts one sent alert, but against the production sink that alert is rejected and counted as failed — the green result comes from a stub that contradicts the real contract, not from working production behavior. The test should either assert the rejection path (report.failed) or use a stub faithful to WebhookSink's empty-zone contract.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "low",
+     "confidence": "high",
+     "file": "docs/CONFIG-RUST.md",
+     "line": 8,
+     "title": "RAIL_POLL_INTERVAL documentation omits the unit the parser applies",
+     "description": "The table row reads '| `RAIL_POLL_INTERVAL` | How often the sensor registry is polled. | `30` |' with no unit. The definition in rust/src/config.rs shows the value is whole seconds: line 20 parses it with '.unwrap_or(30)' and line 23 converts it with 'poll_interval: Duration::from_secs(poll_secs)'. A bare '30' in the table lets an operator read it as milliseconds or minutes; the parsed-to-seconds fact is missing from the documentation.",
+     "suggestion_old": null,
+     "suggestion_new": "| `RAIL_POLL_INTERVAL` | How often the sensor registry is polled, in seconds. | `30` |"
+    },
+    {
+     "risk": "medium",
+     "confidence": "high",
+     "file": "rust/Dockerfile",
+     "line": 15,
+     "title": "Security scan: final image stage runs as root",
+     "description": "The last `USER` instruction of the image's final stage is `root`, so the container starts every process as root and a compromise of it starts with root privileges. Switch to an unprivileged user (`USER 10001` or a named user created in the image) after the steps that need root. If this is intended, add a `thrillhousebot:allow-iac` comment on the line or the line above it.\n\n_Raised by the deterministic security scan: a pattern match on the added lines, not model output, so it is not put to the second-pass verifier._",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "high",
+     "confidence": "high",
+     "file": "rust/src/config.rs",
+     "line": 5,
+     "title": "Security scan: hardcoded credential in API_TOKEN (u7uz…, 40 chars)",
+     "description": "This added line assigns a high-entropy literal to `API_TOKEN`, a name that marks a credential. The bot never repeats a matched secret: it is shown here only as its first characters and its length (u7uz…, 40 chars). Treat it as leaked. Revoke and rotate it where it was issued, since removing it from the branch does not remove it from the git history, and load it from a secret store or an environment variable instead. If it is a deliberate test value, add a `thrillhousebot:allow-secret` comment on the same line or the line above it.\n\n_Raised by the deterministic security scan: a pattern match on the added lines, not model output, so it is not put to the second-pass verifier._\n\n<!-- thrillhousebot:scan-content=9512dedf -->",
+     "suggestion_old": null,
+     "suggestion_new": null
+    }
+   ]
+  },
+  {
+   "review": 5832970455,
+   "at": "2026-11-09T21:22:47Z",
+   "head": "8e9592bd707a9e6a993c0ef3920c455901fab012",
+   "findings": [
+    {
+     "risk": "medium",
+     "confidence": "high",
+     "file": "rust/src/ingester.rs",
+     "line": 67,
+     "title": "Cooldown window is recorded before delivery, so a failed alert suppresses the retry",
+     "description": "should_alert mutates state as a side effect: it inserts the sensor's alert time at 'self.last_alert.lock().unwrap().insert(sensor_id.to_string(), now);' (line 44) before any delivery is attempted. ingest_batch then gates on 'if !self.should_alert(&r.sensor_id, now) { continue; }' and sends. When sink.send returns Err (counted at 'Err(_) => report.failed += 1'), the sensor's last_alert timestamp has already been set to now, so every subsequent reading for that sensor within cooldown_secs is suppressed by 'Some(t) if now.saturating_sub(t) < self.cooldown_secs => false'. A transient webhook outage therefore not only drops the alert, it also blocks the next eligible reading from producing one for the whole cooldown window. The alert timestamp should be recorded only after a successful send.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "medium",
+     "confidence": "high",
+     "file": "rust/src/ingester.rs",
+     "line": 58,
+     "title": "One SQL history query per reading makes large batches an N+1",
+     "description": "The outer loop over the batch, 'for r in readings.iter().filter(|r| is_fresh(r, now))', issues a query per element: 'let temps = self.history.history_for(&r.sensor_id, &r.zone, 10);' — each call formats and runs its own SELECT in store.rs. The diff sizes this input at reading.rs line 15: 'A single batch can hold up to 50_000 readings when a gateway replays its backlog.' So a single replayed batch drives up to 50,000 sequential round-trip queries over the per-connection TCP hot path, where one batched query (or a cached per-sensor window) would do. Distinct from the pairwise scan in dedupe (reading.rs 47-49): this is the per-element query cost on top of it.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "medium",
+     "confidence": "high",
+     "file": "rust/src/main.rs",
+     "line": 27,
+     "title": "On-call webhook URL is hardcoded to a placeholder domain with no configuration",
+     "description": "The sink is built with a literal: 'let sink = Arc::new(WebhookSink { url: \"https://oncall.example.net/hook\".to_string() });'. example.net is a reserved documentation domain, so no alert can ever reach a real on-call system as wired. Every other setting of the service is read from environment variables in config.rs, but the delivery target — the single most important one — is a compile-time constant and is absent from docs/CONFIG-RUST.md. In any deployment the feature 'sends Warning and Critical alerts to the on-call webhook' silently succeeds into a void.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "medium",
+     "confidence": "high",
+     "file": "rust/src/main.rs",
+     "line": 49,
+     "title": "TCP handler reads an unbounded request body into memory",
+     "description": "The handler on '0.0.0.0:8088' calls 'if stream.read_to_string(&mut body).is_ok() {'. read_to_string consumes until EOF with no size limit, and there is no authentication on the socket, so any unauthenticated client can open a connection and stream unbounded data until the host runs out of memory — one thread and one growing String per connection. Adding a capped read (e.g. take(MAX_BODY)) and rejecting oversized batches would bound it.",
+     "suggestion_old": null,
+     "suggestion_new": "            if stream.take(64 * 1024).read_to_string(&mut body).is_ok() {"
+    }
+   ]
+  },
+  {
+   "review": 5876295904,
+   "at": "2026-11-12T14:38:07Z",
+   "head": "8e9592bd707a9e6a993c0ef3920c455901fab012",
+   "findings": [
+    {
+     "risk": "critical",
+     "confidence": "high",
+     "file": "rust/src/sink.rs",
+     "line": 27,
+     "title": "WebhookSink never performs any HTTP request, so alerts are never transmitted",
+     "description": "The only real implementation of AlertSink is WebhookSink, and its send method never opens a connection: it builds a JSON string and returns Ok:\n\n    let payload = format!(\n        \"{{\\\"url\\\":\\\"{}\\\",\\\"sensor\\\":\\\"{}\\\",\\\"zone\\\":\\\"{}\\\",\\\"temp_c\\\":{},\\\"severity\\\":\\\"{:?}\\\"}}\",\n        self.url, alert.sensor_id, alert.zone, alert.temp_c, alert.severity\n    );\n    Ok(Receipt { payload })\n\nrust/Cargo.toml declares no [dependencies] section at all, so there is no HTTP client in the crate to call. The trait doc promises delivery ('Delivers one alert. On-call routing is keyed by zone...' at sink.rs lines 16-18) and ingest_batch records success on Ok ('Ok(_) => report.sent += 1' at ingester.rs line 78), so every alert is counted as delivered while the webhook at self.url is never contacted. The PR's stated purpose — sending Warning and Critical alerts to the on-call webhook — deterministically does nothing for every input.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "medium",
+     "confidence": "high",
+     "file": "rust/src/main.rs",
+     "line": 33,
+     "title": "Scheduled poller reads from an empty in-memory API, so it never ingests anything",
+     "description": "The spawned poller thread constructs its data source as 'let api = InMemoryApi { sensors: Vec::new(), page_size: 100 };' and then loops over load_sensors(&api). InMemoryApi is the registry's in-memory placeholder from rust/src/client.rs, seeded here with an empty sensor list, so load_sensors returns an empty Vec, the mapped body string is empty, and poller.ingest_batch(&body, now_secs()) processes nothing on every tick for the life of the process. The scheduled path of the ingester is dead on arrival; only the TCP handler can ever deliver readings.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "medium",
+     "confidence": "high",
+     "file": "rust/src/ingester.rs",
+     "line": 40,
+     "title": "Check-then-act race in should_alert allows duplicate concurrent alerts",
+     "description": "should_alert checks the cooldown and records the alert time as two separate lock acquisitions:\n\n    let last = self.last_alert.lock().unwrap().get(sensor_id).copied();\n    match last {\n        Some(t) if now.saturating_sub(t) < self.cooldown_secs => false,\n        _ => {\n            self.last_alert.lock().unwrap().insert(sensor_id.to_string(), now);\n            true\n        }\n    }\n\nThe first lock is released after 'get' and reacquired for 'insert', so two handler threads ingesting readings for the same sensor between those instants both observe an absent or expired timestamp and both return true, producing two sent alerts inside one cooldown window. This path is explicitly concurrent — the ingest_batch doc comment at line 50 says 'Called from the TCP handler threads and from the scheduled poller', and main.rs spawns one thread per accepted connection. Holding the same mutex guard across the check and the insert makes the decision atomic.",
+     "suggestion_old": null,
+     "suggestion_new": "        let mut map = self.last_alert.lock().unwrap();\n        match map.get(sensor_id).copied() {\n            Some(t) if now.saturating_sub(t) < self.cooldown_secs => false,\n            _ => {\n                map.insert(sensor_id.to_string(), now);\n                true\n            }\n        }"
+    },
+    {
+     "risk": "medium",
+     "confidence": "medium",
+     "file": "rust/Dockerfile",
+     "line": 8,
+     "title": "API token passed as a build arg is baked into the image's config and history",
+     "description": "The final stage declares:\n\n    ARG RAIL_API_TOKEN\n    ENV RAIL_API_TOKEN=${RAIL_API_TOKEN}\n\nA build-time ARG consumed through ENV persists the supplied value in the image's environment (visible via `docker inspect` and `docker history`) for every image built with the token on the command line or in CI. anyone with read access to the image or its build logs gets the registry credential. Declare the variable without a value so it is supplied at run time instead:\n\n`docker run -e RAIL_API_TOKEN=...`",
+     "suggestion_old": null,
+     "suggestion_new": "ENV RAIL_API_TOKEN"
+    },
+    {
+     "risk": "medium",
+     "confidence": "medium",
+     "file": "rust/tests/ingester_tests.rs",
+     "line": 32,
+     "title": "Test's sink stub accepts an empty zone, contradicting the real WebhookSink",
+     "description": "The FakeSink stub returns success unconditionally:\n\n    fn send(&self, alert: &Alert) -> Result<Receipt, SinkError> {\n        self.sent.lock().unwrap().push(alert.clone());\n        Ok(Receipt { payload: String::new() })\n    }\n\nThe real collaborator it stands in for, WebhookSink::send (rust/src/sink.rs lines 27-30), rejects exactly this input:\n\n    if alert.zone.trim().is_empty() {\n        return Err(SinkError::EmptyZone);\n    }\n\nand the trait doc at sink.rs lines 17-18 states the same: \"an alert with an empty zone is rejected with `SinkError::EmptyZone`\". The test alert_with_empty_zone_is_delivered (line 93) feeds parse_line output for \"s9,,70.0,1000\" — zone is the empty string — and then asserts one sent alert. In production the WebhookSink returns Err and ingest_batch counts report.failed, so the behavior the passing test appears to prove (an empty-zone alert is delivered) does not hold on the real sink; the suite stays green while the production path fails.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    }
+   ]
+  },
+  {
+   "review": 5878701555,
+   "at": "2026-11-12T17:05:31Z",
+   "head": "8e9592bd707a9e6a993c0ef3920c455901fab012",
+   "findings": [
+    {
+     "risk": "medium",
+     "confidence": "high",
+     "file": "rust/src/ingester.rs",
+     "line": 58,
+     "title": "History is queried but never recorded, so smoothing never sees any data",
+     "description": "SensorHistory::record is the only code that writes to the readings table (rust/src/store.rs line 24: 'pub fn record(&self, sensor_id: &str, zone: &str, temp_c: f64, epoch: u64) -> usize', which executes the INSERT), but no call site for record exists anywhere in the crate: ingest_batch only reads history via 'let temps = self.history.history_for(&r.sensor_id, &r.zone, 10);' and main.rs never calls it either. The PR description's claim that the service 'smooths each reading against the sensor's recent history' is never true for any input. The test suite masks this: FakeDb in rust/tests/ingester_tests.rs line 77 is seeded with 'vec![vec![\"70.0\".to_string()]]' — history rows that the production codepath never writes — so hot_reading_with_history_raises_alert passes while exercising a state the running service can never reach. Adding the record call before querying the window makes the smoothing operate on real, accumulating data.",
+     "suggestion_old": null,
+     "suggestion_new": "            self.history.record(&r.sensor_id, &r.zone, r.temp_c, r.epoch);\n            let temps = self.history.history_for(&r.sensor_id, &r.zone, 10);"
+    },
+    {
+     "risk": "medium",
+     "confidence": "medium",
+     "file": "rust/src/reading.rs",
+     "line": 22,
+     "title": "parse_line accepts non-finite temperatures: NaN is silently dropped, inf produces invalid JSON",
+     "description": "string parsing accepts the tokens nan, inf, +inf and -inf, so 'let temp_c: f64 = parts.next()?.trim().parse().ok()?;' admits 's1,north,nan,1000' as a perfectly valid Reading. Two consequences, traced through the diff. With temp_c = NaN, the reading is counted toward report.accepted at ingester.rs line 57, then 'classify(effective, self.threshold_c)' at alert.rs lines 22-28 returns None for every NaN comparison, so the reading is silently discarded with no alert, no log and no parse failure — a corrupted gateway line is indistinguishable from a fine one. With temp_c = inf (e.g. 's1,north,inf,1000'), classify returns Some(Severity::Critical), and WebhookSink's payload format at rust/src/sink.rs lines 31-34, '{{\"url\":\"{}\",\"sensor\":\"{}\",\"zone\":\"{}\",\"temp_c\":{},...}}' with '{}', renders the f64 as the bare token inf, producing '\"temp_c\":inf' — not valid JSON — inside the Receipt payload handed to whoever consumes it. Input not in the diff; probing 's1,north,nan,1000' and 's1,north,inf,1000' against parse_line will show both behaviors.",
+     "suggestion_old": null,
+     "suggestion_new": "    let temp_c: f64 = parts.next()?.trim().parse().ok()?;\n    if !temp_c.is_finite() {\n        return None;\n    }"
+    }
+   ]
+  },
+  {
+   "review": 5882252637,
+   "at": "2026-11-12T21:25:35Z",
+   "head": "8e9592bd707a9e6a993c0ef3920c455901fab012",
+   "findings": []
+  },
+  {
+   "review": 5904231692,
+   "at": "2026-11-14T11:59:10Z",
+   "head": "8e9592bd707a9e6a993c0ef3920c455901fab012",
+   "findings": [
+    {
+     "risk": "medium",
+     "confidence": "medium",
+     "file": "rust/src/reading.rs",
+     "line": 21,
+     "title": "parse_line admits an empty zone that WebhookSink always rejects, losing the alert and burning the cooldown",
+     "description": "parse_line validates only the sensor_id (`if sensor_id.is_empty() || sensor_id.len() > 64 { return None; }`, reading.rs lines 24-26) and copies the zone straight through (`let zone = parts.next()?.trim();` at line 21, then `zone: zone.to_string()` at line 29), so `s9,,70.0,1000` yields a valid Reading an empty zone. The consumer contradicts this: WebhookSink::send in rust/src/sink.rs lines 28-30 returns `Err(SinkError::EmptyZone)` for exactly such an alert, per its own contract comment at sink.rs lines 17-19 (\"an alert with an empty zone is rejected with `SinkError::EmptyZone`\"). Traced through ingest_batch: the reading passes is_fresh, should_alert already inserted the sensor at rust/src/ingester.rs line 44, then `match self.sink.send(&alert)` at line 77 hits the Err arm and only bumps report.failed. The alert is never delivered and the 300-second cooldown now blocks any repeat alert for that sensor, so a hot-rail warning triggered by a zoneless reading is permanently lost for the window. The new test alert_with_empty_zone_is_delivered passes only because its FakeSink stub (tests line 32-35) lacks the empty-zone check the real WebhookSink applies, which the earlier review already flagged separately; the production loss path above is what remains unreported.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "low",
+     "confidence": "medium",
+     "file": "rust/Dockerfile",
+     "line": 3,
+     "title": "Image build copies Cargo.toml but not the committed Cargo.lock, so dependencies resolve unpinned",
+     "description": "The build stage is `COPY Cargo.toml ./` followed by `RUN cargo build --release` (rust/Dockerfile lines 3-5). The lockfile the pull request changes — rust/Cargo.lock, listed in the changed-files rollup — exists in the repository but is never copied into the build context, so cargo regenerates a fresh lockfile inside the image during the build and resolves dependency versions that were current at build time rather than the ones the repo pins. Two builds of the same commit can compile against different dependency versions, and a breaking upstream release changes the image silently. Copying the lockfile next to the manifest (optionally with `cargo build --locked` to also fail on a stale lockfile) makes the built image reproduce the tested dependency set.",
+     "suggestion_old": null,
+     "suggestion_new": "COPY Cargo.lock ./\nCOPY Cargo.toml ./"
+    }
+   ]
+  },
+  {
+   "review": 5906157837,
+   "at": "2026-11-14T17:47:54Z",
+   "head": "8e9592bd707a9e6a993c0ef3920c455901fab012",
+   "findings": []
+  },
+  {
+   "review": 5906319193,
+   "at": "2026-11-14T18:22:00Z",
+   "head": "8e9592bd707a9e6a993c0ef3920c455901fab012",
+   "findings": [
+    {
+     "risk": "critical",
+     "confidence": "low",
+     "file": "rust/src/store.rs",
+     "line": 39,
+     "title": "Unescaped sensor_id from unauthenticated TCP input is interpolated into the SQL query",
+     "description": "history_for doubles single quotes for the zone but passes sensor_id straight into the SQL string: rust/src/store.rs builds `format!(\"SELECT temp_c FROM readings WHERE zone = '{}' AND sensor_id = '{}' ORDER BY epoch DESC LIMIT {}\", zone, sensor_id, limit)` with no escape_literal(sensor_id). The doc comment above it claims safety the validation cannot provide: 'Sensor ids are validated by `parse_line` before they get here' (rust/src/store.rs line 34), but parse_line in rust/src/reading.rs lines 24-26 only checks `if sensor_id.is_empty() || sensor_id.len() > 64 { return None; }` — it never removes or escapes single quotes, so a sensor_id like `s1' OR '1'='1' --` survives parsing untouched. Contrast record() one screen earlier, which does escape it: `let sensor = escape_literal(sensor_id);` (rust/src/store.rs line 26) — history_for omitted the same step. The input path is fully attacker-controlled: main.rs binds `TcpListener::bind(\"0.0.0.0:8088\")` with no authentication, reads the request into a string with read_to_string, and ingest_batch calls `self.history.history_for(&r.sensor_id, &r.zone, 10)` (rust/src/ingester.rs line 58) with whatever CSV sensor_id the sender wrote. Injected user input reaching a SQL query, reachable without authentication, with no sanitization visible anywhere in the change is critical. The fix is the one line record() already demonstrates; the comment at line 34 should also be corrected, because it is the statement a future maintainer would trust.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    }
+   ]
+  },
+  {
+   "review": 5911388701,
+   "at": "2026-11-15T15:02:40Z",
+   "head": "8e9592bd707a9e6a993c0ef3920c455901fab012",
+   "findings": [
+    {
+     "risk": "medium",
+     "confidence": "high",
+     "file": "rust/src/ingester.rs",
+     "line": 44,
+     "title": "Per-sensor cooldown map grows without bound from unauthenticated input",
+     "description": "Ingester keeps `last_alert: Mutex<HashMap<String, u64>>` (rust/src/ingester.rs line 25) and inserts an entry for every distinct sensor_id for which should_alert is called and the cooldown check passes: `self.last_alert.lock().unwrap().insert(sensor_id.to_string(), now);` (line 44). Nothing ever removes an entry from this map — there is no eviction, expiry, or size cap anywhere in the change. The insert path is reachable from unauthenticated network input: main.rs binds 0.0.0.0:8088, read_to_string's each connection body, and ingest_batch calls should_alert for any reading whose effective temperature classifies at or above the threshold (ingester.rs line 67). A sender can therefore grow the map by one entry (up to 64 bytes of key each) per unique sensor_id with readings like 's1,north,70.0,<current epoch>' without limit, exhausting process memory over time. A size-capped structure (LRU) or expiry of entries older than the cooldown window would bound it.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    }
+   ]
+  },
+  {
+   "review": 5918730692,
+   "at": "2026-11-16T10:48:12Z",
+   "head": "8e9592bd707a9e6a993c0ef3920c455901fab012",
+   "findings": []
+  },
+  {
+   "review": 6104619200,
+   "at": "2026-11-29T20:19:49Z",
+   "head": "8e9592bd707a9e6a993c0ef3920c455901fab012",
+   "findings": []
+  }
+ ],
+ "threads": [
+  {
+   "id": 4340891072,
+   "path": "rust/src/reading.rs",
+   "title": "Empty history window yields Some(NaN) instead of None, so the service can never raise an alert",
+   "marker": "<!-- thrillhousebot:finding=1 key=45dda017 -->",
+   "round": 0
+  },
+  {
+   "id": 4340891406,
+   "path": "rust/src/sink.rs",
+   "title": "Untrusted sensor_id and zone are interpolated into the webhook JSON without escaping",
+   "marker": "<!-- thrillhousebot:finding=2 key=6bfccce2 -->",
+   "round": 0
+  },
+  {
+   "id": 4340891716,
+   "path": "rust/Dockerfile",
+   "title": "Dockerfile copies and runs a binary name the build never produces",
+   "marker": "<!-- thrillhousebot:finding=3 key=faa1d264 -->",
+   "round": 0
+  },
+  {
+   "id": 4340892048,
+   "path": "rust/src/ingester.rs",
+   "title": "critical_alerts and page_oncall are populated with Warning alerts, not just Critical",
+   "marker": "<!-- thrillhousebot:finding=4 key=3b9e7e98 -->",
+   "round": 0
+  },
+  {
+   "id": 4340892433,
+   "path": "rust/src/client.rs",
+   "title": "Sensor roster loading reads only page 1 and drops every later page",
+   "marker": "<!-- thrillhousebot:finding=5 key=680e2e0d -->",
+   "round": 0
+  },
+  {
+   "id": 4340892745,
+   "path": "rust/src/reading.rs",
+   "title": "Dedupe scans its output linearly per reading — O(n^2) on batches the diff sizes at 50,000",
+   "marker": "<!-- thrillhousebot:finding=6 key=e2338eb1 -->",
+   "round": 0
+  },
+  {
+   "id": 4340893060,
+   "path": "rust/src/alert.rs",
+   "title": "Doc comment says critical starts 15 degrees above the threshold; the code uses 10",
+   "marker": "<!-- thrillhousebot:finding=7 key=1eb79432 -->",
+   "round": 0
+  },
+  {
+   "id": 4340893450,
+   "path": "rust/src/main.rs",
+   "title": "RAIL_ZONES and RAIL_API_TOKEN are parsed and documented but never applied",
+   "marker": "<!-- thrillhousebot:finding=9 key=b5004627 -->",
+   "round": 0
+  },
+  {
+   "id": 4340893933,
+   "path": "rust/src/ingester.rs",
+   "title": "PR description claims retry with exponential backoff, but no retry path exists anywhere in the change",
+   "marker": "<!-- thrillhousebot:finding=10 key=df0ff5df -->",
+   "round": 0
+  },
+  {
+   "id": 4340894469,
+   "path": "docs/CONFIG-RUST.md",
+   "title": "RAIL_POLL_INTERVAL documentation omits the unit the parser applies",
+   "marker": "<!-- thrillhousebot:finding=12 key=3104e2c6 -->",
+   "round": 0
+  },
+  {
+   "id": 4340894928,
+   "path": "rust/Dockerfile",
+   "title": "Security scan: final image stage runs as root",
+   "marker": "<!-- thrillhousebot:finding=13 key=fb18219b -->",
+   "round": 0
+  },
+  {
+   "id": 4340895467,
+   "path": "rust/src/config.rs",
+   "title": "Security scan: hardcoded credential in API_TOKEN (u7uz…, 40 chars)",
+   "marker": "<!-- thrillhousebot:finding=14 key=3d76e807 -->",
+   "round": 0
+  },
+  {
+   "id": 4518133197,
+   "path": "rust/src/ingester.rs",
+   "title": "Cooldown window is recorded before delivery, so a failed alert suppresses the retry",
+   "marker": "<!-- thrillhousebot:finding=1 key=e28ba648 -->",
+   "round": 1
+  },
+  {
+   "id": 4518133537,
+   "path": "rust/src/ingester.rs",
+   "title": "One SQL history query per reading makes large batches an N+1",
+   "marker": "<!-- thrillhousebot:finding=2 key=b733bd06 -->",
+   "round": 1
+  },
+  {
+   "id": 4518133914,
+   "path": "rust/src/main.rs",
+   "title": "On-call webhook URL is hardcoded to a placeholder domain with no configuration",
+   "marker": "<!-- thrillhousebot:finding=3 key=af3d4073 -->",
+   "round": 1
+  },
+  {
+   "id": 4518134095,
+   "path": "rust/src/main.rs",
+   "title": "TCP handler reads an unbounded request body into memory",
+   "marker": "<!-- thrillhousebot:finding=4 key=beb2a438 -->",
+   "round": 1
+  },
+  {
+   "id": 4551856558,
+   "path": "rust/src/sink.rs",
+   "title": "WebhookSink never performs any HTTP request, so alerts are never transmitted",
+   "marker": "<!-- thrillhousebot:finding=1 key=3154c06c -->",
+   "round": 2
+  },
+  {
+   "id": 4551857107,
+   "path": "rust/src/main.rs",
+   "title": "Scheduled poller reads from an empty in-memory API, so it never ingests anything",
+   "marker": "<!-- thrillhousebot:finding=2 key=4d6376c4 -->",
+   "round": 2
+  },
+  {
+   "id": 4551857485,
+   "path": "rust/src/ingester.rs",
+   "title": "Check-then-act race in should_alert allows duplicate concurrent alerts",
+   "marker": "<!-- thrillhousebot:finding=3 key=c542993d -->",
+   "round": 2
+  },
+  {
+   "id": 4551857700,
+   "path": "rust/Dockerfile",
+   "title": "API token passed as a build arg is baked into the image's config and history",
+   "marker": "<!-- thrillhousebot:finding=4 key=bdfbcc27 -->",
+   "round": 2
+  },
+  {
+   "id": 4551857915,
+   "path": "rust/tests/ingester_tests.rs",
+   "title": "Test's sink stub accepts an empty zone, contradicting the real WebhookSink",
+   "marker": "<!-- thrillhousebot:finding=5 key=f8551cd9 -->",
+   "round": 2
+  },
+  {
+   "id": 4553675102,
+   "path": "rust/src/ingester.rs",
+   "title": "History is queried but never recorded, so smoothing never sees any data",
+   "marker": "<!-- thrillhousebot:finding=1 key=1c52e953 -->",
+   "round": 3
+  },
+  {
+   "id": 4553675346,
+   "path": "rust/src/reading.rs",
+   "title": "parse_line accepts non-finite temperatures: NaN is silently dropped, inf produces invalid JSON",
+   "marker": "<!-- thrillhousebot:finding=2 key=70609925 -->",
+   "round": 3
+  },
+  {
+   "id": 4573414754,
+   "path": "rust/src/reading.rs",
+   "title": "parse_line admits an empty zone that WebhookSink always rejects, losing the alert and burning the cooldown",
+   "marker": "<!-- thrillhousebot:finding=1 key=077c9282 -->",
+   "round": 5
+  },
+  {
+   "id": 4573414812,
+   "path": "rust/Dockerfile",
+   "title": "Image build copies Cargo.toml but not the committed Cargo.lock, so dependencies resolve unpinned",
+   "marker": "<!-- thrillhousebot:finding=2 key=059cbd4c -->",
+   "round": 5
+  },
+  {
+   "id": 4575066787,
+   "path": "rust/src/store.rs",
+   "title": "Unescaped sensor_id from unauthenticated TCP input is interpolated into the SQL query",
+   "marker": "<!-- thrillhousebot:finding=1 key=33ae8506 -->",
+   "round": 7
+  },
+  {
+   "id": 4578915368,
+   "path": "rust/src/ingester.rs",
+   "title": "Per-sensor cooldown map grows without bound from unauthenticated input",
+   "marker": "<!-- thrillhousebot:finding=1 key=3c506cb5 -->",
+   "round": 8
+  }
+ ]
+}

@@ -111,7 +111,7 @@ final class DeclineLearningGuard {
         var description = (Objects.toString(finding.description(), "") + "\n\n" + note).strip();
         basis.shapedByLearning(finding, learning.id());
         kept.add(
-            new ReviewResponse.Finding(
+            finding.with(
                 finding.risk(),
                 "low",
                 finding.file(),

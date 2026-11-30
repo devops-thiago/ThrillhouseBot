@@ -15,6 +15,8 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
+import dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSession;
+import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 
@@ -35,7 +37,15 @@ class RejectionScreenStage implements FindingStage {
 
   @Override
   public ScreeningContext apply(ScreeningContext context) {
-    return context.withResponse(
-        rejectionMemory.withoutRejectionsOnThisHead(context.session(), context.response()));
+    return context.withResponse(withoutRejectedOnThisHead(context.session(), context.response()));
+  }
+
+  private ReviewResponse withoutRejectedOnThisHead(ReviewSession session, ReviewResponse response) {
+    return rejectionMemory.withoutRejectionsOnThisHead(session, response);
+  }
+
+  /** The screen of findings no call of the review got, which no verifier sees after it. */
+  ReviewResponse withoutCarriedRejectedOnThisHead(ReviewSession session, ReviewResponse response) {
+    return rejectionMemory.withoutCarriedRejectedOnThisHead(session, response);
   }
 }

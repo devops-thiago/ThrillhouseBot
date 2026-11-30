@@ -32,6 +32,7 @@ import org.eclipse.microprofile.rest.client.inject.RegisterRestClient;
  */
 @RegisterRestClient(configKey = "github-graphql")
 @RegisterProvider(GitHubErrorLogger.class)
+@RegisterProvider(GitHubRestClientOptions.class)
 public interface GitHubGraphQLClient {
 
   /** One HTTP attempt at a GraphQL operation. Callers want {@link #execute} instead. */

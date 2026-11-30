@@ -352,7 +352,24 @@ class MaintainerReplyServiceTest {
     service.handle(threadReply("@thrillhousebot resolved src/Bar.java:3 — other", "OWNER"));
 
     verifyNoInteractions(reviewThreadService, replyAssistant);
-    assertEquals(MaintainerReplyService.THREAD_CLEAR_OTHER_FINDING_ACK, threadAck());
+    assertEquals(
+        MaintainerReplyService.threadClearOtherFindingAck(BotIdentity.from(null)), threadAck());
+    assertTrue(threadAck().contains("reply `@thrillhousebot resolved` here"), threadAck());
+  }
+
+  /** The reply names the login the deployment answers to, not the default one. */
+  @Test
+  void theReplyToADirectiveNamingAnotherFindingNamesTheConfiguredLogin() {
+    authorize();
+    // The thread is recognised by the trigger detector, which this test leaves on its defaults;
+    // the reply is worded by the service, under the login it was given.
+    botFindingThread();
+    var custom = serviceWith(diffFormatter, BotIdentity.of("my-review-bot[bot]"));
+
+    custom.handle(threadReply("@my-review-bot resolved src/Bar.java:3 — other", "OWNER"));
+
+    assertTrue(threadAck().contains("reply `@my-review-bot resolved` here"), threadAck());
+    assertFalse(threadAck().contains("thrillhousebot"), threadAck());
   }
 
   /** Another line of the same file is another finding too. */
@@ -364,7 +381,8 @@ class MaintainerReplyServiceTest {
     service.handle(threadReply("@thrillhousebot resolved src/Foo.java:15 — other bug", "OWNER"));
 
     verifyNoInteractions(reviewThreadService, replyAssistant);
-    assertEquals(MaintainerReplyService.THREAD_CLEAR_OTHER_FINDING_ACK, threadAck());
+    assertEquals(
+        MaintainerReplyService.threadClearOtherFindingAck(BotIdentity.from(null)), threadAck());
   }
 
   /** An outdated thread keeps its original line, which the locator may name. */

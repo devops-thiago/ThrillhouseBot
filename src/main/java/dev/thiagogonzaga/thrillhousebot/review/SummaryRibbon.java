@@ -15,9 +15,14 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
+import static dev.thiagogonzaga.thrillhousebot.review.BlockingStrictness.BALANCED;
+
+import dev.thiagogonzaga.thrillhousebot.review.ai.SentenceBreaks;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
@@ -27,11 +32,20 @@ import java.util.regex.Pattern;
  *
  * <p>With {@code confidence}, the block also carries the round's {@link ReviewConfidence} (#1456):
  * a visible line in the ribbon, or its hidden marker alone when the ribbon is off.
+ *
+ * <p>{@code strictness} is the mode the verdict was computed under. The ribbon gives the number of
+ * findings that block under it, the one the check run's title gives, and names the critical and
+ * high findings that do not block, with the rule that leaves them out.
  */
-record SummaryRibbon(boolean enabled, boolean impactLine, boolean confidence) {
+record SummaryRibbon(
+    boolean enabled, boolean impactLine, boolean confidence, BlockingStrictness strictness) {
 
   SummaryRibbon(boolean enabled, boolean impactLine) {
     this(enabled, impactLine, false);
+  }
+
+  SummaryRibbon(boolean enabled, boolean impactLine, boolean confidence) {
+    this(enabled, impactLine, confidence, BlockingStrictness.BALANCED);
   }
 
   /** Closes the ribbon, so a section added under the title can be placed after it. */
@@ -39,8 +53,10 @@ record SummaryRibbon(boolean enabled, boolean impactLine, boolean confidence) {
 
   private static final int MAX_EXCERPT = 160;
 
-  private static final Pattern SENTENCE_END =
-      Pattern.compile("[.!?](?<!\\b(?:e\\.g|i\\.e|vs|cf)\\.)(?= )");
+  /** "etc." read just before a sentence end, which {@link SentenceBreaks} never ends one at. */
+  private static final Pattern ETC = Pattern.compile("\\b(?i:etc)\\.\\z");
+
+  private static final int ETC_CHARS = 4;
 
   /** What one summary's ribbon is built from. */
   record Facts(
@@ -60,13 +76,15 @@ record SummaryRibbon(boolean enabled, boolean impactLine, boolean confidence) {
               round, CiSummarySections.CONFIDENCE_MARKER, ReviewConfidence.of(round, open).marker())
           : "";
     }
-    var verdict = verdict(round, open, facts.state().carried().size());
+    var weighed = new WeighedFindings(open.findings(), facts.state().carried(), strictness);
+    var verdict = verdict(round, open, weighed);
     var sb = new StringBuilder();
     sb.append(
         round.heldOnCiOnly()
             ? CiSummarySections.wrap(CiSummarySections.VERDICT, verdict)
             : verdict + "\n");
     sb.append(scorecard(open, facts.descriptionGaps())).append('\n');
+    notBlocking(weighed).ifPresent(line -> sb.append(line).append('\n'));
     sb.append(chips(facts)).append('\n');
     if (impactLine) {
       sb.append(impact(open)).append('\n');
@@ -74,7 +92,7 @@ record SummaryRibbon(boolean enabled, boolean impactLine, boolean confidence) {
     if (confidence) {
       sb.append(
           confidenceSection(
-              round, CiSummarySections.CONFIDENCE, ReviewConfidence.of(round, open).line()));
+              round, CiSummarySections.CONFIDENCE, ReviewConfidence.of(round, open).line(weighed)));
     }
     sb.append('\n');
     excerpt(facts.purpose()).ifPresent(sentence -> sb.append("> ").append(sentence).append("\n\n"));
@@ -86,23 +104,117 @@ record SummaryRibbon(boolean enabled, boolean impactLine, boolean confidence) {
     return round.heldOnCiOnly() ? CiSummarySections.wrap(section, content) : content + "\n";
   }
 
-  /** The first line: what the review of {@code round} posts, and why it is not an approval. */
+  /**
+   * The first line for a caller with no fold of its own and no configured mode: the rewrite of a
+   * CI-held summary, whose round has no open finding for a mode to weigh. {@code fromEarlier} of
+   * the findings of {@code open} are open since an earlier review.
+   */
   static String verdict(ReviewResult round, ReviewResult open, int fromEarlier) {
+    var line = verdict(round, open, new WeighedFindings(open.findings(), Set.of(), BALANCED));
+    return fromEarlier > 0 ? line + " · " + fromEarlier + " open from an earlier review" : line;
+  }
+
+  /**
+   * The first line: what the review of {@code round} posts, how many of the open findings block the
+   * merge, and why the review is not an approval. {@code weighed} is the findings of {@code open},
+   * which holds their counts.
+   */
+  private static String verdict(ReviewResult round, ReviewResult open, WeighedFindings weighed) {
     var parts = new ArrayList<String>();
     parts.add("**" + postedAs(round) + "**");
+    blockingCount(round, weighed).ifPresent(parts::add);
     if (open.criticalCount() > 0) {
       parts.add(open.criticalCount() + " critical");
     }
     if (open.highCount() > 0) {
       parts.add(open.highCount() + " high");
     }
-    if (fromEarlier > 0) {
-      parts.add(fromEarlier + " open from an earlier review");
+    if (!weighed.carried().isEmpty()) {
+      parts.add(weighed.carried().size() + " open from an earlier review");
     }
     if (round.heldOnCiOnly()) {
       parts.add("CI hold");
     }
     return String.join(" · ", parts);
+  }
+
+  /**
+   * How many open findings block, read from {@code open} as the check title and the review body
+   * read it: a count when some do, "none" when something is open and nothing blocks, by the test
+   * {@link VerdictBuilder#checkTitleForResult} applies, and nothing when nothing is open.
+   */
+  private static Optional<String> blockingCount(ReviewResult round, WeighedFindings open) {
+    var blocking = open.blocking().size();
+    if (blocking > 0) {
+      return Optional.of(blocking + " blocking");
+    }
+    var nothingOpen = open.listed().isEmpty() && round.unresolvedPreviousCount() == 0;
+    // A change request has a blocker by construction. A result that claims one without, built by
+    // hand or weighed under another mode than its own, gets no count: never "none" beside it.
+    return nothingOpen || round.reviewState() == ReviewState.REQUEST_CHANGES
+        ? Optional.empty()
+        : Optional.of("none blocking");
+  }
+
+  /**
+   * The line counting the critical and high findings of {@code open} that do not block, by what
+   * keeps each from blocking, with the rule of the mode. Empty when every one of them blocks.
+   */
+  private static Optional<String> notBlocking(WeighedFindings open) {
+    var held = open.notBlocking();
+    if (held.isEmpty()) {
+      return Optional.empty();
+    }
+    var hedged = open.withheldByConfidence();
+    var reasons = new ArrayList<String>();
+    if (!hedged.isEmpty()) {
+      reasons.add(hedged.size() + " at lower confidence (" + bySeverity(hedged) + ")");
+    }
+    if (held.size() > hedged.size()) {
+      reasons.add(held.size() - hedged.size() + " high below the severity this mode blocks on");
+    }
+    return Optional.of(
+        "Not blocking: "
+            + String.join("; ", reasons)
+            + ". "
+            + rule(open.strictness())
+            + " (`REVIEW_BLOCKING_STRICTNESS="
+            + BlockingStrictness.normalize(open.strictness().name())
+            + "`).");
+  }
+
+  private static String bySeverity(List<Finding> findings) {
+    var counts = new ArrayList<String>();
+    var critical = findings.stream().filter(f -> f.risk() == RiskLevel.CRITICAL).count();
+    if (critical > 0) {
+      counts.add(critical + " critical");
+    }
+    if (findings.size() > critical) {
+      counts.add(findings.size() - critical + " high");
+    }
+    return String.join(", ", counts);
+  }
+
+  /** What blocks under a mode that keeps a critical or high finding from blocking. */
+  private static String rule(BlockingStrictness strictness) {
+    return strictness == BlockingStrictness.LENIENT
+        ? "Only a critical finding at high confidence blocks"
+        : "A critical or high finding blocks only at high confidence";
+  }
+
+  /**
+   * The note on a finding listed in {@code open} that is critical or high and does not block, with
+   * what keeps it from blocking. Empty for any other finding.
+   */
+  static String notBlockingNote(Finding finding, WeighedFindings open) {
+    if (!open.notBlocking().contains(finding)) {
+      return "";
+    }
+    return open.strictness().withheldByConfidence(finding)
+        ? " _("
+            + finding.confidence().name().toLowerCase(Locale.ROOT)
+            + " confidence, not blocking)_"
+        : " _(not blocking: below the severity this mode blocks on)_";
   }
 
   /** A review with findings is never posted as an approval, whatever its verdict. */
@@ -173,16 +285,17 @@ record SummaryRibbon(boolean enabled, boolean impactLine, boolean confidence) {
   /**
    * The first sentence of {@code purpose}, cut to {@value #MAX_EXCERPT} characters; empty when that
    * is the whole of it and fits, which "What this PR does" prints right below. A first sentence
-   * longer than the limit is shown cut even when it is the whole of the purpose. The period of
-   * "e.g.", "i.e.", "vs." or "cf." does not end the sentence.
+   * longer than the limit is shown cut even when it is the whole of the purpose. The sentence ends
+   * where {@link SentenceBreaks} ends one and a space follows, so the period of an abbreviation or
+   * of a title does not end it; the period of "etc." does, since "etc." more often closes a
+   * sentence than not and the excerpt is capped either way.
    */
   private static Optional<String> excerpt(String purpose) {
     if (purpose == null || purpose.isBlank()) {
       return Optional.empty();
     }
     var text = purpose.strip().replaceAll("\\s+", " ");
-    var end = SENTENCE_END.matcher(text);
-    var first = end.find() ? text.substring(0, end.end()) : text;
+    var first = text.substring(0, firstSentenceEnd(text));
     if (first.length() > MAX_EXCERPT) {
       var cut = first.lastIndexOf(' ', MAX_EXCERPT);
       first = first.substring(0, cut > 0 ? cut : MAX_EXCERPT) + "…";
@@ -190,5 +303,20 @@ record SummaryRibbon(boolean enabled, boolean impactLine, boolean confidence) {
       return Optional.empty();
     }
     return Optional.of(MarkdownSafe.inline(first));
+  }
+
+  /** Where the first sentence of {@code text} ends, or its length when no sentence ends in it. */
+  private static int firstSentenceEnd(String text) {
+    for (var end = 1; end < text.length(); end++) {
+      if (text.charAt(end) == ' ' && endsSentence(text, end)) {
+        return end;
+      }
+    }
+    return text.length();
+  }
+
+  private static boolean endsSentence(String text, int end) {
+    return SentenceBreaks.endsSentenceAt(text, end)
+        || ETC.matcher(text.substring(Math.max(0, end - ETC_CHARS - 1), end)).find();
   }
 }

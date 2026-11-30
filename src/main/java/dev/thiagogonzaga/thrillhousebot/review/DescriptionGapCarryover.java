@@ -480,9 +480,11 @@ final class DescriptionGapCarryover {
         addGap(gaps, open);
         var bullet = line.substring(2).strip();
         // A bullet naming a finding is that finding's, carried by the finding itself (#964), and
-        // so is a criterion line pointing at one (#1093).
+        // so is a criterion line pointing at one (#1093). The line of a criterion's record is
+        // rebuilt from the stored verdicts, never carried.
         open =
             ReadBackMarkers.namesFinding(bullet)
+                    || bullet.endsWith(ReadBackMarkers.GAP_CRITERION_RECORD)
                     || bullet.startsWith(PrSummaryGenerator.GAP_FINDING_PREFIX)
                     || LinkedIssueCriteria.pointsAtFinding(bullet)
                 ? null

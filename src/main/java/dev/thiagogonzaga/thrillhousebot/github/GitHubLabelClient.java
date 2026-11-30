@@ -28,6 +28,7 @@ import org.eclipse.microprofile.rest.client.inject.RegisterRestClient;
  */
 @RegisterRestClient(configKey = "github-api")
 @RegisterProvider(GitHubErrorLogger.class)
+@RegisterProvider(GitHubRestClientOptions.class)
 public interface GitHubLabelClient {
 
   /** One HTTP attempt at adding labels to a PR. Callers want {@link #addLabels} instead. */

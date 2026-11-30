@@ -203,6 +203,20 @@ describe('SessionsPage', () => {
     expect(screen.queryByText('Failed model calls')).not.toBeInTheDocument();
   });
 
+  it('says the result could not be stored for a session whose result was lost', async () => {
+    await openDetail({ ...mockSessionDetail, aiResponseJson: 'null' });
+
+    expect(screen.getByText(/The result of this review could not be stored\./)).toBeInTheDocument();
+    expect(screen.queryByText('The model returned no findings.')).not.toBeInTheDocument();
+  });
+
+  it('says the model returned no findings for a session that stored none', async () => {
+    await openDetail({ ...mockSessionDetail, aiResponseJson: JSON.stringify({ findings: [] }) });
+
+    expect(screen.getByText('The model returned no findings.')).toBeInTheDocument();
+    expect(screen.queryByText(/could not be stored/)).not.toBeInTheDocument();
+  });
+
   it('shows the overall assessment when the session has one', async () => {
     await openDetail({
       ...mockSessionDetail,

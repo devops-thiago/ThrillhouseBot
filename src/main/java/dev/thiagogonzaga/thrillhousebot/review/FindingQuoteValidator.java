@@ -510,7 +510,7 @@ public class FindingQuoteValidator {
   }
 
   private static ReviewResponse.Finding withoutSuggestion(ReviewResponse.Finding finding) {
-    return new ReviewResponse.Finding(
+    return finding.with(
         finding.risk(),
         LOW_CONFIDENCE,
         finding.file(),

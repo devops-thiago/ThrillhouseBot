@@ -546,6 +546,7 @@ class SuggestionFormatterTest {
     var description =
         """
         Add `@Override` and import `src/@types/node`; mail dev@example.com.
+
         ```java
         @Override
         public List<String> get() {}
@@ -575,7 +576,8 @@ class SuggestionFormatterTest {
     assertEquals(1, comment.split("```suggestion", -1).length - 1, comment);
     assertTrue(comment.contains("\n```suggestion\nnew code\n```\n"), comment);
     // The model's block is still shown, as plain code.
-    assertTrue(comment.contains("\n```\nRuntime.getRuntime().exec(input);\n```\nThanks."), comment);
+    assertTrue(
+        comment.contains("\n\n```\nRuntime.getRuntime().exec(input);\n```\n\nThanks."), comment);
   }
 
   @Test
@@ -587,7 +589,8 @@ class SuggestionFormatterTest {
     var comment = formatter.formatReviewComment(finding, true, 2);
 
     assertTrue(
-        comment.contains("Look:\n```java\nint x;\n```\n\n```suggestion\nnew code\n```\n"), comment);
+        comment.contains("Look:\n\n```java\nint x;\n```\n\n```suggestion\nnew code\n```\n"),
+        comment);
     assertEquals(2, SuggestionFormatter.parseFindingMarker(comment).orElseThrow());
   }
 

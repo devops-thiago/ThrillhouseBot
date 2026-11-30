@@ -223,7 +223,7 @@ final class DefectIdentity {
    * a later push moves it, where the line number does not: a round that raises a finding again five
    * lines down still quotes the same code.
    */
-  private static boolean sharesAnchor(Finding a, Finding b) {
+  static boolean sharesAnchor(Finding a, Finding b) {
     var lines = anchorLines(a.suggestionOld());
     lines.retainAll(anchorLines(b.suggestionOld()));
     return !lines.isEmpty() && titlesAgree(a.title(), b.title());

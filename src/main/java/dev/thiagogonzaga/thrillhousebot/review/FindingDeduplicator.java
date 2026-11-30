@@ -195,7 +195,7 @@ public class FindingDeduplicator {
             .map(f -> Confidence.fromString(f.confidence()))
             .min(Comparator.naturalOrder())
             .orElse(Confidence.fromString(richest.confidence()));
-    return new ReviewResponse.Finding(
+    return richest.with(
         severity.name().toLowerCase(Locale.ROOT),
         confidence.name().toLowerCase(Locale.ROOT),
         richest.file(),

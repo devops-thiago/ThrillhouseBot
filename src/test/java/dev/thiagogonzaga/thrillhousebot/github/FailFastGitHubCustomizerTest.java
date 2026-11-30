@@ -15,27 +15,49 @@
  */
 package dev.thiagogonzaga.thrillhousebot.github;
 
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
+import java.net.http.HttpClient;
+import java.time.Duration;
 import org.junit.jupiter.api.Test;
 import org.kohsuke.github.GitHubAbuseLimitHandler;
 import org.kohsuke.github.GitHubBuilder;
 import org.kohsuke.github.GitHubRateLimitHandler;
 import org.kohsuke.github.connector.GitHubConnector;
+import org.mockito.ArgumentCaptor;
 
 class FailFastGitHubCustomizerTest {
 
+  private static FailFastGitHubCustomizer customizer() {
+    var config = mock(ThrillhouseConfig.class);
+    when(config.httpRequestTimeout()).thenReturn(Duration.ofSeconds(10));
+    return new FailFastGitHubCustomizer(() -> mock(HttpClient.class), config);
+  }
+
+  private static GitHubBuilder builder() {
+    var builder = mock(GitHubBuilder.class);
+    when(builder.withRateLimitHandler(any(GitHubRateLimitHandler.class))).thenReturn(builder);
+    when(builder.withAbuseLimitHandler(any(GitHubAbuseLimitHandler.class))).thenReturn(builder);
+    return builder;
+  }
+
+  private static GitHubConnector connectorOn(GitHubBuilder builder) {
+    var connector = ArgumentCaptor.forClass(GitHubConnector.class);
+    verify(builder).withConnector(connector.capture());
+    return connector.getValue();
+  }
+
   @Test
   void installationAndApplicationClientsFailOnALimitInsteadOfWaiting() {
-    var customizer = new FailFastGitHubCustomizer();
+    var customizer = customizer();
     for (var forApplication : new boolean[] {false, true}) {
-      var builder = mock(GitHubBuilder.class);
-      when(builder.withRateLimitHandler(any(GitHubRateLimitHandler.class))).thenReturn(builder);
-      when(builder.withAbuseLimitHandler(any(GitHubAbuseLimitHandler.class))).thenReturn(builder);
+      var builder = builder();
 
       if (forApplication) {
         customizer.customizeApplicationClient(builder);
@@ -48,23 +70,39 @@ class FailFastGitHubCustomizerTest {
     }
   }
 
+  /**
+   * This test used to pin that only the App API's application clients got a connector, and every
+   * other client kept the extension's, which has no time limit. Those clients are the ones a
+   * stalled GitHub connection held, so each now gets the bounded connector.
+   */
   @Test
-  void onlyTheApplicationClientsAskedForByTheAppApiGetTheConnector() {
-    var builder = mock(GitHubBuilder.class);
-    when(builder.withRateLimitHandler(any(GitHubRateLimitHandler.class))).thenReturn(builder);
-    when(builder.withAbuseLimitHandler(any(GitHubAbuseLimitHandler.class))).thenReturn(builder);
-    var connector = mock(GitHubConnector.class);
-    var customizer = new FailFastGitHubCustomizer();
+  void everyClientTheExtensionBuildsForItselfGetsTheBoundedConnector() {
+    var customizer = customizer();
+    var installation = builder();
+    var application = builder();
 
-    customizer.customizeApplicationClient(builder);
-    verify(builder, never()).withConnector(any(GitHubConnector.class));
+    customizer.customize(installation);
+    customizer.customizeApplicationClient(application);
+
+    assertInstanceOf(BoundedGitHubConnector.class, connectorOn(installation));
+    assertSame(connectorOn(installation), connectorOn(application));
+  }
+
+  @Test
+  void onlyTheApplicationClientsAskedForByTheAppApiGetItsConnector() {
+    var customizer = customizer();
+    var installation = builder();
+    var application = builder();
+    var connector = mock(GitHubConnector.class);
 
     ScopedValue.where(GitHubAppApi.CONNECTOR, connector)
         .run(
             () -> {
-              customizer.customize(builder);
-              customizer.customizeApplicationClient(builder);
+              customizer.customize(installation);
+              customizer.customizeApplicationClient(application);
             });
-    verify(builder).withConnector(connector);
+
+    assertInstanceOf(BoundedGitHubConnector.class, connectorOn(installation));
+    assertSame(connector, connectorOn(application));
   }
 }

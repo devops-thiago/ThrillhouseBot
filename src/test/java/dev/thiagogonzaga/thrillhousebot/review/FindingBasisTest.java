@@ -16,11 +16,17 @@
 package dev.thiagogonzaga.thrillhousebot.review;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.thiagogonzaga.thrillhousebot.review.ai.FindingVerificationService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class FindingBasisTest {
 
@@ -98,6 +104,228 @@ class FindingBasisTest {
         of check `test`
         """,
         rendered);
+  }
+
+  private static String ruleLine(String glob, String instructions) {
+    var rules =
+        new PathScopedInstructions(
+            List.of(
+                new PathScopedInstructions.AppliedScope(glob, instructions, List.of("src/A.java"))),
+            ".github/thrillhousebot.yml");
+    return new FindingBasis().render(finding("desc"), rules, CiFailureCitations.NONE);
+  }
+
+  // #1435: the Rule line names the file and the heading the scope's rules stand under.
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "'## Money handling\nUse integer cents.' | Money handling",
+        "'\n\n# Money handling\nUse integer cents.' | Money handling",
+        "'###### Money handling ######\nUse integer cents.' | Money handling",
+        "'   ## Money   handling  \nUse integer cents.' | Money handling",
+        "'## Money handling' | Money handling",
+        "'## C#' | C#",
+        "'## Money handling\r\nUse integer cents.' | Money handling"
+      })
+  void namesTheHeadingAScopesRulesOpenWith(String instructions, String heading) {
+    assertEquals(
+        """
+        **Basis**
+        - Rule: the maintainers' rules scoped to `src/**` (heading `%s`) cover this file (from \
+        `.github/thrillhousebot.yml`)
+        """
+            .formatted(heading),
+        ruleLine("src/**", instructions));
+  }
+
+  // The other direction: text that is not a heading opening the rules is never shown as one.
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "Use integer cents.",
+        "Use integer cents.\n## Money handling\nMore.",
+        "#hashtag is not a heading",
+        "####### seven marks are not a heading",
+        "##",
+        "## ",
+        "## ``",
+        "## #",
+        "\t## after a tab",
+        "    ## an indented code block",
+        "```\n## inside a fence\n```"
+      })
+  void namesNoHeadingWhenTheRulesDoNotOpenWithOne(String instructions) {
+    assertEquals(
+        """
+        **Basis**
+        - Rule: the maintainers' rules scoped to `src/**` cover this file (from \
+        `.github/thrillhousebot.yml`)
+        """,
+        ruleLine("src/**", instructions));
+  }
+
+  // The heading is shown as plain words: its Markdown is taken off, and one that is nothing but
+  // Markdown is no heading.
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "## **Money** _handling_ | Money handling",
+        "## [Money](https://example.test/a_b) rules | Money rules",
+        "## snake_case_name and 2*3 | snake_case_name and 2*3",
+        "## `Money` handling | Money handling",
+        "## ` ` | ''",
+        "## *** | ''",
+        "## [](https://example.test) | ''",
+        "## __ | ''"
+      })
+  void showsAHeadingAsPlainWordsOrNotAtAll(String instructions, String heading) {
+    var line = ruleLine("src/**", instructions);
+
+    assertEquals(
+        heading.isEmpty()
+            ? "`src/**` cover this file"
+            : "`src/**` (heading `" + heading + "`) cover this file",
+        line.substring(line.indexOf("`src"), line.indexOf(" (from")));
+  }
+
+  // Rules are up to 4,000 characters of maintainer text, read for every finding a scope covers.
+  // Only the start of a heading line is read: whatever follows its first 320 characters, however
+  // long or however built, changes nothing. (A bound on what is read, not on a clock.)
+  @ParameterizedTest
+  @ValueSource(ints = {0, 1, 500, 3_600})
+  void nothingPastTheStartOfAHeadingLineIsRead(int tail) {
+    var start = "# Money " + "word ".repeat(62) + "end";
+    assertEquals(321, start.length());
+
+    var plain = ruleLine("src/**", start);
+
+    assertEquals(plain, ruleLine("src/**", start + "*".repeat(tail) + "b"));
+    assertEquals(plain, ruleLine("src/**", start + "_".repeat(tail) + "[x](y"));
+    assertEquals(plain, ruleLine("src/**", start + " ".repeat(tail) + "#".repeat(tail)));
+    assertTrue(plain.contains("(heading `Money word word"), plain);
+  }
+
+  // The cut is made between characters, never inside one.
+  @Test
+  void theCutNeverSplitsACharacter() {
+    var line = ruleLine("src/**", "# " + "[a](u)".repeat(52) + "xxxxx" + "😀 tail");
+    var heading = line.substring(line.indexOf("(heading `"), line.indexOf("`) cover"));
+
+    assertEquals(
+        heading, new String(heading.getBytes(StandardCharsets.UTF_8), StandardCharsets.UTF_8));
+    assertTrue(heading.startsWith("(heading `" + "a".repeat(52) + "xxxxx"), heading);
+  }
+
+  // A link or an emphasis the cut falls inside is shown as the words read so far.
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "# [Rules](https://example.com/%s) | Rules",
+        "# Money [rules that %s | Money rules that",
+        "# Money **rules %s | Money rules"
+      })
+  void syntaxLeftUnfinishedByTheCutIsShownAsItsWords(String shape, String opening) {
+    var line = ruleLine("src/**", shape.formatted("a".repeat(330)));
+    var heading = line.substring(line.indexOf("(heading `") + 10, line.indexOf("`) cover"));
+
+    assertTrue(heading.startsWith(opening), heading);
+    assertFalse(heading.contains("["), heading);
+    assertFalse(heading.contains("]("), heading);
+    assertFalse(heading.contains("*"), heading);
+  }
+
+  // The same link written whole and short is a heading's text as before.
+  @Test
+  void anUnfinishedLinkInAShortHeadingIsLeftAsWritten() {
+    assertTrue(ruleLine("src/**", "# Array [0").contains("(heading `Array [0`)"));
+  }
+
+  // Characters that take room or none without showing, beyond the format category.
+  @Test
+  void aHeadingCarriesNoOtherInvisibleCharacters() {
+    var line = ruleLine("src/**", "## Mo\u034Fney\u2028 ha\u2029nd\u3164li\u115Fng\u1160 rules");
+
+    assertTrue(line.contains("(heading `Money handling rules`)"), line);
+  }
+
+  // A heading is read once per scope, and the same for a caller that records nothing.
+  @Test
+  void aScopesHeadingIsTheSameOnEveryFindingItCovers() {
+    var rules =
+        new PathScopedInstructions(
+            List.of(
+                new PathScopedInstructions.AppliedScope(
+                    "src/**", "## Money handling\nUse cents.", List.of("src/A.java"))),
+            ".github/thrillhousebot.yml");
+    var basis = new FindingBasis();
+
+    var first = basis.render(finding("one"), rules, CiFailureCitations.NONE);
+
+    assertTrue(first.contains("(heading `Money handling`)"), first);
+    assertEquals(first, basis.render(finding("two"), rules, CiFailureCitations.NONE));
+    assertEquals(
+        first, FindingBasis.DISCARD.render(finding("three"), rules, CiFailureCitations.NONE));
+  }
+
+  // Characters that reorder or hide text without showing are taken out of the heading.
+  @Test
+  void aHeadingCarriesNoInvisibleFormatCharacters() {
+    var line = ruleLine("src/**", "## Money \u202Egnildnah\u202C \u2066x\u2069\u200B\u200F rules");
+
+    assertTrue(line.contains("(heading `Money gnildnah x rules`)"), line);
+  }
+
+  @Test
+  void aNullRuleTextHasNoHeading() {
+    assertFalse(ruleLine("src/**", null).contains("heading"), "no heading");
+  }
+
+  // The heading is maintainer text: it is posted on one line, neutralised and cut.
+  @Test
+  void postsTheHeadingAsInertTextOfBoundedLength() {
+    var line = ruleLine("src/**", "## Ping @octocat `now` <b>x</b> " + "y".repeat(300) + " end");
+
+    assertEquals(
+        """
+        **Basis**
+        - Rule: the maintainers' rules scoped to `src/**` (heading `Ping @octocat now <b>x</b> %s…`) \
+        cover this file (from `.github/thrillhousebot.yml`)
+        """
+            .formatted("y".repeat(80 - "Ping @octocat now <b>x</b> ".length())),
+        line);
+  }
+
+  @Test
+  void aHeadingAtTheLengthLimitIsShownWhole() {
+    var heading = "h".repeat(80);
+
+    assertTrue(ruleLine("src/**", "# " + heading).contains("(heading `" + heading + "`)"));
+    assertTrue(ruleLine("src/**", "# " + heading + "h").contains("(heading `" + heading + "…`)"));
+  }
+
+  @Test
+  void eachScopeCoveringTheFileNamesItsOwnHeading() {
+    var rules =
+        new PathScopedInstructions(
+            List.of(
+                new PathScopedInstructions.AppliedScope(
+                    "src/**", "## Nulls\nCheck nulls.", List.of("src/A.java")),
+                new PathScopedInstructions.AppliedScope(
+                    "**/*.java", "No heading here.", List.of("src/A.java")),
+                new PathScopedInstructions.AppliedScope(
+                    "docs/**", "## Docs\nNo jargon.", List.of("docs/a"))),
+            ".thrillhousebot.yml");
+
+    assertEquals(
+        """
+        **Basis**
+        - Rule: the maintainers' rules scoped to `src/**` (heading `Nulls`), `**/*.java` cover \
+        this file (from `.thrillhousebot.yml`)
+        """,
+        new FindingBasis().render(finding("desc"), rules, CiFailureCitations.NONE));
   }
 
   // #1435: the CI line carries where the cited check annotated the finding's file.

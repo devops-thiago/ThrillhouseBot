@@ -40,14 +40,14 @@ import java.util.zip.GZIPOutputStream;
  * A loopback stand-in for the GitHub REST API: routes are keyed by method and path, every request
  * is kept, and an unrouted one is answered 404.
  */
-final class GitHubStub implements AutoCloseable {
+public final class GitHubStub implements AutoCloseable {
 
   private static final String RECEIVED_PATH = "/__received";
 
-  record Received(String method, String uri, String authorization, String body) {}
+  public record Received(String method, String uri, String authorization, String body) {}
 
   @FunctionalInterface
-  interface Answer {
+  public interface Answer {
     void to(HttpExchange exchange) throws IOException;
   }
 
@@ -61,7 +61,7 @@ final class GitHubStub implements AutoCloseable {
     this.server = server;
   }
 
-  static GitHubStub start() {
+  public static GitHubStub start() {
     try {
       var server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
       var stub = new GitHubStub(server);
@@ -74,16 +74,16 @@ final class GitHubStub implements AutoCloseable {
     }
   }
 
-  String url() {
+  public String url() {
     return "http://" + server.getAddress().getHostString() + ":" + server.getAddress().getPort();
   }
 
-  GitHubStub on(String methodAndPath, Answer answer) {
+  public GitHubStub on(String methodAndPath, Answer answer) {
     routes.put(methodAndPath, answer);
     return this;
   }
 
-  List<Received> received() {
+  public List<Received> received() {
     return List.copyOf(received);
   }
 
@@ -95,7 +95,7 @@ final class GitHubStub implements AutoCloseable {
     }
   }
 
-  static Answer json(int status, String body, String... headers) {
+  public static Answer json(int status, String body, String... headers) {
     return exchange -> {
       for (var i = 0; i < headers.length; i += 2) {
         exchange.getResponseHeaders().add(headers[i], headers[i + 1]);
@@ -116,12 +116,12 @@ final class GitHubStub implements AutoCloseable {
   }
 
   /** Reads the request and never answers it. */
-  Answer silent() {
+  public Answer silent() {
     return _ -> awaitClose();
   }
 
   /** Sends the response headers and then never the body they announce. */
-  Answer stalledBody() {
+  public Answer stalledBody() {
     return exchange -> {
       exchange.sendResponseHeaders(200, 100);
       exchange.getResponseBody().flush();

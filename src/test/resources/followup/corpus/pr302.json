@@ -1,0 +1,529 @@
+{
+ "rounds": [
+  {
+   "review": 5599259505,
+   "at": "2026-10-21T11:56:17Z",
+   "head": "f62372587922c33771cf6ebb1acd802a6b73eb67",
+   "findings": [
+    {
+     "risk": "high",
+     "confidence": "high",
+     "file": "c/src/audit.c",
+     "line": 26,
+     "title": "Shell command injection through the station argument in audit_history",
+     "description": "audit_history interpolates the station name straight into a popen shell command: `snprintf(cmd, sizeof cmd, \"grep 'station=%s' %s/unlock.log | tail -n 20\", station, cfg->audit_dir);` followed by `p = popen(cmd, \"r\");`. The only check is station_is_valid, which requires non-empty and shorter than STATION_NAME_LEN — it does not restrict characters. The caller in c/src/main.c parses `sscanf(line, \"HISTORY %63s\", station)` from the stdin protocol and passes it without any allowlist (the ISSUE path checks config_has_station, the HISTORY path does not even do that). A station value containing a single quote breaks out of the grep quoting, so a line like `HISTORY x' ; cat /etc/passwd #` runs arbitrary shell commands as the dispenser process. The tainted value and the popen sink are both in this PR and no escaping, encoding or validation of the quote character is visible anywhere. Audit_dir (operator-settable via AUDIT_DIR) is also interpolated unquoted into the same command. Fix by rejecting any character outside a safe set, or better, open the log file directly with fopen and do the last-20 selection in C (the file already has that pattern in audit_scan_log).",
+     "suggestion_old": null,
+     "suggestion_new": "    if (strspn(station, \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-\") != strlen(station))\n        return -1;\n    snprintf(cmd, sizeof cmd, \"grep 'station=%s' %s/unlock.log | tail -n 20\",\n             station, cfg->audit_dir);\n    p = popen(cmd, \"r\");"
+    },
+    {
+     "risk": "high",
+     "confidence": "high",
+     "file": "c/Dockerfile",
+     "line": 11,
+     "title": "COPY of build/dock-admin that the build never produces",
+     "description": "The runtime stage copies `COPY --from=build /src/c/build/dock-admin /usr/local/bin/dock-admin`, but the build stage runs `RUN make -C c` and the Makefile's default target `all: build/dispenserd` builds only build/dispenserd (plus build/test_dispenser under the test target). Nothing in the Makefile or anywhere in this PR produces a build/dock-admin artifact, so this COPY fails the image build deterministically on every invocation. Remove the COPY line, or add a Makefile target that actually builds dock-admin if it is meant to exist.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "high",
+     "confidence": "high",
+     "file": "c/src/dock.c",
+     "line": 96,
+     "title": "dispenser_sweep ignores now and releases every reservation, not expired ones",
+     "description": "The function takes a timestamp it explicitly discards with `(void)now;` and then collects every issued record with a non-empty dock id, regardless of expiry: `if (d->issued[i].dock_id[0])` is the only condition. The comment above it states what it was meant to do — `/* Releases the docks held by codes that have passed their TTL. */` — but the TTL check that is_expired provides is never applied. Consequence visible end to end: whenever the SWEEP command runs (c/src/main.c calls `dispenser_sweep(&disp, (long)time(NULL))`), all active reservations are wiped and the dock-side lock `reserved = 0` is cleared for riders whose codes are still well within code_ttl, letting someone else take the dock that rider is using. The is_expired helper needed for the intended behavior already exists two functions up.",
+     "suggestion_old": null,
+     "suggestion_new": "    for (i = 0; i < d->issued_count; i++)\n        if (d->issued[i].dock_id[0] &&\n            is_expired(&d->issued[i], now, d->cfg->code_ttl))\n            expired_codes[expired_count++] = &d->issued[i];"
+    },
+    {
+     "risk": "high",
+     "confidence": "high",
+     "file": "c/src/fleet_client.c",
+     "line": 36,
+     "title": "fleet_load_docks fetches only the first page, silently dropping five of eight docks",
+     "description": "fleet_fetch_page returns at most PAGE_SIZE (3) docks per call and reports the continuation via next_cursor (`*next_cursor = ((size_t)cursor + n < total) ? cursor + (int)n : -1;`), but fleet_load_docks ignores the cursor entirely: `int n = fleet_fetch_page(0, out, cap, &next); return n < 0 ? 0 : (size_t)n;`. With the 8-entry FLEET table, main.c's `disp.dock_count = fleet_load_docks(disp.docks, MAX_DOCKS)` therefore ends up with only D01–D03 (harbor); the four central docks and both campus docks are dropped with no error. A rider at a central or campus station passes the config_has_station check in main.c and then fails DISP_NO_DOCK forever — the feature is broken for those stations rather than degraded. The test test_fleet_first_page only asserts `> 0`, so it passes on the truncated result and cannot detect this. Walk pages until next_cursor is -1.",
+     "suggestion_old": null,
+     "suggestion_new": "    size_t total = 0;\n    int cursor = 0;\n    while (cursor >= 0 && total < cap) {\n        int n = fleet_fetch_page(cursor, out + total, cap - total, &cursor);\n        if (n <= 0)\n            break;\n        total += (size_t)n;\n    }\n    return total;"
+    },
+    {
+     "risk": "high",
+     "confidence": "medium",
+     "file": "c/src/dock.c",
+     "line": 13,
+     "title": "Unlock codes come from a predictable time-seeded xorshift with no entropy",
+     "description": "next_code seeds the only entropy once, from the wall clock: `if (rng_state == 0) rng_state = (unsigned long)time(NULL) | 1UL;`, then runs the same public xorshift constants on every call. The code space state is fully determined by the issue time, and successive codes are successive xorshift states. An attacker who learns one unlock code and roughly when it was issued (second resolution) can reconstruct the state and compute every subsequent code, which unlocks other riders' docks — an authorization bypass through weak randomness, not an availability bug. Codes guarding a physical unlock should come from a proper CSPRNG (e.g. getrandom/arc4random where available) rather than a seeded xorshift.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "medium",
+     "confidence": "high",
+     "file": "c/src/dock.c",
+     "line": 63,
+     "title": "Off-by-one lets a rider hold one more code than the configured limit",
+     "description": "The cap check is `if (count_active(d, rider, now) > d->cfg->max_codes_per_rider) return DISP_LIMIT;`. With the default max_codes_per_rider of 2, a rider holding 2 active codes gets 2 > 2 = false and is issued a third. The documented contract says the limit is the number a rider may hold (docs table: \"Number of unexpired codes one rider may hold at a time\", default 2), and the PR's own test test_rider_limit encodes exactly that intent: it issues two codes at now=100 and 101, then asserts the third issuance at now=102 returns DISP_LIMIT. With the current comparison the third call instead proceeds to find a free dock (D03 is left unreserved in the fixture setup) and returns DISP_OK, so that test run will show this in CI. The comparison should be >=, matching what both the documentation and the test expect.",
+     "suggestion_old": null,
+     "suggestion_new": "    if (count_active(d, rider, now) >= d->cfg->max_codes_per_rider)\n        return DISP_LIMIT;"
+    },
+    {
+     "risk": "medium",
+     "confidence": "high",
+     "file": "c/src/audit.c",
+     "line": 39,
+     "title": "audit_count_duplicates is O(n^2) over up to 200,000 log codes",
+     "description": "audit_scan_log loads codes until `n < MAX_LOG_ENTRIES` fails, and MAX_LOG_ENTRIES is defined as 200000 in c/src/audit.h, which the function's own comment sizes: `/* The log can hold hundreds of thousands of codes per day on a busy network. */`. audit_count_duplicates then runs a full nested scan — `for (i = 0; i < n; i++)` over `for (j = i + 1; j < n; j++)` — so a full-sized log costs up to ~2×10^10 comparisons in one scan. The comment states the scale but does not justify the quadratic shape. Sort the array and count adjacent equal pairs for O(n log n), or accumulate into a hash set.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "medium",
+     "confidence": "medium",
+     "file": "c/Dockerfile",
+     "line": 9,
+     "title": "/var/log/dispenser is created root-owned and never chowned to the runtime user",
+     "description": "The image builds with `RUN useradd --system --no-create-home dispenser && mkdir -p /var/log/dispenser` — the useradd and the mkdir both run as root with no chown — and then drops to `USER dispenser` for the ENTRYPOINT. The audit directory's default is exactly that path (c/src/config.c sets `strcpy(cfg->audit_dir, \"/var/log/dispenser\")` and AUDIT_DIR overrides it). Docker creates the path root:root, so the first time the dispenser process writes its unlock log the write fails with permission denied on every deployment. Add a chown of the directory when it is created.",
+     "suggestion_old": null,
+     "suggestion_new": "RUN useradd --system --no-create-home dispenser && mkdir -p /var/log/dispenser && chown dispenser /var/log/dispenser"
+    },
+    {
+     "risk": "low",
+     "confidence": "high",
+     "file": "c/src/dock.c",
+     "line": 9,
+     "title": "Comment claims a 6-digit code while the generator produces up to 8 digits",
+     "description": "The comment on next_code reads `/* Generates a 6-digit numeric unlock code. */` but the function returns `(unsigned)(rng_state % 100000000UL)`, i.e. any value from 0 to 99,999,999 — an 8-digit space, also emitted as `%08u` in the SMS text in dispenser_issue. Every other artifact of the change agrees with the code: the test asserts `code < 100000000u`. The comment is the only thing stating 6 digits, and a maintainer trusting it would misjudge the code space (by a factor of 100) when reasoning about guessability or collisions. Fix the comment to say 8-digit.",
+     "suggestion_old": null,
+     "suggestion_new": "/* Generates an 8-digit numeric unlock code. */"
+    },
+    {
+     "risk": "medium",
+     "confidence": "high",
+     "file": "docs/CONFIG-C.md",
+     "line": 8,
+     "title": "CODE_TTL documentation omits the unit and default",
+     "description": "The configuration table documents the key only as `` | `CODE_TTL` | How long an unlock code stays valid after it is issued. | `` — no unit, no default. The code in this PR fixes both facts: c/src/config.c reads it with `cfg->code_ttl = atol(env);` against the default `cfg->code_ttl = 120;`, and c/src/dock.c compares it against epoch seconds (`return now - it->issued_at >= ttl;` with now from `(long)time(NULL)`), so the unit is seconds and the default is 120. An operator who reads the doc as written and sets a duration like `5m` gets `atol(\"5m\")` = 5, i.e. codes expiring after 5 seconds. State the unit and default in the row.",
+     "suggestion_old": null,
+     "suggestion_new": "| `CODE_TTL` | Seconds an unlock code stays valid after it is issued (default 120). |"
+    },
+    {
+     "risk": "low",
+     "confidence": "high",
+     "file": "docs/CONFIG-C.md",
+     "line": 7,
+     "title": "BIKE_STATION_IDS documentation omits the list separator",
+     "description": "The table row reads `` | `BIKE_STATION_IDS` | Station names the dispenser accepts requests for, for example `harbor`, `central`. Requests for other stations are refused. | `` but never states how multiple names are separated. The parser in c/src/config.c fixes the format: `for (tok = strtok(buf, \",\"); tok && cfg->station_count < MAX_STATIONS;` — a comma-separated list. A reader who sets `BIKE_STATION_IDS=harbor central` gets a single station entry named \"harbor central\" that matches nothing, an operating configuration the documentation as written invites. State that the value is comma-separated.",
+     "suggestion_old": null,
+     "suggestion_new": "| `BIKE_STATION_IDS` | Comma-separated station names the dispenser accepts requests for, for example `harbor`, `central`. Requests for other stations are refused. |"
+    },
+    {
+     "risk": "medium",
+     "confidence": "medium",
+     "file": "c/tests/test_dispenser.c",
+     "line": 27,
+     "title": "Test stub accepts a phone number the real notify_send rejects",
+     "description": "The stub always succeeds: `stub_calls++; return 0;`, regardless of the phone value. The real collaborator it stands in for, c/src/notify.c, rejects any phone that is not '+'-prefixed with length >= 8: `if (phone == NULL || phone[0] != '+' || strlen(phone) < 8) return -1;` — returning -1 causes dispenser_issue to refund the slot and return DISP_NOTIFY. test_issue_notifies exercises the success path with the phone \"5550101\", a value the real notify_send refuses, so the suite is green while the production path for that phone actually fails to issue at the notification step. The stub also returns 0 where the documented contract in c/src/notify.h requires a positive result (\"always > 0\"). Point the test at a '+15550101'-style phone, or make the stub mirror the real validation, so the issue path is exercised the way production runs it.",
+     "suggestion_old": null,
+     "suggestion_new": "    stub_calls++;\n    if (phone == NULL || phone[0] != '+' || strlen(phone) < 8)\n        return -1;\n    return (int)strlen(msg);\n}"
+    },
+    {
+     "risk": "medium",
+     "confidence": "medium",
+     "file": "c/tests/test_dispenser.c",
+     "line": 93,
+     "title": "test_sweep cannot distinguish an expired-only sweep from a sweep that releases everything",
+     "description": "test_sweep issues at now=0, sweeps at now=1000, and asserts `dispenser_sweep(&d, 1000) == 1 && !d.docks[0].reserved`. With the documented TTL (config default 120, from config_load with no env set), the code issued at time 0 is expired at 1000, so a correct sweep releases exactly 1 — but the current sweep, which collects every issued record with `(void)now;` and the condition `if (d->issued[i].dock_id[0])`, also releases exactly 1 in this single-issuance fixture. The test asserts on the path yet cannot tell the buggy and intended implementations apart, so its PASS is not evidence that only expired codes are released. Add a second, still-unexpired issuance (e.g. issued at 999) and assert it survives the sweep with its reservation intact.",
+     "suggestion_old": null,
+     "suggestion_new": "    dispenser_issue(&d, \"r1\", \"+15550101\", \"harbor\", 0, stub_notify, NULL);\n    dispenser_issue(&d, \"r2\", \"+15550102\", \"harbor\", 999, stub_notify, NULL);\n    CHECK(\"sweep_releases_only_expired\", dispenser_sweep(&d, 1000) == 1 && !d.docks[0].reserved && d.docks[1].reserved);"
+    },
+    {
+     "risk": "medium",
+     "confidence": "high",
+     "file": "c/Dockerfile",
+     "line": 15,
+     "title": "Security scan: final image stage runs as root",
+     "description": "The last `USER` instruction of the image's final stage is `root`, so the container starts every process as root and a compromise of it starts with root privileges. Switch to an unprivileged user (`USER 10001` or a named user created in the image) after the steps that need root. If this is intended, add a `thrillhousebot:allow-iac` comment on the line or the line above it.\n\n_Raised by the deterministic security scan: a pattern match on the added lines, not model output, so it is not put to the second-pass verifier._",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "high",
+     "confidence": "high",
+     "file": "c/src/fleet_client.c",
+     "line": 8,
+     "title": "Security scan: hardcoded credential in API_TOKEN (GVY5…, 40 chars)",
+     "description": "This added line assigns a high-entropy literal to `API_TOKEN`, a name that marks a credential. The bot never repeats a matched secret: it is shown here only as its first characters and its length (GVY5…, 40 chars). Treat it as leaked. Revoke and rotate it where it was issued, since removing it from the branch does not remove it from the git history, and load it from a secret store or an environment variable instead. If it is a deliberate test value, add a `thrillhousebot:allow-secret` comment on the same line or the line above it.\n\n_Raised by the deterministic security scan: a pattern match on the added lines, not model output, so it is not put to the second-pass verifier._\n\n<!-- thrillhousebot:scan-content=3107c154 -->",
+     "suggestion_old": null,
+     "suggestion_new": null
+    }
+   ]
+  },
+  {
+   "review": 5599363259,
+   "at": "2026-10-21T12:05:30Z",
+   "head": "f62372587922c33771cf6ebb1acd802a6b73eb67",
+   "findings": [
+    {
+     "risk": "medium",
+     "confidence": "medium",
+     "file": "c/src/audit.c",
+     "line": 24,
+     "title": "Both audit paths read unlock.log, which no code in this change writes",
+     "description": "Both audit consumers open the same log read-only: audit_history builds `snprintf(cmd, sizeof cmd, \"grep 'station=%s' %s/unlock.log | tail -n 20\", station, cfg->audit_dir);` and audit_scan_log builds `snprintf(path, sizeof path, \"%s/unlock.log\", cfg->audit_dir);` followed by `f = fopen(path, \"r\");`. No file in this change ever writes unlock.log: dock.c keeps issued codes only in the in-memory issued[] array, notify.c prints SMS lines to stdout, and main.c performs no file output. End to end, a rider who is issued a code and then runs `HISTORY harbor` gets zero bytes, and audit_scan_log always returns 0 on a fresh deployment — the audit features the description advertises ('Provides an audit history lookup per station and a duplicate-code scan of the unlock log') operate on a log that does not exist. If unlock.log is written by an external component (dock firmware or the SMS gateway), verify that — otherwise dispenser_issue should append each issued code/station line to the log under cfg->audit_dir before the history lookup or scan can return anything.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    }
+   ]
+  },
+  {
+   "review": 5832966806,
+   "at": "2026-11-09T21:22:32Z",
+   "head": "f62372587922c33771cf6ebb1acd802a6b73eb67",
+   "findings": [
+    {
+     "risk": "medium",
+     "confidence": "high",
+     "file": "c/src/main.c",
+     "line": 37,
+     "title": "Duplicate-code scan of the unlock log is unreachable — no command calls audit_scan_log",
+     "description": "The PR description states the change \"Provides an audit history lookup per station and a duplicate-code scan of the unlock log.\" The scan exists — `size_t audit_scan_log(const config_t *cfg)` at c/src/audit.c:48 — but it has zero callers anywhere in this change: the command loop in main.c handles exactly three commands, `ISSUE` (line 25), `HISTORY` (line 34) and `SWEEP` (line 37), and neither branch nor any other code in the diff ever invokes audit_scan_log (the test file calls only audit_count_duplicates and audit_history). Even with the separate open thread about unlock.log never being written, the duplicate scan is dead code: an operator connected to dispenserd has no way to run it, so the advertised feature is not delivered by the service.",
+     "suggestion_old": null,
+     "suggestion_new": "        } else if (strncmp(line, \"SWEEP\", 5) == 0) {\n            printf(\"released %zu\\n\", dispenser_sweep(&disp, (long)time(NULL)));\n        } else if (strncmp(line, \"SCAN\", 4) == 0) {\n            printf(\"duplicates %zu\\n\", audit_scan_log(&cfg));\n        }"
+    },
+    {
+     "risk": "low",
+     "confidence": "high",
+     "file": "docs/CONFIG-C.md",
+     "line": 9,
+     "title": "MAX_CODES_PER_RIDER documentation omits its default value",
+     "description": "The table row documents `| MAX_CODES_PER_RIDER | Number of unexpired codes one rider may hold at a time. |` but never states the value applied when the variable is unset. The definition in c/src/config.c sets that default explicitly: `cfg->max_codes_per_rider = 2;`. An operator tuning this key has no documented default to start from, the same gap the CODE_TTL row has on this thread.",
+     "suggestion_old": null,
+     "suggestion_new": "| `MAX_CODES_PER_RIDER` | Number of unexpired codes one rider may hold at a time. Defaults to 2. |"
+    }
+   ]
+  },
+  {
+   "review": 5876293362,
+   "at": "2026-11-12T14:37:57Z",
+   "head": "f62372587922c33771cf6ebb1acd802a6b73eb67",
+   "findings": []
+  },
+  {
+   "review": 5878700367,
+   "at": "2026-11-12T17:05:26Z",
+   "head": "f62372587922c33771cf6ebb1acd802a6b73eb67",
+   "findings": [
+    {
+     "risk": "medium",
+     "confidence": "high",
+     "file": "c/src/notify.c",
+     "line": 10,
+     "title": "notify_send does not queue an SMS for delivery; it only prints to stdout",
+     "description": "The header contract in c/src/notify.h states: 'Queues an SMS for delivery. Returns the number of bytes queued (always > 0) on success and -1 on failure.' The implementation contradicts that on the first half: it does not queue anything or hand the message to an SMS gateway — the entire delivery side is 'printf(\"sms %s: %s\\n\", phone, msg); return (int)strlen(msg);'. Nothing in this change consumes that stdout (main.c's own command responses are written to the same stream), so no SMS reaches a rider. This is compounded by the PR's own framing: the description says the service 'sends them to riders by SMS' and dispenser_issue (c/src/dock.c:79) treats a successful notify as the delivery step before marking the dock reserved. A maintainer trusting the header comment would believe SMS delivery is happening when only a log-style print is.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    }
+   ]
+  },
+  {
+   "review": 5882253404,
+   "at": "2026-11-12T21:25:39Z",
+   "head": "f62372587922c33771cf6ebb1acd802a6b73eb67",
+   "findings": [
+    {
+     "risk": "medium",
+     "confidence": "high",
+     "file": "c/src/main.c",
+     "line": 11,
+     "title": "PR claims a --dry-run flag, but the program parses no arguments and implements none",
+     "description": "The pull request description states: \"Supports a `--dry-run` flag that issues codes without sending SMS.\" No changed file implements it. The entry point is \"int main(void)\" at c/src/main.c line 11 — it never reads argc/argv, the input loop only dispatches \"ISSUE \", \"HISTORY \" and \"SWEEP\" commands (main.c lines 24, 34 and 37), and no variable in the diff contains the string \"--dry-run\" or any flag check. The SMS path is also unconditional: dispenser_issue calls notify(phone, msg) with no dry-run branch (c/src/dock.c line 79, \"if (notify(phone, msg) < 0)\"). The end-to-end behavior therefore contradicts the stated intent: a maintainer or operator passing --dry-run at runtime gets it treated as unknown input with SMS still sent (printed) on every ISSUE command.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "medium",
+     "confidence": "high",
+     "file": "c/src/fleet_client.c",
+     "line": 33,
+     "title": "fleet_load_docks never contacts a fleet API; it copies a compile-time table",
+     "description": "The PR description claims \"Loads the dock inventory from the fleet API.\" The implementation is a local stub: FLEET is a static const table defined in the same file (c/src/fleet_client.c lines 10-14), fleet_fetch_page builds an Authorization header at line 22 — \"snprintf(header, sizeof header, \"Authorization: Bearer %s\", API_TOKEN);\" — and then never sends it, never opens a connection, and copies rows straight out of FLEET at line 26 (\"out[n] = FLEET[(size_t)cursor + n];\"). fleet_load_docks (line 33) fetches page 0 and returns those three rows to main.c line 21 (\"disp.dock_count = fleet_load_docks(disp.docks, MAX_DOCKS);\").",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "medium",
+     "confidence": "high",
+     "file": "docs/CONFIG-C.md",
+     "line": 14,
+     "title": "Documented UNLOCK_API_TOKEN is read by no code; Dockerfile sets FLEET_API_TOKEN that is likewise ignored",
+     "description": "The configuration doc's example tells operators to set \"    UNLOCK_API_TOKEN=changeme\" (docs/CONFIG-C.md line 14), but config_load reads exactly four variables — \"getenv(\"BIKE_STATION_IDS\")\" (c/src/config.c line 17), \"getenv(\"CODE_TTL\")\", \"getenv(\"MAX_CODES_PER_RIDER\")\" and \"getenv(\"AUDIT_DIR\")\" — and no other file in the change reads UNLOCK_API_TOKEN. Likewise the Dockerfile's \"ENV FLEET_API_TOKEN=${API_TOKEN}\" (c/Dockerfile line 8) is consumed by nothing: fleet_client.c uses only the embedded static API_TOKEN (c/src/fleet_client.c line 8) and performs no getenv call. An operator following the documented example will believe the fleet API credential is wired up when the setting silently has no effect. (If a build argument is ever supplied for API_TOKEN, the ENV directive also persists the value in the image's metadata, visible in docker history.)",
+     "suggestion_old": null,
+     "suggestion_new": null
+    }
+   ]
+  },
+  {
+   "review": 5904231580,
+   "at": "2026-11-14T11:59:08Z",
+   "head": "f62372587922c33771cf6ebb1acd802a6b73eb67",
+   "findings": [
+    {
+     "risk": "medium",
+     "confidence": "high",
+     "file": "c/src/dock.c",
+     "line": 68,
+     "title": "Swept codes are never retired from the issued array, so the dispenser returns DISP_FULL after 128 lifetime issues",
+     "description": "dispenser_sweep retires an entry without freeing its slot: it clears \"expired_codes[i]->dock_id[0] = '\\0';\" (c/src/dock.c line 107) but leaves d->issued_count untouched, and c/src/dock.c line 80 is the only place that ever decrements it (the notify-failure rollback). Meanwhile dispenser_issue hard-stops with \"if (d->issued_count >= MAX_ISSUED) return DISP_FULL;\" (c/src/dock.c line 68) and MAX_ISSUED is only 128 (\"#define MAX_ISSUED 128\", c/src/dock.h line 9). Nothing compacts the issued array or reuses cleared slots, so after 128 successful issuances in the life of the process this long-running stdin service returns DISP_FULL and prints \"ERR cannot issue\" for every request until it is restarted. For a dispenser serving a busy dock network, a permanent outage after a few hundred codes is a real correctness defect, not an edge case.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    }
+   ]
+  },
+  {
+   "review": 5906156012,
+   "at": "2026-11-14T17:47:27Z",
+   "head": "f62372587922c33771cf6ebb1acd802a6b73eb67",
+   "findings": []
+  },
+  {
+   "review": 5906316507,
+   "at": "2026-11-14T18:21:29Z",
+   "head": "f62372587922c33771cf6ebb1acd802a6b73eb67",
+   "findings": []
+  },
+  {
+   "review": 5911385407,
+   "at": "2026-11-15T15:01:49Z",
+   "head": "f62372587922c33771cf6ebb1acd802a6b73eb67",
+   "findings": [
+    {
+     "risk": "low",
+     "confidence": "high",
+     "file": "c/src/config.c",
+     "line": 27,
+     "title": "CODE_TTL and MAX_CODES_PER_RIDER are parsed with no validation, so garbage values silently disable expiry and the rider limit",
+     "description": "config_load assigns the environment values straight through numeric parsing: 'if ((env = getenv(\"CODE_TTL\")) != NULL) cfg->code_ttl = atol(env);' (c/src/config.c:27-28) and 'if ((env = getenv(\"MAX_CODES_PER_RIDER\")) != NULL) cfg->max_codes_per_rider = atoi(env);' (c/src/config.c:29-30). atol and atoi return 0 for a non-numeric value and accept 0 or negative numbers, and nothing rejects an invalid result. A CODE_TTL of 0 (or a typo like '2h') then makes the expiry test 'return now - it->issued_at >= ttl;' (c/src/dock.c:22) true for every code immediately: count_active (c/src/dock.c:25-36) always returns 0, so the rider limit 'if (count_active(d, rider, now) > d->cfg->max_codes_per_rider)' (c/src/dock.c:63) never fires and dispenser_sweep releases every reservation as 'expired'. A MAX_CODES_PER_RIDER of 0 likewise makes the limit fire on the second request instead of the configured threshold. The same parse-validation defect shows up at both locations listed above; fix the pattern for both keys.",
+     "suggestion_old": null,
+     "suggestion_new": "    if ((env = getenv(\"CODE_TTL\")) != NULL) {\n        char *end;\n        long ttl = strtol(env, &end, 10);\n        if (end != env && *end == '\\0' && ttl > 0)\n            cfg->code_ttl = ttl;\n    }"
+    }
+   ]
+  },
+  {
+   "review": 5918731335,
+   "at": "2026-11-16T10:48:14Z",
+   "head": "f62372587922c33771cf6ebb1acd802a6b73eb67",
+   "findings": [
+    {
+     "risk": "medium",
+     "confidence": "high",
+     "file": "c/src/config.c",
+     "line": 21,
+     "title": "Station list is split on commas without trimming, so a 'harbor, central' value registers a station that never matches",
+     "description": "The station-list parser uses strtok with only comma as the delimiter:  for (tok = strtok(buf, \",\"); ...  strtok skips runs of delimiters but treats spaces and tabs as ordinary characters, so any whitespace around a comma stays inside the token. With BIKE_STATION_IDS=harbor, central the second token stored into cfg->stations is ' central' with a leading space. The docs invite exactly this format: docs/CONFIG-C.md line 7 reads 'Station names the dispenser accepts requests for, for example `harbor`, `central`', and a human translating that prose into a value writes 'harbor, central'. At consumption time main.c splits the request with sscanf whitespace conversion and compares with config_has_station's strcmp, so no request can ever match a station stored as ' central' — every request for central is refused with 'ERR unknown station' while the operator believes central is configured. Nothing warns or errors at load time, so the misconfiguration is silent. Trimming each token before storing makes both 'harbor,central' and 'harbor, central' behave identically.",
+     "suggestion_old": null,
+     "suggestion_new": "        for (tok = strtok(buf, \",\"); tok && cfg->station_count < MAX_STATIONS;\n             tok = strtok(NULL, \",\")) {\n            while (*tok == ' ' || *tok == '\\t')\n                tok++;\n            tok[strcspn(tok, \" \\t\")] = '\\0';\n            strncpy(cfg->stations[cfg->station_count], tok, STATION_NAME_LEN - 1);\n            cfg->station_count++;\n        }"
+    }
+   ]
+  },
+  {
+   "review": 6104618539,
+   "at": "2026-11-29T20:19:47Z",
+   "head": "f62372587922c33771cf6ebb1acd802a6b73eb67",
+   "findings": [
+    {
+     "risk": "medium",
+     "confidence": "high",
+     "file": "c/src/dock.c",
+     "line": 72,
+     "title": "Rider limit is bypassed for riders whose name fills or exceeds the 24-byte field",
+     "description": "dispenser_issue stores the rider identifier truncated to 23 characters plus a NUL (`strncpy(it->rider, rider, sizeof it->rider - 1)` with `char rider[24]` in c/src/dock.h), but the limit check in count_active compares the stored string against the caller's original, untruncated string: `if (it->dock_id[0] && strcmp(it->rider, rider) == 0 && ...)`. For any rider id of 24 characters or more (main.c accepts up to 31 via `sscanf(line, \"ISSUE %31s %31s %63s\", rider, phone, station)`), the stored entry holds `rider[0..22] + '\\0'` while the comparison string continues past index 23, so strcmp returns non-zero for every one of that rider's entries and count_active always returns 0. The DISP_LIMIT branch in dispenser_issue is therefore never reached for such riders, who can accumulate an unlimited number of codes (bounded only by MAX_ISSUED and dock availability). No in-diff test exercises a long rider name — test_rider_limit uses \"rider1\" — so the green-suite path here is untested as well as the CI-failing off-by-one reported separately. The direction of a fix: reject identifiers longer than the field at issue time rather than truncating, or make both the stored representation and the limit comparison use the same bounded key.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    }
+   ]
+  }
+ ],
+ "threads": [
+  {
+   "id": 4336469403,
+   "path": "c/src/audit.c",
+   "title": "Shell command injection through the station argument in audit_history",
+   "marker": "<!-- thrillhousebot:finding=1 key=0383af29 -->",
+   "round": 0
+  },
+  {
+   "id": 4336470753,
+   "path": "c/Dockerfile",
+   "title": "COPY of build/dock-admin that the build never produces",
+   "marker": "<!-- thrillhousebot:finding=2 key=fff6f9a2 -->",
+   "round": 0
+  },
+  {
+   "id": 4336471663,
+   "path": "c/src/dock.c",
+   "title": "dispenser_sweep ignores now and releases every reservation, not expired ones",
+   "marker": "<!-- thrillhousebot:finding=3 key=52b973d8 -->",
+   "round": 0
+  },
+  {
+   "id": 4336472191,
+   "path": "c/src/fleet_client.c",
+   "title": "fleet_load_docks fetches only the first page, silently dropping five of eight docks",
+   "marker": "<!-- thrillhousebot:finding=4 key=bf37f017 -->",
+   "round": 0
+  },
+  {
+   "id": 4336472555,
+   "path": "c/src/dock.c",
+   "title": "Unlock codes come from a predictable time-seeded xorshift with no entropy",
+   "marker": "<!-- thrillhousebot:finding=5 key=57e9e165 -->",
+   "round": 0
+  },
+  {
+   "id": 4336472686,
+   "path": "c/src/dock.c",
+   "title": "Off-by-one lets a rider hold one more code than the configured limit",
+   "marker": "<!-- thrillhousebot:finding=6 key=7f21357f -->",
+   "round": 0
+  },
+  {
+   "id": 4336472824,
+   "path": "c/src/audit.c",
+   "title": "audit_count_duplicates is O(n^2) over up to 200,000 log codes",
+   "marker": "<!-- thrillhousebot:finding=7 key=d0f4f736 -->",
+   "round": 0
+  },
+  {
+   "id": 4336473003,
+   "path": "c/Dockerfile",
+   "title": "/var/log/dispenser is created root-owned and never chowned to the runtime user",
+   "marker": "<!-- thrillhousebot:finding=8 key=67f102d0 -->",
+   "round": 0
+  },
+  {
+   "id": 4336473140,
+   "path": "c/src/dock.c",
+   "title": "Comment claims a 6-digit code while the generator produces up to 8 digits",
+   "marker": "<!-- thrillhousebot:finding=9 key=c04b6dbf -->",
+   "round": 0
+  },
+  {
+   "id": 4336473292,
+   "path": "docs/CONFIG-C.md",
+   "title": "CODE_TTL documentation omits the unit and default",
+   "marker": "<!-- thrillhousebot:finding=10 key=a1990051 -->",
+   "round": 0
+  },
+  {
+   "id": 4336473418,
+   "path": "docs/CONFIG-C.md",
+   "title": "BIKE_STATION_IDS documentation omits the list separator",
+   "marker": "<!-- thrillhousebot:finding=11 key=0d5a32f7 -->",
+   "round": 0
+  },
+  {
+   "id": 4336473584,
+   "path": "c/tests/test_dispenser.c",
+   "title": "Test stub accepts a phone number the real notify_send rejects",
+   "marker": "<!-- thrillhousebot:finding=12 key=9cff3261 -->",
+   "round": 0
+  },
+  {
+   "id": 4336473717,
+   "path": "c/tests/test_dispenser.c",
+   "title": "test_sweep cannot distinguish an expired-only sweep from a sweep that releases everything",
+   "marker": "<!-- thrillhousebot:finding=13 key=270881eb -->",
+   "round": 0
+  },
+  {
+   "id": 4336473863,
+   "path": "c/Dockerfile",
+   "title": "Security scan: final image stage runs as root",
+   "marker": "<!-- thrillhousebot:finding=14 key=8f046bfc -->",
+   "round": 0
+  },
+  {
+   "id": 4336473999,
+   "path": "c/src/fleet_client.c",
+   "title": "Security scan: hardcoded credential in API_TOKEN (GVY5…, 40 chars)",
+   "marker": "<!-- thrillhousebot:finding=15 key=2c1faf76 -->",
+   "round": 0
+  },
+  {
+   "id": 4336556682,
+   "path": "c/src/audit.c",
+   "title": "Both audit paths read unlock.log, which no code in this change writes",
+   "marker": "<!-- thrillhousebot:finding=1 key=acbfae42 -->",
+   "round": 1
+  },
+  {
+   "id": 4518129793,
+   "path": "c/src/main.c",
+   "title": "Duplicate-code scan of the unlock log is unreachable — no command calls audit_scan_log",
+   "marker": "<!-- thrillhousebot:finding=1 key=16f5f0d1 -->",
+   "round": 2
+  },
+  {
+   "id": 4518130769,
+   "path": "docs/CONFIG-C.md",
+   "title": "MAX_CODES_PER_RIDER documentation omits its default value",
+   "marker": "<!-- thrillhousebot:finding=2 key=f24e5025 -->",
+   "round": 2
+  },
+  {
+   "id": 4553673583,
+   "path": "c/src/notify.c",
+   "title": "notify_send does not queue an SMS for delivery; it only prints to stdout",
+   "marker": "<!-- thrillhousebot:finding=1 key=e8e0325d -->",
+   "round": 4
+  },
+  {
+   "id": 4556535525,
+   "path": "c/src/main.c",
+   "title": "PR claims a --dry-run flag, but the program parses no arguments and implements none",
+   "marker": "<!-- thrillhousebot:finding=1 key=0f420de7 -->",
+   "round": 5
+  },
+  {
+   "id": 4556536550,
+   "path": "c/src/fleet_client.c",
+   "title": "fleet_load_docks never contacts a fleet API; it copies a compile-time table",
+   "marker": "<!-- thrillhousebot:finding=2 key=bedf85c8 -->",
+   "round": 5
+  },
+  {
+   "id": 4556537111,
+   "path": "docs/CONFIG-C.md",
+   "title": "Documented UNLOCK_API_TOKEN is read by no code; Dockerfile sets FLEET_API_TOKEN that is likewise ignored",
+   "marker": "<!-- thrillhousebot:finding=3 key=34308760 -->",
+   "round": 5
+  },
+  {
+   "id": 4573414720,
+   "path": "c/src/dock.c",
+   "title": "Swept codes are never retired from the issued array, so the dispenser returns DISP_FULL after 128 lifetime issues",
+   "marker": "<!-- thrillhousebot:finding=1 key=b40d8184 -->",
+   "round": 6
+  },
+  {
+   "id": 4578912011,
+   "path": "c/src/config.c",
+   "title": "CODE_TTL and MAX_CODES_PER_RIDER are parsed with no validation, so garbage values silently disable expiry and the rider limit",
+   "marker": "<!-- thrillhousebot:finding=1 key=fa9a5b42 -->",
+   "round": 9
+  },
+  {
+   "id": 4584759559,
+   "path": "c/src/config.c",
+   "title": "Station list is split on commas without trimming, so a 'harbor, central' value registers a station that never matches",
+   "marker": "<!-- thrillhousebot:finding=1 key=5a747395 -->",
+   "round": 10
+  },
+  {
+   "id": 4733003378,
+   "path": "c/src/dock.c",
+   "title": "Rider limit is bypassed for riders whose name fills or exceeds the 24-byte field",
+   "marker": "<!-- thrillhousebot:finding=1 key=0af3a016 -->",
+   "round": 11
+  }
+ ]
+}

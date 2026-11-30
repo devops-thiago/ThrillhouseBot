@@ -246,7 +246,7 @@ public class MaintainerReplyService {
       ack = THREAD_CLEAR_NOT_A_FINDING_ACK;
     } else if (!FollowUpAnalyzer.threadDirectiveNamesItsFinding(
         task.question(), botRoot.path(), FollowUpAnalyzer.threadLines(botRoot))) {
-      ack = THREAD_CLEAR_OTHER_FINDING_ACK;
+      ack = threadClearOtherFindingAck(botIdentity);
     } else {
       ack = resolveAndAcknowledge(auth, task);
     }
@@ -319,10 +319,13 @@ public class MaintainerReplyService {
   }
 
   /** Acknowledgement when the directive's naming is not this thread's finding's locator. */
-  static final String THREAD_CLEAR_OTHER_FINDING_ACK =
-      "That reply names a `path:line` that is not this thread's finding, so nothing was closed"
-          + " here. Reply on that finding's own thread, post the directive on the PR conversation,"
-          + " or reply `@thrillhousebot resolved` here with no locator to close this one.";
+  static String threadClearOtherFindingAck(BotIdentity botIdentity) {
+    return "That reply names a `path:line` that is not this thread's finding, so nothing was closed"
+        + " here. Reply on that finding's own thread, post the directive on the PR conversation,"
+        + " or reply `@"
+        + botIdentity.primaryMention()
+        + " resolved` here with no locator to close this one.";
+  }
 
   /** Acknowledgement when the directive is replied on a thread that is not one of the bot's. */
   static final String THREAD_CLEAR_NOT_A_FINDING_ACK =

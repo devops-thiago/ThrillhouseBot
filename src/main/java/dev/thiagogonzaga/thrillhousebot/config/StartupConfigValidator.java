@@ -166,6 +166,7 @@ public class StartupConfigValidator {
     validateModelRouting(problems);
     problems.addAll(NotificationSettings.problems(config.notifications().webhook()));
     problems.addAll(ListenerSettings.problems(property));
+    problems.addAll(OutboundTimeouts.problems(config, property));
 
     if (!problems.isEmpty()) {
       throw new ConfigValidationException(formatMessage(problems));

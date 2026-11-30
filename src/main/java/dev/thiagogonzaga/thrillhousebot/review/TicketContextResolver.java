@@ -186,6 +186,21 @@ public class TicketContextResolver {
   /** Opening of each issue's heading, followed by its key. */
   static final String ISSUE_HEADING = "### Issue ";
 
+  /** The line opening the criteria list of one issue. */
+  static final String CRITERIA_HEADING = "Acceptance criteria (from the issue):";
+
+  /**
+   * A line of an issue's body that opens as an issue's heading does, or is the criteria heading,
+   * with blanks of any kind before or after it.
+   */
+  private static final Pattern SECTION_LINE_IN_BODY =
+      Pattern.compile(
+          "(?m)^\\h*+(?:("
+              + Pattern.quote(ISSUE_HEADING)
+              + ")|("
+              + Pattern.quote(CRITERIA_HEADING)
+              + ")\\h*+$)");
+
   /**
    * The keys of the issues a section built by {@link #resolve} is linked to ({@code "#114"} for a
    * GitHub issue), read from its first line; empty for a blank or foreign text. Only that line is
@@ -240,7 +255,7 @@ public class TicketContextResolver {
     if (criteria.isEmpty()) {
       sb.append(NO_CRITERIA).append('\n');
     } else {
-      sb.append("Acceptance criteria (from the issue):\n");
+      sb.append(CRITERIA_HEADING).append('\n');
       // Criteria stay within the issue's share too, so one issue's long list cannot push the
       // issues after it past the section cap. The first criterion is always shown.
       var limit = Math.min(criteria.size(), MAX_CRITERIA);
@@ -258,7 +273,15 @@ public class TicketContextResolver {
     var body = extracted.rest().strip();
     var room = share - sb.length() - "Issue body:\n".length() - 1;
     if (!body.isEmpty() && room > 0) {
-      sb.append("Issue body:\n").append(CiFailureContextResolver.clip(body, room)).append('\n');
+      // A line of the body that reads as an issue's heading, or as the line opening a list of
+      // criteria, is set in by a blank: both are found at the start of a line, and a body must
+      // not supply another issue's criteria or add to its own issue's list.
+      sb.append("Issue body:\n")
+          .append(
+              SECTION_LINE_IN_BODY
+                  .matcher(CiFailureContextResolver.clip(body, room))
+                  .replaceAll(" $1$2"))
+          .append('\n');
     }
     return sb.toString();
   }
