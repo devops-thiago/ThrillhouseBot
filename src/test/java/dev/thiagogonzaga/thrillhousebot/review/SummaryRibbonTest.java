@@ -214,7 +214,7 @@ class SummaryRibbonTest {
   }
 
   @Test
-  void aWordThatOnlyEndsLikeEtcIsNotTakenForIt() {
+  void guardAPathEndingInEtcStillEndsTheSentence() {
     var summary = withPurpose("Moves the files to /etc. It also drops a flag.");
 
     assertTrue(summary.contains("> Moves the files to /etc.\n"), summary);
