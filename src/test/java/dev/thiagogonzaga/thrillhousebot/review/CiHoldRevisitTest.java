@@ -415,4 +415,37 @@ class CiHoldRevisitTest {
     assertFalse(registry.heldAt("owner", "repo", 42, HEAD).isEmpty());
     verify(reviewPublisher).refreshCiState(eq(AUTH), eq("owner"), eq("repo"), eq(42), any(), any());
   }
+
+  @Test
+  void checkConclusionStaysNeutralOrSuccessUnderAnyCheckFailOnWhenNoFindingsAreOpen() {
+    var anyFailVerdictBuilder =
+        new VerdictBuilder(
+            mock(PrSummaryGenerator.class),
+            mock(FollowUpAnalyzer.class),
+            BotIdentity.of("thrillhousebot[bot]"),
+            CheckFailOn.ANY);
+    var strictAnyRevisit =
+        new CiHoldRevisit(
+            authClient,
+            contextLoader,
+            ciStatusEvaluator,
+            anyFailVerdictBuilder,
+            checkRunManager,
+            reviewPublisher,
+            registry,
+            labelGate,
+            outdatedOutput);
+    hold();
+    when(ciStatusEvaluator.evaluate(AUTH, "owner", "repo", HEAD, "main"))
+        .thenReturn(red(), green());
+
+    strictAnyRevisit.revisit(RECHECK);
+    strictAnyRevisit.revisit(RECHECK);
+
+    var updates = ArgumentCaptor.forClass(CheckRunManager.CheckRunUpdate.class);
+    verify(checkRunManager, times(2)).updateCheckRun(updates.capture());
+    assertEquals(
+        List.of("neutral", "success"),
+        updates.getAllValues().stream().map(CheckRunManager.CheckRunUpdate::conclusion).toList());
+  }
 }

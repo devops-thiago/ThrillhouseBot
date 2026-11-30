@@ -17,6 +17,14 @@ cannot resolve its review threads.
 
 ### Added
 
+- **Configurable check-run failure threshold (`REVIEW_CHECK_FAIL_ON`)** (#1540): operators can now
+  choose when the `ThrillhouseBot Review` check run concludes `failure` independently of when the
+  pull request review requests changes (`blocking` default = `REQUEST_CHANGES` only, `medium` = any
+  open `MEDIUM` or higher finding, `any` = any open finding). Findings still open from earlier rounds
+  count the same as new ones, the PR review event itself (`COMMENT` / `APPROVE` /
+  `REQUEST_CHANGES`) does not change, and clean reviews (including those held by CI gating) stay as
+  before. Repositories can also override this in `.github/thrillhousebot.yml` under
+  `review.check-fail-on` (read from the default branch so a PR cannot loosen it for itself).
 - **Operator preferences for summary layout** (#1454): adds `REVIEW_SUMMARY_OPEN_SECTIONS`
   (`thrillhousebot.review.summary-collapse.open-sections`) to start selected folded sections
   expanded (`<details open>`) even when `REVIEW_SUMMARY_COLLAPSE_ENABLED=true` (`changes-overview`,

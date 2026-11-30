@@ -59,7 +59,9 @@ public record ReviewResult(
     // that earlier rounds are stored for the pull request and one could not be read that no round
     // was held for — see
     // #PRIOR_ROUNDS_UNREADABLE_NOTICE.
-    boolean priorRoundsUnreadable) {
+    boolean priorRoundsUnreadable,
+    // Effective check-run failure threshold (#1540) for this review; defaults to BLOCKING.
+    CheckFailOn checkFailOn) {
 
   private static final String STATUS_SUPERSEDED = "superseded";
 
@@ -69,10 +71,58 @@ public record ReviewResult(
     openPreviousFindings = List.copyOf(openPreviousFindings);
     offendingCiChecks = offendingCiChecks == null ? List.of() : List.copyOf(offendingCiChecks);
     truncation = truncation == null ? TruncationDetail.EMPTY : truncation;
-    // Check-run conclusion derivation relies on a non-null state.
+    // Check-run conclusion derivation relies on a non-null state and threshold.
     if (reviewState == null) {
       reviewState = ReviewState.fromHighestRisk(highestRisk);
     }
+    if (checkFailOn == null) {
+      checkFailOn = CheckFailOn.BLOCKING;
+    }
+  }
+
+  /**
+   * Back-compat constructor for callers that predate {@link CheckFailOn} (#1540); defaults the
+   * check-run failure threshold to {@link CheckFailOn#BLOCKING}.
+   */
+  public ReviewResult(
+      List<Finding> findings,
+      int criticalCount,
+      int highCount,
+      int mediumCount,
+      int lowCount,
+      RiskLevel highestRisk,
+      ReviewState reviewState,
+      boolean isFirstReview,
+      String summaryMarkdown,
+      List<PreviousFindingStatus> previousStatuses,
+      List<CiCheck> offendingCiChecks,
+      int omittedFiles,
+      boolean ciUnreadable,
+      boolean requiredContextsKnown,
+      TruncationDetail truncation,
+      int blockingWithheldByConfidence,
+      List<Finding> openPreviousFindings,
+      boolean priorRoundsUnreadable) {
+    this(
+        findings,
+        criticalCount,
+        highCount,
+        mediumCount,
+        lowCount,
+        highestRisk,
+        reviewState,
+        isFirstReview,
+        summaryMarkdown,
+        previousStatuses,
+        offendingCiChecks,
+        omittedFiles,
+        ciUnreadable,
+        requiredContextsKnown,
+        truncation,
+        blockingWithheldByConfidence,
+        openPreviousFindings,
+        priorRoundsUnreadable,
+        CheckFailOn.BLOCKING);
   }
 
   /**
@@ -430,6 +480,11 @@ public record ReviewResult(
 
   public boolean hasIssues() {
     return !findings.isEmpty();
+  }
+
+  /** GitHub check-run conclusion for this review under its effective {@link CheckFailOn}. */
+  public String checkRunConclusion() {
+    return checkFailOn.failsCheck(this) ? "failure" : reviewState.checkRunConclusion();
   }
 
   /**

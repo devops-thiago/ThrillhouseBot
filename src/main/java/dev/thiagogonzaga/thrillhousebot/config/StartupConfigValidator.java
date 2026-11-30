@@ -17,6 +17,7 @@ package dev.thiagogonzaga.thrillhousebot.config;
 
 import dev.thiagogonzaga.thrillhousebot.notification.NotificationSettings;
 import dev.thiagogonzaga.thrillhousebot.review.BlockingStrictness;
+import dev.thiagogonzaga.thrillhousebot.review.CheckFailOn;
 import io.quarkus.runtime.LaunchMode;
 import io.quarkus.runtime.StartupEvent;
 import jakarta.annotation.Priority;
@@ -157,6 +158,7 @@ public class StartupConfigValidator {
     validateTicketContext(problems, config.review().ticketContext());
     validateLearnings(problems, config.review());
     validateBlockingStrictness(problems, config.review());
+    validateCheckFailOn(problems, config.review());
     validateSecurityScan(problems, config.review().securityScan());
     validateModelSettings(problems, config.ai().models());
     validateEffectiveBudget(problems);
@@ -234,6 +236,22 @@ public class StartupConfigValidator {
           "REVIEW_BLOCKING_STRICTNESS must be one of "
               + String.join(", ", BlockingStrictness.ALLOWED)
               + " (thrillhousebot.review.blocking-strictness): "
+              + raw);
+    }
+  }
+
+  /**
+   * Rejects an unrecognized {@code REVIEW_CHECK_FAIL_ON} at boot — the same fail-fast pattern as
+   * {@link #validateBlockingStrictness} — so a typo never silently falls back to blocking.
+   */
+  private static void validateCheckFailOn(
+      List<String> problems, ThrillhouseConfig.ReviewConfig review) {
+    var raw = review.checkFailOn();
+    if (CheckFailOn.fromString(raw).isEmpty()) {
+      problems.add(
+          "REVIEW_CHECK_FAIL_ON must be one of "
+              + String.join(", ", CheckFailOn.ALLOWED)
+              + " (thrillhousebot.review.check-fail-on): "
               + raw);
     }
   }

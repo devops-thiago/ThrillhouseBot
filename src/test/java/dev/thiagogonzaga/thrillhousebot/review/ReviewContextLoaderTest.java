@@ -842,6 +842,7 @@ class ReviewContextLoaderTest {
               List.of("**/generated/**"),
               List.of(),
               "coverage-report",
+              CheckFailOn.MEDIUM,
               ".github/thrillhousebot.yml");
       when(repoSettingsResolver.resolve("owner", "repo", "main", 99L)).thenReturn(settings);
       var session =
@@ -855,6 +856,9 @@ class ReviewContextLoaderTest {
 
       assertEquals("### uncovered", ctx.patchCoverage());
       assertEquals("", ctx.coverageArtifactRefusal(), "a report that was read discloses nothing");
+      assertEquals(CheckFailOn.MEDIUM, ctx.repoCheckFailOn());
+      assertEquals(
+          CheckFailOn.MEDIUM, ctx.withVerifiedWriters(VerifiedWriters.none()).repoCheckFailOn());
       verify(patchCoverageResolver).resolve("auth", request(), settings, ctx.reviewableFiles());
       assertFalse(ctx.reviewableFiles().contains(ignored));
       verify(repoSettingsResolver, times(1)).resolve("owner", "repo", "main", 99L);

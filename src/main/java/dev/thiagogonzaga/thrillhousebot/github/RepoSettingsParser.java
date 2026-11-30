@@ -19,6 +19,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import dev.thiagogonzaga.thrillhousebot.LogSafe;
+import dev.thiagogonzaga.thrillhousebot.review.CheckFailOn;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.BitSet;
@@ -155,12 +156,15 @@ final class RepoSettingsParser {
       var pathInstructions = readPathInstructions(review.path("path-instructions"), source);
       var coverageArtifact = readCoverageArtifact(review.path("coverage-artifact"), source);
       var language = readLanguage(review.path("language"), source);
+      var checkFailOn = readCheckFailOn(review.path("check-fail-on"), source);
       return ignoredFiles.isEmpty()
               && pathInstructions.isEmpty()
               && coverageArtifact.isEmpty()
               && language.isEmpty()
+              && checkFailOn == null
           ? RepoSettings.EMPTY
-          : new RepoSettings(ignoredFiles, pathInstructions, coverageArtifact, source, language);
+          : new RepoSettings(
+              ignoredFiles, pathInstructions, coverageArtifact, checkFailOn, source, language);
     } catch (RuntimeException e) {
       log.warn(
           "Could not parse repository config {}; continuing with the global settings only",
@@ -380,6 +384,32 @@ final class RepoSettingsParser {
       return "";
     }
     return normalized.get();
+  }
+
+  /**
+   * Reads {@code review.check-fail-on}, the repository's check-run failure threshold ({@code
+   * blocking}, {@code medium}, or {@code any}). Missing or explicit YAML null returns {@code null}
+   * without warning; any non-scalar or unrecognized value logs a warning and returns {@code null}
+   * so the deployment setting remains in force.
+   */
+  private static CheckFailOn readCheckFailOn(JsonNode node, String source) {
+    if (node.isMissingNode() || node.isNull()) {
+      return null;
+    }
+    if (!node.isValueNode()) {
+      log.warn("Repository config {}: review.check-fail-on is not a scalar; ignoring it", source);
+      return null;
+    }
+    var raw = node.asText().trim();
+    var parsed = CheckFailOn.fromString(raw);
+    if (parsed.isEmpty()) {
+      log.warn(
+          "Repository config {}: invalid review.check-fail-on '{}'; ignoring it",
+          source,
+          LogSafe.oneLine(raw));
+      return null;
+    }
+    return parsed.get();
   }
 
   /**

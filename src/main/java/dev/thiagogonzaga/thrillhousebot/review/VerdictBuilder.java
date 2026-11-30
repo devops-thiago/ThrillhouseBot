@@ -52,6 +52,7 @@ public class VerdictBuilder {
   private final BotIdentity botIdentity;
   private final CiGatingMode ciGating;
   private final BlockingStrictness blockingStrictness;
+  private final CheckFailOn checkFailOn;
   private final SecurityScan securityScan;
   private final IntSupplier maxReviewComments;
 
@@ -69,6 +70,7 @@ public class VerdictBuilder {
         CiGatingMode.parse(config.review().ciGating()),
         BlockingStrictness.fromString(config.review().blockingStrictness())
             .orElse(BlockingStrictness.BALANCED),
+        CheckFailOn.fromString(config.review().checkFailOn()).orElse(CheckFailOn.BLOCKING),
         securityScan,
         () -> config.review().maxReviewComments());
   }
@@ -113,6 +115,26 @@ public class VerdictBuilder {
     this(summaryGenerator, followUpAnalyzer, botIdentity, CiGatingMode.STRICT, blockingStrictness);
   }
 
+  /**
+   * Visible for tests: pins check-fail-on mode; CI gating stays {@link CiGatingMode#STRICT} and
+   * blocking stays {@link BlockingStrictness#BALANCED}.
+   */
+  VerdictBuilder(
+      PrSummaryGenerator summaryGenerator,
+      FollowUpAnalyzer followUpAnalyzer,
+      BotIdentity botIdentity,
+      CheckFailOn checkFailOn) {
+    this(
+        summaryGenerator,
+        followUpAnalyzer,
+        botIdentity,
+        CiGatingMode.STRICT,
+        BlockingStrictness.BALANCED,
+        checkFailOn,
+        SecurityScan.disabled(),
+        () -> Integer.MAX_VALUE);
+  }
+
   /** Visible for tests: pins both modes, with the security scan off. */
   VerdictBuilder(
       PrSummaryGenerator summaryGenerator,
@@ -126,7 +148,9 @@ public class VerdictBuilder {
         botIdentity,
         ciGating,
         blockingStrictness,
-        SecurityScan.disabled());
+        CheckFailOn.BLOCKING,
+        SecurityScan.disabled(),
+        () -> Integer.MAX_VALUE);
   }
 
   VerdictBuilder(
@@ -142,6 +166,7 @@ public class VerdictBuilder {
         botIdentity,
         ciGating,
         blockingStrictness,
+        CheckFailOn.BLOCKING,
         securityScan,
         () -> Integer.MAX_VALUE);
   }
@@ -158,12 +183,52 @@ public class VerdictBuilder {
       BlockingStrictness blockingStrictness,
       SecurityScan securityScan,
       IntSupplier maxReviewComments) {
+    this(
+        summaryGenerator,
+        followUpAnalyzer,
+        botIdentity,
+        ciGating,
+        blockingStrictness,
+        CheckFailOn.BLOCKING,
+        securityScan,
+        maxReviewComments);
+  }
+
+  VerdictBuilder(
+      PrSummaryGenerator summaryGenerator,
+      FollowUpAnalyzer followUpAnalyzer,
+      BotIdentity botIdentity,
+      CiGatingMode ciGating,
+      BlockingStrictness blockingStrictness,
+      CheckFailOn checkFailOn,
+      SecurityScan securityScan) {
+    this(
+        summaryGenerator,
+        followUpAnalyzer,
+        botIdentity,
+        ciGating,
+        blockingStrictness,
+        checkFailOn,
+        securityScan,
+        () -> Integer.MAX_VALUE);
+  }
+
+  VerdictBuilder(
+      PrSummaryGenerator summaryGenerator,
+      FollowUpAnalyzer followUpAnalyzer,
+      BotIdentity botIdentity,
+      CiGatingMode ciGating,
+      BlockingStrictness blockingStrictness,
+      CheckFailOn checkFailOn,
+      SecurityScan securityScan,
+      IntSupplier maxReviewComments) {
     this.summaryGenerator = summaryGenerator;
     this.followUpAnalyzer = followUpAnalyzer;
     this.botIdentity = botIdentity;
     this.ciGating = ciGating == null ? CiGatingMode.STRICT : ciGating;
     this.blockingStrictness =
         blockingStrictness == null ? BlockingStrictness.BALANCED : blockingStrictness;
+    this.checkFailOn = checkFailOn == null ? CheckFailOn.BLOCKING : checkFailOn;
     this.securityScan = securityScan;
     this.maxReviewComments = maxReviewComments;
   }
@@ -606,6 +671,7 @@ public class VerdictBuilder {
                 "")),
         ciEvaluation,
         backstopStatuses,
+        effectiveCheckFailOn(ctx.repoCheckFailOn()),
         ctx.priorRoundsUnreadable());
   }
 
@@ -688,6 +754,10 @@ public class VerdictBuilder {
         configKeyContextUsed);
   }
 
+  private CheckFailOn effectiveCheckFailOn(CheckFailOn repoOverride) {
+    return repoOverride != null ? repoOverride : checkFailOn;
+  }
+
   /**
    * The keys of this round's findings the publisher is set to open a thread for ({@link
    * ManifestThreads#setToPost}: rated for one, on a file the pull request changes, within the
@@ -738,7 +808,12 @@ public class VerdictBuilder {
   }
 
   static String conclusionForResult(ReviewResult result) {
-    return result.reviewState().checkRunConclusion();
+    return result.checkRunConclusion();
+  }
+
+  static String conclusionForResult(ReviewResult result, CheckFailOn failOn) {
+    var mode = failOn == null ? CheckFailOn.BLOCKING : failOn;
+    return mode.failsCheck(result) ? "failure" : result.reviewState().checkRunConclusion();
   }
 
   /** The check run's title under this builder's blocking mode. */
@@ -1292,6 +1367,7 @@ public class VerdictBuilder {
             PrSummaryGenerator.SummaryInputs.NONE),
         ciEvaluation,
         backstopStatuses,
+        checkFailOn,
         false);
   }
 
@@ -1302,6 +1378,7 @@ public class VerdictBuilder {
       SummaryInputs summaryInputs,
       CiStatusEvaluator.CiEvaluation ciEvaluation,
       List<ReviewResult.PreviousFindingStatus> backstopStatuses,
+      CheckFailOn effectiveCheckFailOn,
       boolean priorRoundsUnreadable) {
     var changedFiles = summaryInputs.changedFiles();
     var offendingCiChecks = ciEvaluation.offendingChecks();
@@ -1382,7 +1459,8 @@ public class VerdictBuilder {
             diffStats.truncation(),
             withheldByConfidence,
             summaryInputs.openPrevious(),
-            heldOnUnreadableRounds);
+            heldOnUnreadableRounds,
+            effectiveCheckFailOn);
     var summaryMarkdown =
         !summaryGenerator.deepLinksEnabled()
                 || (footerInputs.sessionUrl() == null && footerInputs.commitSha() == null)
@@ -1437,7 +1515,8 @@ public class VerdictBuilder {
         diffStats.truncation(),
         withheldByConfidence,
         summaryInputs.openPrevious(),
-        heldOnUnreadableRounds);
+        heldOnUnreadableRounds,
+        effectiveCheckFailOn);
   }
 
   /**

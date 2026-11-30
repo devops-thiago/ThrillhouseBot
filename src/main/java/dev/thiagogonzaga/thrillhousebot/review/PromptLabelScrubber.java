@@ -673,7 +673,8 @@ public final class PromptLabelScrubber {
         result.truncation(),
         result.blockingWithheldByConfidence(),
         openPrevious,
-        result.priorRoundsUnreadable());
+        result.priorRoundsUnreadable(),
+        result.checkFailOn());
   }
 
   /** Rendered markdown scrubbed against the files {@code findings} are filed on. */

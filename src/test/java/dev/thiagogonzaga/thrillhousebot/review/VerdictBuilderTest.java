@@ -3584,4 +3584,209 @@ class VerdictBuilderTest {
     assertEquals("", checked.instructionsSource());
     assertFalse(checked.configKeyContextUsed());
   }
+
+  @Test
+  void checkFailOnModesControlConclusionWithoutChangingReviewState() {
+    var medium =
+        new ReviewResponse.Finding("medium", "high", "a.java", 1, "Med", "desc", null, null);
+    var low = new ReviewResponse.Finding("low", "high", "a.java", 2, "Low", "desc", null, null);
+    var highLowConf =
+        new ReviewResponse.Finding("high", "low", "a.java", 3, "Hedged", "desc", null, null);
+    var plan =
+        new DiffBudgetPlanner.BudgetPlan(
+            List.of(), List.of(), List.of(), false, null, null, null, null);
+
+    var mediumResult =
+        builderForFailOn(CheckFailOn.MEDIUM)
+            .build(
+                contextWithLineCapOmissions(0),
+                new ReviewResponse(List.of(medium), List.of(), null),
+                CI_CLEAR,
+                plan);
+    assertEquals(ReviewState.COMMENT, mediumResult.reviewState());
+    assertEquals("failure", VerdictBuilder.conclusionForResult(mediumResult));
+
+    var lowUnderMedium =
+        builderForFailOn(CheckFailOn.MEDIUM)
+            .build(
+                contextWithLineCapOmissions(0),
+                new ReviewResponse(List.of(low), List.of(), null),
+                CI_CLEAR,
+                plan);
+    assertEquals(ReviewState.COMMENT, lowUnderMedium.reviewState());
+    assertEquals("neutral", VerdictBuilder.conclusionForResult(lowUnderMedium));
+
+    var hedgedHighUnderMedium =
+        builderForFailOn(CheckFailOn.MEDIUM)
+            .build(
+                contextWithLineCapOmissions(0),
+                new ReviewResponse(List.of(highLowConf), List.of(), null),
+                CI_CLEAR,
+                plan);
+    assertEquals(ReviewState.COMMENT, hedgedHighUnderMedium.reviewState());
+    assertEquals("failure", VerdictBuilder.conclusionForResult(hedgedHighUnderMedium));
+
+    var lowUnderAny =
+        builderForFailOn(CheckFailOn.ANY)
+            .build(
+                contextWithLineCapOmissions(0),
+                new ReviewResponse(List.of(low), List.of(), null),
+                CI_CLEAR,
+                plan);
+    assertEquals(ReviewState.COMMENT, lowUnderAny.reviewState());
+    assertEquals("failure", VerdictBuilder.conclusionForResult(lowUnderAny));
+
+    var ciHeldUnderAny =
+        builderForFailOn(CheckFailOn.ANY)
+            .build(contextWithLineCapOmissions(0), CLEAN_RESPONSE, CI_OFFENDING, plan);
+    assertTrue(ciHeldUnderAny.heldOnCiOnly());
+    assertEquals(ReviewState.COMMENT, ciHeldUnderAny.reviewState());
+    assertEquals("neutral", VerdictBuilder.conclusionForResult(ciHeldUnderAny));
+
+    assertEquals("neutral", VerdictBuilder.conclusionForResult(lowUnderAny, null));
+    assertEquals("failure", VerdictBuilder.conclusionForResult(lowUnderAny, CheckFailOn.ANY));
+  }
+
+  @Test
+  void checkFailOnCountsCarriedOpenFindingsFromEarlierRoundsAndHonorsRepoOverride() {
+    var plan =
+        new DiffBudgetPlanner.BudgetPlan(
+            List.of(), List.of(), List.of(), false, null, null, null, null);
+    var earlierMedium = new Finding(RiskLevel.MEDIUM, "a.java", 1, "Old med", "desc", null, null);
+    var roundResult =
+        builderForFailOn(CheckFailOn.BLOCKING)
+            .build(contextWithRepoCheckFailOn(CheckFailOn.MEDIUM), CLEAN_RESPONSE, CI_CLEAR, plan);
+    // Direct buildResult test with openPreviousFindings under deployment CheckFailOn.MEDIUM:
+    var carriedResult =
+        builderForFailOn(CheckFailOn.MEDIUM)
+            .buildResult(
+                CLEAN_RESPONSE,
+                false,
+                new VerdictBuilder.DiffStats(1, 1, 0),
+                List.of(),
+                List.of(earlierMedium),
+                CI_CLEAR,
+                List.of(new ReviewResult.PreviousFindingStatus(1, "unresolved", "still open")));
+    assertEquals(ReviewState.COMMENT, carriedResult.reviewState());
+    assertEquals("failure", VerdictBuilder.conclusionForResult(carriedResult));
+    assertEquals(ReviewState.APPROVE, roundResult.reviewState());
+    assertEquals("success", VerdictBuilder.conclusionForResult(roundResult));
+
+    var repoOverrideOnLow =
+        builderForFailOn(CheckFailOn.BLOCKING)
+            .build(
+                contextWithRepoCheckFailOn(CheckFailOn.ANY),
+                new ReviewResponse(
+                    List.of(
+                        new ReviewResponse.Finding(
+                            "low", "high", "a.java", 2, "Low", "d", null, null)),
+                    List.of(),
+                    null),
+                CI_CLEAR,
+                plan);
+    assertEquals(ReviewState.COMMENT, repoOverrideOnLow.reviewState());
+    assertEquals("failure", VerdictBuilder.conclusionForResult(repoOverrideOnLow));
+
+    var repoLoosensOnDefaultBranch =
+        builderForFailOn(CheckFailOn.ANY)
+            .build(
+                contextWithRepoCheckFailOn(CheckFailOn.BLOCKING),
+                new ReviewResponse(
+                    List.of(
+                        new ReviewResponse.Finding(
+                            "low", "high", "a.java", 2, "Low", "d", null, null)),
+                    List.of(),
+                    null),
+                CI_CLEAR,
+                plan);
+    assertEquals(ReviewState.COMMENT, repoLoosensOnDefaultBranch.reviewState());
+    assertEquals("neutral", VerdictBuilder.conclusionForResult(repoLoosensOnDefaultBranch));
+  }
+
+  @Test
+  void configConstructorParsesCheckFailOnAndFallsBackOnUnknown() {
+    var config = mock(ThrillhouseConfig.class);
+    var review = mock(ThrillhouseConfig.ReviewConfig.class);
+    when(config.review()).thenReturn(review);
+    when(review.ciGating()).thenReturn("strict");
+    when(review.blockingStrictness()).thenReturn("balanced");
+    when(review.checkFailOn()).thenReturn("medium");
+    var plan =
+        new DiffBudgetPlanner.BudgetPlan(
+            List.of(), List.of(), List.of(), false, null, null, null, null);
+    var med = new ReviewResponse.Finding("medium", "high", "a.java", 1, "Med", "d", null, null);
+
+    var mediumBuilder =
+        new VerdictBuilder(
+            summaryGenerator,
+            followUpAnalyzer,
+            BotIdentity.from(List.of("thrillhousebot[bot]")),
+            config);
+    var res =
+        mediumBuilder.build(
+            contextWithLineCapOmissions(0),
+            new ReviewResponse(List.of(med), List.of(), null),
+            CI_CLEAR,
+            plan);
+    assertEquals(ReviewState.COMMENT, res.reviewState());
+    assertEquals("failure", VerdictBuilder.conclusionForResult(res));
+
+    when(review.checkFailOn()).thenReturn("bogus");
+    var fallbackBuilder =
+        new VerdictBuilder(
+            summaryGenerator,
+            followUpAnalyzer,
+            BotIdentity.from(List.of("thrillhousebot[bot]")),
+            config);
+    var fallbackRes =
+        fallbackBuilder.build(
+            contextWithLineCapOmissions(0),
+            new ReviewResponse(List.of(med), List.of(), null),
+            CI_CLEAR,
+            plan);
+    assertEquals("neutral", VerdictBuilder.conclusionForResult(fallbackRes));
+  }
+
+  private VerdictBuilder builderForFailOn(CheckFailOn checkFailOn) {
+    return new VerdictBuilder(
+        summaryGenerator,
+        followUpAnalyzer,
+        BotIdentity.from(List.of("thrillhousebot[bot]")),
+        checkFailOn);
+  }
+
+  private static ReviewContextLoader.ReviewContext contextWithRepoCheckFailOn(
+      CheckFailOn repoCheckFailOn) {
+    return new ReviewContextLoader.ReviewContext(
+        List.of(),
+        "diff",
+        "",
+        0,
+        List.of(),
+        List.of(),
+        List.of(),
+        true,
+        false,
+        null,
+        List.of(),
+        "",
+        new InstructionsResolver.ResolvedInstructions("", ""),
+        PathScopedInstructions.NONE,
+        List.of(),
+        "",
+        "",
+        "",
+        "",
+        List.of(new FileDiff("a.java", "modified", 1, 0, 1, "")),
+        () -> new DiffLineResolver(Map.of()),
+        null,
+        List.of(),
+        List.of(),
+        SupersededFindingsCarryover.Carried.NONE,
+        "",
+        false,
+        KnownWriters.ALL,
+        List.of(),
+        repoCheckFailOn);
+  }
 }
