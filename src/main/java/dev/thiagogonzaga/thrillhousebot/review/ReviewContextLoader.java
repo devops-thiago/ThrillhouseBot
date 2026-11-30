@@ -166,7 +166,8 @@ public class ReviewContextLoader {
       String coverageArtifactRefusal,
       boolean previousRoundHeadUnchanged,
       VerifiedWriters verifiedWriters,
-      List<Instant> priorRoundStarts) {
+      List<Instant> priorRoundStarts,
+      boolean inlineCommentsComplete) {
     public ReviewContext {
       files = List.copyOf(files);
       priorReviews = List.copyOf(priorReviews);
@@ -243,7 +244,8 @@ public class ReviewContextLoader {
           coverageArtifactRefusal,
           previousRoundHeadUnchanged,
           verifiedWriters,
-          List.of());
+          List.of(),
+          true);
     }
 
     /** This context with {@code writers} as the comment authors confirmed to hold write access. */
@@ -277,7 +279,17 @@ public class ReviewContextLoader {
           coverageArtifactRefusal,
           previousRoundHeadUnchanged,
           writers,
-          priorRoundStarts);
+          priorRoundStarts,
+          inlineCommentsComplete);
+    }
+
+    /**
+     * {@link #inlineComments} with whether the read of them is known to be complete. A surface that
+     * says whether a carried finding has a thread asks this, so that a thread it does not find in a
+     * failed or cut-off read is unknown, not missing.
+     */
+    public InlineComments inlineCommentsRead() {
+      return new InlineComments(inlineComments, inlineCommentsComplete);
     }
 
     /**
@@ -734,10 +746,12 @@ public class ReviewContextLoader {
         previousRoundIndex + 1 < priorAiResponses.size()
             ? priorAiResponses.subList(previousRoundIndex + 1, priorAiResponses.size())
             : List.of();
-    List<GitHubReviewClient.PullRequestComment> inlineComments =
+    // A first review has no earlier finding whose thread could be looked for, so it reads none.
+    var inlineCommentsRead =
         hasContext
             ? fetchPullRequestComments(auth, req.owner(), req.repo(), req.prNumber())
-            : List.of();
+            : InlineComments.NONE;
+    var inlineComments = inlineCommentsRead.comments();
     // The PR conversation carries the only escape hatch a thread-less finding has: an
     // "@thrillhousebot resolved" comment naming it (#548). Fetched on the same gate as the inline
     // comments — a first review has no prior finding to clear, so it never pays for the call — and
@@ -852,7 +866,8 @@ public class ReviewContextLoader {
                     priorCommitShas, priorAiResponseJsons.size(), previousRoundIndex),
                 req.commitSha()),
             verifiedWriters,
-            priorRoundStarts));
+            priorRoundStarts,
+            inlineCommentsRead.complete()));
   }
 
   /**
@@ -1281,14 +1296,31 @@ public class ReviewContextLoader {
     return comments;
   }
 
-  List<GitHubReviewClient.PullRequestComment> fetchPullRequestComments(
-      String auth, String owner, String repo, int prNumber) {
+  /** The inline comments one read returns at most: the client stops at this many. */
+  static final int MAX_INLINE_COMMENTS =
+      GitHubReviewClient.COMMENTS_PER_PAGE * GitHubReviewClient.MAX_COMMENT_PAGES;
+
+  /**
+   * The pull request's inline comments, and whether the read is known to hold all of them. A read
+   * that failed is handed back as one that failed ({@link InlineComments#UNREAD}), never as a pull
+   * request with no comments: a round goes on without thread context, but nothing may conclude from
+   * it that a finding has no thread. A read that returned as many comments as the client walks at
+   * most may have left some out, so it is not complete either.
+   */
+  InlineComments fetchPullRequestComments(String auth, String owner, String repo, int prNumber) {
     try {
       // The client walks every page and never returns null.
-      return reviewClient.listPullRequestComments(auth, ACCEPT, owner, repo, prNumber);
+      var comments = reviewClient.listPullRequestComments(auth, ACCEPT, owner, repo, prNumber);
+      if (comments.size() >= MAX_INLINE_COMMENTS) {
+        Log.warnf(
+            "Inline comments on %s/%s #%d hit the %d-comment read ceiling: a finding's thread"
+                + " that is not among them is treated as unknown, not as missing",
+            owner, repo, prNumber, MAX_INLINE_COMMENTS);
+      }
+      return new InlineComments(comments, comments.size() < MAX_INLINE_COMMENTS);
     } catch (RuntimeException e) {
       Log.warn("Failed to fetch PR inline comments, continuing without thread context", e);
-      return List.of();
+      return InlineComments.UNREAD;
     }
   }
 }

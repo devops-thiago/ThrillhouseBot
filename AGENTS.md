@@ -562,9 +562,20 @@ also posts a finding through the publisher and finds its thread from the stored 
   (`ManifestThreads.onThePullRequest`, for an entry the round did not raise) and the check
   summary all ask it, with the finding as it is posted (after `PromptLabelScrubber`). Never read
   it from the grade: a critical, high or confident finding is rated for a thread
-  (`Finding.postsInline`) and has none when it was past the comment cap or GitHub refused it. The
-  lookup follows the read: when the inline comments could not be fetched the round has none, so
-  every carried finding reads as having no thread and the instruction is given. A summary
+  (`Finding.postsInline`) and has none when it was past the comment cap or GitHub refused it. **A
+  read that failed is never "no thread".** `ReviewContextLoader.fetchPullRequestComments` hands
+  back the read with whether it is known to be complete (`InlineComments`, as
+  `ReviewListing.Listed` does for reviews): a failed read is `UNREAD`, and one that returned as
+  many comments as the client walks (`MAX_INLINE_COMMENTS`) is not complete either. A thread
+  that is found is a thread whatever the read left out; one that is not found is missing only
+  in a complete read, and otherwise unknown (`ManifestThreads.Presence.UNKNOWN`). Unknown is
+  never treated as missing: the manifest writes `"thread":null`, the open list's row says the
+  threads could not all be read (`OpenFindingNames.THREADS_UNREAD_MARK`, for a double-check
+  item too, which can have had a thread posted later), and no surface gives the instruction on
+  the strength of it. A caller that knows there is nothing to look for (a first review,
+  `CiHoldRevisit`) passes `InlineComments.NONE`; never pass an empty list for a read that
+  failed. The rest of the round still reads `ReviewContext.inlineComments()` as a plain list
+  and goes on without thread context after a failed read. A summary
   published with no diff (`lineResolver` null) still goes by the grade. One shape is left without
   the sentence: an open list squeezed to within the sentence's own length of GitHub's limit drops
   it whole. Every posted sentence

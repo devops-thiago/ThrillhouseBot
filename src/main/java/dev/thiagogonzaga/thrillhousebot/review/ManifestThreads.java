@@ -16,12 +16,11 @@
 package dev.thiagogonzaga.thrillhousebot.review;
 
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
-import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.function.IntSupplier;
-import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 /**
@@ -34,6 +33,23 @@ final class ManifestThreads {
   private ManifestThreads() {}
 
   /**
+   * What a round knows of a finding's inline thread. {@link #UNKNOWN} is the answer for a finding
+   * carried from an earlier round whose thread was looked for among inline comments that were not
+   * all read and was not found there ({@link InlineComments}). It is never read as {@link #ABSENT}:
+   * no surface says such a finding has no thread, and none gives the comment that clears a finding
+   * without one on the strength of it.
+   */
+  enum Presence {
+    PRESENT,
+    ABSENT,
+    UNKNOWN;
+
+    static Presence of(boolean thread) {
+      return thread ? PRESENT : ABSENT;
+    }
+  }
+
+  /**
    * The open set the summary comment's manifest lists for {@code result} (#1433), over the same
    * scrubbed findings, so its keys match the comment's. {@code posted} is what {@link
    * ReviewPublisher#postReview} returned for the round, so {@code thread} says which threads the
@@ -44,7 +60,7 @@ final class ManifestThreads {
       ReviewResult result,
       PostedThreads posted,
       BlockingStrictness strictness,
-      Predicate<Finding> carriedThread) {
+      Function<Finding, Presence> carriedThread) {
     var scrubbed = PromptLabelScrubber.scrub(result);
     return FindingsManifest.collect(
         PrSummaryGenerator.currentState(scrubbed, strictness),
@@ -54,18 +70,26 @@ final class ManifestThreads {
   /**
    * Whether a finding carried from an earlier round has its thread on the pull request: the bot's
    * own root comment for it is among {@code inlineComments} ({@link
-   * FollowUpAnalyzer#openFindingThread}). This is the one answer the manifest, the summary's
-   * sentence on clearing an item with no thread, the check-run summary and the review body's open
-   * list ({@link OpenFindingNames#threadReference}) give for such a finding. Its grade does not
-   * tell: a critical, high or confident finding is rated for a thread ({@link
+   * FollowUpAnalyzer#openFindingThread}). A thread that is found is {@link Presence#PRESENT}; one
+   * that is not found is {@link Presence#ABSENT} only when the read is known to be complete, and
+   * {@link Presence#UNKNOWN} when it failed or stopped at its limit. This is the one answer the
+   * manifest, the summary's sentence on clearing an item with no thread, the check-run summary and
+   * the review body's open list ({@link OpenFindingNames#threadReference}) give for such a finding.
+   * Its grade does not tell: a critical, high or confident finding is rated for a thread ({@link
    * Finding#postsInline}), and has none when it was past the comment cap or GitHub refused it. Ask
    * with the finding as it is posted (after {@link PromptLabelScrubber}), since a thread's marker
    * is written from that text.
    */
-  static Predicate<Finding> onThePullRequest(
-      List<GitHubReviewClient.PullRequestComment> inlineComments, BotIdentity botIdentity) {
-    return finding ->
-        FollowUpAnalyzer.openFindingThread(finding, inlineComments, botIdentity).isPresent();
+  static Function<Finding, Presence> onThePullRequest(
+      InlineComments inlineComments, BotIdentity botIdentity) {
+    return finding -> {
+      var found =
+          FollowUpAnalyzer.openFindingThread(finding, inlineComments.comments(), botIdentity);
+      if (found.isPresent()) {
+        return Presence.PRESENT;
+      }
+      return inlineComments.complete() ? Presence.ABSENT : Presence.UNKNOWN;
+    };
   }
 
   /**
@@ -102,13 +126,13 @@ final class ManifestThreads {
    * disagree. The cap is read only when there is a diff to place threads on; a summary published
    * with no diff ({@code lineResolver} null) goes by {@link Finding#postsInline} for every entry.
    */
-  static Predicate<Finding> announced(
+  static Function<Finding, Presence> announced(
       ReviewResult round,
       DiffLineResolver lineResolver,
       IntSupplier maxReviewComments,
-      Predicate<Finding> carriedThread) {
+      Function<Finding, Presence> carriedThread) {
     if (lineResolver == null) {
-      return Finding::postsInline;
+      return finding -> Presence.of(finding.postsInline());
     }
     return roundRule(
         round, setToPost(round.findings(), lineResolver, maxReviewComments), carriedThread);
@@ -137,18 +161,20 @@ final class ManifestThreads {
    * {@link #announced} after the review posted: a finding of the round has a thread when one landed
    * for it. A carried entry is still asked of {@code carriedThread}.
    */
-  static Predicate<Finding> posted(
-      ReviewResult round, PostedThreads opened, Predicate<Finding> carriedThread) {
+  static Function<Finding, Presence> posted(
+      ReviewResult round, PostedThreads opened, Function<Finding, Presence> carriedThread) {
     return roundRule(round, opened.keys(), carriedThread);
   }
 
-  private static Predicate<Finding> roundRule(
-      ReviewResult round, Set<String> threadKeys, Predicate<Finding> carriedThread) {
+  private static Function<Finding, Presence> roundRule(
+      ReviewResult round, Set<String> threadKeys, Function<Finding, Presence> carriedThread) {
     var roundKeys =
         round.findings().stream().map(ManifestThreads::manifestKey).collect(Collectors.toSet());
     return finding -> {
       var key = manifestKey(finding);
-      return roundKeys.contains(key) ? threadKeys.contains(key) : carriedThread.test(finding);
+      return roundKeys.contains(key)
+          ? Presence.of(threadKeys.contains(key))
+          : carriedThread.apply(finding);
     };
   }
 

@@ -42,7 +42,7 @@ import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.function.Consumer;
-import java.util.function.Predicate;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 @ApplicationScoped
@@ -398,6 +398,7 @@ public class ReviewOrchestrator {
       var priorReviews = ctx.priorReviews();
       var previousFindings = ctx.previousFindingsList();
       var inlineComments = ctx.inlineComments();
+      var inlineCommentsRead = ctx.inlineCommentsRead();
       var lineResolver = ctx.lineResolver();
       var earlyReading = ciFuture == null ? null : ciFuture.join();
       var ciFailures = ciFailuresIn(auth, req, earlyReading);
@@ -480,7 +481,7 @@ public class ReviewOrchestrator {
 
       String conclusion = VerdictBuilder.conclusionForResult(result);
       String checkTitle = verdictBuilder.checkTitle(result);
-      String checkSummary = verdictBuilder.checkSummary(result, inlineComments);
+      String checkSummary = verdictBuilder.checkSummary(result, inlineCommentsRead);
       // #704/#1021: the model call can run for minutes. A push landing in that window supersedes
       // this run (the dispatcher already queued a coalesced run for the new head), and a label
       // added meanwhile — Dependabot labels a pull request a second or two after opening it — can
@@ -529,7 +530,7 @@ public class ReviewOrchestrator {
                             evidence.basis().render(finding, ctx.pathInstructions(), ciCitations)
                         : finding -> "",
                     summary.listsDoubleCheck(),
-                    inlineComments));
+                    inlineCommentsRead));
       } finally {
         // The summary comment the publisher kept for this round is the round's own until the
         // review has posted. However this part ends, an Error included, nothing keeps it after.
@@ -627,7 +628,7 @@ public class ReviewOrchestrator {
               result,
               postedThreads,
               blockingStrictness(),
-              verdictBuilder.carriedThread(inlineComments));
+              verdictBuilder.carriedThread(inlineCommentsRead));
       runPostResultStep(
           doneReq,
           "send the outcome notification",
@@ -804,7 +805,12 @@ public class ReviewOrchestrator {
       String auth, ReviewRequest req, ReviewResult result, ReviewContextLoader.ReviewContext ctx) {
     try {
       return reviewPublisher.publishSummary(
-          auth, req, result, ctx.lineResolver(), ctx.previousFindingsList(), ctx.inlineComments());
+          auth,
+          req,
+          result,
+          ctx.lineResolver(),
+          ctx.previousFindingsList(),
+          ctx.inlineCommentsRead());
     } catch (RuntimeException e) {
       Log.warnf(
           e,
@@ -957,7 +963,7 @@ public class ReviewOrchestrator {
       ReviewResult result,
       ManifestThreads.PostedThreads posted,
       BlockingStrictness strictness,
-      Predicate<Finding> carriedThread) {
+      Function<Finding, ManifestThreads.Presence> carriedThread) {
     return () -> ManifestThreads.openFindings(result, posted, strictness, carriedThread);
   }
 

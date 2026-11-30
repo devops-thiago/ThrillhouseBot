@@ -28,12 +28,17 @@ final class CheckSummaries {
 
   /** On a pull request that carries no inline comment, so no open finding has a thread. */
   static String of(ReviewResult result) {
-    return of(result, List.of());
+    return of(result, InlineComments.NONE);
   }
 
-  /** On a pull request that carries {@code inlineComments}. */
+  /** On a pull request that carries {@code inlineComments}, all of them read. */
   static String of(
       ReviewResult result, List<GitHubReviewClient.PullRequestComment> inlineComments) {
+    return of(result, InlineComments.complete(inlineComments));
+  }
+
+  /** On a pull request whose inline comments were read as {@code inlineComments}. */
+  static String of(ReviewResult result, InlineComments inlineComments) {
     return VerdictBuilder.checkSummaryForResult(
         result, BOT, ManifestThreads.onThePullRequest(inlineComments, BOT));
   }

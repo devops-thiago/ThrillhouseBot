@@ -29,7 +29,7 @@ class VerdictDigestTest {
 
   private static final OpenFindingNames.Threads NONE_POSTED =
       new OpenFindingNames.Threads(
-          List.of(),
+          InlineComments.NONE,
           List.of(),
           new BotIdentity(Set.of("thrillhousebot[bot]")),
           "https://github.com/o/r/pull/1");
@@ -56,7 +56,10 @@ class VerdictDigestTest {
     var finding = finding(1, RiskLevel.HIGH, Confidence.HIGH);
     var posted =
         new OpenFindingNames.Threads(
-            List.of(), List.of(finding), NONE_POSTED.botIdentity(), NONE_POSTED.pullRequestUrl());
+            InlineComments.NONE,
+            List.of(finding),
+            NONE_POSTED.botIdentity(),
+            NONE_POSTED.pullRequestUrl());
 
     var body = VerdictDigest.changesRequested(List.of(finding), posted);
 
@@ -65,6 +68,24 @@ class VerdictDigestTest {
     assertTrue(body.contains("- **HIGH** `src/A.java:1` — Title 1"), body);
     assertTrue(body.contains(OpenFindingNames.NEW_THREAD_MARK), body);
     assertTrue(body.contains("reply on its thread"), body);
+    assertFalse(body.contains("@thrillhousebot declined"), body);
+  }
+
+  /** A thread not found in a read that failed is not a missing thread: no command is given. */
+  @Test
+  void aBlockingFindingWhoseThreadCouldNotBeToldGetsNoCommand() {
+    var finding = finding(1, RiskLevel.HIGH, Confidence.HIGH);
+    var unread =
+        new OpenFindingNames.Threads(
+            InlineComments.UNREAD,
+            List.of(),
+            NONE_POSTED.botIdentity(),
+            NONE_POSTED.pullRequestUrl());
+
+    var body = VerdictDigest.changesRequested(List.of(finding), unread);
+
+    assertTrue(body.contains("Title 1" + OpenFindingNames.THREADS_UNREAD_MARK), body);
+    assertFalse(body.contains(OpenFindingNames.NO_THREAD_MARK), body);
     assertFalse(body.contains("@thrillhousebot declined"), body);
   }
 
@@ -86,7 +107,7 @@ class VerdictDigestTest {
   void theDeclineCommandNamesTheConfiguredBot() {
     var custom =
         new OpenFindingNames.Threads(
-            List.of(),
+            InlineComments.NONE,
             List.of(),
             new BotIdentity(Set.of("acme-reviewer[bot]")),
             NONE_POSTED.pullRequestUrl());

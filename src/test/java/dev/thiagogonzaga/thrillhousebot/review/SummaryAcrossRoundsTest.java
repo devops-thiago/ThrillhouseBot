@@ -896,7 +896,7 @@ class SummaryAcrossRoundsTest {
             List.of(),
             finding -> "",
             false,
-            inline));
+            InlineComments.complete(inline)));
     var captor = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
     verify(reviews, atLeastOnce())
         .createReview(anyString(), anyString(), eq("o"), eq("r"), eq(1), captor.capture());
@@ -1144,12 +1144,12 @@ class SummaryAcrossRoundsTest {
             ctx.lineResolver(),
             "sha",
             ctx.previousFindingsList(),
-            ctx.inlineComments()));
+            ctx.inlineCommentsRead()));
     var captor = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
     verify(comments)
         .createComment(anyString(), anyString(), eq("o"), eq("r"), eq(1), captor.capture());
     return new Summaries(
-        captor.getValue().body(), builder.checkSummary(result, ctx.inlineComments()));
+        captor.getValue().body(), builder.checkSummary(result, ctx.inlineCommentsRead()));
   }
 
   /**
@@ -1435,7 +1435,7 @@ class SummaryAcrossRoundsTest {
             List.of(),
             finding -> "",
             false,
-            inlineComments));
+            InlineComments.complete(inlineComments)));
     var captor = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
     verify(reviewClient, atLeastOnce())
         .createReview(anyString(), anyString(), eq("o"), eq("r"), eq(1), captor.capture());

@@ -40,7 +40,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
-import java.util.function.Predicate;
 import org.eclipse.microprofile.rest.client.inject.RestClient;
 
 /**
@@ -186,7 +185,7 @@ public class ReviewPublisher {
       ReviewOrchestrator.ReviewRequest req,
       ReviewResult result,
       DiffLineResolver lineResolver) {
-    return publishSummary(auth, req, result, lineResolver, List.of(), List.of());
+    return publishSummary(auth, req, result, lineResolver, List.of(), InlineComments.NONE);
   }
 
   /**
@@ -201,7 +200,7 @@ public class ReviewPublisher {
       ReviewResult result,
       DiffLineResolver lineResolver,
       List<ReviewResponse.Finding> previousFindings,
-      List<GitHubReviewClient.PullRequestComment> inlineComments) {
+      InlineComments inlineComments) {
     return publishSummary(
         new SummaryRequest(
             auth,
@@ -220,8 +219,9 @@ public class ReviewPublisher {
   /**
    * One summary to publish. {@code commitSha} is the reviewed head, named in the findings manifest
    * and in the opt-in Agent next steps subsection (#1442). {@code inlineComments} are the pull
-   * request's inline comments as the round loaded them: a finding carried from an earlier round has
-   * a thread when the bot's comment for it is among them.
+   * request's inline comments as the round read them: a finding carried from an earlier round has a
+   * thread when the bot's comment for it is among them, and has none only when it is not among them
+   * and they were all read.
    */
   record SummaryRequest(
       String auth,
@@ -234,11 +234,7 @@ public class ReviewPublisher {
       DiffLineResolver lineResolver,
       String commitSha,
       List<ReviewResponse.Finding> previousFindings,
-      List<GitHubReviewClient.PullRequestComment> inlineComments) {
-
-    SummaryRequest {
-      inlineComments = inlineComments == null ? List.of() : List.copyOf(inlineComments);
-    }
+      InlineComments inlineComments) {
 
     SummaryRequest(
         String auth,
@@ -261,7 +257,7 @@ public class ReviewPublisher {
           lineResolver,
           commitSha,
           List.of(),
-          List.of());
+          InlineComments.NONE);
     }
   }
 
@@ -364,13 +360,17 @@ public class ReviewPublisher {
   /**
    * {@code summary} saying how to clear a finding with no thread when it lists one, by {@code
    * thread}, and does not say it yet: a key finding the round opens no thread for (past the comment
-   * cap, off the diff, refused by GitHub) in a summary with no double-check list. The Agent next
-   * steps block, when there, has said it. The sentence goes above the footer.
+   * cap, off the diff, refused by GitHub) in a summary with no double-check list. A finding whose
+   * thread is not known is not such a finding. The Agent next steps block, when there, has said it.
+   * The sentence goes above the footer.
    */
   private String instructingOnUnthreaded(
-      String summary, PrSummaryGenerator.CurrentState state, Predicate<Finding> thread) {
+      String summary,
+      PrSummaryGenerator.CurrentState state,
+      Function<Finding, ManifestThreads.Presence> thread) {
     var instruction = OpenFindingNames.clearingInstruction(botIdentity);
-    if (state.result().findings().stream().allMatch(thread)
+    if (state.result().findings().stream()
+            .noneMatch(finding -> thread.apply(finding) == ManifestThreads.Presence.ABSENT)
         || summary.contains(instruction)
         || summary.contains(AgentNextSteps.SECTION_HEADING)) {
       return summary;
@@ -465,15 +465,16 @@ public class ReviewPublisher {
   }
 
   /** {@link ManifestThreads#announced} under this deployment's inline comment cap. */
-  private Predicate<Finding> announcedThreads(
-      ReviewResult round, DiffLineResolver lineResolver, Predicate<Finding> carriedThread) {
+  private Function<Finding, ManifestThreads.Presence> announcedThreads(
+      ReviewResult round,
+      DiffLineResolver lineResolver,
+      Function<Finding, ManifestThreads.Presence> carriedThread) {
     return ManifestThreads.announced(
         round, lineResolver, () -> config.review().maxReviewComments(), carriedThread);
   }
 
   /** {@link ManifestThreads#onThePullRequest} for the bot this deployment answers as. */
-  private Predicate<Finding> carriedThread(
-      List<GitHubReviewClient.PullRequestComment> inlineComments) {
+  private Function<Finding, ManifestThreads.Presence> carriedThread(InlineComments inlineComments) {
     return ManifestThreads.onThePullRequest(inlineComments, botIdentity);
   }
 
@@ -542,9 +543,15 @@ public class ReviewPublisher {
         || summaryCommandPosted) {
       return "";
     }
-    // The delta asks only about the round's own findings, never about a carried one.
+    // The delta asks only about the round's own findings, never about a carried one, so every
+    // answer it gets is a thread or none.
+    var announced =
+        announcedThreads(
+            result, lineResolver, finding -> ManifestThreads.Presence.of(finding.postsInline()));
     return FollowUpDeltaSummary.render(
-            result, previousFindings, announcedThreads(result, lineResolver, Finding::postsInline))
+            result,
+            previousFindings,
+            finding -> announced.apply(finding) == ManifestThreads.Presence.PRESENT)
         .map(body -> PromptLabelScrubber.scrubMarkdown(body, result.findings()))
         .orElse("");
   }
@@ -770,8 +777,8 @@ public class ReviewPublisher {
    * @param summaryListsDoubleCheck {@link SummaryOutcome#listsDoubleCheck()} of this run's summary
    *     write; {@code false} when it failed or was skipped, so the review body does not send the
    *     reader to a summary that lacks the items
-   * @param inlineComments the PR's inline comments as this run's context load fetched them, which
-   *     the still-open list links its rows to (#1436)
+   * @param inlineComments the PR's inline comments as this run's context load read them, which the
+   *     still-open list links its rows to (#1436), and whether that read is complete
    */
   record PostReviewRequest(
       String auth,
@@ -787,11 +794,10 @@ public class ReviewPublisher {
       List<GitHubReviewClient.ReviewResponse> priorReviews,
       Function<Finding, String> basis,
       boolean summaryListsDoubleCheck,
-      List<GitHubReviewClient.PullRequestComment> inlineComments) {
+      InlineComments inlineComments) {
     PostReviewRequest {
       followUpDeltaSection = java.util.Objects.requireNonNullElse(followUpDeltaSection, "");
       priorReviews = List.copyOf(java.util.Objects.requireNonNullElse(priorReviews, List.of()));
-      inlineComments = List.copyOf(java.util.Objects.requireNonNullElse(inlineComments, List.of()));
     }
 
     PostReviewRequest(
@@ -851,7 +857,7 @@ public class ReviewPublisher {
           priorReviews,
           basis,
           summaryListsDoubleCheck,
-          List.of());
+          InlineComments.NONE);
     }
 
     PostReviewRequest(

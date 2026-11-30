@@ -56,6 +56,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeEach;
@@ -70,6 +71,7 @@ import org.mockito.ArgumentMatchers;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
 import org.mockito.stubbing.Answer;
+import org.mockito.stubbing.OngoingStubbing;
 
 /**
  * Unit tests for {@link ReviewOrchestrator}.
@@ -8764,6 +8766,155 @@ class ReviewOrchestratorTest {
 
         verify(reviewThreadService, never()).resolve(anyString(), anyString());
       }
+    }
+
+    private static final String CLEARING_DIRECTIVE = "resolved <path>:<line>";
+
+    private static final String BOT_THREAD_BODY =
+        "**🟡 MEDIUM — Dropped finding**\n\nd\n\n" + SuggestionFormatter.findingMarker(1);
+
+    /** What one follow-up round posted: its review body, check-run summary and summary comment. */
+    private record Posted(String reviewBody, String checkSummary, String summaryComment) {}
+
+    /**
+     * Runs a follow-up round that raises nothing while the earlier round's finding is still open,
+     * over the pull request's inline comments as {@code inlineComments} stubs the read of them.
+     */
+    private Posted roundWithAnOpenFinding(
+        Consumer<OngoingStubbing<List<GitHubReviewClient.PullRequestComment>>> inlineComments) {
+      try (var mockedStatic = mockStatic(ReviewSession.class)) {
+        var session = followUpSession();
+        mockedStatic
+            .when(
+                () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
+            .thenReturn(session);
+        delegateStatusGate();
+        delegateBackstopComputation();
+        when(prClient.getPullRequestFiles(
+                anyString(), anyString(), anyString(), anyString(), anyInt()))
+            .thenReturn(List.of(fileDiffWithLine("src/Main.java", 10)));
+        inlineComments.accept(
+            when(
+                reviewClient.listPullRequestComments(
+                    anyString(), anyString(), anyString(), anyString(), anyInt())));
+        when(sessionPersistence.findAllPriorAiResponseJsons(
+                new RepoScope(123L, TestScopes.REPOSITORY_ID), 42, 1L))
+            .thenReturn(List.of(PRIOR_FINDING_JSON));
+        when(followUpAnalyzer.buildPreviousFindingsContext(
+                anyList(), anyBoolean(), any(), any(), any(), eq(BOT_ID), any(), any(), any()))
+            .thenReturn("1. [MEDIUM] src/Main.java:10 — Dropped finding");
+        when(aiReviewService.review(any(ReviewSession.class), any()))
+            .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        when(summaryGenerator.generate(
+                anyInt(), anyInt(), anyInt(), any(), any(), any(), any(), any()))
+            .thenReturn(PrSummaryGenerator.SUMMARY_HEADING + "\n\nNothing new.\n");
+
+        orchestrator.review(followUpRequest());
+
+        var review = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
+        verify(reviewClient)
+            .createReview(
+                anyString(), anyString(), anyString(), anyString(), anyInt(), review.capture());
+        var check = ArgumentCaptor.forClass(GitHubCheckRunClient.UpdateCheckRunRequest.class);
+        verify(checkRunClient, atLeastOnce())
+            .updateCheckRun(
+                anyString(), anyString(), anyString(), anyString(), anyLong(), check.capture());
+        var comment = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
+        verify(commentClient)
+            .createComment(
+                anyString(), anyString(), anyString(), anyString(), anyInt(), comment.capture());
+        return new Posted(
+            review.getValue().body(),
+            check.getAllValues().getLast().output().summary(),
+            comment.getValue().body());
+      }
+    }
+
+    private static GitHubReviewClient.PullRequestComment inlineComment(long id, String body) {
+      return new GitHubReviewClient.PullRequestComment(
+          id,
+          null,
+          "src/Main.java",
+          body,
+          new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"));
+    }
+
+    /** As many comments as one read of a pull request's inline comments returns at most. */
+    private static List<GitHubReviewClient.PullRequestComment> aFullRead(
+        GitHubReviewClient.PullRequestComment last) {
+      var comments = new ArrayList<GitHubReviewClient.PullRequestComment>();
+      var limit = GitHubReviewClient.COMMENTS_PER_PAGE * GitHubReviewClient.MAX_COMMENT_PAGES;
+      for (long id = 1; id < limit; id++) {
+        comments.add(inlineComment(1000 + id, "a comment on something else"));
+      }
+      comments.add(last);
+      return comments;
+    }
+
+    private static void assertSaysNothingOfTheThread(Posted posted) {
+      assertTrue(posted.reviewBody().contains("Dropped finding"), posted.reviewBody());
+      assertFalse(
+          posted.reviewBody().contains(OpenFindingNames.NO_THREAD_MARK), posted.reviewBody());
+      assertFalse(posted.reviewBody().contains(CLEARING_DIRECTIVE), posted.reviewBody());
+      assertTrue(posted.checkSummary().contains("remain unresolved"), posted.checkSummary());
+      assertFalse(posted.checkSummary().contains(CLEARING_DIRECTIVE), posted.checkSummary());
+      assertTrue(posted.summaryComment().contains("\"thread\":null"), posted.summaryComment());
+      assertFalse(posted.summaryComment().contains(CLEARING_DIRECTIVE), posted.summaryComment());
+    }
+
+    /**
+     * A read of the inline comments that failed says nothing of a carried finding's thread: no
+     * surface says the finding has none, and none gives the comment that clears a finding without a
+     * thread on the strength of it.
+     */
+    @Test
+    void aFailedReadOfTheInlineCommentsLeavesACarriedFindingsThreadUnknown() {
+      var posted =
+          roundWithAnOpenFinding(read -> read.thenThrow(new RuntimeException("503 from GitHub")));
+
+      assertSaysNothingOfTheThread(posted);
+    }
+
+    /** A read that stopped at its limit and did not find the thread does not settle it either. */
+    @Test
+    void aReadThatStoppedAtItsLimitLeavesAnUnfoundThreadUnknown() {
+      var posted =
+          roundWithAnOpenFinding(
+              read -> read.thenReturn(aFullRead(inlineComment(5L, "not the finding's"))));
+
+      assertSaysNothingOfTheThread(posted);
+    }
+
+    /** A thread found in a read that stopped at its limit is a thread: finding it settles it. */
+    @Test
+    void aThreadFoundInAReadThatStoppedAtItsLimitIsLinked() {
+      var posted =
+          roundWithAnOpenFinding(
+              read -> read.thenReturn(aFullRead(inlineComment(7L, BOT_THREAD_BODY))));
+
+      assertTrue(posted.reviewBody().contains("/pull/42#discussion_r7))"), posted.reviewBody());
+      assertTrue(posted.summaryComment().contains("\"thread\":true"), posted.summaryComment());
+      assertFalse(posted.checkSummary().contains(CLEARING_DIRECTIVE), posted.checkSummary());
+    }
+
+    /**
+     * The other direction: a read known to be complete that holds no thread for the finding does
+     * settle it, and every surface says so and gives the clearing comment once.
+     */
+    @Test
+    void aCompleteReadWithoutTheThreadSaysThereIsNoneOnEverySurface() {
+      var posted =
+          roundWithAnOpenFinding(
+              read -> read.thenReturn(List.of(inlineComment(5L, "not the finding's"))));
+
+      assertTrue(
+          posted.reviewBody().contains("Dropped finding" + OpenFindingNames.NO_THREAD_MARK),
+          posted.reviewBody());
+      for (var surface :
+          List.of(posted.reviewBody(), posted.checkSummary(), posted.summaryComment())) {
+        assertEquals(1, surface.split(Pattern.quote(CLEARING_DIRECTIVE), -1).length - 1, surface);
+      }
+      assertTrue(posted.summaryComment().contains("\"thread\":false"), posted.summaryComment());
     }
 
     /** Runs the real parse + backstop computation instead of a canned status list. */

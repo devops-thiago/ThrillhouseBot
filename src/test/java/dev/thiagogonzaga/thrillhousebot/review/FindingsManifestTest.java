@@ -81,7 +81,8 @@ class FindingsManifestTest {
 
     assertEquals(
         "<!-- thrillhousebot:findings v=1 head=0a1b2c3d [] -->",
-        FindingsManifest.render(state, Finding::postsInline, "0A1B2C3D"));
+        FindingsManifest.render(
+            state, finding -> ManifestThreads.Presence.of(finding.postsInline()), "0A1B2C3D"));
   }
 
   @Test
@@ -90,8 +91,14 @@ class FindingsManifestTest {
         PrSummaryGenerator.currentState(result(List.of(), List.of()), BlockingStrictness.BALANCED);
     var bare = "<!-- thrillhousebot:findings v=1 [] -->";
 
-    assertEquals(bare, FindingsManifest.render(state, Finding::postsInline, ""));
-    assertEquals(bare, FindingsManifest.render(state, Finding::postsInline, "abc --> x"));
+    assertEquals(
+        bare,
+        FindingsManifest.render(
+            state, finding -> ManifestThreads.Presence.of(finding.postsInline()), ""));
+    assertEquals(
+        bare,
+        FindingsManifest.render(
+            state, finding -> ManifestThreads.Presence.of(finding.postsInline()), "abc --> x"));
   }
 
   @Test

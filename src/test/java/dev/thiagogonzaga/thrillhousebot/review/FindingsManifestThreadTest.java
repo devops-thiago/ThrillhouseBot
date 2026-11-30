@@ -46,7 +46,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.function.Predicate;
+import java.util.function.Function;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -64,7 +64,8 @@ class FindingsManifestThreadTest {
   private static final long SUMMARY_ID = 77L;
 
   /** A pull request that carries no thread from an earlier round. */
-  private static final Predicate<Finding> NO_EARLIER_THREAD = finding -> false;
+  private static final Function<Finding, ManifestThreads.Presence> NO_EARLIER_THREAD =
+      finding -> ManifestThreads.Presence.ABSENT;
 
   private final GitHubCommentClient commentClient = mock(GitHubCommentClient.class);
   private final GitHubReviewClient reviewClient = mock(GitHubReviewClient.class);
@@ -143,7 +144,17 @@ class FindingsManifestThreadTest {
       throws Exception {
     publisher.publishSummary(
         new ReviewPublisher.SummaryRequest(
-            "auth", "o", "r", 1, result, false, null, resolver, null, List.of(), inlineComments));
+            "auth",
+            "o",
+            "r",
+            1,
+            result,
+            false,
+            null,
+            resolver,
+            null,
+            List.of(),
+            InlineComments.complete(inlineComments)));
     var body = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
     verify(commentClient)
         .createComment(anyString(), anyString(), eq("o"), eq("r"), eq(1), body.capture());
@@ -416,7 +427,9 @@ class FindingsManifestThreadTest {
   }
 
   private static List<String> manifestKeys(PrSummaryGenerator.CurrentState state) throws Exception {
-    return keysIn(FindingsManifest.render(state, Finding::postsInline));
+    return keysIn(
+        FindingsManifest.render(
+            state, finding -> ManifestThreads.Presence.of(finding.postsInline())));
   }
 
   private static List<String> keysIn(String body) throws Exception {

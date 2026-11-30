@@ -18,7 +18,7 @@ package dev.thiagogonzaga.thrillhousebot.review;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Locale;
-import java.util.function.Predicate;
+import java.util.function.Function;
 import java.util.regex.Pattern;
 
 /**
@@ -45,7 +45,10 @@ import java.util.regex.Pattern;
  * instead, or a refusal lets a finding past the cap take the freed slot, {@code ReviewPublisher}
  * rewrites the line from the threads that landed. {@code false} means no thread: listed under
  * "Things to double-check", on a file outside the pull request, past the comment cap or refused by
- * GitHub; such a finding is cleared through {@code @thrillhousebot resolved}.
+ * GitHub; such a finding is cleared through {@code @thrillhousebot resolved}. {@code null} means
+ * the round could not tell: the finding is carried from an earlier round, and the pull request's
+ * inline comments could not be read, or the read stopped at its limit without finding the thread
+ * ({@code ManifestThreads.Presence.UNKNOWN}). It is never written as {@code false}.
  *
  * <p>The array is bounded twice, so a pathological pull request cannot push the comment over
  * GitHub's size limit: at {@value #MAX_ENTRIES} entries, and at {@value #MAX_ARRAY_CHARS} rendered
@@ -88,23 +91,26 @@ final class FindingsManifest {
    * can tell "nothing open" from "a comment posted before the manifest existed".
    */
   static String render(PrSummaryGenerator.CurrentState state) {
-    return render(state, Finding::postsInline);
+    return render(state, finding -> ManifestThreads.Presence.of(finding.postsInline()));
   }
 
   /**
    * {@link #render(PrSummaryGenerator.CurrentState)}, with {@code thread} decided by {@code
    * thread}.
    */
-  static String render(PrSummaryGenerator.CurrentState state, Predicate<Finding> thread) {
+  static String render(
+      PrSummaryGenerator.CurrentState state, Function<Finding, ManifestThreads.Presence> thread) {
     return render(state, thread, null);
   }
 
   /**
-   * {@link #render(PrSummaryGenerator.CurrentState, Predicate)}, naming {@code commitSha}, the head
+   * {@link #render(PrSummaryGenerator.CurrentState, Function)}, naming {@code commitSha}, the head
    * the round reviewed, in the header.
    */
   static String render(
-      PrSummaryGenerator.CurrentState state, Predicate<Finding> thread, String commitSha) {
+      PrSummaryGenerator.CurrentState state,
+      Function<Finding, ManifestThreads.Presence> thread,
+      String commitSha) {
     return line(collect(state, thread), commitSha);
   }
 
@@ -124,13 +130,14 @@ final class FindingsManifest {
   }
 
   /** The entries the manifest lists for {@code state}, within its two limits. */
-  static OpenFindings collect(PrSummaryGenerator.CurrentState state, Predicate<Finding> thread) {
+  static OpenFindings collect(
+      PrSummaryGenerator.CurrentState state, Function<Finding, ManifestThreads.Presence> thread) {
     var carried = state.carried();
     var ordered = state.result().findings().stream().sorted(MOST_SEVERE_FIRST).toList();
     var kept = new ArrayList<String>();
     int chars = 2;
     for (Finding finding : ordered) {
-      var rendered = entry(finding, carried.contains(finding), thread.test(finding));
+      var rendered = entry(finding, carried.contains(finding), thread.apply(finding));
       int cost = rendered.length() + 1;
       if (kept.size() == MAX_ENTRIES || chars + cost > MAX_ARRAY_CHARS) {
         break;
@@ -141,7 +148,16 @@ final class FindingsManifest {
     return new OpenFindings("[" + String.join(",", kept) + "]", ordered.size() - kept.size());
   }
 
-  private static String entry(Finding finding, boolean carried, boolean thread) {
+  /** {@code thread} as the entry states it: {@code true}, {@code false}, or {@code null}. */
+  private static String threadValue(ManifestThreads.Presence thread) {
+    return switch (thread) {
+      case PRESENT -> "true";
+      case ABSENT -> "false";
+      case UNKNOWN -> "null";
+    };
+  }
+
+  private static String entry(Finding finding, boolean carried, ManifestThreads.Presence thread) {
     return "{\"key\":\""
         + SuggestionFormatter.findingKey(finding.file(), finding.line(), finding.title())
         + "\",\"file\":\""
@@ -153,7 +169,7 @@ final class FindingsManifest {
         + "\",\"confidence\":\""
         + finding.confidence().name().toLowerCase(Locale.ROOT)
         + "\",\"status\":\"open\",\"thread\":"
-        + thread
+        + threadValue(thread)
         + ",\"hasSuggestion\":"
         + finding.hasSuggestion()
         + ",\"carried\":"

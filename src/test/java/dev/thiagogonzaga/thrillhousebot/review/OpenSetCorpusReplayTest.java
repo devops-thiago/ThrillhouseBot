@@ -388,7 +388,7 @@ class OpenSetCorpusReplayTest {
         OpenFindingNames.section(
             result.openPreviousFindings(),
             new OpenFindingNames.Threads(
-                List.of(), List.of(), BOT, "https://github.test/o/r/pull/1"),
+                InlineComments.NONE, List.of(), BOT, "https://github.test/o/r/pull/1"),
             Integer.MAX_VALUE);
     assertEquals(stillOpen, count(listed, "ThrillhouseBot still lists "), listed);
     assertEquals(stillOpen, listed.split("\n- `", -1).length - 1, listed);

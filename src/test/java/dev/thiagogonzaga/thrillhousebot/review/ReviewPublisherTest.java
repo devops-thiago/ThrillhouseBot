@@ -921,7 +921,7 @@ class ReviewPublisherTest {
             new ManifestThreads.PostedThreads(
                 Set.of(SuggestionFormatter.findingKey("src/A.java", 12, "NPE"))),
             BlockingStrictness.BALANCED,
-            carried -> false);
+            carried -> ManifestThreads.Presence.ABSENT);
 
     var posted = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
     verify(commentClient)

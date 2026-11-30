@@ -1530,12 +1530,15 @@ class ReviewContextLoaderTest {
   class FetchPullRequestComments {
 
     @Test
-    void shouldReturnEmptyListWhenClientThrows() {
+    void aFailedReadIsHandedBackAsAReadThatFailed() {
       when(reviewClient.listPullRequestComments(
               anyString(), anyString(), anyString(), anyString(), anyInt()))
           .thenThrow(new RuntimeException("boom"));
 
-      assertTrue(loader.fetchPullRequestComments("auth", "owner", "repo", 1).isEmpty());
+      var read = loader.fetchPullRequestComments("auth", "owner", "repo", 1);
+
+      assertEquals(InlineComments.UNREAD, read);
+      assertFalse(read.complete(), "a failed read is never a pull request with no comments");
     }
 
     @Test
@@ -1547,7 +1550,29 @@ class ReviewContextLoaderTest {
               anyString(), anyString(), anyString(), anyString(), anyInt()))
           .thenReturn(List.of(comment));
 
-      assertEquals(List.of(comment), loader.fetchPullRequestComments("auth", "owner", "repo", 1));
+      assertEquals(
+          InlineComments.complete(List.of(comment)),
+          loader.fetchPullRequestComments("auth", "owner", "repo", 1));
+    }
+
+    /** As many comments as the client walks at most may not be all of them. */
+    @Test
+    void aReadThatReachedTheClientsLimitIsNotComplete() {
+      var comment =
+          new GitHubReviewClient.PullRequestComment(
+              1L, null, "f", "body", new GitHubReviewClient.ReviewResponse.User("u"));
+      var atTheLimit = Collections.nCopies(ReviewContextLoader.MAX_INLINE_COMMENTS, comment);
+      var below = Collections.nCopies(ReviewContextLoader.MAX_INLINE_COMMENTS - 1, comment);
+      when(reviewClient.listPullRequestComments(
+              anyString(), anyString(), anyString(), anyString(), anyInt()))
+          .thenReturn(atTheLimit, below);
+
+      assertEquals(
+          new InlineComments(atTheLimit, false),
+          loader.fetchPullRequestComments("auth", "owner", "repo", 1));
+      assertEquals(
+          InlineComments.complete(below),
+          loader.fetchPullRequestComments("auth", "owner", "repo", 1));
     }
   }
 

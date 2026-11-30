@@ -3262,7 +3262,9 @@ class VerdictBuilderTest {
   private static String checkSummaryOver(
       ReviewResult result, GitHubReviewClient.PullRequestComment... threads) {
     return VerdictBuilder.checkSummaryForResult(
-        result, ACME, ManifestThreads.onThePullRequest(List.of(threads), ACME));
+        result,
+        ACME,
+        ManifestThreads.onThePullRequest(InlineComments.complete(List.of(threads)), ACME));
   }
 
   // The check run is read without the review body. Whatever else holds the round, a summary that
@@ -3363,10 +3365,10 @@ class VerdictBuilderTest {
             List.of(doubleCheck),
             false);
 
-    assertEquals(0, instructionsIn(builder.checkSummary(clean, List.of())));
+    assertEquals(0, instructionsIn(builder.checkSummary(clean, InlineComments.NONE)));
     assertEquals(
         0,
-        instructionsIn(builder.checkSummary(withNew, List.of())),
-        builder.checkSummary(withNew, List.of()));
+        instructionsIn(builder.checkSummary(withNew, InlineComments.NONE)),
+        builder.checkSummary(withNew, InlineComments.NONE));
   }
 }
