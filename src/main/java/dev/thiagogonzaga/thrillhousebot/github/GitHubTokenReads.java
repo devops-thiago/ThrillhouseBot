@@ -27,6 +27,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
@@ -113,6 +114,13 @@ public class GitHubTokenReads {
   /**
    * One workflow run of a commit in any state, with what telling which run replaced which needs
    * (#1575). {@code succeededOrFailed} is false while the run goes on and for any other conclusion.
+   * {@code headRepository} and {@code headBranch} are what the run was started for, the nearest the
+   * listing comes to naming a pull request: its {@code pull_requests} are "pull requests that are
+   * open with a head_sha or head_branch that matches the workflow run" and "do not necessarily
+   * indicate pull requests that triggered the run", and are empty for a fork. {@code startedAt} is
+   * when the run last started, in epoch milliseconds: GitHub's {@code run_started_at} is "the start
+   * time of the latest run" and "resets on re-run", while the run number stays. Zero when not
+   * given.
    */
   public record CommitRun(
       long workflowId,
@@ -120,7 +128,22 @@ public class GitHubTokenReads {
       long runNumber,
       long checkSuiteId,
       boolean completed,
-      boolean succeededOrFailed) {}
+      boolean succeededOrFailed,
+      String headRepository,
+      String headBranch,
+      long startedAt) {
+
+    /** A run whose head and start time are not known. */
+    public CommitRun(
+        long workflowId,
+        String event,
+        long runNumber,
+        long checkSuiteId,
+        boolean completed,
+        boolean succeededOrFailed) {
+      this(workflowId, event, runNumber, checkSuiteId, completed, succeededOrFailed, "", "", 0L);
+    }
+  }
 
   /**
    * One uploaded artifact; {@code expired} artifacts have had their bytes deleted by GitHub. Asking
@@ -304,8 +327,9 @@ public class GitHubTokenReads {
 
   /**
    * The newest {@value #COMMIT_RUNS_PER_PAGE} workflow runs of exactly one commit, whatever their
-   * state, healing a rejected credential once (#626). A run that replaced another is newer than it,
-   * so one page holds every replacement of a run it lists.
+   * state, healing a rejected credential once (#626). A run that replaced another was created after
+   * it, so one page holds every replacement of a run it lists, except a run further back that was
+   * started again.
    */
   public List<CommitRun> commitWorkflowRuns(
       String auth, String owner, String repo, String headSha) {
@@ -322,16 +346,22 @@ public class GitHubTokenReads {
                     .list()
                     .withPageSize(COMMIT_RUNS_PER_PAGE)
                     .iterator();
-            return firstPage(runs).stream().map(GitHubTokenReads::commitRun).toList();
+            var commitRuns = new ArrayList<CommitRun>();
+            for (GHWorkflowRun run : firstPage(runs)) {
+              commitRuns.add(commitRun(run));
+            }
+            return List.copyOf(commitRuns);
           } catch (IOException | GHException e) {
             throw unreadable(e);
           }
         });
   }
 
-  private static CommitRun commitRun(GHWorkflowRun run) {
+  private static CommitRun commitRun(GHWorkflowRun run) throws IOException {
     var conclusion = run.getConclusion();
     var suite = run.getCheckSuiteUrl().getPath();
+    var repository = run.getHeadRepository();
+    var started = run.getRunStartedAt();
     return new CommitRun(
         run.getWorkflowId(),
         String.valueOf(run.getEvent()),
@@ -339,7 +369,10 @@ public class GitHubTokenReads {
         Long.parseLong(suite.substring(suite.lastIndexOf('/') + 1)),
         run.getStatus() == GHWorkflowRun.Status.COMPLETED,
         conclusion == GHWorkflowRun.Conclusion.SUCCESS
-            || conclusion == GHWorkflowRun.Conclusion.FAILURE);
+            || conclusion == GHWorkflowRun.Conclusion.FAILURE,
+        repository == null ? "" : repository.getFullName(),
+        Objects.requireNonNullElse(run.getHeadBranch(), ""),
+        started == null ? 0L : started.getTime());
   }
 
   private WorkflowRun workflowRun(String auth, String slug, GHWorkflowRun run) {

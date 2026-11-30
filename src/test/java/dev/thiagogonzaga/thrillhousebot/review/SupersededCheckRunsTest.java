@@ -19,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCheckRunClient.CheckRunsResponse.CheckRun;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubTokenReads.CommitRun;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -358,6 +359,118 @@ class SupersededCheckRunsTest {
         List.of(cancelled),
         SupersededCheckRuns.judge(
             List.of(cancelled), List.of(replaced(), newer(true, true), latest(true, false))));
+  }
+
+  private static CommitRun run(int number, long suite, String branch, String startedAt) {
+    return new CommitRun(
+        CI,
+        "PULL_REQUEST",
+        number,
+        suite,
+        true,
+        true,
+        "o/r",
+        branch,
+        Instant.parse(startedAt).toEpochMilli());
+  }
+
+  /**
+   * A run started again keeps its number and gets a new start time, so the run that ran last is the
+   * one that started last: the first run fails {@code test}, the second passes it, and the first is
+   * then run again and fails again. Its failure is the current result.
+   */
+  @Test
+  void aRunStartedAgainAfterANewerRunIsTheOneThatRanLast() {
+    var failedAgain = check(OLD_SUITE, "test", "failure");
+    var passed = check(NEW_SUITE, "test", "success");
+    var runs =
+        List.of(
+            run(1, OLD_SUITE, "feat/x", "2026-11-29T12:00:00Z"),
+            run(2, NEW_SUITE, "feat/x", "2026-11-29T11:00:00Z"));
+
+    assertEquals(
+        List.of(failedAgain, passed),
+        SupersededCheckRuns.judge(List.of(failedAgain, passed), runs));
+  }
+
+  /** And the other way round: started again and passing, it replaces the newer run's failure. */
+  @Test
+  void aRunStartedAgainReplacesTheFailureOfARunWithAHigherNumber() {
+    var passedAgain = check(OLD_SUITE, "test", "success");
+    var failed = check(NEW_SUITE, "test", "failure");
+    var runs =
+        List.of(
+            run(1, OLD_SUITE, "feat/x", "2026-11-29T12:00:00Z"),
+            run(2, NEW_SUITE, "feat/x", "2026-11-29T11:00:00Z"));
+
+    assertEquals(
+        List.of(passedAgain), SupersededCheckRuns.judge(List.of(passedAgain, failed), runs));
+  }
+
+  /** Runs that started at the same moment, or whose start is not known, go by their number. */
+  @Test
+  void runsWithNoTellingStartTimeAreOrderedByTheirNumber() {
+    var failed = check(OLD_SUITE, "test", "failure");
+    var passed = check(NEW_SUITE, "test", "success");
+
+    assertEquals(
+        List.of(passed),
+        SupersededCheckRuns.judge(
+            List.of(failed, passed),
+            List.of(
+                run(1, OLD_SUITE, "feat/x", "2026-11-29T12:00:00Z"),
+                run(2, NEW_SUITE, "feat/x", "2026-11-29T12:00:00Z"))));
+    assertEquals(
+        List.of(passed),
+        SupersededCheckRuns.judge(
+            List.of(failed, passed),
+            List.of(
+                run(1, OLD_SUITE, "feat/x", "2026-11-29T12:00:00Z"),
+                new CommitRun(CI, "PULL_REQUEST", 2, NEW_SUITE, true, true, "o/r", "feat/x", 0L))));
+  }
+
+  /**
+   * Two pull requests can share a head commit. A run started for another branch, or for a fork's
+   * branch of the same name, is another pull request's and replaces nothing here.
+   */
+  @Test
+  void aRunForAnotherHeadBranchOrRepositoryReplacesNothing() {
+    var failed = check(OLD_SUITE, "test", "failure");
+    var passedElsewhere = check(NEW_SUITE, "test", "success");
+    var mine = run(1, OLD_SUITE, "feat/x", "2026-11-29T11:00:00Z");
+
+    assertEquals(
+        List.of(failed, passedElsewhere),
+        SupersededCheckRuns.judge(
+            List.of(failed, passedElsewhere),
+            List.of(mine, run(2, NEW_SUITE, "feat/y", "2026-11-29T12:00:00Z"))));
+    assertEquals(
+        List.of(failed, passedElsewhere),
+        SupersededCheckRuns.judge(
+            List.of(failed, passedElsewhere),
+            List.of(
+                mine,
+                new CommitRun(
+                    CI, "PULL_REQUEST", 2, NEW_SUITE, true, true, "fork/r", "feat/x", 2L))));
+  }
+
+  /**
+   * The limit of what the listing tells: two pull requests from one branch into two bases have the
+   * same head repository, branch, commit, workflow and event, and the listing names no pull request
+   * a run was started for. A run of one then replaces a run of the other.
+   */
+  @Test
+  void twoPullRequestsFromOneBranchCannotBeToldApart() {
+    var failedForOneBase = check(OLD_SUITE, "test", "failure");
+    var passedForTheOther = check(NEW_SUITE, "test", "success");
+
+    assertEquals(
+        List.of(passedForTheOther),
+        SupersededCheckRuns.judge(
+            List.of(failedForOneBase, passedForTheOther),
+            List.of(
+                run(1, OLD_SUITE, "feat/x", "2026-11-29T11:00:00Z"),
+                run(2, NEW_SUITE, "feat/x", "2026-11-29T12:00:00Z"))));
   }
 
   /** A failed check is replaced only by a check of its own name: a longer name is another job. */
