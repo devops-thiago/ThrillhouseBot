@@ -102,7 +102,6 @@ class SupersededFindingsCarryoverTest {
     var carried = carryover.take("owner", "repo", 18, SUPERSEDING);
 
     assertEquals(SUPERSEDED, carried.supersededSha());
-    assertEquals(SUPERSEDING, carried.supersedingSha());
     assertEquals(List.of(finding("Lost")), carried.findings());
     // The run that took it may still fail or stand down: the next one finds it again.
     assertEquals(carried, carryover.take("owner", "repo", 18, SUPERSEDING));
@@ -229,8 +228,7 @@ class SupersededFindingsCarryoverTest {
     var removed = quoting("New.java", "removed();");
     var rewritten = quoting("New.java", "gone();");
     var carried =
-        new SupersededFindingsCarryover.Carried(
-            SUPERSEDED, SUPERSEDING, List.of(added, removed, rewritten));
+        new SupersededFindingsCarryover.Carried(SUPERSEDED, List.of(added, removed, rewritten));
 
     var kept =
         SupersededFindingsCarryover.stillInDiff(carried, resolver, Map.of("Old.java", "New.java"));
@@ -244,8 +242,7 @@ class SupersededFindingsCarryoverTest {
         new DiffLineResolver(
             Map.of("New.java", "@@ -1,3 +1,3 @@\n context();\n-removed();\n+added();\n tail();"));
     var elsewhere = quoting("Other.java", "context();");
-    var carried =
-        new SupersededFindingsCarryover.Carried(SUPERSEDED, SUPERSEDING, List.of(elsewhere));
+    var carried = new SupersededFindingsCarryover.Carried(SUPERSEDED, List.of(elsewhere));
 
     var kept = SupersededFindingsCarryover.stillInDiff(carried, resolver, Map.of());
 
@@ -314,11 +311,10 @@ class SupersededFindingsCarryoverTest {
 
   @Test
   void theScopeNoteNamesTheCountAndTheSupersededHead() {
-    var one =
-        new SupersededFindingsCarryover.Carried(SUPERSEDED, SUPERSEDING, List.of(finding("Lost")));
+    var one = new SupersededFindingsCarryover.Carried(SUPERSEDED, List.of(finding("Lost")));
     var two =
         new SupersededFindingsCarryover.Carried(
-            SUPERSEDED, SUPERSEDING, List.of(finding("Lost"), finding("Also")));
+            SUPERSEDED, List.of(finding("Lost"), finding("Also")));
 
     assertEquals(
         "", SupersededFindingsCarryover.formatScopeNote(SupersededFindingsCarryover.Carried.NONE));

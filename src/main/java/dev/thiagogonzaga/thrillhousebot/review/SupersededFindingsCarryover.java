@@ -69,14 +69,14 @@ public class SupersededFindingsCarryover {
   static final int MAX_PULL_REQUESTS = 256;
 
   /**
-   * What one superseded run hands to its replacement: the head it reviewed, the head that displaced
-   * it, and the findings it had verified by the time it stood down.
+   * What one superseded run hands to the next review of its pull request: the head it reviewed and
+   * the findings it had verified by the time it stood down. The head that displaced it is not kept:
+   * the review that receives the findings need not be of that head.
    */
-  public record Carried(
-      String supersededSha, String supersedingSha, List<ReviewResponse.Finding> findings) {
+  public record Carried(String supersededSha, List<ReviewResponse.Finding> findings) {
 
     /** No superseded run to carry from — the shape every ordinary review sees. */
-    public static final Carried NONE = new Carried("", "", List.of());
+    public static final Carried NONE = new Carried("", List.of());
 
     public Carried {
       findings = List.copyOf(findings);
@@ -121,7 +121,7 @@ public class SupersededFindingsCarryover {
     synchronized (lock) {
       // Re-inserted so the entry counts as the newest for eviction purposes.
       entries.remove(key);
-      entries.put(key, new Carried(supersededSha, supersedingSha, kept));
+      entries.put(key, new Carried(supersededSha, kept));
       while (entries.size() > MAX_PULL_REQUESTS) {
         entries.remove(entries.keySet().iterator().next());
       }
