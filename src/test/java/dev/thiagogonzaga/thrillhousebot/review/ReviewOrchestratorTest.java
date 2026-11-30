@@ -11032,6 +11032,17 @@ class ReviewOrchestratorTest {
           "@@ -0,0 +1," + lines.size() + " @@\n+" + String.join("\n+", lines));
     }
 
+    /** Files the push adds, listed ahead of the others in the replacement's diff. */
+    private List<GitHubPullRequestClient.FileDiff> pushedAhead = List.of();
+
+    private static List<GitHubPullRequestClient.FileDiff> joinedFiles(
+        List<GitHubPullRequestClient.FileDiff> first,
+        List<GitHubPullRequestClient.FileDiff> second) {
+      var files = new ArrayList<>(first);
+      files.addAll(second);
+      return files;
+    }
+
     /** The line the superseded run's finding cites: the eightieth of the lines it reviewed. */
     private int citedBySupersededRun = 80;
 
@@ -11077,7 +11088,7 @@ class ReviewOrchestratorTest {
         when(prClient.getPullRequestFiles(
                 anyString(), anyString(), anyString(), anyString(), anyInt()))
             .thenReturn(withBlobs(filesOf(lane, before)))
-            .thenReturn(withBlobs(filesOf(lane, after)));
+            .thenReturn(withBlobs(joinedFiles(pushedAhead, filesOf(lane, after))));
         org.mockito.stubbing.Answer<ReviewResponse> call =
             invocation -> {
               var diff = invocation.<AiReviewService.PromptInputs>getArgument(1).diff();
@@ -11231,6 +11242,24 @@ class ReviewOrchestratorTest {
               lane, reviewedBySupersededRun(), receivedByTheCall(lane), List.of(raisedAgain(80)));
 
       assertEquals(List.of(), findings);
+    }
+
+    /**
+     * Row 5 through both runs: the push added another file and left the finding's file byte for
+     * byte as it was, but the new file fills the diff up to the line cap and the finding's file is
+     * left out of it. No call got the code; the file has the blob the superseded run reviewed, so
+     * the finding stands as that run verified it.
+     */
+    @Test
+    void aCarriedFindingOnAFileThePushLeftAloneStandsWhenAnotherFilePushedItOutOfTheDiff() {
+      pushedAhead = List.of(addedFile("src/Added.java", fillerLines(5_600)));
+
+      var findings =
+          replacementAfterASupersededRun(
+              Lane.LINE_CAP, reviewedBySupersededRun(), reviewedBySupersededRun(), List.of());
+
+      assertEquals(List.of(CARRIED + "@80 HIGH with its suggestion"), findings);
+      assertEquals(List.of(), putToTheReplacementsVerifier, "shown the diff without its file");
     }
 
     /**

@@ -605,11 +605,15 @@ class SupersededFindingsCarryoverTest {
     var loweredByThisRun =
         new ReviewResponse.Finding(
             "high", "low", "src/B.java", 3, "Low all along", "d", "b();", null);
+    var verifiedAgain = at("src/D.java", 4, "d();");
     var carriedIn =
         new SupersededFindingsCarryover.Carried(
             "head-one",
             SUPERSEDED,
             List.of(
+                new SupersededFindingsCarryover.Verified(
+                    at(A, 9, "another finding on the file"), "sha-a0", "head-zero"),
+                new SupersededFindingsCarryover.Verified(verifiedAgain, "sha-d1", "head-one"),
                 new SupersededFindingsCarryover.Verified(verified, "sha-a1", "head-one"),
                 new SupersededFindingsCarryover.Verified(loweredByThisRun, "sha-b0", "head-one")));
 
@@ -620,8 +624,15 @@ class SupersededFindingsCarryoverTest {
         SUPERSEDED,
         SUPERSEDING,
         List.of(
-            demoted(verified), own, loweredByThisRun, demoted(at("src/C.java", 2, "flagged();"))),
-        List.of(blob(A, patch, "sha-a2"), blob("src/B.java", patch, "sha-b2")),
+            demoted(verified),
+            own,
+            loweredByThisRun,
+            demoted(at("src/C.java", 2, "flagged();")),
+            verifiedAgain),
+        List.of(
+            blob(A, patch, "sha-a2"),
+            blob("src/B.java", patch, "sha-b2"),
+            blob("src/D.java", patch, "sha-d2")),
         carriedIn);
 
     assertEquals(
@@ -630,7 +641,9 @@ class SupersededFindingsCarryoverTest {
             new SupersededFindingsCarryover.Verified(own, "sha-b2", SUPERSEDED),
             new SupersededFindingsCarryover.Verified(loweredByThisRun, "sha-b2", SUPERSEDED),
             new SupersededFindingsCarryover.Verified(
-                demoted(at("src/C.java", 2, "flagged();")), "", SUPERSEDED)),
+                demoted(at("src/C.java", 2, "flagged();")), "", SUPERSEDED),
+            // Verified anew by this run: its record is this run's, not the one it came in with.
+            new SupersededFindingsCarryover.Verified(verifiedAgain, "sha-d2", SUPERSEDED)),
         carryover.take("owner", "repo", 9, SUPERSEDING).verified());
   }
 

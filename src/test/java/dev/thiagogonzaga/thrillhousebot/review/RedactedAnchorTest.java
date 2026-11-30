@@ -774,6 +774,45 @@ class RedactedAnchorTest {
   }
 
   /**
+   * The two ways share the cap also when the first is read to a verdict: what it cost is taken from
+   * what the second may cost. Here each way alone is under the cap and the two together are over
+   * it, so the line is given up, and held, where a second cap would have read it out.
+   */
+  @Test
+  void theSecondWayOfReadingAnAnchorHasWhatTheFirstLeftOfTheCap() {
+    var twoPairs = "\uD83D\uDE00\uD83D\uDE00";
+    var anchor = (KEY + "A").repeat(20) + "[redacted: " + twoPairs + "\u2026, 9 chars]!";
+    // Four units shown and five more: the line the anchor names when it counts units.
+    var line = "A".repeat(20_000) + twoPairs + "zzzzz!";
+
+    var read = RedactedAnchor.lineMatcher(anchor).read(line);
+
+    assertFalse(read.matched());
+    assertTrue(read.gaveUp());
+    assertTrue(read.spent() > mostFor(line), read.spent() + " for both ways");
+    assertTrue(read.spent() <= mostFor(line) + line.length() + 2, read.spent() + " for both ways");
+  }
+
+  /**
+   * A line is ruled out, not given up, when the piece that takes the cost past the cap is also the
+   * one that fits nowhere: the line was read to a verdict.
+   */
+  @Test
+  void aLineRuledOutByThePieceThatPassesTheCapIsNotGivenUp() {
+    // Sixty-four pieces that each read most of the line, then the prefix B as a piece of its own.
+    var matcher =
+        RedactedAnchor.lineMatcher((KEY + "A").repeat(32) + "[redacted: B\u2026, 3 chars]");
+    var line = "A".repeat(300_000);
+
+    var read = matcher.read(line);
+
+    assertFalse(read.matched());
+    assertTrue(read.spent() > mostFor(line), read.spent() + " is past the cap");
+    assertFalse(read.gaveUp(), "no B in the line: ruled out");
+    assertFalse(matcher.gaveUp());
+  }
+
+  /**
    * The shown prefix of a secret is one character in four of it at most, counted in characters: a
    * secret of characters of two units shows no more of itself than one of letters does.
    */
