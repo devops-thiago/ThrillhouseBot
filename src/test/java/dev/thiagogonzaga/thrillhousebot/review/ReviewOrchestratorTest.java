@@ -53,7 +53,6 @@ import java.util.Optional;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -10597,6 +10596,24 @@ class ReviewOrchestratorTest {
           "return cache.getOrDefault(key, EMPTY).value();");
     }
 
+    /** The files as GitHub lists them: each with the blob SHA of its content, here of its patch. */
+    private static List<GitHubPullRequestClient.FileDiff> withBlobs(
+        List<GitHubPullRequestClient.FileDiff> files) {
+      return files.stream()
+          .map(
+              file ->
+                  new GitHubPullRequestClient.FileDiff(
+                      file.filename(),
+                      file.status(),
+                      file.additions(),
+                      file.deletions(),
+                      file.changes(),
+                      file.patch(),
+                      file.previousFilename(),
+                      "blob" + Integer.toHexString(String.valueOf(file.patch()).hashCode())))
+          .toList();
+    }
+
     /** The findings of the one review run, as it hands them to be stored and posted. */
     private List<Finding> findingsOfTheReplacement() {
       var result = ArgumentCaptor.forClass(ReviewResult.class);
@@ -10651,7 +10668,7 @@ class ReviewOrchestratorTest {
         stubTwoRuns();
         when(prClient.getPullRequestFiles(
                 anyString(), anyString(), anyString(), anyString(), anyInt()))
-            .thenReturn(files);
+            .thenReturn(withBlobs(files));
         when(prClient.getPullRequest(anyString(), anyString(), anyString(), anyString(), anyInt()))
             .thenReturn(headAt("d4389d2aa"));
         when(aiReviewService.review(any(ReviewSession.class), any()))
@@ -10673,14 +10690,15 @@ class ReviewOrchestratorTest {
                   }
                   return new ReviewResponse(List.of(), List.of(), null);
                 });
-        var reviewedDiff =
-            new DiffLineResolver(
-                reviewed.stream()
-                    .collect(
-                        Collectors.toMap(
-                            GitHubPullRequestClient.FileDiff::filename,
-                            GitHubPullRequestClient.FileDiff::patch)));
-        carryover.stash("owner", "repo", 42, "abcdefgh", "d4389d2aa", carried, reviewedDiff);
+        carryover.stash(
+            "owner",
+            "repo",
+            42,
+            "abcdefgh",
+            "d4389d2aa",
+            carried,
+            withBlobs(reviewed),
+            SupersededFindingsCarryover.Carried.NONE);
 
         assertTrue(orchestrator.review(requestFor("d4389d2aa")));
         return findingsOfTheReplacement();
@@ -11058,8 +11076,8 @@ class ReviewOrchestratorTest {
         }
         when(prClient.getPullRequestFiles(
                 anyString(), anyString(), anyString(), anyString(), anyInt()))
-            .thenReturn(filesOf(lane, before))
-            .thenReturn(filesOf(lane, after));
+            .thenReturn(withBlobs(filesOf(lane, before)))
+            .thenReturn(withBlobs(filesOf(lane, after)));
         org.mockito.stubbing.Answer<ReviewResponse> call =
             invocation -> {
               var diff = invocation.<AiReviewService.PromptInputs>getArgument(1).diff();
@@ -11216,13 +11234,13 @@ class ReviewOrchestratorTest {
     }
 
     /**
-     * Row 5: the call did not get the finding's code, and the hunk it is in is as the superseded
-     * run reviewed it (the push added lines in a hunk above): the finding stands as that run
-     * verified it.
+     * Row 6, elsewhere in the file: the call did not get the finding's code, and the push changed
+     * the file in another hunk, far from it. A fix can sit there (a guard, an early return), so the
+     * finding is not as it was verified: it is posted unable to block.
      */
     @ParameterizedTest
     @EnumSource(Lane.class)
-    void aCarriedFindingTheCallDidNotGetStandsWhenItsHunkIsAsItWasReviewed(Lane lane) {
+    void aCarriedFindingTheCallDidNotGetIsDemotedWhenItsFileChangedInAnotherHunk(Lane lane) {
       citedBySupersededRun = 579;
 
       var findings =
@@ -11232,19 +11250,18 @@ class ReviewOrchestratorTest {
               inAHunkOfItsOwn(lane.filler, reviewedLines()),
               List.of());
 
-      assertEquals(
-          List.of(CARRIED + "@" + (lane.filler + 579) + " HIGH with its suggestion"), findings);
+      assertEquals(List.of(CARRIED + "@" + (lane.filler + 579) + " LOW no suggestion"), findings);
       assertEquals(List.of(), putToTheReplacementsVerifier, "shown the file without its code");
     }
 
     /**
-     * Row 6: the call did not get the code, and the push changed the hunk it is in: a guard beside
-     * it, or a line at the far end of the hunk. The finding was verified against other code, so it
-     * is posted unable to block and without its suggestion.
+     * Row 6: the call did not get the code, and the push changed its file: a guard beside it, or a
+     * line at the far end of its hunk. The finding was verified against another file, so it is
+     * posted unable to block and without its suggestion.
      */
     @ParameterizedTest
     @EnumSource(Lane.class)
-    void aCarriedFindingTheCallDidNotGetIsDemotedWhenItsHunkChanged(Lane lane) {
+    void aCarriedFindingTheCallDidNotGetIsDemotedWhenItsFileChangedBesideIt(Lane lane) {
       citedBySupersededRun = 579;
       var guarded = reviewedLines();
       guarded.add(79, "    if (!cache.containsKey(key)) return EMPTY_VALUE;");
@@ -11262,7 +11279,7 @@ class ReviewOrchestratorTest {
 
     @ParameterizedTest
     @EnumSource(Lane.class)
-    void aCarriedFindingTheCallDidNotGetIsDemotedWhenItsHunkChangedFarFromIt(Lane lane) {
+    void aCarriedFindingTheCallDidNotGetIsDemotedWhenItsFileChangedFarFromIt(Lane lane) {
       citedBySupersededRun = 579;
       var changedAtTheTop = reviewedLines();
       changedAtTheTop.add(2, "    earlyReturn(input);");
@@ -11316,12 +11333,12 @@ class ReviewOrchestratorTest {
 
     /**
      * Row 7b: the flagged line was already among the removed ones when the superseded run reviewed
-     * it, the push left it so, and no call got it. There is no line of the head file to tell
-     * whether the code is as it was, so the finding is posted unable to block here too.
+     * it, the push left the file byte for byte as it was, and no call got the line. It is the
+     * finding that run verified, on the file it verified it on, so it stands.
      */
     @ParameterizedTest
     @EnumSource(Lane.class)
-    void aCarriedFindingOnALineRemovedAllAlongIsDemotedWhenNoCallGotIt(Lane lane) {
+    void aCarriedFindingOnALineRemovedAllAlongStandsWhileItsFileIsAsItWas(Lane lane) {
       if (lane.budget > 0) {
         budgetEachCallTo(lane.budget);
       }
@@ -11332,8 +11349,119 @@ class ReviewOrchestratorTest {
               files, files, verifiedOnTheTail("src/Main.java", lane.filler + 80), List.of());
 
       assertEquals(1, findings.size(), findings.toString());
-      assertEquals("LOW", String.valueOf(findings.get(0).confidence()), findings.toString());
-      assertNull(findings.get(0).suggestionNew(), findings.toString());
+      assertEquals("HIGH", String.valueOf(findings.get(0).confidence()), findings.toString());
+      assertEquals(List.of(), carriedTitlesPutToTheVerifier());
+    }
+
+    /**
+     * A demotion is what one round could show, not a fact about the finding. A finding verified
+     * able to block, then carried into a run that did not get its code on a changed file, is posted
+     * unable to block by that run; when that run is superseded too, the next one is handed the
+     * finding as it was verified, and posts it able to block once it gets the code and its verifier
+     * keeps it.
+     */
+    @Test
+    void aDemotionDoesNotOutliveTheRunThatMadeIt() {
+      budgetEachCallTo(20_000);
+      try (var mockedStatic = mockStatic(ReviewSession.class)) {
+        var session = stubbedSession();
+        mockedStatic
+            .when(
+                () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
+            .thenReturn(session);
+        stubTwoRuns();
+        when(prClient.getPullRequest(anyString(), anyString(), anyString(), anyString(), anyInt()))
+            .thenReturn(headAt("abcdefgh"))
+            .thenReturn(headAt("d4389d2aa"))
+            .thenReturn(headAt("d4389d2aa"))
+            .thenReturn(headAt("e5f60718b"));
+        when(prClient.getPullRequestFiles(
+                anyString(), anyString(), anyString(), anyString(), anyInt()))
+            .thenReturn(withBlobs(List.of(reviewedBySupersededRun())))
+            .thenReturn(withBlobs(List.of(notReceivedByTheCall(Lane.ONE_BUDGETED_CALL))))
+            .thenReturn(withBlobs(List.of(receivedByTheCall(Lane.ONE_BUDGETED_CALL))));
+        when(aiReviewService.review(any(ReviewSession.class), any()))
+            .thenReturn(new ReviewResponse(List.of(verifiedByTheSupersededRun()), List.of(), null))
+            .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        var asked = new ArrayList<List<String>>();
+        when(findingVerificationService.verify(
+                anyLong(), any(), any(), any(), any(), any(), any(), any()))
+            .thenAnswer(
+                invocation -> {
+                  ReviewResponse response = invocation.getArgument(1);
+                  asked.add(
+                      response.findings().stream()
+                          .map(f -> f.title() + " " + f.confidence())
+                          .toList());
+                  return response;
+                });
+
+        assertFalse(orchestrator.review(requestFor("abcdefgh")));
+        assertFalse(orchestrator.review(requestFor("d4389d2aa")));
+        assertTrue(orchestrator.review(requestFor("e5f60718b")));
+
+        var findings = findingsOfTheReplacement();
+        assertEquals(1, findings.size(), findings.toString());
+        assertEquals(80, findings.get(0).line());
+        assertStandsAsVerified(findings, findings.toString());
+        assertEquals(
+            List.of(List.of(CARRIED + " high"), List.of(), List.of(CARRIED + " high")),
+            asked,
+            "the first run and the third put it to the verifier; the second had nothing to ask");
+      }
+    }
+
+    /**
+     * A carried finding no call got and a finding a call raised on the same lines under the same
+     * name are one finding: one is posted.
+     */
+    @Test
+    void aCarriedFindingNoCallGotAndTheSameFindingRaisedByACallArePostedOnce() {
+      budgetEachCallTo(20_000);
+      var raisedBlind = verifiedOnTheTail("src/Main.java", 4_800);
+
+      var findings =
+          replacementFindings(
+              List.of(largeFile("src/Main.java", 4_900, 4_800)),
+              verifiedOnTheTail("src/Main.java", 4_800),
+              List.of(raisedBlind));
+
+      assertEquals(1, findings.size(), findings.toString());
+      assertEquals(CARRIED, findings.get(0).title());
+      assertEquals(4_800, findings.get(0).line());
+    }
+
+    /**
+     * With a budget the prompt alone uses up, no file fits a call and no review call is made at
+     * all. A carried finding is then one no call got, and stands while its file is as it was.
+     */
+    @Test
+    void aCarriedFindingStandsWhenNoReviewCallCanBeMade() {
+      budgetEachCallTo(100);
+      var files = List.of(largeFile("src/Main.java", 40, 30));
+
+      var findings = replacementFindings(files, verifiedOnTheTail("src/Main.java", 30));
+
+      verify(aiReviewService, never()).review(any(ReviewSession.class), any());
+      verify(aiReviewService, never())
+          .reviewBatch(any(ReviewSession.class), any(), anyInt(), anyInt());
+      assertStandsAsVerified(findings, findings.toString());
+    }
+
+    /** With every review call failing, no call answered: the carried findings stand as above. */
+    @Test
+    void aCarriedFindingStandsWhenEveryReviewCallFailed() {
+      budgetEachCallTo(20_000);
+      var files =
+          List.of(
+              addedFile("src/Main.java", joinedLines(reviewedLines(), fillerLines(4_800))),
+              addedFile("src/Other.java", fillerLines(1_500)));
+      failingCallOn = "### ";
+
+      var findings = replacementFindings(files, verifiedOnTheTail("src/Main.java", 80), List.of());
+
+      assertTrue(failedCalls >= 2, "both calls failed: " + failedCalls);
+      assertStandsAsVerified(findings, findings.toString());
     }
 
     /**

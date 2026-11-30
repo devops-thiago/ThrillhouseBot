@@ -20,11 +20,11 @@ import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import io.quarkus.logging.Log;
 import jakarta.enterprise.context.ApplicationScoped;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Predicate;
 import java.util.function.ToIntFunction;
@@ -44,9 +44,9 @@ import java.util.stream.IntStream;
  * stashed here instead, and the replacement adds those whose code the new diff still holds to its
  * own findings: one whose code a review call got is screened, verified and posted like any finding
  * that call raised ({@link #received}), and one whose code no call got is posted as the superseded
- * run verified it while that code is as the run reviewed it, and unable to block otherwise ({@link
- * #joinedUnscreened}). No reader has seen them, so they are never listed to the model, or counted,
- * as previous findings (#1411).
+ * run verified it while its file is the file that run reviewed, and unable to block otherwise
+ * ({@link #joinedUnscreened}). No reader has seen them, so they are never listed to the model, or
+ * counted, as previous findings (#1411).
  *
  * <p>The hand-off is keyed by pull request and holds one entry per pull request, so it can neither
  * leak across pull requests nor accumulate across pushes: a later abandon replaces the entry, and
@@ -68,33 +68,34 @@ public class SupersededFindingsCarryover {
   /** Pull requests held at once; the entry least recently stashed is evicted past this. */
   static final int MAX_PULL_REQUESTS = 256;
 
+  private static final String LOW_CONFIDENCE = "low";
+
+  /**
+   * A finding as the run that verified it left it, with what it was verified against.
+   *
+   * @param finding the finding at the grade and with the suggestion that run gave it
+   * @param fileSha the blob SHA its file had at {@code head}; empty when GitHub gave none
+   * @param head the head the run that verified it reviewed
+   */
+  public record Verified(ReviewResponse.Finding finding, String fileSha, String head) {}
+
   /**
    * What one superseded run hands to its replacement: the head it reviewed, the head that displaced
-   * it, the findings it had verified by the time it stood down, and beside each a mark of the code
-   * it was verified against ({@link #around}; empty when none could be taken).
+   * it, and the findings verified by the time it stood down, each with what it was verified
+   * against. A finding the superseded run itself carried and could not screen is handed on as the
+   * run that verified it left it, not as that round showed it.
    */
-  public record Carried(
-      String supersededSha,
-      String supersedingSha,
-      List<ReviewResponse.Finding> findings,
-      List<String> around) {
+  public record Carried(String supersededSha, String supersedingSha, List<Verified> verified) {
 
     /** No superseded run to carry from — the shape every ordinary review sees. */
     public static final Carried NONE = new Carried("", "", List.of());
 
     public Carried {
-      findings = List.copyOf(findings);
-      around = List.copyOf(around);
-    }
-
-    /** Findings carried with no mark of the code they were verified against. */
-    public Carried(
-        String supersededSha, String supersedingSha, List<ReviewResponse.Finding> findings) {
-      this(supersededSha, supersedingSha, findings, Collections.nCopies(findings.size(), ""));
+      verified = List.copyOf(verified);
     }
 
     public boolean isEmpty() {
-      return findings.isEmpty();
+      return verified.isEmpty();
     }
   }
 
@@ -102,8 +103,8 @@ public class SupersededFindingsCarryover {
    * A carried finding on the current head.
    *
    * @param finding the finding, on the path the diff has its file at
-   * @param unchanged whether the hunk its quote is in holds the lines of the head file the
-   *     superseded run reviewed ({@link #around})
+   * @param unchanged whether its file is byte for byte the file the run that verified it reviewed:
+   *     the same blob SHA ({@link Verified#fileSha})
    */
   record Placed(ReviewResponse.Finding finding, boolean unchanged) {}
 
@@ -130,7 +131,14 @@ public class SupersededFindingsCarryover {
    * count carried is logged at WARN: a replacement that then posts a quiet review must be readable
    * as "carried N and cleared them", never mistaken for a clean pass over a clean head.
    *
-   * @param reviewed the diff the superseded run reviewed, which each finding's code is marked from
+   * <p>Each finding is kept with the blob SHA of its file at the head the run reviewed. One the run
+   * had itself carried and could only post unable to block ({@link #unverified}) is kept as {@code
+   * previous} holds it, at the grade and with the suggestion and file SHA of the run that verified
+   * it: the demotion was what one round could show, not a new fact about the finding, and the next
+   * run may get its code.
+   *
+   * @param files the pull request's files at the head the run reviewed
+   * @param previous what the run was itself carrying
    */
   public void stash(
       String owner,
@@ -139,17 +147,26 @@ public class SupersededFindingsCarryover {
       String supersededSha,
       String supersedingSha,
       List<ReviewResponse.Finding> findings,
-      DiffLineResolver reviewed) {
+      List<GitHubPullRequestClient.FileDiff> files,
+      Carried previous) {
     if (findings.isEmpty()) {
       return;
     }
     var kept = findings.size() > MAX_FINDINGS ? findings.subList(0, MAX_FINDINGS) : findings;
-    var around = kept.stream().map(finding -> around(reviewed, finding)).toList();
+    var verified =
+        kept.stream()
+            .map(
+                finding ->
+                    asVerifiedBefore(finding, previous)
+                        .orElseGet(
+                            () ->
+                                new Verified(finding, shaOf(files, finding.file()), supersededSha)))
+            .toList();
     var key = new PrKey(owner, repo, prNumber);
     synchronized (lock) {
       // Re-inserted so the entry counts as the newest for eviction purposes.
       entries.remove(key);
-      entries.put(key, new Carried(supersededSha, supersedingSha, kept, around));
+      entries.put(key, new Carried(supersededSha, supersedingSha, verified));
       while (entries.size() > MAX_PULL_REQUESTS) {
         entries.remove(entries.keySet().iterator().next());
       }
@@ -164,6 +181,34 @@ public class SupersededFindingsCarryover {
         shortSha(supersedingSha),
         kept.size(),
         findings.size());
+  }
+
+  /**
+   * What {@code previous} holds for a finding this run could only post unable to block: the same
+   * title on the same file, verified at a grade that could block.
+   */
+  private static Optional<Verified> asVerifiedBefore(
+      ReviewResponse.Finding finding, Carried previous) {
+    if (!LOW_CONFIDENCE.equalsIgnoreCase(finding.confidence())) {
+      return Optional.empty();
+    }
+    return previous.verified().stream()
+        .filter(
+            before ->
+                !LOW_CONFIDENCE.equalsIgnoreCase(before.finding().confidence())
+                    && Objects.equals(before.finding().title(), finding.title())
+                    && FilePaths.same(before.finding().file(), finding.file()))
+        .findFirst();
+  }
+
+  /** The blob SHA of the file a finding is on, or empty when the listing gives none. */
+  private static String shaOf(List<GitHubPullRequestClient.FileDiff> files, String file) {
+    return files.stream()
+        .filter(listed -> Objects.equals(listed.filename(), file))
+        .map(GitHubPullRequestClient.FileDiff::sha)
+        .filter(Objects::nonNull)
+        .findFirst()
+        .orElse("");
   }
 
   /**
@@ -184,8 +229,7 @@ public class SupersededFindingsCarryover {
       if (carried == null || !carried.supersedingSha().equalsIgnoreCase(stoppedHead)) {
         return;
       }
-      entries.put(
-          key, new Carried(carried.supersededSha(), newHead, carried.findings(), carried.around()));
+      entries.put(key, new Carried(carried.supersededSha(), newHead, carried.verified()));
     }
     Log.warnf(
         "Review of %s/%s #%d on head %s was superseded by %s before it took the %d findings carried"
@@ -195,7 +239,7 @@ public class SupersededFindingsCarryover {
         prNumber,
         shortSha(stoppedHead),
         shortSha(newHead),
-        carried.findings().size(),
+        carried.verified().size(),
         shortSha(carried.supersededSha()),
         shortSha(newHead));
   }
@@ -218,7 +262,7 @@ public class SupersededFindingsCarryover {
       Log.warnf(
           "Dropping %d findings carried from the superseded review of %s/%s #%d on head %s: this"
               + " review is of %s, not the head that superseded it (%s)",
-          carried.findings().size(),
+          carried.verified().size(),
           owner,
           repo,
           prNumber,
@@ -230,7 +274,7 @@ public class SupersededFindingsCarryover {
     Log.infof(
         "Carrying %d findings from the superseded review of %s/%s #%d on head %s into the review"
             + " of %s",
-        carried.findings().size(),
+        carried.verified().size(),
         owner,
         repo,
         prNumber,
@@ -242,67 +286,40 @@ public class SupersededFindingsCarryover {
   /**
    * The carried findings whose flagged code the current diff still holds, among the lines the head
    * has or the ones the pull request removes, each on the path the diff has it at and with whether
-   * its code is as the superseded run reviewed it ({@link Placed#unchanged}). One whose code the
+   * its file is the file it was verified against ({@link Placed#unchanged}). One whose code the
    * diff holds in neither place is left behind. A finding on a line of the base that the
    * superseding push went on to remove is therefore kept, as a finding about removed code.
+   *
+   * @param files the pull request's files at the current head
    */
   static List<Placed> stillInDiff(
-      Carried carried, DiffLineResolver lineResolver, Map<String, String> renameTargets) {
+      Carried carried,
+      DiffLineResolver lineResolver,
+      Map<String, String> renameTargets,
+      List<GitHubPullRequestClient.FileDiff> files) {
     var placed = new ArrayList<Placed>();
-    for (int at = 0; at < carried.findings().size(); at++) {
-      var finding = onCurrentPath(carried.findings().get(at), renameTargets);
+    for (var verified : carried.verified()) {
+      var finding = onCurrentPath(verified.finding(), renameTargets);
       if (lineResolver.isFindingPresent(finding.file(), finding.suggestionOld())
           || lineResolver
               .locateRemovedQuote(finding.file(), finding.suggestionOld(), finding.line())
               .isPresent()) {
-        var reviewed = carried.around().get(at);
         placed.add(
             new Placed(
-                finding, !reviewed.isEmpty() && reviewed.equals(around(lineResolver, finding))));
+                finding,
+                !verified.fileSha().isEmpty()
+                    && verified.fileSha().equals(shaOf(files, finding.file()))));
       }
     }
     return placed;
   }
 
   /**
-   * A mark of the code a finding was verified against: every line of the head file that the diff
-   * shows in one stretch with the lines its quote sits on, which is the hunk the quote is in, as a
-   * digest, so no line of the diff is kept. Empty when the quote is not on lines of the head file
-   * (it is gone, or sits only among the lines the pull request removes) or fits several places. The
-   * same mark from a later head says no line of that hunk was added, rewritten or removed, wherever
-   * in the file the hunk now is. A push that touches the hunk anywhere changes the mark, also far
-   * from the quote: what the finding was verified against is then not what is there.
-   */
-  static String around(DiffLineResolver lineResolver, ReviewResponse.Finding finding) {
-    return lineResolver
-        .locateQuote(finding.file(), finding.suggestionOld(), finding.line())
-        .map(at -> hunkMark(lineResolver, finding.file(), at))
-        .orElse("");
-  }
-
-  private static String hunkMark(
-      DiffLineResolver lineResolver, String file, DiffLineResolver.LineRange quote) {
-    int first = quote.startLine();
-    while (lineResolver.getLineText(file, first - 1) != null) {
-      first--;
-    }
-    int last = quote.endLine();
-    while (lineResolver.getLineText(file, last + 1) != null) {
-      last++;
-    }
-    return SuggestionFormatter.findingKey(
-        "",
-        last - first,
-        IntStream.rangeClosed(first, last)
-            .mapToObj(line -> lineResolver.getLineText(file, line))
-            .collect(Collectors.joining("\n")));
-  }
-
-  /**
    * Whether the review call that got {@code call} got the code {@code finding} flags: every line
    * its quote sits on, in the head file or among the removed lines, is in the part of the file's
-   * patch the call's text carries ({@link ReviewDiffFormatter#sentPatch}). A finding with no quote,
-   * or one whose quote fits no single place, is only got with the whole patch.
+   * patch the call's text carries ({@link ReviewDiffFormatter#sentPatch}). A finding with no quote
+   * is only got with the whole patch. One whose quote is not placed, because it fits several places
+   * or the search for it gave a line up, is not got: nothing says which lines it is about.
    *
    * <p>This decides who answers for a carried finding. The screen and the verifier read a finding
    * against the text of the call alone: with the code there they judge it like any finding the call
@@ -337,7 +354,7 @@ public class SupersededFindingsCarryover {
       return IntStream.rangeClosed(removed.get().startLine(), removed.get().endLine())
           .allMatch(numbers::contains);
     }
-    return sent.equals(file.patch());
+    return !quotesCode(finding) && sent.equals(file.patch());
   }
 
   private static Set<Integer> numbersOf(
@@ -373,11 +390,11 @@ public class SupersededFindingsCarryover {
 
   /**
    * {@code response} with the {@code carried} findings whose code none of {@code calls}, the review
-   * calls that answered, got: no call can screen them. The superseded run verified each against an
-   * older head, so one stands as verified only while its code is as that run reviewed it ({@link
-   * Placed#unchanged}). Any other is posted unable to block and without its suggestion ({@link
-   * #unverified}): the lines around it changed, the push removed it, or what it was verified
-   * against is not known.
+   * calls that answered, got: no call can screen them. Each was verified against an older head, so
+   * one stands as verified only while its file is byte for byte the file that was reviewed then
+   * ({@link Placed#unchanged}). Any other is posted unable to block and without its suggestion
+   * ({@link #unverified}): the file changed, or what it was is not known. A change in another file,
+   * a caller's say, does not show here: that is the limit of a finding this run could not read.
    *
    * <p>The split is made on {@link #received} alone, the same answer {@link #joined} acted on, and
    * never on what the screens left: a finding a call screened and the verifier turned down is not
@@ -409,7 +426,7 @@ public class SupersededFindingsCarryover {
   private static ReviewResponse.Finding unverified(ReviewResponse.Finding finding) {
     return new ReviewResponse.Finding(
         finding.risk(),
-        "low",
+        LOW_CONFIDENCE,
         finding.file(),
         finding.line(),
         finding.title(),
@@ -454,7 +471,7 @@ public class SupersededFindingsCarryover {
     if (carried.isEmpty()) {
       return "";
     }
-    var count = carried.findings().size();
+    var count = carried.verified().size();
     return count
         + (count == 1 ? " finding" : " findings")
         + " from the review of superseded head `"

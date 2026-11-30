@@ -1000,12 +1000,13 @@ class ReviewContextLoaderTest {
           "oldsha1",
           "headsha1",
           List.of(CARRIED),
-          new DiffLineResolver(Map.of()));
+          List.of(),
+          SupersededFindingsCarryover.Carried.NONE);
 
       var ctx = load();
 
       assertFalse(ctx.hasContext());
-      assertEquals(List.of(CARRIED), ctx.carried().findings());
+      assertEquals(List.of(CARRIED), findingsOf(ctx.carried()));
       assertEquals("oldsha1", ctx.carried().supersededSha());
       assertTrue(ctx.previousFindingsList().isEmpty());
       assertTrue(ctx.priorAiResponseJsons().isEmpty());
@@ -1049,7 +1050,8 @@ class ReviewContextLoaderTest {
           "oldsha1",
           "headsha1",
           List.of(CARRIED),
-          new DiffLineResolver(Map.of()));
+          List.of(),
+          SupersededFindingsCarryover.Carried.NONE);
 
       var ctx = load();
 
@@ -1070,7 +1072,8 @@ class ReviewContextLoaderTest {
           "oldsha1",
           "someothersha",
           List.of(CARRIED),
-          new DiffLineResolver(Map.of()));
+          List.of(),
+          SupersededFindingsCarryover.Carried.NONE);
 
       var ctx = load();
 
@@ -2127,5 +2130,10 @@ class ReviewContextLoaderTest {
       assertEquals(1, unresolved.size());
       assertEquals(OTHER_FILE, unresolved.get(0).file(), "id 2 no longer names the same finding");
     }
+  }
+
+  private static List<ReviewResponse.Finding> findingsOf(
+      SupersededFindingsCarryover.Carried carried) {
+    return carried.verified().stream().map(SupersededFindingsCarryover.Verified::finding).toList();
   }
 }

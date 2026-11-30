@@ -104,6 +104,14 @@ public class FindingPipeline {
    * step of it — the parallel pass, the join, the sequential retry and the truncation salvage — so
    * the step a batch is in is the only thing its signature has to say.
    */
+  /**
+   * The findings a superseded run carried, placed on this head once for the run, and the review
+   * calls that answered: what the last step needs to add the ones no call got.
+   */
+  private record Carry(
+      List<SupersededFindingsCarryover.Placed> findings,
+      List<SupersededFindingsCarryover.Sent> answered) {}
+
   private record BatchRun(
       List<DiffBudgetPlanner.DiffBatch> batches,
       ReviewSession session,
@@ -112,7 +120,8 @@ public class FindingPipeline {
       Map<Integer, String> previousFilesById,
       ReviewContextLoader.ReviewContext ctx,
       DiffLineResolver lineResolver,
-      ReviewEvidence evidence) {}
+      ReviewEvidence evidence,
+      List<SupersededFindingsCarryover.Placed> carried) {}
 
   /** The rendered file-section header {@link ReviewDiffFormatter#formatFileSection} emits. */
   private static final String SECTION_HEADER_PREFIX = "### ";
@@ -321,6 +330,7 @@ public class FindingPipeline {
     var callFiles = budgetedBatch == null ? ctx.reviewableFiles() : budgetedBatch.files();
     // What this call got: it screens the carried findings whose code is in there.
     var call = new SupersededFindingsCarryover.Sent(callFiles, quoteSource);
+    var carried = carriedStillInDiff(ctx, lineResolver);
     ReviewResponse aiResponse;
     try {
       aiResponse = aiReviewService.review(session, singleInputs);
@@ -349,14 +359,12 @@ public class FindingPipeline {
     }
     // #60: the deterministic scan's findings join after verification, so no model grades them.
     var mentions = pathMentions(ctx, promptInputs, evidence);
-    aiResponse =
-        SupersededFindingsCarryover.joined(
-            aiResponse, carriedStillInDiff(ctx, lineResolver), call, lineResolver);
+    aiResponse = SupersededFindingsCarryover.joined(aiResponse, carried, call, lineResolver);
     var refined =
         finish(
             refine(
                 session, aiResponse, quoteSource, singleInputs, ctx, lineResolver, plan, evidence),
-            List.of(call),
+            new Carry(carried, List.of(call)),
             ctx,
             lineResolver,
             promptInputs.linkedIssues(),
@@ -506,7 +514,8 @@ public class FindingPipeline {
             previousFilesById,
             ctx,
             lineResolver,
-            evidence);
+            evidence,
+            carriedStillInDiff(ctx, lineResolver));
     for (int i = 0; i < batches.size(); i++) {
       logDimensionRouting(
           session, "batch " + (i + 1) + "/" + batches.size(), batches.get(i).files());
@@ -602,7 +611,13 @@ public class FindingPipeline {
             .toList();
     refined =
         finish(
-            refined, answered, ctx, lineResolver, promptInputs.linkedIssues(), evidence, mentions);
+            refined,
+            new Carry(run.carried(), answered),
+            ctx,
+            lineResolver,
+            promptInputs.linkedIssues(),
+            evidence,
+            mentions);
     return withSummary(session, refined, promptInputs, ctx, plan, mentions);
   }
 
@@ -621,15 +636,17 @@ public class FindingPipeline {
    */
   private ReviewResponse finish(
       ReviewResponse refined,
-      List<SupersededFindingsCarryover.Sent> answered,
+      Carry carry,
       ReviewContextLoader.ReviewContext ctx,
       DiffLineResolver lineResolver,
       String linkedIssues,
       ReviewEvidence evidence,
       PathMentions mentions) {
-    refined =
+    var withCarried =
         SupersededFindingsCarryover.joinedUnscreened(
-            refined, carriedStillInDiff(ctx, lineResolver), answered, lineResolver);
+            refined, carry.findings(), carry.answered(), lineResolver);
+    // A carried finding no call got and one a call raised on the same lines are one finding.
+    refined = withCarried == refined ? refined : deduplicator.dedupe(withCarried);
     refined =
         DeclineLearningGuard.apply(
             refined,
@@ -665,7 +682,7 @@ public class FindingPipeline {
     }
     var present =
         SupersededFindingsCarryover.stillInDiff(
-            ctx.carried(), lineResolver, VerdictBuilder.renameTargets(ctx.files()));
+            ctx.carried(), lineResolver, VerdictBuilder.renameTargets(ctx.files()), ctx.files());
     // Placing keeps each finding and their order, so the two lists go side by side.
     var placed =
         populateMissingAnchors(
@@ -1196,7 +1213,7 @@ public class FindingPipeline {
     var withCarried =
         SupersededFindingsCarryover.joined(
             batchResponse,
-            carriedStillInDiff(run.ctx(), run.lineResolver()),
+            run.carried(),
             new SupersededFindingsCarryover.Sent(batch.files(), batch.text()),
             run.lineResolver());
     var verified =
@@ -1294,7 +1311,7 @@ public class FindingPipeline {
         session,
         finish(
             new ReviewResponse(List.of(), List.of(), null),
-            List.of(),
+            new Carry(carriedStillInDiff(ctx, ctx.lineResolver()), List.of()),
             ctx,
             ctx.lineResolver(),
             promptInputs.linkedIssues(),

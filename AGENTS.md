@@ -713,13 +713,20 @@ comment never binds; it only keeps the title scan for pre-marker comments from b
   text carries every line the finding quotes screens and verifies it like its own, and what
   that call's screens or verifier turn down is not posted. The lines a call got of a file are
   read from the section the formatter wrote for it, against the file's own patch
-  (`ReviewDiffFormatter.sentPatch`), never from headers found in the text, so a crafted file
-  name cannot add to them. A finding whose code no call got (the file was clipped to fit the
-  budget, cut at the line cap, left out past it, or its call failed) was verified against an
-  older head, so it stands as verified only while the hunk its quote is in holds the lines of
-  the head file the superseded run reviewed (a digest taken when the run stands down,
-  `around`, so a push that touches that hunk anywhere ends it); otherwise it is posted with low confidence and without its suggestion. Both joins
-  split on `received` alone, never on what the screens left.
+  (`ReviewDiffFormatter.sentPatch`). A file name is the author's text: the formatter writes it
+  on one line (`nameOnOneLine`), so a name that holds line breaks cannot write a header, a
+  fence or a line of code into the text the model, the quote screen and the verifier read. A
+  finding whose code no call got (the file was clipped to fit the budget, cut at the line cap,
+  left out past it, its call failed or no call was made) was verified against an older head, so
+  it stands as verified only while its file has the blob SHA it had then (`Verified.fileSha`,
+  from the pull request's file listing, no extra call); any change to the file, or an unknown
+  SHA, posts it with low confidence and without its suggestion. A fix in another file (a
+  caller) leaves it standing: the accepted limit of a finding this run could not read. Both
+  joins split on `received` alone, never on what the screens left, and the final list is
+  deduplicated once a carried finding joined it. A run that is superseded hands each finding on
+  as one record (`Verified`: the finding as verified, its file's SHA, the head it was verified
+  on); a finding it could only post demoted is handed on as it was verified, because the
+  demotion is what one round could show.
 - **The label gates read the labels the pull request carries now, not only the payload's** (#1021).
   Dependabot labels a pull request a second or two after opening it, so `WebhookEvents` reads
   them from the API on `opened`, `reopened` and `ready_for_review` (payload fallback on a failed

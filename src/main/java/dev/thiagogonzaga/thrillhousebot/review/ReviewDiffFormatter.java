@@ -27,6 +27,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 import java.util.stream.Collectors;
 import org.jboss.logging.Logger;
@@ -792,7 +793,8 @@ public class ReviewDiffFormatter {
       }
       String line =
           String.format(
-              "(%s omitted: +%d -%d)", file.filename(), file.additions(), file.deletions());
+              "(%s omitted: +%d -%d)",
+              nameOnOneLine(file.filename()), file.additions(), file.deletions());
       var lineBlock = line + "\n";
       output.append(lineBlock);
       usedLines += lineCount(lineBlock);
@@ -802,10 +804,23 @@ public class ReviewDiffFormatter {
   /** The fence line a file's patch opens with in its section. */
   private static final String PATCH_FENCE = "```diff\n";
 
+  /** Any line break a file name can hold: it would end the line the name is written on. */
+  private static final Pattern LINE_BREAK = Pattern.compile("\\R");
+
+  /**
+   * A file's name as it is written into the diff text: on one line. A file name is the pull request
+   * author's text and may hold a line break; written as it is, what follows the break would be a
+   * line of its own and could read as another file's section header, a fence or a line of code that
+   * no file holds. Each break is written as a space.
+   */
+  static String nameOnOneLine(String filename) {
+    return filename == null ? null : LINE_BREAK.matcher(filename).replaceAll(" ");
+  }
+
   /** The line a file's section opens with. */
   private static String sectionHeader(GitHubPullRequestClient.FileDiff file) {
     return "### "
-        + file.filename()
+        + nameOnOneLine(file.filename())
         + " ("
         + file.status()
         + ", +"
@@ -823,9 +838,8 @@ public class ReviewDiffFormatter {
    * its patch.
    *
    * <p>The section is found by the header and fence {@link #formatFileSection} writes for this file
-   * and read against the file's own patch, line by line, so no other file's section and no text
-   * inside a file name can add a line to the answer that this file's patch does not hold at that
-   * place.
+   * and read against the file's own patch, line by line. A file name is written on one line ({@link
+   * #nameOnOneLine}), so no name can write a header and fence of its own.
    */
   static String sentPatch(GitHubPullRequestClient.FileDiff file, String text) {
     var patch = file.patch();
@@ -869,7 +883,7 @@ public class ReviewDiffFormatter {
       sb.append(
               String.format(
                   "(%s skipped: matches ignored pattern, +%d -%d)",
-                  file.filename(), file.additions(), file.deletions()))
+                  nameOnOneLine(file.filename()), file.additions(), file.deletions()))
           .append("\n\n");
       return sb.toString();
     }
