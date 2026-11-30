@@ -1002,15 +1002,17 @@ class MarkdownProseTest {
 
   /** A text holding fenced blocks and what is posted for it, with the blocks GitHub rendered. */
   @JsonIgnoreProperties(ignoreUnknown = true)
-  record RenderedFence(String input, String posted, List<String> code, boolean live) {}
+  record RenderedFence(
+      String input, String posted, List<String> code, boolean live, boolean indented) {}
 
   /**
    * The same held to GitHub's rendering. {@code MarkdownFenceRendered.json} holds texts whose block
    * stands under a list marker, a lone marker, a quote, a tab or deep indentation, under lines of
-   * wide spaces and control characters, with tildes, a nested fence, an unclosed one and CRLF. Each
-   * has what {@code prose} posts and the content of every {@code <pre>} GitHub's markdown API
-   * rendered from that. What is posted has to be the recorded text, and the rendered blocks have to
-   * be the blocks read from it here; no entry rendered a mention or a tag outside a block.
+   * wide spaces and control characters, with tildes, a nested fence, an unclosed one and CRLF, and
+   * the texts that tell a line of a wide space from a blank one. Each has what {@code prose} posts
+   * and the content of every {@code <pre>} GitHub's markdown API rendered from that. What is posted
+   * has to be the recorded text, and the rendered blocks have to be the blocks read from it here;
+   * no entry rendered a mention or a tag outside a block.
    */
   @Test
   void whatGitHubRendersAsBlocksIsWhatWasFenced() throws IOException {
@@ -1020,10 +1022,43 @@ class MarkdownProseTest {
     }
     assertTrue(cases.size() > 50, "cases: " + cases.size());
     for (var c : cases) {
-      assertEquals(c.posted(), MarkdownSafe.prose(c.input()), c.input());
+      // An entry marked indented is read as the unthreaded bullet reads a description.
+      var text = c.indented() ? MarkdownSafe.fenceIndentedCode(c.input()) : c.input();
+      assertEquals(c.posted(), MarkdownSafe.prose(text), c.input());
       assertEquals(c.code(), fencedBlocks(c.posted()), c.input());
       assertFalse(c.live(), c.input());
     }
+  }
+
+  // A line is blank to GitHub when it holds only spaces and tabs. A line of a wide space is a line
+  // of text: it continues a paragraph, ends an indented block and does not close a fence, and a
+  // wide space after a list marker or before a quote marker makes neither. Each of these reads
+  // otherwise if Java's notion of a blank is used.
+  @Test
+  void onlySpacesAndTabsMakeALineBlank() {
+    // A paragraph goes on through the wide-space line, so the indented line is prose.
+    assertEquals("para\n　\n    code @&#8203;octocat", posted("para\n　\n    code @octocat"));
+    // The indented block ends at the wide-space line, and what follows it is prose.
+    assertEquals(
+        "para\n\n```\ncode1\n```\n\n　\n    code2 @&#8203;v",
+        posted("para\n\n    code1\n　\n    code2 @v"));
+    // A fence is not closed by a run with a wide space after it.
+    assertEquals("````\nZQ @v\n```　\nAFTER @v\n````", posted("```\nZQ @v\n```　\nAFTER @v"));
+    // A wide space before a quote marker, or after a list marker, leaves a line of code.
+    assertEquals("para\n\n```\n　> q @octocat\n```", posted("para\n\n  　> q @octocat"));
+    assertEquals("para\n\n```\n-　x @octocat\n```", posted("para\n\n  -　x @octocat"));
+    // Nor does a form feed after the marker, which a Java pattern's whitespace class matches.
+    assertEquals("para\n\n```\n-\fx @octocat\n```", posted("para\n\n  -\fx @octocat"));
+    // A line of a wide space is part of the block it stands in: it counts for the indentation the
+    // block's lines share, it can be the block's last line, and it can be the whole block.
+    assertEquals("para\n\n```\n  code\n　\n  more\n```", posted("para\n\n    code\n  　\n    more"));
+    assertEquals("para\n\n```\n  code\n　\n```", posted("para\n\n    code\n  　"));
+    assertEquals("para\n\n```\n　\n```\n\nend", posted("para\n\n  　\n\nend"));
+  }
+
+  /** {@code description} as the bullet of an unthreaded finding posts it, without its indent. */
+  private static String posted(String description) {
+    return MarkdownSafe.prose(MarkdownSafe.fenceIndentedCode(description));
   }
 
   // A text's first line is posted as written: the caller puts a blank line above it, so a rule, a

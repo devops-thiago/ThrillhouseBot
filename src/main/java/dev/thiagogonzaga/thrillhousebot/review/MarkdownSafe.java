@@ -189,11 +189,6 @@ public final class MarkdownSafe {
   /** A zero-width joiner or non-joiner, which some scripts need between two letters. */
   private static final String JOINERS = "\u200C\u200D";
 
-  /** A joiner at either end of a name or beside a blank, where it joins nothing. */
-  private static final Pattern STRAY_JOINERS =
-      Pattern.compile(
-          "^[\u200C\u200D]++|[\u200C\u200D]++$|[\u200C\u200D]++(?=\\s)|(?<=\\s)[\u200C\u200D]++");
-
   /** Letters that show as a blank: the Hangul fillers and the empty braille pattern. */
   private static final String BLANK_LETTERS = "\u115F\u1160\u3164\u2800";
 
@@ -202,27 +197,36 @@ public final class MarkdownSafe {
    * see or what shows the rest as another name: control and format characters (a zero-width space,
    * a soft hyphen, a byte order mark, the marks that turn the direction of the text), the tag
    * characters U+E0000 to U+E007F, and a combining mark with no character before it to combine
-   * with. A joiner between two characters stays, since a path in a script that needs one is another
-   * path without it. A name left with nothing a reader sees, blanks and {@link #BLANK_LETTERS}
+   * with. A joiner between two characters a reader sees stays, since a path in a script that needs
+   * one is another path without it; at an end of the name or beside a blank of any kind it joins
+   * nothing and goes. A name left with nothing a reader sees, blanks and {@link #BLANK_LETTERS}
    * included, is empty.
    */
   private static String name(String value) {
     var shown = new StringBuilder();
+    var joiners = new StringBuilder();
     boolean base = false;
     boolean visible = false;
     var code = inlineCode(value);
     for (int i = 0; i < code.length(); i += Character.charCount(code.codePointAt(i))) {
       int c = code.codePointAt(i);
-      boolean joiner = JOINERS.indexOf(c) >= 0;
-      boolean blank =
-          Character.isWhitespace(c) || Character.isSpaceChar(c) || BLANK_LETTERS.indexOf(c) >= 0;
-      if (joiner || (!unshown(c) && (base || !combines(c)))) {
-        shown.appendCodePoint(c);
-        base = joiner ? base : !blank;
-        visible |= !blank && !joiner;
+      if (JOINERS.indexOf(c) >= 0) {
+        // Held back until a visible character follows the visible one before it.
+        joiners.append(base ? Character.toString(c) : "");
+      } else if (!unshown(c) && (base || !combines(c))) {
+        boolean blank = blank(c);
+        shown.append(blank ? "" : joiners).appendCodePoint(c);
+        joiners.setLength(0);
+        base = !blank;
+        visible |= !blank;
       }
     }
-    return visible ? STRAY_JOINERS.matcher(shown).replaceAll("") : "";
+    return visible ? shown.toString() : "";
+  }
+
+  /** Whether {@code c} shows as a blank: a space of any kind, or one of {@link #BLANK_LETTERS}. */
+  private static boolean blank(int c) {
+    return Character.isWhitespace(c) || Character.isSpaceChar(c) || BLANK_LETTERS.indexOf(c) >= 0;
   }
 
   private static boolean unshown(int c) {

@@ -255,12 +255,27 @@ final class MarkdownProse {
    */
   static String fenceIndentedCode(String text) {
     var lines = text.split("\n", -1);
-    var out = new ArrayList<String>(lines.length);
-    Fence open = null;
-    boolean inList = false;
-    boolean afterBlank = true;
+    var reader = new IndentedCode(new ArrayList<>(lines.length));
     int i = 0;
     while (i < lines.length) {
+      i = reader.take(lines, i);
+    }
+    return String.join("\n", reader.out);
+  }
+
+  /** What {@link #fenceIndentedCode} knows of the lines it has read. */
+  private static final class IndentedCode {
+    private final List<String> out;
+    private Fence open;
+    private boolean inList;
+    private boolean afterBlank = true;
+
+    IndentedCode(List<String> out) {
+      this.out = out;
+    }
+
+    /** Reads the line at {@code i}, or the indented block that starts there; the index after. */
+    int take(String[] lines, int i) {
       var line = lines[i];
       int next = i + 1;
       if (open != null) {
@@ -270,19 +285,25 @@ final class MarkdownProse {
         out.add(line);
       } else {
         open = opened(line);
-        if (open == null && afterBlank && !inList && startsCode(line)) {
-          next = codeEnd(lines, i);
-          emitDedented(out, List.of(lines).subList(i, next));
-        } else {
-          boolean ends = afterBlank && columns(line) < QUOTED_INDENT;
-          inList = LIST_ITEM.matcher(line).find() || (inList && !ends);
-          out.add(line);
-        }
+        next = prose(lines, i);
       }
       afterBlank = open == null && blank(line);
-      i = next;
+      return next;
     }
-    return String.join("\n", out);
+
+    /** A line outside a fence that is not blank: the start of an indented block, or itself. */
+    private int prose(String[] lines, int i) {
+      var line = lines[i];
+      if (open == null && afterBlank && !inList && startsCode(line)) {
+        int end = codeEnd(lines, i);
+        emitDedented(out, List.of(lines).subList(i, end));
+        return end;
+      }
+      boolean ends = afterBlank && columns(line) < QUOTED_INDENT;
+      inList = LIST_ITEM.matcher(line).find() || (inList && !ends);
+      out.add(line);
+      return i + 1;
+    }
   }
 
   private static boolean startsCode(String line) {

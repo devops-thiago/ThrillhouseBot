@@ -150,6 +150,11 @@ class MarkdownSafeTest {
       assertEquals("(unnamed)", MarkdownSafe.codeSpan(unseen), unseen);
     }
     assertEquals("`a\u3164b`", MarkdownSafe.codeSpan("a\u3164b"));
+    // Beside a blank of any kind, not only one Java's patterns call a space.
+    assertEquals("`a\u00A0b`", MarkdownSafe.codeSpan("a\u00A0\u200Db"));
+    assertEquals("`a\u3000b`", MarkdownSafe.codeSpan("a\u200C\u3000\u200Db"));
+    assertEquals("`\u3164a`", MarkdownSafe.codeSpan("\u3164\u200Da"));
+    assertEquals("`a\u200C\u200Db`", MarkdownSafe.codeSpan("a\u200C\u200Db"));
   }
 
   // A span with nothing in it is two backticks to GitHub, which it shows as they are.
