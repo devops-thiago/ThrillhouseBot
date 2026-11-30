@@ -74,9 +74,10 @@ public record VerificationResponse(List<Verdict> verdicts) {
       suggestion = CombiningMarks.bounded(suggestion);
       // The model may emit null elements; copyOf stays inline so SpotBugs sees the defensive copy.
       cut =
-          cut == null
-              ? List.of()
-              : cut.stream().filter(Objects::nonNull).map(CombiningMarks::bounded).toList();
+          List.copyOf(
+              cut == null
+                  ? List.<String>of()
+                  : cut.stream().filter(Objects::nonNull).map(CombiningMarks::bounded).toList());
     }
 
     /** A verdict with no judgment of the suggestion and nothing to cut. */

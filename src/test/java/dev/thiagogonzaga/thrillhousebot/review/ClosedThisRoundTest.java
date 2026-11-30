@@ -109,6 +109,22 @@ class ClosedThisRoundTest {
   }
 
   @Test
+  void everyTildeOfATitleIsEscapedOnceHoweverManyStandTogether() {
+    for (var tildes : List.of("~", "~~", "~~~", "~~~~~")) {
+      var previous = List.of(finding("a.java", 3, "drop " + tildes + "this\\" + tildes + " now"));
+
+      var list = ClosedThisRound.render(round(status(1, "resolved", null)), previous, null, BOT);
+
+      var escaped = "\\~".repeat(tildes.length());
+      assertTrue(
+          list.contains("- ~~drop " + escaped + "this\\\\" + escaped + " now~~ (`a.java:3`)"),
+          list);
+    }
+    assertEquals("a\\~b", ClosedThisRound.tildesEscaped("a\\~b"));
+    assertEquals("a\\\\\\~b", ClosedThisRound.tildesEscaped("a\\\\~b"));
+  }
+
+  @Test
   void aTitleCannotBreakTheStrikethroughAndABlankOneLeavesTheLocation() {
     var previous = List.of(finding("a.java", 3, "drop ~~this~~"), finding("b.java", 4, " "));
     var result = round(status(1, "resolved", null), status(2, "resolved", null));

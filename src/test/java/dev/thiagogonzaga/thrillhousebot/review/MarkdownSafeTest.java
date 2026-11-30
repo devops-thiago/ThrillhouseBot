@@ -155,4 +155,11 @@ class MarkdownSafeTest {
     // Backticks are escaped here, so a span cannot shelter the name either.
     assertEquals("&#96;@&#8203;octocat&#96;", MarkdownSafe.inline("`@octocat`"));
   }
+
+  @Test
+  void aRunOfTildesInInlineTextIsEscapedAsProseEscapesIt() {
+    assertEquals("\\~\\~\\~ x", MarkdownSafe.inline("~~~ x"));
+    assertEquals(MarkdownSafe.proseLine("a ~~~~ b"), MarkdownSafe.inline("a ~~~~ b"));
+    assertEquals("a ~~struck~~ b ~ c", MarkdownSafe.inline("a ~~struck~~ b ~ c"));
+  }
 }

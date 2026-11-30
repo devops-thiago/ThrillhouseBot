@@ -360,4 +360,26 @@ class UntrustedTextBoundTest {
     assertEquals(List.of(), failures);
     assertEquals(3, scrubbed.size());
   }
+
+  @Test
+  void theScrubberHandsOnNoRunLongerThanItWasGiven() {
+    for (var removed :
+        List.of(
+            "(excluded by the ignore list)",
+            " (excluded by the ignore list) ",
+            "(withheld by the ignore list)")) {
+      var text =
+          "The change a"
+              + ("\u0301".repeat(CombiningMarks.MAX_RUN) + removed).repeat(40)
+              + " ends.";
+      assertEquals(CombiningMarks.MAX_RUN, longestRun(text));
+
+      var scrubbed = PromptLabelScrubber.scrub(text);
+
+      assertTrue(longestRun(scrubbed) <= CombiningMarks.MAX_RUN, removed + " -> " + scrubbed);
+    }
+    // Text with nothing to take out is handed on as it came.
+    var plain = "The change a" + "\u0301".repeat(CombiningMarks.MAX_RUN) + " ends.";
+    assertEquals(plain, PromptLabelScrubber.scrub(plain));
+  }
 }

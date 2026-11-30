@@ -491,6 +491,27 @@ class MaintainerReplyServiceTest {
   }
 
   @Test
+  void aModelReplyThatOpensWithTheSummaryHeadingIsPostedSoThatItIsNotTheSummary() {
+    authorize();
+    when(reviewClient.listPullRequestComments(
+            eq(AUTH), anyString(), eq("owner"), eq("repo"), eq(42)))
+        .thenReturn(List.of(comment(99L, null, BOT, "**CRITICAL — possible NPE** on user lookup")));
+    when(replyAssistant.reply(any(), any(), any(), any(), any()))
+        .thenReturn(aiOk(PrSummaryGenerator.SUMMARY_HEADING + "\n\nNothing else changed."));
+
+    service.handle(reviewThreadTask(false));
+
+    var reply = ArgumentCaptor.forClass(GitHubReviewClient.ReplyToReviewCommentRequest.class);
+    verify(reviewClient)
+        .replyToReviewComment(
+            eq(AUTH), anyString(), eq("owner"), eq("repo"), eq(42), eq(99L), reply.capture());
+    assertFalse(ReviewContextLoader.isBotSummaryComment(reply.getValue().body()));
+    assertEquals(
+        "\\" + PrSummaryGenerator.SUMMARY_HEADING + "\n\nNothing else changed.",
+        reply.getValue().body());
+  }
+
+  @Test
   void aReplyThatOpensWithTheSummaryHeadingIsNotPostedAsOne() {
     var heading = PrSummaryGenerator.SUMMARY_HEADING;
 

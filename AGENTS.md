@@ -646,10 +646,11 @@ comment never binds; it only keeps the title scan for pre-marker comments from b
   English wording: keep those paths, and give any new read-back a marker.
   A reader takes a marker only where the bot writes it, because code is posted as it came and a
   changed file can hold a marker line: the summary's diagram, a quoted block in a finding's
-  description and a suggestion are all fenced text the bot did not write. A marker on a line of
-  its own counts outside fenced blocks only (`PostedFences.inCode`, used by
+  description and a suggestion are all fenced text the bot did not write. Three readers of
+  a marker on a line of its own take it outside fenced blocks only, through `PostedFences.inCode`:
   `CiSummarySections.replace`, `DescriptionGapCarryover.gapsHeadingLine` and
-  `AgentNextSteps.embedAfterHeading`). `PostedFences` does not work out how GitHub nests blocks: it
+  `AgentNextSteps.embedAfterHeading`. `FollowUpAnalyzer.withoutClosedFindingNames` does not yet,
+  and a new reader of a marker line does. `PostedFences` does not work out how GitHub nests blocks: it
   reads the one form the bot's writers post a block in (a run of three or more backticks and at
   most a language tag, content with no run as long, the same run alone), and a tilde fence for
   comments from before that form. `PostedFencesTest` drives the writers against it, so a writer
@@ -1098,6 +1099,16 @@ live `fence(...)` (#604).
   the command assistants' answers (`ModelRecordBoundTest` builds every record of a model's answer
   and fails for a text field that is neither cut nor listed there as code),
   `GitHubCommentClient.IssueDetails` and `CommentVisibilityService.Entry`.
+- **A sentence's clauses are read once, not once per artifact.** `InventedArtifacts.invents` asks,
+  for each artifact a sentence introduces, which clause its lead ends in. `Clauses` reads on from
+  the last break that starts a clause whatever follows it (`Opening.SETTLED`), and a break's own
+  segment is read only as far as its words reach (`Words.of`), so a sentence of many clauses costs
+  its length. A break is settled only when nothing a longer lead adds can change it: a verb that
+  is the lead's last word is read as one for being last, and does not settle. One clause that
+  keeps growing (a list of artifacts with no verb between them) is still read again for each
+  artifact. `InventedArtifactsClauseReadingTest` holds the class to the answers of
+  `InventedArtifactsBefore`, the class as it was, over generated sentences and every string of its
+  own tests; a change to how a clause is read updates both or retires the copy.
 - **An anchor or quote from the model is matched without backtracking into it.**
   `RedactedAnchor` matches piece by piece rather than with a compiled pattern, finds a text
   piece's occurrences in one pass of the line, and reads a line of more than 64 pieces as text;

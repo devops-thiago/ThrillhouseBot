@@ -50,19 +50,19 @@ class ModelRecordBoundTest {
 
   private static final Set<String> AS_WRITTEN =
       Set.of(
-          "Finding.file",
-          "Finding.suggestionOld",
-          "Finding.suggestionNew",
-          "FileSummary.path",
-          "Verdict.suggestionNew",
-          "DocSuggestion.file",
-          "DocSuggestion.suggestionOld",
-          "DocSuggestion.suggestionNew",
-          "Improvement.file",
-          "Improvement.suggestionOld",
-          "Improvement.suggestionNew",
-          "GeneratedTestFile.path",
-          "GeneratedTestFile.code");
+          "ReviewResponse.Finding.file",
+          "ReviewResponse.Finding.suggestionOld",
+          "ReviewResponse.Finding.suggestionNew",
+          "ReviewResponse.FileSummary.path",
+          "VerificationResponse.Verdict.suggestionNew",
+          "DocGenerationResponse.DocSuggestion.file",
+          "DocGenerationResponse.DocSuggestion.suggestionOld",
+          "DocGenerationResponse.DocSuggestion.suggestionNew",
+          "ImprovementResponse.Improvement.file",
+          "ImprovementResponse.Improvement.suggestionOld",
+          "ImprovementResponse.Improvement.suggestionNew",
+          "UnitTestGenerationResponse.GeneratedTestFile.path",
+          "UnitTestGenerationResponse.GeneratedTestFile.code");
 
   private static List<Class<?>> records() {
     var found = new ArrayList<Class<?>>();
@@ -77,6 +77,12 @@ class ModelRecordBoundTest {
       }
     }
     return found;
+  }
+
+  /** A record's name under the class it is declared in, so two of one name are told apart. */
+  private static String named(Class<?> record) {
+    var outer = record.getEnclosingClass();
+    return (outer == null ? "" : outer.getSimpleName() + ".") + record.getSimpleName();
   }
 
   private static boolean listOfText(RecordComponent component) {
@@ -116,7 +122,7 @@ class ModelRecordBoundTest {
       constructor.setAccessible(true);
       var built = constructor.newInstance(values);
       for (var component : components) {
-        var name = record.getSimpleName() + "." + component.getName();
+        var name = named(record) + "." + component.getName();
         var accessor = component.getAccessor();
         accessor.setAccessible(true);
         var value = accessor.invoke(built);
@@ -131,6 +137,12 @@ class ModelRecordBoundTest {
 
     assertEquals(new TreeSet<>(AS_WRITTEN), uncut);
     assertTrue(
-        kept.containsAll(Set.of("Finding.title", "Verdict.reason", "Verdict.cut")), "" + kept);
+        kept.containsAll(
+            Set.of(
+                "ReviewResponse.Finding.title",
+                "VerificationResponse.Verdict.reason",
+                "VerificationResponse.Verdict.cut",
+                "SummaryVerificationService.Verdict.evidence")),
+        "" + kept);
   }
 }

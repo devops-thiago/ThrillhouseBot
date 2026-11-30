@@ -30,8 +30,8 @@ package dev.thiagogonzaga.thrillhousebot;
 public final class CombiningMarks {
 
   /**
-   * The longest run kept. Written text stacks a few marks on a character; Unicode's stream-safe
-   * format (UAX #15) allows 30, so no text in that format is changed.
+   * The longest run kept: 30 non-spacing marks of the basic plane in a row. Written text stacks a
+   * few marks on a character, and the 31st and later of a run are dropped.
    */
   public static final int MAX_RUN = 30;
 
