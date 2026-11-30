@@ -446,9 +446,14 @@ public class ReviewOrchestrator {
       var earlyCi = ciFuture.join();
       CiStatusEvaluator.CiEvaluation ciEvaluation = rereadCiIfHeld(auth, ciReq, earlyCi);
       var renderedCiFailures = refreshCiFailures(auth, ciReq, ciFailures, earlyCi, ciEvaluation);
+      // The round is stored with what its calls judged of each criterion of the linked issues,
+      // under the issue's key and the criterion's text as the issue lists it now: the record the
+      // later rounds build the criteria lines from (LinkedIssueRecords).
       var aiResponse =
           floorOnRefreshedCi(
-              session, reviewed, ciFailures, renderedCiFailures, ctx.reviewableFiles());
+                  session, reviewed, ciFailures, renderedCiFailures, ctx.reviewableFiles())
+              .withLinkedIssueCriteria(
+                  LinkedIssueRecords.ofRound(evidence.criterionVerdicts().all(), linkedIssues));
 
       var ciCitations = CiFailureCitations.parse(renderedCiFailures, ctx.reviewableFiles());
       // #1074: the description findings the summary names must quote or paraphrase this text.

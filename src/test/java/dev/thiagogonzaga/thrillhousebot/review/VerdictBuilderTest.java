@@ -165,6 +165,42 @@ class VerdictBuilderTest {
       new CiStatusEvaluator.CiEvaluation(List.of(), false);
 
   @Test
+  void theSummaryGetsTheCriteriaTheStoredRoundsAndThisOneLeaveUnmet() {
+    var small = "Batches larger than 500 rows are rejected with HTTP 413";
+    var large = "Batches larger than 5000 rows are rejected with HTTP 400";
+    var section =
+        "Issues this pull request is linked to: #12\n\n### Issue #12: Batch import\nLinked by: a"
+            + " closing keyword in the PR body\nAcceptance criteria (from the issue):\n- [ ] "
+            + small
+            + "\n- [ ] "
+            + large
+            + "\n";
+    var stored = new ReviewResponse.CriterionVerdict(large, "unmet", "no cap at all", "#12");
+    var ctx = contextAfterAnOverviewOnTheSameHead(true, List.of(stored));
+    var plan =
+        new DiffBudgetPlanner.BudgetPlan(
+            List.of(), List.of(), List.of(), true, null, null, null, null);
+    var linked =
+        new VerdictBuilder.LinkedIssueContext(
+            section,
+            BaseCodeCitations.NONE,
+            List.of(new ReviewResponse.CriterionVerdict(small, "unmet", "no row count check")));
+
+    builder.build(ctx, CLEAN_RESPONSE, CI_CLEAR, plan, "claims", CiFailureCitations.NONE, linked);
+
+    // The earlier round's verdict from the stored response, and this round's under the issue's
+    // key: the two criteria differ by a number only, which nothing but the exact text tells apart.
+    var sources = ArgumentCaptor.forClass(PrSummaryGenerator.DescriptionSources.class);
+    verify(summaryGenerator)
+        .generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), sources.capture());
+    assertEquals(
+        List.of(
+            stored,
+            new ReviewResponse.CriterionVerdict(small, "unmet", "no row count check", "#12")),
+        sources.getValue().records());
+  }
+
+  @Test
   void theLinkedIssueSectionReachesTheSummaryOnItsOwn() {
     // #1093: the section's criteria are read from the linked-issue text alone, never from the
     // claim text, which the PR body is part of.
@@ -571,24 +607,31 @@ class VerdictBuilderTest {
   /** #965: the previous round, on the head this one reviews, whose overview is carried. */
   private static ReviewContextLoader.ReviewContext contextAfterAnOverviewOnTheSameHead(
       boolean headUnchanged) {
+    return contextAfterAnOverviewOnTheSameHead(headUnchanged, List.of());
+  }
+
+  /** The same, the previous round stored with {@code verdicts} on the linked issue's criteria. */
+  private static ReviewContextLoader.ReviewContext contextAfterAnOverviewOnTheSameHead(
+      boolean headUnchanged, List<ReviewResponse.CriterionVerdict> verdicts) {
     var file = new FileDiff("a.java", "modified", 1, 0, 1, "");
     var prior =
         new ReviewResponse(
-            List.of(),
-            List.of(),
-            new ReviewResponse.Summary(
-                0,
-                0,
-                0,
-                0,
-                0,
-                null,
-                "Adds a cache layer.",
                 List.of(),
                 List.of(),
-                List.of(new ReviewResponse.FileSummary("a.java", "adds the cache")),
-                null,
-                List.of()));
+                new ReviewResponse.Summary(
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    null,
+                    "Adds a cache layer.",
+                    List.of(),
+                    List.of(),
+                    List.of(new ReviewResponse.FileSummary("a.java", "adds the cache")),
+                    null,
+                    List.of()))
+            .withLinkedIssueCriteria(verdicts);
     return new ReviewContextLoader.ReviewContext(
         List.of(file),
         "diff",

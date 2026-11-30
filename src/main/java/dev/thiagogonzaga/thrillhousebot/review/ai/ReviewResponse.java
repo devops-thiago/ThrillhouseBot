@@ -94,10 +94,24 @@ public record ReviewResponse(
    * @param criterion the criterion as the call copied it from the issue's list
    * @param status {@code met}, {@code unmet} or {@code unclear}, as the call wrote it
    * @param note one line on what the call looked for, written as {@code evidence}, or {@code null}
+   * @param issue the key of the issue listing the criterion, on a stored round; {@code null} on a
+   *     call's answer and on a round stored before the key was kept
    */
   @RegisterForReflection
   public record CriterionVerdict(
-      String criterion, String status, @JsonProperty("evidence") String note) {}
+      String criterion,
+      String status,
+      @JsonProperty("evidence") String note,
+      // The key of the issue that lists the criterion. Written only on a stored round, by the bot,
+      // from the linked-issue section (LinkedIssueRecords); never read from a model answer, which
+      // ReviewResponseParser builds through the three-argument constructor.
+      @JsonInclude(JsonInclude.Include.NON_NULL) String issue) {
+
+    /** A verdict as a review call gives it: on a criterion, with no issue named. */
+    public CriterionVerdict(String criterion, String status, String note) {
+      this(criterion, status, note, null);
+    }
+  }
 
   @RegisterForReflection
   public record Finding(

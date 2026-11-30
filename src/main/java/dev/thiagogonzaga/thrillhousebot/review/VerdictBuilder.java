@@ -470,7 +470,15 @@ public class VerdictBuilder {
                     linked.section(),
                     linked.baseCode(),
                     linked.verdicts())
-                .withRound(ctx.previousFindingsList(), addedCode(ctx.files()))),
+                .withRound(ctx.previousFindingsList(), addedCode(ctx.files()))
+                // The criteria the stored rounds and this one leave unmet, as data: never read
+                // back from the posted comment.
+                .withRecords(
+                    LinkedIssueRecords.current(
+                        LinkedIssueRecords.latest(
+                            LinkedIssueRecords.ofRound(linked.verdicts(), linked.section()),
+                            ctx.priorAiResponses()),
+                        linked.section()))),
         ciEvaluation,
         backstopStatuses,
         ctx.priorRoundsUnreadable());

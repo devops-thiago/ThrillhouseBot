@@ -243,6 +243,9 @@ public class PrSummaryGenerator {
    *     number; a gap restating one the round resolved leaves the section (#1387)
    * @param addedCode the pull request's added lines, {@code ""} when not known; a gap that only
    *     says nothing shows code these lines add by name leaves the section (#1387)
+   * @param records the criteria of the linked issues that stand unmet by the verdicts stored with
+   *     the pull request's rounds and this round's ({@link LinkedIssueRecords#current}); each gets
+   *     its line every round
    */
   record DescriptionSources(
       String claimText,
@@ -251,7 +254,8 @@ public class PrSummaryGenerator {
       BaseCodeCitations baseCode,
       List<ReviewResponse.CriterionVerdict> criterionVerdicts,
       List<ReviewResponse.Finding> previousFindings,
-      String addedCode) {
+      String addedCode,
+      List<ReviewResponse.CriterionVerdict> records) {
 
     static final DescriptionSources NONE = new DescriptionSources("", Set.of());
 
@@ -263,6 +267,40 @@ public class PrSummaryGenerator {
       criterionVerdicts = List.copyOf(Objects.requireNonNullElse(criterionVerdicts, List.of()));
       previousFindings = List.copyOf(Objects.requireNonNullElse(previousFindings, List.of()));
       addedCode = Objects.requireNonNullElse(addedCode, "");
+      records = List.copyOf(Objects.requireNonNullElse(records, List.of()));
+    }
+
+    /** Sources with no record of an earlier verdict. */
+    DescriptionSources(
+        String claimText,
+        Set<String> previouslyNamed,
+        String linkedIssues,
+        BaseCodeCitations baseCode,
+        List<ReviewResponse.CriterionVerdict> criterionVerdicts,
+        List<ReviewResponse.Finding> previousFindings,
+        String addedCode) {
+      this(
+          claimText,
+          previouslyNamed,
+          linkedIssues,
+          baseCode,
+          criterionVerdicts,
+          previousFindings,
+          addedCode,
+          List.of());
+    }
+
+    /** These sources with {@code unmet} as the criteria the stored verdicts leave unmet. */
+    DescriptionSources withRecords(List<ReviewResponse.CriterionVerdict> unmet) {
+      return new DescriptionSources(
+          claimText,
+          previouslyNamed,
+          linkedIssues,
+          baseCode,
+          criterionVerdicts,
+          previousFindings,
+          addedCode,
+          unmet);
     }
 
     /** Sources with no previous findings and no added code known. */
@@ -287,7 +325,14 @@ public class PrSummaryGenerator {
     /** These sources with the round's previous findings and the pull request's added lines. */
     DescriptionSources withRound(List<ReviewResponse.Finding> previous, String added) {
       return new DescriptionSources(
-          claimText, previouslyNamed, linkedIssues, baseCode, criterionVerdicts, previous, added);
+          claimText,
+          previouslyNamed,
+          linkedIssues,
+          baseCode,
+          criterionVerdicts,
+          previous,
+          added,
+          records);
     }
 
     /** Sources with no description citations read. */
@@ -381,13 +426,9 @@ public class PrSummaryGenerator {
     // description-gap bullet — or a walkthrough clause appended after the row's file summary —
     // that only restates one of them is collapsed away before anything is rendered (#588). A gap
     // gives way only to a finding the section names in its place (#1205).
-    // The lines the bot wrote for criteria a review call judged unmet are its own records, known by
-    // their shape. They are not collapsed or screened by their wording as the summary call's gaps
-    // are: LinkedIssueCriteria lists each again until its criterion is met.
-    var records = LinkedIssueCriteria.records(descriptionGaps(aiSummary), sources.linkedIssues());
     var surfaces =
         SummarySurfaceDeduplicator.collapse(
-            descriptionGaps(aiSummary).stream().filter(gap -> !records.contains(gap)).toList(),
+            descriptionGaps(aiSummary),
             summariesByPath(aiSummary),
             result.findings(),
             sources::echoedBy);
@@ -397,13 +438,11 @@ public class PrSummaryGenerator {
     // line pointing at a finding takes the place of that finding's bullet.
     // #1200: a criterion the review of the diff judged met leaves the list, carried or not.
     var rendered =
-        new ArrayList<>(
-            LinkedIssueCriteria.withoutMet(
-                backedByFindings(
-                    unanswered(surfaces.descriptionGaps(), round, sources), result.findings()),
-                sources.linkedIssues(),
-                sources.criterionVerdicts()));
-    rendered.addAll(records);
+        LinkedIssueCriteria.withoutMet(
+            backedByFindings(
+                unanswered(surfaces.descriptionGaps(), round, sources), result.findings()),
+            sources.linkedIssues(),
+            sources.criterionVerdicts());
     var criteria =
         LinkedIssueCriteria.unmet(
             sources.linkedIssues(),
@@ -411,8 +450,10 @@ public class PrSummaryGenerator {
             result.findings(),
             aiSummary == null ? null : aiSummary.prPurpose(),
             summariesByPath(aiSummary),
-            sources.criterionVerdicts());
+            sources.criterionVerdicts(),
+            sources.records());
     var gaps = new ArrayList<>(rendered);
+    // A gap repeating a record's issue and criterion word for word gives way to the record's line.
     gaps.removeAll(criteria.replaced());
     gaps.addAll(criteria.lines());
     // #1148: a criterion the description shows met by code already on the base branch.
@@ -431,7 +472,7 @@ public class PrSummaryGenerator {
                 changedFiles,
                 largePrNudge.overThreshold(filesChanged, additions, deletions),
                 aiSummary == null ? null : aiSummary.prPurpose())));
-    appendDescriptionGaps(sb, split.unmet(), gapFindings);
+    appendDescriptionGaps(sb, split.unmet(), gapFindings, criteria.records());
     appendMetByExistingCode(sb, split.met());
     appendWalkthroughDiagram(sb, aiSummary);
 
@@ -1012,7 +1053,7 @@ public class PrSummaryGenerator {
    * since ({@link DescriptionGapCarryover}, #923).
    */
   private static void appendDescriptionGaps(
-      StringBuilder sb, List<String> gaps, List<Finding> findings) {
+      StringBuilder sb, List<String> gaps, List<Finding> findings, Set<String> records) {
     if (gaps.isEmpty() && findings.isEmpty()) {
       return;
     }
@@ -1022,7 +1063,10 @@ public class PrSummaryGenerator {
     for (String gap : gaps) {
       // One line per gap: a gap's own line break could otherwise end the section early, and the
       // next round reads these bullets back as the gaps it carries (#923).
-      sb.append("- ").append(gapLine(gap)).append("\n");
+      sb.append("- ")
+          .append(gapLine(gap))
+          .append(records.contains(gap) ? ReadBackMarkers.GAP_CRITERION_RECORD : "")
+          .append("\n");
     }
     for (Finding f : findings) {
       sb.append("- ").append(findingBullet(f)).append("\n");

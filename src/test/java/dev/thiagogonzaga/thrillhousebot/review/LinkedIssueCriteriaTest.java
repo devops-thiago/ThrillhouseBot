@@ -103,7 +103,8 @@ class LinkedIssueCriteriaTest {
 
   private static LinkedIssueCriteria.Lines unmet(
       String issues, List<Finding> findings, String overview, Map<String, String> rows) {
-    return LinkedIssueCriteria.unmet(issues, List.of(), findings, overview, rows, List.of());
+    return LinkedIssueCriteria.unmet(
+        issues, List.of(), findings, overview, rows, List.of(), List.of());
   }
 
   @Test
@@ -432,7 +433,7 @@ class LinkedIssueCriteriaTest {
     assertEquals(
         LinkedIssueCriteria.Lines.NONE,
         LinkedIssueCriteria.unmet(
-            ISSUE_256, List.of(gap), List.of(), overview, Map.of(), List.of()));
+            ISSUE_256, List.of(gap), List.of(), overview, Map.of(), List.of(), List.of()));
   }
 
   @Test
@@ -461,7 +462,7 @@ class LinkedIssueCriteriaTest {
 
     var lines =
         LinkedIssueCriteria.unmet(
-            ISSUE_267, otherGaps, List.of(LIMIT, second), overview, rows, List.of());
+            ISSUE_267, otherGaps, List.of(LIMIT, second), overview, rows, List.of(), List.of());
 
     assertEquals(1, lines.lines().size(), lines.lines().toString());
     assertTrue(lines.lines().getFirst().contains(LIMIT.title()), lines.lines().toString());
@@ -472,7 +473,8 @@ class LinkedIssueCriteriaTest {
         List.of("Linked issue #267: `GET /refills/next` rejects a limit above 100 with 413");
     assertEquals(
         LinkedIssueCriteria.Lines.NONE,
-        LinkedIssueCriteria.unmet(ISSUE_267, named, List.of(LIMIT), null, rows, List.of()));
+        LinkedIssueCriteria.unmet(
+            ISSUE_267, named, List.of(LIMIT), null, rows, List.of(), List.of()));
   }
 
   @Test
@@ -498,7 +500,8 @@ class LinkedIssueCriteriaTest {
     assertEquals(LinkedIssueCriteria.Lines.NONE, unmet(ISSUE_267, List.of(vague), null, Map.of()));
     assertEquals(
         1,
-        LinkedIssueCriteria.unmet(ISSUE_267, wordless, List.of(LIMIT), null, Map.of(), List.of())
+        LinkedIssueCriteria.unmet(
+                ISSUE_267, wordless, List.of(LIMIT), null, Map.of(), List.of(), List.of())
             .lines()
             .size());
   }
@@ -1202,7 +1205,8 @@ class LinkedIssueCriteriaTest {
 
     assertEquals(
         List.of(),
-        LinkedIssueCriteria.unmet(ISSUE_281, List.of(), List.of(), overview, Map.of(), List.of())
+        LinkedIssueCriteria.unmet(
+                ISSUE_281, List.of(), List.of(), overview, Map.of(), List.of(), List.of())
             .lines());
 
     var lines =
@@ -1222,7 +1226,8 @@ class LinkedIssueCriteriaTest {
                     "Holds that pass their expiry are released by a periodic sweep and the lane"
                         + " capacity is freed",
                     "met",
-                    "sweep() in go/allocator.go")));
+                    "sweep() in go/allocator.go")),
+            List.of());
 
     assertEquals(
         List.of(
@@ -1258,7 +1263,8 @@ class LinkedIssueCriteriaTest {
                 verdict(
                     "An invoice run covering more than 500 enrolments is rejected with HTTP 413",
                     "unmet",
-                    "runInvoices in InvoiceController.kt takes every enrolment")));
+                    "runInvoices in InvoiceController.kt takes every enrolment")),
+            List.of());
 
     assertEquals(
         List.of(
@@ -1283,6 +1289,33 @@ class LinkedIssueCriteriaTest {
         verdictLines(List.of(unmet, verdict(CRITERION_281_4, "unmet", "other")))
             .getFirst()
             .endsWith("batch 1 has no size check"));
+  }
+
+  @Test
+  void ofTwoVerdictsInOtherWordsTheOneWithEvidenceIsShownWhicheverComesFirst() {
+    // Neither copies the criterion word for word, so neither is a record; the line is this
+    // round's alone.
+    var paraphrase = "Rejects manifest batches larger than 500 vehicles";
+    var without = verdict(paraphrase, "unmet", null);
+    var with = verdict(paraphrase, "unmet", "batch 2 has no size check");
+
+    for (var verdicts : List.of(List.of(without, with), List.of(with, without))) {
+      assertTrue(
+          verdictLines(verdicts).getFirst().endsWith(" — unmet: batch 2 has no size check"),
+          verdictLines(verdicts).toString());
+    }
+  }
+
+  @Test
+  void aRecordOfACriterionTheSectionDoesNotListPlacesNoLine() {
+    var record =
+        new ReviewResponse.CriterionVerdict("Exports a nightly CSV", "unmet", "no export", "#281");
+
+    assertEquals(
+        List.of(),
+        LinkedIssueCriteria.unmet(
+                ISSUE_281, List.of(), List.of(), null, Map.of(), List.of(), List.of(record))
+            .lines());
   }
 
   @Test
@@ -1340,7 +1373,8 @@ class LinkedIssueCriteriaTest {
     assertEquals(1, unmet(ISSUE_256, List.of(), overview, Map.of()).lines().size());
     assertEquals(
         List.of(),
-        LinkedIssueCriteria.unmet(ISSUE_256, List.of(), List.of(), overview, Map.of(), met)
+        LinkedIssueCriteria.unmet(
+                ISSUE_256, List.of(), List.of(), overview, Map.of(), met, List.of())
             .lines());
 
     var row = Map.of("react/src/components/ShiftBoard.tsx", SHIFT_BOARD_ROW);
@@ -1356,7 +1390,8 @@ class LinkedIssueCriteriaTest {
                 List.of(),
                 null,
                 row,
-                List.of(verdict(lockout, "met", "ShiftBoard disables the button")))
+                List.of(verdict(lockout, "met", "ShiftBoard disables the button")),
+                List.of())
             .lines());
 
     // A finding quotes the changed line, so it still places its line over a met verdict.
@@ -1368,7 +1403,8 @@ class LinkedIssueCriteriaTest {
                 List.of(LIMIT),
                 null,
                 Map.of(),
-                List.of(verdict(CRITERION_267_4, "met", "clamped")))
+                List.of(verdict(CRITERION_267_4, "met", "clamped")),
+                List.of())
             .lines()
             .size());
   }
@@ -1414,12 +1450,14 @@ class LinkedIssueCriteriaTest {
                 List.of(),
                 null,
                 Map.of(),
-                List.of(verdict(CRITERION_281_4, "unmet", "x")))
+                List.of(verdict(CRITERION_281_4, "unmet", "x")),
+                List.of())
             .lines());
   }
 
   private static List<String> verdictLines(List<ReviewResponse.CriterionVerdict> verdicts) {
-    return LinkedIssueCriteria.unmet(ISSUE_281, List.of(), List.of(), null, Map.of(), verdicts)
+    return LinkedIssueCriteria.unmet(
+            ISSUE_281, List.of(), List.of(), null, Map.of(), verdicts, List.of())
         .lines();
   }
 

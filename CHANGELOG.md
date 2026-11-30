@@ -124,15 +124,17 @@ cannot resolve its review threads.
 ### Fixed
 
 - **An unmet linked-issue criterion stays listed from round to round** (#1200): the line of a
-  criterion the review judged unmet read "the review of the diff found it unmet". The next round
-  took those words, a hedge such as "may" in the evidence, or a mention of the review for a
-  reason to drop the line, and folded two such lines into one when they read alike, so the list
-  and its count changed between rounds on an unchanged commit. The bot now knows its own line by
-  its shape and lists it again until the review judges the criterion met. A review that judges
-  it unmet again replaces the evidence. A line whose criterion the issue no longer lists in the
-  same words is treated like any other gap again. The line reads
-  `Linked issue #N: <criterion> — unmet: <evidence>`; a line in the earlier wording is kept and
-  reworded.
+  criterion the review judged unmet read "the review of the diff found it unmet" and was carried
+  as text. The next round took those words, a hedge such as "may" in the evidence, or a mention
+  of the review for a reason to drop the line, so the list and its count changed between rounds
+  on an unchanged commit. Each round is now stored with what the review judged of every
+  criterion, and the line is rebuilt from the stored rounds: it shows the newest verdict's
+  evidence and stays until the review judges the criterion met, the issue no longer lists the
+  criterion in the same words, or the issue is no longer linked. A finding that cites the issue
+  for the criterion takes the line's place while it is open. The line reads
+  `Linked issue #N: <criterion> — unmet: <evidence>`. On a pull request reviewed before the
+  upgrade no round has stored verdicts, so a line already posted is an ordinary gap until the
+  next review that judges its criterion writes the record.
 - **The evidence of a linked-issue criterion is shown as written and cut where it can be read**
   (#1200): code quoted in the evidence or in a walkthrough clause showed between literal
   backticks, not as code, and evidence longer than 200 characters was cut at the 199th, inside a

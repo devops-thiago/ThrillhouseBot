@@ -2008,6 +2008,80 @@ class ReviewOrchestratorTest {
     }
 
     @Test
+    void theRoundIsStoredWithItsVerdictsUnderTheIssuesKeyAndTheCriterionAsListed() {
+      ticketContext =
+          new TicketContextResolver(
+              List.of(linkingProvider(new ArrayList<>())), true, "github", 3, 6000, false);
+      orchestrator = newOrchestrator();
+      try (var mockedStatic = mockStatic(ReviewSession.class)) {
+        var session = mock(ReviewSession.class);
+        session.id = 1L;
+        when(session.getRepository()).thenReturn("owner/repo");
+        when(session.getPrNumber()).thenReturn(42);
+        when(session.getPrTitle()).thenReturn("Test PR");
+        when(session.getCommitSha()).thenReturn("abcdefgh");
+        when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+        mockedStatic
+            .when(
+                () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
+            .thenReturn(session);
+        when(authClient.getAuthHeader(123L, "repo")).thenReturn("Bearer test");
+        when(checkRunClient.createCheckRun(
+                anyString(), anyString(), anyString(), anyString(), any()))
+            .thenReturn(new GitHubCheckRunClient.CheckRunResponse(1L, "http://check"));
+        when(prClient.getPullRequestFiles(
+                anyString(), anyString(), anyString(), anyString(), anyInt()))
+            .thenReturn(List.of());
+        when(checkRunClient.getRequiredStatusChecks(
+                anyString(), anyString(), anyString(), anyString(), anyString()))
+            .thenReturn(
+                new GitHubCheckRunClient.RequiredStatusChecks(
+                    List.of("required-build"), List.of()));
+        when(prClient.compareCommits(
+                anyString(), anyString(), anyString(), anyString(), anyString(), anyString()))
+            .thenReturn(new GitHubPullRequestClient.CompareResponse(0, List.of()));
+        when(reviewClient.listReviews(anyString(), anyString(), anyString(), anyString(), anyInt()))
+            .thenReturn(List.of());
+        when(instructionsResolver.resolve(anyString(), anyString(), anyString(), anyLong()))
+            .thenReturn(InstructionsResolver.ResolvedInstructions.EMPTY);
+        // The call copies one criterion word for word and words another its own way; it also
+        // names an issue of its own, which a parsed answer never carries.
+        when(aiReviewService.review(any(ReviewSession.class), any()))
+            .thenReturn(
+                new ReviewResponse(List.of(), List.of(), null)
+                    .withLinkedIssueCriteria(
+                        List.of(
+                            new ReviewResponse.CriterionVerdict(
+                                " retries three times ", "UNMET", "no retry loop", "#999"),
+                            new ReviewResponse.CriterionVerdict(
+                                "retries 3 times", "unmet", "other words"))));
+
+        orchestrator.review(
+            new ReviewOrchestrator.ReviewRequest(
+                "owner",
+                "repo",
+                42,
+                "abcdefgh",
+                "Test PR",
+                "",
+                "base1234567",
+                "main",
+                123L,
+                TestScopes.REPOSITORY_ID,
+                false));
+
+        var stored = ArgumentCaptor.forClass(String.class);
+        verify(session, org.mockito.Mockito.atLeastOnce()).setAiResponseJson(stored.capture());
+        var last = stored.getAllValues().getLast();
+        assertTrue(
+            last.contains(
+                "\"linked_issue_criteria\":[{\"criterion\":\"retries three times\","
+                    + "\"status\":\"unmet\",\"evidence\":\"no retry loop\",\"issue\":\"#7\"}]"),
+            last);
+      }
+    }
+
+    @Test
     void noLinkedIssueIsReadWhenTicketContextIsOff() {
       var seen = new ArrayList<IssueTrackerProvider.TicketLookup>();
       ticketContext =

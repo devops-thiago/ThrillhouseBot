@@ -17,32 +17,26 @@ package dev.thiagogonzaga.thrillhousebot.review;
 
 import static dev.thiagogonzaga.thrillhousebot.review.DescriptionSectionFixture.bullets;
 import static dev.thiagogonzaga.thrillhousebot.review.DescriptionSectionFixture.issue;
-import static dev.thiagogonzaga.thrillhousebot.review.DescriptionSectionFixture.nextRound;
-import static dev.thiagogonzaga.thrillhousebot.review.DescriptionSectionFixture.render;
 import static dev.thiagogonzaga.thrillhousebot.review.DescriptionSectionFixture.ribbonCount;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
-import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient.IssueComment;
-import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
+import dev.thiagogonzaga.thrillhousebot.review.DescriptionSectionFixture.Round;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Random;
-import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 /**
- * Two bullets of Description vs. Implementation become one only when they are the same line of the
- * bot's own: two records of one criterion a review call judged unmet. Words two bullets share, or a
- * line of code both cite, never make them one: a gap, its evidence or a finding's bullet lost to a
- * wrong match is worse than a gap listed twice. The ribbon's "Description gaps N" counts the
- * bullets shown, whatever they are.
+ * Two bullets of Description vs. Implementation become one only on identity: a gap that repeats a
+ * record's issue and criterion word for word, and the criterion a finding citing the issue takes
+ * the line of. Words two bullets share, or a line of code both cite, never make them one: a gap,
+ * its evidence or a finding's bullet lost to a wrong match is worse than a gap listed twice. The
+ * ribbon's "Description gaps N" counts the bullets shown, whatever they are. Every round runs in
+ * the bot's order ({@link DescriptionSectionFixture.Round}).
  */
 class DescriptionGapDuplicatesTest {
-
-  private static final BotIdentity BOT = BotIdentity.of("thrillhousebot[bot]");
 
   private static final String SIZE = "Uploads larger than 10 MB are rejected with HTTP 413";
 
@@ -50,7 +44,15 @@ class DescriptionGapDuplicatesTest {
       "Uploads with an unknown content type are rejected with HTTP 415";
 
   private static final String ISSUE_9 =
-      issue(9, "Upload service", SIZE, TYPE, "Each upload is stored once under its checksum");
+      issue(9, "Upload service", SIZE, TYPE, "Each upload is stored once under its checksum")
+          + "Issue body:\nFiles larger than a few MB from blocked accounts are refused before any"
+          + " byte is stored.\n";
+
+  /** The PR text the two findings below quote, so the section names them. */
+  private static final String UPLOAD_PR =
+      "Title: feat: add the upload service\nDescription:\nFailed uploads are retried three times"
+          + " with a short pause between attempts. The client gives up after a 30-second timeout on"
+          + " each request it sends.\n\nCloses #9";
 
   private static final Finding RETRIES =
       new Finding(
@@ -58,7 +60,8 @@ class DescriptionGapDuplicatesTest {
           "upload.py",
           120,
           "PR description claims retries but none exist",
-          "The PR description states uploads are retried three times; no retry loop exists.",
+          "The PR description states \"Failed uploads are retried three times with a short pause"
+              + " between attempts\"; no retry loop exists.",
           null,
           null);
 
@@ -68,7 +71,8 @@ class DescriptionGapDuplicatesTest {
           "upload.py",
           120,
           "PR description claims a 30-second timeout but none is set",
-          "The PR description states a timeout; the client is built without one.",
+          "The PR description states \"The client gives up after a 30-second timeout on each"
+              + " request it sends\"; the client is built without one.",
           null,
           null);
 
@@ -153,28 +157,35 @@ class DescriptionGapDuplicatesTest {
     return new ReviewResponse.CriterionVerdict(criterion, "unmet", note);
   }
 
+  /** The line of a record, as the section marks it. */
   private static String line(int issue, String criterion, String evidence) {
-    return "Linked issue #" + issue + ": " + criterion + " — unmet: " + evidence;
+    return "Linked issue #"
+        + issue
+        + ": "
+        + criterion
+        + " — unmet: "
+        + evidence
+        + ReadBackMarkers.GAP_CRITERION_RECORD;
   }
 
-  /** Sources whose previous round named {@code listed} in the section, so this one does too. */
-  private static PrSummaryGenerator.DescriptionSources sources(
-      String prText,
-      String issue,
-      List<Finding> listed,
-      ReviewResponse.CriterionVerdict... verdicts) {
-    return new PrSummaryGenerator.DescriptionSources(
-        prText,
-        Set.copyOf(listed.stream().map(PrSummaryGenerator::findingReference).toList()),
-        issue,
-        BaseCodeCitations.NONE,
-        List.of(verdicts));
+  /** A round whose comment listed {@code bullets}: the findings among them stay named (#1074). */
+  private static Round after(List<String> bullets) {
+    return new Round(
+        PrSummaryGenerator.GAPS_HEADING
+            + "\nThe PR description or its linked issue does not fully match the change:\n- "
+            + String.join("\n- ", bullets)
+            + "\n\n### Changes Overview\n",
+        List.of());
   }
 
-  /** The bullets of {@code rendered} in a fixed order; the ribbon counts them one for one. */
-  private static List<String> counted(String rendered) {
-    var bullets = bullets(rendered);
-    assertEquals(bullets.size(), ribbonCount(rendered), rendered);
+  private static Round naming(Finding... findings) {
+    return after(List.of(findings).stream().map(PrSummaryGenerator::findingBullet).toList());
+  }
+
+  /** The bullets of {@code round} in a fixed order; the ribbon counts them one for one. */
+  private static List<String> counted(Round round) {
+    var bullets = bullets(round.posted());
+    assertEquals(bullets.size(), ribbonCount(round.posted()), round.posted());
     return bullets.stream().sorted().toList();
   }
 
@@ -194,8 +205,10 @@ class DescriptionGapDuplicatesTest {
     // Two findings sit on a line inside the range; whichever comes first, each keeps its bullet
     // and the verdict keeps its evidence.
     for (var findings : List.of(List.of(RETRIES, TIMEOUT), List.of(TIMEOUT, RETRIES))) {
-      var rendered = render(List.of(), findings, sources("", ISSUE_9, findings, unmet(SIZE, note)));
-      assertEquals(expected, counted(rendered), rendered);
+      var round =
+          naming(RETRIES, TIMEOUT)
+              .next(List.of(), findings, ISSUE_9, UPLOAD_PR, List.of(unmet(SIZE, note)));
+      assertEquals(expected, counted(round), round.posted());
     }
   }
 
@@ -203,102 +216,45 @@ class DescriptionGapDuplicatesTest {
   void aVerdictCitingAFindingsLineKeepsItsEvidenceBesideTheFindingsBullet() {
     var note = "upload.py:120 reads the whole body before any size check";
 
-    var rendered =
-        render(
-            List.of(),
-            List.of(RETRIES),
-            sources("", ISSUE_9, List.of(RETRIES), unmet(SIZE, note), unmet(TYPE, note)));
+    var round =
+        naming(RETRIES)
+            .next(
+                List.of(),
+                List.of(RETRIES),
+                ISSUE_9,
+                UPLOAD_PR,
+                List.of(unmet(SIZE, note), unmet(TYPE, note)));
 
     // One finding is never the stand-in for two criteria either.
     assertEquals(
         sorted(line(9, SIZE, note), line(9, TYPE, note), PrSummaryGenerator.findingBullet(RETRIES)),
-        counted(rendered),
-        rendered);
+        counted(round),
+        round.posted());
   }
 
   @Test
   void theSummaryOf301KeepsTheVerdictsEvidenceBesideTheFindingItRestates() {
-    // angular #301: accepted as two bullets. The carried line is this round's own record, so the
-    // new verdict rewrites it; it is not folded onto the finding and then added again.
-    var rendered =
-        render(
-            List.of(PAGES_CARRIED),
-            List.of(Round20Findings.FETCH_ALL),
-            sources(
-                "",
-                ISSUE_284,
+    // angular #301: accepted as two bullets. The line an earlier version posted is a gap; it
+    // repeats the record's criterion and gives way to the record's line.
+    var round =
+        after(List.of(PAGES_CARRIED, PrSummaryGenerator.findingBullet(Round20Findings.FETCH_ALL)))
+            .next(
+                List.of(),
                 List.of(Round20Findings.FETCH_ALL),
-                unmet(PAGES_CRITERION, PAGES_NOTE)));
+                ISSUE_284,
+                "",
+                List.of(unmet(PAGES_CRITERION, PAGES_NOTE)));
 
     assertEquals(
         sorted(
             line(284, PAGES_CRITERION, PAGES_NOTE),
             PrSummaryGenerator.findingBullet(Round20Findings.FETCH_ALL)),
-        counted(rendered),
-        rendered);
+        counted(round),
+        round.posted());
   }
 
   @Test
-  void criteriaThatDifferOnlyByANumberAreTwoGaps() {
-    var small = "Batches larger than 500 rows are rejected with HTTP 413";
-    var large = "Batches larger than 5000 rows are rejected with HTTP 400";
-    var issue = issue(12, "Batch import", small, large);
-    var expected = sorted(line(12, small, "no row count check"), line(12, large, "no cap at all"));
-
-    // Judged this round, in either order.
-    for (var verdicts :
-        List.of(
-            List.of(unmet(small, "no row count check"), unmet(large, "no cap at all")),
-            List.of(unmet(large, "no cap at all"), unmet(small, "no row count check")))) {
-      var sources =
-          new PrSummaryGenerator.DescriptionSources(
-              "", Set.of(), issue, BaseCodeCitations.NONE, verdicts);
-      var rendered = render(List.of(), List.of(), sources);
-      assertEquals(expected, counted(rendered), rendered);
-    }
-
-    // And read back from the round before, in either order.
-    for (var carried : List.of(expected, expected.reversed())) {
-      var rendered = render(carried, List.of(), sources("", issue, List.of()));
-      assertEquals(expected, counted(rendered), rendered);
-    }
-  }
-
-  @Test
-  void aGapAboutSomethingElseInTheIssueDoesNotStandForACriterionItSharesWordsWith() {
-    // The gap is about the issue's body; "larger" and "MB" are also the size criterion's words.
-    var body =
-        "Linked issue #9: files larger than a few MB from blocked accounts are refused before any"
-            + " byte is stored — the handler never looks the account up.";
-    var note = "upload.py reads the whole body with no size check";
-
-    for (var gaps :
-        List.of(List.of(body), List.of(body, RIDER_LIMIT_PARAPHRASE.replace("282", "9")))) {
-      var rendered = render(gaps, List.of(), sources("", ISSUE_9, List.of(), unmet(SIZE, note)));
-      var expected = new ArrayList<>(gaps);
-      expected.add(line(9, SIZE, note));
-      assertEquals(expected.stream().sorted().toList(), counted(rendered), rendered);
-    }
-  }
-
-  @Test
-  void theSummaryOf302KeepsTheParaphraseAndTheVerdictOfTheRiderLimit() {
-    // c #302: accepted as two bullets. Whether the summary call's wording means this criterion
-    // is a judgement on words.
-    var rendered =
-        render(
-            List.of(RIDER_LIMIT_PARAPHRASE),
-            List.of(),
-            sources("", ISSUE_282, List.of(), unmet(RIDER_LIMIT, RIDER_LIMIT_NOTE)));
-
-    assertEquals(
-        sorted(RIDER_LIMIT_PARAPHRASE, line(282, RIDER_LIMIT, RIDER_LIMIT_NOTE)),
-        counted(rendered),
-        rendered);
-  }
-
-  @Test
-  void theSummaryOf305KeepsTheVerdictsLineBesideTheFindingOnceTheLineIsCarried() {
+  void theSummaryOf305ListsTheVerdictsLineBesideTheFindingEveryRound() {
     var criterion = "A member can see their 1-based position in the queue for a tool.";
     var issue =
         issue(
@@ -316,102 +272,160 @@ class DescriptionGapDuplicatesTest {
             + " return idx) while its docstring promises 1-based; CI already failed"
             + " test_position_is_one_based on this.";
     var findings = List.of(Round20Findings.EMAILS, Round20Findings.POSITION);
-
     var expected =
         sorted(
             line(289, criterion, note), PrSummaryGenerator.findingBullet(Round20Findings.POSITION));
 
-    // python #305: accepted as two bullets, on the round the verdict is given and on the next,
-    // when its line is read back. Whether the two say one thing is a judgement on words.
-    var fresh = render(List.of(), findings, sources("", issue, List.of(), unmet(criterion, note)));
-    assertEquals(expected, counted(fresh), fresh);
-
-    var carried =
-        render(
-            List.of(
-                line(289, criterion, "python/toollib/waitlist.py:34 returns the 0-based index")),
-            findings,
-            sources("", issue, List.of(Round20Findings.POSITION), unmet(criterion, note)));
-    assertEquals(expected, counted(carried), carried);
+    // python #305: accepted as two bullets, on the round the verdict is given and on the next.
+    // The finding cites the issue but shares as many words with another criterion, so it takes
+    // no criterion's line; whether it and the verdict say one thing is a judgement on words.
+    var first = Round.NONE.next(List.of(), findings, issue, "", List.of(unmet(criterion, note)));
+    assertEquals(expected, counted(first), first.posted());
+    var second = first.next(List.of(), findings, issue, "", List.of());
+    assertEquals(expected, counted(second), second.posted());
   }
 
   @Test
-  void twoRecordsOfOneCriterionAreOneBulletWhicheverComesFirst() {
-    var earlier =
-        "Linked issue #9: " + SIZE + " — the review of the diff found it unmet: no check in v1";
-    var later = line(9, SIZE, "upload.py:40 has no size check");
+  void criteriaThatDifferOnlyByANumberAreTwoGaps() {
+    var small = "Batches larger than 500 rows are rejected with HTTP 413";
+    var large = "Batches larger than 5000 rows are rejected with HTTP 400";
+    var issue = issue(12, "Batch import", small, large);
+    var expected = sorted(line(12, small, "no row count check"), line(12, large, "no cap at all"));
 
-    // The line in the words the bot writes now stays; the other criterion's line is untouched.
-    var other = line(9, TYPE, "upload.py:40 has no size check");
-    for (var gaps : List.of(List.of(earlier, later, other), List.of(other, later, earlier))) {
-      var rendered = render(gaps, List.of(), sources("", ISSUE_9, List.of()));
-      assertEquals(sorted(later, other), counted(rendered), rendered);
+    for (var verdicts :
+        List.of(
+            List.of(unmet(small, "no row count check"), unmet(large, "no cap at all")),
+            List.of(unmet(large, "no cap at all"), unmet(small, "no row count check")))) {
+      var round = Round.NONE.next(List.of(), List.of(), issue, "", verdicts);
+      assertEquals(expected, counted(round), round.posted());
+      var later = round.next(List.of(), List.of(), issue, "", List.of());
+      assertEquals(expected, counted(later), later.posted());
     }
+  }
+
+  @Test
+  void aGapAboutSomethingElseInTheIssueDoesNotStandForACriterionItSharesWordsWith() {
+    // The gap is about the issue's body; "larger" and "MB" are also the size criterion's words.
+    var body =
+        "Linked issue #9: files larger than a few MB from blocked accounts are refused before any"
+            + " byte is stored — the handler never looks the account up.";
+    var note = "upload.py reads the whole body with no size check";
+
+    var round =
+        Round.NONE.next(List.of(body), List.of(), ISSUE_9, UPLOAD_PR, List.of(unmet(SIZE, note)));
+
+    assertEquals(sorted(body, line(9, SIZE, note)), counted(round), round.posted());
+  }
+
+  @Test
+  void theSummaryOf302KeepsTheParaphraseAndTheVerdictOfTheRiderLimit() {
+    // c #302: accepted as two bullets. Whether the summary call's wording means this criterion
+    // is a judgement on words.
+    var round =
+        Round.NONE.next(
+            List.of(RIDER_LIMIT_PARAPHRASE),
+            List.of(),
+            ISSUE_282,
+            "",
+            List.of(unmet(RIDER_LIMIT, RIDER_LIMIT_NOTE)));
+
+    assertEquals(
+        sorted(RIDER_LIMIT_PARAPHRASE, line(282, RIDER_LIMIT, RIDER_LIMIT_NOTE)),
+        counted(round),
+        round.posted());
   }
 
   @Test
   void theBulletsDoNotDependOnTheOrderOfGapsFindingsOrVerdicts() {
     var gaps =
         List.of(
-            "Linked issue #9: uploads from blocked accounts are rejected before any byte is"
-                + " stored — the handler never looks the account up.",
-            "Linked issue #9: uploads over the limit are turned away — upload.py:120 never"
-                + " compares the length with a limit.",
-            line(9, TYPE, "upload.py:60 trusts the header"),
-            "Linked issue #9: " + SIZE + " — the review of the diff found it unmet: no check",
+            "Linked issue #9: files larger than a few MB from blocked accounts are refused"
+                + " before any byte is stored — the handler never looks the account up.",
+            "Linked issue #9: " + TYPE + " — the summary call's own line on the type check.",
             "The description says uploads are resumable; nothing stores an offset.");
     var findings = List.of(RETRIES, TIMEOUT);
     var verdicts =
-        List.of(unmet(SIZE, "upload.py:77 reads it all"), unmet(TYPE, "upload.py:60 trusts it"));
+        List.of(
+            unmet(SIZE, "upload.py:77 reads it all"),
+            unmet(TYPE, "upload.py:60 trusts it"),
+            unmet(SIZE, "a second batch found the same"));
     List<String> expected = null;
     var random = new Random(20);
 
     for (var round = 0; round < 40; round++) {
       var someGaps = new ArrayList<>(gaps);
       var someFindings = new ArrayList<>(findings);
-      var someVerdicts = new ArrayList<>(verdicts);
       Collections.shuffle(someGaps, random);
       Collections.shuffle(someFindings, random);
-      Collections.shuffle(someVerdicts, random);
       var rendered =
-          render(
-              someGaps,
-              someFindings,
-              sources(
-                  "",
-                  ISSUE_9,
-                  findings,
-                  someVerdicts.toArray(ReviewResponse.CriterionVerdict[]::new)));
+          naming(RETRIES, TIMEOUT).next(someGaps, someFindings, ISSUE_9, UPLOAD_PR, verdicts);
       var bullets = counted(rendered);
       expected = expected == null ? bullets : expected;
-      assertEquals(expected, bullets, rendered);
+      assertEquals(expected, bullets, rendered.posted());
     }
-    assertEquals(7, expected.size(), expected.toString());
+    // Two gaps (the one repeating the type criterion gives way), two records, two findings.
+    assertEquals(6, expected.size(), expected.toString());
   }
 
   @Test
   void aFindingNamedInTheSectionStaysNamedRoundAfterRound() {
-    // #1074: a finding the round before named is named again while it is open. A verdict citing
-    // its line used to take its bullet, and the round after found nothing to name it by.
+    // #1074: a finding the round before named is named again while it is open.
     var note = "upload.py:120 reads the whole body before any size check";
     var expected = sorted(line(9, SIZE, note), PrSummaryGenerator.findingBullet(RETRIES));
-    var rendered =
-        render(
-            List.of(), List.of(RETRIES), sources("", ISSUE_9, List.of(RETRIES), unmet(SIZE, note)));
-    assertEquals(expected, counted(rendered), rendered);
 
-    for (var round = 0; round < 3; round++) {
-      var comment =
-          new IssueComment(
-              rendered, new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"));
-      var named = DescriptionGapCarryover.previousFindingReferences(List.of(comment), BOT);
-      rendered =
-          render(
-              nextRound(rendered, ISSUE_9, ""),
-              List.of(RETRIES),
-              new PrSummaryGenerator.DescriptionSources("", named, ISSUE_9));
-      assertEquals(expected, counted(rendered), rendered);
+    var round =
+        naming(RETRIES)
+            .next(List.of(), List.of(RETRIES), ISSUE_9, UPLOAD_PR, List.of(unmet(SIZE, note)));
+    assertEquals(expected, counted(round), round.posted());
+    for (var later = 0; later < 3; later++) {
+      round = round.next(List.of(), List.of(RETRIES), ISSUE_9, UPLOAD_PR, List.of());
+      assertEquals(expected, counted(round), round.posted());
     }
+  }
+
+  @Test
+  void aCriterionAndTheFindingCitingItAreOneBulletWhicheverCameFirst() {
+    var limit =
+        new Finding(
+            RiskLevel.HIGH,
+            "upload.py",
+            40,
+            "Uploads larger than 10 MB are stored, not rejected with HTTP 413",
+            "The linked issue's acceptance criterion asks for a 413 on uploads larger than 10 MB;"
+                + " the handler stores any size.",
+            null,
+            null);
+    var verdict = List.of(unmet(SIZE, "upload.py:40 has no size check"));
+    var pointing =
+        List.of(
+            "Linked issue #9: "
+                + SIZE
+                + LinkedIssueCriteria.FINDING_SEPARATOR
+                + PrSummaryGenerator.findingReference(limit)
+                + ReadBackMarkers.GAP_CRITERION_FINDING);
+
+    // Both in the first round.
+    var together = Round.NONE.next(List.of(), List.of(limit), ISSUE_9, UPLOAD_PR, verdict);
+    assertEquals(pointing, counted(together), together.posted());
+
+    // The record first, the finding a round later.
+    var recordFirst =
+        Round.NONE
+            .next(List.of(), List.of(), ISSUE_9, UPLOAD_PR, verdict)
+            .next(List.of(), List.of(limit), ISSUE_9, UPLOAD_PR, List.of());
+    assertEquals(pointing, counted(recordFirst), recordFirst.posted());
+
+    // The finding first, the verdict a round later.
+    var findingFirst =
+        Round.NONE
+            .next(List.of(), List.of(limit), ISSUE_9, UPLOAD_PR, List.of())
+            .next(List.of(), List.of(limit), ISSUE_9, UPLOAD_PR, verdict);
+    assertEquals(pointing, counted(findingFirst), findingFirst.posted());
+
+    // Once the finding is closed the record's line is back, since the criterion is still unmet.
+    var closed = findingFirst.next(List.of(), List.of(), ISSUE_9, UPLOAD_PR, List.of());
+    assertEquals(
+        List.of(line(9, SIZE, "upload.py:40 has no size check")), counted(closed), closed.posted());
   }
 
   @Test
@@ -419,18 +433,20 @@ class DescriptionGapDuplicatesTest {
     // go #304: accepted as two bullets, as before. The gap shares three words in a row with the
     // SQL injection finding's description, which comes first and which the section does not
     // name, so the gap is not given to the audit-log finding it also restates.
-    var rendered =
-        render(
+    var round =
+        Round.NONE.next(
             List.of(AUDIT_GAP),
             List.of(
                 Round20Findings.SQL_INJECTION,
                 Round20Findings.VEHICLE_LENGTH,
                 Round20Findings.AUDIT_LOG),
-            new PrSummaryGenerator.DescriptionSources(GO_304, Set.of()));
+            "",
+            GO_304,
+            List.of());
 
     assertEquals(
         sorted(AUDIT_GAP, PrSummaryGenerator.findingBullet(Round20Findings.AUDIT_LOG)),
-        counted(rendered),
-        rendered);
+        counted(round),
+        round.posted());
   }
 }

@@ -15,7 +15,13 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
+import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
+import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.regex.Pattern;
@@ -79,14 +85,69 @@ final class DescriptionSectionFixture {
   }
 
   /**
-   * The summary the next round renders after {@code rendered}, on the same head and with a summary
-   * call that reports no gap of its own: the bullets are read back, screened and carried.
+   * One round of a pull request as the bot runs it, for what the summary's gaps go through: the
+   * previous comment's gaps are carried, the response is scrubbed, the round's verdicts are stored
+   * with it as JSON, the summary is rendered from the stored rounds' records, and the comment is
+   * scrubbed once more before it is posted.
+   *
+   * @param posted the summary comment as posted
+   * @param stored the stored rounds of the pull request after this one, newest first
    */
-  static ReviewResponse.Summary nextRound(String rendered, String linkedIssues, String prText) {
-    return new DescriptionGapCarryover.Carry(
-            DescriptionGapCarryover.listedGaps(rendered), linkedIssues, prText, true)
-        .apply(summary(List.of(), List.of()));
+  record Round(String posted, List<ReviewResponse> stored) {
+
+    static final Round NONE = new Round("", List.of());
+
+    /** The next round on the same head, the summary call reporting {@code gaps} of its own. */
+    Round next(
+        List<String> gaps,
+        List<Finding> findings,
+        String linkedIssues,
+        String prText,
+        List<ReviewResponse.CriterionVerdict> verdicts) {
+      var carried =
+          new DescriptionGapCarryover.Carry(
+                  DescriptionGapCarryover.listedGaps(posted), linkedIssues, prText, true)
+              .apply(summary(gaps, List.of()));
+      var response =
+          PromptLabelScrubber.scrub(new ReviewResponse(List.of(), List.of(), carried))
+              .withLinkedIssueCriteria(LinkedIssueRecords.ofRound(verdicts, linkedIssues));
+      var records =
+          LinkedIssueRecords.current(
+              LinkedIssueRecords.latest(response.linkedIssueCriteria(), stored), linkedIssues);
+      var sources =
+          new PrSummaryGenerator.DescriptionSources(
+                  prText + "\n" + linkedIssues,
+                  DescriptionGapCarryover.previousFindingReferences(
+                      List.of(
+                          new GitHubCommentClient.IssueComment(
+                              posted, new GitHubReviewClient.ReviewResponse.User(BOT_LOGIN))),
+                      BotIdentity.of(BOT_LOGIN)),
+                  linkedIssues,
+                  BaseCodeCitations.NONE,
+                  verdicts)
+              .withRecords(records);
+      var rendered =
+          PromptLabelScrubber.scrubMarkdown(
+              render(response.summary(), findings, sources), findings);
+      var rounds = new ArrayList<ReviewResponse>();
+      rounds.add(readBack(response));
+      rounds.addAll(stored);
+      return new Round(rendered, rounds);
+    }
+
+    /** {@code response} as the next round reads it: written to JSON and parsed again. */
+    private static ReviewResponse readBack(ReviewResponse response) {
+      try {
+        return MAPPER.readValue(MAPPER.writeValueAsString(response), ReviewResponse.class);
+      } catch (JsonProcessingException e) {
+        throw new IllegalStateException(e);
+      }
+    }
   }
+
+  private static final String BOT_LOGIN = "thrillhousebot[bot]";
+
+  private static final ObjectMapper MAPPER = new ObjectMapper();
 
   /** The section's bullets, without the list marker; empty when the section is not rendered. */
   static List<String> bullets(String rendered) {

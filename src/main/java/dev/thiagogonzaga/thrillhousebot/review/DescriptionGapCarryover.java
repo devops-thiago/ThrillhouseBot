@@ -255,31 +255,11 @@ final class DescriptionGapCarryover {
               withLinkedIssueNumbers(
                   DescriptionGapLabels.stripIssued(summary.descriptionGaps(), issued),
                   linkedIssues));
-      var merged = screened(withRecords(current, asked, resolutions(summary.addressedGaps())));
+      var merged = screened(merge(current, asked, resolutions(summary.addressedGaps())));
       // Nothing to change leaves the call's own summary as it came.
       return merged.equals(summary.descriptionGaps()) && summary.addressedGaps().isEmpty()
           ? summary
           : summary.withDescriptionGaps(merged);
-    }
-
-    /**
-     * {@link #merge} with the bot's own records of an unmet verdict among {@code asked} ({@link
-     * LinkedIssueCriteria#records}) always kept. The summary call is shown a record as a carried
-     * gap and may report its criterion again in its own words, or list it as resolved; it does not
-     * read the diff, so neither takes the record out. Its own gap for the same issue and criterion
-     * ({@link #keyOf}) gives way to the record.
-     */
-    private List<String> withRecords(
-        List<String> current, List<String> asked, List<String> addressed) {
-      var records = LinkedIssueCriteria.records(asked, linkedIssues);
-      if (records.isEmpty()) {
-        return merge(current, asked, addressed);
-      }
-      var recorded = records.stream().map(DescriptionGapCarryover::keyOf).toList();
-      var own = current.stream().filter(gap -> !recorded.contains(keyOf(gap))).toList();
-      var merged = merge(own, asked, addressed);
-      records.stream().filter(record -> !merged.contains(record)).forEach(merged::add);
-      return merged;
     }
 
     /**
@@ -288,25 +268,9 @@ final class DescriptionGapCarryover {
      * ({@link DescriptionGapScreen#assertsNothing}, #1146) or only guess ({@link
      * DescriptionGapScreen#speculative}, #1127), then through the {@link DescriptionGapScreen},
      * less the omission gaps an edited PR text now covers; only held to the issue and rid of
-     * concessions and guesses with no PR text known. The bot's own records of an unmet verdict
-     * ({@link LinkedIssueCriteria#records}) are not screened and follow the gaps that are.
+     * concessions and guesses with no PR text known.
      */
     private List<String> screened(List<String> list) {
-      // A line the bot wrote for a verdict is its own record, not a gap to judge by its wording:
-      // evidence that hedges or names the review is still what the review call found.
-      var records = LinkedIssueCriteria.records(list, linkedIssues);
-      if (records.isEmpty()) {
-        return screenedGaps(list);
-      }
-      var kept =
-          new ArrayList<>(
-              screenedGaps(list.stream().filter(gap -> !records.contains(gap)).toList()));
-      kept.addAll(records);
-      return kept.equals(list) ? list : kept;
-    }
-
-    /** {@link #screened} for the gaps that are not the bot's own records. */
-    private List<String> screenedGaps(List<String> list) {
       var claimed = Objects.requireNonNullElse(prText, "") + "\n" + linkedIssues;
       var held =
           LinkedIssueCitations.screenGaps(list, linkedIssues).stream()
@@ -513,9 +477,11 @@ final class DescriptionGapCarryover {
         addGap(gaps, open);
         var bullet = line.substring(2).strip();
         // A bullet naming a finding is that finding's, carried by the finding itself (#964), and
-        // so is a criterion line pointing at one (#1093).
+        // so is a criterion line pointing at one (#1093). The line of a criterion's record is
+        // rebuilt from the stored verdicts, never carried.
         open =
             ReadBackMarkers.namesFinding(bullet)
+                    || bullet.endsWith(ReadBackMarkers.GAP_CRITERION_RECORD)
                     || bullet.startsWith(PrSummaryGenerator.GAP_FINDING_PREFIX)
                     || LinkedIssueCriteria.pointsAtFinding(bullet)
                 ? null

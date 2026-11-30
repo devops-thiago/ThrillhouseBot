@@ -66,7 +66,8 @@ class LinkedIssueEvidenceCutTest {
                 List.of(),
                 null,
                 Map.of(),
-                List.of(new ReviewResponse.CriterionVerdict(CRITERION, "unmet", note)))
+                List.of(new ReviewResponse.CriterionVerdict(CRITERION, "unmet", note)),
+                List.of())
             .lines()
             .getFirst();
     var lead = "Linked issue #282: " + CRITERION + " — ";
