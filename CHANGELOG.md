@@ -123,6 +123,11 @@ cannot resolve its review threads.
 
 ### Fixed
 
+- **A false "the description does not mention" bullet is dropped in one more wording** (#1074):
+  a Description vs. Implementation bullet saying the description leaves out files it names was
+  dropped only when the omission stood in the clause naming the description. "The description's
+  scope covers X; it does not mention the Dockerfile …" was kept, although the description names
+  the Dockerfile. That wording is now read as an omission too.
 - **Description vs. Implementation lists a gap once** (#1205): the section could list one gap two
   or three times, and "Description gaps" in the ribbon counted each copy. Three cases are now one
   bullet. A linked-issue criterion whose evidence names a finding listed in the section (the

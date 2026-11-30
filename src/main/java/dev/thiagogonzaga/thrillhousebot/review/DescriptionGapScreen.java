@@ -286,6 +286,12 @@ final class DescriptionGapScreen {
    * The description said to leave something out, in one clause: "the description never mentions",
    * "the description provides no coverage of", "the description's summary covers X but not". A
    * comma ends the clause, so "what the description says, and it does not" is not an omission.
+   *
+   * <p>The omission may also stand in a clause of its own after a semicolon, with "it" for the
+   * description: "the description's scope covers the pipeline; it does not mention the Dockerfile"
+   * (ThrillhouseBot-test#303). Only a verb that says what a text holds makes it one (mention, name,
+   * list, describe, note, reference): after "it does not build" or "it does not pin", "it" is the
+   * change.
    */
   private static final List<Pattern> DESCRIPTION_OMITS =
       List.of(
@@ -294,7 +300,11 @@ final class DescriptionGapScreen {
                   + "\\b(?:not|no|never|omit\\w*|lacks?|nothing|without|doesn['’]t)\\b"),
           Pattern.compile(
               "(?i)\\b(?:description|pr\\s++body)\\b[^.;,\n]{0,80}?"
-                  + "\\b(?:fails?\\s++to|leaves?\\s++out|is\\s++missing|misses|skips)\\b"));
+                  + "\\b(?:fails?\\s++to|leaves?\\s++out|is\\s++missing|misses|skips)\\b"),
+          Pattern.compile(
+              "(?i)\\b(?:description|pr\\s++body)\\b[^.;\n]{0,120}?;\\s*+it\\s++"
+                  + "(?:does\\s++not|doesn['’]t|never|fails\\s++to)\\s++"
+                  + "(?:mention|name|list|describe|note|reference)s?+\\b"));
 
   /** What an omission bullet says the description lacks besides: "beyond", "also adds". */
   private static final List<Pattern> OMISSION_CUES =
@@ -506,11 +516,12 @@ final class DescriptionGapScreen {
    * Whether {@code gap} says the description leaves out files or components that, most of them,
    * {@code prText} names after all (#1074: python #244 listed "the python-ci workflow, Dockerfile,
    * config docs" as missing from a description naming all three). Only an omission bullet is
-   * judged: one saying in a clause that the description does not hold something, or naming it with
-   * "beyond"/"also adds", and naming at least one file; a bullet reporting what the description
-   * says ("the description states the Dockerfile does not…") is a misclaim and is never judged
-   * here. A name counts as in the text when the text holds its last path segment as a whole word,
-   * ignoring case.
+   * judged: one saying in a clause that the description does not hold something (the clause naming
+   * the description, or the next one after a semicolon: "…; it does not mention …"), or naming it
+   * with "beyond"/"also adds", and naming at least one file; a bullet reporting what the
+   * description says ("the description states the Dockerfile does not…") is a misclaim and is never
+   * judged here. A name counts as in the text when the text holds its last path segment as a whole
+   * word, ignoring case.
    */
   static boolean falseOmission(String gap, String prText) {
     if (prText.isBlank()
