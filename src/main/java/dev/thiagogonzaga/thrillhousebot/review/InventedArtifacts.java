@@ -516,12 +516,12 @@ final class InventedArtifacts {
     // **settings page**", "a _settings page_") is read as its words.
     var text = CAMEL_HUMP.matcher(plain(sentence)).replaceAll(" ");
     var introduced = INTRODUCED.matcher(text);
+    var clauses = new Clauses(text);
     while (introduced.find()) {
-      var lead = text.substring(0, introduced.start());
-      var passive = passiveAfter(text.substring(introduced.end()));
+      var passive = passiveAfter(text, introduced.end());
       // "does not add a settings page" says there is none, which is no invention.
       if (passive == Passive.DENIED
-          || (passive == Passive.NONE && (removedInClause(lead) || negatedInClause(lead)))) {
+          || (passive == Passive.NONE && deniedBy(clauses.endingAt(introduced.start())))) {
         continue;
       }
       var qualifier =
@@ -534,15 +534,19 @@ final class InventedArtifacts {
     return false;
   }
 
+  /** Whether the artifact's {@code clause} takes it away or says there is none. */
+  private static boolean deniedBy(String clause) {
+    return removedInClause(clause) || negatedInClause(clause);
+  }
+
   /**
-   * Whether a {@link #REMOVAL} verb governs the artifact {@code lead} leads to: the verb is in the
-   * artifact's clause, which punctuation or a dash ends, and no {@link #ADDITION} verb follows it
-   * there. "removes a …" and "deletes the old flow and a …" are removals; "drops the old flow then
-   * adds a …" and "removes cruft, a … is added" are not, nor is "replaces the old page with a …",
-   * whose artifact is the new one.
+   * Whether a {@link #REMOVAL} verb governs the artifact {@code clause} leads to: the verb is in
+   * that clause, which punctuation or a dash ends, and no {@link #ADDITION} verb follows it there.
+   * "removes a …" and "deletes the old flow and a …" are removals; "drops the old flow then adds a
+   * …" and "removes cruft, a … is added" are not, nor is "replaces the old page with a …", whose
+   * artifact is the new one.
    */
-  private static boolean removedInClause(String lead) {
-    var clause = clauseOf(lead);
+  private static boolean removedInClause(String clause) {
     var removals = verbs(clause, REMOVAL, REMOVAL_BARE);
     if (removals.isEmpty()) {
       return false;
@@ -580,16 +584,15 @@ final class InventedArtifacts {
   }
 
   /**
-   * Whether a {@link #NEGATION} governs the artifact {@code lead} leads to: the negation is in the
-   * artifact's clause and either no {@link #ADDITION} verb follows it ("ships without a …"), or the
-   * first one follows within {@value #NEGATED_REACH} words, or right after "or", with no contrast
-   * or conjunction between ("does not add a …", "doesn't yet ship a … or a …", "nor does it add a
-   * …", "does not bump the v2.0 schema or add a …"). "does not touch billing but adds a …", "does
-   * not touch billing and adds a …" and "ships without config and adds a …" are judged: the
-   * conjunction starts a statement the negation does not reach.
+   * Whether a {@link #NEGATION} governs the artifact {@code clause} leads to: the negation is in
+   * that clause and either no {@link #ADDITION} verb follows it ("ships without a …"), or the first
+   * one follows within {@value #NEGATED_REACH} words, or right after "or", with no contrast or
+   * conjunction between ("does not add a …", "doesn't yet ship a … or a …", "nor does it add a …",
+   * "does not bump the v2.0 schema or add a …"). "does not touch billing but adds a …", "does not
+   * touch billing and adds a …" and "ships without config and adds a …" are judged: the conjunction
+   * starts a statement the negation does not reach.
    */
-  private static boolean negatedInClause(String lead) {
-    var clause = clauseOf(lead);
+  private static boolean negatedInClause(String clause) {
     var negation = NEGATION.matcher(clause);
     var last = -1;
     while (negation.find()) {
@@ -621,26 +624,49 @@ final class InventedArtifacts {
         .orElse(-1);
   }
 
-  /** A verb read in a text: its lower-case word and where it starts and ends. */
-  private record Verb(String word, int start, int end) {}
+  /** A verb read in a text: its lower-case word, where it starts and ends, and which word it is. */
+  private record Verb(String word, int start, int end, int index) {}
+
+  /**
+   * The words of a stretch of text, lower-cased, with where each starts and ends counted from the
+   * start of the stretch.
+   */
+  private record Words(List<String> words, List<Integer> starts, List<Integer> ends) {
+
+    /**
+     * The words of {@code text} from {@code from} that start within {@code reach} characters of it,
+     * and the first word past that when there is one: a word is read as a verb by the words before
+     * it and the one after it, and by whether it is the last, so the words further on change
+     * nothing about those within reach.
+     */
+    static Words of(String text, int from, int reach) {
+      var read = new Words(new ArrayList<>(), new ArrayList<>(), new ArrayList<>());
+      var word = WORD.matcher(text).region(from, text.length());
+      while (word.find()) {
+        read.words.add(word.group().toLowerCase(Locale.ROOT));
+        read.starts.add(word.start() - from);
+        read.ends.add(word.end() - from);
+        if (word.start() - from >= reach) {
+          break;
+        }
+      }
+      return read;
+    }
+  }
 
   /** Each word of {@code text} in one of {@code forms} that stands where a verb does, in order. */
   private static List<Verb> verbs(String text, Set<String> forms, Set<String> bare) {
-    var words = new ArrayList<String>();
-    var starts = new ArrayList<Integer>();
-    var ends = new ArrayList<Integer>();
-    var word = WORD.matcher(text);
-    while (word.find()) {
-      words.add(word.group().toLowerCase(Locale.ROOT));
-      starts.add(word.start());
-      ends.add(word.end());
-    }
+    return verbs(Words.of(text, 0, text.length()), forms, bare);
+  }
+
+  private static List<Verb> verbs(Words read, Set<String> forms, Set<String> bare) {
+    var words = read.words();
     var verbs = new ArrayList<Verb>();
     var infinitive = false;
     for (var i = 0; i < words.size(); i++) {
       var current = words.get(i);
       if (forms.contains(current) && inVerbPlace(words, i, bare, infinitive)) {
-        verbs.add(new Verb(current, starts.get(i), ends.get(i)));
+        verbs.add(new Verb(current, read.starts().get(i), read.ends().get(i), i));
       }
       infinitive = infinitiveAfter(words, i, infinitive);
     }
@@ -711,65 +737,158 @@ final class InventedArtifacts {
   }
 
   /**
-   * The clause {@code text} ends in: what follows its last break that starts a new clause. A break
-   * that leads into examples of what came before ("removes legacy pages, e.g. a …") does not, nor
-   * does a comma, colon or dash whose segment, up to the next break, holds no clause of its own
-   * ({@link #opensClause}): list items and bare coordinated verbs continue the clause before them.
+   * Reads, for each artifact a sentence introduces, the clause its lead ends in: what follows the
+   * lead's last break that starts a new clause. A break that leads into examples of what came
+   * before ("removes legacy pages, e.g. a …") does not, nor does a comma, colon or dash whose
+   * segment, up to the next break, holds no clause of its own ({@link #opening}): list items and
+   * bare coordinated verbs continue the clause before them.
+   *
+   * <p>The artifacts are asked for in the order they stand, so each lead is the one before it and
+   * more. A break that starts a clause whatever follows it ({@link Opening#SETTLED}) does so for
+   * every later lead too, and none of them reads what stands before it: the sentence is read on
+   * from the last such break, not from its start, for each artifact.
    */
-  private static String clauseOf(String text) {
-    var lead = PARENTHETICAL.matcher(text).replaceAll(" ");
-    var breaks = CLAUSE_END.matcher(lead);
-    var ends = new ArrayList<Integer>();
-    var listBreak = new ArrayList<Boolean>();
-    while (breaks.find()) {
-      ends.add(breaks.end());
-      listBreak.add(LIST_BREAKS.indexOf(breaks.group().charAt(0)) >= 0);
+  private static final class Clauses {
+
+    private final String text;
+
+    /** Where in the text the last settled break ends: the leads are read from here on. */
+    private int settled;
+
+    Clauses(String text) {
+      this.text = text;
     }
-    var example = EXAMPLE_LEAD.matcher(lead);
-    var abbreviation = SentenceBreaks.ABBREVIATION.matcher(lead).useTransparentBounds(true);
-    var start = 0;
-    for (var i = 0; i < ends.size(); i++) {
-      var end = ends.get(i);
-      var segmentEnd = i + 1 < ends.size() ? ends.get(i + 1) - 1 : lead.length();
-      var abbreviated =
-          abbreviation.region(Math.max(0, end - SentenceBreaks.ABBREVIATION_CHARS - 1), end).find();
-      var continues =
-          abbreviated
-              || example.region(end, lead.length()).lookingAt()
-              || (listBreak.get(i) && !opensClause(lead, end, segmentEnd));
-      if (!continues) {
-        start = end;
+
+    /** The clause the lead {@code text} up to {@code end} ends in. */
+    String endingAt(int end) {
+      var taken = new ArrayList<int[]>();
+      // The character before a settled break's end is the break itself: no letter and no digit,
+      // so nothing read after it looks back past it.
+      var lead = withoutParentheticals(end, taken);
+      var breaks = CLAUSE_END.matcher(lead);
+      var ends = new ArrayList<Integer>();
+      var listBreak = new ArrayList<Boolean>();
+      while (breaks.find()) {
+        ends.add(breaks.end());
+        listBreak.add(LIST_BREAKS.indexOf(breaks.group().charAt(0)) >= 0);
       }
+      var example = EXAMPLE_LEAD.matcher(lead);
+      var abbreviation = SentenceBreaks.ABBREVIATION.matcher(lead).useTransparentBounds(true);
+      var start = 0;
+      var lastSettled = -1;
+      for (var i = 0; i < ends.size(); i++) {
+        var breakEnd = ends.get(i);
+        var segmentEnd = i + 1 < ends.size() ? ends.get(i + 1) - 1 : lead.length();
+        var continues =
+            abbreviation
+                    .region(Math.max(0, breakEnd - SentenceBreaks.ABBREVIATION_CHARS - 1), breakEnd)
+                    .find()
+                || example.region(breakEnd, lead.length()).lookingAt();
+        var opening =
+            continues
+                ? Opening.NONE
+                : opensAt(lead, breakEnd, segmentEnd, Boolean.TRUE.equals(listBreak.get(i)));
+        if (opening != Opening.NONE) {
+          start = breakEnd;
+        }
+        if (opening == Opening.SETTLED) {
+          lastSettled = breakEnd;
+        }
+      }
+      var clause = lead.substring(start);
+      if (lastSettled >= 0) {
+        settleAt(lastSettled, taken);
+      }
+      return clause;
     }
-    return lead.substring(start);
+
+    /**
+     * The text from {@link #settled} to {@code end} with each {@link #PARENTHETICAL} replaced by a
+     * blank; {@code taken} receives where each one stood in the text.
+     */
+    private String withoutParentheticals(int end, List<int[]> taken) {
+      var tail = new StringBuilder(end - settled);
+      var parenthetical = PARENTHETICAL.matcher(text).region(settled, end);
+      var at = settled;
+      while (parenthetical.find()) {
+        tail.append(text, at, parenthetical.start()).append(' ');
+        taken.add(new int[] {parenthetical.start(), parenthetical.end()});
+        at = parenthetical.end();
+      }
+      return tail.append(text, at, end).toString();
+    }
+
+    /** Moves {@link #settled} to the break that ends at {@code breakEnd} of the lead just read. */
+    private void settleAt(int breakEnd, List<int[]> taken) {
+      var textAt = settled;
+      var leadAt = 0;
+      for (var parenthetical : taken) {
+        var kept = parenthetical[0] - textAt;
+        if (breakEnd <= leadAt + kept) {
+          break;
+        }
+        leadAt += kept + 1;
+        textAt = parenthetical[1];
+      }
+      settled = textAt + breakEnd - leadAt;
+    }
+  }
+
+  /** Whether a break starts a clause, and whether it does so whatever text follows the lead. */
+  private enum Opening {
+    NONE,
+    HERE,
+    SETTLED
+  }
+
+  /**
+   * What the break that ends at {@code from} of {@code lead} opens. A break that is no list break
+   * always starts a clause, settled once a word follows it; a list break starts one when its
+   * segment, up to {@code to}, holds a clause of its own ({@link #opening}).
+   */
+  private static Opening opensAt(String lead, int from, int to, boolean listBreak) {
+    if (listBreak) {
+      return opening(lead, from, to);
+    }
+    return WORD.matcher(lead).region(from, lead.length()).find() ? Opening.SETTLED : Opening.HERE;
   }
 
   /**
    * Whether {@code text} between {@code from} and {@code to} holds a clause of its own: a negation,
    * a removal verb, an {@link #ADDITION} verb where a verb stands, or a subject or auxiliary word
-   * ({@link #VERB_LEAD}, "it", "is", "then").
+   * ({@link #VERB_LEAD}, "it", "is", "then"). It is settled unless it rests on a verb that is the
+   * text's last word, which is read as a verb only for being last.
    */
-  private static boolean opensClause(String text, int from, int to) {
+  private static Opening opening(String text, int from, int to) {
     var segment = text.substring(from, to);
     // Read from the break on, so an inflected verb opening the segment opens a clause ("…,
     // removing old settings", "— drops admin screens") and its last word still sees what follows
     // it. A bare form opening it continues a list of verbs ("does not add, ship or modify a …").
-    var rest = text.substring(from);
     var length = to - from;
-    if (NEGATION.matcher(segment).find()
-        || Stream.concat(
-                verbs(rest, REMOVAL, REMOVAL_BARE).stream(),
-                verbs(rest, ADDITION, ADDITION_BARE).stream())
-            .anyMatch(verb -> verb.start() < length && !continuesVerbList(verb, rest))) {
-      return true;
+    if (NEGATION.matcher(segment).find()) {
+      return Opening.SETTLED;
     }
     var word = WORD.matcher(segment);
     while (word.find()) {
       if (VERB_LEAD.contains(word.group().toLowerCase(Locale.ROOT))) {
-        return true;
+        return Opening.SETTLED;
       }
     }
-    return false;
+    var read = Words.of(text, from, length);
+    var opening = Opening.NONE;
+    for (var verb :
+        Stream.concat(
+                verbs(read, REMOVAL, REMOVAL_BARE).stream(),
+                verbs(read, ADDITION, ADDITION_BARE).stream())
+            .toList()) {
+      if (verb.start() < length && !continuesVerbList(verb, segment)) {
+        if (verb.index() < read.words().size() - 1) {
+          return Opening.SETTLED;
+        }
+        opening = Opening.HERE;
+      }
+    }
+    return opening;
   }
 
   /** Whether {@code verb} is a bare form opening {@code segment}, after a list of verbs. */
@@ -779,15 +898,16 @@ final class InventedArtifacts {
   }
 
   /**
-   * What the artifact's own clause, {@code trail} up to its first break, says about it: {@link
-   * Passive#ADDED} for a passive addition ("is added", "gets built", "is now introduced"), {@link
-   * Passive#DENIED} for a negated one ("is not added", "isn't built", "was never shipped").
+   * What the artifact's own clause, {@code text} from {@code from} up to its first break, says
+   * about it: {@link Passive#ADDED} for a passive addition ("is added", "gets built", "is now
+   * introduced"), {@link Passive#DENIED} for a negated one ("is not added", "isn't built", "was
+   * never shipped").
    */
-  private static Passive passiveAfter(String trail) {
-    var breaks = CLAUSE_END.matcher(trail);
-    var clause = breaks.find() ? trail.substring(0, breaks.start()) : trail;
+  private static Passive passiveAfter(String text, int from) {
+    var breaks = CLAUSE_END.matcher(text).region(from, text.length());
+    var clauseEnd = breaks.find() ? breaks.start() : text.length();
     var words = new ArrayList<String>();
-    var word = WORD.matcher(clause);
+    var word = WORD.matcher(text).region(from, clauseEnd);
     while (word.find()) {
       words.add(word.group().toLowerCase(Locale.ROOT));
     }
