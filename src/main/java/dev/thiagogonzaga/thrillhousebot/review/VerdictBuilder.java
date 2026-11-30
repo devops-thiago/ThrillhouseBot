@@ -18,6 +18,7 @@ package dev.thiagogonzaga.thrillhousebot.review;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
+import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.review.ai.FindingVerificationService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReasoningStepDown;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
@@ -26,10 +27,13 @@ import jakarta.inject.Inject;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.IntSupplier;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 /**
@@ -48,6 +52,7 @@ public class VerdictBuilder {
   private final CiGatingMode ciGating;
   private final BlockingStrictness blockingStrictness;
   private final SecurityScan securityScan;
+  private final IntSupplier maxReviewComments;
 
   @Inject
   public VerdictBuilder(
@@ -63,7 +68,8 @@ public class VerdictBuilder {
         CiGatingMode.parse(config.review().ciGating()),
         BlockingStrictness.fromString(config.review().blockingStrictness())
             .orElse(BlockingStrictness.BALANCED),
-        securityScan);
+        securityScan,
+        () -> config.review().maxReviewComments());
   }
 
   /** Visible for tests: the configured gating and blocking modes, with the security scan off. */
@@ -129,6 +135,28 @@ public class VerdictBuilder {
       CiGatingMode ciGating,
       BlockingStrictness blockingStrictness,
       SecurityScan securityScan) {
+    this(
+        summaryGenerator,
+        followUpAnalyzer,
+        botIdentity,
+        ciGating,
+        blockingStrictness,
+        securityScan,
+        () -> Integer.MAX_VALUE);
+  }
+
+  /**
+   * @param maxReviewComments the cap on inline comments a round posts, which decides which of the
+   *     round's findings are set to get a thread ({@link ManifestThreads#setToPost})
+   */
+  VerdictBuilder(
+      PrSummaryGenerator summaryGenerator,
+      FollowUpAnalyzer followUpAnalyzer,
+      BotIdentity botIdentity,
+      CiGatingMode ciGating,
+      BlockingStrictness blockingStrictness,
+      SecurityScan securityScan,
+      IntSupplier maxReviewComments) {
     this.summaryGenerator = summaryGenerator;
     this.followUpAnalyzer = followUpAnalyzer;
     this.botIdentity = botIdentity;
@@ -136,6 +164,7 @@ public class VerdictBuilder {
     this.blockingStrictness =
         blockingStrictness == null ? BlockingStrictness.BALANCED : blockingStrictness;
     this.securityScan = securityScan;
+    this.maxReviewComments = maxReviewComments;
   }
 
   /**
@@ -216,9 +245,14 @@ public class VerdictBuilder {
    *     branch is listed as met by existing code, not as unmet
    * @param verdicts the review calls' verdicts on the issue's criteria (#1200); a criterion they
    *     judge unmet gets its line even when nothing else the round wrote names it
+   * @param head the head commit under review, {@code ""} when not known; a stored verdict gives its
+   *     criterion's line only on the commit it was given on ({@link LinkedIssueRecords})
    */
   record LinkedIssueContext(
-      String section, BaseCodeCitations baseCode, List<ReviewResponse.CriterionVerdict> verdicts) {
+      String section,
+      BaseCodeCitations baseCode,
+      List<ReviewResponse.CriterionVerdict> verdicts,
+      String head) {
 
     LinkedIssueContext {
       verdicts = List.copyOf(Objects.requireNonNullElse(verdicts, List.of()));
@@ -226,7 +260,7 @@ public class VerdictBuilder {
 
     /** The context of a review whose calls judged no criterion. */
     LinkedIssueContext(String section, BaseCodeCitations baseCode) {
-      this(section, baseCode, List.of());
+      this(section, baseCode, List.of(), "");
     }
   }
 
@@ -323,17 +357,18 @@ public class VerdictBuilder {
     // is not the effective round's; its "resolved" goes to the backstop by the finding's key.
     // A "justified" stands only with a maintainer behind it: the model reads every thread reply,
     // and one from an author without confirmed write access cannot close a finding.
+    // The model's statuses are taken in here on every lane: anything it may not give, such as
+    // the bot's own "superseded", is an "unresolved" before it is weighed or stored.
+    var modelStatuses = FollowUpAnalyzer.asTheModelMayGive(aiResponse.previousFindingsStatus());
     var rawStatuses =
         FollowUpAnalyzer.withoutUnconfirmedDeclines(
             ctx.previousFindingsList(),
-            FollowUpAnalyzer.effectiveRoundStatuses(
-                ctx, aiResponse.previousFindingsStatus(), botIdentity),
+            FollowUpAnalyzer.effectiveRoundStatuses(ctx, modelStatuses, botIdentity),
             ctx.inlineComments(),
             botIdentity,
             ctx.verifiedWriters());
     var earlierResolutions =
-        FollowUpAnalyzer.earlierRoundResolutions(
-            ctx, aiResponse.previousFindingsStatus(), botIdentity);
+        FollowUpAnalyzer.earlierRoundResolutions(ctx, modelStatuses, botIdentity);
     // #1318/#1319: nothing whose file is unchanged since the round that raised it is superseded.
     var previousRound = FollowUpAnalyzer.effectivePreviousRoundIndex(ctx.priorAiResponses());
     var currentRenameTargets = renameTargets(ctx.files());
@@ -394,16 +429,24 @@ public class VerdictBuilder {
     // reported unresolved twice, or one naming no finding, must not be counted either (#934).
     effectiveStatuses =
         FollowUpAnalyzer.withoutPhantomUnresolved(ctx.previousFindingsList(), effectiveStatuses);
-    // A double-check item that a later round, or this one, raised again at no lower severity is
-    // one defect with its later copy, which is the one counted (#951). An earlier round's
-    // replacement already carries it, so its status and hold leave; this round's own replacement
-    // carries it below.
+    // A double-check item that a later round, or this one, raised again as a thread, or as an
+    // item rated no lower, is one defect with its later copy, which is the one counted (#951). A
+    // stored round's copy counts as a thread only when its thread is on the pull request. An
+    // earlier round's replacement already carries it, so its status and hold leave; this round's
+    // own replacement carries it below.
     // An item this round's own finding replaced was still open coming in, so it keeps a "still
     // present" status, carried by that finding, and the finding is listed as open since an
     // earlier review rather than as new (#969).
-    var replaced = FollowUpAnalyzer.replacedPriors(ctx.priorAiResponses(), aiResponse.findings());
+    var setToPost = ReviewContextLoader.memoize(() -> setToPost(aiResponse.findings(), ctx));
+    var threads =
+        new FollowUpAnalyzer.Threads(
+            ctx.inlineComments(),
+            botIdentity,
+            f -> setToPost.get().contains(ManifestThreads.manifestKey(Finding.fromAiResponse(f))));
+    var replaced =
+        FollowUpAnalyzer.replacedPriors(ctx.priorAiResponses(), aiResponse.findings(), threads);
     var replacedNow =
-        FollowUpAnalyzer.replacedThisRound(ctx.priorAiResponses(), aiResponse.findings());
+        FollowUpAnalyzer.replacedThisRound(ctx.priorAiResponses(), aiResponse.findings(), threads);
     effectiveStatuses =
         FollowUpAnalyzer.withoutReplaced(
             ctx.previousFindingsList(), effectiveStatuses, replaced, replacedNow);
@@ -438,9 +481,14 @@ public class VerdictBuilder {
     // (#934). The verdict is computed over this same set (#948): the model's unresolved ids alone
     // missed every finding only the backstop holds — all of an older round's, once a later round
     // raised anything — so a round could list an open CRITICAL and still end as COMMENT.
+    // A finding raised again under its own file, line and title is listed as the earlier copy
+    // while that copy blocks and the later does not, or is the double-check item whose thread
+    // never reached the pull request.
+    var listedAs = new IdentityHashMap<>(replacedNow);
+    listedAs.putAll(FollowUpAnalyzer.listedAsEarlierCopy(ctx.priorAiResponses(), threads));
     var openPrevious =
         FollowUpAnalyzer.stillOpenFindings(
-            ctx.previousFindingsList(), effectiveStatuses, held, replacedNow);
+            ctx.previousFindingsList(), effectiveStatuses, held, listedAs);
     return buildResult(
         effectiveResponse,
         ctx.isFirstVisibleReview(),
@@ -470,10 +518,32 @@ public class VerdictBuilder {
                     linked.section(),
                     linked.baseCode(),
                     linked.verdicts())
-                .withRound(ctx.previousFindingsList(), addedCode(ctx.files()))),
+                .withRound(ctx.previousFindingsList(), addedCode(ctx.files()))
+                // The criteria the rounds on this head leave unmet, as data: never read back from
+                // the posted comment. The response carries this round's own verdicts.
+                .withRecords(
+                    LinkedIssueRecords.standing(
+                        aiResponse.linkedIssueCriteria(),
+                        ctx.priorAiResponses(),
+                        linked.section(),
+                        linked.head()))),
         ciEvaluation,
         backstopStatuses,
         ctx.priorRoundsUnreadable());
+  }
+
+  /**
+   * The keys of this round's findings the publisher is set to open a thread for ({@link
+   * ManifestThreads#setToPost}: rated for one, on a file the pull request changes, within the
+   * comment cap). The verdict is built before anything is posted, so a thread GitHub then refuses
+   * is found missing only by the next round ({@link FollowUpAnalyzer.Threads}).
+   */
+  private Set<String> setToPost(
+      List<ReviewResponse.Finding> raised, ReviewContextLoader.ReviewContext ctx) {
+    return ManifestThreads.setToPost(
+        raised.stream().map(Finding::fromAiResponse).toList(),
+        ctx.lineResolver(),
+        maxReviewComments);
   }
 
   /**
@@ -528,13 +598,12 @@ public class VerdictBuilder {
    * that is still unresolved with no finding to list never leaves the title saying nothing is open.
    */
   static String checkTitleForResult(ReviewResult result, BlockingStrictness strictness) {
-    var listed = PrSummaryGenerator.currentState(result).result().findings();
+    var open = WeighedFindings.of(result, strictness);
     return switch (result.reviewState()) {
       case APPROVE -> "Approved ✅";
-      case REQUEST_CHANGES ->
-          changesRequestedTitle(listed.stream().filter(strictness::isBlocking).count());
+      case REQUEST_CHANGES -> changesRequestedTitle(open.blocking().size());
       case COMMENT ->
-          commentTitle(result, Math.max(listed.size(), result.unresolvedPreviousCount()));
+          commentTitle(result, Math.max(open.listed().size(), result.unresolvedPreviousCount()));
     };
   }
 
@@ -572,15 +641,51 @@ public class VerdictBuilder {
   }
 
   /**
-   * This round's findings and every earlier one still open. An open entry equal to one of the
-   * round's findings is that finding (a replaced item listed as its replacement, #969), so it is
-   * weighed once.
+   * Whether a finding carried from an earlier round has its thread among {@code inlineComments},
+   * the pull request's inline comments as the round loaded them, under the login this builder's
+   * deployment answers to ({@link ManifestThreads#onThePullRequest}).
    */
-  private static List<Finding> outstanding(List<Finding> raised, List<Finding> openPrevious) {
-    var outstanding = new ArrayList<>(raised);
-    var thisRound = new HashSet<>(raised);
-    openPrevious.stream().filter(open -> !thisRound.contains(open)).forEach(outstanding::add);
-    return outstanding;
+  Predicate<Finding> carriedThread(List<GitHubReviewClient.PullRequestComment> inlineComments) {
+    return ManifestThreads.onThePullRequest(inlineComments, botIdentity);
+  }
+
+  /**
+   * The check run's summary under the login this builder's deployment answers to, the threads of
+   * the findings still open looked for among {@code inlineComments}.
+   */
+  String checkSummary(
+      ReviewResult result, List<GitHubReviewClient.PullRequestComment> inlineComments) {
+    return checkSummaryForResult(result, botIdentity, carriedThread(inlineComments));
+  }
+
+  /**
+   * The check-run summary line, ending with the sentence on clearing a finding with no thread,
+   * under the login of {@code bot}, when the line says findings remain unresolved and one of them
+   * has none: the check run is read without the review body. The sentence is given once, last, and
+   * never when every open finding has a thread. {@code carriedThread} says which of them has one.
+   */
+  static String checkSummaryForResult(
+      ReviewResult result, BotIdentity bot, Predicate<Finding> carriedThread) {
+    var summary = summaryWithoutInstruction(result);
+    return leavesAnUnthreadedFindingOpen(result, carriedThread)
+        ? summary + " " + OpenFindingNames.clearingInstruction(bot)
+        : summary;
+  }
+
+  /**
+   * Whether a round with nothing new says findings remain unresolved of which one has no thread to
+   * reply on: one {@code carriedThread} finds no thread for (a double-check item, or a finding
+   * rated for a thread that never reached the pull request), or a status with no finding to list,
+   * where nothing tells. The findings are asked about as they are posted, as the review body's open
+   * list asks. A round that raised findings names what is open in its review body instead.
+   */
+  private static boolean leavesAnUnthreadedFindingOpen(
+      ReviewResult result, Predicate<Finding> carriedThread) {
+    if (result.hasIssues() || result.unresolvedPreviousCount() == 0) {
+      return false;
+    }
+    var open = PromptLabelScrubber.scrubFindings(result.openPreviousFindings());
+    return open.isEmpty() || !open.stream().allMatch(carriedThread);
   }
 
   /**
@@ -591,7 +696,7 @@ public class VerdictBuilder {
    * silent. Empty whenever confidence was not what decided the verdict, so no existing summary
    * changes.
    */
-  static String checkSummaryForResult(ReviewResult result) {
+  private static String summaryWithoutInstruction(ReviewResult result) {
     if (result.priorRoundsUnreadable()) {
       return unreadableRoundsSummaryFor(result);
     }
@@ -618,7 +723,7 @@ public class VerdictBuilder {
   private static String verdictSummaryFor(ReviewResult result) {
     var truncationSuffix = truncationSuffixFor(result);
     if (result.hasIssues()) {
-      return newFindingsSummary(result) + truncationSuffix;
+      return newFindingsSummary(result) + ciBesideFindings(result) + truncationSuffix;
     }
     boolean approvedDespiteCi = result.reviewState() == ReviewState.APPROVE;
     // "No new issues found, but CI …" alone read as the whole story on a follow-up round whose
@@ -633,17 +738,16 @@ public class VerdictBuilder {
                   + " be confirmed.";
     }
     if (!result.offendingCiChecks().isEmpty()) {
-      var checkLabel = result.requiredContextsKnown() ? "required CI check(s)" : "CI check(s)";
       if (approvedDespiteCi) {
-        return String.format(
-                "No new issues found. Note: %d %s are still pending or failing.",
-                result.offendingCiChecks().size(), checkLabel)
+        return "No new issues found. Note: "
+            + result.offendingCiChecksBrief()
+            + "."
             + unreadableSuffix
             + truncationSuffix;
       }
-      return String.format(
-              "No new issues found, but %d %s are still pending or failing.",
-              result.offendingCiChecks().size(), checkLabel)
+      return "No new issues found, but "
+          + result.offendingCiChecksBrief()
+          + "."
           + unreadableSuffix
           + openSuffix
           + truncationSuffix;
@@ -671,6 +775,27 @@ public class VerdictBuilder {
   }
 
   /**
+   * What CI did not confirm, after the counts line of a round with findings: how many checks failed
+   * or are pending, and that the status could not be read. Empty when every check passed. The
+   * counts line used to stand alone, so the check run of a round that raised or promoted one
+   * finding said nothing of a failed check that the same line named on a round that raised none. It
+   * claims no hold: the findings decide such a verdict.
+   */
+  private static String ciBesideFindings(ReviewResult result) {
+    var clause = new StringBuilder();
+    if (!result.offendingCiChecks().isEmpty()) {
+      clause.append(". ").append(result.offendingCiChecksBrief()).append('.');
+    }
+    if (result.ciUnreadable()) {
+      clause.append(
+          clause.isEmpty()
+              ? ". The CI status could not be read."
+              : " The CI status for some checks could not be read.");
+    }
+    return clause.toString();
+  }
+
+  /**
    * The counts line of a round that raised findings. With earlier findings still open it leads with
    * the open total and keeps the new count and its grades separate (#952): a follow-up that raised
    * one finding on a pull request with twenty open read "1 findings" on the check run, while the
@@ -688,7 +813,7 @@ public class VerdictBuilder {
           + grades(
               result.criticalCount(), result.highCount(), result.mediumCount(), result.lowCount());
     }
-    var fresh = PrSummaryGenerator.currentState(result).newFindings();
+    var fresh = PrSummaryGenerator.newFindings(result);
     return String.format(
         "%d open findings: %d new (%s), %d still open from earlier rounds",
         fresh.size() + stillOpen,
@@ -1081,7 +1206,9 @@ public class VerdictBuilder {
     var tally = tallyFindings(aiResponse);
 
     // The set the summary lists (#948).
-    var outstanding = outstanding(tally.findings(), summaryInputs.openPrevious());
+    var open =
+        WeighedFindings.of(tally.findings(), summaryInputs.openPrevious(), blockingStrictness);
+    var outstanding = open.listed();
     ReviewState state = ReviewState.fromFindings(outstanding, blockingStrictness);
     // #645: count the outstanding findings whose severity cleared the mode's bar but whose
     // confidence did not, and only when the review is not requesting changes anyway — that is
@@ -1089,9 +1216,7 @@ public class VerdictBuilder {
     // at. On a review that already blocks the same hedge changed nothing, and a banner that
     // changes nothing is the noise a check run cannot afford.
     var withheldByConfidence =
-        state == ReviewState.REQUEST_CHANGES
-            ? 0
-            : (int) outstanding.stream().filter(blockingStrictness::withheldByConfidence).count();
+        state == ReviewState.REQUEST_CHANGES ? 0 : open.withheldByConfidence().size();
     // The backstop's findings are already in `outstanding` on the review path (#948): the caller
     // passes the whole still-open set the summary lists. Its statuses join the model's for the
     // counts and the gate below, which keys on the status value alone: its `unresolved` holds hold

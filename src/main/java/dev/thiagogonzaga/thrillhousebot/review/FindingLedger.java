@@ -260,7 +260,7 @@ final class FindingLedger {
         continue;
       }
       if (status.fromEarlierRound()) {
-        status.earlierRound().members().forEach(member -> put(byKey, member, value.get()));
+        put(byKey, status.earlierRound().finding(), value.get());
       } else if (status.id() >= 1 && status.id() <= previous.size()) {
         put(byKey, previous.get(status.id() - 1), value.get());
       }

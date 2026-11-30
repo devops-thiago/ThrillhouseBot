@@ -124,7 +124,8 @@ class FollowUpReviewNoiseTest {
 
   private ReviewPublisher.PostReviewRequest request(
       ReviewResult result, boolean summaryCommandPosted) {
-    var section = publisher.followUpDeltaSection(result, summaryCommandPosted, List.of(CLOSED));
+    var section =
+        publisher.followUpDeltaSection(result, summaryCommandPosted, List.of(CLOSED), null);
     return new ReviewPublisher.PostReviewRequest(
         "auth",
         "o",
@@ -197,7 +198,7 @@ class FollowUpReviewNoiseTest {
             false));
     var review = postedReview();
     assertEquals("COMMENT", review.event());
-    assertTrue(review.body().contains("Check **test** is pending"), review.body());
+    assertTrue(review.body().contains("Check `test` is pending"), review.body());
     closedOnce(review.body());
   }
 

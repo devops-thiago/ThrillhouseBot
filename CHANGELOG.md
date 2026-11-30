@@ -68,6 +68,13 @@ cannot resolve its review threads.
 
 ### Changed
 
+- **A changed-files row without a summary reads "Not summarized"**: it read "Not summarized — no
+  model summary for this file", which named a part of the bot its reader does not see.
+- **The follow-up delta names the new findings it counts**: with
+  `REVIEW_FOLLOW_UP_SUMMARY_ENABLED` on, "New findings this round: N" stood alone while resolved,
+  superseded and promoted findings were named under their counts, so a round that posted several
+  threads did not say which one was new. Each new finding is now named under the count, by
+  `path:line` and title, up to ten.
 - **The check run title says the verdict** (#1541): `Changes requested: 2 blocking findings`,
   `3 findings, none blocking`, `Approved ✅`, or what held the approval, in place of a title that
   repeated the check's name. The name stays `ThrillhouseBot Review`, so branch protection is not
@@ -123,6 +130,149 @@ cannot resolve its review threads.
 
 ### Fixed
 
+- **An unmet linked-issue criterion stays listed when a commit is reviewed again** (#1200): the
+  line of a criterion the review judged unmet read "the review of the diff found it unmet" and
+  was carried as text. A later review of the same commit took those words, a hedge such as
+  "may" in the evidence, or a mention of the review for a reason to drop the line, so the list
+  and its count changed between reviews of an unchanged commit. On a pull request linked to one
+  issue, each round is now stored with what the review judged of the issue's criteria and the
+  commit it judged them on, and every review of that commit rebuilds the line from the stored
+  verdict, as long as the linked-issue section lists the criterion. A verdict that restates a
+  criterion without one of its numbers is stored the same way when it says unmet. After a push the line is
+  shown only when the review of the new commit judges the criterion, as before. A finding that
+  cites the issue for the criterion takes the line's place while it is open, and the summary's
+  own gap on the same criterion gives way to it. The line reads
+  `Linked issue #N: <criterion> — unmet: <evidence>`. With two or more issues linked no
+  criterion line is added, as before. On a pull request reviewed before the upgrade no round
+  has stored verdicts: a line already posted is dropped on the next round as before unless a
+  finding restates it, and a review that judges its criterion writes the stored line.
+- **The evidence of a linked-issue criterion is shown as written and cut where it can be read**
+  (#1200): code quoted in the evidence or in a walkthrough clause showed between literal
+  backticks, not as code, and evidence longer than 200 characters was cut at the 199th, inside a
+  word or a code span. Code spans are kept, a backtick with no partner no longer joins one in the
+  criterion, and the cut falls between two words, or inside a word too long to drop, with any
+  code span it meets closed. A mention or an HTML tag in the line is still made harmless.
+- **A verdict is tied to its criterion however the criterion was copied** (#1200): a verdict
+  that repeated a criterion with its task mark or a label such as "AC1:", without its full stop,
+  with straight quotes or without its emphasis was matched by shared words alone, so two
+  criteria differing only by a number ("… 500 rows … HTTP 413", "… 5000 rows … HTTP 400") tied
+  and neither got its line, and a verdict on "can" could answer a criterion on "cannot". Texts
+  are now compared without those marks, and a restated criterion counts only when it agrees with
+  the criterion in negation and, to count as met, holds the criterion's numbers.
+- **A line of a linked issue's body cannot start another issue's text or a criteria list in the
+  bot's section** (#58): a body line reading `### Issue #N`, or
+  `Acceptance criteria (from the issue):` with blanks of any kind around it, could be read as
+  the start of another issue's text or of a criteria list. Such a line is now set in by a
+  blank, and the section is read with the same limits it is built with: 20 criteria of 300
+  characters at most.
+- **A check that a newer check replaced is judged by that newer check** (#1575, #1578): when a
+  workflow ran twice on one commit, the review reported the first run's cancelled or failed
+  checks as failures and held approval, although the second run passed them. This happened with
+  `cancel-in-progress` and when a workflow started again on the same commit. Such a check is now
+  judged by the newest check of that name that ran after it, in another run of the same
+  workflow and event for the same head repository and branch. A failed check is replaced only
+  by a check that started after it: it is left out when that check succeeded or failed in its
+  place, counts as pending while that check runs, and still counts when that check was skipped
+  or cancelled, or when there is none. A cancelled check is left out once a check of that name
+  ran after it, which includes one that a later-started run ran itself, or once the runs that
+  started after its own run have no check of that name and the last of them ended in success
+  or failure. A job that "Re-run failed jobs" did not run again clears nothing. While a later
+  run is still going on without a check of that name, the older check counts as pending, also
+  when that run started at the same moment as the newest check of the name. These checks count
+  as before: one that nothing replaced, and one of a run that GitHub lists without its head
+  repository, head branch or start time, or whose event the GitHub client cannot name, such as
+  `pull_request_target`. The bot lists the commit's workflow runs, with the `Actions: Read`
+  permission it already has, only when a GitHub Actions check completed without passing. Only
+  the newest 100 of them are read, and a check replaced further back counts as before.
+- **A failing CI test is tied to the finding that explains it, whatever order the findings are
+  in** (#1194): the summary's sentence on a failing check named the first finding in the list
+  that mentioned the failing test, so a new finding that only mentioned it ("the CI-failing
+  off-by-one reported separately") took the sentence from the finding that explains the failure.
+  A finding that names the test to say the failure is another finding's no longer counts, for the
+  sentence or for the confidence floor. Each failing test is now tied to the one finding that
+  names it, and a test that more than one finding names is tied to none, so a check with two
+  failing tests can name two findings. A failing test whose function name holds a word such as
+  "pass" (`test_pass_through_quota`) can now be tied by that name; a Go subtest or a pytest
+  parameter that holds one still leaves the finding untied.
+- **A round with findings still names the checks that have not passed**: the review body and the
+  check run summary of a round that raised a finding, or moved an earlier item to a thread, said
+  nothing about a failed or pending check, while those of a round without findings listed it.
+  The review body now lists each such check under its verdict, and the check run summary adds
+  the count after the findings, for example "26 open findings: 1 new (…), 25 still open from
+  earlier rounds. 1 required CI check(s) failed." Both also say when the CI status could not be
+  read. The body names at most 20 checks and counts the rest.
+- **A failed check is said to have failed**: the review body listed a failed check as "Check
+  **test** is failed", and the check run summary counted failed checks as "still pending or
+  failing". The body now reads "Check `test` failed" or "Check `test` is pending" (the name is
+  posted as a name, see below), and the check run summary gives each count, for example "1
+  required CI check(s) failed and 2 are still pending".
+- **A listed finding with no thread comes with the comment that clears it** (#548): the summary's
+  "Things to double-check" list and a review's list of findings it could not post on the diff
+  named findings that have no thread to reply on, and did not say how to clear one. Both now
+  come with the `resolved` and `declined` comments for such a finding, under the login the
+  deployment answers to. The sentence of a review with nothing new no longer spells the comment
+  out under the default login; the list of open findings under it gives it. The reply to a
+  `resolved` comment that names another finding's `path:line` told the reader to write
+  `@thrillhousebot resolved` whatever login the deployment answers to; it names that login now.
+- **Every open review thread is listed and counted, and nothing leaves the open set without a
+  status** (#1319): a finding still open on its own thread could be missing from the summary's
+  counts and lists, the review body's still-open list and the check run, with nothing resolved.
+  Findings of different rounds that read alike were held as one entry, so the one listed could be
+  another thread or a "Things to double-check" item, the total could fall a round or two after a
+  finding was raised, and a reply on one thread settled the others, a more severe finding
+  included. Each open finding is now its own entry: listed, counted and closed on its own. Two
+  findings that only read alike are listed as two.
+- **A thread posted for a "Things to double-check" item replaces it at any severity** (#1319):
+  when a round raised an open item again as an inline finding rated lower than the item, both
+  stayed listed, the item marked "Same issue as" the thread, and the defect was counted twice,
+  once as new. The thread now carries the item: listed once, as open since an earlier review. The
+  thread has to reach the pull request: a copy past the comment cap does not carry the item, and
+  if GitHub refuses the thread the item is listed again from the next round.
+- **A new finding is no longer dropped for sharing a file's wording with another finding**
+  (#1319): the checks that keep a finding from being raised twice (open on its thread, answered
+  by a maintainer, cleared from the conversation, or rejected by the verifier) compared
+  descriptions alone, and two different defects in one file can share as much wording as two
+  versions of one. A different defect rated no higher than the earlier one was dropped and posted
+  nowhere, at any distance and at any severity; after a maintainer's reply, even a critical one.
+  A HIGH or CRITICAL finding is now dropped only by identity: the same title within three lines
+  in the same file, or a finding that reads like the earlier one within nine lines and also
+  quotes the same line of code. A quoted line alone is not enough, since two findings on one
+  line always quote the same code, and titles that differ by one word are two findings; the
+  one exception is such a pair a line or two apart that quotes the same line. A MEDIUM or LOW
+  one is still dropped on a similar title within three lines or shared wording within nine (the
+  nine lines are a judgement, not a measured value), and beyond that only with the stricter
+  test. The cost is threads: a blocking defect the model raises again in new words gets one
+  thread per wording (six wordings, six threads), where six wordings of a MEDIUM one end as two
+  or three. A duplicate thread can be seen and answered; a dropped blocking finding cannot. A
+  declined MEDIUM finding that comes back as HIGH under another title is likewise posted again.
+  The prompt's list of open threads not to raise again now names two open findings that share a
+  title on one file separately.
+- **A status only the bot may write no longer closes a finding when the model writes it**: the
+  status of a previous finding is free text in the model's answer. When the model answered
+  `superseded` (the bot's own status for a finding whose code left the diff) for an open blocker
+  whose file had not changed, that round still held it, but the stored round carried the status
+  and every later round read it as a close: the next review could approve with the blocker gone.
+  The model's `resolved`, `justified` and `unresolved` are now the only values read as given;
+  anything else is `unresolved`. A round already stored with a `superseded` the model wrote no
+  longer closes its finding: the finding is open again on the next review unless its code really
+  left the diff.
+- **A close written with a capital letter is checked like any other**: on a pull request reviewed
+  in several calls, a call may close an earlier finding only when it saw the finding's whole file.
+  That check read the status case-sensitively while every later step reads it in any letter case,
+  so a `Resolved` from a call that never saw the file was kept and the finding was closed. The
+  status is now ranked in any letter case, there and where the calls' answers are merged.
+- **A finding raised again at a lower grade no longer loses the grade that blocks** (#1319): when
+  a round raised an open finding again with the same file, line and title at a lower severity or
+  confidence, later rounds saw only the lower copy, and the verdict could fall from changes
+  requested to a comment with nothing resolved. The grade that blocks is kept until the finding
+  is resolved, declined or its code changes. A "Things to double-check" item raised again at a
+  lower rating whose thread never reached the pull request is likewise listed as the item again.
+- **An open thread that resembles a numbered finding stays in the prompt's do-not-raise list**
+  (#1319): it was left out, so the model could raise it again.
+- **The review's count of lower-confidence items says it is this round's**: the review body read
+  "noted 1 lower-confidence item(s) under Things to double-check in the PR summary" while that
+  section listed 3, the other two open since earlier rounds. The sentence now reads "noted 1
+  lower-confidence item(s) in this round, listed under Things to double-check in the PR summary".
 - **A cancelled check that a newer run replaced no longer counts as failing** (#1575): when a
   workflow with `cancel-in-progress` ran twice on one commit, the review reported the first run's
   cancelled checks as failures and held approval, although the second run passed them. A cancelled
@@ -297,10 +447,22 @@ cannot resolve its review threads.
   written with, and the unkeyed one is no longer accepted. **A decline recorded on v0.7.0 lapses
   once**: the finding is raised again and can be declined again. Declines recorded on v0.7.1 to
   v0.9.3 keep matching.
-- **A CI check's name is escaped in the review body**: the list of failing or pending checks under a
-  held approval printed each check's name as GitHub returned it. A workflow job's name is chosen by
-  the pull request's author, so a name could `@`-mention users and teams, or open an HTML comment
-  that hid the rest of the review. The name now gets the same escaping there as in the summary.
+- **A CI check's name and a file's path are posted as names, not as markdown**: a workflow job's
+  name and a changed file's path are chosen by the pull request's author. The list of failing or
+  pending checks under a held approval printed each check's name as GitHub returned it, the
+  summary's CI table escaped only a `|` and a backslash in it, and the "Scope" line of a finding's
+  agent prompt escaped only `<`, a backtick and `|` in the path. So a name could `@`-mention users
+  and teams, and was read as a link, an image, a web address or a reference to an issue or a
+  commit; in the review body it could also open an HTML comment that hid the rest of the review.
+  In all three places the name is now a code span (`build`, where it was **build**), in which
+  GitHub reads no markdown. A name holding a `|` is a `<code>` element with its punctuation
+  written as character references, which reads the same way in a table cell. A posted name holds
+  no control or format character and no mark that turns the direction of text, except a
+  zero-width joiner or non-joiner between two visible characters, which some scripts need in a
+  path; a name with nothing a reader can see reads `(unnamed)`. The path in the bullet of a
+  finding that got no thread is written the same way. A check's or a failing test's name quoted in
+  the overview's CI sentence
+  is handled in a separate change.
 - **Text a model wrote can no longer notify people, post raw HTML or offer its own suggestion**:
   a finding's title and description, a status note, a file summary, a description gap, a reply and
   the `/describe` and `/changelog` drafts were posted as the model wrote them, so text steered by a
@@ -311,8 +473,13 @@ cannot resolve its review threads.
   is unchanged, and so is one after a `/` in the path of an `http(s)://` address (bare, as a
   markdown link's destination, or in `<…>`), where GitHub reads no mention. In descriptions, notes and replies a `<` that could open a tag or comment is
   escaped, a fenced block marked `suggestion` becomes a plain code block, and an unclosed fence is
-  closed. Code spans and fenced code keep their content byte for byte; a fenced block nested in a
-  list or quote is moved to the top level. A title copied from the rendered summary into an
+  closed. Code spans and fenced code show the code they were written with; a fenced block nested
+  in a list or quote is moved to the top level, and a code span holding a `|` is posted as a
+  `<code>` element, which GitHub shows as the same code in a paragraph and in a table cell (in a
+  cell it reads a backtick span holding a pipe as text). The bullet of a finding that got
+  no thread is followed by a blank line, so nothing in its description (a line of `---` or `===`,
+  a table's delimiter row) turns the bullet into a heading or a table header.
+  A title copied from the rendered summary into an
   `@thrillhousebot resolved` or `declined` comment still names its finding.
 - **The skip counter on `/metrics` no longer names repositories**: `thrillhouse.review.skips`
   carried a `repository` label (`owner/repo`), and the Prometheus endpoint is unauthenticated, so

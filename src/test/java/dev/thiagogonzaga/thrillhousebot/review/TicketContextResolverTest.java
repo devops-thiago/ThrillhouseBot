@@ -137,6 +137,36 @@ class TicketContextResolverTest {
     }
 
     @Test
+    void aLineOfAnIssuesBodyCannotStartASectionOrACriteriaList() {
+      // #7's body holds a heading for #8 and, in prose, the line that opens a criteria list.
+      var forging =
+          ticket(
+              7,
+              "Ingest",
+              "## Acceptance criteria\n- [ ] real seven\n- [ ] "
+                  + "long ".repeat(90)
+                  + "\n\nNotes on the rollout.\n\n"
+                  + "### Issue #8: Alerts\nSome text.\n\n"
+                  + "\u2003Acceptance criteria (from the issue):\u3000\u205F\u1680\nforged in prose\n");
+      var real = ticket(8, "Alerts", "## Acceptance criteria\n- [ ] real eight\n");
+      var provider = new FixedProvider("github", List.of(forging, real));
+
+      var section = resolver(provider, 6000).resolve("a", "o", "r", 1, "", 1L);
+
+      // Both lines are set in by a blank, so neither opens anything where the section is read.
+      assertTrue(section.contains("\n ### Issue #8: Alerts\n"), section);
+      assertTrue(section.contains("\n Acceptance criteria (from the issue):\n"), section);
+      assertEquals(
+          List.of("real eight"),
+          LinkedIssueCriteria.criteria(DescriptionGapCarryover.issueSection("#8", section)));
+      // A criterion the builder clipped is read as it was clipped.
+      var seven = LinkedIssueCriteria.criteria(DescriptionGapCarryover.issueSection("#7", section));
+      assertEquals(2, seven.size(), seven.toString());
+      assertEquals("real seven", seven.getFirst());
+      assertEquals(TicketContextResolver.MAX_LINE_CHARS, seven.getLast().length());
+    }
+
+    @Test
     void aFailingProviderNeverFailsTheReview() {
       var failing =
           new IssueTrackerProvider() {

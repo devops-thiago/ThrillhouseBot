@@ -32,10 +32,13 @@ public record ReviewResponse(
     // from every answer, every lane rebuilds the response through the three-argument constructor
     // before it is persisted, and the orchestrator sets it only after the verdict.
     @JsonProperty("closed_earlier_round") List<Finding> closedEarlierRound,
-    // The review call's verdict on each acceptance criterion of the linked issue (#1200). Read by
-    // ReviewResponseParser on its own, leniently, and taken by FindingPipeline as soon as the call
-    // returns. The steps that rebuild the response through the shorter constructors drop it, so
-    // nothing downstream reads it here.
+    // What the review calls judged of each acceptance criterion of the linked issue (#1200). On a
+    // call's answer: its verdicts as the model wrote them, read by ReviewResponseParser on its
+    // own, leniently, and taken by FindingPipeline as soon as the call returns; the steps that
+    // rebuild the response through the shorter constructors drop them. On a stored round: the
+    // verdicts that name a criterion of the one linked issue, under the issue's key and the
+    // criterion as the issue listed it, set by ReviewOrchestrator (LinkedIssueRecords.ofRound)
+    // and read back by later rounds.
     @JsonInclude(JsonInclude.Include.NON_EMPTY) @JsonProperty("linked_issue_criteria")
         List<CriterionVerdict> linkedIssueCriteria,
     // Whether this round found nothing, was held from approving because an earlier stored round
@@ -127,10 +130,29 @@ public record ReviewResponse(
    * @param criterion the criterion as the call copied it from the issue's list
    * @param status {@code met}, {@code unmet} or {@code unclear}, as the call wrote it
    * @param note one line on what the call looked for, written as {@code evidence}, or {@code null}
+   * @param issueKey the key of the issue listing the criterion, on a stored round; {@code null} on
+   *     a call's answer and on a round stored before the key was kept
+   * @param verdictHead the head commit the verdict was given on, on a stored round; {@code null}
+   *     else
    */
   @RegisterForReflection
   public record CriterionVerdict(
-      String criterion, String status, @JsonProperty("evidence") String note) {}
+      String criterion,
+      String status,
+      @JsonProperty("evidence") String note,
+      // The key of the issue that lists the criterion. Written only on a stored round, by the bot,
+      // from the linked-issue section (LinkedIssueRecords); never read from a model answer, which
+      // ReviewResponseParser builds through the three-argument constructor.
+      @JsonProperty("issue") @JsonInclude(JsonInclude.Include.NON_NULL) String issueKey,
+      // The head commit the round that gave the verdict reviewed, written with the issue's key:
+      // a stored verdict speaks only for that commit.
+      @JsonProperty("head") @JsonInclude(JsonInclude.Include.NON_NULL) String verdictHead) {
+
+    /** A verdict as a review call gives it: on a criterion, with no issue or commit named. */
+    public CriterionVerdict(String criterion, String status, String note) {
+      this(criterion, status, note, null, null);
+    }
+  }
 
   @RegisterForReflection
   public record Finding(

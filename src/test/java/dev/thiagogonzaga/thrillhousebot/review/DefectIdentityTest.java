@@ -36,6 +36,13 @@ import org.junit.jupiter.params.provider.ValueSource;
 /** #961: a later finding replaces an earlier double-check item only when it is the same defect. */
 class DefectIdentityTest {
 
+  /** Replacement by a finding of the round being built that is set to post when rated for it. */
+  private static boolean replacesWhenRatedForAThread(
+      ReviewResponse.Finding finding, ReviewResponse.Finding prior) {
+    return FollowUpAnalyzer.replaces(
+        finding, prior, () -> Finding.fromAiResponse(finding).postsInline());
+  }
+
   static final String DOC = "docs/CONFIG-SCALA.md";
 
   static final String MAIN = "scala/src/main/scala/port/Main.scala";
@@ -148,7 +155,7 @@ class DefectIdentityTest {
     // veto now keeps the tolerant predicate from pairing them too (#1319).
     assertFalse(FollowUpAnalyzer.isSameFinding(TRACKED_PORTS, POLL_INTERVAL));
     assertFalse(DefectIdentity.sameDefect(TRACKED_PORTS, POLL_INTERVAL));
-    assertFalse(FollowUpAnalyzer.replacesUnthreaded(TRACKED_PORTS, POLL_INTERVAL));
+    assertFalse(replacesWhenRatedForAThread(TRACKED_PORTS, POLL_INTERVAL));
   }
 
   @Test
@@ -156,9 +163,9 @@ class DefectIdentityTest {
     // What #955 missed it by: worded differently, the two overlap too little.
     assertFalse(FollowUpAnalyzer.isSameFinding(EVENTS_TABLE, SCHEMA), "precondition");
     assertTrue(DefectIdentity.sameDefect(EVENTS_TABLE, SCHEMA));
-    assertTrue(FollowUpAnalyzer.replacesUnthreaded(EVENTS_TABLE, SCHEMA));
+    assertTrue(replacesWhenRatedForAThread(EVENTS_TABLE, SCHEMA));
     assertFalse(
-        FollowUpAnalyzer.replacesUnthreaded(SCHEMA, EVENTS_TABLE),
+        replacesWhenRatedForAThread(SCHEMA, EVENTS_TABLE),
         "the LOW item says less than the MEDIUM finding and replaces nothing");
   }
 
@@ -408,7 +415,7 @@ class DefectIdentityTest {
         Optional.empty(),
         SummarySurfaceDeduplicator.restatedBy(
             Finding.fromAiResponse(item), List.of(Finding.fromAiResponse(later))));
-    assertFalse(FollowUpAnalyzer.replacesUnthreaded(later, item));
+    assertFalse(replacesWhenRatedForAThread(later, item));
   }
 
   /** ThrillhouseBot-test#151: the same missing key restated on its paired code file (#956). */
@@ -433,7 +440,7 @@ class DefectIdentityTest {
             "d");
 
     assertPaired(codeItem, docItem);
-    assertTrue(FollowUpAnalyzer.replacesUnthreaded(codeItem, docItem));
+    assertTrue(replacesWhenRatedForAThread(codeItem, docItem));
   }
 
   /**
@@ -495,7 +502,7 @@ class DefectIdentityTest {
             "d");
 
     assertPaired(inline, item);
-    assertTrue(FollowUpAnalyzer.replacesUnthreaded(inline, item));
+    assertTrue(replacesWhenRatedForAThread(inline, item));
   }
 
   /** ThrillhouseBot-test#209: the waitlist nothing serves, raised on its caller's file (#972). */

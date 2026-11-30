@@ -107,7 +107,7 @@ same diff.
 | Stand down before the first write: a chain of `review/PrePublishGuard`s run in order, first stand-down wins, shared consequences (skip counted, check run skipped) applied once. Order: head moved (#704, with the #806 carry-over), then a rejecting label gate (#1021). A new guard is added to the coordinator's list, not to the orchestrator. A head that moved while the context loaded (`ReviewContextLoader.StaleReviewException.headMoved`) gets the same consequences and is not a failure; it stashes nothing, and an entry it was due to take is pointed at the new head (`SupersededFindingsCarryover.retarget`, #1576): no failure notice, failed-outcome metric or failure notification (#1412); an unreadable head stays a failure | `review/ReviewStandDown.beforeFirstWrite` over `HeadMovedGuard` (with `SupersededFindingsCarryover`), `LabelGateGuard` (with `PullRequestLabelGate`); `ReviewStandDown.supersededWhileLoading` from `ReviewOrchestrator.closeSupersededWhileLoading` |
 | Load diff, every earlier round (from the stored `ReviewSession.aiResponseJson`), threads and conversation, instructions, labels, project stack, config-key and patch-coverage context | `review/ReviewContextLoader` (with `PatchCoverageResolver`, `ConfigKeyContextResolver`, `BugFixContextResolver`, `SupersededFindingsCarryover`) |
 | Previous-findings prompt section: the numbered effective round, then the unnumbered "still open from earlier rounds" and "answered in earlier rounds" sections, then the older rounds' open findings a `resolved` could stand for (file changed, change unknown, or a named file changed), numbered on after the effective round's (#1319, #1316) | `review/FollowUpAnalyzer.buildPreviousFindingsContext` (with `effectivePreviousRoundIndex`, `openEarlierRoundFindings`), `FollowUpAnalyzer.priorListing` / `formatEarlierListed` (`review/PriorListing`), joined in `ReviewContextLoader.load` |
-| Early CI reading and the opt-in CI-failure section | `review/CiStatusEvaluator`, `review/CiFailureContextResolver`; a cancelled check run whose workflow run a newer run of the same workflow and event replaced on the commit is judged by that newer run (`review/SupersededCheckRuns`, #1575), and the commit's workflow runs are listed (`GitHubTokenReads.commitWorkflowRuns`) only when a check run was cancelled, a failed listing leaving every check run as reported; TAP `TODO` and `SKIP` directives are expected outcomes, excluded both when collecting failed tests and when reading them back via `CiFailureCitations` (#1110). When the early reading counted a pending check or saw no check besides the bot's own (`CiFailures.reported`), the summary's citations are read from a section refreshed after the model call (`ReviewOrchestrator.refreshCiFailures` → `CiStatusEvaluator.checkRunFailures`, or the gate's own re-read, then `CiFailureContextResolver.refresh`, #1092), and `FindingVerificationService.floorCiCitedConfidence` lifts a low-confidence finding citing it, the round persisted again (`floorOnRefreshedCi`); the review and verifier calls keep the review-start section |
+| Early CI reading and the opt-in CI-failure section | `review/CiStatusEvaluator`, `review/CiFailureContextResolver`; a GitHub Actions check run that completed without passing is judged by the newest check run of its name that ran after it, among the other runs of the same workflow, event, head repository and head branch (`review/SupersededCheckRuns`, whose class comment states the rule and whose truth table `SupersededCheckRunsTest.theRuleForOneCheckAndOneLaterStartedRun` pins it, #1575, #1578). The unit that is newer or older is the check run (`started_at`), never the workflow run: after "Re-run failed jobs" a run starts last while the jobs it did not run again keep their first-attempt check runs, which started before the run's reset `run_started_at` and replace nothing. A failed check is replaced only by a namesake that started after it (left out when every such namesake in the deciding run succeeded or failed in its place, pending while one runs, standing when one was skipped, neutral or cancelled). A cancelled check is stamped when it was cancelled, so it is also replaced by a namesake that a later-started run ran in its own attempt (started at or after that run's start); with no namesake that counts it is left out only when no later-started run holds the name at all and those that started last ended in success or failure (a job cancelled before its matrix expanded has no namesake, #1575; do not match names by prefix; a required check dropped this way is re-added as pending by `addMissingRequiredChecks`). A later run still going on without the name, started at or after the newest namesake that counts, makes the check pending. Runs that started together are ordered by `created_at`; a missing or tied time that would decide replaces nothing; a check is never judged by another check of its own run. Accepted limits: a run listed without an event name hub4j knows (`pull_request_target` reads as `UNKNOWN`), a head repository (a fork deleted since), a head branch or a start time belongs to no group (`Trigger.known`), and the listing names no pull request a run was started for (`pull_requests` is empty for forks and lists matching, not triggering, pull requests), so two pull requests from one branch into two bases are one group; the commit's workflow runs are listed (`GitHubTokenReads.commitWorkflowRuns`) only when a GitHub Actions check run completed without passing, a failed listing leaving every check run as reported; TAP `TODO` and `SKIP` directives are expected outcomes, excluded both when collecting failed tests and when reading them back via `CiFailureCitations` (#1110). When the early reading counted a pending check or saw no check besides the bot's own (`CiFailures.reported`), the summary's citations are read from a section refreshed after the model call (`ReviewOrchestrator.refreshCiFailures` → `CiStatusEvaluator.checkRunFailures`, or the gate's own re-read, then `CiFailureContextResolver.refresh`, #1092), and `FindingVerificationService.floorCiCitedConfidence` lifts a low-confidence finding citing it, the round persisted again (`floorOnRefreshedCi`); the review and verifier calls keep the review-start section |
 | Opt-in static-analysis section (#34): the annotations that completed check runs (a Code Scanning check such as "CodeQL", linters) attached to reviewable changed files, less an Actions job's runner notices, from the same early CI reading (`CiFailures.annotated`); one annotations page for at most `StaticAnalysisConfig.MAX_CHECKS` checks, other apps before GitHub Actions jobs; a failing run is left out only when the CI-failure section reads its annotations (matched by check-run id); review call only, no verifier evidence, so a finding raised from it stands on the diff | `review/CiStatusEvaluator`, `review/StaticAnalysisContextResolver`, `ReviewPromptAssembler.staticAnalysisSection` |
 | Opt-in review learnings: recall before the call (ranked, capped section and typed selection) | `review/ReviewLearnings.recall` (reads `ReviewLearningService.listActive` once) |
 | Opt-in linked-issue context: resolve the PR's linked issues, read them, extract acceptance criteria, sanitize and cap | `review/TicketContextResolver.resolve` over an `review/IssueTrackerProvider` (`review/GitHubIssuesProvider.linkedTickets`: PR-body closing keywords, then `closingIssuesReferences`, then optionally the branch name), called from `ReviewOrchestrator` and handed to `ReviewPromptAssembler.assemble(ctx, req, ciFailures, linkedIssues)` |
@@ -126,7 +126,7 @@ same diff.
 | Verdict and check-run text | `review/VerdictBuilder.buildResult` |
 | Inline thread or "Things to double-check": one severity × confidence table, read through `Finding.postsInline` by every surface, on the grade after the verifier's floors and the calibrator (#1077). Critical and high are inline at any confidence; medium and low go to double-check only at low confidence | `review/FindingPlacement` |
 | Post review, inline comments, thread resolution. With `REVIEW_BATCHED_INLINE_REVIEW_ENABLED`, one pending review per round when `hasInlinePostCandidates` sees at least one changed-file finding that posts inline: inline threads attach through the GraphQL `addPullRequestReviewThread` mutation on the pending review's `node_id` (`ReviewThreadService.addPendingReviewThread`; the REST comment route documents no review-id input), with the same per-thread fallbacks as the REST path, then a single submit (#1434); off, each comment is its own write as before. A stranded bot PENDING review is deleted by `dismissPendingBotReviews`, which the orchestrator runs over the reviews it already listed; the publisher lists nothing again. A round that will not end in an `APPROVE` review first dismisses the bot's own `APPROVED` reviews from that same listing (`ApprovalWithdrawals.afterRound`); a push dismisses them earlier through the same walk (`ApprovalWithdrawals.afterPush`, from `ApprovalOnPush`). `ApprovalWithdrawals` is a plain class the publisher builds and owns, not a bean. A refused submit, or an ambiguous one (timeout, 5xx) after which `getReview` still reads `PENDING`, deletes the pending review first and then posts a review whose body lists every finding it held, like the no-inline path; an ambiguous failure whose review reads as submitted is a success, and one whose state cannot be read throws `ReviewPostException`. `PendingReviewGuard` is held from opening the pending review to its submit or delete, and `MaintainerReplyService` waits for it (bounded, two minutes) before a thread reply, since GitHub keeps one pending review per user. With `REVIEW_AGENT_PROMPT_ENABLED`, `AgentPromptBlock` appends a collapsed agent prompt to each inline (not file-level) finding comment (#1432), ahead of the hidden `finding=` marker so the marker stays the last one in the comment (`SuggestionFormatter.withBlockBeforeMarker`; every reader takes the last match), and a comment with no marker gets no block whose text is shaped like one; the path in its code span goes through `MarkdownSafe.inlineCode`, the repeated paragraph is cut at `MAX_PROBLEM_CHARS`, and the block is dropped when it would push the comment past `CommentBodyLimit.MAX_LENGTH`, so the cap never cuts inside `<details>`. Every review-body list of unthreaded findings goes through `ReviewPublisher.appendFindingList`: indented code is fenced first (`MarkdownSafe.fenceIndentedCode`, before `prose`, so its content stays byte for byte), and the confidence-routed list names the summary only when `publishSummary` reported `SummaryOutcome.listsDoubleCheck` (an in-place edit counts, a failed or skipped write does not). A finding on a path the pull request does not change (`DiffLineResolver.isChangedFile`, over every changed file, patch or not) is listed in the review body without trying a route (#925) and does not open a pending shell in batched mode. A finding whose `suggestion_old` is on no head-side line but on lines the patch removes, selected by its line (`DiffLineResolver.locateRemovedQuote`, never by being the only match), is posted on those lines with `side: LEFT` and no suggestion block; `finding.line` stays a head-side number (#1321) | `review/ReviewPublisher`, `review/AgentPromptBlock`, `review/CheckRunManager` |
-| Summary comment: render over the round plus the still-open set, edit in place by marker. The Description vs. Implementation section names each description finding (`descriptionFindings`) instead of a boilerplate line (#964), only one that quotes or paraphrases the PR text or linked issue (`DescriptionGapScreen.echoes`, over `PrSummaryGenerator.DescriptionSources` the orchestrator hands `VerdictBuilder.build`), plus, on an unchanged head, every open finding the previous summary named there (`DescriptionGapCarryover.previousFindingReferences`, #1074). A gap restating a finding is dropped only when the first inline finding it restates is one the section names (`SummarySurfaceDeduplicator.collapse`, given `DescriptionSources.echoedBy`); otherwise the gap stays, and a later named match does not take it. Gap is compared with gap without the gap template's wording, a run of two or more `FRAME_WORDS` such as "no changed file declares any" (`gapClaim`, #1205). A gap crediting its claim to a review pass or a finding (`DescriptionGapScreen.creditsReview`: a review or finding noun within five words of a crediting verb in one clause the description is not said to state; "shows", "indicates" and "reveals" count only with that noun as their subject or after their "by", as in "the FindingPipeline finding shows"; a noun a "no", "not", "nor", "never" or "n't" negates, up to four words before it with no determiner but "any" and no "and" between them, is no credit, as in "no changed file or finding shows", and so is a verb such a negation binds, between the noun and the verb ("the review did not flag") or up to four words before a verb the noun follows ("wasn't flagged by the reviewer"), #1203) is rendered only while a finding of the round plus the still-open set states it, demoted ones included (`PrSummaryGenerator.backedByFindings`, #1127); a gap restating a finding the round resolved leaves, unless the two name different identifiers (`DescriptionGapCarryover.withoutResolved`, the same restatement test plus the #1383 identifier veto), and so does a gap that only says the material does not show or cannot confirm something ("(unconfirmed)", "no changed file shows", "nothing confirms") with no mismatch of its own in any clause and every code name it gives (a code span, a camel-case or snake-case name) on an added line of the pull request, comments and documentation included, a removed line not (`DescriptionGapScreen.withoutAnsweredByDiff`, over `DescriptionSources.previousFindings` and `addedCode`, #1387); the next round carries only what was rendered. With exactly one issue linked, every criterion the round states unmet (an open finding citing the issue, an overview sentence saying it is not met, or a negated walkthrough clause, matched by content words) gets a `Linked issue #N: <criterion>` line unless a linked-issue gap names it; a line pointing at a finding replaces that finding's bullet and is not carried as a gap (`LinkedIssueCriteria`, read from `DescriptionSources.linkedIssues`, never from the claim text, #1093). The review call also judges each criterion against the diff (`linked_issue_criteria`: met, unmet or unclear, `TicketContextPrompts.REVIEW_REQUEST`). The parser reads that field apart and leniently, the pipeline records each call's verdicts on `ReviewEvidence.criterionVerdicts` before anything rebuilds the response, and the orchestrator hands them to the summary through `VerdictBuilder.LinkedIssueContext`. A criterion some call judged met is met; one judged unmet by a call and met by none gets its line even when nothing else names it. A met criterion gets no line from the overview or the walkthrough, and a `Linked issue` gap naming it leaves (`LinkedIssueCriteria.withoutMet`), since only the review call reads the diff (#1200). Its overview sentence boundaries use `SentenceBreaks`, so common abbreviations and name titles keep a citation with its unmet criterion; punctuation inside a quoted passage never splits it. The overview's sentence on each failing CI check is computed when the summary is rendered, over the round plus the still-open set, by the same citation reading as the confidence floor; the summary call's own sentences of that kind are removed (`CiFailureOverview`, from `VerdictBuilder.buildResult`, #1075) | `review/PrSummaryGenerator` (`currentState`), `review/ReviewPublisher.publishSummary` / `upsertSummaryComment` |
+| Summary comment: render over the round plus the still-open set, edit in place by marker. The Description vs. Implementation section names each description finding (`descriptionFindings`) instead of a boilerplate line (#964), only one that quotes or paraphrases the PR text or linked issue (`DescriptionGapScreen.echoes`, over `PrSummaryGenerator.DescriptionSources` the orchestrator hands `VerdictBuilder.build`), plus, on an unchanged head, every open finding the previous summary named there (`DescriptionGapCarryover.previousFindingReferences`, #1074). A gap restating a finding is dropped only when the first inline finding it restates is one the section names (`SummarySurfaceDeduplicator.collapse`, given `DescriptionSources.echoedBy`); otherwise the gap stays, and a later named match does not take it. Gap is compared with gap without the gap template's wording, a run of two or more `FRAME_WORDS` such as "no changed file declares any" (`gapClaim`, #1205). A gap crediting its claim to a review pass or a finding (`DescriptionGapScreen.creditsReview`: a review or finding noun within five words of a crediting verb in one clause the description is not said to state; "shows", "indicates" and "reveals" count only with that noun as their subject or after their "by", as in "the FindingPipeline finding shows"; a noun a "no", "not", "nor", "never" or "n't" negates, up to four words before it with no determiner but "any" and no "and" between them, is no credit, as in "no changed file or finding shows", and so is a verb such a negation binds, between the noun and the verb ("the review did not flag") or up to four words before a verb the noun follows ("wasn't flagged by the reviewer"), #1203) is rendered only while a finding of the round plus the still-open set states it, demoted ones included (`PrSummaryGenerator.backedByFindings`, #1127); a gap restating a finding the round resolved leaves, unless the two name different identifiers (`DescriptionGapCarryover.withoutResolved`, the same restatement test plus the #1383 identifier veto), and so does a gap that only says the material does not show or cannot confirm something ("(unconfirmed)", "no changed file shows", "nothing confirms") with no mismatch of its own in any clause and every code name it gives (a code span, a camel-case or snake-case name) on an added line of the pull request, comments and documentation included, a removed line not (`DescriptionGapScreen.withoutAnsweredByDiff`, over `DescriptionSources.previousFindings` and `addedCode`, #1387); the next round carries only what was rendered. With exactly one issue linked, every criterion the round states unmet (an open finding citing the issue, an overview sentence saying it is not met, or a negated walkthrough clause, matched by content words) gets a `Linked issue #N: <criterion>` line unless a linked-issue gap names it; a line pointing at a finding replaces that finding's bullet and is not carried as a gap (`LinkedIssueCriteria`, read from `DescriptionSources.linkedIssues`, never from the claim text, #1093). The review call also judges each criterion against the diff (`linked_issue_criteria`: met, unmet or unclear, `TicketContextPrompts.REVIEW_REQUEST`). The parser reads that field apart and leniently, the pipeline records each call's verdicts on `ReviewEvidence.criterionVerdicts` before anything rebuilds the response, and the orchestrator hands them to the summary through `VerdictBuilder.LinkedIssueContext`. A criterion some call judged met is met; one judged unmet by a call and met by none gets its line even when nothing else names it: `Linked issue #N: <criterion> — unmet: <evidence>`, with `no change in the diff meets it` for no evidence. A verdict is matched to the criterion it gives word for word before the one it shares half the words of. The line is written as model text and escaped once, when the section renders it (`gapLine`); the criterion, the evidence and a walkthrough clause each keep their code spans to themselves, and evidence over 200 characters is cut between two words, or inside a long word, never inside a character, an entity or an open span (`EvidenceText`). What the calls judged is also kept as data, for a pull request linked to exactly one issue; with two or more linked nothing is stored and no criterion line is added, as before. One function says which criterion a verdict or a gap speaks about (`CriterionText`), for storing, for clearing and for every decision of the round: texts are compared in a canonical form (list and task marks, a label such as "AC1:", "AC-1:", "Criterion 1 -" or "(1)", emphasis and code marks at the edges of words, typographic quotes and dashes, case, surrounding quotes and closing punctuation left out; words and digits kept, an issue reference or a number before a colon included; only the first 400 characters read); a verdict names the one criterion with its form, else the one the word rule picks when the verdict holds every number of that criterion and the two agree in negation, else none; a gap names a criterion the same way by what stands before its dash, colon or ", but", or by the whole criterion with its dash, or as the opening of exactly one criterion, four words at least. Each completed round is stored with the verdicts of that round that name a criterion, under the issue's key, the criterion as the issue lists it and the head commit the round reviewed, all filled in by the bot and never taken from a model, with the evidence cut as a line shows it (`LinkedIssueRecords.ofRound`, set once on the response in `ReviewOrchestrator`; `linked_issue_criteria[].issue` and `.head`, absent on a call's answer and on rounds stored by earlier builds). The head is kept on each verdict so that a record is self-contained and needs no second lookup to be read. Met wins inside a round, then the first evidence given; "unclear" judges nothing and changes nothing. A stored verdict speaks only for the commit it was given on: `LinkedIssueRecords.standing` (called from `VerdictBuilder` with the head under review, into `DescriptionSources.records`) gives, for each criterion the round's section lists, the newest verdict stored for that head, this round's or an earlier one's, when it is unmet. So re-reviews of one head (`/review` again, a head a force-push brought back) show the same line and count; after a push a criterion's line is there only if this round judged the criterion, as before records were kept, and nothing judged on other code is shown. A round always shows its own verdicts, whatever its head. On the head a verdict was given on, its line is shown while the round's section lists the issue and the criterion in the same canonical form (two listed criteria with one form are told apart by their text as written): not while the issue cannot be read, is unlinked or has the feature off, not for a criterion that was edited, not for one the section's size cap leaves out. `PrSummaryGenerator` renders the line unless a finding citing the issue already takes the criterion's line, whichever came first. The line ends in `<!-- thrillhousebot:gap=criterion-record v=1 -->` and is not carried as a gap (`DescriptionGapCarryover.listedGaps`); nothing in a posted comment or in the summary call's answer makes, keeps or removes a record. A gap that states a recorded criterion (`CriterionText.ofGap`: the summary call's shortened form, or a line an earlier build posted) gives way to the record's line; any other gap is screened and carried as before and stays beside the line. A carried gap leaves when its criterion is judged met, by `ofGap` or, as before, by half its criterion's words (`withoutMet`). A verdict gets one kind of line, the record's: one that names no criterion but restates one without one of its numbers, and holds no number the criterion lacks (`CriterionText.inOtherWords`), is stored for that criterion when it says unmet and no verdict named the criterion that round, and its line follows the same head rule; a restated "met" is not stored and clears nothing, so a loose reading can add a line for one head and never remove one. Known limits of the matching: two criteria that differ only by a number or by the order of their words are told apart only by a verdict that copies one of them, a number written as a word ("five hundred") does not match its digits, and each miss lasts for the head it happened on. A criterion the issue's author ticked (`[x]`) is judged like any other: the tick is the author's claim, and its line shows only for a verdict on the head under review. In the section the bot builds, a line of an issue's body that reads as an issue heading, or is the criteria heading with blanks of any kind around it, is set in by a blank; the section is read with the criteria heading only as the exact line the builder writes (one constant, `TicketContextResolver.CRITERIA_HEADING`) and with the builder's limits of 20 criteria and 300 characters each (`LinkedIssueCriteria.criteria`): a defence at the reader, for a section some other code wrote or changed. `EvidenceText.cut` drops the backticks of a text and cuts it as text when nothing else fits: a guard for an opening run of backticks longer than the room. Its overview sentence boundaries use `SentenceBreaks`, so common abbreviations and name titles keep a citation with its unmet criterion; punctuation inside a quoted passage never splits it. The overview's sentence on each failing CI check is computed when the summary is rendered, over the round plus the still-open set, by the same citation reading as the confidence floor; the summary call's own sentences of that kind are removed (`CiFailureOverview`, from `VerdictBuilder.buildResult`, #1075) | `review/PrSummaryGenerator` (`currentState`), `review/ReviewPublisher.publishSummary` / `upsertSummaryComment` |
 | CI hold and revisit | `review/CiHoldRegistry`, `review/CiHoldRevisit` |
 | Withdrawing the bot's approval when commits are pushed | `review/ApprovalOnPush` (queued by `WebhookEvents`, run by `ReviewDispatcher`, dismissed through `ReviewPublisher.withdrawApprovalsAfterPush`, which hands the walk to `review/ApprovalWithdrawals`; a run that did not conclude waits in `review/WithdrawalRetries` and `review/WithdrawalRetryTimer` brings it back) |
 | Opt-in review learnings: capture after the post, from the round's final statuses | `review/ReviewLearnings.captureSurvivingDeclines` → `review/FollowUpAnalyzer.survivingDeclines` → `review/ReviewLearningService.save` |
@@ -333,17 +333,24 @@ round that raised findings (`FollowUpAnalyzer.effectivePreviousRoundIndex`, #455
 is the `finding=N` marker on the inline comment. Positions restart at 1 every round, so since
 #927 the marker also carries `key=` (8 hex digits of a SHA-256 over the finding's file, line and
 title, `SuggestionFormatter.findingKey`), which makes it unique across rounds; a keyed thread
-binds to a finding only by that key, and a pre-#927 marker without one binds by the finding's own
-content as before (`FollowUpAnalyzer.markerRootComment`). A position held by another finding's
-comment never binds; it only keeps the title scan for pre-marker comments from binding there
-(`positionMarkedOnFile`). `SummaryAcrossRoundsTest` and
+binds to a finding only by that key, whatever position it carries, and a pre-#927 marker without
+one binds by its position and the finding's own content (`FollowUpAnalyzer.markerRootComment`). A
+position held by another finding's comment never binds; it only keeps the title scan from binding
+there (`positionMarkedOnFile`). The title scan reads only comments with no marker at all, the ones
+posted before markers existed: a finding with no thread is never read as posted, or answered, on
+another finding's marked thread because the two share a title (`ThreadKeyRoundTripTest`, which
+also posts a finding through the publisher and finds its thread from the stored round).
+`SummaryAcrossRoundsTest` and
 `OpenThreadDuplicateGuardTest` drive most of the rules below through several rounds.
 
 - **A finding still open on its own thread is never posted again, from any round** (#939).
   `buildPreviousFindingsContext` lists the older rounds' open findings that no `resolved` could
   close in an unnumbered section the model must not report on (the rest are numbered after the
   effective round, see #1316 below), and `FollowUpAnalyzer.withoutOpenThreadDuplicates` drops a restatement
-  that gets through anyway, in `FindingPipeline.finish` so every lane and retry is covered.
+  that gets through anyway, in `FindingPipeline.finish` so every lane and retry is covered. An
+  older open thread is left out of that section only when it is one of the numbered findings (the
+  same file, line and title), not when it reads like one: left out, the model was never told not
+  to raise it again.
   `SecurityScan.merge` applies the same rule to scan detections.
 - **A finding cleared from the PR conversation is not raised again while its code is unchanged**
   (#1430). `FollowUpAnalyzer.withoutConversationCleared` needs the earlier finding's file, and
@@ -492,15 +499,78 @@ comment never binds; it only keeps the title scan for pre-marker comments from b
   everybody's reviews. Do not narrow the walk to the
   bot's latest review, and never dismiss a review the bot did not write. An approval the push
   already dismissed lists as `DISMISSED` and is skipped.
+- **One list of open findings decides what blocks.** `WeighedFindings` folds a round's findings
+  over the earlier open ones (a finding raised again is one entry, at the grade of one of its two
+  copies: the one that blocks under the configured mode, else one that posts inline, else the
+  more severe) and weighs them under that mode, which `currentState` takes for the same reason.
+  `VerdictBuilder` takes the review state and the confidence notice from it, and the check title,
+  `VerdictDigest`, the ribbon, its "Not blocking" line, the Key Findings notes and the confidence
+  line read the same fold (`PrSummaryGenerator.currentState` is its listing). The earlier open
+  entry it folds over is already the copy `FollowUpAnalyzer.listedAsEarlierCopy` keeps among the
+  stored rounds, so a grade that blocks reaches this fold from any earlier round. A new surface
+  reads it too and never filters findings by `BlockingStrictness` on its own.
 - **No "no issues" wording while anything is open** (#933). Every surface reads
   `ReviewResult.unresolvedPreviousCount()`; `ReviewPublisher.noIssuesBody` leads with the
   unresolved-previous message and `LargePrNudge` stays silent.
+- **A check that has not passed is named on every surface that states a verdict, whatever else
+  the round holds.** The summary comment has its CI table; the review body of a round without
+  findings has `ReviewPublisher.ciHoldSection`; the body of a round with findings carries the same
+  list inside its verdict block (`findingsOpening`, `VerdictDigest.with`), on the threaded body and
+  on both listing bodies; and the check run's counts line is followed by the CI clause
+  (`VerdictBuilder.ciBesideFindings`). A promoted double-check item is a finding of the round, so
+  a "0 new" round takes the with-findings paths too. What a check did is worded by
+  `ReviewResult.CiCheck.outcome` ("failed", "is pending") in the review bodies
+  (`ReviewPublisher.ciSection`) and the agent section (`AgentNextSteps.appendCi`), both over
+  `ReviewResult.namedCiChecks` (20 checks, names clipped to 120 characters, the rest counted).
+  The review bodies write each name with `CiCheck.postedName` (a code span, or a `<code>`
+  element of character references for a name holding a `|`, at most about 2,200 characters for
+  one name: `BatchedInlineReviewTest.theLongestPostedCheckNamesStillLeaveTheBlockClosed`); the
+  agent section still writes its own backtick span. The checks are counted by
+  `offendingCiChecksBrief` in the check run summary; the summary comment's CI table has its own
+  header and status column (`PrSummaryGenerator.appendOffendingCiChecks`). In a
+  body with findings the list sits inside the verdict block because `VerdictDigest.without` drops
+  that block before a later round reads the body back (#455); do not add it as a part of its own.
+  A new verdict branch or body path names the checks too
+  (`VerdictBuilderTest.everyCheckSummaryCountsACheckThatHasNotPassed`,
+  `BatchedInlineReviewTest.assertNamesTheChecks`).
 - **A review body that counts open findings names them** (#1436). `OpenFindingNames` prints one row
   per entry of `ReviewResult.openPreviousFindings()`, so the rows equal the count: under the
   unresolved-previous message, and under the delta section of a review that raised findings. Only
   `CommentBodyLimit` cuts the list, and it says how many rows it left out.
   `FollowUpAnalyzer.withoutClosedFindingNames` removes the section by its lead-in, so the
   review-body fallback never reads the rows back as findings (#455).
+- **An open item listed without a thread comes with the comment that clears it** (#548).
+  `OpenFindingNames.clearingInstruction` is the one sentence, under `BotIdentity.primaryMention()`,
+  with both the `resolved` and the `declined` comment. A review body carries it once: in the
+  verdict opening when a blocking finding has no thread, else above the listings of this round's
+  unthreaded findings (`ReviewPublisher.addUnderClearingInstruction`), else at the end of the open
+  list, inside its markers, when a row has no thread link. It always stands above text of
+  unbounded length and the open list takes it whole or not at all, so GitHub's length cut never
+  leaves a part of it; `FollowUpAnalyzer.withoutClosedFindingNames` drops it on read-back only
+  whole. The summary's "Things to double-check" list ends with it unless the Agent next steps
+  block, which gives both comments, is in the comment; a summary with no such list that names a
+  key finding the round opens no thread for takes it above the footer
+  (`ReviewPublisher.instructingOnUnthreaded`, at publish and again when a refused thread corrects
+  the manifest). A check-run summary that says findings remain unresolved on a round with nothing
+  new ends with it, once and last, when one of them has no thread (a double-check item, a finding
+  whose thread never reached the pull request, or a status with no finding to list), and never
+  when all have one (`VerdictBuilder.checkSummary`). Whether a finding carried from an earlier
+  round has a thread is one lookup, `FollowUpAnalyzer.openFindingThread`: the bot's own root
+  comment for it among the inline comments the round loaded. The review body's open list
+  (`OpenFindingNames.threadReference`), the manifest's `thread` flag and the summary's sentence
+  (`ManifestThreads.onThePullRequest`, for an entry the round did not raise) and the check
+  summary all ask it, with the finding as it is posted (after `PromptLabelScrubber`). Never read
+  it from the grade: a critical, high or confident finding is rated for a thread
+  (`Finding.postsInline`) and has none when it was past the comment cap or GitHub refused it. The
+  lookup follows the read: when the inline comments could not be fetched the round has none, so
+  every carried finding reads as having no thread and the instruction is given. A summary
+  published with no diff (`lineResolver` null) still goes by the grade. One shape is left without
+  the sentence: an open list squeezed to within the sentence's own length of GitHub's limit drops
+  it whole. Every posted sentence
+  that names the bot takes the login from `BotIdentity` (`MaintainerReplyService`,
+  `RebuttalContradiction` and `FollowUpAnalyzer` have their own, about one thread or one reply);
+  none hard-codes it, and none says such a finding cannot be resolved. A new surface that lists
+  unthreaded findings adds the instruction too.
 - **A decline is weighed, on every round it applies to** (#169, #947). One write-access reply whose
   premise the reviewed code contradicts reopens the finding (`recheckDeclines`); a second reply
   always stands. A decline on an older round's finding goes through the same test in the backstop
@@ -528,7 +598,32 @@ comment never binds; it only keeps the title scan for pre-marker comments from b
   the same permission (`ManualReviewAuthorizer.holdsWriteAccess`), never the allowlist. Do not
   add an association-only path, or a default that treats an unverified author as a writer.
 - **Every finding carried in gets a status, and an earlier round's close is recorded once**
-  (#957, #959, #1066). `backstopEntry` gives each cluster one entry: a hold, `resolved` for a
+  (#957, #959, #1066). **An open finding is the unit that is listed, counted and closed**
+  (`FollowUpAnalyzer.heldEntries`). Whether two findings are one defect is decided once, when the
+  later one is raised: the guard drops a repeat of an open thread and a thread replaces the
+  double-check item it was raised for (the four decisions and the test each one uses are listed
+  under the double-check rule below), and the stored rounds carry that decision. The backstop
+  merges nothing afterwards. It used to group the open findings of
+  different rounds by the looser `isSameFinding` and keep one entry per group, and every one of
+  these followed (ThrillhouseBot-test #292, #303): an open thread left the list for another
+  thread or for an item; the same two findings were two entries while the model reported the
+  newer and one once it did not, so totals fell with nothing resolved; a reply on one thread
+  settled every member, a more severe one included. Do not bring a merge back at count time: two
+  stored findings that restate each other (a restatement more severe than the thread it
+  restates) are two entries in every round, and listing a defect twice is the safe direction.
+  One stored finding raised again under its own file, line and title is one key to every replay,
+  and the later copy is the one a replay keeps, so `listedAsEarlierCopy` lists the earlier copy
+  while it blocks under some `BlockingStrictness` and the later does not (a HIGH raised again as
+  MEDIUM and then LOW took the verdict from changes requested to a comment with nothing closed),
+  or while it is a double-check item whose lower-rated copy got no thread. A re-raise at a higher
+  grade is taken. The rules between two rounds are in `OpenSetInvariants`: every entry carried in
+  gets exactly one status, the open total drops only by what a status closed, each displayed
+  count is the number of statuses of that kind, the verdict does not fall when nothing closed, and
+  the open set is the same whether the model reports a finding unresolved or says nothing.
+  `SummaryAcrossRoundsTest` and `OpenSetRoundsTest` check them on synthetic rounds fed forward
+  (`FollowUpRounds`) under every `BlockingStrictness`, and `OpenSetCorpusReplayTest` on every
+  round of the 16 corpus pull requests against their own threads.
+  `backstopEntry` gives each open finding one entry: a hold, `resolved` for a
   maintainer's clear (a conversation directive, or `@thrillhousebot resolved` replied on its own
   thread, `clearedOnOwnThread`), `superseded` when its code left the diff, `resolved` when its
   code is still there but its suggested fix landed (`suggestedFixLanded`: every line of
@@ -540,11 +635,11 @@ comment never binds; it only keeps the title scan for pre-marker comments from b
   status carries `ReviewResult.EarlierRound`; its id is relative to its own round, so
   `HeadMovedGuard.findingsToCarry` skips it. A `resolved` or `superseded` entry
   (`PreviousFindingStatus.closesEarlierRound`) also carries its own thread's root
-  (`clusterThreadRoot`: marker and own content, no reply required), so `resolveAddressedThreads`
+  (`markerRootComment`: marker and own content, no reply required), so `resolveAddressedThreads`
   resolves it; it counts in `ReviewResult.resolvedPreviousCount` and `ClosedFindingNames` names it
-  from the finding, unless the round's own status already closes the effective round's copy of the
-  same defect (`EarlierRound.namedByTheRound`), so a defect is named once. The orchestrator then records those findings, every round's copy of the defect
-  (`EarlierRound.members`, `ReviewResult.earlierRoundClosedMembers`), with the round's stored response
+  from the finding. Every close is counted and named, one per finding: the displayed counts are
+  the statuses. The orchestrator then records those findings
+  (`ReviewResult.earlierRoundClosedMembers`), with the round's stored response
   (`ReviewResponse.closedEarlierRound`, never written by the model: `ReviewResponseParser` drops
   it from every answer, and every lane rebuilds the response with the three-argument constructor
   in `FindingPipeline.persistWithSummary`), and
@@ -553,7 +648,16 @@ comment never binds; it only keeps the title scan for pre-marker comments from b
   round's findings in place of the model's (`ReviewResult.recordedResponse`, #1409): a clear,
   a supersede, a re-checked decline or a replacement the verdict applied is what later rounds
   replay, and a stored `superseded` closes like `resolved` and `justified`
-  (`closesStoredFinding`); before #1409 a finding the code closed was replayed open and closed
+  (`closesStoredFinding`) when it is the bot's own, which carries `SUPERSEDED_NOTE`. The status
+  field is free text from the model, and only `resolved`, `justified` and `unresolved` are the
+  model's to give: `VerdictBuilder` reads any other value, in any case or padding, as
+  `unresolved` (`FollowUpAnalyzer.asTheModelMayGive`) before it is weighed or stored, so
+  `superseded` comes only from the bot's own check that the code left the diff. A round stored
+  by an earlier release can hold a `superseded` the model answered, under the model's note, for
+  code that never left the diff; replayed as a close it took an open blocker out of every later
+  round, so a stored `superseded` under any other note leaves the finding open and the backstop
+  judges it by the code (`ModelGivenStatusTest`). Before #1409 a finding the code closed was
+  replayed open and closed
   again the next round. Folding carried findings into a round (`SupersededFindingsCarryover.merge`)
   keeps that round's `closedEarlierRound`. `hasSupersededPrevious` still leaves earlier rounds out, so an older close
   never re-posts the summary. Holds and standing declines are recomputed every round. The
@@ -589,7 +693,7 @@ comment never binds; it only keeps the title scan for pre-marker comments from b
   (#1316); one whose file and named files are unchanged is held without asking. Its status never joins the round's own: `PriorListing.ofEffectiveRound` takes
   it out in `VerdictBuilder.build`, and its `resolved` reaches the backstop as an
   `EARLIER_ROUND_ID` status carrying the finding's key (`earlierRoundResolutions`), which closes
-  the cluster under `MODEL_RESOLVED_NOTE` and records the close with the round like any earlier
+  the finding under `MODEL_RESOLVED_NOTE` and records the close with the round like any earlier
   round's close. The stored response may still hold such a status under its listing id; every
   replay maps ids onto the round it reported on and skips one past it.
 - **Every patch is parsed once, by one parser, with both sides** (#1321). `PatchIndex` is the
@@ -609,24 +713,103 @@ comment never binds; it only keeps the title scan for pre-marker comments from b
   the same removed lines, and reading those as present would hold it open for good.
 - **A "Things to double-check" item is counted once and replaced only by the same defect** (#951,
   #961). A listed-only repeat at no higher severity is dropped by the open-thread guard
-  (`restatesListed`); a finding at the same or higher severity replaces the item
-  (`replacedPriors`, `withoutReplaced`), and an item a later earlier round replaced leaves the
-  backstop's open set before clustering (`withoutReplacedByLaterRounds`, #1319): left in, it read as
-  present on an unchanged file, became its replacement's held member as the earlier of two equals,
-  and took the defect out of the counts (ThrillhouseBot-test #303, 21 to 19). Every count-time
-  merge is logged with both findings (`logCountedOnce`). An item this round's own finding replaces
+  (`restatesListed`); a finding with a review thread, at any severity, or one rated the same or
+  higher replaces the item (`FollowUpAnalyzer.replaces`, `replacedPriors`, `withoutReplaced`).
+  The thread is the item's own, so the item is not kept beside it under "Same issue as" and counted
+  twice (ThrillhouseBot-test #303, `zig/Dockerfile:2`); an item is rated medium at most
+  (`FindingPlacement`), so the rating it gives up cannot hold a verdict. The thread has to exist
+  (`FollowUpAnalyzer.Threads`): a stored round's finding counts when the pull request carries the
+  bot's comment for it, so a lower-rated copy whose thread GitHub refused, or that fell past the
+  comment cap, leaves the item listed at its own rating. Only the round being built goes by what
+  it is set to post, since nothing is posted yet: `ManifestThreads.setToPost` (rated for a thread,
+  on a changed file, within `maxReviewComments`), the one decision the manifest's `thread` flag,
+  this replacement and the delta's "now posted as threads" line all read. A thread GitHub then
+  refuses is found missing by the next round, which lists the item again. An item a later earlier
+  round replaced
+  leaves the backstop's open set (`withoutReplacedByLaterRounds`, #1319): held, it is not counted,
+  and the defect left the counts with it (ThrillhouseBot-test #303, 21 to 19). Every such
+  replacement is logged with both findings (`logCountedOnce`). An item this round's own finding
+  replaces
   (`replacedThisRound`) keeps an `unresolved` status under `REPLACED_NOTE` and is listed as its
   replacement in the still-open set, so "Still present" adds up to the findings carried in and the
   summary folds it into the round's entry as open since an earlier review; the delta section does
   not count it as new (`FollowUpDeltaSummary.newFindingCount`, #969). It names the thread on its
   own line instead (`FollowUpDeltaSummary.promotedThreads`, from the statuses under `REPLACED_NOTE`),
-  and the new-findings count says how many new findings have no thread (#1312); the item's
+  and the new-findings count says how many new findings have no thread (#1312) and names each new
+  finding under it, so no count of the section stands without its list; the item's
   `finding_state` row becomes `replaced` (`FindingLedger.REPLACED`). The check run's counts line
   takes its new findings from the same place (`PrSummaryGenerator.CurrentState.newFindings`), so its
   open total and new count match the summary and the delta (#1199). The guard also drops a new
   listed item restating an open threaded finding. The summary's "Same issue as" note
   (`SummarySurfaceDeduplicator.restatedBy`) uses the same predicate, so the note and the counts
-  never disagree (#972). All of them go through `DefectIdentity.sameDefect`, which is symmetric: in
+  never disagree (#972). **Four decisions ask whether two findings are one defect, and they do
+  not all use one test, on purpose:**
+  - *Dropping a new finding as a repeat*: of an open thread (`duplicatesOpenThread`), of a
+    thread a maintainer answered (`findRepliedDuplicate`) or of a finding cleared from the
+    conversation (`findClearedDuplicate`): `FollowUpAnalyzer.isRepeat`. A drop cannot be seen
+    or undone on the pull request, so resemblance decides it only where a mistake cannot cost a
+    blocker. A finding rated HIGH or CRITICAL is a repeat only by identity
+    (`isSameByIdentity`): the same title, the same words in the same order once case and
+    punctuation are set aside, on the same file within `DUPLICATE_LINE_TOLERANCE` lines; or
+    the quoted code as a confirmation of the tolerant test, never alone: `isSameFinding` holds
+    with all its guards, the two are within `REPEAT_WINDOW` lines, and both carry a line of
+    `suggestion_old` under titles that agree (`DefectIdentity.sharesAnchor`). A shared quoted
+    line by itself says nothing: `FindingPipeline.populateMissingAnchors` writes the text of
+    the finding's own line into a missing `suggestion_old` before the guards run, so two
+    findings on one line always share it, and so do two on lines that read the same anywhere
+    in the file (a `catch (IOException e)` in `loadConfig` and one in `saveConfig`). Resemblance
+    alone never decides it: two blocking defects two lines apart can
+    differ by one noun ("Missing authorization check before issuing the refund", "Missing
+    idempotency check before issuing the refund"), and the descriptions of two different
+    defects in one file overlap as much as two wordings of one (ThrillhouseBot-test #298,
+    `promote_next` and `position()`); a dropped blocker could end in an approval. The rule
+    goes by the grade, not by the blocking mode. A MEDIUM or LOW finding is a repeat when
+    `isSameFinding` holds (a similar title within the tolerance, or shared content) within
+    `REPEAT_WINDOW` lines (nine, three times the tolerance), and beyond that only with
+    `sameDefect` too (#292: a distinct finding 23 lines from the thread it was taken for). The
+    window is a judgement, not derived from data: the corpus census is the same at every
+    window. Known and left: two different MEDIUM or LOW findings inside the window that share
+    enough wording are still taken for one (#298 `:42`/`:34`, #303 `:17`/`:19` at their posted
+    grades), and so is the one blocking pair the tolerant test and the quoted line both take
+    for one: the two refund findings above, two lines apart, when both quote the same line (as
+    on the base; without the quote, or beyond the window, both are posted).
+    `sameDefect` alone, which pairs any
+    two findings whose titles name one symbol and share a word, in any file, dropped 16 of the
+    167 follow-up findings posted on the corpus, 15 of them other defects, one blocking. The
+    census is `OpenSetCorpusReplayTest`'s guard test: one drop, the true repeat.
+  - *Recalling a claim the verifier rejected on this head* (`VerifierRejectionMemory`): the
+    tolerant `isSameFinding`, at every grade. It answers another question, whether this claim
+    was already rejected, and a rejected claim that comes back rated higher in other words is
+    still that claim; matched by identity it reached the verifier again and was posted at a
+    blocking grade when that call failed open.
+  - *Dropping a new double-check item that restates an open one* (`restatesListed`), *replacing
+    a double-check item* (`replaces`) and *the "Same issue as" note* (`restatedBy`):
+    `sameDefect`. These pair a listed item with one other finding and the item stays visible as
+    that finding, so the anchored test that reaches across files is the right one.
+  - *Counting* (`heldEntries`): no test. Nothing is merged at count time.
+
+  The accepted cost is threads, and at a blocking grade it grows with the number of wordings:
+  one defect raised six times in six wordings, in the worst of the 720 orders, ends as 2 threads
+  at MEDIUM when the copies sit a line or two apart and 3 when they drift up to 18 lines; at
+  HIGH or CRITICAL every wording gets its thread, 6 of 6, 8 of 8, 10 of 10, near or far
+  (`OpenSetRoundsTest`); quoting the flagged line does not change that once the copies drift
+  beyond the window or stop resembling each other (5 threads of 6). MEDIUM grows too once the copies drift: 4 threads for eight wordings
+  and 5 for ten when they drift up to 50 lines, 2 when they stay within four lines. The cost
+  is also answers: a blocking finding a maintainer declined or resolved comes back under
+  another title, blocks again and needs its own answer, ten declines for ten wordings. A
+  duplicate thread can be seen and answered; a dropped blocking finding is neither. A blocking
+  finding with no thread (GitHub refused it, or it is only listed) that the model rewords every
+  round is the same cost without the threads: nothing is dropped as its repeat, so six
+  wordings are seven open entries, each listed and each holding the verdict, and none of them
+  is in the prompt's list. What keeps the model from rewording an open finding in the first
+  place is the prompt: an open thread is numbered for a status or is under "Still open from
+  earlier rounds ... do NOT raise these again", one line per finding (`formatOpenEarlier`,
+  keyed by file, line and title, so two open findings under one title on a file, or two on
+  one line, are both there). A thread a maintainer answered is under "Answered in earlier
+  rounds" instead, and that list still names one finding per file and title
+  (`appendAnsweredEntry`). An open finding with no thread is in neither list on purpose:
+  raising it again is the only way it can still get a thread.
+  `DefectIdentity.sameDefect` is symmetric: in
   one file, the same title, a similar title or a title-vs-description phrase within three lines,
   the same line with two shared title words or a common identifier, or titles that restate each
   other (shared phrase and 0.75 overlap); in any file, a key or symbol named by both titles plus
@@ -666,8 +849,8 @@ comment never binds; it only keeps the title scan for pre-marker comments from b
 - **Every surface counts the previous findings from one place** (#1319). The summary's status
   table, the delta section, the review body's closed names and the check run read
   `ReviewResult.previousCount` (`resolvedPreviousCount`, `supersededPreviousCount`,
-  `unresolvedPreviousCount`), which counts each defect once: an earlier round's close that repeats
-  the round's own status on the same defect (`EarlierRound.namedByTheRound`) is not counted again.
+  `unresolvedPreviousCount`), which counts the statuses: every finding that leaves the open set
+  is counted, so the displayed counts are never short of what left.
   Superseded is its own count, never folded into resolved; the delta names it on its own line
   (`SUPERSEDED_COUNT`, only when non-zero, so a round without one renders as before) and
   `FollowUpDeltaSummary.endOfSection` reads the section with or without it (#1318). A double-check
@@ -715,7 +898,8 @@ comment never binds; it only keeps the title scan for pre-marker comments from b
   or suggestion enters it. `thread` comes from `ManifestThreads.announced`, which applies the
   rules `postInlineComments` posts by: a round finding that posts inline, on a path
   `DiffLineResolver.isChangedFile` accepts, within `maxReviewComments` in posting order, matched by
-  key; a carried finding keeps `Finding.postsInline`. The summary is written before the review, so
+  key; a carried finding has a thread when the pull request carries the bot's comment for it
+  (`ManifestThreads.onThePullRequest`). The summary is written before the review, so
   `announced` can only say which threads the round expects: it cannot know a post GitHub refuses,
   nor that `postInlineComments`, which counts the cap in landed threads, then gives the freed slot
   to a finding past the cap. `postReview` therefore returns the threads that landed
@@ -905,6 +1089,22 @@ Two patterns. Pick the first unless the section must sit somewhere else in the u
    summary call `TicketContextPrompts.SUMMARY_REQUEST`, each with its own fence, and the CI-failure
    section gives the summary call `PrReviewPrompts.CI_FAILURES_SUMMARY_REQUEST`
    (`ciFailuresSummarySection`, #922); the sentence it asks for is replaced by a computed one (`CiFailureOverview`, #1075).
+   That sentence ties a failing check to a finding only on what the finding says
+   (`CiFailureCitations.overviewSentences`), one failing test at a time (`explaining`): a test is
+   tied to the one finding that names it or quotes its assertion, and to none when several do
+   (entries with the same file, title and description are one finding, `sameFinding`); a
+   finding that names only the check is named when no finding cites a test. A clause that names
+   the test and calls the failure another finding's (`SET_ASIDE`, phrases that name a report or a
+   finding, never a bare adverb) cites nothing, and neither does a finding that states no failure
+   and uses a pass word anywhere outside the failing test's own name (`PASS_WORDS`,
+   `FailingTest.without`: only a name that is one identifier is taken out, and only as written,
+   never its words as prose, a phrase of ordinary words, a subtest or a parameter). Do not add exceptions for a supposed or
+   conditional pass ("may pass
+   only if"): every word list tried tied some finding that says the test passes, so such a
+   finding stays untied (go ThrillhouseBot-test#304, pinned).
+   The sentence never depends on the order of the findings, and nothing is tied by what a
+   finding is about: a wrong tie sends the reader to the wrong finding, a missing one only
+   leaves out a link.
 
    A section triggered by the diff text cannot be decided in the assembler: with budgeting on
    (the default) `ReviewContextLoader` leaves `ctx.diff()` empty. Decide it per batch in
@@ -1049,15 +1249,75 @@ live `fence(...)` (#604).
   block and closes an unclosed fence. `MarkdownProse` rewrites rather than screens: a guess at what
   is code that differs from GitHub's reading posts a mention untouched, so fenced blocks are
   emitted at the top level under a fence longer than their content, code spans count only when
-  they close on their own line and hold no `|` (GitHub ends a table cell at a pipe before it reads
-  a span; only the opening run of such a span is escaped, so the runs after it on the line pair
-  anew from its closing run on, as GitHub pairs them; `proseCell` keeps such a span, since it
-  escapes the pipes), a carriage return ends a line
-  as a line feed does, and every other backtick becomes `&#96;`. A name the bot did not write, a
-  changed file's path above all, is posted as a code span (`MarkdownSafe.codeSpan`, which writes a
-  name holding a `|` as text with every punctuation character escaped and no span, so it reads the
-  same in a table cell) or through
-  `inline`, never joined in raw. The bot's own text, the
+  they close on their own line, and a span holding a `|` that no backslash escapes is posted as a
+  `<code>` element with every ASCII character that is no letter, digit or space as a character
+  reference and an empty `<span>` after each `@` (`MarkdownProse.codeElement`). GitHub ends a
+  table cell at a pipe before it reads a span, so such a span is code in a paragraph and text in a
+  row, and whether a line is a row depends on GitHub's block parser (a numbered item that is no
+  `1`, a line indented four columns and a quote inside a list item all continue a paragraph and
+  can head a table). Three attempts to decide that here each missed real tables, so it is not
+  decided: the element is the same code in a paragraph, a list item, a quote, a heading and a
+  cell, reads nothing inside it and cuts no cell. Do not add table detection back.
+  `MarkdownProseTest.noLineCutAtItsPipesLeavesAnythingLive` holds the property that makes the
+  question moot (no line of a posted text, cut at its pipes, leaves a mention, tag or comment),
+  and `MarkdownProseRendered.json` holds texts with what `prose` posts and the code GitHub's
+  markdown API rendered from it, which the test compares with the code each text was written
+  with and that nothing live was rendered; render again before updating the file. `prose` keeps
+  a code element only when `MarkdownProse.CODE_ELEMENT` accepts it, which is exactly what
+  `codeElement` writes (each reference in its one spelling, the `@` reference always followed by
+  the empty `<span>`, never empty; `onlyWhatCodeElementWritesIsACodeElement` holds the two to
+  each other), and `unguarded` reads only such an element back as the span, outside backtick
+  spans. It reads a span padded with one blank at each end, or written under more backticks than
+  it needs, back in its shortest form, and a control character in a span holding a pipe is not
+  posted. A piped span on a line GitHub reads as indented code shows the element's source text;
+  `prose` cannot know that reading, and no line of the 16 corpus pull requests has the shape.
+  The same holds for fenced blocks: whether a block left inside a list item, under a marker or
+  at some indentation is still a block depends on GitHub's reading of the lines around it (an
+  empty list item cannot open under a paragraph; a line of a wide space or a form feed is text,
+  not a blank line), and a block read as text posts its content as prose. So every fenced block
+  `prose` passes on is posted one way, whatever it was nested in: the opening and closing lines
+  at the first column, an empty line written before the opening one and after the closing one,
+  the content dedented, and the list marker that held nothing but the block not posted (a
+  marker alone on the line under a paragraph is a heading underline). Do not place a block
+  under a marker again. `whatWasInsideAFenceIsInsideATopLevelFence` holds the property and
+  `MarkdownFenceRendered.json` the rendered proof. Where this class decides that a line is
+  blank it asks for spaces and tabs only (`blank`), as GitHub does; Java's `isBlank` and `\s`
+  also accept characters GitHub reads as text.
+  Known limits of how exactly a block is carried over, all of them posted guarded and none of
+  them new: with two list markers before a fence (`- - ```…`) the line is not read as a fence,
+  so the block's lines are posted as prose with their backticks escaped; in the bullet path an
+  indented block that holds a fence opener indented two columns takes that line as content; a
+  closing run is accepted at any indentation and behind quote markers, so a block can close
+  earlier than GitHub would close it and the rest is posted as prose; in the bullet path a
+  vertical tab inside a code line becomes a line break (`\R`); and a content line indented with
+  a tab loses the columns the tab spans beyond the fence's indentation.
+  `ReviewPublisher.appendFindingList` puts a blank line between its bullet and the description,
+  so no description can go on with the bullet's paragraph and make it a heading or a table's
+  header (`UnthreadedBulletRendered.json` holds the rendered proof); the description's lines are
+  indented two columns by the caller, which keeps its blocks, fenced ones included, inside the
+  list item. A text handed to `prose` is always posted after a blank line.
+  A carriage return ends a line
+  as a line feed does, and every other backtick becomes `&#96;`. A name the bot did not write (a
+  changed file's path, a CI check's name) is posted as a code span, never joined in raw:
+  `MarkdownSafe.codeSpan`, and `ReviewResult.CiCheck.postedName` for a check. A name holding a `|`
+  is the same `<code>` element instead: checked against GitHub's renderer, that form reads no
+  mention, issue or commit reference, address or email and cuts no table cell (a backslash does
+  not stop `\#12`, `GH\-12` or a commit id). A posted name holds no control or format character
+  (a zero-width space, a soft hyphen, a byte order mark, the marks that turn the direction of
+  the text), no tag character (U+E0000–E007F) and no combining mark without a character before
+  it, so a name copied from a comment is the name it shows. A joiner (U+200C, U+200D) between
+  two visible characters stays, since a path in a script that needs one is another path without
+  it; at an end of the name or beside a blank of any kind it goes. A name with nothing a reader
+  can see, blanks of any kind and the letters that show as blanks (U+115F, U+1160, U+3164,
+  U+2800) included, reads `(unnamed)`. The unthreaded-findings bullet
+  (`ReviewPublisher.appendFindingList`) posts its path the same way; `listingKey` is the start
+  of that name (`codeSpanStart`), and `listingKeys` adds the key a path holding a `|` had
+  between backticks, which `OutdatedOutputHider` still accepts. `inline`, `proseLine` and
+  `proseCell` are for prose: a link, an image, a web address and an issue reference stay
+  markdown in them, so a name posted on its own does not go through them. One place still does: the
+  overview's CI sentence
+  (`CiFailureCitations.overviewSentences`) quotes a check's and a failing test's name inside the
+  purpose paragraph, which is posted through `inline`. The bot's own text, the
   `@thrillhousebot` hints included, is never passed through these. Text read back from a posted
   comment and compared with a model's (`DescriptionGapCarryover.listedGaps`,
   `FollowUpAnalyzer.namingText` and its title scans) accepts the posted form.
