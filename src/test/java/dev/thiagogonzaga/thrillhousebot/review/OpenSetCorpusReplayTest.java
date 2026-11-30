@@ -31,14 +31,14 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.EnumSource;
 
 /**
  * Replays the newest review round of four ThrillhouseBot-test pull requests (#292, #298, #303,
@@ -61,11 +61,11 @@ import org.junit.jupiter.params.provider.EnumSource;
  *       suggestion block.
  * </ul>
  *
- * <p>Every round of the four pull requests reviewed one head, so every file reads as unchanged
- * since the round that raised its findings and no patch is needed. No thread was resolved, outdated
- * or answered, and no review reported a finding resolved, so the stored rounds carry no statuses.
- * The replayed round's statuses are <em>synthetic</em>: {@code unresolved} for every finding the
- * prompt lists, as each review's own count says.
+ * <p>Every round of these pull requests reviewed one head, so every file reads as unchanged since
+ * the round that raised its findings and no patch is needed. No thread was resolved, outdated or
+ * answered, and no review reported a finding resolved, so the stored rounds carry no statuses. The
+ * replayed round's statuses are <em>synthetic</em>: {@code unresolved} for every finding the prompt
+ * lists, as each review's own count says.
  *
  * <p>What must be listed is taken from the pull request, not from the code under test: one entry
  * per thread ({@code threads}, by the key its marker carries), and the thread-less rows named per
@@ -238,9 +238,30 @@ class OpenSetCorpusReplayTest {
   private Replayed replayRound(
       PullRequest pullRequest, int newest, BlockingStrictness mode, boolean reports)
       throws IOException {
-    var priorRounds = new ArrayList<>(pullRequest.rounds().subList(0, newest)).reversed();
+    var verdict = verdict(pullRequest, keptRounds(pullRequest, newest), mode, reports);
+    var result = verdict.result();
+    return new Replayed(
+        result,
+        verdict.previous(),
+        manifest(result),
+        new PrSummaryGenerator(false).generate(1, 1, 0, List.of(), null, result),
+        FollowUpDeltaSummary.render(result, verdict.previous()).orElse(""),
+        VerdictBuilder.checkSummaryForResult(result));
+  }
+
+  /** A round's verdict and the findings its status ids are positions in. */
+  private record Verdict(ReviewResult result, List<ReviewResponse.Finding> previous) {}
+
+  /** The verdict of the round after the rounds in {@code kept}. */
+  private static Verdict verdict(
+      PullRequest pullRequest,
+      List<ReviewResponse> kept,
+      BlockingStrictness mode,
+      boolean reports) {
+    var newest = kept.size();
+    var priorRounds = new ArrayList<>(kept).reversed();
     var raised = pullRequest.rounds().get(newest).findings();
-    var ctx = context(priorRounds, raised, threadsBefore(pullRequest, newest));
+    var ctx = context(priorRounds, raised, threadsOf(pullRequest, kept));
     var lineResolver = ctx.lineResolver();
     var listing = FollowUpAnalyzer.priorListing(ctx, () -> lineResolver, BOT);
     var statuses = new ArrayList<ReviewResponse.PreviousFindingStatus>();
@@ -266,13 +287,7 @@ class OpenSetCorpusReplayTest {
     var result =
         new VerdictBuilder(new PrSummaryGenerator(false), new FollowUpAnalyzer(MAPPER), BOT, mode)
             .build(ctx, guarded, CI_CLEAR, PLAN);
-    return new Replayed(
-        result,
-        ctx.previousFindingsList(),
-        manifest(result),
-        new PrSummaryGenerator(false).generate(1, 1, 0, List.of(), null, result),
-        FollowUpDeltaSummary.render(result, ctx.previousFindingsList()).orElse(""),
-        VerdictBuilder.checkSummaryForResult(result));
+    return new Verdict(result, ctx.previousFindingsList());
   }
 
   /** The entries of the summary's manifest line for {@code result}, as the publisher writes it. */
@@ -485,11 +500,12 @@ class OpenSetCorpusReplayTest {
   /**
    * ThrillhouseBot-test#298: 14 threads and 3 double-check items. Three of the round's four new
    * threads carry a double-check item each; the fourth, on the test's {@code FakeMailer}, is new
-   * beside the open item on {@code promote_next}: a finding on a test double is not the defect of
-   * the code it stands in for (#1198), so both are listed.
+   * beside the open item on {@code promote_next}. The corpus grader reads the two as one root cause
+   * counted twice. They are two entries by design: a finding on a test double is not the defect of
+   * the code it stands in for (#1198), and no rule here pairs them.
    */
   @Test
-  void pr298KeepsTheTestDoubleFindingBesideTheItemOnTheCodeItStandsInFor() throws IOException {
+  void pr298ListsTheTestDoubleFindingAndTheItemOnTheCodeItStandsInForByDesign() throws IOException {
     var pullRequest = load(298);
     assertEquals(14, pullRequest.threads().size());
 
@@ -518,10 +534,13 @@ class OpenSetCorpusReplayTest {
    * ThrillhouseBot-test#306, the other direction: nothing may be merged that the pull request shows
    * apart. Two threads sit on {@code rust/src/ingester.rs:58} (one query per reading; history never
    * recorded) and one more beside the double-check item on {@code rust/src/main.rs:28}, which names
-   * the same missing call from another file: 27 threads and that item, 28 entries.
+   * the same missing call from another file: 27 threads and that item, 28 entries. The corpus
+   * grader reads the history thread and the item as one defect counted twice. They are two entries
+   * by design: findings on two files are paired only when one cites the other's line and names a
+   * symbol of its title (#1044), and the thread's title names none.
    */
   @Test
-  void pr306ListsTwoThreadsOnOneLineAndTheItemOnAnotherFile() throws IOException {
+  void pr306ListsTwoThreadsOnOneLineAndTheItemOnAnotherFileByDesign() throws IOException {
     var pullRequest = load(306);
     assertEquals(27, pullRequest.threads().size());
 
@@ -539,7 +558,7 @@ class OpenSetCorpusReplayTest {
   }
 
   /**
-   * Every round of the four pull requests, each replayed over the rounds before it, under every
+   * Every round of the 16 pull requests, each replayed over the rounds before it, under every
    * blocking mode. No thread was ever resolved, answered or outdated on them, so:
    *
    * <ul>
@@ -551,32 +570,36 @@ class OpenSetCorpusReplayTest {
    *       says nothing about them.
    * </ul>
    */
-  @ParameterizedTest
-  @EnumSource(BlockingStrictness.class)
-  void everyRoundKeepsEveryThreadAndNeverDropsAnEntry(BlockingStrictness mode) throws IOException {
-    for (var number : List.of(292, 298, 303, 306)) {
+  @Test
+  void everyRoundKeepsEveryThreadAndNeverDropsAnEntry() throws IOException {
+    for (var number : CORPUS_PULL_REQUESTS) {
       var pullRequest = load(number);
-      Replayed before = null;
-      for (var round = 1; round < pullRequest.rounds().size(); round++) {
-        var replayed = replayRound(pullRequest, round, mode, true);
-        var at = "#" + number + " round " + round + " " + mode;
-        var open = OpenSetInvariants.openSet(replayed.result());
-        for (var thread : pullRequest.threads()) {
-          if (thread.round() < round) {
-            assertTrue(open.containsKey(thread.key()), thread.path() + " " + thread.title() + at);
+      var rounds = keptRounds(pullRequest, pullRequest.rounds().size());
+      var before = new EnumMap<BlockingStrictness, ReviewResult>(BlockingStrictness.class);
+      for (var round = 1; round < rounds.size(); round++) {
+        var kept = rounds.subList(0, round);
+        for (var mode : BlockingStrictness.values()) {
+          var at = "#" + number + " round " + round + " " + mode;
+          var verdict = verdict(pullRequest, kept, mode, true);
+          var open = OpenSetInvariants.openSet(verdict.result());
+          for (var thread : pullRequest.threads()) {
+            if (thread.round() < round) {
+              assertTrue(open.containsKey(thread.key()), thread.path() + " " + thread.title() + at);
+            }
           }
+          assertEquals(
+              open,
+              OpenSetInvariants.openSet(verdict(pullRequest, kept, mode, false).result()),
+              at + ": the open set does not depend on what the model reported");
+          if (before.containsKey(mode)) {
+            assertEquals(
+                0,
+                OpenSetInvariants.assertRoundFollows(
+                    before.get(mode), verdict.result(), verdict.previous(), at),
+                at);
+          }
+          before.put(mode, verdict.result());
         }
-        assertEquals(
-            open,
-            OpenSetInvariants.openSet(replayRound(pullRequest, round, mode, false).result()),
-            at + ": the open set does not depend on what the model reported");
-        if (before != null) {
-          var closed =
-              OpenSetInvariants.assertRoundFollows(
-                  before.result(), replayed.result(), replayed.previous(), at);
-          assertEquals(0, closed, at);
-        }
-        before = replayed;
       }
     }
   }
@@ -619,5 +642,130 @@ class OpenSetCorpusReplayTest {
             BOT);
 
     assertEquals(List.of(raised), guarded.findings());
+  }
+
+  /** Every pull request of the corpus run: ThrillhouseBot-test#292 to #307. */
+  private static final List<Integer> CORPUS_PULL_REQUESTS =
+      IntStream.rangeClosed(292, 307).boxed().toList();
+
+  /**
+   * The guard keeps every finding that is posted on the 16 pull requests, except the one true
+   * repeat. The posted findings are what the bot raised and a reader graded, so they are an oracle
+   * the code under test had no part in: 167 follow-up findings, each a thread or a double-check
+   * item. Each round's kept findings are what the next round's guard is run over, as a live pull
+   * request feeds them forward.
+   *
+   * <p>The one repeat is ThrillhouseBot-test#293's "Offline-sensor stub returns a sentinel that the
+   * sensor contract forbids" ({@code ExpiryTrackerTest.java:74}), a double-check item restating the
+   * open item two lines above it. Judged by {@link DefectIdentity#sameDefect} alone the guard
+   * dropped 16 of the 167, 15 of them other defects.
+   */
+  @Test
+  void theGuardKeepsEveryFindingPostedOnThePullRequestsExceptTheOneRepeat() throws IOException {
+    var raisedInFollowUps = 0;
+    var dropped = new ArrayList<String>();
+    for (var number : CORPUS_PULL_REQUESTS) {
+      var pullRequest = load(number);
+      var kept = keptRounds(pullRequest, pullRequest.rounds().size());
+      for (var round = 1; round < kept.size(); round++) {
+        var raised = pullRequest.rounds().get(round).findings();
+        raisedInFollowUps += raised.size();
+        for (var finding : raised) {
+          if (!kept.get(round).findings().contains(finding)) {
+            dropped.add(
+                "#" + number + " round " + round + " " + finding.file() + ":" + finding.line());
+          }
+        }
+      }
+    }
+
+    assertEquals(167, raisedInFollowUps);
+    assertEquals(
+        List.of("#293 round 2 java/src/test/java/bloodbank/ExpiryTrackerTest.java:74"), dropped);
+  }
+
+  /**
+   * The first {@code rounds} rounds of {@code pullRequest} as a live pull request stores them: each
+   * round holds what the guard keeps of the findings posted in it, judged over the rounds kept
+   * before it and their threads.
+   */
+  private static List<ReviewResponse> keptRounds(PullRequest pullRequest, int rounds) {
+    var kept = new ArrayList<ReviewResponse>();
+    kept.add(pullRequest.rounds().get(0));
+    for (var round = 1; round < rounds; round++) {
+      var raised = pullRequest.rounds().get(round).findings();
+      var priorRounds = new ArrayList<>(kept).reversed();
+      var ctx = context(priorRounds, raised, threadsOf(pullRequest, kept));
+      var guarded =
+          FollowUpAnalyzer.withoutOpenThreadDuplicates(
+              new ReviewResponse(raised, List.of(), null),
+              priorRounds,
+              ctx.inlineComments(),
+              ctx.lineResolver(),
+              Map.of(),
+              BOT);
+      kept.add(new ReviewResponse(guarded.findings(), List.of(), null));
+    }
+    return kept;
+  }
+
+  /** The bot's root comments for the threads of the findings the rounds in {@code kept} hold. */
+  private static List<GitHubReviewClient.PullRequestComment> threadsOf(
+      PullRequest pullRequest, List<ReviewResponse> kept) {
+    var comments = new ArrayList<GitHubReviewClient.PullRequestComment>();
+    for (var thread : pullRequest.threads()) {
+      if (thread.round() < kept.size()
+          && kept.get(thread.round()).findings().stream()
+              .anyMatch(
+                  f -> OpenSetInvariants.key(f.file(), f.line(), f.title()).equals(thread.key()))) {
+        comments.add(
+            new GitHubReviewClient.PullRequestComment(
+                thread.id(),
+                null,
+                thread.path(),
+                "**" + thread.title() + "**\n\n" + thread.marker(),
+                BOT_USER,
+                null));
+      }
+    }
+    return comments;
+  }
+
+  /**
+   * The maintainer answers once, and only for the defect answered. After a reply on
+   * ThrillhouseBot-test#292's size-limit thread, the pagination finding 23 lines away is still
+   * posted: it shares the manifest's vocabulary with the answered thread and is another defect. It
+   * used to be dropped as that thread's repeat, at any severity.
+   */
+  @Test
+  void pr292sPaginationFindingIsPostedAfterAReplyOnTheSizeLimitThread() throws IOException {
+    var pullRequest = load(292);
+    var pagination = finding(pullRequest, "go/manifest.go", 26, "Manifest fetch reads only page 1");
+    var round = 3;
+    var priorRounds = new ArrayList<>(pullRequest.rounds().subList(0, round)).reversed();
+    var limitThread =
+        pullRequest.threads().stream().filter(t -> t.key().equals("9d3adb89")).findFirst();
+    var comments = new ArrayList<>(threadsBefore(pullRequest, round));
+    comments.add(
+        new GitHubReviewClient.PullRequestComment(
+            9001L,
+            limitThread.orElseThrow().id(),
+            "go/manifest.go",
+            "The limit is enforced upstream by the booking service.",
+            new GitHubReviewClient.ReviewResponse.User("maintainer"),
+            "OWNER"));
+    var ctx = context(priorRounds, List.of(pagination), comments);
+
+    var kept =
+        new FollowUpAnalyzer(MAPPER)
+            .dropRepliedDuplicates(
+                new ReviewResponse(List.of(pagination), List.of(), null),
+                ctx.priorAiResponseJsons(),
+                ctx.inlineComments(),
+                BOT,
+                KnownWriters.ALL,
+                ctx.lineResolver());
+
+    assertEquals(List.of(pagination), kept.findings());
   }
 }

@@ -1,0 +1,254 @@
+/*
+ * Copyright 2026 Thiago Gonzaga
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package dev.thiagogonzaga.thrillhousebot.review;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
+import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
+import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
+import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
+import dev.thiagogonzaga.thrillhousebot.github.InstructionsResolver;
+import dev.thiagogonzaga.thrillhousebot.review.DiffLineResolver.FileChange;
+import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeSet;
+import java.util.function.Predicate;
+import java.util.function.UnaryOperator;
+
+/**
+ * A pull request reviewed round after round, each round fed what the round before it left: the
+ * stored response, and a thread for every finding the round kept that is rated for one and that
+ * GitHub accepts. A round runs the status screen, both duplicate guards and the verdict, as the
+ * pipeline does, on a head that never moves, so every finding stays present. {@link
+ * OpenSetInvariants} is checked between every two rounds.
+ */
+final class FollowUpRounds {
+
+  static final BotIdentity BOT = BotIdentity.from(List.of("thrillhousebot[bot]"));
+
+  private static final ObjectMapper MAPPER = new ObjectMapper();
+  private static final GitHubReviewClient.ReviewResponse.User BOT_USER =
+      new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]");
+  private static final GitHubReviewClient.ReviewResponse.User MAINTAINER =
+      new GitHubReviewClient.ReviewResponse.User("maintainer");
+  private static final CiStatusEvaluator.CiEvaluation CI_CLEAR =
+      new CiStatusEvaluator.CiEvaluation(List.of(), false);
+  private static final DiffBudgetPlanner.BudgetPlan PLAN =
+      new DiffBudgetPlanner.BudgetPlan(
+          List.of(), List.of(), List.of(), true, null, null, null, null);
+
+  private final VerdictBuilder verdicts;
+  private final FollowUpAnalyzer analyzer = new FollowUpAnalyzer(MAPPER);
+  private final List<ReviewResponse> stored = new ArrayList<>();
+  private final List<GitHubReviewClient.PullRequestComment> comments = new ArrayList<>();
+  private final List<GitHubCommentClient.IssueComment> conversation = new ArrayList<>();
+  private final List<ReviewResult> results = new ArrayList<>();
+  private long nextId = 1000;
+
+  /** Whether GitHub opens the thread the round posts for a finding; every one by default. */
+  Predicate<ReviewResponse.Finding> gitHubAccepts = finding -> true;
+
+  /** Whether the model reports the listed findings as unresolved, or says nothing about them. */
+  boolean modelReports = true;
+
+  /** What the model answers in place of the statuses built for it. */
+  UnaryOperator<List<ReviewResponse.PreviousFindingStatus>> answer = statuses -> statuses;
+
+  FollowUpRounds(BlockingStrictness mode) {
+    this(
+        new VerdictBuilder(new PrSummaryGenerator(false), new FollowUpAnalyzer(MAPPER), BOT, mode));
+  }
+
+  FollowUpRounds(VerdictBuilder verdicts) {
+    this.verdicts = verdicts;
+  }
+
+  static ReviewResponse.Finding finding(
+      String risk, String confidence, String file, int line, String title, String description) {
+    return new ReviewResponse.Finding(risk, confidence, file, line, title, description, null, null);
+  }
+
+  static String key(ReviewResponse.Finding finding) {
+    return SuggestionFormatter.findingKey(finding.file(), finding.line(), finding.title());
+  }
+
+  /** A round already stored, with a thread for each of its findings rated for one. */
+  void alreadyStored(List<ReviewResponse.Finding> findings) {
+    stored.add(new ReviewResponse(findings, List.of(), null));
+    post(findings);
+  }
+
+  /** Discussion replies on the bot's threads until the pull request carries {@code total}. */
+  void padCommentsTo(int total, String body) {
+    var roots = List.copyOf(comments);
+    for (var i = 0; comments.size() < total; i++) {
+      var root = roots.get(i % roots.size());
+      comments.add(
+          new GitHubReviewClient.PullRequestComment(
+              nextId++,
+              root.id(),
+              root.path(),
+              body,
+              new GitHubReviewClient.ReviewResponse.User("contributor"),
+              "NONE"));
+    }
+  }
+
+  /** The context a round over the stored rounds is built from. */
+  ReviewContextLoader.ReviewContext context(List<ReviewResponse.Finding> raised) {
+    var priorRounds = new ArrayList<>(stored).reversed();
+    var jsons = priorRounds.stream().map(round -> MAPPER.valueToTree(round).toString()).toList();
+    var paths = new TreeSet<String>();
+    priorRounds.forEach(round -> round.findings().forEach(f -> paths.add(f.file())));
+    raised.forEach(f -> paths.add(f.file()));
+    var files = new ArrayList<FileDiff>();
+    paths.forEach(path -> files.add(new FileDiff(path, "added", 1, 0, 1, null)));
+    DiffLineResolver.RoundChanges unchanged = (round, path) -> FileChange.UNCHANGED;
+    return new ReviewContextLoader.ReviewContext(
+            files,
+            "",
+            "",
+            0,
+            List.of(),
+            jsons,
+            priorRounds,
+            priorRounds.isEmpty(),
+            !priorRounds.isEmpty(),
+            jsons.isEmpty() ? null : jsons.get(0),
+            List.copyOf(comments),
+            "",
+            new InstructionsResolver.ResolvedInstructions("", ""),
+            PathScopedInstructions.NONE,
+            List.of(),
+            "",
+            "",
+            "",
+            "",
+            files,
+            () -> new DiffLineResolver(Map.of(), paths, DiffLineResolver.HeadFiles.NONE, unchanged),
+            null,
+            List.copyOf(conversation),
+            List.of())
+        .withVerifiedWriters(KnownWriters.ALL);
+  }
+
+  /** What the guards leave of {@code raised} in a round over the stored rounds. */
+  ReviewResponse guarded(
+      ReviewContextLoader.ReviewContext ctx, List<ReviewResponse.Finding> raised) {
+    if (stored.isEmpty()) {
+      return new ReviewResponse(raised, List.of(), null);
+    }
+    var lineResolver = ctx.lineResolver();
+    var listing = FollowUpAnalyzer.priorListing(ctx, () -> lineResolver, BOT);
+    var statuses = new ArrayList<ReviewResponse.PreviousFindingStatus>();
+    for (var i = 0; modelReports && i < listing.findings().size(); i++) {
+      statuses.add(
+          new ReviewResponse.PreviousFindingStatus(
+              i + 1, "unresolved", "still there", key(listing.findings().get(i))));
+    }
+    var screened =
+        FollowUpAnalyzer.screenModelStatuses(
+            new ReviewResponse(raised, answer.apply(statuses), null), ctx, lineResolver, BOT);
+    var unanswered =
+        analyzer.dropRepliedDuplicates(
+            screened,
+            ctx.priorAiResponseJsons(),
+            ctx.inlineComments(),
+            BOT,
+            KnownWriters.ALL,
+            lineResolver);
+    return FollowUpAnalyzer.withoutOpenThreadDuplicates(
+        unanswered,
+        ctx.priorAiResponses(),
+        ctx.inlineComments(),
+        lineResolver,
+        VerdictBuilder.renameTargets(ctx.files()),
+        BOT);
+  }
+
+  /** Runs one round raising {@code raised}, posts its threads and stores it. */
+  ReviewResult round(List<ReviewResponse.Finding> raised) {
+    var ctx = context(raised);
+    var guarded = guarded(ctx, raised);
+    var result = build(ctx, guarded);
+    if (!results.isEmpty()) {
+      OpenSetInvariants.assertRoundFollows(
+          results.getLast(), result, ctx.previousFindingsList(), "round " + (results.size() + 1));
+    }
+    post(guarded.findings());
+    stored.add(result.recordedResponse(guarded));
+    results.add(result);
+    return result;
+  }
+
+  /** The verdict of a round, without posting or storing anything. */
+  ReviewResult build(ReviewContextLoader.ReviewContext ctx, ReviewResponse guarded) {
+    return verdicts.build(ctx, guarded, CI_CLEAR, PLAN);
+  }
+
+  private void post(List<ReviewResponse.Finding> kept) {
+    for (var i = 0; i < kept.size(); i++) {
+      var finding = kept.get(i);
+      if (Finding.fromAiResponse(finding).postsInline() && gitHubAccepts.test(finding)) {
+        comments.add(
+            new GitHubReviewClient.PullRequestComment(
+                nextId++,
+                null,
+                finding.file(),
+                "**"
+                    + finding.title()
+                    + "**\n\n"
+                    + finding.description()
+                    + "\n\n"
+                    + SuggestionFormatter.findingMarker(
+                        i + 1, finding.file(), finding.line(), finding.title()),
+                BOT_USER,
+                null));
+      }
+    }
+  }
+
+  /** A maintainer's reply on the thread of {@code finding}. */
+  void reply(ReviewResponse.Finding finding, String body) {
+    var root =
+        comments.stream()
+            .filter(c -> c.inReplyToId() == null && c.body().contains("key=" + key(finding)))
+            .findFirst()
+            .orElseThrow();
+    comments.add(
+        new GitHubReviewClient.PullRequestComment(
+            nextId++, root.id(), finding.file(), body, MAINTAINER, "OWNER"));
+  }
+
+  /** A maintainer's comment on the pull request conversation. */
+  void say(String body) {
+    conversation.add(new GitHubCommentClient.IssueComment(nextId++, body, MAINTAINER, "OWNER"));
+  }
+
+  /** How many threads the bot has opened on {@code file}. */
+  long threadsOn(String file) {
+    return comments.stream()
+        .filter(c -> c.inReplyToId() == null && c.user() == BOT_USER && file.equals(c.path()))
+        .count();
+  }
+
+  /** The findings the newest round lists as open. */
+  List<Finding> open() {
+    return PrSummaryGenerator.currentState(results.getLast()).result().findings();
+  }
+}

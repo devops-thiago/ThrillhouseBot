@@ -323,7 +323,7 @@ class ContentStatusTest {
 
     assertEquals("resolved", held.get(0).status().status());
     assertEquals(FollowUpAnalyzer.REPLACEMENT_LANDED_NOTE, held.get(0).status().note());
-    assertEquals(List.of(GUARD), held.get(0).status().earlierRound().members());
+    assertEquals(GUARD, held.get(0).status().earlierRound().finding());
   }
 
   @Test

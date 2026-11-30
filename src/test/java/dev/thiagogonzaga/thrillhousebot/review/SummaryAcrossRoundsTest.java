@@ -43,6 +43,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.IntFunction;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -2051,10 +2053,12 @@ class SummaryAcrossRoundsTest {
 
   /**
    * #1066: the round reports the newer copy of a defect resolved and the backstop closes the older
-   * copy: the older thread is resolved and recorded, but the closure is counted and named once.
+   * copy, whose code left the diff: two findings left the open set, so two are counted, named and
+   * recorded. The older copy used to go uncounted and unnamed as a repeat of the round's own close,
+   * so the displayed counts were one short of the findings that left.
    */
   @Test
-  void aDefectTheRoundResolvesIsNotNamedAgainForItsOlderCopy() {
+  void aDefectTheRoundResolvesAndItsOlderCopyAreBothCountedAndNamed() {
     var drifted =
         new ReviewResponse.Finding(
             CRITICAL.risk(),
@@ -2079,11 +2083,11 @@ class SummaryAcrossRoundsTest {
     var result =
         builder.build(followUp(List.of(roundTwo, roundOne), List.of()), round, CI_CLEAR, plan);
 
-    assertEquals(1, result.resolvedPreviousCount());
-    assertTrue(result.earlierRoundCloses().isEmpty());
+    assertEquals(2, result.resolvedPreviousCount() + result.supersededPreviousCount());
+    assertEquals(List.of(CRITICAL), result.earlierRoundCloses());
     assertEquals(List.of(CRITICAL), result.earlierRoundClosedMembers());
     var named = ClosedFindingNames.reviewBodySection(result, List.of(drifted, HIGH));
-    assertEquals(1, named.split(CRITICAL.title(), -1).length - 1, named);
+    assertEquals(2, named.split(CRITICAL.title(), -1).length - 1, named);
   }
 
   /**
@@ -2236,7 +2240,7 @@ class SummaryAcrossRoundsTest {
   private List<ReviewResult> replay(
       BlockingStrictness mode,
       List<List<ReviewResponse.Finding>> raised,
-      java.util.function.IntFunction<Posted> posted) {
+      IntFunction<Posted> posted) {
     var verdicts =
         new VerdictBuilder(new PrSummaryGenerator(false), new FollowUpAnalyzer(mapper), BOT, mode);
     var stored = new ArrayList<ReviewResponse>();
@@ -2353,7 +2357,7 @@ class SummaryAcrossRoundsTest {
           Set.of(later.title(), NULL_BODY_LOW.title()),
           PrSummaryGenerator.currentState(result).result().findings().stream()
               .map(Finding::title)
-              .collect(java.util.stream.Collectors.toSet()));
+              .collect(Collectors.toSet()));
     }
   }
 

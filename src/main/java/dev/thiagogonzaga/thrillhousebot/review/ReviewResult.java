@@ -519,17 +519,15 @@ public record ReviewResult(
   }
 
   /**
-   * How many previous findings this round gives {@code status}, each defect once (#1319). This is
+   * How many previous findings this round gives {@code status} (#1319): the number of statuses, the
+   * effective previous round's and the backstop's, each of which is about one open finding. This is
    * the one count the summary's status table, the delta section, the review body and the check run
-   * read, so their numbers cannot drift (#1199, #934). An earlier round's close that only repeats
-   * the round's own status on the same defect ({@link EarlierRound#namedByTheRound}) is not counted
-   * a second time; every other status, the effective previous round's and the backstop's, is.
+   * read, so their numbers cannot drift (#1199, #934), and it is never less than the findings that
+   * left the open set: a close of an older finding used to go uncounted when the round's own status
+   * closed a finding that read like it, so two findings could leave with one counted.
    */
   public long previousCount(String status) {
-    return previousStatuses.stream()
-        .filter(s -> status.equalsIgnoreCase(s.status()))
-        .filter(s -> !s.fromEarlierRound() || !s.earlierRound().namedByTheRound())
-        .count();
+    return previousStatuses.stream().filter(s -> status.equalsIgnoreCase(s.status())).count();
   }
 
   /** How many previous findings the model (or the backstop) still reports as unresolved. */
@@ -566,13 +564,12 @@ public record ReviewResult(
    * The earlier rounds' findings this round closed (#1066): each {@code resolved} (a maintainer's
    * clear, its suggested fix landed, or the model reported it resolved on a changed file) or {@code
    * superseded} (its code left the diff) status the backstop gave a finding raised before the
-   * effective previous round, one per defect, in status order, leaving out a defect the round's own
-   * status already names. They are named under the round's closures.
+   * effective previous round, one per finding, in status order. They are named under the round's
+   * closures.
    */
   public List<ReviewResponse.Finding> earlierRoundCloses() {
     return previousStatuses.stream()
         .filter(PreviousFindingStatus::closesEarlierRound)
-        .filter(s -> !s.earlierRound().namedByTheRound())
         .map(s -> s.earlierRound().finding())
         .toList();
   }
@@ -588,21 +585,17 @@ public record ReviewResult(
   List<PreviousFindingStatus> earlierRoundClosingStatuses(String status) {
     return previousStatuses.stream()
         .filter(PreviousFindingStatus::closesEarlierRound)
-        .filter(s -> !s.earlierRound().namedByTheRound())
         .filter(s -> status.equalsIgnoreCase(s.status()))
         .toList();
   }
 
   /**
-   * Every stored copy of the defects {@link #earlierRoundCloses} names: what the round persists
-   * ({@code ReviewResponse.closedEarlierRound}) so that no later round carries any copy of a closed
-   * defect and closes or names it again (#1066).
+   * The findings {@link #earlierRoundCloses} names: what the round persists ({@code
+   * ReviewResponse.closedEarlierRound}) so that no later round carries a closed finding and closes
+   * or names it again (#1066).
    */
   public List<ReviewResponse.Finding> earlierRoundClosedMembers() {
-    return previousStatuses.stream()
-        .filter(PreviousFindingStatus::closesEarlierRound)
-        .flatMap(s -> s.earlierRound().members().stream())
-        .toList();
+    return earlierRoundCloses();
   }
 
   /**
@@ -1331,29 +1324,9 @@ public record ReviewResult(
    * @param threadRootId the root comment of the finding's own thread, located by marker and
    *     content: the thread a standing decline was written on, or the thread of a finding the round
    *     closed (cleared or superseded, #1066); {@code null} when there is no such thread
-   * @param members every round's copy of the defect the status accounts for (one defect raised in
-   *     several rounds is several stored findings), so a close is recorded for all of them and no
-   *     later round carries a copy it left behind (#1066)
-   * @param namedByTheRound whether the round's own status already names this defect (the effective
-   *     previous round's copy of it reported resolved, justified or superseded), so a close of an
-   *     older copy resolves its thread and is recorded but is not counted or named a second time
    */
   @RegisterForReflection
-  public record EarlierRound(
-      ReviewResponse.Finding finding,
-      Long threadRootId,
-      List<ReviewResponse.Finding> members,
-      boolean namedByTheRound) {
-
-    public EarlierRound {
-      members = List.copyOf(members);
-    }
-
-    /** The status of a defect raised in one round only. */
-    public EarlierRound(ReviewResponse.Finding finding, Long threadRootId) {
-      this(finding, threadRootId, List.of(finding), false);
-    }
-  }
+  public record EarlierRound(ReviewResponse.Finding finding, Long threadRootId) {}
 
   @RegisterForReflection
   public record CiCheck(String name, String type, String status, String conclusion) {

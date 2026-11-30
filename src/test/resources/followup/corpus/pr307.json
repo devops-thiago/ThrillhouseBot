@@ -1,0 +1,97 @@
+{
+ "rounds": [
+  {
+   "review": 6051228359,
+   "at": "2026-11-25T03:02:14Z",
+   "head": "7ff12345591011cc2cc0dc9557976a1565e6ad78",
+   "findings": [
+    {
+     "risk": "critical",
+     "confidence": "high",
+     "file": "parking/meter.py",
+     "line": 11,
+     "title": "minutes_parked subtracts in the wrong order, yielding negative durations for every real park",
+     "description": "The function computes '(entered - left).total_seconds()' — the entry time minus the exit time — which is negative for any real parking session where the car leaves after it entered. fee_cents then treats that negative minutes value as if it were a duration: for any session longer than the grace period the value is negative, 'minutes < GRACE_MINUTES' passes (a negative number is less than 10), so the meter returns 0 cents for almost every park that actually crosses the grace period, and only sessions that... actually the inversion makes the fee flip sign the other way for edge inputs. Either way the fee is computed from a negative duration in the core path the PR title ('fee calculation for the municipal garage') exists to provide. Correct order is '(left - entered)'.",
+     "suggestion_old": null,
+     "suggestion_new": "return int((left - entered).total_seconds() // 60)"
+    },
+    {
+     "risk": "high",
+     "confidence": "high",
+     "file": "parking/meter.py",
+     "line": 20,
+     "title": "max() applies the daily cap as a floor, inflating short stays to the cap",
+     "description": "The cap is meant to bound the fee from above, but 'max(fee, DAILY_CAP_CENTS)' returns the LARGER of the computed fee and the cap, so every stay of less than a full day is billed at least $18.00. A 30-minute park computes fee = 0 * 250 = 0 cents, and max(0, 1800) returns 1800 cents — a one-dollar-scale errand is charged the daily maximum. The bound should be 'min', not 'max'.",
+     "suggestion_old": null,
+     "suggestion_new": "return min(fee, DAILY_CAP_CENTS)"
+    },
+    {
+     "risk": "medium",
+     "confidence": "high",
+     "file": "parking/meter.py",
+     "line": 28,
+     "title": "receipt_line divides cents by 10, printing every amount at one tenth of its value",
+     "description": "Amounts are stored in cents (HOURLY_RATE_CENTS = 250, DAILY_CAP_CENTS = 1800), so a correct dollar rendering divides by 100. The format string uses 'cents / 10', so a $2.50 hourly rate prints as \"$0.25\" and the $18.00 cap prints as \"$1.80\" on every receipt line the function produces.",
+     "suggestion_old": null,
+     "suggestion_new": "return f\"{plate}: ${cents / 100:.2f}\""
+    },
+    {
+     "risk": "medium",
+     "confidence": "high",
+     "file": "parking/meter.py",
+     "line": 24,
+     "title": "refund_cents computes a negative payoff and can return negative cents",
+     "description": "A refund is what the garage owes back to the driver: 'return owed_cents - paid_cents' goes the wrong way, and when the driver overpaid (paid_cents owed_cents is the normal overpay case) the result is negative rather than a positive refund amount, or vice versa in the underpay case it should be 0. Either sign convention, one of the two realistic cases yields a nonsensical negative 'refund'. Also, the PR description promises refunds as a feature; as written the consumer calling refund_cents(paid=1800, owed=0) gets a non-refund of 0 anyway, which happens to be right only because fee_cents overcharges. The sign should be flipped: 'return paid_cents - owed_cents'.",
+     "suggestion_old": null,
+     "suggestion_new": "return paid_cents - owed_cents"
+    },
+    {
+     "risk": "low",
+     "confidence": "low",
+     "file": "parking/meter.py",
+     "line": 18,
+     "title": "Partial hours are billed as zero because minutes are floor-divided before the rate applies",
+     "description": "'hours = minutes // 60' floors, so a 61-minute stay bills as one hour but a 59-minute stay (past the grace period) bills as zero hours and fee 0 — a 59-minute park is charged nothing while a 61-minute park pays $2.50. If the intent is to bill any started hour (the common meter semantics), the division should round up, e.g. '-(-minutes // 60)' or math.ceil.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    }
+   ]
+  },
+  {
+   "review": 6104617165,
+   "at": "2026-11-29T20:19:14Z",
+   "head": "7ff12345591011cc2cc0dc9557976a1565e6ad78",
+   "findings": []
+  }
+ ],
+ "threads": [
+  {
+   "id": 4689848683,
+   "path": "parking/meter.py",
+   "title": "minutes_parked subtracts in the wrong order, yielding negative durations for every real park",
+   "marker": "<!-- thrillhousebot:finding=1 key=c2629ccf -->",
+   "round": 0
+  },
+  {
+   "id": 4689848766,
+   "path": "parking/meter.py",
+   "title": "max() applies the daily cap as a floor, inflating short stays to the cap",
+   "marker": "<!-- thrillhousebot:finding=2 key=efd27e72 -->",
+   "round": 0
+  },
+  {
+   "id": 4689848881,
+   "path": "parking/meter.py",
+   "title": "receipt_line divides cents by 10, printing every amount at one tenth of its value",
+   "marker": "<!-- thrillhousebot:finding=3 key=5aa67378 -->",
+   "round": 0
+  },
+  {
+   "id": 4689849001,
+   "path": "parking/meter.py",
+   "title": "refund_cents computes a negative payoff and can return negative cents",
+   "marker": "<!-- thrillhousebot:finding=4 key=e9966fd3 -->",
+   "round": 0
+  }
+ ]
+}

@@ -452,13 +452,15 @@ public class ReviewPublisher {
   String followUpDeltaSection(
       ReviewResult result,
       boolean summaryCommandPosted,
-      List<ReviewResponse.Finding> previousFindings) {
+      List<ReviewResponse.Finding> previousFindings,
+      DiffLineResolver lineResolver) {
     if (!config.review().followUpSummary().enabled()
         || result.isFirstReview()
         || summaryCommandPosted) {
       return "";
     }
-    return FollowUpDeltaSummary.render(result, previousFindings)
+    return FollowUpDeltaSummary.render(
+            result, previousFindings, announcedThreads(result, lineResolver))
         .map(body -> PromptLabelScrubber.scrubMarkdown(body, result.findings()))
         .orElse("");
   }

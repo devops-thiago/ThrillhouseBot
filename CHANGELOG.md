@@ -142,12 +142,20 @@ cannot resolve its review threads.
   once as new. The thread now carries the item: listed once, as open since an earlier review. The
   thread has to reach the pull request; if GitHub refuses it or the comment cap is reached, the
   item is listed again from the next round.
-- **A new finding is no longer dropped for sharing a file's wording with an open thread** (#1319):
-  the check that keeps an open finding from being posted twice compared descriptions with no
-  limit on how far apart the two were, so a different defect in the same file, rated no higher
-  than the open thread, was dropped and posted nowhere. It now uses the same test as the rest of
-  the follow-up rules, across files too. A repeat reworded beyond that test is posted as its own
-  thread instead of being dropped.
+- **A new finding is no longer dropped for sharing a file's wording with a distant open thread**
+  (#1319): the checks that keep an open or answered finding from being posted twice compared
+  descriptions with no limit on how far apart the two were, so a different defect in the same
+  file, rated no higher than the open thread, was dropped and posted nowhere. Beyond nine lines
+  the two must now also be the same defect by the stricter test. Repeats a few lines away are
+  dropped as before.
+- **A finding raised again at a lower grade no longer loses the grade that blocks** (#1319): when
+  a round raised an open finding again with the same file, line and title at a lower severity or
+  confidence, later rounds saw only the lower copy, and the verdict could fall from changes
+  requested to a comment with nothing resolved. The grade that blocks is kept until the finding
+  is resolved, declined or its code changes. A "Things to double-check" item raised again at a
+  lower rating whose thread never reached the pull request is likewise listed as the item again.
+- **An open thread that resembles a numbered finding stays in the prompt's do-not-raise list**
+  (#1319): it was left out, so the model could raise it again.
 - **The review's count of lower-confidence items says it is this round's**: the review body read
   "noted 1 lower-confidence item(s) under Things to double-check in the PR summary" while that
   section listed 3, the other two open since earlier rounds. The sentence now reads "noted 1

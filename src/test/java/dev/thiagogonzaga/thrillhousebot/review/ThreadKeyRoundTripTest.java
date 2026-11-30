@@ -208,8 +208,10 @@ class ThreadKeyRoundTripTest {
     var preMarker =
         new GitHubReviewClient.PullRequestComment(
             78L, null, FILE, "**Retry loop never backs off**\n\nd", BOT_USER, null);
-    assertTrue(
-        new FollowUpAnalyzer.Threads(List.of(preMarker), BOT, f -> false)
-            .posted(sameTitleElsewhere, 2));
+    var beforeMarkers = new FollowUpAnalyzer.Threads(List.of(preMarker), BOT, f -> false);
+    assertTrue(beforeMarkers.posted(sameTitleElsewhere, 2));
+    assertFalse(beforeMarkers.posted(stored("Another title", "d").findings().get(0), 1));
+    // With no comments read, nothing counts as posted.
+    assertFalse(new FollowUpAnalyzer.Threads(null, BOT, f -> false).posted(sameTitleElsewhere, 2));
   }
 }

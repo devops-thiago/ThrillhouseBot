@@ -47,6 +47,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiPredicate;
+import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
@@ -232,8 +233,10 @@ public class FollowUpAnalyzer {
 
   /**
    * Unnumbered list of the findings earlier rounds left open (#939). An entry the answered list
-   * already carries (a maintainer replied on its thread) is left to that list, and one that
-   * restates a numbered finding is left to the number, so no finding is shown twice.
+   * already carries (a maintainer replied on its thread) is left to that list, and one that is a
+   * numbered finding, the same file, line and title, is left to the number, so no finding is shown
+   * twice. One that only reads like a numbered finding is another open thread and is listed: left
+   * out, the model was never told not to raise it again.
    */
   private static String formatOpenEarlier(
       List<ReviewResponse.Finding> openEarlier,
@@ -246,7 +249,7 @@ public class FollowUpAnalyzer {
     for (var finding : openEarlier) {
       if (!seen.add(finding.file() + "#" + finding.title())
           || answeredRootComment(finding, inlineComments, botIdentity, writers) != null
-          || previousFindings.stream().anyMatch(numbered -> isSameFinding(finding, numbered))) {
+          || previousFindings.stream().anyMatch(numbered -> sameKey(finding, numbered))) {
         continue;
       }
       if (sb.isEmpty()) {
@@ -886,7 +889,7 @@ public class FollowUpAnalyzer {
       Fixes fixes) {
     for (var round = 0; round < priorRounds.size(); round++) {
       for (var prior : priorRounds.get(round)) {
-        if (!isSameFinding(finding, prior) || leftByFix(finding, prior, round, fixes)) {
+        if (!isRepeat(finding, prior) || leftByFix(finding, prior, round, fixes)) {
           continue;
         }
         // Marker indices are only meaningful within their own round; across rounds the same index
@@ -3467,12 +3470,9 @@ public class FollowUpAnalyzer {
     // counts it, and a second "superseded" would count it twice.
     var supersededThisRound =
         reportedKeys(replay.reportedRound(), currentStatuses, STATUS_SUPERSEDED);
-    var accountedThisRound = accountedFindings(replay.reportedRound(), currentStatuses);
     closeReported(replay.open(), replay.reportedRound(), currentStatuses);
     withoutReplacedByLaterRounds(
-        replay.open(),
-        chrono,
-        (finding, position) -> isPosted(finding, position, inlineComments, botIdentity));
+        replay.open(), chrono, new PostedThreads(inlineComments, botIdentity)::holds);
     return heldEntries(
         replay.open().values(),
         new BackstopInputs(
@@ -3484,7 +3484,6 @@ public class FollowUpAnalyzer {
             renameTargets,
             reviewedCode,
             supersededThisRound,
-            accountedThisRound,
             earlierRoundResolutionKeys(currentStatuses)));
   }
 
@@ -3508,30 +3507,6 @@ public class FollowUpAnalyzer {
       }
     }
     return keys;
-  }
-
-  /**
-   * The effective previous round's findings this round's statuses close (resolved, justified or
-   * superseded): what the round's own surfaces already name, so an older copy of one of them is not
-   * named again beside it (#1066).
-   */
-  private static List<ReviewResponse.Finding> accountedFindings(
-      List<ReviewResponse.Finding> reportedRound,
-      List<ReviewResponse.PreviousFindingStatus> statuses) {
-    var accounted = new ArrayList<ReviewResponse.Finding>();
-    if (statuses == null) {
-      return accounted;
-    }
-    for (var status : statuses) {
-      var id = status.id();
-      if ((isAddressedVerdict(status.status())
-              || STATUS_SUPERSEDED.equalsIgnoreCase(status.status()))
-          && id >= 1
-          && id <= reportedRound.size()) {
-        accounted.add(reportedRound.get(id - 1));
-      }
-    }
-    return accounted;
   }
 
   /**
@@ -3564,7 +3539,6 @@ public class FollowUpAnalyzer {
       Map<String, String> renameTargets,
       Supplier<String> reviewedCode,
       Set<String> supersededThisRound,
-      List<ReviewResponse.Finding> accountedThisRound,
       Set<String> modelResolvedKeys) {}
 
   /**
@@ -3826,32 +3800,65 @@ public class FollowUpAnalyzer {
   }
 
   /**
+   * How far from an open finding a reworded copy of it is still taken for a repeat on shared
+   * content alone: three times {@link #DUPLICATE_LINE_TOLERANCE}, the drift of one re-raise, so a
+   * copy that drifted from a copy that drifted is still inside it. It is derived from that constant
+   * and has no meaning of its own. Measured on the corpus and on one defect raised six times in six
+   * wordings: at one tolerance and at three the guard drops the same single repeat of the 167
+   * posted follow-up findings, while the six wordings anchored up to 18 lines apart end as five
+   * threads at one and as three at three.
+   */
+  static final int REPEAT_WINDOW = 3 * DUPLICATE_LINE_TOLERANCE;
+
+  /**
+   * Whether {@code finding} is certainly {@code prior} raised again, the test for dropping a new
+   * finding without posting it: {@link #isSameFinding}, and when the two sit further apart than
+   * {@link #REPEAT_WINDOW} lines, {@link DefectIdentity#sameDefect} as well.
+   *
+   * <p>Inside that window either arm of the tolerant test is a repeat: a similar title, or enough
+   * shared content, a few lines away is the model rewording a finding it raises again
+   * (ThrillhouseBot-test#146). Beyond it only the content-overlap arm can match, and that arm alone
+   * also reads two defects that share a file's vocabulary as one: a fetch that reads one page was
+   * dropped as a repeat of the open thread on a size limit never enforced, 23 lines away
+   * (ThrillhouseBot-test#292). So a far match must also be the same defect by the anchored test.
+   *
+   * <p>Not {@link DefectIdentity#sameDefect} alone. It pairs any two findings whose titles name one
+   * symbol and share one more word, in any file and at any distance, which is right for pairing a
+   * thread with the double-check item it was raised for and wrong for deciding that a new finding
+   * says nothing new: over the 167 follow-up findings posted on the 16 corpus pull requests it
+   * dropped 16, 15 of them distinct defects, one of them blocking. Dropping is the decision that
+   * cannot be seen or undone on the pull request, so it takes both tests.
+   */
+  static boolean isRepeat(ReviewResponse.Finding finding, ReviewResponse.Finding prior) {
+    return isSameFinding(finding, prior)
+        && (Math.abs(finding.line() - prior.line()) <= REPEAT_WINDOW
+            || DefectIdentity.sameDefect(finding, prior));
+  }
+
+  /** Whether two findings are one stored finding: the same file, line and title. */
+  private static boolean sameKey(ReviewResponse.Finding finding, ReviewResponse.Finding other) {
+    return PrSummaryGenerator.reRaises(
+        Finding.fromAiResponse(finding), Finding.fromAiResponse(other));
+  }
+
+  /**
    * Whether a new finding would be a second thread for {@code prior}'s defect (#939). An identical
    * finding ({@link PrSummaryGenerator#reRaises}: the same file, line and title) is always a
    * duplicate.
    *
    * <p>Identity alone does not stop the duplicates this guard exists for: the model rewords a
-   * finding it raises again and anchors it a line or two away, which is what re-posted the threads
-   * on ThrillhouseBot-test#146. So a restatement of the prior is a duplicate too, but only when it
-   * is <em>no more severe</em> than the prior: an escalation, a critical restating an open low, may
-   * be a distinct, worse defect, and that one is posted.
-   *
-   * <p>A restatement is the same defect by {@link DefectIdentity#sameDefect}, the one test
-   * replacement and the summary's "Same issue as" note use. The guard used the looser {@link
-   * #isSameFinding}, whose content-overlap arm has no line bound: a new finding that shared a
-   * file's vocabulary with an open thread, at the same or a lower severity, was dropped as its
-   * repeat although it was another defect, and it was never posted anywhere
-   * (ThrillhouseBot-test#292: a fetch that reads one page, beside the thread on a size limit never
-   * enforced 23 lines away). A reworded repeat the strict test does not recognize is posted and
-   * listed as a second entry, which is the safe direction.
+   * finding it raises again and anchors it a line or two away. So a {@link #isRepeat repeat} of the
+   * prior is a duplicate too, but only when it is <em>no more severe</em> than the prior: an
+   * escalation, a critical restating an open low, may be a distinct, worse defect, and that one is
+   * posted. So is a restatement whose title names other identifiers than the prior's, which is no
+   * repeat at all ({@link #isSameFinding}, #961).
    */
   static boolean duplicatesOpenThread(
       ReviewResponse.Finding finding, ReviewResponse.Finding prior) {
     var raised = Finding.fromAiResponse(finding);
     var earlier = Finding.fromAiResponse(prior);
     return PrSummaryGenerator.reRaises(raised, earlier)
-        || (DefectIdentity.sameDefect(raised, earlier)
-            && raised.risk().compareTo(earlier.risk()) >= 0);
+        || (isRepeat(finding, prior) && raised.risk().compareTo(earlier.risk()) >= 0);
   }
 
   /**
@@ -3951,31 +3958,99 @@ public class FollowUpAnalyzer {
    * refused, one past the comment cap and one never published are not there. A finding of the round
    * being built has none yet, so {@code announced} says whether the round is set to post one.
    *
-   * @param inlineComments the pull request's review comments, or {@code null} when none were read,
-   *     in which case no stored finding counts as threaded
-   * @param announced whether a finding of the round being built is set to get a thread
+   * <p>Built once per verdict: the keys of the bot's marked root comments are read here, so asking
+   * about a finding is a lookup. Only a pull request that still carries comments from before keys
+   * existed is scanned per finding.
    */
-  public record Threads(
-      List<GitHubReviewClient.PullRequestComment> inlineComments,
-      BotIdentity botIdentity,
-      Predicate<ReviewResponse.Finding> announced) {
+  public static final class Threads {
+
+    private final PostedThreads posted;
+    private final Predicate<ReviewResponse.Finding> announced;
+    private final Map<ReviewResponse.Finding, Optional<ReviewResponse.Finding>> laterReplacements =
+        new IdentityHashMap<>();
+    private List<ReviewResponse> laterReplacementsOf;
+
+    /**
+     * @param inlineComments the pull request's review comments, or {@code null} when none were
+     *     read, in which case no stored finding counts as threaded
+     * @param announced whether a finding of the round being built is set to get a thread
+     */
+    public Threads(
+        List<GitHubReviewClient.PullRequestComment> inlineComments,
+        BotIdentity botIdentity,
+        Predicate<ReviewResponse.Finding> announced) {
+      this.posted = new PostedThreads(inlineComments, botIdentity);
+      this.announced = announced;
+    }
+
+    /** Whether a finding of the round being built is set to get a thread. */
+    boolean announced(ReviewResponse.Finding finding) {
+      return announced.test(finding);
+    }
 
     /**
      * Whether the stored {@code finding}, at the 1-based {@code position} of its round, has one.
      */
     boolean posted(ReviewResponse.Finding finding, int position) {
-      return isPosted(finding, position, inlineComments, botIdentity);
+      return posted.holds(finding, position);
+    }
+
+    /**
+     * {@link FollowUpAnalyzer#laterReplacement} of {@code prior}, worked out once per list of
+     * stored rounds: the verdict asks it of every double-check item twice, for the items replaced
+     * and for those replaced now.
+     */
+    private Optional<ReviewResponse.Finding> laterReplacement(
+        List<ReviewResponse> priorAiResponses,
+        List<ReviewResponse> chrono,
+        int round,
+        ReviewResponse.Finding prior) {
+      if (laterReplacementsOf != priorAiResponses) {
+        laterReplacements.clear();
+        laterReplacementsOf = priorAiResponses;
+      }
+      return laterReplacements.computeIfAbsent(
+          prior, item -> FollowUpAnalyzer.laterReplacement(chrono, round, item, posted::holds));
     }
   }
 
-  /** Whether the pull request carries the bot's thread for a stored finding at {@code position}. */
-  private static boolean isPosted(
-      ReviewResponse.Finding finding,
-      int position,
-      List<GitHubReviewClient.PullRequestComment> inlineComments,
-      BotIdentity botIdentity) {
-    return inlineComments != null
-        && rootCommentId(finding, position, inlineComments, botIdentity) != null;
+  /** The bot's threads on the pull request, with the keys their markers carry read once. */
+  private static final class PostedThreads {
+
+    private final List<GitHubReviewClient.PullRequestComment> inlineComments;
+    private final BotIdentity botIdentity;
+    private final Set<String> keys = new HashSet<>();
+    private final boolean everyRootIsKeyed;
+
+    PostedThreads(
+        List<GitHubReviewClient.PullRequestComment> inlineComments, BotIdentity botIdentity) {
+      this.inlineComments = inlineComments;
+      this.botIdentity = botIdentity;
+      var unkeyed = false;
+      if (inlineComments != null) {
+        for (var comment : botRootComments(inlineComments, botIdentity).toList()) {
+          var key = SuggestionFormatter.parseFindingKey(comment.body());
+          key.ifPresent(keys::add);
+          unkeyed |= key.isEmpty();
+        }
+      }
+      this.everyRootIsKeyed = !unkeyed;
+    }
+
+    /**
+     * Whether the pull request carries the bot's thread for a stored finding at {@code position}.
+     */
+    boolean holds(ReviewResponse.Finding finding, int position) {
+      if (inlineComments == null) {
+        return false;
+      }
+      if (keys.contains(
+          SuggestionFormatter.findingKey(finding.file(), finding.line(), finding.title()))) {
+        return true;
+      }
+      return !everyRootIsKeyed
+          && rootCommentId(finding, position, inlineComments, botIdentity) != null;
+    }
   }
 
   /**
@@ -4014,13 +4089,85 @@ public class FollowUpAnalyzer {
       }
       for (var prior : chrono.get(r).findings()) {
         if (isListedOnly(prior)
-            && (laterReplacement(chrono, r, prior, threads::posted).isPresent()
+            && (threads.laterReplacement(priorAiResponses, chrono, r, prior).isPresent()
                 || currentReplacement(current, prior, threads).isPresent())) {
           replaced.add(prior);
         }
       }
     }
     return replaced;
+  }
+
+  /**
+   * The stored findings that are listed as an earlier copy of themselves, each mapped to that copy.
+   * A finding raised again under its own file, line and title is one stored finding to every
+   * replay, since both copies carry one key, and the later copy is the one a replay keeps. While
+   * nothing closed the finding in between, the earlier copy is the one listed when:
+   *
+   * <ul>
+   *   <li>it blocks under some {@link BlockingStrictness} and the later copy does not. A re-raise
+   *       at a lower grade never takes an open blocker out of the verdict: a HIGH at high
+   *       confidence raised again as MEDIUM, then as LOW, went from changes requested to a comment
+   *       with nothing resolved, declined or changed. The grade that blocks is carried across any
+   *       number of re-raises, and the ways to close the finding stay the only ways to clear it;
+   *   <li>it is a double-check item, the later copy is rated for a thread and lower, and that
+   *       thread is not on the pull request (refused, or past the comment cap). With the thread
+   *       posted the thread carries the item; without it the defect would read at the copy's lower
+   *       rating with no thread, so it is the item it was, at its own grade.
+   * </ul>
+   *
+   * <p>Otherwise the later copy is listed, a re-raise at a higher grade included.
+   *
+   * @param priorAiResponses every completed prior round's parsed response, newest first
+   */
+  public static Map<ReviewResponse.Finding, ReviewResponse.Finding> listedAsEarlierCopy(
+      List<ReviewResponse> priorAiResponses, Threads threads) {
+    Map<ReviewResponse.Finding, ReviewResponse.Finding> listedAs = new IdentityHashMap<>();
+    if (priorAiResponses == null) {
+      return listedAs;
+    }
+    var chrono = toChronological(priorAiResponses).stream().filter(Objects::nonNull).toList();
+    var listed = new HashMap<String, ReviewResponse.Finding>();
+    for (var r = 0; r < chrono.size(); r++) {
+      var findings = chrono.get(r).findings();
+      for (var i = 0; i < findings.size(); i++) {
+        var copy = findings.get(i);
+        var position = i + 1;
+        var key = findingKey(copy);
+        var earlier = listed.get(key);
+        var kept =
+            earlier != null
+                    && outranks(earlier, copy, () -> threads.posted(copy, position))
+                    && isOpenBefore(chrono, r, key)
+                ? earlier
+                : copy;
+        if (kept != copy) {
+          listedAs.put(copy, kept);
+        }
+        listed.put(key, kept);
+      }
+    }
+    return listedAs;
+  }
+
+  /** Whether {@code earlier} is listed in place of {@code copy}, the same finding raised again. */
+  private static boolean outranks(
+      ReviewResponse.Finding earlier, ReviewResponse.Finding copy, BooleanSupplier copyHasThread) {
+    var before = Finding.fromAiResponse(earlier);
+    var after = Finding.fromAiResponse(copy);
+    if (Arrays.stream(BlockingStrictness.values())
+        .anyMatch(mode -> mode.isBlocking(before) && !mode.isBlocking(after))) {
+      return true;
+    }
+    return !before.postsInline()
+        && after.postsInline()
+        && before.risk().compareTo(after.risk()) < 0
+        && !copyHasThread.getAsBoolean();
+  }
+
+  /** Whether the finding under {@code key} is still open when round {@code round} starts. */
+  private static boolean isOpenBefore(List<ReviewResponse> chrono, int round, String key) {
+    return replayRounds(chrono.subList(0, round)).open().containsKey(key);
   }
 
   /**
@@ -4041,7 +4188,9 @@ public class FollowUpAnalyzer {
       var later =
           chrono.get(r) == null ? List.<ReviewResponse.Finding>of() : chrono.get(r).findings();
       for (var i = 0; i < later.size(); i++) {
-        if (replaces(later.get(i), prior, posted.test(later.get(i), i + 1))) {
+        var finding = later.get(i);
+        var position = i + 1;
+        if (replaces(finding, prior, () -> posted.test(finding, position))) {
           return Optional.of(later.get(i));
         }
       }
@@ -4053,7 +4202,7 @@ public class FollowUpAnalyzer {
   private static Optional<ReviewResponse.Finding> currentReplacement(
       List<ReviewResponse.Finding> current, ReviewResponse.Finding prior, Threads threads) {
     return current.stream()
-        .filter(finding -> replaces(finding, prior, threads.announced().test(finding)))
+        .filter(finding -> replaces(finding, prior, () -> threads.announced(finding)))
         .findFirst();
   }
 
@@ -4075,16 +4224,23 @@ public class FollowUpAnalyzer {
    * {@code unresolved} this round, so it takes the anchored identity alone.
    */
   static boolean replaces(
-      ReviewResponse.Finding finding, ReviewResponse.Finding prior, boolean threaded) {
+      ReviewResponse.Finding finding, ReviewResponse.Finding prior, BooleanSupplier threaded) {
     var raised = Finding.fromAiResponse(finding);
     var earlier = Finding.fromAiResponse(prior);
+    // The identity test first: the thread is looked up only for the few pairs that pass it.
     return DefectIdentity.sameDefect(raised, earlier)
-        && (threaded || raised.risk().compareTo(earlier.risk()) <= 0);
+        && (raised.risk().compareTo(earlier.risk()) <= 0 || threaded.getAsBoolean());
+  }
+
+  /** {@link #replaces(ReviewResponse.Finding, ReviewResponse.Finding, BooleanSupplier)}. */
+  static boolean replaces(Finding finding, Finding prior, boolean threaded) {
+    return DefectIdentity.sameDefect(finding, prior)
+        && (threaded || finding.risk().compareTo(prior.risk()) <= 0);
   }
 
   /**
-   * {@link #replaces} for a finding of the round being built, which has no thread yet: rated for
-   * one ({@link Finding#postsInline}) stands for having one.
+   * {@link #replaces} for a finding of the round being built when nothing says which threads the
+   * round is set to post: rated for one ({@link Finding#postsInline}) stands for having one.
    */
   static boolean replacesUnthreaded(ReviewResponse.Finding finding, ReviewResponse.Finding prior) {
     return replacesUnthreaded(Finding.fromAiResponse(finding), Finding.fromAiResponse(prior));
@@ -4092,8 +4248,7 @@ public class FollowUpAnalyzer {
 
   /** As {@link #replacesUnthreaded(ReviewResponse.Finding, ReviewResponse.Finding)}. */
   static boolean replacesUnthreaded(Finding finding, Finding prior) {
-    return DefectIdentity.sameDefect(finding, prior)
-        && (finding.postsInline() || finding.risk().compareTo(prior.risk()) <= 0);
+    return replaces(finding, prior, finding.postsInline());
   }
 
   /**
@@ -4207,7 +4362,8 @@ public class FollowUpAnalyzer {
         continue;
       }
       for (var prior : chrono.get(r).findings()) {
-        if (isListedOnly(prior) && laterReplacement(chrono, r, prior, threads::posted).isEmpty()) {
+        if (isListedOnly(prior)
+            && threads.laterReplacement(priorAiResponses, chrono, r, prior).isEmpty()) {
           currentReplacement(current, prior, threads)
               .ifPresent(finding -> replaced.put(prior, finding));
         }
@@ -4276,10 +4432,10 @@ public class FollowUpAnalyzer {
    * hold, or the status that accounts for a finding the backstop no longer holds (#957).
    *
    * <p>An open finding is the unit that is listed, counted and closed. Whether two findings are one
-   * defect is decided once, when the later one is raised, by the one test ({@link
-   * DefectIdentity#sameDefect}): the guard drops a repeat of an open thread ({@link
-   * #withoutOpenThreadDuplicates}) and a thread replaces the double-check item it was raised for
-   * ({@link #replacedPriors}), and the stored rounds carry that decision. Nothing is merged here
+   * defect is decided once, when the later one is raised: the guard drops a repeat of an open
+   * thread ({@link #withoutOpenThreadDuplicates}, by {@link #isRepeat}) and a thread replaces the
+   * double-check item it was raised for ({@link #replacedPriors}, by {@link
+   * DefectIdentity#sameDefect}), and the stored rounds carry that decision. Nothing is merged here
    * afterwards. The backstop used to group the open findings of different rounds that read alike by
    * the looser {@link #isSameFinding} and keep one entry per group, which made the open set depend
    * on things that change from round to round with nothing resolved:
@@ -4570,8 +4726,7 @@ public class FollowUpAnalyzer {
   /**
    * An entry that closes an open finding (#1066): its status, carrying its own thread's root
    * ({@link #markerRootComment}: its marker and own key or content, no reply required), so the
-   * thread is resolved and the close is recorded. It is not named again when the round's own status
-   * already closes the effective round's copy of the same defect.
+   * thread is resolved and the close is recorded.
    */
   private static HeldPrevious closed(
       OpenFinding target, String status, String note, BackstopInputs in) {
@@ -4583,10 +4738,7 @@ public class FollowUpAnalyzer {
             note,
             new ReviewResult.EarlierRound(
                 finding,
-                markerRootComment(finding, target.id(), in.inlineComments(), in.botIdentity()),
-                List.of(finding),
-                in.accountedThisRound().stream()
-                    .anyMatch(accounted -> DefectIdentity.sameDefect(finding, accounted)))),
+                markerRootComment(finding, target.id(), in.inlineComments(), in.botIdentity()))),
         finding);
   }
 

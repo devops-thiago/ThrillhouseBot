@@ -347,7 +347,10 @@ also posts a finding through the publisher and finds its thread from the stored 
   `buildPreviousFindingsContext` lists the older rounds' open findings that no `resolved` could
   close in an unnumbered section the model must not report on (the rest are numbered after the
   effective round, see #1316 below), and `FollowUpAnalyzer.withoutOpenThreadDuplicates` drops a restatement
-  that gets through anyway, in `FindingPipeline.finish` so every lane and retry is covered.
+  that gets through anyway, in `FindingPipeline.finish` so every lane and retry is covered. An
+  older open thread is left out of that section only when it is one of the numbered findings (the
+  same file, line and title), not when it reads like one: left out, the model was never told not
+  to raise it again.
   `SecurityScan.merge` applies the same rule to scan detections.
 - **A finding cleared from the PR conversation is not raised again while its code is unchanged**
   (#1430). `FollowUpAnalyzer.withoutConversationCleared` needs the earlier finding's file, and
@@ -485,22 +488,29 @@ also posts a finding through the publisher and finds its thread from the stored 
 - **Every finding carried in gets a status, and an earlier round's close is recorded once**
   (#957, #959, #1066). **An open finding is the unit that is listed, counted and closed**
   (`FollowUpAnalyzer.heldEntries`). Whether two findings are one defect is decided once, when the
-  later one is raised, by `DefectIdentity.sameDefect`: the guard drops a repeat of an open thread
-  and a thread replaces the double-check item it was raised for, and the stored rounds carry that
-  decision. The backstop merges nothing afterwards. It used to group the open findings of
+  later one is raised: the guard drops a repeat of an open thread and a thread replaces the
+  double-check item it was raised for (the four decisions and the test each one uses are listed
+  under the double-check rule below), and the stored rounds carry that decision. The backstop
+  merges nothing afterwards. It used to group the open findings of
   different rounds by the looser `isSameFinding` and keep one entry per group, and every one of
   these followed (ThrillhouseBot-test #292, #303): an open thread left the list for another
   thread or for an item; the same two findings were two entries while the model reported the
   newer and one once it did not, so totals fell with nothing resolved; a reply on one thread
   settled every member, a more severe one included. Do not bring a merge back at count time: two
-  stored findings the strict test would pair (a restatement more severe than the thread it
+  stored findings that restate each other (a restatement more severe than the thread it
   restates) are two entries in every round, and listing a defect twice is the safe direction.
-  The rules between two rounds are in `OpenSetInvariants`: every entry carried in gets exactly one
-  status, the open total drops only by what a status closed, the verdict does not fall when
-  nothing closed, and the open set is the same whether the model reports a finding unresolved or
-  says nothing. `SummaryAcrossRoundsTest` checks them on synthetic rounds under every
-  `BlockingStrictness`, and `OpenSetCorpusReplayTest` on every round of four corpus pull requests
-  against their own threads.
+  One stored finding raised again under its own file, line and title is one key to every replay,
+  and the later copy is the one a replay keeps, so `listedAsEarlierCopy` lists the earlier copy
+  while it blocks under some `BlockingStrictness` and the later does not (a HIGH raised again as
+  MEDIUM and then LOW took the verdict from changes requested to a comment with nothing closed),
+  or while it is a double-check item whose lower-rated copy got no thread. A re-raise at a higher
+  grade is taken. The rules between two rounds are in `OpenSetInvariants`: every entry carried in
+  gets exactly one status, the open total drops only by what a status closed, each displayed
+  count is the number of statuses of that kind, the verdict does not fall when nothing closed, and
+  the open set is the same whether the model reports a finding unresolved or says nothing.
+  `SummaryAcrossRoundsTest` and `OpenSetRoundsTest` check them on synthetic rounds fed forward
+  (`FollowUpRounds`) under every `BlockingStrictness`, and `OpenSetCorpusReplayTest` on every
+  round of the 16 corpus pull requests against their own threads.
   `backstopEntry` gives each open finding one entry: a hold, `resolved` for a
   maintainer's clear (a conversation directive, or `@thrillhousebot resolved` replied on its own
   thread, `clearedOnOwnThread`), `superseded` when its code left the diff, `resolved` when its
@@ -515,9 +525,9 @@ also posts a finding through the publisher and finds its thread from the stored 
   (`PreviousFindingStatus.closesEarlierRound`) also carries its own thread's root
   (`markerRootComment`: marker and own content, no reply required), so `resolveAddressedThreads`
   resolves it; it counts in `ReviewResult.resolvedPreviousCount` and `ClosedFindingNames` names it
-  from the finding, unless the round's own status already closes the effective round's copy of the
-  same defect (`EarlierRound.namedByTheRound`), so a defect is named once. The orchestrator then records those findings, every round's copy of the defect
-  (`EarlierRound.members`, `ReviewResult.earlierRoundClosedMembers`), with the round's stored response
+  from the finding. Every close is counted and named, one per finding: the displayed counts are
+  the statuses. The orchestrator then records those findings
+  (`ReviewResult.earlierRoundClosedMembers`), with the round's stored response
   (`ReviewResponse.closedEarlierRound`, never written by the model: `ReviewResponseParser` drops
   it from every answer, and every lane rebuilds the response with the three-argument constructor
   in `FindingPipeline.persistWithSummary`), and
@@ -590,8 +600,11 @@ also posts a finding through the publisher and finds its thread from the stored 
   (`FollowUpAnalyzer.Threads`): a stored round's finding counts when the pull request carries the
   bot's comment for it, so a lower-rated copy whose thread GitHub refused, or that fell past the
   comment cap, leaves the item listed at its own rating. Only the round being built goes by what
-  it is set to post (`VerdictBuilder.isSetToPost`: rated for a thread, on a changed file), since
-  nothing is posted yet; the next round corrects it. An item a later earlier round replaced
+  it is set to post, since nothing is posted yet: `ManifestThreads.setToPost` (rated for a thread,
+  on a changed file, within `maxReviewComments`), the one decision the manifest's `thread` flag,
+  this replacement and the delta's "now posted as threads" line all read. A thread GitHub then
+  refuses is found missing by the next round, which lists the item again. An item a later earlier
+  round replaced
   leaves the backstop's open set (`withoutReplacedByLaterRounds`, #1319): held, it is not counted,
   and the defect left the counts with it (ThrillhouseBot-test #303, 21 to 19). Every such
   replacement is logged with both findings (`logCountedOnce`). An item this round's own finding
@@ -608,13 +621,27 @@ also posts a finding through the publisher and finds its thread from the stored 
   open total and new count match the summary and the delta (#1199). The guard also drops a new
   listed item restating an open threaded finding. The summary's "Same issue as" note
   (`SummarySurfaceDeduplicator.restatedBy`) uses the same predicate, so the note and the counts
-  never disagree (#972). The guard's test for a repeat of an open thread is the same one
-  (`duplicatesOpenThread`: an exact re-raise, or the same defect at no higher severity). It used
-  `isSameFinding`, whose content-overlap arm has no line bound, and dropped a distinct finding
-  that shared a file's vocabulary with an open thread (ThrillhouseBot-test #292, the pagination
-  finding beside the size-limit thread); a reworded repeat the strict test misses is posted and
-  listed twice, never dropped. All of them go through `DefectIdentity.sameDefect`, which is
-  symmetric: in
+  never disagree (#972). **Four decisions ask whether two findings are one defect, and they do
+  not all use one test, on purpose:**
+  - *Dropping a new finding as a repeat of an open thread* (`duplicatesOpenThread`), or of a
+    thread a maintainer answered (`findRepliedDuplicate`): `FollowUpAnalyzer.isRepeat`, which is
+    `isSameFinding`, and beyond `REPEAT_WINDOW` lines (three times `DUPLICATE_LINE_TOLERANCE`)
+    `sameDefect` as well. A drop cannot be seen or undone on the pull request, so it takes both
+    tests where the tolerant one is weakest. `isSameFinding` alone dropped a distinct finding
+    that shared a file's vocabulary with a thread 23 lines away (ThrillhouseBot-test #292);
+    `sameDefect` alone, which pairs any two findings whose titles name one symbol and share a
+    word, in any file, dropped 16 of the 167 follow-up findings posted on the corpus, 15 of them
+    other defects, one blocking. The census is `OpenSetCorpusReplayTest`'s guard test: one drop,
+    the true repeat.
+  - *Dropping a new double-check item that restates an open one* (`restatesListed`), *replacing
+    a double-check item* (`replaces`) and *the "Same issue as" note* (`restatedBy`):
+    `sameDefect`. These pair a listed item with one other finding and the item stays visible as
+    that finding, so the anchored test that reaches across files is the right one.
+  - *Counting* (`heldEntries`): no test. Nothing is merged at count time.
+
+  Threads per defect stay bounded: one defect raised six times in six wordings ends as two
+  threads when the copies sit within the window and three when they drift up to 18 lines
+  (`OpenSetRoundsTest`). `DefectIdentity.sameDefect` is symmetric: in
   one file, the same title, a similar title or a title-vs-description phrase within three lines,
   the same line with two shared title words or a common identifier, or titles that restate each
   other (shared phrase and 0.75 overlap); in any file, a key or symbol named by both titles plus
@@ -654,8 +681,8 @@ also posts a finding through the publisher and finds its thread from the stored 
 - **Every surface counts the previous findings from one place** (#1319). The summary's status
   table, the delta section, the review body's closed names and the check run read
   `ReviewResult.previousCount` (`resolvedPreviousCount`, `supersededPreviousCount`,
-  `unresolvedPreviousCount`), which counts each defect once: an earlier round's close that repeats
-  the round's own status on the same defect (`EarlierRound.namedByTheRound`) is not counted again.
+  `unresolvedPreviousCount`), which counts the statuses: every finding that leaves the open set
+  is counted, so the displayed counts are never short of what left.
   Superseded is its own count, never folded into resolved; the delta names it on its own line
   (`SUPERSEDED_COUNT`, only when non-zero, so a round without one renders as before) and
   `FollowUpDeltaSummary.endOfSection` reads the section with or without it (#1318). A double-check

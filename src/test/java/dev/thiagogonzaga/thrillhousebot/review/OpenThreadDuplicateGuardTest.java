@@ -156,9 +156,7 @@ class OpenThreadDuplicateGuardTest {
   /**
    * #972: a new double-check item that is the same defect as an open threaded finding, raised on
    * another file, is the pair the summary would mark "Same issue as", so it is not listed and
-   * counted beside it. Rated for a thread it is dropped the same way: the guard asks one question
-   * of a listed repeat and of an inline one. An inline repeat on another file used to be posted as
-   * a second thread for the defect, because the thread's own test needed the same file.
+   * counted beside it. Posted inline it would be kept: a re-raise is held to the thread's own test.
    */
   @Test
   void aListedRestatementOfAnOpenThreadOnAnotherFileIsDropped() {
@@ -172,7 +170,7 @@ class OpenThreadDuplicateGuardTest {
             "d",
             null,
             null);
-    // The same restatement, confident enough to post inline: no second thread for the defect.
+    // The same restatement, confident enough to post inline: the guard keeps it.
     var inline =
         new ReviewResponse.Finding(
             "medium", "high", listed.file(), 3, listed.title(), "d", null, null);
@@ -184,7 +182,7 @@ class OpenThreadDuplicateGuardTest {
         List.of(nan),
         guard(new ReviewResponse(List.of(listed, nan), List.of(), null), threads).findings());
     assertEquals(
-        List.of(nan),
+        List.of(inline, nan),
         guard(new ReviewResponse(List.of(inline, nan), List.of(), null), threads).findings());
   }
 
@@ -435,6 +433,37 @@ class OpenThreadDuplicateGuardTest {
                 + "\n"),
         context);
     assertEquals(1, context.split(offByOne.title(), -1).length - 1, "listed once: " + context);
+  }
+
+  /**
+   * An open thread that only reads like a numbered finding is another thread: it stays in the "do
+   * not raise again" list. Left out, the model was never told about it and raised it again.
+   */
+  @Test
+  void anEarlierThreadThatOnlyReadsLikeANumberedFindingIsStillListed() {
+    var analyzer = new FollowUpAnalyzer(new ObjectMapper());
+    assertTrue(FollowUpAnalyzer.isSameFinding(offByOneAgain, offByOne));
+
+    var context =
+        analyzer.buildPreviousFindingsContext(
+            List.of(offByOneAgain),
+            true,
+            List.of(),
+            threads,
+            List.of(roundOne),
+            BOT,
+            KnownWriters.ALL,
+            Set.of(),
+            List.of(offByOne));
+
+    assertTrue(
+        context.contains(
+            "do NOT include them in previous_findings_status:\n- "
+                + READING
+                + ":2 — "
+                + offByOne.title()
+                + "\n"),
+        context);
   }
 
   @Test

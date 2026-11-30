@@ -211,8 +211,12 @@ class FindingLedgerTest {
                 FollowUpAnalyzer.EARLIER_ROUND_ID,
                 "superseded",
                 "n",
-                new ReviewResult.EarlierRound(
-                    olderCopy, null, List.of(olderCopy, newerCopy), false)));
+                new ReviewResult.EarlierRound(olderCopy, null)),
+            new ReviewResult.PreviousFindingStatus(
+                FollowUpAnalyzer.EARLIER_ROUND_ID,
+                "superseded",
+                "n",
+                new ReviewResult.EarlierRound(newerCopy, null)));
 
     var byKey = FindingLedger.statuses(statuses, List.of(first, second));
 

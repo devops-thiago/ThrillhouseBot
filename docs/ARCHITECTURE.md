@@ -413,8 +413,11 @@ again.
    without a thread) is replaced when this round or a later one raises the same defect and either
    posts it as a thread, at any severity, or rates it at the same or higher severity. The thread
    has to be on the pull request: a copy whose thread was refused or fell past the comment cap
-   leaves the item listed. The open-thread guard drops a new finding that is the same defect as
-   an open thread at no higher severity. Same defect
+   leaves the item listed. The round that raises the copy goes by what it is set to post (rated
+   for a thread, on a changed file, within the comment cap). The open-thread guard drops a new
+   finding only when it is certainly a repeat of an open thread at no higher severity: the same
+   file with a similar title or shared content within a few lines, and further away only when it
+   is also the same defect by the test below. Same defect
    means, in the same file, the same title, a similar title within
    three lines, the same line with shared title words or a common identifier, or titles that restate
    each other; in any file, both titles naming the same key or symbol plus another shared word or
@@ -425,7 +428,9 @@ again.
 6. The approval backstop replays every earlier round, oldest first. It keeps open each finding that
    no round closed and the model did not report on, as long as its code is still in the diff.
    Each open finding is one entry: it is listed, counted and closed on its own, and nothing is
-   merged at this step. A reply or a `resolved` on a thread settles that thread's finding only; a
+   merged at this step. A finding raised again under its own file, line and title keeps the grade
+   that blocks: a lower re-raise does not take an open blocker out of the verdict. A reply or a
+   `resolved` on a thread settles that thread's finding only; a
    finding with no thread stays open until it is cleared by name on the PR conversation or its
    code changes. Two stored findings that restate each other (a restatement rated higher than the
    thread it restates is posted on purpose) are two entries in every round. A

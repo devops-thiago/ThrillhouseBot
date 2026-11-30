@@ -84,6 +84,8 @@ final class OpenSetInvariants {
    * <ul>
    *   <li>Every entry the earlier round listed leaves this round with exactly one status.
    *   <li>The open total does not drop by more than the entries this round's statuses closed.
+   *   <li>Each displayed count (resolved, justified, superseded) is the number of statuses of that
+   *       kind.
    *   <li>With nothing closed, the verdict does not fall.
    * </ul>
    *
@@ -122,6 +124,12 @@ final class OpenSetInvariants {
     assertTrue(
         now.unresolvedPreviousCount() >= carriedIn.size() - closed,
         at + ": still open covers what was carried in less what a status closed");
+    for (var status : CLOSING) {
+      assertEquals(
+          now.previousStatuses().stream().filter(s -> status.equals(s.status())).count(),
+          now.previousCount(status),
+          at + ": the displayed " + status + " count is the number of " + status + " statuses");
+    }
     if (closed == 0) {
       assertTrue(
           rank(now.reviewState()) >= rank(before.reviewState()),

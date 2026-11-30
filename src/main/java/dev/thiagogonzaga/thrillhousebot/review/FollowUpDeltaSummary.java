@@ -22,6 +22,7 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
 /**
@@ -86,10 +87,21 @@ final class FollowUpDeltaSummary {
    */
   static Optional<String> render(
       ReviewResult result, List<ReviewResponse.Finding> previousFindings) {
+    return render(result, previousFindings, Finding::postsInline);
+  }
+
+  /**
+   * {@link #render(ReviewResult, List)}, with {@code setToPost} saying which of the round's
+   * findings the publisher is set to open a thread for ({@link ManifestThreads#announced}).
+   */
+  static Optional<String> render(
+      ReviewResult result,
+      List<ReviewResponse.Finding> previousFindings,
+      Predicate<Finding> setToPost) {
     var newFindings = PrSummaryGenerator.currentState(result).newFindings();
     var resolved = result.resolvedPreviousCount();
     var superseded = result.supersededPreviousCount();
-    var promoted = promotedThreads(result, previousFindings);
+    var promoted = promotedThreads(result, previousFindings, setToPost);
     if (newFindings.isEmpty() && resolved == 0 && superseded == 0 && promoted.isEmpty()) {
       return Optional.empty();
     }
@@ -194,12 +206,21 @@ final class FollowUpDeltaSummary {
    * This round's threads that carry an earlier "Things to double-check" item (#1312): for each
    * previous finding the round holds open as replaced by one of its own findings ({@link
    * FollowUpAnalyzer#REPLACED_NOTE}), the finding that replaced it, the first of the round's
-   * findings that {@link FollowUpAnalyzer#replacesUnthreaded replaces} it as {@code
-   * FollowUpAnalyzer.replacedThisRound} picks it, when that finding posts inline. Each thread is
+   * findings that {@link FollowUpAnalyzer#replaces replaces} it as {@code
+   * FollowUpAnalyzer.replacedThisRound} picks it, when the round is set to post a thread for that
+   * finding ({@code setToPost}, the decision the verdict replaced the item by). Each thread is
    * named once, however many items it carries.
    */
   static List<Finding> promotedThreads(
       ReviewResult result, List<ReviewResponse.Finding> previousFindings) {
+    return promotedThreads(result, previousFindings, Finding::postsInline);
+  }
+
+  /** {@link #promotedThreads(ReviewResult, List)} under the round's own {@code setToPost}. */
+  static List<Finding> promotedThreads(
+      ReviewResult result,
+      List<ReviewResponse.Finding> previousFindings,
+      Predicate<Finding> setToPost) {
     var previous = previousFindings == null ? List.<ReviewResponse.Finding>of() : previousFindings;
     Set<Finding> seen = Collections.newSetFromMap(new IdentityHashMap<>());
     var promoted = new ArrayList<Finding>();
@@ -210,9 +231,9 @@ final class FollowUpDeltaSummary {
       }
       var item = Finding.fromAiResponse(prior);
       result.findings().stream()
-          .filter(finding -> FollowUpAnalyzer.replacesUnthreaded(finding, item))
+          .filter(finding -> FollowUpAnalyzer.replaces(finding, item, setToPost.test(finding)))
           .findFirst()
-          .filter(Finding::postsInline)
+          .filter(setToPost)
           .filter(seen::add)
           .ifPresent(promoted::add);
     }

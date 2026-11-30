@@ -655,14 +655,15 @@ class ReviewPublisherTest {
   @Test
   void followUpDeltaIsAbsentWhenTheFeatureIsOff() {
     followUpSummaryEnabled(false);
-    assertEquals("", publisher.followUpDeltaSection(RESOLVED_FOLLOW_UP, false, List.of()));
+    assertEquals("", publisher.followUpDeltaSection(RESOLVED_FOLLOW_UP, false, List.of(), null));
   }
 
   @Test
   void followUpDeltaRendersCountsAndNamesWithoutPostingAComment() {
     followUpSummaryEnabled(true);
     var body =
-        publisher.followUpDeltaSection(RESOLVED_FOLLOW_UP, false, List.of(THREADLESS_PREVIOUS));
+        publisher.followUpDeltaSection(
+            RESOLVED_FOLLOW_UP, false, List.of(THREADLESS_PREVIOUS), null);
     assertTrue(
         body.startsWith(ReadBackMarkers.PREVIOUS_START + "\n" + FollowUpDeltaSummary.DELTA_HEADING),
         body);
@@ -677,7 +678,7 @@ class ReviewPublisherTest {
     followUpSummaryEnabled(true);
     var stalled =
         followUpResult(List.of(new ReviewResult.PreviousFindingStatus(1, "unresolved", "still")));
-    assertEquals("", publisher.followUpDeltaSection(stalled, false, List.of()));
+    assertEquals("", publisher.followUpDeltaSection(stalled, false, List.of(), null));
   }
 
   @Test
@@ -697,13 +698,13 @@ class ReviewPublisherTest {
             List.of(new ReviewResult.PreviousFindingStatus(1, "resolved", "fixed")),
             List.of(),
             0);
-    assertEquals("", publisher.followUpDeltaSection(firstReview, false, List.of()));
+    assertEquals("", publisher.followUpDeltaSection(firstReview, false, List.of(), null));
   }
 
   @Test
   void successfulSummaryCommandDoesNotGainAFollowUpDelta() {
     followUpSummaryEnabled(true);
-    assertEquals("", publisher.followUpDeltaSection(RESOLVED_FOLLOW_UP, true, List.of()));
+    assertEquals("", publisher.followUpDeltaSection(RESOLVED_FOLLOW_UP, true, List.of(), null));
   }
 
   /**
@@ -738,7 +739,8 @@ class ReviewPublisherTest {
                 new GitHubReviewClient.ReviewResponse.User("thrillhousebot")));
 
     var delta =
-        publisher.followUpDeltaSection(RESOLVED_FOLLOW_UP, false, List.of(THREADLESS_PREVIOUS));
+        publisher.followUpDeltaSection(
+            RESOLVED_FOLLOW_UP, false, List.of(THREADLESS_PREVIOUS), null);
     publisher.resolveAddressedThreads(
         "auth",
         req,
