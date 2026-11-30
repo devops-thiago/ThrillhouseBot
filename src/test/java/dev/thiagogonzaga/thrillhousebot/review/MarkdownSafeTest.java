@@ -92,6 +92,24 @@ class MarkdownSafeTest {
     }
   }
 
+  // A mark that turns the direction of the text after it shows a name as another one, and a
+  // control character shows as nothing or as a box: a posted name holds neither, in either form.
+  @Test
+  void aNameIsPostedWithoutDirectionMarksOrControlCharacters() {
+    assertEquals("`gpj.exe`", MarkdownSafe.codeSpan("\u202Egpj\u202C.exe\u200E\u200F"));
+    assertEquals("`ab`", MarkdownSafe.codeSpan("\u2066a\u2069\u2067b\u2068\u202A\u202B\u202D"));
+    assertEquals("`a[31mb`", MarkdownSafe.codeSpan("a\u0001\u001B[31m\u007Fb\u0085"));
+    assertEquals(
+        "<code>a&#124;b&#91;31mc</code>",
+        MarkdownSafe.codeSpan("\u202Ea|\u0001b\u001B[31m\u2066c"));
+    assertEquals("<code>a&#124;b", MarkdownSafe.codeSpanStart("a\u0007|\u202Eb"));
+    // What is left blank has nothing to show: blanks of any kind, or only what was taken out.
+    assertEquals("(unnamed)", MarkdownSafe.codeSpan("\u00A0"));
+    assertEquals("(unnamed)", MarkdownSafe.codeSpan(" \u00A0\u2003\u3000 "));
+    assertEquals("(unnamed)", MarkdownSafe.codeSpan("\u202E\u0001\u2069"));
+    assertEquals("`a\u00A0b`", MarkdownSafe.codeSpan("a\u00A0b"));
+  }
+
   // A span with nothing in it is two backticks to GitHub, which it shows as they are.
   @Test
   void aNameWithNothingToShowIsNamedAsSuch() {

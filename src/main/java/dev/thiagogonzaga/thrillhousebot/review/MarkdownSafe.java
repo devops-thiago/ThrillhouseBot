@@ -93,10 +93,9 @@ public final class MarkdownSafe {
    *
    * <p>Code is left as written, in spans that close on their own line and in fenced blocks, but for
    * its line endings: a carriage return ends a line as a line feed does and is posted as one. A
-   * span holding a {@code |} on a line that could be a table row is the exception: GitHub reads it
-   * as text there, so it is posted as text, and the backticks after it on its line pair anew from
-   * its closing run on, as GitHub pairs them. In a paragraph or a list item such a span is code and
-   * is kept. See {@link MarkdownProse} for why the text is rewritten rather than only screened.
+   * span holding a {@code |} is posted as a {@code <code>} element that shows the same code, since
+   * GitHub reads a backtick span holding a pipe as text in a table row. See {@link MarkdownProse}
+   * for why the text is rewritten rather than only screened.
    */
   public static String prose(String value) {
     return value == null ? "" : MarkdownProse.block(value);
@@ -111,11 +110,7 @@ public final class MarkdownSafe {
     return MarkdownProse.fenceIndentedCode(value);
   }
 
-  /**
-   * {@link #prose(String)} for a field rendered on one line that is a paragraph or a list item of
-   * its own, such as a list bullet: no table row, so a code span holding a {@code |} is kept. A
-   * line placed in a table cell goes through {@link #proseCell} instead.
-   */
+  /** {@link #prose(String)} for a field rendered on one line, such as a list bullet. */
   public static String proseLine(String value) {
     return MarkdownProse.line(oneLine(value));
   }
@@ -124,12 +119,15 @@ public final class MarkdownSafe {
    * One line of {@code text} as it read before {@link #proseLine} guarded and escaped it, for text
    * the bot reads back from its own comments and compares with what a model wrote: the mention
    * guard, the escaped {@code <} and backtick, and the escaped run of three or more tildes are
-   * undone. It is not the reverse of {@link #prose} for a block, whose fences are rewritten, nor of
-   * {@link #inline}, whose escaped {@code |} stays.
+   * undone, and a code element written for a span holding a {@code |} is the span again. A text
+   * posted before that element was used reads back as before. It is not the reverse of {@link
+   * #prose} for a block, whose fences are rewritten, nor of {@link #inline}, whose escaped {@code
+   * |} stays.
    */
   public static String unguarded(String text) {
     var unescaped =
-        text.replace("@" + MarkdownProse.MENTION_GUARD, "@")
+        MarkdownProse.withCodeSpans(text)
+            .replace("@" + MarkdownProse.MENTION_GUARD, "@")
             .replace("@\u200B", "@")
             .replace("&lt;", "<")
             .replace("&#96;", "`");
@@ -155,30 +153,36 @@ public final class MarkdownSafe {
   /** What stands for a name with nothing in it, which a code span cannot show. */
   static final String UNNAMED = "(unnamed)";
 
-  private static final String CODE_OPEN = "<code>";
-
-  private static final String CODE_CLOSE = "</code>";
+  /**
+   * What a name is posted without: control characters, and the marks that turn the direction of the
+   * text after them (U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069), which would show a name
+   * as another one.
+   */
+  private static final Pattern UNSHOWN_IN_A_NAME =
+      Pattern.compile("[\\p{Cc}\u200E\u200F\u202A-\u202E\u2066-\u2069]");
 
   /**
    * A name the bot did not write (a changed file's path, a CI check's name), written so that
    * nothing in it is read as a mention, a tag, a link, a reference or any other markdown: as a code
-   * span of its own, {@link #inlineCode} between backticks. A name with nothing to show reads
+   * span of its own, {@link #inlineCode} between backticks, without the characters {@link
+   * #UNSHOWN_IN_A_NAME} lists. A name with nothing to show, blanks of any kind included, reads
    * {@value #UNNAMED}, since GitHub shows an empty span as two backticks.
    *
    * <p>A name holding a {@code |} gets no backticks. In a table row GitHub ends the cell at the
    * pipe before it reads the span, which would leave the rest of the name as prose. Such a name is
    * a {@code <code>} element with every ASCII character that is no letter, digit or space written
-   * as a character reference: GitHub reads no markdown, mention, issue or commit reference and no
-   * address in it, in a paragraph and in a cell, and shows the name as it is. An {@code @} is
-   * followed by an empty element, without which an address around it is linked as an email. The
-   * name holds no invisible character, so one copied from the comment is the name.
+   * as a character reference ({@link MarkdownProse#references}): GitHub reads no markdown, mention,
+   * issue or commit reference and no address in it, in a paragraph and in a cell, and shows the
+   * name as it is. An {@code @} is followed by an empty element, without which an address around it
+   * is linked as an email. The name holds no invisible character, so one copied from the comment is
+   * the name.
    */
   public static String codeSpan(String value) {
-    var code = inlineCode(value);
-    if (code.isBlank()) {
+    var code = name(value);
+    if (code.isEmpty()) {
       return UNNAMED;
     }
-    return codeSpanStart(code) + (code.indexOf('|') < 0 ? "`" : CODE_CLOSE);
+    return codeSpanStart(code) + (code.indexOf('|') < 0 ? "`" : "</code>");
   }
 
   /**
@@ -186,22 +190,16 @@ public final class MarkdownSafe {
    * {@code value}: the part of a posted name that stays the same whatever follows it.
    */
   static String codeSpanStart(String value) {
-    var code = inlineCode(value);
-    if (code.indexOf('|') < 0) {
-      return "`" + code;
-    }
-    var sb = new StringBuilder(CODE_OPEN);
-    for (int i = 0; i < code.length(); i++) {
-      char c = code.charAt(i);
-      if (c == '@') {
-        sb.append("&#64;<span></span>");
-      } else if (c == ' ' || c > '~' || Character.isLetterOrDigit(c)) {
-        sb.append(c);
-      } else {
-        sb.append("&#").append((int) c).append(';');
-      }
-    }
-    return sb.toString();
+    var code = name(value);
+    return code.indexOf('|') < 0 ? "`" + code : "<code>" + MarkdownProse.references(code);
+  }
+
+  /** {@code value} as a name shows: on one line, with no backtick and nothing unshown or blank. */
+  private static String name(String value) {
+    var shown = UNSHOWN_IN_A_NAME.matcher(inlineCode(value)).replaceAll("");
+    boolean blank =
+        shown.chars().allMatch(c -> Character.isWhitespace(c) || Character.isSpaceChar(c));
+    return blank ? "" : shown;
   }
 
   /**

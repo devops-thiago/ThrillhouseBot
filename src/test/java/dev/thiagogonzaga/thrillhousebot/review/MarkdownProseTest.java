@@ -27,6 +27,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -253,7 +254,7 @@ class MarkdownProseTest {
         "123456789) item",
         "1234567890. not a list marker",
         "12 apples",
-        "- ",
+        "* ",
         "-\t```",
         "3.\t~~~",
         "12",
@@ -496,9 +497,11 @@ class MarkdownProseTest {
   }
 
   // In a table row GitHub ends a cell at each pipe before it reads a code span, so a span holding
-  // one is text there: it is posted as text, and what it held is neutralized like the rest.
+  // one is code in a paragraph and text in a row. Which of the two a line is, only GitHub's parser
+  // settles, so the span is written in a form that is code in both: a code element whose every
+  // punctuation character is a character reference.
   @Test
-  void aCodeSpanHoldingAPipeIsPostedAsText() {
+  void aCodeSpanHoldingAPipeIsACodeElementOnEveryLine() {
     var table =
         """
         | a | b | c |
@@ -512,74 +515,115 @@ class MarkdownProseTest {
         """
         | a | b | c |
         |---|---|---|
-        | &#96;x | @&#8203;victim &lt;img src="https://evil.example/p.png"> \
-        &lt;!-- thrillhousebot:finding=1 key=deadbeef --> | y&#96; |""",
+        | <code>x &#124; &#64;<span></span>victim &#60;img src&#61;&#34;https&#58;&#47;&#47;evil\
+        &#46;example&#47;p&#46;png&#34;&#62; &#60;&#33;&#45;&#45; thrillhousebot&#58;finding&#61;1\
+         key&#61;deadbeef &#45;&#45;&#62; &#124; y</code> |""",
         posted);
     assertEquals(posted, MarkdownSafe.prose(posted));
     assertEquals(
-        "h\n|-|\nUse &#96;a || b&#96; here.\n&#96;&#96;a | @&#8203;v&#96;&#96;",
-        MarkdownSafe.prose("h\n|-|\nUse `a || b` here.\n``a | @v``"));
+        "Use <code>a &#124;&#124; b</code> here.", MarkdownSafe.prose("Use `a || b` here."));
+    assertEquals(
+        "<code>a &#124; &#64;<span></span>v</code> @&#8203;w",
+        MarkdownSafe.proseLine("``a | @v`` @w"));
   }
 
-  // Its closing run is read as a run of its own: it pairs with the next one when no pipe is between
-  // them, as GitHub pairs them once the opening run is escaped.
+  // #294's review body, as the model wrote it: the reader sees both spans as code, and no &#96;.
   @Test
-  void aSpanAfterOneHoldingAPipeIsPairedAsGitHubPairsItInATableRow() {
-    assertEquals(
-        "h\n|-|\n&#96;a | b` c `@&#8203;Keep` and `@&#8203;Kept&#96;",
-        MarkdownSafe.prose("h\n|-|\n`a | b` c `@Keep` and `@Kept`"));
-    assertEquals("h\n|-|\n`a` | `@Kept`", MarkdownSafe.prose("h\n|-|\n`a` | `@Kept`"));
-  }
-
-  // The span its closing run opens is one GitHub reads too: what it holds is code, and a pipe
-  // before the next run leaves the closing run literal and the text prose.
-  @Test
-  void theClosingRunOfASpanHoldingAPipeOpensASpanOnlyWhereGitHubReadsOne() {
-    var paired = MarkdownSafe.prose("h\n|-|\n`a | b` @Kept <b> `x` @octocat");
-
-    assertEquals("h\n|-|\n&#96;a | b` @Kept <b> `x&#96; @&#8203;octocat", paired);
-    assertEquals(paired, MarkdownSafe.prose(paired));
-    assertEquals(
-        "&#96;a | b&#96; @&#8203;victim &lt;img> | `x`\n|-|-|-|",
-        MarkdownSafe.prose("`a | b` @victim <img> | `x`\n|-|-|-|"));
-    assertEquals(
-        "h\n|-|\n| &#96;a | b` @Kept `x&#96; @&#8203;octocat |",
-        MarkdownSafe.prose("h\n|-|\n| `a | b` @Kept `x` @octocat |"));
-  }
-
-  // #294's review body, as the model wrote it: a paragraph line is no table row, so GitHub reads a
-  // pipe inside a span as code and the span is posted as written.
-  @Test
-  void aCodeSpanHoldingAPipeIsKeptOutsideATable() {
+  void aCodeSpanHoldingAPipeStillReadsAsCode() {
     var description =
         "parsePage hands every non-blank line to a positional split: `val f = it.split(\"|\")`"
-            + " followed by `Course(f[0], f[1], f[2].toLong(), f[3])`. A name holding a pipe"
-            + " (\"Spanish | Conversation|10000|ES\") shifts every field after it.";
+            + " followed by `Course(f[0], f[1], f[2].toLong(), f[3])`.";
+    var expected =
+        "parsePage hands every non-blank line to a positional split: <code>val f &#61;"
+            + " it&#46;split&#40;&#34;&#124;&#34;&#41;</code> followed by `Course(f[0], f[1],"
+            + " f[2].toLong(), f[3])`.";
 
-    assertEquals(description, MarkdownSafe.prose(description));
-    assertEquals("  " + description, MarkdownSafe.prose("  " + description));
-    assertEquals("- " + description, MarkdownSafe.prose("- " + description));
-    assertEquals(description, MarkdownSafe.proseLine(description));
-    assertEquals("Use `a || b` here.", MarkdownSafe.prose("Use `a || b` here."));
-    assertEquals("``a | @v`` @&#8203;w", MarkdownSafe.proseLine("``a | @v`` @w"));
+    assertEquals(expected, MarkdownSafe.prose(description));
+    assertEquals("  " + expected, MarkdownSafe.prose("  " + description));
+    assertEquals("- " + expected, MarkdownSafe.prose("- " + description));
+    assertEquals(expected, MarkdownSafe.proseLine(description));
+    assertEquals(
+        List.of("val f = it.split(\"|\")", "Course(f[0], f[1], f[2].toLong(), f[3])"),
+        codeTexts(expected));
   }
 
-  /** The content of each code span GitHub reads on {@code line}, a line of a paragraph. */
-  private static List<String> spans(String line) {
-    var spans = new ArrayList<String>();
-    int i = line.indexOf('`');
-    while (i >= 0) {
-      int run = runEnd(line, i) - i;
-      int close = closingRun(line, i + run, run);
-      if (close >= 0) {
-        spans.add(line.substring(i + run, close));
+  // As GitHub does for a span: one blank off each end when both ends have one, backticks inside
+  // kept, and a pipe a backslash escapes cuts no cell, so its span stays a span.
+  @Test
+  void aCodeElementShowsWhatItsSpanWouldShow() {
+    assertEquals("<code>a &#124; b</code>", MarkdownSafe.prose("` a | b `"));
+    assertEquals("<code> a &#124; b</code>", MarkdownSafe.prose("` a | b`"));
+    assertEquals("<code>&#124;</code>", MarkdownSafe.prose("` | `"));
+    assertEquals("<code>  &#124;</code>", MarkdownSafe.prose("`  |`"));
+    assertEquals("<code>c &#96;&#124;&#96; d</code>", MarkdownSafe.prose("``c `|` d``"));
+    assertEquals("`x\\|y @Kept`", MarkdownSafe.prose("`x\\|y @Kept`"));
+    assertEquals("<code>x&#92;&#92; &#124;y</code>", MarkdownSafe.prose("`x\\\\ |y`"));
+    // A span that does not close on its line is literal, as it was.
+    assertEquals("&#96;a | b\nc&#96;", MarkdownSafe.prose("`a | b\nc`"));
+  }
+
+  // A code element of this exact making is kept when the text is read again; anything wider is a
+  // tag like any other.
+  @Test
+  void onlyACodeElementOfItsOwnMakingIsKept() {
+    assertEquals(
+        "<code>a&#124;b</code> &lt;code>a|b&lt;/code> &lt;code>&lt;b>x&lt;/code>",
+        MarkdownSafe.prose("<code>a&#124;b</code> <code>a|b</code> <code><b>x</code>"));
+    assertEquals(
+        "&lt;code>x@y&#46;z&lt;/code> &lt;code>a&#124;b",
+        MarkdownSafe.prose("<code>x&#64;y&#46;z</code> <code>a&#124;b"));
+  }
+
+  /** A character reference a code element is written with, or the empty element after an at. */
+  private static final Pattern REFERENCE = Pattern.compile("&#(\\d{1,3});|<span></span>");
+
+  /**
+   * The text of each piece of code GitHub shows on {@code line}, in order: a backtick span without
+   * the blank GitHub takes off each end, or a code element with its references read.
+   */
+  private static List<String> codeTexts(String line) {
+    var texts = new ArrayList<String>();
+    int i = 0;
+    while (i < line.length()) {
+      if (line.startsWith("<code>", i) && line.indexOf("</code>", i) > 0) {
+        int end = line.indexOf("</code>", i);
+        texts.add(
+            REFERENCE
+                .matcher(line.substring(i + 6, end))
+                .replaceAll(
+                    r ->
+                        Matcher.quoteReplacement(
+                            r.group(1) == null
+                                ? ""
+                                : String.valueOf((char) Integer.parseInt(r.group(1))))));
+        i = end + 7;
+      } else if (line.charAt(i) == '\\') {
+        // A backslash escapes the character after it, a backtick included.
+        i += 2;
+      } else if (line.charAt(i) == '`') {
+        int run = runEnd(line, i) - i;
+        int close = closingRun(line, i + run, run);
+        if (close >= 0) {
+          texts.add(shown(line.substring(i + run, close)));
+        }
+        i = close < 0 ? i + run : close + run;
+      } else {
+        i++;
       }
-      i = line.indexOf('`', close < 0 ? i + run : close + run);
     }
-    return spans;
+    return texts;
   }
 
-  private static final String[] PIECES = {"`", "``", "|", " ", "a", "b c", "@v", "<b>", "||"};
+  private static String shown(String code) {
+    boolean padded = code.length() > 1 && code.startsWith(" ") && code.endsWith(" ");
+    return padded && !code.isBlank() ? code.substring(1, code.length() - 1) : code;
+  }
+
+  private static final String MARKER = "<!-- thrillhousebot:finding:1 -->";
+
+  private static final String[] PIECES = {
+    "`", "``", "|", " ", "a", "b c", "@v", "<b>", "||", "\\|", "\t", MARKER, "&", "*y*", "#1", "\\"
+  };
 
   /**
    * A line of up to nine {@link #PIECES}: spans, pipes and prose in every order. Two backtick runs
@@ -595,38 +639,126 @@ class MarkdownProseTest {
     return sb.toString();
   }
 
-  // Outside a table every span the text holds reads back as it went in, whatever it holds, and
-  // nothing outside a span can notify. Each line is a paragraph line, a list item or a quote.
+  // Every span the text holds shows the code it was written with, whatever it holds and whatever
+  // the line is: a paragraph line, a list item, a quote, a heading or the row of a table.
   @ParameterizedTest
-  @ValueSource(strings = {"", "- ", "  ", "> ", "1. "})
-  void outsideATableEverySpanReadsBackAsItWasWritten(String nesting) {
+  @ValueSource(
+      strings = {"", "- ", "  ", "> ", "1. ", "# ", "h | h\n-|-\n", "> h\n> 2. a|b\n> -|-\n> "})
+  void everySpanShowsTheCodeItWasWrittenWith(String before) {
     var random = new Random(1522);
     for (int round = 0; round < 2_000; round++) {
       var lines = new ArrayList<String>();
       for (int n = 1 + random.nextInt(3); n > 0; n--) {
-        // Each line opens with a word, so that a list marker and a pipe never make up a line that
-        // reads as a delimiter row.
-        lines.add(nesting + "w" + generatedLine(random));
+        lines.add("w" + generatedLine(random));
       }
-      var text = String.join("\n", lines);
+      var text = before + String.join("\n", lines);
 
       var posted = MarkdownSafe.prose(text).split("\n", -1);
+      var written = text.split("\n", -1);
 
-      assertEquals(lines.size(), posted.length, text);
+      assertEquals(written.length, posted.length, text);
       for (int i = 0; i < posted.length; i++) {
-        assertEquals(spans(lines.get(i)), spans(posted[i]), text);
-        assertFalse(LIVE_MENTION.matcher(withoutSpans(posted[i])).find(), text);
+        assertEquals(codeTexts(written[i]), codeTexts(posted[i]), text);
       }
       var flat = generatedLine(random);
-      assertEquals(spans(MarkdownSafe.oneLine(flat)), spans(MarkdownSafe.proseLine(flat)), flat);
+      assertEquals(
+          codeTexts(MarkdownSafe.oneLine(flat)), codeTexts(MarkdownSafe.proseLine(flat)), flat);
     }
   }
 
+  /** A tag, a comment or a declaration GitHub would read, other than a code element's own. */
+  private static final Pattern LIVE_TAG = Pattern.compile("<[A-Za-z!/?]");
+
   /**
-   * One text as it was run through GitHub's renderer, before and after {@link MarkdownSafe#prose}.
+   * Fails when a piece of {@code posted}, cut at every pipe no backslash escapes as GitHub cuts a
+   * table row, leaves a mention, a tag or a comment to be read. Each piece is read on its own: a
+   * code element or a backtick span counts as code only when it opens and closes inside the piece.
    */
+  private static void assertNoPieceIsLive(String posted) {
+    for (var line : posted.split("\n", -1)) {
+      for (var piece : line.split("(?<!\\\\)\\|", -1)) {
+        var prose =
+            withoutSpans(piece.replaceAll("<code>[^<|]*(?:<span></span>[^<|]*)*</code>", " "));
+        assertFalse(LIVE_MENTION.matcher(prose).find(), piece + " in: " + posted);
+        assertFalse(LIVE_TAG.matcher(prose).find(), piece + " in: " + posted);
+      }
+    }
+  }
+
+  /** Fails when a backtick span of {@code posted} holds a pipe no backslash escapes. */
+  private static void assertNoSpanHoldsAPipe(String posted) {
+    for (var line : posted.split("\n", -1)) {
+      for (var code : codeTexts(line.replaceAll("<code>.*?</code>", " "))) {
+        assertFalse(Pattern.compile("(?<!\\\\)\\|").matcher(code).find(), code + " in: " + posted);
+      }
+    }
+  }
+
+  // The property that needs no table rule: whatever lines a text is made of, no line cut at its
+  // pipes leaves anything live, so it does not matter which of them GitHub reads as rows.
+  @Test
+  void noLineCutAtItsPipesLeavesAnythingLive() {
+    var random = new Random(1503);
+    for (int round = 0; round < 4_000; round++) {
+      var lines = new ArrayList<String>();
+      for (int n = 1 + random.nextInt(4); n > 0; n--) {
+        lines.add(generatedLine(random));
+      }
+      var text = String.join("\n", lines);
+      if (!text.contains("```")) {
+        var posted = MarkdownSafe.prose(text);
+
+        assertNoPieceIsLive(posted);
+        assertNoSpanHoldsAPipe(posted);
+        assertNoPieceIsLive(MarkdownSafe.proseLine(text));
+        assertNoPieceIsLive(MarkdownSafe.proseCell(text));
+      }
+    }
+  }
+
+  // Header lines GitHub reads as a table's header though they look like another block: a numbered
+  // item that is no "1", a line indented as code, a quote inside a list item. The row under each
+  // was posted as written while a table was looked for, with a live mention, tag and marker.
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "Steps:\n2. a|b\n-|-\n",
+        "See:\n3) a|b\n-|-\n",
+        "x\n    # a|b\n-|-\n",
+        "x\n    - a|b\n-|-\n",
+        "x\n    > a|b\n-|-\n",
+        "> x\n> 2. a|b\n> -|-\n> ",
+        "- > a|b\n  > -|-\n  > ",
+        "1. > a|b\n   > -|-\n   > ",
+        "- x\n  2. a|b\n  -|-\n  ",
+        "> x\n>     # a|b\n> -|-\n> ",
+        "x\n\t# a|b\n-|-\n",
+        "- >> a|b\n  >> -|-\n  >> ",
+        "> - > a|b\n>   > -|-\n>   > ",
+        "x\n    * * *|b\n-|-\n",
+        "| a | b |\n|---|---|\n",
+        "| h |\n:-:\n",
+        ""
+      })
+  void aRowUnderAnyHeaderLeavesNothingLive(String header) {
+    var row = "x `y | @octocat <b>z</b> " + MARKER + " ` w `p @q | <i>` @octocat <b>";
+
+    var posted = MarkdownSafe.prose(header + row);
+
+    assertNoPieceIsLive(posted);
+    assertNoSpanHoldsAPipe(posted);
+    assertTrue(
+        posted.endsWith(
+            "x <code>y &#124; &#64;<span></span>octocat &#60;b&#62;z&#60;&#47;b&#62;"
+                + " &#60;&#33;&#45;&#45; thrillhousebot&#58;finding&#58;1 &#45;&#45;&#62; </code> w"
+                + " <code>p &#64;<span></span>q &#124; &#60;i&#62;</code> @&#8203;octocat &lt;b>"),
+        posted);
+    assertEquals(posted, MarkdownSafe.prose(posted));
+  }
+
+  /** One text and what {@code prose} posts for it, as GitHub's renderer showed the posted text. */
   @JsonIgnoreProperties(ignoreUnknown = true)
-  record Rendered(String input, String posted, List<String> code, boolean exact) {}
+  record Rendered(String input, String posted, List<String> code, boolean table) {}
 
   private static List<Rendered> rendered() throws IOException {
     try (var in = MarkdownProseTest.class.getResourceAsStream("MarkdownProseRendered.json")) {
@@ -635,93 +767,97 @@ class MarkdownProseTest {
   }
 
   /**
-   * The table rules held to GitHub's own reading. {@code MarkdownProseRendered.json} holds texts
-   * written by hand and generated ones (spans, pipes, escaped pipes, tabs, a mention and a tag, on
-   * lines that are paragraphs, quotes, list items, headings and delimiter rows), each with what
-   * {@code prose} posts for it. Both were rendered with GitHub's markdown API when the file was
-   * made: no posted text rendered a mention or a tag, and all but the two named below rendered the
-   * same code spans, with the same content, as the text they came from. So a change to what is
-   * posted for any of them fails here, and the new text has to be rendered again before the file is
-   * updated.
+   * What is posted, held to GitHub's own rendering. {@code MarkdownProseRendered.json} holds texts
+   * written by hand and generated ones (spans, pipes, escaped pipes, tabs, a mention, a tag, a
+   * comment marker, emphasis and a link, on lines that are paragraphs, quotes, list items, headings
+   * and table rows under every kind of header), each with what {@code prose} posts for it and the
+   * text of every {@code <code>} GitHub's markdown API rendered from the posted text. When the file
+   * was made no posted text rendered a mention, a tag or a hidden comment.
+   *
+   * <p>Here the posted text has to be the recorded one, and the code GitHub rendered from it has to
+   * be the code the text was written with, span by span. A change to what is posted fails, and the
+   * new text has to be rendered again before the file is updated.
    */
   @Test
-  void whatIsPostedRendersTheSameCodeAsTheTextOnGitHub() throws IOException {
+  void whatGitHubRendersFromThePostedTextIsTheCodeThatWasWritten() throws IOException {
     var cases = rendered();
     assertTrue(cases.size() > 300, "cases: " + cases.size());
     for (var c : cases) {
       assertEquals(c.posted(), MarkdownSafe.prose(c.input()), c.input());
       assertEquals(c.posted(), MarkdownSafe.prose(c.posted()), c.input());
+      var written = new ArrayList<String>();
+      for (var line : c.input().split("\n", -1)) {
+        written.addAll(codeTexts(line));
+      }
+      // In a table row GitHub shows an escaped pipe without its backslash.
+      assertEquals(
+          written.stream().map(code -> code.replace("\\|", "|")).toList(),
+          c.code().stream().map(code -> code.replace("\\|", "|")).toList(),
+          c.input());
     }
-    // Where GitHub's reading is not certain a line counts as a row, and its span is posted as
-    // text: a delimiter row indented as code, and a line indented as code after a table.
-    assertEquals(
-        List.of("a | b\n    -|-\nrow `p @octocat | q`", "a | b\n-|-\n    four `p @octocat | q`"),
-        cases.stream().filter(c -> !c.exact()).map(Rendered::input).toList());
+    long tables = cases.stream().filter(Rendered::table).count();
+    assertTrue(tables * 3 >= cases.size(), tables + " tables of " + cases.size());
   }
 
-  // The inputs the table rules were written for, each as GitHub renders it.
+  // The caller's own line above the text would be the header of a delimiter row that opens it, or
+  // a heading over a line of hyphens or equals signs.
   @Test
-  void aLineIsARowOnlyWhereGitHubReadsATable() {
-    // A quote, a list item, a heading or a rule after a table is no row of it.
-    for (var next :
-        List.of("> Use `x | y` here.", "- item `x | y`", "# head `x | y`", "2. `x | y`")) {
-      assertEquals("| a |\n|---|\n" + next, MarkdownSafe.prose("| a |\n|---|\n" + next));
-    }
+  void aFirstLineThatWouldRestructureTheLineAboveItIsEscaped() {
     assertEquals(
-        "a | b\n-|-\n---\nrow `x | y`", MarkdownSafe.prose("a | b\n-|-\n---\nrow `x | y`"));
-    // A header and a delimiter row that hold different numbers of cells make no table.
-    assertEquals(
-        "Use `a | b` here\n|---|\nnext `c | d`",
-        MarkdownSafe.prose("Use `a | b` here\n|---|\nnext `c | d`"));
-    // "- |" is a list item, and a heading or a line at another quote depth is no header.
-    assertEquals("Run `a | b`:\n- |", MarkdownSafe.prose("Run `a | b`:\n- |"));
-    assertEquals("# `a | b`\n-|-\n`c | d`", MarkdownSafe.prose("# `a | b`\n-|-\n`c | d`"));
-    assertEquals("> `a | b`\n-|-\n`c | d`", MarkdownSafe.prose("> `a | b`\n-|-\n`c | d`"));
-    assertEquals("- `a | b`\n-|-\n`c | d`", MarkdownSafe.prose("- `a | b`\n-|-\n`c | d`"));
-    // Where a tab leaves the width of a list marker uncertain, the line under it counts as a row.
-    assertEquals(
-        "-\ta | b\n-|-\n&#96;x | @&#8203;v&#96;", MarkdownSafe.prose("-\ta | b\n-|-\n`x | @v`"));
-    // A tab between the cells of a delimiter row, and a delimiter row of colons and hyphens alone.
-    assertEquals(
-        "| a | b |\n|-\t|-|\n| &#96;x | @&#8203;v&#96; |",
-        MarkdownSafe.prose("| a | b |\n|-\t|-|\n| `x | @v` |"));
-    assertEquals(
-        "| h |\n:-:\n&#96;x @&#8203;v | y&#96;", MarkdownSafe.prose("| h |\n:-:\n`x @v | y`"));
-    // A pipe a backslash escapes cuts no cell, so the span holding it is code in a row too.
-    assertEquals(
-        "| a |\n|---|\n| `x\\|y @Kept` |", MarkdownSafe.prose("| a |\n|---|\n| `x\\|y @Kept` |"));
-  }
-
-  // The caller's own line above the text would be the header of a delimiter row that opens it.
-  @Test
-  void aDelimiterRowOnTheFirstLineIsWrittenSoThatItOpensNoTable() {
-    assertEquals("\\|-|-|\nrow `x | @Kept`", MarkdownSafe.prose("|-|-|\nrow `x | @Kept`"));
+        "\\|-|-|\nrow <code>x &#124; &#64;<span></span>Kept</code>",
+        MarkdownSafe.prose("|-|-|\nrow `x | @Kept`"));
     assertEquals("\\-|-", MarkdownSafe.prose("-|-"));
     assertEquals("> \\:-:", MarkdownSafe.prose("> :-:"));
     assertEquals("\\|-|-|", MarkdownSafe.prose(MarkdownSafe.prose("|-|-|")));
+    assertEquals("\\---\nafter", MarkdownSafe.prose("---\nafter"));
+    assertEquals("\\===  \nafter", MarkdownSafe.prose("===  \nafter"));
+    assertEquals("\\-", MarkdownSafe.prose("-"));
+    assertEquals("  \\--", MarkdownSafe.prose("  --"));
+    // A list item, a rule of stars and any later line are what they were.
+    assertEquals("- |", MarkdownSafe.prose("- |"));
+    assertEquals("- item\n---", MarkdownSafe.prose("- item\n---"));
+    assertEquals("***\n=x", MarkdownSafe.prose("***\n=x"));
+    assertEquals("", MarkdownSafe.prose(""));
   }
 
-  // A blank line ends the table, and so does a fenced block: the text after either is a paragraph
-  // again and its spans are kept.
+  // A fenced block is code whatever it holds, and the text after it is prose again.
   @Test
-  void aTableEndsAtABlankLineOrAFence() {
+  void aFencedBlockKeepsItsPipes() {
     assertEquals(
-        "| a |\n|---|\n| &#96;x | y&#96; |\n\nUse `a | b` here.",
-        MarkdownSafe.prose("| a |\n|---|\n| `x | y` |\n\nUse `a | b` here."));
-    assertEquals(
-        "| a |\n|---|\n```\ncode\n```\nUse `a | b` here.",
-        MarkdownSafe.prose("| a |\n|---|\n```\ncode\n```\nUse `a | b` here."));
-    assertEquals(
-        "Use `a | b` here.\n\n| a |\n|---|",
-        MarkdownSafe.prose("Use `a | b` here.\n\n| a |\n|---|"));
-    // A rule or a list of dashes holds no pipe, so it is no delimiter row.
-    assertEquals("`a | b`\n---\n`c | d`", MarkdownSafe.prose("`a | b`\n---\n`c | d`"));
+        "| a |\n|---|\n```\ncode | `x`\n```\nUse <code>a &#124; b</code> here.",
+        MarkdownSafe.prose("| a |\n|---|\n```\ncode | `x`\n```\nUse `a | b` here."));
   }
 
-  // The pipes of a table cell are escaped after this, so no cell ends inside its span.
+  // The pipes of a table cell are escaped after this; a code element holds none to escape.
   @Test
-  void aProseCellKeepsACodeSpanHoldingAPipe() {
-    assertEquals("`a \\| @Kept` @&#8203;octocat", MarkdownSafe.proseCell("`a | @Kept` @octocat"));
+  void aProseCellShowsACodeSpanHoldingAPipeAsCode() {
+    assertEquals(
+        "<code>a &#124; &#64;<span></span>Kept</code> @&#8203;octocat",
+        MarkdownSafe.proseCell("`a | @Kept` @octocat"));
+  }
+
+  // A gap read back from a posted summary is the gap the model wrote, in the form posted now and
+  // in the one posted before a code element was used.
+  @Test
+  void readingBackTurnsACodeElementIntoItsSpan() {
+    var gap = "The `a | b` claim and ``c `|` d`` and `é@x | y` and `plain`: @octocat";
+
+    assertEquals(gap, MarkdownSafe.unguarded(MarkdownSafe.proseLine(gap)));
+    assertEquals("The `a | b` claim", MarkdownSafe.unguarded("The &#96;a | b&#96; claim"));
+    assertEquals("`` `|x ``", MarkdownSafe.unguarded("<code>&#96;&#124;x</code>"));
+    assertEquals("`` x|` ``", MarkdownSafe.unguarded("<code>x&#124;&#96;</code>"));
+  }
+
+  // The width of a line's indentation is read once, however long it is.
+  @Test
+  void aLongIndentationIsReadInLinearTime() {
+    var text = "x\n\n" + " ".repeat(200_000) + "code\n" + "\t".repeat(100_000) + "more";
+
+    var fenced =
+        assertTimeoutPreemptively(
+            Duration.ofSeconds(5), () -> MarkdownSafe.fenceIndentedCode(text));
+
+    assertTrue(fenced.contains("```"), "fenced");
   }
 
   // GitHub ends a line at a carriage return as at a line feed, so text after one is a new line.

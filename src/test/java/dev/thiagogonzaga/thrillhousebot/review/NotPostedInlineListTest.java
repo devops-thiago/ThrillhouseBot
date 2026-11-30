@@ -275,7 +275,7 @@ class NotPostedInlineListTest {
             + "- **MEDIUM:** T (<code>a &#124; &#64;<span></span>cli &#60;b&#62;x&#60;&#47;b&#62;"
             + "&#58;12</code>) "
             + LOW_NOTE
-            + "\n  \\|-|-|\n  row `p | q` @&#8203;octocat\n",
+            + "\n  \\|-|-|\n  row <code>p &#124; q</code> @&#8203;octocat\n",
         body);
     assertTrue(body.contains(ReviewPublisher.listingKey(hostile)), body);
     var plain = new Finding(RiskLevel.LOW, Confidence.LOW, null, 3, "T", null, null, null);

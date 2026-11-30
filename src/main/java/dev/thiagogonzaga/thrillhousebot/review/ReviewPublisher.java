@@ -1386,6 +1386,17 @@ public class ReviewPublisher {
     return ":** " + MarkdownSafe.inline(f.title()) + " (" + MarkdownSafe.codeSpanStart(location(f));
   }
 
+  /**
+   * {@link #listingKey} and, for a path holding a {@code |}, the key such a bullet had while its
+   * path was written between backticks: a body posted then is still the finding's.
+   */
+  static List<String> listingKeys(Finding f) {
+    var earlier =
+        ":** " + MarkdownSafe.inline(f.title()) + " (`" + MarkdownSafe.inlineCode(location(f));
+    var key = listingKey(f);
+    return key.equals(earlier) ? List.of(key) : List.of(key, earlier);
+  }
+
   /** The finding's file and the colon its line follows; a finding without a file has the colon. */
   private static String location(Finding f) {
     return (f.file() == null ? "" : f.file()) + ":";
