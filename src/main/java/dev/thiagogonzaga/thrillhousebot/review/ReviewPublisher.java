@@ -284,9 +284,8 @@ public class ReviewPublisher {
     }
     var scrubbed = PromptLabelScrubber.scrub(result);
     var state = PrSummaryGenerator.currentState(scrubbed, blockingStrictness());
-    var manifestLine =
-        FindingsManifest.render(
-            state, announcedThreads(scrubbed, summary.lineResolver()), commitSha);
+    var announced = announcedThreads(scrubbed, summary.lineResolver());
+    var manifestLine = FindingsManifest.render(state, announced, commitSha);
     var agentEnabled = agentNextStepsEnabled();
     var prTextLine = prText == null ? "" : DescriptionGapCarryover.prTextMarker(prText) + "\n";
     var headLine = agentEnabled ? AgentNextSteps.headMarker(commitSha) : "";
@@ -300,7 +299,6 @@ public class ReviewPublisher {
     var prose =
         withClosedList(
             summaryProse(result, state, manifestLine, commitSha, priorHead, agentEnabled), summary);
-    var announced = announcedThreads(scrubbed, summary.lineResolver());
     var request =
         new GitHubCommentClient.CreateCommentRequest(
             PrSummaryGenerator.SUMMARY_MARKER
@@ -354,9 +352,11 @@ public class ReviewPublisher {
         || summary.contains(AgentNextSteps.SECTION_HEADING)) {
       return summary;
     }
-    var footer = summary.lastIndexOf(PrSummaryGenerator.FOOTER);
+    // The footer is looked for without its last newline, which a stored body may have lost.
+    var footer = summary.lastIndexOf(PrSummaryGenerator.FOOTER.stripTrailing());
     var at = footer < 0 ? summary.length() : footer;
-    return summary.substring(0, at) + instruction + "\n\n" + summary.substring(at);
+    var above = summary.substring(0, at).stripTrailing() + "\n\n" + instruction;
+    return footer < 0 ? above + "\n" : above + "\n\n" + summary.substring(at);
   }
 
   /** {@code prose} with the closed list in its place, or with the place taken out (#1449). */

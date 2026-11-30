@@ -403,8 +403,68 @@ class ReviewPublisherTest {
     verify(commentClient)
         .createComment(anyString(), anyString(), eq("o"), eq("r"), eq(1), body.capture());
     var text = body.getValue().body().strip();
-    assertTrue(text.contains("Overview sentence." + CLEARING_OPENING), text);
+    assertTrue(text.contains("Overview sentence.\n\n" + CLEARING_OPENING), text);
     assertTrue(text.endsWith("Both need write access to the repository."), text);
+  }
+
+  // A summary whose last newline was trimmed still ends with its footer, the sentence above it.
+  @Test
+  void aSummaryTrimmedAtItsEndTakesTheInstructionAboveItsFooter() {
+    when(reviewConfig.maxReviewComments()).thenReturn(0);
+    var capped = new Finding(RiskLevel.HIGH, "src/B.java", 9, "Unchecked cast", "d", null, null);
+    var counts =
+        new ReviewResult(
+            List.of(capped),
+            0,
+            1,
+            0,
+            0,
+            null,
+            ReviewState.REQUEST_CHANGES,
+            true,
+            "",
+            List.of(),
+            List.of(),
+            0);
+    var trimmed =
+        new PrSummaryGenerator(false).generate(1, 5, 0, List.of(), null, counts).stripTrailing();
+    var round =
+        new ReviewResult(
+            List.of(capped),
+            0,
+            1,
+            0,
+            0,
+            null,
+            ReviewState.REQUEST_CHANGES,
+            true,
+            trimmed,
+            List.of(),
+            List.of(),
+            0);
+
+    publisher.publishSummary(
+        new ReviewPublisher.SummaryRequest(
+            "auth",
+            "o",
+            "r",
+            1,
+            round,
+            false,
+            null,
+            new DiffLineResolver(Map.of("src/B.java", "@@ -9 +9 @@\n+x")),
+            "abcdef1234567890"));
+
+    var body = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
+    verify(commentClient)
+        .createComment(anyString(), anyString(), eq("o"), eq("r"), eq(1), body.capture());
+    var text = body.getValue().body();
+    assertTrue(
+        text.endsWith(
+            "Both need write access to the repository.\n\n---\n*Automated review by"
+                + " ThrillhouseBot. Reply with `/review` to re-run.*"),
+        text);
+    assertTrue(text.contains("\n\n" + CLEARING_OPENING), text);
   }
 
   // The other direction: every listed finding is set to get its thread, so nothing is added.
@@ -793,7 +853,8 @@ class ReviewPublisherTest {
         ManifestThreads.openFindings(
             firstReview,
             new ManifestThreads.PostedThreads(
-                Set.of(SuggestionFormatter.findingKey("src/A.java", 12, "NPE"))));
+                Set.of(SuggestionFormatter.findingKey("src/A.java", 12, "NPE"))),
+            BlockingStrictness.BALANCED);
 
     var posted = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
     verify(commentClient)
