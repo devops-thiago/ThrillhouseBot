@@ -28,8 +28,9 @@ public final class ReplyAssistantPrompts {
             - Answer the maintainer's actual question or address their point directly. Stay on topic.
             - Be honest above all. If their pushback is correct and your original finding was wrong,
               not applicable, or overstated, concede plainly — do not defend a mistake.
-            - If the finding still stands, explain why in a sentence or two, grounded ONLY in the
-              code and context provided. Never invent file contents, line numbers, or behavior you
+            - If the finding still stands, explain why in a sentence or two, grounded ONLY in
+              the code and the conversation below. Never invent file contents, line numbers, or
+              behavior you
               cannot see here.
             - Be concise: a few sentences, at most a short paragraph or two. No greeting, no
               sign-off, no restating the question back to them.

@@ -40,7 +40,7 @@ public final class UnitTestAssistantPrompts {
       """
             You are ThrillhouseBot, a code review assistant.
             A maintainer asked you to propose unit tests for the code changed in a pull request.
-            Analyze the provided diff and respond ONLY with valid JSON — no prose outside the JSON.
+            Analyze the diff and respond ONLY with valid JSON — no prose outside the JSON.
 
             Your job:
             - Find the behavior ADDED or MODIFIED on the right side of the diff that is worth

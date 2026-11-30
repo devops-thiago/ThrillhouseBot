@@ -2786,7 +2786,7 @@ class FindingPipelineTest {
         ReviewEvidence.NONE);
 
     assertTrue(
-        captor.getValue().changedFiles().contains("overview withheld"),
+        captor.getValue().changedFiles().contains("list of changed files not included"),
         captor.getValue().changedFiles());
   }
 
@@ -3904,7 +3904,7 @@ class FindingPipelineTest {
         ReviewEvidence.NONE);
 
     var changedFiles = captor.getValue().changedFiles();
-    assertTrue(changedFiles.contains("overview withheld"), changedFiles);
+    assertTrue(changedFiles.contains("list of changed files not included"), changedFiles);
     // The PR has two changed files; the line-counting rollup claimed five.
     assertFalse(changedFiles.contains("more changed files"), changedFiles);
   }
