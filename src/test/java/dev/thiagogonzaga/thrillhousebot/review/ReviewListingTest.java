@@ -76,15 +76,7 @@ class ReviewListingTest {
 
   private void ownReviewsBy(String login, String approved, String dismissed)
       throws JsonProcessingException {
-    when(graphQLClient.execute(
-            eq("auth"), argThat(request -> login.equals(request.variables().get("author")))))
-        .thenReturn(
-            json(
-                "{\"data\":{\"repository\":{\"pullRequest\":{\"reviews\":{\"nodes\":["
-                    + approved
-                    + "]},\"dismissed\":{\"nodes\":["
-                    + dismissed
-                    + "]}}}}}"));
+    ownReviewsBy(login, approved, dismissed, "");
   }
 
   private static JsonNode json(String text) throws JsonProcessingException {
@@ -193,7 +185,7 @@ class ReviewListingTest {
                     + DISMISSED_50
                     + "],\"pageInfo\":"
                     + pageInfo
-                    + "}}}}}"));
+                    + "},\"pending\":{\"nodes\":[]}}}}}"));
   }
 
   private OngoingStubbing<JsonNode> dismissedBefore(String cursor) {
@@ -361,7 +353,8 @@ class ReviewListingTest {
                 "{\"data\":{\"repository\":{\"pullRequest\":{\"reviews\":{\"nodes\":[]},"
                     + "\"dismissed\":{\"nodes\":["
                     + node(50L, "sha5")
-                    + "],\"pageInfo\":{\"hasPreviousPage\":true,\"startCursor\":\"c1\"}}}}}}"));
+                    + "],\"pageInfo\":{\"hasPreviousPage\":true,\"startCursor\":\"c1\"}},"
+                    + "\"pending\":{\"nodes\":[]}}}}}"));
     dismissedBefore("c1")
         .thenReturn(
             json(
@@ -484,6 +477,100 @@ class ReviewListingTest {
     }
     // A failure for the first login does not stop the read for the second.
     verify(graphQLClient, times(2)).execute(eq("auth"), any());
+  }
+
+  /** The answer for {@code login} with each of the three lists it is asked for. */
+  private void ownReviewsBy(String login, String approved, String dismissed, String pending)
+      throws JsonProcessingException {
+    when(graphQLClient.execute(
+            eq("auth"), argThat(request -> login.equals(request.variables().get("author")))))
+        .thenReturn(
+            json(
+                "{\"data\":{\"repository\":{\"pullRequest\":{\"reviews\":{\"nodes\":["
+                    + approved
+                    + "]},\"dismissed\":{\"nodes\":["
+                    + dismissed
+                    + "]},\"pending\":{\"nodes\":["
+                    + pending
+                    + "]}}}}}"));
+  }
+
+  @Test
+  void pendingReviewOfTheBotsOutsideTheListedReviewsIsListedAsPending() throws Exception {
+    // Older than every listed review, and newer than them all (a walk that stopped short).
+    for (long id : new long[] {5L, 9_000_000L}) {
+      for (var login : List.of(BOT, OTHER_BOT)) {
+        var listed = fullListing();
+        approvalsBy(BOT, "");
+        approvalsBy(OTHER_BOT, "");
+        ownReviewsBy(login, "", "", nodeWithBothIds(id, "sha4"));
+
+        var all = listing.list("auth", "o", "r", 1);
+
+        assertEquals(listed.size() + 1, all.size(), login + " " + id);
+        var pending = id == 5L ? all.getFirst() : all.getLast();
+        assertEquals(id, pending.id());
+        assertEquals("PENDING", pending.state());
+        assertEquals("sha4", pending.commitId());
+        assertEquals(login, pending.user().login());
+      }
+    }
+  }
+
+  @Test
+  void pendingReviewsAreAskedForInTheCallThatReadsTheApprovals() throws Exception {
+    fullListing();
+    ownReviewsBy(BOT, nodeWithBothIds(7L, "sha1"), "", nodeWithBothIds(8L, "sha2"));
+    approvalsBy(OTHER_BOT, "");
+
+    assertEquals(List.of(7L, 8L), firstIds(listing.list("auth", "o", "r", 1), 2));
+
+    verify(graphQLClient, times(2)).execute(eq("auth"), any());
+    verify(graphQLClient, times(2))
+        .execute(
+            eq("auth"),
+            argThat(
+                request ->
+                    request.query().contains("states: [PENDING]")
+                        && request.query().contains("states: [APPROVED]")));
+  }
+
+  @Test
+  void pendingReviewAlreadyInTheListingIsNotAddedTwice() throws Exception {
+    var listed = fullListing();
+    listed.set(
+        listed.size() - 1,
+        new ReviewResponse(5_000L, "", "PENDING", "sha1", new ReviewResponse.User(BOT)));
+    ownReviewsBy(BOT, "", "", nodeWithBothIds(5_000L, "sha1"));
+    approvalsBy(OTHER_BOT, "");
+
+    assertEquals(listed, listing.list("auth", "o", "r", 1));
+  }
+
+  @Test
+  void answerWithoutThePendingReviewsKeepsTheApprovalsAndSaysTheyWereNotChecked() throws Exception {
+    fullListing();
+    // The two lists the approvals need are there; only the pending one is not.
+    when(graphQLClient.execute(
+            eq("auth"), argThat(request -> BOT.equals(request.variables().get("author")))))
+        .thenReturn(
+            json(
+                "{\"data\":{\"repository\":{\"pullRequest\":{\"reviews\":{\"nodes\":["
+                    + nodeWithBothIds(8L, "sha2")
+                    + "]},\"dismissed\":{\"nodes\":["
+                    + nodeWithBothIds(7L, "sha1")
+                    + "]},\"pending\":null}}},\"errors\":[{\"message\":\"nope\"}]}"));
+    approvalsBy(OTHER_BOT, "");
+
+    try (var log = CapturedLog.of(ReviewListing.class)) {
+      assertEquals(List.of(7L, 8L), firstIds(listing.list("auth", "o", "r", 1), 2));
+
+      var warnings = log.at(Level.WARNING);
+      assertEquals(1, warnings.size(), warnings.toString());
+      assertTrue(warnings.getFirst().contains("o/r #1"), warnings.getFirst());
+      assertTrue(warnings.getFirst().contains(BOT), warnings.getFirst());
+      assertTrue(warnings.getFirst().contains("pending review"), warnings.getFirst());
+    }
   }
 
   @Test

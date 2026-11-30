@@ -251,6 +251,12 @@ cannot resolve its review threads.
   the ones whose code its diff still holds, as its own findings. Before, they were never posted but
   were counted as "open since an earlier review", and some stayed open without appearing anywhere on
   the pull request.
+- **A pending review the bot left behind is deleted on a pull request with more than 1,000
+  reviews**: a round that died between opening its pending review and submitting it leaves that
+  review behind, and GitHub allows one pending review per user. The bot found it only among the
+  1,000 reviews it read, so one outside them stayed, and every later round posted its inline
+  comments one by one. At that limit the bot now asks GitHub for its own pending review too, in
+  the call that reads its approvals.
 
 ### Security
 

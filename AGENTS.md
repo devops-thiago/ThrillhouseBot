@@ -429,13 +429,16 @@ comment never binds; it only keeps the title scan for pre-marker comments from b
   that looks whole): every inline reply adds a review, so anyone can fill a window
   from either end, and no window over everybody's reviews is enough. For a listing at the limit
   `ReviewListing` therefore asks GraphQL for the bot's own `APPROVED` reviews, and its `DISMISSED`
-  ones under an alias of their own so they cannot crowd an approval out
+  and `PENDING` ones under aliases of their own so they cannot crowd an approval out
   (`reviews(author:, states:)`, filtered by GitHub, one call per `BotIdentity` login) and merges
   the ones the listing lacks into it by review id (`fullDatabaseId`, a `BigInt` that arrives as
   text; `databaseId` is deprecated, and a node with no readable id is left out with a warning), so the list stays oldest first even when the
   forward walk stopped short of the newest reviews and one of them is newer than the listing; when a login's call fails it warns,
   naming the login, and still adds what the other logins' calls returned; the listing is returned alone only when every login's call failed. The dismissed ones are there for
-  `ApprovalOnPush.forgetCoveredHeadDismissedElsewhere`; every other reader takes only `APPROVED`
+  `ApprovalOnPush.forgetCoveredHeadDismissedElsewhere`, the pending one for
+  `ReviewPublisher.dismissPendingBotReviews` (a pending review the bot left behind is deleted
+  however many reviews the pull request has; an answer without the pending list warns and keeps
+  the approvals); every other reader takes only `APPROVED`
   or `PENDING` reviews, or the bot's latest. Dismissed reviews only pile up, so the pages of them
   before the newest are read too (`before:` the page's `startCursor`, at most
   `MAX_DISMISSED_PAGES` pages a login); a page there that fails, or the page limit, warns and keeps

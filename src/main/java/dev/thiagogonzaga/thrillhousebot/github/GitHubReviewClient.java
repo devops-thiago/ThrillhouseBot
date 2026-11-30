@@ -239,8 +239,9 @@ public interface GitHubReviewClient {
    * every inline reply adds a review, so anyone can push a PR past that many. When the first pages
    * are all full, the number of the last page is read ({@link #lastReviewPage}) and the pages at
    * the end are walked too, so what is returned is the newest reviews, not the oldest: the bot's
-   * latest verdict and a pending review of its own are among those. A result of exactly that size
-   * means older reviews may have been left out.
+   * latest verdict is among those. A result of exactly that size means older reviews may have been
+   * left out, an approval or a pending review of the bot's among them; {@code ReviewListing} reads
+   * those apart.
    *
    * <p>When the header does not say which page is last, the walk does not stop at the oldest
    * reviews: it goes on page by page to the first short one, for at most {@value
