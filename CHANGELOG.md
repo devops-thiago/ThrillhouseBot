@@ -134,15 +134,24 @@ cannot resolve its review threads.
 - **Findings carried from a superseded review survive a replacement that is superseded while
   loading** (#1576): a run whose head moved before its context loaded ended without taking the
   findings an earlier superseded run had left for it, and the run for the newer head then dropped
-  them as meant for another commit. They are now pointed at the newer head, so that run receives
-  them and posts the ones whose code the diff still holds.
+  them as meant for another commit. They now stay for the next review of the pull request, which
+  posts the ones whose code the diff still holds.
 - **Findings carried from a superseded review reach the next review, whichever commit it is of**:
   the findings a review had verified when a push superseded it were handed to the review of the
   commit that superseded it, and to no other. When that review never ran (the rate window, a
   pause or a trigger filter skipped it, or it failed before it took them), the next one dropped
   them as meant for another commit; when it took them and then failed or was stopped by a label
-  gate, they were lost with it. They are now kept until a review of the pull request is posted, and the next
-  review posts the ones whose code its diff still holds.
+  gate, they were lost with it. They are now kept until a review of the pull request is posted,
+  and the next review uses the ones whose code its diff still holds. In a review of another
+  commit than the one that superseded the run, a carried finding is used only where one of that
+  review's own calls reads its file. They are kept by repository id, not name, and dropped when
+  the pull request is closed.
+- **A commit a manual `/review` just reviewed is not reviewed again by the automatic review that
+  waited behind it**: a push event that arrived while a `/review` of the same commit was running
+  was queued and ran a second full review of that commit when the first finished. It is now
+  dropped when the manual review is posted and counted as skipped (`reason=ALREADY_REVIEWED`),
+  and inside an open rate window that commit counts as the one already reviewed. A review of
+  another commit, and a manual review that failed or was not posted, change nothing.
 - **A finding cleared from the PR conversation is not raised again on an unchanged file**
   (#1430): a later round could report the same defect in other words and count it as new,
   because only a finding answered on its own review thread was dropped. A finding closed with
