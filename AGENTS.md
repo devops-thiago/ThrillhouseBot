@@ -1249,11 +1249,18 @@ on.
   `### Fixed` subsection, in the existing style (bold one-line lead, issue number in parentheses,
   then why). Never edit a released section. On a merge conflict keep both sides' entries.
 - The `released-history` check compares `CHANGELOG.md` byte for byte from the first heading of
-  a tagged version to the end of the file; a new release section goes above it. Above that part
-  it refuses raw HTML (`<` and a letter, `/`, `!` or `?`) outside a code span that opens and
-  closes on its line, autolinks in angle brackets, a code fence line less than four spaces in,
-  `]:` (write links inline), and a heading that starts with a tagged version in brackets. Show
-  code in a code span or in a block quote (see CONTRIBUTING.md, "Released history is read-only").
+  a tagged version to the end of the file: a pull request cannot change, remove, reorder or add
+  to the released text, and a new release section goes above it. That lock is exact. Above it
+  the check applies best-effort rules against text that would change how the released part is
+  shown; they are not a Markdown parser, are not complete, and a reviewer still reads that diff.
+  In practice: put any `<` that stands before a letter in backticks on its line (generics,
+  placeholders, `x<y`, tags), put such code before any link or URL on its line, use no fenced
+  block, no `[name]: URL` definition and no heading that starts with a tagged version
+  (see CONTRIBUTING.md, "Released history is read-only").
+- When changing `scripts/released-history/check.mjs`: do not add an exemption that depends on
+  reading inline Markdown. Each one so far was got around by something read before it (a table
+  cell, an address in angle brackets, a link's destination). A new way around the rules is
+  closed by refusing more lines, not by reading more of them.
 - Update `README.md`, `.env.example` and `docs/` in the same PR when operator-visible behavior or
   configuration changes. A new config key also goes through `ThrillhouseConfig` and, if it has a
   valid range, `StartupConfigValidator`.

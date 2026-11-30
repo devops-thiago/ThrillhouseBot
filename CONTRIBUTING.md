@@ -103,43 +103,64 @@ section instead. New entries under `[Unreleased]`, a new release section and a
 new docs archive are always allowed.
 
 `CHANGELOG.md` is compared byte for byte from the first heading of a tagged
-version under `## [Unreleased]` to the end of the file, so that part cannot
-change at all: no edit, no added or removed blank line, no change of line
-endings or of the last line ending, no new text between two releases or after
-the last one. A new release section therefore always goes above the newest
-tagged one, also for a patch to an older line (see
-[docs/RELEASING.md](docs/RELEASING.md)).
+version under `## [Unreleased]` to the end of the file. That part cannot be
+changed, removed, reordered or added to by a pull request: no edit, no added or
+removed blank line, no change of line endings or of the last line ending, no
+new text between two releases or after the last one. This is exact. A new
+release section therefore always goes above the newest tagged one, also for a
+patch to an older line (see [docs/RELEASING.md](docs/RELEASING.md)).
 
-Everything above that part is yours to change, within these limits. They keep
-the text above from hiding, restyling or relinking the released sections when
-GitHub shows the file:
+The text above that part is yours to change. The check also looks at it for
+text that would change how the released part is shown on GitHub. Those rules
+are a best-effort guard: they read lines, not Markdown, they are not complete,
+and a reviewer still reads the diff of that area. They refuse more than is
+strictly harmful, and each refusal names the line, the column and the text
+around it. What they refuse, and what to write instead:
 
-- **No raw HTML.** A `<` followed by a letter, `/`, `!` or `?` is refused
-  wherever it is on a line, comments and autolinks in angle brackets included.
-  Write a tag you want to name inside a code span that opens and closes on the
-  same line (`` `<details>` ``), and a link as a bare URL or as `[text](URL)`.
-  `a < b`, `< 5 ms` and `<3` are fine.
-- **No fenced code block** at the start of a line or up to three spaces in. Show
-  code in a code span. For several lines use a block quote, either with the
-  lines indented four spaces after the `>` or with the fence inside the quote:
+- **A `<` right before a letter, `/`, `!` or `?`**, wherever it is on a line:
+  GitHub may read it as HTML. That includes generic types, placeholders and
+  comparisons written without spaces. Put them in backticks on the same line:
+  `` `List<String>` ``, `` `<owner>/<repo>` ``, `` `<path>:<line>` ``, `` `x<y` ``,
+  `` `<details>` ``. `a < b`, `< 5 ms` and `<3` need nothing. Write a link as a
+  bare URL or as `[text](URL)`, not in angle brackets.
+
+  The backticks only count when the code span opens and closes on that line and
+  the line gives no reason to doubt it. They do not count on a line that
+  - has a link or a URL outside code before them (`](`, `][`, `://`, `www.`
+    or `<scheme:`): put the code before the link, or on another line of the
+    entry. A URL that is itself in backticks is code and changes nothing;
+  - has a backslash before a backtick, or a run of backticks with no match on
+    the line;
+  - follows, in the same paragraph, a line that left a run of backticks open
+    or in doubt (a code span wrapped over two lines, or backticks after a
+    link);
+  - is a table row and has a `|` between the backticks.
+- **A fenced code block** at the start of a line or up to three spaces in.
+  Show code in backticks on one line. Several lines of code can go in a block
+  quote, each indented four spaces after the `>`:
 
   ```md
   >     REVIEW_ENABLED=true
   >     REVIEW_MAX_FILES=50
   ```
 
-- **No link or footnote definitions** (`[name]: URL`): `]:` is refused unless it
-  is inside a code span on a line whose paragraph does not start with `[`. Write
-  links inline.
-- **No heading that reads as a released version's.** A heading of any level
-  whose text starts with a tagged version in brackets is refused, also when it
-  is written with backslashes, character references, emphasis, or as text with
-  a line of dashes under it, and also inside a quoted example. This stops the
-  forms a reader would take for the real heading; any other imitation still
-  shows in the pull request's diff, and the released text itself cannot change.
-- No line of dashes as the first line of the file.
-
-The check names the line when one of these stops a pull request.
+  This does not work for code with a `<` before a letter (`List<String>
+  names;`), which is refused there as anywhere outside backticks. Such code
+  cannot be shown over several lines above the released sections: describe it
+  in words, or give it as code spans of one line each.
+- **A link or footnote definition** (`[name]: URL`): `]:` is refused unless it
+  is in backticks that count (as above) and no line of its paragraph starts
+  with `[`. Write links inline.
+- **A heading that reads as a released version's.** A heading of any level,
+  written with `#` or as text with a line of dashes or equals signs under it,
+  also in a block quote, a list item or a quoted example, whose text starts
+  with a tagged version, in brackets or bare (`## [1.0.0]`, `### 1.0.0`). The
+  check resolves backslashes, character references by number and a short list
+  by name, emphasis and code marks, characters that do not show, images at the
+  start and a link around the name before it compares. Other ways to imitate a
+  heading are not looked for; they show in the diff.
+- A line of dashes or plus signs as the first line with text in the file, and
+  a line that is only `$$`.
 
 ## Coding style
 

@@ -7,14 +7,16 @@ name: Released history
 # Errata entry. Adding a new release section or a new archive is allowed.
 #
 # CHANGELOG.md is held by its bytes: from the first released heading of the base branch's file to
-# the end, the pull request's file must end with the same text, so nothing there can be edited,
-# moved, removed or added to, however the change is written, and a new release section goes
-# above it. Above it anything may change, except what could hide, restyle or relink the released
-# text: raw HTML outside a code span that opens and closes on its line, a code fence outside a
-# block quote and less than four spaces in, a line with `]:` (a link definition), a heading that
-# reads as a released version's, and a file starting with a line of dashes. A CHANGELOG.md that
-# is no regular file, is too large or cannot be read fails the check.
-# scripts/released-history/check.mjs has the rules and the reasons.
+# the end, the pull request's file must end with the same text. A pull request cannot change,
+# remove, reorder or add to the released text, however the change is written, and a new release
+# section goes above it. That is exact.
+#
+# The rules for the text above it are a best-effort guard against text that would change how the
+# released part is shown: a `<` before a letter, `/`, `!` or `?` outside backticks that count, a
+# code fence, a line with `]:`, a heading that reads as a released version's, a first line of
+# dashes or plus signs, a line of `$$`. They read lines, not Markdown, they are not complete, and
+# a reviewer still reads the diff of that area. A CHANGELOG.md that is no regular file, is too
+# large or cannot be read fails the check. scripts/released-history/check.mjs has the rules.
 #
 # pull_request_target, so this file and the checker always come from the default branch, whatever
 # branch the pull request targets: under pull_request a pull request runs its own copy of the

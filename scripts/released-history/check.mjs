@@ -21,10 +21,16 @@ export function releasedVersions(tags) {
 
 // The released sections are held by their bytes, not by how the pull request's Markdown reads:
 // from the first released heading of the base file to its end, the pull request's file must end
-// with the same text. Only the base file is read for headings to find where that text starts. A
-// few plain rules then keep the text above it from hiding, restyling or relinking the released
-// text when GitHub shows the file (see aboveViolations): no raw HTML, no fence that can be left
-// open, no link definition.
+// with the same text. Only the base file is read for headings to find where that text starts.
+// That lock is the guarantee, and it is exact: a pull request cannot change, remove, reorder or
+// add to the released text.
+//
+// The rules for the text above it (see aboveViolations) are a best-effort guard against text
+// that would change how the released part is shown: HTML, a fence that can be left open, a link
+// definition, a heading made to pass for a released one. They read lines, they are no Markdown
+// parser and they are not complete; a reviewer still reads the diff of that area. A way around
+// them is closed by refusing more lines, never by reading more Markdown: each exemption that
+// read inline Markdown was got around by something GitHub reads before it.
 //
 // The line reader below follows CommonMark's rules for the blocks that matter here. It finds the
 // sections of the base file, names the section a difference is in, and reports a second heading
@@ -90,15 +96,25 @@ const BLOCK_START = /^ {0,3}(?:[-*+][ \t]+\S|#{1,6}(?:[ \t]|$))/;
 // dashes alone reads as one here, which is the safe side.
 const TABLE_RULE = /^[ \t>|:]*-[|:\- \t]*$/;
 // A released version in brackets at the start of a heading's text, as a reader takes it.
-const VERSION_NAME = /^\[\s*v?(\d+\.\d+\.\d+)\s*\]/;
+// The brackets may be doubled, as around a link, left open, or missing.
+const VERSION_NAME = /^\[{0,2}\s*v?(\d+\.\d+\.\d+)(?![\w.-])/;
+// Images at the start of a heading's text, which show nothing when they are empty.
+const IMAGES = /^(?:!\[[^\]]*\]\([^)]*\)\s*){1,8}/;
 // A character written as a reference: by number, or by one of the names that matter here.
 const REFERENCE = /&(?:#(\d{1,7})|#[xX]([0-9a-fA-F]{1,6})|([A-Za-z][A-Za-z0-9]{1,31}));/g;
 const NAMED = new Map(Object.entries({
   lbrack: '[', lsqb: '[', rbrack: ']', rsqb: ']', period: '.', num: '#', nbsp: ' ', Tab: ' ', NewLine: ' ',
-  ensp: ' ', emsp: ' ', thinsp: ' ', ZeroWidthSpace: '', zwnj: '', zwj: '', shy: '',
+  ensp: ' ', emsp: ' ', thinsp: ' ',
+  // Names of characters that do not show.
+  ZeroWidthSpace: '', NegativeVeryThinSpace: '', NegativeThinSpace: '', NegativeMediumSpace: '', NegativeThickSpace: '',
+  zwnj: '', zwj: '', shy: '', lrm: '', rlm: '', NoBreak: '', InvisibleTimes: '', it: '', InvisibleComma: '', ic: '', ApplyFunction: '', af: '',
 }));
-// A file that starts with a line of dashes is shown by GitHub as front matter up to the next one.
-const FRONT_MATTER = /^-{3,}[ \t]*$/;
+// A file whose first line with text is a line of dashes or of plus signs may be shown as front
+// matter up to the next such line.
+const FRONT_MATTER = /^ {0,3}(?:-{3,}|\+{3,})[ \t]*$/;
+// What a link, an image or a bare URL has. Their addresses and titles are read with the link,
+// backticks and all, so a backtick there is no code mark.
+const LINKED = /\]\(|\]\[|:\/\/|www\.|<[a-z][a-z0-9+.-]*:/gi;
 // What ends a paragraph without a blank line, besides a code fence and a thematic break: a
 // heading, a block quote, or a list item with text (numbered from 1).
 const PARAGRAPH_END = /^ {0,3}(?:#{1,6}(?:[ \t]|$)|>|[-*+][ \t]+\S|1[.)][ \t]+\S)/;
@@ -528,48 +544,68 @@ function difference(base, head, before, starts, first) {
 /**
  * What the lines {@code above} the locked text do that can change how that text is shown, the
  * last of them being the empty one the locked text starts on. Each rule looks at a line as it is
- * written, without reading the Markdown blocks around it, and refuses whatever could do harm in
- * some reading of it:
+ * written, without reading the Markdown blocks around it, and refuses what could do harm in
+ * some reading of it. They are a best effort, not a proof that the text above is harmless:
  *
  * - The locked text starts on a line of its own. A paragraph or a table ends at its heading, and
  *   so does a block quote or a list item, since the heading is not indented.
  * - No line opens or closes a fenced code block outside a block quote and less than four spaces
  *   in: such a fence, left open, runs to the end of the file, and whether a line opens or closes
  *   one depends on the lines before it.
- * - No raw HTML: no `<` followed by a letter, `/`, `!` or `?`, wherever it is on the line, unless
- *   it is in a code span that opens and closes on that line. An element or a comment left open
- *   takes in what follows, in a block quote or a list item as well, and which tags do so is for
- *   the browser to say. An autolink in angle brackets is refused with them.
+ * - No `<` followed by a letter, `/`, `!` or `?`, wherever it is on the line, unless it is in a
+ *   code span that is sure (see codeSpans): it may be HTML, and an element or a comment left open
+ *   takes in what follows, in a block quote or a list item as well; which tags do so is for the
+ *   browser to say. An autolink in angle brackets is refused with them.
  * - No `]:`, which every link or footnote definition has, unless it is in such a code span and
  *   no line of its paragraph starts with `[`: a definition gives each `[name]` in the released
  *   text, headings included, a target.
- * - The file does not start with a line of dashes.
+ * - The first line with text is no line of dashes or plus signs, which may open front matter,
+ *   and no line is `$$` alone, which may open a block of mathematics. Neither was seen on
+ *   GitHub's file view; its Markdown API renders neither.
  */
 function aboveViolations(above, first) {
   const violations = [];
   if (above.at(-1) !== '') violations.push(`CHANGELOG.md: the released section [${first}] must start on a line of its own`);
   const fence = above.findIndex((line) => fenceOpener(line) !== undefined);
-  if (fence >= 0) violations.push(`CHANGELOG.md: line ${fence + 1} opens or closes a fenced code block above the released sections, which a fence left open would take in; show code in a code span, or in a block quote`);
-  const { html, definition } = inlineViolations(above);
-  if (html >= 0) violations.push(`CHANGELOG.md: line ${html + 1} has raw HTML above the released sections (\`<\` and a letter, \`/\`, \`!\` or \`?\`), which can hide or restyle them; write a tag in a code span that opens and closes on its line, and a link as a bare URL or as [text](URL)`);
-  if (definition >= 0) violations.push(`CHANGELOG.md: line ${definition + 1} has \`]:\` above the released sections, which can define a link target for the names in brackets there; write a link as [text](URL)`);
-  if (above.length > 1 && has(FRONT_MATTER, above[0])) {
-    violations.push('CHANGELOG.md: the file starts with a line of dashes, which GitHub reads as the start of front matter');
+  if (fence >= 0) {
+    violations.push(`CHANGELOG.md: line ${fence + 1} opens or closes a fenced code block above the released sections ${place(above[fence], indentOf(above[fence]))}: a fence left open would take them in. Show code in backticks on one line.`);
+  }
+  violations.push(...inlineViolations(above));
+  const text = above.findIndex((line) => !has(BLANK, line));
+  if (text >= 0 && has(FRONT_MATTER, above[text])) {
+    violations.push(`CHANGELOG.md: line ${text + 1} is the first line with text and is a line of dashes or plus signs ${place(above[text], 0)}: GitHub may read it as the start of front matter, up to the next such line.`);
+  }
+  const dollars = above.findIndex((line) => withoutContainers(line).trim() === '$$');
+  if (dollars >= 0) {
+    violations.push(`CHANGELOG.md: line ${dollars + 1} is \`$$\` alone above the released sections ${place(above[dollars], above[dollars].indexOf('$$'))}: GitHub may read it as the start of a block of mathematics, up to the next such line.`);
   }
   return violations;
 }
 
 /**
- * The index of the first of {@code lines} with raw HTML and of the first with a link definition,
- * each -1 when there is none. Text in a code span counts for neither, where the span is sure: it
- * opens and closes on the line, every run of backticks on the line has its match there, none has
- * a backslash before it, and no line above in the same paragraph left a run without a match, for
- * that run may be closed on this line and turn its spans inside out. A blank line, a bullet with
- * text and a heading start afresh. A table goes on to the next blank line.
+ * The place of a refusal for its message: the column, counted from one, and up to forty
+ * characters of {@code line} around it. The line is the pull request's text, so only what can be
+ * printed is: a tab becomes a space, any other character that is not shown or steers a terminal
+ * becomes `?`, and a double quote a single one, which keeps the quotes around the excerpt its own.
+ */
+function place(line, at) {
+  const excerpt = copied(line.slice(Math.max(0, at - 20), at + 20)).replaceAll('\t', ' ').replace(/[\p{C}\p{Zl}\p{Zp}]/gu, '?').replaceAll('"', "'");
+  return `(column ${at + 1}, "${excerpt}")`;
+}
+
+/**
+ * The refusals of {@code lines} for a `<` that may be HTML and for a link definition, at most one
+ * of each, for the first line that has it. Text in a code span counts for neither, where the
+ * span is sure (see {@link codeSpans}) and no line above in the same paragraph left a run of
+ * backticks without a match, for that run may be closed on this line and turn its spans inside
+ * out. A blank line, a bullet with text and a heading start afresh. A table goes on to the next
+ * blank line. A line with a backtick whose pairing is in doubt leaves the paragraph in doubt:
+ * one that a link took may have left a span open.
  */
 function inlineViolations(lines) {
-  let html = -1;
-  let definition = -1;
+  const violations = [];
+  let html = false;
+  let definition = false;
   let open = false;
   let bracket = false;
   let table = false;
@@ -583,19 +619,40 @@ function inlineViolations(lines) {
     // A table row, or the row of headings above the line that makes the table.
     const row = table || has(TABLE_RULE, lines[index + 1] ?? '');
     table ||= has(TABLE_RULE, line);
-    const { spans, sure } = codeSpans(line, row);
-    if (html < 0 && outside(line, TAG, sure && !open ? spans : [])) html = index;
-    if (definition < 0 && outside(line, DEFINITION, sure && !open && !bracket ? spans : [])) definition = index;
-    open ||= !sure;
+    const { spans, sure, left, doubt } = codeSpans(line, row);
+    const unsure = open ? 'a line above in the same paragraph leaves a run of backticks open' : doubt;
+    const counted = open ? [] : sure;
+    const tag = html ? -1 : outside(line, TAG, counted);
+    if (tag >= 0) {
+      html = true;
+      const why = outside(line, TAG, spans) === tag ? '' : ` It is in backticks here, but they do not count: ${unsure}.`;
+      violations.push(`CHANGELOG.md: line ${index + 1} has \`<\` before a letter, \`/\`, \`!\` or \`?\` above the released sections ${place(line, tag)}: GitHub may read it as HTML, which can hide or restyle them. Put it in backticks on the same line: a generic type, a placeholder, a comparison written without spaces (\`List<String>\`, \`<owner>/<repo>\`, \`x<y\`), a tag you name. Write a link as a bare URL or as [text](URL), not in angle brackets.${why}`);
+    }
+    const colon = definition ? -1 : outside(line, DEFINITION, bracket ? [] : counted);
+    if (colon >= 0) {
+      definition = true;
+      violations.push(`CHANGELOG.md: line ${index + 1} has \`]:\` above the released sections ${place(line, colon)}: it can define a link target for the names in brackets there. Write a link as [text](URL); \`]:\` in code needs backticks around it on a line with no link or URL and whose paragraph does not start with \`[\`.`);
+    }
+    open ||= left;
   }
-  return { html, definition };
+  return violations;
 }
+
+const LINKED_DOUBT = 'a link or a URL stands before them on the line (`](`, `][`, `://`, `www.` or `<scheme:`); put the code before the link, or on another line of the entry';
+const ROW_DOUBT = 'in a table row a `|` between backticks ends the cell';
 
 /**
  * The code spans of {@code line} as CommonMark pairs them, each from its opening run of backticks
- * to its closing one, the next run of the same length; and whether that pairing is sure: every
- * run has its match, no backtick has a backslash before it and, where the line is a {@code row}
- * of a table, no span holds a `|`.
+ * to its closing one, the next run of the same length; which of them are sure; whether a backtick
+ * whose pairing is in doubt is left for the lines under it; and the doubt, empty when there is
+ * none.
+ *
+ * No span is sure on a line where a backtick has a backslash before it or a run has no match,
+ * nor, where the line is a {@code row} of a table, when a span holds a `|`. A link, an image and
+ * a bare URL read their address and title with backticks and all, so from the first sign of one
+ * outside a code span (`](`, `][`, `://`, `www.`, `<scheme:`) no later span is sure: the spans
+ * before it were paired with nothing in front of them that could take a backtick, the ones after
+ * it were not. Links are not read to see which backticks they take.
  */
 function codeSpans(line, row) {
   work.read += line.length + 1;
@@ -607,37 +664,46 @@ function codeSpans(line, row) {
     next.set(runs[index][0].length, index);
   }
   const spans = [];
-  let sure = !line.includes('\\`');
+  let matched = true;
   for (let index = 0; index < runs.length; index += 1) {
-    if (match[index] === undefined) sure = false;
+    if (match[index] === undefined) matched = false;
     else {
       spans.push([runs[index].index, runs[match[index]].index]);
       index = match[index];
     }
   }
-  // A table row is cut into cells at each `|` before its code spans are read, so a span with
-  // one in it may be no span.
-  if (row && spans.some(([from, to]) => line.slice(from, to).includes('|'))) sure = false;
-  return { spans, sure };
+  if (line.includes('\\`')) return { spans, sure: [], left: true, doubt: 'a backtick on the line has a backslash before it' };
+  if (!matched) return { spans, sure: [], left: true, doubt: 'a run of backticks on the line has no match on it' };
+  // A table row is cut into cells at each `|` before its code spans are read.
+  if (row && spans.some(([from, to]) => line.slice(from, to).includes('|'))) return { spans, sure: [], left: true, doubt: ROW_DOUBT };
+  const linked = outside(line, LINKED, spans);
+  if (linked < 0) return { spans, sure: spans, left: false, doubt: '' };
+  const sure = spans.filter(([from]) => from < linked);
+  return { spans, sure, left: sure.length < spans.length, doubt: LINKED_DOUBT };
 }
 
-/** Whether {@code pattern} matches {@code line} somewhere outside {@code spans}, which are in order. */
+/**
+ * Where {@code pattern} first matches {@code line} outside {@code spans}, which are in order, or
+ * -1. A match is never at the first or last index of a span, which are backticks, so whether the
+ * two comparisons take the index itself makes no difference.
+ */
 function outside(line, pattern, spans) {
   work.read += line.length + 1;
   let span = 0;
   for (const { index } of line.matchAll(pattern)) {
     while (span < spans.length && spans[span][1] < index) span += 1;
-    if (span === spans.length || index < spans[span][0]) return true;
+    if (span === spans.length || index < spans[span][0]) return index;
   }
-  return false;
+  return -1;
 }
 
 /**
  * A line of {@code above} that a reader of the page would take for the heading of a released
  * version, in a form the section reader does not report: a heading of any level, written with
  * hashes or as text with a line of dashes or equals signs under it, in a block quote or a list
- * item or indented, whose text starts with a released version in brackets once backslashes,
- * character references, emphasis and code marks and the spaces in the brackets are taken away.
+ * item or indented, whose text starts with a released version, in brackets (also doubled, as
+ * around a link) or bare, once backslashes, character references, emphasis and code marks,
+ * characters that do not show, images at the start and the spaces in the brackets are taken away.
  * The plain `## [version]` at the start of a line is left to the section reader, which reports
  * it for a version the locked text has and lets it bring in a version it does not have.
  *
@@ -653,19 +719,22 @@ function lookalike(above, released, reported) {
       continue;
     }
     const text = withoutContainers(line).trimStart();
-    if (underlined !== null && has(/^[ \t>]*(?:=+|-+)[ \t]*$/, line)) return [mistakable(underlined)];
+    if (underlined !== null && has(/^[ \t>]*(?:=+|-+)[ \t]*$/, line)) return [mistakable(above, underlined)];
     const hashes = on(/^#{1,6}(?:[ \t]+|$)/, text)?.[0] ?? '';
     const name = on(VERSION_NAME, plain(text.slice(hashes.length)))?.[1];
     if (name === undefined || !released.has(name) || reported.has(name)) continue;
     if (hashes === '') underlined ??= { index, name };
-    else if (!line.startsWith(`## [${name}]`)) return [mistakable({ index, name })];
+    else if (!line.startsWith(`## [${name}]`)) return [mistakable(above, { index, name })];
   }
   return [];
 }
 
-const mistakable = ({ index, name }) => `CHANGELOG.md: line ${index + 1} reads as a heading for the released version [${name}] above the released sections`;
+const mistakable = (above, { index, name }) => `CHANGELOG.md: line ${index + 1} reads as a heading for the released version [${name}] above the released sections ${place(above[index], 0)}`;
 
-/** {@code text} as a reader sees it: character references and backslash escapes resolved, emphasis and code marks gone. */
+/**
+ * {@code text} as a reader sees it: character references and backslash escapes resolved, and
+ * emphasis and code marks, characters that do not show and images at its start gone.
+ */
 function plain(text) {
   work.read += text.length + 1;
   return text
@@ -675,7 +744,8 @@ function plain(text) {
       return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : reference;
     })
     .replace(/\\([!-/:-@[-`{-~])/g, '$1')
-    .replace(/[*_~`]/g, '');
+    .replace(/[*_~`\p{Cf}]/gu, '')
+    .replace(IMAGES, '');
 }
 
 /** The released version an archive path belongs to, or null. */
@@ -788,7 +858,7 @@ export function check(git, baseSha, headSha) {
   return violations;
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const { BASE_SHA, HEAD_SHA } = process.env;
   if (!BASE_SHA || !HEAD_SHA) {
     console.error('BASE_SHA and HEAD_SHA are required');
