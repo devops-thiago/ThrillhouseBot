@@ -827,6 +827,33 @@ class PrReviewPromptsContentTest {
         "description_gaps must cover a description that covers only part of the change (#335)");
   }
 
+  /**
+   * The review prompt tells the model not to name its instructions or inputs (#918, #950); the
+   * summary prompt did not, and its call wrote "the review material", "the computed findings",
+   * "withheld from AI review" and "G-labeled" into summaries.
+   */
+  @Test
+  void summaryPromptForbidsNamingItsOwnInstructionsAndInputs() {
+    String sys = PrReviewPrompts.SUMMARY_SYSTEM;
+    assertContains(
+        sys,
+        "have never seen them, so never name, number or quote them",
+        "the summary must not cite the prompt or its sections");
+    assertContains(
+        sys,
+        "provided material\", \"the computed findings\"",
+        "the prompt's names for its input are named as leaks");
+    assertContains(
+        sys,
+        "no \"withheld\" for a file the changed-file list marks",
+        "the word for an unsent file is named as a leak");
+    assertContains(sys, "no label of a carried gap", "a carried gap's label is named as a leak");
+    assertContains(
+        sys,
+        "the finding, the description or the issue itself",
+        "the rule says what to write instead");
+  }
+
   @Test
   void summaryPromptKeepsFileSummariesToWhatTheMaterialShows() {
     String sys = PrReviewPrompts.SUMMARY_SYSTEM;
