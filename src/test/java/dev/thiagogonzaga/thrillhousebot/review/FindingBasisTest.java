@@ -189,6 +189,55 @@ class FindingBasisTest {
         line.substring(line.indexOf("`src"), line.indexOf(" (from")));
   }
 
+  // Rules are up to 4,000 characters of maintainer text, read for every finding a scope covers:
+  // a long run of emphasis marks must not cost more than a short heading does.
+  @Test
+  void aHeadingMadeToBeSlowToReadIsReadQuickly() {
+    var crafted = "# a" + "*".repeat(3_990) + "b";
+    var rules =
+        new PathScopedInstructions(
+            List.of(
+                new PathScopedInstructions.AppliedScope("src/**", crafted, List.of("src/A.java"))),
+            ".github/thrillhousebot.yml");
+    new FindingBasis().render(finding("warm up"), rules, CiFailureCitations.NONE);
+
+    var started = System.nanoTime();
+    for (var i = 0; i < 40; i++) {
+      new FindingBasis().render(finding("desc"), rules, CiFailureCitations.NONE);
+    }
+    var millis = (System.nanoTime() - started) / 1_000_000;
+
+    assertTrue(millis < 400, "40 readings took " + millis + " ms");
+    assertTrue(ruleLine("src/**", crafted).contains("(heading `a"), ruleLine("src/**", crafted));
+  }
+
+  // A heading is read once per scope, and the same for a caller that records nothing.
+  @Test
+  void aScopesHeadingIsTheSameOnEveryFindingItCovers() {
+    var rules =
+        new PathScopedInstructions(
+            List.of(
+                new PathScopedInstructions.AppliedScope(
+                    "src/**", "## Money handling\nUse cents.", List.of("src/A.java"))),
+            ".github/thrillhousebot.yml");
+    var basis = new FindingBasis();
+
+    var first = basis.render(finding("one"), rules, CiFailureCitations.NONE);
+
+    assertTrue(first.contains("(heading `Money handling`)"), first);
+    assertEquals(first, basis.render(finding("two"), rules, CiFailureCitations.NONE));
+    assertEquals(
+        first, FindingBasis.DISCARD.render(finding("three"), rules, CiFailureCitations.NONE));
+  }
+
+  // Characters that reorder or hide text without showing are taken out of the heading.
+  @Test
+  void aHeadingCarriesNoInvisibleFormatCharacters() {
+    var line = ruleLine("src/**", "## Money \u202Egnildnah\u202C \u2066x\u2069\u200B\u200F rules");
+
+    assertTrue(line.contains("(heading `Money gnildnah x rules`)"), line);
+  }
+
   @Test
   void aNullRuleTextHasNoHeading() {
     assertFalse(ruleLine("src/**", null).contains("heading"), "no heading");

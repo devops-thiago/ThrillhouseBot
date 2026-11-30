@@ -42,6 +42,12 @@ final class FindingBasis implements FindingVerificationService.Outcomes {
 
   private static final int MAX_HEADING_INDENT = 3;
 
+  /**
+   * How much of a heading line is read. Its Markdown is taken off before it is cut to {@value
+   * #MAX_HEADING}, so more than that is read, but never the whole of a line of any length.
+   */
+  private static final int MAX_HEADING_SOURCE = 4 * MAX_HEADING;
+
   /** A Markdown link, whose text is its first group. */
   private static final Pattern LINK = Pattern.compile("\\[([^\\]\\[]*+)]\\([^()\\s]*+\\)");
 
@@ -54,6 +60,9 @@ final class FindingBasis implements FindingVerificationService.Outcomes {
   private final boolean recording;
   private final Map<FindingKey, String> verdicts = new ConcurrentHashMap<>();
   private final Map<FindingKey, Long> learnings = new ConcurrentHashMap<>();
+
+  /** The heading of each scope's rules, read once however many findings the scope covers. */
+  private final Map<String, String> headings = new ConcurrentHashMap<>();
 
   FindingBasis() {
     this(true);
@@ -106,14 +115,14 @@ final class FindingBasis implements FindingVerificationService.Outcomes {
         : lines.stream().collect(Collectors.joining("\n- ", "**Basis**\n- ", "\n"));
   }
 
-  private static void ruleLine(String file, PathScopedInstructions rules, List<String> lines) {
+  private void ruleLine(String file, PathScopedInstructions rules, List<String> lines) {
     if (rules == null) {
       return;
     }
     var globs =
         rules.scopes().stream()
             .filter(scope -> scope.files().contains(file))
-            .map(FindingBasis::scopeName)
+            .map(this::scopeName)
             .collect(Collectors.joining(", "));
     if (!globs.isEmpty()) {
       lines.add(
@@ -126,10 +135,20 @@ final class FindingBasis implements FindingVerificationService.Outcomes {
   }
 
   /** A scope's glob, with the heading its rules stand under when they open with one (#1435). */
-  private static String scopeName(PathScopedInstructions.AppliedScope scope) {
+  private String scopeName(PathScopedInstructions.AppliedScope scope) {
     var glob = "`" + MarkdownSafe.inlineCode(scope.glob()) + "`";
-    var heading = heading(scope.instructions());
+    var heading = headingOf(scope.instructions());
     return heading.isEmpty() ? glob : glob + " (heading `" + heading + "`)";
+  }
+
+  /** {@link #heading}, kept per rules text by an instance that records a review. */
+  private String headingOf(String instructions) {
+    if (instructions == null) {
+      return "";
+    }
+    return recording
+        ? headings.computeIfAbsent(instructions, FindingBasis::heading)
+        : heading(instructions);
   }
 
   /**
@@ -139,9 +158,6 @@ final class FindingBasis implements FindingVerificationService.Outcomes {
    * names a part of the rules, not the rules.
    */
   private static String heading(String instructions) {
-    if (instructions == null) {
-      return "";
-    }
     var first = instructions.lines().filter(line -> !line.isBlank()).findFirst().orElse("");
     var marks = first.indexOf('#');
     if (marks < 0
@@ -149,7 +165,7 @@ final class FindingBasis implements FindingVerificationService.Outcomes {
         || !first.substring(0, marks).chars().allMatch(c -> c == ' ')) {
       return "";
     }
-    var text = first.substring(marks);
+    var text = first.substring(marks, Math.min(first.length(), marks + MAX_HEADING_SOURCE));
     var level = 0;
     while (level < text.length() && text.charAt(level) == '#') {
       level++;
@@ -167,10 +183,16 @@ final class FindingBasis implements FindingVerificationService.Outcomes {
 
   /**
    * {@code title} as the words a reader sees: a link as its text, no emphasis marks, no code spans,
-   * on one line. Empty when the title was nothing but Markdown.
+   * no format characters (the ones that reorder or hide text without showing), on one line. Empty
+   * when the title was nothing but Markdown.
    */
   private static String plainWords(String title) {
-    var unlinked = LINK.matcher(title).replaceAll("$1");
+    var visible = new StringBuilder(title.length());
+    title
+        .codePoints()
+        .filter(c -> Character.getType(c) != Character.FORMAT)
+        .forEach(visible::appendCodePoint);
+    var unlinked = LINK.matcher(visible).replaceAll("$1");
     var unmarked = EMPHASIS.matcher(MarkdownSafe.inlineCode(unlinked)).replaceAll("");
     return MarkdownSafe.inlineCode(unmarked).strip();
   }
