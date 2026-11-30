@@ -283,7 +283,8 @@ cannot resolve its review threads.
   of model text are fixed with them: a run of three or more tildes in a title or a purpose line is
   now escaped, where it could open a block of code that hid the summary's later sections from the
   next round, and a long chain of learning ids is read in one pass, where it could end the review
-  round with an error. Ordinary text matches as before.
+  round with an error. Reading a long sentence of the summary could keep a review worker busy for
+  minutes; its clauses are now read once each. Ordinary text matches as before.
 - **The bot's approval is found on a pull request with more than 1,000 reviews**: reviews were read
   oldest first, up to 1,000, and every reply on a review thread counts as one. Past that point a
   later approval by the bot was not seen, so it was not dismissed when a round ended without

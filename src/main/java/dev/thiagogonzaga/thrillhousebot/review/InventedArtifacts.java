@@ -329,6 +329,12 @@ final class InventedArtifacts {
   private static final Pattern PARENTHETICAL =
       Pattern.compile("([,—–])\\s*+(?:[\\p{L}\\p{N}'.]++\\s++){0,2}[\\p{L}\\p{N}'.]++\\s*+\\1");
 
+  /** What a {@link #PARENTHETICAL} opens and closes with. */
+  private static final String PARENTHETICAL_MARKS = ",—–";
+
+  /** Blanks and at most one of the runs a {@link #PARENTHETICAL} holds, and nothing else. */
+  private static final Pattern ONE_RUN = Pattern.compile("\\s*+[\\p{L}\\p{N}'.]*+");
+
   /** A contrast that ends a negation's reach: "does not touch billing but adds …". */
   private static final Pattern CONTRAST =
       Pattern.compile("(?i)\\b(?:but|however|instead|while|whereas|although|though)\\b");
@@ -624,8 +630,8 @@ final class InventedArtifacts {
         .orElse(-1);
   }
 
-  /** A verb read in a text: its lower-case word, where it starts and ends, and which word it is. */
-  private record Verb(String word, int start, int end, int index) {}
+  /** A verb read in a text: its lower-case word and where it starts and ends. */
+  private record Verb(String word, int start, int end) {}
 
   /**
    * The words of a stretch of text, lower-cased, with where each starts and ends counted from the
@@ -666,7 +672,7 @@ final class InventedArtifacts {
     for (var i = 0; i < words.size(); i++) {
       var current = words.get(i);
       if (forms.contains(current) && inVerbPlace(words, i, bare, infinitive)) {
-        verbs.add(new Verb(current, read.starts().get(i), read.ends().get(i), i));
+        verbs.add(new Verb(current, read.starts().get(i), read.ends().get(i)));
       }
       infinitive = infinitiveAfter(words, i, infinitive);
     }
@@ -785,9 +791,7 @@ final class InventedArtifacts {
                     .find()
                 || example.region(breakEnd, lead.length()).lookingAt();
         var opening =
-            continues
-                ? Opening.NONE
-                : opensAt(lead, breakEnd, segmentEnd, Boolean.TRUE.equals(listBreak.get(i)));
+            continues ? Opening.NONE : opensAt(lead, breakEnd, segmentEnd, listBreak.get(i));
         if (opening != Opening.NONE) {
           start = breakEnd;
         }
@@ -796,10 +800,27 @@ final class InventedArtifacts {
         }
       }
       var clause = lead.substring(start);
-      if (lastSettled >= 0) {
+      if (lastSettled >= 0 && !endsInOpenParenthetical(lead)) {
         settleAt(lastSettled, taken);
       }
       return clause;
+    }
+
+    /**
+     * Whether the last comma or dash of {@code lead} can still turn out to open a {@link
+     * #PARENTHETICAL} once the lead is longer. A parenthetical holds at most three runs of letters,
+     * digits, apostrophes and full stops, and an artifact is at least three words, so the two fit
+     * only when the artifact follows the mark at once ("…, a settings page, …") or its first word
+     * is joined to the one run after the mark by a full stop or an apostrophe ("…, nor.a settings
+     * page, …"). A longer lead then loses the mark and what it encloses, which changes what the
+     * breaks before it are followed by, so such a lead settles nothing.
+     */
+    private static boolean endsInOpenParenthetical(String lead) {
+      var mark = -1;
+      for (int i = 0; i < PARENTHETICAL_MARKS.length(); i++) {
+        mark = Math.max(mark, lead.lastIndexOf(PARENTHETICAL_MARKS.charAt(i)));
+      }
+      return mark >= 0 && ONE_RUN.matcher(lead).region(mark + 1, lead.length()).matches();
     }
 
     /**
@@ -856,8 +877,9 @@ final class InventedArtifacts {
   /**
    * Whether {@code text} between {@code from} and {@code to} holds a clause of its own: a negation,
    * a removal verb, an {@link #ADDITION} verb where a verb stands, or a subject or auxiliary word
-   * ({@link #VERB_LEAD}, "it", "is", "then"). It is settled unless it rests on a verb that is the
-   * text's last word, which is read as a verb only for being last.
+   * ({@link #VERB_LEAD}, "it", "is", "then"). Whichever it is stays one in a longer lead: the word
+   * that follows the lead is an artifact's "a", "an" or "new", which a verb stands before ({@link
+   * #OBJECT_LEAD}), so a verb read as one for being the lead's last word is still one.
    */
   private static Opening opening(String text, int from, int to) {
     var segment = text.substring(from, to);
@@ -875,20 +897,12 @@ final class InventedArtifacts {
       }
     }
     var read = Words.of(text, from, length);
-    var opening = Opening.NONE;
-    for (var verb :
-        Stream.concat(
+    return Stream.concat(
                 verbs(read, REMOVAL, REMOVAL_BARE).stream(),
                 verbs(read, ADDITION, ADDITION_BARE).stream())
-            .toList()) {
-      if (verb.start() < length && !continuesVerbList(verb, segment)) {
-        if (verb.index() < read.words().size() - 1) {
-          return Opening.SETTLED;
-        }
-        opening = Opening.HERE;
-      }
-    }
-    return opening;
+            .anyMatch(verb -> verb.start() < length && !continuesVerbList(verb, segment))
+        ? Opening.SETTLED
+        : Opening.NONE;
   }
 
   /** Whether {@code verb} is a bare form opening {@code segment}, after a list of verbs. */
