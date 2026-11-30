@@ -580,6 +580,8 @@ test('raw HTML above the released sections is refused wherever it is on the line
     // An element left open restyles or folds away everything under it.
     '<details>', '<s>', '<del>', '<a href="https://example.com/">', '<div align="right">', '<sub>', '<code>', '<kbd>', '<b>',
     '<blockquote>', '<ul><li>', '<table><tr><td>', '<h2>[1.0.0]</h2>', '</p>', '<xmp>', '<plaintext>',
+    // A tag need not be closed on its line, nor written in small letters.
+    '</div', '- x </s y', '</details ', '<DIV title="', '<S', '- x <Kbd y',
     // In the middle of a line too.
     '- note <s> x', '- note <b> x', '- note <code> x', '- note <em> x', '## head <s>', '- note <table> x', 'a<b', '- x </s>',
     // An autolink in angle brackets is refused with them.
@@ -614,13 +616,24 @@ test('raw HTML above the released sections is refused wherever it is on the line
   const rows = [
     ['| a | b |', '|---|---|', '| `</table><details> | x` |'],
     ['a | b', '--- | ---', '`<s> | x`'],
-    ['- `<s> | x`'],
+    ['a | b', ':-: | -', 'c | d', '`<s> | x`'],
+    ['> a | b', '> -|-', '> `<s> | x`'],
+    ['- a | b', '  -|-', '  `<s> | x`'],
   ];
   for (const text of rows) {
     const violations = changelogViolations(CHANGELOG, unreleasedWith(...text), RELEASED);
     if (violations.length !== 1 || !html(6 + text.length).test(violations[0])) wrong.push(`${text.join('\\n')}: ${JSON.stringify(violations)}`);
   }
+  // The row of headings is one too, by the line of dashes under it.
+  for (const text of [['| `<s> | x` |', '|---|---|'], ['`<s> | x`', '-|-'], ['> `<s> | x`', '> :-|-:']]) {
+    const violations = changelogViolations(CHANGELOG, unreleasedWith(...text), RELEASED);
+    if (violations.length !== 1 || !html(7).test(violations[0])) wrong.push(`${text.join('\\n')}: ${JSON.stringify(violations)}`);
+  }
   assert.deepEqual(wrong, []);
+  // Outside a table a `|` in a code span is text of the span.
+  for (const text of [['- A name holding a `|` is a `<code>` element, and `a | <b>` is code.'], ['| a |', '|---|', '| b |', '', '- `<s> | x`']]) {
+    assert.deepEqual(changelogViolations(CHANGELOG, unreleasedWith(...text), RELEASED), [], text.join('\\n'));
+  }
   // A blank line, a bullet with text and a heading start afresh.
   for (const text of [['- text `', '', '- `<s>`'], ['- text `', '- `<s>`'], ['text `', '### Fixed `<s>`'], ['- text `a', '  b` and', '', '  `<s>` again']]) {
     assert.deepEqual(changelogViolations(CHANGELOG, unreleasedWith(...text), RELEASED), [], text.join('\\n'));
@@ -686,16 +699,22 @@ test('the lock starts at a heading on a line of its own under [Unreleased]', () 
   // A heading for a version in a block quote or a list item, or above [Unreleased], was put
   // there before the version had its tag. It does not start the lock, which would hold the
   // unreleased text under it for good; it is refused until a pull request takes it out.
-  const planted = ['> ## [1.1.0]', '- ## [1.1.0]', '## [1.1.0]', '  ## [1.1.0]'];
-  for (const line of planted) {
-    const base = CHANGELOG.replace('# Changelog\n', `# Changelog\n\n${line}\n`);
+  const planted = [
+    ['> ## [1.1.0]', '# Changelog\n'], ['- ## [1.1.0]', '# Changelog\n'], ['## [1.1.0]', '# Changelog\n'], ['  ## [1.1.0]', '# Changelog\n'],
+    ['> ## [1.1.0]', '## [Unreleased]\n'], ['- ## [1.1.0]', '## [Unreleased]\n'], ['  ## [1.1.0]', '## [Unreleased]\n'], ['\t## [1.1.0]', '## [Unreleased]\n'],
+  ];
+  for (const [line, under] of planted) {
+    const base = CHANGELOG.replace(under, `${under}\n${line}\n\n- Planted.\n`);
     const entry = (text) => text.replace('## [Unreleased]\n', '## [Unreleased]\n\n- Fixed c.\n');
-    assert.equal(changelogViolations(base, entry(base), RELEASED).length, 1, line);
-    assert.match(changelogViolations(base, entry(base), RELEASED)[0], /\[1\.1\.0\] (?:appears more than once|above the released sections)$/, line);
-    assert.deepEqual(changelogViolations(base, entry(CHANGELOG), RELEASED), [], line);
-    assert.deepEqual(changelogViolations(base, base.replace('- Added b.', '- Rewritten.'), RELEASED), ['CHANGELOG.md: the released section [1.1.0] was changed'], line);
+    const name = `${line} under ${under}`;
+    assert.equal(changelogViolations(base, entry(base), RELEASED).length, 1, name);
+    assert.match(changelogViolations(base, entry(base), RELEASED)[0], /\[1\.1\.0\] (?:appears more than once|above the released sections)$/, name);
+    // The text under it is not locked: it can be changed, and the heading taken out.
+    assert.deepEqual(changelogViolations(base, entry(CHANGELOG), RELEASED), [], name);
+    assert.deepEqual(changelogViolations(base, CHANGELOG.replace(under, `${under}\n- Planted, reworded.\n`), RELEASED), [], name);
+    assert.deepEqual(changelogViolations(base, base.replace('- Added b.', '- Rewritten.'), RELEASED), ['CHANGELOG.md: the released section [1.1.0] was changed'], name);
     // Once it is out, it cannot come back.
-    assert.equal(changelogViolations(CHANGELOG, base, RELEASED).length, 1, line);
+    assert.equal(changelogViolations(CHANGELOG, base, RELEASED).length, 1, name);
   }
   // The file a pull request leaves must start its lock at or above the same heading: a second
   // [Unreleased] heading inside the locked text would otherwise take over once the first is gone.

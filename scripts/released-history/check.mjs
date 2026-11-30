@@ -86,6 +86,9 @@ const DEFINITION = /\]:/g;
 // A line that starts a block of its own, so no code span opened above it goes on into it: a
 // bullet with text, or a heading written with hashes.
 const BLOCK_START = /^ {0,3}(?:[-*+][ \t]+\S|#{1,6}(?:[ \t]|$))/;
+// The line under a table's row of headings: dashes, with colons, pipes and spaces. A line of
+// dashes alone reads as one here, which is the safe side.
+const TABLE_RULE = /^[ \t>]*[|: \t]*-[|:\- \t]*$/;
 // A released version in brackets at the start of a heading's text, as a reader takes it.
 const VERSION_NAME = /^\[\s*v?(\d+\.\d+\.\d+)\s*\]/;
 // A character written as a reference: by number, or by one of the names that matter here.
@@ -562,20 +565,25 @@ function aboveViolations(above, first) {
  * opens and closes on the line, every run of backticks on the line has its match there, none has
  * a backslash before it, and no line above in the same paragraph left a run without a match, for
  * that run may be closed on this line and turn its spans inside out. A blank line, a bullet with
- * text and a heading start afresh.
+ * text and a heading start afresh. A table goes on to the next blank line.
  */
 function inlineViolations(lines) {
   let html = -1;
   let definition = -1;
   let open = false;
   let bracket = false;
+  let table = false;
   for (const [index, line] of lines.entries()) {
+    if (has(BLANK, line)) table = false;
     if (has(BLANK, line) || has(BLOCK_START, line)) {
       open = false;
       bracket = false;
     }
     bracket ||= withoutContainers(line).trimStart().startsWith('[');
-    const { spans, sure } = codeSpans(line);
+    // A table row, or the row of headings above the line that makes the table.
+    const row = table || has(TABLE_RULE, lines[index + 1] ?? '');
+    table ||= has(TABLE_RULE, line);
+    const { spans, sure } = codeSpans(line, row);
     if (html < 0 && outside(line, TAG, sure && !open ? spans : [])) html = index;
     if (definition < 0 && outside(line, DEFINITION, sure && !open && !bracket ? spans : [])) definition = index;
     open ||= !sure;
@@ -586,9 +594,10 @@ function inlineViolations(lines) {
 /**
  * The code spans of {@code line} as CommonMark pairs them, each from its opening run of backticks
  * to its closing one, the next run of the same length; and whether that pairing is sure: every
- * run has its match, no backtick has a backslash before it and no span holds a `|`.
+ * run has its match, no backtick has a backslash before it and, where the line is a {@code row}
+ * of a table, no span holds a `|`.
  */
-function codeSpans(line) {
+function codeSpans(line, row) {
   work.read += line.length + 1;
   const runs = [...line.matchAll(/`+/g)];
   const match = new Array(runs.length);
@@ -608,7 +617,7 @@ function codeSpans(line) {
   }
   // A table row is cut into cells at each `|` before its code spans are read, so a span with
   // one in it may be no span.
-  if (spans.some(([from, to]) => line.slice(from, to).includes('|'))) sure = false;
+  if (row && spans.some(([from, to]) => line.slice(from, to).includes('|'))) sure = false;
   return { spans, sure };
 }
 
