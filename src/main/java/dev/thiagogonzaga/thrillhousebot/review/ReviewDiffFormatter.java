@@ -326,7 +326,6 @@ public class ReviewDiffFormatter {
       List<String> candidates, Optional<CitedLocationResolver.RepositoryPaths> repository) {
     if (candidates == null
         || candidates.isEmpty()
-        || repository == null
         || repository.isEmpty()
         || repository.get().truncated()) {
       return List.of();

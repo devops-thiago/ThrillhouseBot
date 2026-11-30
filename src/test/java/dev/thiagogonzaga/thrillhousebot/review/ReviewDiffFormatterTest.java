@@ -1246,8 +1246,6 @@ class ReviewDiffFormatterTest {
           List.of(),
           ReviewDiffFormatter.unmatchedInRepository(List.of("paymnets/**"), Optional.empty()));
       assertEquals(
-          List.of(), ReviewDiffFormatter.unmatchedInRepository(List.of("paymnets/**"), null));
-      assertEquals(
           List.of(),
           ReviewDiffFormatter.unmatchedInRepository(
               List.of("paymnets/**"),
