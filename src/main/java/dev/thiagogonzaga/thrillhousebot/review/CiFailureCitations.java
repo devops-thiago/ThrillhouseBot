@@ -353,16 +353,25 @@ final class CiFailureCitations implements FindingVerificationService.FailingChec
     }
 
     /**
-     * {@code text}, a finding's padded words, without this test's name and the names of the
-     * functions that print it, so that a word of the name is not read as the finding's own.
+     * {@code text}, a finding's padded words, without this test's name when it is one identifier
+     * and without the names of the functions that print it, so that a word of such a name ({@code
+     * test_pass_through_quota}) is not read as the finding's own. A name that is a phrase of
+     * ordinary words stays: a finding says those in its own words too ("the request passes
+     * validation" for a test called "passes validation").
      */
     String without(String text) {
-      String rest = text;
-      for (String phrase : phrases) {
-        rest = rest.replace(phrase, " ");
-      }
+      String rest = name.indexOf(' ') < 0 ? without(text, normalized(name)) : text;
       for (String function : functions) {
-        rest = rest.replace(normalized(function), " ");
+        rest = without(rest, normalized(function));
+      }
+      return rest;
+    }
+
+    /** {@code text} without every occurrence of {@code words}, ones that share a space too. */
+    private static String without(String text, String words) {
+      String rest = text;
+      while (rest.contains(words)) {
+        rest = rest.replace(words, " ");
       }
       return rest;
     }
@@ -871,7 +880,8 @@ final class CiFailureCitations implements FindingVerificationService.FailingChec
    * The distinct findings of {@code open} one of whose citations ({@code citedBy}) matches, each as
    * first listed. {@code open} can hold one finding twice: an earlier round's entry is left out
    * only when it equals one of this round's in every field, so a finding raised again at another
-   * line, confidence or severity is listed beside itself ({@link #sameFinding}).
+   * line, confidence or severity, in the same words, is listed beside itself ({@link
+   * #sameFinding}).
    */
   private static List<Finding> citing(
       List<Finding> open, List<List<Citation>> citedBy, Predicate<Citation> matching) {
@@ -887,18 +897,18 @@ final class CiFailureCitations implements FindingVerificationService.FailingChec
   }
 
   /**
-   * Whether two entries are one finding for the sentence: the same file and the same title,
-   * ignoring case and surrounding space. Entries with no title are one only on the same line.
+   * Whether two entries are one finding for the sentence: the same file, the same title and the
+   * same description, ignoring surrounding space and the title's case. A finding raised again at
+   * another line or grade keeps its words; two under one title that say different things are two.
    */
   private static boolean sameFinding(Finding a, Finding b) {
-    if (!FilePaths.same(a.file(), b.file())) {
-      return false;
-    }
-    String title = a.title() == null ? "" : a.title().strip();
-    String other = b.title() == null ? "" : b.title().strip();
-    return title.isEmpty()
-        ? other.isEmpty() && a.line() == b.line()
-        : title.equalsIgnoreCase(other);
+    return FilePaths.same(a.file(), b.file())
+        && words(a.title()).equalsIgnoreCase(words(b.title()))
+        && words(a.description()).equals(words(b.description()));
+  }
+
+  private static String words(String text) {
+    return text == null ? "" : text.strip();
   }
 
   /** How a sentence ends: with the findings that explain the failure, or with the failure alone. */

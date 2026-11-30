@@ -1883,6 +1883,92 @@ class CiFailureCitationsTest {
   }
 
   /**
+   * Only a name written as one identifier is taken out before the pass words are looked for. A name
+   * that is a phrase of ordinary words is what a finding says in its own words too: Vitest's "quota
+   * > passes validation" is named by "the oversized request passes validation", which says that
+   * something passes and is tied to nothing.
+   */
+  @Test
+  void aPhraseNamedTestIsNotTakenOutOfTheFindingsWords() {
+    var citations = fromJobLog(" \u00D7 quota > passes validation 6ms\n");
+    var prose = described("The oversized request passes validation before the limit is read.");
+    var stated =
+        described("The test passes validation fails: the limit is read after the request.");
+
+    assertFalse(
+        citations.overviewSentences(List.of(Finding.fromAiResponse(prose))).contains("explains"),
+        citations.overviewSentences(List.of(Finding.fromAiResponse(prose))));
+    assertTrue(
+        citations.overviewSentences(List.of(Finding.fromAiResponse(stated))).contains("explains"),
+        "with a stated failure the phrase still names the test");
+  }
+
+  /** An identifier name written twice in a row is taken out both times. */
+  @Test
+  void anIdentifierNameWrittenTwiceInARowIsTakenOutBothTimes() {
+    var citations = fromJobLog("--- FAIL: test_pass_through_quota (0.00s)\nFAIL\n");
+
+    assertTrue(
+        citations
+            .overviewSentences(
+                List.of(
+                    Finding.fromAiResponse(
+                        described(
+                            "See test_pass_through_quota, test_pass_through_quota: CI will"
+                                + " confirm."))))
+            .contains("explains"));
+  }
+
+  /**
+   * The limit of that: a Go subtest or a pytest parameter is not part of the name the log line is
+   * read as, so a pass word in it is the finding's own and leaves the finding untied.
+   */
+  @Test
+  void aPassWordInASubtestOrParameterLeavesTheFindingUntied() {
+    var go = fromJobLog("--- FAIL: TestQuotaLimit/passes_when_under_limit (0.00s)\nFAIL\n");
+    assertFalse(
+        go.overviewSentences(
+                List.of(
+                    Finding.fromAiResponse(
+                        described("CI will confirm with TestQuotaLimit/passes_when_under_limit."))))
+            .contains("explains"));
+    assertTrue(
+        go.overviewSentences(
+                List.of(Finding.fromAiResponse(described("CI will confirm with TestQuotaLimit."))))
+            .contains("explains"));
+  }
+
+  /**
+   * Two findings in one file under one title that say different things are two findings, and a test
+   * both name is tied to neither.
+   */
+  @Test
+  void findingsWithOneTitleAndDifferentTextAreDifferentFindings() {
+    var citations = fromJobLog(GO_EXACT_FIT_LOG);
+    var atLine31 =
+        new Finding(
+            RiskLevel.HIGH,
+            "go/allocator.go",
+            31,
+            "Off-by-one",
+            "The lane check uses >=. CI will confirm with TestAllocateExactFit.",
+            null,
+            null);
+    var atLine88 =
+        new Finding(
+            RiskLevel.HIGH,
+            "go/allocator.go",
+            88,
+            "Off-by-one",
+            "The sweep loop stops one hold early; TestAllocateExactFit shares the fixture.",
+            null,
+            null);
+
+    assertFalse(citations.overviewSentences(List.of(atLine31, atLine88)).contains("explains"));
+    assertFalse(citations.overviewSentences(List.of(atLine88, atLine31)).contains("explains"));
+  }
+
+  /**
    * The list the sentence is computed over holds this round's findings and then the earlier rounds'
    * still open, less only the entries equal in every field. A finding raised again a few lines
    * away, or promoted at another confidence or severity, is in it twice: by its file and title it
@@ -1923,14 +2009,17 @@ class CiFailureCitationsTest {
 
     var untitled = new Finding(RiskLevel.HIGH, "go/allocator.go", 31, " ", text, null, null);
     var untitledElsewhere =
-        new Finding(RiskLevel.HIGH, "go/allocator.go", 27, null, text, null, null);
-    assertFalse(
-        citations.overviewSentences(List.of(untitled, untitledElsewhere)).contains("explains"),
-        "with no title, two lines are two findings");
+        new Finding(RiskLevel.HIGH, "go/allocator.go", 27, null, " " + text, null, null);
     assertTrue(
         citations
-            .overviewSentences(List.of(untitled, untitled))
-            .endsWith("which the finding at go/allocator.go:31 explains."));
+            .overviewSentences(List.of(untitled, untitledElsewhere))
+            .endsWith("which the finding at go/allocator.go:31 explains."),
+        "with no title, the same words in the same file are one finding too");
+    var untitledOtherWords =
+        new Finding(
+            RiskLevel.HIGH, "go/allocator.go", 27, null, "See TestAllocateExactFit.", null, null);
+    assertFalse(
+        citations.overviewSentences(List.of(untitled, untitledOtherWords)).contains("explains"));
   }
 
   /** One finding that names both tests is named once; past two findings the rest are counted. */

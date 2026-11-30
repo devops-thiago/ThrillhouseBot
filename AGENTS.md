@@ -455,7 +455,8 @@ comment never binds; it only keeps the title scan for pre-marker comments from b
   a "0 new" round takes the with-findings paths too. What a check did is worded by
   `ReviewResult.CiCheck.outcome` ("failed", "is pending") in the review bodies
   (`ReviewPublisher.ciSection`) and the agent section (`AgentNextSteps.appendCi`), both over
-  `ReviewResult.namedCiChecks` (20 checks, names clipped to 120 characters, the rest counted), and counted by
+  `ReviewResult.namedCiChecks` (20 checks, names clipped to 120 characters, the rest counted),
+  and counted by
   `offendingCiChecksBrief` in the check run summary; the summary comment's CI table has its own
   header and status column (`PrSummaryGenerator.appendOffendingCiChecks`). In a
   body with findings the list sits inside the verdict block because `VerdictDigest.without` drops
@@ -875,12 +876,15 @@ Two patterns. Pick the first unless the section must sit somewhere else in the u
    (`ciFailuresSummarySection`, #922); the sentence it asks for is replaced by a computed one (`CiFailureOverview`, #1075).
    That sentence ties a failing check to a finding only on what the finding says
    (`CiFailureCitations.overviewSentences`), one failing test at a time (`explaining`): a test is
-   tied to the one finding that names it or quotes its assertion, and to none when several do; a
+   tied to the one finding that names it or quotes its assertion, and to none when several do
+   (entries with the same file, title and description are one finding, `sameFinding`); a
    finding that names only the check is named when no finding cites a test. A clause that names
    the test and calls the failure another finding's (`SET_ASIDE`, phrases that name a report or a
    finding, never a bare adverb) cites nothing, and neither does a finding that states no failure
    and uses a pass word anywhere outside the failing test's own name (`PASS_WORDS`,
-   `FailingTest.without`). Do not add exceptions for a supposed or conditional pass ("may pass
+   `FailingTest.without`: only a name that is one identifier is taken out, never a phrase of
+   ordinary words, a subtest or a parameter). Do not add exceptions for a supposed or
+   conditional pass ("may pass
    only if"): every word list tried tied some finding that says the test passes, so such a
    finding stays untied (go ThrillhouseBot-test#304, pinned).
    The sentence never depends on the order of the findings, and nothing is tied by what a

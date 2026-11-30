@@ -146,8 +146,9 @@ cannot resolve its review threads.
   A finding that names the test to say the failure is another finding's no longer counts, for the
   sentence or for the confidence floor. Each failing test is now tied to the one finding that
   names it, and a test that more than one finding names is tied to none, so a check with two
-  failing tests can name two findings. A failing test whose own name holds a word such as
-  "pass" can now be tied by that name.
+  failing tests can name two findings. A failing test whose function name holds a word such as
+  "pass" (`test_pass_through_quota`) can now be tied by that name; a Go subtest or a pytest
+  parameter that holds one still leaves the finding untied.
 - **A round with findings still names the checks that have not passed**: the review body and the
   check run summary of a round that raised a finding, or moved an earlier item to a thread, said
   nothing about a failed or pending check, while those of a round without findings listed it.
