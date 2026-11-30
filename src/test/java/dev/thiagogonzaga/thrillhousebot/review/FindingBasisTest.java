@@ -491,4 +491,60 @@ class FindingBasisTest {
           "", from.render(finding("desc"), PathScopedInstructions.NONE, CiFailureCitations.NONE));
     }
   }
+
+  /**
+   * The CI line of a finding that cites the failing check {@code checkName}, as the finding's
+   * comment posts it: the block goes under the description and through the same writer.
+   */
+  private static String postedCiLine(String checkName) {
+    var finding = finding("The check \"" + checkName + "\" fails on this commit.");
+    var block =
+        new FindingBasis()
+            .render(
+                finding,
+                PathScopedInstructions.NONE,
+                CiFailureCitations.parse("### " + checkName + " (conclusion: failure)\n"));
+    return SecurityScan.postedDescription(
+            finding.title(), SecurityScan.withBlockAppended(finding.description(), block))
+        .lines()
+        .filter(line -> line.startsWith("- CI: cites "))
+        .findFirst()
+        .orElse("");
+  }
+
+  /**
+   * A cited check's name is the one a reader sees and copies: no character that shows nothing or
+   * turns the text around is posted with it, as on every other surface that names a check.
+   */
+  @Test
+  void theCiLinePostsNoInvisibleCharacterOfACitedName() {
+    assertEquals("- CI: cites failing check `build`", postedCiLine("bu\u200Bild"));
+    assertEquals("- CI: cites failing check `tset`", postedCiLine("\u202Etset\u202C"));
+    assertEquals("- CI: cites failing check `unittests`", postedCiLine("unit\u00ADtests"));
+  }
+
+  /** A name holding a pipe is the element every surface writes for one, not escaped again. */
+  @Test
+  void aCitedNameHoldingAPipeIsPostedAsOnOtherSurfaces() {
+    assertEquals(
+        "- CI: cites failing check " + new ReviewResult.CiCheck("a|b", "", "", "").postedName(),
+        postedCiLine("a|b"));
+  }
+
+  /** A cited name holds no markup once posted, and copies as the name it is. */
+  @Test
+  void theCiLineNamesACitedCheckInertly() {
+    var cited = 0;
+    for (var name : PostedNames.HOSTILE) {
+      var line = postedCiLine(name);
+      if (line.isEmpty()) {
+        continue;
+      }
+      cited++;
+      var posted = line.substring("- CI: cites failing check ".length());
+      PostedNames.assertInert(posted);
+      assertEquals(name, PostedNames.copied(posted), line);
+    }
+    assertTrue(cited > PostedNames.HOSTILE.size() / 2, cited + " names cited");
+  }
 }

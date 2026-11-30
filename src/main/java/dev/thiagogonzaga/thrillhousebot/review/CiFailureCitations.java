@@ -739,11 +739,11 @@ final class CiFailureCitations implements FindingVerificationService.FailingChec
         .map(
             citation ->
                 citation.test() == null
-                    ? "failing check " + span(citation.check().name())
+                    ? "failing check " + posted(citation.check().name())
                     : "failing test "
-                        + span(citation.test().name())
+                        + posted(citation.test().name())
                         + " of check "
-                        + span(citation.check().name()))
+                        + posted(citation.check().name()))
         .distinct()
         .toList();
   }
@@ -764,7 +764,7 @@ final class CiFailureCitations implements FindingVerificationService.FailingChec
         .filter(location -> !location.isEmpty())
         .distinct()
         .limit(MAX_ANNOTATION_LOCATIONS)
-        .map(CiFailureCitations::span)
+        .map(CiFailureCitations::posted)
         .toList();
   }
 
@@ -784,10 +784,6 @@ final class CiFailureCitations implements FindingVerificationService.FailingChec
     return end == annotation.length() || annotation.charAt(end) == ' '
         ? annotation.substring(0, end)
         : "";
-  }
-
-  private static String span(String name) {
-    return "`" + MarkdownSafe.inlineCode(CiFailureContextResolver.clip(name, MAX_NAME_CHARS)) + "`";
   }
 
   /**
@@ -969,8 +965,10 @@ final class CiFailureCitations implements FindingVerificationService.FailingChec
 
   /**
    * A name the pull request chooses (a check, a failing test, a file's path), clipped to a bounded
-   * length and written as a posted comment shows a name ({@link MarkdownSafe#codeSpan}). The text
-   * it is written into is the bot's own and is posted as it is, never escaped again.
+   * length and written as a posted comment shows a name ({@link MarkdownSafe#codeSpan}, the writer
+   * behind {@code CiCheck.postedName}). The summary's sentence it is written into is the bot's own
+   * and is posted as it is, never escaped again; a finding's basis line is posted with the
+   * description, through {@link MarkdownSafe#prose}, which keeps a name written this way.
    */
   private static String posted(String name) {
     return MarkdownSafe.codeSpan(CiFailureContextResolver.clip(name, MAX_NAME_CHARS));

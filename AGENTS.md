@@ -1547,7 +1547,10 @@ live `fence(...)` (#604).
   are. Do not join them earlier, and do not tell them apart at render by the sentence's
   opening words, which a purpose can hold itself. The ribbon's excerpt
   (`SummaryRibbon.excerpt`) reads the call's purpose alone, so it shows nothing when the
-  purpose held only the call's own remark on CI (`OverviewCiNamesTest`). The bot's own text,
+  purpose held only the call's own remark on CI (`OverviewCiNamesTest`). The basis block of a
+  finding that cites a failing check (`CiFailureCitations.citedNames`, `annotatedLocations`)
+  writes its names with the same writer; the block is posted under the description through
+  `prose`, which keeps a name written that way. The bot's own text,
   the `@thrillhousebot` hints included, is never passed through these. Text read back from a posted
   comment and compared with a model's (`DescriptionGapCarryover.listedGaps`,
   `FollowUpAnalyzer.namingText` and its title scans) accepts the posted form.
