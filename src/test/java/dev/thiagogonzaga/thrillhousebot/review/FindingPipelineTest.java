@@ -72,9 +72,12 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
@@ -95,6 +98,9 @@ class FindingPipelineTest {
 
   private FindingPipeline pipeline;
 
+  /** The memory the screen of {@link #pipeline} reads. */
+  private final VerifierRejectionMemory rejectionMemory = new VerifierRejectionMemory();
+
   @BeforeEach
   void setUp() {
     MockitoAnnotations.openMocks(this);
@@ -106,7 +112,7 @@ class FindingPipelineTest {
                 frameworkFilter,
                 deduplicator,
                 findingVerificationService,
-                new VerifierRejectionMemory(),
+                rejectionMemory,
                 budgetPlanner,
                 new TokenCounter()),
             deduplicator,
@@ -2119,10 +2125,17 @@ class FindingPipelineTest {
         List.of(CARRIED_ON_B),
         filesWithBOf(then),
         SupersededFindingsCarryover.Carried.NONE);
-    var files = filesWithBOf(now);
+    return contextOf(
+        filesWithBOf(now), "raw legacy diff", store.take(scope, "owner", "repo", 1, reviewedHead));
+  }
+
+  /** The context of a review of {@code files} that took {@code carried}. */
+  private static ReviewContextLoader.ReviewContext contextOf(
+      List<FileDiff> files, String diff, SupersededFindingsCarryover.Carried carried) {
+    var patches = files.stream().collect(Collectors.toMap(FileDiff::filename, FileDiff::patch));
     return new ReviewContextLoader.ReviewContext(
         files,
-        "raw legacy diff",
+        diff,
         "",
         0,
         List.of(),
@@ -2141,18 +2154,18 @@ class FindingPipelineTest {
         "",
         "",
         files,
-        () -> new DiffLineResolver(Map.of("a.java", CHANGED, "b.java", CHANGED)),
+        () -> new DiffLineResolver(patches),
         null,
         List.of(),
         List.of(),
-        store.take(scope, "owner", "repo", 1, reviewedHead),
+        carried,
         "",
         false,
         KnownWriters.ALL);
   }
 
   private static final String STANDS_UNCHANGED =
-      "1 posted as the earlier review verified it, its file being unchanged since";
+      "1 posted as the earlier review left it, its file being unchanged since";
   private static final String NOT_CONFIRMED =
       "1 listed at low confidence and without a suggested fix, because this review could not"
           + " confirm it against the current code";
@@ -2300,6 +2313,379 @@ class FindingPipelineTest {
 
     assertEquals(List.of("Carried on b low without its suggestion"), onB(result));
     assertEquals(NOT_CONFIRMED, whatBecameOfTheCarried(ctx, result));
+  }
+
+  // --- A carried finding no call got: what the pull request, the verifier or a later step did ---
+
+  /** Issue #228 as the linked-issue section renders it, with one acceptance criterion. */
+  private static final String LINKED_228 =
+      """
+      Issues this pull request is linked to: #228
+
+      ### Issue #228: Newsletter subscription billing service (Kotlin)
+      Linked by: closing keyword in the PR body
+      Acceptance criteria (from the issue):
+      - [ ] Annual-plan subscribers are charged only in their renewal month.
+      """;
+
+  /**
+   * A review whose only call reads a.java, of a pull request that links {@code linkedIssues}, after
+   * a superseded run left {@code carried} on b.java, verified when that file was the blob {@code
+   * then}. The file is {@code now} at the head under review.
+   */
+  private ReviewResponse onlyAJavaIsRead(
+      ReviewResponse.Finding carried, String then, String now, String linkedIssues) {
+    var scope = new RepoScope(TestScopes.INSTALLATION_ID, TestScopes.REPOSITORY_ID);
+    var store = new SupersededFindingsCarryover();
+    store.stash(
+        scope,
+        "owner",
+        "repo",
+        1,
+        "oldhead",
+        "sha",
+        List.of(carried),
+        filesWithBOf(then),
+        SupersededFindingsCarryover.Carried.NONE);
+    lastContext = contextOf(filesWithBOf(now), "raw", store.take(scope, "owner", "repo", 1, "sha"));
+    var session = persistedSession();
+    when(aiReviewService.review(eq(session), any()))
+        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+    return pipeline.run(
+        session,
+        new AiReviewService.PromptInputs(
+            "d", "ctx", "base", "stack", "tests", "", "", "", null, linkedIssues),
+        lastContext,
+        singleBatchPlan(batch("a.java"), List.of("b.java")),
+        new DiffLineResolver(Map.of("a.java", CHANGED, "b.java", CHANGED)),
+        ReviewEvidence.NONE);
+  }
+
+  /** The context of the last {@link #onlyAJavaIsRead}, whose notes the summary reads. */
+  private ReviewContextLoader.ReviewContext lastContext;
+
+  private String noteOf(ReviewResponse result) {
+    var note =
+        SupersededFindingsCarryover.formatScopeNote(lastContext.carried(), result.findings());
+    return note.substring(note.indexOf(": ") + 2);
+  }
+
+  /**
+   * No call reads b.java and the file is unchanged, so the carried finding would be posted as it
+   * was left. The verifier rejected the same claim on this head in an earlier round that did not
+   * post: it is left out, and the summary says so (#711).
+   */
+  @Test
+  void aCarriedFindingNoCallGotIsLeftOutWhenTheVerifierRejectedItOnThisHead() {
+    rejectionMemory.remember(persistedSession(), List.of(CARRIED_ON_B), List.of());
+
+    var result = onlyAJavaIsRead(CARRIED_ON_B, "blob-b", "blob-b", "");
+
+    assertEquals(List.of(), onB(result));
+    assertTrue(noteOf(result).startsWith("1 left out, because"), noteOf(result));
+  }
+
+  /** A rejection on another head says nothing of this one: the finding is posted. */
+  @Test
+  void aRejectionOnAnotherHeadLeavesTheCarriedFindingNoCallGotStanding() {
+    var otherHead =
+        ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "Big PR", "other");
+    rejectionMemory.remember(otherHead, List.of(CARRIED_ON_B), List.of());
+
+    var result = onlyAJavaIsRead(CARRIED_ON_B, "blob-b", "blob-b", "");
+
+    assertEquals(List.of("Carried on b high with its suggestion"), onB(result));
+    assertTrue(noteOf(result).startsWith("1 posted as the earlier review"), noteOf(result));
+  }
+
+  /**
+   * A carried finding no call got goes through the checks of what the pull request has already
+   * answered, like a finding a call raised: one that restates a finding a maintainer replied to is
+   * not posted again.
+   */
+  @Test
+  void aCarriedFindingNoCallGotIsLeftOutWhenThePullRequestAlreadyAnsweredIt() {
+    when(followUpAnalyzer.dropRepliedDuplicates(any(), any(), any(), any(), any(), any()))
+        .thenAnswer(
+            invocation -> {
+              ReviewResponse asked = invocation.getArgument(0);
+              return asked.withFindings(
+                  asked.findings().stream()
+                      .filter(finding -> !"Carried on b".equals(finding.title()))
+                      .toList());
+            });
+
+    var result = onlyAJavaIsRead(CARRIED_ON_B, "blob-b", "blob-b", "");
+
+    assertEquals(List.of(), onB(result));
+    assertTrue(noteOf(result).startsWith("1 left out, because"), noteOf(result));
+  }
+
+  /**
+   * A later step writes the linked issue's number into the title of a carried finding no call got.
+   * The finding is posted, and the summary counts it as posted, not as left out.
+   */
+  @Test
+  void aCarriedFindingALaterStepRetitlesIsCountedAsPosted() {
+    var carried =
+        new ReviewResponse.Finding(
+            "high", "high", "b.java", 0, "Breaks what the linked issue asks", "d", "", "fix();");
+
+    var result = onlyAJavaIsRead(carried, "blob-b", "blob-b", LINKED_228);
+
+    assertEquals(
+        List.of("Breaks what the linked issue #228 asks high with its suggestion"), onB(result));
+    assertTrue(noteOf(result).startsWith("1 posted as the earlier review"), noteOf(result));
+  }
+
+  /**
+   * A carried finding no call got, on a changed file, reports an unmet criterion of the linked
+   * issue, and a later step lifts it to medium confidence for that. The summary does not say it is
+   * listed at low confidence.
+   */
+  @Test
+  void aCarriedFindingALaterStepLiftsIsNotSaidToBeAtLowConfidence() {
+    var carried =
+        new ReviewResponse.Finding(
+            "high",
+            "high",
+            "b.java",
+            0,
+            "Charges outside the renewal month",
+            "The acceptance criterion for annual-plan subscribers charged only in their renewal"
+                + " month is unmet.",
+            "",
+            "fix();");
+
+    var result = onlyAJavaIsRead(carried, "blob-b", "blob-b2", LINKED_228);
+
+    assertEquals(
+        List.of("Charges outside the renewal month medium without its suggestion"), onB(result));
+    assertFalse(noteOf(result).contains("low confidence"), noteOf(result));
+    assertTrue(noteOf(result).startsWith("1 posted at a confidence a later step"), noteOf(result));
+  }
+
+  // --- The note and the hand-on, lane by lane, with later steps changing the findings ---
+
+  private static final ReviewDiffFormatter SECTIONS = new ReviewDiffFormatter(List.of(), 5000);
+
+  private static final String UNMET =
+      "The acceptance criterion for annual-plan subscribers charged only in their renewal month"
+          + " is unmet.";
+
+  private static ReviewResponse.Finding carriedOn(String file, String title, String description) {
+    return new ReviewResponse.Finding("high", "high", file, 0, title, description, "", "fix();");
+  }
+
+  /** Six findings a superseded run left: b.java is unchanged since, c.java changed. */
+  private static final List<ReviewResponse.Finding> SIX_CARRIED =
+      List.of(
+          carriedOn("b.java", "Kept as it was", "d"),
+          carriedOn("b.java", "Breaks what the linked issue asks of renewals", "d"),
+          carriedOn("b.java", "Turned down by this review's verifier", "d"),
+          carriedOn("c.java", "Cannot be confirmed here", "d"),
+          carriedOn("c.java", "Charges outside the renewal month", UNMET),
+          new ReviewResponse.Finding(
+              "high", "high", "b.java", 3, "Its code is gone", "d", "nowhere();", "fix();"));
+
+  private static List<FileDiff> threeFiles(String blobOfC) {
+    return List.of(
+        new FileDiff("a.java", "modified", 3, 0, 3, CHANGED, null, "blob-a"),
+        new FileDiff("b.java", "modified", 2, 0, 2, CHANGED, null, "blob-b"),
+        new FileDiff("c.java", "modified", 2, 0, 2, CHANGED, null, "blob-c" + blobOfC));
+  }
+
+  /** A batch whose text holds its files' sections whole, as the formatter writes them. */
+  private static DiffBudgetPlanner.DiffBatch batchOfWhole(List<FileDiff> files) {
+    var names = files.stream().map(FileDiff::filename).collect(Collectors.toSet());
+    return new DiffBudgetPlanner.DiffBatch(
+        files.stream()
+            .map(file -> SECTIONS.formatFileSection(file, names))
+            .collect(Collectors.joining("\n")),
+        files,
+        10);
+  }
+
+  /** How a review reaches, or does not reach, the code of the carried findings. */
+  enum CarryLane {
+    /** No token budget: one call on the whole diff. */
+    WHOLE_DIFF_CALL(true),
+    ONE_BUDGETED_CALL(true),
+    SEVERAL_CALLS(true),
+    /** One call, the carried findings' files left out of it for the budget. */
+    OVER_BUDGET(false),
+    /** Several calls, the one on the carried findings' files failing. */
+    FAILED_CALL(false),
+    NO_CALL(false);
+
+    /** Whether a call that answered got the code of the carried findings. */
+    final boolean got;
+
+    CarryLane(boolean got) {
+      this.got = got;
+    }
+
+    DiffBudgetPlanner.BudgetPlan plan(List<FileDiff> files) {
+      var a = batchOfWhole(files.subList(0, 1));
+      var rest = batchOfWhole(files.subList(1, 3));
+      return switch (this) {
+        case WHOLE_DIFF_CALL ->
+            new DiffBudgetPlanner.BudgetPlan(
+                List.of(batchOfWhole(files)), List.of(), List.of(), false, null, null, null, null);
+        case ONE_BUDGETED_CALL -> singleBatchPlan(batchOfWhole(files), List.of());
+        case SEVERAL_CALLS, FAILED_CALL ->
+            new DiffBudgetPlanner.BudgetPlan(
+                List.of(a, rest), List.of(), List.of(), true, null, null, null, null);
+        case OVER_BUDGET -> singleBatchPlan(a, List.of("b.java", "c.java"));
+        case NO_CALL ->
+            new DiffBudgetPlanner.BudgetPlan(
+                List.of(),
+                List.of("a.java", "b.java", "c.java"),
+                List.of(),
+                true,
+                null,
+                null,
+                null,
+                null);
+      };
+    }
+  }
+
+  private static long countOf(String note, String said) {
+    return Stream.of(note.split("; "))
+        .filter(part -> part.endsWith(" " + said))
+        .mapToLong(part -> Long.parseLong(part.substring(0, part.indexOf(' '))))
+        .sum();
+  }
+
+  /**
+   * Six carried findings through every lane, with the steps after the join at work on them: the
+   * linked issue's number is written into one title, and one that reports an unmet criterion is
+   * lifted to medium confidence. Each record is in one count of the note, each count is the number
+   * of findings the review ended with of that kind, and a superseded review hands each record on as
+   * it was verified exactly when no call of its got the code.
+   */
+  @ParameterizedTest
+  @EnumSource(CarryLane.class)
+  void theNoteAndTheHandOnFollowWhatTheReviewEndedWithInEveryLane(CarryLane lane) {
+    var scope = new RepoScope(TestScopes.INSTALLATION_ID, TestScopes.REPOSITORY_ID);
+    var store = new SupersededFindingsCarryover();
+    store.stash(
+        scope,
+        "owner",
+        "repo",
+        1,
+        "oldhead",
+        "sha",
+        SIX_CARRIED,
+        threeFiles(""),
+        SupersededFindingsCarryover.Carried.NONE);
+    var files = threeFiles("-2");
+    var plan = lane.plan(files);
+    var ctx =
+        contextOf(
+            files,
+            lane == CarryLane.WHOLE_DIFF_CALL ? plan.batches().getFirst().text() : "raw",
+            store.take(scope, "owner", "repo", 1, "sha"));
+    var session = persistedSession();
+    var nothing = new ReviewResponse(List.of(), List.of(), null);
+    when(aiReviewService.review(eq(session), any())).thenReturn(nothing);
+    when(aiReviewService.reviewBatch(eq(session), any(), eq(1), anyInt())).thenReturn(nothing);
+    if (lane == CarryLane.FAILED_CALL) {
+      when(aiReviewService.reviewBatch(eq(session), any(), eq(2), anyInt()))
+          .thenThrow(new AiReviewException("batch blew up", 1, null));
+    } else {
+      when(aiReviewService.reviewBatch(eq(session), any(), eq(2), anyInt())).thenReturn(nothing);
+    }
+    when(aiReviewService.summarize(eq(session), any())).thenReturn(nothing);
+    when(findingVerificationService.verify(
+            anyLong(), any(), any(), any(), any(), any(), any(), any()))
+        .thenAnswer(
+            invocation -> {
+              ReviewResponse asked = invocation.getArgument(1);
+              return asked.withFindings(
+                  asked.findings().stream()
+                      .filter(finding -> !finding.title().startsWith("Turned down"))
+                      .toList());
+            });
+
+    var result =
+        pipeline.run(
+            session,
+            new AiReviewService.PromptInputs(
+                "raw", "ctx", "base", "stack", "tests", "", "", "", null, LINKED_228),
+            ctx,
+            plan,
+            new DiffLineResolver(Map.of("a.java", CHANGED, "b.java", CHANGED, "c.java", CHANGED)),
+            ReviewEvidence.NONE);
+
+    var ended = result.findings().stream().filter(f -> f.carriedId() != null).toList();
+    var note = whatBecameOfTheCarried(ctx, result);
+    var putThrough =
+        countOf(note, "put through the checks this review makes of its own findings, and posted");
+    var stands =
+        countOf(note, "posted as the earlier review left it, its file being unchanged since");
+    var low =
+        countOf(
+            note,
+            "listed at low confidence and without a suggested fix, because this review could not"
+                + " confirm it against the current code");
+    var regraded =
+        countOf(
+            note,
+            "posted at a confidence a later step of this review set, no review call having read"
+                + " its code");
+    var leftOut =
+        countOf(
+            note,
+            "left out, because this review raised the same defect itself, its checks rejected it"
+                + " or it was already answered on the pull request");
+    var dropped = countOf(note, "dropped, because the diff no longer holds the code it flagged");
+    // The later steps were at work: a title holds the issue's number, a confidence was lifted.
+    assertTrue(ended.stream().anyMatch(f -> f.title().contains("#228")), ended.toString());
+    assertTrue(
+        ended.stream()
+            .anyMatch(
+                f -> f.title().startsWith("Charges outside") && !"low".equals(f.confidence())),
+        ended.toString());
+
+    assertEquals(6, putThrough + stands + low + regraded + leftOut + dropped, note);
+    assertEquals(ended.size(), putThrough + stands + low + regraded, note);
+    assertEquals(1, dropped, note);
+    if (lane.got) {
+      assertEquals(4, putThrough, note);
+      assertEquals(1, leftOut, note);
+    } else {
+      assertEquals(ended.stream().filter(f -> "b.java".equals(f.file())).count(), stands, note);
+      assertEquals(3, stands, note);
+      assertEquals(ended.stream().filter(f -> "low".equals(f.confidence())).count(), low, note);
+      assertEquals(1, low, note);
+      assertEquals(
+          ended.stream()
+              .filter(f -> "c.java".equals(f.file()) && !"low".equals(f.confidence()))
+              .count(),
+          regraded,
+          note);
+      assertEquals(1, regraded, note);
+    }
+
+    // Superseded now: each record goes on as it was verified exactly when no call got its code.
+    store.stash(scope, "owner", "repo", 1, "sha", "next", result.findings(), files, ctx.carried());
+    var handedOn = store.take(scope, "owner", "repo", 1, "next").verified();
+    assertEquals(ended.size(), handedOn.size());
+    for (var finding : ended) {
+      var earlier =
+          ctx.carried().verified().stream()
+              .filter(record -> record.id().equals(finding.carriedId()))
+              .findFirst()
+              .orElseThrow();
+      assertEquals(!lane.got, handedOn.contains(earlier), finding.title());
+    }
+    assertEquals(
+        lane.got ? Set.of("sha") : Set.of("oldhead"),
+        handedOn.stream()
+            .map(SupersededFindingsCarryover.Verified::head)
+            .collect(Collectors.toSet()));
   }
 
   /** #628: a plan whose only gap is patchless still skips the review call, like all-omitted. */

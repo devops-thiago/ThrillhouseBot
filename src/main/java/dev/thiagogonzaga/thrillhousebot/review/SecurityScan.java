@@ -1955,7 +1955,7 @@ public class SecurityScan {
 
   private static ReviewResponse.Finding scrub(ReviewResponse.Finding finding, Scrubber scrubber) {
     var scrubbed =
-        new ReviewResponse.Finding(
+        finding.with(
             finding.risk(),
             finding.confidence(),
             finding.file(),

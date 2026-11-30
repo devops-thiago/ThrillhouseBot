@@ -2235,12 +2235,10 @@ class VerdictBuilderTest {
                 .toList());
     // What the round did with them: a call got the first and its verifier turned it down; the
     // diff no longer holds the code of the second. The response the round ended with is clean.
+    var first = carried.verified().getFirst();
     carried
         .notGot()
-        .note(
-            carried.verified().getFirst(),
-            SupersededFindingsCarryover.Outcome.CHECKED_AGAIN,
-            carried.verified().getFirst().finding());
+        .placed(List.of(new SupersededFindingsCarryover.Placed(first.finding(), true, first)));
     var ctx = contextCarrying(List.of("payments/"), carried);
     var realSummaryBuilder =
         new VerdictBuilder(
@@ -2259,9 +2257,9 @@ class VerdictBuilderTest {
                     + " ThrillhouseBot config matched no file in this pull request (`payments/`)"
                     + "\n>\n> 2 findings from the review of superseded head `23e2771`, abandoned"
                     + " when the pull request head moved, were carried into this review: 1 left"
-                    + " out, because this review raised the same defect itself or its checks"
-                    + " rejected it; 1 dropped, because the diff no longer holds the code it"
-                    + " flagged\n\n"),
+                    + " out, because this review raised the same defect itself, its checks"
+                    + " rejected it or it was already answered on the pull request; 1 dropped,"
+                    + " because the diff no longer holds the code it flagged\n\n"),
         result.summaryMarkdown());
   }
 

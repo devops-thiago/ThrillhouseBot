@@ -53,11 +53,13 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
@@ -10931,7 +10933,7 @@ class ReviewOrchestratorTest {
       assertFalse(sent.get(0).contains(TAIL_LINE), "the line the finding quotes was not sent");
       assertStandsAsVerified(findings, findings.toString());
       assertEquals(
-          "1 posted as the earlier review verified it, its file being unchanged " + "since",
+          "1 posted as the earlier review left it, its file being unchanged since",
           carriedNoteOfTheReplacement());
     }
 
@@ -11351,8 +11353,8 @@ class ReviewOrchestratorTest {
       assertEquals(List.of(), findings);
       assertEquals(List.of(CARRIED), putToTheReplacementsVerifier);
       assertEquals(
-          "1 left out, because this review raised the same defect itself or its "
-              + "checks rejected it",
+          "1 left out, because this review raised the same defect itself, its checks "
+              + "rejected it or it was already answered on the pull request",
           carriedNoteOfTheReplacement());
     }
 
@@ -11367,8 +11369,8 @@ class ReviewOrchestratorTest {
       assertEquals(
           List.of("Cache lookup result may be null@80 HIGH with its suggestion"), findings);
       assertEquals(
-          "1 left out, because this review raised the same defect itself or its "
-              + "checks rejected it",
+          "1 left out, because this review raised the same defect itself, its checks "
+              + "rejected it or it was already answered on the pull request",
           carriedNoteOfTheReplacement());
     }
 
@@ -11389,8 +11391,8 @@ class ReviewOrchestratorTest {
 
       assertEquals(List.of(CARRIED + "@80 HIGH with its suggestion"), findings);
       assertEquals(
-          "1 left out, because this review raised the same defect itself or its "
-              + "checks rejected it",
+          "1 left out, because this review raised the same defect itself, its checks "
+              + "rejected it or it was already answered on the pull request",
           carriedNoteOfTheReplacement());
     }
 
@@ -11654,7 +11656,7 @@ class ReviewOrchestratorTest {
           .reviewBatch(any(ReviewSession.class), any(), anyInt(), anyInt());
       assertStandsAsVerified(findings, findings.toString());
       assertEquals(
-          "1 posted as the earlier review verified it, its file being unchanged " + "since",
+          "1 posted as the earlier review left it, its file being unchanged since",
           carriedNoteOfTheReplacement());
     }
 
@@ -11673,7 +11675,7 @@ class ReviewOrchestratorTest {
       assertTrue(failedCalls >= 2, "both calls failed: " + failedCalls);
       assertStandsAsVerified(findings, findings.toString());
       assertEquals(
-          "1 posted as the earlier review verified it, its file being unchanged " + "since",
+          "1 posted as the earlier review left it, its file being unchanged since",
           carriedNoteOfTheReplacement());
     }
 
@@ -11752,7 +11754,7 @@ class ReviewOrchestratorTest {
       assertStandsAsVerified(findings, findings.toString());
       assertEquals(List.of(), carriedTitlesPutToTheVerifier());
       assertEquals(
-          "1 posted as the earlier review verified it, its file being unchanged " + "since",
+          "1 posted as the earlier review left it, its file being unchanged since",
           carriedNoteOfTheReplacement());
     }
 
@@ -11872,8 +11874,8 @@ class ReviewOrchestratorTest {
     void aFindingThisRunVerifiedStaysWhenACarriedOneNoCallGotIsOnItsLines(Lane lane) {
       assertEquals(List.of("17 HIGH"), thisRunsFindingBesideACarriedOne(lane, "high", false));
       assertEquals(
-          "1 left out, because this review raised the same defect itself or its "
-              + "checks rejected it",
+          "1 left out, because this review raised the same defect itself, its checks "
+              + "rejected it or it was already answered on the pull request",
           carriedNoteOfTheReplacement());
     }
 
@@ -12043,6 +12045,142 @@ class ReviewOrchestratorTest {
 
         assertTheCarriedFindingWasPostedOnce();
       }
+    }
+
+    /** How the second of three runs ends with no review posted, its checks made. */
+    enum EndsUnposted {
+      LABEL_GATE,
+      FAILS_ON_THE_WAY_TO_POSTING
+    }
+
+    /**
+     * Three runs of one pull request. The first verifies a finding and is superseded. A call of the
+     * second gets the finding's code, and that run's verifier keeps or turns down the finding as
+     * {@code rejects} says; the run then ends as {@code how} says, with no review posted. The third
+     * is of {@code thirdHead} and can make no review call, and the file is byte for byte the file
+     * the first run reviewed.
+     *
+     * @return what the third run posts
+     */
+    private ReviewResult thirdRunAfterAnUnpostedSecond(
+        EndsUnposted how, boolean rejects, String thirdHead) {
+      try (var mockedStatic = mockStatic(ReviewSession.class)) {
+        var session = stubbedSession();
+        mockedStatic
+            .when(
+                () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
+            .thenReturn(session);
+        stubTwoRuns();
+        when(prClient.getPullRequestFiles(
+                anyString(), anyString(), anyString(), anyString(), anyInt()))
+            .thenReturn(withBlobs(List.of(fileDiffWithLine("src/Main.java", 10))));
+        var readsOfTheFirstRun = new AtomicInteger();
+        when(prClient.getPullRequest(anyString(), anyString(), anyString(), anyString(), anyInt()))
+            .thenAnswer(
+                invocation -> {
+                  if (run == 1) {
+                    return headAt(
+                        readsOfTheFirstRun.getAndIncrement() == 0 ? "abcdefgh" : "d4389d2aa");
+                  }
+                  return headAt(run == 2 ? "d4389d2aa" : thirdHead);
+                });
+        var putToTheSecondRunsVerifier = new ArrayList<String>();
+        when(findingVerificationService.verify(
+                anyLong(), any(), any(), any(), any(), any(), any(), any()))
+            .thenAnswer(
+                invocation -> {
+                  ReviewResponse asked = invocation.getArgument(1);
+                  if (run != 2) {
+                    return asked;
+                  }
+                  asked.findings().forEach(f -> putToTheSecondRunsVerifier.add(f.title()));
+                  return rejects ? asked.withFindings(List.of()) : asked;
+                });
+        if (how == EndsUnposted.LABEL_GATE) {
+          // The gate is read by the second run first: the first stands down for its moved head.
+          var labels = List.of("skip-review");
+          when(labelGate.configured()).thenReturn(true);
+          when(labelGate.currentLabels("Bearer test", "owner", "repo", 42))
+              .thenReturn(Optional.of(labels))
+              .thenReturn(Optional.of(List.of()));
+          when(labelGate.skipFor(labels))
+              .thenReturn(
+                  Optional.of(
+                      new ReviewTriggerFilter.Skip(
+                          ReviewSkipReason.EXCLUDED_LABEL, "label skip-review is excluded")));
+        } else {
+          when(findingStates.prepare(any(), any(), any()))
+              .thenThrow(new IllegalStateException("the finding store is unavailable"))
+              .thenReturn(
+                  new FindingStates.Pending(
+                      null, "o/r", 1, new FindingLedger.Update(Map.of(), false), false));
+        }
+
+        run = 1;
+        assertFalse(orchestrator.review(requestFor("abcdefgh")).isPresent());
+        run = 2;
+        assertFalse(orchestrator.review(requestFor("d4389d2aa")).isPresent());
+        assertEquals(List.of("Carried null dereference"), putToTheSecondRunsVerifier);
+        run = 3;
+        budgetEachCallTo(100);
+        assertTrue(orchestrator.review(requestFor(thirdHead)).isPresent());
+
+        // The first two runs made one review call each; the third could make none.
+        verify(aiReviewService, times(2)).review(any(ReviewSession.class), any());
+        var result = ArgumentCaptor.forClass(ReviewResult.class);
+        verify(findingStates, atLeastOnce()).prepare(any(), any(), result.capture());
+        return result.getValue();
+      }
+    }
+
+    /**
+     * A finding the second run's verifier turned down is not handed to the third as verified,
+     * although the second posted nothing and the third cannot read the file: what a run's checks
+     * made of the entry it took is written back when the run ends unposted.
+     */
+    @ParameterizedTest
+    @CsvSource({
+      "LABEL_GATE, d4389d2aa",
+      "LABEL_GATE, e5f60718b",
+      "FAILS_ON_THE_WAY_TO_POSTING, d4389d2aa",
+      "FAILS_ON_THE_WAY_TO_POSTING, e5f60718b"
+    })
+    void aFindingAnUnpostedRunsVerifierRejectedIsNotPostedByTheNextRunAsVerified(
+        EndsUnposted how, String thirdHead) {
+      var posted = thirdRunAfterAnUnpostedSecond(how, true, thirdHead);
+
+      assertEquals(List.of(), posted.findings());
+      assertFalse(
+          posted.summaryMarkdown().contains("carried into this review"), posted.summaryMarkdown());
+    }
+
+    /**
+     * A finding the second run's call got and its verifier kept goes on as that run left it: the
+     * third, which cannot read the file, posts it on the unchanged file, and its note names the
+     * head of the review a push abandoned.
+     */
+    @ParameterizedTest
+    @CsvSource({
+      "LABEL_GATE, d4389d2aa",
+      "LABEL_GATE, e5f60718b",
+      "FAILS_ON_THE_WAY_TO_POSTING, d4389d2aa",
+      "FAILS_ON_THE_WAY_TO_POSTING, e5f60718b"
+    })
+    void aFindingAnUnpostedRunsVerifierKeptIsPostedByTheNextRunOnAnUnchangedFile(
+        EndsUnposted how, String thirdHead) {
+      var posted = thirdRunAfterAnUnpostedSecond(how, false, thirdHead);
+
+      assertEquals(
+          List.of("Carried null dereference"),
+          posted.findings().stream().map(Finding::title).toList());
+      assertTrue(
+          posted
+              .summaryMarkdown()
+              .contains(
+                  "1 finding from the review of superseded head `abcdefg`, abandoned when the pull"
+                      + " request head moved, was carried into this review: 1 posted as the"
+                      + " earlier review left it, its file being unchanged since"),
+          posted.summaryMarkdown());
     }
   }
 

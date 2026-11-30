@@ -97,10 +97,13 @@ public class FindingPipeline {
   /**
    * The findings a superseded run carried, placed on this head once for the run, and the review
    * calls that answered: what the last step needs to add the ones no call got.
+   *
+   * @param session the review's session, whose head the verifier's earlier rejections are kept for
    */
   private record Carry(
       List<SupersededFindingsCarryover.Placed> findings,
-      List<SupersededFindingsCarryover.Sent> answered) {}
+      List<SupersededFindingsCarryover.Sent> answered,
+      ReviewSession session) {}
 
   /**
    * Everything one multi-call review's batch lane needs beyond the index of the batch being worked
@@ -359,14 +362,12 @@ public class FindingPipeline {
     }
     // #60: the deterministic scan's findings join after verification, so no model grades them.
     var mentions = pathMentions(ctx, promptInputs, evidence);
-    aiResponse =
-        SupersededFindingsCarryover.joined(
-            aiResponse, carried, call, lineResolver, ctx.carried().notGot());
+    aiResponse = SupersededFindingsCarryover.joined(aiResponse, carried, call, lineResolver);
     var refined =
         finish(
             refine(
                 session, aiResponse, quoteSource, singleInputs, ctx, lineResolver, plan, evidence),
-            new Carry(carried, List.of(call)),
+            new Carry(carried, List.of(call), session),
             ctx,
             lineResolver,
             promptInputs.linkedIssues(),
@@ -577,33 +578,7 @@ public class FindingPipeline {
         SeverityCalibrator.calibrate(
             refined,
             (file, line) -> lineResolver.getLineText(lineResolver.diffPathFor(file), line));
-    refined =
-        followUpAnalyzer.dropRepliedDuplicates(
-            refined,
-            ctx.priorAiResponseJsons(),
-            ctx.inlineComments(),
-            botIdentity,
-            ctx.verifiedWriters(),
-            lineResolver);
-    refined =
-        FollowUpAnalyzer.withoutConversationCleared(
-            refined,
-            ctx.priorAiResponses(),
-            ctx.priorRoundStarts(),
-            ctx.conversationComments(),
-            lineResolver,
-            botIdentity,
-            ctx.verifiedWriters());
-    // #726: a novel lower-confidence hypothesis on an anchor the maintainer has already
-    // dispositioned twice is a re-roll of the dice, not a finding to disposition again.
-    refined =
-        FollowUpAnalyzer.withoutPreviouslyLitigated(
-            refined,
-            ctx.priorAiResponses(),
-            ctx.inlineComments(),
-            ctx.conversationComments(),
-            botIdentity,
-            ctx.verifiedWriters());
+    refined = withoutAnsweredOnThePullRequest(refined, ctx, lineResolver);
     // #60: as in the single-call lane, after every model stage and before the summary call.
     var mentions = pathMentions(ctx, promptInputs, evidence);
     var answered =
@@ -614,7 +589,7 @@ public class FindingPipeline {
     refined =
         finish(
             refined,
-            new Carry(run.carried(), answered),
+            new Carry(run.carried(), answered, session),
             ctx,
             lineResolver,
             promptInputs.linkedIssues(),
@@ -646,7 +621,10 @@ public class FindingPipeline {
       PathMentions mentions) {
     refined =
         SupersededFindingsCarryover.joinedUnscreened(
-            refined, carry.findings(), carry.answered(), lineResolver, ctx.carried().notGot());
+            refined,
+            carry.findings(),
+            carriedNoCallGot(carry, ctx, lineResolver),
+            ctx.carried().notGot());
     refined =
         DeclineLearningGuard.apply(
             refined,
@@ -1216,8 +1194,7 @@ public class FindingPipeline {
             batchResponse,
             run.carried(),
             new SupersededFindingsCarryover.Sent(batch.files(), batch.text()),
-            run.lineResolver(),
-            run.ctx().carried().notGot());
+            run.lineResolver());
     var verified =
         findingScreen.screenBatch(
             run.session(), withCarried, batch.text(), batchInputs, run.plan(), run.evidence());
@@ -1313,7 +1290,7 @@ public class FindingPipeline {
         session,
         finish(
             new ReviewResponse(List.of(), List.of(), null),
-            new Carry(carriedStillInDiff(ctx, ctx.lineResolver()), List.of()),
+            new Carry(carriedStillInDiff(ctx, ctx.lineResolver()), List.of(), session),
             ctx,
             ctx.lineResolver(),
             promptInputs.linkedIssues(),
@@ -1880,34 +1857,67 @@ public class FindingPipeline {
         SeverityCalibrator.calibrate(
             aiResponse,
             (file, line) -> lineResolver.getLineText(lineResolver.diffPathFor(file), line));
-    aiResponse =
+    return withoutAnsweredOnThePullRequest(aiResponse, ctx, lineResolver);
+  }
+
+  /**
+   * {@code response} without the findings the pull request has already answered: one that restates
+   * a finding a reply settled, one a maintainer cleared from the conversation on an unchanged file,
+   * and a lower-confidence new hypothesis on an anchor already dispositioned twice (#726).
+   */
+  private ReviewResponse withoutAnsweredOnThePullRequest(
+      ReviewResponse response,
+      ReviewContextLoader.ReviewContext ctx,
+      DiffLineResolver lineResolver) {
+    var kept =
         followUpAnalyzer.dropRepliedDuplicates(
-            aiResponse,
+            response,
             ctx.priorAiResponseJsons(),
             ctx.inlineComments(),
             botIdentity,
             ctx.verifiedWriters(),
             lineResolver);
-    aiResponse =
+    kept =
         FollowUpAnalyzer.withoutConversationCleared(
-            aiResponse,
+            kept,
             ctx.priorAiResponses(),
             ctx.priorRoundStarts(),
             ctx.conversationComments(),
             lineResolver,
             botIdentity,
             ctx.verifiedWriters());
-    // #726: a novel lower-confidence hypothesis on an anchor the maintainer has already
-    // dispositioned twice is a re-roll of the dice, not a finding to disposition again.
-    aiResponse =
-        FollowUpAnalyzer.withoutPreviouslyLitigated(
-            aiResponse,
-            ctx.priorAiResponses(),
-            ctx.inlineComments(),
-            ctx.conversationComments(),
-            botIdentity,
-            ctx.verifiedWriters());
-    return aiResponse;
+    return FollowUpAnalyzer.withoutPreviouslyLitigated(
+        kept,
+        ctx.priorAiResponses(),
+        ctx.inlineComments(),
+        ctx.conversationComments(),
+        botIdentity,
+        ctx.verifiedWriters());
+  }
+
+  /**
+   * The carried findings no review call got that may still be posted. No call screened them, so the
+   * checks that hold whoever raised a finding are made of them here: one the pull request has
+   * already answered is left out ({@link #withoutAnsweredOnThePullRequest}), and so is one whose
+   * claim the verifier rejected on this head in an earlier round (#711), which a file that is
+   * unchanged since would otherwise bring back as verified.
+   */
+  private List<SupersededFindingsCarryover.Placed> carriedNoCallGot(
+      Carry carry, ReviewContextLoader.ReviewContext ctx, DiffLineResolver lineResolver) {
+    var noCallGot =
+        SupersededFindingsCarryover.gotByNoCall(carry.findings(), carry.answered(), lineResolver);
+    if (noCallGot.isEmpty()) {
+      return noCallGot;
+    }
+    var candidates =
+        new ReviewResponse(
+            noCallGot.stream().map(SupersededFindingsCarryover.Placed::finding).toList(),
+            List.of(),
+            null);
+    return SupersededFindingsCarryover.among(
+        noCallGot,
+        findingScreen.withoutRejectedOnThisHead(
+            carry.session(), withoutAnsweredOnThePullRequest(candidates, ctx, lineResolver)));
   }
 
   /**
@@ -1956,7 +1966,7 @@ public class FindingPipeline {
               "Populating missing content anchor for finding '%s' (%s:%d)",
               LogSafe.oneLine(finding.title()), LogSafe.oneLine(finding.file()), finding.line());
           adjusted.add(
-              new ReviewResponse.Finding(
+              finding.with(
                   finding.risk(),
                   finding.confidence(),
                   finding.file(),
@@ -2010,7 +2020,7 @@ public class FindingPipeline {
 
   private static ReviewResponse.Finding atLine(
       ReviewResponse.Finding finding, int line, String description) {
-    return new ReviewResponse.Finding(
+    return finding.with(
         finding.risk(),
         finding.confidence(),
         finding.file(),

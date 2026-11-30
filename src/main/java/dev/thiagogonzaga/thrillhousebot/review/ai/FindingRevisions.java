@@ -58,7 +58,7 @@ final class FindingRevisions {
         && Objects.equals(suggestionNew, finding.suggestionNew())) {
       return finding;
     }
-    return new ReviewResponse.Finding(
+    return finding.with(
         finding.risk(),
         finding.confidence(),
         finding.file(),

@@ -559,7 +559,7 @@ public final class DiffLineResolver {
         LogSafe.oneLine(finding.title()),
         LogSafe.oneLine(finding.file()),
         LogSafe.oneLine(diffPath));
-    return new ReviewResponse.Finding(
+    return finding.with(
         finding.risk(),
         finding.confidence(),
         diffPath,

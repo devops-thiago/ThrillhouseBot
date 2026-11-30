@@ -363,6 +363,8 @@ public class ReviewOrchestrator {
     var resultSurfaced = false;
     var tracked = false;
     var heldOnCi = false;
+    // What the run does on ending with no review posted; set once its review calls are done.
+    Runnable leaveWhatWasLearned = NOTHING_LEARNED;
     try {
       var resolved = contextLoader.resolveMissingPrDetails(auth, request);
       req = resolved;
@@ -446,6 +448,7 @@ public class ReviewOrchestrator {
               .withLearnings(learned.selected());
       broadcastPhase(session, SessionEventBroadcaster.SessionEvent.Phase.REVIEW);
       var reviewed = findingPipeline.run(session, promptInputs, ctx, plan, lineResolver, evidence);
+      leaveWhatWasLearned = () -> standDown.endedUnposted(ciReq, ctx, reviewed);
 
       var earlyCi = ciFuture.join();
       CiStatusEvaluator.CiEvaluation ciEvaluation = rereadCiIfHeld(auth, ciReq, earlyCi);
@@ -453,6 +456,8 @@ public class ReviewOrchestrator {
       var aiResponse =
           floorOnRefreshedCi(
               session, reviewed, ciFailures, renderedCiFailures, ctx.reviewableFiles());
+
+      leaveWhatWasLearned = () -> standDown.endedUnposted(ciReq, ctx, aiResponse);
 
       var ciCitations = CiFailureCitations.parse(renderedCiFailures, ctx.reviewableFiles());
       // #1074: the description findings the summary names must quote or paraphrase this text.
@@ -484,6 +489,10 @@ public class ReviewOrchestrator {
               new PrePublishGuard.Review(
                   auth, req, checkRunId, sessionUrl(session), ctx, aiResponse, result));
       if (stoodDown.isPresent()) {
+        if (stoodDown.get().reason() == ReviewSkipReason.HEAD_MOVED) {
+          // The head guard handed the run's findings to the review of the new head.
+          leaveWhatWasLearned = NOTHING_LEARNED;
+        }
         closeStoodDownSession(session, stoodDown.get());
         return Optional.empty();
       }
@@ -636,15 +645,25 @@ public class ReviewOrchestrator {
         endUnpublishedRun(auth, req, session, checkRunId, e);
       }
     } finally {
-      // Every outcome but a CI hold — a verdict with findings, a failure, a superseded run — is
-      // final for this head, so a CI completion for it has nothing to revisit. A run that failed
-      // before it tracked its head leaves whatever the pull request held alone.
-      if (tracked && !heldOnCi) {
-        ciHoldRegistry.release(req.owner(), req.repo(), req.prNumber());
+      try {
+        if (!resultSurfaced) {
+          // A label gate, a failure on the way to posting, an Error: what the run's checks made
+          // of the findings an earlier run left stays for the next review of the pull request.
+          leaveWhatWasLearned.run();
+        }
+      } finally {
+        // Every outcome but a CI hold — a verdict with findings, a failure, a superseded run — is
+        // final for this head, so a CI completion for it has nothing to revisit. A run that failed
+        // before it tracked its head leaves whatever the pull request held alone.
+        if (tracked && !heldOnCi) {
+          ciHoldRegistry.release(req.owner(), req.repo(), req.prNumber());
+        }
       }
     }
     return headReviewed(resultSurfaced, req);
   }
+
+  private static final Runnable NOTHING_LEARNED = () -> {};
 
   /**
    * The head a posted review was of. A request that names no head has had one read by the time its

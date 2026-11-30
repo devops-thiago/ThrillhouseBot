@@ -23,6 +23,7 @@ import io.quarkus.logging.Log;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Observes;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -31,6 +32,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.ToIntFunction;
 import java.util.stream.Collectors;
@@ -97,62 +99,63 @@ public class SupersededFindingsCarryover {
   public record Verified(ReviewResponse.Finding finding, String fileSha, String head, String id) {}
 
   /**
-   * The carried findings one run posted although no review call of its got their code, each under
-   * the finding as it was posted ({@link #joinedUnscreened}). It is what tells, when that run is
-   * superseded in turn, which of its findings are still the earlier run's to answer for: those are
-   * handed on as they were verified, and everything else as this run left it ({@link #stash}).
+   * What one run did with the entry it took, by the identity of each record ({@link Verified#id}):
+   * which records its diff still held the code of, and which of those it posted although no review
+   * call of its got their code ({@link #joinedUnscreened}). A carried finding has its record's id
+   * on it for the whole run ({@code ReviewResponse.Finding#carriedId}), so what became of a record
+   * is read off the findings the run ended with, whatever a later step changed of a finding's
+   * title, line or grade. The notes tell which of those findings are still the earlier run's to
+   * answer for: they are handed on as they were verified, and every other as this run left it
+   * ({@link #stash}).
    */
   public static final class NotGot {
-    private final Map<String, Verified> byPosted = new ConcurrentHashMap<>();
+    private final Set<String> placed = ConcurrentHashMap.newKeySet();
+    private final Map<String, Unscreened> unscreened = new ConcurrentHashMap<>();
 
-    /** What this run did with each carried record, by {@link Verified#id}. */
-    private final Map<String, Noted> outcomes = new ConcurrentHashMap<>();
+    /** A record posted without a call that got its code, and the grade it was posted at. */
+    private record Unscreened(Verified record, boolean unchanged, String confidence) {}
 
-    /** What became of a record in this run, and the finding it would be posted as. */
-    private record Noted(Outcome outcome, String postedAs) {}
-
-    /**
-     * Notes what the run did with {@code record}. The latest note stands, so a call that is made
-     * again after it failed says what its last attempt did.
-     */
-    void note(Verified record, Outcome outcome, ReviewResponse.Finding as) {
-      outcomes.put(record.id(), new Noted(outcome, keyOf(as)));
+    /** Notes the records whose code the run's diff still holds. */
+    void placed(List<Placed> carried) {
+      carried.forEach(one -> placed.add(one.record().id()));
     }
 
-    /** Notes {@code outcome} for {@code record} unless the call that got its code already did. */
-    void noteUnlessNoted(Verified record, Outcome outcome, ReviewResponse.Finding as) {
-      outcomes.putIfAbsent(record.id(), new Noted(outcome, keyOf(as)));
+    /** Notes that {@code carried} is posted, as it is, with no call of the run having got it. */
+    void postedUnscreened(Placed carried) {
+      unscreened.put(
+          carried.record().id(),
+          new Unscreened(carried.record(), carried.unchanged(), carried.finding().confidence()));
+    }
+
+    /** The record {@code ended} is still the earlier run's finding of: one no call got. */
+    Optional<Verified> recordOf(ReviewResponse.Finding ended) {
+      return Optional.ofNullable(ended.carriedId()).map(unscreened::get).map(Unscreened::record);
     }
 
     /**
-     * What became of {@code record} in the run this belongs to, given the findings the run ended
-     * with. A record whose code the diff no longer held was never placed, so nothing was noted for
-     * it. One that was to be posted and is not among the findings was turned down on the way: by
-     * the screens or the verifier of the call that got it, or by a later guard.
+     * What became of {@code record} in the run this belongs to, decided by what the run ended with.
+     *
+     * @param ended the finding the run ended with for this record, or {@code null} for none
      */
-    Outcome outcomeOf(Verified record, Set<String> endedWith) {
-      var noted = outcomes.get(record.id());
-      if (noted == null) {
+    Outcome outcomeOf(Verified record, ReviewResponse.Finding ended) {
+      if (!placed.contains(record.id())) {
         return Outcome.NOT_IN_DIFF;
       }
-      return endedWith.contains(noted.postedAs()) ? noted.outcome() : Outcome.LEFT_OUT;
+      if (ended == null) {
+        return Outcome.LEFT_OUT;
+      }
+      var posted = unscreened.get(record.id());
+      if (posted == null) {
+        return Outcome.CHECKED_AGAIN;
+      }
+      if (!sameGrade(posted.confidence(), ended.confidence())) {
+        return Outcome.REGRADED;
+      }
+      return posted.unchanged() ? Outcome.STANDS : Outcome.UNCONFIRMED;
     }
 
-    static Set<String> keysOf(List<ReviewResponse.Finding> findings) {
-      return findings.stream().map(NotGot::keyOf).collect(Collectors.toSet());
-    }
-
-    void posted(ReviewResponse.Finding as, Verified record) {
-      byPosted.put(keyOf(as), record);
-    }
-
-    Optional<Verified> recordOf(ReviewResponse.Finding posted) {
-      return Optional.ofNullable(byPosted.get(keyOf(posted)));
-    }
-
-    /** A posted finding by what later steps of the run leave alone: its file, line and title. */
-    private static String keyOf(ReviewResponse.Finding finding) {
-      return SuggestionFormatter.findingKey(finding.file(), finding.line(), finding.title());
+    private static boolean sameGrade(String one, String other) {
+      return one == null ? other == null : one.equalsIgnoreCase(other);
     }
   }
 
@@ -160,11 +163,13 @@ public class SupersededFindingsCarryover {
   enum Outcome {
     /** A review call got its code; it passed that call's screens and verifier and is posted. */
     CHECKED_AGAIN,
-    /** No call got its code and its file is unchanged: posted as the earlier run verified it. */
+    /** No call got its code and its file is unchanged: posted as the earlier run left it. */
     STANDS,
-    /** No call got its code and its file changed or is not known: posted unable to block. */
+    /** No call got its code and its file changed or is not known: posted at low confidence. */
     UNCONFIRMED,
-    /** Not posted: this review raised the same defect itself, or its checks turned it down. */
+    /** No call got its code, and a later step of the review gave it another confidence. */
+    REGRADED,
+    /** Not posted: raised again by this review, turned down by a check, or answered already. */
     LEFT_OUT,
     /** Not posted: the diff no longer holds the code it flagged. */
     NOT_IN_DIFF
@@ -257,40 +262,11 @@ public class SupersededFindingsCarryover {
       List<ReviewResponse.Finding> findings,
       List<GitHubPullRequestClient.FileDiff> files,
       Carried previous) {
-    var key = PrKey.of(scope, prNumber);
-    if (findings.isEmpty()) {
+    var verified = handedOn(findings, files, finding -> supersededSha, previous);
+    replace(PrKey.of(scope, prNumber), verified);
+    if (verified.isEmpty()) {
       // The run took whatever was kept for the pull request and hands none of it on.
-      synchronized (lock) {
-        entries.remove(key);
-      }
       return;
-    }
-    var kept = findings.size() > MAX_FINDINGS ? findings.subList(0, MAX_FINDINGS) : findings;
-    var handedOn = new HashSet<String>();
-    var verified =
-        kept.stream()
-            .map(
-                finding ->
-                    previous
-                        .notGot()
-                        .recordOf(finding)
-                        // One record is one finding, however many were posted alike.
-                        .filter(record -> handedOn.add(record.id()))
-                        .orElseGet(
-                            () ->
-                                new Verified(
-                                    finding,
-                                    shaOf(files, finding.file()),
-                                    supersededSha,
-                                    idOf(finding))))
-            .toList();
-    synchronized (lock) {
-      // Re-inserted so the entry counts as the newest for eviction purposes.
-      entries.remove(key);
-      entries.put(key, new Carried(verified));
-      while (entries.size() > MAX_PULL_REQUESTS) {
-        entries.remove(entries.keySet().iterator().next());
-      }
     }
     Log.warnf(
         "Review of %s/%s #%d on head %s was superseded by %s — carrying %d of its %d verified"
@@ -300,8 +276,93 @@ public class SupersededFindingsCarryover {
         prNumber,
         shortSha(supersededSha),
         shortSha(supersedingSha),
-        kept.size(),
+        verified.size(),
         findings.size());
+  }
+
+  /**
+   * Writes back what a run learned of the entry it took, when its review calls and checks were done
+   * and it then ended with no review posted and no newer head to hand its findings to: a label gate
+   * stood it down, or it failed on the way to posting. The entry is replaced by the carried
+   * findings the run ended with, by the rule {@link #stash} hands them on with, so the next review
+   * is not given again a record this run's checks turned down. A record a call of this run got and
+   * kept goes on as this run left it, with this head's file SHA, under the head it was first
+   * verified on: that is the review a push abandoned, which is what the summary's note says of the
+   * head it names. The run's own findings are not added: nothing superseded it, and the next review
+   * reads the same code. A run that took nothing writes nothing.
+   *
+   * @param findings the findings the run ended with
+   * @param files the pull request's files at the head the run reviewed
+   * @param previous what the run took
+   */
+  public void keep(
+      RepoScope scope,
+      int prNumber,
+      List<ReviewResponse.Finding> findings,
+      List<GitHubPullRequestClient.FileDiff> files,
+      Carried previous) {
+    if (previous.isEmpty()) {
+      return;
+    }
+    var firstVerifiedOn =
+        previous.verified().stream().collect(Collectors.toMap(Verified::id, Verified::head));
+    var carried =
+        findings.stream()
+            .filter(finding -> firstVerifiedOn.containsKey(finding.carriedId()))
+            .toList();
+    replace(
+        PrKey.of(scope, prNumber),
+        handedOn(carried, files, finding -> firstVerifiedOn.get(finding.carriedId()), previous));
+  }
+
+  /**
+   * The records {@code findings}, what a run ended with, are handed on as: the first {@link
+   * #MAX_FINDINGS} of them, each record once.
+   *
+   * @param verifiedOn the head a finding this run answers for is recorded under
+   */
+  private static List<Verified> handedOn(
+      List<ReviewResponse.Finding> findings,
+      List<GitHubPullRequestClient.FileDiff> files,
+      Function<ReviewResponse.Finding, String> verifiedOn,
+      Carried previous) {
+    var kept = findings.size() > MAX_FINDINGS ? findings.subList(0, MAX_FINDINGS) : findings;
+    var ids = new HashSet<String>();
+    var verified = new ArrayList<Verified>();
+    for (var finding : kept) {
+      var record =
+          previous
+              .notGot()
+              .recordOf(finding)
+              // One record is one finding, however many were posted alike.
+              .filter(earlier -> !ids.contains(earlier.id()))
+              .orElseGet(
+                  () ->
+                      new Verified(
+                          finding.carriedAs(null),
+                          shaOf(files, finding.file()),
+                          verifiedOn.apply(finding),
+                          idOf(finding)));
+      if (ids.add(record.id())) {
+        verified.add(record);
+      }
+    }
+    return verified;
+  }
+
+  /** Puts {@code verified} in place of the pull request's entry; nothing to keep removes it. */
+  private void replace(PrKey key, List<Verified> verified) {
+    synchronized (lock) {
+      // Re-inserted so the entry counts as the newest for eviction purposes.
+      entries.remove(key);
+      if (verified.isEmpty()) {
+        return;
+      }
+      entries.put(key, new Carried(verified));
+      while (entries.size() > MAX_PULL_REQUESTS) {
+        entries.remove(entries.keySet().iterator().next());
+      }
+    }
   }
 
   /** A record's identity: a digest of the file, line, title and quote of the finding verified. */
@@ -378,7 +439,7 @@ public class SupersededFindingsCarryover {
       List<GitHubPullRequestClient.FileDiff> files) {
     var placed = new ArrayList<Placed>();
     for (var verified : carried.verified()) {
-      var finding = onCurrentPath(verified.finding(), renameTargets);
+      var finding = onCurrentPath(verified.finding(), renameTargets).carriedAs(verified.id());
       if (lineResolver.isFindingPresent(finding.file(), finding.suggestionOld())
           || lineResolver
               .locateRemovedQuote(finding.file(), finding.suggestionOld(), finding.line())
@@ -449,29 +510,15 @@ public class SupersededFindingsCarryover {
    * #received}) ahead of its own, so that call screens and verifies them like the findings it
    * raised. A carried finding the response raises again itself is left out: the fresh one was
    * written against the current head.
-   *
-   * @param notGot where a carried finding left out here is noted, for the summary's note
    */
   static ReviewResponse joined(
-      ReviewResponse response,
-      List<Placed> carried,
-      Sent call,
-      DiffLineResolver lineResolver,
-      NotGot notGot) {
-    var screened = new ArrayList<ReviewResponse.Finding>();
-    for (var placed : carried) {
-      var finding = placed.finding();
-      if (!received(finding, call, lineResolver)) {
-        continue;
-      }
-      if (raisedAgain(response, finding)) {
-        notGot.note(placed.record(), Outcome.LEFT_OUT, finding);
-      } else {
-        notGot.note(placed.record(), Outcome.CHECKED_AGAIN, finding);
-        screened.add(finding);
-      }
-    }
-    return ahead(response, screened);
+      ReviewResponse response, List<Placed> carried, Sent call, DiffLineResolver lineResolver) {
+    return ahead(
+        response,
+        carried.stream()
+            .map(Placed::finding)
+            .filter(f -> received(f, call, lineResolver) && !raisedAgain(response, f))
+            .toList());
   }
 
   private static boolean raisedAgain(ReviewResponse response, ReviewResponse.Finding carried) {
@@ -483,64 +530,89 @@ public class SupersededFindingsCarryover {
   }
 
   /**
-   * {@code response} with the {@code carried} findings whose code none of {@code calls}, the review
-   * calls that answered, got: no call can screen them. Each was verified against an older head, so
-   * one stands as verified only while its file is byte for byte the file that was reviewed then
-   * ({@link Placed#unchanged}). Any other is posted unable to block and without its suggestion
-   * ({@link #unverified}): the file changed, or what it was is not known. A change in another file,
-   * a caller's say, does not show here: that is the limit of a finding this run could not read.
+   * The {@code carried} findings whose code none of {@code calls}, the review calls that answered,
+   * got, each as it may be posted: no call can screen them. Each was verified against an older
+   * head, so one stands as it was left only while its file is byte for byte the file that was
+   * reviewed then ({@link Placed#unchanged}). Any other is at low confidence and without its
+   * suggestion ({@link #unverified}): the file changed, or what it was is not known. A change in
+   * another file, a caller's say, does not show here: that is the limit of a finding this run could
+   * not read.
    *
    * <p>The split is made on {@link #received} alone, the same answer {@link #joined} acted on, and
    * never on what the screens left: a finding a call screened and the verifier turned down is not
    * brought back here.
+   */
+  static List<Placed> gotByNoCall(
+      List<Placed> carried, List<Sent> calls, DiffLineResolver resolver) {
+    return carried.stream()
+        .filter(one -> calls.stream().noneMatch(call -> received(one.finding(), call, resolver)))
+        .map(
+            one ->
+                one.unchanged() ? one : new Placed(unverified(one.finding()), false, one.record()))
+        .toList();
+  }
+
+  /** The findings of {@code candidates} that {@code kept}, what a filter left of them, holds. */
+  static List<Placed> among(List<Placed> candidates, ReviewResponse kept) {
+    var ids =
+        kept.findings().stream()
+            .map(ReviewResponse.Finding::carriedId)
+            .filter(Objects::nonNull)
+            .collect(Collectors.toSet());
+    return candidates.stream().filter(one -> ids.contains(one.record().id())).toList();
+  }
+
+  /**
+   * {@code response} with the {@code unscreened} carried findings ahead of its own: the ones no
+   * review call got ({@link #gotByNoCall}) that nothing else has ruled out.
    *
    * <p>Every finding of {@code response} has passed this run's screens and verifier, so it always
    * stays, with one exception. Where one of them is the same defect on the same lines as a carried
    * finding no call got ({@link #restates}), one of the two is posted, never both: the carried one
    * is left out, as {@link #joined} leaves out one a call raised again, unless every such finding
-   * of this run is the weaker statement of it (unable to block, or quoting no code) and the carried
-   * one stands as verified. Then the carried one is posted and those are left out. A carried
-   * finding that could only be posted unable to block never takes the place of a finding this run
-   * verified. A carried finding that quotes no code gives way to the same defect raised anywhere in
-   * its file, as it does when a call screens it.
+   * of this run is at low confidence and the carried one stands on an unchanged file. Then the
+   * carried one is posted and those are left out. A carried finding that could only be posted at
+   * low confidence never takes the place of a finding this run verified. A carried finding that
+   * quotes no code gives way to the same defect raised anywhere in its file, as it does when a call
+   * screens it.
    *
+   * @param placed every carried finding the diff still holds the code of, noted for the summary
    * @param notGot where each carried finding posted here is noted, for {@link #stash}
    */
   static ReviewResponse joinedUnscreened(
-      ReviewResponse response,
-      List<Placed> carried,
-      List<Sent> calls,
-      DiffLineResolver resolver,
-      NotGot notGot) {
+      ReviewResponse response, List<Placed> placed, List<Placed> unscreened, NotGot notGot) {
+    notGot.placed(placed);
     var posted = new ArrayList<ReviewResponse.Finding>();
-    var leftOut = new ArrayList<ReviewResponse.Finding>();
-    for (var placed : carried) {
-      var finding = placed.finding();
-      if (calls.stream().anyMatch(call -> received(finding, call, resolver))) {
-        // Its call screened it: it is among the findings when it passed, and not when it did not.
-        notGot.noteUnlessNoted(placed.record(), Outcome.CHECKED_AGAIN, finding);
-        continue;
-      }
-      var again = response.findings().stream().filter(own -> restates(own, finding)).toList();
-      boolean carriedIsStronger =
-          placed.unchanged() && again.stream().allMatch(SupersededFindingsCarryover::weak);
-      boolean raisedHere = !quotesCode(finding) && raisedAgain(response, finding);
-      if (!raisedHere && (again.isEmpty() || carriedIsStronger)) {
-        var as = placed.unchanged() ? finding : unverified(finding);
-        posted.add(as);
-        leftOut.addAll(again);
-        notGot.posted(as, placed.record());
-        notGot.note(placed.record(), placed.unchanged() ? Outcome.STANDS : Outcome.UNCONFIRMED, as);
-      } else {
-        notGot.note(placed.record(), Outcome.LEFT_OUT, finding);
+    var givingWay = new ArrayList<ReviewResponse.Finding>();
+    for (var carried : unscreened) {
+      var again =
+          response.findings().stream().filter(own -> restates(own, carried.finding())).toList();
+      if (takesThePlaceOf(again, carried, response)) {
+        posted.add(carried.finding());
+        givingWay.addAll(again);
+        notGot.postedUnscreened(carried);
       }
     }
     return ahead(
-        leftOut.isEmpty()
+        givingWay.isEmpty()
             ? response
             : response.withFindings(
-                response.findings().stream().filter(own -> !leftOut.contains(own)).toList()),
+                response.findings().stream().filter(own -> !givingWay.contains(own)).toList()),
         posted);
+  }
+
+  /**
+   * Whether {@code carried}, which no call got, is posted where this run's {@code again} state the
+   * same defect on its lines: only over findings at low confidence, and only while it stands.
+   */
+  private static boolean takesThePlaceOf(
+      List<ReviewResponse.Finding> again, Placed carried, ReviewResponse response) {
+    if (!quotesCode(carried.finding()) && raisedAgain(response, carried.finding())) {
+      return false;
+    }
+    return again.isEmpty()
+        || carried.unchanged()
+            && again.stream().allMatch(own -> LOW_CONFIDENCE.equalsIgnoreCase(own.confidence()));
   }
 
   /**
@@ -553,11 +625,6 @@ public class SupersededFindingsCarryover {
         && DefectIdentity.sameDefect(own, carried);
   }
 
-  /** A finding that cannot block, or that quotes no code to hold it to. */
-  private static boolean weak(ReviewResponse.Finding finding) {
-    return LOW_CONFIDENCE.equalsIgnoreCase(finding.confidence()) || !quotesCode(finding);
-  }
-
   private static boolean quotesCode(ReviewResponse.Finding finding) {
     return finding.suggestionOld() != null && !finding.suggestionOld().isBlank();
   }
@@ -568,7 +635,7 @@ public class SupersededFindingsCarryover {
    * anchor later rounds find it by.
    */
   private static ReviewResponse.Finding unverified(ReviewResponse.Finding finding) {
-    return new ReviewResponse.Finding(
+    return finding.with(
         finding.risk(),
         LOW_CONFIDENCE,
         finding.file(),
@@ -595,7 +662,7 @@ public class SupersededFindingsCarryover {
     if (path.equals(finding.file())) {
       return finding;
     }
-    return new ReviewResponse.Finding(
+    return finding.with(
         finding.risk(),
         finding.confidence(),
         path,
@@ -609,8 +676,9 @@ public class SupersededFindingsCarryover {
   /**
    * The summary's review-scope note for a carry-over, in the voice of the other scope notes: what
    * became, in this review, of each finding an earlier run carried into it. Every count is taken
-   * from what the run did with that finding ({@link NotGot#outcomeOf}), so the note claims no check
-   * that was not made. Empty when nothing was carried.
+   * from the finding the review ended with for that record ({@link NotGot#outcomeOf}), so each
+   * record is counted once and the note claims no check that was not made. Empty when nothing was
+   * carried.
    *
    * @param endedWith the findings the review ended with
    */
@@ -620,12 +688,16 @@ public class SupersededFindingsCarryover {
     }
     var count = carried.verified().size();
     var heads = headsOf(carried);
-    var posted = NotGot.keysOf(endedWith);
+    var ended = new HashMap<String, ReviewResponse.Finding>();
+    endedWith.stream()
+        .filter(finding -> finding.carriedId() != null)
+        .forEach(finding -> ended.putIfAbsent(finding.carriedId(), finding));
     var byOutcome =
         carried.verified().stream()
             .collect(
                 Collectors.groupingBy(
-                    record -> carried.notGot().outcomeOf(record, posted), Collectors.counting()));
+                    record -> carried.notGot().outcomeOf(record, ended.get(record.id())),
+                    Collectors.counting()));
     var parts = new ArrayList<String>();
     for (var outcome : Outcome.values()) {
       var of = byOutcome.getOrDefault(outcome, 0L);
@@ -651,16 +723,20 @@ public class SupersededFindingsCarryover {
           Outcome.CHECKED_AGAIN,
           "put through the checks this review makes of its own findings, and posted",
           Outcome.STANDS,
-          "posted as the earlier review verified it, its file being unchanged since",
+          "posted as the earlier review left it, its file being unchanged since",
           Outcome.UNCONFIRMED,
           "listed at low confidence and without a suggested fix, because this review could not"
               + " confirm it against the current code",
+          Outcome.REGRADED,
+          "posted at a confidence a later step of this review set, no review call having read its"
+              + " code",
           Outcome.LEFT_OUT,
-          "left out, because this review raised the same defect itself or its checks rejected it",
+          "left out, because this review raised the same defect itself, its checks rejected it or"
+              + " it was already answered on the pull request",
           Outcome.NOT_IN_DIFF,
           "dropped, because the diff no longer holds the code it flagged");
 
-  /** The heads the carried findings were verified on, shortened, each once and oldest first. */
+  /** The heads the carried findings were verified on, shortened, each once, in their order. */
   private static List<String> headsOf(Carried carried) {
     return carried.verified().stream()
         .map(Verified::head)

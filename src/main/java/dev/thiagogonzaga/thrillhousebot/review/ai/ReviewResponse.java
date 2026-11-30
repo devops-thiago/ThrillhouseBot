@@ -15,6 +15,7 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review.ai;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import io.quarkus.runtime.annotations.RegisterForReflection;
@@ -132,6 +133,16 @@ public record ReviewResponse(
   public record CriterionVerdict(
       String criterion, String status, @JsonProperty("evidence") String note) {}
 
+  /**
+   * One finding.
+   *
+   * @param carriedId set only on a finding a superseded review handed to this one: the identity of
+   *     the record it was carried as ({@code SupersededFindingsCarryover.Verified#id}). It is not
+   *     part of the finding: it is never read from or written to JSON, and two findings that differ
+   *     only in it are equal and print alike. It travels with the object so that the review can
+   *     tell, from the findings it ends with, what became of each carried one, whatever a step in
+   *     between changed. A step that changes a finding uses {@link #with}, which keeps it.
+   */
   @RegisterForReflection
   public record Finding(
       String risk, // critical, high, medium, low
@@ -141,7 +152,21 @@ public record ReviewResponse(
       String title,
       String description,
       @JsonProperty("suggestion_old") String suggestionOld,
-      @JsonProperty("suggestion_new") String suggestionNew) {
+      @JsonProperty("suggestion_new") String suggestionNew,
+      @JsonIgnore String carriedId) {
+
+    /** A finding of this review's own: one no superseded review handed over. */
+    public Finding(
+        String risk,
+        String confidence,
+        String file,
+        int line,
+        String title,
+        String description,
+        String suggestionOld,
+        String suggestionNew) {
+      this(risk, confidence, file, line, title, description, suggestionOld, suggestionNew, null);
+    }
 
     /** Convenience constructor for callers that predate the confidence field. */
     public Finding(
@@ -153,6 +178,84 @@ public record ReviewResponse(
         String suggestionOld,
         String suggestionNew) {
       this(risk, null, file, line, title, description, suggestionOld, suggestionNew);
+    }
+
+    /**
+     * This finding with other values: what every step that changes a finding builds its result
+     * with, so a carried finding stays the record it was carried as.
+     */
+    public Finding with(
+        String risk,
+        String confidence,
+        String file,
+        int line,
+        String title,
+        String description,
+        String suggestionOld,
+        String suggestionNew) {
+      return new Finding(
+          risk,
+          confidence,
+          file,
+          line,
+          title,
+          description,
+          suggestionOld,
+          suggestionNew,
+          carriedId);
+    }
+
+    /** This finding as the carried record {@code id}, or as no carried record for {@code null}. */
+    public Finding carriedAs(String id) {
+      return new Finding(
+          risk, confidence, file, line, title, description, suggestionOld, suggestionNew, id);
+    }
+
+    @Override
+    public boolean equals(Object other) {
+      return other instanceof Finding that
+          && line == that.line
+          && Objects.equals(risk, that.risk)
+          && Objects.equals(confidence, that.confidence)
+          && Objects.equals(file, that.file)
+          && Objects.equals(title, that.title)
+          && Objects.equals(description, that.description)
+          && Objects.equals(suggestionOld, that.suggestionOld)
+          && Objects.equals(suggestionNew, that.suggestionNew);
+    }
+
+    /** The value a record of the eight fields of a finding has, so no hashed order changes. */
+    @Override
+    public int hashCode() {
+      int hash = Objects.hashCode(risk);
+      hash = 31 * hash + Objects.hashCode(confidence);
+      hash = 31 * hash + Objects.hashCode(file);
+      hash = 31 * hash + Integer.hashCode(line);
+      hash = 31 * hash + Objects.hashCode(title);
+      hash = 31 * hash + Objects.hashCode(description);
+      hash = 31 * hash + Objects.hashCode(suggestionOld);
+      return 31 * hash + Objects.hashCode(suggestionNew);
+    }
+
+    @Override
+    public String toString() {
+      return "Finding[risk="
+          + risk
+          + ", confidence="
+          + confidence
+          + ", file="
+          + file
+          + ", line="
+          + line
+          + ", title="
+          + title
+          + ", description="
+          + description
+          + ", suggestionOld="
+          + suggestionOld
+          + ", suggestionNew="
+          + suggestionNew
+          + "]";
     }
   }
 

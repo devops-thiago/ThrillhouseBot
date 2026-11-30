@@ -44,6 +44,7 @@ public class FindingScreen {
 
   private final List<FindingStage> singleCallStages;
   private final List<FindingStage> batchStages;
+  private final RejectionScreenStage rejectionScreen;
 
   @Inject
   FindingScreen(
@@ -55,6 +56,7 @@ public class FindingScreen {
       RejectionScreenStage rejectionScreen,
       VerificationStage verification,
       RememberVerdictsStage rememberVerdicts) {
+    this.rejectionScreen = rejectionScreen;
     // The single call's whole response is one call's, so its findings are deduped here, after
     // quote validation and before the verifier sees them.
     this.singleCallStages =
@@ -114,6 +116,14 @@ public class FindingScreen {
     return run(
         batchStages,
         ScreeningContext.start(session, batchResponse, batchText, batchInputs, plan, evidence));
+  }
+
+  /**
+   * {@code response} without the claims the verifier rejected on the session's head in an earlier
+   * round (#711): the screen both lanes run before the verifier, for findings no call screens.
+   */
+  ReviewResponse withoutRejectedOnThisHead(ReviewSession session, ReviewResponse response) {
+    return rejectionScreen.withoutRejectedOnThisHead(session, response);
   }
 
   /** The single-call lane's stages, in the order they run. */

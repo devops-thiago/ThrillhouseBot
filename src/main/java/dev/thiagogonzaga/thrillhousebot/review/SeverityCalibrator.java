@@ -418,7 +418,7 @@ public final class SeverityCalibrator {
           label(anchored.risk),
           label(ANCHORED_CONFIDENCE));
       adjusted.add(
-          new ReviewResponse.Finding(
+          finding.with(
               label(anchored.risk),
               label(ANCHORED_CONFIDENCE),
               finding.file(),
