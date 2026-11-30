@@ -2442,7 +2442,7 @@ class VerdictBuilderTest {
             .startsWith(
                 PrSummaryGenerator.SUMMARY_HEADING
                     + "\n\n> **AI review scope:** 2 ignore globs declared in this repository's"
-                    + " ThrillhouseBot config matched no file in this pull request (`payments/`,"
+                    + " ThrillhouseBot config matched no file in this repository (`payments/`,"
                     + " `fixtrues/**`)\n\n"),
         result.summaryMarkdown());
   }
@@ -2516,7 +2516,7 @@ class VerdictBuilderTest {
             .startsWith(
                 PrSummaryGenerator.SUMMARY_HEADING
                     + "\n\n> **AI review scope:** 1 ignore glob declared in this repository's"
-                    + " ThrillhouseBot config matched no file in this pull request (`payments/`)"
+                    + " ThrillhouseBot config matched no file in this repository (`payments/`)"
                     + "\n>\n> 2 findings from the review of superseded head `23e2771`, abandoned"
                     + " when the pull request head moved, were carried into this review: 1 left"
                     + " out, because this review raised the same defect itself, its checks"
@@ -2652,7 +2652,7 @@ class VerdictBuilderTest {
             .startsWith(
                 PrSummaryGenerator.SUMMARY_HEADING
                     + "\n\n> **AI review scope:** 1 ignore glob declared in this repository's"
-                    + " ThrillhouseBot config matched no file in this pull request (`payments/`)"
+                    + " ThrillhouseBot config matched no file in this repository (`payments/`)"
                     + "\n>\n> the configured coverage artifact was not read: it could not be read"
                     + " as a zip archive"
                     + "\n>\n> 1 finding from the review of superseded head `23e2771`, abandoned"
