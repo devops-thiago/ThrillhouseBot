@@ -61,6 +61,9 @@ class PrSummaryGeneratorTest {
         .thenReturn(mock(ThrillhouseConfig.ReviewConfidenceConfig.class));
     when(ribbon.enabled()).thenReturn(true);
     when(ribbon.impactLine()).thenReturn(true);
+    var github = mock(ThrillhouseConfig.GitHubConfig.class);
+    when(config.github()).thenReturn(github);
+    when(github.botLogins()).thenReturn(List.of("acme-reviewer[bot]"));
 
     var fromConfig = new PrSummaryGenerator(config);
     var result =
@@ -81,6 +84,27 @@ class PrSummaryGeneratorTest {
         fromConfig
             .generate(42, 3102, 876, List.of(), null, result)
             .contains(LargePrNudge.NUDGE_HEADING));
+    // The double-check list names the bot this install answers to.
+    var doubtful =
+        new Finding(RiskLevel.LOW, Confidence.LOW, "src/A.java", 3, "Maybe", "desc", null, null);
+    var withDoubt =
+        new ReviewResult(
+            List.of(doubtful),
+            0,
+            0,
+            0,
+            1,
+            null,
+            ReviewState.COMMENT,
+            true,
+            "",
+            List.of(),
+            List.of(),
+            0);
+    assertTrue(
+        fromConfig
+            .generate(1, 5, 0, List.of(), null, withDoubt)
+            .contains("comment `@acme-reviewer resolved <path>:<line> — <title>` on this"));
   }
 
   @Test
@@ -2041,7 +2065,9 @@ class PrSummaryGeneratorTest {
             0,
             0,
             RiskLevel.HIGH,
-            ReviewState.COMMENT,
+            // The state a high finding at high confidence gives; a comment review would mark its
+            // row.
+            ReviewState.REQUEST_CHANGES,
             false,
             "",
             List.of(
@@ -2071,7 +2097,7 @@ class PrSummaryGeneratorTest {
         summary);
     assertTrue(
         summary.contains("Maybe racy (`src/Old.java:9`) ")
-            && summary.contains(PrSummaryGenerator.CARRIED_NOTE + "\n\n</details>"),
+            && summary.contains(PrSummaryGenerator.CARRIED_NOTE + "\n\nTo clear an item that"),
         summary);
   }
 
@@ -2091,7 +2117,7 @@ class PrSummaryGeneratorTest {
     var round =
         new ReviewResult(
             List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, false, "", List.of(), List.of(), 0);
-    var state = PrSummaryGenerator.currentState(round);
+    var state = PrSummaryGenerator.currentState(round, BlockingStrictness.BALANCED);
     assertSame(round, state.result());
     assertTrue(state.carried().isEmpty());
   }
@@ -2129,7 +2155,8 @@ class PrSummaryGeneratorTest {
     var other = finding(RiskLevel.MEDIUM, "src/A.java", 12, "Unbounded body size");
 
     var state =
-        PrSummaryGenerator.currentState(roundWith(List.of(raised), List.of(earlier, other)));
+        PrSummaryGenerator.currentState(
+            roundWith(List.of(raised), List.of(earlier, other)), BlockingStrictness.BALANCED);
 
     assertEquals(2, state.result().findings().size());
     var folded = state.result().findings().get(0);
@@ -2148,7 +2175,9 @@ class PrSummaryGeneratorTest {
     var second = finding(RiskLevel.LOW, "src/A.java", 3, "Same title");
     var raised = finding(RiskLevel.HIGH, "src/A.java", 3, "Same title");
 
-    var state = PrSummaryGenerator.currentState(roundWith(List.of(raised), List.of(first, second)));
+    var state =
+        PrSummaryGenerator.currentState(
+            roundWith(List.of(raised), List.of(first, second)), BlockingStrictness.BALANCED);
 
     assertSame(raised, state.result().findings().get(0));
     assertSame(second, state.result().findings().get(1));

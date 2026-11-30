@@ -1,0 +1,474 @@
+{
+ "rounds": [
+  {
+   "review": 5599257143,
+   "at": "2026-10-21T11:56:01Z",
+   "head": "33956d2b016ee11e7db8c183fa455df8ae744a8b",
+   "findings": [
+    {
+     "risk": "critical",
+     "confidence": "high",
+     "file": "scala/src/main/scala/coldchain/Main.scala",
+     "line": 12,
+     "title": "No shipments table is ever created; every repository query fails on the empty in-memory H2 database",
+     "description": "Main connects with 'val repo = new ShipmentRepository(DriverManager.getConnection(\"jdbc:h2:mem:coldchain\"))' and immediately serves traffic against it. ShipmentRepository runs 'SELECT id, carrier, min_c, max_c FROM shipments' (findById, all, findByCarrier), but no code in this pull request creates the shipments table — the PR adds every file in the service (the withheld list contains only the README rename), so there is no DDL, no schema migration and no init script anywhere. An in-memory H2 database starts empty, so the first execution of repo.findById from the /readings handler throws an H2 'table not found' (42102) before the 202 is sent; /excursions and the 30-second scheduler loop that calls repo.all() fail the same way. Every endpoint in the service is dead on arrival.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "high",
+     "confidence": "low",
+     "file": "scala/src/main/scala/coldchain/ShipmentRepository.scala",
+     "line": 22,
+     "title": "SQL injection: carrier filter is string-concatenated into the query with no escaping",
+     "description": "findByCarrier builds SQL by concatenation: \"val sql = \\\"SELECT id, carrier, min_c, max_c FROM shipments WHERE lane = '\" + safeLane + \"' AND carrier = '\" + carrier + \"'\\\"\". Both values come straight from the /excursions query string (params.getOrElse(\"carrier\", \"\") and params.getOrElse(\"lane\", \"\")), so anyone who can reach the endpoint controls them. lane is passed through escape(), which only doubles single quotes — a partial mitigation — while carrier is interpolated raw, so a request like /excursions?carrier=x' UNION SELECT 1,1,1,1-- executes attacker-chosen SQL. The comment on the line above claims 'carrier names are validated by the API gateway before they reach this service', but the material in this diff provides no such validation, and the same code escapes the lane value from the identical source, which contradicts the claim that this input can be trusted.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "high",
+     "confidence": "high",
+     "file": "scala/src/main/scala/coldchain/ExcursionDetector.scala",
+     "line": 17,
+     "title": "detect accumulates every reading into outOfRange without ever checking min/max limits",
+     "description": "The loop feeds all readings into the excursion path with no range test at all: 'for (r <- readings) { outOfRange += r ...' — neither shipment.minC nor shipment.maxC is consulted anywhere in ExcursionDetector. The buffer's name asserts a predicate it does not enforce, and the consumer gate 'if (outOfRange.isEmpty) None' then treats any shipment with readings as in excursion. Concretely: a shipment with minC 2.0 / maxC 8.0 and a 700-second run of readings at 5.0C — perfectly in range — produces Some(Excursion(...)) and a dispatched alert. The feature is inverted for its ordinary case: every shipment with data alerts. The existing tests still pass under this bug for the wrong reasons — 'sustained heat is critical' uses only out-of-range readings, and 'short breach inside the grace period is ignored' is suppressed by the grace gate, not by range filtering — so the green suite does not cover the broken path.",
+     "suggestion_old": null,
+     "suggestion_new": "      if (r.celsius < shipment.minC || r.celsius > shipment.maxC) outOfRange += r\n      if (r.celsius > peak) peak = r.celsius"
+    },
+    {
+     "risk": "high",
+     "confidence": "low",
+     "file": "scala/src/main/scala/coldchain/Main.scala",
+     "line": 26,
+     "title": "Scheduled detection loop dies permanently on the first uncaught exception",
+     "description": "The 30-second monitor is registered with 'scheduler.scheduleAtFixedRate(() => repo.all().foreach { s => ... ReadingLoader.load(api, s.id) ... }, ...)'. HttpSensorApi.fetchPage performs a blocking 'client.send(...)' that throws IOException on any transient network failure or non-connection error, and repo queries throw on database trouble; there is no try/catch anywhere in the runnable. java.util.concurrent documents that if any execution of the task encounters an exception, subsequent executions are suppressed — so one failed HTTP call to a single shipment cancels excursion detection for the whole service, silently and forever. Wrap the body in a catch for non-fatal exceptions and log, so the period survives an individual failure.\n\n_Unverified: the second-pass audit returned no verdict on this finding, so its confidence is capped at medium._",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "high",
+     "confidence": "medium",
+     "file": "scala/Dockerfile",
+     "line": 7,
+     "title": "COPY names coldchain-assembly-0.1.0.jar, an artifact the build in this PR cannot produce",
+     "description": "'COPY target/scala-2.13/coldchain-assembly-0.1.0.jar /app/coldchain.jar' expects a fat jar named coldchain-assembly-0.1.0.jar. The producing side is in this diff: scala/build.sbt has no sbt-assembly plugin (no addSbtPlugin, no — contains only build.properties) and defines no assembly or finalName settings, and the CI workflow runs only 'sbt test', never packaging. Nothing in the repository produces a file by that name; the default sbt artifact would be. The image build fails deterministically the first time it runs.\n\n_Unverified: the second-pass audit returned no verdict on this finding, so its confidence is capped at medium._",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "medium",
+     "confidence": "medium",
+     "file": "scala/src/main/scala/coldchain/ExcursionDetector.scala",
+     "line": 27,
+     "title": "Severity comment says 5 degrees over the limit but the code threshold is 2.0",
+     "description": "The comment states '// CRITICAL when the rolling average is more than 5 degrees above the limit, otherwise WARNING.' while the next line implements 'val severity = if (avg > shipment.maxC + 2.0) \"CRITICAL\" else \"WARNING\"' — a 2-degree threshold, not 5. A maintainer trusting the comment would misjudge when alerts escalate; one of the two is wrong, and the adjacent test ('sustained heat is critical' with an average of 12.0 against maxC 8.0) passes under either threshold, so it does not settle which value is intended.\n\n_Unverified: the second-pass audit returned no verdict on this finding, so its confidence is capped at medium._",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "medium",
+     "confidence": "medium",
+     "file": "scala/src/main/scala/coldchain/ExcursionDetector.scala",
+     "line": 9,
+     "title": "rollingAverage averages the last n-1 readings while its docstring promises the last n",
+     "description": "The scaladoc says '/** Average of the most recent `n` readings. */' but the body is 'val recent = readings.takeRight(n - 1)'. For the input the sibling test supplies — readings (2.0, 4.0, 6.0, 8.0) with n = 3 — this takes the last two elements (6.0, 8.0) and returns 7.0, while the test asserts 'assert(ExcursionDetector.rollingAverage(rs, 3) == 6.0)', the average of the last three; the CI run will confirm whether that test fails as written. Every caller is affected too: detect passes rollingAverage(outOfRange.toSeq, 5) and gets a 4-reading average, shifting the severity classification. Either the docstring or the takeRight should change; the test encodes the takeRight(n) semantics.\n\n_Unverified: the second-pass audit returned no verdict on this finding, so its confidence is capped at medium._",
+     "suggestion_old": null,
+     "suggestion_new": "    val recent = readings.takeRight(n)"
+    },
+    {
+     "risk": "medium",
+     "confidence": "medium",
+     "file": "scala/src/main/scala/coldchain/ExcursionDetector.scala",
+     "line": 28,
+     "title": "Severity never considers the cold limit, so cold-chain breaches can never be CRITICAL",
+     "description": "'val severity = if (avg > shipment.maxC + 2.0) \"CRITICAL\" else \"WARNING\"' compares only against maxC; shipment.minC is never referenced anywhere in this pull request — not in the range classification and not in severity. For a cold-chain tracker, a sustained, far-below-range reading (average -20C against minC 2.0 / maxC 8.0) classifies as WARNING, and once range filtering is corrected in detect, cold breaches will permanently max out at WARNING while only heat can escalate. If that is intended, the code should say so; otherwise the severity branch needs a symmetric comparison against minC.\n\n_Unverified: the second-pass audit returned no verdict on this finding, so its confidence is capped at medium._",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "medium",
+     "confidence": "medium",
+     "file": "scala/src/main/scala/coldchain/SensorApi.scala",
+     "line": 33,
+     "title": "ReadingLoader.load fetches only the first page and drops the rest of the readings",
+     "description": "ReadingLoader.load is 'def load(api: SensorApi, shipmentId: String): List[Reading] = api.fetchPage(shipmentId, None).items'. The producer side in the same file builds a real cursor contract — fetchPage reads 'response.headers().firstValue(\"X-Next-Cursor\")' and returns Page(items, nextCursor) — but load never inspects nextCursor and never follows it, so the scheduler's excursion detection runs on a truncated first page. Anything past the sensor API's default page size is silently missing from the detection input: excursions that start beyond page one are never raised. Verify the sensor API's default page size for /shipments/{id}/readings and walk pages until a short page or the header is absent (or a comment justifying a capped fetch).\n\n_Unverified: the second-pass audit returned no verdict on this finding, so its confidence is capped at medium._",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "medium",
+     "confidence": "medium",
+     "file": "scala/src/main/scala/coldchain/Report.scala",
+     "line": 11,
+     "title": "distinctReadings is quadratic: linear membership scan plus linear append over a growing vector",
+     "description": "The dedup loop is 'if (!acc.exists(_.epochSeconds == r.epochSeconds)) acc = acc :+ r' inside 'for (r <- readings)'. Both levels are sized by the same input: acc.exists scans the accumulated result linearly per element, and acc :+ r copies the whole Vector per accepted element (and even per rejected one it costs the exists scan). The file's own comment sets the scale — '// A busy lane can report up to 2,000,000 readings in a single day.' — at which this is ~10^12 comparisons. Key seen epochSeconds in a hash structure (a mutable LinkedHashMap keyed by epochSeconds gives the same first-occurrence order in one pass), or groupBy(_.epochSeconds) and take each group's first element.\n\n_Unverified: the second-pass audit returned no verdict on this finding, so its confidence is capped at medium._",
+     "suggestion_old": null,
+     "suggestion_new": "    val seen = scala.collection.mutable.LinkedHashMap.empty[Long, Reading]\n    for (r <- readings) if (!seen.contains(r.epochSeconds)) seen.update(r.epochSeconds, r)\n    seen.values.toVector"
+    },
+    {
+     "risk": "medium",
+     "confidence": "medium",
+     "file": "scala/src/main/scala/coldchain/ExcursionTracker.scala",
+     "line": 13,
+     "title": "Unsynchronized mutable HashMap shared between the HTTP thread pool and the scheduler",
+     "description": "ExcursionTracker keeps 'private val active = mutable.HashMap.empty[String, Excursion]' with no synchronization, and record() is called concurrently by construction: Main sets 'server.setExecutor(Executors.newFixedThreadPool(8))' so /readings handlers run on eight pooled threads, while the scheduled detector runs on its own thread and calls tracker.record for every shipment every 30 seconds. Two concurrent record calls for the same shipment can both pass 'if (!active.contains(e.shipmentId))', both dispatch and both increment alertsSent — exactly the double alert the class comment '/** Keeps one open excursion per shipment and alerts once when it opens. */' forbids — and concurrent structural modification of a plain HashMap risks lost updates or worse. Guard record()/snapshot with synchronization or use a concurrent map. The single-threaded test 'tracker alerts once per shipment' cannot exercise this path.\n\n_Unverified: the second-pass audit returned no verdict on this finding, so its confidence is capped at medium._",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "medium",
+     "confidence": "medium",
+     "file": "scala/src/main/scala/coldchain/Main.scala",
+     "line": 39,
+     "title": "Unvalidated CSV ingest crashes the request on any malformed line",
+     "description": "In the /readings handler, 'val Array(id, ts, c) = l.split(\",\")' pattern-matches exactly three fields, then 'Reading(id, ts.toLong, c.toDouble)' parses with no validation and no try/catch anywhere in ingest. A POST body line such as 'S1,notanumber,5.0' throws NumberFormatException and a line with four or more fields throws MatchError; the exception escapes the handler before respond() runs, so the caller gets no 202 and the exchange is dropped by the container. The server accepts this body from any client. The same brittle destructure-and-parse pattern is at SensorApi.scala line 22 ('val Array(ts, c) = line.split(\",\")') for the upstream feed. Validate the field count and parse defensively, rejecting bad lines with a 4xx rather than crashing the exchange.\n\n_Unverified: the second-pass audit returned no verdict on this finding, so its confidence is capped at medium._",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "medium",
+     "confidence": "medium",
+     "file": "scala/src/test/scala/coldchain/ColdchainSpec.scala",
+     "line": 10,
+     "title": "Test fake contradicts the AlertGateway contract for empty recipient lists",
+     "description": "AlwaysDeliveredGateway overrides send to return 'Right(())' unconditionally, and the test 'dispatch with no recipients is reported as delivered' drives AlertDispatcher with 'val dispatcher = new AlertDispatcher(new AlwaysDeliveredGateway, Nil)' and asserts Right(()). The real contract in AlertGateway.scala is explicit: '/** Delivers an alert. Returns Left(\"no recipients\") when the recipient list is empty' — and the real implementation's first branch is 'if (recipients.isEmpty) Left(\"no recipients\")'. In production, dispatching an excursion with an empty recipient list returns Left, not Right; the green test exercises a state the real gateway cannot reach and therefore proves nothing about the delivery path it claims to cover. The fake should return Left(\"no recipients\") when recipients is empty, or the test should pass a non-empty list with a comment on the intended no-recipient behavior.\n\n_Unverified: the second-pass audit returned no verdict on this finding, so its confidence is capped at medium._",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "low",
+     "confidence": "low",
+     "file": "docs/CONFIG-SCALA.md",
+     "line": 6,
+     "title": "COLDCHAIN_GRACE_PERIOD documentation omits the default and the unit",
+     "description": "The table row reads '| `COLDCHAIN_GRACE_PERIOD` | How long a reading may stay out of range before an excursion is raised. | |' — the Default cell is empty and the description never states the unit. The definition in this diff is 'gracePeriodSeconds = env.get(\"COLDCHAIN_GRACE_PERIOD\").map(_.toLong).getOrElse(600L)': the value is a plain long in seconds, and the applied default is 600 seconds. An operator reading the table cannot tell the value is seconds (days or milliseconds are equally plausible readings of 'how long') nor that the key is optional with a 600-second default.\n\n_Unverified: the second-pass audit returned no verdict on this finding, so its confidence is capped at medium._",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "low",
+     "confidence": "low",
+     "file": "docs/CONFIG-SCALA.md",
+     "line": 5,
+     "title": "COLDCHAIN_ALERT_RECIPIENTS documentation omits the comma-separated list format",
+     "description": "The table row reads '| `COLDCHAIN_ALERT_RECIPIENTS` | Addresses that receive excursion alerts. | none |' and never states how multiple addresses are delimited. The definition in this diff is '.map(_.split(\",\").toList.map(_.trim).filter(_.nonEmpty))' — a comma-separated list, trimmed, with empty entries dropped. An operator who separates addresses any other way (spaces, semicolons) produces a single malformed address and silently gets alerts routed to an invalid recipient, with no error anywhere. The test in this diff ('recipients are split on commas') confirms the semantic the documentation fails to state.\n\n_Unverified: the second-pass audit returned no verdict on this finding, so its confidence is capped at medium._",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "medium",
+     "confidence": "high",
+     "file": "scala/Dockerfile",
+     "line": 10,
+     "title": "Security scan: final image stage runs as root",
+     "description": "The last `USER` instruction of the image's final stage is `root`, so the container starts every process as root and a compromise of it starts with root privileges. Switch to an unprivileged user (`USER 10001` or a named user created in the image) after the steps that need root. If this is intended, add a `thrillhousebot:allow-iac` comment on the line or the line above it.\n\n_Raised by the deterministic security scan: a pattern match on the added lines, not model output, so it is not put to the second-pass verifier._",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "high",
+     "confidence": "high",
+     "file": "scala/src/main/scala/coldchain/Config.scala",
+     "line": 11,
+     "title": "Security scan: hardcoded credential in apiToken (kC39…, 40 chars)",
+     "description": "This added line assigns a high-entropy literal to `apiToken`, a name that marks a credential. The bot never repeats a matched secret: it is shown here only as its first characters and its length (kC39…, 40 chars). Treat it as leaked. Revoke and rotate it where it was issued, since removing it from the branch does not remove it from the git history, and load it from a secret store or an environment variable instead. If it is a deliberate test value, add a `thrillhousebot:allow-secret` comment on the same line or the line above it.\n\n_Raised by the deterministic security scan: a pattern match on the added lines, not model output, so it is not put to the second-pass verifier._\n\n<!-- thrillhousebot:scan-content=c4597268 -->",
+     "suggestion_old": null,
+     "suggestion_new": null
+    }
+   ]
+  },
+  {
+   "review": 5599356044,
+   "at": "2026-10-21T12:04:53Z",
+   "head": "33956d2b016ee11e7db8c183fa455df8ae744a8b",
+   "findings": []
+  },
+  {
+   "review": 5832962768,
+   "at": "2026-11-09T21:22:15Z",
+   "head": "33956d2b016ee11e7db8c183fa455df8ae744a8b",
+   "findings": [
+    {
+     "risk": "high",
+     "confidence": "high",
+     "file": "scala/src/main/scala/coldchain/ExcursionTracker.scala",
+     "line": 14,
+     "title": "Dispatch result is discarded: failed alert deliveries are never retried",
+     "description": "The pull request description states: 'Failed alert deliveries are retried up to three times with exponential backoff.' No retry exists anywhere in this change: every non-README file of the service is in this diff and ExcursionTracker.record calls 'dispatcher.dispatch(e)' on line 14 without inspecting the returned Either and without any retry loop. The producing side is the gateway in AlertGateway.scala, which returns 'Left(s\"relay returned $status\")' for any non-2xx relay response and 'Left(\"no recipients\")' for an empty recipient list; the consuming side discards it and unconditionally continues with 'alertsSent += 1' and 'true'. Because the excursion was already stored in 'active' before the result was checked, no later call can re-attempt delivery for it either — the excursion is permanently marked as alerted. So a relay outage during an excursion silently loses the operations alert for that excursion, the exact opposite of the retry behavior the description promises. The failure scenario is concrete: HttpAlertGateway.send gets a 503 from the relay, returns Left, record ignores it, alertsSent reads 1, and no message was ever delivered.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "low",
+     "confidence": "low",
+     "file": "docs/CONFIG-SCALA.md",
+     "line": 8,
+     "title": "COLDCHAIN_API_TOKEN documentation omits the applied default",
+     "description": "The documented table row is '| `COLDCHAIN_API_TOKEN` | Bearer token for the sensor API. | |' — an empty Default cell, implying the key must be set. The definition in this diff is 'apiToken = env.getOrElse(\"COLDCHAIN_API_TOKEN\", Defaults.apiToken)' in scala/src/main/scala/coldchain/Config.scala, which applies a bundled default token from Defaults.apiToken when the key is unset. An operator reading the table cannot tell that an unset key falls back to a compiled-in credential, which is exactly what they need to know before deploying the service.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    }
+   ]
+  },
+  {
+   "review": 5876290432,
+   "at": "2026-11-12T14:37:45Z",
+   "head": "33956d2b016ee11e7db8c183fa455df8ae744a8b",
+   "findings": [
+    {
+     "risk": "high",
+     "confidence": "high",
+     "file": "scala/src/main/scala/coldchain/ExcursionTracker.scala",
+     "line": 11,
+     "title": "Excursions are never closed, so each shipment can alert at most once forever",
+     "description": "The PR description promises 'Operations recipients are alerted once per excursion', but record() has no path that ever removes a shipment from the active map: the only two branches are 'active.put(e.shipmentId, e)' on first sight and 'active.update(e.shipmentId, e.copy(startedAt = prev.startedAt, ...))' when a shipment is already present, and nothing — not the detector, not the scheduler loop in Main.scala, not snapshot() — ever clears an entry. Once a shipment has had one excursion recorded, every later detection for it takes the else branch: the new period is merged into the old excursion's startedAt (so the new excursion's own start time is discarded) and record returns false. A shipment that breaches on Monday, recovers, and breaches again on Friday therefore never triggers a second alert, and the Friday period is reported as a continuation of Monday's excursion. The only in-diff test covering record ('tracker alerts once per shipment') records the identical excursion twice, which is exactly the case that already behaves correctly, and never exercises a recovered-then-re-breached shipment. The structure needs a notion of 'excursion ended' — e.g. remove the shipment from active when a batch of in-range readings arrives, or when the excursion's window closes — before the once-per-excursion guarantee holds.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    }
+   ]
+  },
+  {
+   "review": 5878694878,
+   "at": "2026-11-12T17:05:03Z",
+   "head": "33956d2b016ee11e7db8c183fa455df8ae744a8b",
+   "findings": []
+  },
+  {
+   "review": 5882250731,
+   "at": "2026-11-12T21:25:25Z",
+   "head": "33956d2b016ee11e7db8c183fa455df8ae744a8b",
+   "findings": [
+    {
+     "risk": "medium",
+     "confidence": "low",
+     "file": "docs/CONFIG-SCALA.md",
+     "line": 6,
+     "title": "COLDCHAIN_GRACE_PERIOD documentation omits its unit and default value",
+     "description": "The configuration table row reads: COLDCHAIN_GRACE_PERIOD | How long a reading may stay out of range before an excursion is raised. | (default column blank). The code that reads this key, Config.scala line 21: gracePeriodSeconds = env.get(\"COLDCHAIN_GRACE_PERIOD\").map(_.toLong).getOrElse(600L), establishes that the value is a plain number of seconds and defaults to 600 when unset; the unit is confirmed by the case-class field name gracePeriodSeconds on Config.scala line 5. Neither fact appears in the docs. An operator who supplies 10 intend10 minutes gets 10 seconds, so excursions are raised roughly 60x earlier than intended and the operations recipients are alerted on transient spikes; the blank default column also hides that the threshold is nonzero out of the box. This is the kind of misreading that produces a silently broken alerting configuration.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "medium",
+     "confidence": "low",
+     "file": "scala/src/main/scala/coldchain/Main.scala",
+     "line": 20,
+     "title": "Single JDBC connection shared concurrently by the HTTP thread pool and the scheduler",
+     "description": "Line 12 creates one connection: val repo = new ShipmentRepository(DriverManager.getConnection(\"jdbc:h2:mem:coldchain\")), and line 20 sets server.setExecutor(Executors.newFixedThreadPool(8)), so /readings and /excursions requests run concurrently on eight threads that all share that single connection, while the scheduled detection loop (lines 23-33, calling repo.all()) uses the same connection from another thread. JDBC's contract does not guarantee that a single Connection is safe for concurrent use by multiple threads; concurrent statement execution on one connection can throw or interleave results. Verify H2's documented threading guarantees, or serialize access (e.g. a dedicated executor for repo operations or a connection pool). Note this is distinct from the ExcursionTracker map's own lack of thread safety.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    }
+   ]
+  },
+  {
+   "review": 5904230657,
+   "at": "2026-11-14T11:58:50Z",
+   "head": "33956d2b016ee11e7db8c183fa455df8ae744a8b",
+   "findings": [
+    {
+     "risk": "low",
+     "confidence": "medium",
+     "file": ".github/workflows/scala-ci.yml",
+     "line": 7,
+     "title": "CI workflow grants the default GITHUB_TOKEN permissions instead of least privilege",
+     "description": "The new workflow declares jobs directly at the top level with no permissions block, so the GITHUB_TOKEN issued to the test job carries whatever the repository default is (historically read/write for classic settings) rather than the read-only access this workflow needs — checkout and sbt test require nothing beyond read. A hardening gap in a declarative file: pinning the job to permissions: contents: read guarantees the build cannot write to the repository or its settings even if a later step is added or a dependency misbehaves. Verify the repository's actual default workflow token permissions (Settings > Actions > Workflow permissions) to confirm the current blast radius.",
+     "suggestion_old": null,
+     "suggestion_new": "permissions:\n  contents: read\njobs:\n  test:\n    runs-on: ubuntu-latest"
+    }
+   ]
+  },
+  {
+   "review": 5906156767,
+   "at": "2026-11-14T17:47:39Z",
+   "head": "33956d2b016ee11e7db8c183fa455df8ae744a8b",
+   "findings": []
+  },
+  {
+   "review": 5906318509,
+   "at": "2026-11-14T18:21:52Z",
+   "head": "33956d2b016ee11e7db8c183fa455df8ae744a8b",
+   "findings": [
+    {
+     "risk": "medium",
+     "confidence": "medium",
+     "file": "scala/Dockerfile",
+     "line": 2,
+     "title": "Dockerfile bakes the API token into the image via build arg and ENV",
+     "description": "Lines 2-3:\nARG COLDCHAIN_API_TOKEN\nENV COLDCHAIN_API_TOKEN=${COLDCHAIN_API_TOKEN}\nroute the credential through a build argument into a persistent ENV. A value supplied with --build-arg COLDCHAIN_API_TOKEN=… is written into the image's configuration and is visible to anyone with metadata access via docker history or docker inspect, for every image built this way, long after the build. The CI workflow in this diff does not pass the argument (so ENV resolves empty and Config falls back to its built-in token), which confines the current exposure to the image-level configuration — but the Dockerfile itself establishes the bake-in pattern, and any private build that follows it leaks its token. The token should be injected at container start instead.",
+     "suggestion_old": null,
+     "suggestion_new": "# Pass COLDCHAIN_API_TOKEN at container start (docker run -e) rather than baking it into the image."
+    }
+   ]
+  },
+  {
+   "review": 5911383834,
+   "at": "2026-11-15T15:01:23Z",
+   "head": "33956d2b016ee11e7db8c183fa455df8ae744a8b",
+   "findings": []
+  },
+  {
+   "review": 5911464817,
+   "at": "2026-11-15T15:22:39Z",
+   "head": "33956d2b016ee11e7db8c183fa455df8ae744a8b",
+   "findings": []
+  },
+  {
+   "review": 5918728528,
+   "at": "2026-11-16T10:48:01Z",
+   "head": "33956d2b016ee11e7db8c183fa455df8ae744a8b",
+   "findings": [
+    {
+     "risk": "medium",
+     "confidence": "low",
+     "file": "docs/CONFIG-SCALA.md",
+     "line": 5,
+     "title": "COLDCHAIN_ALERT_RECIPIENTS documented without its comma-separated format",
+     "description": "The documentation row says only 'Addresses that receive excursion alerts' and gives no separator semantics. The code that reads this key splits the value on commas: env.get(\"COLDCHAIN_ALERT_RECIPIENTS\").map(_.split(\",\").toList.map(_.trim).filter(_.nonEmpty)) (scala/src/main/scala/coldchain/Config.scala:19). An operator reading the docs as written could space- or semicolon-separate the list and produce a single malformed address, which the parser silently keeps (it only drops empty entries), so excursion alerts would go to a nonexistent address with no error. The comma-separated format is a fact an operator needs and the row omits.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    }
+   ]
+  },
+  {
+   "review": 6104618730,
+   "at": "2026-11-29T20:19:41Z",
+   "head": "33956d2b016ee11e7db8c183fa455df8ae744a8b",
+   "findings": []
+  }
+ ],
+ "threads": [
+  {
+   "id": 4336428935,
+   "path": "scala/src/main/scala/coldchain/Main.scala",
+   "title": "No shipments table is ever created; every repository query fails on the empty in-memory H2 database",
+   "marker": "<!-- thrillhousebot:finding=1 key=1a2d750a -->",
+   "round": 0
+  },
+  {
+   "id": 4336430371,
+   "path": "scala/src/main/scala/coldchain/ShipmentRepository.scala",
+   "title": "SQL injection: carrier filter is string-concatenated into the query with no escaping",
+   "marker": "<!-- thrillhousebot:finding=2 key=46d07115 -->",
+   "round": 0
+  },
+  {
+   "id": 4336432098,
+   "path": "scala/src/main/scala/coldchain/ExcursionDetector.scala",
+   "title": "detect accumulates every reading into outOfRange without ever checking min/max limits",
+   "marker": "<!-- thrillhousebot:finding=3 key=544433d5 -->",
+   "round": 0
+  },
+  {
+   "id": 4336439959,
+   "path": "scala/src/main/scala/coldchain/Main.scala",
+   "title": "Scheduled detection loop dies permanently on the first uncaught exception",
+   "marker": "<!-- thrillhousebot:finding=4 key=ba2360a9 -->",
+   "round": 0
+  },
+  {
+   "id": 4336441428,
+   "path": "scala/Dockerfile",
+   "title": "COPY names coldchain-assembly-0.1.0.jar, an artifact the build in this PR cannot produce",
+   "marker": "<!-- thrillhousebot:finding=5 key=300dd056 -->",
+   "round": 0
+  },
+  {
+   "id": 4336443027,
+   "path": "scala/src/main/scala/coldchain/ExcursionDetector.scala",
+   "title": "Severity comment says 5 degrees over the limit but the code threshold is 2.0",
+   "marker": "<!-- thrillhousebot:finding=6 key=94eee078 -->",
+   "round": 0
+  },
+  {
+   "id": 4336444594,
+   "path": "scala/src/main/scala/coldchain/ExcursionDetector.scala",
+   "title": "rollingAverage averages the last n-1 readings while its docstring promises the last n",
+   "marker": "<!-- thrillhousebot:finding=7 key=5920bcbc -->",
+   "round": 0
+  },
+  {
+   "id": 4336452066,
+   "path": "scala/src/main/scala/coldchain/ExcursionDetector.scala",
+   "title": "Severity never considers the cold limit, so cold-chain breaches can never be CRITICAL",
+   "marker": "<!-- thrillhousebot:finding=8 key=7a6b2e97 -->",
+   "round": 0
+  },
+  {
+   "id": 4336453510,
+   "path": "scala/src/main/scala/coldchain/SensorApi.scala",
+   "title": "ReadingLoader.load fetches only the first page and drops the rest of the readings",
+   "marker": "<!-- thrillhousebot:finding=9 key=e75acd57 -->",
+   "round": 0
+  },
+  {
+   "id": 4336454892,
+   "path": "scala/src/main/scala/coldchain/Report.scala",
+   "title": "distinctReadings is quadratic: linear membership scan plus linear append over a growing vector",
+   "marker": "<!-- thrillhousebot:finding=10 key=b0d29e98 -->",
+   "round": 0
+  },
+  {
+   "id": 4336456310,
+   "path": "scala/src/main/scala/coldchain/ExcursionTracker.scala",
+   "title": "Unsynchronized mutable HashMap shared between the HTTP thread pool and the scheduler",
+   "marker": "<!-- thrillhousebot:finding=11 key=6626013c -->",
+   "round": 0
+  },
+  {
+   "id": 4336468999,
+   "path": "scala/src/main/scala/coldchain/Main.scala",
+   "title": "Unvalidated CSV ingest crashes the request on any malformed line",
+   "marker": "<!-- thrillhousebot:finding=12 key=ea4eab35 -->",
+   "round": 0
+  },
+  {
+   "id": 4336470277,
+   "path": "scala/src/test/scala/coldchain/ColdchainSpec.scala",
+   "title": "Test fake contradicts the AlertGateway contract for empty recipient lists",
+   "marker": "<!-- thrillhousebot:finding=13 key=89e807b5 -->",
+   "round": 0
+  },
+  {
+   "id": 4336471339,
+   "path": "scala/Dockerfile",
+   "title": "Security scan: final image stage runs as root",
+   "marker": "<!-- thrillhousebot:finding=16 key=f22d4bbf -->",
+   "round": 0
+  },
+  {
+   "id": 4336471933,
+   "path": "scala/src/main/scala/coldchain/Config.scala",
+   "title": "Security scan: hardcoded credential in apiToken (kC39…, 40 chars)",
+   "marker": "<!-- thrillhousebot:finding=17 key=514df127 -->",
+   "round": 0
+  },
+  {
+   "id": 4518128044,
+   "path": "scala/src/main/scala/coldchain/ExcursionTracker.scala",
+   "title": "Dispatch result is discarded: failed alert deliveries are never retried",
+   "marker": "<!-- thrillhousebot:finding=1 key=7bb158b3 -->",
+   "round": 2
+  },
+  {
+   "id": 4551852838,
+   "path": "scala/src/main/scala/coldchain/ExcursionTracker.scala",
+   "title": "Excursions are never closed, so each shipment can alert at most once forever",
+   "marker": "<!-- thrillhousebot:finding=1 key=25ea3a86 -->",
+   "round": 3
+  },
+  {
+   "id": 4573413812,
+   "path": ".github/workflows/scala-ci.yml",
+   "title": "CI workflow grants the default GITHUB_TOKEN permissions instead of least privilege",
+   "marker": "<!-- thrillhousebot:finding=1 key=dd882f23 -->",
+   "round": 6
+  },
+  {
+   "id": 4575066276,
+   "path": "scala/Dockerfile",
+   "title": "Dockerfile bakes the API token into the image via build arg and ENV",
+   "marker": "<!-- thrillhousebot:finding=1 key=f3a3d60d -->",
+   "round": 8
+  }
+ ]
+}

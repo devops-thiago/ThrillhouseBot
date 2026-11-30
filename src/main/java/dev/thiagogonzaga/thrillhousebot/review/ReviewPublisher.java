@@ -186,19 +186,22 @@ public class ReviewPublisher {
       ReviewOrchestrator.ReviewRequest req,
       ReviewResult result,
       DiffLineResolver lineResolver) {
-    return publishSummary(auth, req, result, lineResolver, List.of());
+    return publishSummary(auth, req, result, lineResolver, List.of(), List.of());
   }
 
   /**
    * {@link #publishSummary(String, ReviewOrchestrator.ReviewRequest, ReviewResult,
-   * DiffLineResolver)}, with the previous round's findings the closed list names (#1449).
+   * DiffLineResolver)}, with the previous round's findings the closed list names (#1449) and the
+   * pull request's inline comments as the round loaded them, where the thread of a finding carried
+   * from an earlier round is looked for ({@link ManifestThreads#onThePullRequest}).
    */
   SummaryOutcome publishSummary(
       String auth,
       ReviewOrchestrator.ReviewRequest req,
       ReviewResult result,
       DiffLineResolver lineResolver,
-      List<ReviewResponse.Finding> previousFindings) {
+      List<ReviewResponse.Finding> previousFindings,
+      List<GitHubReviewClient.PullRequestComment> inlineComments) {
     return publishSummary(
         new SummaryRequest(
             auth,
@@ -210,12 +213,15 @@ public class ReviewPublisher {
             PromptSections.prContext(req.prTitle(), req.prDescription()),
             lineResolver,
             req.commitSha(),
-            previousFindings));
+            previousFindings,
+            inlineComments));
   }
 
   /**
    * One summary to publish. {@code commitSha} is the reviewed head, named in the findings manifest
-   * and in the opt-in Agent next steps subsection (#1442).
+   * and in the opt-in Agent next steps subsection (#1442). {@code inlineComments} are the pull
+   * request's inline comments as the round loaded them: a finding carried from an earlier round has
+   * a thread when the bot's comment for it is among them.
    */
   record SummaryRequest(
       String auth,
@@ -227,7 +233,12 @@ public class ReviewPublisher {
       String prText,
       DiffLineResolver lineResolver,
       String commitSha,
-      List<ReviewResponse.Finding> previousFindings) {
+      List<ReviewResponse.Finding> previousFindings,
+      List<GitHubReviewClient.PullRequestComment> inlineComments) {
+
+    SummaryRequest {
+      inlineComments = inlineComments == null ? List.of() : List.copyOf(inlineComments);
+    }
 
     SummaryRequest(
         String auth,
@@ -249,6 +260,7 @@ public class ReviewPublisher {
           prText,
           lineResolver,
           commitSha,
+          List.of(),
           List.of());
     }
   }
@@ -283,10 +295,10 @@ public class ReviewPublisher {
       return SummaryOutcome.NONE;
     }
     var scrubbed = PromptLabelScrubber.scrub(result);
-    var state = PrSummaryGenerator.currentState(scrubbed);
-    var manifestLine =
-        FindingsManifest.render(
-            state, announcedThreads(scrubbed, summary.lineResolver()), commitSha);
+    var state = PrSummaryGenerator.currentState(scrubbed, blockingStrictness());
+    var announced =
+        announcedThreads(scrubbed, summary.lineResolver(), carriedThread(summary.inlineComments()));
+    var manifestLine = FindingsManifest.render(state, announced, commitSha);
     var agentEnabled = agentNextStepsEnabled();
     var prTextLine = prText == null ? "" : DescriptionGapCarryover.prTextMarker(prText) + "\n";
     var headLine = agentEnabled ? AgentNextSteps.headMarker(commitSha) : "";
@@ -308,7 +320,7 @@ public class ReviewPublisher {
                 + headPrefix
                 + manifestLine
                 + "\n"
-                + prose);
+                + instructingOnUnthreaded(prose, state, announced));
     var listsDoubleCheck =
         state.result().doubleCheckFindings().containsAll(scrubbed.doubleCheckFindings());
     if (postingNew) {
@@ -330,10 +342,34 @@ public class ReviewPublisher {
     if (!agentEnabled) {
       return prose;
     }
+    // The block gives the resolved and declined comments, so the double-check list's sentence on
+    // them would say it a second time in one comment.
+    prose = prose.replace("\n" + OpenFindingNames.clearingInstruction(botIdentity) + "\n", "");
     var section =
         AgentNextSteps.render(result, commitSha, priorHead, state, manifestLine, botIdentity);
     var scrubbedSection = PromptLabelScrubber.scrubMarkdown(section, result.findings());
     return AgentNextSteps.embedAfterHeading(prose, scrubbedSection);
+  }
+
+  /**
+   * {@code summary} saying how to clear a finding with no thread when it lists one, by {@code
+   * thread}, and does not say it yet: a key finding the round opens no thread for (past the comment
+   * cap, off the diff, refused by GitHub) in a summary with no double-check list. The Agent next
+   * steps block, when there, has said it. The sentence goes above the footer.
+   */
+  private String instructingOnUnthreaded(
+      String summary, PrSummaryGenerator.CurrentState state, Predicate<Finding> thread) {
+    var instruction = OpenFindingNames.clearingInstruction(botIdentity);
+    if (state.result().findings().stream().allMatch(thread)
+        || summary.contains(instruction)
+        || summary.contains(AgentNextSteps.SECTION_HEADING)) {
+      return summary;
+    }
+    // The footer is looked for without its last newline, which a stored body may have lost.
+    var footer = summary.lastIndexOf(PrSummaryGenerator.FOOTER.stripTrailing());
+    var at = footer < 0 ? summary.length() : footer;
+    var above = summary.substring(0, at).stripTrailing() + "\n\n" + instruction;
+    return footer < 0 ? above + "\n" : above + "\n\n" + summary.substring(at);
   }
 
   /** {@code prose} with the closed list in its place, or with the place taken out (#1449). */
@@ -391,9 +427,16 @@ public class ReviewPublisher {
   }
 
   /** {@link ManifestThreads#announced} under this deployment's inline comment cap. */
-  private Predicate<Finding> announcedThreads(ReviewResult round, DiffLineResolver lineResolver) {
+  private Predicate<Finding> announcedThreads(
+      ReviewResult round, DiffLineResolver lineResolver, Predicate<Finding> carriedThread) {
     return ManifestThreads.announced(
-        round, lineResolver, () -> config.review().maxReviewComments());
+        round, lineResolver, () -> config.review().maxReviewComments(), carriedThread);
+  }
+
+  /** {@link ManifestThreads#onThePullRequest} for the bot this deployment answers as. */
+  private Predicate<Finding> carriedThread(
+      List<GitHubReviewClient.PullRequestComment> inlineComments) {
+    return ManifestThreads.onThePullRequest(inlineComments, botIdentity);
   }
 
   /**
@@ -408,12 +451,13 @@ public class ReviewPublisher {
    */
   private void correctManifest(
       PostReviewRequest post, ReviewResult result, ManifestThreads.PostedThreads posted) {
-    var state = PrSummaryGenerator.currentState(result);
+    var state = PrSummaryGenerator.currentState(result, blockingStrictness());
+    var carriedThread = carriedThread(post.inlineComments());
     var announced =
         FindingsManifest.render(
-            state, announcedThreads(result, post.lineResolver()), post.commitSha());
-    var opened =
-        FindingsManifest.render(state, ManifestThreads.posted(result, posted), post.commitSha());
+            state, announcedThreads(result, post.lineResolver(), carriedThread), post.commitSha());
+    var landed = ManifestThreads.posted(result, posted, carriedThread);
+    var opened = FindingsManifest.render(state, landed, post.commitSha());
     if (announced.equals(opened)) {
       return;
     }
@@ -434,7 +478,8 @@ public class ReviewPublisher {
                       post.repo(),
                       comment.id(),
                       new GitHubCommentClient.CreateCommentRequest(
-                          comment.body().replace(announced, opened))));
+                          instructingOnUnthreaded(
+                              comment.body().replace(announced, opened), state, landed))));
     } catch (RuntimeException e) {
       Log.warnf(
           e,
@@ -452,13 +497,16 @@ public class ReviewPublisher {
   String followUpDeltaSection(
       ReviewResult result,
       boolean summaryCommandPosted,
-      List<ReviewResponse.Finding> previousFindings) {
+      List<ReviewResponse.Finding> previousFindings,
+      DiffLineResolver lineResolver) {
     if (!config.review().followUpSummary().enabled()
         || result.isFirstReview()
         || summaryCommandPosted) {
       return "";
     }
-    return FollowUpDeltaSummary.render(result, previousFindings)
+    // The delta asks only about the round's own findings, never about a carried one.
+    return FollowUpDeltaSummary.render(
+            result, previousFindings, announcedThreads(result, lineResolver, Finding::postsInline))
         .map(body -> PromptLabelScrubber.scrubMarkdown(body, result.findings()))
         .orElse("");
   }
@@ -970,7 +1018,7 @@ public class ReviewPublisher {
 
     var bodyParts = new ArrayList<String>();
     bodyParts.add(verdictOpening(result, post, inline.threaded()));
-    bodyParts.addAll(skippedFindingsBodyParts(inline, result, post));
+    addUnderClearingInstruction(bodyParts, skippedFindingsBodyParts(inline, result, post));
     appendPreviousOutcome(bodyParts, result, post);
     bodyParts.addAll(reopenedDeclineNotes(result));
     appendReviewNotice(bodyParts, result, post);
@@ -1018,10 +1066,12 @@ public class ReviewPublisher {
       PostReviewRequest post) {
     var parts = new ArrayList<String>();
     parts.add(verdictOpening(result, post, List.of()));
+    var listings = new ArrayList<String>();
     if (!unpublished.isEmpty()) {
-      parts.add(unpublishedFindingsBody(unpublished));
+      listings.add(unpublishedFindingsBody(unpublished));
     }
-    parts.addAll(skippedFindingsBodyParts(inline, result, post));
+    listings.addAll(skippedFindingsBodyParts(inline, result, post));
+    addUnderClearingInstruction(parts, listings);
     appendPreviousOutcome(parts, result, post);
     parts.addAll(reopenedDeclineNotes(result));
     appendReviewNotice(parts, result, post);
@@ -1030,8 +1080,27 @@ public class ReviewPublisher {
   }
 
   /**
+   * Adds {@code listings}, the sections naming findings this review opened no thread for, under the
+   * sentence on clearing such a finding (#548), unless the body's opening has given it. The
+   * sentence comes first, where GitHub's length limit cannot cut it: the listings have no bound.
+   */
+  private void addUnderClearingInstruction(List<String> bodyParts, List<String> listings) {
+    if (!listings.isEmpty() && !instructed(bodyParts)) {
+      bodyParts.add(OpenFindingNames.clearingInstruction(botIdentity));
+    }
+    bodyParts.addAll(listings);
+  }
+
+  /** Whether a part of the body already says how to clear an item with no thread. */
+  private boolean instructed(List<String> bodyParts) {
+    var instruction = OpenFindingNames.clearingInstruction(botIdentity);
+    return bodyParts.stream().anyMatch(part -> part.contains(instruction));
+  }
+
+  /**
    * Names the still-open findings under a review that raised some, when its delta section states
-   * how many there are (#1436). It goes last, so the length limit can only cut this list.
+   * how many there are (#1436). It goes last, so the length limit can only cut this list. The list
+   * says how to clear a row with no thread unless the body has said it above.
    */
   private void appendOpenList(
       List<String> bodyParts,
@@ -1042,19 +1111,29 @@ public class ReviewPublisher {
       return;
     }
     var used = String.join("\n\n", bodyParts).length();
-    var section = openList(result, post, postedNow, used);
+    var section = openList(result, post, postedNow, new Room(used, instructed(bodyParts)));
     if (!section.isEmpty()) {
       bodyParts.add(section.strip());
     }
   }
 
-  /** {@link OpenFindingNames#section}, sized to what a body of {@code used} characters leaves. */
+  /**
+   * What the body above the open list leaves it.
+   *
+   * @param used the characters the body already holds
+   * @param instructed whether the body has already said how to clear an item with no thread
+   */
+  private record Room(int used, boolean instructed) {}
+
+  /** {@link OpenFindingNames#section}, sized to what the body leaves. */
   private String openList(
-      ReviewResult result, PostReviewRequest post, List<Finding> postedNow, int used) {
-    return OpenFindingNames.section(
-        PromptLabelScrubber.scrubFindings(result.openPreviousFindings()),
-        threads(post, postedNow),
-        CommentBodyLimit.MAX_LENGTH - BODY_RESERVE - used);
+      ReviewResult result, PostReviewRequest post, List<Finding> postedNow, Room room) {
+    var open = PromptLabelScrubber.scrubFindings(result.openPreviousFindings());
+    var threads = threads(post, postedNow);
+    var maxLength = CommentBodyLimit.MAX_LENGTH - BODY_RESERVE - room.used();
+    return room.instructed()
+        ? OpenFindingNames.sectionUnderInstruction(open, threads, maxLength)
+        : OpenFindingNames.section(open, threads, maxLength);
   }
 
   /**
@@ -1166,7 +1245,8 @@ public class ReviewPublisher {
   /** A change request folds the listings that hold nothing blocking (#1542). */
   private String skippedSection(String section, List<Finding> listed, ReviewResult result) {
     return result.reviewState() == ReviewState.REQUEST_CHANGES
-        ? VerdictDigest.foldUnlessBlocking(section, listed, blockingStrictness())
+        ? VerdictDigest.foldUnlessBlocking(
+            section, listed, WeighedFindings.of(result, blockingStrictness()))
         : section;
   }
 
@@ -1181,16 +1261,17 @@ public class ReviewPublisher {
           result.reviewState() != ReviewState.APPROVE && changeRequestStands(post.priorReviews()));
     }
     var blocking =
-        VerdictDigest.blocking(
-            result.findings(),
-            PromptLabelScrubber.scrubFindings(result.openPreviousFindings()),
-            blockingStrictness());
+        PromptLabelScrubber.scrubFindings(
+            WeighedFindings.of(result, blockingStrictness()).blocking());
     return VerdictDigest.changesRequested(blocking, threads(post, postedNow));
   }
 
   private BlockingStrictness blockingStrictness() {
-    return BlockingStrictness.fromString(config.review().blockingStrictness())
-        .orElse(BlockingStrictness.BALANCED);
+    var review = config.review();
+    return review == null
+        ? BlockingStrictness.BALANCED
+        : BlockingStrictness.fromString(review.blockingStrictness())
+            .orElse(BlockingStrictness.BALANCED);
   }
 
   /**
@@ -1278,8 +1359,8 @@ public class ReviewPublisher {
                       ? "each either until its retries ran out or, once this review's write-retry"
                           + " budget was spent, on its only attempt"
                       : "each until its retries ran out")
-                  + ". Without a thread they cannot be replied to, declined or resolved;"
-                  + " re-running `/review` once GitHub stops throttling may post them._\n");
+                  + ". They have no thread to reply on; re-running `/review` once GitHub stops"
+                  + " throttling may post them._\n");
     }
     var outside = inline.outsidePullRequest();
     if (outside > 0) {
@@ -1337,7 +1418,11 @@ public class ReviewPublisher {
 
   /**
    * The findings routed away from inline threads. The header sends the reader to the PR summary
-   * only when this round's summary comment lists them; otherwise this list is their record.
+   * only when this round's summary comment lists them; otherwise this list is their record. The
+   * count is of the list under the header, the round's own items, and the header says so: the
+   * summary's section also lists every item still open from an earlier round, so a bare count
+   * beside its name read as that section's total and disagreed with it (ThrillhouseBot-test#298: 1
+   * here, 3 there).
    */
   private static String confidenceSkippedFindingsBody(
       List<Finding> findings, boolean summaryListsThem) {
@@ -1347,7 +1432,8 @@ public class ReviewPublisher {
         .append(" lower-confidence item(s)")
         .append(
             summaryListsThem
-                ? " under **Things to double-check** in the PR summary (not posted as inline threads)"
+                ? " in this round, listed under **Things to double-check** in the PR summary (not"
+                    + " posted as inline threads)"
                 : ", listed here and not posted as inline threads")
         .append(":\n\n");
     appendFindingList(sb, findings);
@@ -1493,7 +1579,11 @@ public class ReviewPublisher {
     if (unresolved > 0) {
       appendSection(sb, ReviewResult.unresolvedPreviousMessage(unresolved));
       var used = opening.length() + sb.length() + rest.length();
-      appendSection(sb, openList(result, post, List.of(), used));
+      var room = new Room(used, instructed(List.of(opening)));
+      var list = openList(result, post, List.of(), room);
+      // With no finding to list, nothing tells which of the open ones has a thread, so the
+      // sentence on clearing one without stands in the list's place (#548).
+      appendSection(sb, list.isEmpty() ? OpenFindingNames.clearingInstruction(botIdentity) : list);
     }
     appendSection(sb, rest.toString());
     var body = new StringBuilder(opening);

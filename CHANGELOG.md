@@ -70,6 +70,11 @@ cannot resolve its review threads.
 
 - **A changed-files row without a summary reads "Not summarized"**: it read "Not summarized — no
   model summary for this file", which named a part of the bot its reader does not see.
+- **The follow-up delta names the new findings it counts**: with
+  `REVIEW_FOLLOW_UP_SUMMARY_ENABLED` on, "New findings this round: N" stood alone while resolved,
+  superseded and promoted findings were named under their counts, so a round that posted several
+  threads did not say which one was new. Each new finding is now named under the count, by
+  `path:line` and title, up to ten.
 - **The check run title says the verdict** (#1541): `Changes requested: 2 blocking findings`,
   `3 findings, none blocking`, `Approved ✅`, or what held the approval, in place of a title that
   repeated the check's name. The name stays `ThrillhouseBot Review`, so branch protection is not
@@ -125,6 +130,73 @@ cannot resolve its review threads.
 
 ### Fixed
 
+- **A listed finding with no thread comes with the comment that clears it** (#548): the summary's
+  "Things to double-check" list and a review's list of findings it could not post on the diff
+  named findings that have no thread to reply on, and did not say how to clear one. Both now
+  come with the `resolved` and `declined` comments for such a finding, under the login the
+  deployment answers to. The sentence of a review with nothing new no longer spells the comment
+  out under the default login; the list of open findings under it gives it. The reply to a
+  `resolved` comment that names another finding's `path:line` told the reader to write
+  `@thrillhousebot resolved` whatever login the deployment answers to; it names that login now.
+- **Every open review thread is listed and counted, and nothing leaves the open set without a
+  status** (#1319): a finding still open on its own thread could be missing from the summary's
+  counts and lists, the review body's still-open list and the check run, with nothing resolved.
+  Findings of different rounds that read alike were held as one entry, so the one listed could be
+  another thread or a "Things to double-check" item, the total could fall a round or two after a
+  finding was raised, and a reply on one thread settled the others, a more severe finding
+  included. Each open finding is now its own entry: listed, counted and closed on its own. Two
+  findings that only read alike are listed as two.
+- **A thread posted for a "Things to double-check" item replaces it at any severity** (#1319):
+  when a round raised an open item again as an inline finding rated lower than the item, both
+  stayed listed, the item marked "Same issue as" the thread, and the defect was counted twice,
+  once as new. The thread now carries the item: listed once, as open since an earlier review. The
+  thread has to reach the pull request: a copy past the comment cap does not carry the item, and
+  if GitHub refuses the thread the item is listed again from the next round.
+- **A new finding is no longer dropped for sharing a file's wording with another finding**
+  (#1319): the checks that keep a finding from being raised twice (open on its thread, answered
+  by a maintainer, cleared from the conversation, or rejected by the verifier) compared
+  descriptions alone, and two different defects in one file can share as much wording as two
+  versions of one. A different defect rated no higher than the earlier one was dropped and posted
+  nowhere, at any distance and at any severity; after a maintainer's reply, even a critical one.
+  A HIGH or CRITICAL finding is now dropped only by identity: the same title within three lines
+  in the same file, or a finding that reads like the earlier one within nine lines and also
+  quotes the same line of code. A quoted line alone is not enough, since two findings on one
+  line always quote the same code, and titles that differ by one word are two findings; the
+  one exception is such a pair a line or two apart that quotes the same line. A MEDIUM or LOW
+  one is still dropped on a similar title within three lines or shared wording within nine (the
+  nine lines are a judgement, not a measured value), and beyond that only with the stricter
+  test. The cost is threads: a blocking defect the model raises again in new words gets one
+  thread per wording (six wordings, six threads), where six wordings of a MEDIUM one end as two
+  or three. A duplicate thread can be seen and answered; a dropped blocking finding cannot. A
+  declined MEDIUM finding that comes back as HIGH under another title is likewise posted again.
+  The prompt's list of open threads not to raise again now names two open findings that share a
+  title on one file separately.
+- **A status only the bot may write no longer closes a finding when the model writes it**: the
+  status of a previous finding is free text in the model's answer. When the model answered
+  `superseded` (the bot's own status for a finding whose code left the diff) for an open blocker
+  whose file had not changed, that round still held it, but the stored round carried the status
+  and every later round read it as a close: the next review could approve with the blocker gone.
+  The model's `resolved`, `justified` and `unresolved` are now the only values read as given;
+  anything else is `unresolved`. A round already stored with a `superseded` the model wrote no
+  longer closes its finding: the finding is open again on the next review unless its code really
+  left the diff.
+- **A close written with a capital letter is checked like any other**: on a pull request reviewed
+  in several calls, a call may close an earlier finding only when it saw the finding's whole file.
+  That check read the status case-sensitively while every later step reads it in any letter case,
+  so a `Resolved` from a call that never saw the file was kept and the finding was closed. The
+  status is now ranked in any letter case, there and where the calls' answers are merged.
+- **A finding raised again at a lower grade no longer loses the grade that blocks** (#1319): when
+  a round raised an open finding again with the same file, line and title at a lower severity or
+  confidence, later rounds saw only the lower copy, and the verdict could fall from changes
+  requested to a comment with nothing resolved. The grade that blocks is kept until the finding
+  is resolved, declined or its code changes. A "Things to double-check" item raised again at a
+  lower rating whose thread never reached the pull request is likewise listed as the item again.
+- **An open thread that resembles a numbered finding stays in the prompt's do-not-raise list**
+  (#1319): it was left out, so the model could raise it again.
+- **The review's count of lower-confidence items says it is this round's**: the review body read
+  "noted 1 lower-confidence item(s) under Things to double-check in the PR summary" while that
+  section listed 3, the other two open since earlier rounds. The sentence now reads "noted 1
+  lower-confidence item(s) in this round, listed under Things to double-check in the PR summary".
 - **A cancelled check that a newer run replaced no longer counts as failing** (#1575): when a
   workflow with `cancel-in-progress` ran twice on one commit, the review reported the first run's
   cancelled checks as failures and held approval, although the second run passed them. A cancelled

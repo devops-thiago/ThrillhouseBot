@@ -66,7 +66,9 @@ class FindingsManifestTest {
   }
 
   private static JsonNode manifest(ReviewResult result) throws Exception {
-    var line = FindingsManifest.render(PrSummaryGenerator.currentState(result));
+    var line =
+        FindingsManifest.render(
+            PrSummaryGenerator.currentState(result, BlockingStrictness.BALANCED));
     var matcher = LINE.matcher(line);
     assertTrue(matcher.matches(), line);
     return MAPPER.readTree(matcher.group(1));
@@ -74,7 +76,8 @@ class FindingsManifestTest {
 
   @Test
   void theHeaderNamesTheReviewedCommitEvenWithNothingOpen() {
-    var state = PrSummaryGenerator.currentState(result(List.of(), List.of()));
+    var state =
+        PrSummaryGenerator.currentState(result(List.of(), List.of()), BlockingStrictness.BALANCED);
 
     assertEquals(
         "<!-- thrillhousebot:findings v=1 head=0a1b2c3d [] -->",
@@ -83,7 +86,8 @@ class FindingsManifestTest {
 
   @Test
   void onlyAHexCommitEntersTheHeader() {
-    var state = PrSummaryGenerator.currentState(result(List.of(), List.of()));
+    var state =
+        PrSummaryGenerator.currentState(result(List.of(), List.of()), BlockingStrictness.BALANCED);
     var bare = "<!-- thrillhousebot:findings v=1 [] -->";
 
     assertEquals(bare, FindingsManifest.render(state, Finding::postsInline, ""));
@@ -94,7 +98,9 @@ class FindingsManifestTest {
   void anEmptySetRendersAnEmptyArrayNotNoBlock() {
     assertEquals(
         "<!-- thrillhousebot:findings v=1 [] -->",
-        FindingsManifest.render(PrSummaryGenerator.currentState(result(List.of(), List.of()))));
+        FindingsManifest.render(
+            PrSummaryGenerator.currentState(
+                result(List.of(), List.of()), BlockingStrictness.BALANCED)));
   }
 
   @Test
@@ -178,7 +184,8 @@ class FindingsManifestTest {
             PrSummaryGenerator.currentState(
                 result(
                     List.of(finding(RiskLevel.HIGH, Confidence.HIGH, path, 1, "t", null)),
-                    List.of())));
+                    List.of()),
+                BlockingStrictness.BALANCED));
 
     assertFalse(line.contains("\n"));
     assertEquals(line.length() - 4, line.indexOf(" -->"), "the only comment end is the last");
@@ -199,7 +206,9 @@ class FindingsManifestTest {
     var path = "a\tb\rc\u0001d\u001fe";
     var findings = List.of(finding(RiskLevel.HIGH, Confidence.HIGH, path, 1, "t", null));
     var line =
-        FindingsManifest.render(PrSummaryGenerator.currentState(result(findings, List.of())));
+        FindingsManifest.render(
+            PrSummaryGenerator.currentState(
+                result(findings, List.of()), BlockingStrictness.BALANCED));
 
     assertFalse(line.contains("\t"));
     assertFalse(line.contains("\r"));
@@ -225,7 +234,9 @@ class FindingsManifestTest {
       findings.add(finding(RiskLevel.HIGH, Confidence.HIGH, path + i, i, "t" + i, null));
     }
     var line =
-        FindingsManifest.render(PrSummaryGenerator.currentState(result(findings, List.of())));
+        FindingsManifest.render(
+            PrSummaryGenerator.currentState(
+                result(findings, List.of()), BlockingStrictness.BALANCED));
 
     assertTrue(line.length() < FindingsManifest.MAX_ARRAY_CHARS + 100, "" + line.length());
     var header = line.substring(0, line.indexOf('['));
@@ -243,7 +254,9 @@ class FindingsManifestTest {
       findings.add(finding(risk, Confidence.HIGH, "f" + i, i, "t" + i, null));
     }
     var line =
-        FindingsManifest.render(PrSummaryGenerator.currentState(result(findings, List.of())));
+        FindingsManifest.render(
+            PrSummaryGenerator.currentState(
+                result(findings, List.of()), BlockingStrictness.BALANCED));
 
     assertTrue(
         line.startsWith("<!-- thrillhousebot:findings v=1 omitted=5 ["), line.substring(0, 60));

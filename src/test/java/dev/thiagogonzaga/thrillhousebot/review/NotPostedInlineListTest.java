@@ -39,6 +39,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -57,8 +58,8 @@ class NotPostedInlineListTest {
           + " threads:\n\n";
 
   private static final String SUMMARY_HEADER =
-      "ThrillhouseBot noted 1 lower-confidence item(s) under **Things to double-check** in the PR"
-          + " summary (not posted as inline threads):\n\n";
+      "ThrillhouseBot noted 1 lower-confidence item(s) in this round, listed under **Things to"
+          + " double-check** in the PR summary (not posted as inline threads):\n\n";
 
   private static final String DELTA =
       FollowUpDeltaSummary.DELTA_HEADING
@@ -152,11 +153,86 @@ class NotPostedInlineListTest {
     verify(reviewClient)
         .createReview(
             anyString(), anyString(), anyString(), anyString(), anyInt(), review.capture());
-    return VerdictDigest.without(review.getValue().body());
+    return withoutClearingInstruction(review.getValue().body());
+  }
+
+  /**
+   * A body that lists findings with no thread says once how to clear one, in its opening or above
+   * the list; these tests read the list.
+   */
+  private static String withoutClearingInstruction(String posted) {
+    var instruction =
+        "To clear an item that has no review thread, comment `@thrillhousebot resolved"
+            + " <path>:<line> — <title>` on this pull request once it is fixed, or"
+            + " `@thrillhousebot declined <path>:<line> — <title>` with the reason on the next"
+            + " line, using the item's own path, line and title. Both need write access to the"
+            + " repository.\n\n";
+    assertEquals(2, posted.split(Pattern.quote(instruction.strip()), -1).length, posted);
+    return VerdictDigest.without(posted).replace(instruction, "");
   }
 
   private static String bullet(String risk, String note) {
     return "- **" + risk + ":** Stub vacates the path (`src/A.java:7`)" + note;
+  }
+
+  /**
+   * ThrillhouseBot-test#298: the round noted one lower-confidence item while two more were open
+   * from earlier rounds, so the review said "1 lower-confidence item(s) under Things to
+   * double-check in the PR summary" where that section listed 3. The count is of the list under the
+   * sentence, this round's items, and the sentence says so.
+   */
+  @Test
+  void theHeaderCountsThisRoundsItemsWhileTheSummaryListsEveryOpenOne() {
+    var noted = doubleCheck("Verify the stub.");
+    var earlier =
+        List.of(
+            new Finding(
+                RiskLevel.MEDIUM,
+                Confidence.LOW,
+                "src/B.java",
+                3,
+                "Mailer needs an email",
+                "d",
+                null,
+                null),
+            new Finding(
+                RiskLevel.LOW,
+                Confidence.LOW,
+                "Dockerfile",
+                6,
+                "COPY names a missing wheel",
+                "d",
+                null,
+                null));
+    var result = result(List.of(noted), false, earlier);
+    publisher.postReview(
+        new ReviewPublisher.PostReviewRequest(
+            "auth",
+            "o",
+            "r",
+            1,
+            "sha",
+            result,
+            new DiffLineResolver(Map.of()),
+            false,
+            List.of(),
+            "",
+            List.of(),
+            f -> "",
+            true));
+    var review = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
+    verify(reviewClient)
+        .createReview(
+            anyString(), anyString(), anyString(), anyString(), anyInt(), review.capture());
+    var body = review.getValue().body();
+    var summary = new PrSummaryGenerator(false).generate(1, 1, 0, List.of(), null, result);
+
+    assertTrue(summary.contains("<summary>3 lower-confidence findings</summary>"), summary);
+    assertTrue(
+        body.contains("ThrillhouseBot noted 1 lower-confidence item(s) in this round"), body);
+    var bullet = "\n- **MEDIUM:** ";
+    assertEquals(bullet.length(), body.length() - body.replace(bullet, "").length(), body);
+    assertFalse(body.contains("1 lower-confidence item(s) under"), body);
   }
 
   @Test
