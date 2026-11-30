@@ -105,6 +105,7 @@ class CiStatusEvaluatorTest {
                       true,
                       "o/r",
                       "feat/x",
+                      STARTED + 19 * 60_000,
                       STARTED + 19 * 60_000),
                   new GitHubTokenReads.CommitRun(
                       1L,
@@ -115,6 +116,7 @@ class CiStatusEvaluatorTest {
                       false,
                       "o/r",
                       "feat/x",
+                      STARTED + 9 * 60_000,
                       STARTED + 9 * 60_000)));
     }
 

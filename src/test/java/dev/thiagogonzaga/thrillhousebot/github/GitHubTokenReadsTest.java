@@ -215,6 +215,7 @@ class GitHubTokenReadsTest {
     givenRepositoryAndRuns(
         "{\"id\":42,\"workflow_id\":7,\"event\":\"pull_request\",\"run_number\":3,"
             + "\"run_attempt\":2,\"run_started_at\":\"2026-11-29T21:48:22Z\","
+            + "\"created_at\":\"2026-11-29T21:26:18Z\","
             + "\"head_branch\":\"feat/x\",\"head_repository\":{\"full_name\":\"fork/r\"},"
             + "\"status\":\"completed\",\"conclusion\":\"failure\","
             + "\"check_suite_url\":\"https://api.github.com/repos/o/r/check-suites/101\"}");
@@ -230,7 +231,8 @@ class GitHubTokenReadsTest {
                 true,
                 "fork/r",
                 "feat/x",
-                Instant.parse("2026-11-29T21:48:22Z").toEpochMilli())),
+                Instant.parse("2026-11-29T21:48:22Z").toEpochMilli(),
+                Instant.parse("2026-11-29T21:26:18Z").toEpochMilli())),
         reads.commitWorkflowRuns(DEAD, "o", "r", "abc"));
   }
 
@@ -266,6 +268,7 @@ class GitHubTokenReadsTest {
     assertEquals("", run.headRepository());
     assertEquals("", run.headBranch());
     assertEquals(0L, run.startedAt());
+    assertEquals(0L, run.createdAt());
   }
 
   @Test
@@ -295,10 +298,11 @@ class GitHubTokenReadsTest {
 
     assertEquals(
         List.of(
-            new GitHubTokenReads.CommitRun(7L, "PULL_REQUEST", 3, 101L, true, false),
-            new GitHubTokenReads.CommitRun(7L, "PULL_REQUEST", 4, 102L, true, true),
-            new GitHubTokenReads.CommitRun(8L, "PUSH", 1, 103L, false, false),
-            new GitHubTokenReads.CommitRun(9L, "PUSH", 2, 104L, true, true)),
+            new GitHubTokenReads.CommitRun(
+                7L, "PULL_REQUEST", 3, 101L, true, false, "", "", 0L, 0L),
+            new GitHubTokenReads.CommitRun(7L, "PULL_REQUEST", 4, 102L, true, true, "", "", 0L, 0L),
+            new GitHubTokenReads.CommitRun(8L, "PUSH", 1, 103L, false, false, "", "", 0L, 0L),
+            new GitHubTokenReads.CommitRun(9L, "PUSH", 2, 104L, true, true, "", "", 0L, 0L)),
         runs);
     var runsQuery = sent().get(1);
     assertEquals(

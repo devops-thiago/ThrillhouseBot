@@ -32,35 +32,41 @@ import java.util.stream.Stream;
  * again after a failure (#1578).
  *
  * <p>One rule decides which result for a check is current: a check that completed without passing
- * is judged by the newest check run of its name that started after it, among the other workflow
- * runs of its group. What is newer or older is the check run, not the workflow run: a run started
- * again with "Re-run failed jobs" starts later than every other run while the jobs it did not run
- * again keep the check runs of its first attempt, and those clear nothing that started after them.
- * Where the rule has a choice, or a time that would decide is missing or tied, it holds the
- * approval.
+ * is judged by the newest check run of its name that ran after it, among the other workflow runs of
+ * its group. What is newer or older is the check run, not the workflow run: a run started again
+ * with "Re-run failed jobs" starts later than every other run while the jobs it did not run again
+ * keep the check runs of its first attempt, and those clear nothing. Where the rule has a choice,
+ * or a time that would decide is missing or tied, it holds the approval.
  *
  * <ul>
  *   <li><b>The group.</b> Runs of the same workflow, event, head repository and head branch. A run
  *       the listing gave no event name, head repository, head branch or start time for belongs to
- *       no group. A check is never judged by another check of its own run.
- *   <li><b>A check that failed</b> is left out only when every newer check of its name, in the run
- *       that holds the newest one, ran it again to a result: it succeeded, or it failed and counts
- *       in its place. While one is still running the check is pending. One that was skipped, ended
- *       neutral or was cancelled leaves the failure standing.
- *   <li><b>A cancelled check</b> never ran to a result, so any newer check of its name replaces it.
- *   <li><b>A run still going on</b> that started after the check's own run, and after the newest
- *       check of its name, and has no check of that name may yet report one, so the check is
- *       pending. A run that started at the same moment as that check is awaited too.
- *   <li><b>With no newer check of the name</b> a failed check stands, and a cancelled one is left
- *       out when the runs that started last, after its own run, ended in success or failure and
- *       hold no check of the name at all: one that holds an older check of it has not run it since
- *       (after "Re-run failed jobs" a run starts last and still holds its first results). Run is
- *       compared with run here: a job cancelled before it started is stamped when it was cancelled,
- *       which can be after the run that replaced it started. A job stopped before its matrix
- *       expanded or its called workflow started has no namesake in the run that replaced it ({@code
- *       native-build} against {@code native-build (ubuntu-latest, amd64)}), under whatever name the
- *       workflow gives the expanded jobs. A required check dropped this way is still awaited, since
- *       the gate adds a required check that never reported as pending.
+ *       no group; a run from a fork that has since been deleted is one, since GitHub then gives no
+ *       head repository. A check is never judged by another check of its own run.
+ *   <li><b>Which run is later.</b> The one that last started later; of two that started at the same
+ *       moment, the one created later; with that missing or tied too, neither.
+ *   <li><b>A check that failed</b> has its real start time, and only a check of its name that
+ *       started after it counts. It is left out only when every such check, in the run that holds
+ *       the newest one, ran it again to a result: it succeeded, or it failed and counts in its
+ *       place. While one is still running the check is pending. One that was skipped, ended neutral
+ *       or was cancelled leaves the failure standing.
+ *   <li><b>A cancelled check</b> never ran to a result, so any check of its name that ran after it
+ *       replaces it. A job that never started is stamped when it was cancelled, which can be after
+ *       the job that replaced it started, so "after it" is also true of a check that a
+ *       later-started run ran in its own attempt: one that started at or after that run's own
+ *       start. A check that started before its run's start was carried over from an attempt before
+ *       the run was started again, and replaces nothing.
+ *   <li><b>A run still going on</b> that started after the check's own run, and at or after the
+ *       newest check that counts, and has no check of that name may yet report one, so the check is
+ *       pending.
+ *   <li><b>With no check that counts</b> a failed check stands, and a cancelled one is left out
+ *       when no later-started run holds a check of its name at all and those that started last
+ *       ended in success or failure: a job stopped before its matrix expanded or its called
+ *       workflow started has no namesake in the run that replaced it ({@code native-build} against
+ *       {@code native-build (ubuntu-latest, amd64)}), under whatever name the workflow gives the
+ *       expanded jobs. A later run that holds a carried-over check of the name has not run it
+ *       since, so the cancelled check stands. A required check dropped this way is still awaited,
+ *       since the gate adds a required check that never reported as pending.
  * </ul>
  *
  * <p>Every other check run stands as GitHub reports it: one that passed or is still running, and
@@ -104,9 +110,19 @@ final class SupersededCheckRuns {
   private record Group(CommitRun own, List<CommitRun> others) {
     static final Group NONE = new Group(null, List.of());
 
-    /** The runs of the group that started after this one. */
+    /**
+     * The runs of the group that started after this one. Two that started at the same moment are
+     * ordered by when they were created; with that missing or tied too, neither is the later one.
+     */
     List<CommitRun> later() {
-      return others.stream().filter(other -> other.startedAt() > own.startedAt()).toList();
+      return others.stream().filter(other -> startedAfter(other, own)).toList();
+    }
+
+    private static boolean startedAfter(CommitRun other, CommitRun own) {
+      if (other.startedAt() != own.startedAt()) {
+        return other.startedAt() > own.startedAt();
+      }
+      return own.createdAt() > 0 && other.createdAt() > own.createdAt();
     }
   }
 
@@ -163,15 +179,20 @@ final class SupersededCheckRuns {
       CheckRun run, Map<Long, Map<String, List<CheckRun>>> reported, Map<Long, Group> groups) {
     long started = didNotPass(run) ? startOf(run) : 0L;
     var group = started > 0 ? groups.getOrDefault(run.checkSuite().id(), Group.NONE) : Group.NONE;
+    var later = group.later();
+    boolean cancelled = isCancelled(run);
     var newer = new ArrayList<Namesake>();
     for (CommitRun other : group.others()) {
+      boolean ranAfter = cancelled && later.contains(other);
       namesakes(reported, other, run.name()).stream()
           .map(check -> new Namesake(check, startOf(check)))
-          .filter(namesake -> namesake.startedAt() > started)
+          .filter(
+              namesake ->
+                  namesake.startedAt() > started
+                      || (ranAfter && namesake.startedAt() >= other.startedAt()))
           .forEach(newer::add);
     }
     long newest = newer.stream().mapToLong(Namesake::startedAt).max().orElse(0L);
-    var later = group.later();
     boolean awaited =
         later.stream()
             .anyMatch(
@@ -183,8 +204,7 @@ final class SupersededCheckRuns {
       return Stream.of(pending(run));
     }
     if (newer.isEmpty()) {
-      boolean replacedUnnamed =
-          isCancelled(run) && lastEndedWellWithout(later, reported, run.name());
+      boolean replacedUnnamed = cancelled && endedWellWithout(later, reported, run.name());
       return replacedUnnamed ? Stream.empty() : Stream.of(run);
     }
     // The runs that hold a newest check of the name decide, with every newer check of it they hold.
@@ -207,20 +227,21 @@ final class SupersededCheckRuns {
   }
 
   /**
-   * Whether the runs of {@code later} that started last all ended in success or failure and hold no
-   * check called {@code name}. Two that started together and ended differently settle nothing, and
-   * a run that holds a check of the name, one not newer than the cancelled check or it would have
-   * decided, has not run that check since: only a run that never reported the name can stand for a
-   * job whose expanded names differ.
+   * Whether none of the {@code later} runs holds a check called {@code name} and those of them that
+   * started last all ended in success or failure. Two that started together and ended differently
+   * settle nothing. A later run that holds a check of the name did not run it in its own attempt,
+   * or that check would have replaced the cancelled one: it was carried over when the run was
+   * started again, so nothing has run the check since. Only runs that never reported the name can
+   * stand for a job whose expanded names differ.
    */
-  private static boolean lastEndedWellWithout(
+  private static boolean endedWellWithout(
       List<CommitRun> later, Map<Long, Map<String, List<CheckRun>>> reported, String name) {
     long last = later.stream().mapToLong(CommitRun::startedAt).max().orElse(0L);
     return !later.isEmpty()
+        && later.stream().allMatch(other -> namesakes(reported, other, name).isEmpty())
         && later.stream()
             .filter(other -> other.startedAt() == last)
-            .allMatch(
-                other -> other.succeededOrFailed() && namesakes(reported, other, name).isEmpty());
+            .allMatch(CommitRun::succeededOrFailed);
   }
 
   /**

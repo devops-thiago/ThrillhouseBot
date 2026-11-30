@@ -121,7 +121,10 @@ public class GitHubTokenReads {
    * workflow run" and "do not necessarily indicate pull requests that triggered the run", and are
    * empty for a fork. {@code startedAt} is when the run last started, in epoch milliseconds:
    * GitHub's {@code run_started_at} is "the start time of the latest run" and "resets on re-run",
-   * while the run number stays. Zero when not given.
+   * while the run number stays. {@code createdAt} is GitHub's {@code created_at}, which a run keeps
+   * when it is started again; it orders two runs that started at the same moment. Both are zero
+   * when not given. The head repository is not given for a run from a fork that has since been
+   * deleted.
    */
   public record CommitRun(
       long workflowId,
@@ -132,21 +135,11 @@ public class GitHubTokenReads {
       boolean succeededOrFailed,
       String headRepository,
       String headBranch,
-      long startedAt) {
+      long startedAt,
+      long createdAt) {
 
     /** What {@code event} holds when the client has no name for the event or GitHub gave none. */
     public static final String UNKNOWN_EVENT = "UNKNOWN";
-
-    /** A run whose head and start time are not known. */
-    public CommitRun(
-        long workflowId,
-        String event,
-        long runNumber,
-        long checkSuiteId,
-        boolean completed,
-        boolean succeededOrFailed) {
-      this(workflowId, event, runNumber, checkSuiteId, completed, succeededOrFailed, "", "", 0L);
-    }
   }
 
   /**
@@ -366,6 +359,7 @@ public class GitHubTokenReads {
     var suite = run.getCheckSuiteUrl().getPath();
     var repository = run.getHeadRepository();
     var started = run.getRunStartedAt();
+    var created = run.getCreatedAt();
     return new CommitRun(
         run.getWorkflowId(),
         Objects.toString(run.getEvent(), CommitRun.UNKNOWN_EVENT),
@@ -376,7 +370,8 @@ public class GitHubTokenReads {
             || conclusion == GHWorkflowRun.Conclusion.FAILURE,
         repository == null ? "" : repository.getFullName(),
         Objects.requireNonNullElse(run.getHeadBranch(), ""),
-        started == null ? 0L : started.getTime());
+        started == null ? 0L : started.getTime(),
+        created == null ? 0L : created.getTime());
   }
 
   private WorkflowRun workflowRun(String auth, String slug, GHWorkflowRun run) {
