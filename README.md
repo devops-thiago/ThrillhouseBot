@@ -153,7 +153,11 @@ learnings are off. `/learnings` lists up to 30 entries.
 answer. A push still dismisses an approval the bot gave an earlier commit.
 `/review`, `/summary`, `/describe`, `/changelog`, `/add-docs`, `/improve` and
 `/generate-tests` reply with a short paused notice and do nothing else. `/help`, `/resolve`, `/resume` and the learnings commands keep
-working.
+working. `/pause` also drops a review that was kept for later (see
+[Limits on automatic reviews](#limits-on-automatic-reviews)) and had not
+started; `/resume` does not bring it back, as it brings back no push that
+arrived during the pause. Comment `/review` after `/resume` to review the
+current commit.
 
 **Batching.** `/describe`, `/changelog`, `/add-docs`, `/improve` and
 `/generate-tests` read the whole change set, not the first
@@ -483,9 +487,12 @@ once, with `reason=RATE_LIMITED` for the window and
 `reason=REPOSITORY_QUEUE_FULL` for the queue. A kept review is also given up,
 and counted as skipped, when the same commit is still being turned away an hour
 after its first start, when the executor refuses it as it comes due, when the
-PR was paused while it waited, or when the PR was converted to a draft while it
-waited and drafts are skipped (`reason=DRAFT`; marking the PR ready reviews
-it).
+PR was paused while it waited (`reason=PAUSED`), when the PR was closed or
+merged while it waited (`reason=PULL_REQUEST_CLOSED`), when a manual `/review`
+of the same commit was posted first (`reason=ALREADY_REVIEWED`), or when the PR
+was converted to a draft while it waited and drafts are skipped
+(`reason=DRAFT`; marking the PR ready reviews it). A kept review that a newer
+push of the same PR replaces is not counted: the newer push is reviewed.
 
 ### Dimension routing
 
