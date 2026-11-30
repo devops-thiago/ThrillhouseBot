@@ -876,6 +876,10 @@ public class ReviewPublisher {
       // REQUEST_CHANGES whatever its verdict. Before the round's own post, so a review GitHub
       // refuses or loses cannot skip it.
       approvalWithdrawals.afterRound(auth, owner, repo, prNumber, commitSha, post.priorReviews());
+    } else {
+      // A round that approves: an approval left on an earlier commit does not stay beside it.
+      approvalWithdrawals.beforeApproving(
+          auth, owner, repo, prNumber, commitSha, post.priorReviews());
     }
     if (!result.hasIssues()) {
       // Summary-only re-run: skip restating a clean verdict when the summary re-posted and the
@@ -1086,16 +1090,6 @@ public class ReviewPublisher {
       String headSha,
       List<GitHubReviewClient.ReviewResponse> reviews) {
     return approvalWithdrawals.afterPush(auth, owner, repo, prNumber, headSha, reviews);
-  }
-
-  /** {@link ApprovalWithdrawals#afterPushWithHeadUnread}, for {@link ApprovalOnPush}. */
-  ApprovalWithdrawals.Walk withdrawApprovalsWithHeadUnread(
-      String auth,
-      String owner,
-      String repo,
-      int prNumber,
-      List<GitHubReviewClient.ReviewResponse> reviews) {
-    return approvalWithdrawals.afterPushWithHeadUnread(auth, owner, repo, prNumber, reviews);
   }
 
   /** {@link ApprovalWithdrawals#isStandingBotApproval}. */

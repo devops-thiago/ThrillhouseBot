@@ -392,36 +392,40 @@ comment never binds; it only keeps the title scan for pre-marker comments from b
   earlier review (`AutoReviewSlots.acquire` has no time limit), `dispatchApprovalWithdrawal`
   wakes it (`recheckWaiters`, outside the state's monitor), `ReviewDispatcher.acquireSlot` runs
   the withdrawal and goes back to waiting (`AutoReviewSlots.Outcome.STEPPED_OUT`, then `resume`: the worker stays counted among the repository's waiters while the withdrawal runs, so a review that arrives meanwhile cannot fill the queue and have this one turned away as `QUEUE_FULL`; a withdrawal that does not return gives the place up with `leave`), and the withdrawal stays pending so it runs once
-  more after that review, which is of a head from before the push and may still approve it. One that arrives after the worker took a review and before that review starts (the slot was free, so nothing waited) runs right before the review too (`PerPrState.withdrawalDueBeforeReview`); `AutoReviewSlots` asks neither of its tests when a slot is free, so do not rely on the wait for this. Each attempt lists the reviews once; nothing records the bot's last verdict per pull
+  more after that review, which is of a head from before the push and may still approve it. One that arrives after the worker took a review and before it asks for a slot runs then (`ReviewDispatcher.withdrawWhatArrivedSince`, `PerPrState.withdrawalDueBeforeReview`), with no slot held; `AutoReviewSlots` asks neither of its tests when a slot is free, so do not rely on the wait for this, and one that arrives later still waits for the review. Each attempt lists the reviews once; nothing records the bot's last verdict per pull
   request reliably (`reviewsession` has no verdict, the limiter and the CI hold are in memory), so
   do not skip the listing on such a signal. When the listing holds a standing bot approval, the head is read
   once, and the approval is kept only when it is for that head (a force-push back to the approved
   commit keeps it). The event's commit never keeps an approval by itself: a delivery can be late,
   out of order or repeated, and the worker keeps only the last withdrawal that waits, so an event
   for a commit the bot approved can be the one that runs after the head moved on. Do not skip the
-  head read when the event names the approved commit. **A withdrawal is concluded only by
-  something established**: every standing approval dismissed, an approval of the head GitHub
-  reports, or no approval in a read known to be complete (`ReviewListing.read`,
-  `Listed.approvalsComplete`). Anything else throws `ApprovalOnPush.NotConcluded` (the
-  credential, the listing, the by-author read at the limit, the head, a dismissal): a failed read
-  is never "nothing to dismiss". `ReviewDispatcher.withdrawApproval` writes the withdrawal into
-  `OwedWithdrawals` before it runs and strikes it off only on conclusion, so a failure or a
-  worker that dies leaves it owed. It tries three times (`WITHDRAWAL_RETRY_DELAYS`, 2 s and 10 s,
-  on the pull request's own virtual-thread worker; a permission refusal is not retried at once).
-  What is still owed runs before the pull request's next review or CI re-evaluation
-  (`withdrawWhatIsOwed`) and at its next event of any kind (`WebhookEvents.retryOwedWithdrawal`).
-  At most 10,000 are kept, in memory. An unreadable head dismisses nothing on an attempt
-  (`Unconcluded.HEAD_UNREAD`); only when all three attempts end that way does
-  `withdrawWithHeadUnconfirmed` dismiss, with `approvalWithdrawnHeadUnreadMessage`, which names no
-  commit and claims no push. No dismissal reason may state what the code did not establish. A
-  review the rate window would skip as covered while a withdrawal is pending or running is left to
-  that withdrawal (`RateWindowHold.AFTER_WITHDRAWAL`, `PerPrState.leaveToWithdrawal`): when it
-  concludes, the worker decides with what is true then, so a head whose approval it dismissed is
-  kept for the window's end instead of being left with neither approval nor review. The dismissals go
+  head read when the event names the approved commit. **An attempt concludes a withdrawal only by
+  something established**: every standing approval dismissed; an approval of the head GitHub
+  reports; no approval in a read known to be complete (`ReviewListing.read`,
+  `Listed.approvalsComplete`); a closed pull request, whose approval is left alone; or a dismissal
+  GitHub turned down for good (a permission refusal, a 404 or a 422: final for this head, logged
+  once by the walk, never retried; GitHub's API description gives the 422 no body that tells a
+  branch rule from another validation failure, so none is read). Anything else throws
+  `ApprovalOnPush.NotConcluded` (the credential, the listing, the by-author read at the limit, the
+  pull request, a dismissal that failed without such an answer). A failed read is never "nothing
+  to dismiss", and nothing is dismissed on the strength of one: an unreadable head dismisses
+  nothing. One run is three attempts (`ReviewDispatcher.WITHDRAWAL_RETRY_DELAYS`, 2 s and 10 s, on
+  the pull request's own virtual-thread worker, never with a repository slot held). A run that
+  does not conclude waits in `WithdrawalRetries` and is made again by time alone, after 1, 5, 15
+  and 30 minutes (`WithdrawalRetryTimer`, the pattern and tick of `DeferredReviewRelease`), then
+  given up with one warning naming the pull request: 15 attempts a push at most. **No event
+  brings a waiting withdrawal back**: do not add a retry on comments, reviews or CI events, which
+  anyone who can comment could then use to make the bot call GitHub without end. A newer push
+  replaces what waits with its own run; at most 100 pull requests of a repository wait, one more
+  gets no later run and a warning, and nobody else's is dropped for it; a restart loses what
+  waits, and nothing works it out again at start-up. What repairs an approval left that way: the
+  next push, the next round that does not approve (`afterRound`), and a round that approves,
+  which dismisses the bot's approvals of other commits first
+  (`ApprovalWithdrawals.beforeApproving`). The dismissals go
   through `ReviewPublisher.withdrawApprovalsAfterPush` to `ApprovalWithdrawals.afterPush`, the walk
   below with `approvalWithdrawnOnPushMessage`: a fixed text, no model or user text. A failure is logged at
   warn and never stops the queued review (`ReviewDispatcher.withdrawApproval`); a rejected
-  executor frees the delivery for a redelivery. The queued and the owed withdrawals are in memory, so a restart
+  executor frees the delivery for a redelivery. The queued and the waiting withdrawals are in memory, so a restart
   loses them. When at least one approval was dismissed, `ApprovalOnPush` calls
   `AutoReviewRateLimiter.forgetCoveredHead`: the window stays, but the head its review covered is
   forgotten, so a force-push back to that commit inside the window is deferred to the window's
@@ -434,6 +438,13 @@ comment never binds; it only keeps the title scan for pre-marker comments from b
   covered. A covered head with both an old dismissed approval and a later comment-only review
   is forgotten too, since one more review is the cheaper mistake. The
   ready-for-review lift memory is separate; leave it alone there.
+- **A round that approves withdraws the bot's approvals of other commits.** Before it posts,
+  `ReviewPublisher.publishReview` calls `ApprovalWithdrawals.beforeApproving`: every standing
+  approval of the bot's in the run's listing whose commit is not the one approved is dismissed,
+  with `approvalReplacedMessage`. GitHub counts a reviewer's latest review, so the new approval
+  would stand in for the old one; the bot does not rely on what happens to the old one when the
+  new one is dismissed later. This costs no extra read and is what repairs an approval a failed
+  or lost withdrawal left behind. A round that stands down posts nothing and dismisses nothing.
 - **A round that does not approve withdraws the bot's standing approvals.** GitHub keeps counting
   an `APPROVED` review after its author posts a `COMMENT` one, so `ReviewPublisher.publishReview`
   calls `ApprovalWithdrawals.afterRound` before any post unless the round ends in an `APPROVE` review

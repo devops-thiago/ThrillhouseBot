@@ -21,6 +21,7 @@ import dev.thiagogonzaga.thrillhousebot.github.GitHubApiError;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubWriteBudget;
 import io.quarkus.logging.Log;
+import jakarta.ws.rs.WebApplicationException;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -104,6 +105,44 @@ final class ApprovalWithdrawals {
   }
 
   /**
+   * Dismisses the approvals this bot still has for a commit other than {@code commitSha}, for a
+   * round that approves {@code commitSha}. Such an approval is left over from a withdrawal that did
+   * not happen (a restart, reads that kept failing), and the round's own listing shows it at no
+   * extra cost. GitHub counts a reviewer's latest review, so the new approval would stand in for
+   * the old one; whether the old one counts again once the new one is dismissed is not something
+   * the bot relies on, so the old one is dismissed here. An approval of {@code commitSha} itself is
+   * kept. The same walk and rules as {@link #afterRound}.
+   *
+   * @return whether at least one approval was dismissed
+   */
+  boolean beforeApproving(
+      String auth,
+      String owner,
+      String repo,
+      int prNumber,
+      String commitSha,
+      List<GitHubReviewClient.ReviewResponse> priorReviews) {
+    if (commitSha == null || commitSha.isBlank()) {
+      // Nothing says which approval is of the commit this round approves.
+      return false;
+    }
+    var ofOtherCommits =
+        priorReviews.stream()
+            .filter(review -> !commitSha.equalsIgnoreCase(review.commitId()))
+            .toList();
+    return withdraw(
+            new Withdrawal(
+                auth,
+                owner,
+                repo,
+                prNumber,
+                approvalReplacedMessage(commitSha),
+                "it is of another commit than " + commitSha + ", which this round approves"),
+            ofOtherCommits)
+        .dismissed();
+  }
+
+  /**
    * Dismisses the approvals this bot still has in {@code reviews} because commits were pushed after
    * them and {@code headSha}, the pull request's head now, has no review yet ({@link
    * ApprovalOnPush}). The same walk and rules as a round that does not approve, with the message
@@ -130,31 +169,6 @@ final class ApprovalWithdrawals {
         reviews);
   }
 
-  /**
-   * Dismisses the approvals this bot still has in {@code reviews} because GitHub reported a change
-   * to the pull request and its head could not be read, so nothing says an approval is for it
-   * ({@link ApprovalOnPush}). The same walk and budget as {@link #afterPush}; the reason names no
-   * commit and claims no push.
-   *
-   * @return how the walk ended
-   */
-  Walk afterPushWithHeadUnread(
-      String auth,
-      String owner,
-      String repo,
-      int prNumber,
-      List<GitHubReviewClient.ReviewResponse> reviews) {
-    return withinOwnBudget(
-        new Withdrawal(
-            auth,
-            owner,
-            repo,
-            prNumber,
-            approvalWithdrawnHeadUnreadMessage(),
-            "GitHub reported a change to the pull request and its head could not be read"),
-        reviews);
-  }
-
   private Walk withinOwnBudget(
       Withdrawal withdrawal, List<GitHubReviewClient.ReviewResponse> reviews) {
     var walk = new AtomicReference<>(Walk.NOTHING);
@@ -167,9 +181,10 @@ final class ApprovalWithdrawals {
 
   /**
    * How a walk over the bot's standing approvals ended: whether at least one was dismissed, whether
-   * GitHub refused a dismissal for want of permission (the walk stopped there), and whether at
-   * least one dismissal failed otherwise. With neither of the last two, no approval the walk was
-   * given still stands.
+   * GitHub turned a dismissal down in a way the same call would meet again ({@link
+   * Dismissal#REFUSED} or {@link Dismissal#REJECTED}), and whether at least one dismissal failed in
+   * a way a later call may not. With neither of the last two, no approval the walk was given still
+   * stands.
    */
   record Walk(boolean dismissed, boolean refused, boolean failed) {
     static final Walk NOTHING = new Walk(false, false, false);
@@ -193,6 +208,7 @@ final class ApprovalWithdrawals {
   /** The walk: every standing approval, newest first, until GitHub refuses one. */
   private Walk withdraw(Withdrawal withdrawal, List<GitHubReviewClient.ReviewResponse> reviews) {
     var dismissed = false;
+    var rejected = false;
     var failed = false;
     for (var approval : reviews.reversed().stream().filter(this::isStandingBotApproval).toList()) {
       var outcome = dismissApproval(withdrawal, approval);
@@ -200,9 +216,10 @@ final class ApprovalWithdrawals {
         return new Walk(dismissed, true, failed);
       }
       dismissed |= outcome == Dismissal.DONE;
+      rejected |= outcome == Dismissal.REJECTED;
       failed |= outcome == Dismissal.FAILED;
     }
-    return new Walk(dismissed, false, failed);
+    return new Walk(dismissed, rejected, failed);
   }
 
   /**
@@ -217,7 +234,14 @@ final class ApprovalWithdrawals {
     DONE,
     /** GitHub answered 403 without throttling: the App may not dismiss reviews here. */
     REFUSED,
-    /** No answer, a server error, a throttle or a 4xx about this review: the next call may work. */
+    /**
+     * GitHub answered with another client error that is not a throttle or an expired credential,
+     * 404 or 422 for this call: it understood the call and turned it down, and would again. Its API
+     * description gives 422 no body that tells a branch rule from another validation failure, so
+     * none is read: the walk goes on to the older approvals, and the call is not made again.
+     */
+    REJECTED,
+    /** No answer, a server error or a throttle: the next call may work. */
     FAILED
   }
 
@@ -242,7 +266,7 @@ final class ApprovalWithdrawals {
           withdrawal.cause());
       return Dismissal.DONE;
     } catch (RuntimeException e) {
-      var refused = isPermissionRefusal(e);
+      var outcome = outcomeOf(e);
       Log.warnf(
           e,
           "Could not dismiss approval %d on %s/%s #%d although %s — it still counts towards the"
@@ -252,9 +276,29 @@ final class ApprovalWithdrawals {
           withdrawal.repo(),
           withdrawal.prNumber(),
           withdrawal.cause(),
-          refused ? DISMISSAL_REFUSED_HINT : DISMISSAL_FAILED_HINT);
-      return refused ? Dismissal.REFUSED : Dismissal.FAILED;
+          outcome == Dismissal.REFUSED ? DISMISSAL_REFUSED_HINT : DISMISSAL_FAILED_HINT);
+      return outcome;
     }
+  }
+
+  /** How a dismissal that threw ended: refused for good, turned down for good, or failed. */
+  private static Dismissal outcomeOf(RuntimeException failure) {
+    if (isPermissionRefusal(failure)) {
+      return Dismissal.REFUSED;
+    }
+    return ReviewPublisher.webApplicationFailure(failure)
+        .filter(ApprovalWithdrawals::isFinalClientError)
+        .map(_ -> Dismissal.REJECTED)
+        .orElse(Dismissal.FAILED);
+  }
+
+  /** A 4xx the same call would get again: not a throttle, and not an expired credential. */
+  private static boolean isFinalClientError(WebApplicationException failure) {
+    int status = failure.getResponse().getStatus();
+    return status >= 400
+        && status < 500
+        && status != 401
+        && GitHubApiError.of(failure).filter(GitHubApiError::isThrottled).isEmpty();
   }
 
   /**
@@ -291,12 +335,13 @@ final class ApprovalWithdrawals {
   }
 
   /**
-   * The reason beside an approval dismissed when the pull request's head could not be read: it says
-   * what is known, that GitHub reported a change and the head could not be confirmed. No commit is
-   * named and no push is claimed, since neither was established.
+   * The reason beside an approval of an earlier commit dismissed by a round that approves {@code
+   * commitSha}.
    */
-  static String approvalWithdrawnHeadUnreadMessage() {
-    return "ThrillhouseBot withdrew this approval: GitHub reported a change to the pull request,"
-        + " and its current head could not be read to confirm that this approval is of it.";
+  static String approvalReplacedMessage(String commitSha) {
+    return "ThrillhouseBot withdrew this approval: it was given for an earlier commit, and its"
+        + " review round for "
+        + commitSha
+        + " approves that commit.";
   }
 }

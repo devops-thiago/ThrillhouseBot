@@ -387,8 +387,10 @@ cannot resolve its review threads.
   dismisses nothing. Each push costs one request to list the pull request's reviews, and one to
   read its head when the bot has an approval standing: the approval is kept only for the head
   GitHub reports, whatever commit the event names. A dismissal that a failed read or a failed
-  call kept from finishing is tried three times and then again before the pull request's next
-  review and at its next event, until it is done. The dismissal
+  call kept from finishing is tried three times, then again after 1, 5, 15 and 30 minutes, and
+  given up with a warning; GitHub turning it down is final and logged once. No approval is
+  dismissed because a read failed, and one on a closed pull request is left alone. A review that
+  approves first dismisses the bot's approvals of other commits. The dismissal
   uses the `Pull requests: Read & write` permission the App already has. On a protected branch
   GitHub may refuse it unless the App is allowed to dismiss reviews there (the rule's "Restrict who
   can dismiss pull request reviews" list): the bot then logs a warning, reviews as usual and the old

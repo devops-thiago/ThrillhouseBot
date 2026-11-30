@@ -60,37 +60,42 @@ security limits. To report a vulnerability, see
   reach the dashboard over HTTPS either way.
 - OAuth sessions and some review state live in memory in a single process (see
   Known limitations in the README). A restart signs dashboard users out.
-- The bot's approval of an earlier commit stays after a push only when the bot
-  cannot withdraw it: it did not receive the push event (the bot was down, or
-  the delivery failed and was not redelivered), it restarted or its review
-  executor turned the work away before the dismissal ran (the dismissal is
-  queued in memory), the repository's account was taken off
-  `GITHUB_ALLOWED_ACCOUNTS` after the approval (the bot then ignores every
-  event from it), 10,000 other pull requests already have a dismissal owed, or
-  GitHub keeps refusing or failing the calls, which a branch protection rule
-  that restricts who may dismiss reviews does. An event that arrives late, out
-  of order or again decides nothing by the commit it names: the bot reads the
-  pull request's head and keeps its approval only when it is of that head. The
-  bot trusts that read; GitHub documents no bound on how stale it can be. A
-  pull request reopened with commits added while it was closed is treated like
-  a push. A dismissal counts as done only when the approval was dismissed, when
-  it is of the current head, or when a complete read shows the bot has none. A
-  failed read of the credential, the reviews or the head, and a failed
-  dismissal, are not taken for "nothing to dismiss": the bot tries three times
-  within about twelve seconds, and what is still owed after that runs again
-  before the pull request's next review and at its next event of any kind, a
-  comment for example, until it is done. Each failure is logged as a warning
-  with the pull request. A refusal for want of permission (a 403 that is not a
-  rate limit) is not retried at once but stays owed the same way. When the head
-  cannot be read on any of the three tries, the approval is dismissed with a
-  reason that says the head could not be confirmed, and the review of that
-  head, if the rate window had skipped it as already reviewed, is kept for the
-  window's end. What is owed is held in memory, like the queue. The bot reads at most 1,000 reviews per pull request, the newest
+- The bot's approval of an earlier commit can stay after a push. It stays
+  when the bot did not receive the push event (the bot was down, or the
+  delivery failed and was not redelivered); when the repository's account was
+  taken off `GITHUB_ALLOWED_ACCOUNTS` after the approval (the bot then ignores
+  every event from it); when GitHub turns the dismissal down, which a branch
+  protection rule that restricts who may dismiss reviews does (the bot logs one
+  warning and does not try again for that head); and in the three cases below.
+  An event that arrives late, out of order or again decides nothing by the
+  commit it names: the bot reads the pull request's head and keeps its approval
+  only when it is of that head. The bot trusts that read; GitHub documents no
+  bound on how stale it can be. A pull request reopened with commits added
+  while it was closed is treated like a push; an approval on a closed or
+  merged pull request is left alone.
+  - **Reads or dismissals that keep failing.** A dismissal counts as done only
+    when the approval was dismissed, when it is of the current head, or when a
+    complete read shows the bot has none. A failed read of the credential, the
+    reviews or the head is never taken for "nothing to dismiss", and no
+    approval is dismissed because a read failed. The bot tries three times
+    within about twelve seconds, then again after 1, 5, 15 and 30 minutes, and
+    then gives up with a warning that names the pull request: at most 15
+    attempts for one push. If every one of them fails, the approval stays on a
+    head nobody reviewed. Only time brings these retries: no comment, review or
+    CI event does.
+  - **A restart.** The dismissal and its retries are held in memory. A restart
+    before one ran loses it, and nothing works it out again at start-up.
+  - **More than 100 pull requests of one repository waiting for a retry.** One
+    more gets no retry, and a warning.
+  In each of these the approval is withdrawn by the next push to the pull
+  request, by the next review of it that does not approve, and by the next
+  review that does approve, which first dismisses the bot's approvals of other
+  commits (a manual `/review` runs such a review). The bot reads at most 1,000 reviews per pull request, the newest
   ones. On a pull request with more, it asks GitHub separately for its own
   approvals, so one that older reviews or a flood of replies pushed out of
   that window is still found and dismissed. If that second request fails, an
   approval older than the newest 1,000 reviews is not seen that time, the
-  bot logs a warning, and after a push the dismissal stays owed as above. The
+  bot logs a warning, and after a push the dismissal is retried as above. The
   same request asks for a pending review the bot left behind; that GitHub
   answers an App's own pending review there has not been confirmed on a live
   pull request, and the bot logs the first one it finds that way. The dismissal waits for a review of the same pull request that is

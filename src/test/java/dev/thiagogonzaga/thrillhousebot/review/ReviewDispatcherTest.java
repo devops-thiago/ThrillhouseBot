@@ -180,10 +180,7 @@ class ReviewDispatcherTest {
     assertTrue(dispatcher.dispatch(review));
 
     verify(orchestrator, timeout(2000)).review(review);
-    // The withdrawal that failed is still owed, so it is made again before the review runs.
-    var order = inOrder(approvalOnPush, orchestrator);
-    order.verify(approvalOnPush, times(2)).withdraw(push(42, "sha2"));
-    order.verify(orchestrator).review(review);
+    verify(approvalOnPush).withdraw(push(42, "sha2"));
   }
 
   @Test

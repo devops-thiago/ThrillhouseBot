@@ -46,6 +46,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.logging.Handler;
 import java.util.logging.LogRecord;
@@ -1510,38 +1511,48 @@ class WebhookEventsTest {
     verify(reviewDispatcher).dispatch(any(ReviewOrchestrator.ReviewRequest.class));
   }
 
-  /** The pull requests the dispatcher was asked to retry an owed approval withdrawal for. */
-  private List<List<Object>> owedWithdrawalRetries() {
-    // By name, so this reads the same against a dispatcher that has no such call yet.
+  /** Every call the events made on the dispatcher that has to do with an approval withdrawal. */
+  private List<String> withdrawalCalls() {
+    // By name, so this reads the same whatever withdrawal entry points the dispatcher has.
     return mockingDetails(reviewDispatcher).getInvocations().stream()
-        .filter(call -> call.getMethod().getName().equals("retryOwedWithdrawal"))
-        .map(call -> List.of(call.getArguments()))
+        .map(call -> call.getMethod().getName())
+        .filter(name -> name.toLowerCase(Locale.ROOT).contains("withdrawal"))
         .toList();
   }
 
   @Test
-  void anyEventThatNamesAPullRequestGivesItsOwedApprovalWithdrawalAnotherTry() {
-    // A comment that is no command, and a pull request event that starts no review of its own.
+  void commentsHoweverManyAndWhoeverWritesThemCauseNoApprovalWithdrawal() {
     when(triggerDetector.isBotComment("octocat")).thenReturn(false);
-    deliver(
-        "issue_comment",
-        buildIssueCommentPayload("created", 77, "owner/repo", "octocat", "thanks"));
+    when(triggerDetector.isBotComment("thrillhousebot[bot]")).thenReturn(true);
+    for (int event = 0; event < 200; event++) {
+      var author = event % 2 == 0 ? "octocat" : "thrillhousebot[bot]";
+      deliver(
+          "issue_comment",
+          event(
+              "issue_comment",
+              "00000000-0000-0000-0000-" + String.format("%012d", event),
+              buildIssueCommentPayload("created", 77, "owner/repo", author, "any comment " + event)
+                  .getBytes(StandardCharsets.UTF_8)));
+    }
     deliver("pull_request", buildPullRequestPayload("closed", 42, "owner/repo", "sha", "main"));
 
-    assertEquals(
-        List.of(List.<Object>of("owner", "repo", 77), List.<Object>of("owner", "repo", 42)),
-        owedWithdrawalRetries());
+    assertEquals(List.of(), withdrawalCalls());
   }
 
   @Test
-  void eventThatNamesNoPullRequestRetriesNoOwedWithdrawal() {
-    deliver("status", buildStatusPayload("owner/repo", "sha", "success"));
-    deliver("pull_request", "{\"action\":\"opened\",\"pull_request\":{\"number\":42}}");
+  void onlyAnEventThatMovesTheHeadQueuesAnApprovalWithdrawal() {
+    deliver("pull_request", buildPullRequestPayload("opened", 42, "owner/repo", "sha", "main"));
+    assertEquals(List.of(), withdrawalCalls());
+
     deliver(
         "pull_request",
-        "{\"action\":\"opened\",\"pull_request\":{\"number\":42},\"repository\":{\"id\":1}}");
+        event(
+            "pull_request",
+            "00000000-0000-0000-0000-000000000002",
+            buildPullRequestPayload("synchronize", 42, "owner/repo", "sha2", "main")
+                .getBytes(StandardCharsets.UTF_8)));
 
-    assertEquals(List.of(), owedWithdrawalRetries());
+    assertEquals(List.of("dispatchApprovalWithdrawal"), withdrawalCalls());
   }
 
   @Test
