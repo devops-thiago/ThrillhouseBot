@@ -382,9 +382,14 @@ public class ReviewPublisher {
     return footer < 0 ? above + "\n" : above + "\n\n" + summary.substring(at);
   }
 
-  /** {@code prose} with the closed list in its place, or with the place taken out (#1449). */
+  /**
+   * {@code prose} with the closed list in its place, or with the place taken out (#1449). The place
+   * is the one the summary marked ({@link #closedListPlace}); the same line in a block of quoted
+   * code stays as it was posted.
+   */
   private String withClosedList(String prose, SummaryRequest summary) {
-    if (!prose.contains(ClosedThisRound.ANCHOR)) {
+    int place = closedListPlace(prose);
+    if (place < 0) {
       return prose;
     }
     var list =
@@ -394,7 +399,30 @@ public class ReviewPublisher {
                     summary.result(), summary.previousFindings(), summary.commitSha(), botIdentity),
                 summary.result().findings())
             : "";
-    return prose.replace(ClosedThisRound.ANCHOR, list);
+    return prose.substring(0, place)
+        + list
+        + prose.substring(place + ClosedThisRound.ANCHOR.length());
+  }
+
+  /**
+   * Where {@link ClosedThisRound#ANCHOR} stands in {@code prose} as the summary wrote it: the first
+   * time it opens a line outside a fenced block ({@link PostedFences}), or -1 when it never does.
+   */
+  private static int closedListPlace(String prose) {
+    if (!prose.contains(ClosedThisRound.ANCHOR)) {
+      return -1;
+    }
+    // Split at line feeds alone, so that a line's number and its offset stay in step.
+    var lines = List.of(prose.split("\n", -1));
+    var code = PostedFences.inCode(lines);
+    int at = 0;
+    for (int i = 0; i < lines.size(); i++) {
+      if (!code.get(i) && prose.startsWith(ClosedThisRound.ANCHOR, at)) {
+        return at;
+      }
+      at += lines.get(i).length() + 1;
+    }
+    return -1;
   }
 
   /** Partial config mocks in unit tests leave the setting unset, which reads as off. */
