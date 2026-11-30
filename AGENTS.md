@@ -814,6 +814,24 @@ comment never binds; it only keeps the title scan for pre-marker comments from b
 - Every system prompt carries `PrReviewPrompts.ENGLISH_PROSE_RULE` (#1467): a model told nothing
   about language can switch on its own. A new system prompt appends it and joins the list in
   `PromptLanguageRuleTest`.
+- A prompt names what the model is given in words the pull request's author would read without
+  noticing, because a model that explains itself copies its instructions' wording into what it
+  posts: "the diff", "the reviewed code" (the review call), "the list of changed
+  files" and "the findings" (the summary call), and "a file not included in this review" for one
+  whose content was not sent. Never "the material", "withheld", "the computed findings" or "the
+  changed-file list", and the second call is "the verifier", as the posted summary calls it, never
+  "the audit pass". `PromptVocabularyTest` reads every `*Prompts` class in `review.ai` and fails
+  on such a wording; the list is `PromptVocabulary` (test code), which the tests of text the
+  pipeline puts into a prompt call too. The verifier and the summary check are exempt
+  (`PromptVocabularyTest.NOT_POSTED`): their answers are verdicts, ids and logged reasons, never
+  posted prose, and a test pins the fields of those answers so a new one is traced first. A label the model returns in a structured field stays
+  (`G<n>` in `addressed_gaps`, finding ids and keys, the summary check's `S<n>`, `R<n>`, `D<n>`),
+  and a call that is handed labels and writes prose a reader sees carries
+  `PrReviewPrompts.READER_PROSE_RULE`: the summary call whole, the review call as its two halves
+  around the sentence on the confidence field. A new system prompt
+  whose answer is posted joins `PromptVocabularyTest.proseCalls`. When a prompt word
+  shows up in posted text, reword the prompt; do not add a phrase rule to `PromptLabelScrubber`,
+  which rewrites ordinary sentences about the author's code as readily as copied ones.
 - `PrReviewPrompts.SYSTEM` is the core (`CORE_IDENTITY`, `CORE_FINDING_FIELDS_AND_SEVERITY`,
   `CORE_SELF_CHECK`, `FINDINGS_RESPONSE_CONTRACT`) plus ten `DIMENSION_*` blocks. Correctness,
   security and regressions are always on (`ReviewDimension.alwaysOn`).
@@ -903,7 +921,8 @@ live `fence(...)` (#604).
   `PrImproveAssistantPromptsContentTest`, `UnitTestAssistantPromptsContentTest`,
   `TicketContextPromptsContentTest`, `SummaryVerifierPromptsContentTest`,
   `ResponseRepairPromptsContentTest`. Update a pin
-  deliberately when you reword it. Never delete one to make a build pass.
+  deliberately when you reword it. Never delete one to make a build pass. `PromptVocabularyTest`
+  holds every prompt to the wording rule under Structure above.
 - **The eval corpus is the recall gate.** `src/test/resources/evalcorpus/` holds labeled cases:
   `verifier` and `generator` cases for the review prompts, and `summary` cases (#920) that run
   the summary call through `AiReviewService.summarize` (one call, or one call and its #1169 repeat;

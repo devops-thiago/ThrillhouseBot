@@ -123,6 +123,11 @@ cannot resolve its review threads.
 
 ### Fixed
 
+- **Review comments no longer use the bot's own words for what it read**: a finding or a summary
+  could say "the provided material", "the review material", "withheld from AI review", "the
+  computed findings" or "the changed-file list", none of which a pull request's author has seen.
+  The review now speaks of the reviewed code, the list of changed files and files not included in
+  the review. Comments already posted keep their wording.
 - **A cancelled check that a newer run replaced no longer counts as failing** (#1575): when a
   workflow with `cancel-in-progress` ran twice on one commit, the review reported the first run's
   cancelled checks as failures and held approval, although the second run passed them. A cancelled
