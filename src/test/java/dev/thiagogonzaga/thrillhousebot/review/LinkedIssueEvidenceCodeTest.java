@@ -59,13 +59,13 @@ class LinkedIssueEvidenceCodeTest {
               + " the card shows \"Sign-ups closed\".");
 
   private static List<String> verdictBullets(String issue, String criterion, String note) {
+    var verdicts = List.of(new ReviewResponse.CriterionVerdict(criterion, "unmet", note));
     var sources =
         new PrSummaryGenerator.DescriptionSources(
-            "",
-            Set.of(),
-            issue,
-            BaseCodeCitations.NONE,
-            List.of(new ReviewResponse.CriterionVerdict(criterion, "unmet", note)));
+                "", Set.of(), issue, BaseCodeCitations.NONE, verdicts)
+            .withRecords(
+                LinkedIssueRecords.standing(
+                    LinkedIssueRecords.ofRound(verdicts, issue), List.of(), issue));
     // The line is a record's and ends in the bot's own marker, which is not model text.
     return bullets(render(List.of(), List.of(), sources)).stream()
         .map(bullet -> bullet.replace(ReadBackMarkers.GAP_CRITERION_RECORD, ""))

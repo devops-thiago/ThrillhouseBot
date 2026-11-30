@@ -67,7 +67,12 @@ class LinkedIssueEvidenceCutTest {
                 null,
                 Map.of(),
                 List.of(new ReviewResponse.CriterionVerdict(CRITERION, "unmet", note)),
-                List.of())
+                LinkedIssueRecords.standing(
+                    LinkedIssueRecords.ofRound(
+                        List.of(new ReviewResponse.CriterionVerdict(CRITERION, "unmet", note)),
+                        ISSUE_282),
+                    List.of(),
+                    ISSUE_282))
             .lines()
             .getFirst();
     var lead = "Linked issue #282: " + CRITERION + " — ";

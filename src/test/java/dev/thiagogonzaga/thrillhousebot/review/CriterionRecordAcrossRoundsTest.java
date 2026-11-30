@@ -226,68 +226,11 @@ class CriterionRecordAcrossRoundsTest {
     var judged = next(afterEdit, editedIssue, verdict(edited, "unmet", "still no size check"));
     assertEquals(List.of(line(9, edited, "still no size check")), counted(judged));
 
-    // Removed altogether: the record ends with the round that read the issue without it. Listed
-    // again in the same words it is a criterion no call has judged since.
+    // Removed altogether: no line while the issue does not list it. Listed again in the same
+    // words, the stored verdict is its newest judgement again.
     var removed = next(judged, issue(9, "Upload service", TYPE));
     assertEquals(List.of(), counted(removed));
-    var listedAgain = next(removed, editedIssue);
-    assertEquals(List.of(), counted(listedAgain));
-    assertEquals(
-        List.of(line(9, edited, "no size check yet")),
-        counted(next(listedAgain, editedIssue, verdict(edited, "unmet", "no size check yet"))));
-  }
-
-  @Test
-  void aRoundThatCannotReadTheIssueKeepsTheLinesAsTheyWere() {
-    var first =
-        next(
-            Round.NONE,
-            ISSUE_9,
-            verdict(SIZE, "unmet", "no size check"),
-            verdict(TYPE, "unmet", "no type check"));
-
-    // The issue is linked and could not be read: the list cannot be checked, so nothing changes,
-    // order included.
-    var unread =
-        first.next(
-            List.of(),
-            List.of(),
-            new TicketContextResolver.Linked("", List.of("#9"), true),
-            PR_TEXT,
-            List.of());
-
-    assertEquals(counted(first), counted(unread));
-    assertEquals(counted(first), counted(next(unread, ISSUE_9)));
-  }
-
-  @Test
-  void eachOfTwoLinkedIssuesHasItsOwnLines() {
-    var both =
-        "Issues this pull request is linked to: #9, #10\n\n"
-            + issue(9, "Upload service", SIZE, TYPE).split("\n\n", 2)[1]
-            + "\n"
-            + issue(10, "Download service", "Downloads resume after a drop").split("\n\n", 2)[1];
-
-    var first =
-        next(
-            Round.NONE,
-            both,
-            verdict("Downloads resume after a drop", "unmet", "no Range header is read"),
-            verdict(TYPE, "unmet", "no type check"));
-
-    // In the order the issues are linked in.
-    assertEquals(
-        List.of(
-            line(9, TYPE, "no type check"),
-            line(10, "Downloads resume after a drop", "no Range header is read")),
-        counted(first));
-    staysListed(first, both);
-
-    // One issue unlinked: its line leaves, the other's stays.
-    var one = next(first, issue(10, "Download service", "Downloads resume after a drop"));
-    assertEquals(
-        List.of(line(10, "Downloads resume after a drop", "no Range header is read")),
-        counted(one));
+    assertEquals(counted(judged), counted(next(removed, editedIssue)));
   }
 
   @Test

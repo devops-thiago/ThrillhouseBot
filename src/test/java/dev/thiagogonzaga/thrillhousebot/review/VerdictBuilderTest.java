@@ -175,68 +175,27 @@ class VerdictBuilderTest {
             + "\n- [ ] "
             + large
             + "\n";
-    var stored = new ReviewResponse.CriterionVerdict(large, "unmet", "no cap at all", "#12");
-    var ctx = contextAfterAnOverviewOnTheSameHead(true, List.of(stored));
+    var earlier = new ReviewResponse.CriterionVerdict(large, "unmet", "no cap at all", "#12");
+    var thisRound = new ReviewResponse.CriterionVerdict(small, "unmet", "no row check", "#12");
+    var ctx = contextAfterAnOverviewOnTheSameHead(true, List.of(earlier));
     var plan =
         new DiffBudgetPlanner.BudgetPlan(
             List.of(), List.of(), List.of(), true, null, null, null, null);
-    var linked =
-        new VerdictBuilder.LinkedIssueContext(
-            section,
-            BaseCodeCitations.NONE,
-            List.of(new ReviewResponse.CriterionVerdict(small, "unmet", "no row count check")));
 
-    builder.build(ctx, CLEAN_RESPONSE, CI_CLEAR, plan, "claims", CiFailureCitations.NONE, linked);
+    // The response carries this round's verdicts as the orchestrator stores them.
+    builder.build(
+        ctx,
+        CLEAN_RESPONSE.withLinkedIssueCriteria(List.of(thisRound)),
+        CI_CLEAR,
+        plan,
+        "claims",
+        CiFailureCitations.NONE,
+        section);
 
-    // The earlier round's verdict from the stored response, and this round's under the issue's
-    // key: the two criteria differ by a number only, which nothing but the exact text tells apart.
     var sources = ArgumentCaptor.forClass(PrSummaryGenerator.DescriptionSources.class);
     verify(summaryGenerator)
         .generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), sources.capture());
-    assertEquals(
-        List.of(
-            new ReviewResponse.CriterionVerdict(small, "unmet", "no row count check", "#12"),
-            stored),
-        sources.getValue().records());
-  }
-
-  @Test
-  void aLinkedIssueThatCouldNotBeReadKeepsItsStoredRecordsAndAnUnlinkedOneLosesThem() {
-    var stored =
-        new ReviewResponse.CriterionVerdict("Batches are capped", "unmet", "no cap", "#12");
-    var ctx = contextAfterAnOverviewOnTheSameHead(true, List.of(stored));
-    var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of(), List.of(), true, null, null, null, null);
-    var sources = ArgumentCaptor.forClass(PrSummaryGenerator.DescriptionSources.class);
-
-    // Linked, not read this time: no section, but the key is known.
-    builder.build(
-        ctx,
-        CLEAN_RESPONSE,
-        CI_CLEAR,
-        plan,
-        "claims",
-        CiFailureCitations.NONE,
-        new VerdictBuilder.LinkedIssueContext(
-            "",
-            BaseCodeCitations.NONE,
-            List.of(),
-            new TicketContextResolver.Linked("", List.of("#12"), true)));
-    // Not linked any more.
-    builder.build(
-        ctx,
-        CLEAN_RESPONSE,
-        CI_CLEAR,
-        plan,
-        "claims",
-        CiFailureCitations.NONE,
-        new VerdictBuilder.LinkedIssueContext("", BaseCodeCitations.NONE, List.of()));
-
-    verify(summaryGenerator, org.mockito.Mockito.times(2))
-        .generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), sources.capture());
-    assertEquals(List.of(stored), sources.getAllValues().get(0).records());
-    assertEquals(List.of(), sources.getAllValues().get(1).records());
+    assertEquals(List.of(thisRound, earlier), sources.getValue().records());
   }
 
   @Test

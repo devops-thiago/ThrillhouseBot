@@ -46,6 +46,7 @@ import io.opentelemetry.api.OpenTelemetry;
 import jakarta.ws.rs.WebApplicationException;
 import jakarta.ws.rs.core.Response;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -2021,7 +2022,7 @@ class ReviewOrchestratorTest {
         when(session.getPrNumber()).thenReturn(42);
         when(session.getPrTitle()).thenReturn("Test PR");
         when(session.getCommitSha()).thenReturn("abcdefgh");
-        when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+        when(session.getTimestamp()).thenReturn(Instant.parse("2025-06-01T12:00:00Z"));
         mockedStatic
             .when(
                 () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
@@ -2072,7 +2073,7 @@ class ReviewOrchestratorTest {
                 false));
 
         var stored = ArgumentCaptor.forClass(String.class);
-        verify(session, org.mockito.Mockito.atLeastOnce()).setAiResponseJson(stored.capture());
+        verify(session, atLeastOnce()).setAiResponseJson(stored.capture());
         var last = stored.getAllValues().getLast();
         assertTrue(
             last.contains(
@@ -2097,7 +2098,7 @@ class ReviewOrchestratorTest {
         when(session.getPrNumber()).thenReturn(42);
         when(session.getPrTitle()).thenReturn("Test PR");
         when(session.getCommitSha()).thenReturn("abcdefgh");
-        when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+        when(session.getTimestamp()).thenReturn(Instant.parse("2025-06-01T12:00:00Z"));
         mockedStatic
             .when(
                 () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
@@ -2123,7 +2124,6 @@ class ReviewOrchestratorTest {
             .thenReturn(InstructionsResolver.ResolvedInstructions.EMPTY);
         when(sessionPersistence.findAllPriorAiResponseJsons(any(), anyInt(), anyLong()))
             .thenReturn(earlier);
-        var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
         var parsed = new ArrayList<ReviewResponse>();
         for (var json : earlier) {
           parsed.add(mapper.readValue(json, ReviewResponse.class));
@@ -2148,10 +2148,9 @@ class ReviewOrchestratorTest {
                 false));
 
         var stored = ArgumentCaptor.forClass(String.class);
-        verify(session, org.mockito.Mockito.atLeastOnce()).setAiResponseJson(stored.capture());
+        verify(session, atLeastOnce()).setAiResponseJson(stored.capture());
         var result = ArgumentCaptor.forClass(ReviewResult.class);
-        verify(notifier, org.mockito.Mockito.atLeastOnce())
-            .reviewCompleted(any(), any(), result.capture(), any());
+        verify(notifier, atLeastOnce()).reviewCompleted(any(), any(), result.capture(), any());
         return new String[] {
           stored.getAllValues().getLast(), result.getAllValues().getLast().summaryMarkdown()
         };
@@ -2187,43 +2186,12 @@ class ReviewOrchestratorTest {
       for (var round : List.of(first, second, third)) {
         assertEquals(1, round[1].split(Pattern.quote(line), -1).length - 1, round[1]);
         assertTrue(round[1].contains("Description gaps 1"), round[1]);
-        assertTrue(round[0].contains("\"issue\":\"#7\""), round[0]);
       }
-      // The issue is still linked and cannot be read for a round: the line stays as it was.
-      ticketContext =
-          new TicketContextResolver(
-              List.of(
-                  new IssueTrackerProvider() {
-                    @Override
-                    public String name() {
-                      return "github";
-                    }
-
-                    @Override
-                    public List<LinkedTicket> linkedTickets(TicketLookup lookup, int limit) {
-                      return List.of();
-                    }
-
-                    @Override
-                    public Links links(TicketLookup lookup, int limit) {
-                      return new Links(List.of("#7"), true, List.of());
-                    }
-                  }),
-              true,
-              "github",
-              3,
-              6000,
-              false);
-      orchestrator = newOrchestrator();
-      var unread = roundOnTheLinkedPullRequest(List.of(third[0], second[0], first[0]), List.of());
-      assertEquals(1, unread[1].split(Pattern.quote(line), -1).length - 1, unread[1]);
-      assertTrue(unread[1].contains("Description gaps 1"), unread[1]);
-      ticketContext =
-          new TicketContextResolver(
-              List.of(linkingProvider(new ArrayList<>())), true, "github", 3, 6000, false);
-      orchestrator = newOrchestrator();
-
-      // A met verdict on the next round ends it.
+      // Only the round that judged the criterion is stored with a verdict on it.
+      assertTrue(first[0].contains("\"issue\":\"#7\""), first[0]);
+      assertFalse(second[0].contains("linked_issue_criteria"), second[0]);
+      assertFalse(third[0].contains("linked_issue_criteria"), third[0]);
+      // A met verdict that restates the criterion with a full stop ends it.
       var fourth =
           roundOnTheLinkedPullRequest(
               List.of(third[0], second[0], first[0]),

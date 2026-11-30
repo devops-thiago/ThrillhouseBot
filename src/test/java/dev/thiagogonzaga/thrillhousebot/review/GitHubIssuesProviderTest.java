@@ -527,32 +527,6 @@ class GitHubIssuesProviderTest {
     }
 
     @Test
-    void theLinkedKeysHoldEveryLinkedIssueReadOrNot() throws Exception {
-      // #3 is linked by the closing references and cannot be read this time.
-      graphQl(links("feat/9-x", "o/r", "3", "o/r", "1"));
-      when(repository.getIssue(3)).thenThrow(new java.io.IOException("outage"));
-
-      var links = provider.links(lookup("Closes #1", true), 3);
-
-      assertEquals(List.of("#1", "#3"), links.linked());
-      assertEquals(List.of("#1"), keys(links.tickets()));
-      assertTrue(links.complete());
-    }
-
-    @Test
-    void theLinkedKeysAreNotCompleteWhenTheClosingReferencesCannotBeRead() throws Exception {
-      doThrow(new IllegalStateException("down"))
-          .when(graphQLClient)
-          .executeSync(anyString(), any(java.util.Map.class));
-
-      var links = provider.links(lookup("Closes #1", true), 3);
-
-      // The body's link stands; an issue linked only from the Development panel may be missing.
-      assertEquals(List.of("#1"), links.linked());
-      assertEquals(false, links.complete());
-    }
-
-    @Test
     void closingReferencesToOtherRepositoriesAreIgnored() throws Exception {
       graphQl(links("main", "someone/else", "3", "O/R", "4"));
 

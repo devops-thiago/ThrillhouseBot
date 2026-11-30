@@ -32,12 +32,13 @@ public record ReviewResponse(
     // from every answer, every lane rebuilds the response through the three-argument constructor
     // before it is persisted, and the orchestrator sets it only after the verdict.
     @JsonProperty("closed_earlier_round") List<Finding> closedEarlierRound,
-    // What the review calls judged of each acceptance criterion of the linked issues (#1200). On
-    // a call's answer: its verdicts as the model wrote them, read by ReviewResponseParser on its
+    // What the review calls judged of each acceptance criterion of the linked issue (#1200). On a
+    // call's answer: its verdicts as the model wrote them, read by ReviewResponseParser on its
     // own, leniently, and taken by FindingPipeline as soon as the call returns; the steps that
-    // rebuild the response through the shorter constructors drop them. On a stored round: one
-    // verdict per criterion judged, under the issue's key and the criterion as the issue listed
-    // it, set by ReviewOrchestrator (LinkedIssueRecords.ofRound) and read back by later rounds.
+    // rebuild the response through the shorter constructors drop them. On a stored round: the
+    // verdicts that name a criterion of the one linked issue, under the issue's key and the
+    // criterion as the issue listed it, set by ReviewOrchestrator (LinkedIssueRecords.ofRound)
+    // and read back by later rounds.
     @JsonInclude(JsonInclude.Include.NON_EMPTY) @JsonProperty("linked_issue_criteria")
         List<CriterionVerdict> linkedIssueCriteria) {
   public ReviewResponse {

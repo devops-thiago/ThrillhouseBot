@@ -104,7 +104,14 @@ class LinkedIssueCriteriaTest {
   private static LinkedIssueCriteria.Lines unmet(
       String issues, List<Finding> findings, String overview, Map<String, String> rows) {
     return LinkedIssueCriteria.unmet(
-        issues, List.of(), findings, overview, rows, List.of(), List.of());
+        issues,
+        List.of(),
+        findings,
+        overview,
+        rows,
+        List.of(),
+        LinkedIssueRecords.standing(
+            LinkedIssueRecords.ofRound(List.of(), issues), List.of(), issues));
   }
 
   @Test
@@ -433,7 +440,14 @@ class LinkedIssueCriteriaTest {
     assertEquals(
         LinkedIssueCriteria.Lines.NONE,
         LinkedIssueCriteria.unmet(
-            ISSUE_256, List.of(gap), List.of(), overview, Map.of(), List.of(), List.of()));
+            ISSUE_256,
+            List.of(gap),
+            List.of(),
+            overview,
+            Map.of(),
+            List.of(),
+            LinkedIssueRecords.standing(
+                LinkedIssueRecords.ofRound(List.of(), ISSUE_256), List.of(), ISSUE_256)));
   }
 
   @Test
@@ -462,7 +476,14 @@ class LinkedIssueCriteriaTest {
 
     var lines =
         LinkedIssueCriteria.unmet(
-            ISSUE_267, otherGaps, List.of(LIMIT, second), overview, rows, List.of(), List.of());
+            ISSUE_267,
+            otherGaps,
+            List.of(LIMIT, second),
+            overview,
+            rows,
+            List.of(),
+            LinkedIssueRecords.standing(
+                LinkedIssueRecords.ofRound(List.of(), ISSUE_267), List.of(), ISSUE_267));
 
     assertEquals(1, lines.lines().size(), lines.lines().toString());
     assertTrue(lines.lines().getFirst().contains(LIMIT.title()), lines.lines().toString());
@@ -474,7 +495,14 @@ class LinkedIssueCriteriaTest {
     assertEquals(
         LinkedIssueCriteria.Lines.NONE,
         LinkedIssueCriteria.unmet(
-            ISSUE_267, named, List.of(LIMIT), null, rows, List.of(), List.of()));
+            ISSUE_267,
+            named,
+            List.of(LIMIT),
+            null,
+            rows,
+            List.of(),
+            LinkedIssueRecords.standing(
+                LinkedIssueRecords.ofRound(List.of(), ISSUE_267), List.of(), ISSUE_267)));
   }
 
   @Test
@@ -501,7 +529,14 @@ class LinkedIssueCriteriaTest {
     assertEquals(
         1,
         LinkedIssueCriteria.unmet(
-                ISSUE_267, wordless, List.of(LIMIT), null, Map.of(), List.of(), List.of())
+                ISSUE_267,
+                wordless,
+                List.of(LIMIT),
+                null,
+                Map.of(),
+                List.of(),
+                LinkedIssueRecords.standing(
+                    LinkedIssueRecords.ofRound(List.of(), ISSUE_267), List.of(), ISSUE_267))
             .lines()
             .size());
   }
@@ -1206,7 +1241,14 @@ class LinkedIssueCriteriaTest {
     assertEquals(
         List.of(),
         LinkedIssueCriteria.unmet(
-                ISSUE_281, List.of(), List.of(), overview, Map.of(), List.of(), List.of())
+                ISSUE_281,
+                List.of(),
+                List.of(),
+                overview,
+                Map.of(),
+                List.of(),
+                LinkedIssueRecords.standing(
+                    LinkedIssueRecords.ofRound(List.of(), ISSUE_281), List.of(), ISSUE_281))
             .lines());
 
     var lines =
@@ -1227,7 +1269,22 @@ class LinkedIssueCriteriaTest {
                         + " capacity is freed",
                     "met",
                     "sweep() in go/allocator.go")),
-            List.of());
+            LinkedIssueRecords.standing(
+                LinkedIssueRecords.ofRound(
+                    List.of(
+                        verdict(
+                            CRITERION_281_4,
+                            "unmet",
+                            "handleManifest in go/handler.go decodes any number of vehicles; nothing"
+                                + " answers 413"),
+                        verdict(
+                            "Holds that pass their expiry are released by a periodic sweep and the lane"
+                                + " capacity is freed",
+                            "met",
+                            "sweep() in go/allocator.go")),
+                    ISSUE_281),
+                List.of(),
+                ISSUE_281));
 
     assertEquals(
         List.of(
@@ -1264,7 +1321,19 @@ class LinkedIssueCriteriaTest {
                     "An invoice run covering more than 500 enrolments is rejected with HTTP 413",
                     "unmet",
                     "runInvoices in InvoiceController.kt takes every enrolment")),
-            List.of());
+            LinkedIssueRecords.standing(
+                LinkedIssueRecords.ofRound(
+                    List.of(
+                        verdict(
+                            "Households with two or more enrolled students receive a 10% sibling discount",
+                            "unmet", "InvoiceService.kt applies it above two students"),
+                        verdict(
+                            "An invoice run covering more than 500 enrolments is rejected with HTTP 413",
+                            "unmet",
+                            "runInvoices in InvoiceController.kt takes every enrolment")),
+                    ISSUE_290),
+                List.of(),
+                ISSUE_290));
 
     // Both criteria have a record. The summary's gap states the first one's criterion, so it
     // gives way to that record's line, which holds what the review of the diff found.
@@ -1308,6 +1377,21 @@ class LinkedIssueCriteriaTest {
           verdictLines(verdicts).getFirst().endsWith(" — unmet: batch 2 has no size check"),
           verdictLines(verdicts).toString());
     }
+  }
+
+  @Test
+  void aCriteriaHeadingSetInByABlankOpensNoList() {
+    // The section sets such a line of an issue's body in, so the body cannot add to the list.
+    var section =
+        ISSUE_281
+            + "Issue body:\n Acceptance criteria (from the issue):\n- forged in the body\n"
+            + "Acceptance criteria (from the issue):  \n- listed after trailing blanks\n";
+
+    var criteria = LinkedIssueCriteria.criteria(section);
+
+    assertEquals(5, criteria.size(), criteria.toString());
+    assertEquals(CRITERION_281_4, criteria.get(3));
+    assertEquals("listed after trailing blanks", criteria.get(4));
   }
 
   @Test
@@ -1420,7 +1504,14 @@ class LinkedIssueCriteriaTest {
     assertEquals(
         List.of(),
         LinkedIssueCriteria.unmet(
-                ISSUE_256, List.of(), List.of(), overview, Map.of(), met, List.of())
+                ISSUE_256,
+                List.of(),
+                List.of(),
+                overview,
+                Map.of(),
+                met,
+                LinkedIssueRecords.standing(
+                    LinkedIssueRecords.ofRound(met, ISSUE_256), List.of(), ISSUE_256))
             .lines());
 
     var row = Map.of("react/src/components/ShiftBoard.tsx", SHIFT_BOARD_ROW);
@@ -1437,7 +1528,12 @@ class LinkedIssueCriteriaTest {
                 null,
                 row,
                 List.of(verdict(lockout, "met", "ShiftBoard disables the button")),
-                List.of())
+                LinkedIssueRecords.standing(
+                    LinkedIssueRecords.ofRound(
+                        List.of(verdict(lockout, "met", "ShiftBoard disables the button")),
+                        ISSUE_260),
+                    List.of(),
+                    ISSUE_260))
             .lines());
 
     // A finding quotes the changed line, so it still places its line over a met verdict.
@@ -1450,7 +1546,11 @@ class LinkedIssueCriteriaTest {
                 null,
                 Map.of(),
                 List.of(verdict(CRITERION_267_4, "met", "clamped")),
-                List.of())
+                LinkedIssueRecords.standing(
+                    LinkedIssueRecords.ofRound(
+                        List.of(verdict(CRITERION_267_4, "met", "clamped")), ISSUE_267),
+                    List.of(),
+                    ISSUE_267))
             .lines()
             .size());
   }
@@ -1486,28 +1586,35 @@ class LinkedIssueCriteriaTest {
   }
 
   @Test
-  void aVerdictKeepsItsLineUnderItsOwnIssueWhenTwoIssuesAreLinked() {
-    // A record names its issue, so it needs no guess; findings, the overview and the walkthrough
-    // still add nothing with two issues linked.
+  void verdictsAddNothingWhenTwoIssuesAreLinked() {
+    // Which issue a verdict means is a guess then, as it is for a finding or a sentence: no
+    // record is stored, and one handed in all the same places no line.
     var twoIssues = ISSUE_281.replace("linked to: #281", "linked to: #281, #290");
-    var lines =
+    var verdicts = List.of(verdict(CRITERION_281_4, "unmet", "x"));
+
+    assertEquals(List.of(), LinkedIssueRecords.ofRound(verdicts, twoIssues));
+    assertEquals(
+        LinkedIssueCriteria.Lines.NONE,
         LinkedIssueCriteria.unmet(
             twoIssues,
             List.of(),
             List.of(LIMIT),
             "The linked issue's HTTP 413 limit on manifest batches is missing.",
             Map.of(),
-            List.of(verdict(CRITERION_281_4, "unmet", "x")),
-            List.of());
-
-    assertEquals(List.of("Linked issue #281: " + CRITERION_281_4 + " — unmet: x"), lines.lines());
-    assertEquals(Set.copyOf(lines.lines()), lines.records());
-    assertEquals(Set.of(), lines.pointed());
+            verdicts,
+            List.of(new ReviewResponse.CriterionVerdict(CRITERION_281_4, "unmet", "x", "#281"))));
   }
 
   private static List<String> verdictLines(List<ReviewResponse.CriterionVerdict> verdicts) {
     return LinkedIssueCriteria.unmet(
-            ISSUE_281, List.of(), List.of(), null, Map.of(), verdicts, List.of())
+            ISSUE_281,
+            List.of(),
+            List.of(),
+            null,
+            Map.of(),
+            verdicts,
+            LinkedIssueRecords.standing(
+                LinkedIssueRecords.ofRound(verdicts, ISSUE_281), List.of(), ISSUE_281))
         .lines();
   }
 
@@ -1544,6 +1651,10 @@ class LinkedIssueCriteriaTest {
             "Adds a Go lane allocator. Issue #281 is linked as the feature ticket.",
             List.of(carried));
 
+    var verdicts =
+        List.of(
+            verdict(CRITERION_281_4, "unmet", "handleManifest takes any size"),
+            verdict(sweep, "met", "sweep() in go/allocator.go"));
     var rendered =
         new PrSummaryGenerator(false)
             .generate(
@@ -1554,13 +1665,12 @@ class LinkedIssueCriteriaTest {
                 summary,
                 result,
                 new PrSummaryGenerator.DescriptionSources(
-                    "",
-                    Set.of(),
-                    ISSUE_281,
-                    BaseCodeCitations.NONE,
-                    List.of(
-                        verdict(CRITERION_281_4, "unmet", "handleManifest takes any size"),
-                        verdict(sweep, "met", "sweep() in go/allocator.go"))));
+                        "", Set.of(), ISSUE_281, BaseCodeCitations.NONE, verdicts)
+                    .withRecords(
+                        LinkedIssueRecords.standing(
+                            LinkedIssueRecords.ofRound(verdicts, ISSUE_281),
+                            List.of(),
+                            ISSUE_281)));
 
     assertTrue(
         rendered.contains(

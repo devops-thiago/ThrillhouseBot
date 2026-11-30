@@ -243,9 +243,9 @@ public class PrSummaryGenerator {
    *     number; a gap restating one the round resolved leaves the section (#1387)
    * @param addedCode the pull request's added lines, {@code ""} when not known; a gap that only
    *     says nothing shows code these lines add by name leaves the section (#1387)
-   * @param records the criteria of the linked issues that stand unmet by the verdicts stored with
-   *     the pull request's rounds and this round's ({@link LinkedIssueRecords#current}); each gets
-   *     its line every round
+   * @param records the criteria of the one linked issue that stand unmet by the verdicts stored
+   *     with the pull request's rounds and this round's ({@link LinkedIssueRecords#standing}); each
+   *     gets its line on every round whose section lists it
    */
   record DescriptionSources(
       String claimText,
@@ -453,7 +453,7 @@ public class PrSummaryGenerator {
             sources.criterionVerdicts(),
             sources.records());
     var gaps = new ArrayList<>(rendered);
-    // A gap repeating a record's issue and criterion word for word gives way to the record's line.
+    // A gap stating a criterion a record stands for gives way to the record's line.
     gaps.removeAll(criteria.replaced());
     gaps.addAll(criteria.lines());
     // #1148: a criterion the description shows met by code already on the base branch.

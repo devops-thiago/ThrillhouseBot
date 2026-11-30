@@ -127,16 +127,18 @@ cannot resolve its review threads.
   criterion the review judged unmet read "the review of the diff found it unmet" and was carried
   as text. The next round took those words, a hedge such as "may" in the evidence, or a mention
   of the review for a reason to drop the line, so the list and its count changed between rounds
-  on an unchanged commit. Each round is now stored with what the review judged of every
-  criterion, and the line is rebuilt from the stored rounds: it shows the newest verdict's
-  evidence and stays until the review judges the criterion met, the issue no longer lists it in
-  the same words, or the issue is no longer linked. A linked issue that cannot be read for a
-  round keeps its lines as they were. A finding that cites the issue for the criterion takes
+  on an unchanged commit. On a pull request linked to one issue, each round is now stored with
+  what the review judged of the issue's criteria, and the line is rebuilt from the stored rounds
+  with the newest verdict's evidence until the review judges the criterion met. The line is
+  shown on every round whose linked-issue section lists the criterion: a round that cannot read
+  the issue shows none and the next one shows it again, an unlinked issue shows none, and an
+  edited criterion needs a new verdict. A finding that cites the issue for the criterion takes
   the line's place while it is open, and the summary's own gap on the same criterion gives way
-  to it. The line reads `Linked issue #N: <criterion> — unmet: <evidence>`. On a pull request
-  reviewed before the upgrade no round has stored verdicts: a line already posted is dropped on
-  the next round as before unless a finding restates it, and a review that judges its criterion
-  writes the stored line in its place.
+  to it. The line reads `Linked issue #N: <criterion> — unmet: <evidence>`. With two or more
+  issues linked no criterion line is added, as before. On a pull request reviewed before the
+  upgrade no round has stored verdicts: a line already posted is dropped on the next round as
+  before unless a finding restates it, and a review that judges its criterion writes the stored
+  line in its place.
 - **The evidence of a linked-issue criterion is shown as written and cut where it can be read**
   (#1200): code quoted in the evidence or in a walkthrough clause showed between literal
   backticks, not as code, and evidence longer than 200 characters was cut at the 199th, inside a
@@ -144,11 +146,15 @@ cannot resolve its review threads.
   criterion, and the cut falls between two words, or inside a word too long to drop, with any
   code span it meets closed. A mention or an HTML tag in the line is still made harmless.
 - **A verdict is tied to its criterion however the criterion was copied** (#1200): a verdict
-  that repeated a criterion with its task mark, without its full stop, with straight quotes or
-  without its emphasis was matched by shared words, so two criteria differing only by a number
-  ("… 500 rows … HTTP 413", "… 5000 rows … HTTP 400") tied and neither got its line. Texts are
-  now compared without those marks, and a restated criterion counts only when it holds the same
-  numbers.
+  that repeated a criterion with its task mark or a label such as "AC1:", without its full stop,
+  with straight quotes or without its emphasis was matched by shared words alone, so two
+  criteria differing only by a number ("… 500 rows … HTTP 413", "… 5000 rows … HTTP 400") tied
+  and neither got its line, and a verdict on "can" could answer a criterion on "cannot". Texts
+  are now compared without those marks, and a restated criterion counts only when it holds the
+  criterion's numbers and agrees with it in negation.
+- **A line of a linked issue's body cannot pass for part of the bot's own section** (#58): a body
+  line reading `### Issue #N` or `Acceptance criteria (from the issue):` could be read as the
+  start of another issue's text or of a criteria list. Such a line is now set in by a blank.
 - **A cancelled check that a newer run replaced no longer counts as failing** (#1575): when a
   workflow with `cancel-in-progress` ran twice on one commit, the review reported the first run's
   cancelled checks as failures and held approval, although the second run passed them. A cancelled
