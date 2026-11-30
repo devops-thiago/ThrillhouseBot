@@ -114,6 +114,7 @@ public class ReviewListing {
           pullRequest(number: $number) {
             reviews(last: $last, author: $author, states: [APPROVED]) {
               nodes { fullDatabaseId commit { oid } }
+              pageInfo { hasPreviousPage }
             }
             dismissed: reviews(last: $last, author: $author, states: [DISMISSED]) {
               nodes { fullDatabaseId commit { oid } }
@@ -254,12 +255,29 @@ public class ReviewListing {
       }
       approvalLeftOut |=
           addUnseen(older, seen, own.path("reviews").path(NODES), APPROVED, pull, login) > 0;
+      approvalLeftOut |= moreApprovalsThanWereRead(own.path("reviews"), pull, login);
       var dismissed = own.path(DISMISSED_REVIEWS);
       addUnseen(older, seen, dismissed.path(NODES), DISMISSED, pull, login);
       addOlderDismissed(older, seen, dismissed, pull, login);
       addPending(older, seen, own.path(PENDING_REVIEWS).path(NODES), pull, login);
     }
     return new Outside(older, unread, failure, approvalLeftOut);
+  }
+
+  /**
+   * Whether {@code login} has more standing approvals than the one answer read. Each push dismisses
+   * the ones standing, so that many means dismissals kept failing; the ones before the newest
+   * {@value #APPROVALS_PER_LOGIN} are not read, and the read says it is not complete.
+   */
+  private static boolean moreApprovalsThanWereRead(JsonNode approved, Pull pull, String login) {
+    boolean more = approved.path(PAGE_INFO).path("hasPreviousPage").asBoolean();
+    if (more) {
+      Log.warnf(
+          "%s has more than %d standing approvals on %s/%s #%d and the ones before the newest"
+              + " were not read: they are neither seen nor dismissed this time",
+          login, APPROVALS_PER_LOGIN, pull.owner(), pull.repo(), pull.number());
+    }
+    return more;
   }
 
   /**

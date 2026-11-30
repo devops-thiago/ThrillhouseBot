@@ -639,17 +639,21 @@ class GitHubReviewClientTest {
   }
 
   @Test
-  void forwardWalkStopsAtAPageThatDoesNotCome() {
-    var client = clientWithReviewPages(500, 100);
-    when(client.lastReviewPage("auth", "json", "o", "r", 7))
-        .thenReturn(GitHubReviewClient.LAST_PAGE_UNKNOWN);
-    when(client.listReviewsPage("auth", "json", "o", "r", 7, 100, 12)).thenReturn(null);
+  void aPageThatDoesNotComeFailsTheForwardWalkTooAndIsNeverTakenForTheEnd() {
+    // With no last page known, with a header that proved wrong, and past a full last page.
+    for (int claimedLast : new int[] {GitHubReviewClient.LAST_PAGE_UNKNOWN, 400, 2}) {
+      var client = clientWhoseHeaderIsWrong(500, claimedLast);
+      when(client.listReviewsPage("auth", "json", "o", "r", 7, 100, 3)).thenReturn(null);
 
-    var all = client.listReviews("auth", "json", "o", "r", 7);
+      // 500 reviews, and the third page does not come: 200 reviews are not the listing.
+      var failure =
+          assertThrows(
+              ProcessingException.class,
+              () -> client.listReviews("auth", "json", "o", "r", 7),
+              "header says " + claimedLast);
 
-    assertEquals(1000, all.size());
-    assertEquals(11099L, all.getLast().id());
-    verify(client, never()).listReviewsPage("auth", "json", "o", "r", 7, 100, 13);
+      assertEquals("Reviews page 3 of o/r#7 did not come", failure.getMessage());
+    }
   }
 
   @Test
@@ -687,11 +691,23 @@ class GitHubReviewClientTest {
   }
 
   @Test
-  void toleratesANullReviewPage() {
+  void aFirstPageThatDoesNotComeFailsTheListingAndIsNotAPullRequestWithoutReviews() {
     var client = reviewPagingClient();
     when(client.listReviewsPage("auth", "json", "o", "r", 7, 100, 1)).thenReturn(null);
 
-    assertEquals(0, client.listReviews("auth", "json", "o", "r", 7).size());
+    var failure =
+        assertThrows(
+            ProcessingException.class, () -> client.listReviews("auth", "json", "o", "r", 7));
+
+    assertEquals("Reviews page 1 of o/r#7 did not come", failure.getMessage());
+  }
+
+  @Test
+  void aPullRequestWithoutReviewsListsAsEmpty() {
+    var client = reviewPagingClient();
+    when(client.listReviewsPage("auth", "json", "o", "r", 7, 100, 1)).thenReturn(List.of());
+
+    assertEquals(List.of(), client.listReviews("auth", "json", "o", "r", 7));
   }
 
   // GitHub's hard body limit and the notice appended on truncation, as literals (see the comment

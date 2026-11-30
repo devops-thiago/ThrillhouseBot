@@ -273,10 +273,11 @@ public interface GitHubReviewClient {
    * reads the bot's own reviews apart at that size ({@code ReviewListing}) still does. A header
    * read that fails or is refused is taken the same way, so the listing does not fail with it.
    *
-   * <p>When the last page is known, a page up to it that does not come fails the listing with a
-   * {@link ProcessingException}. Reading on would leave a hole in a result of the full size, which
-   * nothing could tell from a whole one, and stopping there would return fewer reviews than that
-   * size, which a caller takes for every review there is.
+   * <p>A page that does not come fails the listing with a {@link ProcessingException}, on every
+   * path: the first page, the walk the header guides and the forward walk. Reading on would leave a
+   * hole in a result of the full size, which nothing could tell from a whole one, and stopping
+   * there would return fewer reviews than that size, which a caller takes for every review there
+   * is. A pull request with no reviews answers an empty page, which is not this.
    */
   default List<ReviewResponse> listReviews(
       String auth, String accept, String owner, String repo, int pullNumber) {
@@ -300,8 +301,23 @@ public interface GitHubReviewClient {
   record ReviewPages(
       GitHubReviewClient client, String auth, String accept, String owner, String repo, int pr) {
 
-    List<ReviewResponse> page(int page) {
+    /** The page as the client returned it: {@code null} when it did not come. */
+    List<ReviewResponse> pageOrNull(int page) {
       return client.listReviewsPage(auth, accept, owner, repo, pr, REVIEWS_PER_PAGE, page);
+    }
+
+    /**
+     * The page, or a {@link ProcessingException} when it did not come. A page that did not come is
+     * a read that failed, never the end of the listing: taking it for the end would return a short
+     * listing that a caller takes for every review there is.
+     */
+    List<ReviewResponse> page(int page) {
+      var batch = pageOrNull(page);
+      if (batch == null) {
+        throw new ProcessingException(
+            "Reviews page %d of %s/%s#%d did not come".formatted(page, owner, repo, pr));
+      }
+      return batch;
     }
   }
 
@@ -318,7 +334,7 @@ public interface GitHubReviewClient {
     // From a later page on, the first page stops short of the ones at the end and is not kept.
     var all = new ArrayList<ReviewResponse>(from == 2 ? first : List.of());
     for (int page = from; page <= last; page++) {
-      var batch = pull.page(page);
+      var batch = pull.pageOrNull(page);
       if (batch == null) {
         // The pages after it would be read past a hole, and the result would look complete.
         throw new ProcessingException(
@@ -345,9 +361,9 @@ public interface GitHubReviewClient {
   }
 
   /**
-   * {@code read}, followed by the pages from {@code from} up to the first that is not full or does
-   * not come, {@code end} at most. Reaching {@code end} with every page full is logged at warn: the
-   * newest reviews may lie past it.
+   * {@code read}, followed by the pages from {@code from} up to the first that is not full, {@code
+   * end} at most. A page that does not come fails the walk ({@link ReviewPages#page}). Reaching
+   * {@code end} with every page full is logged at warn: the newest reviews may lie past it.
    */
   private static List<ReviewResponse> forwardWalk(
       ReviewPages pull, List<ReviewResponse> read, int from, int end) {
@@ -380,11 +396,8 @@ public interface GitHubReviewClient {
             found);
   }
 
-  /** Adds {@code batch}, a page that may not have come, and says whether it was a full one. */
+  /** Adds {@code batch} and says whether it was a full page. */
   private static boolean addedAFullPage(List<ReviewResponse> all, List<ReviewResponse> batch) {
-    if (batch == null) {
-      return false;
-    }
     all.addAll(batch);
     return batch.size() == REVIEWS_PER_PAGE;
   }

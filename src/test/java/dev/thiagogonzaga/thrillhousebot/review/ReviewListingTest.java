@@ -574,6 +574,40 @@ class ReviewListingTest {
   }
 
   @Test
+  void moreApprovalsThanOneAnswerHoldsAreNotTakenForAllOfThem() throws Exception {
+    fullListing();
+    approvalsBy(OTHER_BOT, "");
+    when(graphQLClient.execute(
+            eq("auth"), argThat(request -> BOT.equals(request.variables().get("author")))))
+        .thenReturn(
+            json(
+                "{\"data\":{\"repository\":{\"pullRequest\":{\"reviews\":{\"nodes\":["
+                    + nodeWithBothIds(7L, "sha1")
+                    + "],\"pageInfo\":{\"hasPreviousPage\":true}},"
+                    + "\"dismissed\":{\"nodes\":[]},\"pending\":{\"nodes\":[]}}}}}"));
+
+    try (var log = CapturedLog.of(ReviewListing.class)) {
+      assertEquals(7L, listing.list("auth", "o", "r", 1).getFirst().id());
+
+      var warnings = log.at(Level.WARNING);
+      assertEquals(1, warnings.size(), warnings.toString());
+      assertTrue(warnings.getFirst().contains("o/r #1"), warnings.getFirst());
+      assertTrue(warnings.getFirst().contains("more than 100"), warnings.getFirst());
+    }
+    verify(graphQLClient, times(2))
+        .execute(
+            eq("auth"),
+            argThat(
+                request ->
+                    request
+                        .query()
+                        .replaceAll("\\s+", " ")
+                        .contains(
+                            "states: [APPROVED]) { nodes { fullDatabaseId commit { oid } }"
+                                + " pageInfo { hasPreviousPage } }")));
+  }
+
+  @Test
   void approvalAlreadyInTheListingIsNotAddedTwice() throws Exception {
     var listed = fullListing();
     listed.set(
