@@ -138,6 +138,20 @@ class MarkdownSafeTest {
     assertEquals("`a\u0903 b\u20DD`", MarkdownSafe.codeSpan("\u0903a\u0903 \u20DDb\u20DD"));
   }
 
+  // A joiner some scripts need between two letters is part of the name; at an end or beside a
+  // blank it joins nothing. A letter that shows as a blank does not make a name visible.
+  @Test
+  void aNameKeepsAJoinerBetweenLettersAndCountsBlankLettersAsBlank() {
+    assertEquals("`می\u200Cخواهم.txt`", MarkdownSafe.codeSpan("می\u200Cخواهم.txt"));
+    assertEquals("`a\u200Db`", MarkdownSafe.codeSpan("\u200Ca\u200Db\u200D"));
+    assertEquals("`a b`", MarkdownSafe.codeSpan("a\u200C \u200Db"));
+    for (var unseen :
+        List.of("\u3164", "\u115F\u1160", "\u2800", "\u200C\u200D", " \u3164\u200D\u2800 ")) {
+      assertEquals("(unnamed)", MarkdownSafe.codeSpan(unseen), unseen);
+    }
+    assertEquals("`a\u3164b`", MarkdownSafe.codeSpan("a\u3164b"));
+  }
+
   // A span with nothing in it is two backticks to GitHub, which it shows as they are.
   @Test
   void aNameWithNothingToShowIsNamedAsSuch() {

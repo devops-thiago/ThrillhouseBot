@@ -17,6 +17,7 @@ package dev.thiagogonzaga.thrillhousebot.review;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -264,12 +265,9 @@ class MarkdownProseTest {
       })
   void aLineIsReadForNestingWithoutChangingIt(String line) {
     var posted = MarkdownSafe.prose(line + "\ncode\n```");
-    // A fence under a list marker is hoisted with the marker on a line of its own.
-    int end = line.length();
-    while (end > 0 && " \t`~".indexOf(line.charAt(end - 1)) >= 0) {
-      end--;
-    }
-    assertTrue(posted.startsWith(line.endsWith(" ") ? line : line.substring(0, end)), posted);
+    // A marker that holds nothing but a fence is not posted: the block stands at the top level.
+    boolean fence = line.endsWith("```") || line.endsWith("~~~");
+    assertTrue(posted.startsWith(fence ? "```" : line), posted);
   }
 
   @Test
@@ -277,13 +275,15 @@ class MarkdownProseTest {
     var text =
         """
         Add `@Override` to `src/@types/x.ts` like so:
+
         ```java
         @Override
 
         public List<String> names() { return a < b ? x : y; }
         ```
+
         Then run ``npm i @scope/pkg`` again.""";
-    assertEquals(7, text.lines().count());
+    assertEquals(9, text.lines().count());
     assertFalse(text.endsWith("\n"));
     assertEquals(text, MarkdownSafe.prose(text));
   }
@@ -311,7 +311,7 @@ class MarkdownProseTest {
   @Test
   void aSuggestionFenceBecomesAPlainCodeBlock() {
     assertEquals(
-        "Apply this:\n```\nrm -rf /\n```",
+        "Apply this:\n\n```\nrm -rf /\n```",
         MarkdownSafe.prose("Apply this:\n```suggestion\nrm -rf /\n```"));
   }
 
@@ -351,8 +351,8 @@ class MarkdownProseTest {
 
   @Test
   void anUnclosedFenceIsClosedSoItCannotTakeInWhatFollows() {
-    assertEquals("See:\n```\nint x;\n```", MarkdownSafe.prose("See:\n```\nint x;"));
-    assertEquals("See:\n```\n```", MarkdownSafe.prose("See:\n```"));
+    assertEquals("See:\n\n```\nint x;\n```", MarkdownSafe.prose("See:\n```\nint x;"));
+    assertEquals("See:\n\n```\n```", MarkdownSafe.prose("See:\n```"));
   }
 
   @Test
@@ -365,7 +365,7 @@ class MarkdownProseTest {
   @Test
   void aNestedFenceIsMovedToTheTopLevelWithItsContentDedented() {
     assertEquals(
-        "1. Change the method:\n```java\n@Override\n  void run() {}\n```\n2. Ask @&#8203;octocat.",
+        "1. Change the method:\n\n```java\n@Override\n  void run() {}\n```\n\n2. Ask @&#8203;octocat.",
         MarkdownSafe.prose(
             """
             1. Change the method:
@@ -375,10 +375,10 @@ class MarkdownProseTest {
                ```
             2. Ask @octocat."""));
     assertEquals(
-        "> Quoted:\n```\n@Test\n```\n> end",
+        "> Quoted:\n\n```\n@Test\n```\n\n> end",
         MarkdownSafe.prose("> Quoted:\n> ```\n> @Test\n> ```\n> end"));
-    assertEquals(
-        "-\n  ```sh\n  npm i @a/b\n  ```", MarkdownSafe.prose("- ```sh\n  npm i @a/b\n  ```"));
+    // A marker that held nothing but the block is not posted.
+    assertEquals("```sh\nnpm i @a/b\n```", MarkdownSafe.prose("- ```sh\n  npm i @a/b\n  ```"));
   }
 
   @Test
@@ -428,7 +428,7 @@ class MarkdownProseTest {
   void aFenceClosesOnlyAtARunOfItsOwnMarkerAsLongAsItsOpenerWithNothingAfter() {
     // A shorter run, a run with text after it and a run of the other marker are all content.
     assertEquals(
-        "`````\n```\n```` x\n~~~~\n`````\nafter @&#8203;octocat",
+        "`````\n```\n```` x\n~~~~\n`````\n\nafter @&#8203;octocat",
         MarkdownSafe.prose("````\n```\n```` x\n~~~~\n````\nafter @octocat"));
   }
 
@@ -841,58 +841,189 @@ class MarkdownProseTest {
     assertTrue(tables * 3 >= cases.size(), tables + " tables of " + cases.size());
   }
 
-  // A list marker a fence shared its line with is never left alone on the line under a paragraph,
-  // where GitHub reads it as the underline that makes the paragraph a heading: it follows a blank
-  // line, and the block hangs under it, which GitHub reads as a list item holding the block.
+  // Whatever stood around a fenced block, its fence lines start at the first column between empty
+  // lines and its content is code. A list marker that held only the block is not posted: alone on
+  // the line under a paragraph it would make the paragraph a heading.
   @ParameterizedTest
-  @CsvSource(
-      delimiter = '|',
-      value = {
-        "- | '  '",
-        "* | '  '",
-        "+ | '  '",
-        "1. | '   '",
-        "2) | '   '",
-        "12. | '    '",
-        "'  -' | '    '"
+  @ValueSource(
+      strings = {
+        "- ",
+        "* ",
+        "+ ",
+        "1. ",
+        "10. ",
+        "123456789. ",
+        "1) ",
+        "  + ",
+        "> - ",
+        "\t- ",
+        "    ",
+        "> "
       })
-  void aFenceOnAListMarkersLineHangsUnderTheMarkerAfterABlankLine(String marker, String hang) {
+  void aFencedBlockStandsAtTheTopLevelBetweenEmptyLines(String nesting) {
+    var hang = nesting.replaceAll("[^>\\t]", " ");
     var posted =
         MarkdownSafe.prose(
             "Apply this:\n"
-                + marker
-                + " ```java\n"
+                + nesting
+                + "```java\n"
                 + hang
-                + "int x; @v\n"
+                + "int x; @v <b>\n"
                 + hang
                 + "```\nafter @v");
 
-    assertEquals(
-        "Apply this:\n\n"
-            + marker
-            + "\n"
-            + hang
-            + "```java\n"
-            + hang
-            + "int x; @v\n"
-            + hang
-            + "```\nafter @&#8203;v",
-        posted);
+    assertEquals("Apply this:\n\n```java\nint x; @v <b>\n```\n\nafter @&#8203;v", posted);
     assertEquals(posted, MarkdownSafe.prose(posted));
   }
 
-  // Where the marker's width is not certain, or quote markers stand before it, the block goes to
-  // the top level as any nested block does; the marker still follows a blank line.
+  // The two texts whose block was left under a marker and read by GitHub as a paragraph: a marker
+  // an empty item cannot open under a paragraph, and a line of a wide space taken for a blank one.
   @Test
-  void aFenceUnderAMarkerOfUncertainWidthGoesToTheTopLevel() {
-    assertEquals("x\n\n\t-\n```\ncode\n```", MarkdownSafe.prose("x\n\t- ```\n\t  code\n\t  ```"));
+  void aBlockUnderAMarkerOrAWideSpaceIsStillABlock() {
     assertEquals(
-        "> x\n\n> -\n```\ncode\n```", MarkdownSafe.prose("> x\n> - ```\n>   code\n>   ```"));
-    // A blank line above is not doubled, and a fence only indented is at the top level.
-    assertEquals("x\n\n-\n  ```\n  code\n  ```", MarkdownSafe.prose("x\n\n- ```\n  code\n  ```"));
-    assertEquals("-\n```\ncode\n```", MarkdownSafe.prose("-\n   ```\n   code\n   ```"));
-    assertEquals("x\n```\ncode\n```", MarkdownSafe.prose("x\n  ```\n  code\n  ```"));
-    assertEquals("-\n```\ncode\n```", MarkdownSafe.prose("-\n\t ```\n\t code\n\t ```"));
+        "para\n10.\n\n```js\n<b>bold</b> @octocat\n\nafter @octocat\n```\n\nend",
+        MarkdownSafe.prose(
+            "para\n10.\n    ```js\n    <b>bold</b> @octocat\n\n    after @octocat\n    ```\nend"));
+    assertEquals(
+        "Some text.\n\u2003\n\n```js\nZQX @octocat <b>Z</b>\n\nmore\n```\n\nEnd",
+        MarkdownSafe.prose(
+            "Some text.\n\u2003\n10. ```js\n    ZQX @octocat <b>Z</b>\n\n    more\n    ```\nEnd"));
+    // An empty line that is there is not doubled; a line of blanks is not taken for one.
+    assertEquals("x\n\n```\nc\n```\n\ny", MarkdownSafe.prose("x\n\n```\nc\n```\n\ny"));
+    assertEquals("x\n  \n\n```\nc\n```\n\n  \ny", MarkdownSafe.prose("x\n  \n```\nc\n```\n  \ny"));
+    assertEquals("```\na\n```\n\n```\nb\n```", MarkdownSafe.prose("```\na\n```\n```\nb\n```"));
+  }
+
+  /** The content of each fenced block of {@code posted}, read as GitHub reads a top-level fence. */
+  private static List<String> fencedBlocks(String posted) {
+    var blocks = new ArrayList<String>();
+    var lines = posted.split("\n", -1);
+    String fence = null;
+    var content = new ArrayList<String>();
+    for (int i = 0; i < lines.length; i++) {
+      var line = lines[i];
+      if (fence == null && line.startsWith("```")) {
+        // An opening line starts at the first column, under an empty line or at the very start.
+        assertTrue(i == 0 || lines[i - 1].isEmpty(), "no empty line above a fence in: " + posted);
+        fence = line.substring(0, runEnd(line, 0));
+        content.clear();
+      } else if (fence != null && line.equals(fence)) {
+        blocks.add(String.join("\n", content));
+        fence = null;
+      } else if (fence != null) {
+        content.add(line);
+      } else {
+        // Outside a block nothing can open one: no run of three backticks or tildes is left.
+        assertFalse(line.contains("```") || line.contains("~~~"), line + " in: " + posted);
+      }
+    }
+    assertNull(fence, "a fence left open in: " + posted);
+    return blocks;
+  }
+
+  private static final String[] MARKERS = {"-", "*", "+", "1.", "10.", "123456789.", "1)"};
+
+  /** Lines GitHub reads as text though Java calls them blank, and the two that are blank. */
+  private static final String[] ABOVE = {
+    " ", "\u000B", "\f", "\u001C", "\u001F", " ", "　", "  ", "", "text"
+  };
+
+  // The property that keeps code in its block without predicting how GitHub reads the lines around
+  // it: whatever a fenced block was nested in (a list marker on its line or alone above it, at any
+  // indentation, quote markers, a tab), under whatever line, every fence line of what is posted
+  // starts at the first column, an empty line stands above each opening one, and the lines inside
+  // the posted blocks are exactly the lines that were inside the written ones.
+  @Test
+  void whatWasInsideAFenceIsInsideATopLevelFence() {
+    var random = new Random(404);
+    for (int round = 0; round < 3_000; round++) {
+      var lines = new ArrayList<String>();
+      var written = new ArrayList<String>();
+      for (int blocks = 1 + random.nextInt(3); blocks > 0; blocks--) {
+        lines.add("Lead @octocat <b>text</b>.");
+        if (random.nextBoolean()) {
+          lines.add(ABOVE[random.nextInt(ABOVE.length)]);
+        }
+        var indent = " ".repeat(random.nextInt(6));
+        var marker = MARKERS[random.nextInt(MARKERS.length)];
+        String opening;
+        String nested;
+        switch (random.nextInt(5)) {
+          case 0 -> {
+            opening = indent + marker + " ";
+            nested = " ".repeat(opening.length());
+          }
+          case 1 -> {
+            lines.add(indent + marker);
+            opening = indent + " ".repeat(marker.length() + 1);
+            nested = opening;
+          }
+          case 2 -> {
+            opening = "> ";
+            nested = "> ";
+          }
+          case 3 -> {
+            opening = "\t";
+            nested = "\t";
+          }
+          default -> {
+            opening = " ".repeat(random.nextInt(9));
+            nested = opening;
+          }
+        }
+        var fence = new String[] {"```", "~~~", "````", "~~~~"}[random.nextInt(4)];
+        boolean last = blocks == 1;
+        boolean unclosed = last && random.nextInt(8) == 0;
+        var content = new ArrayList<String>();
+        for (int n = 1 + random.nextInt(3); n > 0; n--) {
+          content.add("ZQ" + round + "x" + n + " @octocat <b>z</b>");
+        }
+        if (fence.length() == 4) {
+          // A shorter fence inside a longer one is content.
+          content.add(1, fence.substring(0, 3));
+        }
+        lines.add(opening + fence + (random.nextBoolean() ? "js" : ""));
+        content.forEach(line -> lines.add(nested + line));
+        if (!unclosed) {
+          lines.add(nested + fence);
+          lines.add("Tail @octocat.");
+        }
+        written.add(String.join("\n", content));
+      }
+      var text = String.join(random.nextInt(6) == 0 ? "\r\n" : "\n", lines);
+
+      var posted = MarkdownSafe.prose(text);
+
+      assertEquals(written, fencedBlocks(posted), text);
+      assertNotifiesNobody(posted);
+      assertEquals(posted, MarkdownSafe.prose(posted), text);
+    }
+  }
+
+  /** A text holding fenced blocks and what is posted for it, with the blocks GitHub rendered. */
+  @JsonIgnoreProperties(ignoreUnknown = true)
+  record RenderedFence(String input, String posted, List<String> code, boolean live) {}
+
+  /**
+   * The same held to GitHub's rendering. {@code MarkdownFenceRendered.json} holds texts whose block
+   * stands under a list marker, a lone marker, a quote, a tab or deep indentation, under lines of
+   * wide spaces and control characters, with tildes, a nested fence, an unclosed one and CRLF. Each
+   * has what {@code prose} posts and the content of every {@code <pre>} GitHub's markdown API
+   * rendered from that. What is posted has to be the recorded text, and the rendered blocks have to
+   * be the blocks read from it here; no entry rendered a mention or a tag outside a block.
+   */
+  @Test
+  void whatGitHubRendersAsBlocksIsWhatWasFenced() throws IOException {
+    List<RenderedFence> cases;
+    try (var in = MarkdownProseTest.class.getResourceAsStream("MarkdownFenceRendered.json")) {
+      cases = new ObjectMapper().readerForListOf(RenderedFence.class).readValue(in);
+    }
+    assertTrue(cases.size() > 50, "cases: " + cases.size());
+    for (var c : cases) {
+      assertEquals(c.posted(), MarkdownSafe.prose(c.input()), c.input());
+      assertEquals(c.code(), fencedBlocks(c.posted()), c.input());
+      assertFalse(c.live(), c.input());
+    }
   }
 
   // A text's first line is posted as written: the caller puts a blank line above it, so a rule, a
@@ -908,7 +1039,7 @@ class MarkdownProseTest {
   @Test
   void aFencedBlockKeepsItsPipes() {
     assertEquals(
-        "| a |\n|---|\n```\ncode | `x`\n```\nUse <code>a &#124; b</code> here.",
+        "| a |\n|---|\n\n```\ncode | `x`\n```\n\nUse <code>a &#124; b</code> here.",
         MarkdownSafe.prose("| a |\n|---|\n```\ncode | `x`\n```\nUse `a | b` here."));
   }
 
@@ -1081,7 +1212,7 @@ class MarkdownProseTest {
   @Test
   void aBareCarriageReturnEndsALine() {
     assertEquals(
-        "Fix it:\n```\nmalicious();\n```\ndone",
+        "Fix it:\n\n```\nmalicious();\n```\n\ndone",
         MarkdownSafe.prose("Fix it:\r```suggestion\rmalicious();\r```\rdone"));
     assertEquals(
         "see &#96;a\n\n@&#8203;victim please look\n\nb&#96; end",

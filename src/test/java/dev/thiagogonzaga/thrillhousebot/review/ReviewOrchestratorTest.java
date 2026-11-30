@@ -6277,7 +6277,7 @@ class ReviewOrchestratorTest {
                       req.body().contains("Possible NPE, ask @&#8203;octocat (`src/Main.java:10`)")
                           && req.body()
                               .contains(
-                                  "\n  cc @&#8203;acme/security\n  ```\n  evil();\n  ```\n  &lt;img src=x>")
+                                  "\n\n  cc @&#8203;acme/security\n  \n  ```\n  evil();\n  ```\n  \n  &lt;img src=x>")
                           && !req.body().contains("suggestion")
                           && !req.body().contains("@octocat")
                           && !req.body().contains("@acme")));

@@ -33,12 +33,13 @@ import java.util.regex.Pattern;
  *
  * <ul>
  *   <li>a fenced block, wherever it was nested, is emitted as a top-level backtick fence longer
- *       than any backtick run inside it, with each content line as it was written. A block that
- *       opened on a list marker's line is the one exception: the marker gets a line of its own
- *       after a blank line, and the block is indented under it by the marker's width, which GitHub
- *       reads as a list item holding the block. A marker left alone on the line under a paragraph
- *       would make that paragraph a heading. Under a blank line every reading of those lines is
- *       code, whatever surrounds them;
+ *       than any backtick run inside it, with each content line as it was written. Whatever stood
+ *       around it (a list marker on its line, quote markers, any indentation), its opening and
+ *       closing lines start at the first column, an empty line stands before the opening one and
+ *       after the closing one, and a list marker that held nothing but the block is not posted: a
+ *       marker alone on the line under a paragraph makes that paragraph a heading. Whether a block
+ *       left inside a list item is still a block depends on how GitHub reads the lines around it,
+ *       which is not predicted here;
  *   <li>a code span that opens and closes on one line is kept as it was written, unless it holds a
  *       {@code |} that no backslash escapes. GitHub splits a table row into cells at each such pipe
  *       before it reads any span, so that span is code in a paragraph and text in a row, and which
@@ -81,7 +82,8 @@ final class MarkdownProse {
   private static final Pattern CARRIAGE_RETURN = Pattern.compile("\r\n?");
 
   /** A bulleted or numbered list item, at any depth. */
-  private static final Pattern LIST_ITEM = Pattern.compile("^\\s*+(?:[-*+]|\\d{1,9}[.)])(?:\\s|$)");
+  private static final Pattern LIST_ITEM =
+      Pattern.compile("^[ \\t]*+(?:[-*+]|\\d{1,9}[.)])(?:[ \\t]|$)");
 
   /** The columns of indentation that make a line code in markdown, whatever it starts with. */
   private static final int CODE_INDENT = 4;
@@ -91,9 +93,6 @@ final class MarkdownProse {
 
   /** The blanks a line of only blanks is made of: such a line ends a paragraph and a table. */
   private static final String BLANKS = " \t";
-
-  /** A list marker with nothing after it, under any indentation. */
-  private static final Pattern LONE_MARKER = Pattern.compile("[ \\t]*+(?:[-*+]|\\d{1,9}[.)])");
 
   /** U+007F, the first of the control characters after the ASCII punctuation. */
   private static final char DELETE = 0x7F;
@@ -126,8 +125,7 @@ final class MarkdownProse {
   private MarkdownProse() {}
 
   /** An open fenced block: its marker, and the nesting to take off each content line. */
-  private record Fence(
-      char marker, int length, int indent, int quotes, String language, String hang) {}
+  private record Fence(char marker, int length, int indent, int quotes, String language) {}
 
   /**
    * Multi-line markdown, rewritten as the class comment describes. Every line ending is read as
@@ -139,15 +137,21 @@ final class MarkdownProse {
     var content = new ArrayList<String>();
     Fence open = null;
     var lines = CARRIAGE_RETURN.matcher(text).replaceAll("\n").split("\n", -1);
+    boolean closed = false;
     for (var line : lines) {
       if (open == null) {
-        open = opened(line, out);
+        open = opened(line);
         if (open == null) {
+          if (closed && !line.isEmpty()) {
+            out.add("");
+          }
           out.add(line(line));
         }
+        closed = false;
       } else if (closes(line, open)) {
         emit(out, content, open);
         open = null;
+        closed = true;
       } else {
         content.add(dedented(line, open));
       }
@@ -262,10 +266,10 @@ final class MarkdownProse {
       if (open != null) {
         open = closes(line, open) ? null : open;
         out.add(line);
-      } else if (line.isBlank()) {
+      } else if (blank(line)) {
         out.add(line);
       } else {
-        open = opened(line, new ArrayList<>());
+        open = opened(line);
         if (open == null && afterBlank && !inList && startsCode(line)) {
           next = codeEnd(lines, i);
           emitDedented(out, List.of(lines).subList(i, next));
@@ -275,7 +279,7 @@ final class MarkdownProse {
           out.add(line);
         }
       }
-      afterBlank = open == null && line.isBlank();
+      afterBlank = open == null && blank(line);
       i = next;
     }
     return String.join("\n", out);
@@ -286,7 +290,7 @@ final class MarkdownProse {
     if (columns >= CODE_INDENT) {
       return true;
     }
-    var rest = line.strip();
+    var rest = line.substring(blanksEnd(line, 0));
     return columns >= QUOTED_INDENT
         && !LIST_ITEM.matcher(line).find()
         && !rest.startsWith(">")
@@ -296,12 +300,20 @@ final class MarkdownProse {
   /** The index after the last indented line of the block that starts at {@code from}. */
   private static int codeEnd(String[] lines, int from) {
     int end = from + 1;
-    for (int i = end; i < lines.length && (lines[i].isBlank() || startsCode(lines[i])); i++) {
-      if (!lines[i].isBlank()) {
+    for (int i = end; i < lines.length && (blank(lines[i]) || startsCode(lines[i])); i++) {
+      if (!blank(lines[i])) {
         end = i + 1;
       }
     }
     return end;
+  }
+
+  /**
+   * Whether {@code line} is blank as GitHub reads one: nothing but spaces and tabs. A line holding
+   * any other character, a wide space or a form feed included, is a line of text there.
+   */
+  private static boolean blank(String line) {
+    return blanksEnd(line, 0) == line.length();
   }
 
   /** The width of a line's indentation, a tab counting as four. */
@@ -321,7 +333,7 @@ final class MarkdownProse {
   private static void emitDedented(List<String> out, List<String> block) {
     int shared =
         block.stream()
-            .filter(line -> !line.isBlank())
+            .filter(line -> !blank(line))
             .mapToInt(MarkdownProse::columns)
             .min()
             .orElse(0);
@@ -329,7 +341,7 @@ final class MarkdownProse {
     for (var line : block) {
       content.add(outdented(line, shared));
     }
-    emit(out, content, new Fence('`', 3, 0, 0, "", ""));
+    emit(out, content, new Fence('`', 3, 0, 0, ""));
   }
 
   /**
@@ -346,10 +358,10 @@ final class MarkdownProse {
   }
 
   /**
-   * The fence {@code line} opens, or {@code null}. Text before the fence on the same line, a list
-   * marker for instance, is emitted as a line of its own.
+   * The fence {@code line} opens, or {@code null}. What stands before the fence on its line is
+   * nesting only (indentation, quote markers, a list marker) and is not posted.
    */
-  private static Fence opened(String line, List<String> out) {
+  private static Fence opened(String line) {
     int at = nestingEnd(line);
     if (at >= line.length() || (line.charAt(at) != '`' && line.charAt(at) != '~')) {
       return null;
@@ -365,31 +377,7 @@ final class MarkdownProse {
     // Content lines sit at least as deep as the fence did: under its indentation, its quote
     // markers, and the width of a list marker it shared a line with.
     int quotes = (int) prefix.chars().filter(c -> c == '>').count();
-    return new Fence(marker, end - at, at - quotes, quotes, language(info), hang(prefix, out));
-  }
-
-  /**
-   * The indentation a fence is emitted under, after {@code prefix}, what stood before it on its
-   * line. A list marker there gets a line of its own under a blank line, and the fence hangs under
-   * it by the marker's width; so does a fence that already stands that way under a marker line.
-   * Bare indentation and quote markers hold nothing, and the fence goes to the top level.
-   */
-  private static String hang(String prefix, List<String> out) {
-    var above = out.isEmpty() ? "" : out.get(out.size() - 1);
-    if (prefix.isBlank()) {
-      boolean under = LONE_MARKER.matcher(above).matches() && prefix.length() == above.length() + 1;
-      return under && prefix.indexOf('\t') < 0 ? prefix : "";
-    }
-    if (prefix.replace(">", "").isBlank()) {
-      return "";
-    }
-    if (!above.isBlank()) {
-      out.add("");
-    }
-    var marker = prefix.stripTrailing();
-    out.add(line(marker));
-    boolean plain = LONE_MARKER.matcher(marker).matches() && marker.indexOf('\t') < 0;
-    return plain ? " ".repeat(marker.length() + 1) : "";
+    return new Fence(marker, end - at, at - quotes, quotes, language(info));
   }
 
   /**
@@ -451,7 +439,7 @@ final class MarkdownProse {
     return !rest.isEmpty()
         && rest.charAt(0) == open.marker()
         && end >= open.length()
-        && rest.substring(end).isBlank();
+        && blank(rest.substring(end));
   }
 
   private static String stripNesting(String line) {
@@ -480,11 +468,14 @@ final class MarkdownProse {
   private static void emit(List<String> out, List<String> content, Fence open) {
     var body = String.join("\n", content);
     var fence = MarkdownSafe.fenceFor(body);
-    out.add(open.hang() + fence + open.language());
-    for (var line : content) {
-      out.add(open.hang() + line);
+    if (!out.isEmpty() && !out.get(out.size() - 1).isEmpty()) {
+      // An empty line, whatever the line above holds: only spaces and tabs make a line blank to
+      // GitHub, and a fence under a line of text can be read as part of it.
+      out.add("");
     }
-    out.add(open.hang() + fence);
+    out.add(fence + open.language());
+    out.addAll(content);
+    out.add(fence);
     content.clear();
   }
 
