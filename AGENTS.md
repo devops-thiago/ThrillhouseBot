@@ -722,8 +722,8 @@ comment never binds; it only keeps the title scan for pre-marker comments from b
   from the pull request's file listing, no extra call); any change to the file, or an unknown
   SHA, posts it with low confidence and without its suggestion. A fix in another file (a
   caller) leaves it standing: the accepted limit of a finding this run could not read. Both
-  joins split on `received` alone, never on what the screens left, and the final list is
-  deduplicated once a carried finding joined it. A run that is superseded hands each finding on
+  joins split on `received` alone, never on what the screens left, and a finding a call raised
+  on the lines of a carried one it did not get gives way to the carried one. A run that is superseded hands each finding on
   as one record (`Verified`: the finding as verified, its file's SHA, the head it was verified
   on); a finding it could only post demoted is handed on as it was verified, because the
   demotion is what one round could show.
@@ -1078,8 +1078,8 @@ live `fence(...)` (#604).
   `RedactedAnchor` matches piece by piece rather than with a compiled pattern, finds a text
   piece's occurrences in one pass, and has each piece read only the stretch of the line it can
   start and end in. What the pieces read is counted (`LineMatcher.read` returns it) and a line
-  is given up past 64 readings of it and the piece then being read (`MAX_READINGS`), whichever
-  ways the markers are read, so the cost of one line never follows the anchor's size. That is
+  is given up past 64 readings of it and the piece then being read (`MAX_READINGS`; one piece
+  more when the anchor is read two ways, which share the cap), so the cost of one line never follows the anchor's size. That is
   the bound for one anchor line on one line: a search tries the anchor's first line on every
   line it reads (a patch's, and a head file's when the patch does not hold the anchor), and a
   finding is searched for in several places, so the cost per finding is that bound times those.

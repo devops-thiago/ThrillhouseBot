@@ -2107,6 +2107,11 @@ class SecurityScanTest {
         s.merge(response(), s.scan(files), List.of(), Set.of(), List.of(postedEarlier));
     assertTrue(fromAnEarlierRound.findings().isEmpty(), fromAnEarlierRound.findings().toString());
 
+    // A maintainer's decline of the finding as it was posted then still covers this value.
+    var afterDecline =
+        mergeAfterDecline(s, response(), files, List.of(), List.of(postedEarlier)).findings();
+    assertTrue(afterDecline.isEmpty(), afterDecline.toString());
+
     // Another title is another finding, as before.
     var other =
         new ReviewResponse.Finding(

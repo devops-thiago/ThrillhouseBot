@@ -577,16 +577,22 @@ class RedactedAnchorTest {
     assertTrue(read.matched() || read.gaveUp(), "found, or given up, never ruled out");
     assertTrue(read.spent() <= mostFor(line) + line.length() + 2, "within the cap and one piece");
     for (int before : new int[] {0, 1, 60, 500}) {
-      var lines = new ArrayList<String>(java.util.Collections.nCopies(before, other));
-      lines.add(line);
-      lines.add(other);
-      var file = added("src/Legacy.java", lines.toArray(String[]::new));
-      var resolver = new DiffLineResolver(Map.of(file.filename(), file.patch()));
-      assertTrue(
-          resolver.isFindingPresent(file.filename(), anchor),
-          repeats + " markers, after " + before + " lines of the same shape");
-      if (!read.matched()) {
-        assertTrue(resolver.locateQuote(file.filename(), anchor, before + 1).isEmpty());
+      for (int after : new int[] {0, 1}) {
+        var lines = new ArrayList<String>(java.util.Collections.nCopies(before, other));
+        lines.add(line);
+        lines.addAll(java.util.Collections.nCopies(after, other));
+        var file = added("src/Legacy.java", lines.toArray(String[]::new));
+        var resolver = new DiffLineResolver(Map.of(file.filename(), file.patch()));
+        assertTrue(
+            resolver.isFindingPresent(file.filename(), anchor),
+            repeats
+                + " markers, after "
+                + before
+                + " lines of the same shape, last: "
+                + (after == 0));
+        if (!read.matched()) {
+          assertTrue(resolver.locateQuote(file.filename(), anchor, before + 1).isEmpty());
+        }
       }
     }
   }
@@ -794,6 +800,26 @@ class RedactedAnchorTest {
   }
 
   /**
+   * An anchor read both ways may read one piece more than one read a single way: the first way can
+   * be ruled out by the piece that passes the cap, and the second then reads its first piece before
+   * the cap is looked at. That is the most: the cap and two pieces.
+   */
+  @Test
+  void anAnchorReadBothWaysCostsTheCapAndTwoPiecesAtMost() {
+    var matcher =
+        RedactedAnchor.lineMatcher(
+            (KEY + "A").repeat(32) + "[redacted: \uD83D\uDE00B\u2026, 3 chars]");
+    var line = "A".repeat(300_000);
+
+    var read = matcher.read(line);
+
+    assertFalse(read.matched());
+    assertTrue(read.gaveUp(), "the second way had nothing left to read with");
+    assertTrue(read.spent() > mostFor(line) + line.length() + 2, read.spent() + ": two pieces");
+    assertTrue(read.spent() <= mostFor(line) + 2L * (line.length() + 2), read.spent() + "");
+  }
+
+  /**
    * A line is ruled out, not given up, when the piece that takes the cost past the cap is also the
    * one that fits nowhere: the line was read to a verdict.
    */
@@ -857,6 +883,13 @@ class RedactedAnchorTest {
     var none = "[redacted: \u2026, 0 chars]";
     assertTrue(RedactedAnchor.lineMatcher("x" + none.repeat(100) + "y").test("xy"));
     assertFalse(RedactedAnchor.lineMatcher("x" + none.repeat(1_000) + "y").test("xy"));
+    // The cap itself is within the cap: "xy" may cost 64 times 4, the two texts cost 2 each.
+    assertEquals(
+        new RedactedAnchor.Read(true, 256, false),
+        RedactedAnchor.lineMatcher("x" + none.repeat(252) + "y").read("xy"));
+    assertEquals(
+        new RedactedAnchor.Read(false, 257, true),
+        RedactedAnchor.lineMatcher("x" + none.repeat(253) + "y").read("xy"));
     // More markers still, each ending where its run does.
     var separated = RedactedAnchor.lineMatcher((KEY + "-").repeat(400));
     assertTrue(separated.test(("A".repeat(250) + "-").repeat(400)));

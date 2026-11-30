@@ -606,6 +606,7 @@ class SupersededFindingsCarryoverTest {
         new ReviewResponse.Finding(
             "high", "low", "src/B.java", 3, "Low all along", "d", "b();", null);
     var verifiedAgain = at("src/D.java", 4, "d();");
+    var stoodOnTheSameBlob = at("src/E.java", 4, "e();");
     var carriedIn =
         new SupersededFindingsCarryover.Carried(
             "head-one",
@@ -614,6 +615,7 @@ class SupersededFindingsCarryoverTest {
                 new SupersededFindingsCarryover.Verified(
                     at(A, 9, "another finding on the file"), "sha-a0", "head-zero"),
                 new SupersededFindingsCarryover.Verified(verifiedAgain, "sha-d1", "head-one"),
+                new SupersededFindingsCarryover.Verified(stoodOnTheSameBlob, "sha-e1", "head-one"),
                 new SupersededFindingsCarryover.Verified(verified, "sha-a1", "head-one"),
                 new SupersededFindingsCarryover.Verified(loweredByThisRun, "sha-b0", "head-one")));
 
@@ -628,11 +630,13 @@ class SupersededFindingsCarryoverTest {
             own,
             loweredByThisRun,
             demoted(at("src/C.java", 2, "flagged();")),
-            verifiedAgain),
+            verifiedAgain,
+            stoodOnTheSameBlob),
         List.of(
             blob(A, patch, "sha-a2"),
             blob("src/B.java", patch, "sha-b2"),
-            blob("src/D.java", patch, "sha-d2")),
+            blob("src/D.java", patch, "sha-d2"),
+            blob("src/E.java", patch, "sha-e1")),
         carriedIn);
 
     assertEquals(
@@ -643,7 +647,9 @@ class SupersededFindingsCarryoverTest {
             new SupersededFindingsCarryover.Verified(
                 demoted(at("src/C.java", 2, "flagged();")), "", SUPERSEDED),
             // Verified anew by this run: its record is this run's, not the one it came in with.
-            new SupersededFindingsCarryover.Verified(verifiedAgain, "sha-d2", SUPERSEDED)),
+            new SupersededFindingsCarryover.Verified(verifiedAgain, "sha-d2", SUPERSEDED),
+            // Its file is the blob it was verified against: the record keeps the head that was.
+            new SupersededFindingsCarryover.Verified(stoodOnTheSameBlob, "sha-e1", "head-one")),
         carryover.take("owner", "repo", 9, SUPERSEDING).verified());
   }
 
@@ -953,6 +959,42 @@ class SupersededFindingsCarryoverTest {
             response, List.of(unchanged(carried)), List.of(sent(cut(file, 6), file)), resolver);
 
     assertEquals(List.of(carried, sameName, twin), joined.findings());
+  }
+
+  /**
+   * A call that raises the same defect on the very lines of a carried finding it did not get raised
+   * it without the code. The carried one was verified with it, so it is the one posted, as it was
+   * verified. The same defect further off, another defect there, or the same lines of another file
+   * is another finding.
+   */
+  @Test
+  void aFindingACallRaisedOnTheLinesOfACarriedOneItDidNotGetGivesWayToIt() {
+    var file = diff(A, A_PATCH);
+    var resolver = new DiffLineResolver(Map.of(A, A_PATCH));
+    var calls = List.of(sent(cut(file, 6), file));
+    var carried = nullDereference(A, 42, "var tail = lookup(other).tail();");
+    var blind =
+        new ReviewResponse.Finding(
+            "medium", "low", A, 44, "Null dereference in lookup", "a longer account", null, null);
+    var furtherOff =
+        new ReviewResponse.Finding(
+            "medium", "low", A, 46, "Null dereference in lookup", "four lines off", null, null);
+    var otherDefect =
+        new ReviewResponse.Finding(
+            "high", "high", A, 42, "SQL injection through other", "d", null, null);
+    var otherFile = nullDereference("src/B.java", 42, "var tail = lookup(other).tail();");
+    var response =
+        new ReviewResponse(List.of(blind, furtherOff, otherDefect, otherFile), List.of(), null);
+
+    var joined =
+        SupersededFindingsCarryover.joinedUnscreened(
+            response, List.of(unchanged(carried)), calls, resolver);
+
+    assertEquals(List.of(carried, furtherOff, otherDefect, otherFile), joined.findings());
+    assertSame(
+        response,
+        SupersededFindingsCarryover.joinedUnscreened(response, List.of(), calls, resolver),
+        "nothing joined, nothing dropped");
   }
 
   /**

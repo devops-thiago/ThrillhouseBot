@@ -1117,10 +1117,12 @@ public class SecurityScan {
     for (int d = 0; d < detections.size(); d++) {
       var detection = detections.get(d);
       var scanned = detection.finding();
-      for (int k : declinesByIdentity.candidates(scanned.file(), identityKey(scanned))) {
-        var declined = declines.get(k);
-        if (sameContent(declined, detection)) {
-          pairs.add(new Pair(d, k, Math.abs(declined.line() - scanned.line())));
+      for (var key : identityKeys(detection)) {
+        for (int k : declinesByIdentity.candidates(scanned.file(), key)) {
+          var declined = declines.get(k);
+          if (sameContent(declined, detection)) {
+            pairs.add(new Pair(d, k, Math.abs(declined.line() - scanned.line())));
+          }
         }
       }
     }

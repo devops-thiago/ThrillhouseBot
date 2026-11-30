@@ -11442,12 +11442,23 @@ class ReviewOrchestratorTest {
 
     /**
      * A carried finding no call got and a finding a call raised on the same lines under the same
-     * name are one finding: one is posted.
+     * name are one finding, and the one posted is the carried one as it was verified: the call
+     * raised its own without the code, and the quote screen left it unable to block.
      */
     @Test
-    void aCarriedFindingNoCallGotAndTheSameFindingRaisedByACallArePostedOnce() {
+    void aCarriedFindingNoCallGotIsPostedAsVerifiedWhenACallRaisedItBlind() {
       budgetEachCallTo(20_000);
-      var raisedBlind = verifiedOnTheTail("src/Main.java", 4_800);
+      var raisedBlind =
+          new ReviewResponse.Finding(
+              "medium",
+              "high",
+              "src/Main.java",
+              4_800,
+              CARRIED,
+              "a much longer account of the same defect, written without the code in front of the"
+                  + " call that raised it, which the quote screen cannot place in what it got",
+              TAIL_LINE.strip(),
+              "return cache.getOrDefault(key, OTHER).value();");
 
       var findings =
           replacementFindings(
@@ -11455,9 +11466,9 @@ class ReviewOrchestratorTest {
               verifiedOnTheTail("src/Main.java", 4_800),
               List.of(raisedBlind));
 
-      assertEquals(1, findings.size(), findings.toString());
-      assertEquals(CARRIED, findings.get(0).title());
-      assertEquals(4_800, findings.get(0).line());
+      assertStandsAsVerified(findings, findings.toString());
+      assertEquals("the entry can be absent", findings.get(0).description());
+      assertEquals("HIGH", String.valueOf(findings.get(0).risk()));
     }
 
     /**

@@ -642,11 +642,9 @@ public class FindingPipeline {
       String linkedIssues,
       ReviewEvidence evidence,
       PathMentions mentions) {
-    var withCarried =
+    refined =
         SupersededFindingsCarryover.joinedUnscreened(
             refined, carry.findings(), carry.answered(), lineResolver);
-    // A carried finding no call got and one a call raised on the same lines are one finding.
-    refined = withCarried == refined ? refined : deduplicator.dedupe(withCarried);
     refined =
         DeclineLearningGuard.apply(
             refined,

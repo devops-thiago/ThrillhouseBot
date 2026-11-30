@@ -64,8 +64,9 @@ final class RedactedAnchor {
    * reads only the stretch of the line it can start and end in, and what the pieces read between
    * them is added up: past this many times the line's length the line is given up ({@link
    * Read#gaveUp}). The sum is looked at after each piece, so the most a line costs is this many
-   * readings and the piece being read then, whichever ways the anchor's markers are read. So the
-   * pieces of an anchor never set what a diff line costs to read.
+   * readings and the piece being read then; an anchor read two ways ({@link #lineMatcher}) shares
+   * the one cap between them and may read one piece more for the second way. So the pieces of an
+   * anchor never set what a diff line costs to read.
    *
    * <p>Text and a redacted value end in one place for each place they start, so a line of any
    * number of them is read once in all. Only key material can end in many places, and it comes back
@@ -363,9 +364,10 @@ final class RedactedAnchor {
    * piece takes the places the pieces before it can end at and gives the places it can end at, so a
    * line is never read again for each way two markers could share a run of characters between them,
    * and a piece reads only from the first of those places to where the last lets it end. A line is
-   * read {@value #MAX_READINGS} times over and one piece more at most, whatever the anchor holds.
-   * That is the bound for one anchor line on one line; a search tries the anchor's first line on
-   * every line it reads, so it costs at most that for each of them.
+   * read {@value #MAX_READINGS} times over and one piece more at most, two pieces more for an
+   * anchor read both ways, whatever the anchor holds. That is the bound for one anchor line on one
+   * line; a search tries the anchor's first line on every line it reads, so it costs at most that
+   * for each of them.
    *
    * <p>A value marker states its length in characters (code points), shown prefix included, as
    * {@link SecretScanner#redact} writes it. Markers written before that counted UTF-16 units, which

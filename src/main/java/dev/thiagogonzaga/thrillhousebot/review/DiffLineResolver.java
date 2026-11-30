@@ -271,7 +271,8 @@ public final class DiffLineResolver {
     if (file == null) {
       return false;
     }
-    List<Predicate<String>> anchorLines = normalizedAnchorLines(anchor);
+    var matchers = anchorMatchers(anchor);
+    List<Predicate<String>> anchorLines = List.copyOf(matchers);
     if (anchorLines.isEmpty()) {
       return presentInFileOrVariant(file, FileSide::hasLines, patch -> true);
     }
@@ -279,7 +280,7 @@ public final class DiffLineResolver {
         side == Side.LEFT
             ? isRemovalPresent(file, anchorLines)
             : isRightSidePresent(file, anchorLines);
-    return found || gaveUp(file, anchorLines);
+    return found || gaveUp(file, matchers);
   }
 
   /**
@@ -287,11 +288,8 @@ public final class DiffLineResolver {
    * RedactedAnchor.LineMatcher#gaveUp}). No line was found, but one of those may be the anchor's,
    * so the finding is not shown to be gone and reads as present: the holding direction.
    */
-  private static boolean gaveUp(String file, List<Predicate<String>> anchorLines) {
-    boolean gaveUp =
-        anchorLines.stream()
-            .anyMatch(
-                line -> line instanceof RedactedAnchor.LineMatcher matcher && matcher.gaveUp());
+  private static boolean gaveUp(String file, List<RedactedAnchor.LineMatcher> anchorLines) {
+    boolean gaveUp = anchorLines.stream().anyMatch(RedactedAnchor.LineMatcher::gaveUp);
     if (gaveUp) {
       Log.infof(
           "A finding's redacted anchor on %s could not be read against every line; it is held as"
@@ -647,10 +645,15 @@ public final class DiffLineResolver {
    * (#932).
    */
   private static List<Predicate<String>> normalizedAnchorLines(String anchor) {
+    return List.copyOf(anchorMatchers(anchor));
+  }
+
+  /** {@link #normalizedAnchorLines}, as the matchers a search can ask whether they gave up. */
+  private static List<RedactedAnchor.LineMatcher> anchorMatchers(String anchor) {
     if (anchor == null || anchor.isBlank()) {
       return List.of();
     }
-    var lines = new ArrayList<Predicate<String>>();
+    var lines = new ArrayList<RedactedAnchor.LineMatcher>();
     for (String raw : anchor.split("\n", -1)) {
       String stripped = raw.strip();
       if (!stripped.isEmpty()) {

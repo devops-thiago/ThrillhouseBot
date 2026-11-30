@@ -135,7 +135,8 @@ public class SupersededFindingsCarryover {
    * had itself carried and could only post unable to block ({@link #unverified}) is kept as {@code
    * previous} holds it, at the grade and with the suggestion and file SHA of the run that verified
    * it: the demotion was what one round could show, not a new fact about the finding, and the next
-   * run may get its code.
+   * run may get its code. So is one whose file is still the blob it was verified against: its
+   * record keeps the head it was verified on.
    *
    * @param files the pull request's files at the head the run reviewed
    * @param previous what the run was itself carrying
@@ -156,11 +157,11 @@ public class SupersededFindingsCarryover {
     var verified =
         kept.stream()
             .map(
-                finding ->
-                    asVerifiedBefore(finding, previous)
-                        .orElseGet(
-                            () ->
-                                new Verified(finding, shaOf(files, finding.file()), supersededSha)))
+                finding -> {
+                  var shaNow = shaOf(files, finding.file());
+                  return asVerifiedBefore(finding, previous, shaNow)
+                      .orElseGet(() -> new Verified(finding, shaNow, supersededSha));
+                })
             .toList();
     var key = new PrKey(owner, repo, prNumber);
     synchronized (lock) {
@@ -184,21 +185,29 @@ public class SupersededFindingsCarryover {
   }
 
   /**
-   * What {@code previous} holds for a finding this run could only post unable to block: the same
-   * title on the same file, verified at a grade that could block.
+   * The record {@code previous} holds of a finding this run did not verify anew: the same title on
+   * the same file, and either this run could only post it unable to block where it was verified at
+   * a grade that could, or its file still has the blob that record was verified against, so the
+   * record says all there is to say.
    */
   private static Optional<Verified> asVerifiedBefore(
-      ReviewResponse.Finding finding, Carried previous) {
-    if (!LOW_CONFIDENCE.equalsIgnoreCase(finding.confidence())) {
-      return Optional.empty();
-    }
+      ReviewResponse.Finding finding, Carried previous, String shaNow) {
     return previous.verified().stream()
         .filter(
             before ->
-                !LOW_CONFIDENCE.equalsIgnoreCase(before.finding().confidence())
-                    && Objects.equals(before.finding().title(), finding.title())
+                Objects.equals(before.finding().title(), finding.title())
                     && FilePaths.same(before.finding().file(), finding.file()))
+        .filter(before -> demotedSince(before, finding) || sameBlob(before, shaNow))
         .findFirst();
+  }
+
+  private static boolean demotedSince(Verified before, ReviewResponse.Finding finding) {
+    return LOW_CONFIDENCE.equalsIgnoreCase(finding.confidence())
+        && !LOW_CONFIDENCE.equalsIgnoreCase(before.finding().confidence());
+  }
+
+  private static boolean sameBlob(Verified before, String shaNow) {
+    return !before.fileSha().isEmpty() && before.fileSha().equals(shaNow);
   }
 
   /** The blob SHA of the file a finding is on, or empty when the listing gives none. */
@@ -399,19 +408,39 @@ public class SupersededFindingsCarryover {
    * <p>The split is made on {@link #received} alone, the same answer {@link #joined} acted on, and
    * never on what the screens left: a finding a call screened and the verifier turned down is not
    * brought back here. A finding that quotes no code cannot be told from one a call raised on the
-   * part of the file it got, so it gives way to one of the same defect there.
+   * part of the file it got, so it gives way to one of the same defect there. One that quotes code
+   * no call got stays, and a finding a call raised on those very lines gives way to it: the call
+   * raised it without the code, and the carried one was verified with it.
    */
   static ReviewResponse joinedUnscreened(
       ReviewResponse response, List<Placed> carried, List<Sent> calls, DiffLineResolver resolver) {
-    return ahead(
-        response,
+    var joining =
         carried.stream()
             .filter(
                 placed -> calls.stream().noneMatch(c -> received(placed.finding(), c, resolver)))
             .filter(
                 placed -> quotesCode(placed.finding()) || !raisedAgain(response, placed.finding()))
+            .toList();
+    // A call that raised the same defect on those lines did not get them: the carried one stays.
+    var own =
+        response.findings().stream()
+            .filter(f -> joining.stream().noneMatch(placed -> restates(f, placed.finding())))
+            .toList();
+    return ahead(
+        own.size() == response.findings().size() ? response : response.withFindings(own),
+        joining.stream()
             .map(placed -> placed.unchanged() ? placed.finding() : unverified(placed.finding()))
             .toList());
+  }
+
+  /**
+   * Whether {@code own}, a finding a review call raised, is {@code carried} over again: the same
+   * defect in the same file within the lines the deduplicator takes as one place.
+   */
+  private static boolean restates(ReviewResponse.Finding own, ReviewResponse.Finding carried) {
+    return Objects.equals(own.file(), carried.file())
+        && Math.abs(own.line() - carried.line()) <= FindingDeduplicator.LINE_TOLERANCE
+        && DefectIdentity.sameDefect(own, carried);
   }
 
   private static boolean quotesCode(ReviewResponse.Finding finding) {
