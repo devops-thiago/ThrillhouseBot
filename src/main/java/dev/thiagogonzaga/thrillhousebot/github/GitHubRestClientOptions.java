@@ -26,8 +26,13 @@ import org.eclipse.microprofile.config.ConfigProvider;
  *
  * <p>A REST client's read timeout stops at the response headers: a response whose body stalls after
  * them held the call for as long as the connection stayed open. With these options a connection
- * that delivers nothing for as long as the read timeout ({@code quarkus.rest-client.read-timeout},
- * 30 seconds unless set) is closed, which fails the call waiting on it.
+ * that carries nothing in either direction for as long as the read timeout is closed, which fails
+ * the call waiting on it. The limit is the idle timeout, not the read idle timeout: that one counts
+ * from the last byte read even when a request has been written since, so it would close a
+ * connection reused late in its quiet time under a request GitHub is about to answer.
+ *
+ * <p>The time is the global {@code quarkus.rest-client.read-timeout}, 30 seconds unless set. A read
+ * timeout set for one client alone is not followed here.
  *
  * <p>Registered for the {@code github-api} and {@code github-graphql} clients only, by name in
  * {@code application.properties}, hence the reflection: the model's client streams and may stay
@@ -49,6 +54,6 @@ public class GitHubRestClientOptions implements ContextResolver<HttpClientOption
             .orElse(DEFAULT_READ_TIMEOUT_MILLIS);
     return new HttpClientOptions()
         .setIdleTimeoutUnit(TimeUnit.MILLISECONDS)
-        .setReadIdleTimeout(silence);
+        .setIdleTimeout(silence);
   }
 }

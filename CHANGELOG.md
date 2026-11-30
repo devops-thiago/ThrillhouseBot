@@ -134,9 +134,9 @@ cannot resolve its review threads.
   - `HTTP_REQUEST_TIMEOUT` now covers the response body too for dashboard sign-in and sign-out, and
     `NOTIFICATIONS_WEBHOOK_TIMEOUT` for a notification receiver; a receiver that stalls mid-answer
     counts as a timeout and is retried like one.
-  - The GitHub REST clients close a connection that has delivered nothing for the REST read
-    timeout (`quarkus.rest-client.read-timeout`, 30 seconds by default), so a body that stalls
-    fails the call as a silent GitHub already did.
+  - The GitHub REST clients close a connection that has carried nothing in either direction for
+    the global REST read timeout (`quarkus.rest-client.read-timeout`, 30 seconds by default), so a
+    body that stalls fails the call as a silent GitHub already did.
   - The body of a coverage artifact or job log download has two minutes once its headers arrive.
 - **A cancelled check that a newer run replaced no longer counts as failing** (#1575): when a
   workflow with `cancel-in-progress` ran twice on one commit, the review reported the first run's

@@ -28,10 +28,12 @@ import org.junit.jupiter.api.Test;
 class GitHubRestClientOptionsTest {
 
   @Test
-  void aConnectionSilentForTheDefaultReadTimeoutIsClosed() {
+  void aConnectionQuietInBothDirectionsForTheDefaultReadTimeoutIsClosed() {
     var options = new GitHubRestClientOptions().getContext(HttpClientOptions.class);
 
-    assertEquals(30_000, options.getReadIdleTimeout());
+    assertEquals(30_000, options.getIdleTimeout());
     assertEquals(TimeUnit.MILLISECONDS, options.getIdleTimeoutUnit());
+    // Counted from the last read alone, a reused connection is closed under a healthy request.
+    assertEquals(0, options.getReadIdleTimeout());
   }
 }
