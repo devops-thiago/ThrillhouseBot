@@ -15,6 +15,7 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
+import dev.thiagogonzaga.thrillhousebot.LogSafe;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
 import dev.thiagogonzaga.thrillhousebot.github.PullRequestClosure;
 import dev.thiagogonzaga.thrillhousebot.github.RepoScope;
@@ -401,7 +402,12 @@ public class SupersededFindingsCarryover {
     Log.infof(
         "Carrying %d findings from the superseded review of %s/%s #%d on head %s into the review"
             + " of %s",
-        carried.verified().size(), owner, repo, prNumber, verifiedOn(carried), shortSha(headSha));
+        carried.verified().size(),
+        owner,
+        repo,
+        prNumber,
+        LogSafe.oneLine(verifiedOn(carried)),
+        shortSha(headSha));
     return carried;
   }
 
