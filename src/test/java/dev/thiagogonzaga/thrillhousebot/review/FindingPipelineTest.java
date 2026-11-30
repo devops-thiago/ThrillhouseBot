@@ -2132,6 +2132,19 @@ class FindingPipelineTest {
   /** The context of a review of {@code files} that took {@code carried}. */
   private static ReviewContextLoader.ReviewContext contextOf(
       List<FileDiff> files, String diff, SupersededFindingsCarryover.Carried carried) {
+    return contextOf(files, diff, carried, List.of(), List.of());
+  }
+
+  /**
+   * @param priorRounds the earlier rounds' responses, newest first
+   * @param conversation the pull request's conversation comments
+   */
+  private static ReviewContextLoader.ReviewContext contextOf(
+      List<FileDiff> files,
+      String diff,
+      SupersededFindingsCarryover.Carried carried,
+      List<ReviewResponse> priorRounds,
+      List<dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient.IssueComment> conversation) {
     var patches = files.stream().collect(Collectors.toMap(FileDiff::filename, FileDiff::patch));
     return new ReviewContextLoader.ReviewContext(
         files,
@@ -2140,7 +2153,7 @@ class FindingPipelineTest {
         0,
         List.of(),
         List.of(),
-        List.of(),
+        priorRounds,
         true,
         false,
         null,
@@ -2156,7 +2169,7 @@ class FindingPipelineTest {
         files,
         () -> new DiffLineResolver(patches),
         null,
-        List.of(),
+        conversation,
         List.of(),
         carried,
         "",
@@ -2335,6 +2348,16 @@ class FindingPipelineTest {
    */
   private ReviewResponse onlyAJavaIsRead(
       ReviewResponse.Finding carried, String then, String now, String linkedIssues) {
+    return onlyAJavaIsRead(carried, then, now, linkedIssues, List.of(), List.of());
+  }
+
+  private ReviewResponse onlyAJavaIsRead(
+      ReviewResponse.Finding carried,
+      String then,
+      String now,
+      String linkedIssues,
+      List<ReviewResponse> priorRounds,
+      List<dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient.IssueComment> conversation) {
     var scope = new RepoScope(TestScopes.INSTALLATION_ID, TestScopes.REPOSITORY_ID);
     var store = new SupersededFindingsCarryover();
     store.stash(
@@ -2347,7 +2370,13 @@ class FindingPipelineTest {
         List.of(carried),
         filesWithBOf(then),
         SupersededFindingsCarryover.Carried.NONE);
-    lastContext = contextOf(filesWithBOf(now), "raw", store.take(scope, "owner", "repo", 1, "sha"));
+    lastContext =
+        contextOf(
+            filesWithBOf(now),
+            "raw",
+            store.take(scope, "owner", "repo", 1, "sha"),
+            priorRounds,
+            conversation);
     var session = persistedSession();
     when(aiReviewService.review(eq(session), any()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), null));
@@ -2483,7 +2512,84 @@ class FindingPipelineTest {
     assertEquals(
         List.of("Charges outside the renewal month medium without its suggestion"), onB(result));
     assertFalse(noteOf(result).contains("low confidence"), noteOf(result));
-    assertTrue(noteOf(result).startsWith("1 posted at a confidence a later step"), noteOf(result));
+    assertTrue(noteOf(result).startsWith("1 posted with a grade a later step"), noteOf(result));
+  }
+
+  /**
+   * A later step raises the risk of a carried finding no call got, on an unchanged file, and leaves
+   * its confidence: the finding is no longer as the earlier review left it, and the summary does
+   * not say it is.
+   */
+  @Test
+  void aCarriedFindingWhoseRiskALaterStepRaisesIsNotSaidToBeAsItWasLeft() {
+    var carried =
+        new ReviewResponse.Finding(
+            "low",
+            "high",
+            "b.java",
+            0,
+            "Charges outside the renewal month",
+            "The acceptance criterion for annual-plan subscribers charged only in their renewal"
+                + " month is unmet.",
+            "",
+            "fix();");
+
+    var result = onlyAJavaIsRead(carried, "blob-b", "blob-b", LINKED_228);
+
+    assertEquals(
+        List.of("medium"), result.findings().stream().map(ReviewResponse.Finding::risk).toList());
+    assertEquals(
+        List.of("Charges outside the renewal month high with its suggestion"), onB(result));
+    assertEquals(
+        "1 posted with a grade a later step of this review set, no review call having read its"
+            + " code",
+        noteOf(result));
+  }
+
+  /** b.java on a head where two findings at its lines 10 and 11 were cleared by a maintainer. */
+  private ReviewResponse onlyAJavaIsReadWithBLitigated(ReviewResponse.Finding carried) {
+    var first = doubleCheckFinding("b.java", 10, "Wording rules match only the noun");
+    var second = doubleCheckFinding("b.java", 11, "The pattern over-matches instead");
+    return onlyAJavaIsRead(
+        carried,
+        "blob-b",
+        "blob-b2",
+        "",
+        List.of(round(second), round(first)),
+        List.of(
+            maintainerClears(901L, "b.java:10", first.title()),
+            maintainerClears(902L, "b.java:11", second.title())));
+  }
+
+  /**
+   * What the pull request has already answered is asked of a carried finding at the grade it was
+   * verified with. One verified at medium risk and high confidence posts inline, so an anchor
+   * litigated twice does not withhold it; that its file changed lowers it only afterwards.
+   */
+  @Test
+  void aCarriedFindingIsHeldToTheLitigatedAnchorAtTheGradeItWasVerifiedWith() {
+    var carried =
+        new ReviewResponse.Finding(
+            "medium", "high", "b.java", 10, "Reworded message drops the floor", "d", "", "fix();");
+
+    var result = onlyAJavaIsReadWithBLitigated(carried);
+
+    assertEquals(
+        List.of("Reworded message drops the floor low without its suggestion"), onB(result));
+    assertTrue(noteOf(result).startsWith("1 listed at low confidence"), noteOf(result));
+  }
+
+  /** The same anchor does withhold a carried finding that was verified at low confidence. */
+  @Test
+  void aCarriedFindingVerifiedAtLowConfidenceIsWithheldOnALitigatedAnchor() {
+    var carried =
+        new ReviewResponse.Finding(
+            "medium", "low", "b.java", 10, "Reworded message drops the floor", "d", "", "fix();");
+
+    var result = onlyAJavaIsReadWithBLitigated(carried);
+
+    assertEquals(List.of(), onB(result));
+    assertTrue(noteOf(result).startsWith("1 left out, because"), noteOf(result));
   }
 
   // --- The note and the hand-on, lane by lane, with later steps changing the findings ---
@@ -2654,8 +2760,8 @@ class FindingPipelineTest {
     var regraded =
         countOf(
             note,
-            "posted at a confidence a later step of this review set, no review call having read"
-                + " its code");
+            "posted with a grade a later step of this review set, no review call having read its"
+                + " code");
     var leftOut =
         countOf(
             note,

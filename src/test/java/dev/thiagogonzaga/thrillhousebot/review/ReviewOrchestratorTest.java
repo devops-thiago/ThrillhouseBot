@@ -12101,19 +12101,47 @@ class ReviewOrchestratorTest {
       FAILS_ON_THE_WAY_TO_POSTING
     }
 
+    /** What the second run makes of the carried finding, whose code its call gets. */
+    enum SecondRun {
+      /** Its verifier turns the carried finding down. */
+      REJECTS_IT,
+      /** Its verifier keeps the carried finding. */
+      KEEPS_IT,
+      /** Its call raises the same finding itself, so the carried copy gives way to that one. */
+      RAISES_IT_ITSELF
+    }
+
+    /** Whether the third run can read the file. */
+    enum ThirdRun {
+      /** The budget lets it make no review call. */
+      MAKES_NO_CALL,
+      /** Its call gets the code and raises nothing of its own. */
+      CALL_RAISES_NOTHING
+    }
+
+    private static final String POSTED_AS_LEFT =
+        "1 finding from the review of superseded head `abcdefg`, abandoned when the pull request"
+            + " head moved, was carried into this review: 1 posted as the earlier review left it,"
+            + " its file being unchanged since";
+    private static final String PUT_THROUGH_AND_POSTED =
+        "1 finding from the review of superseded head `abcdefg`, abandoned when the pull request"
+            + " head moved, was carried into this review: 1 put through the checks this review"
+            + " makes of its own findings, and posted";
+
     /**
      * Three runs of one pull request. The first verifies a finding and is superseded. A call of the
-     * second gets the finding's code, and that run's verifier keeps or turns down the finding as
-     * {@code rejects} says; the run then ends as {@code how} says, with no review posted. The third
-     * is of {@code thirdHead} and can make no review call, and the file is byte for byte the file
-     * the first run reviewed.
+     * second gets the finding's code and the run makes of it what {@code second} says; it then ends
+     * as {@code how} says, with no review posted and its head not moved. The third is of {@code
+     * thirdHead}, and the file is byte for byte the file the first run reviewed.
      *
      * @return what the third run posts
      */
     private ReviewResult thirdRunAfterAnUnpostedSecond(
-        EndsUnposted how, boolean rejects, String thirdHead) {
+        EndsUnposted how, SecondRun second, String thirdHead, ThirdRun third) {
       try (var mockedStatic = mockStatic(ReviewSession.class)) {
         var session = stubbedSession();
+        var heads = List.of("abcdefgh", "d4389d2aa", thirdHead);
+        when(session.getCommitSha()).thenAnswer(invocation -> heads.get(run - 1));
         mockedStatic
             .when(
                 () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
@@ -12130,8 +12158,17 @@ class ReviewOrchestratorTest {
                     return headAt(
                         readsOfTheFirstRun.getAndIncrement() == 0 ? "abcdefgh" : "d4389d2aa");
                   }
-                  return headAt(run == 2 ? "d4389d2aa" : thirdHead);
+                  return headAt(heads.get(run - 1));
                 });
+        when(aiReviewService.review(any(ReviewSession.class), any()))
+            .thenAnswer(
+                invocation ->
+                    new ReviewResponse(
+                        run == 1 || run == 2 && second == SecondRun.RAISES_IT_ITSELF
+                            ? List.of(VERIFIED_BY_SUPERSEDED_RUN)
+                            : List.of(),
+                        List.of(),
+                        null));
         var putToTheSecondRunsVerifier = new ArrayList<String>();
         when(findingVerificationService.verify(
                 anyLong(), any(), any(), any(), any(), any(), any(), any()))
@@ -12142,7 +12179,7 @@ class ReviewOrchestratorTest {
                     return asked;
                   }
                   asked.findings().forEach(f -> putToTheSecondRunsVerifier.add(f.title()));
-                  return rejects ? asked.withFindings(List.of()) : asked;
+                  return second == SecondRun.REJECTS_IT ? asked.withFindings(List.of()) : asked;
                 });
         if (how == EndsUnposted.LABEL_GATE) {
           // The gate is read by the second run first: the first stands down for its moved head.
@@ -12170,42 +12207,52 @@ class ReviewOrchestratorTest {
         assertFalse(orchestrator.review(requestFor("d4389d2aa")).isPresent());
         assertEquals(List.of("Carried null dereference"), putToTheSecondRunsVerifier);
         run = 3;
-        budgetEachCallTo(100);
+        if (third == ThirdRun.MAKES_NO_CALL) {
+          budgetEachCallTo(100);
+        }
         assertTrue(orchestrator.review(requestFor(thirdHead)).isPresent());
 
-        // The first two runs made one review call each; the third could make none.
-        verify(aiReviewService, times(2)).review(any(ReviewSession.class), any());
+        verify(aiReviewService, times(third == ThirdRun.MAKES_NO_CALL ? 2 : 3))
+            .review(any(ReviewSession.class), any());
         var result = ArgumentCaptor.forClass(ReviewResult.class);
         verify(findingStates, atLeastOnce()).prepare(any(), any(), result.capture());
         return result.getValue();
       }
     }
 
-    /**
-     * A finding the second run's verifier turned down is not handed to the third as verified,
-     * although the second posted nothing and the third cannot read the file: what a run's checks
-     * made of the entry it took is written back when the run ends unposted.
-     */
-    @ParameterizedTest
-    @CsvSource({
-      "LABEL_GATE, d4389d2aa",
-      "LABEL_GATE, e5f60718b",
-      "FAILS_ON_THE_WAY_TO_POSTING, d4389d2aa",
-      "FAILS_ON_THE_WAY_TO_POSTING, e5f60718b"
-    })
-    void aFindingAnUnpostedRunsVerifierRejectedIsNotPostedByTheNextRunAsVerified(
-        EndsUnposted how, String thirdHead) {
-      var posted = thirdRunAfterAnUnpostedSecond(how, true, thirdHead);
-
-      assertEquals(List.of(), posted.findings());
-      assertFalse(
-          posted.summaryMarkdown().contains("carried into this review"), posted.summaryMarkdown());
+    private static List<String> titlesOf(ReviewResult posted) {
+      return posted.findings().stream().map(Finding::title).toList();
     }
 
     /**
-     * A finding the second run's call got and its verifier kept goes on as that run left it: the
-     * third, which cannot read the file, posts it on the unchanged file, and its note names the
-     * head of the review a push abandoned.
+     * The second run's call raised the carried finding itself, so the carried copy gave way and the
+     * run ended with its own. It posted nothing, so its own finding is gone with it, and the entry
+     * is as the run found it: the third run posts the carried finding, with the note.
+     */
+    @ParameterizedTest
+    @CsvSource({
+      "LABEL_GATE, d4389d2aa, MAKES_NO_CALL",
+      "LABEL_GATE, e5f60718b, MAKES_NO_CALL",
+      "LABEL_GATE, d4389d2aa, CALL_RAISES_NOTHING",
+      "FAILS_ON_THE_WAY_TO_POSTING, d4389d2aa, MAKES_NO_CALL",
+      "FAILS_ON_THE_WAY_TO_POSTING, e5f60718b, MAKES_NO_CALL",
+      "FAILS_ON_THE_WAY_TO_POSTING, e5f60718b, CALL_RAISES_NOTHING"
+    })
+    void aFindingAnUnpostedRunRaisedItselfIsStillPostedByTheNextRun(
+        EndsUnposted how, String thirdHead, ThirdRun third) {
+      var posted = thirdRunAfterAnUnpostedSecond(how, SecondRun.RAISES_IT_ITSELF, thirdHead, third);
+
+      assertEquals(List.of("Carried null dereference"), titlesOf(posted));
+      assertTrue(
+          posted
+              .summaryMarkdown()
+              .contains(third == ThirdRun.MAKES_NO_CALL ? POSTED_AS_LEFT : PUT_THROUGH_AND_POSTED),
+          posted.summaryMarkdown());
+    }
+
+    /**
+     * A run that ends without posting and was not superseded leaves the entry as it found it, also
+     * when its verifier kept the carried finding: the next run posts it as the first run left it.
      */
     @ParameterizedTest
     @CsvSource({
@@ -12216,19 +12263,64 @@ class ReviewOrchestratorTest {
     })
     void aFindingAnUnpostedRunsVerifierKeptIsPostedByTheNextRunOnAnUnchangedFile(
         EndsUnposted how, String thirdHead) {
-      var posted = thirdRunAfterAnUnpostedSecond(how, false, thirdHead);
+      var posted =
+          thirdRunAfterAnUnpostedSecond(how, SecondRun.KEEPS_IT, thirdHead, ThirdRun.MAKES_NO_CALL);
 
-      assertEquals(
-          List.of("Carried null dereference"),
-          posted.findings().stream().map(Finding::title).toList());
+      assertEquals(List.of("Carried null dereference"), titlesOf(posted));
+      assertTrue(posted.summaryMarkdown().contains(POSTED_AS_LEFT), posted.summaryMarkdown());
+    }
+
+    /**
+     * The second run's verifier turned the carried finding down and the run posted nothing. A third
+     * run of the same head that cannot read the file does not post it as verified: the verifier's
+     * rejection on this head is remembered (#711), and the summary counts the finding as left out.
+     */
+    @ParameterizedTest
+    @EnumSource(EndsUnposted.class)
+    void aFindingTheVerifierRejectedOnThisHeadIsLeftOutByTheNextRunOfThatHead(EndsUnposted how) {
+      var posted =
+          thirdRunAfterAnUnpostedSecond(
+              how, SecondRun.REJECTS_IT, "d4389d2aa", ThirdRun.MAKES_NO_CALL);
+
+      assertEquals(List.of(), titlesOf(posted));
       assertTrue(
           posted
               .summaryMarkdown()
               .contains(
-                  "1 finding from the review of superseded head `abcdefg`, abandoned when the pull"
-                      + " request head moved, was carried into this review: 1 posted as the"
-                      + " earlier review left it, its file being unchanged since"),
+                  "was carried into this review: 1 left out, because this review raised the same"
+                      + " defect itself, its checks rejected it or it was already answered on the"
+                      + " pull request"),
           posted.summaryMarkdown());
+    }
+
+    /**
+     * The accepted limit: the rejection was on another head, and a rejection is an answer about
+     * that head's code alone. The third run cannot read the file, which is byte for byte the file
+     * the first run verified the finding on, so the finding is posted as that run left it: two
+     * verifier passes disagreed on identical code, and the review holds rather than drops.
+     */
+    @ParameterizedTest
+    @EnumSource(EndsUnposted.class)
+    void aFindingTheVerifierRejectedOnAnotherHeadIsPostedWhileItsFileIsUnchanged(EndsUnposted how) {
+      var posted =
+          thirdRunAfterAnUnpostedSecond(
+              how, SecondRun.REJECTS_IT, "e5f60718b", ThirdRun.MAKES_NO_CALL);
+
+      assertEquals(List.of("Carried null dereference"), titlesOf(posted));
+      assertTrue(posted.summaryMarkdown().contains(POSTED_AS_LEFT), posted.summaryMarkdown());
+    }
+
+    /** A third run whose call gets the code screens the finding again, whatever the second did. */
+    @ParameterizedTest
+    @CsvSource({"LABEL_GATE, REJECTS_IT", "FAILS_ON_THE_WAY_TO_POSTING, KEEPS_IT"})
+    void aFindingAnUnpostedRunCheckedIsScreenedAgainByANextRunWhoseCallGetsItsCode(
+        EndsUnposted how, SecondRun second) {
+      var posted =
+          thirdRunAfterAnUnpostedSecond(how, second, "e5f60718b", ThirdRun.CALL_RAISES_NOTHING);
+
+      assertEquals(List.of("Carried null dereference"), titlesOf(posted));
+      assertTrue(
+          posted.summaryMarkdown().contains(PUT_THROUGH_AND_POSTED), posted.summaryMarkdown());
     }
   }
 

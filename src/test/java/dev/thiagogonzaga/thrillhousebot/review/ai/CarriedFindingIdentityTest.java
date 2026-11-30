@@ -36,7 +36,12 @@ class CarriedFindingIdentityTest {
 
   private static final Path MAIN_SOURCES = Path.of("src", "main", "java");
 
-  private static final Pattern BUILT_ANEW = Pattern.compile("new\\s+ReviewResponse\\.Finding\\(");
+  /**
+   * A finding built from nothing: by its constructor, under the record's nested or fully qualified
+   * name, or by a reference to the constructor.
+   */
+  private static final Pattern BUILT_ANEW =
+      Pattern.compile("new\\s+(?:[\\w.]+\\.)?ReviewResponse\\.Finding\\(|\\bFinding::new\\b");
 
   private static final Pattern IMPORTED_BY_ITS_SHORT_NAME =
       Pattern.compile("import\\s+[\\w.]*ReviewResponse\\.(Finding|\\*);");
@@ -73,7 +78,7 @@ class CarriedFindingIdentityTest {
           assertFalse(
               IMPORTED_BY_ITS_SHORT_NAME.matcher(text).find(),
               name + " imports the finding record by its short name, which this test cannot see");
-          var count = BUILT_ANEW.matcher(text).results().count();
+          var count = builtAnewIn(text);
           if (count > 0) {
             builtAnew.put(name, count);
           }
@@ -82,6 +87,24 @@ class CarriedFindingIdentityTest {
     }
 
     assertEquals(Map.of("DeclineLearningGuard.java", 1L, "SecurityScan.java", 2L), builtAnew);
+  }
+
+  /** What the scan counts, and what it leaves alone. */
+  @Test
+  void theScanSeesAConstructorCallUnderEitherNameAndAConstructorReference() {
+    assertEquals(1, builtAnewIn("return new ReviewResponse.Finding(risk, file);"));
+    assertEquals(
+        1,
+        builtAnewIn(
+            "return new dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse.Finding(a);"));
+    assertEquals(1, builtAnewIn("findings.stream().map(ReviewResponse.Finding::new).toList()"));
+    assertEquals(1, builtAnewIn("rows.stream().map(Finding::new).toList()"));
+    assertEquals(0, builtAnewIn("return finding.with(risk, confidence, file);"));
+    assertEquals(0, builtAnewIn("List<ReviewResponse.Finding> kept = new ArrayList<>();"));
+  }
+
+  private static long builtAnewIn(String source) {
+    return BUILT_ANEW.matcher(source).results().count();
   }
 
   @Test

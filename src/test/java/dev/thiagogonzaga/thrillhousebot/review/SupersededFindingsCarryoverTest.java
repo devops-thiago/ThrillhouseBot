@@ -523,10 +523,12 @@ class SupersededFindingsCarryoverTest {
             .carriedAs(second.id());
     carriedIn
         .notGot()
-        .postedUnscreened(new SupersededFindingsCarryover.Placed(firstAsPosted, false, first));
+        .postedUnscreened(
+            new SupersededFindingsCarryover.Placed(firstAsPosted, false, first), firstAsPosted);
     carriedIn
         .notGot()
-        .postedUnscreened(new SupersededFindingsCarryover.Placed(secondAsPosted, true, second));
+        .postedUnscreened(
+            new SupersededFindingsCarryover.Placed(secondAsPosted, true, second), secondAsPosted);
     // A call got this one, and its quote screen lowered it: this run's to answer for now.
     var loweredHere =
         new ReviewResponse.Finding("high", "low", "src/D.java", 4, "Quotes d();", "d", "d();", null)
@@ -1218,8 +1220,7 @@ class SupersededFindingsCarryoverTest {
       "listed at low confidence and without a suggested fix, because this review could not"
           + " confirm it against the current code";
   private static final String REGRADED =
-      "posted at a confidence a later step of this review set, no review call having read its"
-          + " code";
+      "posted with a grade a later step of this review set, no review call having read its code";
   private static final String LEFT_OUT =
       "left out, because this review raised the same defect itself, its checks rejected it or it"
           + " was already answered on the pull request";
@@ -1353,73 +1354,6 @@ class SupersededFindingsCarryoverTest {
     stashedBy(SUPERSEDING, List.of(kept), List.of(), took);
 
     assertNull(takenFor("newer000").verified().getFirst().finding().carriedId());
-  }
-
-  // --- A run that ends with no review posted, after its checks were made ---
-
-  private void keptBy(
-      List<ReviewResponse.Finding> endedWith,
-      List<GitHubPullRequestClient.FileDiff> files,
-      SupersededFindingsCarryover.Carried took) {
-    carryover.keep(SCOPE, 9, endedWith, files, took);
-  }
-
-  /**
-   * The run's checks were made and no review was posted: the entry becomes what the run ended with
-   * of it. A record its checks turned down or whose code left the diff is gone, one no call got
-   * stays as it was verified, one a call got and kept goes on as this run left it, and the run's
-   * own findings are not added.
-   */
-  @Test
-  void aRunThatEndsUnpostedWritesBackWhatItsChecksLeftOfTheEntry() {
-    var patch = lines("a();", "flagged();", "b();");
-    var notGot = at(A, 2, "flagged();");
-    var gotAndKept = at("src/B.java", 2, "flagged();");
-    var rejected = at("src/C.java", 2, "flagged();");
-    stashedBy(
-        SUPERSEDED,
-        List.of(notGot, gotAndKept, rejected),
-        List.of(
-            blob(A, patch, "sha-a1"),
-            blob("src/B.java", patch, "sha-b1"),
-            blob("src/C.java", patch, "sha-c1")),
-        SupersededFindingsCarryover.Carried.NONE);
-    var took = takenFor(SUPERSEDING);
-    var postedAsLeft = endOfAReview(took, took.verified().getFirst()).getFirst();
-    var keptByItsCall = allPlaced(took).get(1).finding();
-    var own = at("src/D.java", 1, "a();");
-
-    keptBy(
-        List.of(postedAsLeft, keptByItsCall, own),
-        List.of(blob(A, patch, "sha-a2"), blob("src/B.java", patch, "sha-b2")),
-        took);
-
-    assertEquals(
-        // Still of the review a push abandoned, with the file as this run's call read it.
-        List.of(record(notGot, "sha-a1", SUPERSEDED), record(gotAndKept, "sha-b2", SUPERSEDED)),
-        takenFor("newer000").verified());
-  }
-
-  @Test
-  void aRunThatEndsUnpostedWithNoCarriedFindingLeftRemovesTheEntry() {
-    stashedBy(
-        SUPERSEDED, List.of(finding("Lost")), List.of(), SupersededFindingsCarryover.Carried.NONE);
-    var took = takenFor(SUPERSEDING);
-
-    keptBy(List.of(finding("This run's own")), List.of(), took);
-
-    assertTrue(takenFor("newer000").isEmpty());
-  }
-
-  /** A run that took nothing writes nothing: an entry stashed meanwhile is not its to replace. */
-  @Test
-  void aRunThatTookNothingAndEndsUnpostedLeavesTheEntryAlone() {
-    stashedBy(
-        SUPERSEDED, List.of(finding("Lost")), List.of(), SupersededFindingsCarryover.Carried.NONE);
-
-    keptBy(List.of(), List.of(), SupersededFindingsCarryover.Carried.NONE);
-
-    assertEquals(List.of(finding("Lost")), findingsOf(takenFor("newer000")));
   }
 
   // --- The summary's note ---
@@ -1583,6 +1517,55 @@ class SupersededFindingsCarryoverTest {
   }
 
   /**
+   * A record no call got, posted twice alike: it is handed on as it was verified, and the second
+   * copy, of the same grade, does not take its place as a finding of this run.
+   */
+  @Test
+  void aRecordPostedTwiceAlikeIsHandedOnAsItWasVerified() {
+    var took = new SupersededFindingsCarryover.Carried(List.of(verifiedEarlier(finding("Lost"))));
+    var posted = endOfAReview(took, took.verified().getFirst()).getFirst();
+
+    stashedBy(SUPERSEDING, List.of(posted, posted), List.of(), took);
+
+    assertEquals(took.verified(), takenFor("newer000").verified());
+  }
+
+  private static ReviewResponse.Finding graded(String risk, String confidence, String title) {
+    return new ReviewResponse.Finding(
+        risk, confidence, "src/Main.java", 10, title, "d", "guard(x)", "guard(x, y)");
+  }
+
+  /**
+   * Of two findings that are one in file, line, title and quote, the one of the higher risk is
+   * handed on, then the one of the higher confidence, then the first, in the first one's place.
+   */
+  @Test
+  void ofTwoFindingsAlikeTheStrongerIsHandedOn() {
+    stashedBy(
+        SUPERSEDED,
+        List.of(
+            graded("low", "high", "By risk"),
+            graded("medium", "low", "By confidence"),
+            graded("critical", "low", "By risk"),
+            graded("medium", "high", "By confidence"),
+            graded("high", "medium", "The first of two alike"),
+            graded("high", "medium", "The first of two alike"),
+            graded("critical", "high", "Weaker later"),
+            graded("high", "high", "Weaker later"),
+            graded("critical", "low", "Weaker later")),
+        List.of(),
+        SupersededFindingsCarryover.Carried.NONE);
+
+    assertEquals(
+        List.of(
+            graded("critical", "low", "By risk"),
+            graded("medium", "high", "By confidence"),
+            graded("high", "medium", "The first of two alike"),
+            graded("critical", "high", "Weaker later")),
+        findingsOf(takenFor("newer000")));
+  }
+
+  /**
    * A finding no call got is posted at the confidence it was left with. The note says a later step
    * set its confidence only when the confidence differs, in more than its letter case.
    */
@@ -1606,13 +1589,19 @@ class SupersededFindingsCarryoverTest {
         became(carried, List.of(posted.get(0), with(posted.get(1), "low"))));
     assertEquals(
         "1 " + STANDS + "; 1 " + REGRADED,
-        became(
-            carried,
-            List.of(
-                with(posted.get(0), null),
-                posted.get(
-                    1)))); // Posted twice, the second time with another confidence: counted once,
-    // as first posted.
+        became(carried, List.of(with(posted.get(0), null), posted.get(1))));
+    // Another risk at the same confidence is another grade too.
+    var riskier =
+        posted
+            .get(0)
+            .with("critical", "high", "src/Main.java", 10, "Lost", "d", "guard(x)", "guard(x, y)");
+    assertEquals(
+        "1 " + STANDS + "; 1 " + REGRADED, became(carried, List.of(riskier, posted.get(1))));
+    // A title, a description, a quote or the letter case of a grade is no other grade.
+    var reworded =
+        posted.get(0).with("HIGH", "high", "src/Main.java", 10, "Other title", "e", "q", null);
+    assertEquals("2 " + STANDS, became(carried, List.of(reworded, posted.get(1))));
+    // Posted twice, the second time with another confidence: counted once, as first posted.
     assertEquals(
         "2 " + STANDS,
         became(carried, List.of(posted.get(0), posted.get(1), with(posted.get(0), "medium"))));
@@ -1650,11 +1639,20 @@ class SupersededFindingsCarryoverTest {
         SupersededFindingsCarryover.gotByNoCall(
             List.of(got, stands, onAChangedFile), calls, resolver);
 
-    assertEquals(2, noCallGot.size());
-    assertSame(stands, noCallGot.get(0));
-    assertEquals("low", noCallGot.get(1).finding().confidence());
-    assertNull(noCallGot.get(1).finding().suggestionNew());
-    assertEquals(onAChangedFile.record().id(), noCallGot.get(1).finding().carriedId());
+    // Each as it was verified: what was already said of a finding is asked of it at that grade.
+    assertEquals(List.of(stands, onAChangedFile), noCallGot);
+    assertSame(onAChangedFile, noCallGot.get(1));
+    // Lowered only when it joins the review's findings.
+    var joined =
+        SupersededFindingsCarryover.joinedUnscreened(
+                NOTHING_RAISED,
+                List.of(got, stands, onAChangedFile),
+                noCallGot,
+                new SupersededFindingsCarryover.NotGot())
+            .findings();
+    assertEquals(List.of("high", "low"), confidences(joined));
+    assertNull(joined.get(1).suggestionNew());
+    assertEquals(onAChangedFile.record().id(), joined.get(1).carriedId());
     // With no call answered, every one of them is a finding no call got.
     assertEquals(
         3,

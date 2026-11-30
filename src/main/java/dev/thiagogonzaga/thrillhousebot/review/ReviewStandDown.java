@@ -15,7 +15,6 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
-import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import io.quarkus.logging.Log;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -105,23 +104,6 @@ public class ReviewStandDown {
    */
   public void published(ReviewOrchestrator.ReviewRequest req) {
     carryover.posted(req.scope(), req.prNumber());
-  }
-
-  /**
-   * Records that the run ended with no review posted after its review calls and checks were done,
-   * and not for a moved head: a label gate stood it down, or it failed on the way to posting. What
-   * its checks made of the findings an earlier run left is kept for the next review ({@link
-   * SupersededFindingsCarryover#keep}), so a finding this run's verifier turned down is not handed
-   * to that review as verified. A run that fails before its review calls are done never gets here
-   * and leaves the entry as it was.
-   *
-   * @param reviewed the findings the run ended with
-   */
-  public void endedUnposted(
-      ReviewOrchestrator.ReviewRequest req,
-      ReviewContextLoader.ReviewContext ctx,
-      ReviewResponse reviewed) {
-    carryover.keep(req.scope(), req.prNumber(), reviewed.findings(), ctx.files(), ctx.carried());
   }
 
   private void apply(PrePublishGuard.Review review, PrePublishGuard.StandDown standDown) {

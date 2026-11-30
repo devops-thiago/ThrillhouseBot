@@ -24,8 +24,8 @@ import io.quarkus.logging.Log;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Observes;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -33,7 +33,6 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.ToIntFunction;
 import java.util.stream.Collectors;
@@ -66,15 +65,15 @@ import java.util.stream.IntStream;
  * a carried finding may still claim is decided for each finding against the code this review has:
  * {@link #stillInDiff}, {@link #received} and the file's blob SHA ({@link Placed#unchanged}). A run
  * that takes the entry does not use it up, and gets a copy of its own ({@link #take}). The entry
- * stays until a review of the pull request has been posted ({@link #posted}), so a run that fails
- * before its review calls are done leaves it for the next one as it was; a run that stands down for
- * a moved head replaces it with what that run hands on ({@link #stash}), and a run that ends
- * unposted after its checks were made with what its checks left of it ({@link #keep}). It goes when
- * the pull request is closed. The entry itself is capped in findings, and the store in pull
- * requests, so a burst of abandoned runs cannot grow it without bound: past the cap the pull
- * request least recently stashed loses its entry. State is per replica and lost on restart, which
- * is the same bound the dispatcher's own coalescing state has; the review of the new head reads the
- * whole diff again either way.
+ * stays until a review of the pull request has been posted ({@link #posted}). A run that stands
+ * down for a moved head replaces it with what that run hands on ({@link #stash}). No other run
+ * changes it: one that ends without posting and was not superseded, by a label gate or by a failure
+ * whenever it comes, leaves the entry exactly as it found it. It goes when the pull request is
+ * closed. The entry itself is capped in findings, and the store in pull requests, so a burst of
+ * abandoned runs cannot grow it without bound: past the cap the pull request least recently stashed
+ * loses its entry. State is per replica and lost on restart, which is the same bound the
+ * dispatcher's own coalescing state has; the review of the new head reads the whole diff again
+ * either way.
  */
 @ApplicationScoped
 public class SupersededFindingsCarryover {
@@ -116,18 +115,20 @@ public class SupersededFindingsCarryover {
     private final Map<String, Unscreened> unscreened = new ConcurrentHashMap<>();
 
     /** A record posted without a call that got its code, and the grade it was posted at. */
-    private record Unscreened(Verified record, boolean unchanged, String confidence) {}
+    private record Unscreened(Verified record, boolean unchanged, String risk, String confidence) {}
 
     /** Notes the records whose code the run's diff still holds. */
     void placed(List<Placed> carried) {
       carried.forEach(one -> placed.add(one.record().id()));
     }
 
-    /** Notes that {@code carried} is posted, as it is, with no call of the run having got it. */
-    void postedUnscreened(Placed carried) {
+    /**
+     * Notes that {@code carried} is posted as {@code as}, with no call of the run having got it.
+     */
+    void postedUnscreened(Placed carried, ReviewResponse.Finding as) {
       unscreened.put(
           carried.record().id(),
-          new Unscreened(carried.record(), carried.unchanged(), carried.finding().confidence()));
+          new Unscreened(carried.record(), carried.unchanged(), as.risk(), as.confidence()));
     }
 
     /** The record {@code ended} is still the earlier run's finding of: one no call got. */
@@ -151,7 +152,8 @@ public class SupersededFindingsCarryover {
       if (posted == null) {
         return Outcome.CHECKED_AGAIN;
       }
-      if (!sameGrade(posted.confidence(), ended.confidence())) {
+      if (!sameGrade(posted.risk(), ended.risk())
+          || !sameGrade(posted.confidence(), ended.confidence())) {
         return Outcome.REGRADED;
       }
       return posted.unchanged() ? Outcome.STANDS : Outcome.UNCONFIRMED;
@@ -170,7 +172,7 @@ public class SupersededFindingsCarryover {
     STANDS,
     /** No call got its code and its file changed or is not known: posted at low confidence. */
     UNCONFIRMED,
-    /** No call got its code, and a later step of the review gave it another confidence. */
+    /** No call got its code, and a later step of the review gave it another risk or confidence. */
     REGRADED,
     /** Not posted: raised again by this review, turned down by a check, or answered already. */
     LEFT_OUT,
@@ -265,7 +267,7 @@ public class SupersededFindingsCarryover {
       List<ReviewResponse.Finding> findings,
       List<GitHubPullRequestClient.FileDiff> files,
       Carried previous) {
-    var verified = handedOn(findings, files, finding -> supersededSha, previous);
+    var verified = handedOn(findings, files, supersededSha, previous);
     replace(PrKey.of(scope, prNumber), verified);
     if (verified.isEmpty()) {
       // The run took whatever was kept for the pull request and hands none of it on.
@@ -284,74 +286,43 @@ public class SupersededFindingsCarryover {
   }
 
   /**
-   * Writes back what a run learned of the entry it took, when its review calls and checks were done
-   * and it then ended with no review posted and no newer head to hand its findings to: a label gate
-   * stood it down, or it failed on the way to posting. The entry is replaced by the carried
-   * findings the run ended with, by the rule {@link #stash} hands them on with, so the next review
-   * is not given again a record this run's checks turned down. A record a call of this run got and
-   * kept goes on as this run left it, with this head's file SHA, under the head it was first
-   * verified on: that is the review a push abandoned, which is what the summary's note says of the
-   * head it names. The run's own findings are not added: nothing superseded it, and the next review
-   * reads the same code. A run that took nothing writes nothing.
-   *
-   * @param findings the findings the run ended with
-   * @param files the pull request's files at the head the run reviewed
-   * @param previous what the run took
-   */
-  public void keep(
-      RepoScope scope,
-      int prNumber,
-      List<ReviewResponse.Finding> findings,
-      List<GitHubPullRequestClient.FileDiff> files,
-      Carried previous) {
-    if (previous.isEmpty()) {
-      return;
-    }
-    var firstVerifiedOn =
-        previous.verified().stream().collect(Collectors.toMap(Verified::id, Verified::head));
-    var carried =
-        findings.stream()
-            .filter(finding -> firstVerifiedOn.containsKey(finding.carriedId()))
-            .toList();
-    replace(
-        PrKey.of(scope, prNumber),
-        handedOn(carried, files, finding -> firstVerifiedOn.get(finding.carriedId()), previous));
-  }
-
-  /**
-   * The records {@code findings}, what a run ended with, are handed on as: the first {@link
-   * #MAX_FINDINGS} of them, each record once.
-   *
-   * @param verifiedOn the head a finding this run answers for is recorded under
+   * The records {@code findings}, what a run ended with on {@code head}, are handed on as: the
+   * first {@link #MAX_FINDINGS} of them, each record once. Of two that are one in file, line, title
+   * and quote, the one of the higher risk is kept, then of the higher confidence, then the first.
    */
   private static List<Verified> handedOn(
       List<ReviewResponse.Finding> findings,
       List<GitHubPullRequestClient.FileDiff> files,
-      Function<ReviewResponse.Finding, String> verifiedOn,
+      String head,
       Carried previous) {
     var kept = findings.size() > MAX_FINDINGS ? findings.subList(0, MAX_FINDINGS) : findings;
-    var ids = new HashSet<String>();
-    var verified = new ArrayList<Verified>();
+    var byId = new LinkedHashMap<String, Verified>();
     for (var finding : kept) {
       var record =
           previous
               .notGot()
               .recordOf(finding)
               // One record is one finding, however many were posted alike.
-              .filter(earlier -> !ids.contains(earlier.id()))
+              .filter(earlier -> !byId.containsKey(earlier.id()))
               .orElseGet(
                   () ->
                       new Verified(
                           finding.carriedAs(null),
                           shaOf(files, finding.file()),
-                          verifiedOn.apply(finding),
+                          head,
                           idOf(finding)));
-      if (ids.add(record.id())) {
-        verified.add(record);
-      }
+      byId.merge(
+          record.id(),
+          record,
+          (first, later) -> STRONGER_FIRST.compare(later, first) < 0 ? later : first);
     }
-    return verified;
+    return List.copyOf(byId.values());
   }
+
+  /** Records by the grade of their findings: the higher risk first, then the higher confidence. */
+  private static final Comparator<Verified> STRONGER_FIRST =
+      Comparator.comparing((Verified one) -> RiskLevel.fromString(one.finding().risk()))
+          .thenComparing(one -> Confidence.fromString(one.finding().confidence()));
 
   /** Puts {@code verified} in place of the pull request's entry; nothing to keep removes it. */
   private void replace(PrKey key, List<Verified> verified) {
@@ -539,12 +510,9 @@ public class SupersededFindingsCarryover {
 
   /**
    * The {@code carried} findings whose code none of {@code calls}, the review calls that answered,
-   * got, each as it may be posted: no call can screen them. Each was verified against an older
-   * head, so one stands as it was left only while its file is byte for byte the file that was
-   * reviewed then ({@link Placed#unchanged}). Any other is at low confidence and without its
-   * suggestion ({@link #unverified}): the file changed, or what it was is not known. A change in
-   * another file, a caller's say, does not show here: that is the limit of a finding this run could
-   * not read.
+   * got, each as it was verified: no call can screen them. What the pull request or the verifier
+   * has already said of a finding is asked of it at this grade, before {@link #joinedUnscreened}
+   * lowers the ones it cannot let stand.
    *
    * <p>The split is made on {@link #received} alone, the same answer {@link #joined} acted on, and
    * never on what the screens left: a finding a call screened and the verifier turned down is not
@@ -554,9 +522,6 @@ public class SupersededFindingsCarryover {
       List<Placed> carried, List<Sent> calls, DiffLineResolver resolver) {
     return carried.stream()
         .filter(one -> calls.stream().noneMatch(call -> received(one.finding(), call, resolver)))
-        .map(
-            one ->
-                one.unchanged() ? one : new Placed(unverified(one.finding()), false, one.record()))
         .toList();
   }
 
@@ -572,7 +537,12 @@ public class SupersededFindingsCarryover {
 
   /**
    * {@code response} with the {@code unscreened} carried findings ahead of its own: the ones no
-   * review call got ({@link #gotByNoCall}) that nothing else has ruled out.
+   * review call got ({@link #gotByNoCall}) that nothing else has ruled out. Each was verified
+   * against an older head, so one is posted as it was left only while its file is byte for byte the
+   * file that was reviewed then ({@link Placed#unchanged}). Any other is posted at low confidence
+   * and without its suggestion ({@link #unverified}): the file changed, or what it was is not
+   * known. A change in another file, a caller's say, does not show here: that is the limit of a
+   * finding this run could not read.
    *
    * <p>Every finding of {@code response} has passed this run's screens and verifier, so it always
    * stays, with one exception. Where one of them is the same defect on the same lines as a carried
@@ -596,9 +566,10 @@ public class SupersededFindingsCarryover {
       var again =
           response.findings().stream().filter(own -> restates(own, carried.finding())).toList();
       if (takesThePlaceOf(again, carried, response)) {
-        posted.add(carried.finding());
+        var as = carried.unchanged() ? carried.finding() : unverified(carried.finding());
+        posted.add(as);
         givingWay.addAll(again);
-        notGot.postedUnscreened(carried);
+        notGot.postedUnscreened(carried, as);
       }
     }
     return ahead(
@@ -736,8 +707,7 @@ public class SupersededFindingsCarryover {
           "listed at low confidence and without a suggested fix, because this review could not"
               + " confirm it against the current code",
           Outcome.REGRADED,
-          "posted at a confidence a later step of this review set, no review call having read its"
-              + " code",
+          "posted with a grade a later step of this review set, no review call having read its code",
           Outcome.LEFT_OUT,
           "left out, because this review raised the same defect itself, its checks rejected it or"
               + " it was already answered on the pull request",
