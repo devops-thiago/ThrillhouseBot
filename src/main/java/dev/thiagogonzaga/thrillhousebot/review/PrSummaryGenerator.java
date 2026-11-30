@@ -139,8 +139,8 @@ public class PrSummaryGenerator {
    * empty, on exactly the rows a large PR leaves unsummarized (#547). Says so instead, for the same
    * reason {@link #PURE_RENAME_SUMMARY} does — the two cover the whole unsummarized set, one row
    * per cause. It used to go on "— no model summary for this file", which named a part of the bot a
-   * reader of the summary never sees; {@link PromptLabelScrubber} takes that tail off a summary
-   * carried from an earlier round.
+   * reader of the summary never sees. The row is written anew each time the summary is rendered, so
+   * no posted copy is carried.
    */
   static final String NO_MODEL_SUMMARY = "Not summarized";
 

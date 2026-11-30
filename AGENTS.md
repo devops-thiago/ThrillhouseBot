@@ -962,19 +962,21 @@ live `fence(...)` (#604).
   untrusted accessors from the `*Response` records in `review.ai` and fails on a log call that
   splices one in, directly or through a same-file local. It cannot follow a value across a method
   boundary, so wrap early. `%d` numbers are exempt.
-- **The prompts' names for their own input are scrubbed as two word families, not phrase by
-  phrase.** A call is given "material" and is not sent what is "withheld". `PromptLabelScrubber`
-  rewrites "material" after any word the prompts put before it (`MATERIAL_QUALIFIERS`, with
-  "review" and "reviewed", which models write in their place), bare "the
-  material" only where a sentence takes evidence from it (before an evidence verb, or "anywhere in
-  the material."), and "withheld" before a list, path or file or before "from" and one of the
-  review's own nouns; "the key material" and "tax withheld from the payout" stay.
-  `PromptLabelScrubberTest` reads the prompt sources (`review/ai/*Prompts.java` and
-  `FindingPipeline`) for every word written before "material" and after "withheld" and fails when
-  a copied form is not rewritten, so a prompt edit that names the input a new way ("the retrieved
-  material") must add the word to the scrubber or to the test's list of words that do not
-  describe the noun. Text the bot writes itself is fixed where it is written, not scrubbed: a
-  changed-files row without a summary reads "Not summarized".
+- **The prompts' names for their own input are scrubbed only where the grammar ties them to the
+  review.** A call is given "material" and is not sent what is "withheld", and both are ordinary
+  words a sentence about the change may use ("the review material for each unit", "the tax
+  withheld from the payout"). A rewritten sentence about the author's code is worse than a leaked
+  word, so `PromptLabelScrubber` rewrites "the material" (alone or after `THE_MATERIAL`'s
+  qualifiers) only in a sentence that finds nothing in it ("nothing in the material shows",
+  "anywhere in the material."), says what it does not show ("shows no", "does not show", "only
+  shows", "lacks") or judges from it ("based on the material", "from the material whether"), and
+  "withheld" only as "the withheld list/path", "withheld from … review/diff/prompt", "withheld by
+  the review" and "was withheld, so it cannot be verified". Verbs are matched whole, never as
+  stems. `PromptLabelScrubberTest` lists, as decided, the copied shapes that stay ("the material
+  shows X", "nothing in the material builds X" as #954 pinned, "X is withheld"), and reads the
+  prompt sources so that a new word before "material" or after "withheld" has to be classified.
+  Text the bot writes itself is fixed where it is written, not scrubbed: a changed-files row
+  without a summary reads "Not summarized".
 - **Text screens preserve code and ordinary claims.** `PromptLabelScrubber` keeps the case of a
   recovered compound identifier and removes "confirmed" only when it labels findings, never as
   the verb in "Tests confirmed findings" or "This confirmed findings" (#1098, #1102). Standalone

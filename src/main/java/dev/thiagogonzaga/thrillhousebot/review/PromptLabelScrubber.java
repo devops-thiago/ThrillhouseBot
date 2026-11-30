@@ -73,15 +73,14 @@ import java.util.regex.Pattern;
  * summary ("the summary should carry the description gap"); and the injection rule's "Name the
  * exact layer to verify:" echoed as an imperative (#1195).
  *
- * <p>The prompts' two names for their own input are rewritten as a family rather than phrase by
- * phrase. What a call was given is "material": with any word the prompts put before it ("the
- * provided material", "the changed material") it reads "the reviewed code", and bare "the material"
- * does where a sentence takes evidence from it ("the material shows", "anywhere in the material.").
- * What a call was not sent is "withheld": "withheld from AI review" reads "left out of AI review",
- * and a withheld list, path or file reads as files not shown. The test reads both word families out
- * of the prompt sources, so a prompt that names its input a new way fails the build until the
- * scrubber knows the form. "The computed findings" and "G-labeled", which the summary call's input
- * is headed with, read "the review's findings" and "earlier".
+ * <p>The prompts' two names for their own input, "material" for what a call was given and
+ * "withheld" for what it was not sent, are ordinary words too, and a sentence about the change may
+ * use either ("the review material for each unit", "the tax withheld from the payout"). A rewrite
+ * of such a sentence is worse than a leaked word, so each is rewritten only where the grammar ties
+ * it to the review: a sentence that finds nothing in "the material" or says what it does not show,
+ * a judgement "based on the material", "withheld from AI review", "withheld by the review", "was
+ * withheld, so it cannot be verified". The same holds for "the computed findings" as a sentence's
+ * evidence and for "G-labeled". The words in any other shape are posted as written.
  */
 public final class PromptLabelScrubber {
 
@@ -259,63 +258,86 @@ public final class PromptLabelScrubber {
           "(?<![\\w-])config(?:uration)?[- ]keys? definitions? (?:sections?|blocks?)\\b",
           Pattern.CASE_INSENSITIVE);
 
+  /** The prompts' name for everything they hand the model (#950). */
+  private static final Pattern PROVIDED_MATERIAL =
+      Pattern.compile("(?<![\\w-])(the )?provided materials?\\b", Pattern.CASE_INSENSITIVE);
+
   /**
-   * The prompts' name for everything they hand the model is "material" (#950): "the provided
-   * material" most often, and with the other words listed here, which the prompts write before it
-   * or a model puts in their place ("the review material", "the reviewed material"). With one of
-   * them the noun can only be the review's input. {@code PromptLabelScrubberTest} reads the prompt
+   * "the material", the prompts' short form of the same name, with the words the prompts put before
+   * the noun ("the changed material") or a model puts there ("the review material"). It is also an
+   * ordinary phrase ("the course fetches the material", "the review material for each unit"), so it
+   * is never rewritten by itself: only inside {@link #NOTHING_IN_THE_MATERIAL}, {@link
+   * #THE_MATERIAL_SHOWS_NOTHING} and {@link #JUDGED_FROM_THE_MATERIAL}, sentences whose grammar
+   * makes it the evidence a review looked through. {@code PromptLabelScrubberTest} reads the prompt
    * sources and fails when they put a word before "material" that is not here.
    */
-  private static final String MATERIAL_QUALIFIERS =
-      "provided|review|reviewed|shown|changed|context|established|quoted";
+  private static final String THE_MATERIAL =
+      "(?<np>(?:the|this)\\s++(?:(?:provided|supplied|given|review|reviewed|shown|available|changed"
+          + "|context|established|quoted)\\s++)?+material)\\b";
 
-  private static final Pattern PROVIDED_MATERIAL =
+  /** A verb that reads evidence, whole: "shows", never "showcase". */
+  private static final String SHOWS =
+      "(?:shows|showed|confirms|confirmed|establishes|established|indicates|suggests|proves"
+          + "|demonstrates|says|states)\\b";
+
+  /**
+   * A sentence that looks through the material and finds nothing: "nothing in the material shows
+   * …", "… anywhere in the material." What nothing in it does to the code ("nothing in the material
+   * builds dist/bundle.js") is left, as #954 pinned it.
+   */
+  private static final Pattern NOTHING_IN_THE_MATERIAL =
       Pattern.compile(
-          "(?<![\\w-])(the )?(?:" + MATERIAL_QUALIFIERS + ") materials?\\b",
+          "(?<![\\w-])(?:nothing|anywhere|nowhere|elsewhere)\\s++in\\s++"
+              + THE_MATERIAL
+              + "(?=\\s++"
+              + SHOWS
+              + "|[.,;:)]|\\s*+\\z)",
+          Pattern.CASE_INSENSITIVE);
+
+  /**
+   * A sentence that says what the material does not show: "the material shows no …", "contains no
+   * …", "does not show …", "only shows …", "lacks …", with "in this diff" after the noun or not.
+   * "The material shows a cover image" says what something shows, and is left.
+   */
+  private static final Pattern THE_MATERIAL_SHOWS_NOTHING =
+      Pattern.compile(
+          "(?<![\\w-])"
+              + THE_MATERIAL
+              + "(?=(?:\\s++in\\s++this\\s++(?:diff|change|pull\\s++request|PR))?+\\s++(?:"
+              + "(?:shows|contains|includes|provides|establishes|confirms)\\s++(?:no|nothing)\\b"
+              + "|(?:does\\s++not|doesn['’]t|did\\s++not|didn['’]t|cannot|can['’]t)\\s++"
+              + "(?:show|contain|include|confirm|establish|provide|demonstrate|say|tell)\\b"
+              + "|only\\s++(?:shows|contains|includes)\\b|lacks\\b))",
+          Pattern.CASE_INSENSITIVE);
+
+  /** A judgement taken from the material: "based on the material", "from the material whether". */
+  private static final Pattern JUDGED_FROM_THE_MATERIAL =
+      Pattern.compile(
+          "(?<![\\w-])(?:based\\s++on\\s++"
+              + THE_MATERIAL
+              + "|from\\s++"
+              + THE_MATERIAL.replace("<np>", "<np2>")
+              + "(?=\\s++whether\\b))",
           Pattern.CASE_INSENSITIVE);
 
   /** "unshown material": the prompts' name for what a call was not handed. */
   private static final Pattern UNSHOWN_MATERIAL =
-      Pattern.compile("(?<![\\w-])unshown[- ]materials?\\b", Pattern.CASE_INSENSITIVE);
+      Pattern.compile("(?<![\\w-])unshown[- ]material\\b", Pattern.CASE_INSENSITIVE);
 
   /**
-   * What a sentence does with the review's input when it calls it "the material": it reads evidence
-   * from it ("the material shows", "does not confirm", "produces", "builds").
+   * "the computed findings", the summary call's name for the findings it is handed, where a
+   * sentence ends on them as its evidence ("not borne out by the computed findings."). Findings a
+   * change computes ("caches computed findings between runs") are left.
    */
-  private static final String EVIDENCE_VERB =
-      "(?:(?:does|did|do)(?:n['’]t| not) )?"
-          + "(?:show|confirm|establish|demonstrat|prov|indicat|reveal|produc|build)\\w*+";
-
-  /**
-   * "the material" with nothing before the noun, which is the prompts' own short form and also an
-   * ordinary phrase ("the course fetches the material"). It is the review's input only as the
-   * source of evidence: before an {@link #EVIDENCE_VERB}, with "in this diff" between them or not,
-   * or where a sentence looks into it and stops ("anywhere in the material.", "verify from the
-   * material whether …").
-   */
-  private static final Pattern THE_MATERIAL =
-      Pattern.compile(
-          "(?<![\\w-])(the) material\\b(?=(?: in this (?:diff|change|pull request|PR))? "
-              + EVIDENCE_VERB
-              + ")|(?<![\\w-])(?:(?:anywhere|nothing|nowhere|elsewhere) in|from) (the) material\\b"
-              + "(?=[.,;:)]|\\s*+\\z| whether\\b)",
-          Pattern.CASE_INSENSITIVE);
-
-  /** "the computed findings": the summary call's name for the findings it is handed. */
   private static final Pattern COMPUTED_FINDINGS =
       Pattern.compile(
-          "(?<![\\w-])(?:the )?(?:already[- ])?computed findings\\b", Pattern.CASE_INSENSITIVE);
+          "(?<![\\w-])(?<=\\b(?:by|from|in|per|among|against) )the computed findings\\b"
+              + "(?=[.,;:)]|\\s*+\\z)",
+          Pattern.CASE_INSENSITIVE);
 
   /** "G-labeled": the labels the summary call's carried gaps are handed under (G1, G2, …). */
   private static final Pattern G_LABELED =
       Pattern.compile("(?<![\\w-])(an? )?G-labell?ed\\b", Pattern.CASE_INSENSITIVE);
-
-  /**
-   * What followed "Not summarized" in a changed-files row until the row said only that. A summary
-   * carried from an earlier round still holds it.
-   */
-  private static final Pattern NO_MODEL_SUMMARY =
-      Pattern.compile("(?<=Not summarized) — no model summary for this file");
 
   /**
    * The model narrating the confidence rule it applied (#975): "I am rating this claim at the
@@ -555,13 +577,14 @@ public final class PromptLabelScrubber {
           "(?<![\\w-])(the )?withheld list (?:contains|holds|has|shows|lists|names) only ",
           Pattern.CASE_INSENSITIVE);
 
-  /**
-   * "withheld list", "withheld path(s)", "withheld file(s)" anywhere else, and "withheld or omitted
-   * file list": the prompt's names for the same list.
-   */
+  /** "withheld list", "withheld path(s)" anywhere else: the prompt's names for the same list. */
   private static final Pattern WITHHELD_TERM =
+      Pattern.compile("(?<![\\w-])(withheld) (list|paths?)\\b", Pattern.CASE_INSENSITIVE);
+
+  /** "withheld or omitted file list": the same list under both of the prompts' words for it. */
+  private static final Pattern WITHHELD_OR_OMITTED_LIST =
       Pattern.compile(
-          "(?<![\\w-])(withheld)(?: (?:or|and) omitted)? ((?:file |path )?list|paths?|files?)\\b",
+          "(?<![\\w-])(withheld) (?:or|and) omitted (?:file |path )?list\\b",
           Pattern.CASE_INSENSITIVE);
 
   /**
@@ -570,8 +593,23 @@ public final class PromptLabelScrubber {
    */
   private static final Pattern WITHHELD_FROM =
       Pattern.compile(
-          "(?<![\\w-])(withheld) from (?=(?:(?:the|this|that|your|its|AI|automated) ){0,2}"
-              + "(?:review|diff|input|scope|prompt)\\b)",
+          "(?<![\\w-])(withheld) from (?=(?:(?:the|this|that|AI|automated) ){0,2}"
+              + "(?:review|diff|prompt)\\b)",
+          Pattern.CASE_INSENSITIVE);
+
+  /** "files withheld by the review": the same, with the review as the one that withheld. */
+  private static final Pattern WITHHELD_BY_THE_REVIEW =
+      Pattern.compile(
+          "(?<![\\w-])(withheld) by (?=the (?:AI )?review\\b)", Pattern.CASE_INSENSITIVE);
+
+  /**
+   * "was withheld, so it cannot be verified": a file the review could not read, said in the
+   * prompts' word. "Was withheld" by itself is what a change does with a payment, and stays.
+   */
+  private static final Pattern WAS_WITHHELD_SO_UNVERIFIED =
+      Pattern.compile(
+          "(?<![\\w-])(?<=\\b(?:is|are|was|were) )(withheld)(?=,? (?:so|and) (?:it|they|that|this) "
+              + "(?:cannot|can['’]t|could not) be (?:verified|checked|confirmed|reviewed|read)\\b)",
           Pattern.CASE_INSENSITIVE);
 
   /**
@@ -875,14 +913,12 @@ public final class PromptLabelScrubber {
                     capitalizeLike(
                         m.group(), m.group(1) == null ? "reviewed code" : "the reviewed code"));
     s = UNSHOWN_MATERIAL.matcher(s).replaceAll(m -> capitalizeLike(m.group(), "code not shown"));
-    s = THE_MATERIAL.matcher(s).replaceAll(PromptLabelScrubber::reviewedCode);
-    s =
-        COMPUTED_FINDINGS
-            .matcher(s)
-            .replaceAll(m -> capitalizeLike(m.group(), "the review's findings"));
+    s = NOTHING_IN_THE_MATERIAL.matcher(s).replaceAll(PromptLabelScrubber::reviewedCode);
+    s = THE_MATERIAL_SHOWS_NOTHING.matcher(s).replaceAll(PromptLabelScrubber::reviewedCode);
+    s = JUDGED_FROM_THE_MATERIAL.matcher(s).replaceAll(PromptLabelScrubber::reviewedCode);
+    s = COMPUTED_FINDINGS.matcher(s).replaceAll("the review's findings");
     var labeled = s;
     s = G_LABELED.matcher(labeled).replaceAll(m -> earlier(labeled, m));
-    s = NO_MODEL_SUMMARY.matcher(s).replaceAll("");
     s = WITHHELD_NOTE.matcher(s).replaceAll("");
     s = SUPPLIED_FROM.matcher(s).replaceAll("(in ");
     // "the criterion, as supplied to this review, says" loses both commas; one comma alone stays
@@ -943,15 +979,24 @@ public final class PromptLabelScrubber {
             .replaceAll(
                 m -> {
                   var noun = m.group(2).toLowerCase(Locale.ROOT);
-                  String phrase;
-                  if (noun.endsWith("list")) {
-                    phrase = "list of files not shown";
-                  } else {
-                    phrase = noun.endsWith("s") ? "files not shown" : "file not shown";
-                  }
+                  var phrase =
+                      switch (noun) {
+                        case "list" -> "list of files not shown";
+                        case "path" -> "file not shown";
+                        default -> "files not shown";
+                      };
                   return capitalizeLike(m.group(1), phrase);
                 });
+    s =
+        WITHHELD_OR_OMITTED_LIST
+            .matcher(s)
+            .replaceAll(m -> capitalizeLike(m.group(1), "list of files not shown"));
     s = WITHHELD_FROM.matcher(s).replaceAll(m -> capitalizeLike(m.group(1), "left out of "));
+    s =
+        WITHHELD_BY_THE_REVIEW
+            .matcher(s)
+            .replaceAll(m -> capitalizeLike(m.group(1), "not shown to "));
+    s = WAS_WITHHELD_SO_UNVERIFIED.matcher(s).replaceAll("not shown");
     var keyed = s;
     s =
         CITED_KEY
@@ -971,11 +1016,14 @@ public final class PromptLabelScrubber {
                     opensSentence(named, m.start(), 0) ? upperOrEmpty(m.group(1)) : m.group()));
   }
 
-  /** "the material" as {@link #THE_MATERIAL} found it, with what came before the article kept. */
+  /** A match with its "the material" ({@link #THE_MATERIAL}) read as the reviewed code. */
   private static String reviewedCode(MatchResult m) {
-    var article = m.group(1) == null ? m.group(2) : m.group(1);
-    var before = m.group().substring(0, m.group().length() - "the material".length());
-    return Matcher.quoteReplacement(before + capitalizeLike(article, "the reviewed code"));
+    int from = m.start("np") >= 0 ? m.start("np") : m.start("np2");
+    int to = m.start("np") >= 0 ? m.end("np") : m.end("np2");
+    var whole = m.group();
+    var phrase = capitalizeLike(whole.substring(from - m.start()), "the reviewed code");
+    return Matcher.quoteReplacement(
+        whole.substring(0, from - m.start()) + phrase + whole.substring(to - m.start()));
   }
 
   /** "G-labeled" as "earlier", with the article that word takes and a capital where it opens. */

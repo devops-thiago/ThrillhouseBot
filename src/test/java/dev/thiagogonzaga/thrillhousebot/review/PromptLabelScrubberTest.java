@@ -548,6 +548,7 @@ class PromptLabelScrubberTest {
         "The regex `\\[L\\d+\\]` and `[L51]` in code stay.",
         "```\nlog(\"[L51]\")\n```",
         "Ranges such as [L10-L20] stay.",
+        "Nothing in the material builds dist/bundle.js.",
         "The vendor-provided material is copied verbatim.",
         "The config key definitions in Config.java read four variables.",
         "Input not in the diff: a sensor_id of `s1; touch /tmp/pwn` passes validation.",
@@ -559,7 +560,8 @@ class PromptLabelScrubberTest {
   }
 
   // Round 20 (ThrillhouseBot-test#292 to #306, summaries and inline comments): the prompts' words
-  // for what a call was given, and for the files it was not sent, in the frames a model put them.
+  // for what a call was given, and for the files it was not sent, where the grammar ties them to
+  // the review: a sentence that finds nothing in "the material", or says what it does not show.
   @ParameterizedTest
   @CsvSource(
       delimiter = '|',
@@ -568,33 +570,37 @@ class PromptLabelScrubberTest {
           I could not verify from the material whether any caller relies on it. | I could not verify from the reviewed code whether any caller relies on it.
           the retry-alert behaviors, which the review material did not confirm. | the retry-alert behaviors, which the reviewed code did not confirm.
           but the material in this diff provides no such validation | but the reviewed code in this diff provides no such validation
-          the reviewed material shows the board never refreshes | the reviewed code shows the board never refreshes
-          rejected with error.TooManyReadings — the material shows MAX_DAILY_READINGS declared | rejected with error.TooManyReadings — the reviewed code shows MAX_DAILY_READINGS declared
           nothing in the material shows that mount, so verify how the image is run | nothing in the reviewed code shows that mount, so verify how the image is run
           there is no member table anywhere in the material. So joining fails. | there is no member table anywhere in the reviewed code. So joining fails.
-          Nothing in the material produces rail-ingester-cli, so the COPY fails | Nothing in the reviewed code produces rail-ingester-cli, so the COPY fails
-          Note the material shows the manifest fetch wired as code | Note the reviewed code shows the manifest fetch wired as code
-          Nothing in the material builds dist/bundle.js. | Nothing in the reviewed code builds dist/bundle.js.
           The material does not show a caller. | The reviewed code does not show a caller.
+          The supplied material shows no caller. | The reviewed code shows no caller.
+          The given material shows no caller. | The reviewed code shows no caller.
+          This material shows no producer for the jar. | The reviewed code shows no producer for the jar.
+          The material only shows the handler. | The reviewed code only shows the handler.
+          The material contains no test for the retry. | The reviewed code contains no test for the retry.
+          The material lacks a test for the retry. | The reviewed code lacks a test for the retry.
+          Based on the material, the retry is unbounded. | Based on the reviewed code, the retry is unbounded.
+          The material doesn’t include a test. | The reviewed code doesn’t include a test.
           no unshown material can carry the feature | no code not shown can carry the feature
+          Unshown material may hold the caller. | Code not shown may hold the caller.
           Pure rename from README.md, carried by the PR and withheld from AI review. | Pure rename from README.md, carried by the PR and left out of AI review.
           The only path withheld from this diff is the README.md rename | The only path left out of this diff is the README.md rename
+          Withheld from the diff, the lockfile cannot be read. | Left out of the diff, the lockfile cannot be read.
           there is no server module, and no withheld or omitted file list accounts for one. | there is no server module, and no list of files not shown accounts for one.
-          the withheld files hold only a rename | the files not shown hold only a rename
+          The file was withheld, so it cannot be verified. | The file was not shown, so it cannot be verified.
+          files withheld by the review may hold it. | files not shown to the review may hold it.
           claims of webhook retry are not borne out by the computed findings. | claims of webhook retry are not borne out by the review's findings.
-          Computed findings name no test. | The review's findings name no test.
           (already reported as G-labeled review feedback but re-affirmed here) | (already reported as earlier review feedback but re-affirmed here)
           a G-labelled gap from the earlier round | an earlier gap from the earlier round
           Done. G-labeled gaps remain open. | Done. Earlier gaps remain open.
-          Withheld from the diff, the lockfile cannot be read. | Left out of the diff, the lockfile cannot be read.
-          Unshown material may hold the caller. | Code not shown may hold the caller.
           """)
   void theWordsForWhatACallWasGivenAreRewritten(String leaked, String clean) {
     assertEquals(clean, PromptLabelScrubber.scrub(leaked));
     assertEquals(clean, PromptLabelScrubber.scrub(clean));
   }
 
-  // The same words about the pull request's own subject are the author's, and stay.
+  // The same words about the pull request's own subject are the author's. A rewrite of a correct
+  // sentence about their code is worse than a leaked word, so each of these stays as written.
   @ParameterizedTest
   @ValueSource(
       strings = {
@@ -603,16 +609,52 @@ class PromptLabelScrubberTest {
         "The course fetches the material from the API on every render.",
         "The material is stored in the materials table.",
         "The material has a cover image that is never resized.",
+        "The material has no cover image.",
         "This is a material change to the public API.",
         "It reads the strength of the material from the sample row.",
+        "The lesson page links the review material for each unit.",
+        "Review materials are uploaded by the teacher.",
+        "The changed material properties are saved twice.",
+        "The quoted material price is rounded.",
+        "The material builder is called twice.",
+        "The material provider leaks a listener.",
+        "The material shows a cover image that is never resized.",
+        "The price is read from the material.",
+        "The teacher removes a page from the material, and the index breaks.",
+        "Nothing in the course material is cached.",
         "The tax withheld from the payout is rounded down.",
         "The withheld amount is computed twice.",
         "The payment is withheld from the driver until the trip closes.",
+        "The withheld files are released after payment.",
+        "The deposit was withheld, so the driver cannot be paid.",
+        "The audit module caches computed findings between runs.",
+        "Rows are sorted by the computed findings count.",
         "The computed finding count is cached.",
         "G-labelling is not used here.",
-        "`the material shows` and `withheld from review` in code stay."
+        "`the material shows no caller` and `withheld from review` in code stay."
       })
   void theSameWordsAboutTheChangeAreLeftAlone(String text) {
+    assertEquals(text, PromptLabelScrubber.scrub(text));
+  }
+
+  // Copied from the prompts too, but in a shape that could as well be about the change: nothing in
+  // the grammar ties the word to the review. These are posted as written, by decision.
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "the reviewed material shows the board never refreshes",
+        "rejected with error.TooManyReadings — the material shows MAX_DAILY_READINGS declared",
+        "Note the material shows the manifest fetch wired as code",
+        "Nothing in the material produces rail-ingester-cli, so the COPY fails",
+        "Nothing in the material builds dist/bundle.js.",
+        "There is no cache in the material that the handler reads.",
+        "README.md is withheld.",
+        "The withheld content may hold the caller.",
+        "The withheld README.md may hold it.",
+        "the withheld files hold only a rename",
+        "Computed findings name no test."
+      })
+  void aCopiedWordInAShapeTheChangeCouldBeAboutIsLeftAsWritten(String text) {
     assertEquals(text, PromptLabelScrubber.scrub(text));
   }
 
@@ -629,9 +671,7 @@ class PromptLabelScrubberTest {
     return code.replaceAll("[\\s\\\\]+", " ").toLowerCase(Locale.ROOT);
   }
 
-  /**
-   * The words found right before {@code noun} (or right after, for {@code after}) in the prompts.
-   */
+  /** The words {@code regex} finds beside the prompts' word, as its first group. */
   private static Set<String> neighbours(String sources, String regex) {
     var found = new TreeSet<String>();
     var matcher = Pattern.compile(regex).matcher(sources);
@@ -681,17 +721,20 @@ class PromptLabelScrubberTest {
   private static final Set<String> DETERMINERS = Set.of("the", "this", "your");
 
   /**
-   * The scrub list is held to the prompts themselves: every word the prompts put before "material",
-   * their name for what a call was given, makes a phrase a model can copy, and each of those
-   * phrases is rewritten where it names the evidence. A prompt that starts calling its input "the
-   * retrieved material" fails here until the scrubber knows the word.
+   * The words the scrubber takes for the review's input are held to the prompts themselves: every
+   * word the prompts put before "material", their name for what a call was given, makes a phrase a
+   * model can copy, and each is rewritten in the sentences that find nothing in it. A prompt that
+   * starts calling its input "the retrieved material" fails here until the scrubber knows the word.
+   * In other sentences the phrase is left as written ({@link
+   * #aCopiedWordInAShapeTheChangeCouldBeAboutIsLeftAsWritten}).
    */
   @Test
-  void everyFormThePromptsNameTheirInputInIsRewrittenWhenAModelCopiesIt() throws IOException {
+  void everyWordThePromptsPutBeforeMaterialIsKnownWhereASentenceFindsNothingInIt()
+      throws IOException {
     var before = neighbours(promptSources(), "([a-z']+)[ -]materials?\\b");
     before.removeAll(NOT_A_QUALIFIER);
-    assertTrue(
-        before.containsAll(Set.of("the", "provided", "changed", "unshown")), before.toString());
+    before.remove("unshown");
+    assertTrue(before.containsAll(Set.of("the", "provided", "changed")), before.toString());
 
     for (var word : before) {
       var named = DETERMINERS.contains(word) ? "the material" : "the " + word + " material";
@@ -699,6 +742,7 @@ class PromptLabelScrubberTest {
           List.of(
               "Nothing in %s shows the mount.",
               "%s shows no producer, so the copy fails.",
+              "%s does not show a caller.",
               "I could not verify from %s whether a caller relies on it.",
               "No table is created anywhere in %s.")) {
         var posted = PromptLabelScrubber.scrub(frame.formatted(named));
@@ -708,11 +752,16 @@ class PromptLabelScrubberTest {
     }
   }
 
-  /** The same for the files a call was not sent, which the prompts call "withheld". */
+  /**
+   * The same for the files a call was not sent, which the prompts call "withheld": each word the
+   * prompts put after it is either rewritten or listed here as one the change could be about.
+   */
   @Test
-  void everyFormThePromptsNameTheUnsentFilesInIsRewrittenWhenAModelCopiesIt() throws IOException {
+  void everyWordThePromptsPutAfterWithheldIsRewrittenOrKnownToBeOrdinary() throws IOException {
     var after = neighbours(promptSources(), "\\bwithheld ([a-z]+)");
     after.removeAll(Set.of("for", "is", "any", "notice"));
+    // "The withheld files are released after payment" is about the change.
+    assertTrue(after.remove("file"), after.toString());
     assertTrue(after.containsAll(Set.of("from", "list", "path")), after.toString());
 
     for (var word : after) {

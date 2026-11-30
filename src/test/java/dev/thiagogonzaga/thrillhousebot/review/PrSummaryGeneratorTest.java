@@ -908,12 +908,6 @@ class PrSummaryGeneratorTest {
   @Test
   void aRowWithoutASummarySaysSoInTheReadersWords() {
     assertEquals("Not summarized", PrSummaryGenerator.NO_MODEL_SUMMARY);
-    // A summary posted before this, or carried from one, loses the rest when it is posted again.
-    assertEquals(
-        "| `rust/src/store.rs` | Added | Not summarized |",
-        PromptLabelScrubber.scrubMarkdown(
-            "| `rust/src/store.rs` | Added | Not summarized — no model summary for this file |",
-            List.of()));
   }
 
   // A check is named by the workflow, which a fork's pull request writes.
