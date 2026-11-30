@@ -1923,7 +1923,7 @@ public class FindingPipeline {
             null);
     return SupersededFindingsCarryover.among(
         noCallGot,
-        findingScreen.withoutRejectedOnThisHead(
+        findingScreen.withoutCarriedRejectedOnThisHead(
             carry.session(), withoutAnsweredOnThePullRequest(candidates, ctx, lineResolver)));
   }
 

@@ -40,7 +40,12 @@ class RejectionScreenStage implements FindingStage {
     return context.withResponse(withoutRejectedOnThisHead(context.session(), context.response()));
   }
 
-  ReviewResponse withoutRejectedOnThisHead(ReviewSession session, ReviewResponse response) {
+  private ReviewResponse withoutRejectedOnThisHead(ReviewSession session, ReviewResponse response) {
     return rejectionMemory.withoutRejectionsOnThisHead(session, response);
+  }
+
+  /** The screen of findings no call of the review got, which no verifier sees after it. */
+  ReviewResponse withoutCarriedRejectedOnThisHead(ReviewSession session, ReviewResponse response) {
+    return rejectionMemory.withoutCarriedRejectedOnThisHead(session, response);
   }
 }

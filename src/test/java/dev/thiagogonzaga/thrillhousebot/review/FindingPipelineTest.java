@@ -2428,6 +2428,101 @@ class FindingPipelineTest {
     assertTrue(noteOf(result).startsWith("1 posted as the earlier review"), noteOf(result));
   }
 
+  private static final ReviewResponse.Finding CARRIED_REFUND_WITHOUT_AUTHORIZATION =
+      new ReviewResponse.Finding(
+          "high",
+          "high",
+          "b.java",
+          1,
+          "Missing authorization check before issuing the refund",
+          "Any signed-in user can call issueRefund for an order of another account: the handler"
+              + " never compares the order's owner with the caller.",
+          "",
+          "requireOwner(order, caller);");
+
+  private static ReviewResponse.Finding onB(String risk, int line, String title, String text) {
+    return new ReviewResponse.Finding(risk, "high", "b.java", line, title, text, null, null);
+  }
+
+  private static final String PAID_TWICE =
+      "A retried POST runs the transfer again because no idempotency key is stored, so the"
+          + " customer is paid two times.";
+
+  /**
+   * A rejection speaks for the claim the verifier was given. A carried HIGH finding the earlier run
+   * verified stands beside a HIGH finding the verifier rejected on this head, one line away: under
+   * a title that differs by one noun, the pair that reads alike to every text measure, and under a
+   * title of its own. It is another claim, so it is posted and nothing is noted as left out. No
+   * call or verifier sees the carried finding again, so leaving it out would show nowhere.
+   */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "Missing idempotency check before issuing the refund",
+        "Refund is issued twice when the request is retried"
+      })
+  void aRejectionOfAnotherHighFindingOnTheNextLineLeavesTheCarriedOneStanding(String title) {
+    rejectionMemory.remember(
+        persistedSession(), List.of(onB("high", 2, title, PAID_TWICE)), List.of());
+
+    var result = onlyAJavaIsRead(CARRIED_REFUND_WITHOUT_AUTHORIZATION, "blob-b", "blob-b", "");
+
+    assertEquals(
+        List.of("Missing authorization check before issuing the refund high with its suggestion"),
+        onB(result));
+    assertTrue(noteOf(result).startsWith("1 posted as the earlier review"), noteOf(result));
+  }
+
+  /**
+   * The other direction: the carried finding's own rejection leaves it out, whatever grade and line
+   * the rejected copy had, since it is that finding by its title.
+   */
+  @Test
+  void aRejectionOfTheCarriedHighFindingItselfALineOffStillLeavesItOut() {
+    var own = CARRIED_REFUND_WITHOUT_AUTHORIZATION;
+    rejectionMemory.remember(
+        persistedSession(),
+        List.of(onB("critical", 3, own.title(), "Reworded: the owner is never compared.")),
+        List.of());
+
+    var result = onlyAJavaIsRead(own, "blob-b", "blob-b", "");
+
+    assertEquals(List.of(), onB(result));
+    assertTrue(noteOf(result).startsWith("1 left out, because"), noteOf(result));
+  }
+
+  /**
+   * A carried MEDIUM finding is still recognised in other words nearby, as a MEDIUM finding a call
+   * raises is: its rejection under a similar title leaves it out.
+   */
+  @Test
+  void aRejectionOfACarriedMediumFindingInOtherWordsStillLeavesItOut() {
+    var carried =
+        new ReviewResponse.Finding(
+            "medium",
+            "high",
+            "b.java",
+            1,
+            "Refund amount is logged with the card number",
+            "The log line prints the full card number beside the refund amount.",
+            "",
+            "log.info(masked);");
+    rejectionMemory.remember(
+        persistedSession(),
+        List.of(
+            onB(
+                "medium",
+                2,
+                "Refund amount logged with the full card number",
+                "The full card number is printed in the log line beside the refund amount.")),
+        List.of());
+
+    var result = onlyAJavaIsRead(carried, "blob-b", "blob-b", "");
+
+    assertEquals(List.of(), onB(result));
+    assertTrue(noteOf(result).startsWith("1 left out, because"), noteOf(result));
+  }
+
   /**
    * A carried finding no call got goes through the checks of what the pull request has already
    * answered, like a finding a call raised: one that restates a finding a maintainer replied to is

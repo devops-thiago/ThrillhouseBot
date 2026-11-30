@@ -782,7 +782,12 @@ also posts a finding through the publisher and finds its thread from the stored 
     tolerant `isSameFinding`, at every grade. It answers another question, whether this claim
     was already rejected, and a rejected claim that comes back rated higher in other words is
     still that claim; matched by identity it reached the verifier again and was posted at a
-    blocking grade when that call failed open.
+    blocking grade when that call failed open. One caller is different: a carried finding no
+    call of the review got (`FindingPipeline.carriedNoCallGot`) was verified by the run that
+    left it and reaches no verifier after this check, so leaving it out is a drop nothing shows.
+    It is asked with `isRepeat` (`withoutCarriedRejectedOnThisHead`): at a blocking grade only
+    its own rejection, by identity, leaves it out. Under the tolerant test the rejection of
+    another blocking defect a line away took it out (the two refund findings above).
   - *Dropping a new double-check item that restates an open one* (`restatesListed`), *replacing
     a double-check item* (`replaces`) and *the "Same issue as" note* (`restatedBy`):
     `sameDefect`. These pair a listed item with one other finding and the item stays visible as
@@ -965,7 +970,7 @@ also posts a finding through the publisher and finds its thread from the stored 
   what holds any finding (`FindingPipeline.carriedNoCallGot`): one the pull request already
   answered is left out (the replied-duplicate, conversation-cleared and litigated-anchor
   filters), and so is one whose claim the verifier rejected on this head in an earlier round
-  (`VerifierRejectionMemory`, #711). Both are asked of the finding at the grade it was
+  (`VerifierRejectionMemory`, #711; matched as a drop is, by `isRepeat`). Both are asked of the finding at the grade it was
   verified with; one on a changed file is lowered only after them, when it joins. A finding of this run has passed this run's screens and
   verifier and stays, with one exception: where it is the same defect on the lines of a
   carried finding no call got, one of the two is posted, and it is the carried one only when
