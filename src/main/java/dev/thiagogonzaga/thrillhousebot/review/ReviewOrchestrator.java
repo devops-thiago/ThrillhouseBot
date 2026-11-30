@@ -37,7 +37,6 @@ import jakarta.inject.Inject;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
@@ -644,9 +643,8 @@ public class ReviewOrchestrator {
         ciHoldRegistry.release(req.owner(), req.repo(), req.prNumber());
       }
     }
-    return resultSurfaced
-        ? Optional.of(Objects.requireNonNullElse(req.commitSha(), ""))
-        : Optional.empty();
+    // A request that names no head has had one read by now, blank at worst, so this is never null.
+    return resultSurfaced ? Optional.of(req.commitSha()) : Optional.empty();
   }
 
   /** The failed checks of the early CI reading (#59); "" when CI was not read early. */

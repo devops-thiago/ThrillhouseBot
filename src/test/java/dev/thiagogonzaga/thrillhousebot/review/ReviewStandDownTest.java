@@ -32,6 +32,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
@@ -166,7 +167,7 @@ class ReviewStandDownTest {
   void aHeadThatMovedWhileLoadingLeavesTheFindingsTheRunWasDueForTheNextReview() {
     // #1576: the run ended before it took what an earlier superseded run left for it.
     var finding =
-        new dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse.Finding(
+        new ReviewResponse.Finding(
             "high", "high", "src/Main.java", 10, "Lost", "d", "guard(x)", "guard(x, y)");
     carryover.stash("owner", "repo", 42, "oldhead1", "abcdefgh", List.of(finding));
     var req = PrePublishGuardFixtures.request(false);
@@ -181,7 +182,7 @@ class ReviewStandDownTest {
   @Test
   void aRunThatPostedUsesUpTheFindingsLeftForItsPullRequest() {
     var finding =
-        new dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse.Finding(
+        new ReviewResponse.Finding(
             "high", "high", "src/Main.java", 10, "Lost", "d", "guard(x)", "guard(x, y)");
     var req = PrePublishGuardFixtures.request(false);
     carryover.stash(
