@@ -134,6 +134,9 @@ public class GitHubTokenReads {
       String headBranch,
       long startedAt) {
 
+    /** What {@code event} holds when the client has no name for the event or GitHub gave none. */
+    public static final String UNKNOWN_EVENT = "UNKNOWN";
+
     /** A run whose head and start time are not known. */
     public CommitRun(
         long workflowId,
@@ -365,7 +368,7 @@ public class GitHubTokenReads {
     var started = run.getRunStartedAt();
     return new CommitRun(
         run.getWorkflowId(),
-        String.valueOf(run.getEvent()),
+        Objects.toString(run.getEvent(), CommitRun.UNKNOWN_EVENT),
         run.getRunNumber(),
         Long.parseLong(suite.substring(suite.lastIndexOf('/') + 1)),
         run.getStatus() == GHWorkflowRun.Status.COMPLETED,

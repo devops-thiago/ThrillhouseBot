@@ -715,9 +715,9 @@ Both say when the CI status could not be read.
 
 A GitHub Actions check that was cancelled or failed is judged by a newer check
 of the same name, when another run of the same workflow and event, for the same
-head branch and commit, reported one that started after it. This happens with
-`concurrency` and `cancel-in-progress`, and when a workflow starts again on the
-same commit. The newest such check decides.
+head repository, head branch and commit, reported one that started after it.
+This happens with `concurrency` and `cancel-in-progress`, and when a workflow
+starts again on the same commit. The newest such check decides.
 
 - A failed check is left out only when that newer check succeeded, or failed
   itself and counts in its place. While it is still running the older check
@@ -726,23 +726,26 @@ same commit. The newest such check decides.
 - A cancelled check is left out as soon as a newer check of that name exists.
 - A check that started earlier never replaces one that started later. After
   "Re-run failed jobs", the jobs that were not run again keep their earlier
-  checks, and those do not clear a failure that another run reported since.
+  checks, and those do not clear a failure or a cancelled check that another
+  run reported since.
 - While a run that started later is still going on without a check of that
   name, the older check counts as pending.
 - When no newer check of that name exists, a failed check still counts as
   failing. A cancelled check is left out if the run that started last, after
-  it, ended in success or failure, because a job cancelled before its matrix
-  expanded reports under another name in the newer run; if that check is
-  required, it then counts as pending until it reports.
+  its own, ended in success or failure and has no check of that name at all,
+  because a job cancelled before its matrix expanded reports under another name
+  in the newer run; if that check is required, it then counts as pending until
+  it reports.
 
 When a start time that would decide is missing or tied, nothing is replaced.
-A check that nothing replaced counts as before, and so does a check from an app
-other than GitHub Actions, or from a run whose event the bot's GitHub client
-cannot name, such as `pull_request_target`. Two pull requests from one branch
-into two base branches share their runs on a commit, because GitHub's run
-listing does not say which pull request a run was started for. Only the newest
-100 workflow runs of a commit are read, so a check replaced further back than
-that counts as before too.
+A check that nothing replaced counts as before. So does a check from an app
+other than GitHub Actions, and a check of a run that GitHub lists without its
+head repository, head branch or start time, or whose event the bot's GitHub
+client cannot name, such as `pull_request_target`. Two pull requests from one
+branch into two base branches share their runs on a commit, because GitHub's
+run listing does not say which pull request a run was started for. Only the
+newest 100 workflow runs of a commit are read, so a check replaced further back
+than that counts as before too.
 
 The hold is not final. The bot subscribes to `check_suite` and `status` events,
 and when CI reports on the held head it re-reads the CI gate and nothing else.

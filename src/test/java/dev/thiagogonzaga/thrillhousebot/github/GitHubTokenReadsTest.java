@@ -249,6 +249,25 @@ class GitHubTokenReadsTest {
             .toList());
   }
 
+  /**
+   * What GitHub leaves out is read as not known: no event name, no head repository, no head branch
+   * and no start time, each of which keeps the run out of every group.
+   */
+  @Test
+  void aRunListedWithoutItsEventHeadOrStartIsReadWithEachAsUnknown() {
+    givenRepositoryAndRuns(
+        "{\"id\":42,\"workflow_id\":7,\"run_number\":3,"
+            + "\"status\":\"completed\",\"conclusion\":\"success\","
+            + "\"check_suite_url\":\"https://api.github.com/repos/o/r/check-suites/101\"}");
+
+    var run = reads.commitWorkflowRuns(DEAD, "o", "r", "abc").getFirst();
+
+    assertEquals("UNKNOWN", run.event());
+    assertEquals("", run.headRepository());
+    assertEquals("", run.headBranch());
+    assertEquals(0L, run.startedAt());
+  }
+
   @Test
   void aCommitWithNoCompletedRunHasNone() {
     givenRepositoryAndRuns("");
