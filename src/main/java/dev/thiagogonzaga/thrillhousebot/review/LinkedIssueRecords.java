@@ -107,7 +107,8 @@ final class LinkedIssueRecords {
    * describes may be gone, so a round shows no line from it and needs a verdict of its own, as it
    * did before records were kept. A round on the same head again (another {@code /review}, a head a
    * force-push brought back) shows the line as it was. A verdict stored without its commit or its
-   * issue's key, as a build before this one could only have written, is not a record.
+   * issue's key, as a build before this one could only have written, is not a record. A round that
+   * does not know its commit shows its own verdicts only.
    *
    * <p>A record is matched to a listed criterion by its canonical form ({@link
    * CriterionText#canonical}), and by its text as written when two listed criteria share one form,
@@ -122,21 +123,21 @@ final class LinkedIssueRecords {
       String linkedIssues,
       String head) {
     var issues = TicketContextResolver.linkedKeys(linkedIssues);
-    if (issues.size() != 1 || head == null || head.isBlank()) {
+    if (issues.size() != 1) {
       return List.of();
     }
     var criteria = LinkedIssueCriteria.criteria(linkedIssues);
     var forms = criteria.stream().map(CriterionText::canonical).toList();
-    var newest = new LinkedHashMap<String, CriterionVerdict>();
     var judged = new ArrayList<CriterionVerdict>();
     for (var at = earlier.size() - 1; at >= 0; at--) {
-      judged.addAll(earlier.get(at).linkedIssueCriteria());
+      earlier.get(at).linkedIssueCriteria().stream()
+          .filter(verdict -> onHead(verdict, head))
+          .forEach(judged::add);
     }
     judged.addAll(round);
+    var newest = new LinkedHashMap<String, CriterionVerdict>();
     for (var verdict : judged) {
-      if (issues.getFirst().equals(verdict.issue())
-          && head.equalsIgnoreCase(verdict.head())
-          && verdict.criterion() != null) {
+      if (issues.getFirst().equals(verdict.issue()) && verdict.criterion() != null) {
         newest.put(key(verdict.criterion(), forms), verdict);
       }
     }
@@ -154,6 +155,11 @@ final class LinkedIssueRecords {
       }
     }
     return standing;
+  }
+
+  /** Whether a stored {@code verdict} was given on {@code head}; an unknown commit is no commit. */
+  private static boolean onHead(CriterionVerdict verdict, String head) {
+    return head != null && !head.isBlank() && head.equalsIgnoreCase(verdict.head());
   }
 
   /**

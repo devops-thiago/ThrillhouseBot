@@ -198,7 +198,7 @@ class VerdictBuilderTest {
         .generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), sources.capture());
     assertEquals(List.of(thisRound, earlier), sources.getValue().records());
 
-    // On another head neither speaks.
+    // On another head the stored round does not speak; this round's verdict is its own.
     builder.build(
         ctx,
         CLEAN_RESPONSE.withLinkedIssueCriteria(List.of(thisRound)),
@@ -209,7 +209,7 @@ class VerdictBuilderTest {
         new VerdictBuilder.LinkedIssueContext(section, BaseCodeCitations.NONE, List.of(), "other"));
     verify(summaryGenerator, times(2))
         .generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), sources.capture());
-    assertEquals(List.of(), sources.getValue().records());
+    assertEquals(List.of(thisRound), sources.getValue().records());
   }
 
   @Test

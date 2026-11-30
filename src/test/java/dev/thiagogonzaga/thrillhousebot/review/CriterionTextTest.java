@@ -100,6 +100,8 @@ class CriterionTextTest {
   @Test
   void theCanonicalFormLeavesMarksOutAndKeepsWordsAndDigits() {
     // An issue reference and a number before a colon are what the criterion says.
+    assertEquals("ac 3: done", CriterionText.canonical("AC 3: done"));
+    assertEquals("criterion 3 - done", CriterionText.canonical("Criterion 3 - done"));
     assertEquals("#12 is fixed", CriterionText.canonical("#12 is fixed."));
     assertEquals(
         "404: returned when unknown", CriterionText.canonical("404: returned when unknown"));

@@ -88,7 +88,7 @@ class CriterionScopeTest {
   @ValueSource(
       strings = {
         "AC1: Returns 404 when the store is unknown",
-        "Criterion 1 - Returns 404 when the store is unknown",
+        "Criterion 1: Returns 404 when the store is unknown",
         "(1) Returns 404 when the store is unknown",
         // A reference or a number before a colon is no label; these two name the criterion by
         // its words and its number.
@@ -214,6 +214,11 @@ class CriterionScopeTest {
     var long_ = "- ".repeat(500_000) + UNKNOWN;
     assertEquals(-1, CriterionText.ofVerdict(long_, List.of(UNKNOWN)));
     assertEquals("", CriterionText.canonical("- ".repeat(500_000) + "x"));
+    // The number that would tie a restated verdict to its criterion stands past what is read.
+    var restated = "An unknown store returns the code " + "x".repeat(CriterionText.MAX_TEXT_CHARS);
+    assertEquals(
+        0, CriterionText.ofVerdict("An unknown store returns the code 404", List.of(UNKNOWN)));
+    assertEquals(-1, CriterionText.ofVerdict(restated + " 404", List.of(UNKNOWN)));
     assertEquals(
         CriterionText.MAX_TEXT_CHARS, CriterionText.canonical("x".repeat(1_000_000)).length());
     // Marks, quotes and punctuation in any number are walked once, from both ends.
@@ -253,9 +258,9 @@ class CriterionScopeTest {
 
   /**
    * A met verdict on one of two criteria that differ by a word: where it lands. A copy lands on its
-   * criterion; a restatement lands on it, on nothing, or, when it uses the other's word, on the
-   * other. Since a stored verdict speaks only for the commit it was given on, a miss or a wrong
-   * landing lasts for that commit and is judged afresh on the next.
+   * criterion; a restatement lands on it or on nothing, and none of these on the other. Since a
+   * stored verdict speaks only for the commit it was given on, a miss lasts for that commit and the
+   * criterion is judged afresh on the next.
    */
   @Test
   void whereAVerdictOnOneOfTwoSiblingCriteriaLands() {

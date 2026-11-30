@@ -56,13 +56,13 @@ final class CriterionText {
   /**
    * A mark or a label opening a text in canonical form, with the blank after it: a list mark ("-",
    * "+", "1.", "1)"), a task mark ("[ ]", "[x]"), or a number given to the criterion ("ac1:",
-   * "criterion 1 -", "(1)"). An issue reference ("#12 is fixed") and a number before a colon ("404:
+   * "criterion 1:", "(1)"). An issue reference ("#12 is fixed") and a number before a colon ("404:
    * returned when …") are what the criterion says, not a label.
    */
   private static final Pattern LEADING_MARK =
       Pattern.compile(
           "(?:[-+]|\\[[ x]]|\\d{1,4}[.)]|\\(\\d{1,4}\\)"
-              + "|ac ?\\d{1,4}[-.):]|criterion \\d{1,4} ?[-.):])(?: |$)");
+              + "|ac\\d{1,4}[-.):]|criterion \\d{1,4}[-.):])(?: |$)");
 
   /**
    * A run of emphasis or code marks where it is one: at the edge of a word. Between two letters or
@@ -91,10 +91,9 @@ final class CriterionText {
    * word or a number. Only the first {@value #MAX_TEXT_CHARS} characters are read.
    */
   static String canonical(String text) {
-    var read = text == null ? "" : text;
     var plain =
         BLANKS
-            .matcher(read.length() > MAX_TEXT_CHARS ? read.substring(0, MAX_TEXT_CHARS) : read)
+            .matcher(read(text))
             .replaceAll(" ")
             .replace('“', '"')
             .replace('”', '"')
@@ -108,6 +107,12 @@ final class CriterionText {
             .replace("…", "...");
     plain = MARKS.matcher(plain).replaceAll("");
     return unwrapped(BLANKS.matcher(plain).replaceAll(" ").toLowerCase(Locale.ROOT));
+  }
+
+  /** The part of {@code text} that is read: its first {@value #MAX_TEXT_CHARS} characters. */
+  private static String read(String text) {
+    var given = text == null ? "" : text;
+    return given.length() > MAX_TEXT_CHARS ? given.substring(0, MAX_TEXT_CHARS) : given;
   }
 
   /**
@@ -162,18 +167,19 @@ final class CriterionText {
    * picks ({@link #byWords}) when {@code stated} holds every number it holds.
    */
   static int ofVerdict(String stated, List<String> criteria) {
-    var same = sameForm(canonical(stated), criteria);
+    var text = read(stated);
+    var same = sameForm(canonical(text), criteria);
     if (same.size() == 1) {
       return same.getFirst();
     }
-    var written = MarkdownSafe.oneLine(stated);
+    var written = MarkdownSafe.oneLine(text);
     var exact =
         same.stream().filter(at -> MarkdownSafe.oneLine(criteria.get(at)).equals(written)).toList();
     if (exact.size() == 1) {
       return exact.getFirst();
     }
-    var at = byWords(stated, criteria);
-    return at >= 0 && numbers(stated).containsAll(numbers(criteria.get(at))) ? at : -1;
+    var at = byWords(text, criteria);
+    return at >= 0 && numbers(text).containsAll(numbers(criteria.get(at))) ? at : -1;
   }
 
   /**
@@ -186,19 +192,18 @@ final class CriterionText {
     if (ofVerdict(stated, criteria) >= 0) {
       return -1;
     }
-    var at = byWords(stated, criteria);
-    return at >= 0 && numbers(criteria.get(at)).containsAll(numbers(stated)) ? at : -1;
+    var text = read(stated);
+    var at = byWords(text, criteria);
+    return at >= 0 && numbers(criteria.get(at)).containsAll(numbers(text)) ? at : -1;
   }
 
   /**
-   * The one criterion {@code stated} shares half the words of and more than of any other ({@link
+   * The one criterion {@code text} shares half the words of and more than of any other ({@link
    * LinkedIssueCriteria#sharedHalf}), when the two agree in negation, or -1. The word rule counts
    * words, not what is said of them: "admins can delete shifts" shares every word with "admins
    * cannot delete shifts".
    */
-  private static int byWords(String stated, List<String> criteria) {
-    var read = stated == null ? "" : stated;
-    var text = read.length() > MAX_TEXT_CHARS ? read.substring(0, MAX_TEXT_CHARS) : read;
+  private static int byWords(String text, List<String> criteria) {
     var at = LinkedIssueCriteria.sharedHalf(text, criteria);
     return at >= 0
             && SummarySurfaceDeduplicator.claim(text).negated()

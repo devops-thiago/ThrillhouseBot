@@ -18,6 +18,7 @@ package dev.thiagogonzaga.thrillhousebot.review;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * One line of model text written into a {@code Linked issue} line, made to stand on its own there:
@@ -123,7 +124,7 @@ final class EvidenceText {
    * -1. {@code next} remembers how far each length's list was read, so every list is walked once.
    */
   private static int closingRun(
-      List<Integer> runs, HashMap<Integer, Integer> next, int length, int after) {
+      List<Integer> runs, Map<Integer, Integer> next, int length, int after) {
     if (runs == null) {
       return -1;
     }

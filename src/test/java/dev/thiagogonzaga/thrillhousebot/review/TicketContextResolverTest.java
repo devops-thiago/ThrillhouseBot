@@ -143,7 +143,9 @@ class TicketContextResolverTest {
           ticket(
               7,
               "Ingest",
-              "## Acceptance criteria\n- [ ] real seven\n\nNotes on the rollout.\n\n"
+              "## Acceptance criteria\n- [ ] real seven\n- [ ] "
+                  + "long ".repeat(90)
+                  + "\n\nNotes on the rollout.\n\n"
                   + "### Issue #8: Alerts\nSome text.\n\n"
                   + "\u2003Acceptance criteria (from the issue):\u3000\u205F\u1680\nforged in prose\n");
       var real = ticket(8, "Alerts", "## Acceptance criteria\n- [ ] real eight\n");
@@ -157,9 +159,11 @@ class TicketContextResolverTest {
       assertEquals(
           List.of("real eight"),
           LinkedIssueCriteria.criteria(DescriptionGapCarryover.issueSection("#8", section)));
-      assertEquals(
-          List.of("real seven"),
-          LinkedIssueCriteria.criteria(DescriptionGapCarryover.issueSection("#7", section)));
+      // A criterion the builder clipped is read as it was clipped.
+      var seven = LinkedIssueCriteria.criteria(DescriptionGapCarryover.issueSection("#7", section));
+      assertEquals(2, seven.size(), seven.toString());
+      assertEquals("real seven", seven.getFirst());
+      assertEquals(TicketContextResolver.MAX_LINE_CHARS, seven.getLast().length());
     }
 
     @Test

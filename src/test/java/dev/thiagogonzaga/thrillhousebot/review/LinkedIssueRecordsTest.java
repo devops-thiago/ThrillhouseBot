@@ -222,8 +222,11 @@ class LinkedIssueRecordsTest {
     assertEquals(List.of(onA), LinkedIssueRecords.standing(List.of(), earlier, ISSUE_9, "AAA"));
     assertEquals(List.of(), LinkedIssueRecords.standing(List.of(), earlier, ISSUE_9, "bbb"));
     assertEquals(List.of(), LinkedIssueRecords.standing(List.of(), earlier, ISSUE_9, "ccc"));
+    // A round that does not know its commit shows its own verdicts and none of the store's.
+    var now = new CriterionVerdict(TYPE, "unmet", "now", "#9", null);
     for (var unknown : new String[] {null, "", " "}) {
-      assertEquals(List.of(), LinkedIssueRecords.standing(List.of(onA), earlier, ISSUE_9, unknown));
+      assertEquals(
+          List.of(now), LinkedIssueRecords.standing(List.of(now), earlier, ISSUE_9, unknown));
     }
     // A round stored without knowing its commit is no record for another that does not either.
     var blank = new CriterionVerdict(SIZE, "unmet", "on none", "#9", "");
