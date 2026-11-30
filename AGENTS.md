@@ -757,7 +757,36 @@ comment never binds; it only keeps the title scan for pre-marker comments from b
   run by `ReviewStandDown` before `LabelGateGuard`; the orchestrator only closes out the session.
   The next run adds the carried findings whose code its diff still holds to its own findings,
   ahead of the screens, never to the previous ones: no reader has seen them, so they have no
-  thread, status or "still open" count (#1411).
+  thread, status or "still open" count (#1411). Who answers for a carried finding is asked of
+  the finding, not of its file (`SupersededFindingsCarryover.received`): the review call whose
+  text carries every line the finding quotes screens and verifies it like its own, and what
+  that call's screens or verifier turn down is not posted. The lines a call got of a file are
+  read from the section the formatter wrote for it, where its header opens a line, against the
+  file's own patch (`ReviewDiffFormatter.sentPatch`). A file name is the author's text. These
+  places write it on one line (`nameOnOneLine`): the diff sections, the not-included notice,
+  the summary overview and its directory breakdown, and what `CitedLocationResolver` tells the
+  verifier. A name that holds line breaks cannot write a header, a fence or a line of its own
+  there; use the same call when another place writes a file name into model text. A file whose name holds a line break is
+  written under a name another file can have, so nothing is read as sent of it. A finding
+  whose code no call got (the file was clipped to fit the budget, cut at the line cap, left
+  out past it, its call failed or no call was made) was verified against an older head, so it
+  stands as verified only while its file has the blob SHA it had then (`Verified.fileSha`,
+  from the pull request's file listing, no extra call); any change to the file, or an unknown
+  SHA, posts it with low confidence and without its suggestion. A fix in another file (a
+  caller) leaves it standing: the accepted limit of a finding this run could not read. Both
+  joins split on `received` alone, never on what the screens left. A finding of this run has
+  passed this run's screens and verifier and stays, with one exception: where it is the same
+  defect on the lines of a carried finding no call got, one of the two is posted, and it is
+  the carried one only when that one stands as verified and this run's is the weaker statement
+  (low confidence, or no quote). A run that is superseded hands each finding on as one record
+  (`Verified`: the finding, its file's SHA, the head it was verified on, and an identity kept
+  for as long as it is handed on). A carried finding it posted without a call that got its
+  code (`NotGot`, a note kept on the `Carried` the run took, under the posted finding's file,
+  line and title, so one `Carried` instance serves one run) is handed on as it was verified,
+  standing or demoted, because the demotion is what one round could show; every other finding is handed on as this run left it, with
+  this head; one its verifier turned down is not handed on. The entry always replaces the
+  pull request's earlier one, and the summary's scope note names the head each finding was
+  verified on.
 - **The label gates read the labels the pull request carries now, not only the payload's** (#1021).
   Dependabot labels a pull request a second or two after opening it, so `WebhookEvents` reads
   them from the API on `opened`, `reopened` and `ready_for_review` (payload fallback on a failed
@@ -1178,7 +1207,32 @@ live `fence(...)` (#604).
   that holds such a run.
 - **An anchor or quote from the model is matched without backtracking into it.**
   `RedactedAnchor` matches piece by piece rather than with a compiled pattern, finds a text
-  piece's occurrences in one pass of the line, and reads a line of more than 64 pieces as text;
+  piece's occurrences in one pass, and has each piece read only the stretch of the line it can
+  start and end in. What the pieces read is counted (`LineMatcher.read` returns it) and a line
+  is given up past 64 readings of it and the piece then being read (`MAX_READINGS`; one piece
+  more when the anchor is read two ways, which share the cap), so the cost of one line never follows the anchor's size. That is
+  the bound for one anchor line on one line: a search tries the anchor's first line on every
+  line it reads (a patch's, and a head file's when the patch does not hold the anchor), and a
+  finding is searched for in several places, so the cost per finding is that bound times those.
+  Text and a redacted value end in one place, so a line of any number of redacted values is
+  read once (a cap on the pieces instead made a line of 22 or more values unmatchable, #932
+  again). Key material markers that share one base64 run can use the readings up, and the scrub
+  does write such a line: it replaces a private key's body line wherever it occurs, also inside
+  a longer run. So giving a line up is not an answer of "absent": `Read.gaveUp` says so,
+  `DiffLineResolver.isFindingPresent` holds a finding as present when a line was given up and
+  no line matched, and `locateQuote`, `locateRemovedQuote` and `resolveSuggestionRange` place
+  nothing when any line of the search was given up, also when another line matched: that line
+  is not known to be the only one. The consequence of holding: such a finding stays open after
+  its line is removed for as long as a line of the same costly shape remains in the file. It
+  is cleared the way any held finding is: a maintainer resolves or declines it, or the model
+  reports it resolved in a round where its file changed since the round that raised it. Do not count across
+  lines: a budget shared by the lines of a search made the answer depend on where the line
+  stood and read a present finding as gone. The tests assert these counts, not elapsed time.
+  A line equal to the anchor line matches before any marker is read (a diff can hold a marker
+  as text; a line that holds marker text beside a scrubbed value is still not matched), and a
+  marker's length counts characters (code points), as `SecretScanner.redact` writes it; an
+  anchor whose shown prefix holds a character of two UTF-16 units is also read the way v0.9.3
+  wrote it, in units, and a scan finding is known again under the title either form gives;
   `DescriptionGapScreen.needle` writes each stem ending so no letter is read twice. Both are held
   to the patterns they replaced by generated-input tests; keep those when changing either.
 - **A detected secret is never echoed.** Only `SecretScanner.redact` output (first characters and

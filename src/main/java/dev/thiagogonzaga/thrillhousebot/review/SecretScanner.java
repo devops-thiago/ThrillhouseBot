@@ -757,11 +757,32 @@ final class SecretScanner {
    * known-format value shows four, which is the provider prefix ({@code ghp_}, {@code AKIA}) and
    * says nothing about the credential. A generic value has no public prefix, so it shows at most
    * one character in four of its length — two of an eight-character password.
+   *
+   * <p>Both numbers count characters (code points), not UTF-16 units, so the shown prefix never
+   * ends on half a character and the length is the count {@link RedactedAnchor} matches by (#1563).
    */
   static String redact(Hit hit) {
     var literal = hit.literal();
     if (hit.rule() == SecurityRule.PRIVATE_KEY) {
       return "PEM block";
+    }
+    int length = literal.codePointCount(0, literal.length());
+    int shown =
+        hit.rule() == SecurityRule.GENERIC_SECRET
+            ? Math.min(REDACTED_PREFIX, length / 4)
+            : REDACTED_PREFIX;
+    return literal.substring(0, literal.offsetByCodePoints(0, shown)) + "…, " + length + " chars";
+  }
+
+  /**
+   * {@link #redact} as it was written while it counted UTF-16 units and cut the prefix by them
+   * (through v0.9.3). The two differ only for a value that holds a character of two units. Findings
+   * posted then carry this form in their title, so a later round reads both to know one again.
+   */
+  static String redactInUnits(Hit hit) {
+    var literal = hit.literal();
+    if (hit.rule() == SecurityRule.PRIVATE_KEY) {
+      return redact(hit);
     }
     int shown =
         hit.rule() == SecurityRule.GENERIC_SECRET

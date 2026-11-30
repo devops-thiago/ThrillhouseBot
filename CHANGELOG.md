@@ -123,6 +123,20 @@ cannot resolve its review threads.
 
 ### Fixed
 
+- **A finding on a line that is only redaction-marker text is no longer read as gone**: a diff
+  line such as `key = [redacted private key material]` (test fixtures and documents hold them),
+  with no secret of its own, is stored unchanged as the finding's anchor, and the anchor's marker
+  was then read as standing for a secret, which the line does not hold. The finding read as gone on
+  the next round. A line equal to the anchor line is now found first. A line that holds marker text
+  and a real secret beside it is still not located.
+- **A secret that holds an emoji or another character outside the Basic Multilingual Plane is
+  located on its line** (#1563): the redaction marker stated its length in UTF-16 units and could
+  cut the shown prefix through such a character, while the match counted characters, so the
+  finding read as gone on the next round. The marker now counts characters and shows whole ones.
+  The title of a scan finding on such a secret states the new count; a finding posted under the
+  earlier count is still known as the same finding, unless the earlier form cut such a character
+  in two: that one may be closed and raised again under the new title. A model finding stored
+  before this with such a character after the shown prefix is still not located.
 - **A cancelled check that a newer run replaced no longer counts as failing** (#1575): when a
   workflow with `cancel-in-progress` ran twice on one commit, the review reported the first run's
   cancelled checks as failures and held approval, although the second run passed them. A cancelled
@@ -284,6 +298,11 @@ cannot resolve its review threads.
 
 ### Security
 
+- **A file name is written into review prompts on one line**: a changed file's name was written as
+  it is into the text the reviewing and verifying models read: the diff's section headers, the
+  list of files left out of a call, the summary overview and the note that tells the verifier which
+  file a finding's code was read from. A name holding a line break therefore continued on a line of
+  its own in that text. These places now write the name with each line break replaced by a space.
 - **The listener serves HTTPS, and plain HTTP only when asked** (#1581): webhook deliveries, the
   dashboard and its session cookie arrived on a plain HTTP listener that no setting could turn
   off. The bot now serves HTTPS on `HTTPS_PORT` (8443) with `TLS_CERT_FILE` and `TLS_KEY_FILE`

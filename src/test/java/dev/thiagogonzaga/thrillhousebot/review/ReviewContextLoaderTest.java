@@ -994,20 +994,28 @@ class ReviewContextLoaderTest {
     void carriedFindingsAreNeverPreviousFindingsOfAFirstReview() {
       stubLoad(List.of());
       carryover.stash(
-          request().scope(), "owner", "repo", 1, "oldsha1", "headsha1", List.of(CARRIED));
+          request().scope(),
+          "owner",
+          "repo",
+          1,
+          "oldsha1",
+          "headsha1",
+          List.of(CARRIED),
+          List.of(),
+          SupersededFindingsCarryover.Carried.NONE);
 
       var ctx = load();
 
       assertFalse(ctx.hasContext());
-      assertEquals(List.of(CARRIED), ctx.carried().findings());
-      assertEquals("oldsha1", ctx.carried().supersededSha());
+      assertEquals(List.of(CARRIED), findingsOf(ctx.carried()));
+      assertEquals("oldsha1", ctx.carried().verified().getFirst().head());
       assertTrue(ctx.previousFindingsList().isEmpty());
       assertTrue(ctx.priorAiResponseJsons().isEmpty());
       assertEquals("", ctx.previousFindings());
       // Not used up by the load: a run that ends before it posts leaves it to the next one.
       assertEquals(
           List.of(CARRIED),
-          carryover.take(request().scope(), "owner", "repo", 1, "headsha1").findings());
+          findingsOf(carryover.take(request().scope(), "owner", "repo", 1, "headsha1")));
     }
 
     @Test
@@ -1063,7 +1071,15 @@ class ReviewContextLoaderTest {
     void carriedFindingsLeaveThePostedRoundAsItWas() {
       stubLoad(List.of(POSTED_ROUND_JSON));
       carryover.stash(
-          request().scope(), "owner", "repo", 1, "oldsha1", "headsha1", List.of(CARRIED));
+          request().scope(),
+          "owner",
+          "repo",
+          1,
+          "oldsha1",
+          "headsha1",
+          List.of(CARRIED),
+          List.of(),
+          SupersededFindingsCarryover.Carried.NONE);
 
       var ctx = load();
 
@@ -1079,12 +1095,20 @@ class ReviewContextLoaderTest {
       // The run queued for someothersha never started; this is the next review of the pull request.
       stubLoad(List.of());
       carryover.stash(
-          request().scope(), "owner", "repo", 1, "oldsha1", "someothersha", List.of(CARRIED));
+          request().scope(),
+          "owner",
+          "repo",
+          1,
+          "oldsha1",
+          "someothersha",
+          List.of(CARRIED),
+          List.of(),
+          SupersededFindingsCarryover.Carried.NONE);
 
       var ctx = load();
 
       assertFalse(ctx.hasContext());
-      assertEquals(List.of(CARRIED), ctx.carried().findings());
+      assertEquals(List.of(CARRIED), findingsOf(ctx.carried()));
       assertEquals("", ctx.previousFindings());
     }
 
@@ -2194,5 +2218,10 @@ class ReviewContextLoaderTest {
       assertEquals(1, unresolved.size());
       assertEquals(OTHER_FILE, unresolved.get(0).file(), "id 2 no longer names the same finding");
     }
+  }
+
+  private static List<ReviewResponse.Finding> findingsOf(
+      SupersededFindingsCarryover.Carried carried) {
+    return carried.verified().stream().map(SupersededFindingsCarryover.Verified::finding).toList();
   }
 }

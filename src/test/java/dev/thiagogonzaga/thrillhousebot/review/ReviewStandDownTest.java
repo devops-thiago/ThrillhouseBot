@@ -176,7 +176,9 @@ class ReviewStandDownTest {
         42,
         "oldhead1",
         "abcdefgh",
-        List.of(finding));
+        List.of(finding),
+        List.of(),
+        SupersededFindingsCarryover.Carried.NONE);
     var req = PrePublishGuardFixtures.request(false);
 
     standDown.supersededWhileLoading(AUTH, req, 9L, DETAILS, "newhead1");
@@ -188,8 +190,8 @@ class ReviewStandDownTest {
             req.repo(),
             req.prNumber(),
             "newhead1");
-    assertEquals("oldhead1", carried.supersededSha());
-    assertEquals(List.of(finding), carried.findings());
+    assertEquals("oldhead1", carried.verified().getFirst().head());
+    assertEquals(List.of(finding), findingsOf(carried));
   }
 
   @Test
@@ -205,7 +207,9 @@ class ReviewStandDownTest {
         req.prNumber(),
         "oldhead1",
         "abcdefgh",
-        List.of(finding));
+        List.of(finding),
+        List.of(),
+        SupersededFindingsCarryover.Carried.NONE);
 
     standDown.published(req);
 
@@ -232,5 +236,10 @@ class ReviewStandDownTest {
 
     assertSame(SUPERSEDED, wired.beforeFirstWrite(run).orElseThrow());
     verify(labelGate, never()).check(any());
+  }
+
+  private static List<ReviewResponse.Finding> findingsOf(
+      SupersededFindingsCarryover.Carried carried) {
+    return carried.verified().stream().map(SupersededFindingsCarryover.Verified::finding).toList();
   }
 }

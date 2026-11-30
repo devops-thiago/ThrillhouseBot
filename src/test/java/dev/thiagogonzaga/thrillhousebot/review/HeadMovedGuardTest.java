@@ -28,6 +28,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
+import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
@@ -66,8 +67,8 @@ class HeadMovedGuardTest {
     assertEquals("superseded", standDown.kind());
     verify(contextLoader).currentHeadSha(AUTH, request(false));
     var carried = carryover.take(request(false).scope(), "owner", "repo", 42, "movedsha");
-    assertEquals("abcdefgh", carried.supersededSha());
-    assertEquals(List.of(VERIFIED), carried.findings());
+    assertEquals("abcdefgh", carried.verified().getFirst().head());
+    assertEquals(List.of(VERIFIED), findingsOf(carried));
   }
 
   @Test
@@ -112,5 +113,10 @@ class HeadMovedGuardTest {
             TestScopes.REPOSITORY_ID,
             false);
     assertFalse(HeadMovedGuard.headMoved(nullSha, "other-sha"));
+  }
+
+  private static List<ReviewResponse.Finding> findingsOf(
+      SupersededFindingsCarryover.Carried carried) {
+    return carried.verified().stream().map(SupersededFindingsCarryover.Verified::finding).toList();
   }
 }

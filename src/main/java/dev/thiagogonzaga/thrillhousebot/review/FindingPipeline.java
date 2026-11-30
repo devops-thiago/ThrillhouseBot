@@ -95,6 +95,14 @@ public class FindingPipeline {
       List<ReviewResponse.PreviousFindingStatus> statuses) {}
 
   /**
+   * The findings a superseded run carried, placed on this head once for the run, and the review
+   * calls that answered: what the last step needs to add the ones no call got.
+   */
+  private record Carry(
+      List<SupersededFindingsCarryover.Placed> findings,
+      List<SupersededFindingsCarryover.Sent> answered) {}
+
+  /**
    * Everything one multi-call review's batch lane needs beyond the index of the batch being worked
    * on: the planned batches, the session the calls are billed to, the shared prompt template, the
    * plan the coverage disclosures are recorded on, the previous-finding file index the statuses are
@@ -112,7 +120,8 @@ public class FindingPipeline {
       Map<Integer, String> previousFilesById,
       ReviewContextLoader.ReviewContext ctx,
       DiffLineResolver lineResolver,
-      ReviewEvidence evidence) {}
+      ReviewEvidence evidence,
+      List<SupersededFindingsCarryover.Placed> carried) {}
 
   /** The rendered file-section header {@link ReviewDiffFormatter#formatFileSection} emits. */
   private static final String SECTION_HEADER_PREFIX = "### ";
@@ -319,6 +328,9 @@ public class FindingPipeline {
       logDimensionRouting(session, "single review call", ctx.reviewableFiles());
     }
     var callFiles = budgetedBatch == null ? ctx.reviewableFiles() : budgetedBatch.files();
+    // What this call got: it screens the carried findings whose code is in there.
+    var call = new SupersededFindingsCarryover.Sent(callFiles, quoteSource);
+    var carried = carriedStillInDiff(ctx, lineResolver);
     ReviewResponse aiResponse;
     try {
       aiResponse = aiReviewService.review(session, singleInputs);
@@ -349,12 +361,12 @@ public class FindingPipeline {
     var mentions = pathMentions(ctx, promptInputs, evidence);
     aiResponse =
         SupersededFindingsCarryover.joined(
-            aiResponse, carriedStillInDiff(ctx, lineResolver), callFiles);
+            aiResponse, carried, call, lineResolver, ctx.carried().notGot());
     var refined =
         finish(
             refine(
                 session, aiResponse, quoteSource, singleInputs, ctx, lineResolver, plan, evidence),
-            callFiles,
+            new Carry(carried, List.of(call)),
             ctx,
             lineResolver,
             promptInputs.linkedIssues(),
@@ -504,7 +516,8 @@ public class FindingPipeline {
             previousFilesById,
             ctx,
             lineResolver,
-            evidence);
+            evidence,
+            carriedStillInDiff(ctx, lineResolver));
     for (int i = 0; i < batches.size(); i++) {
       logDimensionRouting(
           session, "batch " + (i + 1) + "/" + batches.size(), batches.get(i).files());
@@ -593,10 +606,20 @@ public class FindingPipeline {
             ctx.verifiedWriters());
     // #60: as in the single-call lane, after every model stage and before the summary call.
     var mentions = pathMentions(ctx, promptInputs, evidence);
-    var screened = outcomes.stream().flatMap(o -> batches.get(o.index()).files().stream()).toList();
+    var answered =
+        outcomes.stream()
+            .map(o -> batches.get(o.index()))
+            .map(batch -> new SupersededFindingsCarryover.Sent(batch.files(), batch.text()))
+            .toList();
     refined =
         finish(
-            refined, screened, ctx, lineResolver, promptInputs.linkedIssues(), evidence, mentions);
+            refined,
+            new Carry(run.carried(), answered),
+            ctx,
+            lineResolver,
+            promptInputs.linkedIssues(),
+            evidence,
+            mentions);
     return withSummary(session, refined, promptInputs, ctx, plan, mentions);
   }
 
@@ -615,7 +638,7 @@ public class FindingPipeline {
    */
   private ReviewResponse finish(
       ReviewResponse refined,
-      List<GitHubPullRequestClient.FileDiff> screened,
+      Carry carry,
       ReviewContextLoader.ReviewContext ctx,
       DiffLineResolver lineResolver,
       String linkedIssues,
@@ -623,7 +646,7 @@ public class FindingPipeline {
       PathMentions mentions) {
     refined =
         SupersededFindingsCarryover.joinedUnscreened(
-            refined, carriedThatStandUnjudged(ctx, lineResolver), screened);
+            refined, carry.findings(), carry.answered(), lineResolver, ctx.carried().notGot());
     refined =
         DeclineLearningGuard.apply(
             refined,
@@ -648,30 +671,33 @@ public class FindingPipeline {
   }
 
   /**
-   * The carried findings that may be posted where no call of this review screens them: all of
-   * {@link #carriedStillInDiff} in the review of the head that superseded the run, and none in a
-   * review of another head, which was not verified against ({@link
-   * SupersededFindingsCarryover.Carried#standUnjudged}).
-   */
-  private List<ReviewResponse.Finding> carriedThatStandUnjudged(
-      ReviewContextLoader.ReviewContext ctx, DiffLineResolver lineResolver) {
-    return ctx.carried().standUnjudged() ? carriedStillInDiff(ctx, lineResolver) : List.of();
-  }
-
-  /**
    * The findings a superseded run carried whose code this review's diff still holds (#1411), each
-   * placed on the line the current head has that code at.
+   * placed on the line the current head has that code at, with whether that code is as the
+   * superseded run reviewed it.
    */
-  private List<ReviewResponse.Finding> carriedStillInDiff(
+  private List<SupersededFindingsCarryover.Placed> carriedStillInDiff(
       ReviewContextLoader.ReviewContext ctx, DiffLineResolver lineResolver) {
     if (ctx.carried().isEmpty()) {
       return List.of();
     }
     var present =
         SupersededFindingsCarryover.stillInDiff(
-            ctx.carried(), lineResolver, VerdictBuilder.renameTargets(ctx.files()));
-    return populateMissingAnchors(new ReviewResponse(present, List.of(), null), lineResolver)
-        .findings();
+            ctx.carried(), lineResolver, VerdictBuilder.renameTargets(ctx.files()), ctx.files());
+    // Placing keeps each finding and their order, so the two lists go side by side.
+    var placed =
+        populateMissingAnchors(
+                new ReviewResponse(
+                    present.stream().map(SupersededFindingsCarryover.Placed::finding).toList(),
+                    List.of(),
+                    null),
+                lineResolver)
+            .findings();
+    return IntStream.range(0, present.size())
+        .mapToObj(
+            at ->
+                new SupersededFindingsCarryover.Placed(
+                    placed.get(at), present.get(at).unchanged(), present.get(at).record()))
+        .toList();
   }
 
   /**
@@ -1187,7 +1213,11 @@ public class FindingPipeline {
       BatchRun run) {
     var withCarried =
         SupersededFindingsCarryover.joined(
-            batchResponse, carriedStillInDiff(run.ctx(), run.lineResolver()), batch.files());
+            batchResponse,
+            run.carried(),
+            new SupersededFindingsCarryover.Sent(batch.files(), batch.text()),
+            run.lineResolver(),
+            run.ctx().carried().notGot());
     var verified =
         findingScreen.screenBatch(
             run.session(), withCarried, batch.text(), batchInputs, run.plan(), run.evidence());
@@ -1283,7 +1313,7 @@ public class FindingPipeline {
         session,
         finish(
             new ReviewResponse(List.of(), List.of(), null),
-            List.of(),
+            new Carry(carriedStillInDiff(ctx, ctx.lineResolver()), List.of()),
             ctx,
             ctx.lineResolver(),
             promptInputs.linkedIssues(),
@@ -1548,18 +1578,21 @@ public class FindingPipeline {
       rows.add(
           ReviewDiffFormatter.isPureRename(file)
               ? renamePath(file) + " (pure rename — no content change)"
-              : file.filename() + " (excluded from review scope by the ignore list)");
+              : ReviewDiffFormatter.nameOnOneLine(file.filename())
+                  + " (excluded from review scope by the ignore list)");
     }
     // Planned omissions are reviewable files that did not fit any batch: withheld for a third
     // reason, and just as invisible to this call as the two above.
     rows.addAll(
         plan.omittedFiles().stream()
+            .map(ReviewDiffFormatter::nameOnOneLine)
             .map(name -> name + " (exceeded the review call budget)")
             .toList());
     // Patchless files are withheld for a fourth reason (#628): GitHub returned no patch text for
     // them, so there was never any content to send — not a budget problem.
     rows.addAll(
         plan.patchlessFiles().stream()
+            .map(ReviewDiffFormatter::nameOnOneLine)
             .map(name -> name + " (no diff content from GitHub — binary, or too large to display)")
             .toList());
     if (rows.isEmpty()) {
@@ -1585,10 +1618,9 @@ public class FindingPipeline {
 
   /** "old → new" for a rename that carries its previous path, else the current path alone. */
   private static String renamePath(GitHubPullRequestClient.FileDiff file) {
-    var previous = file.previousFilename();
-    return previous == null || previous.isBlank()
-        ? file.filename()
-        : previous + " → " + file.filename();
+    var previous = ReviewDiffFormatter.nameOnOneLine(file.previousFilename());
+    var current = ReviewDiffFormatter.nameOnOneLine(file.filename());
+    return previous == null || previous.isBlank() ? current : previous + " → " + current;
   }
 
   /**
@@ -1676,7 +1708,7 @@ public class FindingPipeline {
           || ReviewDiffFormatter.namesContain(uncovered, file.filename())) {
         continue;
       }
-      sb.append(file.filename())
+      sb.append(ReviewDiffFormatter.nameOnOneLine(file.filename()))
           .append(" (")
           .append(file.status())
           .append(", +")
@@ -1690,10 +1722,11 @@ public class FindingPipeline {
           .append("\n");
     }
     for (var name : plan.omittedFiles()) {
-      sb.append(name).append(" (omitted — exceeded the review call budget; not analyzed)\n");
+      sb.append(ReviewDiffFormatter.nameOnOneLine(name))
+          .append(" (omitted — exceeded the review call budget; not analyzed)\n");
     }
     for (var name : plan.patchlessFiles()) {
-      sb.append(name).append(PATCHLESS_OVERVIEW_NOTE);
+      sb.append(ReviewDiffFormatter.nameOnOneLine(name)).append(PATCHLESS_OVERVIEW_NOTE);
     }
     // A file skipped at the spend ceiling is recorded as runtime-uncovered too (it holds approval
     // like any uncovered file), but its cause is a deliberate stop, not a call that failed. The
@@ -1789,7 +1822,7 @@ public class FindingPipeline {
     sb.append("Directories touched: ").append(byDirectory.size()).append("\n");
     for (var row : rows.subList(0, Math.min(rows.size(), MAX_SCOPE_DIRECTORIES))) {
       sb.append("- ")
-          .append(row.getKey())
+          .append(ReviewDiffFormatter.nameOnOneLine(row.getKey()))
           .append(": ")
           .append(row.getValue()[0])
           .append(row.getValue()[0] == 1 ? " file (+" : " files (+")
