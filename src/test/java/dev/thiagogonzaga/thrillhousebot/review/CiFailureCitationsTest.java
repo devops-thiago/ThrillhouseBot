@@ -1652,6 +1652,218 @@ class CiFailureCitationsTest {
   }
 
   /**
+   * A plain statement that the test passes withdraws the tie wherever it stands in the finding: the
+   * clause that names the test need not be the one that says so. Tying such a finding to the
+   * failure would send the reader to a finding that says there is none.
+   */
+  @Test
+  void aPlainStatementThatTheTestPassesWithdrawsTheTieWhereverItStands() {
+    var citations = fromJobLog(GO_EXACT_FIT_LOG);
+
+    for (String text :
+        List.of(
+            "TestAllocateExactFit covers this path. It passes as written, so the guard is fine.",
+            "TestAllocateExactFit covers this path.\nThe suite passes on this commit.",
+            "The in-diff tests pass; TestAllocateExactFit pins the boundary.",
+            "TestAllocateExactFit exercises the exact fit and the run succeeded.")) {
+      assertEquals(
+          "CI on this commit fails the check \"test\" (failing test \"TestAllocateExactFit\").",
+          citations.overviewSentences(List.of(Finding.fromAiResponse(described(text)))),
+          text);
+    }
+  }
+
+  /**
+   * The opposite direction: a pass that is only supposed, conditional or denied says nothing about
+   * what the test did, so a finding that names the failing test keeps the tie.
+   */
+  @Test
+  void aSupposedOrConditionalOrDeniedPassDoesNotWithdrawTheTie() {
+    var citations = fromJobLog(GO_EXACT_FIT_LOG);
+
+    for (String text :
+        List.of(
+            "CI will confirm this when TestAllocateExactFit runs; the test may pass only if the"
+                + " check is meant to reject exact fits.",
+            "TestAllocateExactFit pins the boundary. It would pass with a strict comparison.",
+            "TestAllocateExactFit pins the boundary. For it to pass the comparison must be >.",
+            "TestAllocateExactFit pins the boundary, and it passes only if exact fits are let in.",
+            "TestAllocateExactFit pins the boundary and cannot pass with this comparison.",
+            "TestAllocateExactFit pins the boundary. It does not pass as written.")) {
+      assertTrue(
+          citations
+              .overviewSentences(List.of(Finding.fromAiResponse(described(text))))
+              .endsWith("which the finding \"Copy limit off by one\" explains."),
+          text);
+    }
+  }
+
+  /**
+   * A finding that says the test passes, states no failure and quotes one of the failing test's
+   * assertions is not tied to it through the quote either.
+   */
+  @Test
+  void aFindingThatSaysTheTestPassesIsNotTiedThroughAQuotedAssertion() {
+    var citations = rust279(List.of(addedAt("rust/tests/ingest_test.rs", 18, RUST_279_TESTS)));
+    var quote = "`assert!((rms - 12.5f64.sqrt()).abs() < 1e-9, \"got {rms}\");`";
+    var passing =
+        new Finding(
+            RiskLevel.LOW,
+            "rust/src/ingest.rs",
+            45,
+            "Window arithmetic is covered",
+            "The assertion " + quote + " passes as written.",
+            null,
+            null);
+    var predicting =
+        new Finding(
+            RiskLevel.HIGH,
+            "rust/src/ingest.rs",
+            45,
+            "Window arithmetic drops a sample",
+            "The assertion " + quote + " expects roughly 3.5355, and the tail gives 4.0.",
+            null,
+            null);
+
+    assertFalse(citations.overviewSentences(List.of(passing)).contains("explains"));
+    assertTrue(
+        citations
+            .overviewSentences(List.of(predicting))
+            .endsWith("which the finding \"Window arithmetic drops a sample\" explains."));
+  }
+
+  /**
+   * "Separately" on its own sets nothing aside: only wording that says the failure is another
+   * finding's, or reported elsewhere, withdraws the tie.
+   */
+  @Test
+  void anAdverbThatIsNotAboutAnotherFindingSetsNothingAside() {
+    var citations = fromJobLog(GO_EXACT_FIT_LOG);
+
+    for (String text :
+        List.of(
+            "TestAllocateExactFit fails because the two lanes are counted separately.",
+            "TestAllocateExactFit fails: each lane is locked separately and the sum is wrong.",
+            "The \"test\" check fails because other lanes are summed separately.")) {
+      var finding = described(text);
+      assertTrue(citations.cites(finding), text);
+      assertTrue(
+          citations
+              .overviewSentences(List.of(Finding.fromAiResponse(finding)))
+              .endsWith("which the finding \"Copy limit off by one\" explains."),
+          text);
+    }
+    for (String aside :
+        List.of(
+            "TestAllocateExactFit fails for the comparison, which is reported separately.",
+            "TestAllocateExactFit fails for the comparison, flagged separately.",
+            "TestAllocateExactFit fails for the comparison, reported elsewhere.",
+            "TestAllocateExactFit fails for the comparison, which is a separate finding.")) {
+      assertFalse(citations.cites(described(aside)), aside);
+    }
+  }
+
+  private static final String TWO_FAILING_TESTS_LOG =
+      """
+      --- FAIL: TestAllocateExactFit (0.00s)
+      --- FAIL: TestSweepExpiresHolds (0.00s)
+      FAIL
+      """;
+
+  private static Finding naming(String title, String description) {
+    return new Finding(RiskLevel.HIGH, "go/allocator.go", 31, title, description, null, null);
+  }
+
+  /**
+   * Each failing test is tied to the one finding that names it. Two findings that each name another
+   * failing test of the same check are both named, in the order of the tests, whatever order the
+   * findings are in.
+   */
+  @Test
+  void eachFailingTestIsTiedToTheOneFindingThatNamesIt() {
+    var citations = fromJobLog(TWO_FAILING_TESTS_LOG);
+    var exactFit = naming("Exact fits are rejected", "CI will confirm with TestAllocateExactFit.");
+    var sweep = naming("Sweep keeps expired holds", "CI will confirm with TestSweepExpiresHolds.");
+    var expected =
+        "CI on this commit fails the check \"test\" (failing tests \"TestAllocateExactFit\","
+            + " \"TestSweepExpiresHolds\"), which the findings \"Exact fits are rejected\" and"
+            + " \"Sweep keeps expired holds\" explain.";
+
+    assertEquals(expected, citations.overviewSentences(List.of(exactFit, sweep)));
+    assertEquals(expected, citations.overviewSentences(List.of(sweep, exactFit)));
+  }
+
+  /** A test several findings name is tied to none of them; the other test keeps its finding. */
+  @Test
+  void aTestSeveralFindingsNameLeavesTheOtherTestsTied() {
+    var citations = fromJobLog(TWO_FAILING_TESTS_LOG);
+    var exactFit = naming("Exact fits are rejected", "CI will confirm with TestAllocateExactFit.");
+    var alsoExactFit = naming("Lane math is unclear", "See TestAllocateExactFit for the inputs.");
+    var sweep = naming("Sweep keeps expired holds", "CI will confirm with TestSweepExpiresHolds.");
+    var expected =
+        "CI on this commit fails the check \"test\" (failing tests \"TestAllocateExactFit\","
+            + " \"TestSweepExpiresHolds\"), which the finding \"Sweep keeps expired holds\""
+            + " explains.";
+
+    assertEquals(expected, citations.overviewSentences(List.of(exactFit, alsoExactFit, sweep)));
+    assertEquals(expected, citations.overviewSentences(List.of(sweep, alsoExactFit, exactFit)));
+    assertFalse(
+        citations.overviewSentences(List.of(exactFit, alsoExactFit)).contains("explain"),
+        "with no test left to one finding the sentence names none");
+  }
+
+  /** One finding that names both tests is named once; past two findings the rest are counted. */
+  @Test
+  void theFindingsNamedInASentenceAreEachNamedOnceAndCountedPastTwo() {
+    var both =
+        naming("Lane math is off", "TestAllocateExactFit and TestSweepExpiresHolds will show it.");
+    assertTrue(
+        fromJobLog(TWO_FAILING_TESTS_LOG)
+            .overviewSentences(List.of(both))
+            .endsWith("), which the finding \"Lane math is off\" explains."));
+
+    var three =
+        fromJobLog(
+            """
+            --- FAIL: TestAllocateExactFit (0.00s)
+            --- FAIL: TestSweepExpiresHolds (0.00s)
+            --- FAIL: TestDedupKeepsFirstPlate (0.00s)
+            FAIL
+            """);
+    assertTrue(
+        three
+            .overviewSentences(
+                List.of(
+                    naming("C", "TestDedupKeepsFirstPlate shows it."),
+                    naming("B", "TestSweepExpiresHolds shows it."),
+                    naming("A", "TestAllocateExactFit shows it.")))
+            .endsWith("which the findings \"A\", \"B\" and 1 more explain."));
+  }
+
+  /**
+   * A finding that names the check and one that names a failing test: what the job log names is the
+   * closer evidence, so the test's finding is the one named. With no finding naming a test, the one
+   * finding that names the check is.
+   */
+  @Test
+  void aFindingNamingAFailingTestIsNamedBeforeOneNamingOnlyTheCheck() {
+    var citations = fromJobLog(GO_EXACT_FIT_LOG);
+    var byTest = naming("Exact fits are rejected", "CI will confirm with TestAllocateExactFit.");
+    var byCheck = naming("Build breaks", "The \"test\" check fails on this import.");
+    var alsoByCheck = naming("Module path", "The \"test\" check fails on this module path.");
+
+    assertTrue(
+        citations
+            .overviewSentences(List.of(byCheck, byTest))
+            .endsWith("which the finding \"Exact fits are rejected\" explains."));
+    assertTrue(
+        citations
+            .overviewSentences(List.of(byCheck))
+            .endsWith("which the finding \"Build breaks\" explains."));
+    assertFalse(citations.overviewSentences(List.of(byCheck, alsoByCheck)).contains("explain"));
+  }
+
+  /**
    * go ThrillhouseBot-test#292: the finding on the same line names no test and no check, and quotes
    * no assertion. Nothing it says ties it to the failure, so the sentence states the failure alone
    * rather than guess from what the finding is about.

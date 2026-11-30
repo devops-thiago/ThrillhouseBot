@@ -25,6 +25,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
 /**
@@ -62,8 +63,9 @@ import java.util.regex.Pattern;
  *
  * <p>Whether a named test or check is this finding's to explain is read in the clause that names
  * it: a clause that calls the failure another finding's ("reported separately") cites nothing, and
- * so does one that says the test passes when the finding states no failure; either one in another
- * clause is about something else. Of several findings citing one check the sentence names none.
+ * in another clause that wording is about something else. A finding that states no failure and
+ * states, anywhere, that something passes cites no test. Of several findings citing one failing
+ * test the sentence names none.
  *
  * <p>A finding that quotes one of a failing test's assertions cites that test as if it named it
  * (#952): rust ThrillhouseBot-test#279's finding quoted the failing test's {@code assert!} line and
@@ -111,6 +113,9 @@ final class CiFailureCitations implements FindingVerificationService.FailingChec
   /** Failing tests named per check in the summary's sentence; the rest are counted. */
   static final int MAX_TESTS_NAMED = 2;
 
+  /** Findings named per check in the summary's sentence; the rest are counted. */
+  static final int MAX_FINDINGS_NAMED = 2;
+
   /** A finding that cites a check says it failed. */
   private static final List<String> FAILURE_WORDS =
       phrases("fail", "fails", "failed", "failing", "failure", "failures");
@@ -139,21 +144,48 @@ final class CiFailureCitations implements FindingVerificationService.FailingChec
   /**
    * What a finding says when it holds that a test passes. A finding that names a failing test
    * without saying it fails explains that failure only when it does not say the test passes either:
-   * "the test passes as written" names the test and contradicts the failure (#1091).
+   * "the test passes as written" names the test and contradicts the failure (#1091). The statement
+   * withdraws the tie wherever it stands in the finding ({@link #assertsAPass}).
    */
-  private static final List<String> PASS_WORDS =
-      phrases("pass", "passes", "passed", "passing", "succeeds", "succeeded");
+  private static final Set<String> PASS_WORDS =
+      Set.of("pass", "passes", "passed", "passing", "succeeds", "succeeded");
 
   /**
-   * What a finding says when it names a failure as another finding's: "the CI-failing off-by-one
-   * reported separately". Read in the clause that names the test or the check, where it says the
-   * failure is not this finding's; in another clause it is about something else. c
-   * ThrillhouseBot-test#302's second finding named the failing test this way and took the summary's
-   * sentence, and the confidence floor, from the finding that explains the failure.
+   * The words before a pass word that make it supposed or denied rather than stated: "may pass",
+   * "would pass", "for it to pass", "does not pass".
+   */
+  private static final Set<String> BEFORE_AN_UNSTATED_PASS =
+      Set.of(
+          "may", "might", "would", "could", "should", "to", "not", "cannot", "cant", "wont",
+          "doesnt", "didnt", "never");
+
+  /** The words after a pass word that make it conditional: "passes only if", "pass once". */
+  private static final Set<String> AFTER_A_CONDITIONAL_PASS =
+      Set.of("only", "if", "once", "unless");
+
+  /**
+   * What a finding says when it names a failure as another finding's or as reported elsewhere: "the
+   * CI-failing off-by-one reported separately". Read in the clause that names the test or the
+   * check, where it says the failure is not this finding's; in another clause it is about something
+   * else. Each phrase names a report or a finding: an adverb alone ("counted separately") is the
+   * finding's own subject. c ThrillhouseBot-test#302's second finding named the failing test this
+   * way and took the summary's sentence, and the confidence floor, from the finding that explains
+   * the failure.
    */
   private static final List<String> SET_ASIDE =
       phrases(
-          "separately",
+          "reported separately",
+          "tracked separately",
+          "flagged separately",
+          "covered separately",
+          "raised separately",
+          "filed separately",
+          "listed separately",
+          "addressed separately",
+          "handled separately",
+          "reported elsewhere",
+          "flagged elsewhere",
+          "covered elsewhere",
           "separate finding",
           "another finding",
           "other finding",
@@ -773,14 +805,14 @@ final class CiFailureCitations implements FindingVerificationService.FailingChec
   /**
    * One sentence for every failing check the section records, in its order: the check, the failing
    * tests its job log names, and the one finding of {@code open} that cites the check or names one
-   * of those tests (#1075). When several findings do, the sentence names none of them ({@link
-   * #onlyCiting}), so it reads the same whatever order {@code open} is in. Empty when the section
-   * recorded no check. The summary call, asked for this sentence, wrote "no finding explains it"
-   * beside the finding that did; it is decided here instead, by the reading that floors that
-   * finding's confidence, so the two cannot disagree. A finding that names a failing test explains
-   * it whether or not it also says the test fails; with none citing the check the sentence states
-   * the failure and claims nothing about the findings, since one may describe the failing assertion
-   * without naming its test (#1091).
+   * of those tests (#1075), judged for each failing test on its own ({@link #explaining}), so it
+   * reads the same whatever order {@code open} is in. Empty when the section recorded no check. The
+   * summary call, asked for this sentence, wrote "no finding explains it" beside the finding that
+   * did; it is decided here instead, by the reading that floors that finding's confidence, so the
+   * two cannot disagree. A finding that names a failing test explains it whether or not it also
+   * says the test fails; with none citing the check the sentence states the failure and claims
+   * nothing about the findings, since one may describe the failing assertion without naming its
+   * test (#1091).
    *
    * @param open the findings the summary lists: this round's, then the earlier rounds' still open
    */
@@ -788,21 +820,73 @@ final class CiFailureCitations implements FindingVerificationService.FailingChec
     if (checks.isEmpty()) {
       return "";
     }
-    // Each finding's citations once; a check takes the one finding citing it, wherever it stands.
+    // Each finding's citations once; what a sentence names does not depend on their order.
     var citedBy = new ArrayList<List<Citation>>(open.size());
     open.forEach(finding -> citedBy.add(citations(finding.title(), finding.description(), true)));
     var sentences = new ArrayList<String>();
     for (Check check : checks) {
-      var explaining = onlyCiting(check, open, citedBy);
       sentences.add(
           SENTENCE_OPENING
               + quoted(check.name())
               + testsNamed(check.tests())
-              + (explaining == null
-                  ? "."
-                  : ", which the finding " + label(explaining) + " explains."));
+              + explainedBy(explaining(check, open, citedBy)));
     }
     return String.join(" ", sentences);
+  }
+
+  /**
+   * The findings a check's sentence names: for each of its failing tests, in the section's order,
+   * the one finding that cites that test. A test several findings cite is tied to none of them: one
+   * may explain it and another name it in passing, and nothing read here says which is which. When
+   * no finding cites any of the tests, the one finding that cites the check by its name is named;
+   * what the job log names is the closer evidence, so it is asked first.
+   */
+  private static List<Finding> explaining(
+      Check check, List<Finding> open, List<List<Citation>> citedBy) {
+    var byTest = new LinkedHashSet<Finding>();
+    boolean aTestIsCited = false;
+    for (FailingTest test : check.tests()) {
+      var citing = citing(open, citedBy, citation -> citation.test() == test);
+      aTestIsCited |= !citing.isEmpty();
+      if (citing.size() == 1) {
+        byTest.addAll(citing);
+      }
+    }
+    if (aTestIsCited) {
+      return List.copyOf(byTest);
+    }
+    var byName =
+        citing(open, citedBy, citation -> citation.check() == check && citation.test() == null);
+    return byName.size() == 1 ? List.copyOf(byName) : List.of();
+  }
+
+  /** The distinct findings of {@code open} one of whose citations ({@code citedBy}) matches. */
+  private static Set<Finding> citing(
+      List<Finding> open, List<List<Citation>> citedBy, Predicate<Citation> matching) {
+    var citing = new LinkedHashSet<Finding>();
+    for (int i = 0; i < open.size(); i++) {
+      if (citedBy.get(i).stream().anyMatch(matching)) {
+        citing.add(open.get(i));
+      }
+    }
+    return citing;
+  }
+
+  /** How a sentence ends: with the findings that explain the failure, or with the failure alone. */
+  private static String explainedBy(List<Finding> findings) {
+    if (findings.isEmpty()) {
+      return ".";
+    }
+    if (findings.size() == 1) {
+      return ", which the finding " + label(findings.getFirst()) + " explains.";
+    }
+    var named = findings.stream().limit(MAX_FINDINGS_NAMED).map(CiFailureCitations::label).toList();
+    int more = findings.size() - named.size();
+    return ", which the findings "
+        + (more > 0
+            ? String.join(", ", named) + " and " + more + " more"
+            : String.join(" and ", named))
+        + " explain.";
   }
 
   /** The failing tests a check's sentence names, " (failing test …)", or nothing when none. */
@@ -816,27 +900,6 @@ final class CiFailureCitations implements FindingVerificationService.FailingChec
         + String.join(", ", named)
         + (more > 0 ? " and " + more + " more" : "")
         + ")";
-  }
-
-  /**
-   * The one finding of {@code open} whose citations ({@code citedBy}, in step) cite {@code check},
-   * or {@code null} when none does or more than one does. Several findings can name the same
-   * failing test, one to explain it and another in passing, and nothing read here says which is
-   * which: taking the first in the list tied the failure to whichever finding the round happened to
-   * list first. A finding listed twice is one finding.
-   */
-  private static Finding onlyCiting(Check check, List<Finding> open, List<List<Citation>> citedBy) {
-    Finding only = null;
-    for (int i = 0; i < open.size(); i++) {
-      if (citedBy.get(i).stream().noneMatch(citation -> citation.check() == check)) {
-        continue;
-      }
-      if (only != null && !only.equals(open.get(i))) {
-        return null;
-      }
-      only = open.get(i);
-    }
-    return only;
   }
 
   /** A finding as the sentence names it: its title, or where it is when it has none. */
@@ -876,7 +939,7 @@ final class CiFailureCitations implements FindingVerificationService.FailingChec
             text,
             sentences(raw),
             TestAssertions.quotesIn(raw),
-            !failureStated && states(text, PASS_WORDS));
+            !failureStated && assertsAPass(text));
     var cited = new ArrayList<Citation>();
     for (Check check : checks) {
       if (failureStated && namedAsAFailingCheck(check, reading.clauses())) {
@@ -890,8 +953,8 @@ final class CiFailureCitations implements FindingVerificationService.FailingChec
   /**
    * A finding's words as its citations are read from them: lower-cased ({@code raw}), as padded
    * words ({@code text}), cut into clauses ({@link #sentences}), and the code it quotes. {@code
-   * passWithdraws} is whether the finding states no failure and uses a pass word, so that a clause
-   * saying a named test passes withdraws that test (#1091).
+   * passWithdraws} is whether the finding states no failure and states that something passes
+   * ({@link #assertsAPass}), which withdraws every failing test from it (#1091).
    */
   private record Reading(
       String raw, String text, List<String> clauses, List<String> quotes, boolean passWithdraws) {}
@@ -904,11 +967,14 @@ final class CiFailureCitations implements FindingVerificationService.FailingChec
   private static List<Citation> testCitations(Check check, Reading reading) {
     var cited = new ArrayList<Citation>();
     for (FailingTest test : check.tests()) {
+      if (reading.passWithdraws()) {
+        continue;
+      }
       if (test.namedIn(reading.raw(), reading.text())) {
         if (namedToExplain(test, reading)) {
           cited.add(new Citation(check, test, false));
         }
-      } else if (!reading.passWithdraws() && test.quotesAnAssertion(reading.quotes())) {
+      } else if (test.quotesAnAssertion(reading.quotes())) {
         cited.add(new Citation(check, test, true));
       }
     }
@@ -917,12 +983,10 @@ final class CiFailureCitations implements FindingVerificationService.FailingChec
 
   /**
    * Whether a clause that names {@code test} leaves its failure with the finding: it does not set
-   * the failure aside as another finding's ({@link #SET_ASIDE}), and it does not say the test
-   * passes when the finding states no failure. Both are read in the clause that names the test,
-   * since in another clause they are often about something else, as a failure word is for a check
-   * (#1194): go ThrillhouseBot-test#304's finding said "CI will confirm this when
-   * TestAllocateExactFit runs; the test may pass only if …" and was tied to nothing. A name no one
-   * clause holds, because a cut fell inside it, is read against the whole finding.
+   * the failure aside as another finding's ({@link #SET_ASIDE}). That is read in the clause that
+   * names the test, since in another clause it is often about something else, as a failure word is
+   * for a check (#1194). A name no one clause holds, because a cut fell inside it, is read against
+   * the whole finding.
    */
   private static boolean namedToExplain(FailingTest test, Reading reading) {
     var naming =
@@ -931,11 +995,28 @@ final class CiFailureCitations implements FindingVerificationService.FailingChec
             .map(CiFailureCitations::normalized)
             .toList();
     return (naming.isEmpty() ? List.of(reading.text()) : naming)
-        .stream()
-            .anyMatch(
-                clause ->
-                    !states(clause, SET_ASIDE)
-                        && !(reading.passWithdraws() && states(clause, PASS_WORDS)));
+        .stream().anyMatch(clause -> !states(clause, SET_ASIDE));
+  }
+
+  /**
+   * Whether the finding states, anywhere, that something passes: a pass word that is not supposed
+   * or denied by the word before it, nor made conditional by the word after it. go
+   * ThrillhouseBot-test#304's finding said "CI will confirm this when TestAllocateExactFit runs;
+   * the test may pass only if …", which states no pass, and was tied to nothing; "It passes as
+   * written" in any sentence of a finding states one, and such a finding is tied to no failure.
+   *
+   * @param text the finding's padded words
+   */
+  private static boolean assertsAPass(String text) {
+    String[] words = text.strip().split(" ");
+    for (int i = 0; i < words.length; i++) {
+      if (PASS_WORDS.contains(words[i])
+          && (i == 0 || !BEFORE_AN_UNSTATED_PASS.contains(words[i - 1]))
+          && (i == words.length - 1 || !AFTER_A_CONDITIONAL_PASS.contains(words[i + 1]))) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /**

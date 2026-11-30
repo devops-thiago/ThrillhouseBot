@@ -1372,9 +1372,9 @@ says, for each failing check, which open finding explains it, or states the
 failure alone. That sentence is computed rather than written by the model: a
 finding explains a check when it names the check or one of the failing tests
 listed for it, and findings still open from earlier reviews count. A finding
-that names the test only to say it passes, or to say the failure is reported
-separately, does not explain it. When more than one finding names the same
-failing check, the sentence names none of them.
+that says the test passes, or that names it to say the failure is reported
+separately, does not explain it. Each failing test is tied to the one finding
+that names it; a test that more than one finding names is tied to none of them.
 
 Checks still running add only a count next to a failure. An automatic review
 usually starts before CI finishes, so the review call often sees no failure.

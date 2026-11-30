@@ -870,12 +870,15 @@ Two patterns. Pick the first unless the section must sit somewhere else in the u
    section gives the summary call `PrReviewPrompts.CI_FAILURES_SUMMARY_REQUEST`
    (`ciFailuresSummarySection`, #922); the sentence it asks for is replaced by a computed one (`CiFailureOverview`, #1075).
    That sentence ties a failing check to a finding only on what the finding says
-   (`CiFailureCitations.overviewSentences`): the one finding that names the check or one of its
-   failing tests, read in the clause that names it (a clause that calls the failure another
-   finding's, or says the test passes, cites nothing), and none when several findings cite the
-   check (`onlyCiting`). It never depends on the order of the findings, and nothing is tied by
-   what a finding is about: a wrong tie sends the reader to the wrong finding, a missing one
-   only leaves out a link.
+   (`CiFailureCitations.overviewSentences`), one failing test at a time (`explaining`): a test is
+   tied to the one finding that names it or quotes its assertion, and to none when several do; a
+   finding that names only the check is named when no finding cites a test. A clause that names
+   the test and calls the failure another finding's (`SET_ASIDE`, phrases that name a report or a
+   finding, never a bare adverb) cites nothing, and neither does a finding that states no failure
+   and states anywhere that something passes (`assertsAPass`; "may pass only if" states none).
+   The sentence never depends on the order of the findings, and nothing is tied by what a
+   finding is about: a wrong tie sends the reader to the wrong finding, a missing one only
+   leaves out a link.
 
    A section triggered by the diff text cannot be decided in the assembler: with budgeting on
    (the default) `ReviewContextLoader` leaves `ctx.diff()` empty. Decide it per batch in
