@@ -86,15 +86,6 @@ final class FollowUpDeltaSummary {
    * is also the shape a miscounted carry-over takes, which is better left un-amplified.
    */
   static Optional<String> render(
-      ReviewResult result, List<ReviewResponse.Finding> previousFindings) {
-    return render(result, previousFindings, Finding::postsInline);
-  }
-
-  /**
-   * {@link #render(ReviewResult, List)}, with {@code setToPost} saying which of the round's
-   * findings the publisher is set to open a thread for ({@link ManifestThreads#announced}).
-   */
-  static Optional<String> render(
       ReviewResult result,
       List<ReviewResponse.Finding> previousFindings,
       Predicate<Finding> setToPost) {
@@ -211,12 +202,6 @@ final class FollowUpDeltaSummary {
    * finding ({@code setToPost}, the decision the verdict replaced the item by). Each thread is
    * named once, however many items it carries.
    */
-  static List<Finding> promotedThreads(
-      ReviewResult result, List<ReviewResponse.Finding> previousFindings) {
-    return promotedThreads(result, previousFindings, Finding::postsInline);
-  }
-
-  /** {@link #promotedThreads(ReviewResult, List)} under the round's own {@code setToPost}. */
   static List<Finding> promotedThreads(
       ReviewResult result,
       List<ReviewResponse.Finding> previousFindings,

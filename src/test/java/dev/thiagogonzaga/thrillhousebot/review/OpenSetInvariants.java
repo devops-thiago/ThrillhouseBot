@@ -24,6 +24,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 
 /**
  * What must hold between two consecutive review rounds of one pull request, whatever the findings
@@ -144,5 +145,60 @@ final class OpenSetInvariants {
       case COMMENT -> 1;
       case REQUEST_CHANGES -> 2;
     };
+  }
+
+  /**
+   * An entry closed by a status never returns at its old grade. Fed each round in turn, this keeps
+   * the grade every closed entry had and the grades it was raised at from the closing round on: an
+   * entry listed again under that key must carry one of the latter. A blocker the round resolved
+   * and raised again lower came back a round later as the blocker it had been.
+   */
+  static final class ClosedEntries {
+
+    private final Map<String, String> closedAt = new TreeMap<>();
+    private final Map<String, Set<String>> raisedSince = new TreeMap<>();
+
+    /**
+     * @param before the earlier round's result, or {@code null} for the first round
+     * @param raised the findings this round kept, as it stores them
+     */
+    void check(
+        ReviewResult before,
+        ReviewResult now,
+        List<ReviewResponse.Finding> previous,
+        List<ReviewResponse.Finding> raised,
+        String at) {
+      if (before != null) {
+        var carriedIn = openSet(before);
+        for (var key : statusKeys(now, previous, CLOSING)) {
+          if (carriedIn.containsKey(key)) {
+            closedAt.put(key, carriedIn.get(key));
+            raisedSince.put(key, new TreeSet<>());
+          }
+        }
+      }
+      for (var finding : raised) {
+        var graded = Finding.fromAiResponse(finding);
+        var grades = raisedSince.get(key(finding.file(), finding.line(), finding.title()));
+        if (grades != null) {
+          grades.add(graded.risk() + "/" + graded.confidence());
+        }
+      }
+      var open = openSet(now);
+      for (var closed : closedAt.entrySet()) {
+        var grade = open.get(closed.getKey());
+        assertTrue(
+            grade == null || raisedSince.get(closed.getKey()).contains(grade),
+            at
+                + ": the entry "
+                + closed.getKey()
+                + ", closed at "
+                + closed.getValue()
+                + ", is listed at "
+                + grade
+                + " though it was raised since only at "
+                + raisedSince.get(closed.getKey()));
+      }
+    }
   }
 }

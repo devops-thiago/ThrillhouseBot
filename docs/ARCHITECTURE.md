@@ -415,9 +415,11 @@ again.
    has to be on the pull request: a copy whose thread was refused or fell past the comment cap
    leaves the item listed. The round that raises the copy goes by what it is set to post (rated
    for a thread, on a changed file, within the comment cap). The open-thread guard drops a new
-   finding only when it is certainly a repeat of an open thread at no higher severity: the same
-   file with a similar title or shared content within a few lines, and further away only when it
-   is also the same defect by the test below. Same defect
+   finding only when it is certainly a repeat of an open thread at no higher severity. A MEDIUM
+   or LOW finding is a repeat on a similar title or shared content within nine lines in the same
+   file, and further away only when it is also the same defect by the test below. A HIGH or
+   CRITICAL finding is a repeat only when that test, or a similar title within three lines,
+   confirms it: shared content alone never drops a finding that can block. Same defect
    means, in the same file, the same title, a similar title within
    three lines, the same line with shared title words or a common identifier, or titles that restate
    each other; in any file, both titles naming the same key or symbol plus another shared word or
@@ -430,7 +432,10 @@ again.
    Each open finding is one entry: it is listed, counted and closed on its own, and nothing is
    merged at this step. A finding raised again under its own file, line and title keeps the grade
    that blocks: a lower re-raise does not take an open blocker out of the verdict. A reply or a
-   `resolved` on a thread settles that thread's finding only; a
+   `resolved` on a thread settles that thread's finding only. A later repeat of an answered
+   or cleared finding is not posted again when it is certainly that finding by the same rule as
+   the open-thread guard: a MEDIUM or LOW repeat within nine lines is dropped, a HIGH or CRITICAL
+   one is posted unless the strict test or a similar title nearby says it is the same defect. A
    finding with no thread stays open until it is cleared by name on the PR conversation or its
    code changes. Two stored findings that restate each other (a restatement rated higher than the
    thread it restates is posted on purpose) are two entries in every round. A

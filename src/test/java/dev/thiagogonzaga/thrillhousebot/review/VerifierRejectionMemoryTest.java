@@ -17,6 +17,7 @@ package dev.thiagogonzaga.thrillhousebot.review;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSession;
 import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
@@ -76,6 +77,45 @@ class VerifierRejectionMemoryTest {
     var next = memory.withoutRejectionsOnThisHead(session("2659f683"), response(reworded));
 
     assertEquals(List.of(), titlesOf(next));
+  }
+
+  /**
+   * A rejection recalls only the claim that was rejected. A finding rated HIGH elsewhere in the
+   * file, whose description shares the rejected one's wording, is another claim: shared content
+   * alone does not drop a finding that can block.
+   */
+  @Test
+  void aRejectionDoesNotSuppressAnotherBlockingFindingThatSharesItsWording() {
+    var shared =
+        "The loop appends every waiting entry to the list regardless of loan state, and the"
+            + " method then returns the first element, so the documented rule is never applied"
+            + " and the caller receives a value the docstring promises it will not get.";
+    var rejected =
+        new ReviewResponse.Finding(
+            "medium",
+            "high",
+            "toollib/waitlist.py",
+            42,
+            "Promotion ignores the overdue loans its docstring says it skips",
+            shared,
+            null,
+            null);
+    var other =
+        new ReviewResponse.Finding(
+            "high",
+            "high",
+            "toollib/waitlist.py",
+            34,
+            "Queue place is returned zero-based against the documented one-based value",
+            shared,
+            null,
+            null);
+    assertTrue(FollowUpAnalyzer.isSameFinding(other, rejected));
+    memory.remember(session("2659f683"), List.of(rejected), List.of());
+
+    var next = memory.withoutRejectionsOnThisHead(session("2659f683"), response(other));
+
+    assertEquals(List.of(other.title()), titlesOf(next));
   }
 
   @Test

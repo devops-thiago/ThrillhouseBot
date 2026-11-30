@@ -28,7 +28,9 @@ import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.AbstractList;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -83,31 +85,148 @@ class OpenSetRoundsTest {
   private static final int[] FAR = {32, 38, 27, 44, 21, 50};
 
   private static ReviewResponse.Finding wording(int k, int[] lines) {
-    return finding("medium", "high", SERVER, lines[k], TITLES[k], DESCRIPTIONS[k]);
+    return wording(k, lines, "medium");
+  }
+
+  private static ReviewResponse.Finding wording(int k, int[] lines, String risk) {
+    return finding(risk, "high", SERVER, lines[k], TITLES[k], DESCRIPTIONS[k]);
+  }
+
+  /** Every order of the six wordings. */
+  private static List<List<Integer>> orders() {
+    var orders = new ArrayList<List<Integer>>();
+    permute(new ArrayList<>(List.of(0, 1, 2, 3, 4, 5)), 0, orders);
+    return orders;
+  }
+
+  private static void permute(List<Integer> items, int from, List<List<Integer>> out) {
+    if (from == items.size()) {
+      out.add(List.copyOf(items));
+      return;
+    }
+    for (var i = from; i < items.size(); i++) {
+      Collections.swap(items, from, i);
+      permute(items, from + 1, out);
+      Collections.swap(items, from, i);
+    }
   }
 
   /**
-   * Threads per defect do not grow round over round. The model raises one defect again in each of
-   * six rounds, reworded every time, a line or two away or far from the first anchor. The guard
-   * cannot recognize every rewording of a far copy without also dropping other defects, so the
-   * ceiling is not one; it is pinned here, and two silent rounds after the last raise add nothing.
-   * Judged by the anchored test alone the same six rounds posted five threads.
+   * How many threads one defect gets when the model raises it in six rounds, in the given wordings
+   * in the given order: each round's copy goes through the open-thread guard over the copies kept
+   * before it, each of which has its thread.
+   */
+  private static int threadsFor(List<Integer> order, int[] lines, String risk) {
+    var kept = new ArrayList<ReviewResponse>();
+    var threads = new ArrayList<GitHubReviewClient.PullRequestComment>();
+    DiffLineResolver unchanged =
+        new DiffLineResolver(
+            Map.of(),
+            List.of(SERVER),
+            DiffLineResolver.HeadFiles.NONE,
+            (round, path) -> DiffLineResolver.FileChange.UNCHANGED);
+    for (var k : order) {
+      var copy = wording(k, lines, risk);
+      var response = new ReviewResponse(List.of(copy), List.of(), null);
+      var guarded =
+          kept.isEmpty()
+              ? response
+              : FollowUpAnalyzer.withoutOpenThreadDuplicates(
+                  response, kept.reversed(), threads, unchanged, Map.of(), FollowUpRounds.BOT);
+      kept.add(guarded);
+      if (!guarded.findings().isEmpty()) {
+        threads.add(
+            new GitHubReviewClient.PullRequestComment(
+                1000L + threads.size(),
+                null,
+                SERVER,
+                "**"
+                    + copy.title()
+                    + "**\n\n"
+                    + SuggestionFormatter.findingMarker(1, SERVER, copy.line(), copy.title()),
+                new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"),
+                null));
+      }
+    }
+    return threads.size();
+  }
+
+  /**
+   * Threads per defect do not grow round over round without bound. The model raises one defect
+   * again in each of six rounds, reworded every time, a line or two away or up to 18 lines from the
+   * first anchor. The ceiling is the most threads any of the 720 orders of the six wordings ends
+   * with, and it is pinned per grade: a MEDIUM copy is dropped on shared content within the window,
+   * a HIGH one only when the anchored test or a similar title nearby confirms it, so a blocking
+   * grade costs more threads. That is the accepted price of never dropping a finding that can block
+   * on shared content alone.
    */
   @ParameterizedTest
-  @CsvSource({"true, 2", "false, 3"})
-  void aDefectRaisedAgainEveryRoundStopsGettingNewThreads(boolean near, int ceiling) {
+  @CsvSource({"medium, true, 2", "medium, false, 3", "high, true, 3", "high, false, 5"})
+  void aDefectRaisedAgainEveryRoundStopsGettingNewThreads(String risk, boolean near, int ceiling) {
     var lines = near ? NEAR : FAR;
+
+    var most = orders().stream().mapToInt(order -> threadsFor(order, lines, risk)).max();
+
+    assertEquals(720, orders().size());
+    assertEquals(ceiling, most.orElseThrow());
+  }
+
+  /** The same six rounds through the whole pipeline, in the order written: nothing leaves. */
+  @ParameterizedTest
+  @CsvSource({"medium, 2", "high, 3"})
+  void theThreadsOfADefectRaisedAgainAllStayListed(String risk, int threads) {
     var rounds = new FollowUpRounds(BlockingStrictness.BALANCED);
-    var threads = new ArrayList<Long>();
     for (var k = 0; k < TITLES.length; k++) {
-      rounds.round(List.of(wording(k, lines)));
-      threads.add(rounds.threadsOn(SERVER));
+      rounds.round(List.of(wording(k, NEAR, risk)));
     }
     rounds.round(List.of());
     rounds.round(List.of());
 
-    assertEquals(ceiling, rounds.threadsOn(SERVER), "threads after each round: " + threads);
-    assertEquals(ceiling, rounds.open().size());
+    assertEquals(threads, rounds.threadsOn(SERVER));
+    assertEquals(threads, rounds.open().size());
+  }
+
+  /**
+   * The window at its edge, for a MEDIUM copy that matches on shared content alone: a repeat one
+   * line inside the window and on it, another finding one line beyond. A HIGH copy with the same
+   * text is no repeat at any of the three distances.
+   */
+  @Test
+  void aMediumCopyThatOnlySharesContentIsARepeatUpToTheWindowAndAHighOneNever() {
+    var first = wording(0, NEAR);
+    var other =
+        IntStream.range(1, TITLES.length)
+            .filter(
+                k ->
+                    FollowUpAnalyzer.isSameFinding(wording(k, NEAR), first)
+                        && !DefectIdentity.sameDefect(wording(k, NEAR), first))
+            .findFirst()
+            .orElseThrow();
+    var window = FollowUpAnalyzer.REPEAT_WINDOW;
+    assertEquals(9, window);
+    for (var distance : List.of(window - 1, window, window + 1)) {
+      var medium =
+          finding(
+              "medium",
+              "high",
+              SERVER,
+              first.line() + distance,
+              TITLES[other],
+              DESCRIPTIONS[other]);
+      var high =
+          finding(
+              "high", "high", SERVER, first.line() + distance, TITLES[other], DESCRIPTIONS[other]);
+      assertTrue(FollowUpAnalyzer.isSameFinding(medium, first));
+      assertFalse(DefectIdentity.sameDefect(medium, first));
+
+      assertEquals(distance <= window, FollowUpAnalyzer.isRepeat(medium, first), "at " + distance);
+      assertFalse(FollowUpAnalyzer.isRepeat(high, first), "at " + distance);
+    }
+    // A blocking-grade copy is a repeat when the anchored test confirms it, or a similar title
+    // within a re-raise's drift.
+    var reworded =
+        finding("critical", "high", SERVER, first.line() + 2, first.title() + " handler", "Other.");
+    assertTrue(FollowUpAnalyzer.isRepeat(reworded, first));
   }
 
   /**
@@ -350,8 +469,10 @@ class OpenSetRoundsTest {
   }
 
   /**
-   * The grade is carried only while the finding stays open. A blocker a round resolved and a later
-   * round raised again at a lower grade is a new finding at that grade.
+   * The grade is carried only while the finding stays open. A blocker a round closed and a later
+   * round raised again at a lower grade is a new finding at that grade, and so is one closed and
+   * raised again in the same round: a round closes before it raises. Both ways a round closes an
+   * earlier finding are covered, its own status and the earlier round's close it records.
    */
   @Test
   void aBlockerThatWasClosedAndIsRaisedAgainLowerIsListedAtTheNewGrade() {
@@ -359,16 +480,25 @@ class OpenSetRoundsTest {
     var again = graded("low", "high");
     var threads = new FollowUpAnalyzer.Threads(List.of(), FollowUpRounds.BOT, f -> false);
     var raised = new ReviewResponse(List.of(blocker), List.of(), null);
-    var closed =
-        new ReviewResponse(
-            List.of(),
-            List.of(new ReviewResponse.PreviousFindingStatus(1, "resolved", "fixed")),
-            null);
+    var resolved = List.of(new ReviewResponse.PreviousFindingStatus(1, "resolved", "fixed"));
+    var closed = new ReviewResponse(List.of(), resolved, null);
     var raisedAgain = new ReviewResponse(List.of(again), List.of(), null);
+    var closedAndRaisedAgain = new ReviewResponse(List.of(again), resolved, null);
+    var other = new ReviewResponse(List.of(OTHER), List.of(), null);
+    var recordedClosedAndRaisedAgain = raisedAgain.withClosedEarlierRound(List.of(blocker));
 
     assertTrue(
         FollowUpAnalyzer.listedAsEarlierCopy(List.of(raisedAgain, closed, raised), threads)
             .isEmpty());
+    assertTrue(
+        FollowUpAnalyzer.listedAsEarlierCopy(List.of(closedAndRaisedAgain, raised), threads)
+            .isEmpty(),
+        "closed by the round's own status and raised again in it");
+    assertTrue(
+        FollowUpAnalyzer.listedAsEarlierCopy(
+                List.of(recordedClosedAndRaisedAgain, other, raised), threads)
+            .isEmpty(),
+        "closed as an earlier round's finding and raised again in the same round");
     assertEquals(
         blocker,
         FollowUpAnalyzer.listedAsEarlierCopy(List.of(raisedAgain, raised), threads).get(again));
@@ -376,6 +506,72 @@ class OpenSetRoundsTest {
     // A copy that blocks wherever the earlier one does is the one listed.
     var worse = new ReviewResponse(List.of(graded("critical", "high")), List.of(), null);
     assertTrue(FollowUpAnalyzer.listedAsEarlierCopy(List.of(worse, raised), threads).isEmpty());
+  }
+
+  /**
+   * The same through the pipeline: round one posts a HIGH, the file is pushed, and round two's
+   * model reports it resolved and raises the same file, line and title again as LOW. One entry,
+   * LOW, and it stays that in the rounds after: nothing brings back the grade a status closed.
+   */
+  @ParameterizedTest
+  @EnumSource(BlockingStrictness.class)
+  void aBlockerResolvedAndRaisedAgainLowerInOneRoundStaysAtTheLowerGrade(BlockingStrictness mode) {
+    for (var reports : List.of(true, false)) {
+      var blocker = graded("high", "high");
+      var again = graded("low", "high");
+      var rounds = new FollowUpRounds(mode);
+      rounds.round(List.of(blocker));
+      rounds.push(ITEM.file());
+      rounds.answer =
+          statuses ->
+              statuses.stream()
+                  .map(
+                      s ->
+                          new ReviewResponse.PreviousFindingStatus(
+                              s.id(), "resolved", "fixed in the push", s.key()))
+                  .toList();
+      var second = rounds.round(List.of(again));
+      assertEquals(
+          1, second.previousCount("resolved"), mode + " " + reports + second.previousStatuses());
+      rounds.answer = statuses -> statuses;
+      rounds.modelReports = reports;
+      for (var later = 0; later < 2; later++) {
+        var result = rounds.round(List.of());
+
+        assertEquals(1, rounds.open().size(), mode + " " + reports);
+        assertEquals(RiskLevel.LOW, rounds.open().get(0).risk(), mode + " " + reports);
+        assertEquals(ReviewState.COMMENT, result.reviewState(), mode + " " + reports);
+      }
+    }
+  }
+
+  /**
+   * "Blocks under some mode" is every mode, each of which blocks something the others do not, and
+   * the double-check rule is for an item only.
+   */
+  @ParameterizedTest
+  @CsvSource({
+    "high, high, high, low, true", // blocks under BALANCED only before the re-raise
+    "high, medium, medium, medium, true", // under STRICT only
+    "critical, high, high, high, true", // under LENIENT only, of the two copies
+    "medium, high, low, high, false", // rated for a thread, never an item: the later copy
+    "medium, low, low, high, true", // an item whose lower copy got no thread
+    "low, low, medium, high, false" // a re-raise at a higher rating
+  })
+  void theEarlierCopyIsListedOnlyWhenItBlocksOrIsTheItem(
+      String risk, String confidence, String riskAgain, String confidenceAgain, boolean earlier) {
+    var first = graded(risk, confidence);
+    var again = graded(riskAgain, confidenceAgain);
+    var threads = new FollowUpAnalyzer.Threads(List.of(), FollowUpRounds.BOT, f -> false);
+
+    var listedAs =
+        FollowUpAnalyzer.listedAsEarlierCopy(
+            List.of(
+                new ReviewResponse(List.of(again), List.of(), null),
+                new ReviewResponse(List.of(first), List.of(), null)),
+            threads);
+
+    assertEquals(earlier ? first : null, listedAs.get(again));
   }
 
   /** The reverse: a re-raise at a higher grade is taken, and blocks from the round it is raised. */

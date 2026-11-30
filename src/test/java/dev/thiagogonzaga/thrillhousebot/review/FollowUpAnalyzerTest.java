@@ -27,6 +27,7 @@ import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -39,6 +40,13 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class FollowUpAnalyzerTest {
+
+  /** Replacement by a finding of the round being built that is set to post when rated for it. */
+  private static boolean replacesWhenRatedForAThread(
+      ReviewResponse.Finding finding, ReviewResponse.Finding prior) {
+    return FollowUpAnalyzer.replaces(
+        finding, prior, () -> Finding.fromAiResponse(finding).postsInline());
+  }
 
   /**
    * No thread is read: a finding of the round being built counts as threaded when rated for one.
@@ -6539,7 +6547,7 @@ class FollowUpAnalyzerTest {
 
   @Test
   void threadDirectiveNamesItsFindingOnlyByItsOwnWholeLocator() {
-    var lines = java.util.Arrays.asList(10, null);
+    var lines = Arrays.asList(10, null);
     assertTrue(
         FollowUpAnalyzer.threadDirectiveNamesItsFinding(
             "@thrillhousebot resolved", "src/A.java", lines));
@@ -6937,8 +6945,7 @@ class FollowUpAnalyzerTest {
 
     assertTrue(FollowUpAnalyzer.replacedThisRound(null, List.of(inline), RATED).isEmpty());
     var now =
-        FollowUpAnalyzer.replacedThisRound(
-            java.util.Arrays.asList(null, roundOne), List.of(inline), RATED);
+        FollowUpAnalyzer.replacedThisRound(Arrays.asList(null, roundOne), List.of(inline), RATED);
     assertSame(inline, now.get(item));
     var roundTwo = new ReviewResponse(List.of(inline), List.of(), null);
     assertTrue(
@@ -7012,11 +7019,11 @@ class FollowUpAnalyzerTest {
             null,
             null);
 
-    assertTrue(FollowUpAnalyzer.replacesUnthreaded(lowerThread, LISTED));
-    assertFalse(FollowUpAnalyzer.replacesUnthreaded(lowerItem, LISTED));
-    assertTrue(FollowUpAnalyzer.replacesUnthreaded(LISTED_INLINE, LISTED));
+    assertTrue(replacesWhenRatedForAThread(lowerThread, LISTED));
+    assertFalse(replacesWhenRatedForAThread(lowerItem, LISTED));
+    assertTrue(replacesWhenRatedForAThread(LISTED_INLINE, LISTED));
     assertFalse(
-        FollowUpAnalyzer.replacesUnthreaded(anotherKey, item),
+        replacesWhenRatedForAThread(anotherKey, item),
         "a thread about another key is another defect at any rating");
     var roundOne = new ReviewResponse(List.of(LISTED), List.of(), null);
     assertEquals(
@@ -7040,7 +7047,7 @@ class FollowUpAnalyzerTest {
         "a less severe restatement says less and replaces nothing");
     var replaced =
         FollowUpAnalyzer.replacedPriors(
-            java.util.Arrays.asList(null, roundOne), List.of(LISTED_INLINE, inline), RATED);
+            Arrays.asList(null, roundOne), List.of(LISTED_INLINE, inline), RATED);
     assertEquals(1, replaced.size());
     assertTrue(replaced.contains(LISTED), "the inline finding restated exactly is never replaced");
   }

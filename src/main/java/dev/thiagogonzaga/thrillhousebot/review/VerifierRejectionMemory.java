@@ -94,9 +94,9 @@ public class VerifierRejectionMemory {
    * back at all.
    *
    * <p>A remembered rejection is matched the way every other cross-round comparison in the review
-   * matches one — {@link FollowUpAnalyzer#isSameFinding} — rather than on exact text: the model
-   * rewords a title between rounds, and a claim that survives only by being phrased differently is
-   * the same claim.
+   * matches one — {@link FollowUpAnalyzer#isRepeat} — rather than on exact text: the model rewords
+   * a title between rounds, and a claim that survives only by being phrased differently is the same
+   * claim.
    */
   public ReviewResponse withoutRejectionsOnThisHead(
       ReviewSession session, ReviewResponse response) {
@@ -201,7 +201,7 @@ public class VerifierRejectionMemory {
   private static boolean wasRejected(
       ReviewResponse.Finding finding, List<ReviewResponse.Finding> rejected) {
     for (ReviewResponse.Finding prior : rejected) {
-      if (FollowUpAnalyzer.isSameFinding(finding, prior)) {
+      if (FollowUpAnalyzer.isRepeat(finding, prior)) {
         return true;
       }
     }

@@ -623,25 +623,34 @@ also posts a finding through the publisher and finds its thread from the stored 
   (`SummarySurfaceDeduplicator.restatedBy`) uses the same predicate, so the note and the counts
   never disagree (#972). **Four decisions ask whether two findings are one defect, and they do
   not all use one test, on purpose:**
-  - *Dropping a new finding as a repeat of an open thread* (`duplicatesOpenThread`), or of a
-    thread a maintainer answered (`findRepliedDuplicate`): `FollowUpAnalyzer.isRepeat`, which is
-    `isSameFinding`, and beyond `REPEAT_WINDOW` lines (three times `DUPLICATE_LINE_TOLERANCE`)
-    `sameDefect` as well. A drop cannot be seen or undone on the pull request, so it takes both
-    tests where the tolerant one is weakest. `isSameFinding` alone dropped a distinct finding
-    that shared a file's vocabulary with a thread 23 lines away (ThrillhouseBot-test #292);
-    `sameDefect` alone, which pairs any two findings whose titles name one symbol and share a
-    word, in any file, dropped 16 of the 167 follow-up findings posted on the corpus, 15 of them
-    other defects, one blocking. The census is `OpenSetCorpusReplayTest`'s guard test: one drop,
-    the true repeat.
+  - *Dropping a new finding as a repeat*: of an open thread (`duplicatesOpenThread`), of a
+    thread a maintainer answered (`findRepliedDuplicate`), of a finding cleared from the
+    conversation (`findClearedDuplicate`) or of a claim the verifier rejected
+    (`VerifierRejectionMemory`): `FollowUpAnalyzer.isRepeat`. A drop cannot be seen or undone on
+    the pull request, so shared content alone decides it only where a mistake cannot cost a
+    blocker. A finding rated HIGH or CRITICAL is a repeat only when `isSameFinding` holds and
+    `sameDefect`, or a similar title within `DUPLICATE_LINE_TOLERANCE` lines, confirms it: the
+    descriptions of two different defects in one file overlap as much as two wordings of one
+    (ThrillhouseBot-test #298, `promote_next` and `position()`), and a dropped blocker could
+    end in an approval. The rule goes by the grade, not by the blocking mode. A MEDIUM or LOW
+    finding is a repeat when `isSameFinding` holds within `REPEAT_WINDOW` lines (nine, three
+    times the tolerance), and beyond that only with `sameDefect` too (#292: a distinct finding
+    23 lines from the thread it was taken for). The window is a judgement, not derived from
+    data: the corpus census is the same at every window. `sameDefect` alone, which pairs any
+    two findings whose titles name one symbol and share a word, in any file, dropped 16 of the
+    167 follow-up findings posted on the corpus, 15 of them other defects, one blocking. The
+    census is `OpenSetCorpusReplayTest`'s guard test: one drop, the true repeat.
   - *Dropping a new double-check item that restates an open one* (`restatesListed`), *replacing
     a double-check item* (`replaces`) and *the "Same issue as" note* (`restatedBy`):
     `sameDefect`. These pair a listed item with one other finding and the item stays visible as
     that finding, so the anchored test that reaches across files is the right one.
   - *Counting* (`heldEntries`): no test. Nothing is merged at count time.
 
-  Threads per defect stay bounded: one defect raised six times in six wordings ends as two
-  threads when the copies sit within the window and three when they drift up to 18 lines
-  (`OpenSetRoundsTest`). `DefectIdentity.sameDefect` is symmetric: in
+  Threads per defect stay bounded, and a blocking grade costs more of them: one defect raised
+  six times in six wordings, in the worst of the 720 orders, ends as 2 threads at MEDIUM and 3 at
+  HIGH when the copies sit a line or two apart, and as 3 at MEDIUM and 5 at HIGH when they drift
+  up to 18 lines (`OpenSetRoundsTest`). A second thread can be seen and answered; a dropped
+  blocker cannot. `DefectIdentity.sameDefect` is symmetric: in
   one file, the same title, a similar title or a title-vs-description phrase within three lines,
   the same line with two shared title words or a common identifier, or titles that restate each
   other (shared phrase and 0.75 overlap); in any file, a key or symbol named by both titles plus

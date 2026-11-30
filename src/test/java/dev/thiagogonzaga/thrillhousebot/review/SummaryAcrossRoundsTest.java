@@ -441,7 +441,7 @@ class SummaryAcrossRoundsTest {
             new ReviewResponse(List.of(NEW_IN_ROUND_TWO), unresolved, null),
             CI_CLEAR,
             plan);
-    var delta = FollowUpDeltaSummary.render(busy, List.of()).orElseThrow();
+    var delta = FollowUpDeltaSummary.render(busy, List.of(), Finding::postsInline).orElseThrow();
     var busyBody = reworded(postedReviewBody(busy, delta, List.of()));
 
     assertTrue(quietBody.contains(CRITICAL.title()), quietBody);
@@ -592,7 +592,9 @@ class SummaryAcrossRoundsTest {
     assertTrue(section(edited, "### Things to double-check").contains(DOUBLE_CHECK.title()));
 
     // The delta comment of the same round counts what the summary lists.
-    var delta = FollowUpDeltaSummary.render(result, ROUND_ONE.findings()).orElseThrow();
+    var delta =
+        FollowUpDeltaSummary.render(result, ROUND_ONE.findings(), Finding::postsInline)
+            .orElseThrow();
     assertTrue(delta.contains("**New findings this round:** 1"), delta);
     assertTrue(delta.contains("**Previous findings resolved:** 1"), delta);
     assertTrue(
@@ -1091,7 +1093,7 @@ class SummaryAcrossRoundsTest {
         named);
     assertTrue(named.contains("`" + FILE + ":10` — " + CRITICAL.title()), named);
     assertTrue(
-        FollowUpDeltaSummary.render(third, NEW_ROUND_TWO_ONLY)
+        FollowUpDeltaSummary.render(third, NEW_ROUND_TWO_ONLY, Finding::postsInline)
             .orElseThrow()
             .contains(CRITICAL.title()));
     // An older round's close is not a reason to re-post the summary (#470).
@@ -1112,7 +1114,8 @@ class SummaryAcrossRoundsTest {
     assertTrue(fourth.earlierRoundCloses().isEmpty());
     assertEquals(0, fourth.resolvedPreviousCount());
     assertTrue(ClosedFindingNames.reviewBodySection(fourth, NEW_ROUND_TWO_ONLY).isEmpty());
-    assertTrue(FollowUpDeltaSummary.render(fourth, NEW_ROUND_TWO_ONLY).isEmpty());
+    assertTrue(
+        FollowUpDeltaSummary.render(fourth, NEW_ROUND_TWO_ONLY, Finding::postsInline).isEmpty());
     assertFalse(fourth.hasSupersededPrevious());
     assertEquals(4, fourth.unresolvedPreviousCount());
     verify(threadService, times(1)).resolve(anyString(), anyString());
@@ -1377,7 +1380,9 @@ class SummaryAcrossRoundsTest {
                 l -> l.contains(inline.title()) && l.contains(PrSummaryGenerator.CARRIED_NOTE)),
         edited);
     assertEquals(1, FollowUpDeltaSummary.newFindingCount(result));
-    var delta = FollowUpDeltaSummary.render(result, List.of(NEW_IN_ROUND_TWO)).orElseThrow();
+    var delta =
+        FollowUpDeltaSummary.render(result, List.of(NEW_IN_ROUND_TWO), Finding::postsInline)
+            .orElseThrow();
     assertTrue(delta.contains("- **New findings this round:** 1"), delta);
     assertTrue(delta.contains("- **Previous findings still open:** 4"), delta);
     // #1199: the check run counts the same five open, one of them new, not the replacement twice.
@@ -1470,7 +1475,9 @@ class SummaryAcrossRoundsTest {
     assertRisk(edited, 1, 2, 1, 1);
     assertTrue(edited.contains("| ⚠️ Still present | 4 |"), edited);
     // Delta: one new, four still open.
-    var delta = FollowUpDeltaSummary.render(result, List.of(NEW_IN_ROUND_TWO)).orElseThrow();
+    var delta =
+        FollowUpDeltaSummary.render(result, List.of(NEW_IN_ROUND_TWO), Finding::postsInline)
+            .orElseThrow();
     assertTrue(delta.contains("- **New findings this round:** 1"), delta);
     assertTrue(delta.contains("- **Previous findings still open:** 4"), delta);
     // Check run: the same five open, one new (LOW_NOTE), four still open.
@@ -2180,7 +2187,8 @@ class SummaryAcrossRoundsTest {
     // Both new findings post a thread...
     assertTrue(result.findings().stream().allMatch(Finding::postsInline));
     // ...but the delta counts one new: the other carries the double-check item it replaced.
-    var delta = FollowUpDeltaSummary.render(result, earlier.findings()).orElseThrow();
+    var delta =
+        FollowUpDeltaSummary.render(result, earlier.findings(), Finding::postsInline).orElseThrow();
     assertTrue(delta.contains("- **New findings this round:** 1\n"), delta);
     assertTrue(delta.contains("- **Previous findings still open:** 3\n"), delta);
     var summary = new PrSummaryGenerator(false).generate(1, 2, 0, List.of(), null, result);

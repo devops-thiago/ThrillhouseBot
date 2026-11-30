@@ -22,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
+import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.github.InstructionsResolver;
@@ -30,6 +31,7 @@ import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashMap;
@@ -39,6 +41,8 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /**
  * Replays the newest review round of four ThrillhouseBot-test pull requests (#292, #298, #303,
@@ -245,7 +249,7 @@ class OpenSetCorpusReplayTest {
         verdict.previous(),
         manifest(result),
         new PrSummaryGenerator(false).generate(1, 1, 0, List.of(), null, result),
-        FollowUpDeltaSummary.render(result, verdict.previous()).orElse(""),
+        FollowUpDeltaSummary.render(result, verdict.previous(), Finding::postsInline).orElse(""),
         VerdictBuilder.checkSummaryForResult(result));
   }
 
@@ -767,5 +771,134 @@ class OpenSetCorpusReplayTest {
                 ctx.lineResolver());
 
     assertEquals(List.of(pagination), kept.findings());
+  }
+
+  private static ReviewResponse.Finding regraded(
+      ReviewResponse.Finding finding, String risk, String confidence) {
+    return new ReviewResponse.Finding(
+        risk,
+        confidence,
+        finding.file(),
+        finding.line(),
+        finding.title(),
+        finding.description(),
+        finding.suggestionOld(),
+        finding.suggestionNew());
+  }
+
+  /**
+   * Shared content alone never drops a finding that can block. Three pairs of different defects in
+   * one file, as the bot posted them, whose descriptions overlap as much as two wordings of one
+   * defect do: {@code promote_next} ignoring overdue loans and {@code position()} returning a
+   * 0-based index (#298, eight lines apart), {@code parseLine} accepting extra fields and a CRLF
+   * line counted as skipped (#303, two lines apart), the size limit never enforced and the fetch
+   * that reads one page (#292). With the first open on its thread and the second raised at a
+   * blocking grade, the second is posted: by the open-thread guard, after a maintainer's reply on
+   * the first thread, and after the first was cleared from the conversation with its file
+   * unchanged. Each of the three paths used to drop it, and the verdict could be an approval.
+   */
+  @ParameterizedTest
+  @CsvSource({
+    "298, python/toollib/waitlist.py, 42, promote_next ignores, 34, position returns",
+    "303, zig/src/reading.zig, 17, parseLine silently accepts, 19, CRLF-terminated lines",
+    "292, go/manifest.go, 49, maxManifestRecords size limit, 26, Manifest fetch reads only"
+  })
+  void aBlockingFindingIsPostedBesideADifferentDefectThatSharesItsWording(
+      int number, String file, int line, String title, int laterLine, String laterTitle)
+      throws IOException {
+    var pullRequest = load(number);
+    var earlier = finding(pullRequest, file, line, title);
+    var later = finding(pullRequest, file, laterLine, laterTitle);
+    assertTrue(FollowUpAnalyzer.isSameFinding(later, earlier));
+    assertFalse(DefectIdentity.sameDefect(later, earlier));
+    var thread =
+        pullRequest.threads().stream()
+            .filter(t -> t.key().equals(OpenSetInvariants.key(file, line, earlier.title())))
+            .findFirst()
+            .orElseThrow();
+    var root =
+        new GitHubReviewClient.PullRequestComment(
+            thread.id(),
+            null,
+            file,
+            "**" + thread.title() + "**\n\n" + thread.marker(),
+            BOT_USER,
+            null);
+    var maintainer = new GitHubReviewClient.ReviewResponse.User("maintainer");
+    var reply =
+        new GitHubReviewClient.PullRequestComment(
+            9001L, thread.id(), file, "This is intended.", maintainer, "OWNER");
+    var clear =
+        new GitHubCommentClient.IssueComment(
+            9002L,
+            "@thrillhousebot resolved `" + file + ":" + line + "` — " + earlier.title(),
+            maintainer,
+            "OWNER",
+            "2026-11-20T00:00:00Z");
+    for (var risk : List.of("high", "critical")) {
+      // Both at the same blocking grade: a copy rated above the open thread is posted anyway.
+      var priorRounds =
+          List.of(new ReviewResponse(List.of(regraded(earlier, risk, "high")), List.of(), null));
+      var raised = regraded(later, risk, "high");
+      var response = new ReviewResponse(List.of(raised), List.of(), null);
+      var ctx = context(priorRounds, List.of(raised), List.of(root, reply));
+
+      var guarded =
+          FollowUpAnalyzer.withoutOpenThreadDuplicates(
+              response, priorRounds, List.of(root), ctx.lineResolver(), Map.of(), BOT);
+      var afterReply =
+          new FollowUpAnalyzer(MAPPER)
+              .dropRepliedDuplicates(
+                  response,
+                  ctx.priorAiResponseJsons(),
+                  ctx.inlineComments(),
+                  BOT,
+                  KnownWriters.ALL,
+                  ctx.lineResolver());
+      var afterClear =
+          FollowUpAnalyzer.withoutConversationCleared(
+              response,
+              priorRounds,
+              List.of(Instant.parse("2026-11-01T00:00:00Z")),
+              List.of(clear),
+              ctx.lineResolver(),
+              BOT,
+              KnownWriters.ALL);
+
+      assertEquals(List.of(raised), guarded.findings(), risk + " beside the open thread");
+      assertEquals(List.of(raised), afterReply.findings(), risk + " after a reply");
+      assertEquals(List.of(raised), afterClear.findings(), risk + " after a clear");
+    }
+  }
+
+  /**
+   * The same rule over the whole corpus. Two findings one round raised on one file are different
+   * defects by construction: the round posted each. None of those pairs, in either order, makes the
+   * one a repeat of the other when it is raised at a blocking grade.
+   */
+  @Test
+  void noBlockingFindingIsARepeatOfAnotherFindingItsRoundRaisedOnTheSameFile() throws IOException {
+    var pairs = 0;
+    for (var number : CORPUS_PULL_REQUESTS) {
+      for (var round : load(number).rounds()) {
+        var findings = round.findings();
+        for (var a = 0; a < findings.size(); a++) {
+          for (var b = a + 1; b < findings.size(); b++) {
+            var first = findings.get(a);
+            var second = findings.get(b);
+            if (!first.file().equals(second.file())) {
+              continue;
+            }
+            pairs++;
+            for (var risk : List.of("high", "critical")) {
+              var at = "#" + number + " " + first.file() + ":" + first.line() + "/" + second.line();
+              assertFalse(FollowUpAnalyzer.isRepeat(regraded(second, risk, "high"), first), at);
+              assertFalse(FollowUpAnalyzer.isRepeat(regraded(first, risk, "high"), second), at);
+            }
+          }
+        }
+      }
+    }
+    assertEquals(170, pairs);
   }
 }

@@ -24,6 +24,7 @@ import dev.thiagogonzaga.thrillhousebot.github.InstructionsResolver;
 import dev.thiagogonzaga.thrillhousebot.review.DiffLineResolver.FileChange;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeSet;
@@ -65,6 +66,12 @@ final class FollowUpRounds {
 
   /** Whether the model reports the listed findings as unresolved, or says nothing about them. */
   boolean modelReports = true;
+
+  /** For each pushed file, how many rounds were stored when it was pushed. */
+  private final Map<String, Integer> pushedAfter = new HashMap<>();
+
+  private final OpenSetInvariants.ClosedEntries closedEntries =
+      new OpenSetInvariants.ClosedEntries();
 
   /** What the model answers in place of the statuses built for it. */
   UnaryOperator<List<ReviewResponse.PreviousFindingStatus>> answer = statuses -> statuses;
@@ -118,7 +125,12 @@ final class FollowUpRounds {
     raised.forEach(f -> paths.add(f.file()));
     var files = new ArrayList<FileDiff>();
     paths.forEach(path -> files.add(new FileDiff(path, "added", 1, 0, 1, null)));
-    DiffLineResolver.RoundChanges unchanged = (round, path) -> FileChange.UNCHANGED;
+    var rounds = stored.size();
+    DiffLineResolver.RoundChanges unchanged =
+        (round, path) ->
+            rounds - 1 - round < pushedAfter.getOrDefault(path, 0)
+                ? FileChange.CHANGED
+                : FileChange.UNCHANGED;
     return new ReviewContextLoader.ReviewContext(
             files,
             "",
@@ -186,10 +198,17 @@ final class FollowUpRounds {
     var ctx = context(raised);
     var guarded = guarded(ctx, raised);
     var result = build(ctx, guarded);
+    var at = "round " + (results.size() + 1);
     if (!results.isEmpty()) {
       OpenSetInvariants.assertRoundFollows(
-          results.getLast(), result, ctx.previousFindingsList(), "round " + (results.size() + 1));
+          results.getLast(), result, ctx.previousFindingsList(), at);
     }
+    closedEntries.check(
+        results.isEmpty() ? null : results.getLast(),
+        result,
+        ctx.previousFindingsList(),
+        guarded.findings(),
+        at);
     post(guarded.findings());
     stored.add(result.recordedResponse(guarded));
     results.add(result);
@@ -221,6 +240,11 @@ final class FollowUpRounds {
                 null));
       }
     }
+  }
+
+  /** A push that changes {@code path}: it reads as changed since every round stored so far. */
+  void push(String path) {
+    pushedAfter.put(path, stored.size());
   }
 
   /** A maintainer's reply on the thread of {@code finding}. */

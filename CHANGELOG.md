@@ -140,14 +140,18 @@ cannot resolve its review threads.
   when a round raised an open item again as an inline finding rated lower than the item, both
   stayed listed, the item marked "Same issue as" the thread, and the defect was counted twice,
   once as new. The thread now carries the item: listed once, as open since an earlier review. The
-  thread has to reach the pull request; if GitHub refuses it or the comment cap is reached, the
-  item is listed again from the next round.
-- **A new finding is no longer dropped for sharing a file's wording with a distant open thread**
-  (#1319): the checks that keep an open or answered finding from being posted twice compared
-  descriptions with no limit on how far apart the two were, so a different defect in the same
-  file, rated no higher than the open thread, was dropped and posted nowhere. Beyond nine lines
-  the two must now also be the same defect by the stricter test. Repeats a few lines away are
-  dropped as before.
+  thread has to reach the pull request: a copy past the comment cap does not carry the item, and
+  if GitHub refuses the thread the item is listed again from the next round.
+- **A new finding is no longer dropped for sharing a file's wording with another finding**
+  (#1319): the checks that keep a finding from being raised twice (open on its thread, answered
+  by a maintainer, cleared from the conversation, or rejected by the verifier) compared
+  descriptions alone, and two different defects in one file can share as much wording as two
+  versions of one. A different defect rated no higher than the earlier one was dropped and posted
+  nowhere, at any distance and at any severity; after a maintainer's reply, even a critical one.
+  A HIGH or CRITICAL finding is now dropped only when it is the same defect by the stricter test
+  or has a similar title within three lines. A MEDIUM or LOW one is still dropped on shared
+  wording within nine lines, and beyond that only with the stricter test. A blocking defect the
+  model keeps rewording can therefore get more than one thread.
 - **A finding raised again at a lower grade no longer loses the grade that blocks** (#1319): when
   a round raised an open finding again with the same file, line and title at a lower severity or
   confidence, later rounds saw only the lower copy, and the verdict could fall from changes

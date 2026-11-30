@@ -975,7 +975,7 @@ public class FollowUpAnalyzer {
       var answering = writtenAfter(conversationComments, priorRoundStarts.get(round));
       for (var prior : priorRounds.get(round).findings()) {
         // The file comparisons come last: they are the checks that can call GitHub.
-        if (isSameFinding(finding, prior)
+        if (isRepeat(finding, prior)
             && namedByClearDirective(prior, answering, botIdentity, writers)
             && unchangedSince(round, prior, lineResolver)
             && !NamedFiles.changedSince(round, prior, lineResolver)) {
@@ -1256,13 +1256,17 @@ public class FollowUpAnalyzer {
         || DefectIdentity.classesConflict(finding.title(), prior.title())) {
       return false;
     }
-    if (Math.abs(finding.line() - prior.line()) <= DUPLICATE_LINE_TOLERANCE
+    return hasSimilarTitleNearby(finding, prior)
+        || FindingDeduplicator.contentOverlap(finding, prior)
+            >= FindingDeduplicator.CONTENT_OVERLAP_THRESHOLD;
+  }
+
+  /** The same anchor, give or take a re-raise's drift, with a similar title. */
+  private static boolean hasSimilarTitleNearby(
+      ReviewResponse.Finding finding, ReviewResponse.Finding prior) {
+    return Math.abs(finding.line() - prior.line()) <= DUPLICATE_LINE_TOLERANCE
         && FindingDeduplicator.titleSimilarity(finding.title(), prior.title())
-            >= FindingDeduplicator.TITLE_SIMILARITY_THRESHOLD) {
-      return true;
-    }
-    return FindingDeduplicator.contentOverlap(finding, prior)
-        >= FindingDeduplicator.CONTENT_OVERLAP_THRESHOLD;
+            >= FindingDeduplicator.TITLE_SIMILARITY_THRESHOLD;
   }
 
   /**
@@ -3800,39 +3804,61 @@ public class FollowUpAnalyzer {
   }
 
   /**
-   * How far from an open finding a reworded copy of it is still taken for a repeat on shared
-   * content alone: three times {@link #DUPLICATE_LINE_TOLERANCE}, the drift of one re-raise, so a
-   * copy that drifted from a copy that drifted is still inside it. It is derived from that constant
-   * and has no meaning of its own. Measured on the corpus and on one defect raised six times in six
-   * wordings: at one tolerance and at three the guard drops the same single repeat of the 167
-   * posted follow-up findings, while the six wordings anchored up to 18 lines apart end as five
-   * threads at one and as three at three.
+   * How far from an earlier finding a reworded MEDIUM or LOW copy of it is still taken for a repeat
+   * on shared content alone: three times {@link #DUPLICATE_LINE_TOLERANCE}. The value is a
+   * judgement, not derived from data: on the corpus the guard drops the same single repeat of the
+   * 167 posted follow-up findings at every window from none to unbounded. What it trades is how
+   * many threads a defect the model keeps rewording can get against how far away a different defect
+   * in the same file can be mistaken for a repeat.
    */
   static final int REPEAT_WINDOW = 3 * DUPLICATE_LINE_TOLERANCE;
 
   /**
    * Whether {@code finding} is certainly {@code prior} raised again, the test for dropping a new
-   * finding without posting it: {@link #isSameFinding}, and when the two sit further apart than
-   * {@link #REPEAT_WINDOW} lines, {@link DefectIdentity#sameDefect} as well.
+   * finding without posting it: because {@code prior} is open on its thread ({@link
+   * #duplicatesOpenThread}), a maintainer answered it ({@link #findRepliedDuplicate}) or cleared it
+   * ({@link #findClearedDuplicate}), or the verifier rejected it ({@link VerifierRejectionMemory}).
+   * A drop cannot be seen or undone on the pull request, so shared content alone decides it only
+   * where a mistake cannot cost a blocker:
    *
-   * <p>Inside that window either arm of the tolerant test is a repeat: a similar title, or enough
-   * shared content, a few lines away is the model rewording a finding it raises again
-   * (ThrillhouseBot-test#146). Beyond it only the content-overlap arm can match, and that arm alone
-   * also reads two defects that share a file's vocabulary as one: a fetch that reads one page was
-   * dropped as a repeat of the open thread on a size limit never enforced, 23 lines away
-   * (ThrillhouseBot-test#292). So a far match must also be the same defect by the anchored test.
+   * <ul>
+   *   <li>a finding rated HIGH or CRITICAL is a repeat only when {@link #isSameFinding} holds and
+   *       is confirmed by {@link DefectIdentity#sameDefect} or by a similar title within {@link
+   *       #DUPLICATE_LINE_TOLERANCE} lines ({@link #hasSimilarTitleNearby}), at any distance.
+   *       Descriptions of two different defects in one file overlap as much as two wordings of one
+   *       (0.46 to 0.53 against 0.45 to 0.61 on the corpus), so no overlap threshold tells them
+   *       apart: {@code promote_next} ignoring overdue loans and {@code position()} returning a
+   *       0-based index, eight lines apart in ThrillhouseBot-test#298, read as one. The rule goes
+   *       by the grade, not by whether the finding blocks under the configured mode, so it does not
+   *       change with the mode;
+   *   <li>a finding rated MEDIUM or LOW is a repeat when {@link #isSameFinding} holds within {@link
+   *       #REPEAT_WINDOW} lines, and beyond that only when {@link DefectIdentity#sameDefect} holds
+   *       too. Inside the window a similar title or enough shared content is the model rewording a
+   *       finding it raises again (ThrillhouseBot-test#146); beyond it the overlap arm alone also
+   *       reads a fetch that reads one page as the size limit never enforced 23 lines away
+   *       (ThrillhouseBot-test#292).
+   * </ul>
    *
-   * <p>Not {@link DefectIdentity#sameDefect} alone. It pairs any two findings whose titles name one
-   * symbol and share one more word, in any file and at any distance, which is right for pairing a
-   * thread with the double-check item it was raised for and wrong for deciding that a new finding
-   * says nothing new: over the 167 follow-up findings posted on the 16 corpus pull requests it
-   * dropped 16, 15 of them distinct defects, one of them blocking. Dropping is the decision that
-   * cannot be seen or undone on the pull request, so it takes both tests.
+   * <p>The cost is accepted: a blocking-grade defect the model keeps rewording can get more threads
+   * than a lower one. A second thread can be seen and answered; a dropped blocker cannot.
+   *
+   * <p>Not {@link DefectIdentity#sameDefect} alone either. It pairs any two findings whose titles
+   * name one symbol and share one more word, in any file and at any distance, which is right for
+   * pairing a thread with the double-check item it was raised for and wrong here: over the 167
+   * follow-up findings posted on the 16 corpus pull requests it dropped 16, 15 of them distinct
+   * defects, one of them blocking.
    */
   static boolean isRepeat(ReviewResponse.Finding finding, ReviewResponse.Finding prior) {
-    return isSameFinding(finding, prior)
-        && (Math.abs(finding.line() - prior.line()) <= REPEAT_WINDOW
-            || DefectIdentity.sameDefect(finding, prior));
+    if (!isSameFinding(finding, prior)) {
+      return false;
+    }
+    if (DefectIdentity.sameDefect(finding, prior)) {
+      return true;
+    }
+    return switch (RiskLevel.fromString(finding.risk())) {
+      case CRITICAL, HIGH -> hasSimilarTitleNearby(finding, prior);
+      case MEDIUM, LOW -> Math.abs(finding.line() - prior.line()) <= REPEAT_WINDOW;
+    };
   }
 
   /** Whether two findings are one stored finding: the same file, line and title. */
@@ -4159,15 +4185,27 @@ public class FollowUpAnalyzer {
         .anyMatch(mode -> mode.isBlocking(before) && !mode.isBlocking(after))) {
       return true;
     }
+    // The later copy is rated for a thread here: one that is only listed, at no higher rating, is
+    // dropped as a restatement of the item before it is stored (restatesListed).
     return !before.postsInline()
-        && after.postsInline()
         && before.risk().compareTo(after.risk()) < 0
         && !copyHasThread.getAsBoolean();
   }
 
-  /** Whether the finding under {@code key} is still open when round {@code round} starts. */
+  /**
+   * Whether the finding under {@code key} is still open when round {@code round} adds its own
+   * findings: open after the rounds before it, and not closed by that round itself. A round closes
+   * before it raises ({@link #replayRounds}): its statuses and the earlier rounds' closes it
+   * recorded take a finding out, and a copy it raises under the same key is a new finding. Read
+   * without the round's own closes, a blocker the round resolved and raised again lower came back
+   * at its old grade a round later, and nothing could clear it.
+   */
   private static boolean isOpenBefore(List<ReviewResponse> chrono, int round, String key) {
-    return replayRounds(chrono.subList(0, round)).open().containsKey(key);
+    var replay = replayRounds(chrono.subList(0, round));
+    closeAddressed(
+        replay.open(), replay.reportedRound(), chrono.get(round).previousFindingsStatus());
+    closeEarlierRound(replay.open(), chrono.get(round).closedEarlierRound());
+    return replay.open().containsKey(key);
   }
 
   /**
@@ -4236,19 +4274,6 @@ public class FollowUpAnalyzer {
   static boolean replaces(Finding finding, Finding prior, boolean threaded) {
     return DefectIdentity.sameDefect(finding, prior)
         && (threaded || finding.risk().compareTo(prior.risk()) <= 0);
-  }
-
-  /**
-   * {@link #replaces} for a finding of the round being built when nothing says which threads the
-   * round is set to post: rated for one ({@link Finding#postsInline}) stands for having one.
-   */
-  static boolean replacesUnthreaded(ReviewResponse.Finding finding, ReviewResponse.Finding prior) {
-    return replacesUnthreaded(Finding.fromAiResponse(finding), Finding.fromAiResponse(prior));
-  }
-
-  /** As {@link #replacesUnthreaded(ReviewResponse.Finding, ReviewResponse.Finding)}. */
-  static boolean replacesUnthreaded(Finding finding, Finding prior) {
-    return replaces(finding, prior, finding.postsInline());
   }
 
   /**
