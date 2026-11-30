@@ -1809,7 +1809,7 @@ class VerdictBuilderTest {
                           List.of(),
                           unreadableRounds));
               assertTrue(summary.contains("1 required CI check(s) failed"), summary);
-              assertTrue(summary.contains("could not be read"), summary);
+              assertTrue(summary.contains("CI status for some checks could not be read"), summary);
             }
           }
         }

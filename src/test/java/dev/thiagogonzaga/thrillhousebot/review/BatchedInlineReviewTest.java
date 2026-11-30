@@ -894,6 +894,22 @@ class BatchedInlineReviewTest {
     assertTrue(body.strip().endsWith(VerdictDigest.END), body);
   }
 
+  /** At the limit every check is named and nothing is counted as left out. */
+  @Test
+  void exactlyAsManyChecksAsTheLimitAreAllNamed() {
+    var checks = new ArrayList<ReviewResult.CiCheck>();
+    for (int i = 0; i < 20; i++) {
+      checks.add(new ReviewResult.CiCheck("job-" + i, "check-run", "failing", "failure"));
+    }
+
+    post(resultWithCi(ReviewState.REQUEST_CHANGES, checks, false, finding(1, "Bug")));
+
+    var body = submittedBody();
+    assertEquals(20, body.lines().filter(line -> line.startsWith("- Check **")).count(), body);
+    assertTrue(body.contains("- Check **job-19** failed\n"), body);
+    assertFalse(body.contains("more"), body);
+  }
+
   /**
    * The opposite direction: a comment round whose threads post one by one has no body to carry a
    * verdict, and a failed check does not make it post one.
