@@ -1,0 +1,2354 @@
+[
+{
+"input": "| a | b | c |\n|---|---|---|\n| `x | @octocat <b>x</b> | y` |",
+"posted": "| a | b | c |\n|---|---|---|\n| &#96;x | @&#8203;octocat &lt;b>x&lt;/b> | y&#96; |",
+"code": [],
+"exact": true
+},
+{
+"input": "a | b\n--|--\n`x | @octocat <b>x</b>`",
+"posted": "a | b\n--|--\n&#96;x | @&#8203;octocat &lt;b>x&lt;/b>&#96;",
+"code": [],
+"exact": true
+},
+{
+"input": "`x | @octocat <b>x</b>` | b\n--|--\nc | d",
+"posted": "`x | @octocat <b>x</b>` | b\n--|--\nc | d",
+"code": [
+"x | @octocat <b>x</b>"
+],
+"exact": true
+},
+{
+"input": "lead\n`x @octocat | <b>x</b>` | b\n:-:|-\nc | d",
+"posted": "lead\n`x @octocat | <b>x</b>` | b\n:-:|-\nc | d",
+"code": [
+"x @octocat | <b>x</b>"
+],
+"exact": true
+},
+{
+"input": "- item | b\n  -|-\n  `x | @octocat <b>x</b>`",
+"posted": "- item | b\n  -|-\n  &#96;x | @&#8203;octocat &lt;b>x&lt;/b>&#96;",
+"code": [],
+"exact": true
+},
+{
+"input": "> a | b\n> -|-\n> `x | @octocat <b>x</b>`",
+"posted": "> a | b\n> -|-\n> &#96;x | @&#8203;octocat &lt;b>x&lt;/b>&#96;",
+"code": [],
+"exact": true
+},
+{
+"input": "> a | b\n> -|-\n>\n`x | @octocat <b>x</b>`",
+"posted": "> a | b\n> -|-\n>\n`x | @octocat <b>x</b>`",
+"code": [
+"x | @octocat <b>x</b>"
+],
+"exact": true
+},
+{
+"input": "|-|\n`x | @octocat <b>x</b>`",
+"posted": "\\|-|\n`x | @octocat <b>x</b>`",
+"code": [
+"x | @octocat <b>x</b>"
+],
+"exact": true
+},
+{
+"input": "| a | b |\r\n|---|---|\r\n| `x | @octocat <b>x</b>` |\r\n",
+"posted": "| a | b |\n|---|---|\n| &#96;x | @&#8203;octocat &lt;b>x&lt;/b>&#96; |\n",
+"code": [],
+"exact": true
+},
+{
+"input": "| a | b |\n|---|---|\n\f\n| `x | @octocat <b>x</b>` |",
+"posted": "| a | b |\n|---|---|\n\f\n| &#96;x | @&#8203;octocat &lt;b>x&lt;/b>&#96; |",
+"code": [],
+"exact": true
+},
+{
+"input": "| a | b |\n| - \u000b| -\f|\n| `x | @octocat <b>x</b>` |",
+"posted": "| a | b |\n| - \u000b| -\f|\n| &#96;x | @&#8203;octocat &lt;b>x&lt;/b>&#96; |",
+"code": [],
+"exact": true
+},
+{
+"input": "| a | b |\n|---|---|\nrow\nrow\n`x | @octocat <b>x</b>`",
+"posted": "| a | b |\n|---|---|\nrow\nrow\n&#96;x | @&#8203;octocat &lt;b>x&lt;/b>&#96;",
+"code": [],
+"exact": true
+},
+{
+"input": "| a | b |\n|---|---|\n| ``x | @octocat <b>x</b>`` | `y | @octocat` and `z` |",
+"posted": "| a | b |\n|---|---|\n| &#96;&#96;x | @&#8203;octocat &lt;b>x&lt;/b>&#96;&#96; | &#96;y | @&#8203;octocat` and `z&#96; |",
+"code": [],
+"exact": true
+},
+{
+"input": "| h |\n:-:\n`x @octocat | y` e",
+"posted": "| h |\n:-:\n&#96;x @&#8203;octocat | y&#96; e",
+"code": [],
+"exact": true
+},
+{
+"input": "h\n:-:\n`x @octocat | y` e",
+"posted": "h\n:-:\n&#96;x @&#8203;octocat | y&#96; e",
+"code": [],
+"exact": true
+},
+{
+"input": "| a |\n|---|\n> Use `x | y` here.",
+"posted": "| a |\n|---|\n> Use `x | y` here.",
+"code": [
+"x | y"
+],
+"exact": true
+},
+{
+"input": "| a |\n|---|\n- item `x | y` here.",
+"posted": "| a |\n|---|\n- item `x | y` here.",
+"code": [
+"x | y"
+],
+"exact": true
+},
+{
+"input": "| a |\n|---|\n# head `x | y` here.",
+"posted": "| a |\n|---|\n# head `x | y` here.",
+"code": [
+"x | y"
+],
+"exact": true
+},
+{
+"input": "| a |\n|---|\n2. num `x | y` here.",
+"posted": "| a |\n|---|\n2. num `x | y` here.",
+"code": [
+"x | y"
+],
+"exact": true
+},
+{
+"input": "| a |\n|---|\n#nohead `x @octocat | y` here.",
+"posted": "| a |\n|---|\n#nohead &#96;x @&#8203;octocat | y&#96; here.",
+"code": [],
+"exact": true
+},
+{
+"input": "Use `a | b` here\n|---|\nnext `c | d`",
+"posted": "Use `a | b` here\n|---|\nnext `c | d`",
+"code": [
+"a | b",
+"c | d"
+],
+"exact": true
+},
+{
+"input": "Run `a | b`:\n- |",
+"posted": "Run `a | b`:\n- |",
+"code": [
+"a | b"
+],
+"exact": true
+},
+{
+"input": "| a | b |\n|-\t|-|\n| `x @octocat | y` |",
+"posted": "| a | b |\n|-\t|-|\n| &#96;x @&#8203;octocat | y&#96; |",
+"code": [],
+"exact": true
+},
+{
+"input": "one | two | `a | b`\n|---|---|\nnext `c | d` e",
+"posted": "one | two | `a | b`\n|---|---|\nnext `c | d` e",
+"code": [
+"a | b",
+"c | d"
+],
+"exact": true
+},
+{
+"input": "a \\\\| b | c\n---|---\nrow `x @octocat | y` e",
+"posted": "a \\\\| b | c\n---|---\nrow &#96;x @&#8203;octocat | y&#96; e",
+"code": [],
+"exact": true
+},
+{
+"input": "`a\\|b` | c\n---|---\nrow `x\\|y` and `p @octocat | q` e",
+"posted": "`a\\|b` | c\n---|---\nrow `x\\|y` and &#96;p @&#8203;octocat | q&#96; e",
+"code": [
+"a|b",
+"x|y"
+],
+"exact": true
+},
+{
+"input": "| a |\n|---|\n| `x\\|y @octocat` |",
+"posted": "| a |\n|---|\n| `x\\|y @octocat` |",
+"code": [
+"x|y @octocat"
+],
+"exact": true
+},
+{
+"input": "> | a | b |\n> |---|---|\nlazy `x | y` end",
+"posted": "> | a | b |\n> |---|---|\nlazy `x | y` end",
+"code": [
+"x | y"
+],
+"exact": true
+},
+{
+"input": "x `a|@octocat` \n|-|-|\n|-|-|\nrow `p @octocat | q`",
+"posted": "x &#96;a|@&#8203;octocat&#96; \n|-|-|\n|-|-|\nrow &#96;p @&#8203;octocat | q&#96;",
+"code": [],
+"exact": true
+},
+{
+"input": "| a | b |\n|---|---|\n\n`x | y` after blank",
+"posted": "| a | b |\n|---|---|\n\n`x | y` after blank",
+"code": [
+"x | y"
+],
+"exact": true
+},
+{
+"input": "| a |\n|---|\n```\ncode\n```\nUse `a | b` here.",
+"posted": "| a |\n|---|\n```\ncode\n```\nUse `a | b` here.",
+"code": [
+"code\n",
+"a | b"
+],
+"exact": true
+},
+{
+"input": "`a | b`\n---\n`c | d`",
+"posted": "`a | b`\n---\n`c | d`",
+"code": [
+"a | b",
+"c | d"
+],
+"exact": true
+},
+{
+"input": "# a | `x @octocat | y`\n-|-|-\nrow `p @octocat | q`",
+"posted": "# a | `x @octocat | y`\n-|-|-\nrow `p @octocat | q`",
+"code": [
+"x @octocat | y",
+"p @octocat | q"
+],
+"exact": true
+},
+{
+"input": "- a | b\n-|-\nrow `p @octocat | q`",
+"posted": "- a | b\n-|-\nrow `p @octocat | q`",
+"code": [
+"p @octocat | q"
+],
+"exact": true
+},
+{
+"input": "- a | b\n  -|-\n- next `p | q`",
+"posted": "- a | b\n  -|-\n- next `p | q`",
+"code": [
+"p | q"
+],
+"exact": true
+},
+{
+"input": "> a | b\n-|-\nrow `p @octocat | q`",
+"posted": "> a | b\n-|-\nrow `p @octocat | q`",
+"code": [
+"p @octocat | q"
+],
+"exact": true
+},
+{
+"input": "a | b\n> -|-\n> row `p @octocat | q`",
+"posted": "a | b\n> -|-\n> row `p @octocat | q`",
+"code": [
+"p @octocat | q"
+],
+"exact": true
+},
+{
+"input": "a | b\n    -|-\nrow `p @octocat | q`",
+"posted": "a | b\n    -|-\nrow &#96;p @&#8203;octocat | q&#96;",
+"code": [],
+"exact": false
+},
+{
+"input": "a | b\n-|-\n    four `p @octocat | q`",
+"posted": "a | b\n-|-\n    four &#96;p @&#8203;octocat | q&#96;",
+"code": [
+"four &#96;p @&#8203;octocat | q&#96;\n"
+],
+"exact": false
+},
+{
+"input": "| | |\n|-|-|\nrow `x @octocat | y` e",
+"posted": "| | |\n|-|-|\nrow &#96;x @&#8203;octocat | y&#96; e",
+"code": [],
+"exact": true
+},
+{
+"input": "a | b |\n-|-\nrow `x @octocat | y`",
+"posted": "a | b |\n-|-\nrow &#96;x @&#8203;octocat | y&#96;",
+"code": [],
+"exact": true
+},
+{
+"input": "| a | b\n-|-\nrow `x @octocat | y`",
+"posted": "| a | b\n-|-\nrow &#96;x @&#8203;octocat | y&#96;",
+"code": [],
+"exact": true
+},
+{
+"input": "a | b\n|-|-|   \nrow `x @octocat | y`",
+"posted": "a | b\n|-|-|   \nrow &#96;x @&#8203;octocat | y&#96;",
+"code": [],
+"exact": true
+},
+{
+"input": "||\n|-|\nrow `x @octocat | y`",
+"posted": "||\n|-|\nrow &#96;x @&#8203;octocat | y&#96;",
+"code": [],
+"exact": true
+},
+{
+"input": "a\n|-|\n`x @octocat | y`",
+"posted": "a\n|-|\n&#96;x @&#8203;octocat | y&#96;",
+"code": [],
+"exact": true
+},
+{
+"input": "a|\n-|\n`x @octocat | y`",
+"posted": "a|\n-|\n&#96;x @&#8203;octocat | y&#96;",
+"code": [],
+"exact": true
+},
+{
+"input": "a | b\n-|-\n---\nrow `x @octocat | y`",
+"posted": "a | b\n-|-\n---\nrow `x @octocat | y`",
+"code": [
+"x @octocat | y"
+],
+"exact": true
+},
+{
+"input": "a | b\n-|-\n-\nrow `x @octocat | y`",
+"posted": "a | b\n-|-\n-\nrow `x @octocat | y`",
+"code": [
+"x @octocat | y"
+],
+"exact": true
+},
+{
+"input": "a | b\n-|-\n* * *\nrow `x @octocat | y`",
+"posted": "a | b\n-|-\n* * *\nrow `x @octocat | y`",
+"code": [
+"x @octocat | y"
+],
+"exact": true
+},
+{
+"input": "a | b\n-|-\n___\nrow `x @octocat | y`",
+"posted": "a | b\n-|-\n___\nrow `x @octocat | y`",
+"code": [
+"x @octocat | y"
+],
+"exact": true
+},
+{
+"input": "a | b\n-|-\n--\nrow `x @octocat | y`",
+"posted": "a | b\n-|-\n--\nrow &#96;x @&#8203;octocat | y&#96;",
+"code": [],
+"exact": true
+},
+{
+"input": "1. a | b\n  -|-\n  row `x @octocat | y`",
+"posted": "1. a | b\n  -|-\n  row `x @octocat | y`",
+"code": [
+"x @octocat | y"
+],
+"exact": true
+},
+{
+"input": "1. a | b\n   -|-\n   row `x @octocat | y`",
+"posted": "1. a | b\n   -|-\n   row &#96;x @&#8203;octocat | y&#96;",
+"code": [],
+"exact": true
+},
+{
+"input": "- a | b\n -|-\n row `x @octocat | y`",
+"posted": "- a | b\n -|-\n row `x @octocat | y`",
+"code": [
+"x @octocat | y"
+],
+"exact": true
+},
+{
+"input": "> - a | b\n>   -|-\n>   row `x @octocat | y`",
+"posted": "> - a | b\n>   -|-\n>   row &#96;x @&#8203;octocat | y&#96;",
+"code": [],
+"exact": true
+},
+{
+"input": "> - a | b\n> -|-\n> row `x @octocat | y`",
+"posted": "> - a | b\n> -|-\n> row `x @octocat | y`",
+"code": [
+"x @octocat | y"
+],
+"exact": true
+},
+{
+"input": "#a | b\n-|-\nrow `x @octocat | y`",
+"posted": "#a | b\n-|-\nrow &#96;x @&#8203;octocat | y&#96;",
+"code": [],
+"exact": true
+},
+{
+"input": "- x\n  a | b\n  -|-\n  row `x @octocat | y`",
+"posted": "- x\n  a | b\n  -|-\n  row &#96;x @&#8203;octocat | y&#96;",
+"code": [],
+"exact": true
+},
+{
+"input": "a | b\n-|-\n>> deeper `x | y`",
+"posted": "a | b\n-|-\n>> deeper `x | y`",
+"code": [
+"x | y"
+],
+"exact": true
+},
+{
+"input": ">> a | b\n>> -|-\n> shallower `x | y`",
+"posted": ">> a | b\n>> -|-\n> shallower `x | y`",
+"code": [
+"x | y"
+],
+"exact": true
+},
+{
+"input": "a | b\n-|-\nrow one\n  - nested `x | y`",
+"posted": "a | b\n-|-\nrow one\n  - nested `x | y`",
+"code": [
+"x | y"
+],
+"exact": true
+},
+{
+"input": "|-|-|\nrow `x @octocat | y`",
+"posted": "\\|-|-|\nrow `x @octocat | y`",
+"code": [
+"x @octocat | y"
+],
+"exact": true
+},
+{
+"input": "-|-\nrow `x @octocat | y`",
+"posted": "\\-|-\nrow `x @octocat | y`",
+"code": [
+"x @octocat | y"
+],
+"exact": true
+},
+{
+"input": ":-:\nrow `x @octocat | y`",
+"posted": "\\:-:\nrow `x @octocat | y`",
+"code": [
+"x @octocat | y"
+],
+"exact": true
+},
+{
+"input": "<b>x</b>. a`a` | \n  |---|\n> |:-|-:|\nx@octocat||\t.b c\t@octocat",
+"posted": "&lt;b>x&lt;/b>. a`a` | \n  |---|\n> |:-|-:|\nx@octocat||\t.b c\t@&#8203;octocat",
+"code": [
+"a"
+],
+"exact": true
+},
+{
+"input": "> |-\t|-|\n- @octocatx`|.``b c.\n|:-|-:|",
+"posted": "> \\|-\t|-|\n- @&#8203;octocatx&#96;|.&#96;&#96;b c.\n|:-|-:|",
+"code": [],
+"exact": true
+},
+{
+"input": "> \\|\tx||\n||`\n|\n-|-",
+"posted": "> \\|\tx||\n||&#96;\n|\n-|-",
+"code": [],
+"exact": true
+},
+{
+"input": "> --|--\n|:-|-:|\n> --|--\n:-:",
+"posted": "> \\--|--\n|:-|-:|\n> --|--\n:-:",
+"code": [],
+"exact": true
+},
+{
+"input": "a.\na<b>x</b><b>x</b>||\t\n  w\t|| @octocat<b>x</b>",
+"posted": "a.\na&lt;b>x&lt;/b>&lt;b>x&lt;/b>||\t\n  w\t|| @&#8203;octocat&lt;b>x&lt;/b>",
+"code": [],
+"exact": true
+},
+{
+"input": "\\|<b>x</b>\t\n  -|-\n|-\t|-|\n-  ``a`.a",
+"posted": "\\|&lt;b>x&lt;/b>\t\n  -|-\n|-\t|-|\n-  &#96;&#96;a&#96;.a",
+"code": [],
+"exact": true
+},
+{
+"input": "--|--\n  - |\n``|",
+"posted": "\\--|--\n  - |\n&#96;&#96;|",
+"code": [],
+"exact": true
+},
+{
+"input": "w\t \\|`@octocat`@octocat\n  |-\t|-|\n` \\|b c@octocat",
+"posted": "w\t \\|`@octocat`@&#8203;octocat\n  |-\t|-|\n&#96; \\|b c@octocat",
+"code": [
+"@octocat"
+],
+"exact": true
+},
+{
+"input": "---|---|---\n1. \\| | \tx|\n.`a`a`b c",
+"posted": "\\---|---|---\n1. \\| | \tx|\n.`a`a&#96;b c",
+"code": [
+"a"
+],
+"exact": true
+},
+{
+"input": " x|\n---|---|---\n`@octocat||@octocat\t||.\n:-:",
+"posted": " x|\n---|---|---\n&#96;@&#8203;octocat||@&#8203;octocat\t||.\n:-:",
+"code": [],
+"exact": true
+},
+{
+"input": "- |\n> --|--\n | \txx||\\|\n  <b>x</b><b>x</b><b>x</b>b c<b>x</b>",
+"posted": "- |\n> --|--\n | \txx||\\|\n  &lt;b>x&lt;/b>&lt;b>x&lt;/b>&lt;b>x&lt;/b>b c&lt;b>x&lt;/b>",
+"code": [],
+"exact": true
+},
+{
+"input": "> |-|-|\na\n  :-:\n||`a``<b>x</b>``aa",
+"posted": "> \\|-|-|\na\n  :-:\n||&#96;a``<b>x</b>``aa",
+"code": [
+"<b>x</b>"
+],
+"exact": true
+},
+{
+"input": "- b c\n@octocat\\|`ab c``\n  x||\n1. x.",
+"posted": "- b c\n@&#8203;octocat\\|&#96;ab c&#96;&#96;\n  x||\n1. x.",
+"code": [],
+"exact": true
+},
+{
+"input": "`\\|\n#  <b>x</b>",
+"posted": "&#96;\\|\n#  &lt;b>x&lt;/b>",
+"code": [],
+"exact": true
+},
+{
+"input": ".|||a. | \n  -|-\n---|---|---\n|-|-|",
+"posted": ".|||a. | \n  -|-\n---|---|---\n|-|-|",
+"code": [],
+"exact": true
+},
+{
+"input": "  x..\n  |b ca||\n@octocat| | \n|",
+"posted": "  x..\n  |b ca||\n@&#8203;octocat| | \n|",
+"code": [],
+"exact": true
+},
+{
+"input": "@octocat|||ab c\n> |`",
+"posted": "@&#8203;octocat|||ab c\n> |&#96;",
+"code": [],
+"exact": true
+},
+{
+"input": "ab c |  \n  |:-|-:|\n\\|<b>x</b>|\\|",
+"posted": "ab c |  \n  |:-|-:|\n\\|&lt;b>x&lt;/b>|\\|",
+"code": [],
+"exact": true
+},
+{
+"input": "  - |\n|---|\n- ``\n-|-",
+"posted": "  - |\n|---|\n- &#96;&#96;\n-|-",
+"code": [],
+"exact": true
+},
+{
+"input": "<b>x</b>aa``a` \n|-\t|-|",
+"posted": "&lt;b>x&lt;/b>aa&#96;&#96;a&#96; \n|-\t|-|",
+"code": [],
+"exact": true
+},
+{
+"input": "@octocat\\|b c``\n  |:-|-:|\n  |:-|-:|",
+"posted": "@&#8203;octocat\\|b c&#96;&#96;\n  |:-|-:|\n  |:-|-:|",
+"code": [],
+"exact": true
+},
+{
+"input": ".@octocat\\|<b>x</b>b c\n- b cab c\\|",
+"posted": ".@&#8203;octocat\\|&lt;b>x&lt;/b>b c\n- b cab c\\|",
+"code": [],
+"exact": true
+},
+{
+"input": "<b>x</b> |x|\t||\nw\tx\\|\\|\t|\n  -|-",
+"posted": "&lt;b>x&lt;/b> |x|\t||\nw\tx\\|\\|\t|\n  -|-",
+"code": [],
+"exact": true
+},
+{
+"input": "@octocat||b caa\\|\n---|---|---",
+"posted": "@&#8203;octocat||b caa\\|\n---|---|---",
+"code": [],
+"exact": true
+},
+{
+"input": "``a``\nw\t@octocatb cb cb cx \n- |",
+"posted": "``a``\nw\t@&#8203;octocatb cb cb cx \n- |",
+"code": [
+"a"
+],
+"exact": true
+},
+{
+"input": "w\t@octocat\n|-\t|-|",
+"posted": "w\t@&#8203;octocat\n|-\t|-|",
+"code": [],
+"exact": true
+},
+{
+"input": "|| \n|---|\n- b c|\n|-\t|-|",
+"posted": "|| \n|---|\n- b c|\n|-\t|-|",
+"code": [],
+"exact": true
+},
+{
+"input": "b c\\|`a`<b>x</b>@octocat\n<b>x</b>b c",
+"posted": "b c\\|`a`&lt;b>x&lt;/b>@&#8203;octocat\n&lt;b>x&lt;/b>b c",
+"code": [
+"a"
+],
+"exact": true
+},
+{
+"input": "@octocat@octocat\\| | .|\n> - |\n`",
+"posted": "@&#8203;octocat@octocat\\| | .|\n> - |\n&#96;",
+"code": [],
+"exact": true
+},
+{
+"input": "- @octocat | `x\\|\t\n|",
+"posted": "- @&#8203;octocat | &#96;x\\|\t\n|",
+"code": [],
+"exact": true
+},
+{
+"input": " | \n | @octocat",
+"posted": " | \n | @&#8203;octocat",
+"code": [],
+"exact": true
+},
+{
+"input": "\\|`a``|ab c||\n|---|",
+"posted": "\\|&#96;a&#96;&#96;|ab c||\n|---|",
+"code": [],
+"exact": true
+},
+{
+"input": "1. @octocat``a`a`` |   a\nb c. | .",
+"posted": "1. @&#8203;octocat``a`a`` |   a\nb c. | .",
+"code": [
+"a`a"
+],
+"exact": true
+},
+{
+"input": "x  | \n> |-|-|\n  |-|-|\n> |---|",
+"posted": "x  | \n> |-|-|\n  |-|-|\n> |---|",
+"code": [],
+"exact": true
+},
+{
+"input": "\\|||||``\n---|---|---",
+"posted": "\\|||||&#96;&#96;\n---|---|---",
+"code": [],
+"exact": true
+},
+{
+"input": "`` \\|``.||\n> -|-",
+"posted": "`` \\|``.||\n> -|-",
+"code": [
+" \\|"
+],
+"exact": true
+},
+{
+"input": "a``ax``\t\n | x|\n  x@octocat\n@octocat@octocat|a",
+"posted": "a``ax``\t\n | x|\n  x@octocat\n@&#8203;octocat@octocat|a",
+"code": [
+"ax"
+],
+"exact": true
+},
+{
+"input": " | ||||\\|||``a``||\n||\t``xb ca",
+"posted": " | ||||\\|||``a``||\n||\t&#96;&#96;xb ca",
+"code": [
+"a"
+],
+"exact": true
+},
+{
+"input": ">  | @octocat.|`\n  - |\n<b>x</b><b>x</b>\n> |---|",
+"posted": ">  | @&#8203;octocat.|&#96;\n  - |\n&lt;b>x&lt;/b>&lt;b>x&lt;/b>\n> |---|",
+"code": [],
+"exact": true
+},
+{
+"input": "<b>x</b><b>x</b>| a.\n> --|--\n||a ",
+"posted": "&lt;b>x&lt;/b>&lt;b>x&lt;/b>| a.\n> --|--\n||a ",
+"code": [],
+"exact": true
+},
+{
+"input": "> @octocat @octocat\n  |---|",
+"posted": "> @&#8203;octocat @&#8203;octocat\n  |---|",
+"code": [],
+"exact": true
+},
+{
+"input": "> <b>x</b> \n  |-\t|-|\n> |:-|-:|",
+"posted": "> &lt;b>x&lt;/b> \n  |-\t|-|\n> |:-|-:|",
+"code": [],
+"exact": true
+},
+{
+"input": " \\|<b>x</b>b c` b c\n  \\|b c\n- |",
+"posted": " \\|&lt;b>x&lt;/b>b c&#96; b c\n  \\|b c\n- |",
+"code": [],
+"exact": true
+},
+{
+"input": "@octocat|<b>x</b> x| \n---|---|---\n |b cx\n- .|||@octocat | ",
+"posted": "@&#8203;octocat|&lt;b>x&lt;/b> x| \n---|---|---\n |b cx\n- .|||@&#8203;octocat | ",
+"code": [],
+"exact": true
+},
+{
+"input": "1.  aa``b c\\|``\t\n  |:-|-:|",
+"posted": "1.  aa``b c\\|``\t\n  |:-|-:|",
+"code": [
+"b c\\|"
+],
+"exact": true
+},
+{
+"input": "  ``a``<b>x</b>| .\n---|---|---",
+"posted": "  ``a``&lt;b>x&lt;/b>| .\n---|---|---",
+"code": [
+"a"
+],
+"exact": true
+},
+{
+"input": " \\|\n|:-|-:|\n> @octocatb c. | x\n-|-",
+"posted": " \\|\n|:-|-:|\n> @&#8203;octocatb c. | x\n-|-",
+"code": [],
+"exact": true
+},
+{
+"input": " a\n> |---|",
+"posted": " a\n> |---|",
+"code": [],
+"exact": true
+},
+{
+"input": "<b>x</b>\\|\\|\\|| ``\n|-|-|\n  |-|\n  |-|",
+"posted": "&lt;b>x&lt;/b>\\|\\|\\|| &#96;&#96;\n|-|-|\n  |-|\n  |-|",
+"code": [],
+"exact": true
+},
+{
+"input": "a | x\\|\n- ax<b>x</b>\na",
+"posted": "a | x\\|\n- ax&lt;b>x&lt;/b>\na",
+"code": [],
+"exact": true
+},
+{
+"input": "# a||\n  - |",
+"posted": "# a||\n  - |",
+"code": [],
+"exact": true
+},
+{
+"input": "- <b>x</b>  |\n> \\|`|b c|`\n- |\n|-\t|-|",
+"posted": "- &lt;b>x&lt;/b>  |\n> \\|`|b c|`\n- |\n|-\t|-|",
+"code": [
+"|b c|"
+],
+"exact": true
+},
+{
+"input": "a | || | \n|---|\nw\t |\tx||@octocat\\|\n  |-\t|-|",
+"posted": "a | || | \n|---|\nw\t |\tx||@&#8203;octocat\\|\n  |-\t|-|",
+"code": [],
+"exact": true
+},
+{
+"input": "`||\n|-|",
+"posted": "&#96;||\n|-|",
+"code": [],
+"exact": true
+},
+{
+"input": "--|--\n  |---|\n|:-|-:|\n  --|--",
+"posted": "\\--|--\n  |---|\n|:-|-:|\n  --|--",
+"code": [],
+"exact": true
+},
+{
+"input": " .||a\n@octocat@octocat.\n``\t|\n-  | \tx",
+"posted": " .||a\n@&#8203;octocat@octocat.\n&#96;&#96;\t|\n-  | \tx",
+"code": [],
+"exact": true
+},
+{
+"input": "a@octocat\\|<b>x</b>@octocat | a.\n  |-|-|\n|-|\n- |",
+"posted": "a@octocat\\|&lt;b>x&lt;/b>@&#8203;octocat | a.\n  |-|-|\n|-|\n- |",
+"code": [],
+"exact": true
+},
+{
+"input": "<b>x</b>x\t | x  \n<b>x</b>.<b>x</b>\\|`@octocatb c\t",
+"posted": "&lt;b>x&lt;/b>x\t | x  \n&lt;b>x&lt;/b>.&lt;b>x&lt;/b>\\|&#96;@&#8203;octocatb c\t",
+"code": [],
+"exact": true
+},
+{
+"input": "||b c\\| | \n- |\n-|-",
+"posted": "||b c\\| | \n- |\n-|-",
+"code": [],
+"exact": true
+},
+{
+"input": "\\|b cxb c<b>x</b>\t\n-|-\n|-\t|-|\nb c||@octocatx | ",
+"posted": "\\|b cxb c&lt;b>x&lt;/b>\t\n-|-\n|-\t|-|\nb c||@&#8203;octocatx | ",
+"code": [],
+"exact": true
+},
+{
+"input": "  \\| |  .\n``a`b ca. | ",
+"posted": "  \\| |  .\n&#96;&#96;a&#96;b ca. | ",
+"code": [],
+"exact": true
+},
+{
+"input": "@octocat|\\|x\n  |-\t|-|\n--|--\n> ---|---|---",
+"posted": "@&#8203;octocat|\\|x\n  |-\t|-|\n--|--\n> ---|---|---",
+"code": [],
+"exact": true
+},
+{
+"input": "- |. .| \t\n``\n|-|",
+"posted": "- |. .| \t\n&#96;&#96;\n|-|",
+"code": [],
+"exact": true
+},
+{
+"input": "1. ``| | b c`\n:-:",
+"posted": "1. &#96;&#96;| | b c&#96;\n:-:",
+"code": [],
+"exact": true
+},
+{
+"input": "w\t<b>x</b><b>x</b>@octocat | \n|-|-|\n  -|-\n- |",
+"posted": "w\t&lt;b>x&lt;/b>&lt;b>x&lt;/b>@&#8203;octocat | \n|-|-|\n  -|-\n- |",
+"code": [],
+"exact": true
+},
+{
+"input": " |b c\n|:-|-:|\n  |-|",
+"posted": " |b c\n|:-|-:|\n  |-|",
+"code": [],
+"exact": true
+},
+{
+"input": "> |<b>x</b>|\n||.@octocat|| a<b>x</b>\nw\tx\tb c\n- |",
+"posted": "> |&lt;b>x&lt;/b>|\n||.@&#8203;octocat|| a&lt;b>x&lt;/b>\nw\tx\tb c\n- |",
+"code": [],
+"exact": true
+},
+{
+"input": "`\\|`a``\n@octocat\\|",
+"posted": "`\\|`a&#96;&#96;\n@&#8203;octocat\\|",
+"code": [
+"\\|"
+],
+"exact": true
+},
+{
+"input": "x|\t .`` | \na\n.",
+"posted": "x|\t .&#96;&#96; | \na\n.",
+"code": [],
+"exact": true
+},
+{
+"input": "`\n.|``\n---|---|---",
+"posted": "&#96;\n.|&#96;&#96;\n---|---|---",
+"code": [],
+"exact": true
+},
+{
+"input": "  |-\t|-|\n  |-|-|\n | ",
+"posted": "  \\|-\t|-|\n  |-|-|\n | ",
+"code": [],
+"exact": true
+},
+{
+"input": "`a`a@octocata\n|-\t|-|\n> ||. | \t",
+"posted": "`a`a@octocata\n|-\t|-|\n> ||. | \t",
+"code": [
+"a"
+],
+"exact": true
+},
+{
+"input": "> a`a`\n> :-:\n\\|",
+"posted": "> a`a`\n> :-:\n\\|",
+"code": [
+"a"
+],
+"exact": true
+},
+{
+"input": "> |@octocatb c<b>x</b>.`\n a.\n|---|\n  :-:",
+"posted": "> |@&#8203;octocatb c&lt;b>x&lt;/b>.&#96;\n a.\n|---|\n  :-:",
+"code": [],
+"exact": true
+},
+{
+"input": "> a\\|x\n--|--\n> |---|",
+"posted": "> a\\|x\n--|--\n> |---|",
+"code": [],
+"exact": true
+},
+{
+"input": "> x|| | \n- |\n:-:\n  |-\t|-|",
+"posted": "> x|| | \n- |\n:-:\n  |-\t|-|",
+"code": [],
+"exact": true
+},
+{
+"input": "\\|``|\\|`\n> :-:",
+"posted": "\\|&#96;&#96;|\\|&#96;\n> :-:",
+"code": [],
+"exact": true
+},
+{
+"input": "b c``a`\t \t\n|-\t|-|",
+"posted": "b c&#96;&#96;a&#96;\t \t\n|-\t|-|",
+"code": [],
+"exact": true
+},
+{
+"input": "- a\n> |ab c",
+"posted": "- a\n> |ab c",
+"code": [],
+"exact": true
+},
+{
+"input": "``.|a\n:-:\n> -|-\nx.b c\\| | @octocat \t",
+"posted": "&#96;&#96;.|a\n:-:\n> -|-\nx.b c\\| | @&#8203;octocat \t",
+"code": [],
+"exact": true
+},
+{
+"input": " | || x\n``a`\n1.  a@octocat \t",
+"posted": " | || x\n&#96;&#96;a&#96;\n1.  a@octocat \t",
+"code": [],
+"exact": true
+},
+{
+"input": "<b>x</b><b>x</b> . | || `\n@octocat.",
+"posted": "&lt;b>x&lt;/b>&lt;b>x&lt;/b> . | || &#96;\n@&#8203;octocat.",
+"code": [],
+"exact": true
+},
+{
+"input": "w\t b c\nw\t\n  - |\n- |",
+"posted": "w\t b c\nw\t\n  - |\n- |",
+"code": [],
+"exact": true
+},
+{
+"input": "- @octocat`a`\\|\n| | \n`||| | | | ",
+"posted": "- @&#8203;octocat`a`\\|\n| | \n&#96;||| | | | ",
+"code": [
+"a"
+],
+"exact": true
+},
+{
+"input": "x\\||ax||\n|---|\n> :-:",
+"posted": "x\\||ax||\n|---|\n> :-:",
+"code": [],
+"exact": true
+},
+{
+"input": "..\nb cxa\tx@octocat.\n> - |",
+"posted": "..\nb cxa\tx@octocat.\n> - |",
+"code": [],
+"exact": true
+},
+{
+"input": "a||.\t\ta\n--|--",
+"posted": "a||.\t\ta\n--|--",
+"code": [],
+"exact": true
+},
+{
+"input": "  aa@octocat<b>x</b>||\n- w\t\n:-:\n  -|-",
+"posted": "  aa@octocat&lt;b>x&lt;/b>||\n- w\t\n:-:\n  -|-",
+"code": [],
+"exact": true
+},
+{
+"input": "|-|-|\n|-|\n> a.x",
+"posted": "\\|-|-|\n|-|\n> a.x",
+"code": [],
+"exact": true
+},
+{
+"input": "|``|``a\n1. .|| <b>x</b>.|`<b>x</b>\n> :-:",
+"posted": "|``|``a\n1. .|| &lt;b>x&lt;/b>.|&#96;&lt;b>x&lt;/b>\n> :-:",
+"code": [
+"|"
+],
+"exact": true
+},
+{
+"input": "> a|@octocat\n | . | |` | \n|-|\n|---|",
+"posted": "> a|@&#8203;octocat\n | . | |&#96; | \n|-|\n|---|",
+"code": [],
+"exact": true
+},
+{
+"input": "<b>x</b>| \\|xx\n|-|\n|-\t|-|\n  --|--",
+"posted": "&lt;b>x&lt;/b>| \\|xx\n|-|\n|-\t|-|\n  --|--",
+"code": [],
+"exact": true
+},
+{
+"input": "- ``\n---|---|---\n> |-\t|-|",
+"posted": "- &#96;&#96;\n---|---|---\n> |-\t|-|",
+"code": [],
+"exact": true
+},
+{
+"input": "w\t @octocat\\|b c a\n  |-|\n` ax | a",
+"posted": "w\t @&#8203;octocat\\|b c a\n  |-|\n&#96; ax | a",
+"code": [],
+"exact": true
+},
+{
+"input": "1. `` \n  |:-|-:|\n> |-|-|\n> b cab cx | ||",
+"posted": "1. &#96;&#96; \n  |:-|-:|\n> |-|-|\n> b cab cx | ||",
+"code": [],
+"exact": true
+},
+{
+"input": "> . \n# x @octocat||`x|\n> - |",
+"posted": "> . \n# x @&#8203;octocat||&#96;x|\n> - |",
+"code": [],
+"exact": true
+},
+{
+"input": "||``@octocat``<b>x</b>\n  |-|-|\n|\tb c|| | `x\nw\tb c\tb cb c\\|\t",
+"posted": "||``@octocat``&lt;b>x&lt;/b>\n  |-|-|\n|\tb c|| | &#96;x\nw\tb c\tb cb c\\|\t",
+"code": [
+"@octocat"
+],
+"exact": true
+},
+{
+"input": "x\t\n- .\t <b>x</b>\n<b>x</b>||a<b>x</b>``a`` ",
+"posted": "x\t\n- .\t &lt;b>x&lt;/b>\n&lt;b>x&lt;/b>||a&lt;b>x&lt;/b>``a`` ",
+"code": [
+"a"
+],
+"exact": true
+},
+{
+"input": " | a\tb c`\n|---|\n-  <b>x</b> ",
+"posted": " | a\tb c&#96;\n|---|\n-  &lt;b>x&lt;/b> ",
+"code": [],
+"exact": true
+},
+{
+"input": "|``\t\\|\n> @octocat<b>x</b> <b>x</b>",
+"posted": "|&#96;&#96;\t\\|\n> @&#8203;octocat&lt;b>x&lt;/b> &lt;b>x&lt;/b>",
+"code": [],
+"exact": true
+},
+{
+"input": "> b c\\|.\n> |:-|-:|\n|-|",
+"posted": "> b c\\|.\n> |:-|-:|\n|-|",
+"code": [],
+"exact": true
+},
+{
+"input": "> x`` x\n- |",
+"posted": "> x&#96;&#96; x\n- |",
+"code": [],
+"exact": true
+},
+{
+"input": " | \n|-\t|-|\na|.a<b>x</b>",
+"posted": " | \n|-\t|-|\na|.a&lt;b>x&lt;/b>",
+"code": [],
+"exact": true
+},
+{
+"input": "|-|-|\nb c||\n|-|-|\n> |-|-|",
+"posted": "\\|-|-|\nb c||\n|-|-|\n> |-|-|",
+"code": [],
+"exact": true
+},
+{
+"input": "x`\t|.\n---|---|---",
+"posted": "x&#96;\t|.\n---|---|---",
+"code": [],
+"exact": true
+},
+{
+"input": " ``b c\tb c\n|---|\nb cb c\n--|--",
+"posted": " &#96;&#96;b c\tb c\n|---|\nb cb c\n--|--",
+"code": [],
+"exact": true
+},
+{
+"input": ".b c.\n# w\tb c@octocatxxaa | ",
+"posted": ".b c.\n# w\tb c@octocatxxaa | ",
+"code": [],
+"exact": true
+},
+{
+"input": "> x .a\n> |:-|-:|",
+"posted": "> x .a\n> |:-|-:|",
+"code": [],
+"exact": true
+},
+{
+"input": ".|..\n .||||  \n-|-",
+"posted": ".|..\n .||||  \n-|-",
+"code": [],
+"exact": true
+},
+{
+"input": "> x\nb c a .",
+"posted": "> x\nb c a .",
+"code": [],
+"exact": true
+},
+{
+"input": " @octocat.\n|-|-|\n||\\|b c\n:-:",
+"posted": " @&#8203;octocat.\n|-|-|\n||\\|b c\n:-:",
+"code": [],
+"exact": true
+},
+{
+"input": ">  a \n@octocat\n> - |",
+"posted": ">  a \n@&#8203;octocat\n> - |",
+"code": [],
+"exact": true
+},
+{
+"input": "a||`a` .<b>x</b> \n``|@octocat\\| | \n|-|-|\n|-|",
+"posted": "a||`a` .&lt;b>x&lt;/b> \n&#96;&#96;|@&#8203;octocat\\| | \n|-|-|\n|-|",
+"code": [
+"a"
+],
+"exact": true
+},
+{
+"input": "  @octocat. | xx``\n1. ` \nb c | ||||",
+"posted": "  @&#8203;octocat. | xx&#96;&#96;\n1. &#96; \nb c | ||||",
+"code": [],
+"exact": true
+},
+{
+"input": "<b>x</b>`\n---|---|---",
+"posted": "&lt;b>x&lt;/b>&#96;\n---|---|---",
+"code": [],
+"exact": true
+},
+{
+"input": "@octocat\n|-\t|-|\n|-\t|-|",
+"posted": "@&#8203;octocat\n|-\t|-|\n|-\t|-|",
+"code": [],
+"exact": true
+},
+{
+"input": "> @octocatb c | | | ||\n> |---|\n|-|\n1. `x<b>x</b>\\|",
+"posted": "> @&#8203;octocatb c | | | ||\n> |---|\n|-|\n1. &#96;x&lt;b>x&lt;/b>\\|",
+"code": [],
+"exact": true
+},
+{
+"input": " ||| b c\n||`a``\n:-:",
+"posted": " ||| b c\n||&#96;a&#96;&#96;\n:-:",
+"code": [],
+"exact": true
+},
+{
+"input": "b c\n---|---|---\n|-|",
+"posted": "b c\n---|---|---\n|-|",
+"code": [],
+"exact": true
+},
+{
+"input": "> b c\t\t | ||\n-|-\n\\|.b c .``x",
+"posted": "> b c\t\t | ||\n-|-\n\\|.b c .&#96;&#96;x",
+"code": [],
+"exact": true
+},
+{
+"input": "> ` | `|\n--|--",
+"posted": "> ` | `|\n--|--",
+"code": [
+"|"
+],
+"exact": true
+},
+{
+"input": "b c||b c<b>x</b>``\n<b>x</b>\n|:-|-:|\n  --|--",
+"posted": "b c||b c&lt;b>x&lt;/b>&#96;&#96;\n&lt;b>x&lt;/b>\n|:-|-:|\n  --|--",
+"code": [],
+"exact": true
+},
+{
+"input": "` | <b>x</b>.|\n---|---|---\n |  |  ",
+"posted": "&#96; | &lt;b>x&lt;/b>.|\n---|---|---\n |  |  ",
+"code": [],
+"exact": true
+},
+{
+"input": "b c\n|-\t|-|\n> `<b>x</b>\\|<b>x</b>@octocat\\|",
+"posted": "b c\n|-\t|-|\n> &#96;&lt;b>x&lt;/b>\\|&lt;b>x&lt;/b>@&#8203;octocat\\|",
+"code": [],
+"exact": true
+},
+{
+"input": "> a\\|``\n# <b>x</b>| | |.`\n:-:",
+"posted": "> a\\|&#96;&#96;\n# &lt;b>x&lt;/b>| | |.&#96;\n:-:",
+"code": [],
+"exact": true
+},
+{
+"input": "a | \t@octocat.\n|:-|-:|",
+"posted": "a | \t@&#8203;octocat.\n|:-|-:|",
+"code": [],
+"exact": true
+},
+{
+"input": "> :-:\n--|--",
+"posted": "> \\:-:\n--|--",
+"code": [],
+"exact": true
+},
+{
+"input": ".<b>x</b><b>x</b> | <b>x</b>@octocat\n# ||||b c.<b>x</b>a\nw\t|\na\tx.xb c||x",
+"posted": ".&lt;b>x&lt;/b>&lt;b>x&lt;/b> | &lt;b>x&lt;/b>@&#8203;octocat\n# ||||b c.&lt;b>x&lt;/b>a\nw\t|\na\tx.xb c||x",
+"code": [],
+"exact": true
+},
+{
+"input": "w\t.`<b>x</b>\n# x``a`` .@octocat\nb c",
+"posted": "w\t.&#96;&lt;b>x&lt;/b>\n# x``a`` .@&#8203;octocat\nb c",
+"code": [
+"a"
+],
+"exact": true
+},
+{
+"input": "- ||\\|\nb c`a`@octocat`|`<b>x</b>\n  |:-|-:|\n|:-|-:|",
+"posted": "- ||\\|\nb c`a`@&#8203;octocat&#96;|&#96;&lt;b>x&lt;/b>\n  |:-|-:|\n|:-|-:|",
+"code": [
+"a"
+],
+"exact": true
+},
+{
+"input": ". |  \\|<b>x</b>\\|\\|<b>x</b>\n | b c<b>x</b>\n:-:",
+"posted": ". |  \\|&lt;b>x&lt;/b>\\|\\|&lt;b>x&lt;/b>\n | b c&lt;b>x&lt;/b>\n:-:",
+"code": [],
+"exact": true
+},
+{
+"input": "\\|||<b>x</b>||@octocat``a``<b>x</b>\n>  | <b>x</b><b>x</b>b cb cb c b c\n-|-",
+"posted": "\\|||&lt;b>x&lt;/b>||@&#8203;octocat``a``&lt;b>x&lt;/b>\n>  | &lt;b>x&lt;/b>&lt;b>x&lt;/b>b cb cb c b c\n-|-",
+"code": [
+"a"
+],
+"exact": true
+},
+{
+"input": "- w\t@octocat.\n# x` | ",
+"posted": "- w\t@&#8203;octocat.\n# x&#96; | ",
+"code": [],
+"exact": true
+},
+{
+"input": "a\t \n- |\n`@octocat | @octocat",
+"posted": "a\t \n- |\n&#96;@&#8203;octocat | @&#8203;octocat",
+"code": [],
+"exact": true
+},
+{
+"input": "`|| \n.",
+"posted": "&#96;|| \n.",
+"code": [],
+"exact": true
+},
+{
+"input": "a|.``<b>x</b><b>x</b>\nx\n--|--\n|---|",
+"posted": "a|.&#96;&#96;&lt;b>x&lt;/b>&lt;b>x&lt;/b>\nx\n--|--\n|---|",
+"code": [],
+"exact": true
+},
+{
+"input": "> ` | ||\n- |\n  - |\n|---|",
+"posted": "> &#96; | ||\n- |\n  - |\n|---|",
+"code": [],
+"exact": true
+},
+{
+"input": "- b cab c\t\n|-|\n> |-\t|-|\n|:-|-:|",
+"posted": "- b cab c\t\n|-|\n> |-\t|-|\n|:-|-:|",
+"code": [],
+"exact": true
+},
+{
+"input": "`a`|\n  aa||`x\n|-|",
+"posted": "`a`|\n  aa||&#96;x\n|-|",
+"code": [
+"a"
+],
+"exact": true
+},
+{
+"input": "- b c\\|\\|b c\\|\n- |",
+"posted": "- b c\\|\\|b c\\|\n- |",
+"code": [],
+"exact": true
+},
+{
+"input": "<b>x</b>\n|-|-|\n--|--",
+"posted": "&lt;b>x&lt;/b>\n|-|-|\n--|--",
+"code": [],
+"exact": true
+},
+{
+"input": "a||\n\\|<b>x</b>`@octocat<b>x</b>\t\t",
+"posted": "a||\n\\|&lt;b>x&lt;/b>&#96;@&#8203;octocat&lt;b>x&lt;/b>\t\t",
+"code": [],
+"exact": true
+},
+{
+"input": "@octocat``<b>x</b>\t\n|:-|-:|",
+"posted": "@&#8203;octocat&#96;&#96;&lt;b>x&lt;/b>\t\n|:-|-:|",
+"code": [],
+"exact": true
+},
+{
+"input": "# <b>x</b>\n> |:-|-:|",
+"posted": "# &lt;b>x&lt;/b>\n> |:-|-:|",
+"code": [],
+"exact": true
+},
+{
+"input": "<b>x</b>|a<b>x</b> | \n  |-\t|-|",
+"posted": "&lt;b>x&lt;/b>|a&lt;b>x&lt;/b> | \n  |-\t|-|",
+"code": [],
+"exact": true
+},
+{
+"input": "> <b>x</b>b c\n|:-|-:|\n> - |",
+"posted": "> &lt;b>x&lt;/b>b c\n|:-|-:|\n> - |",
+"code": [],
+"exact": true
+},
+{
+"input": "@octocat | a<b>x</b>@octocat |  \n--|--",
+"posted": "@&#8203;octocat | a&lt;b>x&lt;/b>@&#8203;octocat |  \n--|--",
+"code": [],
+"exact": true
+},
+{
+"input": "<b>x</b>\t\t|`\n|---|\n|-|\n\\|.||",
+"posted": "&lt;b>x&lt;/b>\t\t|&#96;\n|---|\n|-|\n\\|.||",
+"code": [],
+"exact": true
+},
+{
+"input": "> x | @octocat\t\t\n|-|\n> ---|---|---",
+"posted": "> x | @&#8203;octocat\t\t\n|-|\n> ---|---|---",
+"code": [],
+"exact": true
+},
+{
+"input": "`b c|b c.\n> \\|\n  - |",
+"posted": "&#96;b c|b c.\n> \\|\n  - |",
+"code": [],
+"exact": true
+},
+{
+"input": "> @octocat\t@octocatx\n  -|-\n> |:-|-:|",
+"posted": "> @&#8203;octocat\t@&#8203;octocatx\n  -|-\n> |:-|-:|",
+"code": [],
+"exact": true
+},
+{
+"input": "x@octocat\\|x\tb c@octocat\\|\n@octocat\n|:-|-:|",
+"posted": "x@octocat\\|x\tb c@octocat\\|\n@&#8203;octocat\n|:-|-:|",
+"code": [],
+"exact": true
+},
+{
+"input": "- <b>x</b>@octocatab c |  | ``\\|\n-|-",
+"posted": "- &lt;b>x&lt;/b>@&#8203;octocatab c |  | &#96;&#96;\\|\n-|-",
+"code": [],
+"exact": true
+},
+{
+"input": "# a\tax\ta\n  |---|\n- |\na||",
+"posted": "# a\tax\ta\n  |---|\n- |\na||",
+"code": [],
+"exact": true
+},
+{
+"input": ".\n> |-|-|\n   \n||b c",
+"posted": ".\n> |-|-|\n   \n||b c",
+"code": [],
+"exact": true
+},
+{
+"input": " | |\t@octocat\n> |-\t|-|\n\\|x||x<b>x</b>a\t",
+"posted": " | |\t@&#8203;octocat\n> |-\t|-|\n\\|x||x&lt;b>x&lt;/b>a\t",
+"code": [],
+"exact": true
+},
+{
+"input": " |  \\|. | a`a`\n-|-",
+"posted": " |  \\|. | a`a`\n-|-",
+"code": [
+"a"
+],
+"exact": true
+},
+{
+"input": "w\t`a``<b>x</b>x.x\na||\\|",
+"posted": "w\t&#96;a&#96;&#96;&lt;b>x&lt;/b>x.x\na||\\|",
+"code": [],
+"exact": true
+},
+{
+"input": "a|| @octocat`\t|\n  |---|",
+"posted": "a|| @&#8203;octocat&#96;\t|\n  |---|",
+"code": [],
+"exact": true
+},
+{
+"input": "|` \n> w\t \n``<b>x</b>b c||",
+"posted": "|&#96; \n> w\t \n&#96;&#96;&lt;b>x&lt;/b>b c||",
+"code": [],
+"exact": true
+},
+{
+"input": "|-|-|\nb c.",
+"posted": "\\|-|-|\nb c.",
+"code": [],
+"exact": true
+},
+{
+"input": " |||\t||\n||| `a\n> -|-\n|-\t|-|",
+"posted": " |||\t||\n||| &#96;a\n> -|-\n|-\t|-|",
+"code": [],
+"exact": true
+},
+{
+"input": "# .``a\n|---|\n|-|\n|---|",
+"posted": "# .&#96;&#96;a\n|---|\n|-|\n|---|",
+"code": [],
+"exact": true
+},
+{
+"input": ".\n|-|-|\n|---|\n> ---|---|---",
+"posted": ".\n|-|-|\n|---|\n> ---|---|---",
+"code": [],
+"exact": true
+},
+{
+"input": "1.  | |\\|a @octocat\\| | \n|-|-|\n> |:-|-:|\n  x<b>x</b>",
+"posted": "1.  | |\\|a @&#8203;octocat\\| | \n|-|-|\n> |:-|-:|\n  x&lt;b>x&lt;/b>",
+"code": [],
+"exact": true
+},
+{
+"input": "x`a`.b c||x\n---|---|---",
+"posted": "x`a`.b c||x\n---|---|---",
+"code": [
+"a"
+],
+"exact": true
+},
+{
+"input": "- b c\n- |\n> ---|---|---\n---|---|---",
+"posted": "- b c\n- |\n> ---|---|---\n---|---|---",
+"code": [],
+"exact": true
+},
+{
+"input": "# ``.\\| |``\t\n  - |\n  ---|---|---\n  :-:",
+"posted": "# ``.\\| |``\t\n  - |\n  ---|---|---\n  :-:",
+"code": [
+".\\| |"
+],
+"exact": true
+},
+{
+"input": "#  |\\|xx\n|-|-|\n|-\t|-|\n``a``|||b c",
+"posted": "#  |\\|xx\n|-|-|\n|-\t|-|\n``a``|||b c",
+"code": [
+"a"
+],
+"exact": true
+},
+{
+"input": "|---|\n  :-:\n> |b c@octocat\t",
+"posted": "\\|---|\n  :-:\n> |b c@octocat\t",
+"code": [],
+"exact": true
+},
+{
+"input": "w\t<b>x</b>||| | @octocat||\n|-\t|-|\n--|--\n> ---|---|---",
+"posted": "w\t&lt;b>x&lt;/b>||| | @&#8203;octocat||\n|-\t|-|\n--|--\n> ---|---|---",
+"code": [],
+"exact": true
+},
+{
+"input": " | \t\\|xa@octocatx<b>x</b>\n  |:-|-:|\n|:-|-:|\n--|--",
+"posted": " | \t\\|xa@octocatx&lt;b>x&lt;/b>\n  |:-|-:|\n|:-|-:|\n--|--",
+"code": [],
+"exact": true
+},
+{
+"input": " | \t|@octocatb c@octocat\n> --|--\n1. ``\n:-:",
+"posted": " | \t|@&#8203;octocatb c@octocat\n> --|--\n1. &#96;&#96;\n:-:",
+"code": [],
+"exact": true
+},
+{
+"input": "> ab cxx | <b>x</b>b c\n``a``",
+"posted": "> ab cxx | &lt;b>x&lt;/b>b c\n``a``",
+"code": [
+"a"
+],
+"exact": true
+},
+{
+"input": "||`|||@octocat@octocat\n-|-\n---|---|---\n|:-|-:|",
+"posted": "||&#96;|||@&#8203;octocat@octocat\n-|-\n---|---|---\n|:-|-:|",
+"code": [],
+"exact": true
+},
+{
+"input": "  --|--\n|-\t|-|\n|---|\n\\|xb ca\\|@octocat\t",
+"posted": "  \\--|--\n|-\t|-|\n|---|\n\\|xb ca\\|@&#8203;octocat\t",
+"code": [],
+"exact": true
+},
+{
+"input": "``<b>x</b>``\n# || |x`\t``\n- |\n- .||||||\t|",
+"posted": "``<b>x</b>``\n# || |x&#96;\t&#96;&#96;\n- |\n- .||||||\t|",
+"code": [
+"<b>x</b>"
+],
+"exact": true
+},
+{
+"input": " |  <b>x</b>||\n.b c.`x\\|a\n---|---|---\n|aa",
+"posted": " |  &lt;b>x&lt;/b>||\n.b c.&#96;x\\|a\n---|---|---\n|aa",
+"code": [],
+"exact": true
+},
+{
+"input": "|---|\n- @octocat @octocatb c | ",
+"posted": "\\|---|\n- @&#8203;octocat @&#8203;octocatb c | ",
+"code": [],
+"exact": true
+},
+{
+"input": "  |-|\n-|-\n  - |",
+"posted": "  \\|-|\n-|-\n  - |",
+"code": [],
+"exact": true
+},
+{
+"input": " | `a``\\| \n> |---|",
+"posted": " | &#96;a&#96;&#96;\\| \n> |---|",
+"code": [],
+"exact": true
+},
+{
+"input": "- xb cb c \nb c\n ||b c",
+"posted": "- xb cb c \nb c\n ||b c",
+"code": [],
+"exact": true
+},
+{
+"input": "> ||\nw\ta@octocat@octocat\n|---|",
+"posted": "> ||\nw\ta@octocat@octocat\n|---|",
+"code": [],
+"exact": true
+},
+{
+"input": "> aa\\|x|\n`\t\t||\n:-:\n@octocat ",
+"posted": "> aa\\|x|\n&#96;\t\t||\n:-:\n@&#8203;octocat ",
+"code": [],
+"exact": true
+},
+{
+"input": "||\\|\n | b c``\\|\nb cx. | .\n \\|",
+"posted": "||\\|\n | b c&#96;&#96;\\|\nb cx. | .\n \\|",
+"code": [],
+"exact": true
+},
+{
+"input": "> .\n- |\n-  | ",
+"posted": "> .\n- |\n-  | ",
+"code": [],
+"exact": true
+},
+{
+"input": "| | @octocat`a`\n> x\n|-\t|-|\n|-|",
+"posted": "| | @&#8203;octocat`a`\n> x\n|-\t|-|\n|-|",
+"code": [
+"a"
+],
+"exact": true
+},
+{
+"input": "> \\|||.<b>x</b>b c`\n> |:-|-:|",
+"posted": "> \\|||.&lt;b>x&lt;/b>b c&#96;\n> |:-|-:|",
+"code": [],
+"exact": true
+},
+{
+"input": "a.`\t\n|``b c<b>x</b>.``\n:-:",
+"posted": "a.&#96;\t\n|``b c<b>x</b>.``\n:-:",
+"code": [
+"b c<b>x</b>."
+],
+"exact": true
+},
+{
+"input": ">  ||`\n> :-:",
+"posted": ">  ||&#96;\n> :-:",
+"code": [],
+"exact": true
+},
+{
+"input": "<b>x</b> | \t@octocat|\n--|--\n`<b>x</b>\n|-|-|",
+"posted": "&lt;b>x&lt;/b> | \t@&#8203;octocat|\n--|--\n&#96;&lt;b>x&lt;/b>\n|-|-|",
+"code": [],
+"exact": true
+},
+{
+"input": "\\|<b>x</b>` | @octocat\\|.\n---|---|---",
+"posted": "\\|&lt;b>x&lt;/b>&#96; | @&#8203;octocat\\|.\n---|---|---",
+"code": [],
+"exact": true
+},
+{
+"input": "#  | .\t\t | \nb c | \n> -|-\n  :-:",
+"posted": "#  | .\t\t | \nb c | \n> -|-\n  :-:",
+"code": [],
+"exact": true
+},
+{
+"input": "> w\tx.x||b c\n``\t <b>x</b>.",
+"posted": "> w\tx.x||b c\n&#96;&#96;\t &lt;b>x&lt;/b>.",
+"code": [],
+"exact": true
+},
+{
+"input": "x\n  -|-\n@octocatx@octocat | b c`",
+"posted": "x\n  -|-\n@&#8203;octocatx@octocat | b c&#96;",
+"code": [],
+"exact": true
+},
+{
+"input": " | \n|-\t|-|",
+"posted": " | \n|-\t|-|",
+"code": [],
+"exact": true
+},
+{
+"input": "1. ``@octocat<b>x</b>x\n  -|-",
+"posted": "1. &#96;&#96;@&#8203;octocat&lt;b>x&lt;/b>x\n  -|-",
+"code": [],
+"exact": true
+},
+{
+"input": "``\n|-|\n---|---|---\n||\t|axx | |",
+"posted": "&#96;&#96;\n|-|\n---|---|---\n||\t|axx | |",
+"code": [],
+"exact": true
+},
+{
+"input": ".||\n|||\\|\\|\ta\t\n  |---|",
+"posted": ".||\n|||\\|\\|\ta\t\n  |---|",
+"code": [],
+"exact": true
+},
+{
+"input": "1. ``\t .\t\nb c|||\n- |\nx|| | `.ab c",
+"posted": "1. &#96;&#96;\t .\t\nb c|||\n- |\nx|| | &#96;.ab c",
+"code": [],
+"exact": true
+},
+{
+"input": "> ``a  | x``b c\n1. @octocat\n|---|\n|-\t|-|",
+"posted": "> ``a  | x``b c\n1. @&#8203;octocat\n|---|\n|-\t|-|",
+"code": [
+"a  | x"
+],
+"exact": true
+},
+{
+"input": "> <b>x</b>.<b>x</b>\\|<b>x</b>x\n> a@octocat\n<b>x</b>`a | ``",
+"posted": "> &lt;b>x&lt;/b>.&lt;b>x&lt;/b>\\|&lt;b>x&lt;/b>x\n> a@octocat\n&lt;b>x&lt;/b>&#96;a | &#96;&#96;",
+"code": [],
+"exact": true
+},
+{
+"input": "||.@octocat|``a \n> :-:\n-|-\n|-|",
+"posted": "||.@&#8203;octocat|&#96;&#96;a \n> :-:\n-|-\n|-|",
+"code": [],
+"exact": true
+},
+{
+"input": " \nw\t@octocat \\|<b>x</b>a\n\\|",
+"posted": " \nw\t@&#8203;octocat \\|&lt;b>x&lt;/b>a\n\\|",
+"code": [],
+"exact": true
+},
+{
+"input": "|<b>x</b>\\|<b>x</b>@octocat\n<b>x</b> ` | b c \\|",
+"posted": "|&lt;b>x&lt;/b>\\|&lt;b>x&lt;/b>@&#8203;octocat\n&lt;b>x&lt;/b> &#96; | b c \\|",
+"code": [],
+"exact": true
+},
+{
+"input": "<b>x</b>\n|-|",
+"posted": "&lt;b>x&lt;/b>\n|-|",
+"code": [],
+"exact": true
+},
+{
+"input": "> .a\\|\n--|--\n<b>x</b>`` \t`b c<b>x</b>\n- a||@octocat\\|",
+"posted": "> .a\\|\n--|--\n&lt;b>x&lt;/b>&#96;&#96; \t&#96;b c&lt;b>x&lt;/b>\n- a||@&#8203;octocat\\|",
+"code": [],
+"exact": true
+},
+{
+"input": "> a`||  b c`a``\n--|--\n  |:-|-:|",
+"posted": "> a`||  b c`a&#96;&#96;\n--|--\n  |:-|-:|",
+"code": [
+"||  b c"
+],
+"exact": true
+},
+{
+"input": " @octocat@octocata.b c\\|\t\n|:-|-:|\n  |:-|-:|",
+"posted": " @&#8203;octocat@octocata.b c\\|\t\n|:-|-:|\n  |:-|-:|",
+"code": [],
+"exact": true
+},
+{
+"input": "ab c <b>x</b> | x||``\n|-\t|-|\n|---|",
+"posted": "ab c &lt;b>x&lt;/b> | x||&#96;&#96;\n|-\t|-|\n|---|",
+"code": [],
+"exact": true
+},
+{
+"input": "w\t | \n  --|--\n|",
+"posted": "w\t | \n  --|--\n|",
+"code": [],
+"exact": true
+},
+{
+"input": "> w\txxa``a`b c\n|:-|-:|",
+"posted": "> w\txxa&#96;&#96;a&#96;b c\n|:-|-:|",
+"code": [],
+"exact": true
+},
+{
+"input": "> |\\|\n|---|\n---|---|---\n  -|-",
+"posted": "> |\\|\n|---|\n---|---|---\n  -|-",
+"code": [],
+"exact": true
+},
+{
+"input": "- \\|\\||\t..\n||``||b c",
+"posted": "- \\|\\||\t..\n||&#96;&#96;||b c",
+"code": [],
+"exact": true
+},
+{
+"input": "  | \nw\t @octocat` ||||\t",
+"posted": "  | \nw\t @&#8203;octocat&#96; ||||\t",
+"code": [],
+"exact": true
+},
+{
+"input": "> ``\\| | |<b>x</b>\n--|--\na\t\n|:-|-:|",
+"posted": "> &#96;&#96;\\| | |&lt;b>x&lt;/b>\n--|--\na\t\n|:-|-:|",
+"code": [],
+"exact": true
+},
+{
+"input": "> a||\n--|--\n \n  |-|-|",
+"posted": "> a||\n--|--\n \n  |-|-|",
+"code": [],
+"exact": true
+},
+{
+"input": "||||\n-|-",
+"posted": "||||\n-|-",
+"code": [],
+"exact": true
+},
+{
+"input": ".\t\t\n\\|<b>x</b>x||x``\\|",
+"posted": ".\t\t\n\\|&lt;b>x&lt;/b>x||x&#96;&#96;\\|",
+"code": [],
+"exact": true
+},
+{
+"input": ">  \n- |\n-|-\n---|---|---",
+"posted": ">  \n- |\n-|-\n---|---|---",
+"code": [],
+"exact": true
+},
+{
+"input": ":-:\n-|-\n  |-\t|-|\n:-:",
+"posted": "\\:-:\n-|-\n  |-\t|-|\n:-:",
+"code": [],
+"exact": true
+},
+{
+"input": "- |``<b>x</b> | \\|<b>x</b>\n> -|-",
+"posted": "- |&#96;&#96;&lt;b>x&lt;/b> | \\|&lt;b>x&lt;/b>\n> -|-",
+"code": [],
+"exact": true
+},
+{
+"input": "   x`|a\n||a\tab ca\\|.\n|-|-|",
+"posted": "   x&#96;|a\n||a\tab ca\\|.\n|-|-|",
+"code": [],
+"exact": true
+},
+{
+"input": "1. `` | | .<b>x</b>\na\\| |\n\\||a\n|-\t|-|",
+"posted": "1. &#96;&#96; | | .&lt;b>x&lt;/b>\na\\| |\n\\||a\n|-\t|-|",
+"code": [],
+"exact": true
+},
+{
+"input": " |||b cx | \n|-|-|\n:-:\n  |b c .",
+"posted": " |||b cx | \n|-|-|\n:-:\n  |b c .",
+"code": [],
+"exact": true
+},
+{
+"input": "- ab c |||\nx|\\| \\|x\n---|---|---",
+"posted": "- ab c |||\nx|\\| \\|x\n---|---|---",
+"code": [],
+"exact": true
+},
+{
+"input": "1. a\n# w\t\n> |-|-|\n`",
+"posted": "1. a\n# w\t\n> |-|-|\n&#96;",
+"code": [],
+"exact": true
+},
+{
+"input": " | <b>x</b>||\t\n||\\|a@octocatx<b>x</b>\n>  | \n|:-|-:|",
+"posted": " | &lt;b>x&lt;/b>||\t\n||\\|a@octocatx&lt;b>x&lt;/b>\n>  | \n|:-|-:|",
+"code": [],
+"exact": true
+},
+{
+"input": "`a`<b>x</b>\n|---|\n:-:",
+"posted": "`a`&lt;b>x&lt;/b>\n|---|\n:-:",
+"code": [
+"a"
+],
+"exact": true
+},
+{
+"input": "|-\t|-|\n--|--\n`",
+"posted": "\\|-\t|-|\n--|--\n&#96;",
+"code": [],
+"exact": true
+},
+{
+"input": "- b c \n|-|\nxx\\|<b>x</b>a\n# b c`||``x",
+"posted": "- b c \n|-|\nxx\\|&lt;b>x&lt;/b>a\n# b c&#96;||&#96;&#96;x",
+"code": [],
+"exact": true
+},
+{
+"input": "b cb cx \\|\n<b>x</b>x\n@octocat",
+"posted": "b cb cx \\|\n&lt;b>x&lt;/b>x\n@&#8203;octocat",
+"code": [],
+"exact": true
+},
+{
+"input": "> ||\t<b>x</b><b>x</b>\t||\n> --|--\n|-|\n<b>x</b>x|`",
+"posted": "> ||\t&lt;b>x&lt;/b>&lt;b>x&lt;/b>\t||\n> --|--\n|-|\n&lt;b>x&lt;/b>x|&#96;",
+"code": [],
+"exact": true
+},
+{
+"input": "x<b>x</b><b>x</b>`.x\n---|---|---",
+"posted": "x&lt;b>x&lt;/b>&lt;b>x&lt;/b>&#96;.x\n---|---|---",
+"code": [],
+"exact": true
+},
+{
+"input": "|-|-|\n``@octocatx\n> |-\t|-|\n |  | || @octocat",
+"posted": "\\|-|-|\n&#96;&#96;@&#8203;octocatx\n> |-\t|-|\n |  | || @&#8203;octocat",
+"code": [],
+"exact": true
+},
+{
+"input": "> @octocat@octocat  b ca | \n  ---|---|---",
+"posted": "> @&#8203;octocat@octocat  b ca | \n  ---|---|---",
+"code": [],
+"exact": true
+},
+{
+"input": "``\tx||`. \n- |\n\\|||\n|-\t|-|",
+"posted": "&#96;&#96;\tx||&#96;. \n- |\n\\|||\n|-\t|-|",
+"code": [],
+"exact": true
+},
+{
+"input": "<b>x</b>@octocata.\t``\n  | . | ||a",
+"posted": "&lt;b>x&lt;/b>@&#8203;octocata.\t&#96;&#96;\n  | . | ||a",
+"code": [],
+"exact": true
+},
+{
+"input": "|.<b>x</b>``\\| | \t\n- `||\n|-\t|-|",
+"posted": "|.&lt;b>x&lt;/b>&#96;&#96;\\| | \t\n- &#96;||\n|-\t|-|",
+"code": [],
+"exact": true
+},
+{
+"input": "||\\|<b>x</b>\tb c||\\|\n--|--\n- |\n  |:-|-:|",
+"posted": "||\\|&lt;b>x&lt;/b>\tb c||\\|\n--|--\n- |\n  |:-|-:|",
+"code": [],
+"exact": true
+},
+{
+"input": "- b c\t`\n`` ``@octocat | \n  |-|\n x | ",
+"posted": "- b c\t&#96;\n`` ``@&#8203;octocat | \n  |-|\n x | ",
+"code": [
+" "
+],
+"exact": true
+},
+{
+"input": "> .@octocat | @octocat | |\n>  | .`<b>x</b> | ",
+"posted": "> .@&#8203;octocat | @&#8203;octocat | |\n>  | .&#96;&lt;b>x&lt;/b> | ",
+"code": [],
+"exact": true
+},
+{
+"input": "|||\n> |---|\n> <b>x</b>` ax | \t",
+"posted": "|||\n> |---|\n> &lt;b>x&lt;/b>&#96; ax | \t",
+"code": [],
+"exact": true
+},
+{
+"input": "<b>x</b>|| | \n|---|",
+"posted": "&lt;b>x&lt;/b>|| | \n|---|",
+"code": [],
+"exact": true
+},
+{
+"input": "\\|||\\|\\|\\|<b>x</b>b c<b>x</b>\n\\|<b>x</b>\t<b>x</b>\\|x\n@octocat",
+"posted": "\\|||\\|\\|\\|&lt;b>x&lt;/b>b c&lt;b>x&lt;/b>\n\\|&lt;b>x&lt;/b>\t&lt;b>x&lt;/b>\\|x\n@&#8203;octocat",
+"code": [],
+"exact": true
+},
+{
+"input": "|---|\n> --|--\n.| `\t``\n|---|",
+"posted": "\\|---|\n> --|--\n.| &#96;\t&#96;&#96;\n|---|",
+"code": [],
+"exact": true
+},
+{
+"input": "<b>x</b>\n\\|",
+"posted": "&lt;b>x&lt;/b>\n\\|",
+"code": [],
+"exact": true
+},
+{
+"input": "> |-|\n|-|-|\n|-\t|-|\n  |-|-|",
+"posted": "> \\|-|\n|-|-|\n|-\t|-|\n  |-|-|",
+"code": [],
+"exact": true
+},
+{
+"input": "- <b>x</b>b c`\t.b c@octocat\t\n  |:-|-:|\n|:-|-:|\n# @octocat",
+"posted": "- &lt;b>x&lt;/b>b c&#96;\t.b c@octocat\t\n  |:-|-:|\n|:-|-:|\n# @&#8203;octocat",
+"code": [],
+"exact": true
+},
+{
+"input": "b c`@octocat|\n\\|a<b>x</b> | || | x``",
+"posted": "b c&#96;@&#8203;octocat|\n\\|a&lt;b>x&lt;/b> | || | x&#96;&#96;",
+"code": [],
+"exact": true
+},
+{
+"input": "- |||||\n|-\t|-|",
+"posted": "- |||||\n|-\t|-|",
+"code": [],
+"exact": true
+},
+{
+"input": "> x\t.b cx @octocat.\n|:-|-:|\n|-|\n> |-|",
+"posted": "> x\t.b cx @&#8203;octocat.\n|:-|-:|\n|-|\n> |-|",
+"code": [],
+"exact": true
+},
+{
+"input": "`\n  -|-",
+"posted": "&#96;\n  -|-",
+"code": [],
+"exact": true
+},
+{
+"input": "  `\\|@octocat@octocatx<b>x</b><b>x</b>x\n|-|-|\n> w\tb c | b c\n|-|-|",
+"posted": "  &#96;\\|@&#8203;octocat@octocatx&lt;b>x&lt;/b>&lt;b>x&lt;/b>x\n|-|-|\n> w\tb c | b c\n|-|-|",
+"code": [],
+"exact": true
+},
+{
+"input": "\\|@octocat | a\t\n- |\n  --|--",
+"posted": "\\|@&#8203;octocat | a\t\n- |\n  --|--",
+"code": [],
+"exact": true
+},
+{
+"input": "> \\|xaxa@octocatb c\n   @octocat`a\\|\\|\n|-\t|-|",
+"posted": "> \\|xaxa@octocatb c\n   @&#8203;octocat&#96;a\\|\\|\n|-\t|-|",
+"code": [],
+"exact": true
+},
+{
+"input": " \\|a@octocat`.x \n> w\t\t",
+"posted": " \\|a@octocat&#96;.x \n> w\t\t",
+"code": [],
+"exact": true
+},
+{
+"input": "-  | \ta\\||\nx@octocat.",
+"posted": "-  | \ta\\||\nx@octocat.",
+"code": [],
+"exact": true
+},
+{
+"input": "``|| | ||||x.\n#  | | | \\|",
+"posted": "&#96;&#96;|| | ||||x.\n#  | | | \\|",
+"code": [],
+"exact": true
+},
+{
+"input": "- |\n--|--\nw\t@octocatb ca`a`.\\|",
+"posted": "- |\n--|--\nw\t@&#8203;octocatb ca`a`.\\|",
+"code": [
+"a"
+],
+"exact": true
+},
+{
+"input": "\\|@octocat@octocatb c@octocat||\t | \n  x.",
+"posted": "\\|@&#8203;octocat@octocatb c@octocat||\t | \n  x.",
+"code": [],
+"exact": true
+},
+{
+"input": "-  <b>x</b>\t|a.\n|:-|-:|\n\\| | b c  | x<b>x</b>\n|:-|-:|",
+"posted": "-  &lt;b>x&lt;/b>\t|a.\n|:-|-:|\n\\| | b c  | x&lt;b>x&lt;/b>\n|:-|-:|",
+"code": [],
+"exact": true
+},
+{
+"input": "  b c@octocat\t`.|\t\n|-|",
+"posted": "  b c@octocat\t&#96;.|\t\n|-|",
+"code": [],
+"exact": true
+},
+{
+"input": "aa` \n|<b>x</b>|\n1. xx@octocat @octocat \n|@octocatb c",
+"posted": "aa&#96; \n|&lt;b>x&lt;/b>|\n1. xx@octocat @&#8203;octocat \n|@&#8203;octocatb c",
+"code": [],
+"exact": true
+},
+{
+"input": "<b>x</b>\nb c| |\\|x\na|` xb c\t",
+"posted": "&lt;b>x&lt;/b>\nb c| |\\|x\na|&#96; xb c\t",
+"code": [],
+"exact": true
+},
+{
+"input": "<b>x</b>\n`` | x\n---|---|---",
+"posted": "&lt;b>x&lt;/b>\n&#96;&#96; | x\n---|---|---",
+"code": [],
+"exact": true
+},
+{
+"input": "`<b>x</b>  | . xa\n  --|--\n  ---|---|---",
+"posted": "&#96;&lt;b>x&lt;/b>  | . xa\n  --|--\n  ---|---|---",
+"code": [],
+"exact": true
+},
+{
+"input": " xxxx\tb c\n@octocat@octocata.<b>x</b>\t.\t\n  w\t|`@octocat\n---|---|---",
+"posted": " xxxx\tb c\n@&#8203;octocat@octocata.&lt;b>x&lt;/b>\t.\t\n  w\t|&#96;@&#8203;octocat\n---|---|---",
+"code": [],
+"exact": true
+},
+{
+"input": "> \\|\n|---|\n> b c<b>x</b><b>x</b>\\|<b>x</b>",
+"posted": "> \\|\n|---|\n> b c&lt;b>x&lt;/b>&lt;b>x&lt;/b>\\|&lt;b>x&lt;/b>",
+"code": [],
+"exact": true
+},
+{
+"input": "w\t``a``b c`` | ``x\n|-|-|\n``\n  |---|",
+"posted": "w\t``a``b c&#96;&#96; | &#96;&#96;x\n|-|-|\n&#96;&#96;\n  |---|",
+"code": [
+"a"
+],
+"exact": true
+},
+{
+"input": "|``a``\n|-\t|-|\n-|-",
+"posted": "|``a``\n|-\t|-|\n-|-",
+"code": [
+"a"
+],
+"exact": true
+},
+{
+"input": "> \\|@octocat``a`\\||x\n|\t<b>x</b>|\n> :-:",
+"posted": "> \\|@&#8203;octocat&#96;&#96;a&#96;\\||x\n|\t&lt;b>x&lt;/b>|\n> :-:",
+"code": [],
+"exact": true
+},
+{
+"input": "- <b>x</b>\\|b cb cx@octocatx\nb c@octocat.|\t | `\\|\n.",
+"posted": "- &lt;b>x&lt;/b>\\|b cb cx@octocatx\nb c@octocat.|\t | &#96;\\|\n.",
+"code": [],
+"exact": true
+},
+{
+"input": "> \\|a@octocat<b>x</b>@octocat<b>x</b>@octocat\n- |x.\n  |-|-|",
+"posted": "> \\|a@octocat&lt;b>x&lt;/b>@&#8203;octocat&lt;b>x&lt;/b>@&#8203;octocat\n- |x.\n  |-|-|",
+"code": [],
+"exact": true
+},
+{
+"input": "`@octocat<b>x</b>|\n\\|xx<b>x</b>\n---|---|---\nw\t|| | .a\\|@octocat",
+"posted": "&#96;@&#8203;octocat&lt;b>x&lt;/b>|\n\\|xx&lt;b>x&lt;/b>\n---|---|---\nw\t|| | .a\\|@&#8203;octocat",
+"code": [],
+"exact": true
+},
+{
+"input": ". | |.\t\t\n- a\\|\t.\\|\n> :-:\n- |",
+"posted": ". | |.\t\t\n- a\\|\t.\\|\n> :-:\n- |",
+"code": [],
+"exact": true
+},
+{
+"input": "@octocat | \t.a\n|-|\n:-:",
+"posted": "@&#8203;octocat | \t.a\n|-|\n:-:",
+"code": [],
+"exact": true
+},
+{
+"input": "w\t@octocatb c<b>x</b> | |\n- b c||x| ",
+"posted": "w\t@&#8203;octocatb c&lt;b>x&lt;/b> | |\n- b c||x| ",
+"code": [],
+"exact": true
+},
+{
+"input": "aaa|||\n|-|-|",
+"posted": "aaa|||\n|-|-|",
+"code": [],
+"exact": true
+},
+{
+"input": "# ``a``.ab c\n---|---|---\n--|--\n|---|",
+"posted": "# ``a``.ab c\n---|---|---\n--|--\n|---|",
+"code": [
+"a"
+],
+"exact": true
+},
+{
+"input": " | \n- |\n  |:-|-:|",
+"posted": " | \n- |\n  |:-|-:|",
+"code": [],
+"exact": true
+},
+{
+"input": "a\t | | @octocat\n|:-|-:|",
+"posted": "a\t | | @&#8203;octocat\n|:-|-:|",
+"code": [],
+"exact": true
+},
+{
+"input": "# \\| | b c\n|-|\n  ---|---|---",
+"posted": "# \\| | b c\n|-|\n  ---|---|---",
+"code": [],
+"exact": true
+},
+{
+"input": "``a||@octocat | .\n|---|\nw\tx`a`<b>x</b>\\|<b>x</b>\n> :-:",
+"posted": "&#96;&#96;a||@&#8203;octocat | .\n|---|\nw\tx`a`&lt;b>x&lt;/b>\\|&lt;b>x&lt;/b>\n> :-:",
+"code": [
+"a"
+],
+"exact": true
+},
+{
+"input": ".xaxx|@octocat\n<b>x</b> \n.<b>x</b> | \n|-|-|",
+"posted": ".xaxx|@&#8203;octocat\n&lt;b>x&lt;/b> \n.&lt;b>x&lt;/b> | \n|-|-|",
+"code": [],
+"exact": true
+},
+{
+"input": "|-|\n--|--\n--|--\n---|---|---",
+"posted": "\\|-|\n--|--\n--|--\n---|---|---",
+"code": [],
+"exact": true
+},
+{
+"input": ".\\|a<b>x</b><b>x</b> | ||\n|-|-|\n- w\t`<b>x</b>``\n  --|--",
+"posted": ".\\|a&lt;b>x&lt;/b>&lt;b>x&lt;/b> | ||\n|-|-|\n- w\t&#96;&lt;b>x&lt;/b>&#96;&#96;\n  --|--",
+"code": [],
+"exact": true
+},
+{
+"input": "| | |.\n> ||.``a``",
+"posted": "| | |.\n> ||.``a``",
+"code": [
+"a"
+],
+"exact": true
+},
+{
+"input": "` | \t| a||\n> :-:",
+"posted": "&#96; | \t| a||\n> :-:",
+"code": [],
+"exact": true
+},
+{
+"input": "@octocat | \nx``\\|x``\\|<b>x</b>.",
+"posted": "@&#8203;octocat | \nx``\\|x``\\|&lt;b>x&lt;/b>.",
+"code": [
+"\\|x"
+],
+"exact": true
+},
+{
+"input": "@octocat<b>x</b>\t\\|\n\\|x\t||a\n. `",
+"posted": "@&#8203;octocat&lt;b>x&lt;/b>\t\\|\n\\|x\t||a\n. &#96;",
+"code": [],
+"exact": true
+},
+{
+"input": " \n- `\n|---|",
+"posted": " \n- &#96;\n|---|",
+"code": [],
+"exact": true
+},
+{
+"input": "# x\t ||||\nx\\|\n> --|--",
+"posted": "# x\t ||||\nx\\|\n> --|--",
+"code": [],
+"exact": true
+},
+{
+"input": "ab c<b>x</b>\\|.||@octocat\n:-:",
+"posted": "ab c&lt;b>x&lt;/b>\\|.||@&#8203;octocat\n:-:",
+"code": [],
+"exact": true
+},
+{
+"input": "1. \\|\n  |:-|-:|\n..@octocat <b>x</b>",
+"posted": "1. \\|\n  |:-|-:|\n..@&#8203;octocat &lt;b>x&lt;/b>",
+"code": [],
+"exact": true
+},
+{
+"input": "- <b>x</b> @octocat\n..xb c@octocat |\n@octocatb c<b>x</b>@octocat||\n- \\|a<b>x</b>``@octocat<b>x</b> <b>x</b>",
+"posted": "- &lt;b>x&lt;/b> @&#8203;octocat\n..xb c@octocat |\n@&#8203;octocatb c&lt;b>x&lt;/b>@&#8203;octocat||\n- \\|a&lt;b>x&lt;/b>&#96;&#96;@&#8203;octocat&lt;b>x&lt;/b> &lt;b>x&lt;/b>",
+"code": [],
+"exact": true
+},
+{
+"input": "- <b>x</b>a@octocat\n|:-|-:|\n|-\t|-|\n .`",
+"posted": "- &lt;b>x&lt;/b>a@octocat\n|:-|-:|\n|-\t|-|\n .&#96;",
+"code": [],
+"exact": true
+},
+{
+"input": "w\t||b c\n|| | |b c\\|x@octocat \nw\t\t||@octocat@octocatx``<b>x</b>",
+"posted": "w\t||b c\n|| | |b c\\|x@octocat \nw\t\t||@&#8203;octocat@octocatx&#96;&#96;&lt;b>x&lt;/b>",
+"code": [],
+"exact": true
+},
+{
+"input": "> \\|``||@octocatab c\n> |-\t|-|\n--|--\n-|-",
+"posted": "> \\|&#96;&#96;||@&#8203;octocatab c\n> |-\t|-|\n--|--\n-|-",
+"code": [],
+"exact": true
+},
+{
+"input": ">  \nab c`<b>x</b><b>x</b>\na | @octocatxb c.\n> |-|",
+"posted": ">  \nab c&#96;&lt;b>x&lt;/b>&lt;b>x&lt;/b>\na | @&#8203;octocatxb c.\n> |-|",
+"code": [],
+"exact": true
+}
+]

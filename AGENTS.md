@@ -1023,9 +1023,19 @@ live `fence(...)` (#604).
   they close on their own line, and on a line that could be a table row only when they hold no `|`
   (GitHub ends a table cell at a pipe before it reads a span; only the opening run of such a span
   is escaped, so the runs after it on the line pair anew from its closing run on, as GitHub pairs
-  them). `MarkdownProse.block` decides which lines could be rows and errs towards a row, since a
-  row taken for a paragraph posts what the span holds as prose: the line above a delimiter-shaped
-  line, that line, and every line after it up to a line of only spaces and tabs or a fenced block.
+  them). `MarkdownProse.block` decides which lines could be rows and, where GitHub's reading is
+  not certain, counts the line as a row, since a row taken for a paragraph posts what the span
+  holds as prose. A table is a delimiter row (hyphens with a pipe or a colon; `- |` is a list
+  item) under a line of prose at the same quote depth that holds as many cells (a pipe inside a
+  code span cuts a cell, `\|` does not; a heading is no header; under a list item's first line the
+  delimiter row has to be indented into the item). Its rows run to a line of only spaces and tabs,
+  a fenced block, a line at another quote depth, or a line that starts a list item, a heading or a
+  rule. A delimiter row on the text's first line gets a backslash, so the caller's line above it
+  (a bullet the bot wrote) is no header. These rules were checked against GitHub's markdown API:
+  `MarkdownProseRendered.json` holds 364 texts with what `prose` posts for each, both rendered when
+  the file was made, and `MarkdownProseTest` fails when a posted text changes; render the new text
+  again before updating the file. Two shapes are known to be read as rows though GitHub reads
+  code: a delimiter row indented four columns, and a line indented four columns after a table.
   Every other line keeps a span holding a `|`, which GitHub reads as code in a paragraph or a list
   item; so does `proseLine`, whose one line the caller posts as a paragraph or a list item of its
   own and never as a table row, and `proseCell`, since it escapes the pipes. A carriage return ends a line

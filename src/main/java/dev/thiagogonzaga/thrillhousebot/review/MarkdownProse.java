@@ -85,12 +85,26 @@ final class MarkdownProse {
   /** The blanks a line of only blanks is made of: such a line ends a paragraph and a table. */
   private static final String BLANKS = " \t";
 
+  /** The blanks GitHub reads around the cells of a table row. */
+  private static final String CELL_BLANKS = " \t\u000B\f";
+
   /**
-   * What a table's delimiter row is made of, quote markers included: pipes, hyphens, colons and the
-   * blanks GitHub reads between them. A row holds a hyphen and a pipe; a rule ({@code ---}) holds
-   * no pipe.
+   * What a table's delimiter row is made of after its quote markers: pipes, hyphens, colons and the
+   * blanks GitHub reads between them. A row holds a hyphen, and a pipe or a colon: a rule ({@code
+   * ---}) holds neither.
    */
-  private static final String DELIMITER_ROW = "|-: \t\u000B\f>";
+  private static final String DELIMITER_ROW = "|-:" + CELL_BLANKS;
+
+  /** A line that starts a list item, a heading or a rule, which a table does not go on into. */
+  private static final Pattern BLOCK_START =
+      Pattern.compile(
+          "^(?:(?:[-*+]|\\d{1,9}[.)]|#{1,6})(?:[ \t]|$)|([-*_])(?:[ \t]*+\\1){2,}+[ \t]*+$)");
+
+  /** A heading, which is no paragraph and so no table's header. */
+  private static final Pattern HEADING = Pattern.compile("^#{1,6}(?:[ \t]|$)");
+
+  /** The state of {@link #block} outside a table. */
+  private static final int NO_TABLE = -1;
 
   private MarkdownProse() {}
 
@@ -103,25 +117,31 @@ final class MarkdownProse {
    * of the line before it.
    *
    * <p>A line that could be a table row has its spans holding a {@code |} written as text. Taking a
-   * row for a paragraph line would post what such a span holds as prose, so more lines count as
-   * rows than GitHub reads as one: the line above a delimiter row, the delimiter row, and every
-   * line after it up to a line of blanks or a fenced block, whatever the lines start with and
-   * however many cells they hold. Text before this one may be the header (a bullet the bot wrote),
-   * so a delimiter row on the first line starts a table too.
+   * row for a paragraph line would post what such a span holds as prose, so where GitHub's reading
+   * is not certain a line counts as a row. A table is a delimiter row under a line of prose that
+   * holds as many cells; its rows are that line, the delimiter row, and every line after it up to a
+   * line of blanks, a fenced block, a line at another quote depth, or a line that starts a list
+   * item or a heading.
+   *
+   * <p>A delimiter row on the first line has no header in this text, but the line the caller wrote
+   * above it would be one. Its first character is escaped, so it is no delimiter row to GitHub
+   * either and reads as it was written.
    */
   static String block(String text) {
     var out = new ArrayList<String>();
     var content = new ArrayList<String>();
     Fence open = null;
-    boolean table = false;
+    int table = NO_TABLE;
+    String above = null;
     var lines = CARRIAGE_RETURN.matcher(text).replaceAll("\n").split("\n", -1);
     for (int i = 0; i < lines.length; i++) {
       var line = lines[i];
       if (open == null) {
         open = opened(line, out);
-        table = open == null && inTable(table, line);
+        table = open == null ? tableAt(table, above, line) : NO_TABLE;
+        above = open == null ? line : null;
         if (open == null) {
-          out.add(line(line, table || headsTable(lines, i)));
+          out.add(proseLine(lines, i, table != NO_TABLE));
         }
       } else if (closes(line, open)) {
         emit(out, content, open);
@@ -137,6 +157,16 @@ final class MarkdownProse {
     return String.join("\n", out);
   }
 
+  /** The line at {@code i}, outside a fence, as it is posted. */
+  private static String proseLine(String[] lines, int i, boolean inTable) {
+    var line = lines[i];
+    if (i == 0 && delimiterRow(line)) {
+      int at = quotesEnd(line, 0);
+      return line.substring(0, at) + "\\" + line.substring(at);
+    }
+    return line(line, inTable || headsTable(lines, i));
+  }
+
   /**
    * Whether {@code line} holds nothing but spaces and tabs, which is what GitHub reads as blank.
    */
@@ -145,22 +175,110 @@ final class MarkdownProse {
   }
 
   /**
-   * Whether {@code line} is in a table: it goes on with one or is a delimiter row, unless blank.
+   * The table {@code line} is in, as the quote depth of its delimiter row, or {@link #NO_TABLE}:
+   * the one the line before it was in unless this line ends it, or one this line opens as the
+   * delimiter row under {@code above}, the line of prose before it.
    */
-  private static boolean inTable(boolean table, String line) {
-    return !onlyBlanks(line) && (table || delimiterRow(line));
+  private static int tableAt(int table, String above, String line) {
+    if (table != NO_TABLE) {
+      return endsTable(line, table) ? NO_TABLE : table;
+    }
+    return above != null && delimiterRow(line) && heads(above, line) ? quoteDepth(line) : NO_TABLE;
   }
 
-  /** Whether the line at {@code i} could be a table's header: a delimiter row comes next. */
+  /** Whether the line at {@code i} is a table's header: its delimiter row comes next. */
   private static boolean headsTable(String[] lines, int i) {
-    return i + 1 < lines.length && delimiterRow(lines[i + 1]);
+    return i + 1 < lines.length && delimiterRow(lines[i + 1]) && heads(lines[i], lines[i + 1]);
   }
 
-  /** Whether {@code line} could be the delimiter row of a table, under any quote markers. */
+  /**
+   * Whether a table whose delimiter row is {@code quotes} deep ends before {@code line}: a line of
+   * blanks, a line quoted more or less deeply, a list item, a heading or a rule.
+   */
+  private static boolean endsTable(String line, int quotes) {
+    return onlyBlanks(line)
+        || quoteDepth(line) != quotes
+        || BLOCK_START.matcher(line.substring(quotesEnd(line, 0))).find();
+  }
+
+  private static int quoteDepth(String line) {
+    return (int) line.substring(0, quotesEnd(line, 0)).chars().filter(c -> c == '>').count();
+  }
+
+  /**
+   * Whether {@code line} could be the delimiter row of a table, under any quote markers. A hyphen
+   * followed by a blank opens a list item instead ({@code - |}).
+   */
   private static boolean delimiterRow(String line) {
-    return runOf(line, 0, DELIMITER_ROW) == line.length()
-        && line.indexOf('-') >= 0
-        && line.indexOf('|') >= 0;
+    int at = quotesEnd(line, 0);
+    return at < line.length()
+        && runOf(line, at, DELIMITER_ROW) == line.length()
+        && line.indexOf('-', at) >= 0
+        && (line.indexOf('|', at) >= 0 || line.indexOf(':', at) >= 0)
+        && !BLOCK_START.matcher(line.substring(at)).find();
+  }
+
+  /**
+   * Whether {@code header} is the header of the table {@code delimiter} would open: a line of a
+   * paragraph at the same quote depth that holds as many cells, without which GitHub reads no
+   * table. A heading is no paragraph, and a line of blanks holds no cell. Under a header that opens
+   * a list item the delimiter row has to be indented into the item; one that is not only continues
+   * the paragraph.
+   */
+  private static boolean heads(String header, String delimiter) {
+    int content = quotesEnd(header, 0);
+    int quoted = quotesEnd(delimiter, 0);
+    return !HEADING.matcher(header.substring(content)).find()
+        && quoteDepth(header) == quoteDepth(delimiter)
+        && insideItem(header, content, delimiter)
+        && cells(header, nestingEnd(header)) == cells(delimiter, quoted);
+  }
+
+  /**
+   * Whether {@code delimiter} is indented at least as far as the text of the list item {@code
+   * header} opens at {@code content}; true when it opens none, and when a tab makes the widths
+   * uncertain.
+   */
+  private static boolean insideItem(String header, int content, String delimiter) {
+    int text = quotesEnd(header, listMarkerEnd(header, content));
+    int width = text - content;
+    int indent = quotesEnd(delimiter, 0) - delimiter.lastIndexOf('>', quotesEnd(delimiter, 0)) - 1;
+    return listMarkerEnd(header, content) == content
+        || header.lastIndexOf('\t', text) >= 0
+        || delimiter.indexOf('\t') >= 0
+        || indent >= width;
+  }
+
+  /**
+   * The cells of the row that starts at {@code from}: one more than its pipes, not counting a pipe
+   * that opens or closes the row or one a backslash escapes. GitHub cuts at a pipe inside a code
+   * span too.
+   */
+  private static int cells(String line, int from) {
+    int end = line.length();
+    while (end > from && CELL_BLANKS.indexOf(line.charAt(end - 1)) >= 0) {
+      end--;
+    }
+    int at = line.startsWith("|", from) ? from + 1 : from;
+    if (at >= end) {
+      return 0;
+    }
+    int last = splitsCell(line, end - 1, end) ? end - 1 : end;
+    int cells = 1;
+    for (int i = at; i < last; i++) {
+      cells += splitsCell(line, i, i + 1) ? 1 : 0;
+    }
+    return cells;
+  }
+
+  /** Whether a pipe no backslash escapes stands in {@code text} from {@code from} to {@code to}. */
+  private static boolean splitsCell(String text, int from, int to) {
+    for (int i = text.indexOf('|', from); i >= 0 && i < to; i = text.indexOf('|', i + 1)) {
+      if (i == 0 || text.charAt(i - 1) != '\\') {
+        return true;
+      }
+    }
+    return false;
   }
 
   /**
@@ -621,17 +739,17 @@ final class MarkdownProse {
 
   /**
    * A backtick run: a code span when the same run closes it on this line, else literal. In a {@code
-   * tableRow} a span holding a {@code |} is not one: its opening run is escaped and its text is
-   * then read as prose like the rest of the line. Its closing run is read next as a run of its own,
-   * so it opens a span when a later run of the same length closes it with no {@code |} between
-   * them. GitHub pairs the two the same way once the opening run is escaped, and the text between
-   * them is code.
+   * tableRow} a span holding a {@code |} that no backslash escapes is not one: its opening run is
+   * escaped and its text is then read as prose like the rest of the line. Its closing run is read
+   * next as a run of its own, so it opens a span when a later run of the same length closes it with
+   * no {@code |} between them. GitHub pairs the two the same way once the opening run is escaped,
+   * and the text between them is code.
    */
   private static int backticks(String text, int i, StringBuilder sb, boolean tableRow) {
     int end = runEnd(text, i);
     int length = end - i;
     int close = closingRun(text, end, length);
-    if (close >= 0 && !(tableRow && text.substring(end, close).indexOf('|') >= 0)) {
+    if (close >= 0 && !(tableRow && splitsCell(text, end, close))) {
       sb.append(text, i, close + length);
       return close + length;
     }

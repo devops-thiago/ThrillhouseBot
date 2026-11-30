@@ -20,6 +20,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.IOException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -514,8 +517,8 @@ class MarkdownProseTest {
         posted);
     assertEquals(posted, MarkdownSafe.prose(posted));
     assertEquals(
-        "|-|\nUse &#96;a || b&#96; here.\n&#96;&#96;a | @&#8203;v&#96;&#96;",
-        MarkdownSafe.prose("|-|\nUse `a || b` here.\n``a | @v``"));
+        "h\n|-|\nUse &#96;a || b&#96; here.\n&#96;&#96;a | @&#8203;v&#96;&#96;",
+        MarkdownSafe.prose("h\n|-|\nUse `a || b` here.\n``a | @v``"));
   }
 
   // Its closing run is read as a run of its own: it pairs with the next one when no pipe is between
@@ -523,25 +526,25 @@ class MarkdownProseTest {
   @Test
   void aSpanAfterOneHoldingAPipeIsPairedAsGitHubPairsItInATableRow() {
     assertEquals(
-        "|-|\n&#96;a | b` c `@&#8203;Keep` and `@&#8203;Kept&#96;",
-        MarkdownSafe.prose("|-|\n`a | b` c `@Keep` and `@Kept`"));
-    assertEquals("|-|\n`a` | `@Kept`", MarkdownSafe.prose("|-|\n`a` | `@Kept`"));
+        "h\n|-|\n&#96;a | b` c `@&#8203;Keep` and `@&#8203;Kept&#96;",
+        MarkdownSafe.prose("h\n|-|\n`a | b` c `@Keep` and `@Kept`"));
+    assertEquals("h\n|-|\n`a` | `@Kept`", MarkdownSafe.prose("h\n|-|\n`a` | `@Kept`"));
   }
 
   // The span its closing run opens is one GitHub reads too: what it holds is code, and a pipe
   // before the next run leaves the closing run literal and the text prose.
   @Test
   void theClosingRunOfASpanHoldingAPipeOpensASpanOnlyWhereGitHubReadsOne() {
-    var paired = MarkdownSafe.prose("|-|\n`a | b` @Kept <b> `x` @octocat");
+    var paired = MarkdownSafe.prose("h\n|-|\n`a | b` @Kept <b> `x` @octocat");
 
-    assertEquals("|-|\n&#96;a | b` @Kept <b> `x&#96; @&#8203;octocat", paired);
+    assertEquals("h\n|-|\n&#96;a | b` @Kept <b> `x&#96; @&#8203;octocat", paired);
     assertEquals(paired, MarkdownSafe.prose(paired));
     assertEquals(
-        "&#96;a | b&#96; @&#8203;victim &lt;img> | `x`\n|-|-|",
-        MarkdownSafe.prose("`a | b` @victim <img> | `x`\n|-|-|"));
+        "&#96;a | b&#96; @&#8203;victim &lt;img> | `x`\n|-|-|-|",
+        MarkdownSafe.prose("`a | b` @victim <img> | `x`\n|-|-|-|"));
     assertEquals(
-        "|-|\n| &#96;a | b` @Kept `x&#96; @&#8203;octocat |",
-        MarkdownSafe.prose("|-|\n| `a | b` @Kept `x` @octocat |"));
+        "h\n|-|\n| &#96;a | b` @Kept `x&#96; @&#8203;octocat |",
+        MarkdownSafe.prose("h\n|-|\n| `a | b` @Kept `x` @octocat |"));
   }
 
   // #294's review body, as the model wrote it: a paragraph line is no table row, so GitHub reads a
@@ -619,65 +622,80 @@ class MarkdownProseTest {
     }
   }
 
-  /** A table row as GitHub reads it: cut into cells at each pipe first, then each cell's spans. */
-  private static String rowOutsideCode(String row) {
-    var sb = new StringBuilder();
-    for (var cell : row.split("(?<!\\\\)\\|", -1)) {
-      sb.append(withoutSpans(cell)).append('\n');
-    }
-    return sb.toString();
-  }
+  /**
+   * One text as it was run through GitHub's renderer, before and after {@link MarkdownSafe#prose}.
+   */
+  @JsonIgnoreProperties(ignoreUnknown = true)
+  record Rendered(String input, String posted, List<String> code, boolean exact) {}
 
-  private static void assertRowsNotifyNobody(String posted) {
-    for (var row : posted.split("\n", -1)) {
-      var read = rowOutsideCode(row);
-      assertFalse(LIVE_MENTION.matcher(read).find(), posted);
-      assertFalse(read.contains("<b>"), posted);
+  private static List<Rendered> rendered() throws IOException {
+    try (var in = MarkdownProseTest.class.getResourceAsStream("MarkdownProseRendered.json")) {
+      return new ObjectMapper().readerForListOf(Rendered.class).readValue(in);
     }
   }
 
-  // The other direction: wherever GitHub could read the line as a table row, a span holding a pipe
-  // is text, so what it holds is neutralized. A row needs no leading pipe, the line above the
-  // delimiter row is one, a table may sit in a list item or a quote or straight after a paragraph,
-  // and only a line of blanks ends it.
-  @ParameterizedTest
-  @ValueSource(
-      strings = {
-        "| a | b |\n|---|---|\n| `x | @victim <b>` |",
-        "a | b\n--|--\n`x | @victim <b>`",
-        "`x | @victim <b>` | b\n--|--\nc | d",
-        "lead\n`x | @victim <b>` | b\n:-:|-\nc | d",
-        "- item | b\n  -|-\n  `x | @victim <b>`",
-        "> a | b\n> -|-\n> `x | @victim <b>`",
-        "> a | b\n> -|-\n>\n`x | @victim <b>`",
-        "|-|\n`x | @victim <b>`",
-        "| a | b |\r\n|---|---|\r\n| `x | @victim <b>` |\r\n",
-        "| a | b |\r|---|---|\r| `x | @victim <b>` |",
-        "| a | b |\n|---|---|\n\f\n| `x | @victim <b>` |",
-        "| a | b |\n|---|---|\n \n| `x | @victim <b>` |",
-        "| a | b |\n| - \u000B| -\f|\n| `x | @victim <b>` |",
-        "| a | b |\n|---|---|\nrow\nrow\n`x | @victim <b>`",
-        "| a | b |\n|---|---|\n| ``x | @victim <b>`` | `y | @victim` and `z` |"
-      })
-  void aSpanHoldingAPipeIsTextWhereverTheLineCouldBeATableRow(String table) {
-    var posted = MarkdownSafe.prose(table);
-
-    assertRowsNotifyNobody(posted);
-    assertEquals(posted, MarkdownSafe.prose(posted));
-  }
-
+  /**
+   * The table rules held to GitHub's own reading. {@code MarkdownProseRendered.json} holds texts
+   * written by hand and generated ones (spans, pipes, escaped pipes, tabs, a mention and a tag, on
+   * lines that are paragraphs, quotes, list items, headings and delimiter rows), each with what
+   * {@code prose} posts for it. Both were rendered with GitHub's markdown API when the file was
+   * made: no posted text rendered a mention or a tag, and all but the two named below rendered the
+   * same code spans, with the same content, as the text they came from. So a change to what is
+   * posted for any of them fails here, and the new text has to be rendered again before the file is
+   * updated.
+   */
   @Test
-  void generatedTableRowsNotifyNobody() {
-    var random = new Random(1503);
-    for (int round = 0; round < 2_000; round++) {
-      var header = generatedLine(random);
-      // A line of blanks would end the table, so each row opens with a word.
-      var body = "r" + generatedLine(random) + "\nr" + generatedLine(random);
-      var table = header + "\n|---|---|\n" + body;
-
-      assertRowsNotifyNobody(MarkdownSafe.prose(table));
-      assertRowsNotifyNobody(MarkdownSafe.prose("- x\n  " + table.replace("\n", "\n  ")));
+  void whatIsPostedRendersTheSameCodeAsTheTextOnGitHub() throws IOException {
+    var cases = rendered();
+    assertTrue(cases.size() > 300, "cases: " + cases.size());
+    for (var c : cases) {
+      assertEquals(c.posted(), MarkdownSafe.prose(c.input()), c.input());
+      assertEquals(c.posted(), MarkdownSafe.prose(c.posted()), c.input());
     }
+    // Where GitHub's reading is not certain a line counts as a row, and its span is posted as
+    // text: a delimiter row indented as code, and a line indented as code after a table.
+    assertEquals(
+        List.of("a | b\n    -|-\nrow `p @octocat | q`", "a | b\n-|-\n    four `p @octocat | q`"),
+        cases.stream().filter(c -> !c.exact()).map(Rendered::input).toList());
+  }
+
+  // The inputs the table rules were written for, each as GitHub renders it.
+  @Test
+  void aLineIsARowOnlyWhereGitHubReadsATable() {
+    // A quote, a list item, a heading or a rule after a table is no row of it.
+    for (var next :
+        List.of("> Use `x | y` here.", "- item `x | y`", "# head `x | y`", "2. `x | y`")) {
+      assertEquals("| a |\n|---|\n" + next, MarkdownSafe.prose("| a |\n|---|\n" + next));
+    }
+    assertEquals(
+        "a | b\n-|-\n---\nrow `x | y`", MarkdownSafe.prose("a | b\n-|-\n---\nrow `x | y`"));
+    // A header and a delimiter row that hold different numbers of cells make no table.
+    assertEquals(
+        "Use `a | b` here\n|---|\nnext `c | d`",
+        MarkdownSafe.prose("Use `a | b` here\n|---|\nnext `c | d`"));
+    // "- |" is a list item, and a heading or a line at another quote depth is no header.
+    assertEquals("Run `a | b`:\n- |", MarkdownSafe.prose("Run `a | b`:\n- |"));
+    assertEquals("# `a | b`\n-|-\n`c | d`", MarkdownSafe.prose("# `a | b`\n-|-\n`c | d`"));
+    assertEquals("> `a | b`\n-|-\n`c | d`", MarkdownSafe.prose("> `a | b`\n-|-\n`c | d`"));
+    assertEquals("- `a | b`\n-|-\n`c | d`", MarkdownSafe.prose("- `a | b`\n-|-\n`c | d`"));
+    // A tab between the cells of a delimiter row, and a delimiter row of colons and hyphens alone.
+    assertEquals(
+        "| a | b |\n|-\t|-|\n| &#96;x | @&#8203;v&#96; |",
+        MarkdownSafe.prose("| a | b |\n|-\t|-|\n| `x | @v` |"));
+    assertEquals(
+        "| h |\n:-:\n&#96;x @&#8203;v | y&#96;", MarkdownSafe.prose("| h |\n:-:\n`x @v | y`"));
+    // A pipe a backslash escapes cuts no cell, so the span holding it is code in a row too.
+    assertEquals(
+        "| a |\n|---|\n| `x\\|y @Kept` |", MarkdownSafe.prose("| a |\n|---|\n| `x\\|y @Kept` |"));
+  }
+
+  // The caller's own line above the text would be the header of a delimiter row that opens it.
+  @Test
+  void aDelimiterRowOnTheFirstLineIsWrittenSoThatItOpensNoTable() {
+    assertEquals("\\|-|-|\nrow `x | @Kept`", MarkdownSafe.prose("|-|-|\nrow `x | @Kept`"));
+    assertEquals("\\-|-", MarkdownSafe.prose("-|-"));
+    assertEquals("> \\:-:", MarkdownSafe.prose("> :-:"));
+    assertEquals("\\|-|-|", MarkdownSafe.prose(MarkdownSafe.prose("|-|-|")));
   }
 
   // A blank line ends the table, and so does a fenced block: the text after either is a paragraph
