@@ -1069,20 +1069,27 @@ live `fence(...)` (#604).
   that holds such a run.
 - **An anchor or quote from the model is matched without backtracking into it.**
   `RedactedAnchor` matches piece by piece rather than with a compiled pattern, finds a text
-  piece's occurrences in one pass, and has each piece read only the stretch of the diff line it
-  can start and end in. What the pieces read is counted (`LineMatcher.read` returns it) and the
-  line is given up past 64 readings of it (`MAX_READINGS`), so the cost of a diff line never
-  follows the anchor's size. Text and a redacted value end in one place, so a line of any number
-  of redacted values is read once (a cap on the pieces instead made a line of 22 or more values
-  unmatchable, #932 again); only key material markers that share one base64 run piece after
-  piece use the readings up. A matcher also counts across the lines it is tried on: eight
-  readings of them in all (`READINGS_PER_LINE`) beyond a fixed allowance (`ALLOWANCE`, 64
-  readings of a 65,536-character line), because one anchor line is tried on every line of a
-  patch. A scrubbed line costs a reading or two, so neither count decides for one. The tests
-  assert these counts, not elapsed time. A line equal to the anchor line matches before any
-  marker is read (a diff can hold a marker as text), and a marker's length counts characters
-  (code points), as `SecretScanner.redact` writes it; an anchor whose shown prefix holds a
-  character of two UTF-16 units is also read the way v0.9.3 wrote it, in units;
+  piece's occurrences in one pass, and has each piece read only the stretch of the line it can
+  start and end in. What the pieces read is counted (`LineMatcher.read` returns it) and a line
+  is given up past 64 readings of it and the piece then being read (`MAX_READINGS`), whichever
+  ways the markers are read, so the cost of one line never follows the anchor's size. That is
+  the bound for one anchor line on one line: a search tries the anchor's first line on every
+  line it reads (a patch's, and a head file's when the patch does not hold the anchor), and a
+  finding is searched for in several places, so the cost per finding is that bound times those.
+  Text and a redacted value end in one place, so a line of any number of redacted values is
+  read once (a cap on the pieces instead made a line of 22 or more values unmatchable, #932
+  again). Key material markers that share one base64 run can use the readings up, and the scrub
+  does write such a line: it replaces a private key's body line wherever it occurs, also inside
+  a longer run. So giving a line up is not an answer of "absent": `Read.gaveUp` says so,
+  `DiffLineResolver.isFindingPresent` holds a finding as present when a line was given up and
+  no line matched, and a quote that was not placed gets no suggestion. Do not count across
+  lines: a budget shared by the lines of a search made the answer depend on where the line
+  stood and read a present finding as gone. The tests assert these counts, not elapsed time.
+  A line equal to the anchor line matches before any marker is read (a diff can hold a marker
+  as text; a line that holds marker text beside a scrubbed value is still not matched), and a
+  marker's length counts characters (code points), as `SecretScanner.redact` writes it; an
+  anchor whose shown prefix holds a character of two UTF-16 units is also read the way v0.9.3
+  wrote it, in units, and a scan finding is known again under the title either form gives;
   `DescriptionGapScreen.needle` writes each stem ending so no letter is read twice. Both are held
   to the patterns they replaced by generated-input tests; keep those when changing either.
 - **A detected secret is never echoed.** Only `SecretScanner.redact` output (first characters and

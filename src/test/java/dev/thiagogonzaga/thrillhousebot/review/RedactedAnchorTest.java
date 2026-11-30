@@ -18,11 +18,9 @@ package dev.thiagogonzaga.thrillhousebot.review;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
-import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -228,36 +226,47 @@ class RedactedAnchorTest {
 
   /**
    * Lines of one base64 character against anchors of many key material markers. The pattern these
-   * were once compiled to tried every way the markers could share the run.
+   * were once compiled to tried every way the markers could share the run; each piece now reads the
+   * line once at most, so the line costs no more readings than the anchor has pieces.
    */
   @ParameterizedTest
   @MethodSource("anchorsOfManyMarkers")
   void aLongLineIsReadOncePerMarker(String unit, String closing) {
     var matcher = RedactedAnchor.lineMatcher(unit.repeat(12) + closing);
     var run = "A".repeat(20_000);
+    // Three pieces at most for each of the twelve units, and the closing text.
+    long onceEach = 37L * (run.length() + 2);
 
-    assertFalse(assertTimeoutPreemptively(Duration.ofSeconds(10), () -> matcher.test(run + "?")));
-    assertEquals(
-        closing.isEmpty() || closing.equals("A"),
-        assertTimeoutPreemptively(Duration.ofSeconds(10), () -> matcher.test(run)));
+    var other = matcher.read(run + "?");
+    assertFalse(other.matched());
+    assertFalse(other.gaveUp());
+    assertTrue(other.spent() <= onceEach, other.spent() + " for 37 pieces at most");
+    var read = matcher.read(run);
+    assertEquals(closing.isEmpty() || closing.equals("A"), read.matched());
+    assertFalse(read.gaveUp());
+    assertTrue(read.spent() <= onceEach, read.spent() + " for 37 pieces at most");
   }
 
   /**
    * Long stretches of text between markers, against a line that is one run of the text's own
    * character: after a marker the text can start almost anywhere in the line, and it was once
-   * compared whole at each of those places.
+   * compared whole at each of those places, the line's length times the text's. It is looked for in
+   * one pass, so each of the twelve pieces costs one reading of the line at most.
    */
   @Test
   void aLongTextBetweenMarkersIsLookedForInOnePassOfTheLine() {
     var text = "A".repeat(100_000);
     var matcher = RedactedAnchor.lineMatcher((KEY + text).repeat(6));
     var run = "A".repeat(1_000_000);
+    long onceEach = 12L * (run.length() + 2);
 
-    assertTrue(assertTimeoutPreemptively(Duration.ofSeconds(10), () -> matcher.test(run)));
-    assertFalse(assertTimeoutPreemptively(Duration.ofSeconds(10), () -> matcher.test(run + "?")));
-    assertFalse(
-        assertTimeoutPreemptively(
-            Duration.ofSeconds(10), () -> matcher.test("A".repeat(6 * 100_040 - 1))));
+    var read = matcher.read(run);
+    assertTrue(read.matched());
+    assertTrue(read.spent() <= onceEach, read.spent() + " for 12 pieces at most");
+    assertEquals(new RedactedAnchor.Read(false, 0, false), matcher.read(run + "?"));
+    var tooShort = matcher.read("A".repeat(6 * 100_040 - 1));
+    assertFalse(tooShort.matched());
+    assertTrue(tooShort.spent() <= onceEach, tooShort.spent() + " for 12 pieces at most");
     // Text that overlaps itself is found at every place it starts, not only after the last find.
     var overlapping = RedactedAnchor.lineMatcher(KEY + "ABAB" + KEY);
     assertTrue(overlapping.test("A".repeat(40) + "BABAB" + "A".repeat(40)));
@@ -487,27 +496,32 @@ class RedactedAnchorTest {
     assertEquals(0, matcher.read("other").spent(), "told apart by how it starts");
   }
 
-  /** The most one line may cost a new matcher: the readings of the line, or its allowance. */
+  /** The most one line may cost before it is given up: the readings of the line. */
   private static long mostFor(String line) {
-    return Math.min(
-        (long) RedactedAnchor.MAX_READINGS * (line.length() + 2),
-        RedactedAnchor.ALLOWANCE + (long) RedactedAnchor.READINGS_PER_LINE * (line.length() + 2));
+    return (long) RedactedAnchor.MAX_READINGS * (line.length() + 2);
   }
 
   /**
    * The costliest anchor there is: key material markers with one of its own characters between
    * them, against one run of that character, where every marker can end almost anywhere. The line
-   * is read a set number of times and then given up as another line, so what it costs is bounded by
-   * the line alone: the cap, and the one piece that was being read when it was reached.
+   * is read a set number of times and then given up, so what it costs is bounded by the line alone:
+   * the cap, and the one piece that was being read when it was reached. Giving up is told apart
+   * from a line that is another line.
    */
   @ParameterizedTest
   @ValueSource(ints = {100, 1_000, 4_000})
   void anAnchorWhoseMarkersCanEndAnywhereIsGivenUpAfterASetNumberOfReadings(int markers) {
     var run = "A".repeat(41 * markers + 7);
 
-    var read = RedactedAnchor.lineMatcher((KEY + "A").repeat(markers)).read(run);
+    var matcher = RedactedAnchor.lineMatcher((KEY + "A").repeat(markers));
+    assertFalse(matcher.gaveUp());
+    var read = matcher.read(run);
 
     assertFalse(read.matched(), "the pieces would fit, read to the end");
+    assertTrue(read.gaveUp());
+    assertTrue(matcher.gaveUp(), "and the matcher says so to whoever searched with it");
+    var ruledOut = matcher.read(run + "?");
+    assertEquals(new RedactedAnchor.Read(false, 0, false), ruledOut, "told apart by how it ends");
     assertTrue(read.spent() > mostFor(run), read.spent() + " is past the cap, so it stopped");
     assertTrue(
         read.spent() <= mostFor(run) + run.length() + 2,
@@ -515,34 +529,115 @@ class RedactedAnchorTest {
   }
 
   /**
-   * One anchor line is tried on every line of a patch. A matcher keeps count of what it has read,
-   * so a patch of lines that each use up their readings costs a set number of readings of the patch
-   * and not {@value RedactedAnchor#MAX_READINGS}.
+   * What a matcher read of one line never changes what it reads of the next: each line is read
+   * within its own cap, however many costly lines came before it.
    */
   @Test
-  void aMatcherTriedOnManyCostlyLinesReadsThemASetNumberOfTimesInAll() {
-    var matcher = RedactedAnchor.lineMatcher((KEY + "A").repeat(200));
-    var line = "A".repeat(100_000);
-    int lines = 40;
+  void aLineCostsTheSameHoweverManyCostlyLinesTheMatcherReadBeforeIt() {
+    var matcher = RedactedAnchor.lineMatcher((KEY + "A").repeat(31) + KEY);
+    var costly = "A".repeat(100_000);
+    var itsLine = "A".repeat(31 * 41 + 40);
 
-    long spent = 0;
-    for (int tried = 0; tried < lines; tried++) {
-      var read = matcher.read(line);
-      assertFalse(read.matched());
-      spent += read.spent();
+    var first = matcher.read(itsLine);
+    assertTrue(first.matched());
+    var costlyFirst = matcher.read(costly);
+    for (int tried = 0; tried < 30; tried++) {
+      assertEquals(costlyFirst, matcher.read(costly));
     }
+    assertEquals(first, matcher.read(itsLine));
+  }
 
-    long each = line.length() + 2;
-    assertTrue(
-        spent <= RedactedAnchor.ALLOWANCE + (RedactedAnchor.READINGS_PER_LINE + 1) * each * lines,
-        spent + " for " + lines + " lines of " + line.length());
-    assertTrue(spent > RedactedAnchor.READINGS_PER_LINE * each * (lines - 1), "and not far less");
+  private static final String PEM_BODY =
+      "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7VJTUt9Us8cKj";
+
+  /** A file of {@code lines} beside a private key whose body line the scan redacts everywhere. */
+  private static List<FileDiff> besideAPrivateKey(String... lines) {
+    return List.of(
+        added("keys/id.pem", FakeCredentials.pemHeader("RSA"), PEM_BODY, "-----END-----"),
+        added("src/Legacy.java", lines));
   }
 
   /**
-   * What a matcher has read never decides for a scrubbed line: it costs a reading or two, under
-   * what every line it is tried on adds. So the line is found the same wherever in a patch it
-   * stands, here after a thousand tries on that line and on lines one character off it.
+   * The scrub replaces a private key's body line wherever it occurs, also inside a longer base64
+   * run on another line, so a scrubbed anchor can hold key material markers that all share one run.
+   * Such a line may cost more than the cap and be given up. Giving a line up is not finding the
+   * anchor's line gone: the finding is held as present, wherever its line stands among lines of the
+   * same shape, and its quote is not placed.
+   */
+  @ParameterizedTest
+  @ValueSource(ints = {8, 20, 31, 50, 64})
+  void aLineTheScrubMadeCostlyIsPresentWhereverItStands(int repeats) {
+    var line = "legacy = decode(" + (PEM_BODY + "A").repeat(repeats) + ");";
+    var other = "legacy = decode(" + "A".repeat(41 * repeats - 1) + ");";
+    var scan = new SecurityScan(true, false, 3.5, List.of()).scan(besideAPrivateKey(line));
+    var anchor = SecurityScan.Scrubber.of(scan.redactions(), 3.5).scrub(line);
+    assertEquals(repeats, markersIn(anchor), anchor);
+
+    var read = RedactedAnchor.lineMatcher(anchor).read(line);
+    assertTrue(read.matched() || read.gaveUp(), "found, or given up, never ruled out");
+    assertTrue(read.spent() <= mostFor(line) + line.length() + 2, "within the cap and one piece");
+    for (int before : new int[] {0, 1, 60, 500}) {
+      var lines = new ArrayList<String>(java.util.Collections.nCopies(before, other));
+      lines.add(line);
+      lines.add(other);
+      var file = added("src/Legacy.java", lines.toArray(String[]::new));
+      var resolver = new DiffLineResolver(Map.of(file.filename(), file.patch()));
+      assertTrue(
+          resolver.isFindingPresent(file.filename(), anchor),
+          repeats + " markers, after " + before + " lines of the same shape");
+      if (!read.matched()) {
+        assertTrue(resolver.locateQuote(file.filename(), anchor, before + 1).isEmpty());
+      }
+    }
+  }
+
+  /**
+   * An anchor that is not in the diff is absent when every line was read to a verdict, and held
+   * only when a line had to be given up.
+   */
+  @Test
+  void anAbsentAnchorIsAbsentUnlessALineWasGivenUp() {
+    var line = "legacy = decode(" + (PEM_BODY + "A").repeat(20) + ");";
+    var scan = new SecurityScan(true, false, 3.5, List.of()).scan(besideAPrivateKey(line));
+    var anchor = SecurityScan.Scrubber.of(scan.redactions(), 3.5).scrub(line);
+    var ruledOut = added("src/Legacy.java", "legacy = encode(" + "A".repeat(900) + ");", "x();");
+    var costly = added("src/Legacy.java", "legacy = decode(" + "A".repeat(200_000) + ");", "x();");
+
+    assertFalse(
+        new DiffLineResolver(Map.of(ruledOut.filename(), ruledOut.patch()))
+            .isFindingPresent(ruledOut.filename(), anchor),
+        "no line starts as the anchor does");
+    assertFalse(
+        new DiffLineResolver(Map.of(ruledOut.filename(), ruledOut.patch()))
+            .isFindingPresent(ruledOut.filename(), "legacy = decode([redacted: ab…, 9 chars]);"),
+        "a value marker is read to a verdict on every line");
+    var short_ = added("src/Legacy.java", "legacy = decode(" + "A".repeat(700) + ");");
+    assertFalse(
+        new DiffLineResolver(Map.of(short_.filename(), short_.patch()))
+            .isFindingPresent(short_.filename(), anchor),
+        "too short for twenty markers: ruled out within the cap");
+    var manyLine = "legacy = decode(" + (PEM_BODY + "A").repeat(50) + ");";
+    var many =
+        SecurityScan.Scrubber.of(
+                new SecurityScan(true, false, 3.5, List.of())
+                    .scan(besideAPrivateKey(manyLine))
+                    .redactions(),
+                3.5)
+            .scrub(manyLine);
+    var held = new DiffLineResolver(Map.of(costly.filename(), costly.patch()));
+    assertTrue(
+        RedactedAnchor.lineMatcher(many)
+            .read("legacy = decode(" + "A".repeat(200_000) + ");")
+            .gaveUp());
+    assertTrue(held.isFindingPresent(costly.filename(), many), "a line was given up: held");
+    assertFalse(
+        held.isFindingPresent("src/Other.java", many), "another file's lines were never read");
+  }
+
+  /**
+   * A line of redacted values or of a private key's runs costs a reading or two, and the same
+   * however often the matcher is tried: here a thousand times on that line and on lines one
+   * character off it.
    */
   @Test
   void aScrubbedLineIsFoundWhereverInAPatchItStands() {
@@ -639,6 +734,14 @@ class RedactedAnchorTest {
     var inCharacters =
         RedactedAnchor.lineMatcher("password = \"[redacted: " + twoPairs + "\u2026, 27 chars]\"");
     assertTrue(inCharacters.test(line));
+    // Read in units as well, the same marker stands for a value two characters shorter, one for
+    // each character of two units in its prefix. A match the finding did not mean, in the holding
+    // direction: the anchor does not say which count it was written with.
+    assertTrue(
+        inCharacters.test("password = \"" + twoPairs + rest.substring(2) + "\""),
+        "four units shown and 23 more");
+    assertFalse(inCharacters.test("password = \"" + twoPairs + rest.substring(1) + "\""));
+    assertFalse(inCharacters.test("password = \"" + twoPairs + rest.substring(3) + "\""));
     // Too short for its prefix counted in units, long enough counted in characters.
     assertTrue(
         RedactedAnchor.lineMatcher("x[redacted: -\uD83D\uDE00\u2026, 2 chars]")
@@ -649,8 +752,45 @@ class RedactedAnchorTest {
         "read one way only, and not this line");
     // No character of two units in the prefix: one reading, and its cost is counted once.
     var plain = RedactedAnchor.lineMatcher("k=[redacted: ab\u2026, 5 chars]");
-    assertEquals(new RedactedAnchor.Read(true, 3 + 7), plain.read("k=abxyz"));
-    assertEquals(new RedactedAnchor.Read(false, 2 * (3 + 7) - 2), inUnitsCost());
+    assertEquals(new RedactedAnchor.Read(true, 3 + 7, false), plain.read("k=abxyz"));
+    assertEquals(new RedactedAnchor.Read(false, 2 * (3 + 7) - 2, false), inUnitsCost());
+  }
+
+  /**
+   * An anchor read both ways is read within one cap, not one for each way: the costliest such
+   * anchor costs the readings of the line and one piece, as any other does.
+   */
+  @Test
+  void anAnchorReadBothWaysIsReadWithinOneCap() {
+    var twoPairs = "\uD83D\uDE00\uD83D\uDE00";
+    var anchor = (KEY + "A").repeat(200) + "[redacted: " + twoPairs + "\u2026, 9 chars]";
+    var line = "A".repeat(20_000) + twoPairs + "zzzzzzz";
+
+    var read = RedactedAnchor.lineMatcher(anchor).read(line);
+
+    assertTrue(read.gaveUp());
+    assertTrue(read.spent() > mostFor(line));
+    assertTrue(read.spent() <= mostFor(line) + line.length() + 2, read.spent() + " for both ways");
+  }
+
+  /**
+   * The shown prefix of a secret is one character in four of it at most, counted in characters: a
+   * secret of characters of two units shows no more of itself than one of letters does.
+   */
+  @Test
+  void aSecretOfWideCharactersShowsNoMoreThanAQuarterOfItsCharacters() {
+    var eight = "\uD83D\uDE00\uD83D\uDE01\uD83D\uDE02\uD83D\uDE03".repeat(2);
+    var hit = new SecretScanner.Hit(SecurityRule.GENERIC_SECRET, eight, "password");
+
+    assertEquals("\uD83D\uDE00\uD83D\uDE01\u2026, 8 chars", SecretScanner.redact(hit));
+    assertEquals(
+        "\uD83D\uDE00\uD83D\uDE01\u2026, 16 chars",
+        SecretScanner.redactInUnits(hit),
+        "the earlier form: four units of sixteen");
+    var keyHit = new SecretScanner.Hit(SecurityRule.PRIVATE_KEY, "-----BEGIN", null);
+    assertEquals(SecretScanner.redact(keyHit), SecretScanner.redactInUnits(keyHit));
+    var token = new SecretScanner.Hit(SecurityRule.GITHUB_TOKEN, fake.githubToken(), null);
+    assertEquals(SecretScanner.redact(token), SecretScanner.redactInUnits(token));
   }
 
   /** A miss read both ways costs both readings. */

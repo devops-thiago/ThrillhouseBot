@@ -275,9 +275,30 @@ public final class DiffLineResolver {
     if (anchorLines.isEmpty()) {
       return presentInFileOrVariant(file, FileSide::hasLines, patch -> true);
     }
-    return side == Side.LEFT
-        ? isRemovalPresent(file, anchorLines)
-        : isRightSidePresent(file, anchorLines);
+    boolean found =
+        side == Side.LEFT
+            ? isRemovalPresent(file, anchorLines)
+            : isRightSidePresent(file, anchorLines);
+    return found || gaveUp(file, anchorLines);
+  }
+
+  /**
+   * Whether the search for a redacted anchor gave a line up before reading it to the end ({@link
+   * RedactedAnchor.LineMatcher#gaveUp}). No line was found, but one of those may be the anchor's,
+   * so the finding is not shown to be gone and reads as present: the holding direction.
+   */
+  private static boolean gaveUp(String file, List<Predicate<String>> anchorLines) {
+    boolean gaveUp =
+        anchorLines.stream()
+            .anyMatch(
+                line -> line instanceof RedactedAnchor.LineMatcher matcher && matcher.gaveUp());
+    if (gaveUp) {
+      Log.infof(
+          "A finding's redacted anchor on %s could not be read against every line; it is held as"
+              + " still present",
+          LogSafe.oneLine(file));
+    }
+    return gaveUp;
   }
 
   private boolean isRightSidePresent(String file, List<Predicate<String>> anchorLines) {

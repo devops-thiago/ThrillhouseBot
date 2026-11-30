@@ -773,4 +773,21 @@ final class SecretScanner {
             : REDACTED_PREFIX;
     return literal.substring(0, literal.offsetByCodePoints(0, shown)) + "…, " + length + " chars";
   }
+
+  /**
+   * {@link #redact} as it was written while it counted UTF-16 units and cut the prefix by them
+   * (through v0.9.3). The two differ only for a value that holds a character of two units. Findings
+   * posted then carry this form in their title, so a later round reads both to know one again.
+   */
+  static String redactInUnits(Hit hit) {
+    var literal = hit.literal();
+    if (hit.rule() == SecurityRule.PRIVATE_KEY) {
+      return redact(hit);
+    }
+    int shown =
+        hit.rule() == SecurityRule.GENERIC_SECRET
+            ? Math.min(REDACTED_PREFIX, literal.length() / 4)
+            : REDACTED_PREFIX;
+    return literal.substring(0, shown) + "…, " + literal.length() + " chars";
+  }
 }
