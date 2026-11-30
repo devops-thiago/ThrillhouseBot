@@ -286,12 +286,6 @@ final class DescriptionGapScreen {
    * The description said to leave something out, in one clause: "the description never mentions",
    * "the description provides no coverage of", "the description's summary covers X but not". A
    * comma ends the clause, so "what the description says, and it does not" is not an omission.
-   *
-   * <p>The omission may also stand in a clause of its own after a semicolon, with "it" for the
-   * description: "the description's scope covers the pipeline; it does not mention the Dockerfile"
-   * (ThrillhouseBot-test#303). Only a verb that says what a text holds makes it one (mention, name,
-   * list, describe, note, reference): after "it does not build" or "it does not pin", "it" is the
-   * change.
    */
   private static final List<Pattern> DESCRIPTION_OMITS =
       List.of(
@@ -301,21 +295,6 @@ final class DescriptionGapScreen {
           Pattern.compile(
               "(?i)\\b(?:description|pr\\s++body)\\b[^.;,\n]{0,80}?"
                   + "\\b(?:fails?\\s++to|leaves?\\s++out|is\\s++missing|misses|skips)\\b"));
-
-  /**
-   * A clause after a semicolon that opens with "it" for the description, up to where its verb
-   * starts: "the description's scope covers the pipeline; it …".
-   */
-  private static final Pattern NEXT_CLAUSE_OF_DESCRIPTION =
-      Pattern.compile("(?i)\\b(?:description|pr\\s++body)\\b[^.;\n]{0,120}?;\\s*+it\\s++");
-
-  /** The negation opening what {@link #NEXT_CLAUSE_OF_DESCRIPTION} says. */
-  private static final Pattern CLAUSE_NEGATION =
-      Pattern.compile("(?i)(?:does\\s++not|doesn['’]t|never|fails\\s++to)\\s++");
-
-  /** A verb that says what a text holds; after any other, "it" is the change. */
-  private static final Pattern TEXT_VERB =
-      Pattern.compile("(?i)(?:mention|name|list|describe|note|reference)s?+\\b");
 
   /** What an omission bullet says the description lacks besides: "beyond", "also adds". */
   private static final List<Pattern> OMISSION_CUES =
@@ -527,16 +506,15 @@ final class DescriptionGapScreen {
    * Whether {@code gap} says the description leaves out files or components that, most of them,
    * {@code prText} names after all (#1074: python #244 listed "the python-ci workflow, Dockerfile,
    * config docs" as missing from a description naming all three). Only an omission bullet is
-   * judged: one saying in a clause that the description does not hold something (the clause naming
-   * the description, or the next one after a semicolon: "…; it does not mention …"), or naming it
-   * with "beyond"/"also adds", and naming at least one file; a bullet reporting what the
-   * description says ("the description states the Dockerfile does not…") is a misclaim and is never
-   * judged here. A name counts as in the text when the text holds its last path segment as a whole
-   * word, ignoring case.
+   * judged: one saying in a clause that the description does not hold something, or naming it with
+   * "beyond"/"also adds", and naming at least one file; a bullet reporting what the description
+   * says ("the description states the Dockerfile does not…") is a misclaim and is never judged
+   * here. A name counts as in the text when the text holds its last path segment as a whole word,
+   * ignoring case.
    */
   static boolean falseOmission(String gap, String prText) {
     if (prText.isBlank()
-        || !((omits(gap) && !claimsFirst(gap))
+        || !((anyFinds(DESCRIPTION_OMITS, gap) && !claimsFirst(gap))
             || (anyFinds(PR_TEXT_NAMED, gap) && anyFinds(OMISSION_CUES, gap)))) {
       return false;
     }
@@ -552,26 +530,6 @@ final class DescriptionGapScreen {
     var text = prText.toLowerCase(Locale.ROOT);
     var named = distinct.stream().filter(name -> holdsToken(text, lastSegment(name))).count();
     return named * 2 > distinct.size();
-  }
-
-  /**
-   * Whether {@code gap} says the description leaves something out: in the clause naming it ({@link
-   * #DESCRIPTION_OMITS}), or in the next one, after a semicolon, opening with "it", a negation and
-   * a {@link #TEXT_VERB}.
-   */
-  private static boolean omits(String gap) {
-    if (anyFinds(DESCRIPTION_OMITS, gap)) {
-      return true;
-    }
-    var clause = NEXT_CLAUSE_OF_DESCRIPTION.matcher(gap);
-    while (clause.find()) {
-      var negation = CLAUSE_NEGATION.matcher(gap).region(clause.end(), gap.length());
-      if (negation.lookingAt()
-          && TEXT_VERB.matcher(gap).region(negation.end(), gap.length()).lookingAt()) {
-        return true;
-      }
-    }
-    return false;
   }
 
   /** The files and components {@code gap} names ({@link #NAMED_FILES}), in lower case. */
