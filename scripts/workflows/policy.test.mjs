@@ -180,6 +180,10 @@ test('the released-history check reads the test merge of the head it was started
   assert.ok(guard > 0 && fetch.slice(guard).search(/\n\s+exit 1\n/) > 0, 'a test merge of another head is not refused');
   assert.ok(guard < fetch.indexOf('>> "$GITHUB_ENV"'), 'the merge is handed on before its head is compared');
   assert.match(job, /run: BASE_SHA="\$MERGE_BASE_SHA" HEAD_SHA="\$MERGE_SHA" node scripts\/released-history\/check\.mjs$/m);
+  // The job reads a file the pull request wrote, so it ends after a few minutes whatever that
+  // file makes it do, not after the six hours a job may run by default.
+  const minutes = Number(/^ {4}timeout-minutes: (\d+)$/m.exec(job)?.[1]);
+  assert.ok(minutes >= 3 && minutes <= 10, `the job's timeout-minutes is ${minutes}`);
 });
 
 // An ATX heading of level three: up to three spaces, `###`, then its text or the end of the line.

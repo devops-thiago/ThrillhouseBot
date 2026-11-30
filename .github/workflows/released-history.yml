@@ -22,6 +22,9 @@ jobs:
   released-history:
     name: released-history
     runs-on: ubuntu-latest
+    # The check reads a file the pull request wrote. It takes seconds, and waiting for the test
+    # merge at most a minute or two, so a run that goes on longer is stopped.
+    timeout-minutes: 5
     steps:
       # No ref: under pull_request_target the default checkout is the default branch, which is
       # the only code this job runs. Naming a pull request ref here, even the base commit, reads
