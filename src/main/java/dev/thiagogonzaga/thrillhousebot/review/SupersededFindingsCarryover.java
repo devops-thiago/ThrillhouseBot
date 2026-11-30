@@ -135,9 +135,7 @@ public class SupersededFindingsCarryover {
       if (noted == null) {
         return Outcome.NOT_IN_DIFF;
       }
-      return noted.outcome() == Outcome.LEFT_OUT || endedWith.contains(noted.postedAs())
-          ? noted.outcome()
-          : Outcome.LEFT_OUT;
+      return endedWith.contains(noted.postedAs()) ? noted.outcome() : Outcome.LEFT_OUT;
     }
 
     static Set<String> keysOf(List<ReviewResponse.Finding> findings) {
