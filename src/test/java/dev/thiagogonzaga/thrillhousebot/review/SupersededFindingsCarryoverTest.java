@@ -634,8 +634,13 @@ class SupersededFindingsCarryoverTest {
   void aRunThatIsSupersededHandsOnWhatItDidNotGetAsVerifiedAndTheRestAsItLeftIt() {
     var patch = lines("a();", "flagged();", "b();");
     var first = record(at(A, 2, "flagged();"), "sha-a1", "head-one");
-    var second = record(at(A, 30, "flagged();\nmore();"), "sha-a1", "head-one");
-    assertEquals(first.finding().title(), at(A, 30, "flagged();").title(), "one title, one file");
+    var second =
+        record(
+            new ReviewResponse.Finding(
+                "high", "high", A, 30, "Quotes flagged();", "d", "flagged();\nmore();", "fix"),
+            "sha-a1",
+            "head-one");
+    assertEquals(first.finding().title(), second.finding().title(), "one title, one file");
     var screenedHere = record(at("src/D.java", 4, "d();"), "sha-d1", "head-one");
     var rejectedHere = record(at("src/R.java", 4, "r();"), "sha-r1", "head-one");
     var carriedIn =
@@ -643,7 +648,9 @@ class SupersededFindingsCarryoverTest {
             "head-one", SUPERSEDED, List.of(first, second, screenedHere, rejectedHere));
     // What this run posted of the two it did not get: one unable to block, one standing, moved.
     var firstAsPosted = demoted(first.finding());
-    var secondAsPosted = at(A, 35, "flagged();\nmore();");
+    var secondAsPosted =
+        new ReviewResponse.Finding(
+            "high", "high", A, 35, "Quotes flagged();", "d", "flagged();\nmore();", "fix");
     carriedIn.notGot().posted(firstAsPosted, first);
     carriedIn.notGot().posted(secondAsPosted, second);
     // A call got this one, and its quote screen lowered it: this run's to answer for now.
@@ -1060,6 +1067,9 @@ class SupersededFindingsCarryoverTest {
     // One strong statement among this run's is enough: the carried one is left out, all stay.
     assertEquals(List.of(low, high), postedWith(unchanged(carried), low, high));
     assertEquals(List.of(carried), postedWith(unchanged(carried), low, unquoted));
+    // What this run raised elsewhere stays beside the carried one that took the weak one's place.
+    var fourOff = graded("high", 1, "l1();");
+    assertEquals(List.of(carried, fourOff), postedWith(unchanged(carried), low, fourOff));
     // Nothing of this run on its lines: posted as it stands, or unable to block.
     assertEquals(List.of(carried), postedWith(unchanged(carried)));
     assertEquals(List.of(lowered), postedWith(changed(carried)));
