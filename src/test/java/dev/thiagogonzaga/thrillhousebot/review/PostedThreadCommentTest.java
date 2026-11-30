@@ -183,14 +183,18 @@ class PostedThreadCommentTest {
                     + " `x/@victim<img src=x>.txt:1`, so this finding"));
   }
 
-  // A name holding a pipe would split its span in a table row, so it is escaped text instead.
+  // A name holding a pipe would split its span in a table row, so it is a code element instead,
+  // which reads no mention and no tag and copies as the name.
   @Test
-  void aFileLevelThreadNamesAFileHoldingAPipeAsEscapedText() {
-    assertTrue(
-        fileLevelBody("x/@victim|<img src=x>.txt")
-            .startsWith(
-                "_Filed on the file: ThrillhouseBot could not open a thread on"
-                    + " x\\/\\@&#8203;victim\\|&lt;img src\\=x\\>\\.txt\\:1, so this finding"));
+  void aFileLevelThreadNamesAFileHoldingAPipeAsACodeElement() {
+    var opening = "_Filed on the file: ThrillhouseBot could not open a thread on ";
+    var body = fileLevelBody("x/@victim|<img src=x>.txt");
+
+    assertTrue(body.startsWith(opening + "<code>"), body);
+    var name = body.substring(opening.length(), body.indexOf("</code>") + "</code>".length());
+    assertTrue(body.startsWith(opening + name + ", so this finding"), body);
+    PostedNames.assertInert(name);
+    assertEquals("x/@victim|<img src=x>.txt:1", PostedNames.copied(name));
   }
 
   /** The body of the thread posted on {@code file} as a whole once its line is refused. */

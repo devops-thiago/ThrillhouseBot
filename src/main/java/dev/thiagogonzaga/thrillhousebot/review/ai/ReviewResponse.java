@@ -15,6 +15,7 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review.ai;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import io.quarkus.runtime.annotations.RegisterForReflection;
@@ -32,12 +33,21 @@ public record ReviewResponse(
     // from every answer, every lane rebuilds the response through the three-argument constructor
     // before it is persisted, and the orchestrator sets it only after the verdict.
     @JsonProperty("closed_earlier_round") List<Finding> closedEarlierRound,
-    // The review call's verdict on each acceptance criterion of the linked issue (#1200). Read by
-    // ReviewResponseParser on its own, leniently, and taken by FindingPipeline as soon as the call
-    // returns. The steps that rebuild the response through the shorter constructors drop it, so
-    // nothing downstream reads it here.
+    // What the review calls judged of each acceptance criterion of the linked issue (#1200). On a
+    // call's answer: its verdicts as the model wrote them, read by ReviewResponseParser on its
+    // own, leniently, and taken by FindingPipeline as soon as the call returns; the steps that
+    // rebuild the response through the shorter constructors drop them. On a stored round: the
+    // verdicts that name a criterion of the one linked issue, under the issue's key and the
+    // criterion as the issue listed it, set by ReviewOrchestrator (LinkedIssueRecords.ofRound)
+    // and read back by later rounds.
     @JsonInclude(JsonInclude.Include.NON_EMPTY) @JsonProperty("linked_issue_criteria")
-        List<CriterionVerdict> linkedIssueCriteria) {
+        List<CriterionVerdict> linkedIssueCriteria,
+    // Whether this round found nothing, was held from approving because an earlier stored round
+    // could not be read, and said so. Each unreadable round is owed one such round; this records
+    // that it was given. Never written by the model: ReviewResponseParser drops the field from
+    // every answer, and the orchestrator sets it only after the verdict.
+    @JsonInclude(JsonInclude.Include.NON_DEFAULT) @JsonProperty("held_for_unreadable_round")
+        boolean heldForUnreadableRound) {
   public ReviewResponse {
     findings = List.copyOf(findings != null ? findings : List.of());
     previousFindingsStatus =
@@ -61,31 +71,58 @@ public record ReviewResponse(
     this(findings, previousFindingsStatus, summary, closedEarlierRound, List.of());
   }
 
+  /** A response of a round that was not held for an unreadable earlier round. */
+  public ReviewResponse(
+      List<Finding> findings,
+      List<PreviousFindingStatus> previousFindingsStatus,
+      Summary summary,
+      List<Finding> closedEarlierRound,
+      List<CriterionVerdict> linkedIssueCriteria) {
+    this(findings, previousFindingsStatus, summary, closedEarlierRound, linkedIssueCriteria, false);
+  }
+
   /** This response recording {@code closed} as the earlier rounds' findings it closed. */
   public ReviewResponse withClosedEarlierRound(List<Finding> closed) {
     return new ReviewResponse(
-        findings, previousFindingsStatus, summary, closed, linkedIssueCriteria);
+        findings,
+        previousFindingsStatus,
+        summary,
+        closed,
+        linkedIssueCriteria,
+        heldForUnreadableRound);
   }
 
   /**
-   * This response with {@code statuses} as its {@code previous_findings_status} and {@code closed}
-   * as the earlier rounds' findings it closed: the round as stored once its verdict is final
-   * (#1409).
+   * This response with {@code statuses} as its {@code previous_findings_status}, {@code closed} as
+   * the earlier rounds' findings it closed, and whether the round was held for an unreadable
+   * earlier round: the round as stored once its verdict is final (#1409).
    */
-  public ReviewResponse asRecorded(List<PreviousFindingStatus> statuses, List<Finding> closed) {
-    return new ReviewResponse(findings, statuses, summary, closed, linkedIssueCriteria);
+  public ReviewResponse asRecorded(
+      List<PreviousFindingStatus> statuses, List<Finding> closed, boolean heldForUnreadableRound) {
+    return new ReviewResponse(
+        findings, statuses, summary, closed, linkedIssueCriteria, heldForUnreadableRound);
   }
 
   /** This response with {@code replaced} as its findings; every other field is kept. */
   public ReviewResponse withFindings(List<Finding> replaced) {
     return new ReviewResponse(
-        replaced, previousFindingsStatus, summary, closedEarlierRound, linkedIssueCriteria);
+        replaced,
+        previousFindingsStatus,
+        summary,
+        closedEarlierRound,
+        linkedIssueCriteria,
+        heldForUnreadableRound);
   }
 
   /** This response carrying {@code verdicts} as its criterion verdicts. */
   public ReviewResponse withLinkedIssueCriteria(List<CriterionVerdict> verdicts) {
     return new ReviewResponse(
-        findings, previousFindingsStatus, summary, closedEarlierRound, verdicts);
+        findings,
+        previousFindingsStatus,
+        summary,
+        closedEarlierRound,
+        verdicts,
+        heldForUnreadableRound);
   }
 
   /**
@@ -94,11 +131,40 @@ public record ReviewResponse(
    * @param criterion the criterion as the call copied it from the issue's list
    * @param status {@code met}, {@code unmet} or {@code unclear}, as the call wrote it
    * @param note one line on what the call looked for, written as {@code evidence}, or {@code null}
+   * @param issueKey the key of the issue listing the criterion, on a stored round; {@code null} on
+   *     a call's answer and on a round stored before the key was kept
+   * @param verdictHead the head commit the verdict was given on, on a stored round; {@code null}
+   *     else
    */
   @RegisterForReflection
   public record CriterionVerdict(
-      String criterion, String status, @JsonProperty("evidence") String note) {}
+      String criterion,
+      String status,
+      @JsonProperty("evidence") String note,
+      // The key of the issue that lists the criterion. Written only on a stored round, by the bot,
+      // from the linked-issue section (LinkedIssueRecords); never read from a model answer, which
+      // ReviewResponseParser builds through the three-argument constructor.
+      @JsonProperty("issue") @JsonInclude(JsonInclude.Include.NON_NULL) String issueKey,
+      // The head commit the round that gave the verdict reviewed, written with the issue's key:
+      // a stored verdict speaks only for that commit.
+      @JsonProperty("head") @JsonInclude(JsonInclude.Include.NON_NULL) String verdictHead) {
 
+    /** A verdict as a review call gives it: on a criterion, with no issue or commit named. */
+    public CriterionVerdict(String criterion, String status, String note) {
+      this(criterion, status, note, null, null);
+    }
+  }
+
+  /**
+   * One finding.
+   *
+   * @param carriedId set only on a finding a superseded review handed to this one: the identity of
+   *     the record it was carried as ({@code SupersededFindingsCarryover.Verified#id}). It is not
+   *     part of the finding: it is never read from or written to JSON, and two findings that differ
+   *     only in it are equal and print alike. It travels with the object so that the review can
+   *     tell, from the findings it ends with, what became of each carried one, whatever a step in
+   *     between changed. A step that changes a finding uses {@link #with}, which keeps it.
+   */
   @RegisterForReflection
   public record Finding(
       String risk, // critical, high, medium, low
@@ -108,7 +174,21 @@ public record ReviewResponse(
       String title,
       String description,
       @JsonProperty("suggestion_old") String suggestionOld,
-      @JsonProperty("suggestion_new") String suggestionNew) {
+      @JsonProperty("suggestion_new") String suggestionNew,
+      @JsonIgnore String carriedId) {
+
+    /** A finding of this review's own: one no superseded review handed over. */
+    public Finding(
+        String risk,
+        String confidence,
+        String file,
+        int line,
+        String title,
+        String description,
+        String suggestionOld,
+        String suggestionNew) {
+      this(risk, confidence, file, line, title, description, suggestionOld, suggestionNew, null);
+    }
 
     /** Convenience constructor for callers that predate the confidence field. */
     public Finding(
@@ -120,6 +200,84 @@ public record ReviewResponse(
         String suggestionOld,
         String suggestionNew) {
       this(risk, null, file, line, title, description, suggestionOld, suggestionNew);
+    }
+
+    /**
+     * This finding with other values: what every step that changes a finding builds its result
+     * with, so a carried finding stays the record it was carried as.
+     */
+    public Finding with(
+        String risk,
+        String confidence,
+        String file,
+        int line,
+        String title,
+        String description,
+        String suggestionOld,
+        String suggestionNew) {
+      return new Finding(
+          risk,
+          confidence,
+          file,
+          line,
+          title,
+          description,
+          suggestionOld,
+          suggestionNew,
+          carriedId);
+    }
+
+    /** This finding as the carried record {@code id}, or as no carried record for {@code null}. */
+    public Finding carriedAs(String id) {
+      return new Finding(
+          risk, confidence, file, line, title, description, suggestionOld, suggestionNew, id);
+    }
+
+    @Override
+    public boolean equals(Object other) {
+      return other instanceof Finding that
+          && line == that.line
+          && Objects.equals(risk, that.risk)
+          && Objects.equals(confidence, that.confidence)
+          && Objects.equals(file, that.file)
+          && Objects.equals(title, that.title)
+          && Objects.equals(description, that.description)
+          && Objects.equals(suggestionOld, that.suggestionOld)
+          && Objects.equals(suggestionNew, that.suggestionNew);
+    }
+
+    /** The value a record of the eight fields of a finding has, so no hashed order changes. */
+    @Override
+    public int hashCode() {
+      int hash = Objects.hashCode(risk);
+      hash = 31 * hash + Objects.hashCode(confidence);
+      hash = 31 * hash + Objects.hashCode(file);
+      hash = 31 * hash + Integer.hashCode(line);
+      hash = 31 * hash + Objects.hashCode(title);
+      hash = 31 * hash + Objects.hashCode(description);
+      hash = 31 * hash + Objects.hashCode(suggestionOld);
+      return 31 * hash + Objects.hashCode(suggestionNew);
+    }
+
+    @Override
+    public String toString() {
+      return "Finding[risk="
+          + risk
+          + ", confidence="
+          + confidence
+          + ", file="
+          + file
+          + ", line="
+          + line
+          + ", title="
+          + title
+          + ", description="
+          + description
+          + ", suggestionOld="
+          + suggestionOld
+          + ", suggestionNew="
+          + suggestionNew
+          + "]";
     }
   }
 

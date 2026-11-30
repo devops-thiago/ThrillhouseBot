@@ -26,6 +26,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BiPredicate;
 
 /**
  * Remembers, per pull request and head commit, the candidate findings the second-pass audit threw
@@ -100,6 +101,29 @@ public class VerifierRejectionMemory {
    */
   public ReviewResponse withoutRejectionsOnThisHead(
       ReviewSession session, ReviewResponse response) {
+    return withoutRejections(session, response, FollowUpAnalyzer::isSameFinding);
+  }
+
+  /**
+   * {@code response}, the carried findings no call of this review got, without those whose own
+   * claim was rejected on this head in an earlier round. Such a finding was verified by the run
+   * that left it, and no call and no verifier of this review sees it: leaving it out is a drop that
+   * nothing on the pull request shows, so it is matched as every such drop is ({@link
+   * FollowUpAnalyzer#isRepeat}), by the grade it was verified with. A HIGH or CRITICAL one is left
+   * out only for a rejection of itself by identity: under the tolerant test above the rejection of
+   * another blocking defect a line away, whose title differs by one noun, took it out. A MEDIUM or
+   * LOW one is still recognised in other words nearby. The cost is the other direction: a carried
+   * blocking finding whose claim was rejected under another title is posted again.
+   */
+  public ReviewResponse withoutCarriedRejectedOnThisHead(
+      ReviewSession session, ReviewResponse response) {
+    return withoutRejections(session, response, FollowUpAnalyzer::isRepeat);
+  }
+
+  private ReviewResponse withoutRejections(
+      ReviewSession session,
+      ReviewResponse response,
+      BiPredicate<ReviewResponse.Finding, ReviewResponse.Finding> sameClaim) {
     if (response.findings().isEmpty()) {
       return response;
     }
@@ -109,7 +133,7 @@ public class VerifierRejectionMemory {
     }
     var kept = new ArrayList<ReviewResponse.Finding>(response.findings().size());
     for (ReviewResponse.Finding finding : response.findings()) {
-      if (wasRejected(finding, rejected)) {
+      if (rejected.stream().anyMatch(prior -> sameClaim.test(finding, prior))) {
         Log.infof(
             "Dropping finding '%s' (%s:%d): the second-pass audit rejected the same claim on head"
                 + " %s in an earlier round of this pull request",
@@ -196,16 +220,6 @@ public class VerifierRejectionMemory {
           ? List.of()
           : entry.rejected();
     }
-  }
-
-  private static boolean wasRejected(
-      ReviewResponse.Finding finding, List<ReviewResponse.Finding> rejected) {
-    for (ReviewResponse.Finding prior : rejected) {
-      if (FollowUpAnalyzer.isSameFinding(finding, prior)) {
-        return true;
-      }
-    }
-    return false;
   }
 
   /**

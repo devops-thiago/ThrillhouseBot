@@ -693,7 +693,7 @@ public final class PromptLabelScrubber {
         response.findings().stream()
             .map(
                 f ->
-                    new ReviewResponse.Finding(
+                    f.with(
                         f.risk(),
                         f.confidence(),
                         f.file(),

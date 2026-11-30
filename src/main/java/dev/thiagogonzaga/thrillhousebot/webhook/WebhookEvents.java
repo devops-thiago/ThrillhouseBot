@@ -345,7 +345,7 @@ public class WebhookEvents {
               repo.name(),
               pr.number(),
               "PR is paused via /pause");
-          reviewDispatcher.forgetDeferred(scope(payload), pr.number());
+          reviewDispatcher.ruleOut(scope(payload), pr.number());
           yield withdrawalQueued;
         }
 
@@ -359,7 +359,7 @@ public class WebhookEvents {
               pr.number(),
               skipReason.get().detail());
           // The pull request is not to be reviewed now, so neither is a head a limit held back.
-          reviewDispatcher.forgetDeferred(scope(payload), pr.number());
+          reviewDispatcher.ruleOut(scope(payload), pr.number());
           yield withdrawalQueued;
         }
 
@@ -465,24 +465,22 @@ public class WebhookEvents {
   /**
    * A pull request converted to draft starts no review, and when drafts are skipped the head a
    * limit held back for it must not be reviewed either once the limit allows. That review is
-   * counted as skipped when it still waited; marking the pull request ready reviews its head.
+   * counted as skipped when it had not started; marking the pull request ready reviews its head.
    */
   private void forgetDeferredOfFilteredPullRequest(WebhookPayload payload) {
     var pr = payload.pullRequest();
     if (pr == null || unscoped(payload)) {
       return;
     }
-    var skip = triggerFilter.skipReason(pr);
-    if (skip.isPresent() && reviewDispatcher.dropDeferred(scope(payload), pr.number())) {
-      var repo = payload.repository();
-      skipEmitter.recordSkip(
-          skip.get().reason(),
-          installationOf(payload),
-          repo.owner().login(),
-          repo.name(),
-          pr.number(),
-          skip.get().detail() + "; the review a limit held back for it is dropped");
-    }
+    triggerFilter
+        .skipReason(pr)
+        .ifPresent(
+            skip ->
+                reviewDispatcher.ruleOut(
+                    scope(payload),
+                    pr.number(),
+                    skip.reason(),
+                    skip.detail() + "; the review a limit held back for it is dropped"));
   }
 
   private List<String> gatedLabels(WebhookPayload payload) {

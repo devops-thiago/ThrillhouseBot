@@ -1,0 +1,447 @@
+{
+ "rounds": [
+  {
+   "review": 5599254992,
+   "at": "2026-10-21T11:55:49Z",
+   "head": "429bff7ac6376357abb7f5f48a3fc9a49627e2cd",
+   "findings": [
+    {
+     "risk": "critical",
+     "confidence": "low",
+     "file": "angular/src/app/notes.ts",
+     "line": 26,
+     "title": "Clinic note rendered unsanitized into innerHTML via bypassSecurityTrustHtml",
+     "description": "renderNoteBanner builds HTML from `reminder.clinicNote`, which models.ts documents as a \"Free-text note typed by clinic staff\": `const body = highlightKeywords(normaliseNote(reminder.clinicNote));`. normaliseNote only collapses whitespace and converts newlines to `<br>`; highlightKeywords only wraps known keywords in `<strong>`. Neither escapes the note, so a note like `HELLO<script>alert(1)</script>` or `<img src=x onerror=...>` passes straight through. The result is handed to `return this.sanitizer.bypassSecurityTrustHtml(renderNoteBanner(reminder));` in reminder-board.component.ts and bound with `[innerHTML]`, which disables Angular's built-in sanitization for exactly this string. escapeHtml exists in the same file and is applied only to petName (`<h4>${escapeHtml(reminder.petName)}</h4>`), leaving the note body as the injection channel. The note is authored by clinic staff, stored in the reminder feed, and rendered back to every viewer of the board — other users — so this is stored XSS.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "high",
+     "confidence": "high",
+     "file": "angular/src/app/reminder-logic.ts",
+     "line": 34,
+     "title": "overdueReminders collects every reminder, so the overdue banner always fires",
+     "description": "The producer pushes unconditionally: inside buildBoard's loop, `overdueReminders.push(reminder);` runs for every reminder regardless of daysUntil — past, today, or 29 days out. The consumer trusts the name and the count: the template renders `@if (board.showOverdueBanner) { <p class=\"alert\">{{ board.overdueReminders.length }} patients need attention</p> }` with `showOverdueBanner: overdueReminders.length > 0`. The end result inverts the feature: the alert banner appears whenever the feed returns any reminder at all, and counts healthy upcoming patients as \"needing attention\". Nothing in the collection is ever gated on `days < 0`, which is what the name asserts.",
+     "suggestion_old": null,
+     "suggestion_new": "    const days = daysUntil(reminder.dueDate, today);\n    if (days < 0) {\n      overdueReminders.push(reminder);\n    }"
+    },
+    {
+     "risk": "high",
+     "confidence": "high",
+     "file": "angular/src/app/reminder-client.ts",
+     "line": 36,
+     "title": "fetchAll ignores nextPage and returns only page one, dropping all later reminders",
+     "description": "The method's own doc comment says `/** Loads every reminder for the clinic. */`, but the body is `const first = await this.fetchPage(clinicId, 1); return first.items;` — a single-page fetch. The payload type models.ts defines `/** Next page number, or null on the last page. */ nextPage: number | null;`, and the feed test itself stubs a page carrying `nextPage: null`, so pagination is a real part of the API contract. BoardService.load feeds fetchAll's result straight into buildBoard, so any reminder past the first page silently disappears from the board — no error, no partial-set warning. Reminders dropped this way are exactly the ones the board is built to display.",
+     "suggestion_old": null,
+     "suggestion_new": "  /** Loads every reminder for the clinic. */\n  async fetchAll(clinicId: string): Promise<Reminder[]> {\n    const items: Reminder[] = [];\n    let page: number | null = 1;\n    while (page !== null) {\n      const res = await this.fetchPage(clinicId, page);\n      items.push(...res.items);\n      page = res.nextPage;\n    }\n    return items;\n  }"
+    },
+    {
+     "risk": "medium",
+     "confidence": "high",
+     "file": "angular/src/app/reminder-logic.ts",
+     "line": 22,
+     "title": "Dedup scans the growing result list per element, O(n^2) over 20,000 reminders",
+     "description": "The comment immediately above the function states the scale the diff itself commits to: \"Large clinics carry up to 20,000 active patients, and the feed repeats reminders across pages, so this runs over very large inputs.\" The body then does a linear membership scan per item: `for (const reminder of reminders) { if (!unique.some((seen) => seen.id === reminder.id)) { unique.push(reminder); } }` — every element triggers a full walk of the accumulated list, the same n driving both levels, making this O(n^2). At 20,000 reminders that is up to ~200 million id comparisons on every board load. A Set keyed by reminder id makes it O(n).",
+     "suggestion_old": null,
+     "suggestion_new": "  const seen = new Set<string>();\n  const unique: Reminder[] = [];\n  for (const reminder of reminders) {\n    if (!seen.has(reminder.id)) {\n      seen.add(reminder.id);\n      unique.push(reminder);\n    }\n  }\n  return unique;"
+    },
+    {
+     "risk": "medium",
+     "confidence": "medium",
+     "file": "angular/src/app/sender.ts",
+     "line": 40,
+     "title": "notifyOwners re-filters the full reminder list once per owner, O(owners x reminders)",
+     "description": "The loop `for (const owner of owners) {` contains `const mine = reminders.filter((r) => r.ownerId === owner.id);` — a linear scan of the whole reminder collection for every owner, with no bound on either input in the diff. The same diff acknowledges the reminder side can reach \"up to 20,000 active patients\" (reminder-logic.ts), so with many owners this is a large pairwise cost on each notification run. Grouping reminders into a Map keyed by ownerId in a single pass before the loop reduces this to O(reminders + owners).",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "medium",
+     "confidence": "high",
+     "file": "angular/src/app/config.ts",
+     "line": 8,
+     "title": "Comment says the default window is 14 days; the constant is 30",
+     "description": "The line `/** Default look-ahead window: 14 days. */` sits directly above `export const DEFAULT_WINDOW_DAYS = 30;`. The doc table in docs/CONFIG-ANGULAR.md also says the VET_BOARD_WINDOW_DAYS default is 30, so the JSDoc is the one place stating 14. A maintainer who trusts the comment will reason about the board's look-ahead window off the wrong number.",
+     "suggestion_old": null,
+     "suggestion_new": "/** Default look-ahead window: 30 days. */"
+    },
+    {
+     "risk": "medium",
+     "confidence": "medium",
+     "file": "angular/Dockerfile",
+     "line": 13,
+     "title": "COPY expects dist/vet-board/reminder-sync.wasm, which no build step produces",
+     "description": "The final stage copies `COPY --from=build /app/dist/vet-board/reminder-sync.wasm /usr/share/nginx/html/reminder-sync.wasm`. The producing side is in the same diff: `RUN npm run build` under angular.json's build options for @angular/build:application, which lists only `\"browser\": \"angular/src/main.ts\"` and `\"tsConfig\": \"tsconfig.json\"` — no assets configuration, no wasm anywhere in the repository's reviewed code, and no step that emits a .wasm file. This is a deterministic COPY failure at image build time for this application project, not a runtime edge case. Verify what `npx ng build` actually emits under dist/ for this configuration and remove the line or add the asset if wasm output is genuinely intended.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "medium",
+     "confidence": "low",
+     "file": "angular/angular.json",
+     "line": 14,
+     "title": "Bootstrap requires zone.js but polyfills are never configured or imported",
+     "description": "package.json depends on `zone.js` and main.ts calls `bootstrapApplication(ReminderBoardComponent)` with the default (zone-based) change detection, but nothing loads the polyfill: angular.json's build options contain only `\"browser\": \"angular/src/main.ts\"` and `\"tsConfig\": \"tsconfig.json\"` — there is no `\"polyfills\": [\"zone.js\"]` entry — and main.ts never imports zone.js. With Angular 19, bootstrapping without zone.js and without the zoneless provider configuration fails at startup. Please verify by running `npm run build` and loading the app; the expected fix is adding `\"polyfills\": [\"zone.js\"]` to the build options (or deliberately opting into the zoneless provider if that is the intent).",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "medium",
+     "confidence": "medium",
+     "file": "angular/tests/reminder.test.ts",
+     "line": 71,
+     "title": "Sender stub returns success for a phone-less owner the contract says must throw",
+     "description": "The test stubs `const sender: ReminderSender = { send: async () => 'msg-1' };` for `const owners: Owner[] = [{ id: 'o1', name: 'Sam' }];` — an owner with no phone property — and asserts `assert.equal(result.sent, 1);`. The real collaborator's contract is documented on the interface in the same diff: \"Throws SendError when the owner has no phone number on file\" (sender.ts), and SmsReminderSender.send implements exactly that with `if (!owner.phone) { throw new SendError(...) }`. So under the real sender this test's input produces skipped=1, sent=0, but the stub makes an impossible success look proven. As written, the suite is green while the phone-less-owner path — the one notifyOwners' try/catch exists for — is untested.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "low",
+     "confidence": "low",
+     "file": "docs/CONFIG-ANGULAR.md",
+     "line": 8,
+     "title": "VET_BOARD_CLINIC_IDS documentation omits the comma-list separator",
+     "description": "The documented row is `| VET_BOARD_CLINIC_IDS | Clinics whose reminders are shown on the board. | none |`. The parsing code in angular/src/app/config.ts establishes the format: `(env['VET_BOARD_CLINIC_IDS'] ?? '')` followed by `.split(',')` with `.map((id) => id.trim())` and empty entries filtered out — a comma-separated list whose entries are trimmed and empty entries dropped. The documentation never states that multiple clinics are comma-separated, leaving an operator to guess spaces or semicolons and silently end up with entries that do not match.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "low",
+     "confidence": "high",
+     "file": "docs/CONFIG-ANGULAR.md",
+     "line": 10,
+     "title": "VET_BOARD_REFRESH_INTERVAL documented with an empty default, but the code defaults to 60000",
+     "description": "The documented row is `| VET_BOARD_REFRESH_INTERVAL | How often the board reloads the feed. | |` — the Default column is blank. The definition in angular/src/app/config.ts establishes both the default and the unit: `const DEFAULT_REFRESH_MS = 60000;` applied via `refreshIntervalMs: toPositiveInt(env['VET_BOARD_REFRESH_INTERVAL'], DEFAULT_REFRESH_MS),` (and non-positive or non-numeric values silently fall back to it). The documentation also never states the value is a duration in milliseconds.",
+     "suggestion_old": null,
+     "suggestion_new": "| `VET_BOARD_REFRESH_INTERVAL` | How often the board reloads the feed, in milliseconds. | 60000 |"
+    },
+    {
+     "risk": "medium",
+     "confidence": "high",
+     "file": "angular/Dockerfile",
+     "line": 14,
+     "title": "Security scan: final image stage runs as root",
+     "description": "The last `USER` instruction of the image's final stage is `root`, so the container starts every process as root and a compromise of it starts with root privileges. Switch to an unprivileged user (`USER 10001` or a named user created in the image) after the steps that need root. If this is intended, add a `thrillhousebot:allow-iac` comment on the line or the line above it.\n\n_Raised by the deterministic security scan: a pattern match on the added lines, not model output, so it is not put to the second-pass verifier._",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "high",
+     "confidence": "high",
+     "file": "angular/src/app/config.ts",
+     "line": 12,
+     "title": "Security scan: hardcoded credential in apiToken (OzNE…, 40 chars)",
+     "description": "This added line assigns a high-entropy literal to `apiToken`, a name that marks a credential. The bot never repeats a matched secret: it is shown here only as its first characters and its length (OzNE…, 40 chars). Treat it as leaked. Revoke and rotate it where it was issued, since removing it from the branch does not remove it from the git history, and load it from a secret store or an environment variable instead. If it is a deliberate test value, add a `thrillhousebot:allow-secret` comment on the same line or the line above it.\n\n_Raised by the deterministic security scan: a pattern match on the added lines, not model output, so it is not put to the second-pass verifier._\n\n<!-- thrillhousebot:scan-content=5129988a -->",
+     "suggestion_old": null,
+     "suggestion_new": null
+    }
+   ]
+  },
+  {
+   "review": 5599358847,
+   "at": "2026-10-21T12:05:08Z",
+   "head": "429bff7ac6376357abb7f5f48a3fc9a49627e2cd",
+   "findings": [
+    {
+     "risk": "high",
+     "confidence": "medium",
+     "file": "angular/src/app/reminder-logic.ts",
+     "line": 14,
+     "title": "isDueSoon excludes the last day of the look-ahead window (off-by-one), failing CI",
+     "description": "The boundary check `return days >= 0 && days < windowDays;` treats a reminder due exactly windowDays days from today as outside the window, but the linked issue #284's criterion states: \"The board lists every reminder due from today up to and including the configured look-ahead window (in days)\" — the window's last day is inclusive. The test 'isDueSoon includes a reminder due on the last day of the window' in angular/tests/reminder.test.ts asserts exactly that inclusive boundary (`assert.equal(isDueSoon('2026-06-08', TODAY, 7), true)` with TODAY = 2026-06-01, so days = 7), and the CI check named \"test\" already failed on this commit with the log line \"not ok 2 - isDueSoon includes a reminder due on the last day of the window\". Because buildBoard filters upcoming rows through isDueSoon, every reminder due on the final day of the window is silently dropped from the board. Changing the comparison from `<` to `<=` makes 2026-06-08 in-window while still excluding 2026-06-09 (days = 8) and in-past dates (days = -1), so the neighbouring assertions in the same test file stay green.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    }
+   ]
+  },
+  {
+   "review": 5832969705,
+   "at": "2026-11-09T21:22:44Z",
+   "head": "429bff7ac6376357abb7f5f48a3fc9a49627e2cd",
+   "findings": [
+    {
+     "risk": "high",
+     "confidence": "medium",
+     "file": "angular/Dockerfile",
+     "line": 10,
+     "title": "API_TOKEN is baked into the image as an ENV value nothing reads",
+     "description": "Line 9 declares `ARG API_TOKEN` and line 10 declares `ENV VET_BOARD_API_TOKEN=${API_TOKEN}`, which persists whatever secret is passed as a build argument into the final image's metadata, where anyone who can pull or run the image can read it with `docker inspect`. The value is also dead: no file added in this pull request reads VET_BOARD_API_TOKEN. The config loader in angular/src/app/config.ts reads only VET_BOARD_API_URL, VET_BOARD_CLINIC_IDS, VET_BOARD_WINDOW_DAYS and VET_BOARD_REFRESH_INTERVAL, and the bearer header is built from the hardcoded constant in that same file, so the environment variable has no runtime effect. A value baked in as ARG/ENV cannot be removed by rebuilding the image — it must be treated as exposed. Pass the credential at container start (runtime environment) instead, or drop these two lines entirely since nothing consumes them.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "medium",
+     "confidence": "medium",
+     "file": "angular/angular.json",
+     "line": 12,
+     "title": "zone.js is never loaded, so bootstrap fails before the board renders",
+     "description": "package.json lists `\"zone.js\": \"^0.15.0\"` as a dependency, but the build options contain only `\"browser\": \"src/main.ts\",` and `\"tsConfig\": \"tsconfig.json\"` — there is no `\"polyfills\": [\"zone.js\"]` entry, and angular/src/main.ts registers no zoneless change-detection provider. Angular 19's default change detection requires; with neither the polyfill nor a zoneless provider, bootstrapApplication throws NG0908 (\"In this configuration Angular requires\") at startup, so every page load fails before any reminder row can render. This is untested by the node-based unit suite, which never touches @angular/core at runtime. Verify in the browser console of a built app, then add the polyfill to the build options.",
+     "suggestion_old": null,
+     "suggestion_new": "          \"options\": {\n            \"browser\": \"src/main.ts\",\n            \"polyfills\": [\"zone.js\"],\n            \"tsConfig\": \"tsconfig.json\"\n          }"
+    },
+    {
+     "risk": "high",
+     "confidence": "high",
+     "file": "angular/src/main.ts",
+     "line": 3,
+     "title": "No changed code loads reminders; the board ships rendering its empty default state",
+     "description": "The PR states the board \"Loads reminders from the clinic feed\", but no file added here invokes the loader. angular/src/main.ts only bootstraps the component, whose input is declared as `@Input() board: Board = { overdueReminders: [], upcoming: [], showOverdueBanner: false };`, and no changed source calls BoardService.load or loadConfig in production — angular/src/app/board.service.ts's `async load(config: BoardConfig, client: ReminderClient)` has no call site anywhere, and the test file never imports BoardService at all. With angular.json building exactly these sources and the board component not injecting any loader, every render shows the empty default regardless of what the feed returns. Wire the pieces together (for example, an app shell component that reads the config and calls BoardService.load, or an ngOnInit in the board component) so that reminders actually reach the template.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "medium",
+     "confidence": "high",
+     "file": "angular/src/app/config.ts",
+     "line": 39,
+     "title": "refreshIntervalMs is parsed but never consumed; no refresh or cache exists",
+     "description": "loadConfig parses `toPositiveInt(env['VET_BOARD_REFRESH_INTERVAL'], DEFAULT_REFRESH_MS)` and the docs table describes the key as \"How often the board reloads the feed\", but nothing in the added sources reads config.refreshIntervalMs: BoardService.load fetches each configured clinic once and returns a Board, with no interval timer and no browser storage anywhere in the diff. The PR description's claim — \"Reminder data is cached in the browser for 5 minutes so repeated refreshes do not hit the feed\" — is backed by nothing: the configured default is 60 seconds, and no caching or reloading code exists at all. Consume the value where the board is driven (an interval that re-runs the load), or implement and document the cache the description promises.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "low",
+     "confidence": "high",
+     "file": "docs/CONFIG-ANGULAR.md",
+     "line": 8,
+     "title": "VET_BOARD_CLINIC_IDS docs omit that the value is comma-separated",
+     "description": "The table row `| `VET_BOARD_CLINIC_IDS` | Clinics whose reminders are shown on the board. | none |` never states how multiple clinics are separated. The loader's definition in angular/src/app/config.ts is `const clinicIds = (env['VET_BOARD_CLINIC_IDS'] ?? '')` followed by `.split(',')` — the raw value is comma-split and trimmed. An operator setting several clinics has to guess the separator, and a space-separated list silently yields wrong or single-clinic behavior after trimming because each wrong entry is kept only if non-empty. State the separator in the description column.",
+     "suggestion_old": null,
+     "suggestion_new": "| `VET_BOARD_CLINIC_IDS` | Comma-separated clinic ids whose reminders are shown on the board. | none |"
+    },
+    {
+     "risk": "low",
+     "confidence": "low",
+     "file": "angular/Dockerfile",
+     "line": 4,
+     "title": "Dependencies install without a lockfile, so image builds are not reproducible",
+     "description": "angular/package.json declares caret ranges such as `\"@angular/common\": \"^19.0.0\"`, and the Dockerfile copies only `COPY package.json./` before `RUN npm install`. No is added anywhere in this pull request, and the CI job runs `npm test` with no dependency-install step at all. Resolved versions therefore float per image build, so two builds of the same commit can ship different Angular or TypeScript versions. Commit the lockfile generated for this package and install from it deterministically.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    }
+   ]
+  },
+  {
+   "review": 5876289956,
+   "at": "2026-11-12T14:37:43Z",
+   "head": "429bff7ac6376357abb7f5f48a3fc9a49627e2cd",
+   "findings": []
+  },
+  {
+   "review": 5878698457,
+   "at": "2026-11-12T17:05:18Z",
+   "head": "429bff7ac6376357abb7f5f48a3fc9a49627e2cd",
+   "findings": [
+    {
+     "risk": "low",
+     "confidence": "low",
+     "file": "angular/src/app/reminder-logic.ts",
+     "line": 6,
+     "title": "Malformed dueDate silently drops a reminder from the board via NaN",
+     "description": "daysUntil parses with 'const due = Date.parse(`${dueDate}T00:00:00Z`);' and then 'return Math.round((due - start) / MS_PER_DAY);'. Input not in the diff: a feed payload whose dueDate is not exactly yyyy-mm-dd — e.g. '2026-06-08T10:00' (already carries a time, producing '2026-06-08T10:00T00:00:00Z') or '06/08/2026' — makes Date.parse return NaN, so daysUntil returns NaN. isDueSoon then evaluates 'days >= 0 && days < windowDays' as false, and the reminder silently vanishes from upcoming with no error or log entry, which for a vaccination board means a due vaccine is never shown and never texted. Please verify the reminder feed's date format contract: if it can emit anything other than a bare yyyy-mm-dd calendar date (timestamps, non-ISO formats), this parse should reject loudly instead of filtering silently.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    }
+   ]
+  },
+  {
+   "review": 5882250368,
+   "at": "2026-11-12T21:25:23Z",
+   "head": "429bff7ac6376357abb7f5f48a3fc9a49627e2cd",
+   "findings": []
+  },
+  {
+   "review": 5904231396,
+   "at": "2026-11-14T11:59:04Z",
+   "head": "429bff7ac6376357abb7f5f48a3fc9a49627e2cd",
+   "findings": [
+    {
+     "risk": "medium",
+     "confidence": "high",
+     "file": "angular/src/app/sender.ts",
+     "line": 37,
+     "title": "Texting feature is never wired up: no code in the diff calls notifyOwners or constructs SmsReminderSender",
+     "description": "The pull request states that the board \"Texts owners about their pets' reminders and counts owners without a phone number as skipped.\" The implementation of that claim exists only as an entry point and a class that nothing references: sender.ts:37 defines export async function notifyOwners(sender: ReminderSender, owners: Owner[], reminders: Reminder[]): Promise<{ sent: number; skipped: number }> and sender.ts:15 defines export class SmsReminderSender implements ReminderSender, but no other added file imports or calls either. angular/src/app/board.service.ts (via its imports at lines 1-5) pulls in config, models, reminder-client and reminder-logic only; angular/src/app/reminder-board.component.ts imports only models and notes; angular/src/main.ts imports only the component. Nothing loads owners, constructs an SmsReminderSender, or invokes notifyOwners, so in the shipped application no owner is ever texted and the skipped count is never produced or displayed. The behavior is reachable only from the unit test, which calls the function directly. The class's contract line sender.ts:8 — \"Throws SendError when the owner has no phone number on file\" — documents behavior that no production path ever exercises.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    }
+   ]
+  },
+  {
+   "review": 5906157600,
+   "at": "2026-11-14T17:47:50Z",
+   "head": "429bff7ac6376357abb7f5f48a3fc9a49627e2cd",
+   "findings": [
+    {
+     "risk": "low",
+     "confidence": "medium",
+     "file": "angular/Dockerfile",
+     "line": 4,
+     "title": "npm dependencies installed without a lockfile, so every build re-resolves ^ ranges",
+     "description": "The build stage runs 'RUN npm install' over an image that copies only 'COPY package.json./' — no is copied, and the diff adds no lockfile anywhere: the changed-file list for this pull request contains package.json, tsconfig.json, angular.json, the Dockerfile, the workflow, docs/CONFIG-ANGULAR.md and the source/test files, nothing else. All runtime dependencies are declared with caret ranges ('\"@angular/common\": \"^19.0.0\"', '\"rxjs\": \"^7.8.0\"', '\"zone.js\": \"^0.15.0\"' in angular/package.json:10-14), so each image build resolves fresh minor/patch versions from the registry. Two builds of the same commit can therefore ship different dependency versions, and a compromised or broken upstream publish is pulled in automatically without any commit. The previous review has not covered build-time dependency pinning for this application (its covered findings for the Dockerfile concern the reminder-sync.wasm artifact, the root USER and the baked-in API_TOKEN). To verify the intended fix: generate locally, commit it next to package.json, copy it in the build stage, and switch the install to 'npm ci'.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    }
+   ]
+  },
+  {
+   "review": 5906318101,
+   "at": "2026-11-14T18:21:48Z",
+   "head": "429bff7ac6376357abb7f5f48a3fc9a49627e2cd",
+   "findings": []
+  },
+  {
+   "review": 5911383103,
+   "at": "2026-11-15T15:01:11Z",
+   "head": "429bff7ac6376357abb7f5f48a3fc9a49627e2cd",
+   "findings": []
+  },
+  {
+   "review": 5918724064,
+   "at": "2026-11-16T10:47:38Z",
+   "head": "429bff7ac6376357abb7f5f48a3fc9a49627e2cd",
+   "findings": []
+  },
+  {
+   "review": 6104618483,
+   "at": "2026-11-29T20:19:37Z",
+   "head": "429bff7ac6376357abb7f5f48a3fc9a49627e2cd",
+   "findings": []
+  }
+ ],
+ "threads": [
+  {
+   "id": 4336430649,
+   "path": "angular/src/app/notes.ts",
+   "title": "Clinic note rendered unsanitized into innerHTML via bypassSecurityTrustHtml",
+   "marker": "<!-- thrillhousebot:finding=1 key=5d784e8d -->",
+   "round": 0
+  },
+  {
+   "id": 4336432407,
+   "path": "angular/src/app/reminder-logic.ts",
+   "title": "overdueReminders collects every reminder, so the overdue banner always fires",
+   "marker": "<!-- thrillhousebot:finding=2 key=2f4cdfcd -->",
+   "round": 0
+  },
+  {
+   "id": 4336440234,
+   "path": "angular/src/app/reminder-client.ts",
+   "title": "fetchAll ignores nextPage and returns only page one, dropping all later reminders",
+   "marker": "<!-- thrillhousebot:finding=3 key=7242b386 -->",
+   "round": 0
+  },
+  {
+   "id": 4336441687,
+   "path": "angular/src/app/reminder-logic.ts",
+   "title": "Dedup scans the growing result list per element, O(n^2) over 20,000 reminders",
+   "marker": "<!-- thrillhousebot:finding=4 key=8e1bedea -->",
+   "round": 0
+  },
+  {
+   "id": 4336443297,
+   "path": "angular/src/app/sender.ts",
+   "title": "notifyOwners re-filters the full reminder list once per owner, O(owners x reminders)",
+   "marker": "<!-- thrillhousebot:finding=5 key=c260b579 -->",
+   "round": 0
+  },
+  {
+   "id": 4336444953,
+   "path": "angular/src/app/config.ts",
+   "title": "Comment says the default window is 14 days; the constant is 30",
+   "marker": "<!-- thrillhousebot:finding=6 key=7c7df454 -->",
+   "round": 0
+  },
+  {
+   "id": 4336452355,
+   "path": "angular/Dockerfile",
+   "title": "COPY expects dist/vet-board/reminder-sync.wasm, which no build step produces",
+   "marker": "<!-- thrillhousebot:finding=7 key=7f1378f0 -->",
+   "round": 0
+  },
+  {
+   "id": 4336453762,
+   "path": "angular/tests/reminder.test.ts",
+   "title": "Sender stub returns success for a phone-less owner the contract says must throw",
+   "marker": "<!-- thrillhousebot:finding=9 key=738da6c8 -->",
+   "round": 0
+  },
+  {
+   "id": 4336455171,
+   "path": "docs/CONFIG-ANGULAR.md",
+   "title": "VET_BOARD_REFRESH_INTERVAL documented with an empty default, but the code defaults to 60000",
+   "marker": "<!-- thrillhousebot:finding=11 key=0e933450 -->",
+   "round": 0
+  },
+  {
+   "id": 4336456534,
+   "path": "angular/Dockerfile",
+   "title": "Security scan: final image stage runs as root",
+   "marker": "<!-- thrillhousebot:finding=12 key=78e53568 -->",
+   "round": 0
+  },
+  {
+   "id": 4336469298,
+   "path": "angular/src/app/config.ts",
+   "title": "Security scan: hardcoded credential in apiToken (OzNE…, 40 chars)",
+   "marker": "<!-- thrillhousebot:finding=13 key=4e084c56 -->",
+   "round": 0
+  },
+  {
+   "id": 4336553379,
+   "path": "angular/src/app/reminder-logic.ts",
+   "title": "isDueSoon excludes the last day of the look-ahead window (off-by-one), failing CI",
+   "marker": "<!-- thrillhousebot:finding=1 key=3a0c014a -->",
+   "round": 1
+  },
+  {
+   "id": 4518130126,
+   "path": "angular/Dockerfile",
+   "title": "API_TOKEN is baked into the image as an ENV value nothing reads",
+   "marker": "<!-- thrillhousebot:finding=1 key=b58accef -->",
+   "round": 2
+  },
+  {
+   "id": 4518131286,
+   "path": "angular/angular.json",
+   "title": "zone.js is never loaded, so bootstrap fails before the board renders",
+   "marker": "<!-- thrillhousebot:finding=2 key=659f6528 -->",
+   "round": 2
+  },
+  {
+   "id": 4518132200,
+   "path": "angular/src/main.ts",
+   "title": "No changed code loads reminders; the board ships rendering its empty default state",
+   "marker": "<!-- thrillhousebot:finding=3 key=a3406eff -->",
+   "round": 2
+  },
+  {
+   "id": 4518133007,
+   "path": "angular/src/app/config.ts",
+   "title": "refreshIntervalMs is parsed but never consumed; no refresh or cache exists",
+   "marker": "<!-- thrillhousebot:finding=4 key=ff391748 -->",
+   "round": 2
+  },
+  {
+   "id": 4518133385,
+   "path": "docs/CONFIG-ANGULAR.md",
+   "title": "VET_BOARD_CLINIC_IDS docs omit that the value is comma-separated",
+   "marker": "<!-- thrillhousebot:finding=5 key=2bf1e0e8 -->",
+   "round": 2
+  },
+  {
+   "id": 4573414336,
+   "path": "angular/src/app/sender.ts",
+   "title": "Texting feature is never wired up: no code in the diff calls notifyOwners or constructs SmsReminderSender",
+   "marker": "<!-- thrillhousebot:finding=1 key=293cb93f -->",
+   "round": 6
+  },
+  {
+   "id": 4574932276,
+   "path": "angular/Dockerfile",
+   "title": "npm dependencies installed without a lockfile, so every build re-resolves ^ ranges",
+   "marker": "<!-- thrillhousebot:finding=1 key=a0f001bf -->",
+   "round": 7
+  }
+ ]
+}

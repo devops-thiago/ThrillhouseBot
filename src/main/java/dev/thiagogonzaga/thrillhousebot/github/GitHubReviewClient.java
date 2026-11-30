@@ -22,6 +22,7 @@ import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import org.eclipse.microprofile.rest.client.annotation.RegisterProvider;
@@ -113,7 +114,12 @@ public interface GitHubReviewClient {
             listReviewsPageOnce(credential, accept, owner, repo, pullNumber, perPage, page));
   }
 
-  /** One HTTP attempt at the headers of a PR's review listing. */
+  /**
+   * One HTTP attempt at the headers of a PR's review listing: the listing's own route, asked for
+   * with {@code HEAD} so that no page is read for its header. Nothing here relies on GitHub
+   * answering it: a status other than 200 and an answer without a {@code Link} header both leave
+   * the last page unknown, and the listing then walks forward ({@link #listReviews}).
+   */
   @HEAD
   @Path("/repos/{owner}/{repo}/pulls/{pullNumber}/reviews")
   Response lastReviewPageOnce(
@@ -233,84 +239,200 @@ public interface GitHubReviewClient {
    * Lists a PR's reviews, oldest first, walking pages of {@value #REVIEWS_PER_PAGE} so a long-lived
    * PR's reviews are not silently truncated. A single-page fetch caps at GitHub's 30-per-page
    * default, which would hide a prior bot review (skewing first-review detection and the backstop)
-   * and leave a pending bot review past page one undismissed. Stops at the first short/empty page.
+   * and leave a pending bot review past page one undismissed. A first page that is not full is the
+   * whole listing and costs that one call.
    *
    * <p>At most {@value #MAX_REVIEW_PAGES} pages' worth is returned. GitHub lists oldest first and
-   * every inline reply adds a review, so anyone can push a PR past that many. When the first pages
-   * are all full, the number of the last page is read ({@link #lastReviewPage}) and the pages at
-   * the end are walked too, so what is returned is the newest reviews, not the oldest: the bot's
-   * latest verdict and a pending review of its own are among those. A result of exactly that size
-   * means older reviews may have been left out.
+   * every inline reply adds a review, so anyone can push a PR past that many. When the first page
+   * is full, the number of the last page is read ({@link #lastReviewPage}) and the walk goes on
+   * from the first page it will keep: the second, or, on a listing longer than is kept, one near
+   * the end, so what is returned is the newest reviews, not the oldest, and no page is read to be
+   * thrown away. The bot's latest verdict is among those. A result of exactly that size means older
+   * reviews may have been left out, an approval or a pending review of the bot's among them; {@code
+   * ReviewListing} reads those apart.
+   *
+   * <p>The header is a hint, and the pages decide. A listing ends at a page that is not full, so
+   * every page before the one the header names must be full and that one must not be. When a page
+   * before it is not full, the header named a page past the end: the walk starts over from the
+   * second page and goes forward. When the page it names is full, there may be more: the walk goes
+   * on forward from there. Either way a result shorter than the limit is returned only when the
+   * pages from the first to a page that is not full were all read, never because the header said
+   * so.
+   *
+   * <p>The calls are bounded. With a header that is right, a listing costs the first page, the
+   * header read and at most {@value #MAX_REVIEW_PAGES} + 2 pages more (one more than is kept,
+   * because the last page is rarely full, and one after a last page that is full): 14 calls,
+   * however long the listing is. With a header that is wrong, the forward walk is added: at most
+   * {@value #MAX_REVIEW_PAGES} + {@value #MAX_UNGUIDED_REVIEW_PAGES} pages more.
    *
    * <p>When the header does not say which page is last, the walk does not stop at the oldest
-   * reviews: it goes on page by page to the first short one, for at most {@value
-   * #MAX_UNGUIDED_REVIEW_PAGES} pages more, and the newest reviews it reached are returned. The
-   * result is then of the full size too, so a caller that reads the bot's own reviews apart at that
-   * size ({@code ReviewListing}) still does. A header read that fails is taken the same way, so the
-   * listing does not fail with it.
+   * reviews: it goes on page by page to the first short one, up to page {@value #MAX_REVIEW_PAGES}
+   * + {@value #MAX_UNGUIDED_REVIEW_PAGES} (60 page reads and the header read at most), and the
+   * newest reviews it reached are returned. A forward walk that reaches its last page without
+   * meeting one that is not full says so at warn; its result is of the full size, so a caller that
+   * reads the bot's own reviews apart at that size ({@code ReviewListing}) still does. A header
+   * read that fails or is refused is taken the same way, so the listing does not fail with it.
    *
-   * <p>When the last page is known, a page up to it that does not come fails the listing with a
-   * {@link ProcessingException}. Reading on would leave a hole in a result of the full size, which
-   * nothing could tell from a whole one, and stopping there would return fewer reviews than that
-   * size, which a caller takes for every review there is.
+   * <p>A page that does not come fails the listing with a {@link ProcessingException}, on every
+   * path: the first page, the walk the header guides and the forward walk. Reading on would leave a
+   * hole in a result of the full size, which nothing could tell from a whole one, and stopping
+   * there would return fewer reviews than that size, which a caller takes for every review there
+   * is. A pull request with no reviews answers an empty page, which is not this.
    */
   default List<ReviewResponse> listReviews(
       String auth, String accept, String owner, String repo, int pullNumber) {
-    var all = new ArrayList<ReviewResponse>();
-    boolean full;
-    int page = 1;
-    do {
-      full =
-          addedAFullPage(
-              all, listReviewsPage(auth, accept, owner, repo, pullNumber, REVIEWS_PER_PAGE, page));
-      page++;
-    } while (full && page <= MAX_REVIEW_PAGES);
-    if (!full) {
-      return all;
+    var pull = new ReviewPages(this, auth, accept, owner, repo, pullNumber);
+    var first = new ArrayList<ReviewResponse>();
+    if (!addedAFullPage(first, pull.page(1))) {
+      return first;
     }
-    int kept = MAX_REVIEW_PAGES * REVIEWS_PER_PAGE;
     int last = lastReviewPageOrUnknown(this, auth, accept, owner, repo, pullNumber);
-    int from = MAX_REVIEW_PAGES + 1;
-    int end = MAX_REVIEW_PAGES + MAX_UNGUIDED_REVIEW_PAGES;
-    if (last != LAST_PAGE_UNKNOWN) {
-      // One page more than is kept, because the last page is rarely full.
-      from = Math.max(from, last - MAX_REVIEW_PAGES);
-      end = last;
-      if (from > MAX_REVIEW_PAGES + 1) {
-        // The pages read so far stop short of the ones at the end, and none of them is kept.
-        all.clear();
-      }
+    // The first page is full, so a header that names it as the last is as good as none.
+    Optional<List<ReviewResponse>> guided =
+        last < 2 ? Optional.empty() : guidedWalk(pull, first, last);
+    var listed =
+        guided.orElseGet(
+            () -> forwardWalk(pull, first, 2, MAX_REVIEW_PAGES + MAX_UNGUIDED_REVIEW_PAGES));
+    int kept = MAX_REVIEW_PAGES * REVIEWS_PER_PAGE;
+    return new ArrayList<>(listed.subList(Math.max(0, listed.size() - kept), listed.size()));
+  }
+
+  /** The pull request whose review pages a listing reads, with the credential to read them. */
+  final class ReviewPages {
+    private final GitHubReviewClient client;
+    private final String auth;
+    private final String accept;
+    private final String owner;
+    private final String repo;
+    private final int pr;
+
+    ReviewPages(
+        GitHubReviewClient client, String auth, String accept, String owner, String repo, int pr) {
+      this.client = client;
+      this.auth = auth;
+      this.accept = accept;
+      this.owner = owner;
+      this.repo = repo;
+      this.pr = pr;
     }
-    for (page = from; page <= end; page++) {
-      var batch = listReviewsPage(auth, accept, owner, repo, pullNumber, REVIEWS_PER_PAGE, page);
-      if (batch == null && last != LAST_PAGE_UNKNOWN) {
+
+    String owner() {
+      return owner;
+    }
+
+    String repo() {
+      return repo;
+    }
+
+    int pr() {
+      return pr;
+    }
+
+    /** The page as the client returned it: {@code null} when it did not come. */
+    List<ReviewResponse> pageOrNull(int page) {
+      return client.listReviewsPage(auth, accept, owner, repo, pr, REVIEWS_PER_PAGE, page);
+    }
+
+    /**
+     * The page, or a {@link ProcessingException} when it did not come. A page that did not come is
+     * a read that failed, never the end of the listing: taking it for the end would return a short
+     * listing that a caller takes for every review there is.
+     */
+    List<ReviewResponse> page(int page) {
+      var batch = pageOrNull(page);
+      if (batch == null) {
+        throw new ProcessingException(
+            "Reviews page %d of %s/%s#%d did not come".formatted(page, owner, repo, pr));
+      }
+      return batch;
+    }
+  }
+
+  /**
+   * The walk the header guides: the pages that are kept, up to the page it names as last. Empty
+   * when a page before that one is not full and the pages before the walk's first one were not
+   * read, so the caller walks forward from the start; the reviews read are of no use then, since
+   * nothing says where the listing ends.
+   */
+  private static Optional<List<ReviewResponse>> guidedWalk(
+      ReviewPages pull, List<ReviewResponse> first, int last) {
+    // One page more than is kept, because the last page is rarely full.
+    int from = Math.max(2, last - MAX_REVIEW_PAGES);
+    // From a later page on, the first page stops short of the ones at the end and is not kept.
+    var all = new ArrayList<ReviewResponse>(from == 2 ? first : List.of());
+    for (int page = from; page <= last; page++) {
+      var batch = pull.pageOrNull(page);
+      if (batch == null) {
         // The pages after it would be read past a hole, and the result would look complete.
         throw new ProcessingException(
             "Reviews page %d of %d of %s/%s#%d did not come"
-                .formatted(page, last, owner, repo, pullNumber));
+                .formatted(page, last, pull.owner(), pull.repo(), pull.pr()));
       }
-      full = addedAFullPage(all, batch);
-      if (last == LAST_PAGE_UNKNOWN && !full) {
-        // With no last page known, the first short page is the end.
-        break;
+      boolean full = addedAFullPage(all, batch);
+      if (!full && page < last) {
+        warnOfWrongHeader(pull, last, "page " + page + " is not full");
+        // Read from the first page on, the listing ends here. Otherwise its end is not known.
+        return from == 2 ? Optional.of(all) : Optional.empty();
+      }
+      if (full && page == last) {
+        // A last page that is full may be the end all the same: only a review after it shows
+        // that the header named a page before the end.
+        var further = forwardWalk(pull, all, last + 1, last + MAX_UNGUIDED_REVIEW_PAGES);
+        if (further.size() > all.size()) {
+          warnOfWrongHeader(pull, last, "reviews follow that page");
+        }
+        return Optional.of(further);
       }
     }
-    return new ArrayList<>(all.subList(Math.max(0, all.size() - kept), all.size()));
+    return Optional.of(all);
   }
 
-  /** Adds {@code batch}, a page that may not have come, and says whether it was a full one. */
-  private static boolean addedAFullPage(List<ReviewResponse> all, List<ReviewResponse> batch) {
-    if (batch == null) {
-      return false;
+  /**
+   * {@code read}, followed by the pages from {@code from} up to the first that is not full, {@code
+   * end} at most. A page that does not come fails the walk ({@link ReviewPages#page}). Reaching
+   * {@code end} with every page full is logged at warn: the newest reviews may lie past it.
+   */
+  private static List<ReviewResponse> forwardWalk(
+      ReviewPages pull, List<ReviewResponse> read, int from, int end) {
+    var all = new ArrayList<ReviewResponse>(read);
+    for (int page = from; page <= end; page++) {
+      if (!addedAFullPage(all, pull.page(page))) {
+        return all;
+      }
     }
+    LoggerFactory.getLogger(GitHubReviewClient.class)
+        .warn(
+            "Reviews of {}/{}#{} were walked to page {} without reaching the end: the newest"
+                + " reviews read are returned, and newer ones may not have been read",
+            pull.owner(),
+            pull.repo(),
+            pull.pr(),
+            end);
+    return all;
+  }
+
+  private static void warnOfWrongHeader(ReviewPages pull, int last, String found) {
+    LoggerFactory.getLogger(GitHubReviewClient.class)
+        .warn(
+            "The Link header named page {} as the last reviews page of {}/{}#{}, but {}; walking"
+                + " the pages forward",
+            last,
+            pull.owner(),
+            pull.repo(),
+            pull.pr(),
+            found);
+  }
+
+  /** Adds {@code batch} and says whether it was a full page. */
+  private static boolean addedAFullPage(List<ReviewResponse> all, List<ReviewResponse> batch) {
     all.addAll(batch);
     return batch.size() == REVIEWS_PER_PAGE;
   }
 
   /**
-   * {@link #lastReviewPage}, or {@link #LAST_PAGE_UNKNOWN} when that read fails. The pages read
-   * before it are a listing already, and the forward walk reaches the newest reviews without the
-   * header: a failed read of it costs page reads, not the listing.
+   * {@link #lastReviewPage}, or {@link #LAST_PAGE_UNKNOWN} when that read fails. The forward walk
+   * reaches the newest reviews without the header: a failed read of it costs page reads, not the
+   * listing.
    */
   private static int lastReviewPageOrUnknown(
       GitHubReviewClient client, String auth, String accept, String owner, String repo, int pr) {

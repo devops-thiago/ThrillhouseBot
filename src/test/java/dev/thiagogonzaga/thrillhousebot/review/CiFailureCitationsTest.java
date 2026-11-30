@@ -26,6 +26,7 @@ import dev.thiagogonzaga.thrillhousebot.review.ai.FindingVerificationService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Locale;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -552,7 +553,7 @@ class CiFailureCitationsTest {
     assertEquals(
         sentences,
         citations.overviewSentences(List.of(Finding.fromAiResponse(NODE_SHORTLIST), unrelated)),
-        "the first citing finding is named wherever it stands");
+        "the citing finding is named wherever it stands");
   }
 
   /**
@@ -1399,6 +1400,750 @@ class CiFailureCitationsTest {
             + " \"rider_limit_rejects_third_code\").",
         CiFailureCitations.parse(section)
             .overviewSentences(List.of(Finding.fromAiResponse(C_302_FINDING))));
+  }
+
+  /**
+   * c ThrillhouseBot-test#302's finding 4733003378, raised a round after {@link #C_302_FINDING}: it
+   * names the failing test's function and the failure in one clause, and says there that the
+   * failure is another finding's.
+   */
+  private static final ReviewResponse.Finding C_302_BYPASS_FINDING =
+      new ReviewResponse.Finding(
+          "medium",
+          "high",
+          "c/src/dock.c",
+          72,
+          "Rider limit is bypassed for riders whose name fills or exceeds the 24-byte field",
+          "dispenser_issue stores the rider identifier truncated to 23 characters plus a NUL"
+              + " (`strncpy(it->rider, rider, sizeof it->rider - 1)` with `char rider[24]` in"
+              + " c/src/dock.h), but the limit check in count_active compares the stored string"
+              + " against the caller's original, untruncated string: `if (it->dock_id[0] &&"
+              + " strcmp(it->rider, rider) == 0 && ...)`. For any rider id of 24 characters or more"
+              + " (main.c accepts up to 31 via `sscanf(line, \"ISSUE %31s %31s %63s\", rider,"
+              + " phone, station)`), the stored entry holds `rider[0..22] + '\\0'` while the"
+              + " comparison string continues past index 23, so strcmp returns non-zero for every"
+              + " one of that rider's entries and count_active always returns 0. The DISP_LIMIT"
+              + " branch in dispenser_issue is therefore never reached for such riders, who can"
+              + " accumulate an unlimited number of codes (bounded only by MAX_ISSUED and dock"
+              + " availability). No in-diff test exercises a long rider name \u2014"
+              + " test_rider_limit uses \"rider1\" \u2014 so the green-suite path here is untested"
+              + " as well as the CI-failing off-by-one reported separately. The direction of a"
+              + " fix: reject identifiers longer than the field at issue time rather than"
+              + " truncating, or make both the stored representation and the limit comparison use"
+              + " the same bounded key.",
+          null,
+          null);
+
+  private static CiFailureCitations c302Citations() {
+    return CiFailureCitations.parse(
+        sectionFromJobLog(C_302_LOG),
+        List.of(addedAt("c/tests/test_dispenser.c", 59, C_302_TESTS)));
+  }
+
+  private static final String C_302_TIED =
+      "CI on this commit fails the check \"test\" (failing test"
+          + " \"rider_limit_rejects_third_code\"), which the finding \"Off-by-one lets a rider"
+          + " hold one more code than the configured limit\" explains.";
+
+  private static final String C_302_UNTIED =
+      "CI on this commit fails the check \"test\" (failing test"
+          + " \"rider_limit_rejects_third_code\").";
+
+  /**
+   * c ThrillhouseBot-test#302 after its re-review: the summary lists this round's finding first,
+   * and the sentence went from the off-by-one finding to the one that only mentions the failure as
+   * "reported separately". Which finding the sentence names does not depend on where it stands in
+   * the list.
+   */
+  @Test
+  void theFindingASentenceNamesDoesNotDependOnTheOrderOfTheFindings() {
+    var citations = c302Citations();
+    var offByOne = Finding.fromAiResponse(C_302_FINDING);
+    var bypass = Finding.fromAiResponse(C_302_BYPASS_FINDING);
+    var unrelated =
+        new Finding(RiskLevel.HIGH, "c/src/audit.c", 26, "Shell injection", "d", null, null);
+
+    assertEquals(C_302_TIED, citations.overviewSentences(List.of(bypass, offByOne)));
+    assertEquals(C_302_TIED, citations.overviewSentences(List.of(offByOne, bypass)));
+    assertEquals(C_302_TIED, citations.overviewSentences(List.of(bypass, unrelated, offByOne)));
+    assertEquals(C_302_UNTIED, citations.overviewSentences(List.of(bypass, unrelated)));
+  }
+
+  /**
+   * A finding that sets a failing test aside as another finding's, in the clause that names it, is
+   * not tied to that failure anywhere: not in the sentence, and not by the note that keeps a
+   * finding off low confidence.
+   */
+  @Test
+  void aFindingThatSaysTheFailureIsReportedSeparatelyDoesNotCiteIt() {
+    var citations = c302Citations();
+
+    assertFalse(citations.cites(C_302_BYPASS_FINDING));
+    assertNull(citations.noteFor(C_302_BYPASS_FINDING));
+    assertEquals(
+        List.of(),
+        citations.citedNames(C_302_BYPASS_FINDING.title(), C_302_BYPASS_FINDING.description()));
+    for (String aside :
+        List.of(
+            "test_rider_limit fails in CI, which is tracked separately.",
+            "The CI-failing test_rider_limit belongs to another finding.",
+            "test_rider_limit fails for the off-by-one, a separate finding.",
+            "The failing \"test\" check is covered separately.")) {
+      assertFalse(citations.cites(described(aside)), aside);
+      assertEquals(
+          C_302_UNTIED,
+          citations.overviewSentences(List.of(Finding.fromAiResponse(described(aside)))),
+          aside);
+    }
+  }
+
+  /**
+   * The opposite direction: what a finding sets aside in another clause is something else, so a
+   * finding that says the test fails on its line keeps the failure.
+   */
+  @Test
+  void aFindingThatSetsSomethingElseAsideStillCitesTheFailingTest() {
+    var citations = c302Citations();
+
+    for (String text :
+        List.of(
+            "test_rider_limit fails on this comparison. The truncation is reported separately.",
+            "The name truncation is another finding; test_rider_limit fails because of this line.",
+            "The \"test\" check fails on this comparison. Truncation is tracked separately.")) {
+      var finding = described(text);
+      assertTrue(citations.cites(finding), text);
+      assertTrue(
+          citations
+              .overviewSentences(List.of(Finding.fromAiResponse(finding)))
+              .endsWith("which the finding \"Copy limit off by one\" explains."),
+          text);
+    }
+  }
+
+  /**
+   * Two findings that both name a failing test, neither setting it aside: nothing read here says
+   * which of them the failure is about, so the sentence names neither, in either order. It names
+   * the one that is left when the other is gone.
+   */
+  @Test
+  void aFailingTestSeveralFindingsNameIsTiedToNone() {
+    var citations = c302Citations();
+    var offByOne = Finding.fromAiResponse(C_302_FINDING);
+    var coverage =
+        new Finding(
+            RiskLevel.LOW,
+            "c/tests/test_dispenser.c",
+            59,
+            "Rider limit test covers one rider only",
+            "test_rider_limit issues three codes to one six-character rider and never a second"
+                + " rider, so a limit shared across riders would not be caught.",
+            null,
+            null);
+
+    assertEquals(C_302_UNTIED, citations.overviewSentences(List.of(coverage, offByOne)));
+    assertEquals(C_302_UNTIED, citations.overviewSentences(List.of(offByOne, coverage)));
+    assertEquals(C_302_TIED, citations.overviewSentences(List.of(offByOne)));
+    assertEquals(
+        C_302_TIED,
+        citations.overviewSentences(List.of(offByOne, offByOne)),
+        "the same finding listed twice is one finding");
+  }
+
+  /**
+   * A test whose name holds a clause mark is named by no one clause, so what the finding says about
+   * it is read from the whole finding.
+   */
+  @Test
+  void aTestNameThatSpansAClauseMarkIsReadAgainstTheWholeFinding() {
+    var citations = fromJobLog("not ok 1 - rejects the batch; then retries the upload\n");
+
+    assertTrue(
+        citations.cites(
+            described("The test rejects the batch; then retries the upload fails on this line.")));
+    assertFalse(
+        citations.cites(
+            described(
+                "The failing rejects the batch; then retries the upload is reported"
+                    + " separately.")));
+  }
+
+  /** go ThrillhouseBot-test#304's thread 4340895266 on {@code go/allocator.go:31}. */
+  private static final ReviewResponse.Finding GO_304_FINDING =
+      new ReviewResponse.Finding(
+          "high",
+          "low",
+          "go/allocator.go",
+          31,
+          "Vehicles that exactly fill a lane are rejected (off-by-one)",
+          "The capacity check is `if l.usedCM+v.LengthCM >= l.CapacityCM { continue }`, which skips"
+              + " a lane when the vehicle would exactly fill it. Trace with the in-diff test input:"
+              + " allocator_test.go TestAllocateExactFit creates one lane with CapacityCM 1000 and"
+              + " allocates LengthCM 1000; usedCM is 0, so 0+1000 >= 1000 is true, the lane is"
+              + " skipped, and Allocate returns ErrNoCapacity \u2014 the opposite of the test's"
+              + " stated expectation that 'exact fit should be accepted'. CI will confirm this when"
+              + " TestAllocateExactFit runs; the test may pass only if the check is meant to reject"
+              + " exact fits, which the test name and Fatalf message say it is not.",
+          null,
+          null);
+
+  /** go ThrillhouseBot-test#292's thread 4336439315 on the same line, which names no test. */
+  private static final ReviewResponse.Finding GO_292_FINDING =
+      new ReviewResponse.Finding(
+          "high",
+          "low",
+          "go/allocator.go",
+          31,
+          "Capacity comparison rejects exact-fit vehicles",
+          "The check at go/allocator.go line 31, 'if l.usedCM+v.LengthCM >= l.CapacityCM {"
+              + " continue },' uses >=, so a vehicle exactly filling the free space is skipped."
+              + " Trace with the diff's own values: CapacityCM 1000, usedCM 0, request LengthCM 1000"
+              + " gives 0+1000 >= 1000, the only lane is skipped, and Allocate returns"
+              + " ErrNoCapacity. Lane 31 should reject only strictly-greater-than-capacity"
+              + " requests.",
+          null,
+          null);
+
+  /** The line {@code go test} prints for the test both pull requests' summaries name. */
+  private static final String GO_EXACT_FIT_LOG =
+      """
+      --- FAIL: TestAllocateExactFit (0.00s)
+          allocator_test.go:21: exact fit should be accepted: no capacity
+      FAIL
+      """;
+
+  /**
+   * go ThrillhouseBot-test#304, a known limit: the finding names the failing test and says under
+   * what condition the test "may pass". In a finding that states no failure, any pass word
+   * withdraws the tie, because nothing read here tells a supposed pass from a stated one without
+   * tying some finding that says the test passes. The sentence states the failure alone, which is
+   * the safe side: a link is missing and nothing false is said.
+   */
+  @Test
+  void aFindingThatOnlySupposesAPassIsLeftUntied() {
+    var citations = fromJobLog(GO_EXACT_FIT_LOG);
+
+    assertEquals(
+        "CI on this commit fails the check \"test\" (failing test \"TestAllocateExactFit\").",
+        citations.overviewSentences(List.of(Finding.fromAiResponse(GO_304_FINDING))));
+    assertFalse(citations.cites(GO_304_FINDING));
+  }
+
+  /**
+   * The opposite direction: a finding that says, in the clause naming the test, that it passes does
+   * not explain its failure, wherever else it uses a pass word.
+   */
+  @Test
+  void aPassWordInTheClauseThatNamesTheTestWithdrawsIt() {
+    var citations = fromJobLog(GO_EXACT_FIT_LOG);
+
+    for (String text :
+        List.of(
+            "TestAllocateExactFit passes as written; the guard is fine.",
+            "The guard is fine. TestAllocateExactFit passes with this check.",
+            "Exact fits are covered: the in-diff TestAllocateExactFit succeeds.")) {
+      assertFalse(
+          citations
+              .overviewSentences(List.of(Finding.fromAiResponse(described(text))))
+              .contains("explains"),
+          text);
+    }
+  }
+
+  /**
+   * A plain statement that the test passes withdraws the tie wherever it stands in the finding: the
+   * clause that names the test need not be the one that says so. Tying such a finding to the
+   * failure would send the reader to a finding that says there is none.
+   */
+  @Test
+  void aPlainStatementThatTheTestPassesWithdrawsTheTieWhereverItStands() {
+    var citations = fromJobLog(GO_EXACT_FIT_LOG);
+
+    for (String text :
+        List.of(
+            "TestAllocateExactFit covers this path. It passes as written, so the guard is fine.",
+            "TestAllocateExactFit covers this path.\nThe suite passes on this commit.",
+            "The in-diff tests pass; TestAllocateExactFit pins the boundary.",
+            "TestAllocateExactFit exercises the exact fit and the run succeeded.")) {
+      assertEquals(
+          "CI on this commit fails the check \"test\" (failing test \"TestAllocateExactFit\").",
+          citations.overviewSentences(List.of(Finding.fromAiResponse(described(text)))),
+          text);
+    }
+  }
+
+  /**
+   * No wording around a pass word makes it safe to tie: each of these says or implies the test
+   * passes, and each was tied when words before or after a pass word were read as a supposition.
+   */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "TestAllocateExactFit continues to pass because the guard is inclusive.",
+        "TestAllocateExactFit is expected to pass, and CI agrees.",
+        "TestAllocateExactFit should pass and does.",
+        "TestAllocateExactFit passes only because the mock returns a wide lane.",
+        "TestAllocateExactFit covers this path. It passes as written, so the guard is fine.",
+      })
+  void aFindingThatUsesAPassWordAndStatesNoFailureIsTiedToNothing(String text) {
+    assertEquals(
+        "CI on this commit fails the check \"test\" (failing test \"TestAllocateExactFit\").",
+        fromJobLog(GO_EXACT_FIT_LOG)
+            .overviewSentences(List.of(Finding.fromAiResponse(described(text)))));
+  }
+
+  /**
+   * The cost of that rule, all on the safe side: a pass word that is about something else, or that
+   * is denied, leaves a finding that names the failing test untied.
+   */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "TestAllocateExactFit shows it: the loop passes len+1 to the allocator.",
+        "TestAllocateExactFit shows it. A second pass over the slice skips the lane.",
+        "TestAllocateExactFit pins the boundary. It no longer passes.",
+      })
+  void aPassWordAboutSomethingElseAlsoLeavesTheFindingUntied(String text) {
+    assertFalse(
+        fromJobLog(GO_EXACT_FIT_LOG)
+            .overviewSentences(List.of(Finding.fromAiResponse(described(text))))
+            .contains("explains"));
+  }
+
+  /** The same texts keep the tie once they say the test fails: a stated failure decides. */
+  @Test
+  void aStatedFailureKeepsTheTieBesideAnyPassWord() {
+    var citations = fromJobLog(GO_EXACT_FIT_LOG);
+
+    for (String text :
+        List.of(
+            "TestAllocateExactFit fails: the loop passes len+1 to the allocator.",
+            "TestAllocateExactFit fails here; with the fix it passes.")) {
+      assertTrue(
+          citations
+              .overviewSentences(List.of(Finding.fromAiResponse(described(text))))
+              .endsWith("which the finding \"Copy limit off by one\" explains."),
+          text);
+    }
+  }
+
+  /**
+   * A pass word inside the failing test's own name, or inside the name of the function that prints
+   * its label, is the name and says nothing: the finding that names the test is tied to it.
+   */
+  @Test
+  void aPassWordInsideTheFailingTestsOwnNameWithdrawsNothing() {
+    var byName = fromJobLog("--- FAIL: test_pass_through_quota (0.00s)\nFAIL\n");
+    assertTrue(
+        byName
+            .overviewSentences(
+                List.of(
+                    Finding.fromAiResponse(
+                        described("CI will confirm with test_pass_through_quota."))))
+            .endsWith("which the finding \"Copy limit off by one\" explains."));
+    assertFalse(
+        byName
+            .overviewSentences(
+                List.of(
+                    Finding.fromAiResponse(
+                        described("test_pass_through_quota passes on this commit."))))
+            .contains("explains"));
+
+    var byFunction =
+        CiFailureCitations.parse(
+            sectionFromJobLog("FAIL quota_lets_the_pass_through\n"),
+            List.of(
+                addedAt(
+                    "c/tests/test_quota.c",
+                    1,
+                    """
+                    static void test_passing_quota(void)
+                    {
+                        CHECK("quota_lets_the_pass_through", rc == 0);
+                    }
+                    """)));
+    assertTrue(
+        byFunction
+            .overviewSentences(
+                List.of(
+                    Finding.fromAiResponse(described("CI will confirm with test_passing_quota."))))
+            .endsWith("which the finding \"Copy limit off by one\" explains."));
+  }
+
+  /**
+   * A finding that says the test passes, states no failure and quotes one of the failing test's
+   * assertions is not tied to it through the quote either.
+   */
+  @Test
+  void aFindingThatSaysTheTestPassesIsNotTiedThroughAQuotedAssertion() {
+    var citations = rust279(List.of(addedAt("rust/tests/ingest_test.rs", 18, RUST_279_TESTS)));
+    var quote = "`assert!((rms - 12.5f64.sqrt()).abs() < 1e-9, \"got {rms}\");`";
+    var passing =
+        new Finding(
+            RiskLevel.LOW,
+            "rust/src/ingest.rs",
+            45,
+            "Window arithmetic is covered",
+            "The assertion " + quote + " passes as written.",
+            null,
+            null);
+    var predicting =
+        new Finding(
+            RiskLevel.HIGH,
+            "rust/src/ingest.rs",
+            45,
+            "Window arithmetic drops a sample",
+            "The assertion " + quote + " expects roughly 3.5355, and the tail gives 4.0.",
+            null,
+            null);
+
+    assertFalse(citations.overviewSentences(List.of(passing)).contains("explains"));
+    assertTrue(
+        citations
+            .overviewSentences(List.of(predicting))
+            .endsWith("which the finding \"Window arithmetic drops a sample\" explains."));
+  }
+
+  /**
+   * "Separately" on its own sets nothing aside: only wording that says the failure is another
+   * finding's, or reported elsewhere, withdraws the tie.
+   */
+  @Test
+  void anAdverbThatIsNotAboutAnotherFindingSetsNothingAside() {
+    var citations = fromJobLog(GO_EXACT_FIT_LOG);
+
+    for (String text :
+        List.of(
+            "TestAllocateExactFit fails because the two lanes are counted separately.",
+            "TestAllocateExactFit fails: each lane is locked separately and the sum is wrong.",
+            "The \"test\" check fails because other lanes are summed separately.")) {
+      var finding = described(text);
+      assertTrue(citations.cites(finding), text);
+      assertTrue(
+          citations
+              .overviewSentences(List.of(Finding.fromAiResponse(finding)))
+              .endsWith("which the finding \"Copy limit off by one\" explains."),
+          text);
+    }
+    for (String aside :
+        List.of(
+            "TestAllocateExactFit fails for the comparison, which is reported separately.",
+            "TestAllocateExactFit fails for the comparison, flagged separately.",
+            "TestAllocateExactFit fails for the comparison, reported elsewhere.",
+            "TestAllocateExactFit fails for the comparison, which is a separate finding.")) {
+      assertFalse(citations.cites(described(aside)), aside);
+    }
+  }
+
+  private static final String TWO_FAILING_TESTS_LOG =
+      """
+      --- FAIL: TestAllocateExactFit (0.00s)
+      --- FAIL: TestSweepExpiresHolds (0.00s)
+      FAIL
+      """;
+
+  private static Finding naming(String title, String description) {
+    return new Finding(RiskLevel.HIGH, "go/allocator.go", 31, title, description, null, null);
+  }
+
+  /**
+   * Each failing test is tied to the one finding that names it. Two findings that each name another
+   * failing test of the same check are both named, in the order of the tests, whatever order the
+   * findings are in.
+   */
+  @Test
+  void eachFailingTestIsTiedToTheOneFindingThatNamesIt() {
+    var citations = fromJobLog(TWO_FAILING_TESTS_LOG);
+    var exactFit = naming("Exact fits are rejected", "CI will confirm with TestAllocateExactFit.");
+    var sweep = naming("Sweep keeps expired holds", "CI will confirm with TestSweepExpiresHolds.");
+    var expected =
+        "CI on this commit fails the check \"test\" (failing tests \"TestAllocateExactFit\","
+            + " \"TestSweepExpiresHolds\"), which the findings \"Exact fits are rejected\" and"
+            + " \"Sweep keeps expired holds\" explain.";
+
+    assertEquals(expected, citations.overviewSentences(List.of(exactFit, sweep)));
+    assertEquals(expected, citations.overviewSentences(List.of(sweep, exactFit)));
+  }
+
+  /** A test several findings name is tied to none of them; the other test keeps its finding. */
+  @Test
+  void aTestSeveralFindingsNameLeavesTheOtherTestsTied() {
+    var citations = fromJobLog(TWO_FAILING_TESTS_LOG);
+    var exactFit = naming("Exact fits are rejected", "CI will confirm with TestAllocateExactFit.");
+    var alsoExactFit = naming("Lane math is unclear", "See TestAllocateExactFit for the inputs.");
+    var sweep = naming("Sweep keeps expired holds", "CI will confirm with TestSweepExpiresHolds.");
+    var expected =
+        "CI on this commit fails the check \"test\" (failing tests \"TestAllocateExactFit\","
+            + " \"TestSweepExpiresHolds\"), which the finding \"Sweep keeps expired holds\""
+            + " explains.";
+
+    assertEquals(expected, citations.overviewSentences(List.of(exactFit, alsoExactFit, sweep)));
+    assertEquals(expected, citations.overviewSentences(List.of(sweep, alsoExactFit, exactFit)));
+    assertFalse(
+        citations.overviewSentences(List.of(exactFit, alsoExactFit)).contains("explain"),
+        "with no test left to one finding the sentence names none");
+  }
+
+  /**
+   * Only a name written as one identifier is taken out before the pass words are looked for. A name
+   * that is a phrase of ordinary words is what a finding says in its own words too: Vitest's "quota
+   * > passes validation" is named by "the oversized request passes validation", which says that
+   * something passes and is tied to nothing.
+   */
+  @Test
+  void aPhraseNamedTestIsNotTakenOutOfTheFindingsWords() {
+    var citations = fromJobLog(" \u00D7 quota > passes validation 6ms\n");
+    var prose = described("The oversized request passes validation before the limit is read.");
+    var stated =
+        described("The test passes validation fails: the limit is read after the request.");
+
+    assertFalse(
+        citations.overviewSentences(List.of(Finding.fromAiResponse(prose))).contains("explains"),
+        citations.overviewSentences(List.of(Finding.fromAiResponse(prose))));
+    assertTrue(
+        citations.overviewSentences(List.of(Finding.fromAiResponse(stated))).contains("explains"),
+        "with a stated failure the phrase still names the test");
+  }
+
+  /**
+   * Only the name as written is taken out, never its words written as prose: "the test login passes
+   * anyway" says that something passes, beside a mention of {@code test_login_passes}.
+   */
+  @Test
+  void theWordsOfAnIdentifierNameWrittenAsProseAreTheFindingsOwn() {
+    var citations = fromJobLog("--- FAIL: test_login_passes (0.00s)\nFAIL\n");
+    var prose =
+        described(
+            "See test_login_passes. Without the fix the test login passes anyway, so CI will"
+                + " confirm nothing.");
+    var named = described("CI will confirm with `test_login_passes`, (test_login_passes).");
+
+    assertFalse(
+        citations.overviewSentences(List.of(Finding.fromAiResponse(prose))).contains("explains"),
+        citations.overviewSentences(List.of(Finding.fromAiResponse(prose))));
+    assertTrue(
+        citations.overviewSentences(List.of(Finding.fromAiResponse(named))).contains("explains"));
+    assertFalse(
+        citations
+            .overviewSentences(
+                List.of(Finding.fromAiResponse(described("See test_login_passes_twice passes."))))
+            .contains("explains"),
+        "a longer identifier is not the name");
+  }
+
+  /** A phrase name written out in full is the finding's own words too, and is not taken out. */
+  @Test
+  void aPhraseNameWrittenInFullIsNotTakenOutEither() {
+    var citations = fromJobLog("not ok 1 - passes validation for large requests\n");
+
+    assertFalse(
+        citations
+            .overviewSentences(
+                List.of(
+                    Finding.fromAiResponse(
+                        described(
+                            "The limiter passes validation for large requests before reading the"
+                                + " cap."))))
+            .contains("explains"));
+  }
+
+  /** An identifier name written twice in a row is taken out both times. */
+  @Test
+  void anIdentifierNameWrittenTwiceInARowIsTakenOutBothTimes() {
+    var citations = fromJobLog("--- FAIL: test_pass_through_quota (0.00s)\nFAIL\n");
+
+    assertTrue(
+        citations
+            .overviewSentences(
+                List.of(
+                    Finding.fromAiResponse(
+                        described(
+                            "See test_pass_through_quota, test_pass_through_quota: CI will"
+                                + " confirm."))))
+            .contains("explains"));
+  }
+
+  /**
+   * The limit of that: a Go subtest or a pytest parameter is not part of the name the log line is
+   * read as, so a pass word in it is the finding's own and leaves the finding untied.
+   */
+  @Test
+  void aPassWordInASubtestOrParameterLeavesTheFindingUntied() {
+    var go = fromJobLog("--- FAIL: TestQuotaLimit/passes_when_under_limit (0.00s)\nFAIL\n");
+    assertFalse(
+        go.overviewSentences(
+                List.of(
+                    Finding.fromAiResponse(
+                        described("CI will confirm with TestQuotaLimit/passes_when_under_limit."))))
+            .contains("explains"));
+    assertTrue(
+        go.overviewSentences(
+                List.of(Finding.fromAiResponse(described("CI will confirm with TestQuotaLimit."))))
+            .contains("explains"));
+  }
+
+  /**
+   * Two findings in one file under one title that say different things are two findings, and a test
+   * both name is tied to neither.
+   */
+  @Test
+  void findingsWithOneTitleAndDifferentTextAreDifferentFindings() {
+    var citations = fromJobLog(GO_EXACT_FIT_LOG);
+    var atLine31 =
+        new Finding(
+            RiskLevel.HIGH,
+            "go/allocator.go",
+            31,
+            "Off-by-one",
+            "The lane check uses >=. CI will confirm with TestAllocateExactFit.",
+            null,
+            null);
+    var atLine88 =
+        new Finding(
+            RiskLevel.HIGH,
+            "go/allocator.go",
+            88,
+            "Off-by-one",
+            "The sweep loop stops one hold early; TestAllocateExactFit shares the fixture.",
+            null,
+            null);
+
+    var shouted =
+        new Finding(
+            RiskLevel.HIGH,
+            "go/allocator.go",
+            31,
+            "Off-by-one",
+            atLine31
+                .description()
+                .toUpperCase(Locale.ROOT)
+                .replace("TESTALLOCATEEXACTFIT", "TestAllocateExactFit"),
+            null,
+            null);
+    assertFalse(
+        citations.overviewSentences(List.of(atLine31, shouted)).contains("explains"),
+        "a description is compared as written: other letters are other words");
+    assertFalse(citations.overviewSentences(List.of(atLine31, atLine88)).contains("explains"));
+    assertFalse(citations.overviewSentences(List.of(atLine88, atLine31)).contains("explains"));
+  }
+
+  /**
+   * The list the sentence is computed over holds this round's findings and then the earlier rounds'
+   * still open, less only the entries equal in every field. A finding raised again a few lines
+   * away, or promoted at another confidence or severity, is in it twice: by its file and title it
+   * is one finding, and the failing test it names is tied to it.
+   */
+  @Test
+  void aFindingListedAgainAtAnotherLineOrConfidenceIsOneFinding() {
+    var citations = fromJobLog(GO_EXACT_FIT_LOG);
+    var text = "CI will confirm with TestAllocateExactFit.";
+    var raised =
+        new Finding(
+            RiskLevel.HIGH, Confidence.HIGH, "go/allocator.go", 31, "Exact fits", text, null, null);
+    var earlier =
+        new Finding(
+            RiskLevel.MEDIUM,
+            Confidence.LOW,
+            "./go/allocator.go",
+            27,
+            " exact fits ",
+            text,
+            null,
+            null);
+    var tied =
+        "CI on this commit fails the check \"test\" (failing test \"TestAllocateExactFit\"),"
+            + " which the finding \"Exact fits\" explains.";
+
+    assertEquals(tied, citations.overviewSentences(List.of(raised, earlier)));
+    assertTrue(
+        citations.overviewSentences(List.of(earlier, raised)).contains("which the finding"),
+        "either order ties it");
+
+    var otherFile =
+        new Finding(RiskLevel.HIGH, "go/handler.go", 31, "Exact fits", text, null, null);
+    var otherTitle =
+        new Finding(RiskLevel.HIGH, "go/allocator.go", 31, "Lane math", text, null, null);
+    assertFalse(citations.overviewSentences(List.of(raised, otherFile)).contains("explains"));
+    assertFalse(citations.overviewSentences(List.of(raised, otherTitle)).contains("explains"));
+
+    var untitled = new Finding(RiskLevel.HIGH, "go/allocator.go", 31, " ", text, null, null);
+    var untitledElsewhere =
+        new Finding(RiskLevel.HIGH, "go/allocator.go", 27, null, " " + text, null, null);
+    assertTrue(
+        citations
+            .overviewSentences(List.of(untitled, untitledElsewhere))
+            .endsWith("which the finding at go/allocator.go:31 explains."),
+        "with no title, the same words in the same file are one finding too");
+    var untitledOtherWords =
+        new Finding(
+            RiskLevel.HIGH, "go/allocator.go", 27, null, "See TestAllocateExactFit.", null, null);
+    assertFalse(
+        citations.overviewSentences(List.of(untitled, untitledOtherWords)).contains("explains"));
+  }
+
+  /** One finding that names both tests is named once; past two findings the rest are counted. */
+  @Test
+  void theFindingsNamedInASentenceAreEachNamedOnceAndCountedPastTwo() {
+    var both =
+        naming("Lane math is off", "TestAllocateExactFit and TestSweepExpiresHolds will show it.");
+    assertTrue(
+        fromJobLog(TWO_FAILING_TESTS_LOG)
+            .overviewSentences(List.of(both))
+            .endsWith("), which the finding \"Lane math is off\" explains."));
+
+    var three =
+        fromJobLog(
+            """
+            --- FAIL: TestAllocateExactFit (0.00s)
+            --- FAIL: TestSweepExpiresHolds (0.00s)
+            --- FAIL: TestDedupKeepsFirstPlate (0.00s)
+            FAIL
+            """);
+    assertTrue(
+        three
+            .overviewSentences(
+                List.of(
+                    naming("C", "TestDedupKeepsFirstPlate shows it."),
+                    naming("B", "TestSweepExpiresHolds shows it."),
+                    naming("A", "TestAllocateExactFit shows it.")))
+            .endsWith("which the findings \"A\", \"B\" and 1 more explain."));
+  }
+
+  /**
+   * A finding that names the check and one that names a failing test: what the job log names is the
+   * closer evidence, so the test's finding is the one named. With no finding naming a test, the one
+   * finding that names the check is.
+   */
+  @Test
+  void aFindingNamingAFailingTestIsNamedBeforeOneNamingOnlyTheCheck() {
+    var citations = fromJobLog(GO_EXACT_FIT_LOG);
+    var byTest = naming("Exact fits are rejected", "CI will confirm with TestAllocateExactFit.");
+    var byCheck = naming("Build breaks", "The \"test\" check fails on this import.");
+    var alsoByCheck = naming("Module path", "The \"test\" check fails on this module path.");
+
+    assertTrue(
+        citations
+            .overviewSentences(List.of(byCheck, byTest))
+            .endsWith("which the finding \"Exact fits are rejected\" explains."));
+    assertTrue(
+        citations
+            .overviewSentences(List.of(byCheck))
+            .endsWith("which the finding \"Build breaks\" explains."));
+    assertFalse(citations.overviewSentences(List.of(byCheck, alsoByCheck)).contains("explain"));
+  }
+
+  /**
+   * go ThrillhouseBot-test#292: the finding on the same line names no test and no check, and quotes
+   * no assertion. Nothing it says ties it to the failure, so the sentence states the failure alone
+   * rather than guess from what the finding is about.
+   */
+  @Test
+  void aFindingThatNamesNeitherTheTestNorTheCheckIsTiedToNoFailure() {
+    var citations = fromJobLog(GO_EXACT_FIT_LOG);
+
+    assertEquals(
+        "CI on this commit fails the check \"test\" (failing test \"TestAllocateExactFit\").",
+        citations.overviewSentences(List.of(Finding.fromAiResponse(GO_292_FINDING))));
+    assertFalse(citations.cites(GO_292_FINDING));
   }
 
   /**

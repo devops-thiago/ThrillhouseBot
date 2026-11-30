@@ -32,12 +32,14 @@ security limits. To report a vulnerability, see
 - Features that send more data to the model or to a third party are off by
   default (CI-failure context, linked-issue context, review learnings, outgoing
   notifications, the security scan).
-- When earlier reviews are stored for a pull request and none of them can be
-  read, a review that finds nothing does not approve. It ends as `COMMENT` and
-  says why, because the bot cannot confirm that what those reviews raised is
-  closed. This lasts one review: the held review is stored and can be read, so
-  the next one is judged against it and what the unreadable reviews raised is
-  no longer tracked.
+- When an earlier review stored for a pull request cannot be read, the next
+  review that finds nothing does not approve. It ends as `COMMENT` and says
+  why, because the bot cannot confirm that what that review raised is closed.
+  A review that does not approve for another reason does not count as that
+  one, so the hold waits for the first review that would otherwise approve.
+  One such review covers every unreadable review stored before it: after it,
+  what those raised is no longer tracked. A review whose result could not be stored
+  counts as unreadable; one that never reached a result does not.
 - The bot's approval is for one commit. When commits are pushed to a pull
   request the bot approved, it dismisses its approval at once, before any
   review of the new head and whether or not one will run, so an approval of an
@@ -58,30 +60,49 @@ security limits. To report a vulnerability, see
   reach the dashboard over HTTPS either way.
 - OAuth sessions and some review state live in memory in a single process (see
   Known limitations in the README). A restart signs dashboard users out.
-- The bot's approval of an earlier commit stays after a push only when the bot
-  cannot withdraw it: it did not receive the push event (the bot was down, or
-  the delivery failed and was not redelivered), it restarted or its review
-  executor turned the work away before the dismissal ran (the dismissal is
-  queued in memory), the repository's account was taken off
-  `GITHUB_ALLOWED_ACCOUNTS` after the approval (the bot then ignores every
-  event from it), it could not list the pull request's reviews, or GitHub
-  did not let it dismiss the review, which a branch protection rule that
-  restricts who may dismiss reviews does. An event that arrives late or is
-  redelivered and names a commit the bot approved dismisses nothing by itself;
-  the event for the newer head does. A pull request reopened with commits
-  added while it was closed is treated like a push. The bot
-  logs a warning when the reviews could not be listed, saying that earlier
-  approvals were not checked, and one for each approval it could not dismiss.
-  A refusal for want of permission (a 403 that is not a rate limit) ends that
-  attempt. Any other failure (a timeout, a server error, a rate limit, or a 404
-  or 422 for one review) leaves that approval in place and the bot goes on to
-  its older ones. A later push, or a later review that does not approve, tries
-  again. The bot reads at most 1,000 reviews per pull request, the newest
+- The bot's approval of an earlier commit can stay after a push. It stays
+  when the bot did not receive the push event (the bot was down, or the
+  delivery failed and was not redelivered); when the repository's account was
+  taken off `GITHUB_ALLOWED_ACCOUNTS` after the approval (the bot then ignores
+  every event from it); when GitHub refuses the dismissal for want of permission, which
+  a branch protection rule that restricts who may dismiss reviews does (the bot
+  logs one warning each time the dismissal runs, which is once for a push, or
+  twice when a review of the earlier commit was running, and does not try again
+  for that head; when it also could not read all of its approvals it retries as
+  below, with a warning for each of up to 15 attempts and one for each of up to
+  five tries); and in the three cases below.
+  An event that arrives late, out of order or again decides nothing by the
+  commit it names: the bot reads the pull request's head and keeps its approval
+  only when it is of that head. The bot trusts that read; GitHub documents no
+  bound on how stale it can be. A pull request reopened with commits added
+  while it was closed is treated like a push; an approval on a closed or
+  merged pull request is left alone.
+  - **Reads or dismissals that keep failing.** A dismissal counts as done only
+    when the approval was dismissed, when it is of the current head, or when a
+    complete read shows the bot has none. A failed read of the credential, the
+    reviews or the head is never taken for "nothing to dismiss", and no
+    approval is dismissed because a read failed. The bot tries three times
+    within about twelve seconds, then again after 1, 5, 15 and 30 minutes, and
+    then gives up with a warning that names the pull request: five tries in a row,
+    three attempts each. If every one of them fails, the approval stays on a
+    head nobody reviewed. Only time brings these retries: no comment, review or
+    CI event does.
+  - **A restart.** The dismissal and its retries are held in memory. A restart
+    before one ran loses it, and nothing works it out again at start-up.
+  - **More than 100 pull requests of one repository waiting for a retry.** One
+    more gets no retry, and a warning.
+  In each of these the approval is withdrawn by the next push to the pull
+  request and by the next review of it that does not approve; a manual
+  `/review` runs a review. A review that approves withdraws nothing: it posts
+  a newer approval, of the commit it reviewed. The bot reads at most 1,000 reviews per pull request, the newest
   ones. On a pull request with more, it asks GitHub separately for its own
   approvals, so one that older reviews or a flood of replies pushed out of
   that window is still found and dismissed. If that second request fails, an
-  approval older than the newest 1,000 reviews is not seen that time, and the
-  bot logs a warning. The dismissal waits for a review of the same pull request that is
+  approval older than the newest 1,000 reviews is not seen that time, the
+  bot logs a warning, and after a push the dismissal is retried as above. The
+  same request asks for a pending review the bot left behind; that GitHub
+  answers an App's own pending review there has not been confirmed on a live
+  pull request, and the bot logs the first one it finds that way. The dismissal waits for a review of the same pull request that is
   already running, so for that long the old approval still counts. It does
   not wait for a review that is itself waiting for one of the repository's
   review slots. If the
@@ -95,8 +116,16 @@ security limits. To report a vulnerability, see
   requests, or 1,000 of the same repository, already have one kept, if the
   repository's queue stays full for an
   hour, if the review cannot be started (the executor refuses it, or starting
-  it fails for an hour), or if the pull request is paused meanwhile, or
-  converted to a draft while drafts are skipped. The approval of the old head
+  it fails for an hour), or if the pull request is closed, merged or paused
+  meanwhile (by an event or by a `/pause` comment), or
+  converted to a draft while drafts are skipped. The bot learns of each of
+  these from the webhook, which stops the kept review until the moment it starts,
+  and reads the pull request once more just before starting it in case the
+  webhook for a draft was missed; if that read fails the review runs, and a review that
+  has already started is not stopped. A kept review also does not run when a
+  manual `/review` of the same commit was posted first. The bot keeps the
+  pull request's title for a kept review and not its description, at most
+  2,048 characters of text for each. The approval of the old head
   is dismissed on the push all the same, so the pull request is then left
   without the bot's approval, not with a stale one.
 - Only the latest release gets security fixes.
@@ -256,7 +285,7 @@ manager and rotated with a restart, without rebuilding.
 | Guessable session IDs (CWE-330) | 256-bit IDs from `SecureRandom`, 8-hour expiry | `dashboard/DashboardSessionStore` |
 | SQL injection (CWE-89) | Panache and JPQL queries with bound parameters only | `dashboard/`, `review/FindingFeedbackService` |
 | Improper certificate validation (CWE-295) | No custom `TrustManager`, `HostnameVerifier` or trust-all setting; the JDK and Vert.x defaults verify certificates and host names | `config/HttpClientProducer`, `application.properties` |
-| Slow or failing parsers on hostile text (CWE-1333, CWE-400) | The patterns run on a pull request's description and added lines read a bounded stretch of text forward from each place they can start, and an added line over 1,000 characters is not scanned for parser-like code. A word boundary also reads backward over a run of combining marks, so the text is bounded where it comes in: a review holds the pull request's title and description with each such run cut to 30 marks, and CI output and linked-issue text are cut the same way where they are cleaned. Review comments and the model's own answers are not bounded this way. Ignore and path-scope globs from a repository's settings are matched without backtracking, in time proportional to the glob's length times the path's, and a glob over 500 characters is dropped. A hunk header whose line number fits no `int` opens no hunk instead of failing the review. The screens that look in the model's findings and description gaps for quoted passages, URLs and file names read a run of letters, digits, quotes or punctuation once rather than again from each of its characters; that covers the linked-issue criteria's quoted passages and a quoted word's inflected endings. A finding's redacted anchor line is matched against a diff line in one pass per redaction marker, however many markers it holds. Added lines read for risky infrastructure settings, parser-like code and documented configuration keys, and a reply read for a not-useful signal, are matched on a copy cut the same way; no line is skipped for it | `review/HeuristicCodeDetector`, `review/BugFixContextResolver`, `review/LinearGlob`, `review/PatchIndex`, `review/QuotedPassages`, `review/PathMentions`, `review/DescriptionGapScreen`, `review/RedactedAnchor`, `review/CombiningMarks`, `review/ReviewOrchestrator`, `review/CiFailureContextResolver` |
+| Slow or failing parsers on hostile text (CWE-1333, CWE-400) | The patterns run on a pull request's description and added lines read a bounded stretch of text forward from each place they can start, and an added line over 1,000 characters is not scanned for parser-like code. A word boundary also reads backward over a run of combining marks, so the text is bounded where it comes in: a review holds the pull request's title and description with each such run cut to 30 marks, and CI output and linked-issue text are cut the same way where they are cleaned. Review comments and the model's own answers are not bounded this way. Ignore and path-scope globs from a repository's settings are matched without backtracking, in time proportional to the glob's length times the path's, and a glob over 500 characters is dropped. A hunk header whose line number fits no `int` opens no hunk instead of failing the review. The screens that look in the model's findings and description gaps for quoted passages, URLs and file names read a run of letters, digits, quotes or punctuation once rather than again from each of its characters; that covers the linked-issue criteria's quoted passages and a quoted word's inflected endings. A finding's redacted anchor line is matched against a line piece by piece, each piece reading only the part of the line it can sit in: a line of any number of redacted values is read once, and one anchor line makes one line be read at most 64 times over and one piece more (two pieces more for an anchor whose marker is read in both of its counts), after which the line is given up and the finding is held as present, not read as gone. That bound is per anchor line and per line read. A search tries the anchor's first line on every line of the file's patch, and on the head file's lines when the patch does not hold the anchor, so one search costs up to that bound for each of those lines; a finding's anchor can hold several lines and is searched for in more than one place in a round. GitHub's repository limits put a single file's diff at 20,000 lines or 500 KB; that figure is from its repository-limits page and is not stated for the REST API's `patch` field. A file name is written into the diff text on one line, so a name holding line breaks cannot write a section header, a fence or a line of code there. Added lines read for risky infrastructure settings, parser-like code and documented configuration keys, and a reply read for a not-useful signal, are matched on a copy cut the same way; no line is skipped for it | `review/HeuristicCodeDetector`, `review/BugFixContextResolver`, `review/LinearGlob`, `review/PatchIndex`, `review/QuotedPassages`, `review/PathMentions`, `review/DescriptionGapScreen`, `review/RedactedAnchor`, `review/CombiningMarks`, `review/ReviewOrchestrator`, `review/CiFailureContextResolver` |
 | Unchecked input (CWE-20) | Webhook event types and dashboard parameters are matched against fixed lists, page sizes are clamped, configuration ranges are checked at startup | `webhook/WebhookEvents`, `dashboard/DashboardResource`, `config/StartupConfigValidator` |
 | Vulnerable dependencies (CWE-1395) | Dependabot, Dependency Review on every pull request, Trivy on the source tree and images, weekly scheduled scans | `.github/dependabot.yml`, `.github/workflows/` |
 

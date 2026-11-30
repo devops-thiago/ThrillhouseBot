@@ -36,12 +36,26 @@ import java.util.stream.Collectors;
  * the bot's standing approvals at once, whether or not a review follows. The model is never called.
  *
  * <p>Runs on the dispatcher's per-pull-request worker, before the review the same push queued and
- * after any review in flight, so an approval that review is about to post is seen here. It costs
- * one listing of the pull request's reviews per push ({@link ReviewListing}). Only when that
- * listing holds an approval of another commit is the head read once more: a delivery can arrive
- * late or be redelivered after the head moved again, and the approval to keep is the one for the
- * head the pull request has now. A head that cannot be read falls back to the event's, because an
- * approval left on code nobody reviewed is the worse outcome.
+ * after any review in flight, so an approval that review is about to post is seen here. One attempt
+ * costs one listing of the pull request's reviews ({@link ReviewListing}), and, when that listing
+ * holds a standing approval of the bot's, one read of the pull request and one call per approval
+ * dismissed. The head is the one that read gives, never the event's: a delivery can arrive late,
+ * out of order or again after the head moved, and the worker keeps only the last of the events that
+ * wait, so the approval to keep is the one for the head the pull request has now.
+ *
+ * <p>An attempt concludes the withdrawal when something was established: every standing approval
+ * was dismissed; the bot has an approval of the head GitHub reports; a read known to be complete
+ * shows the bot has no approval; the pull request is closed, where an approval gates nothing; or
+ * GitHub refused the dismissal for want of permission (a 403 that is not a throttle), which is
+ * final for this head and logged once at warn by the walk, which stops there. Anything else throws
+ * {@link NotConcluded}: the credential, the listing, the read of the bot's own approvals past the
+ * listing's limit, the pull request or a dismissal failed. A 404 or a 422 on a dismissal is such a
+ * failure: it is about one review, and the next attempt's fresh listing shows whether that review
+ * is gone or dismissed. A read that is not known to be complete concludes nothing, whatever else it
+ * showed, a refusal included; the one exception is a closed pull request, where nothing is left to
+ * withdraw for. A failed read is never taken for "nothing to dismiss", and nothing is ever
+ * dismissed on the strength of one: a head that could not be read dismisses nothing. {@link
+ * ReviewDispatcher} makes the attempts and the later retries.
  *
  * <p>Nothing is dismissed while the bot has a standing approval of the current head, so a
  * force-push back to the approved commit keeps it. Otherwise every standing approval goes, through
@@ -57,10 +71,24 @@ import java.util.stream.Collectors;
 public class ApprovalOnPush {
 
   private static final String ACCEPT = "application/vnd.github+json";
+  private static final String CLOSED = "closed";
 
   /** One push to act on: the pull request, the head the event reported, the installation. */
   public record Push(
       String owner, String repo, int prNumber, String headSha, long installationId) {}
+
+  /**
+   * An attempt that established none of the things that conclude a withdrawal, because a read or a
+   * dismissal failed in a way a later attempt may not. The approval may still stand on a head
+   * nobody reviewed.
+   */
+  public static final class NotConcluded extends RuntimeException {
+    private static final long serialVersionUID = 1L;
+
+    NotConcluded(String message, Throwable cause) {
+      super(message, cause);
+    }
+  }
 
   private final GitHubAuthClient authClient;
   private final ReviewListing reviewListing;
@@ -82,32 +110,98 @@ public class ApprovalOnPush {
     this.autoReviewRateLimiter = autoReviewRateLimiter;
   }
 
+  /** What one attempt read: the credential and the bot's standing approvals. */
+  private record Standing(
+      String auth, List<GitHubReviewClient.ReviewResponse> approvals, boolean complete) {}
+
   /**
    * Dismisses the bot's standing approvals on the pushed pull request unless one of them is for its
-   * head. A listing that fails is logged at warn and dismisses nothing; the caller catches whatever
-   * else goes wrong, so the review of the new head runs either way.
+   * head, or the pull request is closed.
+   *
+   * @throws NotConcluded when the attempt established none of the things that conclude a
+   *     withdrawal; nothing is logged here, the caller says what becomes of it
    */
   @ActivateRequestContext
   public void withdraw(Push push) {
-    var auth = authClient.getAuthHeader(push.installationId(), push.repo());
-    var reviews = listedReviews(auth, push);
-    var approvals = reviews.stream().filter(reviewPublisher::isStandingBotApproval).toList();
-    forgetCoveredHeadDismissedElsewhere(push, reviews, approvals);
-    if (approvals.isEmpty() || approves(approvals, push.headSha())) {
+    var standing = standingApprovals(push);
+    if (standing.approvals().isEmpty()) {
+      concludeWhenComplete(push, standing);
       return;
     }
-    var head = currentHead(auth, push);
-    if (approves(approvals, head)) {
+    var pullRequest = pullRequest(standing.auth(), push);
+    if (CLOSED.equalsIgnoreCase(pullRequest.state())) {
       Log.infof(
-          "Keeping the approval of %s on %s/%s #%d — the head moved on from the pushed %s to it",
-          head, push.owner(), push.repo(), push.prNumber(), push.headSha());
+          "Leaving the bot's approval on %s/%s #%d — the pull request is closed",
+          push.owner(), push.repo(), push.prNumber());
       return;
     }
-    if (reviewPublisher.withdrawApprovalsAfterPush(
-        auth, push.owner(), push.repo(), push.prNumber(), head, approvals)) {
+    var head = headOf(pullRequest, push);
+    if (approves(standing.approvals(), head)) {
+      logKeptForAnotherHead(push, head);
+      concludeWhenComplete(push, standing);
+      return;
+    }
+    var walk =
+        reviewPublisher.withdrawApprovalsAfterPush(
+            standing.auth(),
+            push.owner(),
+            push.repo(),
+            push.prNumber(),
+            head,
+            standing.approvals());
+    if (walk.dismissed()) {
       // The commit the last automatic review covered has no approval any more: if the head comes
       // back to it inside the rate window, it is reviewed again when the window closes.
       autoReviewRateLimiter.forgetCoveredHead(push.owner(), push.repo(), push.prNumber());
+    }
+    if (walk.failed()) {
+      throw notConcluded(push, "an approval of the bot's could not be dismissed", null);
+    }
+    // A refusal for want of permission is final for this head, and so is having dismissed them
+    // all; neither concludes anything when approvals outside the listing were never read.
+    concludeWhenComplete(push, standing);
+  }
+
+  /** The credential and the bot's standing approvals, or {@link NotConcluded} when one fails. */
+  private Standing standingApprovals(Push push) {
+    String auth;
+    ReviewListing.Listed listed;
+    try {
+      auth = authClient.getAuthHeader(push.installationId(), push.repo());
+      listed = reviewListing.read(auth, push.owner(), push.repo(), push.prNumber());
+    } catch (RuntimeException e) {
+      throw notConcluded(
+          push,
+          "the pull request's reviews could not be listed, so the bot's earlier approvals could"
+              + " not be checked",
+          e);
+    }
+    var approvals =
+        listed.reviews().stream().filter(reviewPublisher::isStandingBotApproval).toList();
+    forgetCoveredHeadDismissedElsewhere(push, listed.reviews(), approvals);
+    return new Standing(auth, approvals, listed.approvalsComplete());
+  }
+
+  /** Ends an attempt that left no approval to act on: concluded only when every one was read. */
+  private static void concludeWhenComplete(Push push, Standing standing) {
+    if (!standing.complete()) {
+      throw notConcluded(
+          push, "the bot's own approvals outside the reviews listed could not all be read", null);
+    }
+  }
+
+  private static NotConcluded notConcluded(Push push, String what, Throwable cause) {
+    return new NotConcluded(
+        "The withdrawal of the bot's approval on %s/%s #%d after the event for %s is not concluded: %s"
+            .formatted(push.owner(), push.repo(), push.prNumber(), push.headSha(), what),
+        cause);
+  }
+
+  private static void logKeptForAnotherHead(Push push, String head) {
+    if (!head.equalsIgnoreCase(push.headSha())) {
+      Log.infof(
+          "Keeping the approval of %s on %s/%s #%d — the head moved on from the pushed %s to it",
+          head, push.owner(), push.repo(), push.prNumber(), push.headSha());
     }
   }
 
@@ -141,52 +235,30 @@ public class ApprovalOnPush {
     }
   }
 
-  /**
-   * The pull request's reviews, oldest first; empty when the listing failed. They come from {@link
-   * ReviewListing}, which also reads the bot's approvals older than the listing's limit.
-   */
-  private List<GitHubReviewClient.ReviewResponse> listedReviews(String auth, Push push) {
-    List<GitHubReviewClient.ReviewResponse> reviews;
-    try {
-      reviews = reviewListing.list(auth, push.owner(), push.repo(), push.prNumber());
-    } catch (RuntimeException e) {
-      Log.warnf(
-          e,
-          "Could not list the reviews on %s/%s #%d after the push of %s: the bot's earlier"
-              + " approvals could not be checked, so none is dismissed now and one it gave still"
-              + " counts until a later push or review withdraws it or someone dismisses it",
-          push.owner(),
-          push.repo(),
-          push.prNumber(),
-          push.headSha());
-      return List.of();
-    }
-    return reviews;
-  }
-
   private static boolean approves(List<GitHubReviewClient.ReviewResponse> approvals, String head) {
     return approvals.stream().anyMatch(approval -> head.equalsIgnoreCase(approval.commitId()));
   }
 
-  /** The pull request's head now, or the pushed one when it cannot be read. */
-  private String currentHead(String auth, Push push) {
+  /** The pull request as GitHub has it now, or {@link NotConcluded} when it cannot be read. */
+  private GitHubPullRequestClient.PullRequestDetails pullRequest(String auth, Push push) {
+    GitHubPullRequestClient.PullRequestDetails details;
     try {
-      return Optional.ofNullable(
-              prClient.getPullRequest(auth, ACCEPT, push.owner(), push.repo(), push.prNumber()))
-          .map(GitHubPullRequestClient.PullRequestDetails::head)
-          .map(GitHubPullRequestClient.Ref::sha)
-          .filter(sha -> !sha.isBlank())
-          .orElse(push.headSha());
+      details = prClient.getPullRequest(auth, ACCEPT, push.owner(), push.repo(), push.prNumber());
     } catch (RuntimeException e) {
-      Log.warnf(
-          e,
-          "Could not re-read the head of %s/%s #%d after the push of %s — taking the pushed commit"
-              + " as its head",
-          push.owner(),
-          push.repo(),
-          push.prNumber(),
-          push.headSha());
+      throw notConcluded(push, "the pull request's head could not be read", e);
     }
-    return push.headSha();
+    if (details == null) {
+      throw notConcluded(push, "the pull request came back empty", null);
+    }
+    return details;
+  }
+
+  /** The head the read gave, or {@link NotConcluded} when it names no commit. */
+  private static String headOf(GitHubPullRequestClient.PullRequestDetails pullRequest, Push push) {
+    return Optional.ofNullable(pullRequest.head())
+        .map(GitHubPullRequestClient.Ref::sha)
+        .filter(sha -> !sha.isBlank())
+        .orElseThrow(
+            () -> notConcluded(push, "the pull request's head came back without a commit", null));
   }
 }

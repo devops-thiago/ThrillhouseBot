@@ -1201,7 +1201,7 @@ public class FindingVerificationService {
             "Demoting hedged %s finding '%s' to medium confidence",
             LogSafe.oneLine(finding.risk()), LogSafe.oneLine(finding.title()));
         adjusted.add(
-            new ReviewResponse.Finding(
+            finding.with(
                 finding.risk(),
                 MEDIUM_LABEL,
                 finding.file(),
@@ -1269,7 +1269,7 @@ public class FindingVerificationService {
           HIGH_LABEL,
           LogSafe.oneLine(finding.confidence()));
       adjusted.add(
-          new ReviewResponse.Finding(
+          finding.with(
               HIGH_LABEL,
               finding.confidence(),
               finding.file(),
@@ -1406,7 +1406,7 @@ public class FindingVerificationService {
               + " it",
           LogSafe.oneLine(finding.risk()), LogSafe.oneLine(finding.title()), risk);
     }
-    return new ReviewResponse.Finding(
+    return finding.with(
         risk == null ? finding.risk() : risk,
         lift ? MEDIUM_LABEL : finding.confidence(),
         finding.file(),
@@ -2134,7 +2134,7 @@ public class FindingVerificationService {
         Confidence.fromString(finding.confidence()) == Confidence.HIGH
             ? MEDIUM_LABEL
             : finding.confidence();
-    return new ReviewResponse.Finding(
+    return finding.with(
         finding.risk(),
         confidence,
         finding.file(),
@@ -2175,7 +2175,7 @@ public class FindingVerificationService {
     RiskLevel risk = lowered(RiskLevel.fromString(finding.risk()), verdict.risk());
     Confidence confidence =
         loweredConfidence(Confidence.fromString(finding.confidence()), verdict.confidence());
-    return new ReviewResponse.Finding(
+    return finding.with(
         risk.name().toLowerCase(Locale.ROOT),
         confidence.name().toLowerCase(Locale.ROOT),
         finding.file(),

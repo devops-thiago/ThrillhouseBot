@@ -58,5 +58,15 @@ public enum ReviewSkipReason {
    * review.auto-review-max-queued-per-repo} allows, and the review could not be kept to ask again
    * later ({@link DeferredReviews}).
    */
-  REPOSITORY_QUEUE_FULL
+  REPOSITORY_QUEUE_FULL,
+  /**
+   * The pull request was closed or merged before the review a limit held back for it ({@link
+   * DeferredReviews}) had started.
+   */
+  PULL_REQUEST_CLOSED,
+  /**
+   * A manual {@code /review} of the same head was posted while this automatic review waited behind
+   * it, so the head is not reviewed a second time.
+   */
+  ALREADY_REVIEWED
 }

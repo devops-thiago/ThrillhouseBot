@@ -167,4 +167,18 @@ class ReviewResponseTest {
     assertTrue(response.withLinkedIssueCriteria(withNull).linkedIssueCriteria().isEmpty());
     assertTrue(response.withLinkedIssueCriteria(null).linkedIssueCriteria().isEmpty());
   }
+
+  @Test
+  void aStoredVerdictKeepsItsIssueAndHeadUnderTheStoredNames() throws Exception {
+    var mapper = new ObjectMapper();
+    var stored = new ReviewResponse.CriterionVerdict("c", "unmet", "e", "o/r#9", "abc");
+
+    var written = mapper.readTree(mapper.writeValueAsString(stored));
+    assertEquals("o/r#9", written.path("issue").asText());
+    assertEquals("abc", written.path("head").asText());
+    assertEquals(5, written.size());
+
+    var read = mapper.treeToValue(written, ReviewResponse.CriterionVerdict.class);
+    assertEquals(stored, read);
+  }
 }
