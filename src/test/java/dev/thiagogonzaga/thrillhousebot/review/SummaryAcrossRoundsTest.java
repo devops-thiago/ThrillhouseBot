@@ -45,10 +45,13 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.BiFunction;
+import java.util.function.IntFunction;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 
 /**
@@ -774,10 +777,11 @@ class SummaryAcrossRoundsTest {
   }
 
   /**
-   * Three rounds raise one finding three times. The copy of the first round is not weighed in the
-   * third: the second round's raise took its place among the stored findings (the grouping of
-   * earlier rounds' copies is {@code FollowUpAnalyzer}'s, which this test takes as given), so the
-   * open copies are the second round's and this round's.
+   * Three rounds raise one finding three times, under one file, line and title, and nothing closes
+   * it. The copy of the first round is weighed in the third with the other two: among the stored
+   * findings the earlier copy stays the one listed while it blocks and the later one does not
+   * ({@code FollowUpAnalyzer.listedAsEarlierCopy}), so a grade that blocks is carried across every
+   * re-raise until the finding is closed.
    */
   private static List<Scenario> threeRoundScenarios() {
     var scenarios = new ArrayList<Scenario>();
@@ -792,7 +796,7 @@ class SummaryAcrossRoundsTest {
                       response(List.of(first.of(HIGH)))),
                   response(List.of(third.of(HIGH, "Third wording.")), "unresolved"),
                   List.of(),
-                  List.of(List.of(second, third)),
+                  List.of(List.of(first, second, third)),
                   true));
         }
       }
@@ -1275,7 +1279,7 @@ class SummaryAcrossRoundsTest {
             new ReviewResponse(List.of(NEW_IN_ROUND_TWO), unresolved, null),
             CI_CLEAR,
             plan);
-    var delta = FollowUpDeltaSummary.render(busy, List.of()).orElseThrow();
+    var delta = FollowUpDeltaSummary.render(busy, List.of(), Finding::postsInline).orElseThrow();
     var busyBody = reworded(postedReviewBody(busy, delta, List.of()));
 
     assertTrue(quietBody.contains(CRITICAL.title()), quietBody);
@@ -1450,7 +1454,9 @@ class SummaryAcrossRoundsTest {
     assertTrue(section(edited, "### Things to double-check").contains(DOUBLE_CHECK.title()));
 
     // The delta comment of the same round counts what the summary lists.
-    var delta = FollowUpDeltaSummary.render(result, ROUND_ONE.findings()).orElseThrow();
+    var delta =
+        FollowUpDeltaSummary.render(result, ROUND_ONE.findings(), Finding::postsInline)
+            .orElseThrow();
     assertTrue(delta.contains("**New findings this round:** 1"), delta);
     assertTrue(delta.contains("**Previous findings resolved:** 1"), delta);
     assertTrue(
@@ -1946,7 +1952,7 @@ class SummaryAcrossRoundsTest {
         named);
     assertTrue(named.contains("`" + FILE + ":10` — " + CRITICAL.title()), named);
     assertTrue(
-        FollowUpDeltaSummary.render(third, NEW_ROUND_TWO_ONLY)
+        FollowUpDeltaSummary.render(third, NEW_ROUND_TWO_ONLY, Finding::postsInline)
             .orElseThrow()
             .contains(CRITICAL.title()));
     // An older round's close is not a reason to re-post the summary (#470).
@@ -1967,7 +1973,8 @@ class SummaryAcrossRoundsTest {
     assertTrue(fourth.earlierRoundCloses().isEmpty());
     assertEquals(0, fourth.resolvedPreviousCount());
     assertTrue(ClosedFindingNames.reviewBodySection(fourth, NEW_ROUND_TWO_ONLY).isEmpty());
-    assertTrue(FollowUpDeltaSummary.render(fourth, NEW_ROUND_TWO_ONLY).isEmpty());
+    assertTrue(
+        FollowUpDeltaSummary.render(fourth, NEW_ROUND_TWO_ONLY, Finding::postsInline).isEmpty());
     assertFalse(fourth.hasSupersededPrevious());
     assertEquals(4, fourth.unresolvedPreviousCount());
     verify(threadService, times(1)).resolve(anyString(), anyString());
@@ -2232,7 +2239,9 @@ class SummaryAcrossRoundsTest {
                 l -> l.contains(inline.title()) && l.contains(PrSummaryGenerator.CARRIED_NOTE)),
         edited);
     assertEquals(1, FollowUpDeltaSummary.newFindingCount(result));
-    var delta = FollowUpDeltaSummary.render(result, List.of(NEW_IN_ROUND_TWO)).orElseThrow();
+    var delta =
+        FollowUpDeltaSummary.render(result, List.of(NEW_IN_ROUND_TWO), Finding::postsInline)
+            .orElseThrow();
     assertTrue(delta.contains("- **New findings this round:** 1"), delta);
     assertTrue(delta.contains("- **Previous findings still open:** 4"), delta);
     // #1199: the check run counts the same five open, one of them new, not the replacement twice.
@@ -2325,7 +2334,9 @@ class SummaryAcrossRoundsTest {
     assertRisk(edited, 1, 2, 1, 1);
     assertTrue(edited.contains("| ⚠️ Still present | 4 |"), edited);
     // Delta: one new, four still open.
-    var delta = FollowUpDeltaSummary.render(result, List.of(NEW_IN_ROUND_TWO)).orElseThrow();
+    var delta =
+        FollowUpDeltaSummary.render(result, List.of(NEW_IN_ROUND_TWO), Finding::postsInline)
+            .orElseThrow();
     assertTrue(delta.contains("- **New findings this round:** 1"), delta);
     assertTrue(delta.contains("- **Previous findings still open:** 4"), delta);
     // Check run: the same five open, one new (LOW_NOTE), four still open.
@@ -2550,19 +2561,14 @@ class SummaryAcrossRoundsTest {
     assertTrue(section(edited, "### Key Findings").contains(NULL_BODY.title()), edited);
   }
 
+  /**
+   * A LOW that a later round raised again, reworded, as a CRITICAL: round two lists both. Round
+   * three says nothing about either and still lists both, the CRITICAL holding the verdict. The
+   * backstop used to hold the pair as one, so the total fell from two to one with nothing resolved.
+   */
   @Test
-  void aReRaiseRatedHigherLaterIsHeldAtItsHigherSeverity() {
-    var reRated =
-        new ReviewResponse.Finding(
-            "critical",
-            "high",
-            SERVER,
-            32,
-            "Missing null check on req.body crashes the server",
-            NULL_BODY_LOW.description(),
-            NULL_BODY_LOW.suggestionOld(),
-            null);
-    assertTrue(FollowUpAnalyzer.isSameFinding(reRated, NULL_BODY_LOW));
+  void aReRaiseRatedHigherStaysListedBesideTheFindingItRestates() {
+    var reRated = nullBodyAgain("critical");
     var roundOne = new ReviewResponse(List.of(NULL_BODY_LOW), List.of(), null);
     var roundTwo = allUnresolved(List.of(reRated), 1);
     var first = publishFirstRound(roundOne);
@@ -2571,20 +2577,15 @@ class SummaryAcrossRoundsTest {
             builder.build(followUp(List.of(roundOne), List.of()), roundTwo, CI_CLEAR, plan), first);
     assertRisk(second, 1, 0, 0, 1);
 
-    // Round three says nothing about either: the backstop holds the defect once, and lists it as
-    // the critical it was re-rated to rather than the low it was first raised as.
     var result =
-        builder.build(
-            followUp(List.of(roundTwo, roundOne), List.of()),
-            new ReviewResponse(List.of(), List.of(), null),
-            CI_CLEAR,
-            plan);
+        builder.build(followUp(List.of(roundTwo, roundOne), List.of()), QUIET, CI_CLEAR, plan);
     var third = publishFollowUp(result, second);
 
-    assertEquals(1, result.unresolvedPreviousCount());
-    assertRisk(third, 1, 0, 0, 0);
-    assertOpenCount(third, 1);
+    assertEquals(2, result.unresolvedPreviousCount());
+    assertRisk(third, 1, 0, 0, 1);
+    assertOpenCount(third, 2);
     assertTrue(section(third, "### Key Findings").contains(reRated.title()), third);
+    assertEquals(ReviewState.REQUEST_CHANGES, result.reviewState());
   }
 
   @Test
@@ -2868,8 +2869,9 @@ class SummaryAcrossRoundsTest {
   }
 
   /**
-   * #1066: one defect raised in two older rounds is two stored findings. The round that closes it
-   * records both, so a later round carries neither copy and does not close or name it again.
+   * #1066: one defect raised in two older rounds is two stored findings, each closed on its own.
+   * The round that closes them records both, so a later round carries neither copy and does not
+   * close or name it again.
    */
   @Test
   void aDefectRaisedInTwoOlderRoundsIsClosedOnceForBothCopies() {
@@ -2900,7 +2902,7 @@ class SummaryAcrossRoundsTest {
 
     var fourth = builder.build(followUp(priors, List.of()), quiet, CI_CLEAR, plan);
 
-    assertEquals(1, fourth.earlierRoundCloses().size());
+    assertEquals(2, fourth.earlierRoundCloses().size());
     assertEquals(2, fourth.earlierRoundClosedMembers().size());
     var stored = quiet.withClosedEarlierRound(fourth.earlierRoundClosedMembers());
     var fifth =
@@ -2917,10 +2919,12 @@ class SummaryAcrossRoundsTest {
 
   /**
    * #1066: the round reports the newer copy of a defect resolved and the backstop closes the older
-   * copy: the older thread is resolved and recorded, but the closure is counted and named once.
+   * copy, whose code left the diff: two findings left the open set, so two are counted, named and
+   * recorded. The older copy used to go uncounted and unnamed as a repeat of the round's own close,
+   * so the displayed counts were one short of the findings that left.
    */
   @Test
-  void aDefectTheRoundResolvesIsNotNamedAgainForItsOlderCopy() {
+  void aDefectTheRoundResolvesAndItsOlderCopyAreBothCountedAndNamed() {
     var drifted =
         new ReviewResponse.Finding(
             CRITICAL.risk(),
@@ -2945,11 +2949,11 @@ class SummaryAcrossRoundsTest {
     var result =
         builder.build(followUp(List.of(roundTwo, roundOne), List.of()), round, CI_CLEAR, plan);
 
-    assertEquals(1, result.resolvedPreviousCount());
-    assertTrue(result.earlierRoundCloses().isEmpty());
+    assertEquals(2, result.resolvedPreviousCount() + result.supersededPreviousCount());
+    assertEquals(List.of(CRITICAL), result.earlierRoundCloses());
     assertEquals(List.of(CRITICAL), result.earlierRoundClosedMembers());
     var named = ClosedFindingNames.reviewBodySection(result, List.of(drifted, HIGH));
-    assertEquals(1, named.split(CRITICAL.title(), -1).length - 1, named);
+    assertEquals(2, named.split(CRITICAL.title(), -1).length - 1, named);
   }
 
   /**
@@ -3042,7 +3046,8 @@ class SummaryAcrossRoundsTest {
     // Both new findings post a thread...
     assertTrue(result.findings().stream().allMatch(Finding::postsInline));
     // ...but the delta counts one new: the other carries the double-check item it replaced.
-    var delta = FollowUpDeltaSummary.render(result, earlier.findings()).orElseThrow();
+    var delta =
+        FollowUpDeltaSummary.render(result, earlier.findings(), Finding::postsInline).orElseThrow();
     assertTrue(delta.contains("- **New findings this round:** 1\n"), delta);
     assertTrue(delta.contains("- **Previous findings still open:** 3\n"), delta);
     var summary = new PrSummaryGenerator(false).generate(1, 2, 0, List.of(), null, result);
@@ -3053,5 +3058,432 @@ class SummaryAcrossRoundsTest {
             .startsWith(
                 "4 open findings: 1 new (0 critical, 0 high, 1 medium, 0 low), 3 still open"),
         CheckSummaries.of(result));
+  }
+
+  // The open set against the pull request's threads: every thread still open is listed once,
+  // whatever another round's finding reads like; an entry is what is listed, counted and closed;
+  // and nothing leaves the set without a status.
+
+  /** NULL_BODY_LOW raised again in other words, at the rating a test gives it. */
+  private static ReviewResponse.Finding nullBodyAgain(String risk, String confidence) {
+    return new ReviewResponse.Finding(
+        risk,
+        confidence,
+        SERVER,
+        32,
+        "Missing null check on req.body crashes the server",
+        NULL_BODY_LOW.description(),
+        NULL_BODY_LOW.suggestionOld(),
+        null);
+  }
+
+  private static ReviewResponse.Finding nullBodyAgain(String risk) {
+    return nullBodyAgain(risk, "high");
+  }
+
+  private static final ReviewResponse QUIET = new ReviewResponse(List.of(), List.of(), null);
+
+  private static List<String> openTitles(ReviewResult result) {
+    return result.openPreviousFindings().stream().map(Finding::title).sorted().toList();
+  }
+
+  /** What a pull request carries when a round runs: the bot's threads, replies, conversation. */
+  private record Posted(
+      List<GitHubReviewClient.PullRequestComment> threads,
+      List<GitHubCommentClient.IssueComment> conversation) {
+
+    static Posted of(GitHubReviewClient.PullRequestComment... threads) {
+      return new Posted(List.of(threads), List.of());
+    }
+  }
+
+  /**
+   * Replays {@code raised}, one list of findings per round, oldest first, under {@code mode}: each
+   * round runs the guard and the verdict over the rounds stored before it, as the pipeline does,
+   * with what {@code posted} says the pull request carries by then. Between every two rounds it
+   * checks {@link OpenSetInvariants}, and in every round that the open set is the same whether the
+   * model reports each finding of the round before as unresolved or says nothing.
+   */
+  private List<ReviewResult> replay(
+      BlockingStrictness mode,
+      List<List<ReviewResponse.Finding>> raised,
+      IntFunction<Posted> posted) {
+    var verdicts =
+        new VerdictBuilder(new PrSummaryGenerator(false), new FollowUpAnalyzer(mapper), BOT, mode);
+    var stored = new ArrayList<ReviewResponse>();
+    var results = new ArrayList<ReviewResult>();
+    for (var round = 0; round < raised.size(); round++) {
+      var at = mode + " round " + (round + 1);
+      var carries = posted.apply(round);
+      var priors = new ArrayList<>(stored).reversed();
+      var ctx =
+          round == 0
+              ? context(List.of(), List.of(), true, false)
+              : context(priors, carries.conversation(), false, true, carries.threads(), "");
+      var previous = ctx.previousFindingsList();
+      var reported = guardedRound(raised.get(round), previous.size(), priors, ctx);
+      var result = verdicts.build(ctx, reported, CI_CLEAR, plan);
+      if (round > 0) {
+        var silent = guardedRound(raised.get(round), 0, priors, ctx);
+        assertEquals(
+            OpenSetInvariants.openSet(verdicts.build(ctx, silent, CI_CLEAR, plan), mode),
+            OpenSetInvariants.openSet(result, mode),
+            at + ": the open set does not depend on what the model reported");
+        OpenSetInvariants.assertRoundFollows(results.get(round - 1), result, previous, mode, at);
+      }
+      stored.add(result.recordedResponse(reported));
+      results.add(result);
+    }
+    return results;
+  }
+
+  /** A round's response after the guard, reporting the first {@code reported} ids unresolved. */
+  private static ReviewResponse guardedRound(
+      List<ReviewResponse.Finding> raised,
+      int reported,
+      List<ReviewResponse> priors,
+      ReviewContextLoader.ReviewContext ctx) {
+    return FollowUpAnalyzer.withoutOpenThreadDuplicates(
+        allUnresolved(raised, reported),
+        priors,
+        ctx.inlineComments(),
+        ctx.lineResolver(),
+        Map.of(),
+        BOT);
+  }
+
+  /**
+   * Two rounds each posted a thread, and the two findings read as one defect. Both threads are open
+   * on the pull request, so both are listed and counted; holding one of them took the other out of
+   * the list, the manifest and the counts with nothing resolved (ThrillhouseBot-test#292).
+   */
+  @Test
+  void twoThreadsThatReadAsOneDefectAreBothListed() {
+    var later = nullBodyAgain("critical");
+    assertTrue(FollowUpAnalyzer.isSameFinding(later, NULL_BODY_LOW));
+    var roundOne = new ReviewResponse(List.of(NULL_BODY_LOW), List.of(), null);
+    var roundTwo = allUnresolved(List.of(later), 1);
+    var threads = List.of(rootComment(501L, NULL_BODY_LOW, 1), rootComment(502L, later, 1));
+
+    var result =
+        builder.build(followUp(List.of(roundTwo, roundOne), threads, ""), QUIET, CI_CLEAR, plan);
+
+    assertEquals(List.of(later.title(), NULL_BODY_LOW.title()), openTitles(result));
+    assertEquals(2, result.unresolvedPreviousCount());
+    var state = PrSummaryGenerator.currentState(result, BlockingStrictness.BALANCED);
+    assertEquals(2, state.result().totalFindings());
+    assertEquals(1, state.result().criticalCount());
+    assertEquals(1, state.result().lowCount());
+  }
+
+  /**
+   * A maintainer's reply settles the thread it was written on. The other thread, which reads as the
+   * same defect, has no reply and stays open: here the reply on the LOW must not take the CRITICAL
+   * out of the verdict.
+   */
+  @Test
+  void aReplyOnOneThreadDoesNotSettleAnotherThreadThatReadsAlike() {
+    var later = nullBodyAgain("critical");
+    var roundOne = new ReviewResponse(List.of(NULL_BODY_LOW), List.of(), null);
+    var roundTwo = allUnresolved(List.of(later), 1);
+    var threads =
+        List.of(
+            rootComment(501L, NULL_BODY_LOW, 1),
+            rootComment(502L, later, 1),
+            maintainerReply(601L, 501L, "Declining: the body parser always sets req.body."));
+
+    var result =
+        builder.build(followUp(List.of(roundTwo, roundOne), threads, ""), QUIET, CI_CLEAR, plan);
+
+    assertEquals(List.of(later.title()), openTitles(result));
+    assertEquals(1, result.unresolvedPreviousCount());
+    assertEquals(1, statusCount(result, "justified"));
+    assertEquals(ReviewState.REQUEST_CHANGES, result.reviewState());
+  }
+
+  /**
+   * A finding rated for a thread that never got one, and the thread a later round posted for the
+   * same defect in other words (ThrillhouseBot-test#303, {@code zig/src/store.zig:27} beside the
+   * item on line 22). The thread is listed in every round, and so is the earlier copy: nothing
+   * merges two stored findings after the fact, so neither can leave with nothing resolved.
+   */
+  @ParameterizedTest
+  @EnumSource(BlockingStrictness.class)
+  void aThreadAndAnEarlierCopyWithNoThreadAreBothListedInEveryRound(BlockingStrictness mode) {
+    var later = nullBodyAgain("low");
+    var thread = rootComment(502L, later, 1);
+
+    var results =
+        replay(
+            mode,
+            List.of(List.of(NULL_BODY_LOW), List.of(later), List.of(), List.of()),
+            round -> round < 2 ? Posted.of() : Posted.of(thread));
+
+    for (var result : results.subList(1, results.size())) {
+      assertEquals(
+          Set.of(later.title(), NULL_BODY_LOW.title()),
+          PrSummaryGenerator.currentState(result, mode).result().findings().stream()
+              .map(Finding::title)
+              .collect(Collectors.toSet()));
+    }
+  }
+
+  /**
+   * Folding one finding into another may never lower what blocks. Round one raises a HIGH at high
+   * confidence whose thread never lands; round two posts a thread for the same defect, reworded, at
+   * medium confidence; round three raises an unrelated LOW; round four raises nothing. Listed as
+   * the thread alone, the pull request went from changes requested to a comment with nothing
+   * resolved: under the default mode only the first copy blocks.
+   */
+  @ParameterizedTest
+  @EnumSource(BlockingStrictness.class)
+  void aThreadAtLowerConfidenceDoesNotTakeTheBlockingCopyOutOfTheVerdict(BlockingStrictness mode) {
+    var blocking =
+        new ReviewResponse.Finding(
+            "high",
+            "high",
+            SERVER,
+            32,
+            NULL_BODY_LOW.title(),
+            NULL_BODY_LOW.description(),
+            NULL_BODY_LOW.suggestionOld(),
+            null);
+    var hedged = nullBodyAgain("high", "medium");
+    assertTrue(DefectIdentity.sameDefect(hedged, blocking));
+    var thread = rootComment(502L, hedged, 1);
+
+    var results =
+        replay(
+            mode,
+            List.of(List.of(blocking), List.of(hedged), List.of(LOW_NOTE), List.of()),
+            round -> round < 2 ? Posted.of() : Posted.of(thread));
+
+    var first = results.get(0).reviewState();
+    for (var result : results) {
+      assertEquals(first, result.reviewState(), mode + ": nothing was resolved");
+    }
+    assertEquals(
+        mode == BlockingStrictness.LENIENT ? ReviewState.COMMENT : ReviewState.REQUEST_CHANGES,
+        first);
+    assertTrue(lists(results.get(3), blocking));
+    assertTrue(lists(results.get(3), hedged));
+  }
+
+  /**
+   * An entry is what is listed, counted and closed. Round one raises a CRITICAL whose thread never
+   * lands, round two posts a LOW thread that reads as the same defect, round three something else.
+   * A maintainer then answers the LOW thread: that entry is settled, with a status, and the
+   * CRITICAL stays open and keeps the verdict. It leaves only when it is cleared by its own {@code
+   * resolved} comment. Closed as one, the reply on the LOW thread approved the pull request.
+   */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {"Declining: the body parser always sets req.body.", "@thrillhousebot resolved"})
+  void aReplyOrAResolvedClosesExactlyTheEntryItAddresses(String reply) {
+    var thread = rootComment(502L, NULL_BODY_LOW, 1);
+    var other = rootComment(503L, NEW_IN_ROUND_TWO, 1);
+    var answered =
+        new GitHubReviewClient.PullRequestComment(
+            602L,
+            502L,
+            SERVER,
+            reply,
+            new GitHubReviewClient.ReviewResponse.User("maintainer"),
+            "OWNER");
+    var clear =
+        new GitHubCommentClient.IssueComment(
+            900L,
+            "@thrillhousebot resolved `" + SERVER + ":32` — " + NULL_BODY.title(),
+            new GitHubReviewClient.ReviewResponse.User("maintainer"),
+            "OWNER");
+
+    var results =
+        replay(
+            BlockingStrictness.BALANCED,
+            List.of(
+                List.of(NULL_BODY),
+                List.of(NULL_BODY_LOW),
+                List.of(NEW_IN_ROUND_TWO),
+                List.of(),
+                List.of()),
+            round ->
+                switch (round) {
+                  case 0, 1 -> Posted.of();
+                  case 2 -> Posted.of(thread);
+                  case 3 -> Posted.of(thread, other, answered);
+                  default -> new Posted(List.of(thread, other, answered), List.of(clear));
+                });
+
+    assertEquals(3, OpenSetInvariants.openSet(results.get(2), BlockingStrictness.BALANCED).size());
+    // The reply closes the LOW thread's entry, and only that one.
+    var replied = results.get(3);
+    assertEquals(
+        List.of(NEW_IN_ROUND_TWO.title(), NULL_BODY.title()),
+        PrSummaryGenerator.currentState(replied, BlockingStrictness.BALANCED)
+            .result()
+            .findings()
+            .stream()
+            .map(Finding::title)
+            .sorted()
+            .toList());
+    assertEquals(
+        1,
+        replied.previousStatuses().stream().filter(s -> !"unresolved".equals(s.status())).count());
+    assertEquals(ReviewState.REQUEST_CHANGES, replied.reviewState());
+    // Its own resolved comment closes the CRITICAL, and only that one.
+    var cleared = results.get(4);
+    assertEquals(
+        List.of(NEW_IN_ROUND_TWO.title()),
+        PrSummaryGenerator.currentState(cleared, BlockingStrictness.BALANCED)
+            .result()
+            .findings()
+            .stream()
+            .map(Finding::title)
+            .toList());
+    assertEquals(1, cleared.resolvedPreviousCount());
+  }
+
+  /**
+   * A double-check item and a later thread that read alike without being the same defect by the one
+   * test that decides it: two entries, in the round that posts the thread and in every round after
+   * it, whether or not the model reports on the thread. They used to be two entries while the model
+   * reported the thread and one once it did not, the item gone with nothing resolved.
+   */
+  @ParameterizedTest
+  @EnumSource(BlockingStrictness.class)
+  void anItemAndAThreadThatOnlyReadAlikeAreTwoEntriesInEveryRound(BlockingStrictness mode) {
+    var later =
+        new ReviewResponse.Finding(
+            "low",
+            "high",
+            FILE,
+            36,
+            "Anonymous requests throw in the audit logger",
+            DOUBLE_CHECK.description(),
+            DOUBLE_CHECK.suggestionOld(),
+            null);
+    assertTrue(FollowUpAnalyzer.isSameFinding(later, DOUBLE_CHECK));
+    assertFalse(DefectIdentity.sameDefect(later, DOUBLE_CHECK));
+    var thread = rootComment(502L, later, 1);
+
+    var results =
+        replay(
+            mode,
+            List.of(List.of(DOUBLE_CHECK), List.of(later), List.of(), List.of(LOW_NOTE), List.of()),
+            round -> round < 2 ? Posted.of() : Posted.of(thread));
+
+    assertEquals(
+        List.of(1, 2, 2, 3, 3),
+        results.stream().map(result -> OpenSetInvariants.openSet(result, mode).size()).toList());
+  }
+
+  /** DOUBLE_CHECK raised again with enough confidence to post inline, rated lower than the item. */
+  private static final ReviewResponse.Finding DEMOTED =
+      new ReviewResponse.Finding(
+          "low",
+          "high",
+          FILE,
+          30,
+          PROMOTED.title(),
+          PROMOTED.description(),
+          PROMOTED.suggestionOld(),
+          null);
+
+  /**
+   * ThrillhouseBot-test#303's {@code zig/Dockerfile:2}: a round posts a thread for an open
+   * double-check item and rates it lower than the item was. It is the same defect, so the thread
+   * replaces the item whatever the two ratings: listed once, counted once, open since an earlier
+   * review and not new, in this round and the rounds after it. The item used to stay listed beside
+   * the thread, marked "Same issue as" and counted a second time.
+   */
+  @ParameterizedTest
+  @EnumSource(BlockingStrictness.class)
+  void aThreadRatedLowerThanTheDoubleCheckItemItRaisesAgainStillReplacesIt(
+      BlockingStrictness mode) {
+    assertTrue(DefectIdentity.sameDefect(DEMOTED, DOUBLE_CHECK));
+    var thread = rootComment(504L, DEMOTED, 1);
+
+    var results =
+        replay(
+            mode,
+            List.of(
+                ROUND_ONE.findings(),
+                List.of(NEW_IN_ROUND_TWO),
+                List.of(DEMOTED),
+                List.of(),
+                List.of()),
+            round -> round < 3 ? Posted.of() : Posted.of(thread));
+
+    var posting = results.get(2);
+    assertEquals(4, posting.unresolvedPreviousCount());
+    assertFalse(lists(posting, DOUBLE_CHECK));
+    assertTrue(lists(posting, DEMOTED));
+    assertEquals(0, FollowUpDeltaSummary.newFindingCount(posting));
+    var summary = new PrSummaryGenerator(false).generate(1, 1, 0, List.of(), null, posting);
+    assertFalse(summary.contains(PrSummaryGenerator.SAME_ISSUE_PREFIX), summary);
+    assertFalse(summary.contains("### Things to double-check"), summary);
+    for (var result : results.subList(2, results.size())) {
+      assertEquals(4, OpenSetInvariants.openSet(result, mode).size());
+      assertFalse(lists(result, DOUBLE_CHECK));
+    }
+  }
+
+  /**
+   * The thread has to exist. The round that raises the lower-rated copy is set to post it, so the
+   * item is carried by it there; when the thread never reaches the pull request (GitHub refused it,
+   * or the comment cap was reached), the next round finds none and lists the item again at its own
+   * rating. Keyed on the copy's rating alone, the item was gone for good and the defect read LOW
+   * with no thread anywhere.
+   */
+  @Test
+  void aLowerRatedCopyWhoseThreadNeverLandedLeavesTheItemListed() {
+    var results =
+        replay(
+            BlockingStrictness.BALANCED,
+            List.of(
+                ROUND_ONE.findings(),
+                List.of(NEW_IN_ROUND_TWO),
+                List.of(DEMOTED),
+                List.of(),
+                List.of()),
+            round -> Posted.of());
+
+    for (var result : results.subList(3, results.size())) {
+      var open =
+          PrSummaryGenerator.currentState(result, BlockingStrictness.BALANCED).result().findings();
+      assertTrue(open.stream().anyMatch(f -> DOUBLE_CHECK.title().equals(f.title())));
+      assertTrue(
+          open.stream()
+              .anyMatch(
+                  f -> DOUBLE_CHECK.title().equals(f.title()) && f.risk() == RiskLevel.MEDIUM));
+      assertEquals(5, open.size());
+    }
+  }
+
+  /**
+   * A copy rated for a thread is set to get one only on a file the pull request changes: GitHub
+   * opens a thread nowhere else. Raised under a path that is not one of the changed files, it does
+   * not carry the item it restates at a lower rating, which stays listed.
+   */
+  @Test
+  void aLowerRatedCopyOnAPathThatGetsNoThreadDoesNotReplaceTheItem() {
+    var offDiff =
+        new ReviewResponse.Finding(
+            "low",
+            "high",
+            "app/" + FILE,
+            30,
+            PROMOTED.title(),
+            PROMOTED.description(),
+            PROMOTED.suggestionOld(),
+            null);
+    assertTrue(DefectIdentity.sameDefect(offDiff, DOUBLE_CHECK));
+    var priors = List.of(ROUND_TWO_OVER_ROUND_ONE, ROUND_ONE);
+    var round = allUnresolved(List.of(offDiff), 1);
+
+    var result = builder.build(followUp(priors, List.of()), round, CI_CLEAR, plan);
+
+    assertTrue(lists(result, DOUBLE_CHECK));
+    assertEquals(1, FollowUpDeltaSummary.newFindingCount(result));
   }
 }

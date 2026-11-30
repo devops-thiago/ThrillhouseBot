@@ -1,0 +1,607 @@
+{
+ "rounds": [
+  {
+   "review": 5599222879,
+   "at": "2026-10-21T11:52:51Z",
+   "head": "3e0b6431be1ac6a7a013fc68787ce495a5fefc75",
+   "findings": [
+    {
+     "risk": "critical",
+     "confidence": "high",
+     "file": "kotlin/src/main/kotlin/school/invoicer/EnrolmentRepository.kt",
+     "line": 30,
+     "title": "SQL injection: user-controlled student name concatenated into the query",
+     "description": "The /students endpoint in InvoiceApi.kt takes the raw query string: 'val name = ex.requestURI.query?.removePrefix(\"name=\") ?: \"\"' and passes it straight into repo.findByStudent(name, \"\"), which builds: \"WHERE student_name = '\" + name + \"' AND course_id LIKE '\" + safeCourse + \"%'\" and runs it via createStatement().executeQuery(sql). No parameterization, escaping, or validation is visible anywhere on this path, and the endpoint is reachable directly over HTTP with no authentication shown. A request like /students?name=' OR '1'='1 breaks out of the string literal and injects arbitrary SQL into the enrolment database. Only courseFilter goes through escapeLike; the name value is inserted verbatim.",
+     "suggestion_old": null,
+     "suggestion_new": "        val sql = \"SELECT student_id, student_name, course_id, household_id, status FROM enrolments \" +\n            \"WHERE student_name = ? AND course_id LIKE ?\"\n        val ps = conn.prepareStatement(sql)\n        ps.setString(1, name)\n        ps.setString(2, safeCourse + \"%\")\n        val rs = ps.executeQuery()"
+    },
+    {
+     "risk": "medium",
+     "confidence": "low",
+     "file": "kotlin/src/main/kotlin/school/invoicer/InvoiceService.kt",
+     "line": 36,
+     "title": "Linear course scan per enrolment: O(enrolments x catalogue) on the invoicing run",
+     "description": "Inside build(), which runs once per enrolment line in every household invoice, 'val course = courses.first { it.id == e.courseId }' performs a linear scan of the course catalogue for each billable enrolment. The diff itself states both magnitudes: '// Course lookup: the catalogue can hold up to 50_000 courses.' in runAll, and '// Term-start batches can return well over 200_000 rows.' in EnrolmentRepository.findAll(). At those sizes the term-start run is on the order of 10 billion comparisons. Build the lookup once per run with courses.associateBy { it.id } in runAll (or in the service constructor) and use that map inside build(); missing ids should also be reported explicitly rather than via NoSuchElementException from first().",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "high",
+     "confidence": "low",
+     "file": "kotlin/src/main/kotlin/school/invoicer/InvoiceService.kt",
+     "line": 11,
+     "title": "Unsynchronized HashMap shared across eight HTTP threads and the scheduler",
+     "description": "The declaration is commented 'Per-year invoice counters, shared by the API handlers and the nightly run.', and InvoiceApi.kt confirms the sharing: 'server.executor = pool' with 'Executors.newFixedThreadPool(8)' serves /invoices/run (which calls service.runAll -> build -> allocateNumber), and 'scheduler.scheduleAtFixedRate({ service.runAll(LocalDate.now()) }, ...)' drives the same service from a second thread. allocateNumber does a non-atomic read-modify-write on a plain HashMap: 'val next = (counters[year] ?: 0) + 1' followed by 'counters[year] = next'. Concurrent calls can lose increments (duplicate invoice numbers) and unsynchronized concurrent puts on HashMap can corrupt its structure. The single-threaded invoiceNumbersIncrease test passes either way, so nothing in the suite catches this. Use ConcurrentHashMap with an atomic merge/increment.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "high",
+     "confidence": "low",
+     "file": "kotlin/Dockerfile",
+     "line": 10,
+     "title": "COPY names invoicer-all.jar but the build produces invoicer.jar",
+     "description": "The Dockerfile copies 'COPY build/libs/invoicer-all.jar /app/invoicer.jar', but build.gradle.kts overrides the jar output name with 'tasks.jar { archiveFileName.set(\"invoicer.jar\") }'. Nothing in the added build script (no shadow/fat jar plugin, no other archive task) produces a file named invoicer-all.jar, so every image build fails deterministically at the COPY step with 'not found'. Use the filename the jar task actually emits.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "high",
+     "confidence": "medium",
+     "file": "kotlin/build.gradle.kts",
+     "line": 22,
+     "title": "Runnable jar is a thin jar with no dependencies bundled and no main class configured",
+     "description": "Even with the COPY filename corrected, the image's ENTRYPOINT [\"java\", \"-javaagent:/app/javaagent.jar\", \"-jar\", \"/app/invoicer.jar\"] runs the output of the plain jvm-plugin jar task, which contains only this project's classes — kotlin-stdlib and any other runtime dependencies are not on the entrypoint's classpath, so java -jar fails at container start. Additionally, no Main-Class is configured (there is no application plugin, no manifest attribute, and no fun main() in any of the added sources), so the jar has no main manifest entry either — the container start fails regardless. Configure a fat jar (e.g. the shadow plugin or jar { from(configurations.runtimeClasspath...) } with a Main-Class) and add an entry point, and verify the built jar runs with java -jar before shipping the image.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "medium",
+     "confidence": "high",
+     "file": "kotlin/src/main/kotlin/school/invoicer/CourseRegistry.kt",
+     "line": 35,
+     "title": "Catalogue loading fetches only the first page and drops the rest",
+     "description": "The interface contract states pages exist: '/** Catalogue of courses, served in pages. nextPage is null on the last page. */' and fetchPage returns 'Page(items, if (items.isEmpty()) null else page + 1)'. Yet loadCourses does 'val first = registry.fetchPage(0, pageSize); return first.items' and never consults nextPage. With Config's default INVOICER_PAGE_SIZE of 100 and the runAll comment stating the catalogue 'can hold up to 50_000 courses', this returns roughly the first 100 courses and silently discards everything else — and build()'s 'courses.first { it.id == e.courseId }' then throws NoSuchElementException for any enrolment in a dropped course, aborting the invoicing run. Walk pages until nextPage is null.",
+     "suggestion_old": null,
+     "suggestion_new": "fun loadCourses(registry: CourseRegistry, pageSize: Int): List<Course> {\n    val all = mutableListOf<Course>()\n    var page = 0\n    while (true) {\n        val p = registry.fetchPage(page, pageSize)\n        all += p.items\n        if (p.nextPage == null) break\n        page = p.nextPage\n    }\n    return all\n}"
+    },
+    {
+     "risk": "medium",
+     "confidence": "high",
+     "file": "kotlin/src/main/kotlin/school/invoicer/EnrolmentRepository.kt",
+     "line": 27,
+     "title": "Comment claims the API layer validates the student name; it does not",
+     "description": "The comment '// name is validated by the API layer before it gets here' asserts a sanitization step that does not exist. The only caller shown, InvoiceApi.kt's /students handler, obtains the value with 'val name = ex.requestURI.query?.removePrefix(\"name=\") ?: \"\"' — raw, undecoded query text with no validation of any kind — and passes it to the string-concatenating query at EnrolmentRepository.kt line 30. A maintainer trusting this comment would conclude the injectable value is safe. Fix the comment to state the truth (the value is untrusted user input and must be parameterized) alongside the injection fix.",
+     "suggestion_old": null,
+     "suggestion_new": "        // name is untrusted user input from the HTTP query string; it must never reach the SQL text"
+    },
+    {
+     "risk": "medium",
+     "confidence": "high",
+     "file": "kotlin/src/main/kotlin/school/invoicer/InvoiceService.kt",
+     "line": 34,
+     "title": "Comment says fees are rounded up; the code truncates",
+     "description": "The comment above the line builder reads '// Fees are rounded up to the next whole cent.' Directly beneath it the code computes 'if (students > 2) net = net * 90 / 100' and 'val taxCents = net * tax.rateFor(course.country) / 10000'. Kotlin integer division truncates toward zero, so a fee of 12_345 cents discounted 10% yields 11_110 (11_110.5 truncated down), the opposite of rounding up; the tax line truncates the same way for any non-exact rate. Billing amounts half a cent below what the comment promises is a real bookkeeping error for anyone trusting the comment. Either implement round-up (e.g. rounding division or setScale with RoundingMode.UP on the tax computation) or correct the comment to describe truncation.",
+     "suggestion_old": null,
+     "suggestion_new": "        // Discount and tax use integer division, which truncates toward zero (not round-up)."
+    },
+    {
+     "risk": "medium",
+     "confidence": "high",
+     "file": "kotlin/src/main/kotlin/school/invoicer/InvoiceService.kt",
+     "line": 23,
+     "title": "Zero-line invoices are issued for households with no active enrolments",
+     "description": "The accumulator is named billableEnrolments and the gate 'if (billableEnrolments.isEmpty()) return emptyList()' trusts that name, but the loop 'billableEnrolments.add(e)' appends every enrolment from findAll() regardless of status — ACTIVE, CANCELLED, or anything else (the ACTIVE filter only happens much later inside build() at 'list.filter { it.status == \"ACTIVE\" }'). A term-start batch containing only inactive enrolments therefore produces, for every such household, an Invoice with empty lines, total 0, and a freshly allocated invoice number — the opposite of what the 'billable' name and the early-return gate promise. Filter to ACTIVE status when populating the list. (The noEnrolmentsNoInvoices test only covers a completely empty source, so it does not catch this.)",
+     "suggestion_old": null,
+     "suggestion_new": "        val billableEnrolments = enrolments.findAll().filter { it.status == \"ACTIVE\" }"
+    },
+    {
+     "risk": "medium",
+     "confidence": "low",
+     "file": "kotlin/src/main/kotlin/school/invoicer/InvoiceService.kt",
+     "line": 38,
+     "title": "Sibling discount threshold contradicts the in-diff test for two siblings",
+     "description": "The added test twoSiblingsGetTenPercentOff bills two enrolments e(\"s1\", \"C1\", \"h1\") and e(\"s2\", \"C1\", \"h1\") in the same household and asserts assertEquals(18_000, inv.totalCents) — i.e. both 10_000-cent lines discounted 10% with zero tax. The implemented eligibility check is 'if (students > 2) net = net * 90 / 100', where 'val students = list.map { it.studentId }.distinct().size' equals 2, so the condition is false and both lines stay at 10_000, making the total 20_000. CI will confirm whether the test run fails as written; either the threshold should be >= 2, or the test encodes the wrong expectation. Note also that line 33 counts distinct studentIds across the whole household list including non-ACTIVE enrolments, so a cancelled enrolment can push a household over the threshold.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "medium",
+     "confidence": "medium",
+     "file": "kotlin/src/test/kotlin/school/invoicer/InvoiceServiceTest.kt",
+     "line": 9,
+     "title": "Test stub contradicts the real TaxRates contract for unknown countries",
+     "description": "The TaxRates interface in TaxRates.kt documents: 'Throws [UnknownCountryException] for a country with no configured rate; it never returns a default.' The test stub does the opposite: 'override fun rateFor(country: String): Int = 1500' returns a rate for every country, including the unknown country \"ZZ\" that the test unknownCountryStillGetsTaxed uses. With the real TableTaxRates, rateFor(\"ZZ\") throws UnknownCountryException and runAll aborts before producing any invoice — the behavior the test name asserts (unknown countries still get taxed) cannot happen in production with the real collaborator. The suite is green only because the stub replaces the throwing implementation; either the test should assert the exception, or the production contract and this test disagree by design and need to be reconciled.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "low",
+     "confidence": "low",
+     "file": "docs/CONFIG-KOTLIN.md",
+     "line": 8,
+     "title": "INVOICER_CURRENCIES documentation omits the comma-separated list format",
+     "description": "The documented line is '| `INVOICER_CURRENCIES` | Currencies the school invoices in, for example `EUR`. Default `EUR`. |'. The parsing code in Config.kt is 'currencies = (env[\"INVOICER_CURRENCIES\"] ?: \"EUR\").split(\",\").map { it.trim() },' — a comma-separated list. The documentation shows one value and never states the separator, so an operator setting multiple currencies has to guess between commas, spaces, or semicolons. State that the value is a comma-separated list.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "low",
+     "confidence": "low",
+     "file": "docs/CONFIG-KOTLIN.md",
+     "line": 9,
+     "title": "INVOICER_OVERDUE_GRACE documentation omits the unit (days)",
+     "description": "The documented line is '| `INVOICER_OVERDUE_GRACE` | How long after issue an invoice may stay unpaid before it is flagged overdue. Default 14. |'. The definition in Config.kt is 'overdueGraceDays = env[\"INVOICER_OVERDUE_GRACE\"]?.toInt() ?: 14,' and the value feeds isOverdue's 'issued.plusDays(graceDays.toLong())' — the unit is days. The documentation never names the unit, so an operator reading 'how long ... Default 14' could plausibly set hours. State that the value is in days.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "low",
+     "confidence": "high",
+     "file": "docs/CONFIG-KOTLIN.md",
+     "line": 10,
+     "title": "INVOICER_PAGE_SIZE documentation omits the default",
+     "description": "The documented line is '| `INVOICER_PAGE_SIZE` | Number of courses requested per catalogue page. |'. The definition in Config.kt is 'pageSize = env[\"INVOICER_PAGE_SIZE\"]?.toInt() ?: 100,' so the default applied when the variable is unset is 100 — the only key in the table whose default is missing. Since page size interacts with the paginated catalogue load, an operator sizing pages against the catalogue needs to know what happens when the key is omitted. State the default.",
+     "suggestion_old": null,
+     "suggestion_new": "| `INVOICER_PAGE_SIZE` | Number of courses requested per catalogue page. Default `100`. |"
+    },
+    {
+     "risk": "medium",
+     "confidence": "high",
+     "file": "kotlin/Dockerfile",
+     "line": 13,
+     "title": "Security scan: final image stage runs as root",
+     "description": "The last `USER` instruction of the image's final stage is `root`, so the container starts every process as root and a compromise of it starts with root privileges. Switch to an unprivileged user (`USER 10001` or a named user created in the image) after the steps that need root. If this is intended, add a `thrillhousebot:allow-iac` comment on the line or the line above it.\n\n_Raised by the deterministic security scan: a pattern match on the added lines, not model output, so it is not put to the second-pass verifier._",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "high",
+     "confidence": "high",
+     "file": "kotlin/src/main/kotlin/school/invoicer/CourseRegistry.kt",
+     "line": 8,
+     "title": "Security scan: hardcoded credential in registryApiToken (9NkZ…, 40 chars)",
+     "description": "This added line assigns a high-entropy literal to `registryApiToken`, a name that marks a credential. The bot never repeats a matched secret: it is shown here only as its first characters and its length (9NkZ…, 40 chars). Treat it as leaked. Revoke and rotate it where it was issued, since removing it from the branch does not remove it from the git history, and load it from a secret store or an environment variable instead. If it is a deliberate test value, add a `thrillhousebot:allow-secret` comment on the same line or the line above it.\n\n_Raised by the deterministic security scan: a pattern match on the added lines, not model output, so it is not put to the second-pass verifier._\n\n<!-- thrillhousebot:scan-content=99493bac -->",
+     "suggestion_old": null,
+     "suggestion_new": null
+    }
+   ]
+  },
+  {
+   "review": 5599356401,
+   "at": "2026-10-21T12:04:55Z",
+   "head": "3e0b6431be1ac6a7a013fc68787ce495a5fefc75",
+   "findings": [
+    {
+     "risk": "medium",
+     "confidence": "high",
+     "file": "kotlin/src/main/kotlin/school/invoicer/InvoiceService.kt",
+     "line": 33,
+     "title": "Sibling-discount eligibility counts cancelled and inactive enrolments",
+     "description": "The discount gate counts every row handed to the household builder, not the ones that will actually be invoiced: 'val students = list.map { it.studentId }.distinct().size' at line 33 sits above the ACTIVE filter at line 35, 'val lines = list.filter { it.status == \"ACTIVE\" }.map { e ->', so cancelled and otherwise inactive enrolments inflate the student count. Concretely: a household with one ACTIVE enrolment plus two CANCELLED rows for former siblings yields students == 3, so the discount at line 38 applies, while the invoice contains a single full-fee line for one student — the discount percentage lands on fees that nothing supports. The same overcount can also suppress the discount in the reverse direction if inactive rows replace active ones a sibling shared. Count distinct students over ACTIVE rows only, matching what line 35 will bill.",
+     "suggestion_old": null,
+     "suggestion_new": "        val students = list.filter { it.status == \"ACTIVE\" }.map { it.studentId }.distinct().size"
+    },
+    {
+     "risk": "medium",
+     "confidence": "high",
+     "file": "kotlin/src/main/kotlin/school/invoicer/Config.kt",
+     "line": 10,
+     "title": "Environment configuration is parsed but applied by nothing in the service",
+     "description": "Config.fromEnv reads four keys ('dbUrl = env[\"INVOICER_DB_URL\"] ?: ...', 'currencies = (env[\"INVOICER_CURRENCIES\"] ?: \"EUR\").split(\",\").map { it.trim() },', 'overdueGraceDays = env[\"INVOICER_OVERDUE_GRACE\"]?.toInt() ?: 14,', 'pageSize = env[\"INVOICER_PAGE_SIZE\"]?.toInt() ?: 100,'), and the documentation presents them as the service's settings. Across all the added production sources the only construction of Config is the test configSplitsCurrencies; no main or wiring exists that consumes it. Each value is dead as written: no code opens a connection from dbUrl, currencies is read by nothing, overdueGraceDays is never passed to isOverdue (whose only caller is a test), and pageSize reaches only 'fun loadCourses(registry: CourseRegistry, pageSize: Int)' in CourseRegistry.kt, which nothing calls — the invoicer takes its catalogue from the InvoiceService constructor instead. An operator setting these documented keys changes nothing. Wire Config into the process (baseUrl, connection, catalogue load, grace days) or remove the keys and their documentation.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    }
+   ]
+  },
+  {
+   "review": 5832955564,
+   "at": "2026-11-09T21:21:46Z",
+   "head": "3e0b6431be1ac6a7a013fc68787ce495a5fefc75",
+   "findings": [
+    {
+     "risk": "high",
+     "confidence": "high",
+     "file": "kotlin/src/main/kotlin/school/invoicer/InvoiceService.kt",
+     "line": 38,
+     "title": "Sibling discount requires more than two students instead of two or more",
+     "description": "The discount gate reads `if (students > 2) net = net * 90 / 100`, but the linked issue #290's acceptance criterion states \"Households with two or more enrolled students receive a 10% sibling discount\". A household with exactly two enrolled students gets students == 2, the condition is false, and both lines are billed at full fee. This is measured: the repository's CI check \"test\" failed on this commit with the annotation \".github:62 [failure] Process completed with exit code 1.\" and names the failing test \"InvoiceServiceTest > twoSiblingsGetTenPercentOff() FAILED\". That test builds a household with two ACTIVE enrolments (e(\"s1\", \"C1\", \"h1\"), e(\"s2\", \"C1\", \"h1\")) and asserts 18_000 (two fees discounted 10%, tax 0); the code as written produces 20_000. The comparison should be `>=`.",
+     "suggestion_old": null,
+     "suggestion_new": "            if (students >= 2) net = net * 90 / 100"
+    },
+    {
+     "risk": "medium",
+     "confidence": "high",
+     "file": "kotlin/src/main/kotlin/school/invoicer/InvoiceService.kt",
+     "line": 36,
+     "title": "Course lookup is a linear catalogue scan per enrolment line",
+     "description": "`val course = courses.first { it.id == e.courseId }` runs a linear search over the course catalogue once per enrolment inside the `build` mapping. The diff itself states both inputs' scale: the comment above the grouping reads \"Course lookup: the catalogue can hold up to 50_000 courses.\" (this file, line 27) and the repository comment in EnrolmentRepository.kt states \"Term-start batches can return well over 200_000 rows.\" That is an O(enrolments x courses) scan — up to 10^10 comparisons on a term-start run — driven by the two levels visible in the diff: the per-enrolment `map` over active enrolments (line 35) and the catalogue scan inside it (line 36). Build the lookup once per run with a map (`courses.associateBy { it.id }`) and index it per enrolment, which makes the same pass linear; also update the stale line-27 comment that still describes it as a lookup worth optimizing.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "medium",
+     "confidence": "high",
+     "file": "kotlin/src/main/kotlin/school/invoicer/InvoiceService.kt",
+     "line": 19,
+     "title": "PR description claims payment-lookup retries that no added code implements",
+     "description": "The PR description states \"Failed payment lookups are retried up to three times with backoff before the household is skipped.\" No added source performs a payment lookup at all: runAll (InvoiceService.kt line 19) starts from `val all = enrolments.findAll()`, groups by household, and builds lines from course fees and tax only — there is no payment call, no retry loop, and no skip path. The only path withheld from this diff is the README.md → docs/KOTLIN-V19.md pure rename, so the feature cannot live elsewhere in this pull request. The end-to-end behavior of the batch therefore does not match the stated intent; either implement the retry-and-skip on payment lookups or remove the claim from the description.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    }
+   ]
+  },
+  {
+   "review": 5876288403,
+   "at": "2026-11-12T14:37:37Z",
+   "head": "3e0b6431be1ac6a7a013fc68787ce495a5fefc75",
+   "findings": [
+    {
+     "risk": "medium",
+     "confidence": "low",
+     "file": "docs/CONFIG-KOTLIN.md",
+     "line": 8,
+     "title": "INVOICER_CURRENCIES documentation omits the comma-separated list format",
+     "description": "The documented row reads: | `INVOICER_CURRENCIES` | Currencies the school invoices in, for example `EUR`. Default `EUR`. | — it never states how multiple currencies are delimited. The reading code in kotlin/src/main/kotlin/school/invoicer/Config.kt line 12 is `currencies = (env[\"INVOICER_CURRENCIES\"] ?: \"EUR\").split(\",\").map { it.trim() }`, i.e. a comma-separated list. An operator who sets two currencies space-separated (EUR GBP), the most natural reading of the documentation as written, gets a single element \"EUR GBP\" that matches no currency code — one silently non-matching entry. The parser's own semantics are visible in the diff and in the test `configSplitsCurrencies` (kotlin/src/test/kotlin/school/invoicer/InvoiceServiceTest.kt line 68), which passes \"EUR, GBP\" and asserts the two-element list, so the separator is real, just undocumented.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "medium",
+     "confidence": "medium",
+     "file": "kotlin/src/main/kotlin/school/invoicer/InvoiceApi.kt",
+     "line": 29,
+     "title": "Invoice run's output is discarded at both call sites; nothing is stored or delivered",
+     "description": "The nightly job line `scheduler.scheduleAtFixedRate({ service.runAll(LocalDate.now()) }, 1, 24, TimeUnit.HOURS)` invokes `service.runAll(LocalDate.now())` and throws the returned List<Invoice> away, and the HTTP handler does the same — line 17, `val n = service.runAll(LocalDate.now()).size`, keeps only the count for the \"generated=$n\" response. No added source persists or delivers invoices: EnrolmentRepository is read-only, and Invoice, InvoiceLine and Page are in-memory data classes with no writer anywhere in the added files (the only path not shown in this diff is the README.md → docs/KOTLIN-V19.md pure rename, which carries no code). As written, the full invoice batch is built in memory and dropped on the floor at both call sites; the only observable effect of a nightly run is a counter in an HTTP response. If storage or delivery is intentionally out of scope, say so in the PR description; otherwise the batch needs to write its invoices somewhere.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    }
+   ]
+  },
+  {
+   "review": 5878697796,
+   "at": "2026-11-12T17:05:15Z",
+   "head": "3e0b6431be1ac6a7a013fc68787ce495a5fefc75",
+   "findings": [
+    {
+     "risk": "medium",
+     "confidence": "high",
+     "file": "docs/CONFIG-KOTLIN.md",
+     "line": 12,
+     "title": "Documented INVOICER_REGISTRY_TOKEN is read by nothing; the code hardcodes the token instead",
+     "description": "The configuration documentation tells the operator to pass the registry token via the environment: line 12 reads 'The registry token is passed separately:' followed by 'INVOICER_REGISTRY_TOKEN=changeme'. No code in the diff reads that variable: Config.kt lines 10-15 read only INVOICER_DB_URL, INVOICER_CURRENCIES, INVOICER_OVERDUE_GRACE and INVOICER_PAGE_SIZE, and CourseRegistry.kt line 8 declares 'val registryApiToken: String = \"[redacted: 9NkZ…, 40 chars]\"', which line 20 sends as 'Bearer $registryApiToken'. An operator who follows the documentation and sets INVOICER_REGISTRY_TOKEN changes nothing — the requests keep using the hardcoded constant. This is a separate defect from the hardcoded credential itself: the documentation asserts an environment-based delivery mechanism the code does not implement. Either the code should read the variable (e.g. from System.getenv in the registry wiring) or the documentation must stop describing it as a passable setting.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "medium",
+     "confidence": "medium",
+     "file": "kotlin/src/main/kotlin/school/invoicer/InvoiceService.kt",
+     "line": 36,
+     "title": "Enrolment referencing a course outside the catalogue crashes the whole invoice batch",
+     "description": "Line 36 does 'val course = courses.first { it.id == e.courseId }', which throws NoSuchElementException when an ACTIVE enrolment's courseId is not present in the catalogue list. Because runAll builds every household inside 'byHousehold.map { (household, list) -> build(household, list, today) }' (line 29), one unknown courseId aborts the entire run, not just that household. On the HTTP path the handler in InvoiceApi.kt line 17 lets the exception propagate uncaught; on the nightly path, an uncaught exception in a scheduleAtFixedRate task suppresses all subsequent executions per java.util.ScheduledExecutorService, so the batch stops permanently after the first bad reference. A missing reference is a realistic drift between the enrolment database and the catalogue — aggravated by the catalogue loader pulling only its first page. None of the added tests cover this: every fixture course id (C1, C2, C9) is present in the courses list passed to the service. Prefer a firstOrNull / map-keyed lookup with a defined skip-or-error policy per household.",
+     "suggestion_old": null,
+     "suggestion_new": "        val lines = list.filter { it.status == \"ACTIVE\" }.mapNotNull { e ->\n            val course = courses.firstOrNull { it.id == e.courseId } ?: return@mapNotNull null"
+    },
+    {
+     "risk": "medium",
+     "confidence": "medium",
+     "file": "kotlin/src/main/kotlin/school/invoicer/InvoiceApi.kt",
+     "line": 16,
+     "title": "Endpoints have no authentication: anyone can trigger invoice runs and enumerate a student's courses",
+     "description": "The server registers two contexts with no authorization check of any kind anywhere in the added code: '/invoices/run' (line 16) executes the full enrolment fetch and invoice build for every caller ('val n = service.runAll(LocalDate.now()).size', line 17), and '/students' (line 22) returns the course ids of whatever student name the requester supplies ('repo.findByStudent(name, \"\")', line 24). Anyone who can reach the port can repeatedly trigger expensive runs (each one also racing the shared counter map) and can enumerate the course enrolments of a named student, which is personal enrolment data. If the service is only ever reached behind an internal gateway, note that assumption somewhere; as written, the endpoints are unauthenticated and the exposure is visible in the diff.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    }
+   ]
+  },
+  {
+   "review": 5882246616,
+   "at": "2026-11-12T21:25:04Z",
+   "head": "3e0b6431be1ac6a7a013fc68787ce495a5fefc75",
+   "findings": []
+  },
+  {
+   "review": 5904229226,
+   "at": "2026-11-14T11:58:25Z",
+   "head": "3e0b6431be1ac6a7a013fc68787ce495a5fefc75",
+   "findings": []
+  },
+  {
+   "review": 5906156631,
+   "at": "2026-11-14T17:47:38Z",
+   "head": "3e0b6431be1ac6a7a013fc68787ce495a5fefc75",
+   "findings": [
+    {
+     "risk": "low",
+     "confidence": "medium",
+     "file": "kotlin/src/main/kotlin/school/invoicer/InvoiceApi.kt",
+     "line": 23,
+     "title": "/students handler parses the query by stripping a prefix, with no URL decoding or parameter splitting",
+     "description": "Line 23 reads 'val name = ex.requestURI.query?.removePrefix(\"name=\") ?: \"\"'. Two inputs break this: (1) any query containing more than one parameter — 'ex.requestURI.query' is the full query string, so 'name=s1&course=C1' yields the name 's1&course=C1', which no student_name in the database equals; (2) any student name containing a space or reserved character — the query is used raw, with no URL decoding, so 'John%20Smith' (or 'John+Smith') never matches the stored name 'John Smith'. The endpoint's only use of the parsed value is the equality lookup in EnrolmentRepository.findByStudent (WHERE student_name = ...), so both cases return an empty course list for the requester with no error. Fix direction: split the query on '&' and '=', match the 'name' key, and URL-decode the value (the fix spans more than a one-line edit, so no replacement is proposed here).",
+     "suggestion_old": null,
+     "suggestion_new": null
+    }
+   ]
+  },
+  {
+   "review": 5906316865,
+   "at": "2026-11-14T18:21:34Z",
+   "head": "3e0b6431be1ac6a7a013fc68787ce495a5fefc75",
+   "findings": [
+    {
+     "risk": "medium",
+     "confidence": "high",
+     "file": "kotlin/src/main/kotlin/school/invoicer/InvoiceService.kt",
+     "line": 11,
+     "title": "Invoice numbering lives only in memory and restarts from 00001",
+     "description": "The per-year counters are kept in an in-memory HashMap with no persistence anywhere in the service: the comment says 'Per-year invoice counters, shared by the API handlers and the nightly run.' and the storage is 'private val counters = HashMap<Int, Int>()', advanced by 'val next = (counters[year] ?: 0) + 1; counters[year] = next' and formatted into 'INV-$year-%05d'. The nightly scheduled run (InvoiceApi.kt line 29) shares this process so numbering holds between restarts, but the counter is never written to the database the service already connects to, and the Dockerfile copies a single stateless jar with no volume. Every container restart, redeploy or process crash resets the counter to zero, so the first invoices of the new process re-issue numbers such as INV-2025-00001 that were already issued in the same year. For an invoicing system that description says numbers invoices 'per year', duplicate invoice numbers after any restart are a correctness defect, not a cosmetic one. A fix needs the counter (or a uniqueness constraint on the invoice number) to live in persistent storage rather than this map.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    }
+   ]
+  },
+  {
+   "review": 5911384966,
+   "at": "2026-11-15T15:01:42Z",
+   "head": "3e0b6431be1ac6a7a013fc68787ce495a5fefc75",
+   "findings": [
+    {
+     "risk": "medium",
+     "confidence": "high",
+     "file": "kotlin/src/main/kotlin/school/invoicer/CourseRegistry.kt",
+     "line": 10,
+     "title": "Comment says nextPage is null on the last page; code nulls it on empty pages",
+     "description": "The interface documents an end-of-pages contract: '/** Catalogue of courses, served in pages. nextPage is null on the last page. */' (CourseRegistry.kt line 10). The implementation does not do that — it cannot know which page is last and instead infers emptiness: 'return Page(items, if (items.isEmpty()) null else page + 1)' (line 31). A non-empty final page therefore advertises nextPage = page + 1, contradicting the comment. A consumer that walks pages until nextPage == null, trusting the documented contract, issues one extra fetch of an out-of-range empty page after the last one; and if the registry answers an out-of-range page with an error or by repeating the last page instead of an empty body, that walk never terminates. Align the contract with an explicit end-of-pages signal from the registry (or correct the comment) — the current split between the documented contract and the emptiness heuristic will mislead whoever builds the page walk the interface promises.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "low",
+     "confidence": "high",
+     "file": "docs/CONFIG-KOTLIN.md",
+     "line": 9,
+     "title": "INVOICER_OVERDUE_GRACE documentation omits the unit (days)",
+     "description": "The documented row reads: '| `INVOICER_OVERDUE_GRACE` | How long after issue an invoice may stay unpaid before it is flagged overdue. Default 14. |' — the unit is stated nowhere in the documentation. The definition in the same PR establishes the unit as days via the parsed field name: 'overdueGraceDays = env[\"INVOICER_OVERDUE_GRACE\"]?.toInt() ?: 14,' (kotlin/src/main/kotlin/school/invoicer/Config.kt line 13). An operator reading only the documentation could set 1440 believing the value is in minutes, or 2 believing it is in weeks, and get overdue flagging at the wrong interval. Missing fact: the unit (days).",
+     "suggestion_old": null,
+     "suggestion_new": "| `INVOICER_OVERDUE_GRACE` | How many days after issue an invoice may stay unpaid before it is flagged overdue. Default 14 (days). |"
+    }
+   ]
+  },
+  {
+   "review": 5918727962,
+   "at": "2026-11-16T10:47:58Z",
+   "head": "3e0b6431be1ac6a7a013fc68787ce495a5fefc75",
+   "findings": [
+    {
+     "risk": "medium",
+     "confidence": "high",
+     "file": "kotlin/Dockerfile",
+     "line": 3,
+     "title": "REGISTRY_TOKEN build argument is persisted into the image ENV",
+     "description": "Lines 3-4 declare 'ARG REGISTRY_TOKEN' and 'ENV REGISTRY_TOKEN=${REGISTRY_TOKEN}'. An ENV set from a build argument is written into the image's configuration and persists in every container started from it, so anyone who can pull or inspect the image (docker inspect, docker history) reads the registry token in plain text. Nothing in the added code consumes the variable either: InvoiceService.kt's registry token is a hardcoded top-level constant (CourseRegistry.kt line 8), not a read of the REGISTRY_TOKEN environment variable, so the ENV also provides no runtime benefit. Drop the ARG/ENV pair; if the token is ever needed at runtime, inject it via docker run -e or a secret mount rather than baking it into image metadata.",
+     "suggestion_old": null,
+     "suggestion_new": "RUN useradd --system app"
+    },
+    {
+     "risk": "low",
+     "confidence": "high",
+     "file": ".github/workflows/kotlin-ci.yml",
+     "line": 12,
+     "title": "REGISTRY_TOKEN secret exported to every step but consumed by none",
+     "description": "The test job sets 'env:' / 'REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}' (lines 12-13) at job level, which places the secret in the environment of every step in the job — checkout, setup-java, gradle/actions/setup-gradle and the gradle test run. No step uses it: the job runs 'gradle test --no-daemon' against mavenCentral (build.gradle.kts lines 5-11 declare no authenticated repository), and the unit tests exercise the registry path through the in-memory FakeSource and the hardcoded registryApiToken constant, never the HTTP client. The secret is therefore exported to third-party action processes for no purpose. Remove the env block, or scope the variable to a step that actually needs it.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    }
+   ]
+  },
+  {
+   "review": 6104619136,
+   "at": "2026-11-29T20:19:48Z",
+   "head": "3e0b6431be1ac6a7a013fc68787ce495a5fefc75",
+   "findings": [
+    {
+     "risk": "low",
+     "confidence": "low",
+     "file": "kotlin/src/main/kotlin/school/invoicer/CourseRegistry.kt",
+     "line": 29,
+     "title": "Catalogue parser crashes or corrupts data on rows the strict positional split cannot represent",
+     "description": "parsePage hands every non-blank line of the raw HTTP body to a positional split: &#96;val f = it.split(\"|\")` followed by `Course(f[0], f[1], f[2].toLong(), f[3])&#96;. fetchPage (line 22) also never checks the HTTP status before parsing. Probe inputs to verify against the real registry's response contract: a line with fewer than four fields (for example \"C3|Latin|5000\") throws IndexOutOfBoundsException and aborts the whole page load; a course name containing a literal pipe (for example \"Spanish | Conversation|10000|ES\") silently shifts every subsequent field, producing a wrong country and fee or a NumberFormatException from `f[2].toLong()`; and an HTML error page returned with a non-2xx status is fed to the same split. None of these inputs is exercised by the unit tests, which only use FakeSource. Verify what the registry actually returns for malformed rows and error responses before trusting this parse.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    }
+   ]
+  }
+ ],
+ "threads": [
+  {
+   "id": 4336425890,
+   "path": "kotlin/src/main/kotlin/school/invoicer/EnrolmentRepository.kt",
+   "title": "SQL injection: user-controlled student name concatenated into the query",
+   "marker": "<!-- thrillhousebot:finding=1 key=3f060880 -->",
+   "round": 0
+  },
+  {
+   "id": 4336426068,
+   "path": "kotlin/src/main/kotlin/school/invoicer/InvoiceService.kt",
+   "title": "Unsynchronized HashMap shared across eight HTTP threads and the scheduler",
+   "marker": "<!-- thrillhousebot:finding=3 key=615056c7 -->",
+   "round": 0
+  },
+  {
+   "id": 4336426244,
+   "path": "kotlin/Dockerfile",
+   "title": "COPY names invoicer-all.jar but the build produces invoicer.jar",
+   "marker": "<!-- thrillhousebot:finding=4 key=135c8246 -->",
+   "round": 0
+  },
+  {
+   "id": 4336426430,
+   "path": "kotlin/build.gradle.kts",
+   "title": "Runnable jar is a thin jar with no dependencies bundled and no main class configured",
+   "marker": "<!-- thrillhousebot:finding=5 key=84eeb0f0 -->",
+   "round": 0
+  },
+  {
+   "id": 4336426764,
+   "path": "kotlin/src/main/kotlin/school/invoicer/CourseRegistry.kt",
+   "title": "Catalogue loading fetches only the first page and drops the rest",
+   "marker": "<!-- thrillhousebot:finding=6 key=3922015f -->",
+   "round": 0
+  },
+  {
+   "id": 4336427515,
+   "path": "kotlin/src/main/kotlin/school/invoicer/EnrolmentRepository.kt",
+   "title": "Comment claims the API layer validates the student name; it does not",
+   "marker": "<!-- thrillhousebot:finding=7 key=f9fd7310 -->",
+   "round": 0
+  },
+  {
+   "id": 4336428759,
+   "path": "kotlin/src/main/kotlin/school/invoicer/InvoiceService.kt",
+   "title": "Comment says fees are rounded up; the code truncates",
+   "marker": "<!-- thrillhousebot:finding=8 key=a49d132e -->",
+   "round": 0
+  },
+  {
+   "id": 4336430243,
+   "path": "kotlin/src/main/kotlin/school/invoicer/InvoiceService.kt",
+   "title": "Zero-line invoices are issued for households with no active enrolments",
+   "marker": "<!-- thrillhousebot:finding=9 key=620723f0 -->",
+   "round": 0
+  },
+  {
+   "id": 4336431932,
+   "path": "kotlin/src/test/kotlin/school/invoicer/InvoiceServiceTest.kt",
+   "title": "Test stub contradicts the real TaxRates contract for unknown countries",
+   "marker": "<!-- thrillhousebot:finding=11 key=94d7eee1 -->",
+   "round": 0
+  },
+  {
+   "id": 4336439769,
+   "path": "docs/CONFIG-KOTLIN.md",
+   "title": "INVOICER_PAGE_SIZE documentation omits the default",
+   "marker": "<!-- thrillhousebot:finding=14 key=54da2794 -->",
+   "round": 0
+  },
+  {
+   "id": 4336441294,
+   "path": "kotlin/Dockerfile",
+   "title": "Security scan: final image stage runs as root",
+   "marker": "<!-- thrillhousebot:finding=15 key=b36f2985 -->",
+   "round": 0
+  },
+  {
+   "id": 4336442891,
+   "path": "kotlin/src/main/kotlin/school/invoicer/CourseRegistry.kt",
+   "title": "Security scan: hardcoded credential in registryApiToken (9NkZ…, 40 chars)",
+   "marker": "<!-- thrillhousebot:finding=16 key=7d403983 -->",
+   "round": 0
+  },
+  {
+   "id": 4336551223,
+   "path": "kotlin/src/main/kotlin/school/invoicer/InvoiceService.kt",
+   "title": "Sibling-discount eligibility counts cancelled and inactive enrolments",
+   "marker": "<!-- thrillhousebot:finding=1 key=35e24b2b -->",
+   "round": 1
+  },
+  {
+   "id": 4336551477,
+   "path": "kotlin/src/main/kotlin/school/invoicer/Config.kt",
+   "title": "Environment configuration is parsed but applied by nothing in the service",
+   "marker": "<!-- thrillhousebot:finding=2 key=4196b9c1 -->",
+   "round": 1
+  },
+  {
+   "id": 4518123577,
+   "path": "kotlin/src/main/kotlin/school/invoicer/InvoiceService.kt",
+   "title": "Sibling discount requires more than two students instead of two or more",
+   "marker": "<!-- thrillhousebot:finding=1 key=fc099cc3 -->",
+   "round": 2
+  },
+  {
+   "id": 4518123735,
+   "path": "kotlin/src/main/kotlin/school/invoicer/InvoiceService.kt",
+   "title": "Course lookup is a linear catalogue scan per enrolment line",
+   "marker": "<!-- thrillhousebot:finding=2 key=9dcee075 -->",
+   "round": 2
+  },
+  {
+   "id": 4518123853,
+   "path": "kotlin/src/main/kotlin/school/invoicer/InvoiceService.kt",
+   "title": "PR description claims payment-lookup retries that no added code implements",
+   "marker": "<!-- thrillhousebot:finding=3 key=80a3652c -->",
+   "round": 2
+  },
+  {
+   "id": 4551851470,
+   "path": "kotlin/src/main/kotlin/school/invoicer/InvoiceApi.kt",
+   "title": "Invoice run's output is discarded at both call sites; nothing is stored or delivered",
+   "marker": "<!-- thrillhousebot:finding=2 key=e99a7f1e -->",
+   "round": 3
+  },
+  {
+   "id": 4553669502,
+   "path": "docs/CONFIG-KOTLIN.md",
+   "title": "Documented INVOICER_REGISTRY_TOKEN is read by nothing; the code hardcodes the token instead",
+   "marker": "<!-- thrillhousebot:finding=1 key=2701deb8 -->",
+   "round": 4
+  },
+  {
+   "id": 4553670753,
+   "path": "kotlin/src/main/kotlin/school/invoicer/InvoiceService.kt",
+   "title": "Enrolment referencing a course outside the catalogue crashes the whole invoice batch",
+   "marker": "<!-- thrillhousebot:finding=2 key=6647e000 -->",
+   "round": 4
+  },
+  {
+   "id": 4553671461,
+   "path": "kotlin/src/main/kotlin/school/invoicer/InvoiceApi.kt",
+   "title": "Endpoints have no authentication: anyone can trigger invoice runs and enumerate a student's courses",
+   "marker": "<!-- thrillhousebot:finding=3 key=873dc655 -->",
+   "round": 4
+  },
+  {
+   "id": 4574931589,
+   "path": "kotlin/src/main/kotlin/school/invoicer/InvoiceApi.kt",
+   "title": "/students handler parses the query by stripping a prefix, with no URL decoding or parameter splitting",
+   "marker": "<!-- thrillhousebot:finding=1 key=475b0ac0 -->",
+   "round": 7
+  },
+  {
+   "id": 4575065152,
+   "path": "kotlin/src/main/kotlin/school/invoicer/InvoiceService.kt",
+   "title": "Invoice numbering lives only in memory and restarts from 00001",
+   "marker": "<!-- thrillhousebot:finding=1 key=e68b9c2c -->",
+   "round": 8
+  },
+  {
+   "id": 4578911364,
+   "path": "kotlin/src/main/kotlin/school/invoicer/CourseRegistry.kt",
+   "title": "Comment says nextPage is null on the last page; code nulls it on empty pages",
+   "marker": "<!-- thrillhousebot:finding=1 key=743bf8a3 -->",
+   "round": 9
+  },
+  {
+   "id": 4578911655,
+   "path": "docs/CONFIG-KOTLIN.md",
+   "title": "INVOICER_OVERDUE_GRACE documentation omits the unit (days)",
+   "marker": "<!-- thrillhousebot:finding=2 key=0eb6400d -->",
+   "round": 9
+  },
+  {
+   "id": 4584756180,
+   "path": "kotlin/Dockerfile",
+   "title": "REGISTRY_TOKEN build argument is persisted into the image ENV",
+   "marker": "<!-- thrillhousebot:finding=1 key=b84863ba -->",
+   "round": 10
+  },
+  {
+   "id": 4584756533,
+   "path": ".github/workflows/kotlin-ci.yml",
+   "title": "REGISTRY_TOKEN secret exported to every step but consumed by none",
+   "marker": "<!-- thrillhousebot:finding=2 key=7d8f5998 -->",
+   "round": 10
+  }
+ ]
+}

@@ -82,15 +82,26 @@ final class ManifestThreads {
     if (lineResolver == null) {
       return Finding::postsInline;
     }
+    return roundRule(round, setToPost(round.findings(), lineResolver, maxReviewComments));
+  }
+
+  /**
+   * The keys of the round's findings the publisher is set to open a thread for: in posting order,
+   * those rated for a thread on a file the pull request changes, up to the comment cap. The one
+   * decision the manifest, the verdict's replacement of a double-check item and the delta's "now
+   * posted as threads" line all read.
+   */
+  static Set<String> setToPost(
+      List<Finding> round, DiffLineResolver lineResolver, IntSupplier maxReviewComments) {
     var threadKeys = new HashSet<String>();
     var slots = maxReviewComments.getAsInt();
-    for (var finding : round.findings()) {
+    for (var finding : round) {
       if (slots > 0 && finding.postsInline() && lineResolver.isChangedFile(finding.file())) {
         threadKeys.add(manifestKey(finding));
         slots--;
       }
     }
-    return roundRule(round, threadKeys);
+    return threadKeys;
   }
 
   /**
@@ -110,7 +121,7 @@ final class ManifestThreads {
     };
   }
 
-  private static String manifestKey(Finding finding) {
+  static String manifestKey(Finding finding) {
     return SuggestionFormatter.findingKey(finding.file(), finding.line(), finding.title());
   }
 }

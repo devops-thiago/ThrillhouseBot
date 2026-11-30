@@ -435,6 +435,37 @@ class OpenThreadDuplicateGuardTest {
     assertEquals(1, context.split(offByOne.title(), -1).length - 1, "listed once: " + context);
   }
 
+  /**
+   * An open thread that only reads like a numbered finding is another thread: it stays in the "do
+   * not raise again" list. Left out, the model was never told about it and raised it again.
+   */
+  @Test
+  void anEarlierThreadThatOnlyReadsLikeANumberedFindingIsStillListed() {
+    var analyzer = new FollowUpAnalyzer(new ObjectMapper());
+    assertTrue(FollowUpAnalyzer.isSameFinding(offByOneAgain, offByOne));
+
+    var context =
+        analyzer.buildPreviousFindingsContext(
+            List.of(offByOneAgain),
+            true,
+            List.of(),
+            threads,
+            List.of(roundOne),
+            BOT,
+            KnownWriters.ALL,
+            Set.of(),
+            List.of(offByOne));
+
+    assertTrue(
+        context.contains(
+            "do NOT include them in previous_findings_status:\n- "
+                + READING
+                + ":2 — "
+                + offByOne.title()
+                + "\n"),
+        context);
+  }
+
   @Test
   void anEarlierFindingTheAnsweredListOrTheNumberedListCarriesIsNotListedAgain() {
     var analyzer = new FollowUpAnalyzer(new ObjectMapper());
@@ -457,6 +488,107 @@ class OpenThreadDuplicateGuardTest {
 
     assertFalse(context.contains("Still open from earlier rounds"), context);
     assertTrue(context.contains("Answered in earlier rounds"), context);
+  }
+
+  /**
+   * Every open thread of an earlier round is in the list, which is what keeps the model from
+   * raising an open finding again in other words: two HIGH findings on one file, and a third under
+   * the title of the first on another line of it. Keyed by file and title alone, the list left the
+   * third out.
+   */
+  @Test
+  void twoOpenBlockingFindingsOnOneFileAreBothInTheList() {
+    var analyzer = new FollowUpAnalyzer(new ObjectMapper());
+    var overflow =
+        finding(
+            READING,
+            3,
+            "mean of an empty slice divides by zero",
+            "tail.iter().sum::<f64>() / n as f64");
+    var sameTitleElsewhere =
+        finding(READING, 6, offByOne.title(), "pub fn is_excursion(t: f64) -> bool { t > 8.0 }");
+    var first =
+        new ReviewResponse(List.of(offByOne, overflow, sameTitleElsewhere), List.of(), null);
+    var posted =
+        List.of(keyed(31, offByOne, 1), keyed(32, overflow, 2), keyed(33, sameTitleElsewhere, 3));
+
+    var open =
+        FollowUpAnalyzer.openEarlierRoundFindings(
+            List.of(roundTwo, first), resolver, Map.of(), posted, BOT);
+    var context =
+        analyzer.buildPreviousFindingsContext(
+            roundTwo.findings(),
+            true,
+            List.of(),
+            posted,
+            List.of(first),
+            BOT,
+            KnownWriters.ALL,
+            Set.of(),
+            open);
+
+    assertEquals(List.of(offByOne, overflow, sameTitleElsewhere), open);
+    assertTrue(
+        context.contains(
+            "do NOT include them in previous_findings_status:\n- "
+                + READING
+                + ":2 — "
+                + offByOne.title()
+                + "\n- "
+                + READING
+                + ":3 — "
+                + overflow.title()
+                + "\n- "
+                + READING
+                + ":6 — "
+                + offByOne.title()
+                + "\n"),
+        context);
+  }
+
+  /** Two open findings on one line of a file, under two titles, are two lines of the list. */
+  @Test
+  void twoOpenFindingsOnOneLineAreBothInTheList() {
+    var analyzer = new FollowUpAnalyzer(new ObjectMapper());
+    var overflow = finding(READING, 2, "slice index underflows when n is zero", "let tail");
+
+    var context =
+        analyzer.buildPreviousFindingsContext(
+            roundTwo.findings(),
+            true,
+            List.of(),
+            List.of(),
+            List.of(roundOne),
+            BOT,
+            KnownWriters.ALL,
+            Set.of(),
+            List.of(offByOne, overflow, offByOne));
+
+    assertTrue(
+        context.endsWith(
+            "previous_findings_status:\n- "
+                + READING
+                + ":2 — "
+                + offByOne.title()
+                + "\n- "
+                + READING
+                + ":2 — "
+                + overflow.title()
+                + "\n"),
+        context);
+  }
+
+  private static GitHubReviewClient.PullRequestComment keyed(
+      long id, ReviewResponse.Finding finding, int marker) {
+    return comment(
+        id,
+        null,
+        finding.file(),
+        "**🟠 HIGH — "
+            + finding.title()
+            + "**\n\nWhy it matters.\n\n"
+            + SuggestionFormatter.findingMarker(
+                marker, finding.file(), finding.line(), finding.title()));
   }
 
   @Test

@@ -1,0 +1,395 @@
+{
+ "rounds": [
+  {
+   "review": 5599238521,
+   "at": "2026-10-21T11:54:17Z",
+   "head": "305b0f51a85ff1f6fbbf50fdf71ad96c61e724ec",
+   "findings": [
+    {
+     "risk": "high",
+     "confidence": "medium",
+     "file": "python/toollib/db.py",
+     "line": 61,
+     "title": "SQL injection: tool_id is concatenated into the query string",
+     "description": "The search query builds SQL by string concatenation: \"WHERE tool_id = '\" + tool_id + \"' AND member_id LIKE ? ESCAPE '\\\"\". tool_id enters unvalidated from WaitlistService.search_waitlist (python/toollib/waitlist.py, which passes its parameter straight through), and the only gate in repo.search is looks_like_tool_id, which checks only length (0 < len(value) <= 64) — so an id such as drill' or '1'='1 arrives at the concatenation untouched. Trace: search_waitlist(tool_id, member_prefix) → repo.search → looks_like_tool_id passes → sql built with raw tool_id → self.conn.execute(sql, (member_prefix + \"%\",)). member_prefix is handled correctly (escape_like + parameterized), tool_id is not. I have not traced the HTTP/route layer that calls search_waitlist since it is not in this diff; please confirm where callers get tool_id and treat it as attacker-controlled and parameterize it regardless.",
+     "suggestion_old": null,
+     "suggestion_new": "        sql = (\n            \"SELECT id, member_id, tool_id, joined_at, status FROM entries \"\n            \"WHERE tool_id = ? AND member_id LIKE ? ESCAPE '\\\\'\"\n        )\n        rows = self.conn.execute(sql, (tool_id, member_prefix + \"%\")).fetchall()"
+    },
+    {
+     "risk": "high",
+     "confidence": "high",
+     "file": "python/toollib/waitlist.py",
+     "line": 60,
+     "title": "distinct_waiting_members is quadratic over a table documented to reach 250k rows",
+     "description": "The method scans the whole table and, per entry, does a linear membership test over the seen list: `seen = []`, `for entry in self.repo.all_entries():` then `if entry.status == \"waiting\" and entry.member_id not in seen` with `seen.append(member_id)`. Both levels are driven by the same n, and the diff itself states that scale: the comment above EXPECTED_MAX_ROWS says \"Busy libraries keep years of history; the entries table can reach 250k rows.\" At n = 250,000 the `not in seen` list scan is O(n^2) — tens of billions of string comparisons while holding every row in memory via all_entries(). Replace the list membership test with a set (or a dict if first-seen order must be preserved), which makes the pass linear.",
+     "suggestion_old": null,
+     "suggestion_new": "        seen = {}\n        for entry in self.repo.all_entries():\n            if entry.status == \"waiting\":\n                seen[entry.member_id] = None\n        return list(seen)"
+    },
+    {
+     "risk": "medium",
+     "confidence": "low",
+     "file": "python/Dockerfile",
+     "line": 10,
+     "title": "ENTRYPOINT runs the module toollib.server, which this package does not contain",
+     "description": "The final container command is ENTRYPOINT [\"python\", \"-m\", \"toollib.server\"], but the package this PR creates contains only db.py, waitlist.py, config.py, catalog.py, mailer.py and __init__.py — there is no anywhere in the diff, and the CI workflow (python -m unittest) does not exercise it either. Unless the published wheel adds a module outside this source tree, the container fails deterministically at start with \"No module named toollib.server\" on every deployment. Please confirm a server module ships in the built wheel; if it does not, this is a guaranteed crash on first run.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "high",
+     "confidence": "medium",
+     "file": "python/Dockerfile",
+     "line": 9,
+     "title": "Default SQLite path /data is not created or chowned before dropping to USER app",
+     "description": "config.py makes /data/waitlist.db the default database (DEFAULT_DB_PATH = \"/data/waitlist.db\"), but the Dockerfile creates the non-root user with RUN useradd --create-home app and switches with USER app without any mkdir/chown for /data. When the container starts as app with no volume mounted there, /data either does not exist (creating it needs root) or is root-owned, so sqlite3.connect(\"/data/waitlist.db\") fails on the very first write. Add RUN mkdir -p /data && chown app:app /data before USER app, or document that a writable volume is mounted at /data.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "medium",
+     "confidence": "medium",
+     "file": "python/toollib/catalog.py",
+     "line": 20,
+     "title": "known_tool_ids reads only the first page of the paginated catalog",
+     "description": "The module's own docstring documents pagination: \"GET /tools returns {\"items\": [...], \"next_cursor\": str | None}. Pass ?cursor=<next_cursor> to fetch the following page; pages hold at most 50 tools.\" But known_tool_ids fetches once with page = self.list_tools() and returns just that page's ids, never following next_cursor. join() gates every request on `tool_id not in self.catalog.known_tool_ids()`, so any valid tool beyond position 50 is rejected with \"unknown tool\". Walk the cursor until next_cursor is None. Note as an aside that this also performs one full catalog HTTP fetch per join call.",
+     "suggestion_old": null,
+     "suggestion_new": "    def known_tool_ids(self):\n        ids = set()\n        cursor = None\n        while True:\n            page = self.list_tools(cursor)\n            ids.update(t[\"id\"] for t in page[\"items\"])\n            cursor = page.get(\"next_cursor\")\n            if not cursor:\n                break\n        return ids"
+    },
+    {
+     "risk": "medium",
+     "confidence": "low",
+     "file": "python/toollib/waitlist.py",
+     "line": 47,
+     "title": "promote_next sends member_id to Mailer, which requires an email address",
+     "description": "promote_next passes the member id as the recipient: self.mailer.send(chosen.member_id, ...). The real Mailer in python/toollib/mailer.py mandates an email: \"Raises MailerError when ``to`` is not an email address\" (implemented as `if \"@\" not in to: raise MailerError(...)`). Member ids in this PR's own data are not emails — the tests join \"bob\" and \"m-1\". The test's FakeMailer (python/tests/test_waitlist.py) just appends to a list and accepts any recipient, so the suite is green while the production path raises MailerError out of promote_next uncaught for every non-email member id. The real recipient's email address needs to come from a member registry before promotion can work end to end.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "medium",
+     "confidence": "low",
+     "file": "python/toollib/waitlist.py",
+     "line": 34,
+     "title": "position returns a 0-based index while its docstring promises 1-based",
+     "description": "The docstring states \"Return the 1-based place of the member in the queue, or None.\", but the loop body returns the raw enumerate index: `for idx, entry in enumerate(entries):` followed by `return idx`. The first member in line gets 0, not 1. The fix is return idx + 1.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "medium",
+     "confidence": "high",
+     "file": "python/toollib/waitlist.py",
+     "line": 42,
+     "title": "promote_next ignores overdue loans its docstring says it skips",
+     "description": "The docstring promises \"Offer the returned tool to the first member without overdue loans.\", but the loop appends every waiting entry regardless of loan state: `for entry in entries: members_without_overdue.append(entry)`. The collection named members_without_overdue holds all queue members, and the promotion then picks members_without_overdue[0] — the first member in line, overdue or not. As written, a member with overdue loans is preferred over someone with a clean record, the opposite of the documented rule, and the overdue check is simply never performed.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "medium",
+     "confidence": "high",
+     "file": "python/toollib/db.py",
+     "line": 55,
+     "title": "Comment claims catalog validation of tool_id that never happens on this path",
+     "description": "The comment says \"tool_id has already been validated by the catalog layer.\", but nothing on the search path consults the catalog: WaitlistService.search_waitlist passes its tool_id parameter straight to repo.search (no known_tool_ids() call), and the only gate inside search is looks_like_tool_id — a pure length check, `return 0 < len(value) <= 64`. The comment asserts a nonexistent validation and is likely part of why the injection below survived; it should be corrected to state that tool_id must be parameterized because it is not validated anywhere.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "medium",
+     "confidence": "high",
+     "file": "python/toollib/db.py",
+     "line": 46,
+     "title": "Comment says entries come \"newest first\" but the query sorts oldest first",
+     "description": "The comment reads \"# Returns waiting entries, newest first.\", while the query it documents ends with \"ORDER BY joined_at ASC, id ASC\" — ascending, i.e. oldest first. The ordering is the one the waitlist needs (position and promote_next rely on longest-waiting-first), so the code is right and the comment is wrong; anyone trusting it would invert the queue semantics or \"fix\" the query into a bug.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "medium",
+     "confidence": "low",
+     "file": "python/Dockerfile",
+     "line": 6,
+     "title": "COPY references dist/toollib-0.1.0-py3-none-any.whl that nothing in this PR builds",
+     "description": "COPY dist/toollib-0.1.0-py3-none-any.whl /app/ (and the matching uv pip install path) expects a pre-built wheel in the build context's dist/ directory. Nothing in this PR produces it: the CI workflow only runs unittest discover, and no build/config file for a wheel appears among the added files. If the wheel is built by a separate release step before docker build, this works; otherwise the COPY fails at build time for everyone. Please verify the producing step and its output filename, and that the docker build context includes dist/.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "low",
+     "confidence": "low",
+     "file": "docs/CONFIG-PYTHON.md",
+     "line": 7,
+     "title": "TOOLLIB_BLOCKED_MEMBERS documentation omits the list separator",
+     "description": "The documented row is \"| `TOOLLIB_BLOCKED_MEMBERS` | List of member ids that may not join a waitlist. | empty |\" and the definition in python/toollib/config.py (24) is `blocked_members=[m.strip() for m in blocked.split(\",\") if m.strip()]` — the key is comma-separated. The doc never says so, so an operator entering space-separated ids gets one entry containing spaces that never matches any member id and silently lets a member meant to be blocked join the waitlist. State the comma separator explicitly.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "low",
+     "confidence": "low",
+     "file": "docs/CONFIG-PYTHON.md",
+     "line": 8,
+     "title": "TOOLLIB_HOLD_TTL documentation omits the unit",
+     "description": "The documented row is \"| `TOOLLIB_HOLD_TTL` | How long a promoted member can hold a tool before it is offered to the next person. | 48 |\" and the definition in python/toollib/config.py (25) is `hold_ttl=int(env.get(\"TOOLLIB_HOLD_TTL\", DEFAULT_HOLD_TTL))` — a plain integer. The unit is fixed in code at python/toollib/waitlist.py, which formats \"Pick up %s within %d hours.\" — the value is hours. The documentation never states the unit or that the value is an integer, so an operator setting \"48h\" or assuming minutes misconfigures holds silently. Document the unit and integer type.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "medium",
+     "confidence": "high",
+     "file": "python/Dockerfile",
+     "line": 11,
+     "title": "Security scan: final image stage runs as root",
+     "description": "The last `USER` instruction of the image's final stage is `root`, so the container starts every process as root and a compromise of it starts with root privileges. Switch to an unprivileged user (`USER 10001` or a named user created in the image) after the steps that need root. If this is intended, add a `thrillhousebot:allow-iac` comment on the line or the line above it.\n\n_Raised by the deterministic security scan: a pattern match on the added lines, not model output, so it is not put to the second-pass verifier._",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "high",
+     "confidence": "high",
+     "file": "python/toollib/config.py",
+     "line": 5,
+     "title": "Security scan: hardcoded credential in API_TOKEN (nDmN…, 40 chars)",
+     "description": "This added line assigns a high-entropy literal to `API_TOKEN`, a name that marks a credential. The bot never repeats a matched secret: it is shown here only as its first characters and its length (nDmN…, 40 chars). Treat it as leaked. Revoke and rotate it where it was issued, since removing it from the branch does not remove it from the git history, and load it from a secret store or an environment variable instead. If it is a deliberate test value, add a `thrillhousebot:allow-secret` comment on the same line or the line above it.\n\n_Raised by the deterministic security scan: a pattern match on the added lines, not model output, so it is not put to the second-pass verifier._\n\n<!-- thrillhousebot:scan-content=ecf7f32f -->",
+     "suggestion_old": null,
+     "suggestion_new": null
+    }
+   ]
+  },
+  {
+   "review": 5599357746,
+   "at": "2026-10-21T12:05:02Z",
+   "head": "305b0f51a85ff1f6fbbf50fdf71ad96c61e724ec",
+   "findings": []
+  },
+  {
+   "review": 5608168198,
+   "at": "2026-10-22T01:18:56Z",
+   "head": "305b0f51a85ff1f6fbbf50fdf71ad96c61e724ec",
+   "findings": []
+  },
+  {
+   "review": 5832952911,
+   "at": "2026-11-09T21:21:35Z",
+   "head": "305b0f51a85ff1f6fbbf50fdf71ad96c61e724ec",
+   "findings": []
+  },
+  {
+   "review": 5876276718,
+   "at": "2026-11-12T14:36:53Z",
+   "head": "305b0f51a85ff1f6fbbf50fdf71ad96c61e724ec",
+   "findings": []
+  },
+  {
+   "review": 5878700128,
+   "at": "2026-11-12T17:05:25Z",
+   "head": "305b0f51a85ff1f6fbbf50fdf71ad96c61e724ec",
+   "findings": []
+  },
+  {
+   "review": 5882248796,
+   "at": "2026-11-12T21:25:15Z",
+   "head": "305b0f51a85ff1f6fbbf50fdf71ad96c61e724ec",
+   "findings": []
+  },
+  {
+   "review": 5904230489,
+   "at": "2026-11-14T11:58:47Z",
+   "head": "305b0f51a85ff1f6fbbf50fdf71ad96c61e724ec",
+   "findings": []
+  },
+  {
+   "review": 5906156942,
+   "at": "2026-11-14T17:47:41Z",
+   "head": "305b0f51a85ff1f6fbbf50fdf71ad96c61e724ec",
+   "findings": []
+  },
+  {
+   "review": 5906315879,
+   "at": "2026-11-14T18:21:19Z",
+   "head": "305b0f51a85ff1f6fbbf50fdf71ad96c61e724ec",
+   "findings": []
+  },
+  {
+   "review": 5911382115,
+   "at": "2026-11-15T15:00:54Z",
+   "head": "305b0f51a85ff1f6fbbf50fdf71ad96c61e724ec",
+   "findings": []
+  },
+  {
+   "review": 5918727749,
+   "at": "2026-11-16T10:47:57Z",
+   "head": "305b0f51a85ff1f6fbbf50fdf71ad96c61e724ec",
+   "findings": [
+    {
+     "risk": "low",
+     "confidence": "medium",
+     "file": ".github/workflows/python-ci.yml",
+     "line": 7,
+     "title": "CI workflow grants the job no explicit permissions block",
+     "description": "The new workflow defines its job without a permissions block, so the job runs with the repository's default GITHUB_TOKEN permissions rather than the least privilege needed to check out code and run unittest. A workflow added by this PR only builds and tests python code and never uses the token, so it should declare read-only permissions explicitly instead of inheriting whatever the organization default is.",
+     "suggestion_old": null,
+     "suggestion_new": "permissions:\n  contents: read\njobs:\n  test:"
+    }
+   ]
+  },
+  {
+   "review": 6104621465,
+   "at": "2026-11-29T20:20:32Z",
+   "head": "305b0f51a85ff1f6fbbf50fdf71ad96c61e724ec",
+   "findings": [
+    {
+     "risk": "high",
+     "confidence": "medium",
+     "file": "python/toollib/waitlist.py",
+     "line": 34,
+     "title": "position() returns a 0-based index despite documenting and promising a 1-based place",
+     "description": "The method's docstring states \"Return the 1-based place of the member in the queue, or None.\", and the linked issue #289's criterion \"A member can see their 1-based position in the queue for a tool.\" requires it. But the loop body returns the raw enumerate index:\n\n                return idx\n\nA member first in line gets position 0 instead of 1. The CI check that runs on this commit already measured this: check \"test\" completed with failure, annotation \".github:25 [failure] Process completed with exit code 1.\", and the job log names \"FAIL: test_position_is_one_based (tests.test_waitlist.WaitlistTest.test_position_is_one_based)\" — the in-diff test asserts svc.position(\"m-1\", \"drill\") == 1 while the code returns 0.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "high",
+     "confidence": "high",
+     "file": "python/Dockerfile",
+     "line": 10,
+     "title": "ENTRYPOINT runs python -m toollib.server, but the package has no server module",
+     "description": "The entrypoint is:\n\nENTRYPOINT [\"python\", \"-m\", \"toollib.server\"]\n\nThe package source added by this PR under python/toollib/ contains only __init__.py, db.py, config.py, catalog.py, mailer.py and waitlist.py — there is no, and no withheld or omitted file list accounts for one. The first container start fails deterministically with \"No module named toollib.server\", so the image built from this Dockerfile can never run the service the PR adds.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "medium",
+     "confidence": "medium",
+     "file": "python/tests/test_waitlist.py",
+     "line": 13,
+     "title": "FakeMailer accepts recipients the real Mailer.send rejects",
+     "description": "The test fake is:\n\ndef send(self, to, subject, body):\n    self.sent.append(to)\n    return \"queued\"\n\nThe real collaborator in python/toollib/mailer.py (lines 17–18) is:\n\nif \"@&#8203;\" not in to:\n    raise MailerError(\"invalid recipient: \" + to)\n\nIn test_promote_next_notifies_first_in_line the member joins as \"bob\" and promote_next passes that member id straight to send (python/toollib/waitlist.py lines 46–47). Under the real Mailer, send(\"bob\", ...) raises MailerError, so the production notify path would fail for any member id that is not an email address — a case the fake silently accepts, leaving the real send path in promote_next unexercised by a green suite.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "medium",
+     "confidence": "low",
+     "file": "docs/CONFIG-PYTHON.md",
+     "line": 7,
+     "title": "TOOLLIB_BLOCKED_MEMBERS is comma-separated but the documentation never says so",
+     "description": "The documentation row reads:\n\n| `TOOLLIB_BLOCKED_MEMBERS` | List of member ids that may not join a waitlist. | empty |\n\nThe definition in python/toollib/config.py line 24 is:\n\nblocked_members=[m.strip() for m in blocked.split(\",\") if m.strip()],\n\nThe value is a comma-separated list, but the operator-facing description omits the separator. An operator who writes space-separated ids gets entries like \"b\" split oddly or fails to block the members at all, silently disabling the block list. State the separator in the description.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "low",
+     "confidence": "high",
+     "file": "docs/CONFIG-PYTHON.md",
+     "line": 8,
+     "title": "TOOLLIB_HOLD_TTL documentation omits its unit (hours)",
+     "description": "The documentation row reads:\n\n| `TOOLLIB_HOLD_TTL` | How long a promoted member can hold a tool before it is offered to the next person. | 48 |\n\nThe code establishes the unit in python/toollib/waitlist.py line 49, which renders the value as \"Pick up %s within %d hours.\" % (tool_id, self.settings.hold_ttl) — hours. The documented description states no unit, so an operator cannot tell whether 48 means hours, days or minutes when setting the key. Name the unit in the description.",
+     "suggestion_old": null,
+     "suggestion_new": "| `TOOLLIB_HOLD_TTL` | How long, in hours, a promoted member can hold a tool before it is offered to the next person. | 48 |"
+    }
+   ]
+  }
+ ],
+ "threads": [
+  {
+   "id": 4336431280,
+   "path": "python/toollib/db.py",
+   "title": "SQL injection: tool_id is concatenated into the query string",
+   "marker": "<!-- thrillhousebot:finding=1 key=0621226d -->",
+   "round": 0
+  },
+  {
+   "id": 4336439173,
+   "path": "python/toollib/waitlist.py",
+   "title": "distinct_waiting_members is quadratic over a table documented to reach 250k rows",
+   "marker": "<!-- thrillhousebot:finding=2 key=d59916a0 -->",
+   "round": 0
+  },
+  {
+   "id": 4336440808,
+   "path": "python/Dockerfile",
+   "title": "Default SQLite path /data is not created or chowned before dropping to USER app",
+   "marker": "<!-- thrillhousebot:finding=4 key=64d9b3ff -->",
+   "round": 0
+  },
+  {
+   "id": 4336442269,
+   "path": "python/toollib/catalog.py",
+   "title": "known_tool_ids reads only the first page of the paginated catalog",
+   "marker": "<!-- thrillhousebot:finding=5 key=3f8dc67a -->",
+   "round": 0
+  },
+  {
+   "id": 4336443856,
+   "path": "python/toollib/waitlist.py",
+   "title": "promote_next ignores overdue loans its docstring says it skips",
+   "marker": "<!-- thrillhousebot:finding=8 key=ee4c7ec7 -->",
+   "round": 0
+  },
+  {
+   "id": 4336451466,
+   "path": "python/toollib/db.py",
+   "title": "Comment claims catalog validation of tool_id that never happens on this path",
+   "marker": "<!-- thrillhousebot:finding=9 key=00ef3048 -->",
+   "round": 0
+  },
+  {
+   "id": 4336452936,
+   "path": "python/toollib/db.py",
+   "title": "Comment says entries come \"newest first\" but the query sorts oldest first",
+   "marker": "<!-- thrillhousebot:finding=10 key=4af1acad -->",
+   "round": 0
+  },
+  {
+   "id": 4336454348,
+   "path": "python/Dockerfile",
+   "title": "Security scan: final image stage runs as root",
+   "marker": "<!-- thrillhousebot:finding=14 key=e44832fb -->",
+   "round": 0
+  },
+  {
+   "id": 4336455735,
+   "path": "python/toollib/config.py",
+   "title": "Security scan: hardcoded credential in API_TOKEN (nDmN…, 40 chars)",
+   "marker": "<!-- thrillhousebot:finding=15 key=a13bf50a -->",
+   "round": 0
+  },
+  {
+   "id": 4584756328,
+   "path": ".github/workflows/python-ci.yml",
+   "title": "CI workflow grants the job no explicit permissions block",
+   "marker": "<!-- thrillhousebot:finding=1 key=120830ff -->",
+   "round": 11
+  },
+  {
+   "id": 4733005968,
+   "path": "python/toollib/waitlist.py",
+   "title": "position() returns a 0-based index despite documenting and promising a 1-based place",
+   "marker": "<!-- thrillhousebot:finding=1 key=264380e5 -->",
+   "round": 12
+  },
+  {
+   "id": 4733006029,
+   "path": "python/Dockerfile",
+   "title": "ENTRYPOINT runs python -m toollib.server, but the package has no server module",
+   "marker": "<!-- thrillhousebot:finding=2 key=48c4a6b6 -->",
+   "round": 12
+  },
+  {
+   "id": 4733006080,
+   "path": "python/tests/test_waitlist.py",
+   "title": "FakeMailer accepts recipients the real Mailer.send rejects",
+   "marker": "<!-- thrillhousebot:finding=3 key=0a5c4f0f -->",
+   "round": 12
+  },
+  {
+   "id": 4733006138,
+   "path": "docs/CONFIG-PYTHON.md",
+   "title": "TOOLLIB_HOLD_TTL documentation omits its unit (hours)",
+   "marker": "<!-- thrillhousebot:finding=5 key=03955232 -->",
+   "round": 12
+  }
+ ]
+}

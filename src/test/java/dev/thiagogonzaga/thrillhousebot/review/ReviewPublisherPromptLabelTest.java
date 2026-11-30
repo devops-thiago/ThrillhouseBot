@@ -129,7 +129,7 @@ class ReviewPublisherPromptLabelTest {
         List.of(
             new ReviewResponse.Finding(
                 "high", "rust/Dockerfile", 9, LEAKED.title(), LEAKED.description(), null, null));
-    var delta = publisher.followUpDeltaSection(result(false, leakedSummary), false, previous);
+    var delta = publisher.followUpDeltaSection(result(false, leakedSummary), false, previous, null);
     // Unanchored findings and the optional delta share the same scrubbed review outcome.
     publisher.postReview(
         new ReviewPublisher.PostReviewRequest(
