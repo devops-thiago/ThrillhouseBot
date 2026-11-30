@@ -126,8 +126,8 @@ around it. What they refuse, and what to write instead:
 
   The backticks only count when the code span opens and closes on that line and
   the line gives no reason to doubt it. They do not count on a line that
-  - has a link or a URL outside code before them (`](`, `][`, `://`, `www.`
-    or `<scheme:`): put the code before the link, or on another line of the
+  - has a link or a URL outside code before them (`](`, `][`, `://` or
+    `www.`): put the code before the link, or on another line of the
     entry. A URL that is itself in backticks is code and changes nothing;
   - has a backslash before a backtick, or a run of backticks with no match on
     the line;

@@ -703,7 +703,7 @@ test('a refusal says where it is and what to write instead', () => {
   ]);
   // In backticks that do not count, the message says why.
   const reasons = {
-    '- https://example.com/ and `<s>`': 'a link or a URL stands before them on the line (`](`, `][`, `://`, `www.` or `<scheme:`); put the code before the link, or on another line of the entry',
+    '- https://example.com/ and `<s>`': 'a link or a URL stands before them on the line (`](`, `][`, `://` or `www.`); put the code before the link, or on another line of the entry',
     '- \\`x\\` and `<s>`': 'a backtick on the line has a backslash before it',
     '- `<s>` and `x': 'a run of backticks on the line has no match on it',
   };
@@ -948,6 +948,7 @@ test('a line of sixteen million characters is read', () => {
     'spaced dashes': '- '.repeat(8_000_000),
     'spaced stars after a dash': `- ${'* '.repeat(8_000_000)}x`,
     'dashes and a letter': `${'-'.repeat(16_000_000)}x`,
+    'images in a heading': `## ${'![](x)'.repeat(2_600_000)}`,
   };
   for (const [name, line] of Object.entries(lines)) {
     assert.deepEqual(changelogViolations(CHANGELOG, unreleasedWith(line), RELEASED), [], name);

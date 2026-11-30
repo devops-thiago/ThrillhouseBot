@@ -113,8 +113,9 @@ const NAMED = new Map(Object.entries({
 // matter up to the next such line.
 const FRONT_MATTER = /^ {0,3}(?:-{3,}|\+{3,})[ \t]*$/;
 // What a link, an image or a bare URL has. Their addresses and titles are read with the link,
-// backticks and all, so a backtick there is no code mark.
-const LINKED = /\]\(|\]\[|:\/\/|www\.|<[a-z][a-z0-9+.-]*:/gi;
+// backticks and all, so a backtick there is no code mark. A URL in angle brackets needs no
+// sign here: its `<` outside a code span is refused as it is.
+const LINKED = /\]\(|\]\[|:\/\/|www\./gi;
 // What ends a paragraph without a blank line, besides a code fence and a thematic break: a
 // heading, a block quote, or a list item with text (numbered from 1).
 const PARAGRAPH_END = /^ {0,3}(?:#{1,6}(?:[ \t]|$)|>|[-*+][ \t]+\S|1[.)][ \t]+\S)/;
@@ -638,7 +639,7 @@ function inlineViolations(lines) {
   return violations;
 }
 
-const LINKED_DOUBT = 'a link or a URL stands before them on the line (`](`, `][`, `://`, `www.` or `<scheme:`); put the code before the link, or on another line of the entry';
+const LINKED_DOUBT = 'a link or a URL stands before them on the line (`](`, `][`, `://` or `www.`); put the code before the link, or on another line of the entry';
 const ROW_DOUBT = 'in a table row a `|` between backticks ends the cell';
 
 /**
@@ -650,7 +651,7 @@ const ROW_DOUBT = 'in a table row a `|` between backticks ends the cell';
  * No span is sure on a line where a backtick has a backslash before it or a run has no match,
  * nor, where the line is a {@code row} of a table, when a span holds a `|`. A link, an image and
  * a bare URL read their address and title with backticks and all, so from the first sign of one
- * outside a code span (`](`, `][`, `://`, `www.`, `<scheme:`) no later span is sure: the spans
+ * outside a code span (`](`, `][`, `://`, `www.`) no later span is sure: the spans
  * before it were paired with nothing in front of them that could take a backtick, the ones after
  * it were not. Links are not read to see which backticks they take.
  */
