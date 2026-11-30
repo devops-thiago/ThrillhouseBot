@@ -66,9 +66,10 @@ security limits. To report a vulnerability, see
   `GITHUB_ALLOWED_ACCOUNTS` after the approval (the bot then ignores every
   event from it), it could not list the pull request's reviews, or GitHub
   did not let it dismiss the review, which a branch protection rule that
-  restricts who may dismiss reviews does. An event that arrives late or is
-  redelivered and names a commit the bot approved dismisses nothing by itself;
-  the event for the newer head does. A pull request reopened with commits
+  restricts who may dismiss reviews does. An event that arrives late, out of
+  order or again decides nothing by the commit it names: the bot reads the pull
+  request's head and keeps its approval only when it is of that head. When the
+  head cannot be read, the approval is dismissed. A pull request reopened with commits
   added while it was closed is treated like a push. The bot
   logs a warning when the reviews could not be listed, saying that earlier
   approvals were not checked, and one for each approval it could not dismiss.

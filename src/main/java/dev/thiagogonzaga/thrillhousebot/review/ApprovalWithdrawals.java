@@ -118,17 +118,46 @@ final class ApprovalWithdrawals {
       int prNumber,
       String headSha,
       List<GitHubReviewClient.ReviewResponse> reviews) {
-    var withdrawal =
+    return withinOwnBudget(
         new Withdrawal(
             auth,
             owner,
             repo,
             prNumber,
             approvalWithdrawnOnPushMessage(headSha),
-            "commits were pushed after it and " + headSha + " has not been reviewed");
+            "commits were pushed after it and " + headSha + " has not been reviewed"),
+        reviews);
+  }
+
+  /**
+   * Dismisses the approvals this bot still has in {@code reviews} because a push was reported and
+   * the pull request's head could not be read, so nothing says an approval is for it ({@link
+   * ApprovalOnPush}). The same walk and budget as {@link #afterPush}; the reason names no commit.
+   *
+   * @return whether at least one approval was dismissed
+   */
+  boolean afterPushWithHeadUnread(
+      String auth,
+      String owner,
+      String repo,
+      int prNumber,
+      List<GitHubReviewClient.ReviewResponse> reviews) {
+    return withinOwnBudget(
+        new Withdrawal(
+            auth,
+            owner,
+            repo,
+            prNumber,
+            approvalWithdrawnHeadUnreadMessage(),
+            "commits were pushed after it and the head could not be read"),
+        reviews);
+  }
+
+  private boolean withinOwnBudget(
+      Withdrawal withdrawal, List<GitHubReviewClient.ReviewResponse> reviews) {
     var dismissed = new AtomicBoolean();
     GitHubWriteBudget.within(
-        owner + "/" + repo + " #" + prNumber,
+        withdrawal.owner() + "/" + withdrawal.repo() + " #" + withdrawal.prNumber(),
         config.github().writeRetryBudget(),
         () -> dismissed.set(withdraw(withdrawal, reviews)));
     return dismissed.get();
@@ -245,5 +274,14 @@ final class ApprovalWithdrawals {
     return "ThrillhouseBot withdrew this approval: commits were pushed after it, and "
         + headSha
         + " has not been reviewed yet.";
+  }
+
+  /**
+   * The reason beside an approval dismissed after a push when the pull request's head could not be
+   * read: no commit is named, since the only one known then is the one the approval is of.
+   */
+  static String approvalWithdrawnHeadUnreadMessage() {
+    return "ThrillhouseBot withdrew this approval: commits were pushed after it, and the pull"
+        + " request's head could not be read to confirm that the approval is of it.";
   }
 }

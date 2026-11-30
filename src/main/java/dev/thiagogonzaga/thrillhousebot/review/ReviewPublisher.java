@@ -1088,6 +1088,16 @@ public class ReviewPublisher {
     return approvalWithdrawals.afterPush(auth, owner, repo, prNumber, headSha, reviews);
   }
 
+  /** {@link ApprovalWithdrawals#afterPushWithHeadUnread}, for {@link ApprovalOnPush}. */
+  boolean withdrawApprovalsWithHeadUnread(
+      String auth,
+      String owner,
+      String repo,
+      int prNumber,
+      List<GitHubReviewClient.ReviewResponse> reviews) {
+    return approvalWithdrawals.afterPushWithHeadUnread(auth, owner, repo, prNumber, reviews);
+  }
+
   /** {@link ApprovalWithdrawals#isStandingBotApproval}. */
   boolean isStandingBotApproval(GitHubReviewClient.ReviewResponse review) {
     return approvalWithdrawals.isStandingBotApproval(review);

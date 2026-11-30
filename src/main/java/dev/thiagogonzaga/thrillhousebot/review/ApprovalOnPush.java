@@ -37,11 +37,13 @@ import java.util.stream.Collectors;
  *
  * <p>Runs on the dispatcher's per-pull-request worker, before the review the same push queued and
  * after any review in flight, so an approval that review is about to post is seen here. It costs
- * one listing of the pull request's reviews per push ({@link ReviewListing}). Only when that
- * listing holds an approval of another commit is the head read once more: a delivery can arrive
- * late or be redelivered after the head moved again, and the approval to keep is the one for the
- * head the pull request has now. A head that cannot be read falls back to the event's, because an
- * approval left on code nobody reviewed is the worse outcome.
+ * one listing of the pull request's reviews per push ({@link ReviewListing}), and, when that
+ * listing holds a standing approval of the bot's, one read of the pull request's head: a delivery
+ * can arrive late, out of order or again after the head moved, and the worker keeps only the last
+ * of the events that wait, so the approval to keep is the one for the head the pull request has
+ * now, whatever commit the event names. A head that cannot be read keeps no approval: an event for
+ * another commit dismisses as before, and an event for the approved commit dismisses too, because
+ * an approval left on code nobody reviewed is the worse outcome.
  *
  * <p>Nothing is dismissed while the bot has a standing approval of the current head, so a
  * force-push back to the approved commit keeps it. Otherwise every standing approval goes, through
@@ -84,8 +86,11 @@ public class ApprovalOnPush {
 
   /**
    * Dismisses the bot's standing approvals on the pushed pull request unless one of them is for its
-   * head. A listing that fails is logged at warn and dismisses nothing; the caller catches whatever
-   * else goes wrong, so the review of the new head runs either way.
+   * head. The head is the one read from GitHub here, never the event's by itself: events arrive
+   * late and out of order, the worker keeps one of those that wait, and the commit an event names
+   * can be one the bot approved while the pull request has moved on. A listing that fails is logged
+   * at warn and dismisses nothing; the caller catches whatever else goes wrong, so the review of
+   * the new head runs either way.
    */
   @ActivateRequestContext
   public void withdraw(Push push) {
@@ -93,22 +98,46 @@ public class ApprovalOnPush {
     var reviews = listedReviews(auth, push);
     var approvals = reviews.stream().filter(reviewPublisher::isStandingBotApproval).toList();
     forgetCoveredHeadDismissedElsewhere(push, reviews, approvals);
-    if (approvals.isEmpty() || approves(approvals, push.headSha())) {
+    if (approvals.isEmpty()) {
       return;
     }
     var head = currentHead(auth, push);
-    if (approves(approvals, head)) {
-      Log.infof(
-          "Keeping the approval of %s on %s/%s #%d — the head moved on from the pushed %s to it",
-          head, push.owner(), push.repo(), push.prNumber(), push.headSha());
+    if (head.filter(sha -> approves(approvals, sha)).isPresent()) {
+      logKeptForAnotherHead(push, head.get());
       return;
     }
-    if (reviewPublisher.withdrawApprovalsAfterPush(
-        auth, push.owner(), push.repo(), push.prNumber(), head, approvals)) {
+    if (dismiss(auth, push, head, approvals)) {
       // The commit the last automatic review covered has no approval any more: if the head comes
       // back to it inside the rate window, it is reviewed again when the window closes.
       autoReviewRateLimiter.forgetCoveredHead(push.owner(), push.repo(), push.prNumber());
     }
+  }
+
+  private static void logKeptForAnotherHead(Push push, String head) {
+    if (!head.equalsIgnoreCase(push.headSha())) {
+      Log.infof(
+          "Keeping the approval of %s on %s/%s #%d — the head moved on from the pushed %s to it",
+          head, push.owner(), push.repo(), push.prNumber(), push.headSha());
+    }
+  }
+
+  /**
+   * Dismisses {@code approvals}, none of which is known to be for the head. With the head read, or
+   * with an event for a commit the bot did not approve, the reason names the commit that has no
+   * review. With no head read and an event for a commit the bot did approve, nothing says that
+   * commit is still the head, so the approval goes too, under a reason that names no commit.
+   */
+  private boolean dismiss(
+      String auth,
+      Push push,
+      Optional<String> head,
+      List<GitHubReviewClient.ReviewResponse> approvals) {
+    if (head.isEmpty() && approves(approvals, push.headSha())) {
+      return reviewPublisher.withdrawApprovalsWithHeadUnread(
+          auth, push.owner(), push.repo(), push.prNumber(), approvals);
+    }
+    return reviewPublisher.withdrawApprovalsAfterPush(
+        auth, push.owner(), push.repo(), push.prNumber(), head.orElse(push.headSha()), approvals);
   }
 
   /**
@@ -168,25 +197,33 @@ public class ApprovalOnPush {
     return approvals.stream().anyMatch(approval -> head.equalsIgnoreCase(approval.commitId()));
   }
 
-  /** The pull request's head now, or the pushed one when it cannot be read. */
-  private String currentHead(String auth, Push push) {
+  /** The pull request's head now; empty when it cannot be read, which is logged at warn. */
+  private Optional<String> currentHead(String auth, Push push) {
+    Optional<String> head;
     try {
-      return Optional.ofNullable(
-              prClient.getPullRequest(auth, ACCEPT, push.owner(), push.repo(), push.prNumber()))
-          .map(GitHubPullRequestClient.PullRequestDetails::head)
-          .map(GitHubPullRequestClient.Ref::sha)
-          .filter(sha -> !sha.isBlank())
-          .orElse(push.headSha());
+      head =
+          Optional.ofNullable(
+                  prClient.getPullRequest(auth, ACCEPT, push.owner(), push.repo(), push.prNumber()))
+              .map(GitHubPullRequestClient.PullRequestDetails::head)
+              .map(GitHubPullRequestClient.Ref::sha)
+              .filter(sha -> !sha.isBlank());
     } catch (RuntimeException e) {
       Log.warnf(
           e,
-          "Could not re-read the head of %s/%s #%d after the push of %s — taking the pushed commit"
-              + " as its head",
+          "Could not re-read the head of %s/%s #%d after the push of %s — no approval is kept on"
+              + " the word of the event alone",
           push.owner(),
           push.repo(),
           push.prNumber(),
           push.headSha());
+      return Optional.empty();
     }
-    return push.headSha();
+    if (head.isEmpty()) {
+      Log.warnf(
+          "The head of %s/%s #%d came back without a commit after the push of %s — no approval is"
+              + " kept on the word of the event alone",
+          push.owner(), push.repo(), push.prNumber(), push.headSha());
+    }
+    return head;
   }
 }

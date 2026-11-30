@@ -376,7 +376,9 @@ cannot resolve its review threads.
   still has before it posts, with a message naming the head it reviewed. Only the bot's own reviews
   are dismissed. A review that approves posts a new approval, so a pull request that stays clean
   shows a dismissal and a new approval for each push; a force-push back to the approved commit
-  dismisses nothing. Each push costs one request to list the pull request's reviews. The dismissal
+  dismisses nothing. Each push costs one request to list the pull request's reviews, and one to
+  read its head when the bot has an approval standing: the approval is kept only for the head
+  GitHub reports, whatever commit the event names. The dismissal
   uses the `Pull requests: Read & write` permission the App already has. On a protected branch
   GitHub may refuse it unless the App is allowed to dismiss reviews there (the rule's "Restrict who
   can dismiss pull request reviews" list): the bot then logs a warning, reviews as usual and the old

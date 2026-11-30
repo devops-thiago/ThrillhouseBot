@@ -362,7 +362,9 @@ public final class ReviewDispatcher {
    * must see, and before the review the same push queues, which may approve the new head. It makes
    * no model call and takes no repository slot, and it runs whether or not a review follows: the
    * rate window, a full queue and the trigger filters hold back reviews, not this. Pushes that
-   * arrive while one waits collapse into the latest head.
+   * arrive while one waits collapse into the event that arrived last. That need not be the event
+   * for the newest head, and it does not have to be: the withdrawal reads the pull request's head
+   * itself and takes nothing but a fallback from the event.
    *
    * <p>It does not wait for a slot either. When the worker is waiting for one with an earlier
    * review of the pull request, it is woken, runs the withdrawal and goes back to waiting ({@link

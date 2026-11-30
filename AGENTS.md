@@ -383,10 +383,14 @@ comment never binds; it only keeps the title scan for pre-marker comments from b
   the withdrawal and asks for a slot again, and the withdrawal stays pending so it runs once
   more after that review, which is of a head from before the push and may still approve it. It lists the reviews once; nothing records the bot's last verdict per pull
   request reliably (`reviewsession` has no verdict, the limiter and the CI hold are in memory), so
-  do not skip the listing on such a signal. While a standing bot approval is for the head, nothing
-  is dismissed (a force-push back to the approved commit keeps it). Otherwise the head is read
-  once, because a delivery can be late or redelivered after the head moved again; an unreadable
-  head falls back to the event's, since a kept approval is the worse outcome. The dismissals go
+  do not skip the listing on such a signal. When the listing holds a standing bot approval, the head is read
+  once, and the approval is kept only when it is for that head (a force-push back to the approved
+  commit keeps it). The event's commit never keeps an approval by itself: a delivery can be late,
+  out of order or repeated, and the worker keeps only the last withdrawal that waits, so an event
+  for a commit the bot approved can be the one that runs after the head moved on. Do not skip the
+  head read when the event names the approved commit. An unreadable head keeps nothing: an event
+  for another commit dismisses naming that commit, and an event for the approved commit dismisses
+  with `approvalWithdrawnHeadUnreadMessage`, since a kept approval is the worse outcome. The dismissals go
   through `ReviewPublisher.withdrawApprovalsAfterPush` to `ApprovalWithdrawals.afterPush`, the walk
   below with `approvalWithdrawnOnPushMessage`: a fixed text, no model or user text. A failure is logged at
   warn and never stops the queued review (`ReviewDispatcher.withdrawApproval`); a rejected
