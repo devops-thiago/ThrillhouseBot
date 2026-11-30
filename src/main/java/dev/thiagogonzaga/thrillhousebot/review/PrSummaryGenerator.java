@@ -381,9 +381,13 @@ public class PrSummaryGenerator {
     // description-gap bullet — or a walkthrough clause appended after the row's file summary —
     // that only restates one of them is collapsed away before anything is rendered (#588). A gap
     // gives way only to a finding the section names in its place (#1205).
+    // The lines the bot wrote for criteria a review call judged unmet are its own records, known by
+    // their shape. They are not collapsed or screened by their wording as the summary call's gaps
+    // are: LinkedIssueCriteria lists each again until its criterion is met.
+    var records = LinkedIssueCriteria.records(descriptionGaps(aiSummary), sources.linkedIssues());
     var surfaces =
         SummarySurfaceDeduplicator.collapse(
-            descriptionGaps(aiSummary),
+            descriptionGaps(aiSummary).stream().filter(gap -> !records.contains(gap)).toList(),
             summariesByPath(aiSummary),
             result.findings(),
             sources::echoedBy);
@@ -393,29 +397,30 @@ public class PrSummaryGenerator {
     // line pointing at a finding takes the place of that finding's bullet.
     // #1200: a criterion the review of the diff judged met leaves the list, carried or not.
     var rendered =
-        LinkedIssueCriteria.withoutMet(
-            backedByFindings(
-                unanswered(surfaces.descriptionGaps(), round, sources), result.findings()),
-            sources.linkedIssues(),
-            sources.criterionVerdicts());
-    // One gap, one bullet: a gap or a verdict whose evidence reports a finding the section lists
-    // becomes the line pointing at that finding, and one criterion keeps one gap.
-    var listed = descriptionFindings(surfaces.gapFindings(), result.findings(), sources);
+        new ArrayList<>(
+            LinkedIssueCriteria.withoutMet(
+                backedByFindings(
+                    unanswered(surfaces.descriptionGaps(), round, sources), result.findings()),
+                sources.linkedIssues(),
+                sources.criterionVerdicts()));
+    rendered.addAll(records);
     var criteria =
         LinkedIssueCriteria.unmet(
             sources.linkedIssues(),
             rendered,
             result.findings(),
-            listed,
             aiSummary == null ? null : aiSummary.prPurpose(),
             summariesByPath(aiSummary),
             sources.criterionVerdicts());
     var gaps = new ArrayList<>(rendered);
-    criteria.replaced().forEach(gaps::remove);
+    gaps.removeAll(criteria.replaced());
     gaps.addAll(criteria.lines());
     // #1148: a criterion the description shows met by code already on the base branch.
     var split = sources.baseCode().split(gaps);
-    var gapFindings = listed.stream().filter(f -> !criteria.pointed().contains(f)).toList();
+    var gapFindings =
+        descriptionFindings(surfaces.gapFindings(), result.findings(), sources).stream()
+            .filter(f -> !criteria.pointed().contains(f))
+            .toList();
     sb.insert(
         underHeading,
         ribbon.render(

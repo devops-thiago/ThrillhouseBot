@@ -123,34 +123,24 @@ cannot resolve its review threads.
 
 ### Fixed
 
-- **A false "the description does not mention" bullet is dropped in one more wording** (#1074):
-  a Description vs. Implementation bullet saying the description leaves out files it names was
-  dropped only when the omission stood in the clause naming the description. "The description's
-  scope covers X; it does not mention the Dockerfile …" was kept, although the description names
-  the Dockerfile. That wording is now read as an omission too.
-- **Description vs. Implementation lists a gap once** (#1205): the section could list one gap two
-  or three times. Three cases are now one bullet. A linked-issue criterion whose evidence names a finding listed in the section (the
-  finding's file with its line, or its file with the finding's title restated) becomes
-  `Linked issue #N: <criterion> — reported as a finding: …` in place of both bullets. Two gaps
-  naming the same criterion keep the one worded closest to the criterion. A gap restating the
-  title of a finding the section names gives way to that finding even when an earlier finding's
-  description shares a few words with it.
-- **An unmet linked-issue criterion stays listed on the next round** (#1200): the line of a
+- **An unmet linked-issue criterion stays listed from round to round** (#1200): the line of a
   criterion the review judged unmet read "the review of the diff found it unmet". The next round
-  took those words for a gap that credits the review and dropped the line unless a finding
-  restated it, so a criterion the review did not judge again left the section while still unmet.
-  The line now reads `Linked issue #N: <criterion> — unmet: <evidence>`, or `— unmet: no change
-  in the diff meets it` without evidence, and is carried like any other gap. A line written
-  before this change is still dropped once when no finding restates it, and comes back when the
-  review judges the criterion again.
-- **The evidence of a linked-issue criterion is no longer cut inside a word** (#1200): evidence
-  longer than 200 characters was cut at the 199th, which could end a `Linked issue #N:` line in
-  the middle of a word ("for this com…") or of a code span. It is now cut between two words,
-  punctuation left at the cut is dropped, and a code span the cut falls in is closed.
-- **Code quoted as the evidence of a linked-issue criterion is shown as code** (#1200): a
-  `Linked issue #N:` line of Description vs. Implementation showed the code a review call or a
-  walkthrough row quoted between literal backticks, not as code. The line now keeps the code
-  span. A mention or an HTML tag in the evidence is still made harmless.
+  took those words, a hedge such as "may" in the evidence, or a mention of the review for a
+  reason to drop the line, and folded two such lines into one when they read alike, so the list
+  and its count changed between rounds on an unchanged commit. The bot now knows its own line by
+  its shape and lists it again until the review judges the criterion met or the issue no longer
+  lists it. New evidence for the same criterion replaces the old. The line reads
+  `Linked issue #N: <criterion> — unmet: <evidence>`; a line in the earlier wording is kept and
+  reworded.
+- **The evidence of a linked-issue criterion is shown as written and cut where it can be read**
+  (#1200): code quoted in the evidence or in a walkthrough clause showed between literal
+  backticks, not as code, and evidence longer than 200 characters was cut at the 199th, inside a
+  word or a code span. Code spans are kept, a backtick with no partner no longer joins one in the
+  criterion, and the cut falls between two words, or inside a word too long to drop, with any
+  code span it meets closed. A mention or an HTML tag in the line is still made harmless.
+- **Two criteria that differ only by a number are told apart** (#1200): a verdict on "… 500 rows
+  … HTTP 413" and one on "… 5000 rows … HTTP 400" matched both criteria equally and neither got
+  its line. A verdict that gives a criterion word for word now names that criterion.
 - **A cancelled check that a newer run replaced no longer counts as failing** (#1575): when a
   workflow with `cancel-in-progress` ran twice on one commit, the review reported the first run's
   cancelled checks as failures and held approval, although the second run passed them. A cancelled

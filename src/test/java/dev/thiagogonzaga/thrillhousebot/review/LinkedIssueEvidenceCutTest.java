@@ -22,14 +22,19 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 
 /**
  * A criterion line's evidence longer than {@link LinkedIssueCriteria#MAX_EVIDENCE_CHARS} is cut
- * between two words, never inside one. On ThrillhouseBot-test#302 the posted line ended "for this
- * com…", and on #304 "the default MaxQueue…".
+ * between two words when that keeps most of it, and inside a long word otherwise; never inside a
+ * character, an entity or an escape, and never leaving a code span open. On ThrillhouseBot-test
+ * #302 the posted line ended "for this com…", and on #304 "the default MaxQueue…".
  */
 class LinkedIssueEvidenceCutTest {
+
+  private static final int LIMIT = LinkedIssueCriteria.MAX_EVIDENCE_CHARS;
 
   private static final String CRITERION =
       "A rider may hold at most 2 unexpired codes at once; further requests are refused";
@@ -50,6 +55,8 @@ class LinkedIssueEvidenceCutTest {
           + " d->cfg->max_codes_per_rider`, so the third code is issued; the CI job 'test' names"
           + " FAIL rider_limit_rejects_third_code for this commit.";
 
+  private static final Pattern ENTITY_CUT = Pattern.compile("&#?[0-9A-Za-z]{0,10}…$");
+
   /** What follows the criterion and the dash in the line {@code note} gets. */
   private static String evidence(String note) {
     var line =
@@ -68,117 +75,205 @@ class LinkedIssueEvidenceCutTest {
     return rest.substring(rest.indexOf(": ") + 2);
   }
 
-  /** {@code shown} without its ellipsis and without a backtick added to close a code span. */
-  private static String kept(String shown) {
-    assertTrue(shown.endsWith("…"), shown);
-    return shown.substring(0, shown.length() - 1);
+  /** Whether the bullet renders {@code shown} with every backtick in a closed span or escaped. */
+  private static boolean spansClosed(String shown) {
+    // The renderer writes a backtick run nothing closes, and an escaped backtick, as entities.
+    var rendered = MarkdownSafe.proseLine(shown);
+    var escaped = shown.split("\\\\`", -1).length - 1;
+    return rendered.split("&#96;", -1).length - 1 == escaped;
   }
 
   @Test
   void theLineOf302EndsOnAWholeWord() {
-    var shown = evidence(NOTE_302);
-
-    assertFalse(shown.endsWith("com…"), shown);
     assertEquals(
         "c/src/dock.c:63 gates the limit with `count_active(d, rider, now) >"
             + " d->cfg->max_codes_per_rider`, so the third code is issued; the CI job 'test'"
             + " names FAIL rider_limit_rejects_third_code for this…",
-        shown);
-  }
-
-  @Test
-  void aCutFallsBetweenTwoWordsWhereverTheLimitLands() {
-    // Words of every length from 1 to 12, so the limit lands at each offset inside a word.
-    var note = new StringBuilder();
-    for (var i = 0; note.length() < 2 * LinkedIssueCriteria.MAX_EVIDENCE_CHARS; i++) {
-      note.append("abcdefghijkl", 0, 1 + i % 12).append(i % 5 == 0 ? ", " : " ");
-    }
-    for (var drop = 0; drop < 40; drop++) {
-      var text = note.substring(drop).strip();
-      var shown = evidence(text);
-      var kept = kept(shown);
-
-      assertTrue(shown.length() <= LinkedIssueCriteria.MAX_EVIDENCE_CHARS, shown);
-      assertTrue(text.startsWith(kept), shown);
-      assertFalse(Character.isLetterOrDigit(text.charAt(kept.length())), shown);
-      assertTrue(Character.isLetter(kept.charAt(kept.length() - 1)), shown);
-      // Most of the room is used: a cut gives up one word at most.
-      assertTrue(kept.length() >= LinkedIssueCriteria.MAX_EVIDENCE_CHARS - 16, shown);
-    }
+        evidence(NOTE_302));
   }
 
   @Test
   void aNoteThatFitsIsShownWholeAndOneCharacterMoreIsCut() {
-    var words = "word ".repeat(LinkedIssueCriteria.MAX_EVIDENCE_CHARS / 5 - 1);
+    var words = "word ".repeat(LIMIT / 5 - 1);
     var fits = words + "abcde";
-    assertEquals(LinkedIssueCriteria.MAX_EVIDENCE_CHARS, fits.length());
+    assertEquals(LIMIT, fits.length());
     assertEquals(fits, evidence(fits));
 
     assertEquals(words.strip() + "…", evidence(fits + "y"));
   }
 
   @Test
-  void aCutInsideACodeSpanClosesTheSpan() {
+  void aLongWordAfterAShortLeadIsCutInsideItNotDropped() {
+    var plain = evidence("See " + "x".repeat(300));
+    assertEquals(LIMIT, plain.length(), plain);
+    assertTrue(plain.startsWith("See xxx") && plain.endsWith("x…"), plain);
+
+    var span = evidence("the handler in `" + "x".repeat(250) + "` never checks");
+    assertTrue(span.startsWith("the handler in `xxx") && span.endsWith("x`…"), span);
+    assertTrue(span.length() <= LIMIT && span.length() >= LIMIT - 2, span);
+
+    var dashes = evidence("- - - " + "x".repeat(300));
+    assertTrue(dashes.startsWith("- - - xxx") && dashes.endsWith("x…"), dashes);
+  }
+
+  @Test
+  void punctuationLeftAtAWordCutIsDropped() {
+    var lead = "word ".repeat((LIMIT - 10) / 5);
+
+    assertTrue(evidence(lead + "ends; (then some more words follow here").endsWith("ends…"));
+  }
+
+  @Test
+  void aCutInsideACodeSpanClosesItWithTheRunThatOpenedIt() {
     var lead = "The limit is checked late. ".repeat(6);
-    var shown = evidence(lead + "It runs `count_active(d, rider, now) > d->cfg->max` and stops.");
 
-    assertTrue(shown.endsWith("`…"), shown);
-    assertEquals(0, shown.chars().filter(c -> c == '`').count() % 2, shown);
-    assertTrue(shown.contains("`count_active(d,"), shown);
+    var one = evidence(lead + "It runs `count_active(d, rider, now) > d->cfg->max` and stops.");
+    assertTrue(one.endsWith("`…") && one.contains("`count_active(d,"), one);
+    assertTrue(spansClosed(one), one);
+
+    var two = evidence(lead + "It runs ``count ` active(d, rider, now) > d->cfg->max`` and stops.");
+    assertTrue(two.endsWith("``…") && two.contains("``count ` active(d,"), two);
+    assertTrue(spansClosed(two), two);
+
+    // Content that ends in a backtick is set off from the closing run by a blank.
+    var tick = evidence(lead + "It runs ``the tick char ` ` ` ` ` ` ` ` ` ` ` ` ` ` `` and stops.");
+    assertTrue(tick.endsWith("` ``…"), tick);
+    assertTrue(spansClosed(tick), tick);
   }
 
   @Test
-  void aCutBeforeTheFirstWordOfASpanKeepsNothingOfTheSpan() {
-    var lead = "word ".repeat((LinkedIssueCriteria.MAX_EVIDENCE_CHARS - 10) / 5);
+  void aCutAtTheOpeningOfASpanKeepsNothingOfIt() {
+    var lead = "word ".repeat((LIMIT - 10) / 5) + "abcdef ";
 
-    // The limit lands inside the span's first word.
-    var inFirstWord = evidence(lead + "`count_active_for_rider(d)` is called once.");
-    assertFalse(inFirstWord.contains("`"), inFirstWord);
-    assertTrue(inFirstWord.endsWith("word…"), inFirstWord);
+    var shown = evidence(lead + "```x``` " + "y".repeat(100));
 
-    // The limit lands after a backtick that stands alone: no empty span is left behind.
-    var afterBacktick = evidence(lead + "abc ` count_active_for_rider(d) is called once.");
-    assertFalse(afterBacktick.contains("`"), afterBacktick);
-    assertTrue(afterBacktick.endsWith("word abc…"), afterBacktick);
+    assertFalse(shown.contains("`"), shown);
+    assertTrue(shown.endsWith("abcdef…"), shown);
   }
 
   @Test
-  void aSpanClosedBeforeTheCutIsLeftAsItIs() {
-    var shown = evidence("`count_active(d)` is called. " + "The limit is checked late. ".repeat(8));
+  void anEscapedBacktickAndALoneOneOpenNoSpan() {
+    var lead = "The limit is checked late. ".repeat(6);
 
-    assertTrue(shown.startsWith("`count_active(d)` is called."), shown);
-    assertEquals(2, shown.chars().filter(c -> c == '`').count(), shown);
+    var escaped = evidence(lead + "It prints \\` and then `count_active(d, rider, now) > max`.");
+    assertTrue(spansClosed(escaped), escaped);
+    assertTrue(escaped.contains("It prints \\` and then"), escaped);
+
+    var lone = evidence("The ` character is never escaped. " + lead + lead);
+    assertTrue(lone.startsWith("The \\` character"), lone);
+    assertTrue(spansClosed(lone), lone);
   }
 
   @Test
-  void oneWordLongerThanTheLimitIsCutInsideItButNeverInsideACharacter() {
-    // Each of these is one character written as two chars; with or without a letter before
-    // them, the limit lands inside one.
-    for (var lead : List.of("", "x")) {
-      var shown = evidence(lead + "\uD83D\uDE00".repeat(LinkedIssueCriteria.MAX_EVIDENCE_CHARS));
-      var kept = kept(shown);
-
-      assertFalse(Character.isHighSurrogate(kept.charAt(kept.length() - 1)), shown);
-      assertTrue(shown.length() <= LinkedIssueCriteria.MAX_EVIDENCE_CHARS, shown);
-      assertTrue(kept.length() >= LinkedIssueCriteria.MAX_EVIDENCE_CHARS - 4, shown);
+  void aLongWordIsNeverCutInsideACharacterAnEntityOrAnEscape() {
+    for (var lead : List.of("", "x", "xy")) {
+      // One character written as two chars.
+      var emoji = evidence(lead + "😀".repeat(LIMIT));
+      assertFalse(Character.isHighSurrogate(emoji.charAt(emoji.length() - 2)), emoji);
+      // A letter with a combining mark after it.
+      var marks = evidence(lead + "é".repeat(LIMIT));
+      assertEquals('́', marks.charAt(marks.length() - 2), marks);
+      // A person and a skin tone joined to another sign.
+      var joined = evidence(lead + "🧑🏽‍💻".repeat(LIMIT));
+      assertEquals(0xDCBB, joined.charAt(joined.length() - 2), joined);
+      var entity = evidence(lead + "&amp;".repeat(LIMIT));
+      assertTrue(entity.endsWith("&amp;…"), entity);
+      var numeric = evidence(lead + "&#8203;".repeat(LIMIT));
+      assertTrue(numeric.endsWith("&#8203;…"), numeric);
+      var slashes = evidence(lead + "\\*".repeat(LIMIT));
+      assertTrue(slashes.endsWith("\\*…"), slashes);
+      for (var shown : List.of(emoji, marks, joined, entity, numeric, slashes)) {
+        assertTrue(shown.length() <= LIMIT && shown.length() >= LIMIT - 12, shown);
+      }
     }
   }
 
   @Test
-  void aLongWordAfterNothingButPunctuationIsCutInsideItToo() {
-    // Ending at the only blank would keep the dash alone, and then nothing.
-    var shown = evidence("- " + "x".repeat(2 * LinkedIssueCriteria.MAX_EVIDENCE_CHARS));
-
-    assertTrue(shown.startsWith("- xxx"), shown);
-    assertTrue(shown.endsWith("x…"), shown);
-    assertTrue(shown.length() >= LinkedIssueCriteria.MAX_EVIDENCE_CHARS - 2, shown);
+  void marksOfEveryKindStayWithTheirLetter() {
+    // A circle around a letter, a mark that takes room of its own, and a sign with a skin tone.
+    for (var mark : List.of("\u20DD", "\u0903", "\uD83C\uDFFD")) {
+      for (var lead : List.of("", "x")) {
+        var shown = evidence(lead + ("a" + mark).repeat(LIMIT));
+        assertTrue(shown.endsWith(mark + "…"), shown);
+      }
+    }
   }
 
   @Test
-  void punctuationLeftAtTheCutIsDropped() {
-    var lead = "word ".repeat((LinkedIssueCriteria.MAX_EVIDENCE_CHARS - 10) / 5);
-    var shown = evidence(lead + "ends; (then a_very_long_identifier_follows_here) and more.");
+  void whatOnlyLooksLikeAnEntityOrAnEscapeIsCutLikeAnyWord() {
+    // An ampersand with no semicolon after it, near and far, and one that the text ends in.
+    var open = evidence("x".repeat(LIMIT - 5) + "&abc" + "d".repeat(LIMIT));
+    assertTrue(open.endsWith("&abc…") && open.length() == LIMIT, open);
+    var ending = evidence("x".repeat(LIMIT - 4) + "&abcd");
+    assertTrue(ending.endsWith("&ab…") && ending.length() == LIMIT, ending);
 
-    assertTrue(shown.endsWith("ends…"), shown);
+    // Backslashes escaping each other all the way, and one the text ends in.
+    var slashes = evidence("\\".repeat(LIMIT + 1));
+    assertTrue(slashes.endsWith("\\\\…") && slashes.length() >= LIMIT - 1, slashes);
+    assertEquals("the path ends in C:\\", evidence("the path ends in C:\\"));
+
+    // Punctuation all the way back to a semicolon that closes nothing.
+    var marks = evidence("; - - " + "x".repeat(300));
+    assertTrue(marks.startsWith("; - - xxx") && marks.endsWith("x…"), marks);
+  }
+
+  @Test
+  void aSpanOpenedByARunLongerThanTheRoomIsKeptAsText() {
+    var run = "`".repeat(LIMIT / 2);
+
+    var shown = evidence(run + "x".repeat(LIMIT) + run + " and more words");
+
+    assertFalse(shown.contains("`"), shown);
+    assertTrue(shown.startsWith("xxx") && shown.endsWith("x…"), shown);
+    assertEquals(LIMIT, shown.length(), shown);
+  }
+
+  @Test
+  void anyEvidenceIsCutToTheLimitWithItsSpansClosedAndMostOfItKept() {
+    var parts =
+        List.of(
+            "word",
+            "a",
+            "handler,",
+            "(see",
+            "x".repeat(70),
+            "path/to/some/file.py:12-40",
+            "`code`",
+            "`a b c`",
+            "``two ` ticks``",
+            "```three `` ticks```",
+            "`" + "y".repeat(90) + "`",
+            "`",
+            "``",
+            "&amp;",
+            "&#8203;",
+            "&lt;b>",
+            "ééé",
+            "😀😀",
+            "🧑🏽‍💻",
+            "-",
+            "—",
+            ";");
+    var random = new Random(302);
+
+    for (var sample = 0; sample < 3000; sample++) {
+      var note = new StringBuilder();
+      while (note.length() < LIMIT + 2 + random.nextInt(LIMIT)) {
+        note.append(parts.get(random.nextInt(parts.size())));
+        note.append(random.nextInt(4) == 0 ? "" : " ");
+      }
+      var shown = evidence(note.toString());
+      var message = note + "\n=> " + shown;
+
+      assertTrue(shown.endsWith("…"), message);
+      assertTrue(shown.length() <= LIMIT, message);
+      assertTrue(shown.length() >= LIMIT * 6 / 10, message);
+      assertTrue(spansClosed(shown), message);
+      // Nothing is left open to take in what a later text on the line holds.
+      assertTrue(MarkdownSafe.proseLine(shown + " `tail`").endsWith(" `tail`"), message);
+      assertFalse(ENTITY_CUT.matcher(shown).find(), message);
+      assertFalse(Character.isHighSurrogate(shown.charAt(shown.length() - 2)), message);
+      assertFalse(shown.endsWith("\\…") && !shown.endsWith("\\\\…"), message);
+    }
   }
 }

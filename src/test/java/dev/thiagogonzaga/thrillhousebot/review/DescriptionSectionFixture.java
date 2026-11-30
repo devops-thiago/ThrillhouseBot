@@ -78,6 +78,16 @@ final class DescriptionSectionFixture {
     return new PrSummaryGenerator(false).generate(4, 50, 0, List.of(), summary, round, sources);
   }
 
+  /**
+   * The summary the next round renders after {@code rendered}, on the same head and with a summary
+   * call that reports no gap of its own: the bullets are read back, screened and carried.
+   */
+  static ReviewResponse.Summary nextRound(String rendered, String linkedIssues, String prText) {
+    return new DescriptionGapCarryover.Carry(
+            DescriptionGapCarryover.listedGaps(rendered), linkedIssues, prText, true)
+        .apply(summary(List.of(), List.of()));
+  }
+
   /** The section's bullets, without the list marker; empty when the section is not rendered. */
   static List<String> bullets(String rendered) {
     var start = rendered.indexOf(PrSummaryGenerator.GAPS_HEADING);

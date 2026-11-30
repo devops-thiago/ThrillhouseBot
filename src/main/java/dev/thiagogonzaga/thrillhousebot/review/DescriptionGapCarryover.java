@@ -268,9 +268,25 @@ final class DescriptionGapCarryover {
      * ({@link DescriptionGapScreen#assertsNothing}, #1146) or only guess ({@link
      * DescriptionGapScreen#speculative}, #1127), then through the {@link DescriptionGapScreen},
      * less the omission gaps an edited PR text now covers; only held to the issue and rid of
-     * concessions and guesses with no PR text known.
+     * concessions and guesses with no PR text known. The bot's own records of an unmet verdict
+     * ({@link LinkedIssueCriteria#records}) are not screened and follow the gaps that are.
      */
     private List<String> screened(List<String> list) {
+      // A line the bot wrote for a verdict is its own record, not a gap to judge by its wording:
+      // evidence that hedges or names the review is still what the review call found.
+      var records = LinkedIssueCriteria.records(list, linkedIssues);
+      if (records.isEmpty()) {
+        return screenedGaps(list);
+      }
+      var kept =
+          new ArrayList<>(
+              screenedGaps(list.stream().filter(gap -> !records.contains(gap)).toList()));
+      kept.addAll(records);
+      return kept.equals(list) ? list : kept;
+    }
+
+    /** {@link #screened} for the gaps that are not the bot's own records. */
+    private List<String> screenedGaps(List<String> list) {
       var claimed = Objects.requireNonNullElse(prText, "") + "\n" + linkedIssues;
       var held =
           LinkedIssueCitations.screenGaps(list, linkedIssues).stream()

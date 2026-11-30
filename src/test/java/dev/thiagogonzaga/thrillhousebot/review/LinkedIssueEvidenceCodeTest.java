@@ -107,6 +107,50 @@ class LinkedIssueEvidenceCodeTest {
   }
 
   @Test
+  void theCriterionIsEscapedWhenItIsRenderedToo() {
+    // The line is built from the issue's text as it is; only the rendering makes it safe.
+    var criterion = "Rejects <b>big</b> uploads | pages @ops </details> through `alert()`";
+    var issue = issue(9, "Upload service", criterion, "Each upload is stored once");
+
+    var bullet = verdictBullets(issue, criterion, "no limit in `upload()`").getFirst();
+
+    assertTrue(bullet.contains("through `alert()` — unmet: no limit in `upload()`"), bullet);
+    assertFalse(bullet.contains("@ops"), bullet);
+    assertTrue(bullet.contains("ops &lt;/details> through"), bullet);
+    assertFalse(bullet.contains("<b>"), bullet);
+  }
+
+  @Test
+  void aBacktickInTheCriterionAndOneInTheEvidenceDoNotMakeOneSpan() {
+    var criterion = "Uses the ` character as the field separator";
+    var issue = issue(9, "Export service", criterion, "Each export is stored once");
+
+    var bullet = verdictBullets(issue, criterion, "the ` is never escaped").getFirst();
+
+    // Each lone backtick is shown as a character, and "— unmet:" is not inside a span.
+    assertTrue(
+        bullet.endsWith(
+            "Uses the &#96; character as the field separator — unmet: the &#96; is never"
+                + " escaped"),
+        bullet);
+  }
+
+  @Test
+  void aSpanCutByAWalkthroughClauseDoesNotRunOnIntoTheRest() {
+    // The clause ends at the full stop inside the span, which leaves its backtick alone.
+    var rows =
+        List.of(
+            new ReviewResponse.FileSummary(
+                "react/src/components/ShiftBoard.tsx",
+                "Renders the shift cards; no lockout for shifts in `card.tsx`"));
+    var sources = new PrSummaryGenerator.DescriptionSources("", Set.of(), ISSUE_260);
+
+    var bullet = bullets(render(summary(List.of(), rows), List.of(), sources)).getFirst();
+
+    assertTrue(bullet.endsWith("`: no lockout for shifts in &#96;card"), bullet);
+  }
+
+  @Test
   void codeQuotedInAWalkthroughClauseIsPostedAsCode() {
     var rows =
         List.of(

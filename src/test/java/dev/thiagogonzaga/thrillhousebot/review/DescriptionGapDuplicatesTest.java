@@ -16,56 +16,61 @@
 package dev.thiagogonzaga.thrillhousebot.review;
 
 import static dev.thiagogonzaga.thrillhousebot.review.DescriptionSectionFixture.bullets;
-import static dev.thiagogonzaga.thrillhousebot.review.DescriptionSectionFixture.holding;
 import static dev.thiagogonzaga.thrillhousebot.review.DescriptionSectionFixture.issue;
+import static dev.thiagogonzaga.thrillhousebot.review.DescriptionSectionFixture.nextRound;
 import static dev.thiagogonzaga.thrillhousebot.review.DescriptionSectionFixture.render;
 import static dev.thiagogonzaga.thrillhousebot.review.DescriptionSectionFixture.ribbonCount;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
+import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient.IssueComment;
+import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Random;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 /**
- * One gap, one bullet, and the ribbon's "Description gaps N" counts the bullets shown. Two bullets
- * state the same gap when they name the same criterion of the linked issue, when one names a
- * criterion and its evidence reports the finding the other names, or when one restates the title of
- * the finding the other names. The cases are the summaries of corpus round 20 that listed a gap two
- * or three times.
+ * Two bullets of Description vs. Implementation become one only when they are the same line of the
+ * bot's own: two records of one criterion a review call judged unmet. Words two bullets share, or a
+ * line of code both cite, never make them one: a gap, its evidence or a finding's bullet lost to a
+ * wrong match is worse than a gap listed twice. The ribbon's "Description gaps N" counts the
+ * bullets shown, whatever they are.
  */
 class DescriptionGapDuplicatesTest {
 
-  private static final String POSITION_CRITERION =
-      "A member can see their 1-based position in the queue for a tool.";
+  private static final BotIdentity BOT = BotIdentity.of("thrillhousebot[bot]");
 
-  private static final String ENTRY_CAP_CRITERION =
-      "A member with 3 or more active waitlist entries is rejected with a 409 when joining"
-          + " another.";
+  private static final String SIZE = "Uploads larger than 10 MB are rejected with HTTP 413";
 
-  /** ThrillhouseBot-test#289, the issue #305 is linked to. */
-  private static final String ISSUE_289 =
-      issue(
-          289,
-          "Tool library waitlist",
-          "Members can join the waitlist for a tool listed in the catalog, and blocked members"
-              + " are refused.",
-          POSITION_CRITERION,
-          "When a tool is returned, the first member in line is emailed and their entry is marked"
-              + " as offered.",
-          ENTRY_CAP_CRITERION);
+  private static final String TYPE =
+      "Uploads with an unknown content type are rejected with HTTP 415";
 
-  /** The two #305 verdicts' evidence, from summary 6324350796. */
-  private static final String POSITION_NOTE =
-      "position() returns the enumerate index starting at 0 (python/toollib/waitlist.py:34"
-          + " return idx) while its docstring promises 1-based; CI already failed"
-          + " test_position_is_one_based on this.";
+  private static final String ISSUE_9 =
+      issue(9, "Upload service", SIZE, TYPE, "Each upload is stored once under its checksum");
 
-  private static final String ENTRY_CAP_NOTE =
-      "join() (python/toollib/waitlist.py:22-27) counts none of the member's active entries and"
-          + " raises no 409; nothing in the diff enforces the three-entry limit.";
+  private static final Finding RETRIES =
+      new Finding(
+          RiskLevel.HIGH,
+          "upload.py",
+          120,
+          "PR description claims retries but none exist",
+          "The PR description states uploads are retried three times; no retry loop exists.",
+          null,
+          null);
+
+  private static final Finding TIMEOUT =
+      new Finding(
+          RiskLevel.MEDIUM,
+          "upload.py",
+          120,
+          "PR description claims a 30-second timeout but none is set",
+          "The PR description states a timeout; the client is built without one.",
+          null,
+          null);
 
   private static final String PAGES_CRITERION =
       "Reminders are loaded for every configured clinic across all pages of the reminder feed";
@@ -100,9 +105,6 @@ class DescriptionGapDuplicatesTest {
   private static final String RIDER_LIMIT =
       "A rider may hold at most 2 unexpired codes at once; further requests are refused";
 
-  private static final String DOCK_LOCK =
-      "Locks a dock for 10 minutes after 3 consecutive failed code entries";
-
   /** ThrillhouseBot-test#282, the issue #302 is linked to. */
   private static final String ISSUE_282 =
       issue(
@@ -111,14 +113,10 @@ class DescriptionGapDuplicatesTest {
           "Issues a numeric one-time unlock code for an occupied, unreserved dock at a configured"
               + " station and sends it to the rider by SMS",
           RIDER_LIMIT,
-          DOCK_LOCK,
+          "Locks a dock for 10 minutes after 3 consecutive failed code entries",
           "Refuses requests for stations that are not in the configured station list");
 
-  /** The first two bullets of summary 6315288516 (#302). */
-  private static final String DOCK_LOCK_GAP =
-      "Linked issue #282: 'Locks a dock for 10 minutes after 3 consecutive failed code entries'"
-          + " — no changed file declares failed-entry counting or a timed dock lock.";
-
+  /** The second bullet of summary 6315288516 (#302). */
   private static final String RIDER_LIMIT_PARAPHRASE =
       "Linked issue #282: the rider limit must further requests after the configured maximum —"
           + " the rider_limit_rejects_third_code test fails in CI and no finding explains it.";
@@ -151,385 +149,252 @@ class DescriptionGapDuplicatesTest {
           + " as G-labeled review feedback but re-affirmed here per the review's finding"
           + " go/handler.go:44).";
 
-  /** ThrillhouseBot-test#296's PR text (rust). */
-  private static final String RUST_296 =
-      """
-      Title: feat(rust): add rail track temperature alert ingester
-      Description:
-      Adds a small Rust service that ingests CSV track temperature readings \
-      (`sensor_id,zone,temp_c,epoch`), smooths each reading against the sensor's recent history, \
-      and sends Warning and Critical alerts to the on-call webhook.
-
-      - Malformed lines are skipped, stale readings are dropped, and repeats of the same sensor \
-      and epoch are collapsed.
-      - Alerts are retried up to 3 times with exponential backoff when the webhook is unavailable.
-      - Repeat alerts for a sensor are suppressed during a cooldown window.
-      - Settings are read from environment variables and documented in `docs/CONFIG-RUST.md`.
-      - Includes a Dockerfile, a `rust-ci` workflow and unit tests.
-
-      Closes #287
-      """;
-
-  /** The first bullet of summary 6315204085 (#296). */
-  private static final String WEBHOOK_GAP =
-      "The description says Warning and Critical alerts are sent \"to the on-call webhook\"; the"
-          + " sink is hardwired to a placeholder example domain and no finding or declared code"
-          + " shows alerts are actually delivered.";
-
   private static ReviewResponse.CriterionVerdict unmet(String criterion, String note) {
     return new ReviewResponse.CriterionVerdict(criterion, "unmet", note);
   }
 
-  private static PrSummaryGenerator.DescriptionSources sources(
-      String prText, String issue, ReviewResponse.CriterionVerdict... verdicts) {
-    return new PrSummaryGenerator.DescriptionSources(
-        prText, Set.of(), issue, BaseCodeCitations.NONE, List.of(verdicts));
+  private static String line(int issue, String criterion, String evidence) {
+    return "Linked issue #" + issue + ": " + criterion + " — unmet: " + evidence;
   }
 
-  /** The bullets of {@code rendered}, which the ribbon must count one for one. */
+  /** Sources whose previous round named {@code listed} in the section, so this one does too. */
+  private static PrSummaryGenerator.DescriptionSources sources(
+      String prText,
+      String issue,
+      List<Finding> listed,
+      ReviewResponse.CriterionVerdict... verdicts) {
+    return new PrSummaryGenerator.DescriptionSources(
+        prText,
+        Set.copyOf(listed.stream().map(PrSummaryGenerator::findingReference).toList()),
+        issue,
+        BaseCodeCitations.NONE,
+        List.of(verdicts));
+  }
+
+  /** The bullets of {@code rendered} in a fixed order; the ribbon counts them one for one. */
   private static List<String> counted(String rendered) {
     var bullets = bullets(rendered);
     assertEquals(bullets.size(), ribbonCount(rendered), rendered);
-    return bullets;
+    return bullets.stream().sorted().toList();
   }
 
-  private static String pointingAt(String criterionLead, Finding finding) {
-    return criterionLead
-        + LinkedIssueCriteria.FINDING_SEPARATOR
-        + PrSummaryGenerator.findingReference(finding);
-  }
-
-  @Test
-  void aCriterionWhoseEvidenceNamesAFindingsFileAndRestatesItPointsAtTheFinding() {
-    // angular #301: the line carried from the round before folds onto the finding, and this
-    // round's verdict used to add the line again next to the finding's own bullet.
-    var rendered =
-        render(
-            List.of(PAGES_CARRIED),
-            List.of(Round20Findings.FETCH_ALL),
-            sources("", ISSUE_284, unmet(PAGES_CRITERION, PAGES_NOTE)));
-
-    var bullets = counted(rendered);
-    assertEquals(1, bullets.size(), rendered);
-    assertTrue(
-        bullets
-            .getFirst()
-            .startsWith(
-                pointingAt("Linked issue #284: " + PAGES_CRITERION, Round20Findings.FETCH_ALL)),
-        rendered);
+  private static List<String> sorted(String... bullets) {
+    return List.of(bullets).stream().sorted().toList();
   }
 
   @Test
-  void aCriterionWhoseEvidenceCitesAFindingsLinePointsAtTheFinding() {
-    // python #305, with the finding as its title alone: the evidence cites waitlist.py:34.
-    var position = queuePlace("Queue place is off by one");
-    // The round before named the finding in the section, so this round lists it again.
+  void aVerdictCitingARangeOfLinesIsNotPointedAtAFindingInsideIt() {
+    var note = "nothing in upload.py lines 1-400 checks the size";
+    var expected =
+        sorted(
+            line(9, SIZE, note),
+            PrSummaryGenerator.findingBullet(RETRIES),
+            PrSummaryGenerator.findingBullet(TIMEOUT));
+
+    // Two findings sit on a line inside the range; whichever comes first, each keeps its bullet
+    // and the verdict keeps its evidence.
+    for (var findings : List.of(List.of(RETRIES, TIMEOUT), List.of(TIMEOUT, RETRIES))) {
+      var rendered = render(List.of(), findings, sources("", ISSUE_9, findings, unmet(SIZE, note)));
+      assertEquals(expected, counted(rendered), rendered);
+    }
+  }
+
+  @Test
+  void aVerdictCitingAFindingsLineKeepsItsEvidenceBesideTheFindingsBullet() {
+    var note = "upload.py:120 reads the whole body before any size check";
+
     var rendered =
         render(
             List.of(),
-            List.of(Round20Findings.EMAILS, position),
-            new PrSummaryGenerator.DescriptionSources(
-                "",
-                Set.of(PrSummaryGenerator.findingReference(position)),
-                ISSUE_289,
-                BaseCodeCitations.NONE,
-                List.of(
-                    unmet(POSITION_CRITERION, POSITION_NOTE),
-                    unmet(ENTRY_CAP_CRITERION, ENTRY_CAP_NOTE))));
+            List.of(RETRIES),
+            sources("", ISSUE_9, List.of(RETRIES), unmet(SIZE, note), unmet(TYPE, note)));
 
-    var bullets = counted(rendered);
-    assertEquals(1, holding(bullets, "Queue place is off by one"), rendered);
-    assertEquals(1, holding(bullets, POSITION_CRITERION), rendered);
-    assertTrue(
-        bullets.contains(
-            pointingAt("Linked issue #289: " + POSITION_CRITERION, position)
-                + ReadBackMarkers.GAP_CRITERION_FINDING),
-        rendered);
-  }
-
-  @Test
-  void theSummaryOf305ListsThePositionGapOnce() {
-    var rendered =
-        render(
-            List.of(),
-            List.of(Round20Findings.EMAILS, Round20Findings.POSITION),
-            sources(
-                "",
-                ISSUE_289,
-                unmet(POSITION_CRITERION, POSITION_NOTE),
-                unmet(ENTRY_CAP_CRITERION, ENTRY_CAP_NOTE)));
-
-    var bullets = counted(rendered);
-    assertEquals(1, holding(bullets, "position() returns a 0-based index"), rendered);
-    assertEquals(1, holding(bullets, POSITION_CRITERION), rendered);
-  }
-
-  @Test
-  void aCriterionWhoseEvidenceNamesTheFileOfAnotherDefectKeepsItsOwnLine() {
-    // python #305: the entry-cap verdict cites waitlist.py:22-27; the findings in that file are
-    // on other lines and say other things.
-    var rendered =
-        render(
-            List.of(),
-            List.of(Round20Findings.EMAILS, Round20Findings.POSITION),
-            sources("", ISSUE_289, unmet(ENTRY_CAP_CRITERION, ENTRY_CAP_NOTE)));
-
-    var line =
-        counted(rendered).stream()
-            .filter(bullet -> bullet.contains(ENTRY_CAP_CRITERION))
-            .findFirst()
-            .orElseThrow();
-    assertFalse(LinkedIssueCriteria.pointsAtFinding(line), rendered);
-    assertTrue(line.endsWith("nothing in the diff enforces the three-entry limit."), rendered);
-  }
-
-  @Test
-  void aCriterionIsNotPointedAtAFindingOnAnotherLineOfTheFileItsEvidenceNames() {
-    // c #302: the verdict cites dock.c:63; the 24-byte finding sits on dock.c:72, the off-by-one
-    // on dock.c:64, and neither title is what the evidence says.
-    var rendered =
-        render(
-            List.of(),
-            List.of(Round20Findings.RIDER_NAME, Round20Findings.OFF_BY_ONE),
-            sources("", ISSUE_282, unmet(RIDER_LIMIT, RIDER_LIMIT_NOTE)));
-
-    var line = counted(rendered).getFirst();
-    assertFalse(LinkedIssueCriteria.pointsAtFinding(line), rendered);
-    assertTrue(line.endsWith("so the third code is issued"), rendered);
-  }
-
-  @Test
-  void aFileOfTheSameNameInAnotherFolderIsNotTheFindingsFile() {
-    var elsewhere =
-        new Finding(
-            RiskLevel.HIGH,
-            "python/vendor/waitlist.py",
-            34,
-            "Vendored copy is stale",
-            "The vendored module predates the fix.",
-            null,
-            null);
-    // The section lists the finding, so only its file keeps the line from pointing at it.
-    var rendered =
-        render(
-            List.of(),
-            List.of(elsewhere),
-            new PrSummaryGenerator.DescriptionSources(
-                "",
-                Set.of(PrSummaryGenerator.findingReference(elsewhere)),
-                ISSUE_289,
-                BaseCodeCitations.NONE,
-                List.of(unmet(POSITION_CRITERION, POSITION_NOTE))));
-
-    assertFalse(LinkedIssueCriteria.pointsAtFinding(counted(rendered).getFirst()), rendered);
-  }
-
-  @Test
-  void aParaphrasedGapAndTheVerdictOfTheSameCriterionMakeOneBullet() {
-    // c #302: the summary call's own wording of the rider limit, then the verdict's line.
-    var rendered =
-        render(
-            List.of(DOCK_LOCK_GAP, RIDER_LIMIT_PARAPHRASE),
-            List.of(),
-            sources("", ISSUE_282, unmet(RIDER_LIMIT, RIDER_LIMIT_NOTE)));
-
-    assertEquals(List.of(DOCK_LOCK_GAP, RIDER_LIMIT_PARAPHRASE), counted(rendered), rendered);
-  }
-
-  @Test
-  void twoCarriedGapsOfOneCriterionMakeOneBulletTheOneCloserToTheCriterion() {
-    // c #302 one round later: both bullets of summary 6315288516 are read back, the verdict's in
-    // the words it is written in now.
-    var verdictLine =
-        "Linked issue #282: " + RIDER_LIMIT + " — unmet: c/src/dock.c:63 gates the limit";
-
-    var rendered =
-        render(
-            List.of(DOCK_LOCK_GAP, RIDER_LIMIT_PARAPHRASE, verdictLine),
-            List.of(),
-            sources("", ISSUE_282));
-
-    assertEquals(List.of(DOCK_LOCK_GAP, verdictLine), counted(rendered), rendered);
-
-    // In the other order the first is already the closer one, and of two equals the first stays.
+    // One finding is never the stand-in for two criteria either.
     assertEquals(
-        List.of(verdictLine),
-        counted(
-            render(
-                List.of(verdictLine, RIDER_LIMIT_PARAPHRASE), List.of(), sources("", ISSUE_282))));
-    var again = "Linked issue #282: " + RIDER_LIMIT + " — the third request gets a code too.";
-    assertEquals(
-        List.of(verdictLine),
-        counted(render(List.of(verdictLine, again), List.of(), sources("", ISSUE_282))));
-  }
-
-  @Test
-  void aCarriedGapWhoseEvidenceCitesAListedFindingsLinePointsAtTheFinding() {
-    // python #305: the line of summary 6324350796 as the round before wrote it, read back. Its
-    // evidence cites the line of a finding the section lists, in words the title does not use.
-    var carried =
-        "Linked issue #289: "
-            + POSITION_CRITERION
-            + " — unmet: python/toollib/waitlist.py:34 returns the 0-based enumerate index";
-    var position = queuePlace("Queue place is off by one");
-    var sameLine = queuePlace("Docstring and code disagree");
-
-    var rendered =
-        render(
-            List.of(carried),
-            List.of(position, sameLine),
-            new PrSummaryGenerator.DescriptionSources(
-                "",
-                Set.of(
-                    PrSummaryGenerator.findingReference(position),
-                    PrSummaryGenerator.findingReference(sameLine)),
-                ISSUE_289));
-
-    // The first finding on the cited line takes the line; the other keeps its own bullet.
-    assertEquals(
-        List.of(
-            pointingAt("Linked issue #289: " + POSITION_CRITERION, position)
-                + ReadBackMarkers.GAP_CRITERION_FINDING,
-            PrSummaryGenerator.findingBullet(sameLine)),
+        sorted(line(9, SIZE, note), line(9, TYPE, note), PrSummaryGenerator.findingBullet(RETRIES)),
         counted(rendered),
         rendered);
   }
 
-  /** A finding on waitlist.py:34 whose words are not the verdict's. */
-  private static Finding queuePlace(String title) {
-    return new Finding(
-        RiskLevel.HIGH,
-        "python/toollib/waitlist.py",
-        34,
-        title,
-        "The first joiner gets 0.",
-        null,
-        null);
-  }
-
   @Test
-  void aLinePointingAtAFindingIsLeftAsItIsAndStandsForItsCriterion() {
-    // A gap already in that shape names its criterion, so the verdict adds no second line; the
-    // finding is not one the section lists here, since it quotes nothing of the PR text.
-    var pointing = pointingAt("Linked issue #282: " + RIDER_LIMIT, Round20Findings.OFF_BY_ONE);
-
+  void theSummaryOf301KeepsTheVerdictsEvidenceBesideTheFindingItRestates() {
+    // angular #301: accepted as two bullets. The carried line is this round's own record, so the
+    // new verdict rewrites it; it is not folded onto the finding and then added again.
     var rendered =
         render(
-            List.of(pointing),
-            List.of(Round20Findings.OFF_BY_ONE),
+            List.of(PAGES_CARRIED),
+            List.of(Round20Findings.FETCH_ALL),
             sources(
-                "Title: feat(c): add dock unlock code dispenser\nDescription:\nCloses #282",
-                ISSUE_282,
-                unmet(RIDER_LIMIT, RIDER_LIMIT_NOTE)));
+                "",
+                ISSUE_284,
+                List.of(Round20Findings.FETCH_ALL),
+                unmet(PAGES_CRITERION, PAGES_NOTE)));
 
     assertEquals(
-        List.of(pointing + ReadBackMarkers.GAP_CRITERION_FINDING), counted(rendered), rendered);
+        sorted(
+            line(284, PAGES_CRITERION, PAGES_NOTE),
+            PrSummaryGenerator.findingBullet(Round20Findings.FETCH_ALL)),
+        counted(rendered),
+        rendered);
   }
 
   @Test
-  void gapsOfDifferentCriteriaAreNeverOneBullet() {
-    // The paraphrase names the rider limit, so the dock lock's verdict still gets its line.
+  void criteriaThatDifferOnlyByANumberAreTwoGaps() {
+    var small = "Batches larger than 500 rows are rejected with HTTP 413";
+    var large = "Batches larger than 5000 rows are rejected with HTTP 400";
+    var issue = issue(12, "Batch import", small, large);
+    var expected = sorted(line(12, small, "no row count check"), line(12, large, "no cap at all"));
+
+    // Judged this round, in either order.
+    for (var verdicts :
+        List.of(
+            List.of(unmet(small, "no row count check"), unmet(large, "no cap at all")),
+            List.of(unmet(large, "no cap at all"), unmet(small, "no row count check")))) {
+      var sources =
+          new PrSummaryGenerator.DescriptionSources(
+              "", Set.of(), issue, BaseCodeCitations.NONE, verdicts);
+      var rendered = render(List.of(), List.of(), sources);
+      assertEquals(expected, counted(rendered), rendered);
+    }
+
+    // And read back from the round before, in either order.
+    for (var carried : List.of(expected, expected.reversed())) {
+      var rendered = render(carried, List.of(), sources("", issue, List.of()));
+      assertEquals(expected, counted(rendered), rendered);
+    }
+  }
+
+  @Test
+  void aGapAboutSomethingElseInTheIssueDoesNotStandForACriterionItSharesWordsWith() {
+    // The gap is about the issue's body; "uploads" and "rejected" are also the size criterion's.
+    var body =
+        "Linked issue #9: uploads from blocked accounts are rejected before any byte is stored —"
+            + " the handler never looks the account up.";
+    var note = "upload.py reads the whole body with no size check";
+
+    for (var gaps :
+        List.of(List.of(body), List.of(body, RIDER_LIMIT_PARAPHRASE.replace("282", "9")))) {
+      var rendered = render(gaps, List.of(), sources("", ISSUE_9, List.of(), unmet(SIZE, note)));
+      var expected = new ArrayList<>(gaps);
+      expected.add(line(9, SIZE, note));
+      assertEquals(expected.stream().sorted().toList(), counted(rendered), rendered);
+    }
+  }
+
+  @Test
+  void theSummaryOf302KeepsTheParaphraseAndTheVerdictOfTheRiderLimit() {
+    // c #302: accepted as two bullets. Whether the summary call's wording means this criterion
+    // is a judgement on words.
     var rendered =
         render(
             List.of(RIDER_LIMIT_PARAPHRASE),
             List.of(),
-            sources("", ISSUE_282, unmet(DOCK_LOCK, "no failed-entry counter in c/src/dock.c")));
+            sources("", ISSUE_282, List.of(), unmet(RIDER_LIMIT, RIDER_LIMIT_NOTE)));
 
-    var bullets = counted(rendered);
-    assertEquals(2, bullets.size(), rendered);
-    assertEquals(1, holding(bullets, DOCK_LOCK), rendered);
-
-    // Two criteria that share most of their words ("… rejects … with 4xx") stay two bullets.
-    var issue =
-        issue(
-            267,
-            "Pharmacy prescription refill queue service",
-            "`GET /history` rejects stores this instance is not configured for with 400",
-            "`GET /refills/next` rejects a `limit` above 100 with 413");
-    var history =
-        "Linked issue #267: `GET /history` rejects stores this instance is not configured for"
-            + " with 400 — handleHistory answers 200 for any store.";
-    var limit =
-        "Linked issue #267: `GET /refills/next` rejects a `limit` above 100 with 413 — a limit of"
-            + " 500 is passed to the queue.";
     assertEquals(
-        List.of(history, limit),
-        counted(render(List.of(history, limit), List.of(), sources("", issue))));
+        sorted(RIDER_LIMIT_PARAPHRASE, line(282, RIDER_LIMIT, RIDER_LIMIT_NOTE)),
+        counted(rendered),
+        rendered);
   }
 
   @Test
-  void aGapWordedLikeTwoCriteriaStandsForBothAsBefore() {
-    // No criterion is the closest, so the gap names each one it shares half its words with, and
-    // neither verdict adds a line beside it.
-    var issue =
-        issue(
-            267,
-            "Pharmacy prescription refill queue service",
-            "`GET /history` rejects stores this instance is not configured for with 400",
-            "`GET /refills/next` rejects a `limit` above 100 with 413");
-    var gap = "Linked issue #267: GET rejects — neither endpoint turns a request down.";
+  void aGapCitingAListedFindingsLineIsNeverTakenOutWithNothingInItsPlace() {
+    var citing =
+        "Linked issue #9: uploads over the limit are turned away — upload.py:120 never compares"
+            + " the length with a limit.";
+    var other = "Linked issue #9: HTTP 413 — no handler answers 413.";
+    var expected = sorted(citing, other, PrSummaryGenerator.findingBullet(RETRIES));
 
+    for (var gaps : List.of(List.of(citing, other), List.of(other, citing))) {
+      var rendered = render(gaps, List.of(RETRIES), sources("", ISSUE_9, List.of(RETRIES)));
+      assertEquals(expected, counted(rendered), rendered);
+    }
+  }
+
+  @Test
+  void twoRecordsOfOneCriterionAreOneBulletWhicheverComesFirst() {
+    var earlier =
+        "Linked issue #9: " + SIZE + " — the review of the diff found it unmet: no check in v1";
+    var later = line(9, SIZE, "upload.py:40 has no size check");
+
+    // The line in the words the bot writes now stays; the other criterion's line is untouched.
+    var other = line(9, TYPE, "upload.py:40 has no size check");
+    for (var gaps : List.of(List.of(earlier, later, other), List.of(other, later, earlier))) {
+      var rendered = render(gaps, List.of(), sources("", ISSUE_9, List.of()));
+      assertEquals(sorted(later, other), counted(rendered), rendered);
+    }
+  }
+
+  @Test
+  void theBulletsDoNotDependOnTheOrderOfGapsFindingsOrVerdicts() {
+    var gaps =
+        List.of(
+            "Linked issue #9: uploads from blocked accounts are rejected before any byte is"
+                + " stored — the handler never looks the account up.",
+            "Linked issue #9: uploads over the limit are turned away — upload.py:120 never"
+                + " compares the length with a limit.",
+            line(9, TYPE, "upload.py:60 trusts the header"),
+            "Linked issue #9: " + SIZE + " — the review of the diff found it unmet: no check",
+            "The description says uploads are resumable; nothing stores an offset.");
+    var findings = List.of(RETRIES, TIMEOUT);
+    var verdicts =
+        List.of(unmet(SIZE, "upload.py:77 reads it all"), unmet(TYPE, "upload.py:60 trusts it"));
+    List<String> expected = null;
+    var random = new Random(20);
+
+    for (var round = 0; round < 40; round++) {
+      var someGaps = new ArrayList<>(gaps);
+      var someFindings = new ArrayList<>(findings);
+      var someVerdicts = new ArrayList<>(verdicts);
+      Collections.shuffle(someGaps, random);
+      Collections.shuffle(someFindings, random);
+      Collections.shuffle(someVerdicts, random);
+      var rendered =
+          render(
+              someGaps,
+              someFindings,
+              sources(
+                  "",
+                  ISSUE_9,
+                  findings,
+                  someVerdicts.toArray(ReviewResponse.CriterionVerdict[]::new)));
+      var bullets = counted(rendered);
+      expected = expected == null ? bullets : expected;
+      assertEquals(expected, bullets, rendered);
+    }
+    assertEquals(7, expected.size(), expected.toString());
+  }
+
+  @Test
+  void aFindingNamedInTheSectionStaysNamedRoundAfterRound() {
+    // #1074: a finding the round before named is named again while it is open. A verdict citing
+    // its line used to take its bullet, and the round after found nothing to name it by.
+    var note = "upload.py:120 reads the whole body before any size check";
+    var expected = sorted(line(9, SIZE, note), PrSummaryGenerator.findingBullet(RETRIES));
     var rendered =
         render(
-            List.of(gap),
-            List.of(),
-            sources(
-                "",
-                issue,
-                unmet("`GET /refills/next` rejects a `limit` above 100 with 413", "no clamp"),
-                unmet(
-                    "`GET /history` rejects stores this instance is not configured for with 400",
-                    "no store check")));
+            List.of(), List.of(RETRIES), sources("", ISSUE_9, List.of(RETRIES), unmet(SIZE, note)));
+    assertEquals(expected, counted(rendered), rendered);
 
-    assertEquals(List.of(gap), counted(rendered), rendered);
+    for (var round = 0; round < 3; round++) {
+      var comment =
+          new IssueComment(
+              rendered, new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"));
+      var named = DescriptionGapCarryover.previousFindingReferences(List.of(comment), BOT);
+      rendered =
+          render(
+              nextRound(rendered, ISSUE_9, ""),
+              List.of(RETRIES),
+              new PrSummaryGenerator.DescriptionSources("", named, ISSUE_9));
+      assertEquals(expected, counted(rendered), rendered);
+    }
   }
 
   @Test
-  void aGapSharingWordsWithTwoDescriptionsAndNoTitleFollowsTheFirst() {
-    // Neither finding quotes the PR text, so the section names neither and the gap stays.
-    var first = described("Holds are never persisted", "The audit log entry writer is unused.");
-    var second = described("Sweep interval is fixed", "No audit log entry writer runs on sweep.");
-
-    var rendered =
-        render(
-            List.of(
-                "The description says decisions are logged; the audit log entry writer is dead."),
-            List.of(first, second),
-            sources(GO_304, ""));
-
-    assertEquals(1, holding(counted(rendered), "audit log entry writer"), rendered);
-  }
-
-  private static Finding described(String title, String description) {
-    return new Finding(RiskLevel.MEDIUM, "go/store.go", 20, title, description, null, null);
-  }
-
-  @Test
-  void aParaphraseIsNotTiedToACriterionWhenTheIssueListsOnlySomeOfItsCriteria() {
-    // The gap may state one of the criteria the section leaves out, so both bullets stay.
-    var partial = ISSUE_282 + "- (2 more not shown)\n";
-
-    var rendered =
-        render(
-            List.of(DOCK_LOCK_GAP, RIDER_LIMIT_PARAPHRASE),
-            List.of(),
-            sources(
-                "",
-                partial,
-                unmet(RIDER_LIMIT, RIDER_LIMIT_NOTE),
-                unmet(DOCK_LOCK, "no failed-entry counter in c/src/dock.c")));
-
-    // The dock lock's own words still name it; the paraphrase names nothing listed.
-    var bullets = counted(rendered);
-    assertEquals(3, bullets.size(), rendered);
-    assertEquals(List.of(DOCK_LOCK_GAP, RIDER_LIMIT_PARAPHRASE), bullets.subList(0, 2), rendered);
-    assertTrue(bullets.getLast().startsWith("Linked issue #282: " + RIDER_LIMIT), rendered);
-  }
-
-  @Test
-  void aGapRestatingTheTitleOfAFindingTheSectionNamesGivesWayToIt() {
-    // go #304: the gap also shares three words in a row with the SQL injection finding's
-    // description, which comes first and which the section does not name.
+  void aGapAndTheFindingItSharesWordsWithStayTwoBulletsAfterAnEarlierDescriptionMatch() {
+    // go #304: accepted as two bullets, as before. The gap shares three words in a row with the
+    // SQL injection finding's description, which comes first and which the section does not
+    // name, so the gap is not given to the audit-log finding it also restates.
     var rendered =
         render(
             List.of(AUDIT_GAP),
@@ -537,48 +402,11 @@ class DescriptionGapDuplicatesTest {
                 Round20Findings.SQL_INJECTION,
                 Round20Findings.VEHICLE_LENGTH,
                 Round20Findings.AUDIT_LOG),
-            sources(GO_304, ""));
+            new PrSummaryGenerator.DescriptionSources(GO_304, Set.of()));
 
     assertEquals(
-        List.of(PrSummaryGenerator.findingBullet(Round20Findings.AUDIT_LOG)),
+        sorted(AUDIT_GAP, PrSummaryGenerator.findingBullet(Round20Findings.AUDIT_LOG)),
         counted(rendered),
         rendered);
-
-    // rust #296: the unauthenticated-endpoint finding's description comes first the same way.
-    var rust =
-        render(
-            List.of(WEBHOOK_GAP),
-            List.of(
-                Round20Findings.UNAUTHENTICATED,
-                Round20Findings.NEVER_DELIVERS,
-                Round20Findings.HARDWIRED),
-            sources(RUST_296, ""));
-
-    var bullets = counted(rust);
-    assertEquals(0, holding(bullets, "placeholder example domain"), rust);
-    assertEquals(1, holding(bullets, Round20Findings.HARDWIRED.title()), rust);
-  }
-
-  @Test
-  void aGapRestatingTheTitleOfAFindingTheSectionDoesNotNameStays() {
-    // The first title the gap restates is the finding's the section leaves out (#1205): the gap
-    // is then the only place its claim is listed, whatever a later finding's title shares.
-    var unnamedFirst =
-        new Finding(
-            RiskLevel.MEDIUM,
-            "rust/src/sink.rs",
-            12,
-            "Sink URL is hardwired to a placeholder example domain in every build",
-            "The URL is a literal.",
-            null,
-            null);
-
-    var rendered =
-        render(
-            List.of(WEBHOOK_GAP),
-            List.of(unnamedFirst, Round20Findings.HARDWIRED),
-            sources(RUST_296, ""));
-
-    assertEquals(1, holding(counted(rendered), "placeholder example domain"), rendered);
   }
 }
