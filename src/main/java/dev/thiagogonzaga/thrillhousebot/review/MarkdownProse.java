@@ -274,7 +274,7 @@ final class MarkdownProse {
   /** Whether a pipe no backslash escapes stands in {@code text} from {@code from} to {@code to}. */
   private static boolean splitsCell(String text, int from, int to) {
     for (int i = text.indexOf('|', from); i >= 0 && i < to; i = text.indexOf('|', i + 1)) {
-      if (i == 0 || text.charAt(i - 1) != '\\') {
+      if (text.charAt(Math.max(0, i - 1)) != '\\') {
         return true;
       }
     }

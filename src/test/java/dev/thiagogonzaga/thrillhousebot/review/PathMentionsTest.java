@@ -611,7 +611,19 @@ class PathMentionsTest {
     }
   }
 
-  /** Names joined by a comma or a conjunction share the report: all of them are missing. */
+  /** A name is not listed with a missing one by standing in the same sentence, near it or far. */
+  @Test
+  void aNameThatIsOnlyNearAMissingOneIsStillCut() {
+    var mentions = mentions(REACT, null, REACT_TREE);
+
+    assertEquals(
+        "The loader in reads b/two.py, which is missing.",
+        mentions.withoutUnresolvedMentions(
+            "The loader in a/one.py reads b/two.py, which is missing."));
+    var far = "a/one.py" + " ".repeat(130) + "and b/two.py are missing.";
+    assertEquals("and b/two.py are missing.", mentions.withoutUnresolvedMentions(far));
+  }
+
   @ParameterizedTest
   @ValueSource(
       strings = {

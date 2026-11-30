@@ -678,6 +678,9 @@ class MarkdownProseTest {
     assertEquals("# `a | b`\n-|-\n`c | d`", MarkdownSafe.prose("# `a | b`\n-|-\n`c | d`"));
     assertEquals("> `a | b`\n-|-\n`c | d`", MarkdownSafe.prose("> `a | b`\n-|-\n`c | d`"));
     assertEquals("- `a | b`\n-|-\n`c | d`", MarkdownSafe.prose("- `a | b`\n-|-\n`c | d`"));
+    // Where a tab leaves the width of a list marker uncertain, the line under it counts as a row.
+    assertEquals(
+        "-\ta | b\n-|-\n&#96;x | @&#8203;v&#96;", MarkdownSafe.prose("-\ta | b\n-|-\n`x | @v`"));
     // A tab between the cells of a delimiter row, and a delimiter row of colons and hyphens alone.
     assertEquals(
         "| a | b |\n|-\t|-|\n| &#96;x | @&#8203;v&#96; |",
