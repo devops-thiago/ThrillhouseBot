@@ -680,4 +680,23 @@ class FollowUpDeltaSummaryTest {
             .filter(line -> line.strip().equals(PrSummaryGenerator.SUMMARY_HEADING))
             .count());
   }
+
+  @Test
+  void brandedDeltaHeadingRendersMascotAndParsesEndOfSection() {
+    var result = followUp(List.of(finding("a.java")), List.of(status(1, "unresolved")), 0);
+    var branded = FollowUpDeltaSummary.render(result, List.of(), BrandChrome.DEFAULT).orElseThrow();
+    var defaulted = FollowUpDeltaSummary.render(result, List.of(), null).orElseThrow();
+
+    assertEquals(branded, defaulted);
+    assertTrue(
+        branded.startsWith(
+            ReadBackMarkers.PREVIOUS_START + "\n" + FollowUpDeltaSummary.BRANDED_DELTA_HEADING),
+        branded);
+    assertTrue(lastLineOfSection(branded).startsWith("- **Previous findings still open:** 1"));
+    assertFalse(ReviewContextLoader.isBotSummaryComment(branded), branded);
+    assertTrue(FollowUpDeltaSummary.isDeltaHeading(FollowUpDeltaSummary.DELTA_HEADING));
+    assertTrue(FollowUpDeltaSummary.isDeltaHeading(FollowUpDeltaSummary.BRANDED_DELTA_HEADING));
+    assertFalse(FollowUpDeltaSummary.isDeltaHeading(null));
+    assertFalse(FollowUpDeltaSummary.isDeltaHeading(PrSummaryGenerator.SUMMARY_HEADING));
+  }
 }

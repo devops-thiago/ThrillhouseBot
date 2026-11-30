@@ -132,10 +132,13 @@ class PostedThreadCommentTest {
         Optional.of(SuggestionFormatter.findingKey(file, 1, "Bug")),
         SuggestionFormatter.parseFindingKey(body),
         body);
-    // The block is closed before the marker, which is the last line of the comment.
+    // The block is closed before the feedback cue and the marker, which is the last line.
     assertTrue(body.strip().endsWith("-->"), body);
+    assertTrue(body.indexOf("</details>") < body.indexOf(SuggestionFormatter.FEEDBACK_CUE), body);
     assertTrue(
-        body.indexOf("</details>") < body.lastIndexOf("<!-- thrillhousebot:finding=1 "), body);
+        body.indexOf(SuggestionFormatter.FEEDBACK_CUE)
+            < body.lastIndexOf("<!-- thrillhousebot:finding=1 "),
+        body);
   }
 
   @Test

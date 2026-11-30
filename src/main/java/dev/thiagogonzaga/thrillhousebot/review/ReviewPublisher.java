@@ -458,7 +458,7 @@ public class ReviewPublisher {
         || summaryCommandPosted) {
       return "";
     }
-    return FollowUpDeltaSummary.render(result, previousFindings)
+    return FollowUpDeltaSummary.render(result, previousFindings, BrandChrome.from(config))
         .map(body -> PromptLabelScrubber.scrubMarkdown(body, result.findings()))
         .orElse("");
   }

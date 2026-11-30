@@ -7317,4 +7317,33 @@ class FollowUpAnalyzerTest {
             KnownWriters.ALL);
     assertEquals(statuses, rewritten);
   }
+
+  @Test
+  void brandedDeltaHeadingIsRecognizedAsSelfAuthoredAndStrippedFromFallbackContext() {
+    var delta =
+        FollowUpDeltaSummary.BRANDED_DELTA_HEADING
+            + "\n\n"
+            + "- **New findings this round:** 1\n"
+            + "- **Previous findings resolved:** 1\n"
+            + "  - src/A.java:10 — Closed bug\n"
+            + "- **Previous findings still open:** 1\n";
+    assertTrue(FollowUpAnalyzer.isSelfAuthoredStatusBody(delta));
+    assertEquals(
+        "real finding", FollowUpAnalyzer.withoutClosedFindingNames("real finding\n\n" + delta));
+  }
+
+  @Test
+  void preKeyThreadWithBrandChromeHeaderMatchesItsOwnFinding() {
+    var finding =
+        new Finding(RiskLevel.HIGH, "src/A.java", 10, "Race on shared counter", "d", null, null);
+    var body =
+        "`🟠 HIGH` · **Race on shared counter**\n\nd\n\n" + SuggestionFormatter.findingMarker(1);
+    var thread =
+        new GitHubReviewClient.PullRequestComment(
+            42L, null, "src/A.java", body, new GitHubReviewClient.ReviewResponse.User(BOT));
+
+    assertEquals(
+        java.util.Optional.of(42L),
+        FollowUpAnalyzer.openFindingThread(finding, List.of(thread), BOT_ID));
+  }
 }
