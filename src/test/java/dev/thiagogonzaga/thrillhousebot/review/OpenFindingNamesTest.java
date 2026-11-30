@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
@@ -304,7 +305,7 @@ class OpenFindingNamesTest {
   @Test
   void theInstructionStandsWhenTheRowsWithNoThreadWereCutAway() {
     var threaded = finding(RiskLevel.CRITICAL, Confidence.HIGH, 1, "Injection");
-    var open = new java.util.ArrayList<Finding>(List.of(threaded));
+    var open = new ArrayList<Finding>(List.of(threaded));
     IntStream.range(0, 30)
         .forEach(i -> open.add(finding(RiskLevel.LOW, Confidence.LOW, i + 2, "Doubt " + i)));
 

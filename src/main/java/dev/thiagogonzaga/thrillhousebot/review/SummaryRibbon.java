@@ -148,7 +148,10 @@ record SummaryRibbon(
     if (blocking > 0) {
       return Optional.of(blocking + " blocking");
     }
-    return open.listed().isEmpty() && round.unresolvedPreviousCount() == 0
+    var nothingOpen = open.listed().isEmpty() && round.unresolvedPreviousCount() == 0;
+    // A change request has a blocker by construction. A result that claims one without, built by
+    // hand or weighed under another mode than its own, gets no count: never "none" beside it.
+    return nothingOpen || round.reviewState() == ReviewState.REQUEST_CHANGES
         ? Optional.empty()
         : Optional.of("none blocking");
   }

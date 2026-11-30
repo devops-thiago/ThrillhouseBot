@@ -283,7 +283,7 @@ public class ReviewPublisher {
       return SummaryOutcome.NONE;
     }
     var scrubbed = PromptLabelScrubber.scrub(result);
-    var state = PrSummaryGenerator.currentState(scrubbed);
+    var state = PrSummaryGenerator.currentState(scrubbed, blockingStrictness());
     var manifestLine =
         FindingsManifest.render(
             state, announcedThreads(scrubbed, summary.lineResolver()), commitSha);
@@ -411,7 +411,7 @@ public class ReviewPublisher {
    */
   private void correctManifest(
       PostReviewRequest post, ReviewResult result, ManifestThreads.PostedThreads posted) {
-    var state = PrSummaryGenerator.currentState(result);
+    var state = PrSummaryGenerator.currentState(result, blockingStrictness());
     var announced =
         FindingsManifest.render(
             state, announcedThreads(result, post.lineResolver()), post.commitSha());
@@ -1222,8 +1222,11 @@ public class ReviewPublisher {
   }
 
   private BlockingStrictness blockingStrictness() {
-    return BlockingStrictness.fromString(config.review().blockingStrictness())
-        .orElse(BlockingStrictness.BALANCED);
+    var review = config.review();
+    return review == null
+        ? BlockingStrictness.BALANCED
+        : BlockingStrictness.fromString(review.blockingStrictness())
+            .orElse(BlockingStrictness.BALANCED);
   }
 
   /**

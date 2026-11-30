@@ -243,6 +243,19 @@ class SummaryBlockingCountTest {
     assertFalse(summary.contains("not blocking)"), summary);
   }
 
+  // No review reaches this pair: a change request has a blocker by construction. A result put
+  // together by hand, or weighed under another mode than the one it was built with, could, and the
+  // ribbon then gives no count rather than "Request changes" beside "none blocking".
+  @Test
+  void aChangeRequestWithNothingBlockingNeverReadsNoneBlocking() {
+    var round = round(ReviewState.REQUEST_CHANGES, List.of(DB_PATH));
+
+    var ribbon = ribbon(balanced.generate(1, 5, 0, List.of(), null, round));
+
+    assertEquals("**Request changes** · 1 high", line(ribbon, 0), ribbon);
+    assertFalse(ribbon.contains("none blocking"), ribbon);
+  }
+
   @Test
   void aCleanApprovalStatesNoCount() {
     var round = round(ReviewState.APPROVE, List.of());

@@ -83,6 +83,14 @@ public class PrSummaryGenerator {
     this(diagramEnabled, largePrNudge, collapseSections, new SummaryRibbon(true, false));
   }
 
+  /**
+   * {@link #currentState(ReviewResult, BlockingStrictness)} under the default mode, for a reader of
+   * what does not depend on the mode: which findings are new this round and which are carried.
+   */
+  static CurrentState currentState(ReviewResult round) {
+    return currentState(round, BlockingStrictness.BALANCED);
+  }
+
   /** Visible for tests: also pins the ribbon, on without the impact line by default. */
   PrSummaryGenerator(boolean diagramEnabled, LargePrNudge largePrNudge, SummaryRibbon ribbon) {
     this(diagramEnabled, largePrNudge, true, ribbon);
@@ -391,7 +399,7 @@ public class PrSummaryGenerator {
     // The nudge keys off this round (see LargePrNudge) and stays off while an earlier finding is
     // open (#933); every other section describes the pull request as it stands, earlier rounds'
     // open findings included (#917).
-    var state = currentState(round);
+    var state = currentState(round, ribbon.strictness());
     var result = state.result();
     var carried = state.carried();
     var sb = new StringBuilder();
@@ -539,14 +547,15 @@ public class PrSummaryGenerator {
    * #reRaises}) — which is listed once, as the round's entry, marked as open since an earlier
    * review, and at the grade of one of its two copies. Each round finding absorbs at most one
    * earlier one, so the carried count cannot fall below the still-open set. The fold itself is
-   * {@link WeighedFindings#fold}, which the verdict is computed over too.
+   * {@link WeighedFindings#fold}, which the verdict is computed over too, and the grade a folded
+   * entry is listed at follows {@code strictness}, the mode the verdict was computed under.
    */
-  static CurrentState currentState(ReviewResult round) {
+  static CurrentState currentState(ReviewResult round, BlockingStrictness strictness) {
     var open = round.openPreviousFindings();
     if (open.isEmpty()) {
       return new CurrentState(round, Set.of());
     }
-    var folded = WeighedFindings.fold(round.findings(), open);
+    var folded = WeighedFindings.fold(round.findings(), open, strictness);
     var findings = folded.findings();
     var carried = folded.carried();
     var counts = new EnumMap<RiskLevel, Integer>(RiskLevel.class);

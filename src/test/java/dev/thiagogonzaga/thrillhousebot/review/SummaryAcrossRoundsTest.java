@@ -41,9 +41,14 @@ import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.function.BiFunction;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
 
 /**
@@ -435,6 +440,47 @@ class SummaryAcrossRoundsTest {
     assertFalse(context.contains("resolved <path>"), context);
   }
 
+  /**
+   * A double-check item raised again at a grade that gets a thread: it has one now, so no surface
+   * lists it as an item with no thread or tells the reader how to clear one.
+   */
+  @Test
+  void aDoubleCheckItemRaisedAgainWithAThreadIsListedWithItsThread() {
+    var onlyDoubt = new ReviewResponse(List.of(DOUBLE_CHECK), List.of(), null);
+    var again =
+        new ReviewResponse.Finding(
+            "low",
+            "high",
+            DOUBLE_CHECK.file(),
+            DOUBLE_CHECK.line(),
+            DOUBLE_CHECK.title(),
+            "The user is absent on anonymous requests.",
+            DOUBLE_CHECK.suggestionOld(),
+            null);
+    var round =
+        new ReviewResponse(
+            List.of(again),
+            List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there")),
+            null);
+    var result = builder.build(followUp(List.of(onlyDoubt), List.of()), round, CI_CLEAR, plan);
+
+    var body =
+        postedReviewBody(
+            threadingPublisher(),
+            result,
+            FollowUpDeltaSummary.DELTA_HEADING + "\n\n- d",
+            List.of());
+    var summary = result.summaryMarkdown();
+
+    assertTrue(body.contains(DOUBLE_CHECK.title() + OpenFindingNames.NEW_THREAD_MARK), body);
+    assertFalse(body.contains(OpenFindingNames.DOUBLE_CHECK_MARK), body);
+    assertFalse(body.contains("To clear an item that has no review thread"), body);
+    assertFalse(summary.contains("### Things to double-check"), summary);
+    assertFalse(summary.contains("Double-check 1"), summary);
+    assertFalse(summary.contains("To clear an item that has no review thread"), summary);
+    assertTrue(section(summary, "### Key Findings").contains(DOUBLE_CHECK.title()), summary);
+  }
+
   /** The summary's blocking count is the one the review body and the check title give. */
   @Test
   void theSummaryTheReviewBodyAndTheCheckTitleGiveOneBlockingCount() {
@@ -474,6 +520,22 @@ class SummaryAcrossRoundsTest {
 
   private static final List<String> CONFIDENCES = List.of("high", "medium", "low");
 
+  /**
+   * What blocks, written out here and not read from the code under test: mode/severity/confidence.
+   * Every expectation of the property below is derived from this table alone.
+   */
+  private static final Set<String> BLOCKS =
+      Set.of(
+          "STRICT/critical/high",
+          "STRICT/critical/medium",
+          "STRICT/critical/low",
+          "STRICT/high/high",
+          "STRICT/high/medium",
+          "STRICT/high/low",
+          "BALANCED/critical/high",
+          "BALANCED/high/high",
+          "LENIENT/critical/high");
+
   private static final Pattern TITLE_BLOCKING = Pattern.compile("(\\d+) blocking finding");
 
   private static final Pattern BODY_BLOCKING =
@@ -492,12 +554,71 @@ class SummaryAcrossRoundsTest {
   private static final Pattern NOTICE =
       Pattern.compile(Pattern.quote("**Severity did not decide this verdict.** ") + "(\\d+) ");
 
-  /** How round two treats the finding round one raised. */
-  private enum Shape {
-    CARRIED,
-    RAISED_AGAIN,
-    RAISED_AGAIN_REWORDED,
-    BESIDE_A_NEW_ONE
+  /** A severity and a confidence, as a review states them. */
+  private record Grade(String risk, String confidence) {
+
+    static List<Grade> all() {
+      return RISKS.stream()
+          .flatMap(risk -> CONFIDENCES.stream().map(confidence -> new Grade(risk, confidence)))
+          .toList();
+    }
+
+    /** One grade from each corner of the table, for the scenarios that take three of them. */
+    static List<Grade> corners() {
+      return List.of(
+          new Grade("critical", "medium"),
+          new Grade("high", "high"),
+          new Grade("medium", "low"),
+          new Grade("low", "high"));
+    }
+
+    boolean blocks(BlockingStrictness mode) {
+      return BLOCKS.contains(mode + "/" + risk + "/" + confidence);
+    }
+
+    ReviewResponse.Finding of(ReviewResponse.Finding base) {
+      return of(base, base.description());
+    }
+
+    ReviewResponse.Finding of(ReviewResponse.Finding base, String description) {
+      return new ReviewResponse.Finding(
+          risk,
+          confidence,
+          base.file(),
+          base.line(),
+          base.title(),
+          description,
+          base.suggestionOld(),
+          base.suggestionNew());
+    }
+  }
+
+  /**
+   * One round to review and what is open after it, as the scenario itself knows it.
+   *
+   * @param priors the earlier rounds, newest first
+   * @param open the grades of every copy of each finding still open, one list per finding
+   * @param exact whether the number of open findings is known, or only whether one blocks: how
+   *     copies from more than one earlier round are grouped is not this test's subject
+   */
+  private record Scenario(
+      String name,
+      List<ReviewResponse> priors,
+      ReviewResponse round,
+      List<GitHubCommentClient.IssueComment> conversation,
+      List<List<Grade>> open,
+      boolean exact) {
+
+    long blocking(BlockingStrictness mode) {
+      return open.stream().filter(copies -> copies.stream().anyMatch(g -> g.blocks(mode))).count();
+    }
+
+    ReviewState state(BlockingStrictness mode, boolean ciFailing) {
+      if (blocking(mode) > 0) {
+        return ReviewState.REQUEST_CHANGES;
+      }
+      return open.isEmpty() && !ciFailing ? ReviewState.APPROVE : ReviewState.COMMENT;
+    }
   }
 
   /** Whether the earlier finding has a thread, and whether this round's finding can get one. */
@@ -507,17 +628,187 @@ class SummaryAcrossRoundsTest {
     EARLIER_THREADED
   }
 
-  private static ReviewResponse.Finding graded(
-      ReviewResponse.Finding base, String risk, String confidence, String description) {
+  private static ReviewResponse response(
+      List<ReviewResponse.Finding> findings, String... statuses) {
+    var reported = new ArrayList<ReviewResponse.PreviousFindingStatus>();
+    for (var id = 1; id <= statuses.length; id++) {
+      reported.add(new ReviewResponse.PreviousFindingStatus(id, statuses[id - 1], "note"));
+    }
+    return new ReviewResponse(findings, reported, null);
+  }
+
+  private static ReviewResponse.Finding at(
+      ReviewResponse.Finding base, String file, int line, Grade grade) {
     return new ReviewResponse.Finding(
-        risk,
-        confidence,
-        base.file(),
-        base.line(),
+        grade.risk(),
+        grade.confidence(),
+        file,
+        line,
         base.title(),
-        description,
+        base.description(),
         base.suggestionOld(),
         base.suggestionNew());
+  }
+
+  private static List<Scenario> carriedScenarios() {
+    return Grade.all().stream()
+        .map(
+            g ->
+                new Scenario(
+                    "carried " + g,
+                    List.of(response(List.of(g.of(HIGH)))),
+                    response(List.of(), "unresolved"),
+                    List.of(),
+                    List.of(List.of(g)),
+                    true))
+        .toList();
+  }
+
+  /** The same finding raised again, a double-check item promoted to a thread among them. */
+  private static List<Scenario> raisedAgainScenarios(String description) {
+    var scenarios = new ArrayList<Scenario>();
+    for (var earlier : Grade.all()) {
+      for (var again : Grade.all()) {
+        scenarios.add(
+            new Scenario(
+                "raised again %s then %s (%s)".formatted(earlier, again, description),
+                List.of(response(List.of(earlier.of(HIGH)))),
+                response(List.of(again.of(HIGH, description)), "unresolved"),
+                List.of(),
+                List.of(List.of(earlier, again)),
+                true));
+      }
+    }
+    return scenarios;
+  }
+
+  /** A second finding that is not the first: another defect, or the same title somewhere else. */
+  private static List<Scenario> twoFindingScenarios(
+      String name, BiFunction<Grade, Grade, List<ReviewResponse>> rounds) {
+    var scenarios = new ArrayList<Scenario>();
+    for (var first : Grade.all()) {
+      for (var second : Grade.all()) {
+        var both = rounds.apply(first, second);
+        scenarios.add(
+            new Scenario(
+                "%s %s and %s".formatted(name, first, second),
+                List.of(both.get(0)),
+                both.get(1),
+                List.of(),
+                List.of(List.of(first), List.of(second)),
+                true));
+      }
+    }
+    return scenarios;
+  }
+
+  private static List<Scenario> separateFindingScenarios() {
+    var scenarios = new ArrayList<Scenario>();
+    scenarios.addAll(
+        twoFindingScenarios(
+            "beside a new one",
+            (a, b) ->
+                List.of(
+                    response(List.of(a.of(HIGH))),
+                    response(List.of(b.of(CRITICAL)), "unresolved"))));
+    scenarios.addAll(
+        twoFindingScenarios(
+            "two earlier",
+            (a, b) ->
+                List.of(
+                    response(List.of(a.of(HIGH), b.of(CRITICAL))),
+                    response(List.of(), "unresolved", "unresolved"))));
+    scenarios.addAll(
+        twoFindingScenarios(
+            "same title on another line",
+            (a, b) ->
+                List.of(
+                    response(List.of(a.of(HIGH))),
+                    response(List.of(at(HIGH, FILE, 40, b)), "unresolved"))));
+    scenarios.addAll(
+        twoFindingScenarios(
+            "same title in another file",
+            (a, b) ->
+                List.of(
+                    response(List.of(a.of(HIGH))),
+                    response(List.of(at(HIGH, REPO, HIGH.line(), b)), "unresolved"))));
+    return scenarios;
+  }
+
+  /** The earlier finding is settled, by the review or by a maintainer, so it is not weighed. */
+  private static List<Scenario> settledScenarios() {
+    var scenarios = new ArrayList<Scenario>();
+    for (var earlier : Grade.all()) {
+      var prior = List.of(response(List.of(earlier.of(HIGH))));
+      // "justified" as a status of the review's own is left out: the pipeline keeps such a finding
+      // open until a maintainer declines it, which the conversation scenarios below do.
+      for (var fresh : Grade.corners()) {
+        scenarios.add(
+            new Scenario(
+                "resolved %s beside a new %s".formatted(earlier, fresh),
+                prior,
+                response(List.of(fresh.of(CRITICAL)), "resolved"),
+                List.of(),
+                List.of(List.of(fresh)),
+                true));
+      }
+      for (var verb : List.of("resolved", "declined")) {
+        var comment =
+            new GitHubCommentClient.IssueComment(
+                900L,
+                "@thrillhousebot %s `%s:%d` — %s\n\nThe cart is capped upstream."
+                    .formatted(verb, FILE, HIGH.line(), HIGH.title()),
+                new GitHubReviewClient.ReviewResponse.User("maintainer"),
+                "MEMBER");
+        scenarios.add(
+            new Scenario(
+                "%s in the conversation %s".formatted(verb, earlier),
+                prior,
+                response(List.of(), "unresolved"),
+                List.of(comment),
+                List.of(),
+                true));
+      }
+    }
+    return scenarios;
+  }
+
+  /**
+   * Three rounds raise one finding three times. The copy of the first round is not weighed in the
+   * third: the second round's raise took its place among the stored findings (the grouping of
+   * earlier rounds' copies is {@code FollowUpAnalyzer}'s, which this test takes as given), so the
+   * open copies are the second round's and this round's.
+   */
+  private static List<Scenario> threeRoundScenarios() {
+    var scenarios = new ArrayList<Scenario>();
+    for (var first : Grade.corners()) {
+      for (var second : Grade.corners()) {
+        for (var third : Grade.all()) {
+          scenarios.add(
+              new Scenario(
+                  "three rounds %s, %s, %s".formatted(first, second, third),
+                  List.of(
+                      response(List.of(second.of(HIGH, "Second wording.")), "unresolved"),
+                      response(List.of(first.of(HIGH)))),
+                  response(List.of(third.of(HIGH, "Third wording.")), "unresolved"),
+                  List.of(),
+                  List.of(List.of(second, third)),
+                  true));
+        }
+      }
+    }
+    return scenarios;
+  }
+
+  private static List<Scenario> scenarios() {
+    var all = new ArrayList<Scenario>();
+    all.addAll(carriedScenarios());
+    all.addAll(raisedAgainScenarios(HIGH.description()));
+    all.addAll(raisedAgainScenarios("The product can overflow."));
+    all.addAll(separateFindingScenarios());
+    all.addAll(settledScenarios());
+    all.addAll(threeRoundScenarios());
+    return all;
   }
 
   private static ThrillhouseConfig summaryConfig(BlockingStrictness mode) {
@@ -537,7 +828,7 @@ class SummaryAcrossRoundsTest {
     when(ribbon.enabled()).thenReturn(true);
     when(review.reviewConfidence()).thenReturn(confidence);
     when(confidence.enabled()).thenReturn(true);
-    when(review.blockingStrictness()).thenReturn(mode.name().toLowerCase(java.util.Locale.ROOT));
+    when(review.blockingStrictness()).thenReturn(mode.name().toLowerCase(Locale.ROOT));
     return config;
   }
 
@@ -546,17 +837,18 @@ class SummaryAcrossRoundsTest {
     return match.find() && match.group(group) != null ? Long.parseLong(match.group(group)) : 0;
   }
 
-  /**
-   * One round-two review through the verdict, the summary and the posted review body, and the
-   * failures of the rule that every surface gives one blocking count.
-   */
-  private List<String> disagreements(
-      BlockingStrictness mode,
-      ReviewResponse.Finding earlier,
-      Shape shape,
-      ReviewResponse.Finding second,
-      Threads threads,
-      boolean ciFailing) {
+  /** What one round put on each surface. */
+  private record Surfaces(
+      ReviewState state, String title, String body, String summary, String ribbon) {
+
+    String verdictLine() {
+      return ribbon.lines().skip(2).findFirst().orElse("");
+    }
+  }
+
+  /** {@code scenario} through the verdict, the summary and the posted review. */
+  private Surfaces review(
+      Scenario scenario, BlockingStrictness mode, Threads threads, boolean ciFailing) {
     var config = summaryConfig(mode);
     when(config.review().maxReviewComments())
         .thenReturn(threads == Threads.NONE_AND_CAPPED ? 0 : 10);
@@ -574,20 +866,15 @@ class SummaryAcrossRoundsTest {
             config,
             BOT,
             new PendingReviewGuard());
-    var roundOne = new ReviewResponse(List.of(earlier), List.of(), null);
+    var earliest = scenario.priors().get(scenario.priors().size() - 1).findings().get(0);
     var inline =
         threads == Threads.EARLIER_THREADED
-            ? List.of(rootComment(101L, earlier, 1))
+            ? List.of(rootComment(101L, earliest, 1))
             : List.<GitHubReviewClient.PullRequestComment>of();
-    var roundTwo =
-        new ReviewResponse(
-            shape == Shape.CARRIED ? List.of() : List.of(second),
-            List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there")),
-            null);
     var result =
         verdicts.build(
-            followUp(List.of(roundOne), inline, PATCH),
-            roundTwo,
+            context(scenario.priors(), scenario.conversation(), false, true, inline, PATCH),
+            scenario.round(),
             ciFailing ? CI_FAILING : CI_CLEAR,
             plan);
     posting.postReview(
@@ -598,7 +885,7 @@ class SummaryAcrossRoundsTest {
             1,
             "sha",
             result,
-            new DiffLineResolver(Map.of(FILE, PATCH)),
+            new DiffLineResolver(patches),
             false,
             List.of(),
             FollowUpDeltaSummary.DELTA_HEADING + "\n\n- delta",
@@ -611,41 +898,75 @@ class SummaryAcrossRoundsTest {
         .createReview(anyString(), anyString(), eq("o"), eq("r"), eq(1), captor.capture());
     var body = captor.getValue().body();
     var summary = result.summaryMarkdown();
-    var ribbonFrom = summary.indexOf(PrSummaryGenerator.SUMMARY_HEADING);
-    var ribbon = summary.substring(ribbonFrom, summary.indexOf(SummaryRibbon.END));
-    var verdictLine = ribbon.lines().skip(2).findFirst().orElse("");
-    var title = verdicts.checkTitle(result);
-    var changes = result.reviewState() == ReviewState.REQUEST_CHANGES;
+    var ribbon =
+        summary.substring(
+            summary.indexOf(PrSummaryGenerator.SUMMARY_HEADING),
+            summary.indexOf(SummaryRibbon.END));
+    return new Surfaces(
+        result.reviewState(),
+        verdicts.checkTitle(result),
+        body == null ? "" : body,
+        summary,
+        ribbon);
+  }
 
+  /** Where the surfaces differ from what the scenario's own grades say, by the table above. */
+  private static List<String> againstTheTable(
+      Scenario scenario, BlockingStrictness mode, boolean ciFailing, Surfaces seen) {
     var failures = new ArrayList<String>();
-    var inTitle = first(TITLE_BLOCKING, title, 1);
-    var inBody = first(BODY_BLOCKING, body, 1);
-    var inRibbon = first(RIBBON_BLOCKING, verdictLine, 1);
-    var lowerConfidence = first(NOT_BLOCKING, ribbon, 1);
-    var notBlocking = lowerConfidence + first(NOT_BLOCKING, ribbon, 2);
-    var severe = first(RIBBON_SEVERE, ribbon, 1) + first(RIBBON_SEVERE, ribbon, 2);
-    var noticed = first(NOTICE, summary, 1);
+    var expected = scenario.blocking(mode);
+    var inTitle = first(TITLE_BLOCKING, seen.title(), 1);
+    if (seen.state() != scenario.state(mode, ciFailing)) {
+      failures.add("state " + seen.state() + ", expected " + scenario.state(mode, ciFailing));
+    }
+    if (scenario.exact() ? inTitle != expected : inTitle > 0 != expected > 0) {
+      failures.add("title counts " + inTitle + " blocking, expected " + expected);
+    }
+    return failures;
+  }
+
+  /** Where the surfaces of one round differ from each other. */
+  private static List<String> amongThemselves(Surfaces seen) {
+    var failures = new ArrayList<String>();
+    var changes = seen.state() == ReviewState.REQUEST_CHANGES;
+    var inTitle = first(TITLE_BLOCKING, seen.title(), 1);
+    var inBody = first(BODY_BLOCKING, seen.body(), 1);
+    var inRibbon = first(RIBBON_BLOCKING, seen.verdictLine(), 1);
     if (changes != inTitle > 0) {
-      failures.add("state " + result.reviewState() + " but title: " + title);
+      failures.add("state " + seen.state() + " but title: " + seen.title());
     }
     if (inBody != inTitle || inRibbon != inTitle) {
       failures.add("title " + inTitle + ", body " + inBody + ", ribbon " + inRibbon);
     }
-    if (body.lines().filter(l -> l.startsWith("- **") && l.contains("** `")).count() != inBody) {
-      failures.add("the body names another number of blocking findings than it counts");
+    var named = seen.body().lines().filter(l -> l.startsWith("- **") && l.contains("** `")).count();
+    if (named != inBody) {
+      failures.add("the body names " + named + " blocking findings and counts " + inBody);
     }
-    if (changes != body.contains("**Changes requested")
-        || (changes && body.contains("**Nothing in this review blocks the merge.**"))) {
-      failures.add("the body's opening does not match the state " + result.reviewState());
+    if (changes != seen.body().contains("**Changes requested")
+        || (changes && seen.body().contains("**Nothing in this review blocks the merge.**"))) {
+      failures.add("the body's opening does not match the state " + seen.state());
     }
-    if (!changes && title.contains("none blocking") != verdictLine.contains("none blocking")) {
-      failures.add("title [" + title + "] but ribbon [" + verdictLine + "]");
+    if (!changes
+        && seen.title().contains("none blocking") != seen.verdictLine().contains("none blocking")) {
+      failures.add("title [" + seen.title() + "] but ribbon [" + seen.verdictLine() + "]");
     }
-    if (inTitle + notBlocking != severe) {
-      failures.add(inTitle + " blocking + " + notBlocking + " not blocking != " + severe);
+    return failures;
+  }
+
+  /** Where the ribbon's own lines and the confidence notice do not add up. */
+  private static List<String> inTheNotBlockingLine(Surfaces seen) {
+    var failures = new ArrayList<String>();
+    var changes = seen.state() == ReviewState.REQUEST_CHANGES;
+    var blocking = first(RIBBON_BLOCKING, seen.verdictLine(), 1);
+    var lowerConfidence = first(NOT_BLOCKING, seen.ribbon(), 1);
+    var notBlocking = lowerConfidence + first(NOT_BLOCKING, seen.ribbon(), 2);
+    var severe = first(RIBBON_SEVERE, seen.ribbon(), 1) + first(RIBBON_SEVERE, seen.ribbon(), 2);
+    var noticed = first(NOTICE, seen.summary(), 1);
+    if (blocking + notBlocking != severe) {
+      failures.add(blocking + " blocking + " + notBlocking + " not blocking != " + severe);
     }
-    if (ribbon.contains("Not blocking:") != notBlocking > 0) {
-      failures.add("a Not blocking line without a reason: " + ribbon);
+    if (seen.ribbon().contains("Not blocking:") != notBlocking > 0) {
+      failures.add("a Not blocking line without a reason: " + seen.ribbon());
     }
     if (noticed != (changes ? 0 : lowerConfidence)) {
       failures.add("notice counts " + noticed + ", ribbon " + lowerConfidence);
@@ -653,57 +974,41 @@ class SummaryAcrossRoundsTest {
     return failures;
   }
 
+  private List<String> failuresOf(
+      Scenario scenario, BlockingStrictness mode, Threads threads, boolean ciFailing) {
+    var seen = review(scenario, mode, threads, ciFailing);
+    var failures = new ArrayList<String>();
+    failures.addAll(againstTheTable(scenario, mode, ciFailing, seen));
+    failures.addAll(amongThemselves(seen));
+    failures.addAll(inTheNotBlockingLine(seen));
+    return failures.stream()
+        .map(
+            f ->
+                "%s, %s, %s, ci failing %s: %s"
+                    .formatted(mode, scenario.name(), threads, ciFailing, f))
+        .toList();
+  }
+
   /**
    * The verdict, the check title, the review body, the ribbon, its "Not blocking" line and the
-   * confidence notice are read from one computation, so they give one number however the round's
-   * findings are graded, folded, threaded or held by CI, in every mode.
+   * confidence notice give the state and the number that the scenario's own grades give by the
+   * table written in this test, and so the same number as each other, however the round's findings
+   * are graded, raised again, settled, threaded or held by CI, in every mode.
    */
-  @Test
-  void everySurfaceGivesOneBlockingCountWhateverTheRoundLooksLike() {
+  @ParameterizedTest
+  @EnumSource(BlockingStrictness.class)
+  void everySurfaceGivesTheBlockingCountTheGradesGive(BlockingStrictness mode) {
+    var scenarios = scenarios();
     var failures = new ArrayList<String>();
-    var cases = 0;
-    for (var mode : BlockingStrictness.values()) {
-      for (var risk : RISKS) {
-        for (var confidence : CONFIDENCES) {
-          var earlier = graded(HIGH, risk, confidence, HIGH.description());
-          for (var shape : Shape.values()) {
-            for (var secondRisk : shape == Shape.CARRIED ? List.of("low") : RISKS) {
-              for (var secondConfidence : shape == Shape.CARRIED ? List.of("low") : CONFIDENCES) {
-                var second =
-                    switch (shape) {
-                      case CARRIED, RAISED_AGAIN ->
-                          graded(HIGH, secondRisk, secondConfidence, HIGH.description());
-                      case RAISED_AGAIN_REWORDED ->
-                          graded(HIGH, secondRisk, secondConfidence, "The product can overflow.");
-                      case BESIDE_A_NEW_ONE ->
-                          graded(CRITICAL, secondRisk, secondConfidence, CRITICAL.description());
-                    };
-                for (var threads : Threads.values()) {
-                  var ciFailing = cases++ % 2 == 0;
-                  var found = disagreements(mode, earlier, shape, second, threads, ciFailing);
-                  if (!found.isEmpty() && failures.size() < 12) {
-                    failures.add(
-                        "%s, earlier %s/%s, %s %s/%s, %s, ci failing %s: %s"
-                            .formatted(
-                                mode,
-                                risk,
-                                confidence,
-                                shape,
-                                secondRisk,
-                                secondConfidence,
-                                threads,
-                                ciFailing,
-                                found));
-                  }
-                }
-              }
-            }
-          }
-        }
+    for (var index = 0; index < scenarios.size(); index++) {
+      var threads = Threads.values()[index % Threads.values().length];
+      for (var ciFailing : List.of(true, false)) {
+        failures.addAll(failuresOf(scenarios.get(index), mode, threads, ciFailing));
       }
     }
-    assertTrue(cases > 3000, "cases run: " + cases);
-    assertEquals(List.of(), failures, String.join("\n", failures));
+    assertTrue(scenarios.size() > 1000, "scenarios: " + scenarios.size());
+    assertEquals(
+        List.of(), failures.stream().limit(12).toList(), failures.size() + " failures in all");
   }
 
   private static final BotIdentity ACME = BotIdentity.from(List.of("acme-reviewer[bot]"));

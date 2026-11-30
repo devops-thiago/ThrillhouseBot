@@ -30,10 +30,12 @@ import java.util.Set;
  *
  * <p>The only fold is a finding this round raised again: the same file, line and title ({@link
  * PrSummaryGenerator#reRaises}), or an equal record. It is listed once, as this round's text, at
- * the grade of one of its two copies, never at a mix of the two. The copy is chosen by {@link
- * #GRADE}, which no blocking mode contradicts: when either copy blocks under a mode, the chosen one
- * does. Each round finding absorbs at most one earlier one, so nothing still open is dropped for
- * resembling another (#934).
+ * the grade of one of its two copies, never at a mix of the two. {@link #shownBefore} chooses the
+ * copy: one that blocks under the mode first, so the entry blocks exactly when a copy does; then
+ * one that gets an inline thread, so an entry with a thread is never listed as a double-check item
+ * with none; then the more severe, so a critical finding that does not block is not hidden behind a
+ * high one; then the more confident, and this round's when all else is equal. Each round finding
+ * absorbs at most one earlier one, so nothing still open is dropped for resembling another (#934).
  *
  * @param listed every open finding once: this round's first, then the earlier rounds'
  * @param carried the entries of {@code listed} open since an earlier review, by identity
@@ -41,17 +43,7 @@ import java.util.Set;
  */
 record WeighedFindings(List<Finding> listed, Set<Finding> carried, BlockingStrictness strictness) {
 
-  /**
-   * Which of two grades of one finding it is shown at: a critical or high one at high confidence
-   * first, then the more severe, then the more confident. Under every mode a grade that blocks
-   * comes before one that does not.
-   */
-  private static final Comparator<Finding> GRADE =
-      Comparator.comparing((Finding f) -> !(severe(f) && f.confidence() == Confidence.HIGH))
-          .thenComparing(Finding::risk)
-          .thenComparing(Finding::confidence);
-
-  /** {@link #listed} and {@link #carried} before a mode weighs them. */
+  /** {@link #listed} and {@link #carried} of a fold. */
   record Folded(List<Finding> findings, Set<Finding> carried) {}
 
   /** The open findings of {@code round}, weighed under {@code strictness}. */
@@ -62,12 +54,17 @@ record WeighedFindings(List<Finding> listed, Set<Finding> carried, BlockingStric
   /** The open findings of a round that raised {@code raised} over {@code openPrevious}. */
   static WeighedFindings of(
       List<Finding> raised, List<Finding> openPrevious, BlockingStrictness strictness) {
-    var folded = fold(raised, openPrevious);
+    var folded = fold(raised, openPrevious, strictness);
     return new WeighedFindings(folded.findings(), folded.carried(), strictness);
   }
 
-  /** {@code raised} followed by the entries of {@code openPrevious} it did not raise again. */
-  static Folded fold(List<Finding> raised, List<Finding> openPrevious) {
+  /**
+   * {@code raised} followed by the entries of {@code openPrevious} it did not raise again, each
+   * folded entry at the grade {@code strictness} shows it at. Which entries are folded, and which
+   * are carried, does not depend on the mode.
+   */
+  static Folded fold(
+      List<Finding> raised, List<Finding> openPrevious, BlockingStrictness strictness) {
     var findings = new ArrayList<>(raised);
     var absorbed = new boolean[raised.size()];
     Set<Finding> carried = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -79,7 +76,7 @@ record WeighedFindings(List<Finding> listed, Set<Finding> carried, BlockingStric
         continue;
       }
       absorbed[at] = true;
-      var kept = atGradeOf(raised.get(at), earlier);
+      var kept = atGradeOf(raised.get(at), earlier, strictness);
       findings.set(at, kept);
       carried.add(kept);
     }
@@ -100,9 +97,9 @@ record WeighedFindings(List<Finding> listed, Set<Finding> carried, BlockingStric
     return one.equals(other) || PrSummaryGenerator.reRaises(one, other);
   }
 
-  /** {@code raised}, at the grade of {@code earlier} when {@link #GRADE} puts that one first. */
-  private static Finding atGradeOf(Finding raised, Finding earlier) {
-    if (GRADE.compare(earlier, raised) >= 0) {
+  /** {@code raised}, at the grade of {@code earlier} when that one is {@link #shownBefore} it. */
+  private static Finding atGradeOf(Finding raised, Finding earlier, BlockingStrictness strictness) {
+    if (shownBefore(strictness).compare(earlier, raised) >= 0) {
       return raised;
     }
     return new Finding(
@@ -114,6 +111,14 @@ record WeighedFindings(List<Finding> listed, Set<Finding> carried, BlockingStric
         raised.description(),
         raised.suggestionOld(),
         raised.suggestionNew());
+  }
+
+  /** Which of two grades of one finding it is shown at under {@code strictness}; see the class. */
+  private static Comparator<Finding> shownBefore(BlockingStrictness strictness) {
+    return Comparator.comparing((Finding f) -> !strictness.isBlocking(f))
+        .thenComparing(f -> !f.postsInline())
+        .thenComparing(Finding::risk)
+        .thenComparing(Finding::confidence);
   }
 
   private static boolean severe(Finding finding) {

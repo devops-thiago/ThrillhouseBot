@@ -35,12 +35,20 @@ final class ManifestThreads {
    * The open set the summary comment's manifest lists for {@code result} (#1433), over the same
    * scrubbed findings, so its keys match the comment's. {@code posted} is what {@link
    * ReviewPublisher#postReview} returned for the round, so {@code thread} says which threads the
-   * review opened.
+   * review opened. A finding raised again is graded as the default mode shows it.
    */
   static OpenFindings openFindings(ReviewResult result, PostedThreads posted) {
+    return openFindings(result, posted, BlockingStrictness.BALANCED);
+  }
+
+  /**
+   * {@link #openFindings(ReviewResult, PostedThreads)} as {@code strictness} grades the entries.
+   */
+  static OpenFindings openFindings(
+      ReviewResult result, PostedThreads posted, BlockingStrictness strictness) {
     var scrubbed = PromptLabelScrubber.scrub(result);
     return FindingsManifest.collect(
-        PrSummaryGenerator.currentState(scrubbed), posted(scrubbed, posted));
+        PrSummaryGenerator.currentState(scrubbed, strictness), posted(scrubbed, posted));
   }
 
   /**

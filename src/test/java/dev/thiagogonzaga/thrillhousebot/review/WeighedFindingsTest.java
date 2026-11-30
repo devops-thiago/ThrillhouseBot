@@ -22,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -62,12 +63,98 @@ class WeighedFindingsTest {
         assertEquals(either, mode.isBlocking(shown), label);
         assertEquals(either ? List.of(shown) : List.of(), open.blocking(), label);
         assertEquals(either, open.blocks(raised), label);
-        var ofEarlier =
-            shown.risk() == earlier.risk() && shown.confidence() == earlier.confidence();
-        var ofRaised = shown.risk() == raised.risk() && shown.confidence() == raised.confidence();
-        assertTrue(ofEarlier || ofRaised, label);
+        var expected = shownFirst(mode, earlier, raised) ? earlier : raised;
+        assertEquals(expected.risk(), shown.risk(), label);
+        assertEquals(expected.confidence(), shown.confidence(), label);
       }
     }
+  }
+
+  /** What blocks, written out here: mode/severity/confidence. */
+  private static final Set<String> BLOCKS =
+      Set.of(
+          "STRICT/CRITICAL/HIGH",
+          "STRICT/CRITICAL/MEDIUM",
+          "STRICT/CRITICAL/LOW",
+          "STRICT/HIGH/HIGH",
+          "STRICT/HIGH/MEDIUM",
+          "STRICT/HIGH/LOW",
+          "BALANCED/CRITICAL/HIGH",
+          "BALANCED/HIGH/HIGH",
+          "LENIENT/CRITICAL/HIGH");
+
+  /** The grades that get no thread, written out here: a medium or low finding at low confidence. */
+  private static final Set<String> NO_THREAD = Set.of("MEDIUM/LOW", "LOW/LOW");
+
+  /**
+   * The order a grade is shown by, written out here: one that blocks under the mode first, then one
+   * that has a thread, then the more severe, then the more confident. Lower comes first.
+   */
+  private static int rank(BlockingStrictness mode, Finding f) {
+    var grade = f.risk() + "/" + f.confidence();
+    var blocks = BLOCKS.contains(mode + "/" + grade) ? 0 : 1;
+    var threaded = NO_THREAD.contains(grade) ? 1 : 0;
+    var severity = List.of("CRITICAL", "HIGH", "MEDIUM", "LOW").indexOf(f.risk().name());
+    var confidence = List.of("HIGH", "MEDIUM", "LOW").indexOf(f.confidence().name());
+    return ((blocks * 2 + threaded) * 4 + severity) * 3 + confidence;
+  }
+
+  /** Whether the earlier copy's grade is shown: only when it ranks strictly before this round's. */
+  private static boolean shownFirst(BlockingStrictness mode, Finding earlier, Finding raised) {
+    return rank(mode, earlier) < rank(mode, raised);
+  }
+
+  // A critical finding still open is not hidden behind a high copy that does not block either.
+  @Test
+  void whenNeitherCopyBlocksTheMoreSevereOneIsShown() {
+    var earlier = finding(RiskLevel.CRITICAL, Confidence.MEDIUM, "old");
+    var raised = finding(RiskLevel.HIGH, Confidence.HIGH, "new");
+
+    var lenient = WeighedFindings.of(List.of(raised), List.of(earlier), BlockingStrictness.LENIENT);
+    var balanced =
+        WeighedFindings.of(List.of(raised), List.of(earlier), BlockingStrictness.BALANCED);
+
+    assertEquals(RiskLevel.CRITICAL, lenient.listed().get(0).risk());
+    assertEquals(Confidence.MEDIUM, lenient.listed().get(0).confidence());
+    assertEquals(lenient.listed(), lenient.withheldByConfidence());
+    assertEquals(List.of(), lenient.blocking());
+    assertSame(raised, balanced.listed().get(0));
+    assertEquals(List.of(raised), balanced.blocking());
+  }
+
+  // A double-check item raised again at a grade that gets a thread has one: it is listed at that
+  // grade, so no surface takes it for an item with no thread.
+  @ParameterizedTest
+  @EnumSource(BlockingStrictness.class)
+  void anEntryWithACopyThatGetsAThreadIsListedAsHavingOne(BlockingStrictness mode) {
+    var doubleCheck = finding(RiskLevel.MEDIUM, Confidence.LOW, "old");
+    var threaded = finding(RiskLevel.LOW, Confidence.HIGH, "new");
+
+    var promoted = WeighedFindings.of(List.of(threaded), List.of(doubleCheck), mode);
+    var demoted = WeighedFindings.of(List.of(doubleCheck), List.of(threaded), mode);
+
+    assertTrue(promoted.listed().get(0).postsInline());
+    assertTrue(demoted.listed().get(0).postsInline());
+    assertEquals("old", demoted.listed().get(0).description());
+  }
+
+  // A listing of findings this round could not post holds the raised copy of a blocker: it is not
+  // folded away as "not blocking", though that copy's own grade does not block.
+  @Test
+  void theRaisedCopyOfABlockerCountsAsBlockingWhereverItIsListed() {
+    var earlier = finding(RiskLevel.HIGH, Confidence.HIGH, "old");
+    var raised = finding(RiskLevel.HIGH, Confidence.MEDIUM, "new");
+    var unrelated = new Finding(RiskLevel.LOW, "src/C.java", 1, "Other", "d", null, null);
+    var open =
+        WeighedFindings.of(
+            List.of(raised, unrelated), List.of(earlier), BlockingStrictness.BALANCED);
+
+    assertTrue(open.blocks(raised));
+    assertEquals(
+        "listing", VerdictDigest.foldUnlessBlocking("listing", List.of(raised, unrelated), open));
+    assertTrue(
+        VerdictDigest.foldUnlessBlocking("listing", List.of(unrelated), open)
+            .contains("Not blocking: 1 finding"));
   }
 
   @ParameterizedTest
