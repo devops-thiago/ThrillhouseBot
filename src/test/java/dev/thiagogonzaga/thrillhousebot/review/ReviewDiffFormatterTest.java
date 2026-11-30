@@ -1551,9 +1551,44 @@ class ReviewDiffFormatterTest {
         assertTrue(Arrays.stream(lines).noneMatch(line -> line.equals(" one();")), text);
         assertEquals("", ReviewDiffFormatter.sentPatch(victim, text), "nothing of the other file");
       }
-      // Its own patch is still found under the header it is written with.
-      assertEquals(forged.patch(), ReviewDiffFormatter.sentPatch(forged, section(forged)));
+      assertEquals("", ReviewDiffFormatter.sentPatch(forged, section(forged)));
       assertEquals(PATCH, ReviewDiffFormatter.sentPatch(victim, section(forged) + section(victim)));
+    }
+
+    /**
+     * A header counts where it opens a line. A file whose name ends in another file's name, with
+     * the same status, counts and patch, writes that file's header inside its own header line; it
+     * is not that file's section.
+     */
+    @Test
+    void aHeaderInsideALineIsNotAnotherFilesSection() {
+      var victim = file("src/A.java", PATCH);
+      var twin = file("x ### src/A.java", PATCH);
+
+      assertEquals("", ReviewDiffFormatter.sentPatch(victim, section(twin)));
+      assertEquals(PATCH, ReviewDiffFormatter.sentPatch(twin, section(twin)));
+      assertEquals(PATCH, ReviewDiffFormatter.sentPatch(victim, section(twin) + section(victim)));
+      assertEquals(PATCH, ReviewDiffFormatter.sentPatch(victim, section(victim)), "opens the text");
+    }
+
+    /**
+     * A file whose name holds a line break is written under a name another file can have, so what
+     * was sent of it cannot be told: nothing is, also from its own section.
+     */
+    @Test
+    void aFileWhoseNameHoldsALineBreakIsNeverReadAsSent() {
+      var broken = file("a\nb", PATCH);
+      var plain = file("a b", PATCH);
+
+      assertEquals(section(plain), section(broken), "the two are written alike");
+      assertEquals("", ReviewDiffFormatter.sentPatch(broken, section(plain)));
+      assertEquals("", ReviewDiffFormatter.sentPatch(broken, section(broken)));
+      assertEquals(PATCH, ReviewDiffFormatter.sentPatch(plain, section(plain)));
+      assertEquals(
+          "",
+          ReviewDiffFormatter.sentPatch(
+              new GitHubPullRequestClient.FileDiff(null, "modified", 2, 1, 3, PATCH), "anything"),
+          "no name at all is not a broken one, and its section is not in the text");
     }
 
     @Test

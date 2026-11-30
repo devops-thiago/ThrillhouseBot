@@ -95,6 +95,14 @@ public class FindingPipeline {
       List<ReviewResponse.PreviousFindingStatus> statuses) {}
 
   /**
+   * The findings a superseded run carried, placed on this head once for the run, and the review
+   * calls that answered: what the last step needs to add the ones no call got.
+   */
+  private record Carry(
+      List<SupersededFindingsCarryover.Placed> findings,
+      List<SupersededFindingsCarryover.Sent> answered) {}
+
+  /**
    * Everything one multi-call review's batch lane needs beyond the index of the batch being worked
    * on: the planned batches, the session the calls are billed to, the shared prompt template, the
    * plan the coverage disclosures are recorded on, the previous-finding file index the statuses are
@@ -104,14 +112,6 @@ public class FindingPipeline {
    * step of it — the parallel pass, the join, the sequential retry and the truncation salvage — so
    * the step a batch is in is the only thing its signature has to say.
    */
-  /**
-   * The findings a superseded run carried, placed on this head once for the run, and the review
-   * calls that answered: what the last step needs to add the ones no call got.
-   */
-  private record Carry(
-      List<SupersededFindingsCarryover.Placed> findings,
-      List<SupersededFindingsCarryover.Sent> answered) {}
-
   private record BatchRun(
       List<DiffBudgetPlanner.DiffBatch> batches,
       ReviewSession session,
@@ -1574,18 +1574,21 @@ public class FindingPipeline {
       rows.add(
           ReviewDiffFormatter.isPureRename(file)
               ? renamePath(file) + " (pure rename — no content change)"
-              : file.filename() + " (excluded from review scope by the ignore list)");
+              : ReviewDiffFormatter.nameOnOneLine(file.filename())
+                  + " (excluded from review scope by the ignore list)");
     }
     // Planned omissions are reviewable files that did not fit any batch: withheld for a third
     // reason, and just as invisible to this call as the two above.
     rows.addAll(
         plan.omittedFiles().stream()
+            .map(ReviewDiffFormatter::nameOnOneLine)
             .map(name -> name + " (exceeded the review call budget)")
             .toList());
     // Patchless files are withheld for a fourth reason (#628): GitHub returned no patch text for
     // them, so there was never any content to send — not a budget problem.
     rows.addAll(
         plan.patchlessFiles().stream()
+            .map(ReviewDiffFormatter::nameOnOneLine)
             .map(name -> name + " (no diff content from GitHub — binary, or too large to display)")
             .toList());
     if (rows.isEmpty()) {
@@ -1611,10 +1614,9 @@ public class FindingPipeline {
 
   /** "old → new" for a rename that carries its previous path, else the current path alone. */
   private static String renamePath(GitHubPullRequestClient.FileDiff file) {
-    var previous = file.previousFilename();
-    return previous == null || previous.isBlank()
-        ? file.filename()
-        : previous + " → " + file.filename();
+    var previous = ReviewDiffFormatter.nameOnOneLine(file.previousFilename());
+    var current = ReviewDiffFormatter.nameOnOneLine(file.filename());
+    return previous == null || previous.isBlank() ? current : previous + " → " + current;
   }
 
   /**
@@ -1702,7 +1704,7 @@ public class FindingPipeline {
           || ReviewDiffFormatter.namesContain(uncovered, file.filename())) {
         continue;
       }
-      sb.append(file.filename())
+      sb.append(ReviewDiffFormatter.nameOnOneLine(file.filename()))
           .append(" (")
           .append(file.status())
           .append(", +")
@@ -1716,10 +1718,11 @@ public class FindingPipeline {
           .append("\n");
     }
     for (var name : plan.omittedFiles()) {
-      sb.append(name).append(" (omitted — exceeded the review call budget; not analyzed)\n");
+      sb.append(ReviewDiffFormatter.nameOnOneLine(name))
+          .append(" (omitted — exceeded the review call budget; not analyzed)\n");
     }
     for (var name : plan.patchlessFiles()) {
-      sb.append(name).append(PATCHLESS_OVERVIEW_NOTE);
+      sb.append(ReviewDiffFormatter.nameOnOneLine(name)).append(PATCHLESS_OVERVIEW_NOTE);
     }
     // A file skipped at the spend ceiling is recorded as runtime-uncovered too (it holds approval
     // like any uncovered file), but its cause is a deliberate stop, not a call that failed. The
@@ -1815,7 +1818,7 @@ public class FindingPipeline {
     sb.append("Directories touched: ").append(byDirectory.size()).append("\n");
     for (var row : rows.subList(0, Math.min(rows.size(), MAX_SCOPE_DIRECTORIES))) {
       sb.append("- ")
-          .append(row.getKey())
+          .append(ReviewDiffFormatter.nameOnOneLine(row.getKey()))
           .append(": ")
           .append(row.getValue()[0])
           .append(row.getValue()[0] == 1 ? " file (+" : " files (+")

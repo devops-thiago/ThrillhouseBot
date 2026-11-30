@@ -267,6 +267,12 @@ cannot resolve its review threads.
 
 ### Security
 
+- **A file name is written into review prompts on one line**: a changed file's name was written as
+  it is into the text the reviewing and verifying models read: the diff's section headers, the
+  list of files left out of a call, the summary overview and the note that tells the verifier which
+  file a finding's code was read from. A name holding a line break therefore continued on a line of
+  its own, where it could read as another file's header or as an instruction. Every such place now
+  writes the name with each line break replaced by a space.
 - **The listener serves HTTPS, and plain HTTP only when asked** (#1581): webhook deliveries, the
   dashboard and its session cookie arrived on a plain HTTP listener that no setting could turn
   off. The bot now serves HTTPS on `HTTPS_PORT` (8443) with `TLS_CERT_FILE` and `TLS_KEY_FILE`

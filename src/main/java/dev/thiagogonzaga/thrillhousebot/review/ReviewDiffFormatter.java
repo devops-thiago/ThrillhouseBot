@@ -26,6 +26,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
@@ -837,19 +838,23 @@ public class ReviewDiffFormatter {
    * #truncateSection} keeps the leading lines), and nothing for a file left out or written without
    * its patch.
    *
-   * <p>The section is found by the header and fence {@link #formatFileSection} writes for this file
-   * and read against the file's own patch, line by line. A file name is written on one line ({@link
-   * #nameOnOneLine}), so no name can write a header and fence of its own.
+   * <p>The section is found by the header and fence {@link #formatFileSection} writes for this
+   * file, where they open a line, and read against the file's own patch, line by line. A header
+   * that stands inside a line is part of another file's name, not a header. A file whose name holds
+   * a line break is written under the name {@link #nameOnOneLine} gives it, which another file can
+   * have, so what was sent of it cannot be told and the answer is nothing.
    */
   static String sentPatch(GitHubPullRequestClient.FileDiff file, String text) {
     var patch = file.patch();
-    if (patch == null) {
+    if (patch == null || !Objects.equals(file.filename(), nameOnOneLine(file.filename()))) {
       return "";
     }
     var opening = sectionHeader(file) + PATCH_FENCE;
     int most = 0;
     for (int at = text.indexOf(opening); at >= 0; at = text.indexOf(opening, at + 1)) {
-      most = Math.max(most, leadingLines(patch, text, at + opening.length()));
+      if (at == 0 || text.charAt(at - 1) == '\n') {
+        most = Math.max(most, leadingLines(patch, text, at + opening.length()));
+      }
     }
     return patch.substring(0, most);
   }
