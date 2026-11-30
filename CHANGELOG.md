@@ -123,23 +123,31 @@ cannot resolve its review threads.
 
 ### Fixed
 
-- **The review's working words no longer reach comments in new forms**: the review calls its input
-  "the material" and the files it was not sent "withheld", and a model copies both. Only "the
-  provided material", "the withheld list" and "a withheld path" were rewritten, so summaries and
-  findings still said "the material shows", "the review material did not confirm", "withheld from
-  AI review", "no withheld or omitted file list", "the computed findings" and "G-labeled review
-  feedback". These now read "the reviewed code", "left out of AI review", "files not shown", "the
-  review's findings" and "earlier". "Material" and "withheld" about the change itself ("the key
-  material", "tax withheld from the payout") are unchanged. A changed-files row without a summary
-  reads "Not summarized", where it read "Not summarized — no model summary for this file".
+- **More of the review's working words stay out of comments**: the review calls its input "the
+  material" and the files it was not sent "withheld", and a model copies both. Only "the provided
+  material", "the withheld list" and "a withheld path" were rewritten. Both are ordinary words as
+  well, so the rest are rewritten only where the sentence ties them to the review: one that finds
+  nothing in "the material" or says what it does not show ("nothing in the material shows …",
+  "the material contains no …", "based on the material") now reads "the reviewed code";
+  "withheld from AI review" reads "left out of AI review"; "no withheld or omitted file list"
+  and "was withheld, so it cannot be verified" read as files not shown; "… by the computed
+  findings." reads "the review's findings" and "G-labeled" reads "earlier". The same words in any
+  other sentence ("the material shows a cover image", "tax withheld from the payout") are posted
+  as written, including some the model copied ("the material shows X"). The summary call is now
+  told, as the review call is, not to name its instructions or inputs. A changed-files row
+  without a summary reads "Not summarized", where it read "Not summarized — no model summary for
+  this file".
 - **A file a finding reports as missing keeps its name**: a finding's description lost every file
   name that no changed or repository file matched, unless the name was in a code span. When the
   finding was that the file is not there, the sentence lost what it was about: "there is no
-  toollib/server.py, and no …" was posted as "there is no, and no …". A name now stays, with or without a
-  code span, when a word before it in its sentence reports an absence ("no", "not", "never",
-  "without", "lacks" and the like) or the sentence says right after it that the file is not there
-  ("is missing", "does not exist", "was never added"). A name the sentence treats as present
-  ("… never backs off") is still removed.
+  toollib/server.py, and no …" was posted as "there is no, and no …". A name now stays, with or
+  without a code span, when the sentence reports that file as absent: an absence word heads the
+  phrase holding the name ("there is no …", "without …", "never copies …", "cannot find …"), the
+  sentence says right after the name that the file is not there ("… is missing", "… has not been
+  added", "… does not exist", "…, which is missing"), or the name is listed with one of which
+  that holds ("a.py and b.py are missing"). A name in a sentence that negates something else
+  ("does not validate the token before it calls auth/verify.go", "… never backs off") is removed
+  as before.
 - **A cancelled check that a newer run replaced no longer counts as failing** (#1575): when a
   workflow with `cancel-in-progress` ran twice on one commit, the review reported the first run's
   cancelled checks as failures and held approval, although the second run passed them. A cancelled
@@ -300,15 +308,19 @@ cannot resolve its review threads.
   written with, and the unkeyed one is no longer accepted. **A decline recorded on v0.7.0 lapses
   once**: the finding is raised again and can be declined again. Declines recorded on v0.7.1 to
   v0.9.3 keep matching.
-- **A CI check's name and a file's path are posted as names, not as markdown**: the list of
-  failing or pending checks under a held approval printed each check's name as GitHub returned it.
-  A workflow job's name is chosen by the pull request's author, so a name could `@`-mention users
-  and teams, or open an HTML comment that hid the rest of the review. The summary's CI table and
-  the "Scope" line of a finding's agent prompt escaped that much, but a name or a path there was
-  still read as a link, an image, a web address or a reference to an issue. In all three places
-  the name is now a code span (`build`, where it was **build**), in which GitHub reads no markdown.
-  A name holding a `|` is written as escaped text instead, and there a `#` or a hyphen before a
-  digit is followed by a zero-width space, so `#12` and `GH-12` refer to nothing.
+- **A CI check's name and a file's path are posted as names, not as markdown**: a workflow job's
+  name and a changed file's path are chosen by the pull request's author. The list of failing or
+  pending checks under a held approval printed each check's name as GitHub returned it, the
+  summary's CI table escaped only a `|` and a backslash in it, and the "Scope" line of a finding's
+  agent prompt escaped only `<`, a backtick and `|` in the path. So a name could `@`-mention users
+  and teams, and was read as a link, an image, a web address or a reference to an issue or a
+  commit; in the review body it could also open an HTML comment that hid the rest of the review.
+  In all three places the name is now a code span (`build`, where it was **build**), in which
+  GitHub reads no markdown. A name holding a `|` is a `<code>` element with its punctuation
+  written as character references, which reads the same way in a table cell, and a name with
+  nothing to show reads `(unnamed)`. The path in the bullet of a finding that got no thread is
+  written the same way. A check's or a failing test's name quoted in the overview's CI sentence
+  is handled in a separate change.
 - **Text a model wrote can no longer notify people, post raw HTML or offer its own suggestion**:
   a finding's title and description, a status note, a file summary, a description gap, a reply and
   the `/describe` and `/changelog` drafts were posted as the model wrote them, so text steered by a
