@@ -2225,7 +2225,9 @@ public class ReviewPublisher {
    * Deletes any pending review left by this bot — GitHub allows only one pending review per user.
    * Reuses the reviews already fetched for this run instead of re-listing: no review is created
    * between that fetch and here, so a second {@code listReviews} would only spend extra rate-limit
-   * budget.
+   * budget. A delete is logged at info and one that fails at warn, each with the pull request and
+   * the review, because a pending review that stays is why the round then posts its inline comments
+   * one by one. A failure never stops the round or the delete of another pending review.
    */
   void dismissPendingBotReviews(
       String auth,
@@ -2233,19 +2235,33 @@ public class ReviewPublisher {
       String repo,
       int prNumber,
       List<GitHubReviewClient.ReviewResponse> priorReviews) {
-    try {
-      for (var review : priorReviews) {
-        // A review from a since-deleted account serializes as user:null.
-        if (REVIEW_PENDING.equals(review.state())
-            && review.user() != null
-            && botIdentity.matches(review.user().login())) {
-          reviewClient.deletePendingReview(auth, ACCEPT, owner, repo, prNumber, review.id());
-          Log.debugf(
-              "Dismissed pending review %d on %s/%s #%d", review.id(), owner, repo, prNumber);
-        }
+    for (var review : priorReviews) {
+      // A review from a since-deleted account serializes as user:null.
+      if (REVIEW_PENDING.equals(review.state())
+          && review.user() != null
+          && botIdentity.matches(review.user().login())) {
+        deleteStrandedPendingReview(auth, owner, repo, prNumber, review.id());
       }
+    }
+  }
+
+  private void deleteStrandedPendingReview(
+      String auth, String owner, String repo, int prNumber, long reviewId) {
+    try {
+      reviewClient.deletePendingReview(auth, ACCEPT, owner, repo, prNumber, reviewId);
+      Log.infof(
+          "Deleted pending review %d that an earlier round left on %s/%s #%d",
+          reviewId, owner, repo, prNumber);
     } catch (RuntimeException e) {
-      Log.debug("Could not dismiss pending bot reviews (continuing)", e);
+      Log.warnf(
+          e,
+          "Could not delete pending review %d that an earlier round left on %s/%s #%d — while it"
+              + " stands GitHub lets the bot open no other, so inline comments are posted one by"
+              + " one",
+          reviewId,
+          owner,
+          repo,
+          prNumber);
     }
   }
 

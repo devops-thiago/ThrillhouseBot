@@ -37,6 +37,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.CapturedLog;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
@@ -54,6 +55,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.logging.Level;
 import java.util.stream.LongStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -771,6 +773,59 @@ class BatchedInlineReviewTest {
             .deletePendingReview(any(), any(), any(), any(), anyInt(), anyLong());
       }
     }
+  }
+
+  private static GitHubReviewClient.ReviewResponse pendingBy(long id, String login) {
+    return new GitHubReviewClient.ReviewResponse(
+        id, "", "PENDING", "sha", new GitHubReviewClient.ReviewResponse.User(login));
+  }
+
+  @Test
+  void deletingAStrandedPendingReviewIsLoggedWhereAnOperatorSeesIt() {
+    try (var log = CapturedLog.of(ReviewPublisher.class)) {
+      publisher.dismissPendingBotReviews(
+          "Bearer tok", "owner", "repo", 7, List.of(pendingBy(88L, "thrillhousebot[bot]")));
+
+      var info = log.at(Level.INFO);
+      assertEquals(1, info.size(), info.toString());
+      assertTrue(info.getFirst().contains("88"), info.getFirst());
+      assertTrue(info.getFirst().contains("owner"), info.getFirst());
+      assertEquals(List.of(), log.at(Level.WARNING));
+    }
+  }
+
+  @Test
+  void aStrandedPendingReviewThatCannotBeDeletedIsAWarningThatNamesIt() {
+    doThrow(new WebApplicationException(502))
+        .when(reviewClient)
+        .deletePendingReview(any(), any(), any(), any(), anyInt(), anyLong());
+
+    try (var log = CapturedLog.of(ReviewPublisher.class)) {
+      publisher.dismissPendingBotReviews(
+          "Bearer tok", "owner", "repo", 7, List.of(pendingBy(88L, "thrillhousebot[bot]")));
+
+      var warnings = log.at(Level.WARNING);
+      assertEquals(1, warnings.size(), warnings.toString());
+      assertTrue(warnings.getFirst().contains("88"), warnings.getFirst());
+      assertTrue(warnings.getFirst().contains("owner"), warnings.getFirst());
+      assertTrue(warnings.getFirst().contains("7"), warnings.getFirst());
+    }
+  }
+
+  @Test
+  void aPendingReviewThatCannotBeDeletedDoesNotKeepTheNextOneFromBeingDeleted() {
+    doThrow(new WebApplicationException(502))
+        .when(reviewClient)
+        .deletePendingReview(any(), any(), any(), any(), anyInt(), eq(88L));
+
+    publisher.dismissPendingBotReviews(
+        "Bearer tok",
+        "owner",
+        "repo",
+        7,
+        List.of(pendingBy(88L, "thrillhousebot[bot]"), pendingBy(89L, "thrillhousebot[bot]")));
+
+    verify(reviewClient).deletePendingReview(any(), any(), any(), any(), eq(7), eq(89L));
   }
 
   @Test

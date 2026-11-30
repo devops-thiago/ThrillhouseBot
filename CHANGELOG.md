@@ -251,6 +251,11 @@ cannot resolve its review threads.
   the ones whose code its diff still holds, as its own findings. Before, they were never posted but
   were counted as "open since an earlier review", and some stayed open without appearing anywhere on
   the pull request.
+- **A pending review the bot could not delete is logged as a warning**: deleting a pending review
+  that an earlier round left behind, and a failure to delete it, were logged at debug only, so the
+  default log did not say why later rounds posted their inline comments one by one. The delete is
+  now logged at info and a failure at warn, both with the pull request and the review id, and a
+  failure no longer skips another pending review that waits to be deleted.
 - **A pending review the bot left behind is deleted on a pull request with more than 1,000
   reviews**: a round that died between opening its pending review and submitting it leaves that
   review behind, and GitHub allows one pending review per user. The bot found it only among the
