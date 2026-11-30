@@ -24,6 +24,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.atMost;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -231,6 +232,86 @@ class GitHubReviewClientTest {
     verify(client, never()).listReviewsPage("auth", "json", "o", "r", 7, 100, 11);
     verify(client, never()).listReviewsPage("auth", "json", "o", "r", 7, 100, 29);
     verify(client).listReviewsPage("auth", "json", "o", "r", 7, 100, 30);
+  }
+
+  private static void verifyPageReads(GitHubReviewClient client, int reads, String where) {
+    verify(client, times(reads).description(where))
+        .listReviewsPage(
+            anyString(), anyString(), anyString(), anyString(), anyInt(), anyInt(), anyInt());
+  }
+
+  /** The ids {@link #clientWithReviewPages} serves, oldest first, cut to the newest 1,000. */
+  private static List<Long> newestIds(int last, int onLastPage) {
+    var ids =
+        IntStream.rangeClosed(1, last)
+            .boxed()
+            .flatMap(
+                page ->
+                    reviewPage(page, page < last ? 100 : onLastPage).stream()
+                        .map(ReviewResponse::id))
+            .toList();
+    return ids.subList(Math.max(0, ids.size() - 1000), ids.size());
+  }
+
+  @Test
+  void aListingFarPastTheFirstPagesDoesNotReadPagesItWillNotKeep() {
+    var client = clientWithReviewPages(22, 50);
+
+    var all = client.listReviews("auth", "json", "o", "r", 7);
+
+    assertEquals(newestIds(22, 50), all.stream().map(ReviewResponse::id).toList());
+    // The first page says the listing is long, the header says how long, and the pages at the
+    // end are read: none of the pages between is.
+    verifyPageReads(client, 12, "page 1 and pages 12 to 22");
+    for (int page = 2; page <= 11; page++) {
+      verify(client, never()).listReviewsPage("auth", "json", "o", "r", 7, 100, page);
+    }
+    verify(client, times(1)).lastReviewPage("auth", "json", "o", "r", 7);
+  }
+
+  @Test
+  void pageReadsAreBoundedWhateverTheLengthOfTheListing() {
+    int bound = GitHubReviewClient.MAX_REVIEW_PAGES + 2;
+    for (int last : new int[] {2, 3, 10, 11, 12, 13, 21, 22, 23, 40, 500, 5_000}) {
+      for (int onLastPage : new int[] {1, 100}) {
+        var client = clientWithReviewPages(last, onLastPage);
+        var where = last + " pages, " + onLastPage + " on the last";
+
+        var all = client.listReviews("auth", "json", "o", "r", 7);
+
+        assertEquals(
+            newestIds(last, onLastPage), all.stream().map(ReviewResponse::id).toList(), where);
+        verify(client, atMost(bound).description(where))
+            .listReviewsPage(
+                anyString(), anyString(), anyString(), anyString(), anyInt(), anyInt(), anyInt());
+        verify(client, atMost(1).description(where)).lastReviewPage("auth", "json", "o", "r", 7);
+      }
+    }
+  }
+
+  @Test
+  void aListingOfOnePageThatIsNotFullReadsNoHeader() {
+    var client = clientWithReviewPages(1, 99);
+
+    assertEquals(99, client.listReviews("auth", "json", "o", "r", 7).size());
+
+    verifyPageReads(client, 1, "one short page");
+    verify(client, never())
+        .lastReviewPage(anyString(), anyString(), anyString(), anyString(), anyInt());
+  }
+
+  @Test
+  void pageReadsWithNoLastPageKnownAreBoundedToo() {
+    var client = clientWithReviewPages(5_000, 100);
+    when(client.lastReviewPage("auth", "json", "o", "r", 7))
+        .thenReturn(GitHubReviewClient.LAST_PAGE_UNKNOWN);
+
+    client.listReviews("auth", "json", "o", "r", 7);
+
+    verifyPageReads(
+        client,
+        GitHubReviewClient.MAX_REVIEW_PAGES + GitHubReviewClient.MAX_UNGUIDED_REVIEW_PAGES,
+        "the forward walk");
   }
 
   private static Response reviewHeaders(int status, String link) {

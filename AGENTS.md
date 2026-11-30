@@ -419,8 +419,8 @@ comment never binds; it only keeps the title scan for pre-marker comments from b
   dismisses nothing, because the earlier approvals could not be checked). A pull request with no
   reviews lists as empty without failing, so keep the failure at warn. Both this listing and the
   push's go through `ReviewListing`. `GitHubReviewClient.listReviews` returns at most 1,000
-  reviews, and past that the newest ones (it reads the last page number from the `Link` header
-  and walks the pages at the end; `lastPage` finds the link whose `rel` holds `last` and reads
+  reviews, and past that the newest ones (once the first page is full it reads the last page number from the `Link` header
+  and walks only the pages it keeps, so a listing costs at most 13 calls with the header and 61 without, however long it is; `lastPage` finds the link whose `rel` holds `last` and reads
   `page` wherever it stands; it reads the links and each link's parameters one after the other,
   quoted values whole, so `rel=last` inside another parameter's value is not a relation, and a
   header it cannot read that way leaves the last page unknown, and when the header does not say or its read fails, the walk goes forward page by page,

@@ -233,22 +233,28 @@ public interface GitHubReviewClient {
    * Lists a PR's reviews, oldest first, walking pages of {@value #REVIEWS_PER_PAGE} so a long-lived
    * PR's reviews are not silently truncated. A single-page fetch caps at GitHub's 30-per-page
    * default, which would hide a prior bot review (skewing first-review detection and the backstop)
-   * and leave a pending bot review past page one undismissed. Stops at the first short/empty page.
+   * and leave a pending bot review past page one undismissed. A first page that is not full is the
+   * whole listing and costs that one call.
    *
    * <p>At most {@value #MAX_REVIEW_PAGES} pages' worth is returned. GitHub lists oldest first and
-   * every inline reply adds a review, so anyone can push a PR past that many. When the first pages
-   * are all full, the number of the last page is read ({@link #lastReviewPage}) and the pages at
-   * the end are walked too, so what is returned is the newest reviews, not the oldest: the bot's
-   * latest verdict is among those. A result of exactly that size means older reviews may have been
-   * left out, an approval or a pending review of the bot's among them; {@code ReviewListing} reads
-   * those apart.
+   * every inline reply adds a review, so anyone can push a PR past that many. When the first page
+   * is full, the number of the last page is read ({@link #lastReviewPage}) and the walk goes on
+   * from the first page it will keep: the second, or, on a listing longer than is kept, one near
+   * the end, so what is returned is the newest reviews, not the oldest, and no page is read to be
+   * thrown away. The bot's latest verdict is among those. A result of exactly that size means older
+   * reviews may have been left out, an approval or a pending review of the bot's among them; {@code
+   * ReviewListing} reads those apart.
+   *
+   * <p>The calls are bounded. With the last page known a listing costs the first page, the header
+   * read and at most {@value #MAX_REVIEW_PAGES} + 1 pages more (one more than is kept, because the
+   * last page is rarely full): 13 calls, however long the listing is.
    *
    * <p>When the header does not say which page is last, the walk does not stop at the oldest
-   * reviews: it goes on page by page to the first short one, for at most {@value
-   * #MAX_UNGUIDED_REVIEW_PAGES} pages more, and the newest reviews it reached are returned. The
-   * result is then of the full size too, so a caller that reads the bot's own reviews apart at that
-   * size ({@code ReviewListing}) still does. A header read that fails is taken the same way, so the
-   * listing does not fail with it.
+   * reviews: it goes on page by page to the first short one, up to page {@value #MAX_REVIEW_PAGES}
+   * + {@value #MAX_UNGUIDED_REVIEW_PAGES} (60 page reads and the header read at most), and the
+   * newest reviews it reached are returned. The result is then of the full size too, so a caller
+   * that reads the bot's own reviews apart at that size ({@code ReviewListing}) still does. A
+   * header read that fails is taken the same way, so the listing does not fail with it.
    *
    * <p>When the last page is known, a page up to it that does not come fails the listing with a
    * {@link ProcessingException}. Reading on would leave a hole in a result of the full size, which
@@ -258,31 +264,24 @@ public interface GitHubReviewClient {
   default List<ReviewResponse> listReviews(
       String auth, String accept, String owner, String repo, int pullNumber) {
     var all = new ArrayList<ReviewResponse>();
-    boolean full;
-    int page = 1;
-    do {
-      full =
-          addedAFullPage(
-              all, listReviewsPage(auth, accept, owner, repo, pullNumber, REVIEWS_PER_PAGE, page));
-      page++;
-    } while (full && page <= MAX_REVIEW_PAGES);
-    if (!full) {
+    if (!addedAFullPage(
+        all, listReviewsPage(auth, accept, owner, repo, pullNumber, REVIEWS_PER_PAGE, 1))) {
       return all;
     }
     int kept = MAX_REVIEW_PAGES * REVIEWS_PER_PAGE;
     int last = lastReviewPageOrUnknown(this, auth, accept, owner, repo, pullNumber);
-    int from = MAX_REVIEW_PAGES + 1;
+    int from = 2;
     int end = MAX_REVIEW_PAGES + MAX_UNGUIDED_REVIEW_PAGES;
     if (last != LAST_PAGE_UNKNOWN) {
       // One page more than is kept, because the last page is rarely full.
       from = Math.max(from, last - MAX_REVIEW_PAGES);
       end = last;
-      if (from > MAX_REVIEW_PAGES + 1) {
-        // The pages read so far stop short of the ones at the end, and none of them is kept.
+      if (from > 2) {
+        // The first page stops short of the ones at the end and is not kept.
         all.clear();
       }
     }
-    for (page = from; page <= end; page++) {
+    for (int page = from; page <= end; page++) {
       var batch = listReviewsPage(auth, accept, owner, repo, pullNumber, REVIEWS_PER_PAGE, page);
       if (batch == null && last != LAST_PAGE_UNKNOWN) {
         // The pages after it would be read past a hole, and the result would look complete.
@@ -290,7 +289,7 @@ public interface GitHubReviewClient {
             "Reviews page %d of %d of %s/%s#%d did not come"
                 .formatted(page, last, owner, repo, pullNumber));
       }
-      full = addedAFullPage(all, batch);
+      boolean full = addedAFullPage(all, batch);
       if (last == LAST_PAGE_UNKNOWN && !full) {
         // With no last page known, the first short page is the end.
         break;
@@ -309,9 +308,9 @@ public interface GitHubReviewClient {
   }
 
   /**
-   * {@link #lastReviewPage}, or {@link #LAST_PAGE_UNKNOWN} when that read fails. The pages read
-   * before it are a listing already, and the forward walk reaches the newest reviews without the
-   * header: a failed read of it costs page reads, not the listing.
+   * {@link #lastReviewPage}, or {@link #LAST_PAGE_UNKNOWN} when that read fails. The forward walk
+   * reaches the newest reviews without the header: a failed read of it costs page reads, not the
+   * listing.
    */
   private static int lastReviewPageOrUnknown(
       GitHubReviewClient client, String auth, String accept, String owner, String repo, int pr) {
