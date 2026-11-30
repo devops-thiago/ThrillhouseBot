@@ -831,9 +831,16 @@ test('a crafted changelog of half a million characters is read in seconds', () =
   // A backstop for what the count above does not see, such as a pattern that steps back or a
   // copy that is not counted. The crafted files are read in a process of their own, each by its
   // processor time, so a busy machine does not change the reading. A file takes under a second;
-  // read in time that grows with the square of its length it takes many times the limit.
+  // read in time that grows with the square of its length it takes many times the limit, and
+  // the process is then stopped after five minutes on the clock.
   const script = join(dirname(fileURLToPath(import.meta.url)), 'crafted.mjs');
-  const lines = execFileSync(process.execPath, [script, '500000'], { encoding: 'utf8', timeout: 1_200_000, maxBuffer: 16 * 1024 * 1024 }).trim().split('\n').map((line) => JSON.parse(line));
+  let printed;
+  try {
+    printed = execFileSync(process.execPath, [script, '500000'], { encoding: 'utf8', timeout: 300_000, maxBuffer: 16 * 1024 * 1024 });
+  } catch (error) {
+    assert.fail(`reading the crafted files did not end: ${error.message.split('\n')[0]}; the last one read was ${String(error.stdout).trim().split('\n').at(-1)}`);
+  }
+  const lines = printed.trim().split('\n').map((line) => JSON.parse(line));
   assert.deepEqual(lines.map(({ name }) => name), Object.keys(CRAFTED));
   assert.deepEqual(lines.filter(({ milliseconds }) => !(milliseconds < 5000)), []);
 });
