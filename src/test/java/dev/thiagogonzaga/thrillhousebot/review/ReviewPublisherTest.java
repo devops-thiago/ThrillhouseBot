@@ -44,12 +44,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.logging.Level;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 
 /**
@@ -305,6 +307,232 @@ class ReviewPublisherTest {
     assertTrue(text.contains(AgentNextSteps.SECTION_HEADING));
     assertTrue(text.contains("Overview sentence."));
     assertTrue(text.indexOf(AgentNextSteps.SECTION_HEADING) < text.indexOf("Overview sentence."));
+  }
+
+  private static final String CLEARING_OPENING = "To clear an item that has no review thread";
+
+  private String publishedSummaryOf(Finding finding, DiffLineResolver lineResolver) {
+    var counts =
+        new ReviewResult(
+            List.of(finding),
+            0,
+            1,
+            0,
+            0,
+            null,
+            ReviewState.REQUEST_CHANGES,
+            true,
+            "",
+            List.of(),
+            List.of(),
+            0);
+    var summary = new PrSummaryGenerator(false).generate(1, 5, 0, List.of(), null, counts);
+    var round =
+        new ReviewResult(
+            List.of(finding),
+            0,
+            1,
+            0,
+            0,
+            null,
+            ReviewState.REQUEST_CHANGES,
+            true,
+            summary,
+            List.of(),
+            List.of(),
+            0);
+    publisher.publishSummary(
+        new ReviewPublisher.SummaryRequest(
+            "auth", "o", "r", 1, round, false, null, lineResolver, "abcdef1234567890"));
+    var body = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
+    verify(commentClient)
+        .createComment(anyString(), anyString(), eq("o"), eq("r"), eq(1), body.capture());
+    return body.getValue().body();
+  }
+
+  // A key finding the round will open no thread for (here the comment cap leaves it out) is
+  // listed in a summary with no double-check list: the summary says how to clear it all the same.
+  @Test
+  void aSummaryListingAKeyFindingThatGetsNoThreadSaysHowToClearIt() {
+    when(reviewConfig.maxReviewComments()).thenReturn(0);
+    var capped = new Finding(RiskLevel.HIGH, "src/B.java", 9, "Unchecked cast", "d", null, null);
+
+    var text =
+        publishedSummaryOf(capped, new DiffLineResolver(Map.of("src/B.java", "@@ -9 +9 @@\n+x")));
+
+    assertFalse(text.contains("### Things to double-check"), text);
+    assertEquals(1, text.split(Pattern.quote(CLEARING_OPENING), -1).length - 1, text);
+    assertTrue(text.indexOf(CLEARING_OPENING) > text.indexOf("### Key Findings"), text);
+    assertTrue(text.indexOf(CLEARING_OPENING) < text.indexOf("\n---\n*Automated review"), text);
+  }
+
+  // A summary that does not end with the footer, as one built outside the generator may, takes
+  // the sentence at its end.
+  @Test
+  void aSummaryWithoutTheFooterTakesTheInstructionAtItsEnd() {
+    when(reviewConfig.maxReviewComments()).thenReturn(0);
+    var capped = new Finding(RiskLevel.HIGH, "src/B.java", 9, "Unchecked cast", "d", null, null);
+    var round =
+        new ReviewResult(
+            List.of(capped),
+            0,
+            1,
+            0,
+            0,
+            null,
+            ReviewState.REQUEST_CHANGES,
+            true,
+            PrSummaryGenerator.SUMMARY_HEADING + "\n\nOverview sentence.",
+            List.of(),
+            List.of(),
+            0);
+
+    publisher.publishSummary(
+        new ReviewPublisher.SummaryRequest(
+            "auth",
+            "o",
+            "r",
+            1,
+            round,
+            false,
+            null,
+            new DiffLineResolver(Map.of("src/B.java", "@@ -9 +9 @@\n+x")),
+            "abcdef1234567890"));
+
+    var body = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
+    verify(commentClient)
+        .createComment(anyString(), anyString(), eq("o"), eq("r"), eq(1), body.capture());
+    var text = body.getValue().body().strip();
+    assertTrue(text.contains("Overview sentence.\n\n" + CLEARING_OPENING), text);
+    assertTrue(text.endsWith("Both need write access to the repository."), text);
+  }
+
+  // A summary whose last newline was trimmed still ends with its footer, the sentence above it.
+  @Test
+  void aSummaryTrimmedAtItsEndTakesTheInstructionAboveItsFooter() {
+    when(reviewConfig.maxReviewComments()).thenReturn(0);
+    var capped = new Finding(RiskLevel.HIGH, "src/B.java", 9, "Unchecked cast", "d", null, null);
+    var counts =
+        new ReviewResult(
+            List.of(capped),
+            0,
+            1,
+            0,
+            0,
+            null,
+            ReviewState.REQUEST_CHANGES,
+            true,
+            "",
+            List.of(),
+            List.of(),
+            0);
+    var trimmed =
+        new PrSummaryGenerator(false).generate(1, 5, 0, List.of(), null, counts).stripTrailing();
+    var round =
+        new ReviewResult(
+            List.of(capped),
+            0,
+            1,
+            0,
+            0,
+            null,
+            ReviewState.REQUEST_CHANGES,
+            true,
+            trimmed,
+            List.of(),
+            List.of(),
+            0);
+
+    publisher.publishSummary(
+        new ReviewPublisher.SummaryRequest(
+            "auth",
+            "o",
+            "r",
+            1,
+            round,
+            false,
+            null,
+            new DiffLineResolver(Map.of("src/B.java", "@@ -9 +9 @@\n+x")),
+            "abcdef1234567890"));
+
+    var body = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
+    verify(commentClient)
+        .createComment(anyString(), anyString(), eq("o"), eq("r"), eq(1), body.capture());
+    var text = body.getValue().body();
+    assertTrue(
+        text.endsWith(
+            "Both need write access to the repository.\n\n---\n*Automated review by"
+                + " ThrillhouseBot. Reply with `/review` to re-run.*"),
+        text);
+    assertTrue(text.contains("\n\n" + CLEARING_OPENING), text);
+  }
+
+  // The other direction: every listed finding is set to get its thread, so nothing is added.
+  @Test
+  void aSummaryWhoseKeyFindingsAllGetThreadsAddsNoInstruction() {
+    when(reviewConfig.maxReviewComments()).thenReturn(10);
+    var threaded = new Finding(RiskLevel.HIGH, "src/B.java", 9, "Unchecked cast", "d", null, null);
+
+    var text =
+        publishedSummaryOf(threaded, new DiffLineResolver(Map.of("src/B.java", "@@ -9 +9 @@\n+x")));
+
+    assertTrue(text.contains("Unchecked cast"), text);
+    assertFalse(text.contains(CLEARING_OPENING), text);
+  }
+
+  // The agent block already gives the resolved and declined comments, so the summary gives them
+  // once per comment: the double-check list's sentence is left out when the block is there.
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void theSummaryGivesTheClearingCommentOnceWithOrWithoutTheAgentBlock(boolean agentBlock) {
+    when(agentNextStepsConfig.enabled()).thenReturn(agentBlock);
+    var doubtful =
+        new Finding(RiskLevel.LOW, Confidence.LOW, "src/B.java", 9, "Check me", "d", null, null);
+    var counts =
+        new ReviewResult(
+            List.of(doubtful),
+            0,
+            0,
+            0,
+            1,
+            null,
+            ReviewState.COMMENT,
+            true,
+            "",
+            List.of(),
+            List.of(),
+            0);
+    var summary = new PrSummaryGenerator(false).generate(1, 5, 0, List.of(), null, counts);
+    var round =
+        new ReviewResult(
+            List.of(doubtful),
+            0,
+            0,
+            0,
+            1,
+            null,
+            ReviewState.COMMENT,
+            true,
+            summary,
+            List.of(),
+            List.of(),
+            0);
+
+    publisher.publishSummary(
+        new ReviewPublisher.SummaryRequest(
+            "auth", "o", "r", 1, round, false, null, null, "abcdef1234567890"));
+
+    var body = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
+    verify(commentClient)
+        .createComment(anyString(), anyString(), eq("o"), eq("r"), eq(1), body.capture());
+    var text = body.getValue().body();
+    assertTrue(summary.contains("To clear an item that has no review thread"), summary);
+    assertEquals(
+        1, text.split(Pattern.quote(" resolved <path>:<line> — <title>`"), -1).length - 1, text);
+    assertEquals(agentBlock, text.contains(AgentNextSteps.SECTION_HEADING), text);
+    assertEquals(!agentBlock, text.contains("To clear an item that has no review thread"), text);
+    assertTrue(text.contains("Check me"), text);
+    assertFalse(text.contains("\n\n\n\n</details>"), text);
   }
 
   @Test
@@ -625,7 +853,9 @@ class ReviewPublisherTest {
         ManifestThreads.openFindings(
             firstReview,
             new ManifestThreads.PostedThreads(
-                Set.of(SuggestionFormatter.findingKey("src/A.java", 12, "NPE"))));
+                Set.of(SuggestionFormatter.findingKey("src/A.java", 12, "NPE"))),
+            BlockingStrictness.BALANCED,
+            carried -> false);
 
     var posted = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
     verify(commentClient)
@@ -655,14 +885,15 @@ class ReviewPublisherTest {
   @Test
   void followUpDeltaIsAbsentWhenTheFeatureIsOff() {
     followUpSummaryEnabled(false);
-    assertEquals("", publisher.followUpDeltaSection(RESOLVED_FOLLOW_UP, false, List.of()));
+    assertEquals("", publisher.followUpDeltaSection(RESOLVED_FOLLOW_UP, false, List.of(), null));
   }
 
   @Test
   void followUpDeltaRendersCountsAndNamesWithoutPostingAComment() {
     followUpSummaryEnabled(true);
     var body =
-        publisher.followUpDeltaSection(RESOLVED_FOLLOW_UP, false, List.of(THREADLESS_PREVIOUS));
+        publisher.followUpDeltaSection(
+            RESOLVED_FOLLOW_UP, false, List.of(THREADLESS_PREVIOUS), null);
     assertTrue(
         body.startsWith(ReadBackMarkers.PREVIOUS_START + "\n" + FollowUpDeltaSummary.DELTA_HEADING),
         body);
@@ -677,7 +908,7 @@ class ReviewPublisherTest {
     followUpSummaryEnabled(true);
     var stalled =
         followUpResult(List.of(new ReviewResult.PreviousFindingStatus(1, "unresolved", "still")));
-    assertEquals("", publisher.followUpDeltaSection(stalled, false, List.of()));
+    assertEquals("", publisher.followUpDeltaSection(stalled, false, List.of(), null));
   }
 
   @Test
@@ -697,13 +928,13 @@ class ReviewPublisherTest {
             List.of(new ReviewResult.PreviousFindingStatus(1, "resolved", "fixed")),
             List.of(),
             0);
-    assertEquals("", publisher.followUpDeltaSection(firstReview, false, List.of()));
+    assertEquals("", publisher.followUpDeltaSection(firstReview, false, List.of(), null));
   }
 
   @Test
   void successfulSummaryCommandDoesNotGainAFollowUpDelta() {
     followUpSummaryEnabled(true);
-    assertEquals("", publisher.followUpDeltaSection(RESOLVED_FOLLOW_UP, true, List.of()));
+    assertEquals("", publisher.followUpDeltaSection(RESOLVED_FOLLOW_UP, true, List.of(), null));
   }
 
   /**
@@ -738,7 +969,8 @@ class ReviewPublisherTest {
                 new GitHubReviewClient.ReviewResponse.User("thrillhousebot")));
 
     var delta =
-        publisher.followUpDeltaSection(RESOLVED_FOLLOW_UP, false, List.of(THREADLESS_PREVIOUS));
+        publisher.followUpDeltaSection(
+            RESOLVED_FOLLOW_UP, false, List.of(THREADLESS_PREVIOUS), null);
     publisher.resolveAddressedThreads(
         "auth",
         req,
@@ -1437,8 +1669,8 @@ class ReviewPublisherTest {
     verify(reviewClient)
         .createReview(anyString(), anyString(), eq("o"), eq("r"), eq(1), posted.capture());
     var body = posted.getValue().body();
-    assertTrue(body.contains("\n- Check **test** failed\n"), body);
-    assertTrue(body.contains("\n- Check **lint** is pending"), body);
+    assertTrue(body.contains("\n- Check `test` failed\n"), body);
+    assertTrue(body.contains("\n- Check `lint` is pending"), body);
     assertFalse(body.contains("is failed"), body);
     assertTrue(FollowUpAnalyzer.isSelfAuthoredStatusBody(body), body);
   }

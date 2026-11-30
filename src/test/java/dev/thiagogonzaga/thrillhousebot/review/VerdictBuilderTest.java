@@ -33,6 +33,7 @@ import dev.thiagogonzaga.thrillhousebot.config.ActiveModelSettings;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
+import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.github.InstructionsResolver;
 import dev.thiagogonzaga.thrillhousebot.review.ai.AiReviewService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.FindingVerificationService;
@@ -42,6 +43,7 @@ import dev.thiagogonzaga.thrillhousebot.review.ai.TokenCounter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -244,7 +246,7 @@ class VerdictBuilderTest {
                 + " — binary files, or text diffs too large to display (`assets/logo.png`)"),
         summary);
     assertFalse(summary.contains("review budget"), summary);
-    var checkSummary = VerdictBuilder.checkSummaryForResult(result);
+    var checkSummary = CheckSummaries.of(result);
     assertTrue(checkSummary.contains("1 file(s) without diff content from GitHub"), checkSummary);
   }
 
@@ -327,7 +329,7 @@ class VerdictBuilderTest {
                     + " (`failed.java`)"),
         result.summaryMarkdown());
     assertFalse(result.summaryMarkdown().contains("review budget"), result.summaryMarkdown());
-    var checkSummary = VerdictBuilder.checkSummaryForResult(result);
+    var checkSummary = CheckSummaries.of(result);
     assertTrue(
         checkSummary.contains("1 file(s) not reviewed (review call did not complete)"),
         checkSummary);
@@ -423,7 +425,7 @@ class VerdictBuilderTest {
                 "1 file(s) were not reviewed because the review's token spend ceiling"
                     + " (REVIEW_MAX_TOKENS_PER_REVIEW) was reached (`skipped.java`)"),
         result.summaryMarkdown());
-    var checkSummary = VerdictBuilder.checkSummaryForResult(result);
+    var checkSummary = CheckSummaries.of(result);
     assertTrue(checkSummary.contains("1 file(s) skipped at the token spend ceiling"), checkSummary);
   }
 
@@ -452,7 +454,7 @@ class VerdictBuilderTest {
                     + " its length cap (max-output-tokens) — findings up to the cut were kept"
                     + " (`cut.java`)"),
         result.summaryMarkdown());
-    var checkSummary = VerdictBuilder.checkSummaryForResult(result);
+    var checkSummary = CheckSummaries.of(result);
     assertTrue(
         checkSummary.contains("1 file(s) partially reviewed (response cut at the length cap)"),
         checkSummary);
@@ -501,7 +503,7 @@ class VerdictBuilderTest {
     // The partial-review banner's framing (findings cover only part of the diff) would overstate
     // a summary-only cut.
     assertFalse(result.summaryMarkdown().contains("partial review"), result.summaryMarkdown());
-    var checkSummary = VerdictBuilder.checkSummaryForResult(result);
+    var checkSummary = CheckSummaries.of(result);
     assertTrue(
         checkSummary.contains("The summary was shortened (response cut at the length cap)."),
         checkSummary);
@@ -532,7 +534,7 @@ class VerdictBuilderTest {
     // The partial-review banner's framing (findings cover only part of the diff) would overstate
     // a summary-only degradation.
     assertFalse(result.summaryMarkdown().contains("partial review"), result.summaryMarkdown());
-    var checkSummary = VerdictBuilder.checkSummaryForResult(result);
+    var checkSummary = CheckSummaries.of(result);
     assertTrue(
         checkSummary.contains("The summary was skipped (token spend ceiling reached)."),
         checkSummary);
@@ -562,7 +564,7 @@ class VerdictBuilderTest {
                     + " complete."),
         result.summaryMarkdown());
     assertFalse(result.summaryMarkdown().contains("partial review"), result.summaryMarkdown());
-    var checkSummary = VerdictBuilder.checkSummaryForResult(result);
+    var checkSummary = CheckSummaries.of(result);
     assertTrue(
         checkSummary.contains(
             "The summary was not generated (summary call failed after its retries)."),
@@ -796,7 +798,7 @@ class VerdictBuilderTest {
         result.summaryMarkdown());
     assertFalse(
         result.summaryMarkdown().contains("**Summary unavailable.**"), result.summaryMarkdown());
-    var checkSummary = VerdictBuilder.checkSummaryForResult(result);
+    var checkSummary = CheckSummaries.of(result);
     assertTrue(
         checkSummary.contains("summary not generated (summary call failed after its retries)"),
         checkSummary);
@@ -824,7 +826,7 @@ class VerdictBuilderTest {
     assertTrue(
         result.summaryMarkdown().contains("Raise REVIEW_MAX_AI_CALLS to 2 or more"),
         result.summaryMarkdown());
-    var checkSummary = VerdictBuilder.checkSummaryForResult(result);
+    var checkSummary = CheckSummaries.of(result);
     assertTrue(
         checkSummary.contains(
             "The summary was skipped (REVIEW_MAX_AI_CALLS=1 leaves no call for it)."),
@@ -859,7 +861,7 @@ class VerdictBuilderTest {
             .summaryMarkdown()
             .contains("after the review call — the findings themselves are complete"),
         result.summaryMarkdown());
-    var checkSummary = VerdictBuilder.checkSummaryForResult(result);
+    var checkSummary = CheckSummaries.of(result);
     assertTrue(
         checkSummary.contains("summary skipped (no call left under max-ai-calls)"), checkSummary);
   }
@@ -887,7 +889,7 @@ class VerdictBuilderTest {
     assertTrue(
         result.summaryMarkdown().contains("The 3 finding(s) were NOT verified"),
         result.summaryMarkdown());
-    var checkSummary = VerdictBuilder.checkSummaryForResult(result);
+    var checkSummary = CheckSummaries.of(result);
     assertTrue(
         checkSummary.contains("The 3 finding(s) were not verified (no verdicts were returned)."),
         checkSummary);
@@ -910,7 +912,7 @@ class VerdictBuilderTest {
     assertTrue(
         result.summaryMarkdown().contains("only covered 3 of the 4 finding(s)"),
         result.summaryMarkdown());
-    var checkSummary = VerdictBuilder.checkSummaryForResult(result);
+    var checkSummary = CheckSummaries.of(result);
     assertTrue(
         checkSummary.contains(
             "Verification covered 3 of 4 finding(s); the rest posted unverified."),
@@ -933,9 +935,7 @@ class VerdictBuilderTest {
     assertFalse(
         result.summaryMarkdown().contains("**Findings not fully verified.**"),
         result.summaryMarkdown());
-    assertFalse(
-        VerdictBuilder.checkSummaryForResult(result).contains("verification"),
-        VerdictBuilder.checkSummaryForResult(result));
+    assertFalse(CheckSummaries.of(result).contains("verification"), CheckSummaries.of(result));
   }
 
   @Test
@@ -959,7 +959,7 @@ class VerdictBuilderTest {
     assertFalse(
         result.summaryMarkdown().contains("**Findings not fully verified.**"),
         result.summaryMarkdown());
-    var checkSummary = VerdictBuilder.checkSummaryForResult(result);
+    var checkSummary = CheckSummaries.of(result);
     assertTrue(
         checkSummary.contains("2 finding(s) unverified (no verdicts returned)"), checkSummary);
   }
@@ -1002,7 +1002,7 @@ class VerdictBuilderTest {
         result.summaryMarkdown());
     assertFalse(
         result.summaryMarkdown().contains("**Summary skipped.**"), result.summaryMarkdown());
-    var checkSummary = VerdictBuilder.checkSummaryForResult(result);
+    var checkSummary = CheckSummaries.of(result);
     assertTrue(
         checkSummary.contains("summary skipped (token spend ceiling reached)"), checkSummary);
   }
@@ -1028,7 +1028,7 @@ class VerdictBuilderTest {
         result.summaryMarkdown());
     assertFalse(
         result.summaryMarkdown().contains("**Summary shortened.**"), result.summaryMarkdown());
-    var checkSummary = VerdictBuilder.checkSummaryForResult(result);
+    var checkSummary = CheckSummaries.of(result);
     assertTrue(
         checkSummary.contains("summary shortened (response cut at the length cap)"), checkSummary);
   }
@@ -1056,7 +1056,7 @@ class VerdictBuilderTest {
             new ReviewResult.TruncationDetail(
                 List.of(), List.of(), List.of(), List.of(), SummaryDegradation.RESPONSE_CUT));
 
-    var checkSummary = VerdictBuilder.checkSummaryForResult(result);
+    var checkSummary = CheckSummaries.of(result);
 
     assertTrue(checkSummary.contains("1 findings"), checkSummary);
     assertTrue(
@@ -1109,10 +1109,8 @@ class VerdictBuilderTest {
     assertEquals(
         "3 open findings: 1 new (0 critical, 0 high, 1 medium, 0 low), 2 still open from earlier"
             + " rounds",
-        VerdictBuilder.checkSummaryForResult(followUp));
-    assertEquals(
-        "1 findings: 0 critical, 0 high, 1 medium, 0 low",
-        VerdictBuilder.checkSummaryForResult(firstRound));
+        CheckSummaries.of(followUp));
+    assertEquals("1 findings: 0 critical, 0 high, 1 medium, 0 low", CheckSummaries.of(firstRound));
   }
 
   @Test
@@ -1143,7 +1141,7 @@ class VerdictBuilderTest {
     assertTrue(
         result.summaryMarkdown().contains("partially analyzed (`huge.java`)"),
         result.summaryMarkdown());
-    var checkSummary = VerdictBuilder.checkSummaryForResult(result);
+    var checkSummary = CheckSummaries.of(result);
     assertTrue(
         checkSummary.contains("1 file(s) omitted, 1 file(s) partially analyzed"), checkSummary);
   }
@@ -1552,7 +1550,7 @@ class VerdictBuilderTest {
         summary);
     assertTrue(summary.contains("no diff content for them"), summary);
     assertTrue(summary.contains("(`assets/logo.png`)"), summary);
-    var checkSummary = VerdictBuilder.checkSummaryForResult(result);
+    var checkSummary = CheckSummaries.of(result);
     assertTrue(checkSummary.contains("2 file(s) omitted"), checkSummary);
     assertTrue(checkSummary.contains("1 file(s) without diff content from GitHub"), checkSummary);
   }
@@ -1601,7 +1599,7 @@ class VerdictBuilderTest {
                 + " — binary files, or text diffs too large to display (`assets/logo.png`)"),
         summary);
     assertFalse(summary.contains("size budget"), summary);
-    var checkSummary = VerdictBuilder.checkSummaryForResult(result);
+    var checkSummary = CheckSummaries.of(result);
     assertTrue(checkSummary.contains("1 file(s) without diff content from GitHub"), checkSummary);
   }
 
@@ -1649,16 +1647,13 @@ class VerdictBuilderTest {
       int failed, int pending, String clause) {
     assertEquals(
         "No new issues found, but " + clause,
-        VerdictBuilder.checkSummaryForResult(
-            cleanRoundWithChecks(ReviewState.COMMENT, true, failed, pending)));
+        CheckSummaries.of(cleanRoundWithChecks(ReviewState.COMMENT, true, failed, pending)));
     assertEquals(
         "No new issues found. Note: " + clause,
-        VerdictBuilder.checkSummaryForResult(
-            cleanRoundWithChecks(ReviewState.APPROVE, true, failed, pending)));
+        CheckSummaries.of(cleanRoundWithChecks(ReviewState.APPROVE, true, failed, pending)));
     assertEquals(
         "No new issues found, but " + clause.replace("required CI", "CI"),
-        VerdictBuilder.checkSummaryForResult(
-            cleanRoundWithChecks(ReviewState.COMMENT, false, failed, pending)));
+        CheckSummaries.of(cleanRoundWithChecks(ReviewState.COMMENT, false, failed, pending)));
   }
 
   private static final List<ReviewResult.CiCheck> TEST_FAILED =
@@ -1722,7 +1717,7 @@ class VerdictBuilderTest {
     assertEquals(
         "26 open findings: 1 new (0 critical, 0 high, 1 medium, 0 low), 25 still open from"
             + " earlier rounds. 1 required CI check(s) failed.",
-        VerdictBuilder.checkSummaryForResult(round));
+        CheckSummaries.of(round));
   }
 
   /**
@@ -1739,7 +1734,7 @@ class VerdictBuilderTest {
     assertEquals(
         "27 open findings: 0 new (0 critical, 0 high, 0 medium, 0 low), 27 still open from"
             + " earlier rounds. 1 required CI check(s) failed.",
-        VerdictBuilder.checkSummaryForResult(round));
+        CheckSummaries.of(round));
   }
 
   /** A first review with findings, unreadable CI, and both beside a partial review. */
@@ -1749,15 +1744,12 @@ class VerdictBuilderTest {
 
     assertEquals(
         "1 findings: 0 critical, 0 high, 1 medium, 0 low. 1 required CI check(s) failed.",
-        VerdictBuilder.checkSummaryForResult(
-            roundWithFindings(findings, List.of(), 0, TEST_FAILED, false, 0)));
+        CheckSummaries.of(roundWithFindings(findings, List.of(), 0, TEST_FAILED, false, 0)));
     assertEquals(
         "1 findings: 0 critical, 0 high, 1 medium, 0 low. The CI status could not be read.",
-        VerdictBuilder.checkSummaryForResult(
-            roundWithFindings(findings, List.of(), 0, List.of(), true, 0)));
+        CheckSummaries.of(roundWithFindings(findings, List.of(), 0, List.of(), true, 0)));
     var everything =
-        VerdictBuilder.checkSummaryForResult(
-            roundWithFindings(findings, List.of(), 0, TEST_FAILED, true, 2));
+        CheckSummaries.of(roundWithFindings(findings, List.of(), 0, TEST_FAILED, true, 2));
     assertTrue(
         everything.startsWith(
             "1 findings: 0 critical, 0 high, 1 medium, 0 low. 1 required CI check(s) failed. The"
@@ -1765,8 +1757,7 @@ class VerdictBuilderTest {
         everything);
     assertEquals(
         "1 findings: 0 critical, 0 high, 1 medium, 0 low",
-        VerdictBuilder.checkSummaryForResult(
-            roundWithFindings(findings, List.of(), 0, List.of(), false, 0)),
+        CheckSummaries.of(roundWithFindings(findings, List.of(), 0, List.of(), false, 0)),
         "green CI adds nothing");
   }
 
@@ -1788,7 +1779,7 @@ class VerdictBuilderTest {
                 continue;
               }
               var summary =
-                  VerdictBuilder.checkSummaryForResult(
+                  CheckSummaries.of(
                       new ReviewResult(
                           findings,
                           0,
@@ -1842,7 +1833,7 @@ class VerdictBuilderTest {
     assertEquals(ReviewState.COMMENT, result.reviewState());
     assertTrue(result.ciHoldsApproval());
     assertFalse(result.offendingCiChecks().isEmpty());
-    var summary = VerdictBuilder.checkSummaryForResult(result);
+    var summary = CheckSummaries.of(result);
     assertTrue(summary.contains("1 required CI check(s) failed"), summary);
     assertFalse(summary.contains("Note:"), summary);
   }
@@ -2018,7 +2009,7 @@ class VerdictBuilderTest {
     assertEquals(ReviewState.APPROVE, result.reviewState());
     assertFalse(result.ciHoldsApproval());
     assertFalse(result.offendingCiChecks().isEmpty());
-    var summary = VerdictBuilder.checkSummaryForResult(result);
+    var summary = CheckSummaries.of(result);
     assertTrue(summary.contains("Note:"), summary);
     assertTrue(summary.contains("1 required CI check(s) failed"), summary);
     assertTrue(
@@ -2035,7 +2026,7 @@ class VerdictBuilderTest {
     assertEquals(ReviewState.APPROVE, result.reviewState());
     assertFalse(result.ciHoldsApproval());
     assertTrue(result.ciUnreadable());
-    var summary = VerdictBuilder.checkSummaryForResult(result);
+    var summary = CheckSummaries.of(result);
     assertTrue(summary.contains("Note: the CI status could not be read"), summary);
     assertFalse(summary.contains("holding approval"), summary);
   }
@@ -2050,7 +2041,7 @@ class VerdictBuilderTest {
             .build(contextWithLineCapOmissions(0), CLEAN_RESPONSE, both, FULL_COVERAGE);
 
     assertEquals(ReviewState.APPROVE, result.reviewState());
-    var summary = VerdictBuilder.checkSummaryForResult(result);
+    var summary = CheckSummaries.of(result);
     assertTrue(summary.contains("Note:"), summary);
     assertTrue(summary.contains("1 required CI check(s) failed"), summary);
     assertTrue(summary.contains("could not be read"), summary);
@@ -2111,7 +2102,7 @@ class VerdictBuilderTest {
 
     assertEquals(ReviewState.COMMENT, result.reviewState());
     assertTrue(result.ciHoldsApproval());
-    assertTrue(VerdictBuilder.checkSummaryForResult(result).contains("holding approval"));
+    assertTrue(CheckSummaries.of(result).contains("holding approval"));
   }
 
   @Test
@@ -2890,7 +2881,7 @@ class VerdictBuilderTest {
             CONFIDENCE_HOLD_CLAUSE + ", so this review comments instead of requesting changes"),
         markdown);
     assertTrue(markdown.contains("`REVIEW_BLOCKING_STRICTNESS=strict`"), markdown);
-    var checkSummary = VerdictBuilder.checkSummaryForResult(result);
+    var checkSummary = CheckSummaries.of(result);
     assertTrue(
         checkSummary.contains("Not blocking: " + CONFIDENCE_HOLD_CLAUSE + "."), checkSummary);
   }
@@ -2909,7 +2900,7 @@ class VerdictBuilderTest {
     assertEquals(ReviewState.REQUEST_CHANGES, result.reviewState());
     assertEquals(0, result.blockingWithheldByConfidence());
     assertFalse(result.summaryMarkdown().contains(CONFIDENCE_HOLD_HEADLINE));
-    assertFalse(VerdictBuilder.checkSummaryForResult(result).contains("Not blocking:"));
+    assertFalse(CheckSummaries.of(result).contains("Not blocking:"));
   }
 
   /** Severity, not confidence, is why a hedged medium does not block — nothing to disclose. */
@@ -2961,7 +2952,7 @@ class VerdictBuilderTest {
 
     assertEquals(ReviewState.COMMENT, result.reviewState());
     assertEquals(1, result.blockingWithheldByConfidence());
-    var checkSummary = VerdictBuilder.checkSummaryForResult(result);
+    var checkSummary = CheckSummaries.of(result);
     assertTrue(checkSummary.contains("previous finding(s) remain unresolved"), checkSummary);
     assertTrue(
         checkSummary.contains("Not blocking: " + CONFIDENCE_HOLD_CLAUSE + "."), checkSummary);
@@ -3131,5 +3122,181 @@ class VerdictBuilderTest {
     assertEquals(
         new VerificationCoverage(1, 0),
         VerdictBuilder.postedCoverage(new VerificationCoverage(2, 1), List.of(lookalike)));
+  }
+
+  private static final BotIdentity ACME = BotIdentity.of("acme-reviewer[bot]");
+
+  private static final String ACME_INSTRUCTION =
+      "To clear an item that has no review thread, comment `@acme-reviewer resolved"
+          + " <path>:<line> — <title>` on this pull request once it is fixed, or"
+          + " `@acme-reviewer declined <path>:<line> — <title>` with the reason on the next"
+          + " line, using the item's own path, line and title. Both need write access to the"
+          + " repository.";
+
+  /** What else holds a round that raised nothing new. */
+  private enum Hold {
+    NONE,
+    CI_FAILING,
+    CI_UNREADABLE,
+    TRUNCATED,
+    CONFIDENCE
+  }
+
+  /** A round with nothing new and {@code open} still open, held by {@code hold} as well. */
+  private static ReviewResult nothingNewOver(List<Finding> open, Hold hold) {
+    var statuses = new ArrayList<ReviewResult.PreviousFindingStatus>();
+    for (var id = 1; id <= Math.max(open.size(), 1); id++) {
+      statuses.add(new ReviewResult.PreviousFindingStatus(id, "unresolved", "still there"));
+    }
+    var checks =
+        hold == Hold.CI_FAILING
+            ? List.of(new ReviewResult.CiCheck("build", "check-run", "failing", "failure"))
+            : List.<ReviewResult.CiCheck>of();
+    return new ReviewResult(
+        List.of(),
+        0,
+        0,
+        0,
+        0,
+        null,
+        ReviewState.COMMENT,
+        false,
+        "",
+        statuses,
+        checks,
+        hold == Hold.TRUNCATED ? 2 : 0,
+        hold == Hold.CI_UNREADABLE,
+        true,
+        ReviewResult.TruncationDetail.EMPTY,
+        hold == Hold.CONFIDENCE ? 1 : 0,
+        open,
+        false);
+  }
+
+  private static long instructionsIn(String summary) {
+    return summary.split(Pattern.quote("To clear an item"), -1).length - 1L;
+  }
+
+  /** The thread the bot opened for {@code finding}, as the pull request carries it. */
+  private static GitHubReviewClient.PullRequestComment threadOf(long id, Finding finding) {
+    return new GitHubReviewClient.PullRequestComment(
+        id,
+        null,
+        finding.file(),
+        "**" + finding.risk() + " — " + finding.title() + "**\n\n" + finding.description(),
+        new GitHubReviewClient.ReviewResponse.User("acme-reviewer[bot]"),
+        null);
+  }
+
+  /** The check-run summary of {@code result} on a pull request that carries {@code threads}. */
+  private static String checkSummaryOver(
+      ReviewResult result, GitHubReviewClient.PullRequestComment... threads) {
+    return VerdictBuilder.checkSummaryForResult(
+        result, ACME, ManifestThreads.onThePullRequest(List.of(threads), ACME));
+  }
+
+  // The check run is read without the review body. Whatever else holds the round, a summary that
+  // says findings remain unresolved ends with the one instruction when one of them has no thread,
+  // under the deployment's login, and nothing follows it.
+  @ParameterizedTest
+  @EnumSource(Hold.class)
+  void aCheckSummarySayingFindingsRemainEndsWithTheInstructionWhenOneHasNoThread(Hold hold) {
+    var threaded = new Finding(RiskLevel.MEDIUM, "src/A.java", 3, "Leak", "d", null, null);
+    var doubleCheck =
+        new Finding(RiskLevel.LOW, Confidence.LOW, "src/A.java", 9, "Maybe", "d", null, null);
+
+    var summary =
+        checkSummaryOver(
+            nothingNewOver(List.of(threaded, doubleCheck), hold), threadOf(11L, threaded));
+
+    assertTrue(summary.contains("2 previous finding(s) remain unresolved"), summary);
+    assertEquals(1, instructionsIn(summary), summary);
+    assertTrue(summary.endsWith(" " + ACME_INSTRUCTION), summary);
+    assertFalse(summary.contains("@thrillhousebot"), summary);
+  }
+
+  // The other direction: every open finding has a thread to reply on, so nothing is added.
+  @ParameterizedTest
+  @EnumSource(Hold.class)
+  void aCheckSummaryOverFindingsThatAllHaveThreadsCarriesNoInstruction(Hold hold) {
+    var threaded = new Finding(RiskLevel.MEDIUM, "src/A.java", 3, "Leak", "d", null, null);
+    var other = new Finding(RiskLevel.LOW, "src/A.java", 9, "Nit", "d", null, null);
+
+    var summary =
+        checkSummaryOver(
+            nothingNewOver(List.of(threaded, other), hold),
+            threadOf(11L, threaded),
+            threadOf(12L, other));
+
+    assertTrue(summary.contains("2 previous finding(s) remain unresolved"), summary);
+    assertEquals(0, instructionsIn(summary), summary);
+  }
+
+  // A finding rated for a thread has one only when the pull request carries it: past the comment
+  // cap, or refused by GitHub, it has nothing to reply on, whatever its grade.
+  @ParameterizedTest
+  @EnumSource(Hold.class)
+  void aCheckSummaryOverAFindingRatedForAThreadThatHasNoneGivesTheInstruction(Hold hold) {
+    var threaded = new Finding(RiskLevel.MEDIUM, "src/A.java", 3, "Leak", "d", null, null);
+    var neverPosted = new Finding(RiskLevel.HIGH, "src/Main.java", 20, "Overflow", "d", null, null);
+    assertTrue(neverPosted.postsInline());
+
+    var summary =
+        checkSummaryOver(
+            nothingNewOver(List.of(threaded, neverPosted), hold), threadOf(11L, threaded));
+
+    assertTrue(summary.contains("2 previous finding(s) remain unresolved"), summary);
+    assertEquals(1, instructionsIn(summary), summary);
+    assertTrue(summary.endsWith(" " + ACME_INSTRUCTION), summary);
+  }
+
+  // A status still unresolved with no finding to list: nothing says which has a thread, so the
+  // instruction is given, as the review body gives it in the list's place.
+  @Test
+  void aCheckSummaryOverOpenFindingsItCannotListGivesTheInstruction() {
+    var summary = checkSummaryOver(nothingNewOver(List.of(), Hold.NONE));
+
+    assertEquals(ReviewResult.unresolvedPreviousMessage(1) + " " + ACME_INSTRUCTION, summary);
+  }
+
+  @Test
+  void aCheckSummaryWithNothingOpenOrWithNewFindingsCarriesNoInstruction() {
+    var builder =
+        new VerdictBuilder(
+            new PrSummaryGenerator(false),
+            mock(FollowUpAnalyzer.class),
+            ACME,
+            BlockingStrictness.BALANCED);
+    var clean =
+        new ReviewResult(
+            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, false, "", List.of(), List.of(), 0);
+    var doubleCheck =
+        new Finding(RiskLevel.LOW, Confidence.LOW, "src/A.java", 9, "Maybe", "d", null, null);
+    var withNew =
+        new ReviewResult(
+            List.of(doubleCheck),
+            0,
+            0,
+            0,
+            1,
+            null,
+            ReviewState.COMMENT,
+            false,
+            "",
+            List.of(new ReviewResult.PreviousFindingStatus(1, "unresolved", "still there")),
+            List.of(),
+            0,
+            false,
+            true,
+            ReviewResult.TruncationDetail.EMPTY,
+            0,
+            List.of(doubleCheck),
+            false);
+
+    assertEquals(0, instructionsIn(builder.checkSummary(clean, List.of())));
+    assertEquals(
+        0,
+        instructionsIn(builder.checkSummary(withNew, List.of())),
+        builder.checkSummary(withNew, List.of()));
   }
 }

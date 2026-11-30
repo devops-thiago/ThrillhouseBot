@@ -769,12 +769,12 @@ class BatchedInlineReviewTest {
   private static void assertNamesTheChecks(String body) {
     assertTrue(body.startsWith(VerdictDigest.START), body);
     int end = body.indexOf(VerdictDigest.END);
-    int failed = body.indexOf("- Check **test** failed\n");
-    int pending = body.indexOf("- Check **lint** is pending\n");
+    int failed = body.indexOf("- Check `test` failed\n");
+    int pending = body.indexOf("- Check `lint` is pending\n");
     assertTrue(failed > 0 && failed < pending && pending < end, body);
     assertTrue(body.contains("\n\n" + ReviewResult.CI_PENDING_ALSO_LEAD_IN + "\n- Check"), body);
     assertFalse(body.contains("found no issues"), body);
-    assertFalse(VerdictDigest.without(body).contains("Check **"), body);
+    assertFalse(VerdictDigest.without(body).contains("- Check `"), body);
     var readBack =
         new FollowUpAnalyzer(new ObjectMapper())
             .buildPreviousFindingsContext(
@@ -786,7 +786,7 @@ class BatchedInlineReviewTest {
                         "sha",
                         new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))),
                 BotIdentity.of("thrillhousebot[bot]"));
-    assertFalse(readBack.contains("Check **"), readBack);
+    assertFalse(readBack.contains("- Check `"), readBack);
     assertFalse(readBack.contains(ReviewResult.CI_PENDING_ALSO_LEAD_IN), readBack);
   }
 
@@ -869,7 +869,7 @@ class BatchedInlineReviewTest {
     var body = submittedBody();
     assertNamesTheChecks(body);
     int at = body.indexOf("\n\nThe CI status of the other checks could not be read.\n");
-    assertTrue(at > body.indexOf("- Check **lint**") && at < body.indexOf(VerdictDigest.END), body);
+    assertTrue(at > body.indexOf("- Check `lint`") && at < body.indexOf(VerdictDigest.END), body);
   }
 
   /**
@@ -888,7 +888,7 @@ class BatchedInlineReviewTest {
     post(resultWithCi(ReviewState.REQUEST_CHANGES, checks, false, finding(1, "Bug")));
 
     var body = submittedBody();
-    assertEquals(20, body.lines().filter(line -> line.startsWith("- Check **")).count(), body);
+    assertEquals(20, body.lines().filter(line -> line.startsWith("- Check `")).count(), body);
     assertTrue(body.contains("\n- …and 5 more\n"), body);
     assertTrue(body.lines().allMatch(line -> line.length() < 400), body);
     assertTrue(body.strip().endsWith(VerdictDigest.END), body);
@@ -905,8 +905,8 @@ class BatchedInlineReviewTest {
     post(resultWithCi(ReviewState.REQUEST_CHANGES, checks, false, finding(1, "Bug")));
 
     var body = submittedBody();
-    assertEquals(20, body.lines().filter(line -> line.startsWith("- Check **")).count(), body);
-    assertTrue(body.contains("- Check **job-19** failed\n"), body);
+    assertEquals(20, body.lines().filter(line -> line.startsWith("- Check `")).count(), body);
+    assertTrue(body.contains("- Check `job-19` failed\n"), body);
     assertFalse(body.contains("more"), body);
   }
 
@@ -930,7 +930,7 @@ class BatchedInlineReviewTest {
     post(resultWithCi(ReviewState.REQUEST_CHANGES, List.of(), false, finding(1, "Bug")));
 
     var body = submittedBody();
-    assertFalse(body.contains("Check **"), body);
+    assertFalse(body.contains("- Check `"), body);
     assertFalse(body.contains("CI status"), body);
     assertFalse(body.contains(ReviewResult.CI_PENDING_ALSO_LEAD_IN), body);
   }

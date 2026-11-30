@@ -18,6 +18,7 @@ package dev.thiagogonzaga.thrillhousebot.review;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -32,13 +33,21 @@ import java.util.regex.Pattern;
  *
  * <ul>
  *   <li>a fenced block, wherever it was nested, is emitted as a top-level backtick fence longer
- *       than any backtick run inside it, with each content line as it was written;
- *   <li>a code span that opens and closes on one line and holds no {@code |} is kept as it was
- *       written. In a table row GitHub splits the cells at each {@code |} before it reads any span,
- *       so a span holding one is code in a paragraph and text in a row; it is written as text. Only
- *       its opening run is escaped, and the runs after it pair anew from its closing run on, as
- *       GitHub pairs them then: text written after it can become a span, and a span written after
- *       it text;
+ *       than any backtick run inside it, with each content line as it was written. Whatever stood
+ *       around it (a list marker on its line, quote markers, any indentation), its opening and
+ *       closing lines start at the first column, an empty line stands before the opening one and
+ *       after the closing one, and a list marker that held nothing but the block is not posted: a
+ *       marker alone on the line under a paragraph makes that paragraph a heading. Whether a block
+ *       left inside a list item is still a block depends on how GitHub reads the lines around it,
+ *       which is not predicted here;
+ *   <li>a code span that opens and closes on one line is kept as it was written, unless it holds a
+ *       {@code |} that no backslash escapes. GitHub splits a table row into cells at each such pipe
+ *       before it reads any span, so that span is code in a paragraph and text in a row, and which
+ *       of the two a line is depends on the lines around it in ways only GitHub's own parser
+ *       settles. The question is not asked: such a span is written as a {@code <code>} element
+ *       whose every ASCII character that is no letter, digit or space is a character reference
+ *       ({@link #codeElement}). GitHub shows that as the same code in a paragraph, a list item, a
+ *       quote, a heading and a table cell, reads nothing inside it, and cuts no cell at it;
  *   <li>every other backtick becomes {@code &#96;} and every other run of three or more tildes is
  *       escaped, so nothing else can open a span or a fence.
  * </ul>
@@ -73,13 +82,45 @@ final class MarkdownProse {
   private static final Pattern CARRIAGE_RETURN = Pattern.compile("\r\n?");
 
   /** A bulleted or numbered list item, at any depth. */
-  private static final Pattern LIST_ITEM = Pattern.compile("^\\s*+(?:[-*+]|\\d{1,9}[.)])(?:\\s|$)");
+  private static final Pattern LIST_ITEM =
+      Pattern.compile("^[ \\t]*+(?:[-*+]|\\d{1,9}[.)])(?:[ \\t]|$)");
 
   /** The columns of indentation that make a line code in markdown, whatever it starts with. */
   private static final int CODE_INDENT = 4;
 
   /** The indentation read as a quoted line of code when the line cannot be markdown of its own. */
   private static final int QUOTED_INDENT = 2;
+
+  /** The blanks a line of only blanks is made of: such a line ends a paragraph and a table. */
+  private static final String BLANKS = " \t";
+
+  /** U+007F, the first of the control characters after the ASCII punctuation. */
+  private static final char DELETE = 0x7F;
+
+  /** U+00A0, the first character after the second block of control characters. */
+  private static final char FIRST_PRINTABLE_AFTER_CONTROLS = 0xA0;
+
+  private static final String CODE_OPEN = "<code>";
+
+  private static final String CODE_CLOSE = "</code>";
+
+  /** What follows an {@code @} in a code element, so no address around it is read as an email. */
+  private static final String AFTER_AT = "<span></span>";
+
+  /**
+   * A code element exactly as {@link #codeElement} writes one, and nothing else: at least one of a
+   * letter, a digit, a space, a character from U+00A0 on, the reference {@link #references} writes
+   * for a tab or an ASCII punctuation character (in its one spelling, no leading zero), or the
+   * {@code @} reference followed by {@link #AFTER_AT}. An element a text brings along in any other
+   * spelling is a tag like any other, since GitHub would read a link or a mention out of it.
+   */
+  static final Pattern CODE_ELEMENT =
+      Pattern.compile(
+          "<code>((?:&#64;<span></span>|&#(?:9|3[3-9]|4[0-7]|5[89]|6[0-3]|9[1-6]|12[3-6]);"
+              + "|[A-Za-z0-9 ]|[^\\x00-\\x9F])++)</code>");
+
+  /** A character reference, or what {@link #codeElement} writes after an {@code @}. */
+  private static final Pattern REFERENCE = Pattern.compile("&#(\\d{1,3});|<span></span>");
 
   private MarkdownProse() {}
 
@@ -95,15 +136,22 @@ final class MarkdownProse {
     var out = new ArrayList<String>();
     var content = new ArrayList<String>();
     Fence open = null;
-    for (var line : CARRIAGE_RETURN.matcher(text).replaceAll("\n").split("\n", -1)) {
+    var lines = CARRIAGE_RETURN.matcher(text).replaceAll("\n").split("\n", -1);
+    boolean closed = false;
+    for (var line : lines) {
       if (open == null) {
-        open = opened(line, out);
+        open = opened(line);
         if (open == null) {
+          if (closed && !line.isEmpty()) {
+            out.add("");
+          }
           out.add(line(line));
         }
+        closed = false;
       } else if (closes(line, open)) {
         emit(out, content, open);
         open = null;
+        closed = true;
       } else {
         content.add(dedented(line, open));
       }
@@ -113,6 +161,84 @@ final class MarkdownProse {
       emit(out, content, open);
     }
     return String.join("\n", out);
+  }
+
+  /** Whether a pipe no backslash escapes stands in {@code text} from {@code from} to {@code to}. */
+  private static boolean splitsCell(String text, int from, int to) {
+    for (int i = text.indexOf('|', from); i >= 0 && i < to; i = text.indexOf('|', i + 1)) {
+      if (text.charAt(Math.max(0, i - 1)) != '\\') {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * {@code code}, the content of a code span that holds a pipe, as a {@code <code>} element GitHub
+   * reads no markdown, mention, reference or address in and cuts no table cell at. As GitHub does
+   * for a span, one blank is taken off each end when both ends have one.
+   */
+  static String codeElement(String code) {
+    boolean padded = code.length() > 1 && code.startsWith(" ") && code.endsWith(" ");
+    var shown = padded ? code.substring(1, code.length() - 1) : code;
+    return CODE_OPEN + references(shown) + CODE_CLOSE;
+  }
+
+  /**
+   * {@code code} with every ASCII character that is no letter, digit or space written as a
+   * character reference, and {@link #AFTER_AT} after each {@code @}. A control character other than
+   * a tab shows as nothing and is left out.
+   */
+  static String references(String code) {
+    var sb = new StringBuilder(code.length() + 16);
+    for (int i = 0; i < code.length(); i++) {
+      char c = code.charAt(i);
+      if (c == '@') {
+        sb.append("&#64;").append(AFTER_AT);
+      } else if (c == ' ' || c >= FIRST_PRINTABLE_AFTER_CONTROLS || asciiAlphanumeric(c)) {
+        sb.append(c);
+      } else if (c == '\t' || (c > ' ' && c < DELETE)) {
+        sb.append("&#").append((int) c).append(';');
+      }
+    }
+    return sb.toString();
+  }
+
+  /**
+   * {@code text} with each code element {@link #codeElement} wrote read back as the code span it
+   * was written from, under backticks longer than any run it holds. Only an element {@link
+   * #CODE_ELEMENT} accepts, and none inside a backtick span, whose content is code already.
+   */
+  static String withCodeSpans(String text) {
+    var sb = new StringBuilder(text.length());
+    var element = CODE_ELEMENT.matcher(text);
+    int i = 0;
+    while (i < text.length()) {
+      int next = i + 1;
+      if (text.charAt(i) == '`') {
+        int end = runEnd(text, i);
+        int close = closingRun(text, end, end - i);
+        next = close < 0 ? end : close + end - i;
+        sb.append(text, i, next);
+      } else if (text.startsWith(CODE_OPEN, i) && element.region(i, text.length()).lookingAt()) {
+        next = element.end();
+        sb.append(span(decoded(element.group(1))));
+      } else {
+        sb.append(text.charAt(i));
+      }
+      i = next;
+    }
+    return sb.toString();
+  }
+
+  /** The code a code element's content was written from. */
+  private static String decoded(String content) {
+    return REFERENCE
+        .matcher(content)
+        .replaceAll(
+            r ->
+                Matcher.quoteReplacement(
+                    r.group(1) == null ? "" : String.valueOf((char) Integer.parseInt(r.group(1)))));
   }
 
   /**
@@ -129,34 +255,55 @@ final class MarkdownProse {
    */
   static String fenceIndentedCode(String text) {
     var lines = text.split("\n", -1);
-    var out = new ArrayList<String>(lines.length);
-    Fence open = null;
-    boolean inList = false;
-    boolean afterBlank = true;
+    var reader = new IndentedCode(new ArrayList<>(lines.length));
     int i = 0;
     while (i < lines.length) {
+      i = reader.take(lines, i);
+    }
+    return String.join("\n", reader.out);
+  }
+
+  /** What {@link #fenceIndentedCode} knows of the lines it has read. */
+  private static final class IndentedCode {
+    private final List<String> out;
+    private Fence open;
+    private boolean inList;
+    private boolean afterBlank = true;
+
+    IndentedCode(List<String> out) {
+      this.out = out;
+    }
+
+    /** Reads the line at {@code i}, or the indented block that starts there; the index after. */
+    int take(String[] lines, int i) {
       var line = lines[i];
       int next = i + 1;
       if (open != null) {
         open = closes(line, open) ? null : open;
         out.add(line);
-      } else if (line.isBlank()) {
+      } else if (blank(line)) {
         out.add(line);
       } else {
-        open = opened(line, new ArrayList<>());
-        if (open == null && afterBlank && !inList && startsCode(line)) {
-          next = codeEnd(lines, i);
-          emitDedented(out, List.of(lines).subList(i, next));
-        } else {
-          boolean ends = afterBlank && columns(line) < QUOTED_INDENT;
-          inList = LIST_ITEM.matcher(line).find() || (inList && !ends);
-          out.add(line);
-        }
+        open = opened(line);
+        next = prose(lines, i);
       }
-      afterBlank = open == null && line.isBlank();
-      i = next;
+      afterBlank = open == null && blank(line);
+      return next;
     }
-    return String.join("\n", out);
+
+    /** A line outside a fence that is not blank: the start of an indented block, or itself. */
+    private int prose(String[] lines, int i) {
+      var line = lines[i];
+      if (open == null && afterBlank && !inList && startsCode(line)) {
+        int end = codeEnd(lines, i);
+        emitDedented(out, List.of(lines).subList(i, end));
+        return end;
+      }
+      boolean ends = afterBlank && columns(line) < QUOTED_INDENT;
+      inList = LIST_ITEM.matcher(line).find() || (inList && !ends);
+      out.add(line);
+      return i + 1;
+    }
   }
 
   private static boolean startsCode(String line) {
@@ -164,7 +311,7 @@ final class MarkdownProse {
     if (columns >= CODE_INDENT) {
       return true;
     }
-    var rest = line.strip();
+    var rest = line.substring(blanksEnd(line, 0));
     return columns >= QUOTED_INDENT
         && !LIST_ITEM.matcher(line).find()
         && !rest.startsWith(">")
@@ -174,18 +321,27 @@ final class MarkdownProse {
   /** The index after the last indented line of the block that starts at {@code from}. */
   private static int codeEnd(String[] lines, int from) {
     int end = from + 1;
-    for (int i = end; i < lines.length && (lines[i].isBlank() || startsCode(lines[i])); i++) {
-      if (!lines[i].isBlank()) {
+    for (int i = end; i < lines.length && (blank(lines[i]) || startsCode(lines[i])); i++) {
+      if (!blank(lines[i])) {
         end = i + 1;
       }
     }
     return end;
   }
 
+  /**
+   * Whether {@code line} is blank as GitHub reads one: nothing but spaces and tabs. A line holding
+   * any other character, a wide space or a form feed included, is a line of text there.
+   */
+  private static boolean blank(String line) {
+    return blanksEnd(line, 0) == line.length();
+  }
+
   /** The width of a line's indentation, a tab counting as four. */
   private static int columns(String line) {
     int columns = 0;
-    for (int i = 0; i < blanksEnd(line, 0); i++) {
+    int end = blanksEnd(line, 0);
+    for (int i = 0; i < end; i++) {
       columns += width(line.charAt(i));
     }
     return columns;
@@ -198,7 +354,7 @@ final class MarkdownProse {
   private static void emitDedented(List<String> out, List<String> block) {
     int shared =
         block.stream()
-            .filter(line -> !line.isBlank())
+            .filter(line -> !blank(line))
             .mapToInt(MarkdownProse::columns)
             .min()
             .orElse(0);
@@ -223,10 +379,10 @@ final class MarkdownProse {
   }
 
   /**
-   * The fence {@code line} opens, or {@code null}. Text before the fence on the same line, a list
-   * marker for instance, is emitted as a line of its own.
+   * The fence {@code line} opens, or {@code null}. What stands before the fence on its line is
+   * nesting only (indentation, quote markers, a list marker) and is not posted.
    */
-  private static Fence opened(String line, List<String> out) {
+  private static Fence opened(String line) {
     int at = nestingEnd(line);
     if (at >= line.length() || (line.charAt(at) != '`' && line.charAt(at) != '~')) {
       return null;
@@ -239,11 +395,6 @@ final class MarkdownProse {
       return null;
     }
     var prefix = line.substring(0, at);
-    // A list marker the fence shared its line with keeps a line of its own; bare indentation and
-    // quote markers have nothing left to hold.
-    if (!prefix.replace(">", "").isBlank()) {
-      out.add(line(prefix.stripTrailing()));
-    }
     // Content lines sit at least as deep as the fence did: under its indentation, its quote
     // markers, and the width of a list marker it shared a line with.
     int quotes = (int) prefix.chars().filter(c -> c == '>').count();
@@ -278,7 +429,7 @@ final class MarkdownProse {
   }
 
   private static int blanksEnd(String line, int from) {
-    return runOf(line, from, " \t");
+    return runOf(line, from, BLANKS);
   }
 
   /** The end of the run of characters of {@code set} that starts at {@code from}. */
@@ -309,7 +460,7 @@ final class MarkdownProse {
     return !rest.isEmpty()
         && rest.charAt(0) == open.marker()
         && end >= open.length()
-        && rest.substring(end).isBlank();
+        && blank(rest.substring(end));
   }
 
   private static String stripNesting(String line) {
@@ -338,26 +489,33 @@ final class MarkdownProse {
   private static void emit(List<String> out, List<String> content, Fence open) {
     var body = String.join("\n", content);
     var fence = MarkdownSafe.fenceFor(body);
+    if (!out.isEmpty() && !out.get(out.size() - 1).isEmpty()) {
+      // An empty line, whatever the line above holds: only spaces and tabs make a line blank to
+      // GitHub, and a fence under a line of text can be read as part of it.
+      out.add("");
+    }
     out.add(fence + open.language());
     out.addAll(content);
     out.add(fence);
     content.clear();
   }
 
-  /** One line of prose: its one-line code spans kept, everything else neutralized. */
-  static String line(String text) {
-    return line(text, false);
+  /** {@code code} as a backtick span: under a run longer than any it holds, padded if it must. */
+  private static String span(String code) {
+    int longest = 0;
+    for (int i = code.indexOf('`'); i >= 0; i = code.indexOf('`', runEnd(code, i))) {
+      longest = Math.max(longest, runEnd(code, i) - i);
+    }
+    var fence = "`".repeat(longest + 1);
+    var pad = code.startsWith("`") || code.endsWith("`") ? " " : "";
+    return fence + pad + code + pad + fence;
   }
 
   /**
-   * {@link #line(String)} for the text of one table cell, whose every {@code |} the caller escapes
-   * afterwards: no cell can end inside a code span then, so a span holding one is kept.
+   * One line of prose: its one-line code spans kept, as backtick spans or, when they hold a pipe,
+   * as code elements, and everything else neutralized.
    */
-  static String cell(String text) {
-    return line(text, true);
-  }
-
-  private static String line(String text, boolean pipesEscaped) {
+  static String line(String text) {
     var sb = new StringBuilder(text.length() + 16);
     int i = 0;
     while (i < text.length()) {
@@ -365,7 +523,7 @@ final class MarkdownProse {
       if (c == '\\' && i + 1 < text.length()) {
         i = escaped(text, i, sb);
       } else if (c == '`') {
-        i = backticks(text, i, sb, pipesEscaped);
+        i = backticks(text, i, sb);
       } else if (c == '~') {
         i = tildes(text, i, sb);
       } else if (c == '<') {
@@ -377,9 +535,16 @@ final class MarkdownProse {
     return sb.toString();
   }
 
-  /** A {@code <}: an address in angle brackets kept whole, a tag opener escaped, or itself. */
+  /**
+   * A {@code <}: an address in angle brackets or a code element of this class's own writing kept
+   * whole, a tag opener escaped, or itself.
+   */
   private static int angle(String text, int i, StringBuilder sb) {
     int end = angleAutolink(text, i);
+    if (end < 0 && text.startsWith(CODE_OPEN, i)) {
+      var element = CODE_ELEMENT.matcher(text).region(i, text.length());
+      end = element.lookingAt() ? element.end() : -1;
+    }
     if (end > 0) {
       sb.append(text, i, end);
       return end;
@@ -575,22 +740,22 @@ final class MarkdownProse {
 
   /**
    * A backtick run: a code span when the same run closes it on this line, else literal. A span
-   * holding a {@code |} is not one unless the pipes are escaped later ({@link #cell}): its opening
-   * run is escaped and its text is then read as prose like the rest of the line. Its closing run is
-   * read next as a run of its own, so it opens a span when a later run of the same length closes it
-   * with no {@code |} between them. GitHub pairs the two the same way once the opening run is
-   * escaped, in a table row and out of one, and the text between them is code in both.
+   * holding a {@code |} that no backslash escapes is written as a code element.
    */
-  private static int backticks(String text, int i, StringBuilder sb, boolean pipesEscaped) {
+  private static int backticks(String text, int i, StringBuilder sb) {
     int end = runEnd(text, i);
     int length = end - i;
     int close = closingRun(text, end, length);
-    if (close >= 0 && (pipesEscaped || text.substring(end, close).indexOf('|') < 0)) {
-      sb.append(text, i, close + length);
-      return close + length;
+    if (close < 0) {
+      sb.append("&#96;".repeat(length));
+      return end;
     }
-    sb.append("&#96;".repeat(length));
-    return end;
+    if (splitsCell(text, end, close)) {
+      sb.append(codeElement(text.substring(end, close)));
+    } else {
+      sb.append(text, i, close + length);
+    }
+    return close + length;
   }
 
   /** Where the next run of exactly {@code length} backticks starts from {@code from} on, or -1. */
