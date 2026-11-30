@@ -334,4 +334,30 @@ class UntrustedTextBoundTest {
     var entry = new CommentVisibilityService.Entry("id", RUN, "bot", null, false, "");
     assertEquals(CUT, entry.body());
   }
+
+  /**
+   * A long chain of joined learning ids is read without one stack frame per id. The scrub runs on a
+   * thread with a small stack, so the result does not depend on the stack the tests run with.
+   */
+  @Test
+  void aLongChainOfLearningIdsIsScrubbedOnASmallStack() throws InterruptedException {
+    var failures = new ArrayList<Throwable>();
+    var scrubbed = new ArrayList<String>();
+    var worker =
+        new Thread(
+            null,
+            () -> {
+              for (var unit : List.of("[L1] ", "[L1] and ", "[L1]/")) {
+                scrubbed.add(PromptLabelScrubber.scrub("See " + unit.repeat(20_000) + "here."));
+              }
+            },
+            "small-stack",
+            256 * 1024L);
+    worker.setUncaughtExceptionHandler((thread, thrown) -> failures.add(thrown));
+    worker.start();
+    worker.join();
+
+    assertEquals(List.of(), failures);
+    assertEquals(3, scrubbed.size());
+  }
 }

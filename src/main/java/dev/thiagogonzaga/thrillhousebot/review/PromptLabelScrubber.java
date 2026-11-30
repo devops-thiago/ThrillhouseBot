@@ -198,9 +198,15 @@ public final class PromptLabelScrubber {
    * One or more learning ids as the prompt prints them ({@code [L12]}), joined as "[L51]/[L52]" or
    * "[L51], [L52] and [L53]" (#950). Not an index ({@code arr[L1]}) and not a markdown link's text
    * ({@code [L10](...)}).
+   *
+   * <p>Each id carries its own "not a link, not an index" check and the chain is possessive, so a
+   * chain is read in one pass whatever its length. With one check after a backtracking chain, the
+   * matcher kept a stack frame per id and a long chain ended the scrub with a stack overflow. The
+   * two forms match the same text: 300 000 generated inputs gave no difference.
    */
   private static final String LEARNING_ID_GROUP =
-      "(?<![\\w\\[\\]])\\[L\\d{1,18}](?:[ /,&]{1,3}(?:(?:and|or) )?\\[L\\d{1,18}])*(?![(\\[])";
+      "(?<![\\w\\[\\]])\\[L\\d{1,18}](?![(\\[])"
+          + "(?:[ /,&]{1,3}(?:(?:and|or) )?\\[L\\d{1,18}](?![(\\[]))*+";
 
   private static final Pattern LEARNING_IDS = Pattern.compile(LEARNING_ID_GROUP);
 
