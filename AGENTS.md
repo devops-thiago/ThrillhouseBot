@@ -468,8 +468,16 @@ comment never binds; it only keeps the title scan for pre-marker comments from b
   unbounded length and the open list takes it whole or not at all, so GitHub's length cut never
   leaves a part of it; `FollowUpAnalyzer.withoutClosedFindingNames` drops it on read-back only
   whole. The summary's "Things to double-check" list ends with it unless the Agent next steps
-  block, which gives both comments, is in the comment. No other sentence names a login or says
-  such a finding cannot be resolved. A new surface that lists unthreaded findings adds it too.
+  block, which gives both comments, is in the comment; a summary with no such list that names a
+  key finding the round opens no thread for takes it above the footer
+  (`ReviewPublisher.instructingOnUnthreaded`, at publish and again when a refused thread corrects
+  the manifest). The check-run summary of a round with nothing new carries it
+  (`VerdictBuilder.checkSummary`). The one shape left without it is an open list squeezed to within
+  the sentence's own length of GitHub's limit, where it is dropped whole. Every posted sentence
+  that names the bot takes the login from `BotIdentity` (`MaintainerReplyService`,
+  `RebuttalContradiction` and `FollowUpAnalyzer` have their own, about one thread or one reply);
+  none hard-codes it, and none says such a finding cannot be resolved. A new surface that lists
+  unthreaded findings adds the instruction too.
 - **A decline is weighed, on every round it applies to** (#169, #947). One write-access reply whose
   premise the reviewed code contradicts reopens the finding (`recheckDeclines`); a second reply
   always stands. A decline on an older round's finding goes through the same test in the backstop

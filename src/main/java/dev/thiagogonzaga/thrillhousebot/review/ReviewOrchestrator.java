@@ -469,7 +469,7 @@ public class ReviewOrchestrator {
 
       String conclusion = VerdictBuilder.conclusionForResult(result);
       String checkTitle = verdictBuilder.checkTitle(result);
-      String checkSummary = VerdictBuilder.checkSummaryForResult(result);
+      String checkSummary = verdictBuilder.checkSummary(result);
       // #704/#1021: the model call can run for minutes. A push landing in that window supersedes
       // this run (the dispatcher already queued a coalesced run for the new head), and a label
       // added meanwhile — Dependabot labels a pull request a second or two after opening it — can

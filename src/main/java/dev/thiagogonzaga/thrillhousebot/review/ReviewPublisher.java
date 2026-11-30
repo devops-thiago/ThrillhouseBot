@@ -300,6 +300,7 @@ public class ReviewPublisher {
     var prose =
         withClosedList(
             summaryProse(result, state, manifestLine, commitSha, priorHead, agentEnabled), summary);
+    var announced = announcedThreads(scrubbed, summary.lineResolver());
     var request =
         new GitHubCommentClient.CreateCommentRequest(
             PrSummaryGenerator.SUMMARY_MARKER
@@ -308,7 +309,7 @@ public class ReviewPublisher {
                 + headPrefix
                 + manifestLine
                 + "\n"
-                + prose);
+                + instructingOnUnthreaded(prose, state, announced));
     var listsDoubleCheck =
         state.result().doubleCheckFindings().containsAll(scrubbed.doubleCheckFindings());
     if (postingNew) {
@@ -337,6 +338,25 @@ public class ReviewPublisher {
         AgentNextSteps.render(result, commitSha, priorHead, state, manifestLine, botIdentity);
     var scrubbedSection = PromptLabelScrubber.scrubMarkdown(section, result.findings());
     return AgentNextSteps.embedAfterHeading(prose, scrubbedSection);
+  }
+
+  /**
+   * {@code summary} saying how to clear a finding with no thread when it lists one, by {@code
+   * thread}, and does not say it yet: a key finding the round opens no thread for (past the comment
+   * cap, off the diff, refused by GitHub) in a summary with no double-check list. The Agent next
+   * steps block, when there, has said it. The sentence goes above the footer.
+   */
+  private String instructingOnUnthreaded(
+      String summary, PrSummaryGenerator.CurrentState state, Predicate<Finding> thread) {
+    var instruction = OpenFindingNames.clearingInstruction(botIdentity);
+    if (state.result().findings().stream().allMatch(thread)
+        || summary.contains(instruction)
+        || summary.contains(AgentNextSteps.SECTION_HEADING)) {
+      return summary;
+    }
+    var footer = summary.lastIndexOf(PrSummaryGenerator.FOOTER);
+    var at = footer < 0 ? summary.length() : footer;
+    return summary.substring(0, at) + instruction + "\n\n" + summary.substring(at);
   }
 
   /** {@code prose} with the closed list in its place, or with the place taken out (#1449). */
@@ -437,7 +457,10 @@ public class ReviewPublisher {
                       post.repo(),
                       comment.id(),
                       new GitHubCommentClient.CreateCommentRequest(
-                          comment.body().replace(announced, opened))));
+                          instructingOnUnthreaded(
+                              comment.body().replace(announced, opened),
+                              state,
+                              ManifestThreads.posted(result, posted)))));
     } catch (RuntimeException e) {
       Log.warnf(
           e,

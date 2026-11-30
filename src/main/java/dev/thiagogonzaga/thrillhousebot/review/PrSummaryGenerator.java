@@ -125,6 +125,10 @@ public class PrSummaryGenerator {
 
   private static final int TEASER_FILES = 3;
 
+  /** The rule and the line every summary ends with. */
+  static final String FOOTER =
+      "---\n*Automated review by ThrillhouseBot. Reply with `/review` to re-run.*\n";
+
   /** The clean-review celebration; rendered inside the summary, never as a separate comment. */
   public static final String ZERO_ISSUES_MESSAGE =
       "Everything's coming up Thrillhouse! 🎉\n\nNo issues found in this PR.";
@@ -509,8 +513,7 @@ public class PrSummaryGenerator {
     largePrNudge.render(filesChanged, additions, deletions, round).ifPresent(sb::append);
     appendMarkedWhenHeld(sb, result, CiSummarySections.CHECKS, ciChecksText(result));
 
-    sb.append("---\n");
-    sb.append("*Automated review by ThrillhouseBot. Reply with `/review` to re-run.*\n");
+    sb.append(FOOTER);
 
     return sb.toString();
   }

@@ -309,6 +309,117 @@ class ReviewPublisherTest {
     assertTrue(text.indexOf(AgentNextSteps.SECTION_HEADING) < text.indexOf("Overview sentence."));
   }
 
+  private static final String CLEARING_OPENING = "To clear an item that has no review thread";
+
+  private String publishedSummaryOf(Finding finding, DiffLineResolver lineResolver) {
+    var counts =
+        new ReviewResult(
+            List.of(finding),
+            0,
+            1,
+            0,
+            0,
+            null,
+            ReviewState.REQUEST_CHANGES,
+            true,
+            "",
+            List.of(),
+            List.of(),
+            0);
+    var summary = new PrSummaryGenerator(false).generate(1, 5, 0, List.of(), null, counts);
+    var round =
+        new ReviewResult(
+            List.of(finding),
+            0,
+            1,
+            0,
+            0,
+            null,
+            ReviewState.REQUEST_CHANGES,
+            true,
+            summary,
+            List.of(),
+            List.of(),
+            0);
+    publisher.publishSummary(
+        new ReviewPublisher.SummaryRequest(
+            "auth", "o", "r", 1, round, false, null, lineResolver, "abcdef1234567890"));
+    var body = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
+    verify(commentClient)
+        .createComment(anyString(), anyString(), eq("o"), eq("r"), eq(1), body.capture());
+    return body.getValue().body();
+  }
+
+  // A key finding the round will open no thread for (here the comment cap leaves it out) is
+  // listed in a summary with no double-check list: the summary says how to clear it all the same.
+  @Test
+  void aSummaryListingAKeyFindingThatGetsNoThreadSaysHowToClearIt() {
+    when(reviewConfig.maxReviewComments()).thenReturn(0);
+    var capped = new Finding(RiskLevel.HIGH, "src/B.java", 9, "Unchecked cast", "d", null, null);
+
+    var text =
+        publishedSummaryOf(capped, new DiffLineResolver(Map.of("src/B.java", "@@ -9 +9 @@\n+x")));
+
+    assertFalse(text.contains("### Things to double-check"), text);
+    assertEquals(1, text.split(Pattern.quote(CLEARING_OPENING), -1).length - 1, text);
+    assertTrue(text.indexOf(CLEARING_OPENING) > text.indexOf("### Key Findings"), text);
+    assertTrue(text.indexOf(CLEARING_OPENING) < text.indexOf("\n---\n*Automated review"), text);
+  }
+
+  // A summary that does not end with the footer, as one built outside the generator may, takes
+  // the sentence at its end.
+  @Test
+  void aSummaryWithoutTheFooterTakesTheInstructionAtItsEnd() {
+    when(reviewConfig.maxReviewComments()).thenReturn(0);
+    var capped = new Finding(RiskLevel.HIGH, "src/B.java", 9, "Unchecked cast", "d", null, null);
+    var round =
+        new ReviewResult(
+            List.of(capped),
+            0,
+            1,
+            0,
+            0,
+            null,
+            ReviewState.REQUEST_CHANGES,
+            true,
+            PrSummaryGenerator.SUMMARY_HEADING + "\n\nOverview sentence.",
+            List.of(),
+            List.of(),
+            0);
+
+    publisher.publishSummary(
+        new ReviewPublisher.SummaryRequest(
+            "auth",
+            "o",
+            "r",
+            1,
+            round,
+            false,
+            null,
+            new DiffLineResolver(Map.of("src/B.java", "@@ -9 +9 @@\n+x")),
+            "abcdef1234567890"));
+
+    var body = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
+    verify(commentClient)
+        .createComment(anyString(), anyString(), eq("o"), eq("r"), eq(1), body.capture());
+    var text = body.getValue().body().strip();
+    assertTrue(text.contains("Overview sentence." + CLEARING_OPENING), text);
+    assertTrue(text.endsWith("Both need write access to the repository."), text);
+  }
+
+  // The other direction: every listed finding is set to get its thread, so nothing is added.
+  @Test
+  void aSummaryWhoseKeyFindingsAllGetThreadsAddsNoInstruction() {
+    when(reviewConfig.maxReviewComments()).thenReturn(10);
+    var threaded = new Finding(RiskLevel.HIGH, "src/B.java", 9, "Unchecked cast", "d", null, null);
+
+    var text =
+        publishedSummaryOf(threaded, new DiffLineResolver(Map.of("src/B.java", "@@ -9 +9 @@\n+x")));
+
+    assertTrue(text.contains("Unchecked cast"), text);
+    assertFalse(text.contains(CLEARING_OPENING), text);
+  }
+
   // The agent block already gives the resolved and declined comments, so the summary gives them
   // once per comment: the double-check list's sentence is left out when the block is there.
   @ParameterizedTest

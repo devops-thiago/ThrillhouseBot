@@ -2919,4 +2919,47 @@ class VerdictBuilderTest {
         new VerificationCoverage(1, 0),
         VerdictBuilder.postedCoverage(new VerificationCoverage(2, 1), List.of(lookalike)));
   }
+
+  // The check run is read without the review body, so a round with nothing new and findings
+  // still open says there too how to clear one that has no thread, under the deployment's login.
+  @Test
+  void theCheckSummaryOfARoundWithNothingNewSaysHowToClearAnItemWithNoThread() {
+    var acme =
+        new VerdictBuilder(
+            new PrSummaryGenerator(false),
+            mock(FollowUpAnalyzer.class),
+            BotIdentity.of("acme-reviewer[bot]"),
+            BlockingStrictness.BALANCED);
+    var instruction =
+        "To clear an item that has no review thread, comment `@acme-reviewer resolved"
+            + " <path>:<line> — <title>` on this pull request once it is fixed, or"
+            + " `@acme-reviewer declined <path>:<line> — <title>` with the reason on the next"
+            + " line, using the item's own path, line and title. Both need write access to the"
+            + " repository.";
+    var stillOpen =
+        new ReviewResult(
+            List.of(),
+            0,
+            0,
+            0,
+            0,
+            null,
+            ReviewState.COMMENT,
+            false,
+            "",
+            List.of(
+                new ReviewResult.PreviousFindingStatus(1, "unresolved", "still there"),
+                new ReviewResult.PreviousFindingStatus(2, "unresolved", "still there")),
+            List.of(),
+            0);
+    var clean =
+        new ReviewResult(
+            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, false, "", List.of(), List.of(), 0);
+
+    var summary = acme.checkSummary(stillOpen);
+
+    assertEquals(ReviewResult.unresolvedPreviousMessage(2) + " " + instruction, summary);
+    assertFalse(summary.contains("@thrillhousebot"), summary);
+    assertFalse(acme.checkSummary(clean).contains("To clear"), acme.checkSummary(clean));
+  }
 }

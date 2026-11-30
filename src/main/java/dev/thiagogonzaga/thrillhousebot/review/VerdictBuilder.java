@@ -579,13 +579,27 @@ public class VerdictBuilder {
    * changes.
    */
   static String checkSummaryForResult(ReviewResult result) {
+    return checkSummaryForResult(result, BotIdentity.from(BotIdentity.DEFAULT_LOGINS));
+  }
+
+  /** The check run's summary under the login this builder's deployment answers to. */
+  String checkSummary(ReviewResult result) {
+    return checkSummaryForResult(result, botIdentity);
+  }
+
+  /**
+   * {@link #checkSummaryForResult(ReviewResult)} naming {@code bot} in the sentence on clearing a
+   * finding with no thread, which a round with nothing new and findings still open carries: the
+   * check run is read without the review body.
+   */
+  static String checkSummaryForResult(ReviewResult result, BotIdentity bot) {
     if (result.priorRoundsUnreadable()) {
-      return unreadableRoundsSummaryFor(result);
+      return unreadableRoundsSummaryFor(result, bot);
     }
     if (!result.confidenceHeldTheVerdict()) {
-      return verdictSummaryFor(result);
+      return verdictSummaryFor(result, bot);
     }
-    return verdictSummaryFor(result)
+    return verdictSummaryFor(result, bot)
         + " "
         + ReviewResult.confidenceHoldBrief(result.blockingWithheldByConfidence());
   }
@@ -595,14 +609,14 @@ public class VerdictBuilder {
    * raised nothing and holds nothing else open, so the hold is the whole story unless CI or diff
    * coverage holds too, and then it follows their sentence.
    */
-  private static String unreadableRoundsSummaryFor(ReviewResult result) {
+  private static String unreadableRoundsSummaryFor(ReviewResult result, BotIdentity bot) {
     if (result.ciHoldsApproval() || result.truncated()) {
-      return verdictSummaryFor(result) + " " + ReviewResult.PRIOR_ROUNDS_UNREADABLE_BRIEF;
+      return verdictSummaryFor(result, bot) + " " + ReviewResult.PRIOR_ROUNDS_UNREADABLE_BRIEF;
     }
     return "No new issues found. " + ReviewResult.PRIOR_ROUNDS_UNREADABLE_BRIEF;
   }
 
-  private static String verdictSummaryFor(ReviewResult result) {
+  private static String verdictSummaryFor(ReviewResult result, BotIdentity bot) {
     var truncationSuffix = truncationSuffixFor(result);
     if (result.hasIssues()) {
       return newFindingsSummary(result) + truncationSuffix;
@@ -654,7 +668,10 @@ public class VerdictBuilder {
     if (unresolved == 0) {
       return PrSummaryGenerator.ZERO_ISSUES_MESSAGE + truncationSuffix;
     }
-    return ReviewResult.unresolvedPreviousMessage(unresolved) + truncationSuffix;
+    return ReviewResult.unresolvedPreviousMessage(unresolved)
+        + " "
+        + OpenFindingNames.clearingInstruction(bot)
+        + truncationSuffix;
   }
 
   /**
