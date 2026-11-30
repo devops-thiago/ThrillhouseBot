@@ -849,13 +849,14 @@ final class CiFailureCitations implements FindingVerificationService.FailingChec
    */
   private static List<Finding> explaining(
       Check check, List<Finding> open, List<List<Citation>> citedBy) {
-    var byTest = new LinkedHashSet<Finding>();
+    var byTest = new ArrayList<Finding>();
     boolean aTestIsCited = false;
     for (FailingTest test : check.tests()) {
       var citing = citing(open, citedBy, citation -> citation.test() == test);
       aTestIsCited |= !citing.isEmpty();
-      if (citing.size() == 1) {
-        byTest.addAll(citing);
+      if (citing.size() == 1
+          && byTest.stream().noneMatch(named -> sameFinding(named, citing.getFirst()))) {
+        byTest.add(citing.getFirst());
       }
     }
     if (aTestIsCited) {
@@ -866,16 +867,38 @@ final class CiFailureCitations implements FindingVerificationService.FailingChec
     return byName.size() == 1 ? List.copyOf(byName) : List.of();
   }
 
-  /** The distinct findings of {@code open} one of whose citations ({@code citedBy}) matches. */
-  private static Set<Finding> citing(
+  /**
+   * The distinct findings of {@code open} one of whose citations ({@code citedBy}) matches, each as
+   * first listed. {@code open} can hold one finding twice: an earlier round's entry is left out
+   * only when it equals one of this round's in every field, so a finding raised again at another
+   * line, confidence or severity is listed beside itself ({@link #sameFinding}).
+   */
+  private static List<Finding> citing(
       List<Finding> open, List<List<Citation>> citedBy, Predicate<Citation> matching) {
-    var citing = new LinkedHashSet<Finding>();
+    var citing = new ArrayList<Finding>();
     for (int i = 0; i < open.size(); i++) {
-      if (citedBy.get(i).stream().anyMatch(matching)) {
-        citing.add(open.get(i));
+      var finding = open.get(i);
+      if (citedBy.get(i).stream().anyMatch(matching)
+          && citing.stream().noneMatch(listed -> sameFinding(listed, finding))) {
+        citing.add(finding);
       }
     }
     return citing;
+  }
+
+  /**
+   * Whether two entries are one finding for the sentence: the same file and the same title,
+   * ignoring case and surrounding space. Entries with no title are one only on the same line.
+   */
+  private static boolean sameFinding(Finding a, Finding b) {
+    if (!FilePaths.same(a.file(), b.file())) {
+      return false;
+    }
+    String title = a.title() == null ? "" : a.title().strip();
+    String other = b.title() == null ? "" : b.title().strip();
+    return title.isEmpty()
+        ? other.isEmpty() && a.line() == b.line()
+        : title.equalsIgnoreCase(other);
   }
 
   /** How a sentence ends: with the findings that explain the failure, or with the failure alone. */

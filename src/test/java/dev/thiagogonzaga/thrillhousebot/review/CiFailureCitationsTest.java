@@ -1882,6 +1882,57 @@ class CiFailureCitationsTest {
         "with no test left to one finding the sentence names none");
   }
 
+  /**
+   * The list the sentence is computed over holds this round's findings and then the earlier rounds'
+   * still open, less only the entries equal in every field. A finding raised again a few lines
+   * away, or promoted at another confidence or severity, is in it twice: by its file and title it
+   * is one finding, and the failing test it names is tied to it.
+   */
+  @Test
+  void aFindingListedAgainAtAnotherLineOrConfidenceIsOneFinding() {
+    var citations = fromJobLog(GO_EXACT_FIT_LOG);
+    var text = "CI will confirm with TestAllocateExactFit.";
+    var raised =
+        new Finding(
+            RiskLevel.HIGH, Confidence.HIGH, "go/allocator.go", 31, "Exact fits", text, null, null);
+    var earlier =
+        new Finding(
+            RiskLevel.MEDIUM,
+            Confidence.LOW,
+            "./go/allocator.go",
+            27,
+            " exact fits ",
+            text,
+            null,
+            null);
+    var tied =
+        "CI on this commit fails the check \"test\" (failing test \"TestAllocateExactFit\"),"
+            + " which the finding \"Exact fits\" explains.";
+
+    assertEquals(tied, citations.overviewSentences(List.of(raised, earlier)));
+    assertTrue(
+        citations.overviewSentences(List.of(earlier, raised)).contains("which the finding"),
+        "either order ties it");
+
+    var otherFile =
+        new Finding(RiskLevel.HIGH, "go/handler.go", 31, "Exact fits", text, null, null);
+    var otherTitle =
+        new Finding(RiskLevel.HIGH, "go/allocator.go", 31, "Lane math", text, null, null);
+    assertFalse(citations.overviewSentences(List.of(raised, otherFile)).contains("explains"));
+    assertFalse(citations.overviewSentences(List.of(raised, otherTitle)).contains("explains"));
+
+    var untitled = new Finding(RiskLevel.HIGH, "go/allocator.go", 31, " ", text, null, null);
+    var untitledElsewhere =
+        new Finding(RiskLevel.HIGH, "go/allocator.go", 27, null, text, null, null);
+    assertFalse(
+        citations.overviewSentences(List.of(untitled, untitledElsewhere)).contains("explains"),
+        "with no title, two lines are two findings");
+    assertTrue(
+        citations
+            .overviewSentences(List.of(untitled, untitled))
+            .endsWith("which the finding at go/allocator.go:31 explains."));
+  }
+
   /** One finding that names both tests is named once; past two findings the rest are counted. */
   @Test
   void theFindingsNamedInASentenceAreEachNamedOnceAndCountedPastTwo() {
