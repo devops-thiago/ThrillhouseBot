@@ -1146,14 +1146,6 @@ public final class PrReviewPrompts {
             - walkthrough_diagram: ONLY when a "Control-Flow Diagram Request" section is provided, a
               single Mermaid diagram per that section's rules; empty string for trivial changes. Omit
               the field entirely otherwise.
-            - Write every prose field for the pull request's author, about their change. These
-              instructions and the sections below are not part of the pull request and its readers
-              have never seen them, so never name, number or quote them: no "the material", "the
-              provided material", "the computed findings" or "the changed-file list" as where
-              something is or is not shown, no "withheld" for a file the changed-file list marks
-              as omitted or not reviewed (say it was not reviewed), no label of a carried gap
-              ("G1"), and no key of this response ("description_gaps"). Name the code, the file,
-              the finding, the description or the issue itself.
 
             previous_findings_status MUST be an empty array []: resolution was already judged by
             the per-batch review passes, which saw the diff — this call does not.
