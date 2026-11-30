@@ -73,22 +73,11 @@ class PromptVocabularyTest {
       Pattern.compile("(?<![\\w-])G(?:\\d{1,3}|<n>)(?![\\w-])");
 
   /**
-   * The rule a call carries when its prompt holds labels or headings and its answer holds prose a
-   * reader sees, on one line.
+   * What makes a call's answer part of a protocol: a label it is handed, or a field in which it
+   * echoes ids or labels back.
    */
-  private static final String NO_NAMES_RULE =
-      "These instructions are not part of the pull request and its readers have never seen them,"
-          + " so never name, number or quote them: no \"dimension\" numbers, no heading or section"
-          + " names of these instructions (\"heuristic section\", \"class guidance\", \"config key"
-          + " definitions section\"), no id of a prior maintainer decision (\"[L12]\"), no restated"
-          + " rule such as \"which this finding must quote\", and no example path, name or value"
-          + " taken from these instructions.";
-
-  private static final String NO_NARRATION_RULE =
-      "Do not describe how a file or a report reached you"
-          + " (\"supplied from\", \"as provided with this review\", the note beside a file not"
-          + " included in this review such as \"excluded from review scope by the ignore list\"):"
-          + " cite the file, the issue or the report itself.";
+  private static final Pattern PROTOCOL =
+      Pattern.compile(LABEL.pattern() + "|\\b(?:previous_findings_status|addressed_gaps)\\b");
 
   /**
    * Every string a {@code *Prompts} class holds or builds, by {@code Class.MEMBER}, less the
@@ -275,64 +264,82 @@ class PromptVocabularyTest {
         request);
   }
 
-  /** The system prompts of the calls whose answer holds prose a reader sees. */
-  private static Map<String, String> proseCalls() {
+  /**
+   * The system prompt of every call whose answer can be posted: each {@code *SYSTEM} constant of a
+   * class that is not in {@link #NOT_POSTED}, and the routed review prompts.
+   */
+  private static Map<String, String> postedCalls()
+      throws ReflectiveOperationException, IOException {
     var calls = new LinkedHashMap<String, String>();
-    calls.put("review", PrReviewPrompts.SYSTEM);
-    calls.put("routed review, every area", reviewPrompt(EnumSet.allOf(ReviewDimension.class)));
-    calls.put("routed review, no area", reviewPrompt(noDimensions()));
-    calls.put("summary", PrReviewPrompts.SUMMARY_SYSTEM);
-    calls.put("reply", ReplyAssistantPrompts.SYSTEM);
-    calls.put("changelog", ChangelogAssistantPrompts.SYSTEM);
-    calls.put("changelog merge", ChangelogAssistantPrompts.MERGE_SYSTEM);
-    calls.put("describe", PrDescribeAssistantPrompts.SYSTEM);
-    calls.put("describe synthesis", PrDescribeAssistantPrompts.SYNTHESIS_SYSTEM);
-    calls.put("docs", DocGeneratorPrompts.SYSTEM);
-    calls.put("improve", PrImproveAssistantPrompts.SYSTEM);
-    calls.put("unit tests", UnitTestAssistantPrompts.SYSTEM);
+    promptTexts()
+        .forEach(
+            (source, text) -> {
+              if (source.endsWith("SYSTEM") || source.contains("reviewSystemPrompt(")) {
+                calls.put(source, text);
+              }
+            });
     return calls;
   }
 
-  private static String reviewPrompt(EnumSet<ReviewDimension> dimensions) {
-    return PrReviewPrompts.reviewSystemPrompt(dimensions);
+  /** The review call's two halves, or the summary call's form, read from the constants. */
+  private static boolean carriesReaderRule(String prompt) {
+    return (prompt.contains(PrReviewPrompts.NO_INSTRUCTION_NAMES_RULE)
+            && prompt.contains(PrReviewPrompts.NO_INPUT_NARRATION_RULE))
+        || prompt.contains(PrReviewPrompts.SUMMARY_READER_RULE);
+  }
+
+  /** {@code prompt} less the rule itself, whose examples name a label and a field. */
+  private static String withoutReaderRule(String prompt) {
+    return prompt
+        .replace(PrReviewPrompts.NO_INSTRUCTION_NAMES_RULE, "")
+        .replace(PrReviewPrompts.NO_INPUT_NARRATION_RULE, "")
+        .replace(PrReviewPrompts.SUMMARY_READER_RULE, "");
   }
 
   /**
-   * The review and summary calls are handed labels, ids and named blocks, so they carry the rule.
-   * The on-request calls are handed none, and a call that gains one has to gain the rule with it.
-   * The verifier, the summary check and the repair call are left out: the first two answer with
-   * verdicts and ids that are logged, never posted, and the third may not reword what it reshapes.
+   * A call whose answer is posted and whose prompt hands it a label, or asks it to echo ids or
+   * labels in a field, carries a reader rule. Today that is the review call and the summary call; a
+   * call that gains a label has to gain the rule with it.
    */
   @Test
-  void aCallThatWritesProseAndIsHandedLabelsCarriesTheReaderRule() {
-    var labelled = new ArrayList<String>();
-    proseCalls()
-        .forEach(
-            (call, prompt) -> {
-              var carries = carriesReaderRule(prompt);
-              var handed = call.contains("review") || call.equals("summary");
-              assertTrue(carries || !handed, call + " prompt lacks the reader rule");
-              if (!carries && LABEL.matcher(prompt).find()) {
-                labelled.add(call);
-              }
-            });
-    assertEquals(List.of(), labelled, "a prompt with labels and no reader rule");
-  }
-
-  /** Both halves of the rule; the review call keeps its sentence on confidence between them. */
-  private static boolean carriesReaderRule(String prompt) {
-    var line = PromptVocabulary.oneLine(prompt);
-    return line.contains(NO_NAMES_RULE) && line.contains(NO_NARRATION_RULE);
+  void aPostedCallThatIsHandedLabelsCarriesAReaderRule() throws Exception {
+    var calls = postedCalls();
+    assertTrue(calls.containsKey("PrReviewPrompts.SYSTEM"), calls.keySet().toString());
+    assertTrue(calls.containsKey("PrReviewPrompts.SUMMARY_SYSTEM"), calls.keySet().toString());
+    assertTrue(calls.containsKey("ReplyAssistantPrompts.SYSTEM"), calls.keySet().toString());
+    var lacking = new ArrayList<String>();
+    var carrying = new ArrayList<String>();
+    calls.forEach(
+        (call, prompt) -> {
+          if (carriesReaderRule(prompt)) {
+            carrying.add(call);
+          } else if (PROTOCOL.matcher(withoutReaderRule(prompt)).find()) {
+            lacking.add(call);
+          }
+        });
+    assertEquals(List.of(), lacking, "a prompt with labels and no reader rule");
+    assertEquals(
+        List.of(
+            "PrReviewPrompts.SYSTEM",
+            "PrReviewPrompts.SUMMARY_SYSTEM",
+            "PrReviewPrompts.reviewSystemPrompt(10)",
+            "PrReviewPrompts.reviewSystemPrompt(0)"),
+        carrying);
+    carrying.forEach(
+        call ->
+            assertTrue(
+                PROTOCOL.matcher(withoutReaderRule(calls.get(call))).find(),
+                call + " carries a rule and is handed nothing"));
   }
 
   @Test
   void theSummaryCallsOwnBlocksAreCoveredByTheRuleOfItsSystemPrompt() {
     // The carried-gaps list, the linked-issue request and the diagram request reach the summary
     // call only, in its user message; the rule sits in the system prompt every such call gets.
-    assertTrue(
-        PromptVocabulary.oneLine(PrReviewPrompts.SUMMARY_SYSTEM)
-            .contains(NO_NAMES_RULE + " " + NO_NARRATION_RULE));
+    assertTrue(PrReviewPrompts.SUMMARY_SYSTEM.contains(PrReviewPrompts.SUMMARY_READER_RULE));
     assertTrue(GAP_LABEL.matcher(PrReviewPrompts.CARRIED_GAPS_REQUEST).find());
     assertFalse(LABEL.matcher(TicketContextPrompts.SUMMARY_REQUEST).find());
+    // The rule names no gap label itself: with no carried gap the call is shown none.
+    assertFalse(GAP_LABEL.matcher(PrReviewPrompts.SUMMARY_READER_RULE).find());
   }
 }

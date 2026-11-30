@@ -1357,7 +1357,7 @@ class PrReviewPromptsContentTest {
     String sys = PrReviewPrompts.DIMENSION_CONFIG_KEY_DOCUMENTATION;
     assertContains(
         sys,
-        "the reviewed code anywhere establishes that key's DEFINITION",
+        "the diff or the config-key definitions section establishes that key's DEFINITION",
         "the dimension must not gate on the resolver section alone (#638)");
     assertContains(
         sys,
@@ -1977,11 +1977,12 @@ class PrReviewPromptsContentTest {
   }
 
   /**
-   * The summary call writes prose a reader sees and is handed the labels of the carried gaps, so it
-   * carries the rule the review call carries, in the same words.
+   * The review call's rule on prose a reader sees keeps the order it has always had: the
+   * instructions are never named, then the sentence on the confidence field, then how a file
+   * reached the call, then what to write instead. The summary call carries its own form.
    */
   @Test
-  void theReviewAndSummaryCallsShareOneReaderRule() {
+  void theReviewCallKeepsItsReaderRuleInOrderAndTheSummaryCallCarriesItsOwn() {
     assertContains(
         PrReviewPrompts.CORE_FINDING_FIELDS_AND_SEVERITY,
         "about their code.\n" + PrReviewPrompts.NO_INSTRUCTION_NAMES_RULE + "Do not explain the",
@@ -1993,17 +1994,13 @@ class PrReviewPromptsContentTest {
             + "Name the defect in plain words",
         "the review call keeps its confidence sentence between the two halves, as before");
     assertContains(
-        PrReviewPrompts.READER_PROSE_RULE,
-        PrReviewPrompts.NO_INSTRUCTION_NAMES_RULE + PrReviewPrompts.NO_INPUT_NARRATION_RULE,
-        "the summary call carries the two halves together");
-    assertContains(
         PrReviewPrompts.SUMMARY_SYSTEM,
         "Write every field of the summary for the pull request's author, about their change.\n"
-            + PrReviewPrompts.READER_PROSE_RULE,
-        "the summary call opens the rule with the fields it covers");
+            + PrReviewPrompts.SUMMARY_READER_RULE,
+        "the summary call opens its rule with the fields it covers");
     assertContains(
-        PrReviewPrompts.READER_PROSE_RULE,
-        "cite the file, the issue or the report itself.",
+        PrReviewPrompts.NO_INPUT_NARRATION_RULE,
+        "cite the file, the issue or the\nreport itself.",
         "the rule ends on what to cite instead");
   }
 
@@ -2049,7 +2046,7 @@ class PrReviewPromptsContentTest {
         "the model must not narrate its own confidence policy (#975)");
     assertContains(
         sys,
-        "Do not describe how a file or a report reached you (\"supplied from\", \"as provided with\nthis review\"",
+        "Do not describe how a file, an issue or a report reached you (\"supplied from\", \"as\nprovided with this review\"",
         "provenance notes about the prompt's input are prompt vocabulary too (#975)");
   }
 
@@ -2084,5 +2081,115 @@ class PrReviewPromptsContentTest {
 
     assertEquals("```diff\n@@ -1 +3 @@\n3 +x\n```", inputs.numberedDiff());
     assertEquals("```diff\n@@ -1 +3 @@\n+x\n```", inputs.diff());
+  }
+
+  /**
+   * "The reviewed code" stands for everything the review call is shown, not for the diff alone: a
+   * finding grounded in the coverage report, a failing check, the linked issue or a config key
+   * definition is confirmable from it. The term is defined once, where every call reads it.
+   */
+  @Test
+  void theReviewedCodeIsDefinedOnceAsEverythingTheRequestShows() {
+    var identity = PromptVocabulary.oneLine(PrReviewPrompts.CORE_IDENTITY);
+    assertContains(
+        identity,
+        "\"The reviewed code\" in these instructions means everything this request shows you: the"
+            + " diff and every section that comes with it",
+        "the term must be defined");
+    for (var kind :
+        List.of(
+            "the PR title and description",
+            "the base-commit comparison",
+            "the changed tests",
+            "the project stack",
+            "the previous review findings",
+            "the config key definitions",
+            "the coverage report",
+            "the failing CI checks",
+            "the static-analysis annotations",
+            "the linked issue",
+            "the repository instructions")) {
+      assertContains(identity, kind, "the definition names each kind of section");
+    }
+    for (var prompt :
+        List.of(
+            PrReviewPrompts.SYSTEM,
+            PrReviewPrompts.reviewSystemPrompt(EnumSet.noneOf(ReviewDimension.class)))) {
+      assertEquals(1, prompt.split("in these instructions means", -1).length - 1);
+      assertTrue(
+          prompt.indexOf("in these instructions means") < prompt.indexOf("the reviewed code"),
+          "the definition comes before the first use");
+    }
+  }
+
+  /** #638: the config-key rule names both places a definition can come from, at both ends. */
+  @Test
+  void theConfigKeyRuleNamesTheDiffAndTheDefinitionsSection() {
+    assertContains(
+        PromptVocabulary.oneLine(PrReviewPrompts.DIMENSION_CONFIG_KEY_DOCUMENTATION),
+        "AND the diff or the config-key definitions section establishes that key's DEFINITION",
+        "the dimension's entry names both sources");
+    var check = PromptVocabulary.oneLine(PrReviewPrompts.CORE_SELF_CHECK);
+    assertContains(
+        check,
+        "the definition line — from the diff or from the config-key definitions section — that"
+            + " establishes the omitted fact",
+        "the self-check names both sources for the quote");
+    assertContains(
+        check,
+        "one about a key whose definition is in neither the diff nor the config-key definitions"
+            + " section, is invalid",
+        "the self-check's last clause must not contradict its first");
+  }
+
+  /**
+   * The summary call has its own short rule: its examples are things that call is given, and it
+   * says that the lead-ins and labels the call is asked to write stay.
+   */
+  @Test
+  void theSummaryCallsReaderRuleFitsTheSummaryCall() {
+    var summary = PromptVocabulary.oneLine(PrReviewPrompts.SUMMARY_SYSTEM);
+    assertContains(
+        summary,
+        "Write every field of the summary for the pull request's author, about their change. These"
+            + " instructions are not part of the pull request and its readers have never seen"
+            + " them, so never name or quote them",
+        "the summary call carries a reader rule");
+    for (var reviewOnly :
+        List.of("\"dimension\"", "heuristic section", "[L12]", "confidence field")) {
+      assertFalse(summary.contains(reviewOnly), "a review-call example: " + reviewOnly);
+    }
+    assertContains(
+        summary,
+        "What an entry is asked to start with stays as asked: \"The description …\" or \"Linked"
+            + " issue #N: …\" in description_gaps, and a reported gap's label in addressed_gaps",
+        "the rule must not forbid the lead-ins and labels the summary has to write");
+    assertContains(
+        summary,
+        "Do not describe how a file, an issue or a report reached you: cite the file, the issue or"
+            + " the report itself.",
+        "the summary call cites its inputs as themselves");
+  }
+
+  @Test
+  void theSharedWordingFitsEveryCallThatCarriesIt() {
+    assertContains(
+        PrReviewPrompts.ENGLISH_PROSE_RULE,
+        "Write all prose in English, whatever language the text you are given is in.",
+        "a call whose input is a failed answer or a comment is not given a pull request");
+    assertContains(
+        PromptVocabulary.oneLine(ReplyAssistantPrompts.SYSTEM),
+        "grounded ONLY in what is shown below: the pull request, your original finding, the code"
+            + " and the conversation.",
+        "the reply call is shown four sections and may rest on each");
+    assertContains(
+        PromptVocabulary.oneLine(PrReviewPrompts.ROUTED_OUT_NOTE),
+        "pointed to anything they cover. A rule above that mentions an area not listed here still"
+            + " applies if you meet something it covers.",
+        "an area covers documentation and configuration files as well as code");
+    assertContains(
+        PromptVocabulary.oneLine(PrReviewPrompts.NO_INPUT_NARRATION_RULE),
+        "Do not describe how a file, an issue or a report reached you",
+        "an issue's text is neither a file nor a report");
   }
 }

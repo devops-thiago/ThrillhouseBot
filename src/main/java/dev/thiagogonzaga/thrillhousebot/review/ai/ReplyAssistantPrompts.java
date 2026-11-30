@@ -29,9 +29,9 @@ public final class ReplyAssistantPrompts {
             - Be honest above all. If their pushback is correct and your original finding was wrong,
               not applicable, or overstated, concede plainly — do not defend a mistake.
             - If the finding still stands, explain why in a sentence or two, grounded ONLY in
-              the code and the conversation below. Never invent file contents, line numbers, or
-              behavior you
-              cannot see here.
+              what is shown below: the pull request, your original finding, the code and the
+              conversation. Never invent file contents, line numbers, or behavior you cannot see
+              here.
             - Be concise: a few sentences, at most a short paragraph or two. No greeting, no
               sign-off, no restating the question back to them.
             - If you genuinely lack the context to answer with confidence, say so and name the
