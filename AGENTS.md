@@ -443,6 +443,13 @@ comment never binds; it only keeps the title scan for pre-marker comments from b
   everybody's reviews. Do not narrow the walk to the
   bot's latest review, and never dismiss a review the bot did not write. An approval the push
   already dismissed lists as `DISMISSED` and is skipped.
+- **One list of open findings decides what blocks.** `WeighedFindings` folds a round's findings
+  over the earlier open ones (a finding raised again is one entry, at the grade of one of its two
+  copies, the blocking one when either blocks) and weighs them under the configured mode.
+  `VerdictBuilder` takes the review state and the confidence notice from it, and the check title,
+  `VerdictDigest`, the ribbon, its "Not blocking" line, the Key Findings notes and the confidence
+  line read the same fold (`PrSummaryGenerator.currentState` is its listing). A new surface reads
+  it too and never filters findings by `BlockingStrictness` on its own.
 - **No "no issues" wording while anything is open** (#933). Every surface reads
   `ReviewResult.unresolvedPreviousCount()`; `ReviewPublisher.noIssuesBody` leads with the
   unresolved-previous message and `LargePrNudge` stays silent.

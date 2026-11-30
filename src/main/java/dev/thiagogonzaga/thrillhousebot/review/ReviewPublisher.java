@@ -1193,7 +1193,8 @@ public class ReviewPublisher {
   /** A change request folds the listings that hold nothing blocking (#1542). */
   private String skippedSection(String section, List<Finding> listed, ReviewResult result) {
     return result.reviewState() == ReviewState.REQUEST_CHANGES
-        ? VerdictDigest.foldUnlessBlocking(section, listed, blockingStrictness())
+        ? VerdictDigest.foldUnlessBlocking(
+            section, listed, WeighedFindings.of(result, blockingStrictness()))
         : section;
   }
 
@@ -1208,10 +1209,8 @@ public class ReviewPublisher {
           result.reviewState() != ReviewState.APPROVE && changeRequestStands(post.priorReviews()));
     }
     var blocking =
-        VerdictDigest.blocking(
-            result.findings(),
-            PromptLabelScrubber.scrubFindings(result.openPreviousFindings()),
-            blockingStrictness());
+        PromptLabelScrubber.scrubFindings(
+            WeighedFindings.of(result, blockingStrictness()).blocking());
     return VerdictDigest.changesRequested(blocking, threads(post, postedNow));
   }
 

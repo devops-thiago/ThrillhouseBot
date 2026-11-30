@@ -46,8 +46,9 @@ class VerdictDigestTest {
 
     assertEquals(
         List.of(critical, high),
-        VerdictDigest.blocking(
-            List.of(high, medium), List.of(high, critical), BlockingStrictness.BALANCED));
+        WeighedFindings.of(
+                List.of(high, medium), List.of(high, critical), BlockingStrictness.BALANCED)
+            .blocking());
   }
 
   @Test
@@ -129,19 +130,17 @@ class VerdictDigestTest {
     var medium = finding(1, RiskLevel.MEDIUM, Confidence.HIGH);
     var high = finding(2, RiskLevel.HIGH, Confidence.HIGH);
 
-    var folded =
-        VerdictDigest.foldUnlessBlocking("listing\n", List.of(medium), BlockingStrictness.BALANCED);
+    var open = WeighedFindings.of(List.of(medium, high), List.of(), BlockingStrictness.BALANCED);
+
+    var folded = VerdictDigest.foldUnlessBlocking("listing\n", List.of(medium), open);
 
     assertTrue(folded.contains("Not blocking: 1 finding without an inline thread"), folded);
     assertTrue(folded.contains("\n\nlisting\n\n</details>"), folded);
     assertTrue(
-        VerdictDigest.foldUnlessBlocking(
-                "listing", List.of(medium, medium), BlockingStrictness.BALANCED)
+        VerdictDigest.foldUnlessBlocking("listing", List.of(medium, medium), open)
             .contains("2 findings"));
     assertEquals(
-        "listing",
-        VerdictDigest.foldUnlessBlocking(
-            "listing", List.of(medium, high), BlockingStrictness.BALANCED));
+        "listing", VerdictDigest.foldUnlessBlocking("listing", List.of(medium, high), open));
   }
 
   @Test

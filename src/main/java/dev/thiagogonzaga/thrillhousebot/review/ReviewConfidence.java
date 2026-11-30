@@ -141,18 +141,13 @@ record ReviewConfidence(Reason reason) {
   }
 
   /**
-   * {@link #line()} for a round whose open findings are those of {@code open}. When a critical or
-   * high finding caps the score and none of that severity blocks, the reason says so: the score
-   * counts severity alone, the verdict counts confidence too. A finding blocks on a change request
-   * only, and there as {@code strictness} decides.
+   * {@link #line()} for a round whose open findings are {@code open}. When a critical or high
+   * finding caps the score and none of that severity blocks, the reason says so: the score counts
+   * severity alone, the verdict counts confidence too.
    */
-  String line(ReviewResult open, BlockingStrictness strictness) {
+  String line(WeighedFindings open) {
     var severity = SEVERITY.get(reason);
-    var blocks =
-        severity == null
-            || (open.reviewState() == ReviewState.REQUEST_CHANGES
-                && open.findings().stream()
-                    .anyMatch(f -> f.risk() == severity && strictness.isBlocking(f)));
+    var blocks = severity == null || open.blocking().stream().anyMatch(f -> f.risk() == severity);
     return line(blocks ? reason.text : reason.text + ", not blocking");
   }
 

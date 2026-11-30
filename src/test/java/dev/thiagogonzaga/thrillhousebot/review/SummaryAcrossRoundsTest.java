@@ -468,6 +468,244 @@ class SummaryAcrossRoundsTest {
     assertEquals("Changes requested: 2 blocking findings", builder.checkTitle(result));
   }
 
+  // ---- One blocking count on every surface ----
+
+  private static final List<String> RISKS = List.of("critical", "high", "medium", "low");
+
+  private static final List<String> CONFIDENCES = List.of("high", "medium", "low");
+
+  private static final Pattern TITLE_BLOCKING = Pattern.compile("(\\d+) blocking finding");
+
+  private static final Pattern BODY_BLOCKING =
+      Pattern.compile("\\*\\*Changes requested: (\\d+) findings? blocks? this merge\\.\\*\\*");
+
+  private static final Pattern RIBBON_BLOCKING = Pattern.compile(" · (\\d+) blocking(?: ·|$)");
+
+  private static final Pattern RIBBON_SEVERE =
+      Pattern.compile("🔴 Critical (\\d+) · 🟠 High (\\d+) ");
+
+  private static final Pattern NOT_BLOCKING =
+      Pattern.compile(
+          "(?m)^Not blocking: (?:(\\d+) at lower confidence \\([^)]*\\))?(?:; )?"
+              + "(?:(\\d+) high below the severity this mode blocks on)?\\. ");
+
+  private static final Pattern NOTICE =
+      Pattern.compile(Pattern.quote("**Severity did not decide this verdict.** ") + "(\\d+) ");
+
+  /** How round two treats the finding round one raised. */
+  private enum Shape {
+    CARRIED,
+    RAISED_AGAIN,
+    RAISED_AGAIN_REWORDED,
+    BESIDE_A_NEW_ONE
+  }
+
+  /** Whether the earlier finding has a thread, and whether this round's finding can get one. */
+  private enum Threads {
+    NONE_AND_CAPPED,
+    NONE,
+    EARLIER_THREADED
+  }
+
+  private static ReviewResponse.Finding graded(
+      ReviewResponse.Finding base, String risk, String confidence, String description) {
+    return new ReviewResponse.Finding(
+        risk,
+        confidence,
+        base.file(),
+        base.line(),
+        base.title(),
+        description,
+        base.suggestionOld(),
+        base.suggestionNew());
+  }
+
+  private static ThrillhouseConfig summaryConfig(BlockingStrictness mode) {
+    var config = mock(ThrillhouseConfig.class);
+    var review = mock(ThrillhouseConfig.ReviewConfig.class);
+    var github = mock(ThrillhouseConfig.GitHubConfig.class);
+    var ribbon = mock(ThrillhouseConfig.SummaryRibbonConfig.class);
+    var confidence = mock(ThrillhouseConfig.ReviewConfidenceConfig.class);
+    when(config.review()).thenReturn(review);
+    when(config.github()).thenReturn(github);
+    when(github.botLogins()).thenReturn(List.of("thrillhousebot[bot]"));
+    when(github.writeRetryBudget()).thenReturn(Duration.ofMinutes(5));
+    when(review.diagram()).thenReturn(mock(ThrillhouseConfig.DiagramConfig.class));
+    when(review.largePrNudge()).thenReturn(mock(ThrillhouseConfig.LargePrNudgeConfig.class));
+    when(review.summaryCollapse()).thenReturn(mock(ThrillhouseConfig.SummaryCollapseConfig.class));
+    when(review.summaryRibbon()).thenReturn(ribbon);
+    when(ribbon.enabled()).thenReturn(true);
+    when(review.reviewConfidence()).thenReturn(confidence);
+    when(confidence.enabled()).thenReturn(true);
+    when(review.blockingStrictness()).thenReturn(mode.name().toLowerCase(java.util.Locale.ROOT));
+    return config;
+  }
+
+  private static long first(Pattern pattern, String text, int group) {
+    var match = pattern.matcher(text);
+    return match.find() && match.group(group) != null ? Long.parseLong(match.group(group)) : 0;
+  }
+
+  /**
+   * One round-two review through the verdict, the summary and the posted review body, and the
+   * failures of the rule that every surface gives one blocking count.
+   */
+  private List<String> disagreements(
+      BlockingStrictness mode,
+      ReviewResponse.Finding earlier,
+      Shape shape,
+      ReviewResponse.Finding second,
+      Threads threads,
+      boolean ciFailing) {
+    var config = summaryConfig(mode);
+    when(config.review().maxReviewComments())
+        .thenReturn(threads == Threads.NONE_AND_CAPPED ? 0 : 10);
+    var verdicts =
+        new VerdictBuilder(new PrSummaryGenerator(config), new FollowUpAnalyzer(mapper), BOT, mode);
+    var reviews = mock(GitHubReviewClient.class);
+    var posting =
+        new ReviewPublisher(
+            reviews,
+            mock(GitHubCommentClient.class),
+            mock(ReviewThreadService.class),
+            mock(SuggestionFormatter.class),
+            mock(FollowUpAnalyzer.class),
+            mock(PrLabeler.class),
+            config,
+            BOT,
+            new PendingReviewGuard());
+    var roundOne = new ReviewResponse(List.of(earlier), List.of(), null);
+    var inline =
+        threads == Threads.EARLIER_THREADED
+            ? List.of(rootComment(101L, earlier, 1))
+            : List.<GitHubReviewClient.PullRequestComment>of();
+    var roundTwo =
+        new ReviewResponse(
+            shape == Shape.CARRIED ? List.of() : List.of(second),
+            List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there")),
+            null);
+    var result =
+        verdicts.build(
+            followUp(List.of(roundOne), inline, PATCH),
+            roundTwo,
+            ciFailing ? CI_FAILING : CI_CLEAR,
+            plan);
+    posting.postReview(
+        new ReviewPublisher.PostReviewRequest(
+            "auth",
+            "o",
+            "r",
+            1,
+            "sha",
+            result,
+            new DiffLineResolver(Map.of(FILE, PATCH)),
+            false,
+            List.of(),
+            FollowUpDeltaSummary.DELTA_HEADING + "\n\n- delta",
+            List.of(),
+            finding -> "",
+            false,
+            inline));
+    var captor = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
+    verify(reviews, atLeastOnce())
+        .createReview(anyString(), anyString(), eq("o"), eq("r"), eq(1), captor.capture());
+    var body = captor.getValue().body();
+    var summary = result.summaryMarkdown();
+    var ribbonFrom = summary.indexOf(PrSummaryGenerator.SUMMARY_HEADING);
+    var ribbon = summary.substring(ribbonFrom, summary.indexOf(SummaryRibbon.END));
+    var verdictLine = ribbon.lines().skip(2).findFirst().orElse("");
+    var title = verdicts.checkTitle(result);
+    var changes = result.reviewState() == ReviewState.REQUEST_CHANGES;
+
+    var failures = new ArrayList<String>();
+    var inTitle = first(TITLE_BLOCKING, title, 1);
+    var inBody = first(BODY_BLOCKING, body, 1);
+    var inRibbon = first(RIBBON_BLOCKING, verdictLine, 1);
+    var lowerConfidence = first(NOT_BLOCKING, ribbon, 1);
+    var notBlocking = lowerConfidence + first(NOT_BLOCKING, ribbon, 2);
+    var severe = first(RIBBON_SEVERE, ribbon, 1) + first(RIBBON_SEVERE, ribbon, 2);
+    var noticed = first(NOTICE, summary, 1);
+    if (changes != inTitle > 0) {
+      failures.add("state " + result.reviewState() + " but title: " + title);
+    }
+    if (inBody != inTitle || inRibbon != inTitle) {
+      failures.add("title " + inTitle + ", body " + inBody + ", ribbon " + inRibbon);
+    }
+    if (body.lines().filter(l -> l.startsWith("- **") && l.contains("** `")).count() != inBody) {
+      failures.add("the body names another number of blocking findings than it counts");
+    }
+    if (changes != body.contains("**Changes requested")
+        || (changes && body.contains("**Nothing in this review blocks the merge.**"))) {
+      failures.add("the body's opening does not match the state " + result.reviewState());
+    }
+    if (!changes && title.contains("none blocking") != verdictLine.contains("none blocking")) {
+      failures.add("title [" + title + "] but ribbon [" + verdictLine + "]");
+    }
+    if (inTitle + notBlocking != severe) {
+      failures.add(inTitle + " blocking + " + notBlocking + " not blocking != " + severe);
+    }
+    if (ribbon.contains("Not blocking:") != notBlocking > 0) {
+      failures.add("a Not blocking line without a reason: " + ribbon);
+    }
+    if (noticed != (changes ? 0 : lowerConfidence)) {
+      failures.add("notice counts " + noticed + ", ribbon " + lowerConfidence);
+    }
+    return failures;
+  }
+
+  /**
+   * The verdict, the check title, the review body, the ribbon, its "Not blocking" line and the
+   * confidence notice are read from one computation, so they give one number however the round's
+   * findings are graded, folded, threaded or held by CI, in every mode.
+   */
+  @Test
+  void everySurfaceGivesOneBlockingCountWhateverTheRoundLooksLike() {
+    var failures = new ArrayList<String>();
+    var cases = 0;
+    for (var mode : BlockingStrictness.values()) {
+      for (var risk : RISKS) {
+        for (var confidence : CONFIDENCES) {
+          var earlier = graded(HIGH, risk, confidence, HIGH.description());
+          for (var shape : Shape.values()) {
+            for (var secondRisk : shape == Shape.CARRIED ? List.of("low") : RISKS) {
+              for (var secondConfidence : shape == Shape.CARRIED ? List.of("low") : CONFIDENCES) {
+                var second =
+                    switch (shape) {
+                      case CARRIED, RAISED_AGAIN ->
+                          graded(HIGH, secondRisk, secondConfidence, HIGH.description());
+                      case RAISED_AGAIN_REWORDED ->
+                          graded(HIGH, secondRisk, secondConfidence, "The product can overflow.");
+                      case BESIDE_A_NEW_ONE ->
+                          graded(CRITICAL, secondRisk, secondConfidence, CRITICAL.description());
+                    };
+                for (var threads : Threads.values()) {
+                  var ciFailing = cases++ % 2 == 0;
+                  var found = disagreements(mode, earlier, shape, second, threads, ciFailing);
+                  if (!found.isEmpty() && failures.size() < 12) {
+                    failures.add(
+                        "%s, earlier %s/%s, %s %s/%s, %s, ci failing %s: %s"
+                            .formatted(
+                                mode,
+                                risk,
+                                confidence,
+                                shape,
+                                secondRisk,
+                                secondConfidence,
+                                threads,
+                                ciFailing,
+                                found));
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    assertTrue(cases > 3000, "cases run: " + cases);
+    assertEquals(List.of(), failures, String.join("\n", failures));
+  }
+
   /** The other direction: nothing is added when every listed finding has a thread. */
   @Test
   void aWithFindingsReviewWhoseOpenFindingsAllHaveThreadsAddsNoInstruction() {

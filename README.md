@@ -837,12 +837,15 @@ findings by severity with the double-check, description-gap and security-scan
 counts, whether tests were touched, whether this is a first review or a
 follow-up, whether the PR is over the large-PR thresholds, and the first sentence
 of what it does. The blocking number is the one in the check run's title and the
-review body, and a review that only comments reads `none blocking`. When a
-critical or high finding does not block, a **Not blocking**
-line counts those findings and states the rule of the
+review body: all three read one list of the open findings. When findings are
+open and none blocks it reads `none blocking`, as the check title does. When a
+critical or high finding does not block, a **Not blocking** line counts those
+findings by what keeps them from blocking, their confidence or the severity the
 [blocking mode](https://github.com/devops-thiago/ThrillhouseBot#blocking-strictness)
-in force, and each such row under **Key Findings** says so, with the finding's
-confidence when that is what keeps it from blocking. It costs no model call. `REVIEW_SUMMARY_IMPACT_LINE_ENABLED=true` adds an **Impact** line
+blocks on, and states that mode's rule; each such row under **Key Findings**
+says the same. A finding raised again by a later round is listed once, at the
+grade of the copy that blocks when either does.
+It costs no model call. `REVIEW_SUMMARY_IMPACT_LINE_ENABLED=true` adds an **Impact** line
 naming the highest severity still open; it is derived from the findings, not a
 model's confidence score. `REVIEW_SUMMARY_RIBBON_ENABLED=false` leaves the
 ribbon out.

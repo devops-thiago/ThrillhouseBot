@@ -16,10 +16,7 @@
 package dev.thiagogonzaga.thrillhousebot.review;
 
 import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.HashSet;
 import java.util.List;
-import java.util.stream.Stream;
 
 /**
  * The opening of a review body that says whether anything in it blocks the merge (#1542): for a
@@ -48,20 +45,6 @@ final class VerdictDigest {
           + " request, with the reason on the next line.";
 
   private VerdictDigest() {}
-
-  /**
-   * The findings that make the review a change request: the set the verdict is computed over, this
-   * round's findings and every earlier one still open, most severe first.
-   */
-  static List<Finding> blocking(
-      List<Finding> raised, List<Finding> openPrevious, BlockingStrictness strictness) {
-    var thisRound = new HashSet<>(raised);
-    return Stream.concat(
-            raised.stream(), openPrevious.stream().filter(open -> !thisRound.contains(open)))
-        .filter(strictness::isBlocking)
-        .sorted(Comparator.comparing(Finding::risk))
-        .toList();
-  }
 
   /** The opening of a change-request review whose blocking findings are {@code blocking}. */
   static String changesRequested(List<Finding> blocking, OpenFindingNames.Threads threads) {
@@ -115,11 +98,10 @@ final class VerdictDigest {
 
   /**
    * {@code section} folded under a "not blocking" label when none of the {@code listed} findings
-   * blocks, and unchanged when one does.
+   * blocks among {@code open}, and unchanged when one does.
    */
-  static String foldUnlessBlocking(
-      String section, List<Finding> listed, BlockingStrictness strictness) {
-    if (listed.stream().anyMatch(strictness::isBlocking)) {
+  static String foldUnlessBlocking(String section, List<Finding> listed, WeighedFindings open) {
+    if (listed.stream().anyMatch(open::blocks)) {
       return section;
     }
     return "<details>\n<summary>Not blocking: "

@@ -15,11 +15,14 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
+import static dev.thiagogonzaga.thrillhousebot.review.BlockingStrictness.BALANCED;
+
 import dev.thiagogonzaga.thrillhousebot.review.ai.SentenceBreaks;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
@@ -73,14 +76,15 @@ record SummaryRibbon(
               round, CiSummarySections.CONFIDENCE_MARKER, ReviewConfidence.of(round, open).marker())
           : "";
     }
-    var verdict = verdict(round, open, facts.state().carried().size(), strictness);
+    var weighed = new WeighedFindings(open.findings(), facts.state().carried(), strictness);
+    var verdict = verdict(round, open, weighed);
     var sb = new StringBuilder();
     sb.append(
         round.heldOnCiOnly()
             ? CiSummarySections.wrap(CiSummarySections.VERDICT, verdict)
             : verdict + "\n");
     sb.append(scorecard(open, facts.descriptionGaps())).append('\n');
-    notBlocking(open, strictness).ifPresent(line -> sb.append(line).append('\n'));
+    notBlocking(weighed).ifPresent(line -> sb.append(line).append('\n'));
     sb.append(chips(facts)).append('\n');
     if (impactLine) {
       sb.append(impact(open)).append('\n');
@@ -88,9 +92,7 @@ record SummaryRibbon(
     if (confidence) {
       sb.append(
           confidenceSection(
-              round,
-              CiSummarySections.CONFIDENCE,
-              ReviewConfidence.of(round, open).line(open, strictness)));
+              round, CiSummarySections.CONFIDENCE, ReviewConfidence.of(round, open).line(weighed)));
     }
     sb.append('\n');
     excerpt(facts.purpose()).ifPresent(sentence -> sb.append("> ").append(sentence).append("\n\n"));
@@ -103,31 +105,32 @@ record SummaryRibbon(
   }
 
   /**
-   * {@link #verdict(ReviewResult, ReviewResult, int, BlockingStrictness)} under the default mode,
-   * for a caller with no configured one: the rewrite of a CI-held summary, whose round has no open
-   * finding for a mode to weigh.
+   * The first line for a caller with no fold of its own and no configured mode: the rewrite of a
+   * CI-held summary, whose round has no open finding for a mode to weigh. {@code fromEarlier} of
+   * the findings of {@code open} are open since an earlier review.
    */
   static String verdict(ReviewResult round, ReviewResult open, int fromEarlier) {
-    return verdict(round, open, fromEarlier, BlockingStrictness.BALANCED);
+    var line = verdict(round, open, new WeighedFindings(open.findings(), Set.of(), BALANCED));
+    return fromEarlier > 0 ? line + " · " + fromEarlier + " open from an earlier review" : line;
   }
 
   /**
    * The first line: what the review of {@code round} posts, how many of the open findings block the
-   * merge under {@code strictness}, and why the review is not an approval.
+   * merge, and why the review is not an approval. {@code weighed} is the findings of {@code open},
+   * which holds their counts.
    */
-  static String verdict(
-      ReviewResult round, ReviewResult open, int fromEarlier, BlockingStrictness strictness) {
+  private static String verdict(ReviewResult round, ReviewResult open, WeighedFindings weighed) {
     var parts = new ArrayList<String>();
     parts.add("**" + postedAs(round) + "**");
-    blockingCount(round, open, strictness).ifPresent(parts::add);
+    blockingCount(round, weighed).ifPresent(parts::add);
     if (open.criticalCount() > 0) {
       parts.add(open.criticalCount() + " critical");
     }
     if (open.highCount() > 0) {
       parts.add(open.highCount() + " high");
     }
-    if (fromEarlier > 0) {
-      parts.add(fromEarlier + " open from an earlier review");
+    if (!weighed.carried().isEmpty()) {
+      parts.add(weighed.carried().size() + " open from an earlier review");
     }
     if (round.heldOnCiOnly()) {
       parts.add("CI hold");
@@ -136,69 +139,60 @@ record SummaryRibbon(
   }
 
   /**
-   * How many open findings block, as {@link VerdictBuilder#checkTitleForResult} gives it: a count
-   * on a change request, and "none" on any other review that has open findings, whatever grade the
-   * summary lists them at. Nothing when no finding is open, and nothing on a change request whose
-   * blocking set is empty, where the check title gives no count either.
+   * How many open findings block, read from {@code open} as the check title and the review body
+   * read it: a count when some do, "none" when something is open and nothing blocks, by the test
+   * {@link VerdictBuilder#checkTitleForResult} applies, and nothing when nothing is open.
    */
-  private static Optional<String> blockingCount(
-      ReviewResult round, ReviewResult open, BlockingStrictness strictness) {
-    if (open.findings().isEmpty()) {
-      return Optional.empty();
+  private static Optional<String> blockingCount(ReviewResult round, WeighedFindings open) {
+    var blocking = open.blocking().size();
+    if (blocking > 0) {
+      return Optional.of(blocking + " blocking");
     }
-    if (round.reviewState() != ReviewState.REQUEST_CHANGES) {
-      return Optional.of("none blocking");
-    }
-    var blocking = open.findings().stream().filter(strictness::isBlocking).count();
-    return blocking > 0 ? Optional.of(blocking + " blocking") : Optional.empty();
+    return open.listed().isEmpty() && round.unresolvedPreviousCount() == 0
+        ? Optional.empty()
+        : Optional.of("none blocking");
   }
 
   /**
-   * The line counting the critical and high findings of {@code open} that do not block. It states
-   * the rule of {@code strictness} when that rule is what leaves one of them out. Empty when every
-   * one of them blocks.
+   * The line counting the critical and high findings of {@code open} that do not block, by what
+   * keeps each from blocking, with the rule of the mode. Empty when every one of them blocks.
    */
-  private static Optional<String> notBlocking(ReviewResult open, BlockingStrictness strictness) {
-    var held = open.findings().stream().filter(f -> heldBack(f, open, strictness)).toList();
+  private static Optional<String> notBlocking(WeighedFindings open) {
+    var held = open.notBlocking();
     if (held.isEmpty()) {
       return Optional.empty();
     }
-    var counts = new ArrayList<String>();
-    var critical = held.stream().filter(f -> f.risk() == RiskLevel.CRITICAL).count();
-    if (critical > 0) {
-      counts.add(critical + " critical");
+    var hedged = open.withheldByConfidence();
+    var reasons = new ArrayList<String>();
+    if (!hedged.isEmpty()) {
+      reasons.add(hedged.size() + " at lower confidence (" + bySeverity(hedged) + ")");
     }
-    if (held.size() > critical) {
-      counts.add(held.size() - critical + " high");
-    }
-    var line = "Not blocking: " + String.join(", ", counts) + ".";
-    if (held.stream().allMatch(strictness::isBlocking)) {
-      return Optional.of(line);
+    if (held.size() > hedged.size()) {
+      reasons.add(held.size() - hedged.size() + " high below the severity this mode blocks on");
     }
     return Optional.of(
-        line
-            + " "
-            + rule(strictness)
+        "Not blocking: "
+            + String.join("; ", reasons)
+            + ". "
+            + rule(open.strictness())
             + " (`REVIEW_BLOCKING_STRICTNESS="
-            + BlockingStrictness.normalize(strictness.name())
+            + BlockingStrictness.normalize(open.strictness().name())
             + "`).");
   }
 
-  /**
-   * Whether {@code finding} is critical or high and does not block: the findings a reader counting
-   * by severity would take for blockers. Nothing blocks on a review that is not a change request;
-   * on one that is, {@code strictness} decides, and under the lenient mode that leaves out a high
-   * finding at any confidence.
-   */
-  private static boolean heldBack(
-      Finding finding, ReviewResult open, BlockingStrictness strictness) {
-    var severe = finding.risk() == RiskLevel.CRITICAL || finding.risk() == RiskLevel.HIGH;
-    var blocks =
-        open.reviewState() == ReviewState.REQUEST_CHANGES && strictness.isBlocking(finding);
-    return severe && !blocks;
+  private static String bySeverity(List<Finding> findings) {
+    var counts = new ArrayList<String>();
+    var critical = findings.stream().filter(f -> f.risk() == RiskLevel.CRITICAL).count();
+    if (critical > 0) {
+      counts.add(critical + " critical");
+    }
+    if (findings.size() > critical) {
+      counts.add(findings.size() - critical + " high");
+    }
+    return String.join(", ", counts);
   }
 
-  /** What blocks under a mode whose rule holds a critical or high finding back; strict has none. */
+  /** What blocks under a mode that keeps a critical or high finding from blocking. */
   private static String rule(BlockingStrictness strictness) {
     return strictness == BlockingStrictness.LENIENT
         ? "Only a critical finding at high confidence blocks"
@@ -206,19 +200,18 @@ record SummaryRibbon(
   }
 
   /**
-   * The note on a finding of {@code open} that is critical or high and does not block, naming its
-   * confidence when that is what holds it back under {@code strictness}. Empty for any other
-   * finding.
+   * The note on a finding listed in {@code open} that is critical or high and does not block, with
+   * what keeps it from blocking. Empty for any other finding.
    */
-  static String notBlockingNote(Finding finding, ReviewResult open, BlockingStrictness strictness) {
-    if (!heldBack(finding, open, strictness)) {
+  static String notBlockingNote(Finding finding, WeighedFindings open) {
+    if (!open.notBlocking().contains(finding)) {
       return "";
     }
-    return strictness.withheldByConfidence(finding)
+    return open.strictness().withheldByConfidence(finding)
         ? " _("
             + finding.confidence().name().toLowerCase(Locale.ROOT)
             + " confidence, not blocking)_"
-        : " _(not blocking)_";
+        : " _(not blocking: below the severity this mode blocks on)_";
   }
 
   /** A review with findings is never posted as an approval, whatever its verdict. */

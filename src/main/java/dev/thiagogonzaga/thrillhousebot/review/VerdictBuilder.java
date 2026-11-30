@@ -528,13 +528,12 @@ public class VerdictBuilder {
    * that is still unresolved with no finding to list never leaves the title saying nothing is open.
    */
   static String checkTitleForResult(ReviewResult result, BlockingStrictness strictness) {
-    var listed = PrSummaryGenerator.currentState(result).result().findings();
+    var open = WeighedFindings.of(result, strictness);
     return switch (result.reviewState()) {
       case APPROVE -> "Approved ✅";
-      case REQUEST_CHANGES ->
-          changesRequestedTitle(listed.stream().filter(strictness::isBlocking).count());
+      case REQUEST_CHANGES -> changesRequestedTitle(open.blocking().size());
       case COMMENT ->
-          commentTitle(result, Math.max(listed.size(), result.unresolvedPreviousCount()));
+          commentTitle(result, Math.max(open.listed().size(), result.unresolvedPreviousCount()));
     };
   }
 
@@ -569,18 +568,6 @@ public class VerdictBuilder {
       return "Held: earlier rounds could not be read";
     }
     return "No new findings";
-  }
-
-  /**
-   * This round's findings and every earlier one still open. An open entry equal to one of the
-   * round's findings is that finding (a replaced item listed as its replacement, #969), so it is
-   * weighed once.
-   */
-  private static List<Finding> outstanding(List<Finding> raised, List<Finding> openPrevious) {
-    var outstanding = new ArrayList<>(raised);
-    var thisRound = new HashSet<>(raised);
-    openPrevious.stream().filter(open -> !thisRound.contains(open)).forEach(outstanding::add);
-    return outstanding;
   }
 
   /**
@@ -1081,7 +1068,9 @@ public class VerdictBuilder {
     var tally = tallyFindings(aiResponse);
 
     // The set the summary lists (#948).
-    var outstanding = outstanding(tally.findings(), summaryInputs.openPrevious());
+    var open =
+        WeighedFindings.of(tally.findings(), summaryInputs.openPrevious(), blockingStrictness);
+    var outstanding = open.listed();
     ReviewState state = ReviewState.fromFindings(outstanding, blockingStrictness);
     // #645: count the outstanding findings whose severity cleared the mode's bar but whose
     // confidence did not, and only when the review is not requesting changes anyway — that is
@@ -1089,9 +1078,7 @@ public class VerdictBuilder {
     // at. On a review that already blocks the same hedge changed nothing, and a banner that
     // changes nothing is the noise a check run cannot afford.
     var withheldByConfidence =
-        state == ReviewState.REQUEST_CHANGES
-            ? 0
-            : (int) outstanding.stream().filter(blockingStrictness::withheldByConfidence).count();
+        state == ReviewState.REQUEST_CHANGES ? 0 : open.withheldByConfidence().size();
     // The backstop's findings are already in `outstanding` on the review path (#948): the caller
     // passes the whole still-open set the summary lists. Its statuses join the model's for the
     // counts and the gate below, which keys on the status value alone: its `unresolved` holds hold

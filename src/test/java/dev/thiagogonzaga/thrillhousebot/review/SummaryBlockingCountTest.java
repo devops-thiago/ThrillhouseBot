@@ -110,7 +110,8 @@ class SummaryBlockingCountTest {
     assertEquals("**Request changes** · 3 blocking · 1 critical · 4 high", line(ribbon, 0), ribbon);
     assertTrue(
         ribbon.contains(
-            "\nNot blocking: 1 critical, 1 high. A critical or high finding blocks only at high"
+            "\nNot blocking: 2 at lower confidence (1 critical, 1 high). A critical or high finding"
+                + " blocks only at high"
                 + " confidence (`REVIEW_BLOCKING_STRICTNESS=balanced`).\n"),
         ribbon);
     assertTrue(
@@ -126,7 +127,10 @@ class SummaryBlockingCountTest {
     var ribbon = ribbon(balanced.generate(9, 300, 0, List.of(), null, round));
 
     assertEquals("**Request changes** · 1 blocking · 6 high", line(ribbon, 0), ribbon);
-    assertTrue(ribbon.contains("\nNot blocking: 5 high. A critical or high finding"), ribbon);
+    assertTrue(
+        ribbon.contains(
+            "\nNot blocking: 5 at lower confidence (5 high). A critical or high finding"),
+        ribbon);
     // One high finding does block, so the reason stands as it is.
     assertTrue(ribbon.contains("Review confidence: **2/5** (a high finding is open) "), ribbon);
   }
@@ -190,10 +194,14 @@ class SummaryBlockingCountTest {
     assertEquals("**Request changes** · 1 blocking · 2 critical · 4 high", line(ribbon, 0), ribbon);
     assertTrue(
         ribbon.contains(
-            "\nNot blocking: 1 critical, 4 high. Only a critical finding at high confidence blocks"
+            "\nNot blocking: 1 at lower confidence (1 critical); 4 high below the severity this mode"
+                + " blocks on. Only a critical finding at high confidence blocks"
                 + " (`REVIEW_BLOCKING_STRICTNESS=lenient`).\n"),
         ribbon);
-    assertTrue(summary.contains("(`zig/src/compactor.zig:114`) _(not blocking)_\n"), summary);
+    assertTrue(
+        summary.contains(
+            "(`zig/src/compactor.zig:114`) _(not blocking: below the severity this mode blocks on)_\n"),
+        summary);
     assertTrue(
         summary.contains("(`zig/src/reading.zig:24`) _(low confidence, not blocking)_\n"), summary);
     assertTrue(ribbon.contains("(a critical finding is open) "), ribbon);
@@ -206,21 +214,11 @@ class SummaryBlockingCountTest {
     var ribbon = ribbon(balanced.generate(1, 5, 0, List.of(), null, round));
 
     assertEquals("**Comment** · none blocking · 1 critical", line(ribbon, 0), ribbon);
-    assertTrue(ribbon.contains("\nNot blocking: 1 critical. A critical or high finding"), ribbon);
+    assertTrue(
+        ribbon.contains(
+            "\nNot blocking: 1 at lower confidence (1 critical). A critical or high finding"),
+        ribbon);
     assertTrue(ribbon.contains("(a critical finding is open, not blocking) "), ribbon);
-  }
-
-  // The count explained equals the one the notice of #645 gives on a review that only comments.
-  @Test
-  void theExplainedCountIsTheOneTheConfidenceNoticeGives() {
-    var open = List.of(INJECTION, DB_PATH);
-    var round = round(ReviewState.COMMENT, open);
-    var withheld = open.stream().filter(BlockingStrictness.BALANCED::withheldByConfidence).count();
-
-    var ribbon = ribbon(balanced.generate(1, 5, 0, List.of(), null, round));
-
-    assertEquals(2, withheld);
-    assertTrue(ribbon.contains("\nNot blocking: 1 critical, 1 high. "), ribbon);
   }
 
   @Test
@@ -255,34 +253,30 @@ class SummaryBlockingCountTest {
     assertFalse(summary.toLowerCase().contains("blocking"), summary);
   }
 
-  // A change request whose blocking set is empty gives no count, as the check title gives none.
+  // A finding raised again at another confidence is listed once, at the grade that blocks.
   @Test
-  void aChangeRequestWithNoBlockingFindingClaimsNoCount() {
-    var round = round(ReviewState.REQUEST_CHANGES, List.of(DB_PATH));
-
-    var ribbon = ribbon(balanced.generate(1, 5, 0, List.of(), null, round));
-
-    assertEquals(
-        "Changes requested",
-        VerdictBuilder.checkTitleForResult(round, BlockingStrictness.BALANCED));
-    assertEquals("**Request changes** · 1 high", line(ribbon, 0), ribbon);
-    assertTrue(ribbon.contains("\nNot blocking: 1 high. "), ribbon);
-  }
-
-  // A finding raised again at another confidence is listed once, as this round graded it.
-  @Test
-  void aFindingRaisedAgainIsCountedOnceAtThisRoundsConfidence() {
+  void aFindingRaisedAgainIsCountedOnceAtTheGradeThatBlocks() {
     var earlier =
         new Finding(
             RiskLevel.HIGH,
-            Confidence.MEDIUM,
+            Confidence.HIGH,
             MEAN.file(),
             MEAN.line(),
             MEAN.title(),
             "old",
             null,
             null);
-    var round = withOpenPrevious(ReviewState.REQUEST_CHANGES, List.of(MEAN), List.of(earlier));
+    var again =
+        new Finding(
+            RiskLevel.HIGH,
+            Confidence.MEDIUM,
+            MEAN.file(),
+            MEAN.line(),
+            MEAN.title(),
+            "new",
+            null,
+            null);
+    var round = withOpenPrevious(ReviewState.REQUEST_CHANGES, List.of(again), List.of(earlier));
 
     var ribbon = ribbon(balanced.generate(1, 5, 0, List.of(), null, round));
 
@@ -292,48 +286,6 @@ class SummaryBlockingCountTest {
         line(ribbon, 0),
         ribbon);
     assertFalse(ribbon.contains("Not blocking:"), ribbon);
-  }
-
-  // The summary lists a finding raised again once, at the higher of its two severities and this
-  // round's confidence: a pair the verdict never weighed. A review that only comments blocks
-  // nothing, whatever that pair is, and the check title says the same.
-  @Test
-  void aReviewThatOnlyCommentsCountsNoBlockerWhateverTheListedGradeIs() {
-    var earlier =
-        new Finding(
-            RiskLevel.HIGH,
-            Confidence.MEDIUM,
-            MEAN.file(),
-            MEAN.line(),
-            MEAN.title(),
-            "old",
-            null,
-            null);
-    var again =
-        new Finding(
-            RiskLevel.MEDIUM,
-            Confidence.HIGH,
-            MEAN.file(),
-            MEAN.line(),
-            MEAN.title(),
-            "new",
-            null,
-            null);
-    var round = withOpenPrevious(ReviewState.COMMENT, List.of(again), List.of(earlier));
-
-    var summary = balanced.generate(1, 5, 0, List.of(), null, round);
-
-    var ribbon = ribbon(summary);
-    assertEquals(
-        "1 finding, none blocking",
-        VerdictBuilder.checkTitleForResult(round, BlockingStrictness.BALANCED));
-    assertEquals(
-        "**Comment** · none blocking · 1 high · 1 open from an earlier review",
-        line(ribbon, 0),
-        ribbon);
-    assertTrue(ribbon.contains("\nNot blocking: 1 high.\n"), ribbon);
-    assertTrue(summary.contains("(`zig/src/compactor.zig:114`) _(not blocking)_ "), summary);
-    assertTrue(ribbon.contains("(a high finding is open, not blocking) "), ribbon);
   }
 
   @Test
@@ -347,7 +299,8 @@ class SummaryBlockingCountTest {
         "**Request changes** · 1 blocking · 1 critical · 2 high · 3 open from an earlier review",
         line(ribbon, 0),
         ribbon);
-    assertTrue(ribbon.contains("\nNot blocking: 1 critical, 1 high. "), ribbon);
+    assertTrue(
+        ribbon.contains("\nNot blocking: 2 at lower confidence (1 critical, 1 high). "), ribbon);
   }
 
   private static long titleCount(ReviewResult round, BlockingStrictness mode) {

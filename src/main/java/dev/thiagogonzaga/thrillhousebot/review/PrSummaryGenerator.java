@@ -23,10 +23,8 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.Comparator;
 import java.util.EnumMap;
-import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -539,33 +537,18 @@ public class PrSummaryGenerator {
    * <p>Every still-open finding is listed; none is dropped for resembling another (#934). The only
    * fold is the same finding raised again by this round — the same file, line and title ({@link
    * #reRaises}) — which is listed once, as the round's entry, marked as open since an earlier
-   * review, and at the higher of the two severities. Each round finding absorbs at most one earlier
-   * one, so the carried count cannot fall below the still-open set.
+   * review, and at the grade of one of its two copies. Each round finding absorbs at most one
+   * earlier one, so the carried count cannot fall below the still-open set. The fold itself is
+   * {@link WeighedFindings#fold}, which the verdict is computed over too.
    */
   static CurrentState currentState(ReviewResult round) {
     var open = round.openPreviousFindings();
     if (open.isEmpty()) {
       return new CurrentState(round, Set.of());
     }
-    var own = round.findings();
-    var findings = new ArrayList<Finding>(own.size() + open.size());
-    findings.addAll(own);
-    var absorbed = new boolean[own.size()];
-    Set<Finding> carried = Collections.newSetFromMap(new IdentityHashMap<>());
-    for (var earlier : open) {
-      var at = reRaisedAt(own, absorbed, earlier);
-      if (at < 0) {
-        findings.add(earlier);
-        carried.add(earlier);
-        continue;
-      }
-      absorbed[at] = true;
-      var raised = own.get(at);
-      var kept =
-          earlier.risk().compareTo(raised.risk()) < 0 ? withRisk(raised, earlier.risk()) : raised;
-      findings.set(at, kept);
-      carried.add(kept);
-    }
+    var folded = WeighedFindings.fold(round.findings(), open);
+    var findings = folded.findings();
+    var carried = folded.carried();
     var counts = new EnumMap<RiskLevel, Integer>(RiskLevel.class);
     for (Finding f : findings) {
       counts.merge(f.risk(), 1, Integer::sum);
@@ -594,16 +577,6 @@ public class PrSummaryGenerator {
     return new CurrentState(result, carried);
   }
 
-  /** Position of the first round finding not yet absorbed that re-raises {@code earlier}, or -1. */
-  private static int reRaisedAt(List<Finding> own, boolean[] absorbed, Finding earlier) {
-    for (var i = 0; i < own.size(); i++) {
-      if (!absorbed[i] && reRaises(own.get(i), earlier)) {
-        return i;
-      }
-    }
-    return -1;
-  }
-
   /**
    * Whether a round's finding is an earlier finding raised again, by identity: the same file, the
    * same line and the same title (ignoring case and surrounding space). Deliberately not the
@@ -620,18 +593,6 @@ public class PrSummaryGenerator {
         && earlier.title() != null
         && !raised.title().isBlank()
         && raised.title().strip().equalsIgnoreCase(earlier.title().strip());
-  }
-
-  private static Finding withRisk(Finding finding, RiskLevel risk) {
-    return new Finding(
-        risk,
-        finding.confidence(),
-        finding.file(),
-        finding.line(),
-        finding.title(),
-        finding.description(),
-        finding.suggestionOld(),
-        finding.suggestionNew());
   }
 
   /**
@@ -710,7 +671,8 @@ public class PrSummaryGenerator {
   private void appendFindingsOrCelebration(
       StringBuilder sb, ReviewResult result, Set<Finding> carried) {
     if (result.hasIssues()) {
-      appendKeyFindings(sb, result, carried, ribbon.strictness());
+      appendKeyFindings(
+          sb, result, new WeighedFindings(result.findings(), carried, ribbon.strictness()));
     } else if (hasNoUnresolvedPrevious(result)) {
       if (result.ciHoldsApproval()) {
         appendMarkedWhenHeld(sb, result, CiSummarySections.HOLD, ciHoldText(result));
@@ -728,10 +690,11 @@ public class PrSummaryGenerator {
   /**
    * The Key Findings list: the highest-ranked findings that post inline, then a line counting what
    * the cap left out (#964). Nothing when no finding posts inline. A critical or high finding that
-   * does not block under {@code strictness} says so on its row.
+   * does not block says so on its row.
    */
   private static void appendKeyFindings(
-      StringBuilder sb, ReviewResult result, Set<Finding> carried, BlockingStrictness strictness) {
+      StringBuilder sb, ReviewResult result, WeighedFindings open) {
+    var carried = open.carried();
     var keyFindings = result.keyFindings(carried::contains);
     if (keyFindings.isEmpty()) {
       return;
@@ -749,7 +712,7 @@ public class PrSummaryGenerator {
           .append(":")
           .append(f.line())
           .append("`)")
-          .append(SummaryRibbon.notBlockingNote(f, result, strictness));
+          .append(SummaryRibbon.notBlockingNote(f, open));
       if (carried.contains(f)) {
         sb.append(" ").append(CARRIED_NOTE);
       }
