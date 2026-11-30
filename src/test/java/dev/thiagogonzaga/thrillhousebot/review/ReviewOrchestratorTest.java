@@ -63,6 +63,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.ArgumentMatchers;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
+import org.mockito.stubbing.Answer;
 
 /**
  * Unit tests for {@link ReviewOrchestrator}.
@@ -10652,7 +10653,7 @@ class ReviewOrchestratorTest {
     private int failedCalls;
 
     /** What each of the replacement's review calls answers, when not its fixed findings. */
-    private org.mockito.stubbing.Answer<ReviewResponse> ownAnswer;
+    private Answer<ReviewResponse> ownAnswer;
 
     private List<Finding> replacementFindings(
         List<GitHubPullRequestClient.FileDiff> reviewed,
@@ -11089,7 +11090,7 @@ class ReviewOrchestratorTest {
                 anyString(), anyString(), anyString(), anyString(), anyInt()))
             .thenReturn(withBlobs(filesOf(lane, before)))
             .thenReturn(withBlobs(joinedFiles(pushedAhead, filesOf(lane, after))));
-        org.mockito.stubbing.Answer<ReviewResponse> call =
+        Answer<ReviewResponse> call =
             invocation -> {
               var diff = invocation.<AiReviewService.PromptInputs>getArgument(1).diff();
               var raised = run == 1 ? List.of(verifiedByTheSupersededRun()) : own;
@@ -11540,7 +11541,7 @@ class ReviewOrchestratorTest {
               "a credential is committed in source",
               secretLine.strip(),
               null);
-      org.mockito.stubbing.Answer<ReviewResponse> raisesItAgain =
+      Answer<ReviewResponse> raisesItAgain =
           invocation ->
               new ReviewResponse(
                   invocation

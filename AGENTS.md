@@ -713,11 +713,11 @@ comment never binds; it only keeps the title scan for pre-marker comments from b
   text carries every line the finding quotes screens and verifies it like its own, and what
   that call's screens or verifier turn down is not posted. The lines a call got of a file are
   read from the section the formatter wrote for it, where its header opens a line, against the
-  file's own patch (`ReviewDiffFormatter.sentPatch`). A file name is the author's text: every
-  place that writes one into model text writes it on one line (`nameOnOneLine`: the diff
-  sections, the not-included notice, the summary overview and its directory breakdown, and
-  what `CitedLocationResolver` tells the verifier), so a name that holds line breaks cannot
-  write a header, a fence or a line of its own there. A file whose name holds a line break is
+  file's own patch (`ReviewDiffFormatter.sentPatch`). A file name is the author's text. These
+  places write it on one line (`nameOnOneLine`): the diff sections, the not-included notice,
+  the summary overview and its directory breakdown, and what `CitedLocationResolver` tells the
+  verifier. A name that holds line breaks cannot write a header, a fence or a line of its own
+  there; use the same call when another place writes a file name into model text. A file whose name holds a line break is
   written under a name another file can have, so nothing is read as sent of it. A finding
   whose code no call got (the file was clipped to fit the budget, cut at the line cap, left
   out past it, its call failed or no call was made) was verified against an older head, so it
@@ -726,14 +726,15 @@ comment never binds; it only keeps the title scan for pre-marker comments from b
   SHA, posts it with low confidence and without its suggestion. A fix in another file (a
   caller) leaves it standing: the accepted limit of a finding this run could not read. Both
   joins split on `received` alone, never on what the screens left. A finding of this run has
-  passed this run's screens and verifier and always stays; where it is the same defect on the
-  lines of a carried finding no call got, one of the two is posted, and it is the carried one
-  only when that one stands as verified and this run's is the weaker statement (low
-  confidence, or no quote). A run that is superseded hands each finding on as one record
+  passed this run's screens and verifier and stays, with one exception: where it is the same
+  defect on the lines of a carried finding no call got, one of the two is posted, and it is
+  the carried one only when that one stands as verified and this run's is the weaker statement
+  (low confidence, or no quote). A run that is superseded hands each finding on as one record
   (`Verified`: the finding, its file's SHA, the head it was verified on, and an identity kept
   for as long as it is handed on). A carried finding it posted without a call that got its
-  code (`NotGot`) is handed on as it was verified, standing or demoted, because the demotion
-  is what one round could show; every other finding is handed on as this run left it, with
+  code (`NotGot`, a note kept on the `Carried` the run took, under the posted finding's file,
+  line and title, so one `Carried` instance serves one run) is handed on as it was verified,
+  standing or demoted, because the demotion is what one round could show; every other finding is handed on as this run left it, with
   this head; one its verifier turned down is not handed on. The entry always replaces the
   pull request's earlier one, and the summary's scope note names the head each finding was
   verified on.

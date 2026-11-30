@@ -134,8 +134,9 @@ cannot resolve its review threads.
   cut the shown prefix through such a character, while the match counted characters, so the
   finding read as gone on the next round. The marker now counts characters and shows whole ones.
   The title of a scan finding on such a secret states the new count; a finding posted under the
-  earlier count is still known as the same finding. A model finding stored before this with such a
-  character after the shown prefix is still not located.
+  earlier count is still known as the same finding, unless the earlier form cut such a character
+  in two: that one may be closed and raised again under the new title. A model finding stored
+  before this with such a character after the shown prefix is still not located.
 - **A cancelled check that a newer run replaced no longer counts as failing** (#1575): when a
   workflow with `cancel-in-progress` ran twice on one commit, the review reported the first run's
   cancelled checks as failures and held approval, although the second run passed them. A cancelled
@@ -271,8 +272,7 @@ cannot resolve its review threads.
   it is into the text the reviewing and verifying models read: the diff's section headers, the
   list of files left out of a call, the summary overview and the note that tells the verifier which
   file a finding's code was read from. A name holding a line break therefore continued on a line of
-  its own, where it could read as another file's header or as an instruction. Every such place now
-  writes the name with each line break replaced by a space.
+  its own in that text. These places now write the name with each line break replaced by a space.
 - **The listener serves HTTPS, and plain HTTP only when asked** (#1581): webhook deliveries, the
   dashboard and its session cookie arrived on a plain HTTP listener that no setting could turn
   off. The bot now serves HTTPS on `HTTPS_PORT` (8443) with `TLS_CERT_FILE` and `TLS_KEY_FILE`
