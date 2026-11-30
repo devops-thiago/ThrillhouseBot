@@ -103,25 +103,43 @@ section instead. New entries under `[Unreleased]`, a new release section and a
 new docs archive are always allowed.
 
 `CHANGELOG.md` is compared byte for byte from the first heading of a tagged
-version to the end of the file, so that part cannot change at all: no edit, no
-added or removed blank line, no new text between two releases or after the last
-one. Everything above it is yours to change, with a few limits that keep the
-text above from changing how the released sections are read as Markdown and
-where their links point:
+version under `## [Unreleased]` to the end of the file, so that part cannot
+change at all: no edit, no added or removed blank line, no change of line
+endings or of the last line ending, no new text between two releases or after
+the last one. A new release section therefore always goes above the newest
+tagged one, also for a patch to an older line (see
+[docs/RELEASING.md](docs/RELEASING.md)).
 
-- no code fence line (three backticks or tildes) at the start of a line or up
-  to three spaces in. Put a fenced example in a block quote, or under a list
-  item with the fence four or more spaces in;
-- no line that starts with `<!`, `<?`, `<script`, `<pre`, `<style` or
-  `<textarea`, and a blank line under any other HTML block that sits right
-  above the first released heading;
-- no `]:` anywhere, which is how a link or footnote definition is written;
-- no line of dashes as the first line of the file.
+Everything above that part is yours to change, within these limits. They keep
+the text above from hiding, restyling or relinking the released sections when
+GitHub shows the file:
 
-The check names the line when one of these stops a pull request. It does not
-look for an HTML element left open above the released sections (a `<details>`
-with no `</details>`, for example), which also changes how they are shown, so
-close what you open.
+- **No raw HTML.** A `<` followed by a letter, `/`, `!` or `?` is refused
+  wherever it is on a line, comments and autolinks in angle brackets included.
+  Write a tag you want to name inside a code span that opens and closes on the
+  same line (`` `<details>` ``), and a link as a bare URL or as `[text](URL)`.
+  `a < b`, `< 5 ms` and `<3` are fine.
+- **No fenced code block** at the start of a line or up to three spaces in. Show
+  code in a code span. For several lines use a block quote, either with the
+  lines indented four spaces after the `>` or with the fence inside the quote:
+
+  ```md
+  >     REVIEW_ENABLED=true
+  >     REVIEW_MAX_FILES=50
+  ```
+
+- **No link or footnote definitions** (`[name]: URL`): `]:` is refused unless it
+  is inside a code span on a line whose paragraph does not start with `[`. Write
+  links inline.
+- **No heading that reads as a released version's.** A heading of any level
+  whose text starts with a tagged version in brackets is refused, also when it
+  is written with backslashes, character references, emphasis, or as text with
+  a line of dashes under it, and also inside a quoted example. This stops the
+  forms a reader would take for the real heading; any other imitation still
+  shows in the pull request's diff, and the released text itself cannot change.
+- No line of dashes as the first line of the file.
+
+The check names the line when one of these stops a pull request.
 
 ## Coding style
 

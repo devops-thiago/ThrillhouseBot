@@ -179,6 +179,15 @@ compared byte for byte from the first heading of a tagged version to its end,
 so the new section can still be corrected until the tag is pushed and not
 after. A correction afterwards goes into the next release as an Errata entry.
 
+Because that part of the file cannot change, a release section is only ever
+added above the newest tagged one. A patch to an older line (`1.0.5` cut from a
+maintenance branch after `1.1.0` shipped) gets its section on that branch,
+where the check compares the file with that branch's own. When the section is
+brought to `main` it goes at the top, above the newest tagged section, not
+between `1.1.0` and `1.0.0`: `main`'s sections are in the order the releases
+were recorded there, and each heading carries its version and date. Bring it
+over before or with the first pull request after the tag, as any other section.
+
 Run `git status` after the second restore. Restoring from a tag brings back any
 file deleted since that tag, so a change outside the new archive directories and
 `versions.json` is a file the release should not bring back.

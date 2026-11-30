@@ -224,6 +224,11 @@ const repeatedIn = (values) => [...new Set(values.filter((value, index) => value
 test('the changelog names each version once, and each kind of change once in the unreleased section', () => {
   const changelog = read('CHANGELOG.md');
   assert.deepEqual([...repeatedSections(changelog)], [], 'CHANGELOG.md has two sections for one version');
+  // The released-history check locks the file from the first heading of a released version that
+  // starts its line, so every version's heading is written `## [X.Y.Z]` there.
+  const versions = [...changelogSections(changelog).keys()].filter((name) => /^\d+\.\d+\.\d+$/.test(name));
+  const headings = new Set(changelog.split('\n').map((line) => /^## \[(\d+\.\d+\.\d+)\]/.exec(line)?.[1]).filter(Boolean));
+  assert.deepEqual(versions.filter((name) => !headings.has(name)), [], 'CHANGELOG.md: a version heading is not `## [X.Y.Z]` at the start of its line');
   // Released sections stay as they shipped, so only the unreleased one is held to this.
   assert.deepEqual(repeatedIn(subheadingsOf(changelogSections(changelog).get('Unreleased'))), [], 'CHANGELOG.md: [Unreleased] has a heading twice; merge the two lists');
 });

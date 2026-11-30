@@ -4,10 +4,13 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import {
   Git, archiveViolations, archivedVersion, changelogSections, changelogViolations, check,
   releasedVersions, repeatedSections, versionsViolations,
 } from './check.mjs';
+import * as checker from './check.mjs';
+import { CRAFTED } from './crafted.mjs';
 
 const CHANGELOG = `# Changelog
 
@@ -115,6 +118,13 @@ test('a repeated section keeps the text of every copy', () => {
 });
 
 const RELEASED = new Set(['1.0.0', '1.1.0']);
+const LOOKALIKE = /^CHANGELOG\.md: line \d+ reads as a heading for the released version \[1\.0\.0\] above the released sections$/;
+/**
+ * Whether {@code violations} is empty, or only says that a line reads as the heading of a
+ * released version. That rule looks at the line alone, so it also refuses a line the section
+ * reader knows to be text or code.
+ */
+const noneOrLookalike = (violations) => violations.length === 0 || (violations.length === 1 && LOOKALIKE.test(violations[0]));
 /** The changelog with {@code lines} added at the end of its unreleased section. */
 const unreleasedWith = (...lines) => CHANGELOG.replace('## [Unreleased]\n', `## [Unreleased]\n\n- Fixed c.\n\n${lines.join('\n')}\n`);
 
@@ -246,18 +256,24 @@ test('a line Markdown does not read as a level-two heading is no section', () =>
   for (const text of texts) {
     const head = unreleasedWith(...text, '', '- More.');
     assert.deepEqual([...changelogSections(head).keys()], ['Unreleased', '1.1.0', '1.0.0'], text.join('\\n'));
-    assert.deepEqual(changelogViolations(CHANGELOG, head, RELEASED), [], text.join('\\n'));
+    assert.ok(noneOrLookalike(changelogViolations(CHANGELOG, head, RELEASED)), text.join('\\n'));
+  }
+  // Text that names the version without being a heading of any kind passes.
+  for (const text of ['##[1.0.0] - 2026-01-01', 'See ## [1.0.0] for the first release.', '  #1318): wrapped text of an entry that names [1.0.0]', '[1.0.0] - 2026-01-01']) {
+    assert.deepEqual(changelogViolations(CHANGELOG, unreleasedWith(text, '', '- More.'), RELEASED), [], text);
   }
   // A link definition above a rule is no section either, and is refused as a link definition.
   const defined = unreleasedWith('[1.0.0]: https://example.com/1.0.0', '---', '', '- More.');
   assert.deepEqual([...changelogSections(defined).keys()], ['Unreleased', '1.1.0', '1.0.0']);
-  assert.deepEqual(changelogViolations(CHANGELOG, defined, RELEASED),
-    ['CHANGELOG.md: line 7 has `]:` above the released sections, which can define a link target for the names in brackets there']);
+  assert.deepEqual(changelogViolations(CHANGELOG, defined, RELEASED), [
+    'CHANGELOG.md: line 7 has `]:` above the released sections, which can define a link target for the names in brackets there; write a link as [text](URL)',
+    'CHANGELOG.md: line 7 reads as a heading for the released version [1.0.0] above the released sections',
+  ]);
   // A fence ends the paragraph before the dashes, and is refused as a fence.
   const fenced = unreleasedWith('[1.0.0] - 2026-01-01', '```', '---', '```', '', '- More.');
   assert.deepEqual([...changelogSections(fenced).keys()], ['Unreleased', '1.1.0', '1.0.0']);
   assert.deepEqual(changelogViolations(CHANGELOG, fenced, RELEASED).map((violation) => violation.slice(0, 62)),
-    ['CHANGELOG.md: line 8 opens or closes a fenced code block above']);
+    ['CHANGELOG.md: line 8 opens or closes a fenced code block above', 'CHANGELOG.md: line 7 reads as a heading for the released versi']);
   // A paragraph that runs to the end of the file has no line under it.
   assert.deepEqual([...changelogSections('## [Unreleased]\n\n[1.0.0] - 2026-01-01\nand more').keys()], ['Unreleased']);
 });
@@ -293,21 +309,19 @@ test('a fenced example in the unreleased section adds no section', () => {
     // Four spaces in under a list item, the fence is the item's.
     ['- Example:', '', '    ~~~', '    ## [1.0.0] - 2026-01-01', '    ~~~'],
   ];
-  const kept = [];
   for (const example of examples) {
     const head = unreleasedWith(...example, '', '- More.');
     assert.deepEqual([...changelogSections(head).keys()], ['Unreleased', '1.1.0', '1.0.0'], example.join('\\n'));
-    // No second section is reported for any of them. Above the released sections, though, a
-    // fence line outside a block quote and less than four spaces in is refused whether or not
-    // the example closes it: read alone, the line may as well open a fence as close one.
+    // No second section is reported for any of them. Above the released sections each is refused
+    // all the same: for a fence line outside a block quote and less than four spaces in, which
+    // read alone may as well open a fence as close one, or for a line that reads as the heading
+    // of a released version, which the example holds.
     const violations = changelogViolations(CHANGELOG, head, RELEASED);
-    if (violations.length === 0) kept.push(example[0]);
-    else {
-      assert.equal(violations.length, 1, example.join('\\n'));
-      assert.match(violations[0], /^CHANGELOG\.md: line \d+ opens or closes a fenced code block above the released sections/, example.join('\\n'));
+    assert.ok(violations.length > 0, example.join('\\n'));
+    for (const violation of violations) {
+      assert.match(violation, /^CHANGELOG\.md: line \d+ (?:opens or closes a fenced code block|reads as a heading for the released version \[1\.0\.0\]) above the released sections/, example.join('\\n'));
     }
   }
-  assert.deepEqual(kept, ['> ~~~', '> ~~~', '> > ~~~', '- Example:']);
 });
 
 test('a line that only looks like a code fence hides no section', () => {
@@ -315,7 +329,7 @@ test('a line that only looks like a code fence hides no section', () => {
   const second = ['## [1.0.0] - 2026-01-01', '', '- Rewritten.', ''];
   // The second section is reported whatever else is: most of these also have a fence line of the
   // kind that is refused above the released sections.
-  const sectionsReported = (head) => changelogViolations(CHANGELOG, head, RELEASED).filter((violation) => !violation.includes('fenced code block'));
+  const sectionsReported = (head) => changelogViolations(CHANGELOG, head, RELEASED).filter((violation) => !violation.includes('fenced code block') && !LOOKALIKE.test(violation));
   // A backtick fence has no backtick in its info string, so the first line is a paragraph. The
   // fence after the heading is real, and holds the second look-alike as its text.
   assert.deepEqual(sectionsReported(unreleasedWith('``` a`b', '', ...second, '```', '``` a`b', '```')), repeated);
@@ -404,18 +418,18 @@ test('text above the released sections cannot change how their Markdown is read'
     // A fence or an HTML block that is open where the released sections start takes them in.
     'a fence left open': [unreleasedWith('```'), /line 7 .*fenced code block/],
     'a tilde fence left open': [unreleasedWith('  ~~~~ md'), /line 7 .*fenced code block/],
-    'a comment left open': [unreleasedWith('<!--'), /line 7 .*HTML block/],
-    'a comment left open, indented': [unreleasedWith('   <!-- note'), /line 7 .*HTML block/],
-    'a processing instruction left open': [unreleasedWith('<?x'), /line 7 .*HTML block/],
-    'a declaration left open': [unreleasedWith('<!DOCTYPE'), /line 7 .*HTML block/],
-    'a character data block left open': [unreleasedWith('<![CDATA['), /line 7 .*HTML block/],
-    'a pre block left open': [unreleasedWith('<pre>'), /line 7 .*HTML block/],
-    'a script block left open': [unreleasedWith('<SCRIPT>'), /line 7 .*HTML block/],
-    'a style block left open': [unreleasedWith('<style media="x">'), /line 7 .*HTML block/],
-    'a textarea block left open': [unreleasedWith('<textarea>'), /line 7 .*HTML block/],
+    'a comment left open': [unreleasedWith('<!--'), /line 7 .*raw HTML/],
+    'a comment left open, indented': [unreleasedWith('   <!-- note'), /line 7 .*raw HTML/],
+    'a processing instruction left open': [unreleasedWith('<?x'), /line 7 .*raw HTML/],
+    'a declaration left open': [unreleasedWith('<!DOCTYPE'), /line 7 .*raw HTML/],
+    'a character data block left open': [unreleasedWith('<![CDATA['), /line 7 .*raw HTML/],
+    'a pre block left open': [unreleasedWith('<pre>'), /line 7 .*raw HTML/],
+    'a script block left open': [unreleasedWith('<SCRIPT>'), /line 7 .*raw HTML/],
+    'a style block left open': [unreleasedWith('<style media="x">'), /line 7 .*raw HTML/],
+    'a textarea block left open': [unreleasedWith('<textarea>'), /line 7 .*raw HTML/],
     // An HTML block of another kind ends at a blank line, so one must be under it.
-    'an HTML block with no blank line under it': [swapped('\n## [1.1.0]', '<div>\n## [1.1.0]'), /line 4 can open an HTML block .*\[1\.1\.0\]/],
-    'an HTML block of three lines with no blank line under it': [swapped('\n## [1.1.0]', '\n  </p>\ntext\n> more\n## [1.1.0]'), /line 5 can open an HTML block .*\[1\.1\.0\]/],
+    'an HTML block with no blank line under it': [swapped('\n## [1.1.0]', '<div>\n## [1.1.0]'), /line 4 has raw HTML/],
+    'an HTML block of three lines with no blank line under it': [swapped('\n## [1.1.0]', '\n  </p>\ntext\n> more\n## [1.1.0]'), /line 5 has raw HTML/],
     // A link definition gives every `[name]` in the released text a target.
     'a link definition for a released heading': [unreleasedWith('[1.0.0]: https://example.com/'), /line 7 .*link/],
     'a link definition in a quote': [unreleasedWith('> [bot]: https://example.com/'), /line 7 .*link/],
@@ -425,7 +439,7 @@ test('text above the released sections cannot change how their Markdown is read'
     'front matter': [`---\n${CHANGELOG}`, /front matter/],
     // A byte order mark at the start of the file is not part of its first line.
     'a fence left open behind a byte order mark': [`\uFEFF~~~\n${CHANGELOG}`, /line 1 .*fenced code block/],
-    'a comment left open behind a byte order mark': [`\uFEFF<!--\n${CHANGELOG}`, /line 1 .*HTML block/],
+    'a comment left open behind a byte order mark': [`\uFEFF<!--\n${CHANGELOG}`, /line 1 .*raw HTML/],
     'front matter behind a byte order mark': [`\uFEFF---\n${CHANGELOG}`, /front matter/],
   };
   const wrong = [];
@@ -449,13 +463,12 @@ const ALLOWED = {
   'the introduction reworded': swapped('# Changelog\n', '# Changelog\n\nAll notable changes are listed here.\n'),
   'a new release section': unreleasedWith('## [1.2.0] - 2026-03-01', '', '- Added c.'),
   'the unreleased entries moved under a new release heading': swapped('## [Unreleased]\n', '## [Unreleased]\n\n## [1.2.0] - 2026-03-01\n\n### Fixed\n\n- Fixed c.\n'),
-  'inline code with a comment, a bracket and a fence in it': unreleasedWith('- The `<!-- marker -->` line, `[x]` and ` ``` ` are kept, see `a[0]` : and <https://example.com/>.'),
-  'a fenced example in a block quote': unreleasedWith('> ```md', '> ## [1.0.0] - 2026-01-01', '> ```'),
-  'a fenced example in a list item, four spaces in': unreleasedWith('- Example:', '', '    ```md', '    ## [1.0.0] - 2026-01-01', '    ```'),
-  'an indented code block': unreleasedWith('- Example:', '', '      <!-- kept -->', '      ```'),
-  'an HTML block that a blank line ends': unreleasedWith('<details>', '<summary>More</summary>', '', '- Fixed d.', '', '</details>'),
+  'inline code with a comment, a bracket and a fence in it': unreleasedWith('- The `<!-- marker -->` line, `[x]` and ` ``` ` are kept, see `a[0]` : and https://example.com/ or [the page](https://example.com/).'),
+  'a fenced example in a block quote': unreleasedWith('> ```md', '> ## [2.0.0] - 2027-01-01', '> - Added z.', '> ```'),
+  'an indented example in a block quote': unreleasedWith('- Example:', '', '  >     REVIEW_ENABLED=true', '  >     ## [2.0.0]'),
+  'a fenced example in a list item, four spaces in': unreleasedWith('- Example:', '', '    ```md', '    ## [2.0.0] - 2027-01-01', '    ```'),
+  'an indented code block': unreleasedWith('- Example:', '', '      kept as code', '      ```'),
   'no blank line above the first released section': swapped('\n## [1.1.0]', '- Fixed c.\n## [1.1.0]'),
-  'an HTML block and then text with no blank line above the first released section': swapped('\n## [1.1.0]', '\n<div>\n\n- Fixed c.\n## [1.1.0]'),
   'a thematic break and a table': unreleasedWith('---', '', '| a | b |', '|---|---|', '| 1 | 2 |'),
   'carriage returns above the released sections': swapped('## [Unreleased]\n', '## [Unreleased]\r\n\r\n- Fixed c.\r\n'),
 };
@@ -480,6 +493,17 @@ test('a pull request that leaves the released sections alone passes', () => {
   assert.deepEqual(changelogViolations('', CHANGELOG, RELEASED), []);
 });
 
+test('a section for an older line goes above the newest released one', () => {
+  // A patch to an older line is released after a newer version. Its section cannot be put in
+  // version order, between two released sections; it goes above the newest one.
+  const patch = '## [1.0.5] - 2026-02-15\n\n- Fixed a.\n\n';
+  const tagged = new Set([...RELEASED, '1.0.5']);
+  assert.deepEqual(changelogViolations(CHANGELOG, swapped('## [1.1.0]', `${patch}## [1.1.0]`), tagged), []);
+  const between = changelogViolations(CHANGELOG, swapped('## [1.0.0]', `${patch}## [1.0.0]`), tagged);
+  assert.equal(between.length, 1);
+  assert.match(between[0], /^CHANGELOG\.md: the text from the released section \[1\.1\.0\] to the end of the file is not what the base branch has/);
+});
+
 test('a file with carriage returns and line feeds is locked from the same heading', () => {
   const base = CHANGELOG.replaceAll('\n', '\r\n');
   assert.deepEqual(changelogViolations(base, base.replace('## [Unreleased]\r\n', '## [Unreleased]\r\n\r\n- Fixed c.\r\n'), RELEASED), []);
@@ -496,18 +520,172 @@ test('a section below a released one is locked with it, tagged or not', () => {
   assert.match(violations[0], /\[1\.1\.0\] to the end of the file .*line 15 .*\[0\.9\.0\]/);
 });
 
+/** Lines that have no raw HTML outside a code span, no link definition and no heading of a released version. */
+const PLAIN_LINES = [
+  '- The `<details>` element, `<!-- a comment -->` and `</div>` are named in code.',
+  '- `<a href="https://example.com/">` is shown, not followed.',
+  '- A generic type such as `List<String>` or `Map<String, List<Integer>>`.',
+  '- Two backticks hold one: `` `<s>` `` and ``a`<b>`c``.',
+  '- Took < 5 ms where a < b, with 1 << 2, x<1, <3, <- and <= left as they are.',
+  '- Entities stay text: &lt;div&gt; and &amp;lt;.',
+  '- A code span may run over',
+  '  the end of `a line and',
+  '  close` on the next when no tag is near it.',
+  '- A link is written [as text](https://example.com/a?b=c) or bare: https://example.com/.',
+  '- The `map[key]: value` form and `a[0]:` are code, and `x]:y` too.',
+  '- A version in the text, [1.0.0], and at the start of a wrapped line:',
+  '  [1.0.0] was the first.',
+  '- **Bold**, _emphasis_, ~~struck~~ and a tag in code: `<tag>`.',
+  '### Errata',
+  '- The 1.0.0 entry "Added a" should read "Added a and b".',
+  '1. A numbered entry with `<br>` in code.',
+  '> A quoted note with `<kbd>` in code.',
+  '## Notes on 1.0.0',
+  '## [2.0.0] is planned',
+  '| `<td>` | a < b |',
+];
+
+/** Every head of this file that the check accepts for {@link CHANGELOG} as the base. */
+const accepted = () => ({
+  ...ALLOWED,
+  ...Object.fromEntries(PLAIN_LINES.map((line, index) => [`plain line ${index + 1}`, unreleasedWith(...PLAIN_LINES.slice(0, index + 1))])),
+});
+
 test('what a pull request leaves in the file is locked for the next one', () => {
-  // The next pull request is checked against this one's file, so every accepted file must lock
-  // the same text when it is the base: an edit to any part of it is then refused.
+  // The next pull request is checked against this one's file. So each accepted file, taken as
+  // the base, must lock the same text from the same heading: a change of one character anywhere
+  // in it is refused, and an entry right above it is not.
   const tail = CHANGELOG.slice(CHANGELOG.indexOf('## [1.1.0]'));
-  for (const [name, head] of Object.entries(ALLOWED)) {
+  const files = Object.entries(accepted());
+  assert.ok(files.length >= 35);
+  for (const [name, head] of files) {
+    assert.deepEqual(changelogViolations(CHANGELOG, head, RELEASED), [], name);
     assert.ok(head.endsWith(tail), name);
     const at = head.length - tail.length;
-    for (const offset of [3, 4, 20, tail.indexOf('Added b'), tail.indexOf('## [1.0.0]') + 1, tail.length - 2]) {
+    for (const offset of [0, 1, 3, 4, 20, tail.indexOf('Added b'), tail.indexOf('## [1.0.0]') - 1, tail.indexOf('## [1.0.0]') + 1, tail.length - 2, tail.length - 1]) {
       const edited = `${head.slice(0, at + offset)}X${head.slice(at + offset + 1)}`;
       assert.notDeepEqual(changelogViolations(head, edited, RELEASED), [], `${name}, offset ${offset}`);
     }
+    assert.deepEqual(changelogViolations(head, `${head.slice(0, at)}\n- One more.\n\n${tail}`, RELEASED), [], name);
+    assert.deepEqual(changelogViolations(head, `${head.slice(0, at)}X\n\n${tail}`.replace('X', '- One more with `<s>` in code.'), RELEASED), [], name);
   }
+});
+
+test('raw HTML above the released sections is refused wherever it is on the line', () => {
+  const lines = [
+    // An HTML block behind a marker, behind a list item's indentation, or after another tag.
+    '> <!--', '><!--', '- <!--', '+ <!--', '*\t<!--', '1. <!--', '1)\t<!--', '    <!--', '<div><!--', '</div><!--',
+    '<div title="', '- <div title="', '<details open="', '> <![CDATA[', '<div><pre>', '  - > <?x',
+    // An element left open restyles or folds away everything under it.
+    '<details>', '<s>', '<del>', '<a href="https://example.com/">', '<div align="right">', '<sub>', '<code>', '<kbd>', '<b>',
+    '<blockquote>', '<ul><li>', '<table><tr><td>', '<h2>[1.0.0]</h2>', '</p>', '<xmp>', '<plaintext>',
+    // In the middle of a line too.
+    '- note <s> x', '- note <b> x', '- note <code> x', '- note <em> x', '## head <s>', '- note <table> x', 'a<b', '- x </s>',
+    // An autolink in angle brackets is refused with them.
+    '<https://example.com/>', '- see <mailto:a@example.com>',
+    // A code span that is not sure hides nothing: one closed on another line, a backtick with a
+    // backslash before it, a run of backticks with no match on the line.
+    '- `a` <s> `b`', '- \\`<s>\\`', '- ``<s>`', '- `<s>`` x', '- `<s>', '- <s>`', '- `a`<s>', '- `` ` `` <s> `` ` ``',
+  ];
+  const html = (line) => new RegExp(`^CHANGELOG\\.md: line ${line} has raw HTML above the released sections`);
+  const wrong = [];
+  for (const line of lines) {
+    // As an entry, and as one line with a blank line under it right above the first released heading.
+    const entry = changelogViolations(CHANGELOG, unreleasedWith(line), RELEASED);
+    if (entry.length !== 1 || !html(7).test(entry[0])) wrong.push(`${line}: ${JSON.stringify(entry)}`);
+    const last = changelogViolations(CHANGELOG, swapped('\n## [1.1.0]', `\n${line}\n\n## [1.1.0]`), RELEASED);
+    if (last.length !== 1 || !html(5).test(last[0])) wrong.push(`${line}, last: ${JSON.stringify(last)}`);
+  }
+  // A span opened on the line above may close on this one, which turns its spans inside out.
+  const carried = [
+    ['- text `', '  ` <s> `'],
+    ['- text `', '  more', '  ` <s> `'],
+    ['- text ``', '  `<s>`'],
+    ['text \\`', '`<s>`'],
+  ];
+  for (const text of carried) {
+    const violations = changelogViolations(CHANGELOG, unreleasedWith(...text), RELEASED);
+    if (violations.length !== 1 || !html(6 + text.length).test(violations[0])) wrong.push(`${text.join('\\n')}: ${JSON.stringify(violations)}`);
+  }
+  assert.deepEqual(wrong, []);
+  // A blank line, a bullet with text and a heading start afresh.
+  for (const text of [['- text `', '', '- `<s>`'], ['- text `', '- `<s>`'], ['text `', '### Fixed `<s>`'], ['- text `a', '  b` and', '', '  `<s>` again']]) {
+    assert.deepEqual(changelogViolations(CHANGELOG, unreleasedWith(...text), RELEASED), [], text.join('\\n'));
+  }
+});
+
+test('a line with a link definition is refused, and `]:` in a code span is not one', () => {
+  const definition = /^CHANGELOG\.md: line \d+ has `\]:` above the released sections/;
+  const refused = [
+    ['[1.0.0]:https://example.com/'],
+    ['[1.0.0]: <https://example.com/>'],
+    ['   [bot]:\t/u'],
+    ['- [x]: /u'],
+    ['[^note]: text'],
+    ['see map[key]: value'],
+    // A name may hold backticks, so a line that starts with a bracket is refused with a span too.
+    ['[a`b]: /u`'],
+    ['- [`a`b]: /u `c`'],
+    ['[a', 'b `c]: /u`'],
+    ['> [a `b`', '> c `d]: /u`'],
+    // A span that is not sure.
+    ['- `a]: b', '  c`'],
+    ['- \\`a]: b\\`'],
+  ];
+  for (const text of refused) {
+    const violations = changelogViolations(CHANGELOG, unreleasedWith(...text), RELEASED).filter((violation) => !violation.includes('raw HTML'));
+    assert.equal(violations.length, 1, text.join('\\n'));
+    assert.match(violations[0], definition, text.join('\\n'));
+  }
+  for (const text of [['- The `map[key]: value` form.'], ['- `a[0]:` and `b]:c`.'], ['Text first,', 'then `x]: y` in code.'], ['- [A link](https://example.com/) first.', '- `x]: y` in the next entry.']]) {
+    assert.deepEqual(changelogViolations(CHANGELOG, unreleasedWith(...text), RELEASED), [], text.join('\\n'));
+  }
+});
+
+test('a line that reads as the heading of a released version is refused', () => {
+  const headings = [
+    ['## \\[1.0.0\\] - 2026-01-01'], ['## \\[1.0.0] x'], ['## [1.0.0\\] x'], ['## &#91;1.0.0] x'], ['## [1.0.0&#93; x'], ['## &#x5B;1.0.0&#X5d;'],
+    ['## &lsqb;1.0.0&rsqb;'], ['## &lbrack;1.0.0&rbrack;'], ['## [1&#46;0&period;0]'], ['## [1\\.0\\.0]'], ['## [ 1.0.0]'], ['## [1.0.0 ]'], ['## [&nbsp;1.0.0]'],
+    ['## **[1.0.0]**'], ['## __[1.0.0]__ - x'], ['## *[1.0.0]*'], ['## ~~[1.0.0]~~'], ['## `[1.0.0]`'], ['## [**1.0.0**]'], ['## [v1.0.0]'],
+    // Any level.
+    ['# [1.0.0] - 2026-01-01'], ['### [1.0.0] - 2026-01-01'], ['###### \\[1.0.0]'], ['#\t[1.0.0]'],
+    // In a list item, on its continuation line, or in a block quote.
+    ['- item', '    ## \\[1.0.0] x'], ['- item', '', '  ### [1.0.0]'], ['> ### [1.0.0] x'], ['1. # [1.0.0]'],
+    // Text with a line of dashes or equals signs under it.
+    ['\\[1.0.0\\] x', '---'], ['[1.0.0] x', '==='], ['> [1.0.0] x', '> ---'], ['- [1.0.0] x', '  ---'], ['- \\[1.0.0] x', '  of 2026', '  ==='], ['**[1.0.0]**', '-'],
+  ];
+  for (const heading of headings) {
+    const violations = changelogViolations(CHANGELOG, unreleasedWith(...heading, '', '- Rewritten.'), RELEASED);
+    assert.ok(violations.length === 1 && (LOOKALIKE.test(violations[0]) || violations[0] === 'CHANGELOG.md: the released section [1.0.0] appears more than once'),
+      `${heading.join('\\n')}: ${JSON.stringify(violations)}`);
+  }
+  // A heading for a version with no tag, a heading that only mentions the version, and text.
+  const others = [
+    ['## [1.2.0] - 2026-03-01'], ['### [2.0.0]'], ['## \\[9.9.9\\]'], ['### Errata for [1.0.0]'], ['## Notes on 1.0.0'], ['## 1.0.0'], ['## (1.0.0)'],
+    ['- [1.0.0] is where it started.'], ['[1.0.0] and more text', '', '---'], ['## [1.0.01]'], ['## [1.0]'],
+  ];
+  for (const other of others) {
+    assert.deepEqual(changelogViolations(CHANGELOG, unreleasedWith(...other, '', '- More.'), RELEASED), [], other.join('\\n'));
+  }
+});
+
+test('the lock starts at a heading on a line of its own under [Unreleased]', () => {
+  // A heading for a version in a block quote or a list item, or above [Unreleased], was put
+  // there before the version had its tag. It does not start the lock, which would hold the
+  // unreleased text under it for good; it is refused until a pull request takes it out.
+  const planted = ['> ## [1.1.0]', '- ## [1.1.0]', '## [1.1.0]', '  ## [1.1.0]'];
+  for (const line of planted) {
+    const base = CHANGELOG.replace('# Changelog\n', `# Changelog\n\n${line}\n`);
+    const entry = (text) => text.replace('## [Unreleased]\n', '## [Unreleased]\n\n- Fixed c.\n');
+    assert.equal(changelogViolations(base, entry(base), RELEASED).length, 1, line);
+    assert.match(changelogViolations(base, entry(base), RELEASED)[0], /\[1\.1\.0\] (?:appears more than once|above the released sections)$/, line);
+    assert.deepEqual(changelogViolations(base, entry(CHANGELOG), RELEASED), [], line);
+    assert.deepEqual(changelogViolations(base, base.replace('- Added b.', '- Rewritten.'), RELEASED), ['CHANGELOG.md: the released section [1.1.0] was changed'], line);
+    // Once it is out, it cannot come back.
+    assert.equal(changelogViolations(CHANGELOG, base, RELEASED).length, 1, line);
+  }
+  // The text above [Unreleased] stays free where a released heading is the first line under it.
+  assert.deepEqual(changelogViolations(CHANGELOG, swapped('# Changelog\n', '# Changelog\n\nAll notable changes.\n'), RELEASED), []);
 });
 
 test('the first released heading stays a heading where the base file writes it with dashes', () => {
@@ -517,10 +695,10 @@ test('the first released heading stays a heading where the base file writes it w
   const one = new Set(['1.0.0']);
   assert.deepEqual(changelogViolations(base, base.replace('## [Unreleased]\n', '## [Unreleased]\n\n- Fixed c.\n'), one), []);
   assert.deepEqual(changelogViolations(base, base.replace(`\n${locked}`, `- Fixed c.\n${locked}`), one),
-    ['CHANGELOG.md: the released section [1.0.0] was removed or renamed']);
-  // A copy above stands in for it by name and text, and is not where the locked text starts.
-  assert.deepEqual(changelogViolations(base, base.replace(locked, `${locked}\n## [0.0.1]\ntext\n${locked}`), one),
     ['CHANGELOG.md: the released section [1.0.0] is not read as a section where it starts']);
+  // A copy above, with the real heading taken into a paragraph, is a second section.
+  assert.deepEqual(changelogViolations(base, base.replace(locked, `${locked}\n## [0.0.1]\ntext\n${locked}`), one),
+    ['CHANGELOG.md: the released section [1.0.0] appears more than once']);
   // A released heading the base branch does not have yet may be brought in above the locked text.
   assert.deepEqual(changelogViolations(base, base.replace(locked, `## [1.1.0] - 2026-02-01\n\n- Added b.\n\n${locked}`), RELEASED), []);
 });
@@ -541,7 +719,7 @@ test('a paragraph line that cannot start a list is text of the paragraph', () =>
   for (const text of texts) {
     const head = unreleasedWith(...text, '', '- More.');
     assert.deepEqual([...changelogSections(head).keys()], ['Unreleased', '1.1.0', '1.0.0'], text.join('\\n'));
-    assert.deepEqual(changelogViolations(CHANGELOG, head, RELEASED), [], text.join('\\n'));
+    assert.ok(noneOrLookalike(changelogViolations(CHANGELOG, head, RELEASED)), text.join('\\n'));
   }
   // Outside a paragraph, and in a list item or a block quote, the same line does start a list:
   // an unmarked line under a quoted paragraph is text of that paragraph, which the list then ends.
@@ -567,119 +745,57 @@ test('a fence behind a quote marker and a tab is a fence', () => {
   for (const example of examples) {
     const head = unreleasedWith(...example, '', '- More.');
     assert.deepEqual([...changelogSections(head).keys()], ['Unreleased', '1.1.0', '1.0.0'], example.join('\\n'));
-    assert.deepEqual(changelogViolations(CHANGELOG, head, RELEASED), [], example.join('\\n'));
+    assert.ok(noneOrLookalike(changelogViolations(CHANGELOG, head, RELEASED)), example.join('\\n'));
+    // With a version that is not released in it, the example passes.
+    const unreleased = example.map((line) => line.replace('[1.0.0]', '[2.0.0]'));
+    assert.deepEqual(changelogViolations(CHANGELOG, unreleasedWith(...unreleased, '', '- More.'), RELEASED), [], example.join('\\n'));
   }
   // Two tabs leave four columns or more: an indented code block, which hides nothing.
   const repeated = ['CHANGELOG.md: the released section [1.0.0] appears more than once'];
   assert.deepEqual(changelogViolations(CHANGELOG, unreleasedWith('>\t\t~~~', '> ## [1.0.0] - 2026-01-01', '', '- Rewritten.', '> ~~~'), RELEASED), repeated);
 });
 
-/** The processor time this process has used so far, in milliseconds. */
-function processorTime() {
-  const { user, system } = process.cpuUsage();
-  return (user + system) / 1000;
-}
-
-/**
- * The least processor time {@code run} takes in three goes, in milliseconds. Processor time,
- * not the time on the clock: a busy machine makes a reading wait, and waits of any length would
- * make the growth below unreadable. A go that takes seconds is not repeated.
- */
-function timed(run) {
-  let least = Infinity;
-  for (let round = 0; round < 3 && (round === 0 || least < 2000); round += 1) {
-    const started = processorTime();
-    run();
-    least = Math.min(least, processorTime() - started);
-  }
-  return least;
-}
-
-/**
- * A list of one complaint when reading {@code input} grows faster than its length, or throws.
- * The size is doubled until one reading takes long enough to time, and then read at four times
- * that: about four times as long when the time grows with the length, sixteen with its square.
- * A first step that looks too long is followed by a second, to sixteen times the size, which has
- * to look so as well. A million characters read in less than the time it takes to measure is no
- * complaint either.
- */
-function slowness(name, input, read) {
-  try {
-    const time = (size) => {
-      const text = input(size);
-      return timed(() => read(text));
-    };
-    let size = 16000;
-    let small = time(size);
-    while (small < 10 && size < 1_000_000) {
-      size *= 2;
-      small = time(size);
+test('a crafted changelog is read a fixed number of times, whatever its length', () => {
+  // The check counts what it reads: a line's length for each pattern matched against it, each
+  // step of a loop over it, each copy of it. A reading that goes over the same text again and
+  // again shows as a count that grows faster than the file, on any machine and under any load.
+  const { work } = checker;
+  assert.equal(typeof work?.read, 'number', 'the check does not count what it reads');
+  const heavy = [];
+  const reading = (name, text, read) => {
+    work.read = 0;
+    read(text);
+    const times = work.read / text.length;
+    if (!(times >= 1 && times <= 80)) heavy.push(`${name}: ${text.length} characters were read ${times.toFixed(1)} times over`);
+    return times;
+  };
+  const readings = {
+    // As the text a pull request puts above the released sections, as the base file's own text,
+    // and under or above an edit of the released sections, whose place is then looked for.
+    above: [(crafted) => unreleasedWith(crafted), (head) => changelogViolations(CHANGELOG, head, RELEASED)],
+    base: [(crafted) => `${crafted}\n${CHANGELOG}`, (base) => changelogViolations(base, base, RELEASED)],
+    edited: [(crafted) => `${crafted}\n${CHANGELOG}x`, (head) => changelogViolations(CHANGELOG, head, RELEASED)],
+    'edited base': [(crafted) => `${CHANGELOG}\n${crafted}`, (base) => changelogViolations(base, `x${base.slice(1)}`, RELEASED)],
+  };
+  for (const [shape, crafted] of Object.entries(CRAFTED)) {
+    for (const [kind, [file, read]] of Object.entries(readings)) {
+      const small = reading(`${shape}, ${kind}`, file(crafted(10_000)), read);
+      const large = reading(`${shape}, ${kind}`, file(crafted(40_000)), read);
+      if (!(large <= small * 1.2 + 1)) heavy.push(`${shape}, ${kind}: read ${small.toFixed(1)} times over at 10000 characters and ${large.toFixed(1)} at 40000`);
     }
-    if (small < 10) return [];
-    const large = time(size * 4);
-    if (large / small < 8) return [];
-    const larger = time(size * 16);
-    if (larger / large < 8) return [];
-    return [`${name}: ${size} took ${small.toFixed(1)} ms, ${size * 4} took ${large.toFixed(1)} ms and ${size * 16} took ${larger.toFixed(1)} ms`];
-  } catch (error) {
-    return [`${name}: ${error}`];
   }
-}
+  assert.deepEqual(heavy, []);
+});
 
-/** Crafted changelogs of about {@code n} characters, by what they make the check read again and again. */
-const CRAFTED = {
-  'like list markers': (n) => `${'- '.repeat(n / 2)}x\n${'- '.repeat(n / 2)}## [1.0.0]\n`,
-  'list markers that change': (n) => `${'- * '.repeat(n / 4)}x\n`,
-  'list and quote markers': (n) => `${'- > '.repeat(n / 4)}x\n`,
-  'quote markers': (n) => `${'> '.repeat(n / 2)}x\n`,
-  'quote markers and tabs': (n) => `${'>\t'.repeat(n / 2)}x\n`,
-  'quote markers, spaces and tabs': (n) => `${'> \t'.repeat(n / 3)}x\n`,
-  'quote and list markers and tabs': (n) => `${'>\t-\t'.repeat(n / 4)}x\n`,
-  'numbered markers': (n) => `${'1. '.repeat(n / 3)}x\n`,
-  'paragraphs that never reach a line of dashes': (n) => '[a]\n2.      x\n'.repeat(n / 14),
-  'indented paragraphs that never reach a line of dashes': (n) => ' [a]\n2.      x\n'.repeat(n / 15),
-  'bracket lines in one paragraph': (n) => '[a]\n'.repeat(n / 4),
-  'bracket lines in list items': (n) => '- item\n[a]\n'.repeat(n / 11),
-  'one long line': (n) => `${'x'.repeat(n)}\n`,
-  'one long line of spaces': (n) => `${' '.repeat(n)}\n`,
-  'one long line of dashes': (n) => `${'- '.repeat(n / 2)}\n`,
-  'one long line of spaced stars after a dash': (n) => `- ${'* '.repeat(n / 2)}x\n`,
-  'one long line of dashes and a letter': (n) => `${'-'.repeat(n)}x\n`,
-  'one long line of equals signs and a letter': (n) => `text\n${'='.repeat(n)}x\n`,
-  'one long line of backticks and one more': (n) => `${'`'.repeat(n)} \`\n`,
-  'one long line of tildes': (n) => `${'~'.repeat(n)}\n`,
-  'one long line of hashes': (n) => `${'#'.repeat(n)}\n`,
-  'one long line of digits': (n) => `${'1'.repeat(n)}. x\n`,
-  'one long name in brackets that never closes': (n) => `## [${'a'.repeat(n)}\n[${'a'.repeat(n)}\n`,
-  'one long line of quote markers with no space': (n) => `${'>'.repeat(n)}\n`,
-  'blank lines': (n) => '\n'.repeat(n),
-  'carriage returns': (n) => 'x\r'.repeat(n / 2),
-  'fence lines': (n) => '```\n'.repeat(n / 4),
-  'fence lines in a quote': (n) => '> ~~~\n'.repeat(n / 6),
-  'a fence deep in quotes': (n) => `${'>'.repeat(1000)} ~~~\n${`${'>'.repeat(1000)} x\n`.repeat(n / 1002)}`,
-  'a fence in a list item': (n) => `- ~~~\n${'  x\n'.repeat(n / 4)}`,
-  'fences that never close': (n) => '~~~\n````\n'.repeat(n / 9),
-  'comment lines': (n) => '<!--\n'.repeat(n / 5),
-  'link definitions': (n) => '[a]: b\n'.repeat(n / 7),
-  'headings': (n) => '## [a]\n'.repeat(n / 7),
-  'headings of a released version': (n) => '## [1.0.0]\n'.repeat(n / 11),
-  'underlined headings': (n) => '[a]\n---\n'.repeat(n / 8),
-  'rules behind markers': (n) => 'text\n- ---\n'.repeat(n / 11),
-};
-
-test('a crafted changelog is read in time that grows with its length, above and inside the released sections', () => {
-  const slow = [];
-  for (const [name, crafted] of Object.entries(CRAFTED)) {
-    // As the text a pull request puts above the released sections, and as the base file's own.
-    slow.push(...slowness(`${name}, above`, (n) => unreleasedWith(crafted(n)), (head) => changelogViolations(CHANGELOG, head, RELEASED)));
-    slow.push(...slowness(`${name}, base`, (n) => `${crafted(n)}\n${CHANGELOG}`, (base) => changelogViolations(base, base, RELEASED)));
-  }
-  // An edit of the released sections under a long file, whose place is then looked for.
-  for (const name of ['one long line', 'blank lines', 'headings of a released version']) {
-    slow.push(...slowness(`${name}, edited`, (n) => `${CRAFTED[name](n)}\n${CHANGELOG}x`, (head) => changelogViolations(CHANGELOG, head, RELEASED)));
-    slow.push(...slowness(`${name}, edited base`, (n) => `${CHANGELOG}\n${CRAFTED[name](n)}`, (base) => changelogViolations(base, `x${base.slice(1)}`, RELEASED)));
-  }
-  assert.deepEqual(slow, []);
+test('a crafted changelog of half a million characters is read in seconds', () => {
+  // A backstop for what the count above does not see, such as a pattern that steps back or a
+  // copy that is not counted. The crafted files are read in a process of their own, each by its
+  // processor time, so a busy machine does not change the reading. A file takes under a second;
+  // read in time that grows with the square of its length it takes many times the limit.
+  const script = join(dirname(fileURLToPath(import.meta.url)), 'crafted.mjs');
+  const lines = execFileSync(process.execPath, [script, '500000'], { encoding: 'utf8', timeout: 1_200_000, maxBuffer: 16 * 1024 * 1024 }).trim().split('\n').map((line) => JSON.parse(line));
+  assert.deepEqual(lines.map(({ name }) => name), Object.keys(CRAFTED));
+  assert.deepEqual(lines.filter(({ milliseconds }) => !(milliseconds < 5000)), []);
 });
 
 test('a line of sixteen million characters is read', () => {
@@ -827,6 +943,7 @@ test('a changelog that is no regular file, too large or unreadable fails the che
       'CHANGELOG.md: the released section [1.0.0] was removed or renamed',
     ]);
     r.write('CHANGELOG.md', CHANGELOG);
+    r.write('website/versions.json', JSON.stringify({ versions: [] }));
     assert.deepEqual(check(new Git(r.dir), deleted, r.commit('add')), []);
   } finally {
     r.cleanup();

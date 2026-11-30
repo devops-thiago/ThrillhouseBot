@@ -1249,10 +1249,11 @@ on.
   `### Fixed` subsection, in the existing style (bold one-line lead, issue number in parentheses,
   then why). Never edit a released section. On a merge conflict keep both sides' entries.
 - The `released-history` check compares `CHANGELOG.md` byte for byte from the first heading of
-  a tagged version to the end of the file. Above that, it refuses a code fence line less than
-  four spaces in (quote a fenced example, or indent it under a list item), a line starting with
-  `<!`, `<?`, `<script`, `<pre`, `<style` or `<textarea`, and `]:` anywhere
-  (see CONTRIBUTING.md, "Released history is read-only").
+  a tagged version to the end of the file; a new release section goes above it. Above that part
+  it refuses raw HTML (`<` and a letter, `/`, `!` or `?`) outside a code span that opens and
+  closes on its line, autolinks in angle brackets, a code fence line less than four spaces in,
+  `]:` (write links inline), and a heading that starts with a tagged version in brackets. Show
+  code in a code span or in a block quote (see CONTRIBUTING.md, "Released history is read-only").
 - Update `README.md`, `.env.example` and `docs/` in the same PR when operator-visible behavior or
   configuration changes. A new config key also goes through `ThrillhouseConfig` and, if it has a
   valid range, `StartupConfigValidator`.

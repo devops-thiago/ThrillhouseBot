@@ -22,16 +22,35 @@ export function releasedVersions(tags) {
 // The released sections are held by their bytes, not by how the pull request's Markdown reads:
 // from the first released heading of the base file to its end, the pull request's file must end
 // with the same text. Only the base file is read for headings to find where that text starts. A
-// few plain rules then keep the text above it from changing how the released text is read as
-// Markdown and where its links point (see aboveViolations). They do not reach raw HTML: an
-// element left open above the released text, such as `<details>`, still takes in what follows
-// when GitHub shows the file.
+// few plain rules then keep the text above it from hiding, restyling or relinking the released
+// text when GitHub shows the file (see aboveViolations): no raw HTML, no fence that can be left
+// open, no link definition.
 //
 // The line reader below follows CommonMark's rules for the blocks that matter here. It finds the
 // sections of the base file, names the section a difference is in, and reports a second heading
 // for a released version above the released text; that last report covers the forms the reader
-// knows and is no part of the lock. The policy test (scripts/workflows/policy.test.mjs) reads the
+// knows, lookalike covers the others a reader of the page would take for the heading, and
+// neither is part of the lock. The policy test (scripts/workflows/policy.test.mjs) reads the
 // unreleased section's `###` headings with the same helpers.
+
+/**
+ * How much the checker has read: each time a line is matched against a pattern, walked by a loop
+ * or copied, its length is added. The tests hold this to a multiple of the file's length, which
+ * tells a reading that goes over the same text again and again from one that does not, whatever
+ * the machine is doing. The check prints it as a debug line.
+ */
+export const work = { read: 0 };
+
+/** The match of {@code pattern} in {@code line}, counted as one reading of the line. */
+function on(pattern, line) {
+  work.read += line.length + 1;
+  return pattern.exec(line);
+}
+
+/** Whether {@code pattern} matches {@code line}, counted as one reading of the line. */
+function has(pattern, line) {
+  return on(pattern, line) !== null;
+}
 
 // A line ending is a line feed, a carriage return, or both.
 const LINE_END = /\r\n|\n|\r/;
@@ -55,11 +74,24 @@ const UNDERLINE = /^ {0,3}-+[ \t]*$/;
 const TITLE_UNDERLINE = /^ {0,3}=+[ \t]*$/;
 const BLANK = /^[ \t]*$/;
 const INDENTED = /^(?: {4}| {0,3}\t)/;
-// What can open an HTML block that a blank line does not end: a comment, a declaration, a
-// processing instruction, character data, or a script, pre, style or textarea element.
-const LASTING_HTML = /^ {0,3}<(?:[!?]|(?:script|pre|style|textarea)(?![a-z0-9-]))/i;
-// What can open an HTML block of any kind.
-const HTML = /^ {0,3}</;
+// A heading written with hashes, of any level.
+const HEADING = /^ {0,3}#{1,6}(?:[ \t]|$)/;
+// What raw HTML starts with, block or inline: a tag, a closing tag, a comment, a declaration, a
+// processing instruction. `a < b`, `<3` and `<-` are none of these.
+const TAG = /<[A-Za-z/!?]/g;
+// What every link and footnote definition has after its name.
+const DEFINITION = /\]:/g;
+// A line that starts a block of its own, so no code span opened above it goes on into it: a
+// bullet with text, or a heading written with hashes.
+const BLOCK_START = /^ {0,3}(?:[-*+][ \t]+\S|#{1,6}(?:[ \t]|$))/;
+// A released version in brackets at the start of a heading's text, as a reader takes it.
+const VERSION_NAME = /^\[\s*v?(\d+\.\d+\.\d+)\s*\]/;
+// A character written as a reference: by number, or by one of the names that matter here.
+const REFERENCE = /&(?:#(\d{1,7})|#[xX]([0-9a-fA-F]{1,6})|([A-Za-z][A-Za-z0-9]{1,31}));/g;
+const NAMED = new Map(Object.entries({
+  lbrack: '[', lsqb: '[', rbrack: ']', rsqb: ']', period: '.', num: '#', nbsp: ' ', Tab: ' ', NewLine: ' ',
+  ensp: ' ', emsp: ' ', thinsp: ' ', ZeroWidthSpace: '', zwnj: '', zwj: '', shy: '',
+}));
 // A file that starts with a line of dashes is shown by GitHub as front matter up to the next one.
 const FRONT_MATTER = /^-{3,}[ \t]*$/;
 // What ends a paragraph without a blank line, besides a code fence and a thematic break: a
@@ -89,6 +121,7 @@ function breakAt(line, from) {
   if (mark !== '-' && mark !== '*' && mark !== '_') return false;
   let marks = 0;
   for (let index = from; index < line.length; index += 1) {
+    work.read += 1;
     if (line[index] === mark) marks += 1;
     else if (line[index] !== ' ' && line[index] !== '\t') return false;
   }
@@ -105,6 +138,7 @@ function isBreak(line) {
 function spacesAt(line, from) {
   let spaces = 0;
   while (spaces < 4 && line[from + spaces] === ' ') spaces += 1;
+  work.read += spaces + 1;
   return spaces;
 }
 
@@ -131,6 +165,7 @@ function containers(line, quotes) {
     const start = at + indent - pad;
     MARKER.lastIndex = start;
     const match = MARKER.exec(line);
+    work.read += 1 + (match?.[0].length ?? 0);
     if (!match || (quotes !== undefined && !match[1])) break;
     // Text left by a marker is a thematic break of that marker's character only when the text
     // before was one too, so a run of like markers is looked at once.
@@ -139,7 +174,7 @@ function containers(line, quotes) {
     const end = start + match[0].length;
     const after = column + indent + match[0].length;
     SPACES.lastIndex = end;
-    const space = SPACES.exec(line)[0];
+    const space = copied(SPACES.exec(line)[0]);
     const gap = indentOf(space, after);
     if (match[1]) {
       depth += 1;
@@ -153,13 +188,19 @@ function containers(line, quotes) {
       continue;
     }
     const rest = end + space.length;
-    if (rest < line.length && gap >= 5) return { text: ' '.repeat(gap - 1) + line.slice(rest), taken: end };
+    if (rest < line.length && gap >= 5) return { text: copied(' '.repeat(gap - 1) + line.slice(rest)), taken: end };
     at = rest;
     pad = 0;
     column = after + gap;
   }
   if (quotes !== undefined && depth < quotes) return undefined;
-  return { text: ' '.repeat(pad) + line.slice(at), taken: at };
+  return { text: copied(' '.repeat(pad) + line.slice(at)), taken: at };
+}
+
+/** {@code text}, counted as one reading of it: it was copied to be made. */
+function copied(text) {
+  work.read += text.length + 1;
+  return text;
 }
 
 /**
@@ -177,6 +218,7 @@ function withoutQuotes(line, depth) {
 function indentOf(line, from = 0) {
   let column = from;
   for (const character of line) {
+    work.read += 1;
     if (character === ' ') column += 1;
     else if (character === '\t') column += 4 - (column % 4);
     else break;
@@ -186,13 +228,13 @@ function indentOf(line, from = 0) {
 
 /** The run of backticks or tildes {@code line} opens a code fence with, or undefined. */
 function fenceOpener(line) {
-  const match = FENCE_OPEN.exec(line);
+  const match = on(FENCE_OPEN, line);
   return match ? match[1] ?? match[2] : undefined;
 }
 
 /** Whether {@code line} closes the fence {@code opener} opened: the same character, at least as long. */
 function closesFence(line, opener) {
-  const run = FENCE_CLOSE.exec(line)?.[1];
+  const run = on(FENCE_CLOSE, line)?.[1];
   return run !== undefined && run[0] === opener[0] && run.length >= opener.length;
 }
 
@@ -208,9 +250,9 @@ function fenceAt(line) {
   const { text, taken } = containers(line);
   const run = fenceOpener(text);
   if (run === undefined) return null;
-  const prefix = line.slice(0, taken);
+  const prefix = copied(line.slice(0, taken));
   if (prefix === '') return { run, leftBy: () => false, within: (next) => next };
-  if (/^[ \t>]*$/.test(prefix)) {
+  if (has(/^[ \t>]*$/, prefix)) {
     // A line with fewer markers than the fence sits behind is outside the quote that holds it.
     const depth = prefix.split('>').length - 1;
     return {
@@ -219,12 +261,12 @@ function fenceAt(line) {
       within: (next) => withoutQuotes(next, depth),
     };
   }
-  if (/[>\t]/.test(prefix)) return null;
+  if (has(/[>\t]/, prefix)) return null;
   const width = prefix.length;
   return {
     run,
-    leftBy: (next) => !BLANK.test(next) && indentOf(next) < width,
-    within: (next) => ' '.repeat(Math.max(0, indentOf(next) - width)) + next.replace(/^[ \t]*/, ''),
+    leftBy: (next) => !has(BLANK, next) && indentOf(next) < width,
+    within: (next) => ' '.repeat(Math.max(0, indentOf(next) - width)) + copied(next.replace(/^[ \t]*/, '')),
   };
 }
 
@@ -273,7 +315,7 @@ export function repeatedSections(text) {
 }
 
 function parse(text) {
-  const lines = text.split(LINE_END);
+  const lines = copied(text).split(LINE_END);
   const read = unmarked(lines);
   const kinds = kindsOf(read);
   return { lines, ...(sectionsOf(read, kinds, true) ?? sectionsOf(read, kinds, false)) };
@@ -292,12 +334,12 @@ function unmarked(lines) {
 
 /** Whether {@code line} starts a block of its own, so it cannot continue a paragraph. */
 function endsParagraph(line) {
-  return PARAGRAPH_END.test(line) || isBreak(line) || fenceOpener(line) !== undefined;
+  return has(PARAGRAPH_END, line) || isBreak(line) || fenceOpener(line) !== undefined;
 }
 
 /** Whether {@code line} is the start of the file, blank, a heading written with hashes or a thematic break. */
 function leavesNoParagraph(line) {
-  return line === undefined || BLANK.test(line) || /^ {0,3}#{1,6}(?:[ \t]|$)/.test(line) || isBreak(line);
+  return line === undefined || has(BLANK, line) || has(HEADING, line) || isBreak(line);
 }
 
 // What a line is to the paragraph above it: text of it, text of it that a line of dashes
@@ -313,8 +355,8 @@ function kindsOf(lines) {
   const kinds = new Uint8Array(lines.length + 1);
   for (let index = lines.length - 1; index >= 0; index -= 1) {
     const line = lines[index];
-    if (BLANK.test(line) || UNDERLINE.test(line) || TITLE_UNDERLINE.test(line) || endsParagraph(line)) continue;
-    const dashes = UNDERLINE.test(lines[index + 1] ?? '') || kinds[index + 1] === UNDERLINED_TEXT;
+    if (has(BLANK, line) || has(UNDERLINE, line) || has(TITLE_UNDERLINE, line) || endsParagraph(line)) continue;
+    const dashes = has(UNDERLINE, lines[index + 1] ?? '') || kinds[index + 1] === UNDERLINED_TEXT;
     kinds[index] = dashes ? UNDERLINED_TEXT : TEXT;
   }
   return kinds;
@@ -325,8 +367,8 @@ function kindsOf(lines) {
  * paragraph is a heading when a line of dashes follows its last line.
  */
 function underlinedSection(lines, start, kinds) {
-  const name = UNDERLINED_SECTION.exec(lines[start])?.[1];
-  const dashes = UNDERLINE.test(lines[start + 1] ?? '') || kinds[start + 1] === UNDERLINED_TEXT;
+  const name = on(UNDERLINED_SECTION, lines[start])?.[1];
+  const dashes = has(UNDERLINE, lines[start + 1] ?? '') || kinds[start + 1] === UNDERLINED_TEXT;
   return dashes ? name : undefined;
 }
 
@@ -351,7 +393,7 @@ function sectionsOf(lines, kinds, honourFences) {
   let top = false;
   const close = () => {
     if (name === null) return;
-    const text = body.join('\n').trimEnd();
+    const text = copied(body.join('\n').trimEnd());
     if (sections.has(name)) repeated.add(name);
     sections.set(name, sections.has(name) ? `${sections.get(name)}\n\n${text}` : text);
   };
@@ -361,16 +403,16 @@ function sectionsOf(lines, kinds, honourFences) {
       top = false;
     } else if (!top || kinds[index] === 0) {
       const text = withoutContainers(line);
-      const starts = !paragraph && !INDENTED.test(line);
-      const heading = SECTION.exec(text)?.[1] ?? (starts ? underlinedSection(lines, index, kinds) : undefined);
+      const starts = !paragraph && !has(INDENTED, line);
+      const heading = on(SECTION, text)?.[1] ?? (starts ? underlinedSection(lines, index, kinds) : undefined);
       if (heading !== undefined) { close(); name = heading; body = []; headings.push({ name, line: index }); }
       // A line of dashes or, under paragraph text, of equals signs ends the paragraph it follows.
-      const underline = UNDERLINE.test(line) || (paragraph && TITLE_UNDERLINE.test(line));
+      const underline = has(UNDERLINE, line) || (paragraph && has(TITLE_UNDERLINE, line));
       // The text after a marker starts a paragraph unless it is an indented code block.
-      const begins = text === line ? paragraph || starts : !INDENTED.test(text);
+      const begins = text === line ? paragraph || starts : !has(INDENTED, text);
       const went = paragraph;
-      paragraph = !BLANK.test(text) && !endsParagraph(text) && !underline && begins;
-      top = paragraph && text === line && (went ? top : !/^[ \t]/.test(line) && leavesNoParagraph(lines[index - 1]));
+      paragraph = !has(BLANK, text) && !endsParagraph(text) && !underline && begins;
+      top = paragraph && text === line && (went ? top : !has(/^[ \t]/, line) && leavesNoParagraph(lines[index - 1]));
     }
     if (name !== null) body.push(line);
   }
@@ -389,31 +431,49 @@ function sectionsOf(lines, kinds, honourFences) {
  * one is locked with it. Everything above stays free: new entries, a new release section, a
  * section whose version has no tag yet.
  *
- * The text above is held to the rules of {@link aboveViolations}, and a heading for a released
- * version there is reported as a second section, in the forms this file's reader knows.
+ * The text above is held to the rules of {@link aboveViolations}. A heading for a locked version
+ * there is reported as a second section in the forms this file's reader knows, and by
+ * {@link lookalike} in the other forms a reader of the page would take for the real heading.
+ *
+ * A base file with no heading the lock can start at (see {@link lockStart}) is compared section
+ * by section as the reader finds them.
  */
 export function changelogViolations(base, head, released) {
   const before = parse(base);
   const after = parse(head);
-  const violations = sectionViolations(before, after, released);
-  const first = before.headings.find(({ name }) => released.has(name));
-  if (first === undefined) return violations;
+  const first = lockStart(before, released);
+  if (first === undefined) return sectionViolations(before, after, released);
   const starts = startsOf(base, before.lines);
-  const locked = base.slice(starts[first.line]);
+  const locked = copied(base.slice(starts[first.line]));
   if (!head.endsWith(locked)) {
-    if (violations.length === 0) violations.push(difference(base, head, before, starts, first.name));
-    return violations;
+    const violations = sectionViolations(before, after, released);
+    return violations.length > 0 ? violations : [difference(base, head, before, starts, first.name)];
   }
-  const above = unmarked(head.slice(0, head.length - locked.length).split(LINE_END));
-  violations.push(...aboveViolations(above, first.name));
+  const above = unmarked(copied(head.slice(0, head.length - locked.length)).split(LINE_END));
+  const names = new Set(before.headings.filter(({ name, line }) => line >= first.line && released.has(name)).map(({ name }) => name));
+  const repeated = new Set(after.headings.filter(({ name, line }) => line < above.length - 1 && names.has(name)).map(({ name }) => name));
+  const violations = [...repeated].map((name) => `CHANGELOG.md: the released section [${name}] appears more than once`);
+  violations.push(...aboveViolations(above, first.name), ...lookalike(above, released, repeated));
   // The next pull request is checked against this file, so the reader must find the locked text
-  // where it starts: no released heading above it, and the first one on its first line.
-  const names = new Set(before.headings.map(({ name }) => name).filter((name) => released.has(name)));
-  const found = after.headings.find(({ name }) => names.has(name));
-  if (violations.length === 0 && found?.line !== above.length - 1) {
+  // where it starts.
+  if (violations.length === 0 && !after.headings.some(({ name, line }) => line === above.length - 1 && name === first.name)) {
     violations.push(`CHANGELOG.md: the released section [${first.name}] is not read as a section where it starts`);
   }
   return violations;
+}
+
+/**
+ * The heading of {@code file} the lock starts at, or undefined: the first one for a released
+ * version that starts its line with no indentation and no block quote or list marker, and comes
+ * after the `[Unreleased]` heading when the file has one written that way. A heading in a quote
+ * or a list item, or above `[Unreleased]`, is therefore never the start: it would lock the
+ * unreleased text under it for good once its version is tagged.
+ */
+function lockStart(file, released) {
+  const read = unmarked(file.lines);
+  const plain = ({ line }) => !has(/^[ \t]/, read[line]) && withoutContainers(read[line]) === read[line];
+  const unreleased = released.has('Unreleased') ? undefined : file.headings.find((heading) => heading.name === 'Unreleased' && plain(heading));
+  return file.headings.find((heading) => released.has(heading.name) && heading.line > (unreleased?.line ?? -1) && plain(heading));
 }
 
 /** The released sections of {@code before} that {@code after} removed, changed or repeated, by name. */
@@ -435,6 +495,7 @@ function sectionViolations(before, after, released) {
 function startsOf(text, lines) {
   const starts = [];
   let at = 0;
+  work.read += text.length + 1;
   for (const line of lines) {
     starts.push(at);
     at += line.length;
@@ -450,6 +511,7 @@ function startsOf(text, lines) {
 function difference(base, head, before, starts, first) {
   let same = 0;
   while (same < head.length && base[base.length - 1 - same] === head[head.length - 1 - same]) same += 1;
+  work.read += same + starts.length;
   const at = base.length - 1 - same;
   let line = starts.length - 1;
   while (starts[line] > at) line -= 1;
@@ -458,49 +520,147 @@ function difference(base, head, before, starts, first) {
 }
 
 /**
- * What the lines {@code above} the locked text do that can change how that text is read as
- * Markdown (which of its lines are headings, text or code) or where its links point, the last of
- * them being the empty one the locked text starts on. Each rule looks at a line as it is written,
- * without reading the Markdown around it, and refuses whatever could do harm in some reading of
- * it:
+ * What the lines {@code above} the locked text do that can change how that text is shown, the
+ * last of them being the empty one the locked text starts on. Each rule looks at a line as it is
+ * written, without reading the Markdown blocks around it, and refuses whatever could do harm in
+ * some reading of it:
  *
- * - The locked text starts on a line of its own, and no line that can open an HTML block is in
- *   the lines right above it, up to the first blank one: an HTML block goes on to a blank line.
- *   A paragraph or a table ends at the heading, and so does a block quote or a list item, since
- *   the heading is not indented.
+ * - The locked text starts on a line of its own. A paragraph or a table ends at its heading, and
+ *   so does a block quote or a list item, since the heading is not indented.
  * - No line opens or closes a fenced code block outside a block quote and less than four spaces
  *   in: such a fence, left open, runs to the end of the file, and whether a line opens or closes
- *   one depends on the lines before it. An example can go in a block quote or, four or more
- *   spaces in, in a list item.
- * - No line starts an HTML block that a blank line does not end.
- * - No line has `]:`, which every link or footnote definition has: a definition gives each
- *   `[name]` in the released text, headings included, a target.
+ *   one depends on the lines before it.
+ * - No raw HTML: no `<` followed by a letter, `/`, `!` or `?`, wherever it is on the line, unless
+ *   it is in a code span that opens and closes on that line. An element or a comment left open
+ *   takes in what follows, in a block quote or a list item as well, and which tags do so is for
+ *   the browser to say. An autolink in angle brackets is refused with them.
+ * - No `]:`, which every link or footnote definition has, unless it is in such a code span and
+ *   no line of its paragraph starts with `[`: a definition gives each `[name]` in the released
+ *   text, headings included, a target.
  * - The file does not start with a line of dashes.
- *
- * Raw HTML is outside these rules: the HTML block of an element such as `<details>` ends at a
- * blank line for Markdown, while the element itself stays open in the page until it is closed.
  */
 function aboveViolations(above, first) {
   const violations = [];
   if (above.at(-1) !== '') violations.push(`CHANGELOG.md: the released section [${first}] must start on a line of its own`);
-  for (let index = above.length - 2; index >= 0 && !BLANK.test(above[index]); index -= 1) {
-    if (!HTML.test(above[index])) continue;
-    violations.push(`CHANGELOG.md: line ${index + 1} can open an HTML block that takes in the released section [${first}]; put a blank line under it`);
-    break;
-  }
-  const rules = [
-    [(line) => fenceOpener(line) !== undefined, 'opens or closes a fenced code block above the released sections, which a fence left open would take in; put the example in a block quote, or four or more spaces in under a list item'],
-    [(line) => LASTING_HTML.test(line), 'starts an HTML block above the released sections that a blank line does not end, which would take them in when left open'],
-    [(line) => line.includes(']:'), 'has `]:` above the released sections, which can define a link target for the names in brackets there'],
-  ];
-  for (const [refused, why] of rules) {
-    const index = above.findIndex(refused);
-    if (index >= 0) violations.push(`CHANGELOG.md: line ${index + 1} ${why}`);
-  }
-  if (above.length > 1 && FRONT_MATTER.test(above[0])) {
+  const fence = above.findIndex((line) => fenceOpener(line) !== undefined);
+  if (fence >= 0) violations.push(`CHANGELOG.md: line ${fence + 1} opens or closes a fenced code block above the released sections, which a fence left open would take in; show code in a code span, or in a block quote`);
+  const { html, definition } = inlineViolations(above);
+  if (html >= 0) violations.push(`CHANGELOG.md: line ${html + 1} has raw HTML above the released sections (\`<\` and a letter, \`/\`, \`!\` or \`?\`), which can hide or restyle them; write a tag in a code span that opens and closes on its line, and a link as a bare URL or as [text](URL)`);
+  if (definition >= 0) violations.push(`CHANGELOG.md: line ${definition + 1} has \`]:\` above the released sections, which can define a link target for the names in brackets there; write a link as [text](URL)`);
+  if (above.length > 1 && has(FRONT_MATTER, above[0])) {
     violations.push('CHANGELOG.md: the file starts with a line of dashes, which GitHub reads as the start of front matter');
   }
   return violations;
+}
+
+/**
+ * The index of the first of {@code lines} with raw HTML and of the first with a link definition,
+ * each -1 when there is none. Text in a code span counts for neither, where the span is sure: it
+ * opens and closes on the line, every run of backticks on the line has its match there, none has
+ * a backslash before it, and no line above in the same paragraph left a run without a match, for
+ * that run may be closed on this line and turn its spans inside out. A blank line, a bullet with
+ * text and a heading start afresh.
+ */
+function inlineViolations(lines) {
+  let html = -1;
+  let definition = -1;
+  let open = false;
+  let bracket = false;
+  for (const [index, line] of lines.entries()) {
+    if (has(BLANK, line) || has(BLOCK_START, line)) {
+      open = false;
+      bracket = false;
+    }
+    bracket ||= withoutContainers(line).trimStart().startsWith('[');
+    const { spans, sure } = codeSpans(line);
+    if (html < 0 && outside(line, TAG, sure && !open ? spans : [])) html = index;
+    if (definition < 0 && outside(line, DEFINITION, sure && !open && !bracket ? spans : [])) definition = index;
+    open ||= !sure;
+  }
+  return { html, definition };
+}
+
+/**
+ * The code spans of {@code line} as CommonMark pairs them, each from its opening run of backticks
+ * to its closing one, the next run of the same length; and whether that pairing is sure: every
+ * run has its match and no backtick has a backslash before it.
+ */
+function codeSpans(line) {
+  work.read += line.length + 1;
+  const runs = [...line.matchAll(/`+/g)];
+  const match = new Array(runs.length);
+  const next = new Map();
+  for (let index = runs.length - 1; index >= 0; index -= 1) {
+    match[index] = next.get(runs[index][0].length);
+    next.set(runs[index][0].length, index);
+  }
+  const spans = [];
+  let sure = !line.includes('\\`');
+  for (let index = 0; index < runs.length; index += 1) {
+    if (match[index] === undefined) sure = false;
+    else {
+      spans.push([runs[index].index, runs[match[index]].index]);
+      index = match[index];
+    }
+  }
+  return { spans, sure };
+}
+
+/** Whether {@code pattern} matches {@code line} somewhere outside {@code spans}, which are in order. */
+function outside(line, pattern, spans) {
+  work.read += line.length + 1;
+  let span = 0;
+  for (const { index } of line.matchAll(pattern)) {
+    while (span < spans.length && spans[span][1] < index) span += 1;
+    if (span === spans.length || index < spans[span][0]) return true;
+  }
+  return false;
+}
+
+/**
+ * A line of {@code above} that a reader of the page would take for the heading of a released
+ * version, in a form the section reader does not report: a heading of any level, written with
+ * hashes or as text with a line of dashes or equals signs under it, in a block quote or a list
+ * item or indented, whose text starts with a released version in brackets once backslashes,
+ * character references, emphasis and code marks and the spaces in the brackets are taken away.
+ * The plain `## [version]` at the start of a line is left to the section reader, which reports
+ * it for a version the locked text has and lets it bring in a version it does not have.
+ *
+ * This stops the forms that pass for the real heading. Text made to look like one in another
+ * way is not caught here, and does not need to be for the record's sake: the locked text is what
+ * holds the record, and the pull request's diff shows the rest.
+ */
+function lookalike(above, released, reported) {
+  let underlined = null;
+  for (const [index, line] of above.entries()) {
+    if (has(BLANK, line)) {
+      underlined = null;
+      continue;
+    }
+    const text = withoutContainers(line).trimStart();
+    if (underlined !== null && has(/^[ \t>]*(?:=+|-+)[ \t]*$/, line)) return [mistakable(underlined)];
+    const hashes = on(/^#{1,6}(?:[ \t]+|$)/, text)?.[0] ?? '';
+    const name = on(VERSION_NAME, plain(text.slice(hashes.length)))?.[1];
+    if (name === undefined || !released.has(name) || reported.has(name)) continue;
+    if (hashes === '') underlined ??= { index, name };
+    else if (!line.startsWith(`## [${name}]`)) return [mistakable({ index, name })];
+  }
+  return [];
+}
+
+const mistakable = ({ index, name }) => `CHANGELOG.md: line ${index + 1} reads as a heading for the released version [${name}] above the released sections`;
+
+/** {@code text} as a reader sees it: character references and backslash escapes resolved, emphasis and code marks gone. */
+function plain(text) {
+  work.read += text.length + 1;
+  return text
+    .replace(REFERENCE, (reference, decimal, hex, name) => {
+      if (name !== undefined) return NAMED.get(name) ?? reference;
+      const code = decimal === undefined ? Number.parseInt(hex, 16) : Number(decimal);
+      return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : reference;
+    })
+    .replace(/\\([!-/:-@[-`{-~])/g, '$1')
+    .replace(/[*_~`]/g, '');
 }
 
 /** The released version an archive path belongs to, or null. */
@@ -625,5 +785,6 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
     console.log(`::error::${safe(`${violations.length} change(s) to released history. A released CHANGELOG section and an archived docs version are a record of what shipped; put a correction in the next release instead (an Errata entry; see CONTRIBUTING.md).`)}`);
     process.exit(1);
   }
+  console.log(`::debug::${work.read} characters read`);
   console.log('No released CHANGELOG section or archived docs version was changed.');
 }
