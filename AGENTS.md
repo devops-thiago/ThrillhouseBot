@@ -1011,7 +1011,7 @@ live `fence(...)` (#604).
   cell, reads nothing inside it and cuts no cell. Do not add table detection back.
   `MarkdownProseTest.noLineCutAtItsPipesLeavesAnythingLive` holds the property that makes the
   question moot (no line of a posted text, cut at its pipes, leaves a mention, tag or comment),
-  and `MarkdownProseRendered.json` holds 366 texts with what `prose` posts and the code GitHub's
+  and `MarkdownProseRendered.json` holds texts with what `prose` posts and the code GitHub's
   markdown API rendered from it, which the test compares with the code each text was written
   with and that nothing live was rendered; render again before updating the file. `prose` keeps
   a code element only when `MarkdownProse.CODE_ELEMENT` accepts it, which is exactly what
@@ -1022,27 +1022,42 @@ live `fence(...)` (#604).
   it needs, back in its shortest form, and a control character in a span holding a pipe is not
   posted. A piped span on a line GitHub reads as indented code shows the element's source text;
   `prose` cannot know that reading, and no line of the 16 corpus pull requests has the shape.
-  A fenced block that opens on a list marker's line keeps the marker on a line of its own under a
-  blank line, with the block indented under it by the marker's width (a list item holding the
-  block); a marker left alone on the line under a paragraph is a heading underline to GitHub.
+  The same holds for fenced blocks: whether a block left inside a list item, under a marker or
+  at some indentation is still a block depends on GitHub's reading of the lines around it (an
+  empty list item cannot open under a paragraph; a line of a wide space or a form feed is text,
+  not a blank line), and a block read as text posts its content as prose. So every fenced block
+  `prose` passes on is posted one way, whatever it was nested in: the opening and closing lines
+  at the first column, an empty line written before the opening one and after the closing one,
+  the content dedented, and the list marker that held nothing but the block not posted (a
+  marker alone on the line under a paragraph is a heading underline). Do not place a block
+  under a marker again. `whatWasInsideAFenceIsInsideATopLevelFence` holds the property and
+  `MarkdownFenceRendered.json` the rendered proof. Where this class decides that a line is
+  blank it asks for spaces and tabs only (`blank`), as GitHub does; Java's `isBlank` and `\s`
+  also accept characters GitHub reads as text.
   `ReviewPublisher.appendFindingList` puts a blank line between its bullet and the description,
   so no description can go on with the bullet's paragraph and make it a heading or a table's
-  header (`UnthreadedBulletRendered.json` holds the rendered proof); a text handed to `prose` is
-  always posted after a blank line.
+  header (`UnthreadedBulletRendered.json` holds the rendered proof); the description's lines are
+  indented two columns by the caller, which keeps its blocks, fenced ones included, inside the
+  list item. A text handed to `prose` is always posted after a blank line.
   A carriage return ends a line
   as a line feed does, and every other backtick becomes `&#96;`. A name the bot did not write (a
   changed file's path, a CI check's name) is posted as a code span, never joined in raw:
   `MarkdownSafe.codeSpan`, and `ReviewResult.CiCheck.postedName` for a check. A name holding a `|`
   is the same `<code>` element instead: checked against GitHub's renderer, that form reads no
   mention, issue or commit reference, address or email and cuts no table cell (a backslash does
-  not stop `\#12`, `GH\-12` or a commit id). A posted name holds no control or format character (a zero-width
-  space or joiner, a soft hyphen, a byte order mark, the marks that turn the direction of the
-  text), no tag character (U+E0000–E007F) and no combining mark without a character before it, so
-  a name copied from a comment is the name it shows; one with nothing a reader can see, blanks of
-  any kind included, reads `(unnamed)`. The unthreaded-findings bullet (`ReviewPublisher.appendFindingList`) posts
+  not stop `\#12`, `GH\-12` or a commit id). A posted name holds no control or format character (a
+  zero-width
+  space, a soft hyphen, a byte order mark, the marks that turn the direction of the text), no
+  tag character (U+E0000–E007F) and no combining mark without a character before it, so a name
+  copied from a comment is the name it shows. A joiner (U+200C, U+200D) between two characters
+  stays, since a path in a script that needs one is another path without it. A name with
+  nothing a reader can see, blanks of any kind and the letters that show as blanks (U+115F,
+  U+1160, U+3164, U+2800) included, reads `(unnamed)`.
+  The unthreaded-findings bullet (`ReviewPublisher.appendFindingList`) posts
   its path the same way; `listingKey` is the start of that name (`codeSpanStart`), and
   `listingKeys` adds the key a path holding a `|` had between backticks, which
-  `OutdatedOutputHider` still accepts. `inline`, `proseLine` and `proseCell` are for prose: a link, an
+  `OutdatedOutputHider` still accepts. `inline`, `proseLine` and `proseCell` are for prose: a link,
+  an
   image, a web address and an issue reference stay markdown in them, so a name posted on its own
   does not go through them. One place still does: the overview's CI sentence
   (`CiFailureCitations.overviewSentences`) quotes a check's and a failing test's name inside the
