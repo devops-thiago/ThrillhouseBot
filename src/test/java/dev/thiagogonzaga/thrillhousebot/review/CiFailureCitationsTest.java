@@ -19,12 +19,14 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
 import dev.thiagogonzaga.thrillhousebot.review.ai.FindingVerificationService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
 import org.junit.jupiter.api.Test;
@@ -2253,5 +2255,38 @@ class CiFailureCitationsTest {
     assertEquals(
         "rejects a negative reading",
         CiFailureCitations.testName("[error] - rejects a negative reading *** FAILED ***"));
+  }
+
+  /**
+   * A job log's line is text the pull request's tests print. A long run of blanks before a runner's
+   * tail, which is cut first and leaves the run ending the line, is read once: the two patterns
+   * that look for a duration or a dot leader after blanks used to start again at every blank of the
+   * run, so the time grew with the square of its length (seconds at this size).
+   */
+  @ParameterizedTest
+  @ValueSource(strings = {" <<< FAILURE!", " -- Time elapsed: 0.01 s", " x"})
+  void aLongRunOfBlanksInATestLineIsReadOnce(String tail) {
+    var line = "[ERROR] BookingTest.rejectsOverlap" + " ".repeat(300_000) + tail;
+
+    var name =
+        assertTimeoutPreemptively(Duration.ofSeconds(20), () -> CiFailureCitations.testName(line));
+
+    assertTrue(name.startsWith("rejectsOverlap"), name.substring(0, Math.min(40, name.length())));
+  }
+
+  /** What the two patterns cut is what they cut before: a duration or dots after the blanks. */
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "'findByContainer  0.012s'|findByContainer",
+        "'findByContainer     12ms'|findByContainer",
+        "'waits 30s'|waits 30s",
+        "'booking_test ....'|booking_test",
+        "'booking_test    ..'|booking_test",
+        "'a  b  0.5s'|a  b"
+      })
+  void aDurationOrADotLeaderAfterBlanksIsStillCut(String line, String name) {
+    assertEquals(name, CiFailureCitations.testName(line));
   }
 }
