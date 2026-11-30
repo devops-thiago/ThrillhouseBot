@@ -178,6 +178,11 @@ cannot resolve its review threads.
   anything else is `unresolved`. A round already stored with a `superseded` the model wrote no
   longer closes its finding: the finding is open again on the next review unless its code really
   left the diff.
+- **A close written with a capital letter is checked like any other**: on a pull request reviewed
+  in several calls, a call may close an earlier finding only when it saw the finding's whole file.
+  That check read the status case-sensitively while every later step reads it in any letter case,
+  so a `Resolved` from a call that never saw the file was kept and the finding was closed. The
+  status is now ranked in any letter case, there and where the calls' answers are merged.
 - **A finding raised again at a lower grade no longer loses the grade that blocks** (#1319): when
   a round raised an open finding again with the same file, line and title at a lower severity or
   confidence, later rounds saw only the lower copy, and the verdict could fall from changes
