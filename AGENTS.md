@@ -708,7 +708,15 @@ comment never binds; it only keeps the title scan for pre-marker comments from b
   run by `ReviewStandDown` before `LabelGateGuard`; the orchestrator only closes out the session.
   The next run adds the carried findings whose code its diff still holds to its own findings,
   ahead of the screens, never to the previous ones: no reader has seen them, so they have no
-  thread, status or "still open" count (#1411).
+  thread, status or "still open" count (#1411). A review call screens a carried finding only when
+  the text it got holds the finding's file whole (`SupersededFindingsCarryover.heldWhole`, read
+  from the call's own text, so it covers a file clipped to fit the budget, one cut at the line
+  cap and one left out past it); on any other file the finding stands as the superseded run
+  verified it, because the screen would read the missing code as a wrong quote and stop it
+  blocking. There it gives way to a fresh finding only when a call raised the same defect in
+  that same file on a line the carried finding quotes: the same title on other code, or in a
+  file whose path ends alike, is another finding, and posting one twice costs less than losing
+  a verified one.
 - **The label gates read the labels the pull request carries now, not only the payload's** (#1021).
   Dependabot labels a pull request a second or two after opening it, so `WebhookEvents` reads
   them from the API on `opened`, `reopened` and `ready_for_review` (payload fallback on a failed

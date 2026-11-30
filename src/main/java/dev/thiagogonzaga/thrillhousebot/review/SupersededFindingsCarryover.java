@@ -23,6 +23,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -37,10 +38,10 @@ import java.util.stream.Collectors;
  * under review, every run that found something was discarded and the only outcome that reached
  * GitHub was an approval from the one run that found nothing. The superseded run's findings are
  * stashed here instead, and the replacement adds those whose code the new diff still holds to its
- * own findings: one on a file a review call saw is screened, verified and posted like any finding
- * that call raised, and one on a file no call saw is posted as the superseded run verified it. No
- * reader has seen them, so they are never listed to the model, or counted, as previous findings
- * (#1411).
+ * own findings: one on a file a review call got whole is screened, verified and posted like any
+ * finding that call raised, and one on a file no call got whole is posted as the superseded run
+ * verified it ({@link #heldWhole}). No reader has seen them, so they are never listed to the model,
+ * or counted, as previous findings (#1411).
  *
  * <p>The hand-off is keyed by pull request and holds one entry per pull request, so it can neither
  * leak across pull requests nor accumulate across pushes: a later abandon replaces the entry, and
@@ -218,9 +219,34 @@ public class SupersededFindingsCarryover {
   }
 
   /**
-   * {@code response} with the {@code carried} findings on one of {@code files} ahead of its own, so
-   * the call that saw the file screens them like the findings it raised. A carried finding the
-   * response raises again itself is left out: the fresh one was written against the current head.
+   * The {@code files} that {@code text}, the diff a review call got, holds whole: those whose
+   * section there has every line of the file's patch. A file clipped to its leading hunks to fit
+   * the call's budget is not one, nor is a file the line cap cut short or left out. The screen
+   * reads a finding against that text alone, so on such a file it would find the code of a carried
+   * finding missing, take its suggestion away and stop it blocking, although the diff holds the
+   * code.
+   */
+  static List<GitHubPullRequestClient.FileDiff> heldWhole(
+      List<GitHubPullRequestClient.FileDiff> files, String text) {
+    var sent = DiffIndex.ofFormattedDiff(text).files();
+    return files.stream()
+        .filter(file -> sameLines(sent.get(file.filename()), PatchIndex.parse(file.patch())))
+        .toList();
+  }
+
+  private static boolean sameLines(PatchIndex sent, PatchIndex patch) {
+    return sent != null && markedLines(sent).equals(markedLines(patch));
+  }
+
+  private static List<String> markedLines(PatchIndex index) {
+    return index.lines().stream().map(line -> line.marker() + line.text()).toList();
+  }
+
+  /**
+   * {@code response} with the {@code carried} findings on one of {@code files}, the files the call
+   * got whole ({@link #heldWhole}), ahead of its own, so that call screens them like the findings
+   * it raised. A carried finding the response raises again itself is left out: the fresh one was
+   * written against the current head.
    */
   static ReviewResponse joined(
       ReviewResponse response,
@@ -247,7 +273,9 @@ public class SupersededFindingsCarryover {
 
   /**
    * {@code response} with the {@code carried} findings on none of {@code screened}, the files a
-   * review call saw: no call can screen them, so they stand as the superseded run verified them.
+   * review call got whole: no call can screen them, so they stand as the superseded run verified
+   * them. One a call raised again from the part of the file it did get is left out ({@link
+   * #raisedAgainOnItsCode}).
    */
   static ReviewResponse joinedUnscreened(
       ReviewResponse response,
@@ -257,7 +285,38 @@ public class SupersededFindingsCarryover {
       return response;
     }
     var names = namesOf(screened);
-    return ahead(response, carried.stream().filter(f -> !names.contains(f.file())).toList());
+    return ahead(
+        response,
+        carried.stream()
+            .filter(f -> !names.contains(f.file()) && !raisedAgainOnItsCode(response, f))
+            .toList());
+  }
+
+  /**
+   * Whether {@code response} holds the same defect as {@code carried} in the same file, quoting a
+   * line the carried finding quotes. No call got the file whole, so a finding of the same name on
+   * other code, or in another file whose path ends alike, says nothing of the carried finding's
+   * code: only one on that code stands in for it. Keeping both when in doubt posts a finding twice;
+   * leaving the carried one out loses a verified finding.
+   */
+  private static boolean raisedAgainOnItsCode(
+      ReviewResponse response, ReviewResponse.Finding carried) {
+    var code = quotedLines(carried);
+    return response.findings().stream()
+        .anyMatch(
+            own ->
+                Objects.equals(carried.file(), own.file())
+                    && quotedLines(own).stream().anyMatch(code::contains)
+                    && DefectIdentity.sameDefect(own, carried));
+  }
+
+  /** The non-blank lines a finding quotes, without the whitespace around each. */
+  private static Set<String> quotedLines(ReviewResponse.Finding finding) {
+    return Objects.requireNonNullElse(finding.suggestionOld(), "")
+        .lines()
+        .map(String::strip)
+        .filter(line -> !line.isEmpty())
+        .collect(Collectors.toSet());
   }
 
   private static Set<String> namesOf(List<GitHubPullRequestClient.FileDiff> files) {

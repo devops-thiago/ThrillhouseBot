@@ -354,6 +354,100 @@ class SupersededFindingsCarryoverTest {
     assertEquals(List.of(again), joined.findings());
   }
 
+  /**
+   * A carried finding on a file no call got whole stands as verified, unless a call raised it again
+   * from the part of the file it did get: then the fresh one is the only one.
+   */
+  @Test
+  void aCarriedFindingRaisedAgainIsNotLeftStandingBesideTheFreshOne() {
+    var carried = quoting("A.java", "var name = lookup(id).name();");
+    var again = quoting("A.java", "var name = lookup(id).name();");
+    var other = quoting("B.java", "b");
+    var response = new ReviewResponse(List.of(again), List.of(), null);
+
+    var joined =
+        SupersededFindingsCarryover.joinedUnscreened(response, List.of(carried, other), List.of());
+
+    assertEquals(List.of(other, again), joined.findings());
+  }
+
+  private static ReviewResponse.Finding nullDereference(String file, int line, String quote) {
+    return new ReviewResponse.Finding(
+        "high", "high", file, line, "Null dereference in lookup", "d", quote, "");
+  }
+
+  /**
+   * On a file no call got whole, only a finding on the carried finding's own code stands in for it.
+   * A call that raises a defect of the same name elsewhere in the part it got has said nothing of
+   * the carried finding's code, which it never saw.
+   */
+  @Test
+  void aFindingOfTheSameNameOnOtherCodeOfTheFileDoesNotStandInForTheCarriedOne() {
+    var carried = nullDereference("A.java", 4_800, "var name = lookup(id).name();\n\nreturn name;");
+    var elsewhere =
+        nullDereference("A.java", 12, "var owner = lookup(other).owner();\n\nreturn owner;");
+    var unquoted = nullDereference("A.java", 12, null);
+    var response = new ReviewResponse(List.of(elsewhere, unquoted), List.of(), null);
+
+    var joined =
+        SupersededFindingsCarryover.joinedUnscreened(response, List.of(carried), List.of());
+
+    assertEquals(List.of(carried, elsewhere, unquoted), joined.findings());
+  }
+
+  /**
+   * The same defect carried in two files whose paths end alike, one of them screened by the call
+   * that got it whole: the other is a finding on another file and still stands.
+   */
+  @Test
+  void theSameDefectScreenedInAFileOfTheSamePathEndingDoesNotStandInForTheCarriedOne() {
+    var screened = nullDereference("src/A.java", 7, "var name = lookup(id).name();");
+    var carried = nullDereference("app/src/A.java", 7, "var name = lookup(id).name();");
+    var response = new ReviewResponse(List.of(screened), List.of(), null);
+
+    var joined =
+        SupersededFindingsCarryover.joinedUnscreened(
+            response, List.of(screened, carried), List.of(file("src/A.java")));
+
+    assertEquals(List.of(carried, screened), joined.findings());
+  }
+
+  /** Another defect on the carried finding's own line is another finding: both are posted. */
+  @Test
+  void anotherDefectOnTheCarriedFindingsLineDoesNotStandInForIt() {
+    var carried = nullDereference("A.java", 12, "var name = lookup(id).name();");
+    var other =
+        new ReviewResponse.Finding(
+            "high",
+            "high",
+            "A.java",
+            12,
+            "SQL injection through id",
+            "d",
+            "var name = lookup(id).name();",
+            "");
+    var response = new ReviewResponse(List.of(other), List.of(), null);
+
+    var joined =
+        SupersededFindingsCarryover.joinedUnscreened(response, List.of(carried), List.of());
+
+    assertEquals(List.of(carried, other), joined.findings());
+  }
+
+  /** A fresh finding that quotes the carried finding's line among others still stands in for it. */
+  @Test
+  void aFreshFindingQuotingTheCarriedCodeAmongOtherLinesStandsInForIt() {
+    var carried = nullDereference("A.java", 12, "var name = lookup(id).name();");
+    var again =
+        nullDereference("A.java", 11, "  var id = key();\n\n  var name = lookup(id).name();  ");
+    var response = new ReviewResponse(List.of(again), List.of(), null);
+
+    var joined =
+        SupersededFindingsCarryover.joinedUnscreened(response, List.of(carried), List.of());
+
+    assertEquals(List.of(again), joined.findings());
+  }
+
   @Test
   void theSameDefectRaisedOnAnotherFileDoesNotStandInForTheCarriedOne() {
     var carried = quoting("A.java", "var name = lookup(id).name();");

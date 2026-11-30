@@ -10570,6 +10570,346 @@ class ReviewOrchestratorTest {
       }
     }
 
+    private static final String TAIL_LINE = "    return cache.get(key).value();";
+
+    /** A file of {@code lines} added lines, with {@link #TAIL_LINE} at line {@code tailLine}. */
+    private static GitHubPullRequestClient.FileDiff largeFile(
+        String name, int lines, int tailLine) {
+      var patch = new StringBuilder("@@ -0,0 +1," + lines + " @@");
+      for (int line = 1; line <= lines; line++) {
+        patch.append("\n+").append(line == tailLine ? TAIL_LINE : "    step" + line + "(input);");
+      }
+      return new GitHubPullRequestClient.FileDiff(name, "added", lines, 0, lines, patch.toString());
+    }
+
+    /** What the superseded run verified on {@link #TAIL_LINE}, with the fix it proposed. */
+    private static ReviewResponse.Finding verifiedOnTheTail(String file, int line) {
+      return new ReviewResponse.Finding(
+          "high",
+          "high",
+          file,
+          line,
+          "Carried null dereference",
+          "the entry can be absent",
+          TAIL_LINE.strip(),
+          "return cache.getOrDefault(key, EMPTY).value();");
+    }
+
+    /** The findings of the one review run, as it hands them to be stored and posted. */
+    private List<Finding> findingsOfTheReplacement() {
+      var result = ArgumentCaptor.forClass(ReviewResult.class);
+      verify(findingStates).prepare(any(), any(), result.capture());
+      return result.getValue().findings();
+    }
+
+    /** The replacement run alone, taking {@code carried} from a run superseded on its head. */
+    private List<Finding> replacementFindings(
+        List<GitHubPullRequestClient.FileDiff> files, ReviewResponse.Finding carried) {
+      return replacementFindings(files, carried, List.of());
+    }
+
+    /**
+     * @param ownFindings what the replacement's one review call raises itself
+     */
+    private List<Finding> replacementFindings(
+        List<GitHubPullRequestClient.FileDiff> files,
+        ReviewResponse.Finding carried,
+        List<ReviewResponse.Finding> ownFindings) {
+      try (var mockedStatic = mockStatic(ReviewSession.class)) {
+        var session = stubbedSession();
+        mockedStatic
+            .when(
+                () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
+            .thenReturn(session);
+        stubTwoRuns();
+        when(prClient.getPullRequestFiles(
+                anyString(), anyString(), anyString(), anyString(), anyInt()))
+            .thenReturn(files);
+        when(prClient.getPullRequest(anyString(), anyString(), anyString(), anyString(), anyInt()))
+            .thenReturn(headAt("d4389d2aa"));
+        when(aiReviewService.review(any(ReviewSession.class), any()))
+            .thenReturn(new ReviewResponse(ownFindings, List.of(), null));
+        when(aiReviewService.reviewBatch(any(ReviewSession.class), any(), anyInt(), anyInt()))
+            .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        carryover.stash("owner", "repo", 42, "abcdefgh", "d4389d2aa", List.of(carried));
+
+        assertTrue(orchestrator.review(requestFor("d4389d2aa")));
+        return findingsOfTheReplacement();
+      }
+    }
+
+    /** The diff text of each review call the model got. */
+    private List<String> diffsSentToTheModel() {
+      var prompts = ArgumentCaptor.forClass(AiReviewService.PromptInputs.class);
+      verify(aiReviewService, atLeast(0)).review(any(ReviewSession.class), prompts.capture());
+      verify(aiReviewService, atLeast(0))
+          .reviewBatch(any(ReviewSession.class), prompts.capture(), anyInt(), anyInt());
+      return prompts.getAllValues().stream().map(AiReviewService.PromptInputs::diff).toList();
+    }
+
+    private void budgetEachCallTo(int tokens) {
+      var ai = mock(ThrillhouseConfig.AiPricingConfig.class);
+      when(config.ai()).thenReturn(ai);
+      when(ai.models()).thenReturn(Map.of());
+      when(reviewConfig.maxInputTokens()).thenReturn(tokens);
+      when(reviewConfig.tokenSafetyMargin()).thenReturn(1.0);
+    }
+
+    private static void assertStandsAsVerified(List<Finding> findings, String shown) {
+      assertEquals(1, findings.size(), shown);
+      var finding = findings.get(0);
+      assertEquals("Carried null dereference", finding.title());
+      assertEquals("HIGH", String.valueOf(finding.confidence()), "still able to block: " + shown);
+      assertEquals(TAIL_LINE.strip(), finding.suggestionOld(), "its quote kept");
+      assertEquals(
+          "return cache.getOrDefault(key, EMPTY).value();",
+          finding.suggestionNew(),
+          "its fix kept");
+    }
+
+    /**
+     * #1411: the diff of a pull request over the line cap is sent cut, and the carried finding's
+     * code sits in the part the call never got. The call cannot screen what it did not see, so the
+     * finding stands as the superseded run verified it.
+     */
+    @Test
+    void aCarriedFindingPastTheLineCapOfTheDiffStandsAsTheSupersededRunVerifiedIt() {
+      var findings =
+          replacementFindings(
+              List.of(largeFile("src/Main.java", 6_000, 5_900)),
+              verifiedOnTheTail("src/Main.java", 5_900));
+
+      var sent = diffsSentToTheModel();
+      assertEquals(1, sent.size());
+      assertTrue(sent.get(0).contains("step1(input);"), "the head of the file was sent");
+      assertFalse(sent.get(0).contains(TAIL_LINE), "the line the finding quotes was not");
+      assertStandsAsVerified(findings, findings.toString());
+    }
+
+    /**
+     * The same on a budgeted review whose one call carries the file clipped to its leading hunks.
+     */
+    @Test
+    void aCarriedFindingInTheClippedPartOfAFileStandsAsTheSupersededRunVerifiedIt() {
+      budgetEachCallTo(20_000);
+      var findings =
+          replacementFindings(
+              List.of(largeFile("src/Main.java", 4_900, 4_800)),
+              verifiedOnTheTail("src/Main.java", 4_800));
+
+      var sent = diffsSentToTheModel();
+      assertEquals(1, sent.size());
+      assertTrue(sent.get(0).contains("step1(input);"), "the head of the file was sent");
+      assertFalse(sent.get(0).contains(TAIL_LINE), "the line the finding quotes was not");
+      assertStandsAsVerified(findings, findings.toString());
+    }
+
+    /** The same on a review of several calls: the clipped file fills one, the other file one. */
+    @Test
+    void aCarriedFindingInTheClippedPartOfAFileOfOneOfSeveralCallsStandsAsVerified() {
+      budgetEachCallTo(20_000);
+      var findings =
+          replacementFindings(
+              List.of(
+                  largeFile("src/Main.java", 4_900, 4_800), largeFile("src/Other.java", 1_500, 0)),
+              verifiedOnTheTail("src/Main.java", 4_800));
+
+      var sent = diffsSentToTheModel();
+      assertEquals(2, sent.size(), () -> sent.stream().map(String::length).toList().toString());
+      assertTrue(sent.stream().anyMatch(diff -> diff.contains("### src/Main.java")));
+      assertTrue(sent.stream().noneMatch(diff -> diff.contains(TAIL_LINE)));
+      assertStandsAsVerified(findings, findings.toString());
+    }
+
+    /**
+     * A file the line cap left out of the diff altogether is one no call saw either, though the
+     * review lists it among its files.
+     */
+    @Test
+    void aCarriedFindingOnAFileTheLineCapLeftOutStandsAsTheSupersededRunVerifiedIt() {
+      var findings =
+          replacementFindings(
+              List.of(largeFile("src/First.java", 5_500, 0), largeFile("src/Main.java", 40, 30)),
+              verifiedOnTheTail("src/Main.java", 30));
+
+      var sent = diffsSentToTheModel();
+      assertEquals(1, sent.size());
+      assertFalse(sent.get(0).contains(TAIL_LINE), "the line the finding quotes was not sent");
+      assertStandsAsVerified(findings, findings.toString());
+    }
+
+    /** The carried findings the second-pass verifier was asked about. */
+    private List<String> carriedTitlesPutToTheVerifier() {
+      var verified = ArgumentCaptor.forClass(ReviewResponse.class);
+      verify(findingVerificationService, atLeast(0))
+          .verify(anyLong(), verified.capture(), any(), any(), any(), any(), any(), any());
+      return verified.getAllValues().stream()
+          .flatMap(response -> response.findings().stream())
+          .map(ReviewResponse.Finding::title)
+          .toList();
+    }
+
+    /**
+     * The other direction: a carried finding on a file the call got whole is still screened by that
+     * call, verifier included, and one in a clipped file is not put to a verifier that would be
+     * shown the file without its code.
+     */
+    @Test
+    void aCarriedFindingOnAFileSentWholeIsStillScreenedByTheCallThatSawIt() {
+      var findings =
+          replacementFindings(
+              List.of(largeFile("src/Main.java", 40, 30)), verifiedOnTheTail("src/Main.java", 30));
+
+      assertTrue(diffsSentToTheModel().get(0).contains(TAIL_LINE));
+      assertEquals(List.of("Carried null dereference"), carriedTitlesPutToTheVerifier());
+      assertStandsAsVerified(findings, findings.toString());
+    }
+
+    @Test
+    void aCarriedFindingOnAFileSentInPartIsNotPutToTheVerifier() {
+      budgetEachCallTo(20_000);
+      replacementFindings(
+          List.of(largeFile("src/Main.java", 4_900, 4_800)),
+          verifiedOnTheTail("src/Main.java", 4_800));
+
+      assertEquals(List.of(), carriedTitlesPutToTheVerifier());
+    }
+
+    /**
+     * A carried finding the call raises again from the part of a clipped file it did get is posted
+     * once, as the call wrote it against the current head.
+     */
+    @Test
+    void aCarriedFindingRaisedAgainFromTheSentPartOfAClippedFileIsPostedOnce() {
+      budgetEachCallTo(20_000);
+      var file = largeFile("src/Main.java", 4_900, 12);
+      var again =
+          new ReviewResponse.Finding(
+              "medium",
+              "high",
+              "src/Main.java",
+              12,
+              "Cache lookup result may be null",
+              "the lookup can return null",
+              TAIL_LINE.strip(),
+              "return cache.getOrDefault(key, EMPTY).value();");
+
+      var findings =
+          replacementFindings(
+              List.of(file), verifiedOnTheTail("src/Main.java", 12), List.of(again));
+
+      assertTrue(diffsSentToTheModel().get(0).contains(TAIL_LINE), "in the part that was sent");
+      assertEquals(
+          List.of("Cache lookup result may be null"),
+          findings.stream().map(Finding::title).toList());
+    }
+
+    /**
+     * A finding the call raises on other code in the part of a clipped file it got does not stand
+     * in for the carried one, whatever its title: the call never saw the carried finding's code.
+     */
+    @Test
+    void aFindingOfTheSameNameInTheSentPartDoesNotStandInForTheCarriedOneInTheClippedPart() {
+      budgetEachCallTo(20_000);
+      var elsewhere =
+          new ReviewResponse.Finding(
+              "high",
+              "high",
+              "src/Main.java",
+              12,
+              "Carried null dereference",
+              "step12 can return null",
+              "step12(input);",
+              "requireNonNull(step12(input));");
+
+      var findings =
+          replacementFindings(
+              List.of(largeFile("src/Main.java", 4_900, 4_800)),
+              verifiedOnTheTail("src/Main.java", 4_800),
+              List.of(elsewhere));
+
+      assertEquals(
+          List.of(4_800, 12), findings.stream().map(Finding::line).toList(), findings.toString());
+    }
+
+    /** A file as a pull request changes it: several hunks, removed lines, no final newline. */
+    private static GitHubPullRequestClient.FileDiff modifiedFile(String name) {
+      var patch =
+          String.join(
+              "\n",
+              "@@ -3,7 +3,6 @@ class Lookup {",
+              "   private final Map<String, Entry> cache;",
+              " ",
+              "-  // old comment",
+              "-  int unused;",
+              "+  int size;",
+              "   Lookup(Map<String, Entry> cache) {",
+              "     this.cache = cache;",
+              "   }",
+              "@@ -40,5 +39,6 @@ class Lookup {",
+              "   String value(String key) {",
+              "-    return cache.get(key).toString();",
+              "+    var fence = \"```\";",
+              "+" + TAIL_LINE,
+              "   }",
+              " ",
+              "@@ -90,3 +90,3 @@ class Lookup {",
+              "   }",
+              "-}",
+              "+} // end",
+              "\\ No newline at end of file");
+      return new GitHubPullRequestClient.FileDiff(name, "modified", 4, 4, 8, patch);
+    }
+
+    /**
+     * The other direction on a budgeted review: beside a clipped file, a file the same call got
+     * whole still has its carried finding screened by that call.
+     */
+    @Test
+    void aCarriedFindingOnAFileSentWholeBesideAClippedOneIsStillScreened() {
+      budgetEachCallTo(20_000);
+      var findings =
+          replacementFindings(
+              List.of(largeFile("src/Main.java", 4_900, 0), modifiedFile("src/Lookup.java")),
+              verifiedOnTheTail("src/Lookup.java", 41));
+
+      var sent = diffsSentToTheModel();
+      assertEquals(1, sent.size(), "one call carries both files");
+      assertFalse(sent.get(0).contains("step4900(input);"), "the large file is clipped");
+      assertEquals(List.of("Carried null dereference"), carriedTitlesPutToTheVerifier());
+      assertStandsAsVerified(findings, findings.toString());
+    }
+
+    /** And on a review of several calls: the call that got the file whole screens its finding. */
+    @Test
+    void aCarriedFindingOnAFileSentWholeInOneOfSeveralCallsIsStillScreened() {
+      budgetEachCallTo(20_000);
+      var findings =
+          replacementFindings(
+              List.of(
+                  largeFile("src/Main.java", 4_900, 0),
+                  largeFile("src/Other.java", 1_500, 0),
+                  modifiedFile("src/Lookup.java")),
+              verifiedOnTheTail("src/Lookup.java", 41));
+
+      assertEquals(2, diffsSentToTheModel().size());
+      assertEquals(List.of("Carried null dereference"), carriedTitlesPutToTheVerifier());
+      assertStandsAsVerified(findings, findings.toString());
+    }
+
+    /** A carried finding in the part of a clipped file the call did get stands too. */
+    @Test
+    void aCarriedFindingInTheSentPartOfAClippedFileIsPostedOnce() {
+      budgetEachCallTo(20_000);
+      var findings =
+          replacementFindings(
+              List.of(largeFile("src/Main.java", 4_900, 12)),
+              verifiedOnTheTail("src/Main.java", 12));
+
+      assertTrue(diffsSentToTheModel().get(0).contains(TAIL_LINE), "in the part that was sent");
+      assertStandsAsVerified(findings, findings.toString());
+    }
+
     /**
      * A carried finding whose code the diff no longer holds is left behind: here the new head
      * rewrote the line it quoted, so it is not posted.

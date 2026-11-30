@@ -319,6 +319,8 @@ public class FindingPipeline {
       logDimensionRouting(session, "single review call", ctx.reviewableFiles());
     }
     var callFiles = budgetedBatch == null ? ctx.reviewableFiles() : budgetedBatch.files();
+    // A carried finding is screened by this call only on a file its text holds whole.
+    var screenable = SupersededFindingsCarryover.heldWhole(callFiles, quoteSource);
     ReviewResponse aiResponse;
     try {
       aiResponse = aiReviewService.review(session, singleInputs);
@@ -349,12 +351,12 @@ public class FindingPipeline {
     var mentions = pathMentions(ctx, promptInputs, evidence);
     aiResponse =
         SupersededFindingsCarryover.joined(
-            aiResponse, carriedStillInDiff(ctx, lineResolver), callFiles);
+            aiResponse, carriedStillInDiff(ctx, lineResolver), screenable);
     var refined =
         finish(
             refine(
                 session, aiResponse, quoteSource, singleInputs, ctx, lineResolver, plan, evidence),
-            callFiles,
+            screenable,
             ctx,
             lineResolver,
             promptInputs.linkedIssues(),
@@ -593,7 +595,13 @@ public class FindingPipeline {
             ctx.verifiedWriters());
     // #60: as in the single-call lane, after every model stage and before the summary call.
     var mentions = pathMentions(ctx, promptInputs, evidence);
-    var screened = outcomes.stream().flatMap(o -> batches.get(o.index()).files().stream()).toList();
+    var screened =
+        outcomes.stream()
+            .map(o -> batches.get(o.index()))
+            .flatMap(
+                batch ->
+                    SupersededFindingsCarryover.heldWhole(batch.files(), batch.text()).stream())
+            .toList();
     refined =
         finish(
             refined, screened, ctx, lineResolver, promptInputs.linkedIssues(), evidence, mentions);
@@ -1176,7 +1184,9 @@ public class FindingPipeline {
       BatchRun run) {
     var withCarried =
         SupersededFindingsCarryover.joined(
-            batchResponse, carriedStillInDiff(run.ctx(), run.lineResolver()), batch.files());
+            batchResponse,
+            carriedStillInDiff(run.ctx(), run.lineResolver()),
+            SupersededFindingsCarryover.heldWhole(batch.files(), batch.text()));
     var verified =
         findingScreen.screenBatch(
             run.session(), withCarried, batch.text(), batchInputs, run.plan(), run.evidence());
