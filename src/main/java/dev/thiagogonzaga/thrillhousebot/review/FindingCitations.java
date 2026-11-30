@@ -15,7 +15,6 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -39,14 +38,16 @@ final class FindingCitations {
   }
 
   /**
-   * A path or a file name (group 1), and the line (group 2) or range of lines (groups 2 and 3)
-   * written after it with a colon or the word "line". Every word is read as a name once, from its
-   * start, so the text is read a fixed number of times.
+   * A path or a file name. Every word is read as a name once, from its start, so the text is read a
+   * fixed number of times.
    */
-  private static final Pattern LOCATION =
-      Pattern.compile(
-          "(?<![\\w./-])([\\w.-]++(?:/[\\w.-]++)*+)"
-              + "(?:(?::|\\s++lines?\\s++)(\\d{1,9})(?:\\s*+[-–]\\s*+(\\d{1,9}))?+)?+");
+  private static final Pattern NAME = Pattern.compile("(?<![\\w./-])[\\w.-]++(?:/[\\w.-]++)*+");
+
+  /** The line (group 1) written after a name, with a colon or the word "line". */
+  private static final Pattern LINE = Pattern.compile("(?::|\\s++lines?\\s++)(\\d{1,9})");
+
+  /** The last line (group 1) of a range, after its first. */
+  private static final Pattern RANGE_END = Pattern.compile("\\s*+[-–]\\s*+(\\d{1,9})");
 
   /** A sentence's full stop, or a hyphen, left at the end of a name. */
   private static final Pattern TRAILING_MARKS = Pattern.compile("[.-]++$");
@@ -58,10 +59,10 @@ final class FindingCitations {
       return Cited.NOWHERE;
     }
     var cited = Cited.NOWHERE;
-    var location = LOCATION.matcher(text);
-    while (location.find()) {
-      if (names(location.group(1), file)) {
-        if (holdsLine(location, finding.line())) {
+    var name = NAME.matcher(text);
+    while (name.find()) {
+      if (names(name.group(), file)) {
+        if (holdsLine(text, name.end(), finding.line())) {
           return Cited.LINE;
         }
         cited = Cited.FILE;
@@ -76,13 +77,15 @@ final class FindingCitations {
     return !path.isEmpty() && (file.equals(path) || file.endsWith("/" + path));
   }
 
-  /** Whether the line or the range of lines {@code location} gives holds {@code line}. */
-  private static boolean holdsLine(Matcher location, int line) {
-    if (location.group(2) == null) {
+  /** Whether the line or the range of lines written at {@code from} holds {@code line}. */
+  private static boolean holdsLine(String text, int from, int line) {
+    var first = LINE.matcher(text).region(from, text.length());
+    if (!first.lookingAt()) {
       return false;
     }
-    var from = Integer.parseInt(location.group(2));
-    var to = location.group(3) == null ? from : Integer.parseInt(location.group(3));
-    return from <= line && line <= to;
+    var start = Integer.parseInt(first.group(1));
+    var last = RANGE_END.matcher(text).region(first.end(), text.length());
+    var end = last.lookingAt() ? Integer.parseInt(last.group(1)) : start;
+    return start <= line && line <= end;
   }
 }

@@ -300,11 +300,22 @@ final class DescriptionGapScreen {
                   + "\\b(?:not|no|never|omit\\w*|lacks?|nothing|without|doesn['’]t)\\b"),
           Pattern.compile(
               "(?i)\\b(?:description|pr\\s++body)\\b[^.;,\n]{0,80}?"
-                  + "\\b(?:fails?\\s++to|leaves?\\s++out|is\\s++missing|misses|skips)\\b"),
-          Pattern.compile(
-              "(?i)\\b(?:description|pr\\s++body)\\b[^.;\n]{0,120}?;\\s*+it\\s++"
-                  + "(?:does\\s++not|doesn['’]t|never|fails\\s++to)\\s++"
-                  + "(?:mention|name|list|describe|note|reference)s?+\\b"));
+                  + "\\b(?:fails?\\s++to|leaves?\\s++out|is\\s++missing|misses|skips)\\b"));
+
+  /**
+   * A clause after a semicolon that opens with "it" for the description, up to where its verb
+   * starts: "the description's scope covers the pipeline; it …".
+   */
+  private static final Pattern NEXT_CLAUSE_OF_DESCRIPTION =
+      Pattern.compile("(?i)\\b(?:description|pr\\s++body)\\b[^.;\n]{0,120}?;\\s*+it\\s++");
+
+  /** The negation opening what {@link #NEXT_CLAUSE_OF_DESCRIPTION} says. */
+  private static final Pattern CLAUSE_NEGATION =
+      Pattern.compile("(?i)(?:does\\s++not|doesn['’]t|never|fails\\s++to)\\s++");
+
+  /** A verb that says what a text holds; after any other, "it" is the change. */
+  private static final Pattern TEXT_VERB =
+      Pattern.compile("(?i)(?:mention|name|list|describe|note|reference)s?+\\b");
 
   /** What an omission bullet says the description lacks besides: "beyond", "also adds". */
   private static final List<Pattern> OMISSION_CUES =
@@ -525,7 +536,7 @@ final class DescriptionGapScreen {
    */
   static boolean falseOmission(String gap, String prText) {
     if (prText.isBlank()
-        || !((anyFinds(DESCRIPTION_OMITS, gap) && !claimsFirst(gap))
+        || !((omits(gap) && !claimsFirst(gap))
             || (anyFinds(PR_TEXT_NAMED, gap) && anyFinds(OMISSION_CUES, gap)))) {
       return false;
     }
@@ -541,6 +552,26 @@ final class DescriptionGapScreen {
     var text = prText.toLowerCase(Locale.ROOT);
     var named = distinct.stream().filter(name -> holdsToken(text, lastSegment(name))).count();
     return named * 2 > distinct.size();
+  }
+
+  /**
+   * Whether {@code gap} says the description leaves something out: in the clause naming it ({@link
+   * #DESCRIPTION_OMITS}), or in the next one, after a semicolon, opening with "it", a negation and
+   * a {@link #TEXT_VERB}.
+   */
+  private static boolean omits(String gap) {
+    if (anyFinds(DESCRIPTION_OMITS, gap)) {
+      return true;
+    }
+    var clause = NEXT_CLAUSE_OF_DESCRIPTION.matcher(gap);
+    while (clause.find()) {
+      var negation = CLAUSE_NEGATION.matcher(gap).region(clause.end(), gap.length());
+      if (negation.lookingAt()
+          && TEXT_VERB.matcher(gap).region(negation.end(), gap.length()).lookingAt()) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /** The files and components {@code gap} names ({@link #NAMED_FILES}), in lower case. */

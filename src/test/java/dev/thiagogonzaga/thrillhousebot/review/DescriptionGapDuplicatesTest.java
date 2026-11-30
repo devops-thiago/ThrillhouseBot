@@ -309,11 +309,17 @@ class DescriptionGapDuplicatesTest {
             "The vendored module predates the fix.",
             null,
             null);
+    // The section lists the finding, so only its file keeps the line from pointing at it.
     var rendered =
         render(
             List.of(),
             List.of(elsewhere),
-            sources("", ISSUE_289, unmet(POSITION_CRITERION, POSITION_NOTE)));
+            new PrSummaryGenerator.DescriptionSources(
+                "",
+                Set.of(PrSummaryGenerator.findingReference(elsewhere)),
+                ISSUE_289,
+                BaseCodeCitations.NONE,
+                List.of(unmet(POSITION_CRITERION, POSITION_NOTE))));
 
     assertFalse(LinkedIssueCriteria.pointsAtFinding(counted(rendered).getFirst()), rendered);
   }
@@ -335,7 +341,7 @@ class DescriptionGapDuplicatesTest {
     // c #302 one round later: both bullets of summary 6315288516 are read back, the verdict's in
     // the words it is written in now.
     var verdictLine =
-        "Linked issue #282: " + RIDER_LIMIT + " — not met: c/src/dock.c:63 gates the limit";
+        "Linked issue #282: " + RIDER_LIMIT + " — unmet: c/src/dock.c:63 gates the limit";
 
     var rendered =
         render(
@@ -364,7 +370,7 @@ class DescriptionGapDuplicatesTest {
     var carried =
         "Linked issue #289: "
             + POSITION_CRITERION
-            + " — not met: python/toollib/waitlist.py:34 returns the 0-based enumerate index";
+            + " — unmet: python/toollib/waitlist.py:34 returns the 0-based enumerate index";
     var position = queuePlace("Queue place is off by one");
     var sameLine = queuePlace("Docstring and code disagree");
 
@@ -449,6 +455,53 @@ class DescriptionGapDuplicatesTest {
     assertEquals(
         List.of(history, limit),
         counted(render(List.of(history, limit), List.of(), sources("", issue))));
+  }
+
+  @Test
+  void aGapWordedLikeTwoCriteriaStandsForBothAsBefore() {
+    // No criterion is the closest, so the gap names each one it shares half its words with, and
+    // neither verdict adds a line beside it.
+    var issue =
+        issue(
+            267,
+            "Pharmacy prescription refill queue service",
+            "`GET /history` rejects stores this instance is not configured for with 400",
+            "`GET /refills/next` rejects a `limit` above 100 with 413");
+    var gap = "Linked issue #267: GET rejects — neither endpoint turns a request down.";
+
+    var rendered =
+        render(
+            List.of(gap),
+            List.of(),
+            sources(
+                "",
+                issue,
+                unmet("`GET /refills/next` rejects a `limit` above 100 with 413", "no clamp"),
+                unmet(
+                    "`GET /history` rejects stores this instance is not configured for with 400",
+                    "no store check")));
+
+    assertEquals(List.of(gap), counted(rendered), rendered);
+  }
+
+  @Test
+  void aGapSharingWordsWithTwoDescriptionsAndNoTitleFollowsTheFirst() {
+    // Neither finding quotes the PR text, so the section names neither and the gap stays.
+    var first = described("Holds are never persisted", "The audit log entry writer is unused.");
+    var second = described("Sweep interval is fixed", "No audit log entry writer runs on sweep.");
+
+    var rendered =
+        render(
+            List.of(
+                "The description says decisions are logged; the audit log entry writer is dead."),
+            List.of(first, second),
+            sources(GO_304, ""));
+
+    assertEquals(1, holding(counted(rendered), "audit log entry writer"), rendered);
+  }
+
+  private static Finding described(String title, String description) {
+    return new Finding(RiskLevel.MEDIUM, "go/store.go", 20, title, description, null, null);
   }
 
   @Test
