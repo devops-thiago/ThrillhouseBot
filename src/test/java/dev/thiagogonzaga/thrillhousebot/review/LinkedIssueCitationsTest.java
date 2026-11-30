@@ -1142,4 +1142,46 @@ class LinkedIssueCitationsTest {
             Duration.ofSeconds(10),
             () -> LinkedIssueCitations.screenGaps(List.of(gap), KOTLIN_228)));
   }
+
+  @Test
+  void citesLinkedIssueDetectsGroundedReferencesAndRejectsAbsentOrUnmatched() {
+    var grounded =
+        new Finding(
+            RiskLevel.MEDIUM,
+            "Billing.java",
+            5,
+            "The linked issue #228 requirement",
+            "Annual-plan subscribers are charged early.",
+            null,
+            null);
+    var inDescription =
+        new Finding(
+            RiskLevel.MEDIUM,
+            "Billing.java",
+            5,
+            "Charges run early",
+            "Violates issue #228's 'Annual-plan subscribers are charged only in their renewal"
+                + " month'.",
+            null,
+            null);
+    var unmatched =
+        new Finding(
+            RiskLevel.MEDIUM,
+            "Billing.java",
+            5,
+            "Unrelated",
+            "The linked issue #228 requires 'nonexistent criterion text'.",
+            null,
+            null);
+    var plain = new Finding(RiskLevel.MEDIUM, "Billing.java", 5, null, "   ", null, null);
+
+    assertTrue(LinkedIssueCitations.citesLinkedIssue(grounded, TWO_ISSUES));
+    assertTrue(LinkedIssueCitations.citesLinkedIssue(inDescription, TWO_ISSUES));
+    assertFalse(LinkedIssueCitations.citesLinkedIssue(unmatched, TWO_ISSUES));
+    assertFalse(LinkedIssueCitations.citesLinkedIssue(plain, TWO_ISSUES));
+    assertFalse(LinkedIssueCitations.citesLinkedIssue(null, TWO_ISSUES));
+    assertFalse(LinkedIssueCitations.citesLinkedIssue(grounded, null));
+    assertFalse(LinkedIssueCitations.citesLinkedIssue(grounded, " "));
+    assertFalse(LinkedIssueCitations.citesLinkedIssue(grounded, "no issue header here"));
+  }
 }

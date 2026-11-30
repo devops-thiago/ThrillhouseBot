@@ -17,6 +17,14 @@ cannot resolve its review threads.
 
 ### Added
 
+- **Inline finding provenance cue and clean-pass "What was checked" summary** (#1586): inline
+  review comments now render a concise deterministic `<sub>` provenance footer above the hidden
+  finding marker when known (deterministic security scan origin, verified against diff, grounded in
+  failing CI check or linked issue, or active path-scoped rule), omitted cleanly when adding it
+  would cross GitHub's comment-body limit; clean passes with zero open findings and no truncation,
+  degradation, fail-open verification, or failing CI now include a collapsed
+  `<details><summary>What was checked</summary>` summary populated strictly from deterministic
+  pipeline state with zero extra model calls.
 - **Branded headings and site links on command replies and suggestion generators** (#1585):
   `/help`, `/learnings`, `/describe`, `/changelog`, and `/generate-tests` now render their
   top-level heading and compact `<sub>` footer through `BrandChrome`, respecting

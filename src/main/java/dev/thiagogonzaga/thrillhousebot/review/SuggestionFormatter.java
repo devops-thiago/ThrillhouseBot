@@ -387,4 +387,33 @@ public class SuggestionFormatter {
 
     return sb.toString();
   }
+
+  /**
+   * Variant that also appends a concise deterministic provenance cue in {@code <sub>} above the
+   * hidden finding marker (#1586), omitting it when blank or when it would push the comment past
+   * GitHub's body limit.
+   */
+  public String formatReviewComment(
+      Finding finding, boolean includeSuggestion, int findingId, String provenance) {
+    return withProvenance(formatReviewComment(finding, includeSuggestion, findingId), provenance);
+  }
+
+  /**
+   * {@code body} with {@code provenance} rendered in {@code <sub>...</sub>} ahead of its last
+   * finding marker (#1586), or {@code body} unchanged when {@code provenance} is blank or adding it
+   * would exceed {@link CommentBodyLimit#MAX_LENGTH} minus {@link AgentPromptBlock#MARKER_RESERVE}.
+   */
+  static String withProvenance(String body, String provenance) {
+    if (body == null || provenance == null || provenance.isBlank()) {
+      return body;
+    }
+    var safe = MarkdownSafe.inline(provenance);
+    if (safe.isEmpty()) {
+      return body;
+    }
+    var withBlock = withBlockBeforeMarker(body, "<sub>" + safe + "</sub>");
+    return withBlock.length() > CommentBodyLimit.MAX_LENGTH - AgentPromptBlock.MARKER_RESERVE
+        ? body
+        : withBlock;
+  }
 }

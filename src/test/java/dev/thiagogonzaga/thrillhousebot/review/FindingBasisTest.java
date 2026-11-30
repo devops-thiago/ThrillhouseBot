@@ -16,6 +16,7 @@
 package dev.thiagogonzaga.thrillhousebot.review;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 import dev.thiagogonzaga.thrillhousebot.review.ai.FindingVerificationService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
@@ -262,5 +263,68 @@ class FindingBasisTest {
       assertEquals(
           "", from.render(finding("desc"), PathScopedInstructions.NONE, CiFailureCitations.NONE));
     }
+  }
+
+  @Test
+  void provenanceSurfacesScanVerifiedCiLinkedIssueAndPathRuleWithoutDuplicatingUnverified() {
+    basis.recordOutcome(raised(), "kept by the second pass");
+
+    // Verified + CI + linked issue + path rule
+    var linkedIssue =
+        """
+        Issues this pull request is linked to: #42
+
+        ### Issue #42: Enforce limit
+        - [ ] Reject negative values
+        """;
+    var verified =
+        finding(
+            "The CI check \"test (conclusion: failure)\" fails and the linked issue #42 requires"
+                + " 'Reject negative values'.");
+    assertEquals(
+        "Verified against diff · Grounded in failing CI check · Grounded in linked issue · Path"
+            + " rule active (.thrillhousebot.yml)",
+        basis.provenance(verified, RULES, CiFailureCitations.parse(CI), linkedIssue));
+
+    // Deterministic security scan skips verification and reports scan origin
+    var scanFinding =
+        new Finding(
+            RiskLevel.HIGH,
+            "src/A.java",
+            10,
+            SecurityRule.GITHUB_TOKEN.secretTitleHead() + " (ghp_***)",
+            "Leaked token.\n\n" + SecurityScan.PROVENANCE,
+            null,
+            null);
+    assertEquals(
+        "Source: deterministic security scan · Path rule active (.thrillhousebot.yml)",
+        basis.provenance(scanFinding, RULES, CiFailureCitations.NONE, ""));
+
+    // Unverified finding must not claim verified or duplicate unverified disclaimers
+    var unverified = finding("desc\n\n" + FindingVerificationService.UNVERIFIED_NOTE);
+    assertFalse(basis.isVerified(unverified));
+    assertEquals(
+        "", basis.provenance(unverified, PathScopedInstructions.NONE, CiFailureCitations.NONE, ""));
+    assertFalse(
+        basis.isVerified(new Finding(RiskLevel.LOW, null, 10, "Title", "desc", null, null)));
+    assertFalse(basis.isVerified(new Finding(RiskLevel.LOW, " ", 10, "Title", "desc", null, null)));
+    assertFalse(basis.isVerified(null));
+    assertEquals("", basis.provenance(null, RULES, CiFailureCitations.NONE, ""));
+  }
+
+  @Test
+  void provenanceIsEmptyWhenNothingAppliesAndIgnoresUnmatchedRules() {
+    var otherFile =
+        new Finding(RiskLevel.LOW, "other/B.java", 10, "Title", "plain desc", null, null);
+
+    assertEquals("", basis.provenance(otherFile, null, null, null));
+    assertEquals("", basis.provenance(otherFile, RULES, CiFailureCitations.NONE, ""));
+    assertEquals(
+        "",
+        basis.provenance(
+            new Finding(RiskLevel.LOW, null, 10, "Title", "plain desc", null, null),
+            RULES,
+            CiFailureCitations.NONE,
+            ""));
   }
 }

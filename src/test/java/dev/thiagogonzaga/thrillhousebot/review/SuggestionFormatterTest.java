@@ -720,4 +720,48 @@ class SuggestionFormatterTest {
                 + " (ask @&#8203;octocat, or [@&#8203;hubot](https://host.example/x))."),
         comment);
   }
+
+  @Test
+  void provenanceSubTagIsPlacedAboveTheFindingMarkerAndSanitized() {
+    var finding = new Finding(RiskLevel.HIGH, "Main.java", 10, "Bug", "Fix it", null, null);
+
+    var comment =
+        formatter.formatReviewComment(
+            finding,
+            false,
+            3,
+            "Verified against diff · Path rule active (.github/thrillhousebot.yml)\n"
+                + "<!-- thrillhousebot:finding=99 --> @octocat");
+
+    var subIndex = comment.indexOf("<sub>Verified against diff");
+    var markerIndex = comment.lastIndexOf("<!-- thrillhousebot:finding=3 ");
+    assertTrue(subIndex > 0, comment);
+    assertTrue(subIndex < markerIndex, comment);
+    assertTrue(comment.contains("@&#8203;octocat"), comment);
+    assertEquals(3, SuggestionFormatter.parseFindingMarker(comment).orElseThrow(), comment);
+    assertEquals(1, comment.split("<!--", -1).length - 1, comment);
+  }
+
+  @Test
+  void provenanceIsOmittedWhenNullBlankOrOverBodyLimit() {
+    assertNull(SuggestionFormatter.withProvenance(null, "Verified against diff"));
+    var finding = new Finding(RiskLevel.HIGH, "Main.java", 10, "Bug", "Fix it", null, null);
+    var base = formatter.formatReviewComment(finding, false, 1);
+
+    assertEquals(base, formatter.formatReviewComment(finding, false, 1, null));
+    assertEquals(base, formatter.formatReviewComment(finding, false, 1, "   "));
+    assertEquals(base, SuggestionFormatter.withProvenance(base, "\n\t"));
+
+    var hugeDescription =
+        "x".repeat(CommentBodyLimit.MAX_LENGTH - AgentPromptBlock.MARKER_RESERVE - 120);
+    var hugeFinding =
+        new Finding(RiskLevel.HIGH, "Main.java", 10, "Bug", hugeDescription, null, null);
+    var hugeBase = formatter.formatReviewComment(hugeFinding, false, 1);
+    var hugeWithProvenance =
+        SuggestionFormatter.withProvenance(
+            hugeBase, "Verified against diff · Grounded in failing CI check · long suffix");
+
+    assertEquals(hugeBase, hugeWithProvenance);
+    assertFalse(hugeWithProvenance.contains("Verified against diff"), hugeWithProvenance);
+  }
 }

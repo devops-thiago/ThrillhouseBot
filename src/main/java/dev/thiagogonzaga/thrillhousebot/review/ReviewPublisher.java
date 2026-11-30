@@ -55,6 +55,9 @@ public class ReviewPublisher {
   /** Prints no basis (#1435). */
   private static final Function<Finding, String> NO_BASIS = finding -> "";
 
+  /** Prints no provenance footer (#1586). */
+  private static final Function<Finding, String> NO_PROVENANCE = finding -> "";
+
   private static final String FOUND_PREFIX = "ThrillhouseBot found ";
   private static final String REVIEW_CHANGES_REQUESTED = "CHANGES_REQUESTED";
   private static final String ACCEPT = "application/vnd.github+json";
@@ -700,11 +703,47 @@ public class ReviewPublisher {
       List<GitHubReviewClient.ReviewResponse> priorReviews,
       Function<Finding, String> basis,
       boolean summaryListsDoubleCheck,
-      List<GitHubReviewClient.PullRequestComment> inlineComments) {
+      List<GitHubReviewClient.PullRequestComment> inlineComments,
+      Function<Finding, String> provenance) {
     PostReviewRequest {
       followUpDeltaSection = java.util.Objects.requireNonNullElse(followUpDeltaSection, "");
       priorReviews = List.copyOf(java.util.Objects.requireNonNullElse(priorReviews, List.of()));
       inlineComments = List.copyOf(java.util.Objects.requireNonNullElse(inlineComments, List.of()));
+      basis = java.util.Objects.requireNonNullElse(basis, NO_BASIS);
+      provenance = java.util.Objects.requireNonNullElse(provenance, NO_PROVENANCE);
+    }
+
+    PostReviewRequest(
+        String auth,
+        String owner,
+        String repo,
+        int prNumber,
+        String commitSha,
+        ReviewResult result,
+        DiffLineResolver lineResolver,
+        boolean summaryPosted,
+        List<ReviewResponse.Finding> previousFindings,
+        String followUpDeltaSection,
+        List<GitHubReviewClient.ReviewResponse> priorReviews,
+        Function<Finding, String> basis,
+        boolean summaryListsDoubleCheck,
+        List<GitHubReviewClient.PullRequestComment> inlineComments) {
+      this(
+          auth,
+          owner,
+          repo,
+          prNumber,
+          commitSha,
+          result,
+          lineResolver,
+          summaryPosted,
+          previousFindings,
+          followUpDeltaSection,
+          priorReviews,
+          basis,
+          summaryListsDoubleCheck,
+          inlineComments,
+          NO_PROVENANCE);
     }
 
     PostReviewRequest(
@@ -935,7 +974,8 @@ public class ReviewPublisher {
     var commitSha = post.commitSha();
     var inline =
         postInlineComments(
-            new CommentTarget(auth, owner, repo, prNumber, commitSha, pending, post.basis()),
+            new CommentTarget(
+                auth, owner, repo, prNumber, commitSha, pending, post.basis(), post.provenance()),
             result,
             post.lineResolver());
     var event =
@@ -1774,7 +1814,24 @@ public class ReviewPublisher {
       int prNumber,
       String commitSha,
       Optional<PendingReview> pendingReview,
-      Function<Finding, String> basis) {
+      Function<Finding, String> basis,
+      Function<Finding, String> provenance) {
+
+    CommentTarget {
+      basis = java.util.Objects.requireNonNullElse(basis, NO_BASIS);
+      provenance = java.util.Objects.requireNonNullElse(provenance, NO_PROVENANCE);
+    }
+
+    CommentTarget(
+        String auth,
+        String owner,
+        String repo,
+        int prNumber,
+        String commitSha,
+        Optional<PendingReview> pendingReview,
+        Function<Finding, String> basis) {
+      this(auth, owner, repo, prNumber, commitSha, pendingReview, basis, NO_PROVENANCE);
+    }
 
     CommentTarget(
         String auth,
@@ -1783,7 +1840,7 @@ public class ReviewPublisher {
         int prNumber,
         String commitSha,
         Optional<PendingReview> pendingReview) {
-      this(auth, owner, repo, prNumber, commitSha, pendingReview, NO_BASIS);
+      this(auth, owner, repo, prNumber, commitSha, pendingReview, NO_BASIS, NO_PROVENANCE);
     }
   }
 
@@ -2095,6 +2152,7 @@ public class ReviewPublisher {
             + "\n\n"
             + suggestionFormatter.formatReviewComment(
                 withBasis(finding, target.basis().apply(finding)), false, findingId);
+    body = SuggestionFormatter.withProvenance(body, target.provenance().apply(finding));
     try {
       createThread(
           target,
@@ -2138,14 +2196,14 @@ public class ReviewPublisher {
 
   /** Inline finding comments only; file-level threads skip the agent prompt (#1432). */
   private String formatInlineFindingComment(
-      Finding finding, boolean includeSuggestion, int findingId, String basis) {
+      Finding finding, boolean includeSuggestion, int findingId, String basis, String provenance) {
     var body =
         suggestionFormatter.formatReviewComment(
             withBasis(finding, basis), includeSuggestion, findingId);
     if (config.review().agentPromptEnabled()) {
       body = AgentPromptBlock.withAgentPrompt(body, finding, includeSuggestion);
     }
-    return body;
+    return SuggestionFormatter.withProvenance(body, provenance);
   }
 
   /**
@@ -2157,8 +2215,9 @@ public class ReviewPublisher {
       int findingId,
       InlineAnchor anchor,
       boolean includeSuggestion,
-      String basis) {
-    var body = formatInlineFindingComment(finding, includeSuggestion, findingId, basis);
+      String basis,
+      String provenance) {
+    var body = formatInlineFindingComment(finding, includeSuggestion, findingId, basis, provenance);
     return anchor.side() == DiffLineResolver.Side.LEFT
         ? SuggestionFormatter.withMarkedLine(body, finding.line())
         : body;
@@ -2191,7 +2250,12 @@ public class ReviewPublisher {
           new GitHubReviewClient.CreatePullRequestCommentRequest(
               target.commitSha(),
               commentBody(
-                  finding, findingId, anchor, includeSuggestion, target.basis().apply(finding)),
+                  finding,
+                  findingId,
+                  anchor,
+                  includeSuggestion,
+                  target.basis().apply(finding),
+                  target.provenance().apply(finding)),
               finding.file(),
               endLine,
               side,

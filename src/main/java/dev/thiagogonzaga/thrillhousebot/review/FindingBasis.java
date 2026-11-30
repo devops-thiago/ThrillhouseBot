@@ -63,6 +63,52 @@ final class FindingBasis implements FindingVerificationService.Outcomes {
     }
   }
 
+  /**
+   * Whether the second-pass verifier recorded a verdict for {@code finding} and it does not carry
+   * the unverified fail-open disclaimer.
+   */
+  boolean isVerified(Finding finding) {
+    if (finding == null || finding.file() == null || finding.file().isBlank()) {
+      return false;
+    }
+    var description = finding.description();
+    if (description != null && description.contains(FindingVerificationService.UNVERIFIED_NOTE)) {
+      return false;
+    }
+    return verdicts.containsKey(new FindingKey(finding.file(), finding.line(), finding.title()));
+  }
+
+  /**
+   * Concise deterministic provenance tags for an inline comment's {@code <sub>} footer (#1586),
+   * joined by {@code ·}, or {@code ""} when no deterministic source or grounding applies. Never
+   * duplicates the unverified disclaimer already carried in the finding's description/header.
+   */
+  String provenance(
+      Finding finding, PathScopedInstructions rules, CiFailureCitations ci, String linkedIssues) {
+    if (finding == null) {
+      return "";
+    }
+    var parts = new ArrayList<String>();
+    if (SecurityScan.raisedByScan(finding.title(), finding.description())) {
+      parts.add("Source: deterministic security scan");
+    } else if (isVerified(finding)) {
+      parts.add("Verified against diff");
+    }
+    if (ci != null && !ci.citedNames(finding.title(), finding.description()).isEmpty()) {
+      parts.add("Grounded in failing CI check");
+    }
+    if (LinkedIssueCitations.citesLinkedIssue(finding, linkedIssues)) {
+      parts.add("Grounded in linked issue");
+    }
+    if (rules != null
+        && !rules.isEmpty()
+        && finding.file() != null
+        && rules.scopes().stream().anyMatch(scope -> scope.files().contains(finding.file()))) {
+      parts.add("Path rule active (" + rules.source() + ")");
+    }
+    return String.join(" · ", parts);
+  }
+
   /** The block a finding's comment carries, or blank when the review established nothing for it. */
   String render(Finding finding, PathScopedInstructions rules, CiFailureCitations ci) {
     var lines = new ArrayList<String>();
