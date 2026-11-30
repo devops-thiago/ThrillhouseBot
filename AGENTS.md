@@ -431,7 +431,8 @@ comment never binds; it only keeps the title scan for pre-marker comments from b
   `ReviewListing` therefore asks GraphQL for the bot's own `APPROVED` reviews, and its `DISMISSED`
   ones under an alias of their own so they cannot crowd an approval out
   (`reviews(author:, states:)`, filtered by GitHub, one call per `BotIdentity` login) and merges
-  the ones the listing lacks into it by review id, so the list stays oldest first even when the
+  the ones the listing lacks into it by review id (`fullDatabaseId`, a `BigInt` that arrives as
+  text; `databaseId` is deprecated, and a node with no readable id is left out with a warning), so the list stays oldest first even when the
   forward walk stopped short of the newest reviews and one of them is newer than the listing; when that call fails it warns
   and returns the listing alone. The dismissed ones are there for
   `ApprovalOnPush.forgetCoveredHeadDismissedElsewhere`; every other reader takes only `APPROVED`

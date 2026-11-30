@@ -103,7 +103,7 @@ class ReviewListingTest {
   @Test
   void approvalTheBotGaveBeforeTheListedReviewsIsPutInFrontOfThem() throws Exception {
     var listed = fullListing();
-    approvalsBy(BOT, "{\"databaseId\":7,\"commit\":{\"oid\":\"sha1\"}}");
+    approvalsBy(BOT, "{\"fullDatabaseId\":\"7\",\"commit\":{\"oid\":\"sha1\"}}");
     approvalsBy(OTHER_BOT, "");
 
     var all = listing.list("auth", "o", "r", 1);
@@ -120,11 +120,11 @@ class ReviewListingTest {
   @Test
   void approvalsOfEveryBotLoginAreReadAndKeptOldestFirst() throws Exception {
     fullListing();
-    approvalsBy(BOT, "{\"databaseId\":9,\"commit\":{\"oid\":\"sha3\"}}");
+    approvalsBy(BOT, "{\"fullDatabaseId\":\"9\",\"commit\":{\"oid\":\"sha3\"}}");
     approvalsBy(
         OTHER_BOT,
-        "{\"databaseId\":4,\"commit\":{\"oid\":\"sha1\"}},"
-            + "{\"databaseId\":6098573170,\"commit\":{\"oid\":\"sha2\"}}");
+        "{\"fullDatabaseId\":\"4\",\"commit\":{\"oid\":\"sha1\"}},"
+            + "{\"fullDatabaseId\":\"6098573170\",\"commit\":{\"oid\":\"sha2\"}}");
 
     var all = listing.list("auth", "o", "r", 1);
 
@@ -140,8 +140,8 @@ class ReviewListingTest {
     var listed = fullListing();
     ownReviewsBy(
         BOT,
-        "{\"databaseId\":5000,\"commit\":{\"oid\":\"sha3\"}}",
-        "{\"databaseId\":7,\"commit\":{\"oid\":\"sha1\"}}");
+        "{\"fullDatabaseId\":\"5000\",\"commit\":{\"oid\":\"sha3\"}}",
+        "{\"fullDatabaseId\":\"7\",\"commit\":{\"oid\":\"sha1\"}}");
     approvalsBy(OTHER_BOT, "");
 
     var all = listing.list("auth", "o", "r", 1);
@@ -161,8 +161,8 @@ class ReviewListingTest {
     var listed = fullListing();
     ownReviewsBy(
         BOT,
-        "{\"databaseId\":8,\"commit\":{\"oid\":\"sha2\"}}",
-        "{\"databaseId\":7,\"commit\":{\"oid\":\"sha1\"}}");
+        "{\"fullDatabaseId\":\"8\",\"commit\":{\"oid\":\"sha2\"}}",
+        "{\"fullDatabaseId\":\"7\",\"commit\":{\"oid\":\"sha1\"}}");
     approvalsBy(OTHER_BOT, "");
 
     var all = listing.list("auth", "o", "r", 1);
@@ -176,7 +176,8 @@ class ReviewListingTest {
     assertEquals(listed, all.subList(2, all.size()));
   }
 
-  private static final String DISMISSED_50 = "{\"databaseId\":50,\"commit\":{\"oid\":\"sha5\"}}";
+  private static final String DISMISSED_50 =
+      "{\"fullDatabaseId\":\"50\",\"commit\":{\"oid\":\"sha5\"}}";
 
   /** The first answer for {@code login}: one approval, one dismissed review, and a page before. */
   private void firstPageOfManyDismissedBy(String login, String pageInfo)
@@ -186,7 +187,7 @@ class ReviewListingTest {
         .thenReturn(
             json(
                 "{\"data\":{\"repository\":{\"pullRequest\":{\"reviews\":{\"nodes\":["
-                    + "{\"databaseId\":60,\"commit\":{\"oid\":\"sha6\"}}"
+                    + "{\"fullDatabaseId\":\"60\",\"commit\":{\"oid\":\"sha6\"}}"
                     + "]},\"dismissed\":{\"nodes\":["
                     + DISMISSED_50
                     + "],\"pageInfo\":"
@@ -213,13 +214,13 @@ class ReviewListingTest {
         .thenReturn(
             json(
                 "{\"data\":{\"repository\":{\"pullRequest\":{\"dismissed\":{\"nodes\":["
-                    + "{\"databaseId\":7,\"commit\":{\"oid\":\"sha1\"}}"
+                    + "{\"fullDatabaseId\":\"7\",\"commit\":{\"oid\":\"sha1\"}}"
                     + "],\"pageInfo\":{\"hasPreviousPage\":true,\"startCursor\":\"c2\"}}}}}}"));
     dismissedBefore("c2")
         .thenReturn(
             json(
                 "{\"data\":{\"repository\":{\"pullRequest\":{\"dismissed\":{\"nodes\":["
-                    + "{\"databaseId\":3,\"commit\":{\"oid\":\"sha0\"}}"
+                    + "{\"fullDatabaseId\":\"3\",\"commit\":{\"oid\":\"sha0\"}}"
                     + "],\"pageInfo\":{\"hasPreviousPage\":false,\"startCursor\":\"c3\"}}}}}}"));
 
     try (var log = CapturedLog.of(ReviewListing.class)) {
@@ -318,13 +319,99 @@ class ReviewListingTest {
     }
   }
 
+  /** One review as GitHub's GraphQL API answers it: the id is a {@code BigInt}, sent as text. */
+  private static String node(long id, String sha) {
+    return "{\"fullDatabaseId\":\"" + id + "\",\"commit\":{\"oid\":\"" + sha + "\"}}";
+  }
+
+  @Test
+  void ownReviewsAreReadByTheIdGitHubKeepsNotTheOneItIsRemoving() throws Exception {
+    // The answer GitHub gave for a real approval, with only the id field that is not deprecated.
+    var listed = fullListing();
+    ownReviewsBy(
+        BOT, node(6_102_888_484L, "249708e4e7162146c52cebd188f123ab05a67a43"), node(7L, "sha1"));
+    approvalsBy(OTHER_BOT, "");
+
+    var all = listing.list("auth", "o", "r", 1);
+
+    assertEquals(listed.size() + 2, all.size());
+    assertEquals(7L, all.getFirst().id());
+    assertEquals("DISMISSED", all.getFirst().state());
+    assertEquals(6_102_888_484L, all.getLast().id());
+    assertEquals("APPROVED", all.getLast().state());
+    assertEquals("249708e4e7162146c52cebd188f123ab05a67a43", all.getLast().commitId());
+    verify(graphQLClient, times(2))
+        .execute(
+            eq("auth"),
+            argThat(
+                request ->
+                    request.query().contains("fullDatabaseId")
+                        && !request.query().matches("(?s).*(?<![A-Za-z])databaseId.*")));
+  }
+
+  @Test
+  void olderDismissedPagesAreReadByTheSameId() throws Exception {
+    fullListing();
+    approvalsBy(OTHER_BOT, "");
+    when(graphQLClient.execute(
+            eq("auth"), argThat(request -> BOT.equals(request.variables().get("author")))))
+        .thenReturn(
+            json(
+                "{\"data\":{\"repository\":{\"pullRequest\":{\"reviews\":{\"nodes\":[]},"
+                    + "\"dismissed\":{\"nodes\":["
+                    + node(50L, "sha5")
+                    + "],\"pageInfo\":{\"hasPreviousPage\":true,\"startCursor\":\"c1\"}}}}}}"));
+    dismissedBefore("c1")
+        .thenReturn(
+            json(
+                "{\"data\":{\"repository\":{\"pullRequest\":{\"dismissed\":{\"nodes\":["
+                    + node(7L, "sha1")
+                    + "],\"pageInfo\":{\"hasPreviousPage\":false,\"startCursor\":\"c2\"}}}}}}"));
+
+    assertEquals(List.of(7L, 50L), firstIds(listing.list("auth", "o", "r", 1), 2));
+    verify(graphQLClient)
+        .execute(
+            eq("auth"),
+            argThat(
+                request ->
+                    "c1".equals(request.variables().get("before"))
+                        && request.query().contains("fullDatabaseId")
+                        && !request.query().matches("(?s).*(?<![A-Za-z])databaseId.*")));
+  }
+
+  @Test
+  void reviewWhoseIdCannotBeReadIsLeftOutWithAWarningAndTheOthersAreKept() throws Exception {
+    fullListing();
+    approvalsBy(OTHER_BOT, "");
+    for (var unreadable :
+        List.of(
+            "{\"fullDatabaseId\":\"not a number\",\"commit\":{\"oid\":\"sha0\"}}",
+            "{\"fullDatabaseId\":null,\"commit\":{\"oid\":\"sha0\"}}",
+            "{\"fullDatabaseId\":\"99999999999999999999\",\"commit\":{\"oid\":\"sha0\"}}",
+            "{\"commit\":{\"oid\":\"sha0\"}}")) {
+      approvalsBy(BOT, unreadable + "," + node(7L, "sha1"));
+
+      try (var log = CapturedLog.of(ReviewListing.class)) {
+        var all = listing.list("auth", "o", "r", 1);
+
+        assertEquals(7L, all.getFirst().id(), unreadable);
+        assertEquals(ReviewListing.MAX_LISTED_REVIEWS + 1, all.size(), unreadable);
+        var warnings = log.at(Level.WARNING);
+        assertEquals(1, warnings.size(), unreadable + " " + warnings);
+        assertTrue(warnings.getFirst().contains("o/r #1"), warnings.getFirst());
+        assertTrue(warnings.getFirst().contains(BOT), warnings.getFirst());
+      }
+    }
+  }
+
   @Test
   void approvalAlreadyInTheListingIsNotAddedTwice() throws Exception {
     var listed = fullListing();
     listed.set(
         listed.size() - 1,
         new ReviewResponse(5_000L, "", "APPROVED", "sha1", new ReviewResponse.User(BOT)));
-    approvalsBy(BOT, "{\"databaseId\":5000,\"commit\":{\"oid\":\"sha1\"}},{\"commit\":null}");
+    approvalsBy(
+        BOT, "{\"fullDatabaseId\":\"5000\",\"commit\":{\"oid\":\"sha1\"}},{\"commit\":null}");
     approvalsBy(OTHER_BOT, "");
 
     assertEquals(listed, listing.list("auth", "o", "r", 1));

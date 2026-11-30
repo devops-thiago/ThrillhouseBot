@@ -28,6 +28,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.eclipse.microprofile.rest.client.inject.RestClient;
 
@@ -76,7 +77,16 @@ public class ReviewListing {
   static final int MAX_DISMISSED_PAGES = 10;
 
   private static final String NODES = "nodes";
-  private static final String DATABASE_ID = "databaseId";
+
+  /**
+   * The review's REST id. GraphQL answers this field as a {@code BigInt}, which is text in the JSON
+   * answer; {@code databaseId}, the 32-bit field of the same meaning, is deprecated for removal.
+   */
+  private static final String FULL_DATABASE_ID = "fullDatabaseId";
+
+  /** A review id as text: digits only, and few enough to fit a {@code long}. */
+  private static final Pattern REVIEW_ID = Pattern.compile("\\d{1,18}");
+
   private static final String APPROVED = "APPROVED";
   private static final String DISMISSED = "DISMISSED";
   private static final String DISMISSED_REVIEWS = "dismissed";
@@ -89,10 +99,10 @@ public class ReviewListing {
         repository(owner: $owner, name: $name) {
           pullRequest(number: $number) {
             reviews(last: $last, author: $author, states: [APPROVED]) {
-              nodes { databaseId commit { oid } }
+              nodes { fullDatabaseId commit { oid } }
             }
             dismissed: reviews(last: $last, author: $author, states: [DISMISSED]) {
-              nodes { databaseId commit { oid } }
+              nodes { fullDatabaseId commit { oid } }
               pageInfo { hasPreviousPage startCursor }
             }
           }
@@ -108,7 +118,7 @@ public class ReviewListing {
           pullRequest(number: $number) {
             dismissed: reviews(
                 last: $last, before: $before, author: $author, states: [DISMISSED]) {
-              nodes { databaseId commit { oid } }
+              nodes { fullDatabaseId commit { oid } }
               pageInfo { hasPreviousPage startCursor }
             }
           }
@@ -184,9 +194,9 @@ public class ReviewListing {
     var pull = new Pull(auth, owner, repo, prNumber);
     for (var login : botIdentity.logins()) {
       var own = ownReviews(pull, login);
-      addUnseen(older, seen, own.path("reviews").path(NODES), APPROVED, login);
+      addUnseen(older, seen, own.path("reviews").path(NODES), APPROVED, pull, login);
       var dismissed = own.path(DISMISSED_REVIEWS);
-      addUnseen(older, seen, dismissed.path(NODES), DISMISSED, login);
+      addUnseen(older, seen, dismissed.path(NODES), DISMISSED, pull, login);
       addOlderDismissed(older, seen, dismissed, pull, login);
     }
     return older;
@@ -228,7 +238,7 @@ public class ReviewListing {
             read * APPROVALS_PER_LOGIN);
         return;
       }
-      addUnseen(older, seen, page.path(NODES), DISMISSED, login);
+      addUnseen(older, seen, page.path(NODES), DISMISSED, pull, login);
     }
   }
 
@@ -237,24 +247,40 @@ public class ReviewListing {
     return info.path("hasPreviousPage").asBoolean() && info.path(START_CURSOR).isTextual();
   }
 
+  /**
+   * Adds the reviews of {@code nodes} that {@code seen} lacks, as {@code login}'s in {@code state}.
+   * A review whose id cannot be read is left out, since nothing could dismiss or delete it, and a
+   * warning says so: it is a review that was not checked, not one that is not there.
+   */
   private static void addUnseen(
       List<GitHubReviewClient.ReviewResponse> older,
       Set<Long> seen,
       JsonNode nodes,
       String state,
+      Pull pull,
       String login) {
+    int unreadable = 0;
     for (JsonNode node : nodes) {
       // GitHub hands review ids out in order, and the REST dismissal takes this same id.
-      if (node.path(DATABASE_ID).isNumber() && seen.add(node.path(DATABASE_ID).asLong())) {
+      var id = node.path(FULL_DATABASE_ID).asText("");
+      if (!REVIEW_ID.matcher(id).matches()) {
+        unreadable++;
+      } else if (seen.add(Long.parseLong(id))) {
         older.add(
             new GitHubReviewClient.ReviewResponse(
-                node.path(DATABASE_ID).asLong(),
+                Long.parseLong(id),
                 "",
                 state,
                 node.path("commit").path("oid").asText(null),
                 // The answer names an App without the "[bot]" its REST login ends in.
                 new GitHubReviewClient.ReviewResponse.User(login)));
       }
+    }
+    if (unreadable > 0) {
+      Log.warnf(
+          "%d %s review(s) of %s on %s/%s #%d came without an id that can be read and were left"
+              + " out: they are neither seen nor acted on",
+          unreadable, state, login, pull.owner(), pull.repo(), pull.number());
     }
   }
 

@@ -437,7 +437,7 @@ class ApprovalOnPushTest {
                 .readTree(
                     """
                     {"data":{"repository":{"pullRequest":{"reviews":{"nodes":[
-                      {"databaseId":1,"commit":{"oid":"sha1"}}]},"dismissed":{"nodes":[]}}}}}"""));
+                      {"fullDatabaseId":"1","commit":{"oid":"sha1"}}]},"dismissed":{"nodes":[]}}}}}"""));
 
     approvalOnPush.withdraw(PUSH);
 
@@ -459,7 +459,7 @@ class ApprovalOnPushTest {
                 .readTree(
                     """
                     {"data":{"repository":{"pullRequest":{"reviews":{"nodes":[]},
-                      "dismissed":{"nodes":[{"databaseId":1,"commit":{"oid":"sha1"}}]}}}}}"""));
+                      "dismissed":{"nodes":[{"fullDatabaseId":"1","commit":{"oid":"sha1"}}]}}}}}"""));
 
     approvalOnPush.withdraw(PUSH);
 
