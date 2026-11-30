@@ -100,8 +100,28 @@ class CriterionTextTest {
   @Test
   void theCanonicalFormLeavesMarksOutAndKeepsWordsAndDigits() {
     // An issue reference and a number before a colon are what the criterion says.
-    assertEquals("ac 3: done", CriterionText.canonical("AC 3: done"));
-    assertEquals("criterion 3 - done", CriterionText.canonical("Criterion 3 - done"));
+    assertEquals("#3 done", CriterionText.canonical("#3 done"));
+    // A label may be written with a blank or a dash inside.
+    for (var labelled :
+        List.of(
+            "AC3: done",
+            "AC 3: done",
+            "AC-3: done",
+            "ac3) done",
+            "AC 3 - done",
+            "AC3. done",
+            "Criterion 3: done",
+            "Criterion 3 - done",
+            "criterion 3) done",
+            "Criterion 3. done")) {
+      assertEquals("done", CriterionText.canonical(labelled), labelled);
+    }
+    // What opens like a list mark but is a number or a sign stays.
+    assertEquals(
+        "1.5 mb uploads are accepted", CriterionText.canonical("1.5 MB uploads are accepted"));
+    assertEquals(
+        "-5 degrees or lower is flagged",
+        CriterionText.canonical("-5 degrees or lower is flagged"));
     assertEquals("#12 is fixed", CriterionText.canonical("#12 is fixed."));
     assertEquals(
         "404: returned when unknown", CriterionText.canonical("404: returned when unknown"));

@@ -78,7 +78,8 @@ class LinkedIssueRecordsTest {
         List.of(),
         LinkedIssueRecords.ofRound(
             List.of(
-                verdict("Uploads larger than 10 MB are rejected", "unmet", "a number is missing"),
+                verdict("Uploads larger than 10 MB are rejected", "met", "restated, and met"),
+                verdict("Uploads larger than 10 MB are rejected", "unclear", "restated"),
                 verdict(SIZE.replace("413", "400"), "unmet", "another number"),
                 verdict("Exports a nightly CSV", "unmet", "not a criterion"),
                 verdict(null, "unmet", "no criterion"),
@@ -248,5 +249,27 @@ class LinkedIssueRecordsTest {
     assertEquals(
         true, note.length() <= LinkedIssueCriteria.MAX_EVIDENCE_CHARS && note.endsWith("…"));
     assertEquals(true, stored.getFirst().note().startsWith("the \\` sign"));
+  }
+
+  @Test
+  void aRestatedUnmetIsStoredForACriterionNoVerdictNames() {
+    var restated = "Uploads larger than 10 MB are rejected";
+
+    // With evidence over without, among the restated; any verdict on the criterion over both.
+    assertEquals(
+        List.of(stored("#9", SIZE, "unmet", "second")),
+        LinkedIssueRecords.ofRound(
+            List.of(
+                verdict(restated, "unmet", ""),
+                verdict(restated, "unmet", "second"),
+                verdict(restated, "unmet", "third")),
+            ISSUE_9,
+            "h"));
+    assertEquals(
+        List.of(stored("#9", SIZE, "unmet", "")),
+        LinkedIssueRecords.ofRound(
+            List.of(verdict(restated, "unmet", "restated"), verdict(SIZE, "unmet", "")),
+            ISSUE_9,
+            "h"));
   }
 }

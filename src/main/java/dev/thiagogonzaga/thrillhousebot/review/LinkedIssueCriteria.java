@@ -69,9 +69,11 @@ import java.util.stream.Stream;
  * code spans to itself ({@link EvidenceText#selfContained}).
  *
  * <p>What the review calls judged is also kept as data with the stored rounds ({@link
- * LinkedIssueRecords}): a criterion a call judged unmet has a record, and the record gives its line
- * on every round whose section lists the criterion, with the newest verdict's evidence, until a
- * call judges it met. The line is rebuilt from the record each round and marked ({@link
+ * LinkedIssueRecords}), each verdict with the head commit it was given on: a criterion a call
+ * judged unmet has a record, and the record gives its line on every round that reviews that commit
+ * and whose section lists the criterion, until a call judges it met. On another commit a line is
+ * there only when that round's calls judge the criterion. A verdict gets no other kind of line. The
+ * line is rebuilt from the record each round and marked ({@link
  * ReadBackMarkers#GAP_CRITERION_RECORD}) so the next round does not read it back as a gap; nothing
  * in a posted comment or in the summary call's answer makes or keeps a record. A gap that states a
  * recorded criterion ({@link CriterionText#ofGap}) gives way to the record's line.
@@ -397,17 +399,6 @@ final class LinkedIssueCriteria {
         own.add(placed.lines().get(at));
       }
     }
-    // A verdict that judges no criterion but speaks of one in other words gets, for this round,
-    // the line it always got; it is no record, so it is carried as a gap like any other.
-    verdicts.stream()
-        .filter(
-            verdict -> VERDICT_UNMET.equalsIgnoreCase(Objects.toString(verdict.status()).strip()))
-        .sorted(Comparator.comparing(verdict -> MarkdownSafe.oneLine(verdict.note()).isEmpty()))
-        .forEach(
-            verdict ->
-                placed.place(
-                    CriterionText.inOtherWords(verdict.criterion(), placed.criteria()),
-                    evidence(MarkdownSafe.oneLine(verdict.note()))));
     return new Lines(
         List.copyOf(new TreeMap<>(placed.lines()).values()), placed.pointed(), copies, own);
   }

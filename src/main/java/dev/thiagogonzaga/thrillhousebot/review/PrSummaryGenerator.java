@@ -243,9 +243,9 @@ public class PrSummaryGenerator {
    *     number; a gap restating one the round resolved leaves the section (#1387)
    * @param addedCode the pull request's added lines, {@code ""} when not known; a gap that only
    *     says nothing shows code these lines add by name leaves the section (#1387)
-   * @param records the criteria of the one linked issue that stand unmet by the verdicts stored
-   *     with the pull request's rounds and this round's ({@link LinkedIssueRecords#standing}); each
-   *     gets its line on every round whose section lists it
+   * @param records the criteria of the one linked issue that stand unmet by the verdicts given on
+   *     the head under review, this round's or a stored round's ({@link
+   *     LinkedIssueRecords#standing}); each gets its line while the section lists it
    */
   record DescriptionSources(
       String claimText,

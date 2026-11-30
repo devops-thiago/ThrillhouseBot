@@ -56,13 +56,13 @@ final class CriterionText {
   /**
    * A mark or a label opening a text in canonical form, with the blank after it: a list mark ("-",
    * "+", "1.", "1)"), a task mark ("[ ]", "[x]"), or a number given to the criterion ("ac1:",
-   * "criterion 1:", "(1)"). An issue reference ("#12 is fixed") and a number before a colon ("404:
-   * returned when …") are what the criterion says, not a label.
+   * "ac-1:", "criterion 1 -", "(1)"). An issue reference ("#12 is fixed") and a number before a
+   * colon ("404: returned when …") are what the criterion says, not a label.
    */
   private static final Pattern LEADING_MARK =
       Pattern.compile(
           "(?:[-+]|\\[[ x]]|\\d{1,4}[.)]|\\(\\d{1,4}\\)"
-              + "|ac\\d{1,4}[-.):]|criterion \\d{1,4}[-.):])(?: |$)");
+              + "|ac[ -]?\\d{1,4} ?[-.):]|criterion \\d{1,4} ?[-.):])(?: |$)");
 
   /**
    * A run of emphasis or code marks where it is one: at the edge of a word. Between two letters or
@@ -183,10 +183,10 @@ final class CriterionText {
   }
 
   /**
-   * The position of the criterion a verdict that judges none ({@link #ofVerdict}) still speaks of
-   * in other words, or -1: the one the word rule picks, when the verdict leaves a number of the
-   * criterion out and holds none the criterion lacks. Such a verdict stores no record and clears
-   * none; it only gets the line a verdict always got, for the round it is given in.
+   * The position of the criterion a verdict that names none ({@link #ofVerdict}) restates, or -1:
+   * the one the word rule picks, when the verdict leaves a number of the criterion out and holds
+   * none the criterion lacks. Such a verdict can record its criterion unmet for the commit under
+   * review ({@link LinkedIssueRecords#ofRound}); it never counts as met.
    */
   static int inOtherWords(String stated, List<String> criteria) {
     if (ofVerdict(stated, criteria) >= 0) {

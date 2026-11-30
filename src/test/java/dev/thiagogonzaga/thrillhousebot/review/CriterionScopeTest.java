@@ -214,6 +214,10 @@ class CriterionScopeTest {
     var long_ = "- ".repeat(500_000) + UNKNOWN;
     assertEquals(-1, CriterionText.ofVerdict(long_, List.of(UNKNOWN)));
     assertEquals("", CriterionText.canonical("- ".repeat(500_000) + "x"));
+    // What stands past the first characters read decides nothing: here a negation.
+    var scanned = "Uploads are virus scanned today";
+    assertEquals(
+        0, CriterionText.ofVerdict(scanned + " as well as".repeat(50) + " not", List.of(scanned)));
     // The number that would tie a restated verdict to its criterion stands past what is read.
     var restated = "An unknown store returns the code " + "x".repeat(CriterionText.MAX_TEXT_CHARS);
     assertEquals(

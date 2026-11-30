@@ -148,29 +148,6 @@ class CriterionResolutionRoundsTest {
   }
 
   @Test
-  void aVerdictInOtherWordsGetsItsLineForTheRoundAndIsThenAGapLikeAnyOther() {
-    // No number the criterion lacks, but not all of its numbers: it judges nothing.
-    var round =
-        next(
-            Round.NONE,
-            ISSUE_7,
-            verdict("Rejects batches larger than 500 readings", "unmet", "no size check"));
-
-    var unmarked = "Linked issue #7: " + BATCHES + " — unmet: no size check";
-    assertEquals(List.of(unmarked), counted(round));
-    assertEquals(List.of(), round.stored().getFirst().linkedIssueCriteria());
-    assertEquals(List.of(unmarked), counted(next(round, ISSUE_7)));
-
-    // A number the criterion does not hold: the verdict is about something else.
-    var other =
-        next(
-            Round.NONE,
-            ISSUE_7,
-            verdict("Rejects batches larger than 900 readings", "unmet", "no size check"));
-    assertEquals(List.of(), counted(other));
-  }
-
-  @Test
   void aGapOpeningLikeTwoCriteriaStaysBesideTheRecord() {
     var uploads =
         issue(

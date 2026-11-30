@@ -152,13 +152,14 @@ final class EvidenceText {
    * fills the room and the cut falls inside it: "See " before a 300-character path keeps the path's
    * start rather than "See…".
    *
-   * <p>A cut never falls between the two {@code char}s of one character or inside a run of
-   * backticks. One inside a code span closes the span with the run that opened it, after a blank
-   * when the code kept ends in a backtick, so the code is still shown as code and the span cannot
-   * run on; one inside a span's opening run keeps nothing of the span. When that leaves nothing at
-   * all (the text opens with a run of backticks longer than the room), the backticks go, with the
-   * backslash before an escaped one, and the text is cut as text. A limit of one character gives
-   * the ellipsis alone, and one with no room nothing.
+   * <p>A cut never falls between the two {@code char}s of one character, inside a run of backticks,
+   * or between a backslash and the character it escapes. One inside a code span closes the span
+   * with the run that opened it, after a blank when the code kept ends in a backtick, so the code
+   * is still shown as code and the span cannot run on; one inside a span's opening run keeps
+   * nothing of the span. When that leaves nothing at all (the text opens with a run of backticks
+   * longer than the room), the backticks go, with the backslash before an escaped one, and the text
+   * is cut as text. A limit of one character gives the ellipsis alone, or nothing for a text of
+   * backticks only, and one with no room nothing.
    */
   static String cut(String text, int limit) {
     if (text.length() <= limit) {
@@ -207,13 +208,15 @@ final class EvidenceText {
 
   /**
    * The last position at {@code at}, which is inside {@code text}, or before it that splits neither
-   * a character written as two {@code char}s nor a run of backticks.
+   * a character written as two {@code char}s, nor a run of backticks, nor a backslash from the
+   * character it escapes.
    */
   private static int whole(String text, int at) {
     var position = at;
     while (position > 0
         && (Character.isLowSurrogate(text.charAt(position))
-            || (text.charAt(position) == '`' && text.charAt(position - 1) == '`'))) {
+            || (text.charAt(position) == '`' && text.charAt(position - 1) == '`')
+            || escaped(text, position))) {
       position--;
     }
     return position;

@@ -130,7 +130,8 @@ cannot resolve its review threads.
   and its count changed between reviews of an unchanged commit. On a pull request linked to one
   issue, each round is now stored with what the review judged of the issue's criteria and the
   commit it judged them on, and every review of that commit rebuilds the line from the stored
-  verdict, as long as the linked-issue section lists the criterion. After a push the line is
+  verdict, as long as the linked-issue section lists the criterion. A verdict that restates a
+  criterion without one of its numbers is stored the same way when it says unmet. After a push the line is
   shown only when the review of the new commit judges the criterion, as before. A finding that
   cites the issue for the criterion takes the line's place while it is open, and the summary's
   own gap on the same criterion gives way to it. The line reads
@@ -149,8 +150,8 @@ cannot resolve its review threads.
   with straight quotes or without its emphasis was matched by shared words alone, so two
   criteria differing only by a number ("… 500 rows … HTTP 413", "… 5000 rows … HTTP 400") tied
   and neither got its line, and a verdict on "can" could answer a criterion on "cannot". Texts
-  are now compared without those marks, and a restated criterion counts only when it holds the
-  criterion's numbers and agrees with it in negation.
+  are now compared without those marks, and a restated criterion counts only when it agrees with
+  the criterion in negation and, to count as met, holds the criterion's numbers.
 - **A line of a linked issue's body cannot start another issue's text or a criteria list in the
   bot's section** (#58): a body line reading `### Issue #N`, or
   `Acceptance criteria (from the issue):` with blanks of any kind around it, could be read as

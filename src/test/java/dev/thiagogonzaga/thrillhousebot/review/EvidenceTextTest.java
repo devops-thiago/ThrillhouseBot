@@ -107,4 +107,11 @@ class EvidenceTextTest {
   void aBackslashEndingATextEscapesNothing() {
     assertEquals("a \\` b \\", EvidenceText.selfContained("a ` b \\"));
   }
+
+  @Test
+  void aCutNeverFallsBetweenABackslashAndWhatItEscapes() {
+    // The room ends right after the backslash; a lone one would escape the ellipsis.
+    assertEquals("aaaaaaaaa…", EvidenceText.cut("a".repeat(9) + "\\`" + "b".repeat(20), 11));
+    assertEquals("aaaaaaaa\\\\…", EvidenceText.cut("a".repeat(8) + "\\\\`" + "b".repeat(20), 11));
+  }
 }

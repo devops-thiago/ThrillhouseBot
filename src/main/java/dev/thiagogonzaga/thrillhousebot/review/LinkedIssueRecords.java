@@ -48,6 +48,10 @@ final class LinkedIssueRecords {
    * judged of it. A call sees only its own batch of files, so a criterion one call judged met is
    * met; one judged unmet and by no call met is unmet, with the evidence of the first call that
    * gave some. Any other status, "unclear" included, judges nothing and stores nothing.
+   *
+   * <p>A verdict that names no criterion but restates one without one of its numbers ({@link
+   * CriterionText#inOtherWords}) is stored for it too, when it says unmet and no verdict named the
+   * criterion this round. It is a record like any other; a restated "met" is not stored.
    */
   static List<CriterionVerdict> ofRound(
       List<CriterionVerdict> verdicts, String linkedIssues, String head) {
@@ -57,11 +61,24 @@ final class LinkedIssueRecords {
     }
     var criteria = LinkedIssueCriteria.criteria(linkedIssues);
     var judged = new CriterionVerdict[criteria.size()];
+    var restated = new boolean[criteria.size()];
     for (var verdict : verdicts) {
       var at = CriterionText.ofVerdict(verdict.criterion(), criteria);
       var said = at < 0 ? null : stored(verdict, criteria.get(at), issues.getFirst(), head);
       if (said != null && (judged[at] == null || weight(said) > weight(judged[at]))) {
         judged[at] = said;
+      }
+    }
+    // Then the verdicts that only restate a criterion, for the criteria no verdict judged: such
+    // a one can say unmet, never met, so a loose reading adds a line and cannot remove one.
+    for (var verdict : verdicts) {
+      var at = CriterionText.inOtherWords(verdict.criterion(), criteria);
+      var said = at < 0 ? null : stored(verdict, criteria.get(at), issues.getFirst(), head);
+      if (said != null
+          && LinkedIssueCriteria.VERDICT_UNMET.equals(said.status())
+          && (judged[at] == null || restated[at] && weight(said) > weight(judged[at]))) {
+        judged[at] = said;
+        restated[at] = true;
       }
     }
     var stored = new ArrayList<CriterionVerdict>();
