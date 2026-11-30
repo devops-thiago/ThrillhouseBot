@@ -266,10 +266,10 @@ class DescriptionGapDuplicatesTest {
 
   @Test
   void aGapAboutSomethingElseInTheIssueDoesNotStandForACriterionItSharesWordsWith() {
-    // The gap is about the issue's body; "uploads" and "rejected" are also the size criterion's.
+    // The gap is about the issue's body; "larger" and "MB" are also the size criterion's words.
     var body =
-        "Linked issue #9: uploads from blocked accounts are rejected before any byte is stored —"
-            + " the handler never looks the account up.";
+        "Linked issue #9: files larger than a few MB from blocked accounts are refused before any"
+            + " byte is stored — the handler never looks the account up.";
     var note = "upload.py reads the whole body with no size check";
 
     for (var gaps :
@@ -297,6 +297,45 @@ class DescriptionGapDuplicatesTest {
         rendered);
   }
 
+  @Test
+  void theSummaryOf305KeepsTheVerdictsLineBesideTheFindingOnceTheLineIsCarried() {
+    var criterion = "A member can see their 1-based position in the queue for a tool.";
+    var issue =
+        issue(
+            289,
+            "Tool library waitlist",
+            "Members can join the waitlist for a tool listed in the catalog, and blocked members"
+                + " are refused.",
+            criterion,
+            "When a tool is returned, the first member in line is emailed and their entry is"
+                + " marked as offered.",
+            "A member with 3 or more active waitlist entries is rejected with a 409 when joining"
+                + " another.");
+    var note =
+        "position() returns the enumerate index starting at 0 (python/toollib/waitlist.py:34"
+            + " return idx) while its docstring promises 1-based; CI already failed"
+            + " test_position_is_one_based on this.";
+    var findings = List.of(Round20Findings.EMAILS, Round20Findings.POSITION);
+
+    var expected =
+        sorted(
+            line(289, criterion, note), PrSummaryGenerator.findingBullet(Round20Findings.POSITION));
+
+    // python #305: accepted as two bullets, on the round the verdict is given and on the next,
+    // when its line is read back. Whether the two say one thing is a judgement on words.
+    var fresh = render(List.of(), findings, sources("", issue, List.of(), unmet(criterion, note)));
+    assertEquals(expected, counted(fresh), fresh);
+
+    var carried =
+        render(
+            List.of(
+                line(289, criterion, "python/toollib/waitlist.py:34 returns the 0-based index")),
+            findings,
+            sources("", issue, List.of(Round20Findings.POSITION), unmet(criterion, note)));
+    assertEquals(expected, counted(carried), carried);
+  }
+
+  /** A guard: it holds before and after, and keeps a later change from breaking it. */
   @Test
   void aGapCitingAListedFindingsLineIsNeverTakenOutWithNothingInItsPlace() {
     var citing =

@@ -114,4 +114,59 @@ final class Round20Findings {
               + " display.",
           null,
           null);
+
+  /** Python #305, thread 4340891916. */
+  static final Finding POSITION =
+      new Finding(
+          RiskLevel.HIGH,
+          Confidence.MEDIUM,
+          "python/toollib/waitlist.py",
+          34,
+          "position() returns a 0-based index although it documents and promises"
+              + " 1-based positions",
+          "The docstring says 'Return the 1-based place of the member in the"
+              + " queue, or None.' but the implementation iterates with 'for idx, entry"
+              + " in enumerate(entries):' (which starts at 0) and returns idx unchanged"
+              + " at line 34. The first member in line therefore gets position 0, not 1"
+              + " — the opposite of the documented and user-facing contract. Linked"
+              + " issue #289's acceptance criterion is explicit: 'A member can see their"
+              + " 1-based position in the queue for a tool.' The in-diff test"
+              + " test_position_is_one_based asserts"
+              + " self.assertEqual(svc.position(\"m-1\", \"drill\"), 1) for the first"
+              + " joiner, so CI will surface this mismatch on this commit.",
+          null,
+          null);
+
+  /** Python #305, thread 4575066450. */
+  static final Finding EMAILS =
+      new Finding(
+          RiskLevel.HIGH,
+          Confidence.MEDIUM,
+          "python/toollib/waitlist.py",
+          47,
+          "promote_next emails member ids, but the real Mailer only accepts"
+              + " addresses containing '@'",
+          "promote_next passes the chosen member's id straight to the mailer:"
+              + " `self.mailer.send(chosen.member_id, ...)`"
+              + " (python/toollib/waitlist.py:46-47). The real collaborator in this same"
+              + " pull request, python/toollib/mailer.py:17-18, rejects anything without"
+              + " an at sign: `if \"@\" not in to:` / `raise MailerError(\"invalid"
+              + " recipient: \" + to)`. Nothing in the diff maps a member id to an email"
+              + " address — join() accepts any string as member_id (the test's own"
+              + " members are \"m-1\", \"m-2\", \"bob\"), and there is no member/email table"
+              + " anywhere in the material. So joining \"bob\" and returning the tool"
+              + " traces to: join() -> repo.add -> promote_next -> mailer.send(\"bob\","
+              + " ...) -> MailerError, and the exception propagates before"
+              + " `self.repo.set_status(chosen.id, \"offered\")` runs, leaving the entry"
+              + " waiting and the notification unsent. The green test"
+              + " test_promote_next_notifies_first_in_line does not cover this"
+              + " production path because FakeMailer.send"
+              + " (python/tests/test_waitlist.py:13-15) records \"bob\" unconditionally"
+              + " and never applies the at-sign check the real Mailer performs; a mock"
+              + " that contradicts the real collaborator cannot disprove the failure. If"
+              + " member ids are expected to be email addresses, document that contract"
+              + " on join(); otherwise a member-to-address lookup is needed before"
+              + " send().",
+          null,
+          null);
 }

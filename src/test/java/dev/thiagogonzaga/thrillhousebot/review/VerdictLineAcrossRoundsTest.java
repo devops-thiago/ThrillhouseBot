@@ -111,6 +111,76 @@ class VerdictLineAcrossRoundsTest {
   }
 
   @Test
+  void theLineStaysWhenTheSummaryCallReportsItsCriterionAgainOrCallsItResolved() {
+    var record = line(SIZE, "upload.py:40 has no size check");
+    var first = section(record);
+
+    // The call repeats the criterion in a line of its own: the record is the one listed.
+    var again = "Linked issue #9: " + SIZE + " — the handler accepts any size";
+    var other = "The description says uploads are resumable; nothing stores an offset.";
+    var repeated =
+        new DescriptionGapCarryover.Carry(List.of(record), ISSUE_9, PR_TEXT, true)
+            .apply(DescriptionSectionFixture.summary(List.of(again, other), List.of()));
+    assertEquals(List.of(other, record), repeated.descriptionGaps());
+
+    // On a head that moved, the call, which does not read the diff, lists the record as resolved.
+    var resolved =
+        new ReviewResponse.Summary(
+            0, 0, 0, 0, 0, "ok", "Adds.", List.of(), List.of(), List.of(), null, List.of("G1"));
+    var moved =
+        new DescriptionGapCarryover.Carry(
+                DescriptionGapCarryover.listedGaps(first), ISSUE_9, PR_TEXT, false)
+            .apply(resolved);
+    assertEquals(List.of(record), moved.descriptionGaps());
+    assertEquals(
+        List.of(record), bullets(render(moved, List.of(), sources(List.of()))), moved.toString());
+  }
+
+  @Test
+  void aLineIsKnownAgainWhenItsCriterionHoldsCodeAMentionATagAndALoneBacktick() {
+    var criterion = "Rejects <b>big</b> uploads, pages @ops through `alert()` and the ` sign";
+    var issue = issue(9, "Upload service", criterion, SIZE);
+    var note =
+        "The limit is checked late. ".repeat(6)
+            + "It runs `count_active(d, rider, now) > d->cfg->max` and stops, so @bob is paged.";
+    var sources =
+        new PrSummaryGenerator.DescriptionSources(
+            PR_TEXT,
+            Set.of(),
+            issue,
+            BaseCodeCitations.NONE,
+            List.of(verdict(criterion, "unmet", note)));
+
+    var first = render(List.of(), List.of(), sources);
+    var listed = bullets(first);
+    assertEquals(1, listed.size(), first);
+
+    // Read back, the line is the same record, so the hedge-free screens never see it and the
+    // next verdict rewrites it instead of standing beside it.
+    var current = first;
+    for (var round = 0; round < 3; round++) {
+      current =
+          render(
+              nextRound(current, issue, PR_TEXT),
+              List.of(),
+              new PrSummaryGenerator.DescriptionSources(PR_TEXT, Set.of(), issue));
+      assertEquals(listed, bullets(current), current);
+    }
+    var rewritten =
+        render(
+            nextRound(current, issue, PR_TEXT),
+            List.of(),
+            new PrSummaryGenerator.DescriptionSources(
+                PR_TEXT,
+                Set.of(),
+                issue,
+                BaseCodeCitations.NONE,
+                List.of(verdict(criterion, "unmet", "still no limit"))));
+    assertEquals(1, bullets(rewritten).size(), rewritten);
+    assertEquals(true, bullets(rewritten).getFirst().endsWith(" — unmet: still no limit"));
+  }
+
+  @Test
   void aNewVerdictRewritesTheLineOfItsCriterion() {
     var carried = line(SIZE, "upload.py:40 has no size check");
     var other = line(TYPE, "upload.py:60 trusts the header");
@@ -171,9 +241,9 @@ class VerdictLineAcrossRoundsTest {
 
   @Test
   void aLineOfThatShapeForACriterionTheIssueDoesNotListIsAGapLikeAnyOther() {
-    // The issue was edited, or the summary call wrote the line itself: it is screened by its
-    // wording again, and this one only guesses.
-    var unlisted = "Linked issue #9: Uploads are scanned for viruses — unmet: it may skip the scan";
+    // The issue was edited, or the summary call wrote the line itself: it is held to the issue
+    // like any gap, and a gap citing a criterion the issue does not hold leaves.
+    var unlisted = "Linked issue #9: Uploads are scanned for viruses — unmet: no scanner is called";
     var listed = line(SIZE, "the handler may accept any size");
 
     var rendered =

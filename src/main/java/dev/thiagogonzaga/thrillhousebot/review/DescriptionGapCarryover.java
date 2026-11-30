@@ -255,11 +255,31 @@ final class DescriptionGapCarryover {
               withLinkedIssueNumbers(
                   DescriptionGapLabels.stripIssued(summary.descriptionGaps(), issued),
                   linkedIssues));
-      var merged = screened(merge(current, asked, resolutions(summary.addressedGaps())));
+      var merged = screened(withRecords(current, asked, resolutions(summary.addressedGaps())));
       // Nothing to change leaves the call's own summary as it came.
       return merged.equals(summary.descriptionGaps()) && summary.addressedGaps().isEmpty()
           ? summary
           : summary.withDescriptionGaps(merged);
+    }
+
+    /**
+     * {@link #merge} with the bot's own records of an unmet verdict among {@code asked} ({@link
+     * LinkedIssueCriteria#records}) always kept. The summary call is shown a record as a carried
+     * gap and may report its criterion again in its own words, or list it as resolved; it does not
+     * read the diff, so neither takes the record out. Its own gap for the same issue and criterion
+     * ({@link #keyOf}) gives way to the record.
+     */
+    private List<String> withRecords(
+        List<String> current, List<String> asked, List<String> addressed) {
+      var records = LinkedIssueCriteria.records(asked, linkedIssues);
+      if (records.isEmpty()) {
+        return merge(current, asked, addressed);
+      }
+      var recorded = records.stream().map(DescriptionGapCarryover::keyOf).toList();
+      var own = current.stream().filter(gap -> !recorded.contains(keyOf(gap))).toList();
+      var merged = merge(own, asked, addressed);
+      records.stream().filter(record -> !merged.contains(record)).forEach(merged::add);
+      return merged;
     }
 
     /**
