@@ -33,7 +33,17 @@ class SupersededCheckRunsTest {
   private static final long OLD_SUITE = 10L;
   private static final long NEW_SUITE = 20L;
 
+  /** Minute {@code minute} of the hour every fixture happens in. */
+  private static Instant at(long minute) {
+    return Instant.parse("2026-11-29T10:00:00Z").plusSeconds(minute * 60);
+  }
+
+  /** A check of {@code suite}, started at the minute of its suite's number. */
   private static CheckRun check(long suite, String name, String conclusion) {
+    return checkAt(suite, name, conclusion, suite);
+  }
+
+  private static CheckRun checkAt(long suite, String name, String conclusion, long minute) {
     return new CheckRun(
         suite * 100 + name.length(),
         name,
@@ -41,15 +51,47 @@ class SupersededCheckRunsTest {
         conclusion,
         null,
         null,
-        new CheckRun.CheckSuite(suite));
+        new CheckRun.CheckSuite(suite),
+        at(minute).toString());
+  }
+
+  /**
+   * A run of the CI workflow, started a minute before the checks {@link #check} gives its suite.
+   */
+  private static CommitRun ciRun(
+      int number, long suite, boolean completed, boolean succeededOrFailed) {
+    return new CommitRun(
+        CI,
+        "PULL_REQUEST",
+        number,
+        suite,
+        completed,
+        succeededOrFailed,
+        "o/r",
+        "feat/x",
+        at(suite - 1).toEpochMilli());
+  }
+
+  /** A later run for the same head that differs from {@link #replaced} in workflow or event. */
+  private static CommitRun otherRun(long workflow, String event) {
+    return new CommitRun(
+        workflow,
+        event,
+        9,
+        NEW_SUITE,
+        true,
+        true,
+        "o/r",
+        "feat/x",
+        at(NEW_SUITE - 1).toEpochMilli());
   }
 
   private static CommitRun replaced() {
-    return new CommitRun(CI, "PULL_REQUEST", 1, OLD_SUITE, true, false);
+    return ciRun(1, OLD_SUITE, true, false);
   }
 
   private static CommitRun newer(boolean completed, boolean succeededOrFailed) {
-    return new CommitRun(CI, "PULL_REQUEST", 2, NEW_SUITE, completed, succeededOrFailed);
+    return ciRun(2, NEW_SUITE, completed, succeededOrFailed);
   }
 
   @Test
@@ -116,8 +158,7 @@ class SupersededCheckRunsTest {
 
     var judged =
         SupersededCheckRuns.judge(
-            List.of(cancelled, otherWorkflow),
-            List.of(replaced(), new CommitRun(DOCS, "PULL_REQUEST", 9, NEW_SUITE, true, true)));
+            List.of(cancelled, otherWorkflow), List.of(replaced(), otherRun(DOCS, "PULL_REQUEST")));
 
     assertEquals(List.of(cancelled, otherWorkflow), judged);
   }
@@ -127,9 +168,7 @@ class SupersededCheckRunsTest {
     var cancelled = check(OLD_SUITE, "test", "cancelled");
 
     var judged =
-        SupersededCheckRuns.judge(
-            List.of(cancelled),
-            List.of(replaced(), new CommitRun(CI, "PUSH", 2, NEW_SUITE, true, true)));
+        SupersededCheckRuns.judge(List.of(cancelled), List.of(replaced(), otherRun(CI, "PUSH")));
 
     assertEquals(List.of(cancelled), judged);
   }
@@ -259,9 +298,13 @@ class SupersededCheckRunsTest {
   @Test
   void aFailedCheckStandsUnlessEveryNamesakeSucceeded() {
     var failed = check(OLD_SUITE, "test", "failure");
-    var passed = new CheckRun(71L, "test", "completed", "success", null, null, suite(NEW_SUITE));
-    var skipped = new CheckRun(72L, "test", "completed", "skipped", null, null, suite(NEW_SUITE));
-    var running = new CheckRun(73L, "test", "in_progress", null, null, null, suite(NEW_SUITE));
+    var later = at(NEW_SUITE).toString();
+    var passed =
+        new CheckRun(71L, "test", "completed", "success", null, null, suite(NEW_SUITE), later);
+    var skipped =
+        new CheckRun(72L, "test", "completed", "skipped", null, null, suite(NEW_SUITE), later);
+    var running =
+        new CheckRun(73L, "test", "in_progress", null, null, null, suite(NEW_SUITE), later);
 
     assertTrue(
         SupersededCheckRuns.judge(
@@ -280,7 +323,7 @@ class SupersededCheckRunsTest {
   private static final long LATEST_SUITE = 30L;
 
   private static CommitRun latest(boolean completed, boolean succeededOrFailed) {
-    return new CommitRun(CI, "PULL_REQUEST", 3, LATEST_SUITE, completed, succeededOrFailed);
+    return ciRun(3, LATEST_SUITE, completed, succeededOrFailed);
   }
 
   /**
@@ -374,59 +417,279 @@ class SupersededCheckRunsTest {
         Instant.parse(startedAt).toEpochMilli());
   }
 
+  /** A run of the CI workflow for the fixtures' branch that started at {@code minute}. */
+  private static CommitRun ciRunAt(int number, long suite, boolean completed, long minute) {
+    return new CommitRun(
+        CI,
+        "PULL_REQUEST",
+        number,
+        suite,
+        completed,
+        completed,
+        "o/r",
+        "feat/x",
+        at(minute).toEpochMilli());
+  }
+
   /**
-   * A run started again keeps its number and gets a new start time, so the run that ran last is the
-   * one that started last: the first run fails {@code test}, the second passes it, and the first is
-   * then run again and fails again. Its failure is the current result.
+   * "Re-run failed jobs" starts a run again and runs only the jobs that failed: the others keep the
+   * check runs of the first attempt. Run 1 passes {@code test} and fails {@code lint}; run 2 then
+   * fails {@code test}; run 1's failed job is run again and passes, so run 1 is now the run that
+   * started last. Its {@code test} is still the old one, older than run 2's failure, and clears
+   * nothing: what is newer or older is the check run, not the workflow run.
    */
   @Test
-  void aRunStartedAgainAfterANewerRunIsTheOneThatRanLast() {
-    var failedAgain = check(OLD_SUITE, "test", "failure");
+  void aCheckThatWasNotRunAgainDoesNotClearANewerFailure() {
+    var staleTest = checkAt(OLD_SUITE, "test", "success", 1);
+    var lintAgain = checkAt(OLD_SUITE, "lint", "success", 30);
+    var failed = checkAt(NEW_SUITE, "test", "failure", 11);
+    var checks = List.of(staleTest, lintAgain, failed);
+
+    assertEquals(
+        checks,
+        SupersededCheckRuns.judge(
+            checks, List.of(ciRunAt(1, OLD_SUITE, true, 29), ciRunAt(2, NEW_SUITE, true, 10))));
+
+    var whileRunningAgain = List.of(staleTest, checkAt(OLD_SUITE, "lint", null, 30), failed);
+    assertEquals(
+        whileRunningAgain,
+        SupersededCheckRuns.judge(
+            whileRunningAgain,
+            List.of(ciRunAt(1, OLD_SUITE, false, 29), ciRunAt(2, NEW_SUITE, true, 10))));
+  }
+
+  /**
+   * The mirror case, by the same rule. Run 1 fails {@code lint} and {@code test}, run 2 passes
+   * both, and only {@code test} is run again in run 1, where it fails again. Run 2's later {@code
+   * lint} replaces run 1's old failure; run 1's new {@code test} failure is newer than run 2's pass
+   * and stands.
+   */
+  @Test
+  void theNewerCheckRunWinsWhicheverRunItBelongsTo() {
+    var oldLintFailure = checkAt(OLD_SUITE, "lint", "failure", 1);
+    var testFailedAgain = checkAt(OLD_SUITE, "test", "failure", 30);
+    var lintPassed = checkAt(NEW_SUITE, "lint", "success", 11);
+    var testPassed = checkAt(NEW_SUITE, "test", "success", 11);
+
+    assertEquals(
+        List.of(testFailedAgain, lintPassed, testPassed),
+        SupersededCheckRuns.judge(
+            List.of(oldLintFailure, testFailedAgain, lintPassed, testPassed),
+            List.of(ciRunAt(1, OLD_SUITE, true, 29), ciRunAt(2, NEW_SUITE, true, 10))));
+  }
+
+  /**
+   * Recency as a dimension of the rule: a namesake clears or replaces a check only when it started
+   * after it. One that started before it, at the same moment, or at a time that is not known leaves
+   * the check standing, whatever either of them did.
+   */
+  @ParameterizedTest(name = "{0} before, namesake {1} that started {2}: {3}")
+  @CsvSource({
+    "failure,   success, later,   LEFT_OUT",
+    "failure,   failure, later,   LEFT_OUT",
+    "failure,   skipped, later,   STANDS",
+    "failure,   running, later,   PENDING",
+    "failure,   success, earlier, STANDS",
+    "failure,   failure, earlier, STANDS",
+    "failure,   running, earlier, STANDS",
+    "failure,   success, same,    STANDS",
+    "failure,   success, unknown, STANDS",
+    "failure,   success, garbled, STANDS",
+    "cancelled, success, later,   LEFT_OUT",
+    "cancelled, skipped, later,   LEFT_OUT",
+    "cancelled, success, earlier, STANDS",
+    "cancelled, success, same,    STANDS",
+    "cancelled, success, unknown, STANDS",
+  })
+  void aNamesakeCountsOnlyWhenItStartedAfterTheCheck(
+      String before, String namesakeDid, String started, String expected) {
+    var old = checkAt(OLD_SUITE, "test", before, 15);
+    String namesakeStart =
+        switch (started) {
+          case "later" -> at(16).toString();
+          case "earlier" -> at(14).toString();
+          case "same" -> at(15).toString();
+          case "garbled" -> "yesterday";
+          default -> null;
+        };
+    boolean running = "running".equals(namesakeDid);
+    var namesake =
+        new CheckRun(
+            7L,
+            "test",
+            running ? "in_progress" : "completed",
+            running ? null : namesakeDid,
+            null,
+            null,
+            suite(NEW_SUITE),
+            namesakeStart);
+
+    var judged =
+        SupersededCheckRuns.judge(
+            List.of(old, namesake),
+            List.of(ciRunAt(1, OLD_SUITE, true, 5), ciRunAt(2, NEW_SUITE, true, 5)));
+
+    var mine = judged.stream().filter(run -> run.checkSuite().id() == OLD_SUITE).toList();
+    switch (expected) {
+      case "LEFT_OUT" -> assertEquals(List.of(), mine);
+      case "STANDS" -> assertEquals(List.of(old), mine);
+      default -> {
+        assertEquals("queued", mine.getFirst().status());
+        assertEquals(old.startedAt(), mine.getFirst().startedAt());
+      }
+    }
+    // An earlier namesake that failed is itself replaced, by the later failure of the check.
+    assertEquals(
+        !("earlier".equals(started) && "failure".equals(namesakeDid)), judged.contains(namesake));
+  }
+
+  /**
+   * #1575 with the times GitHub gave on commit c0cfbcec: the job cancelled before it started is
+   * stamped when it was cancelled, a second after the run that replaced it started. Which run is
+   * later is told by the two runs' own start times, not by the cancelled check's.
+   */
+  @Test
+  void aJobCancelledBeforeItStartedIsStampedAfterTheRunThatReplacedIt() {
+    var suiteOf4206 = suite(124938016393L);
+    var suiteOf4212 = suite(124938018500L);
+    var cancelled =
+        new CheckRun(
+            1L,
+            "native-build",
+            "completed",
+            "cancelled",
+            null,
+            null,
+            suiteOf4206,
+            "2026-11-28T20:08:12Z");
+    var cancelledTest =
+        new CheckRun(
+            2L, "test", "completed", "cancelled", null, null, suiteOf4206, "2026-11-28T20:08:11Z");
+    var arm =
+        new CheckRun(
+            3L,
+            "native-build (ubuntu-24.04-arm, arm64)",
+            "completed",
+            "success",
+            null,
+            null,
+            suiteOf4212,
+            "2026-11-28T20:12:57Z");
+    var test =
+        new CheckRun(
+            4L, "test", "completed", "success", null, null, suiteOf4212, "2026-11-28T20:11:12Z");
+    var runs =
+        List.of(
+            new CommitRun(
+                294881068L,
+                "PULL_REQUEST",
+                4212,
+                124938018500L,
+                true,
+                true,
+                "o/r",
+                "feat/x",
+                Instant.parse("2026-11-28T20:08:11Z").toEpochMilli()),
+            new CommitRun(
+                294881068L,
+                "PULL_REQUEST",
+                4206,
+                124938016393L,
+                true,
+                false,
+                "o/r",
+                "feat/x",
+                Instant.parse("2026-11-28T20:08:10Z").toEpochMilli()));
+
+    assertEquals(
+        List.of(arm, test),
+        SupersededCheckRuns.judge(List.of(cancelled, cancelledTest, arm, test), runs));
+  }
+
+  /** Two runs whose checks of the name started together and ended differently clear nothing. */
+  @Test
+  void namesakesThatStartedTogetherInTwoRunsMustAllHaveRunTheCheckAgain() {
+    var failed = checkAt(OLD_SUITE, "test", "failure", 5);
+    var passed = checkAt(NEW_SUITE, "test", "success", 20);
+    var skipped = checkAt(LATEST_SUITE, "test", "skipped", 20);
+    var runs =
+        List.of(
+            ciRunAt(1, OLD_SUITE, true, 4),
+            ciRunAt(2, NEW_SUITE, true, 19),
+            ciRunAt(3, LATEST_SUITE, true, 19));
+
+    assertTrue(SupersededCheckRuns.judge(List.of(failed, passed, skipped), runs).contains(failed));
+    assertTrue(SupersededCheckRuns.judge(List.of(failed, skipped, passed), runs).contains(failed));
+    assertFalse(
+        SupersededCheckRuns.judge(
+                List.of(failed, passed, checkAt(LATEST_SUITE, "test", "success", 20)), runs)
+            .contains(failed));
+  }
+
+  /**
+   * Where a time that would decide is missing or tied, nothing is replaced: a check with no start
+   * time, a later run with none, and two runs that started together and ended differently.
+   */
+  @Test
+  void aMissingOrTiedTimeReplacesNothing() {
+    var untimed = new CheckRun(5L, "test", "completed", "failure", null, null, suite(OLD_SUITE));
     var passed = check(NEW_SUITE, "test", "success");
-    var runs =
-        List.of(
-            run(1, OLD_SUITE, "feat/x", "2026-11-29T12:00:00Z"),
-            run(2, NEW_SUITE, "feat/x", "2026-11-29T11:00:00Z"));
-
     assertEquals(
-        List.of(failedAgain, passed),
-        SupersededCheckRuns.judge(List.of(failedAgain, passed), runs));
+        List.of(untimed, passed),
+        SupersededCheckRuns.judge(
+            List.of(untimed, passed), List.of(replaced(), newer(true, true))));
+
+    var cancelled = check(OLD_SUITE, "native-build", "cancelled");
+    var untimedRun =
+        new CommitRun(CI, "PULL_REQUEST", 2, NEW_SUITE, true, true, "o/r", "feat/x", 0L);
+    assertEquals(
+        List.of(cancelled),
+        SupersededCheckRuns.judge(List.of(cancelled), List.of(replaced(), untimedRun)),
+        "a later run is not known to be later");
+    var untimedRunning =
+        new CommitRun(CI, "PULL_REQUEST", 2, NEW_SUITE, false, false, "o/r", "feat/x", 0L);
+    assertEquals(
+        List.of(cancelled),
+        SupersededCheckRuns.judge(List.of(cancelled), List.of(replaced(), untimedRunning)));
+
+    var cancelledWithIt =
+        new CommitRun(
+            CI,
+            "PULL_REQUEST",
+            3,
+            LATEST_SUITE,
+            true,
+            false,
+            "o/r",
+            "feat/x",
+            at(40).toEpochMilli());
+    assertEquals(
+        List.of(cancelled),
+        SupersededCheckRuns.judge(
+            List.of(cancelled),
+            List.of(replaced(), ciRunAt(2, NEW_SUITE, true, 40), cancelledWithIt)),
+        "two runs started together, one of them cancelled: the newest run did not end well");
   }
 
-  /** And the other way round: started again and passing, it replaces the newer run's failure. */
+  /**
+   * The client names only the events it knows, and every other one reads as "UNKNOWN": {@code
+   * pull_request_target} and a {@code push} run would then look alike. A run whose event is not
+   * known belongs to no group: it replaces nothing and nothing replaces it.
+   */
   @Test
-  void aRunStartedAgainReplacesTheFailureOfARunWithAHigherNumber() {
-    var passedAgain = check(OLD_SUITE, "test", "success");
-    var failed = check(NEW_SUITE, "test", "failure");
-    var runs =
-        List.of(
-            run(1, OLD_SUITE, "feat/x", "2026-11-29T12:00:00Z"),
-            run(2, NEW_SUITE, "feat/x", "2026-11-29T11:00:00Z"));
-
-    assertEquals(
-        List.of(passedAgain), SupersededCheckRuns.judge(List.of(passedAgain, failed), runs));
-  }
-
-  /** Runs that started at the same moment, or whose start is not known, go by their number. */
-  @Test
-  void runsWithNoTellingStartTimeAreOrderedByTheirNumber() {
+  void aRunWhoseEventIsNotKnownReplacesNothingAndIsNotReplaced() {
     var failed = check(OLD_SUITE, "test", "failure");
+    var cancelled = check(OLD_SUITE, "build", "cancelled");
     var passed = check(NEW_SUITE, "test", "success");
+    var checks = List.of(failed, cancelled, passed);
+    var unknownOld =
+        new CommitRun(
+            CI, "UNKNOWN", 1, OLD_SUITE, true, false, "o/r", "feat/x", at(9).toEpochMilli());
+    var unknownNew =
+        new CommitRun(
+            CI, "UNKNOWN", 2, NEW_SUITE, true, true, "o/r", "feat/x", at(19).toEpochMilli());
 
-    assertEquals(
-        List.of(passed),
-        SupersededCheckRuns.judge(
-            List.of(failed, passed),
-            List.of(
-                run(1, OLD_SUITE, "feat/x", "2026-11-29T12:00:00Z"),
-                run(2, NEW_SUITE, "feat/x", "2026-11-29T12:00:00Z"))));
-    assertEquals(
-        List.of(passed),
-        SupersededCheckRuns.judge(
-            List.of(failed, passed),
-            List.of(
-                run(1, OLD_SUITE, "feat/x", "2026-11-29T12:00:00Z"),
-                new CommitRun(CI, "PULL_REQUEST", 2, NEW_SUITE, true, true, "o/r", "feat/x", 0L))));
+    assertEquals(checks, SupersededCheckRuns.judge(checks, List.of(unknownOld, unknownNew)));
   }
 
   /**
@@ -512,13 +775,11 @@ class SupersededCheckRunsTest {
     assertEquals(
         List.of(failed, namesake),
         SupersededCheckRuns.judge(
-            List.of(failed, namesake),
-            List.of(replaced(), new CommitRun(DOCS, "PULL_REQUEST", 9, NEW_SUITE, true, true))));
+            List.of(failed, namesake), List.of(replaced(), otherRun(DOCS, "PULL_REQUEST"))));
     assertEquals(
         List.of(failed, namesake),
         SupersededCheckRuns.judge(
-            List.of(failed, namesake),
-            List.of(replaced(), new CommitRun(CI, "PUSH", 2, NEW_SUITE, true, true))));
+            List.of(failed, namesake), List.of(replaced(), otherRun(CI, "PUSH"))));
   }
 
   @Test

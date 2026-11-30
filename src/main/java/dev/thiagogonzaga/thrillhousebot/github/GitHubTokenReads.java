@@ -113,14 +113,15 @@ public class GitHubTokenReads {
 
   /**
    * One workflow run of a commit in any state, with what telling which run replaced which needs
-   * (#1575). {@code succeededOrFailed} is false while the run goes on and for any other conclusion.
-   * {@code headRepository} and {@code headBranch} are what the run was started for, the nearest the
-   * listing comes to naming a pull request: its {@code pull_requests} are "pull requests that are
-   * open with a head_sha or head_branch that matches the workflow run" and "do not necessarily
-   * indicate pull requests that triggered the run", and are empty for a fork. {@code startedAt} is
-   * when the run last started, in epoch milliseconds: GitHub's {@code run_started_at} is "the start
-   * time of the latest run" and "resets on re-run", while the run number stays. Zero when not
-   * given.
+   * (#1575). {@code event} is the client's name for the event, "UNKNOWN" for one it has none for
+   * ({@code pull_request_target} among them). {@code succeededOrFailed} is false while the run goes
+   * on and for any other conclusion. {@code headRepository} and {@code headBranch} are what the run
+   * was started for, the nearest the listing comes to naming a pull request: its {@code
+   * pull_requests} are "pull requests that are open with a head_sha or head_branch that matches the
+   * workflow run" and "do not necessarily indicate pull requests that triggered the run", and are
+   * empty for a fork. {@code startedAt} is when the run last started, in epoch milliseconds:
+   * GitHub's {@code run_started_at} is "the start time of the latest run" and "resets on re-run",
+   * while the run number stays. Zero when not given.
    */
   public record CommitRun(
       long workflowId,

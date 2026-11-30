@@ -131,9 +131,10 @@ cannot resolve its review threads.
   that name. A cancelled check is left out once a newer run reports one, or once the newest run
   has ended in success or failure. A failed check is left out only when the newer check
   succeeded or failed in its place; it counts as pending while that check runs, and still
-  counts when that check was skipped or cancelled, or when no newer run has one. A run that was
-  started again counts from when it last started. A check that nothing replaced counts as
-  before. The bot lists the commit's workflow runs, with the `Actions: Read` permission it
+  counts when that check was skipped or cancelled, or when no newer run has one. Only a check
+  that started later replaces one, so a job that "Re-run failed jobs" did not run again clears
+  nothing. A check that nothing replaced counts as before, and so does one of a run whose event
+  the GitHub client cannot name, such as `pull_request_target`. The bot lists the commit's workflow runs, with the `Actions: Read` permission it
   already has, only when a GitHub Actions check completed without passing. Only the newest 100
   of them are read, and a check replaced further back counts as before.
 - **A failing CI test is tied to the finding that explains it, whatever order the findings are

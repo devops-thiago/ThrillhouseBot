@@ -234,6 +234,21 @@ class GitHubTokenReadsTest {
         reads.commitWorkflowRuns(DEAD, "o", "r", "abc"));
   }
 
+  /** An event the client has no name for reads as "UNKNOWN", which groups with nothing. */
+  @Test
+  void anEventTheClientDoesNotKnowIsReadAsUnknown() {
+    givenRepositoryAndRuns(
+        "{\"id\":42,\"workflow_id\":7,\"event\":\"pull_request_target\",\"run_number\":3,"
+            + "\"status\":\"completed\",\"conclusion\":\"success\","
+            + "\"check_suite_url\":\"https://api.github.com/repos/o/r/check-suites/101\"}");
+
+    assertEquals(
+        List.of("UNKNOWN"),
+        reads.commitWorkflowRuns(DEAD, "o", "r", "abc").stream()
+            .map(GitHubTokenReads.CommitRun::event)
+            .toList());
+  }
+
   @Test
   void aCommitWithNoCompletedRunHasNone() {
     givenRepositoryAndRuns("");

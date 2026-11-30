@@ -23,6 +23,7 @@ import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCheckRunClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubTokenReads;
+import java.time.Instant;
 import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
@@ -58,6 +59,8 @@ class CiStatusEvaluatorTest {
 
     private final GitHubTokenReads tokenReads = mock(GitHubTokenReads.class);
 
+    private static final long STARTED = Instant.parse("2026-11-29T10:00:00Z").toEpochMilli();
+
     private CiStatusEvaluator replacing;
 
     @BeforeEach
@@ -80,7 +83,8 @@ class CiStatusEvaluatorTest {
           new GitHubCheckRunClient.CheckRunsResponse.CheckRun.App(
               15368L, "github-actions", "GitHub Actions"),
           null,
-          new GitHubCheckRunClient.CheckRunsResponse.CheckRun.CheckSuite(suite));
+          new GitHubCheckRunClient.CheckRunsResponse.CheckRun.CheckSuite(suite),
+          "2026-11-29T10:" + suite + ":00Z");
     }
 
     private void givenCheckRuns(GitHubCheckRunClient.CheckRunsResponse.CheckRun... runs) {
@@ -92,8 +96,26 @@ class CiStatusEvaluatorTest {
       when(tokenReads.commitWorkflowRuns("auth", "owner", "repo", "sha"))
           .thenReturn(
               List.of(
-                  new GitHubTokenReads.CommitRun(1L, "PULL_REQUEST", 2, 20L, true, true),
-                  new GitHubTokenReads.CommitRun(1L, "PULL_REQUEST", 1, 10L, true, false)));
+                  new GitHubTokenReads.CommitRun(
+                      1L,
+                      "PULL_REQUEST",
+                      2,
+                      20L,
+                      true,
+                      true,
+                      "o/r",
+                      "feat/x",
+                      STARTED + 19 * 60_000),
+                  new GitHubTokenReads.CommitRun(
+                      1L,
+                      "PULL_REQUEST",
+                      1,
+                      10L,
+                      true,
+                      false,
+                      "o/r",
+                      "feat/x",
+                      STARTED + 9 * 60_000)));
     }
 
     @Test

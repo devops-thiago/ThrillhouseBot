@@ -17,7 +17,9 @@ package dev.thiagogonzaga.thrillhousebot.review;
 
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCheckRunClient.CheckRunsResponse.CheckRun;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubTokenReads.CommitRun;
-import java.util.Comparator;
+import java.time.Instant;
+import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -25,34 +27,41 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /**
- * Judges the check runs of a workflow run that a newer run replaced on the same commit, as happens
- * when {@code cancel-in-progress} stops the first one (#1575) or the workflow is started again
- * after a failure (#1578).
+ * Judges the check runs that a newer check run of the same name replaced on the same commit, as
+ * happens when {@code cancel-in-progress} stops a workflow run (#1575) or a workflow is started
+ * again after a failure (#1578).
  *
- * <p>One rule decides which run's result for a check is current: a check that completed without
- * passing is judged by the newest run that reported a check of its name. Where the rule has a
- * choice it holds the approval.
+ * <p>One rule decides which result for a check is current: a check that completed without passing
+ * is judged by the newest check run of its name that started after it, among the other workflow
+ * runs of its group. What is newer or older is the check run, not the workflow run: a run started
+ * again with "Re-run failed jobs" starts later than every other run while the jobs it did not run
+ * again keep the check runs of its first attempt, and those clear nothing that started after them.
+ * Where the rule has a choice, or a time that would decide is missing or tied, it holds the
+ * approval.
  *
  * <ul>
- *   <li><b>Which runs.</b> A run replaces another of the same workflow, event, head repository and
- *       head branch that ran before it. The run that ran last is the one that started last, since a
- *       run started again keeps its number; without start times the numbers decide.
- *   <li><b>A check that failed</b> is left out only when every check of its name in that run ran it
- *       again to a result: it succeeded, or it failed and counts in its place. While one is still
- *       running the check is pending. One that was skipped, ended neutral or was cancelled leaves
- *       the failure standing.
- *   <li><b>A cancelled check</b> never ran to a result, so any check of its name replaces it.
- *   <li><b>A newer run without the name</b> that is still going on may yet report it, so the check
- *       is pending. Once every newer run has ended without it, a failed check stands, and a
- *       cancelled one is left out when the newest run ended in success or failure: a job stopped
- *       before its matrix expanded or its called workflow started has no namesake in the run that
- *       replaced it ({@code native-build} against {@code native-build (ubuntu-latest, amd64)}),
- *       under whatever name the workflow gives the expanded jobs. A required check dropped this way
- *       is still awaited, since the gate adds a required check that never reported as pending.
+ *   <li><b>The group.</b> Runs of the same workflow, event, head repository and head branch. A run
+ *       whose event the client could not name belongs to no group.
+ *   <li><b>A check that failed</b> is left out only when every newer check of its name, in the run
+ *       that holds the newest one, ran it again to a result: it succeeded, or it failed and counts
+ *       in its place. While one is still running the check is pending. One that was skipped, ended
+ *       neutral or was cancelled leaves the failure standing.
+ *   <li><b>A cancelled check</b> never ran to a result, so any newer check of its name replaces it.
+ *   <li><b>A run still going on</b> that started after the check's own run, and after the newest
+ *       check of its name, and has no check of that name may yet report one, so the check is
+ *       pending.
+ *   <li><b>With no newer check of the name</b> a failed check stands, and a cancelled one is left
+ *       out when the runs that started last, after its own run, ended in success or failure. Run is
+ *       compared with run here: a job cancelled before it started is stamped when it was cancelled,
+ *       which can be after the run that replaced it started. A job stopped before its matrix
+ *       expanded or its called workflow started has no namesake in the run that replaced it ({@code
+ *       native-build} against {@code native-build (ubuntu-latest, amd64)}), under whatever name the
+ *       workflow gives the expanded jobs. A required check dropped this way is still awaited, since
+ *       the gate adds a required check that never reported as pending.
  * </ul>
  *
  * <p>Every other check run stands as GitHub reports it: one that passed or is still running, and
- * one that no newer run replaced.
+ * one that nothing newer replaced.
  *
  * <p>Two limits come from what the workflow-run listing tells. It names no pull request a run was
  * started for, so two pull requests from one branch into two bases, on the same commit, are one
@@ -61,10 +70,13 @@ import java.util.stream.Stream;
  */
 final class SupersededCheckRuns {
 
+  /** What {@link CommitRun#event} holds for an event the client has no name for. */
+  private static final String UNKNOWN_EVENT = "UNKNOWN";
+
   /**
-   * What two runs share when one can replace the other: the workflow, the event, and the repository
-   * and branch they were started for. The last two keep a run of another pull request on the same
-   * commit apart, as far as the listing tells ({@link CommitRun}).
+   * What two runs share when a check of one can replace a check of the other: the workflow, the
+   * event, and the repository and branch they were started for. The last two keep a run of another
+   * pull request on the same commit apart, as far as the listing tells ({@link CommitRun}).
    */
   private record Trigger(long workflowId, String event, String headRepository, String headBranch) {
     static Trigger of(CommitRun run) {
@@ -72,26 +84,35 @@ final class SupersededCheckRuns {
     }
   }
 
-  private static final Comparator<CommitRun> BY_NUMBER =
-      Comparator.comparingLong(CommitRun::runNumber);
+  /** The workflow run a check suite belongs to and the other runs of its group. */
+  private record Group(CommitRun own, List<CommitRun> others) {
+    static final Group NONE = new Group(null, List.of());
 
-  private static final Comparator<CommitRun> BY_START =
-      Comparator.comparingLong(CommitRun::startedAt).thenComparing(BY_NUMBER);
+    /** The runs of the group that started after this one, none when this one has no start time. */
+    List<CommitRun> later() {
+      return others.stream()
+          .filter(other -> own.startedAt() > 0 && other.startedAt() > own.startedAt())
+          .toList();
+    }
+  }
+
+  /** A check run of another workflow run of the group, with when it started. */
+  private record Namesake(CheckRun check, long startedAt) {}
 
   private SupersededCheckRuns() {}
 
   /**
    * Whether {@code run} completed without passing under a name and names the check suite it belongs
-   * to, so that a newer run may have replaced it.
+   * to, so that a newer check may have replaced it.
    */
   static boolean didNotPass(CheckRun run) {
     return run.checkSuite() != null && run.name() != null && CiStatusEvaluator.failed(run);
   }
 
   static List<CheckRun> judge(List<CheckRun> checkRuns, List<CommitRun> commitRuns) {
-    var newerRuns = newerRunsBySuite(commitRuns);
+    var groups = groupsBySuite(commitRuns);
     var reported = reportedChecks(checkRuns);
-    return checkRuns.stream().flatMap(run -> judged(run, reported, newerRuns)).toList();
+    return checkRuns.stream().flatMap(run -> judged(run, reported, groups)).toList();
   }
 
   /** The named checks each check suite reports, by name. */
@@ -103,69 +124,100 @@ final class SupersededCheckRuns {
                 run -> run.checkSuite().id(), Collectors.groupingBy(CheckRun::name)));
   }
 
-  /** The runs of its workflow and event newer than the run of each check suite, newest first. */
-  private static Map<Long, List<CommitRun>> newerRunsBySuite(List<CommitRun> commitRuns) {
-    var newerRuns = new HashMap<Long, List<CommitRun>>();
-    for (var runs : commitRuns.stream().collect(Collectors.groupingBy(Trigger::of)).values()) {
-      var oldestFirst = oldestFirst(runs);
-      for (CommitRun older : runs) {
-        var newer =
-            runs.stream()
-                .filter(run -> oldestFirst.compare(run, older) > 0)
-                .sorted(oldestFirst.reversed())
-                .toList();
-        if (!newer.isEmpty()) {
-          newerRuns.putIfAbsent(older.checkSuiteId(), newer);
-        }
+  /** Its run and the other runs of the group, for the check suite of each run of a known event. */
+  private static Map<Long, Group> groupsBySuite(List<CommitRun> commitRuns) {
+    var triggers =
+        commitRuns.stream()
+            .filter(run -> !UNKNOWN_EVENT.equals(run.event()))
+            .collect(Collectors.groupingBy(Trigger::of));
+    var groups = new HashMap<Long, Group>();
+    for (var runs : triggers.values()) {
+      for (CommitRun run : runs) {
+        groups.putIfAbsent(
+            run.checkSuiteId(),
+            new Group(
+                run,
+                runs.stream()
+                    .filter(other -> other.checkSuiteId() != run.checkSuiteId())
+                    .toList()));
       }
     }
-    return newerRuns;
+    return groups;
   }
 
-  /**
-   * The order {@code runs} ran in: by when each last started, since a run started again keeps its
-   * number and is then the one that ran last, and by number when a start time is missing.
-   */
-  private static Comparator<CommitRun> oldestFirst(List<CommitRun> runs) {
-    return runs.stream().allMatch(run -> run.startedAt() > 0) ? BY_START : BY_NUMBER;
-  }
-
-  /**
-   * {@code run} judged by the newest run that reported a check of its name. A newer run that has
-   * not reported one and is still going on may yet do so, which makes the check pending. With no
-   * such check in any newer run, a cancelled check is left out when the newest run ended in success
-   * or failure (#1575), and every other check stands.
-   */
   private static Stream<CheckRun> judged(
-      CheckRun run,
-      Map<Long, Map<String, List<CheckRun>>> reported,
-      Map<Long, List<CommitRun>> newerRuns) {
-    var newer =
-        didNotPass(run)
-            ? newerRuns.getOrDefault(run.checkSuite().id(), List.<CommitRun>of())
-            : List.<CommitRun>of();
-    for (CommitRun candidate : newer) {
-      var namesakes =
-          reported
-              .getOrDefault(candidate.checkSuiteId(), Map.of())
-              .getOrDefault(run.name(), List.of());
-      if (!namesakes.isEmpty()) {
-        return againstNamesakes(run, namesakes);
-      }
-      if (!candidate.completed()) {
-        return Stream.of(pending(run));
-      }
+      CheckRun run, Map<Long, Map<String, List<CheckRun>>> reported, Map<Long, Group> groups) {
+    long started = didNotPass(run) ? startOf(run) : 0L;
+    var group = started > 0 ? groups.getOrDefault(run.checkSuite().id(), Group.NONE) : Group.NONE;
+    var newer = new ArrayList<Namesake>();
+    for (CommitRun other : group.others()) {
+      namesakes(reported, other, run.name()).stream()
+          .map(check -> new Namesake(check, startOf(check)))
+          .filter(namesake -> namesake.startedAt() > started)
+          .forEach(newer::add);
     }
-    boolean leftOut = !newer.isEmpty() && isCancelled(run) && newer.getFirst().succeededOrFailed();
-    return leftOut ? Stream.empty() : Stream.of(run);
+    long newest = newer.stream().mapToLong(Namesake::startedAt).max().orElse(0L);
+    var later = group.later();
+    boolean awaited =
+        later.stream()
+            .anyMatch(
+                other ->
+                    !other.completed()
+                        && other.startedAt() > newest
+                        && namesakes(reported, other, run.name()).isEmpty());
+    if (awaited) {
+      return Stream.of(pending(run));
+    }
+    if (newer.isEmpty()) {
+      return isCancelled(run) && lastEndedWell(later) ? Stream.empty() : Stream.of(run);
+    }
+    // The runs that hold a newest check of the name decide, with every newer check of it they hold.
+    var deciding =
+        newer.stream()
+            .filter(namesake -> namesake.startedAt() == newest)
+            .map(namesake -> namesake.check().checkSuite().id())
+            .collect(Collectors.toSet());
+    return againstNamesakes(
+        run,
+        newer.stream()
+            .map(Namesake::check)
+            .filter(check -> deciding.contains(check.checkSuite().id()))
+            .toList());
+  }
+
+  private static List<CheckRun> namesakes(
+      Map<Long, Map<String, List<CheckRun>>> reported, CommitRun run, String name) {
+    return reported.getOrDefault(run.checkSuiteId(), Map.of()).getOrDefault(name, List.of());
   }
 
   /**
-   * {@code run} judged by the checks of its name in the newer run. A cancelled check never ran to a
-   * result, so any namesake replaces it. A check that failed is replaced only when every namesake
-   * ran the check again to a result of its own: it succeeded, or it failed and now counts in its
-   * place. While one is still running the check is pending, and a namesake that was skipped, ended
-   * neutral or was cancelled leaves the failure standing, since nothing has shown it gone.
+   * Whether the runs of {@code later} that started last all ended in success or failure. Two that
+   * started together and ended differently settle nothing.
+   */
+  private static boolean lastEndedWell(List<CommitRun> later) {
+    long last = later.stream().mapToLong(CommitRun::startedAt).max().orElse(0L);
+    return !later.isEmpty()
+        && later.stream()
+            .filter(other -> other.startedAt() == last)
+            .allMatch(CommitRun::succeededOrFailed);
+  }
+
+  /** When {@code run} started, in epoch milliseconds, or zero when GitHub gave no readable time. */
+  private static long startOf(CheckRun run) {
+    try {
+      return run.startedAt() == null ? 0L : Instant.parse(run.startedAt()).toEpochMilli();
+    } catch (DateTimeParseException e) {
+      return 0L;
+    }
+  }
+
+  /**
+   * {@code run} judged by the newer checks of its name in the run that holds the newest one. A
+   * cancelled check never ran to a result, so any namesake replaces it. A check that failed is
+   * replaced only when every namesake ran the check again to a result of its own: it succeeded, or
+   * it failed and now counts in its place. While one is still running the check is pending, and a
+   * namesake that was skipped, ended neutral or was cancelled leaves the failure standing, since
+   * nothing has shown it gone.
    */
   private static Stream<CheckRun> againstNamesakes(CheckRun run, List<CheckRun> namesakes) {
     if (isCancelled(run) || namesakes.stream().allMatch(SupersededCheckRuns::ranToAResult)) {
@@ -191,6 +243,7 @@ final class SupersededCheckRuns {
   }
 
   private static CheckRun pending(CheckRun run) {
-    return new CheckRun(run.id(), run.name(), "queued", null, run.app(), null, run.checkSuite());
+    return new CheckRun(
+        run.id(), run.name(), "queued", null, run.app(), null, run.checkSuite(), run.startedAt());
   }
 }
