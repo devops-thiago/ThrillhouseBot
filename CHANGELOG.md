@@ -123,6 +123,12 @@ cannot resolve its review threads.
 
 ### Fixed
 
+- **An unmet linked-issue criterion stays listed on the next round** (#1200): the line of a
+  criterion the review judged unmet read "the review of the diff found it unmet". The next round
+  took those words for a gap that credits the review and dropped the line unless a finding
+  restated it, so a criterion the review did not judge again left the section while still unmet.
+  The line now reads `Linked issue #N: <criterion> — not met: <evidence>`, or `— no change in the
+  diff meets it` without evidence, and is carried like any other gap.
 - **The evidence of a linked-issue criterion is no longer cut inside a word** (#1200): evidence
   longer than 200 characters was cut at the 199th, which could end a `Linked issue #N:` line in
   the middle of a word ("for this com…") or of a code span. It is now cut between two words,

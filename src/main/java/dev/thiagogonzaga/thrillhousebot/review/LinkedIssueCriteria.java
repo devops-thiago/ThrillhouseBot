@@ -84,6 +84,17 @@ final class LinkedIssueCriteria {
   /** Characters of a review call's evidence kept in the line it backs. */
   static final int MAX_EVIDENCE_CHARS = 200;
 
+  /**
+   * What joins a criterion a review call judged unmet to the call's evidence. It says what is wrong
+   * and not who found it: "the review of the diff found it unmet" told the reader how the bot
+   * works, and the next round read it as a gap crediting the review ({@link
+   * DescriptionGapScreen#creditsReview}) and dropped the line unless a finding restated it.
+   */
+  static final String NOT_MET = " — not met: ";
+
+  /** What ends the line of a criterion a review call judged unmet without giving evidence. */
+  static final String NOTHING_MEETS_IT = " — no change in the diff meets it";
+
   /** What a cut leaves hanging at the end of the evidence it keeps. */
   private static final String DANGLING = " ,;:.([{—–-";
 
@@ -455,9 +466,9 @@ final class LinkedIssueCriteria {
     private static String evidence(String evidence) {
       var line = MarkdownSafe.oneLine(evidence).strip();
       if (line.isEmpty()) {
-        return " — the review of the diff found no change that meets it";
+        return NOTHING_MEETS_IT;
       }
-      return " — the review of the diff found it unmet: " + cut(line);
+      return NOT_MET + cut(line);
     }
   }
 
