@@ -23,10 +23,14 @@ import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.github.InstructionsResolver;
 import dev.thiagogonzaga.thrillhousebot.review.DiffLineResolver.FileChange;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
@@ -73,6 +77,9 @@ final class FollowUpRounds {
   private final OpenSetInvariants.ClosedEntries closedEntries =
       new OpenSetInvariants.ClosedEntries();
 
+  /** The files a push took out of the diff. */
+  private final Set<String> left = new HashSet<>();
+
   /** What the model answers in place of the statuses built for it. */
   UnaryOperator<List<ReviewResponse.PreviousFindingStatus>> answer = statuses -> statuses;
 
@@ -96,8 +103,13 @@ final class FollowUpRounds {
 
   /** A round already stored, with a thread for each of its findings rated for one. */
   void alreadyStored(List<ReviewResponse.Finding> findings) {
-    stored.add(new ReviewResponse(findings, List.of(), null));
-    post(findings);
+    alreadyStored(new ReviewResponse(findings, List.of(), null));
+  }
+
+  /** A round stored as given, as an earlier release wrote it. */
+  void alreadyStored(ReviewResponse round) {
+    stored.add(round);
+    post(round.findings());
   }
 
   /** Discussion replies on the bot's threads until the pull request carries {@code total}. */
@@ -123,6 +135,7 @@ final class FollowUpRounds {
     var paths = new TreeSet<String>();
     priorRounds.forEach(round -> round.findings().forEach(f -> paths.add(f.file())));
     raised.forEach(f -> paths.add(f.file()));
+    paths.removeAll(left);
     var files = new ArrayList<FileDiff>();
     paths.forEach(path -> files.add(new FileDiff(path, "added", 1, 0, 1, null)));
     var rounds = stored.size();
@@ -184,14 +197,34 @@ final class FollowUpRounds {
             BOT,
             KnownWriters.ALL,
             lineResolver);
+    var uncleared =
+        FollowUpAnalyzer.withoutConversationCleared(
+            unanswered,
+            ctx.priorAiResponses(),
+            roundStarts(),
+            ctx.conversationComments(),
+            lineResolver,
+            BOT,
+            KnownWriters.ALL);
     return FollowUpAnalyzer.withoutOpenThreadDuplicates(
-        unanswered,
+        uncleared,
         ctx.priorAiResponses(),
         ctx.inlineComments(),
         lineResolver,
         VerdictBuilder.renameTargets(ctx.files()),
         BOT);
   }
+
+  /** When each stored round started, newest first: one a day. */
+  private List<Instant> roundStarts() {
+    var starts = new ArrayList<Instant>();
+    for (var round = stored.size() - 1; round >= 0; round--) {
+      starts.add(FIRST_ROUND.plus(round, ChronoUnit.DAYS));
+    }
+    return starts;
+  }
+
+  private static final Instant FIRST_ROUND = Instant.parse("2026-01-01T00:00:00Z");
 
   /** Runs one round raising {@code raised}, posts its threads and stores it. */
   ReviewResult round(List<ReviewResponse.Finding> raised) {
@@ -242,6 +275,12 @@ final class FollowUpRounds {
     }
   }
 
+  /** A push that takes {@code path} out of the pull request's diff. */
+  void pushWithout(String path) {
+    push(path);
+    left.add(path);
+  }
+
   /** A push that changes {@code path}: it reads as changed since every round stored so far. */
   void push(String path) {
     pushedAfter.put(path, stored.size());
@@ -261,7 +300,17 @@ final class FollowUpRounds {
 
   /** A maintainer's comment on the pull request conversation. */
   void say(String body) {
-    conversation.add(new GitHubCommentClient.IssueComment(nextId++, body, MAINTAINER, "OWNER"));
+    // Written after the newest stored round started, as a comment on its review is.
+    conversation.add(
+        new GitHubCommentClient.IssueComment(
+            nextId++,
+            body,
+            MAINTAINER,
+            "OWNER",
+            FIRST_ROUND
+                .plus(stored.size(), ChronoUnit.DAYS)
+                .minus(1, ChronoUnit.HOURS)
+                .toString()));
   }
 
   /** How many threads the bot has opened on {@code file}. */

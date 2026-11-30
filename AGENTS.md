@@ -536,7 +536,16 @@ also posts a finding through the publisher and finds its thread from the stored 
   round's findings in place of the model's (`ReviewResult.recordedResponse`, #1409): a clear,
   a supersede, a re-checked decline or a replacement the verdict applied is what later rounds
   replay, and a stored `superseded` closes like `resolved` and `justified`
-  (`closesStoredFinding`); before #1409 a finding the code closed was replayed open and closed
+  (`closesStoredFinding`) when it is the bot's own, which carries `SUPERSEDED_NOTE`. The status
+  field is free text from the model, and only `resolved`, `justified` and `unresolved` are the
+  model's to give: `VerdictBuilder` reads any other value, in any case or padding, as
+  `unresolved` (`FollowUpAnalyzer.asTheModelMayGive`) before it is weighed or stored, so
+  `superseded` comes only from the bot's own check that the code left the diff. A round stored
+  by an earlier release can hold a `superseded` the model answered, under the model's note, for
+  code that never left the diff; replayed as a close it took an open blocker out of every later
+  round, so a stored `superseded` under any other note leaves the finding open and the backstop
+  judges it by the code (`ModelGivenStatusTest`). Before #1409 a finding the code closed was
+  replayed open and closed
   again the next round. Folding carried findings into a round (`SupersededFindingsCarryover.merge`)
   keeps that round's `closedEarlierRound`. `hasSupersededPrevious` still leaves earlier rounds out, so an older close
   never re-posts the summary. Holds and standing declines are recomputed every round. The
@@ -624,33 +633,53 @@ also posts a finding through the publisher and finds its thread from the stored 
   never disagree (#972). **Four decisions ask whether two findings are one defect, and they do
   not all use one test, on purpose:**
   - *Dropping a new finding as a repeat*: of an open thread (`duplicatesOpenThread`), of a
-    thread a maintainer answered (`findRepliedDuplicate`), of a finding cleared from the
-    conversation (`findClearedDuplicate`) or of a claim the verifier rejected
-    (`VerifierRejectionMemory`): `FollowUpAnalyzer.isRepeat`. A drop cannot be seen or undone on
-    the pull request, so shared content alone decides it only where a mistake cannot cost a
-    blocker. A finding rated HIGH or CRITICAL is a repeat only when `isSameFinding` holds and
-    `sameDefect`, or a similar title within `DUPLICATE_LINE_TOLERANCE` lines, confirms it: the
-    descriptions of two different defects in one file overlap as much as two wordings of one
-    (ThrillhouseBot-test #298, `promote_next` and `position()`), and a dropped blocker could
-    end in an approval. The rule goes by the grade, not by the blocking mode. A MEDIUM or LOW
-    finding is a repeat when `isSameFinding` holds within `REPEAT_WINDOW` lines (nine, three
-    times the tolerance), and beyond that only with `sameDefect` too (#292: a distinct finding
-    23 lines from the thread it was taken for). The window is a judgement, not derived from
-    data: the corpus census is the same at every window. `sameDefect` alone, which pairs any
+    thread a maintainer answered (`findRepliedDuplicate`) or of a finding cleared from the
+    conversation (`findClearedDuplicate`): `FollowUpAnalyzer.isRepeat`. A drop cannot be seen
+    or undone on the pull request, so resemblance decides it only where a mistake cannot cost a
+    blocker. A finding rated HIGH or CRITICAL is a repeat only by identity
+    (`isSameByIdentity`): the same title, word for word once case and punctuation are set
+    aside, on the same file within `DUPLICATE_LINE_TOLERANCE` lines, or the same quoted code
+    (`DefectIdentity.sharesAnchor`: a line of `suggestion_old` both carry, under titles that
+    agree). No similarity measure is read for it: two blocking defects two lines apart can
+    differ by one noun ("Missing authorization check before issuing the refund", "Missing
+    idempotency check before issuing the refund"), and the descriptions of two different
+    defects in one file overlap as much as two wordings of one (ThrillhouseBot-test #298,
+    `promote_next` and `position()`); a dropped blocker could end in an approval. The rule
+    goes by the grade, not by the blocking mode. A MEDIUM or LOW finding is a repeat when
+    `isSameFinding` holds (a similar title within the tolerance, or shared content) within
+    `REPEAT_WINDOW` lines (nine, three times the tolerance), and beyond that only with
+    `sameDefect` too (#292: a distinct finding 23 lines from the thread it was taken for). The
+    window is a judgement, not derived from data: the corpus census is the same at every
+    window. Known and left: two different MEDIUM or LOW findings inside the window that share
+    enough wording are still taken for one (#298 `:42`/`:34`, #303 `:17`/`:19` at their posted
+    grades), and so are two blocking findings that quote the same line under agreeing titles.
+    `sameDefect` alone, which pairs any
     two findings whose titles name one symbol and share a word, in any file, dropped 16 of the
     167 follow-up findings posted on the corpus, 15 of them other defects, one blocking. The
     census is `OpenSetCorpusReplayTest`'s guard test: one drop, the true repeat.
+  - *Recalling a claim the verifier rejected on this head* (`VerifierRejectionMemory`): the
+    tolerant `isSameFinding`, at every grade. It answers another question, whether this claim
+    was already rejected, and a rejected claim that comes back rated higher in other words is
+    still that claim; matched by identity it reached the verifier again and was posted at a
+    blocking grade when that call failed open.
   - *Dropping a new double-check item that restates an open one* (`restatesListed`), *replacing
     a double-check item* (`replaces`) and *the "Same issue as" note* (`restatedBy`):
     `sameDefect`. These pair a listed item with one other finding and the item stays visible as
     that finding, so the anchored test that reaches across files is the right one.
   - *Counting* (`heldEntries`): no test. Nothing is merged at count time.
 
-  Threads per defect stay bounded, and a blocking grade costs more of them: one defect raised
-  six times in six wordings, in the worst of the 720 orders, ends as 2 threads at MEDIUM and 3 at
-  HIGH when the copies sit a line or two apart, and as 3 at MEDIUM and 5 at HIGH when they drift
-  up to 18 lines (`OpenSetRoundsTest`). A second thread can be seen and answered; a dropped
-  blocker cannot. `DefectIdentity.sameDefect` is symmetric: in
+  The accepted cost is threads, and at a blocking grade it grows with the number of wordings:
+  one defect raised six times in six wordings, in the worst of the 720 orders, ends as 2 threads
+  at MEDIUM when the copies sit a line or two apart and 3 when they drift up to 18 lines; at
+  HIGH or CRITICAL every wording gets its thread, 6 of 6, 8 of 8, 10 of 10, near or far
+  (`OpenSetRoundsTest`), unless the copies quote the flagged line. A duplicate thread can be
+  seen and answered; a dropped blocking finding is neither. What keeps the model from
+  rewording an open finding in the first place is the prompt: every open thread is in it,
+  numbered for a status or under "Still open from earlier rounds ... do NOT raise these
+  again", one line per finding (`formatOpenEarlier`, keyed by file, line and title, so two
+  open findings under one title on a file are both there). An open finding with no thread is
+  not in that list on purpose: raising it again is the only way it can still get a thread.
+  `DefectIdentity.sameDefect` is symmetric: in
   one file, the same title, a similar title or a title-vs-description phrase within three lines,
   the same line with two shared title words or a common identifier, or titles that restate each
   other (shared phrase and 0.75 overlap); in any file, a key or symbol named by both titles plus

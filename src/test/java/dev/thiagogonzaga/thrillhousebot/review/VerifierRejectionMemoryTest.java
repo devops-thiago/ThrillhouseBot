@@ -17,7 +17,6 @@ package dev.thiagogonzaga.thrillhousebot.review;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSession;
 import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
@@ -80,42 +79,52 @@ class VerifierRejectionMemoryTest {
   }
 
   /**
-   * A rejection recalls only the claim that was rejected. A finding rated HIGH elsewhere in the
-   * file, whose description shares the rejected one's wording, is another claim: shared content
-   * alone does not drop a finding that can block.
+   * The memory asks whether this claim was already rejected on this head, at whatever grade it
+   * comes back: a claim rejected as MEDIUM and raised again as HIGH or CRITICAL in other words is
+   * the rejected claim. Matched the strict way a new blocking finding is matched against an open
+   * thread, it reached the verifier again, and was posted at a blocking grade when that call failed
+   * open.
    */
   @Test
-  void aRejectionDoesNotSuppressAnotherBlockingFindingThatSharesItsWording() {
-    var shared =
-        "The loop appends every waiting entry to the list regardless of loan state, and the"
-            + " method then returns the first element, so the documented rule is never applied"
-            + " and the caller receives a value the docstring promises it will not get.";
+  void recallsARejectionRaisedAgainAtABlockingGradeInOtherWords() {
+    var file = "src/server.js";
     var rejected =
         new ReviewResponse.Finding(
             "medium",
             "high",
-            "toollib/waitlist.py",
-            42,
-            "Promotion ignores the overdue loans its docstring says it skips",
-            shared,
+            file,
+            32,
+            "req.body is dereferenced without a null check in createUser",
+            "createUser reads req.body.user.id on line 32 with no check that req.body exists. A"
+                + " POST with no JSON body, or with a content type the body parser skips, leaves"
+                + " req.body undefined and the handler throws a TypeError, which Express turns"
+                + " into a 500.",
             null,
             null);
-    var other =
-        new ReviewResponse.Finding(
-            "high",
-            "high",
-            "toollib/waitlist.py",
-            34,
-            "Queue place is returned zero-based against the documented one-based value",
-            shared,
-            null,
-            null);
-    assertTrue(FollowUpAnalyzer.isSameFinding(other, rejected));
+    var titles =
+        List.of(
+            "Missing body validation lets an empty POST throw a TypeError",
+            "POST /users throws on requests without a JSON body");
+    var descriptions =
+        List.of(
+            "Nothing validates the request body before createUser uses it. An empty POST makes"
+                + " req.body undefined, and reading req.body.user.id throws a TypeError. The"
+                + " handler should reject the request with a 400 when the body is missing.",
+            "A request to POST /users that carries no JSON body reaches createUser with req.body"
+                + " undefined. The first property access, req.body.user.id, throws a TypeError"
+                + " and the server answers 500. Validate the body and return 400.");
     memory.remember(session("2659f683"), List.of(rejected), List.of());
 
-    var next = memory.withoutRejectionsOnThisHead(session("2659f683"), response(other));
+    for (var risk : List.of("high", "critical")) {
+      for (var k = 0; k < titles.size(); k++) {
+        var again =
+            new ReviewResponse.Finding(
+                risk, "high", file, 44 + 6 * k, titles.get(k), descriptions.get(k), null, null);
+        var next = memory.withoutRejectionsOnThisHead(session("2659f683"), response(again));
 
-    assertEquals(List.of(other.title()), titlesOf(next));
+        assertEquals(List.of(), titlesOf(next), risk + " " + titles.get(k));
+      }
+    }
   }
 
   @Test

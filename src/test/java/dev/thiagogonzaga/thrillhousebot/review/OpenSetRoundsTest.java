@@ -48,7 +48,7 @@ class OpenSetRoundsTest {
 
   private static final String SERVER = "src/server.js";
 
-  /** One defect, the missing body check in createUser, in six wordings. */
+  /** One defect, the missing body check in createUser, in ten wordings. */
   private static final String[] TITLES = {
     "req.body is dereferenced without a null check in createUser",
     "Handler crashes when the request body is missing",
@@ -56,6 +56,10 @@ class OpenSetRoundsTest {
     "POST /users throws on requests without a JSON body",
     "No guard for an undefined request body before reading user.id",
     "createUser reads user.id from a body that may be undefined",
+    "Empty request body is not rejected before the id lookup",
+    "TypeError on bodyless POST: user.id is read from undefined",
+    "The users endpoint answers 500 instead of 400 when the payload is absent",
+    "Body parser output is trusted without validation in the create route",
   };
 
   private static final String[] DESCRIPTIONS = {
@@ -77,12 +81,27 @@ class OpenSetRoundsTest {
     "The handler dereferences req.body.user.id although req.body may be undefined when the POST"
         + " has no JSON body. The TypeError propagates to Express and becomes a 500; a guard"
         + " returning 400 is missing.",
+    "createUser looks up req.body.user.id straight away. With an empty POST the body parser leaves"
+        + " req.body undefined, the lookup throws a TypeError and Express answers 500; reject the"
+        + " request with a 400 first.",
+    "A POST /users with no JSON body leaves req.body undefined, and createUser reads"
+        + " req.body.user.id from it. The TypeError is not caught, so the server answers 500 where"
+        + " a 400 is expected.",
+    "When the payload is absent, req.body is undefined and createUser throws a TypeError on"
+        + " req.body.user.id. Express turns that into a 500; the handler should validate the body"
+        + " and answer 400.",
+    "createUser trusts that the body parser set req.body. For a POST with no JSON body it did not,"
+        + " and req.body.user.id throws a TypeError that Express reports as a 500 instead of a"
+        + " 400.",
   };
 
   /** The line each wording is anchored on: within a re-raise's drift, and well beyond it. */
-  private static final int[] NEAR = {32, 34, 31, 33, 35, 32};
+  private static final int[] NEAR = {32, 34, 31, 33, 35, 32, 33, 31, 34, 32};
 
-  private static final int[] FAR = {32, 38, 27, 44, 21, 50};
+  private static final int[] FAR = {32, 38, 27, 44, 21, 50, 56, 15, 62, 9};
+
+  /** How many of the wordings the six-round tests raise. */
+  private static final int SIX = 6;
 
   private static ReviewResponse.Finding wording(int k, int[] lines) {
     return wording(k, lines, "medium");
@@ -92,7 +111,7 @@ class OpenSetRoundsTest {
     return finding(risk, "high", SERVER, lines[k], TITLES[k], DESCRIPTIONS[k]);
   }
 
-  /** Every order of the six wordings. */
+  /** Every order of the first six wordings. */
   private static List<List<Integer>> orders() {
     var orders = new ArrayList<List<Integer>>();
     permute(new ArrayList<>(List.of(0, 1, 2, 3, 4, 5)), 0, orders);
@@ -152,31 +171,48 @@ class OpenSetRoundsTest {
   }
 
   /**
-   * Threads per defect do not grow round over round without bound. The model raises one defect
-   * again in each of six rounds, reworded every time, a line or two away or up to 18 lines from the
-   * first anchor. The ceiling is the most threads any of the 720 orders of the six wordings ends
-   * with, and it is pinned per grade: a MEDIUM copy is dropped on shared content within the window,
-   * a HIGH one only when the anchored test or a similar title nearby confirms it, so a blocking
-   * grade costs more threads. That is the accepted price of never dropping a finding that can block
-   * on shared content alone.
+   * How many threads one defect gets when the model raises it again in each of six rounds, reworded
+   * every time, a line or two away or up to 18 lines from the first anchor: the most any of the 720
+   * orders of the six wordings ends with. A MEDIUM copy is dropped on resemblance within the
+   * window, so the count stops at two or three. A HIGH copy is dropped only by identity, and no two
+   * wordings are identical, so every wording gets its thread: the count is the number of wordings.
+   * That is the accepted cost of never dropping a finding that can block on resemblance.
    */
   @ParameterizedTest
-  @CsvSource({"medium, true, 2", "medium, false, 3", "high, true, 3", "high, false, 5"})
-  void aDefectRaisedAgainEveryRoundStopsGettingNewThreads(String risk, boolean near, int ceiling) {
+  @CsvSource({"medium, true, 2", "medium, false, 3", "high, true, 6", "high, false, 6"})
+  void aDefectRaisedAgainEveryRoundGetsAThreadPerWordingOnlyAtABlockingGrade(
+      String risk, boolean near, int most) {
     var lines = near ? NEAR : FAR;
 
-    var most = orders().stream().mapToInt(order -> threadsFor(order, lines, risk)).max();
+    var threads = orders().stream().mapToInt(order -> threadsFor(order, lines, risk)).max();
 
     assertEquals(720, orders().size());
-    assertEquals(ceiling, most.orElseThrow());
+    assertEquals(most, threads.orElseThrow());
+  }
+
+  /**
+   * At a blocking grade the count grows with the number of wordings, whatever the order: six, eight
+   * or ten wordings are six, eight or ten threads, near the first anchor or far from it. When every
+   * wording quotes the flagged line, as a finding with a suggested fix does, they are one thread
+   * wherever the anchor drifts, for the wordings whose titles agree with an open one.
+   */
+  @ParameterizedTest
+  @CsvSource({"high, 6", "high, 8", "high, 10", "critical, 6", "critical, 8", "critical, 10"})
+  void aBlockingDefectGetsAThreadForEveryWording(String risk, int wordings) {
+    var written = IntStream.range(0, wordings).boxed().toList();
+    for (var lines : List.of(NEAR, FAR)) {
+      for (var order : List.of(written, written.reversed())) {
+        assertEquals(wordings, threadsFor(order, lines, risk));
+      }
+    }
   }
 
   /** The same six rounds through the whole pipeline, in the order written: nothing leaves. */
   @ParameterizedTest
-  @CsvSource({"medium, 2", "high, 3"})
+  @CsvSource({"medium, 2", "high, 6"})
   void theThreadsOfADefectRaisedAgainAllStayListed(String risk, int threads) {
     var rounds = new FollowUpRounds(BlockingStrictness.BALANCED);
-    for (var k = 0; k < TITLES.length; k++) {
+    for (var k = 0; k < SIX; k++) {
       rounds.round(List.of(wording(k, NEAR, risk)));
     }
     rounds.round(List.of());
@@ -195,7 +231,7 @@ class OpenSetRoundsTest {
   void aMediumCopyThatOnlySharesContentIsARepeatUpToTheWindowAndAHighOneNever() {
     var first = wording(0, NEAR);
     var other =
-        IntStream.range(1, TITLES.length)
+        IntStream.range(1, SIX)
             .filter(
                 k ->
                     FollowUpAnalyzer.isSameFinding(wording(k, NEAR), first)
@@ -222,11 +258,12 @@ class OpenSetRoundsTest {
       assertEquals(distance <= window, FollowUpAnalyzer.isRepeat(medium, first), "at " + distance);
       assertFalse(FollowUpAnalyzer.isRepeat(high, first), "at " + distance);
     }
-    // A blocking-grade copy is a repeat when the anchored test confirms it, or a similar title
-    // within a re-raise's drift.
-    var reworded =
-        finding("critical", "high", SERVER, first.line() + 2, first.title() + " handler", "Other.");
-    assertTrue(FollowUpAnalyzer.isRepeat(reworded, first));
+    // A MEDIUM copy beyond the window is still a repeat when the anchored test confirms it.
+    var restated =
+        finding(
+            "medium", "high", SERVER, first.line() + window + 30, first.title(), DESCRIPTIONS[0]);
+    assertTrue(DefectIdentity.sameDefect(restated, first));
+    assertTrue(FollowUpAnalyzer.isRepeat(restated, first));
   }
 
   /**
@@ -241,7 +278,7 @@ class OpenSetRoundsTest {
     rounds.round(List.of(wording(0, NEAR)));
     rounds.reply(wording(0, NEAR), "Declining: the body parser always sets req.body, see app.js.");
     var again =
-        IntStream.range(1, TITLES.length)
+        IntStream.range(1, SIX)
             .mapToObj(k -> wording(k, NEAR))
             .filter(copy -> FollowUpAnalyzer.isRepeat(copy, wording(0, NEAR)))
             .findFirst()
@@ -506,6 +543,55 @@ class OpenSetRoundsTest {
     // A copy that blocks wherever the earlier one does is the one listed.
     var worse = new ReviewResponse(List.of(graded("critical", "high")), List.of(), null);
     assertTrue(FollowUpAnalyzer.listedAsEarlierCopy(List.of(worse, raised), threads).isEmpty());
+  }
+
+  /**
+   * The close of an earlier round's finding, through the pipeline. Round one raises a HIGH that
+   * GitHub refuses a thread, round two another finding in another file, so the HIGH is an earlier
+   * round's finding from then on. The file is pushed, and round three's model reports the HIGH
+   * resolved and raises the same file, line and title again as LOW. One entry for it, LOW, in that
+   * round and the rounds after: the round closed the blocker before it raised the copy.
+   */
+  @ParameterizedTest
+  @EnumSource(BlockingStrictness.class)
+  void anEarlierRoundsBlockerResolvedAndRaisedAgainLowerStaysAtTheLowerGrade(
+      BlockingStrictness mode) {
+    for (var reports : List.of(true, false)) {
+      var blocker = graded("high", "high");
+      var again = graded("low", "high");
+      var other =
+          finding("low", "high", "src/b.js", 3, "Unused import of lodash", "Never referenced.");
+      var rounds = new FollowUpRounds(mode);
+      rounds.gitHubAccepts = f -> !f.equals(blocker);
+      rounds.round(List.of(blocker));
+      rounds.round(List.of(other));
+      rounds.push(ITEM.file());
+      rounds.answer =
+          statuses ->
+              statuses.stream()
+                  .map(
+                      s ->
+                          FollowUpRounds.key(blocker).equals(s.key())
+                              ? new ReviewResponse.PreviousFindingStatus(
+                                  s.id(), "resolved", "fixed in the push", s.key())
+                              : s)
+                  .toList();
+      var third = rounds.round(List.of(again));
+      assertEquals(
+          1, third.previousCount("resolved"), mode + " " + reports + third.previousStatuses());
+      rounds.answer = statuses -> statuses;
+      rounds.modelReports = reports;
+      for (var later = 0; later < 2; later++) {
+        rounds.round(List.of());
+
+        var grades =
+            rounds.open().stream()
+                .filter(f -> f.title().equals(ITEM.title()))
+                .map(Finding::risk)
+                .toList();
+        assertEquals(List.of(RiskLevel.LOW), grades, mode + " " + reports);
+      }
+    }
   }
 
   /**

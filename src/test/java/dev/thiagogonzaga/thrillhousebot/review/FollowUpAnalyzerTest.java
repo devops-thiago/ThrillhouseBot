@@ -608,37 +608,35 @@ class FollowUpAnalyzerTest {
             new DiffLineResolver(Map.of())));
   }
 
+  /**
+   * A declined MEDIUM raised again as HIGH is dropped under its own title. In other words it is
+   * posted: a finding that can block is a repeat only by identity, since a title one word longer
+   * can as well be another defect on the line ("on input", "on output"). This test pinned the
+   * reworded copy as dropped while the rule went by title similarity at every grade.
+   */
   @Test
-  void dropRepliedDuplicatesShouldDropEscalatedReRaiseWithSimilarTitle() {
+  void dropRepliedDuplicatesShouldDropEscalatedReRaiseUnderTheSameTitleOnly() {
     var comments =
         List.of(
             comment(100L, null, "src/B.java", "**MEDIUM — Missing null check**", BOT),
             comment(101L, 100L, "src/B.java", "Intentional; declining.", "maintainer"));
-    var escalated =
-        new ReviewResponse(
-            List.of(
-                new ReviewResponse.Finding(
-                    "high",
-                    "high",
-                    "src/B.java",
-                    5,
-                    "Missing null check on input",
-                    "d",
-                    null,
-                    null)),
-            List.of(),
-            null);
+    var sameTitle =
+        new ReviewResponse.Finding(
+            "high", "high", "src/B.java", 5, "Missing null check", "d", null, null);
+    var reworded =
+        new ReviewResponse.Finding(
+            "high", "high", "src/B.java", 5, "Missing null check on input", "d", null, null);
 
     var result =
         analyzer.dropRepliedDuplicates(
-            escalated,
+            new ReviewResponse(List.of(sameTitle, reworded), List.of(), null),
             List.of(PREVIOUS_JSON),
             comments,
             BOT_ID,
             KnownWriters.ALL,
             new DiffLineResolver(Map.of()));
 
-    assertTrue(result.findings().isEmpty());
+    assertEquals(List.of(reworded), result.findings());
   }
 
   @Test
@@ -6101,18 +6099,19 @@ class FollowUpAnalyzerTest {
   /**
    * The key is computed from the persisted finding on both sides: the round that raised it posted
    * the marker from those fields, and every later lookup reads the same persisted finding. When a
-   * later round raises the defect again moved and reworded, its thread is still found from the
-   * earlier persisted copy, so the re-raise is dropped beside it and a maintainer's reply on it
-   * still settles it.
+   * later round raises the defect again a line down, in other letter case, its thread is still
+   * found from the earlier persisted copy, so the re-raise is dropped beside it and a maintainer's
+   * reply on it still settles it. (The copy used to add a word to the title; a blocking finding is
+   * now a repeat only under the same words, and the thread lookup is what this test is about.)
    */
   @Test
-  void aPersistedFindingKeepsItsThreadWhenALaterRoundMovesAndRewordsTheDefect() {
+  void aPersistedFindingKeepsItsThreadWhenALaterRoundMovesTheDefect() {
     var raised =
         new ReviewResponse.Finding(
             "high", "high", "src/A.java", 10, "Race on shared counter", "d", null, null);
-    var movedAndReworded =
+    var moved =
         new ReviewResponse.Finding(
-            "high", "high", "src/A.java", 11, "Race on the shared counter", "d", null, null);
+            "high", "high", "src/A.java", 11, "race on shared counter", "d", null, null);
     var other =
         new ReviewResponse.Finding(
             "medium", "high", "src/B.java", 5, "Missing null check", "d", null, null);
@@ -6125,7 +6124,7 @@ class FollowUpAnalyzerTest {
 
     var guarded =
         FollowUpAnalyzer.withoutOpenThreadDuplicates(
-            new ReviewResponse(List.of(movedAndReworded), List.of(), null),
+            new ReviewResponse(List.of(moved), List.of(), null),
             List.of(roundTwo, roundOne),
             threads,
             resolver,

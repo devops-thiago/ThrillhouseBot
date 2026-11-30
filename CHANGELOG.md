@@ -148,10 +148,25 @@ cannot resolve its review threads.
   descriptions alone, and two different defects in one file can share as much wording as two
   versions of one. A different defect rated no higher than the earlier one was dropped and posted
   nowhere, at any distance and at any severity; after a maintainer's reply, even a critical one.
-  A HIGH or CRITICAL finding is now dropped only when it is the same defect by the stricter test
-  or has a similar title within three lines. A MEDIUM or LOW one is still dropped on shared
-  wording within nine lines, and beyond that only with the stricter test. A blocking defect the
-  model keeps rewording can therefore get more than one thread.
+  A HIGH or CRITICAL finding is now dropped only by identity: the same title within three lines
+  in the same file, or the same quoted line of code under titles that agree. Titles that differ
+  by one word are two findings. A MEDIUM or LOW one is still dropped on a similar title within
+  three lines or shared wording within nine (the nine lines are a judgement, not a measured
+  value), and beyond that only with the stricter test. The cost is threads: a blocking defect the
+  model raises again in new words gets one thread per wording (six wordings, six threads), where
+  a MEDIUM one stops at two or three. A duplicate thread can be seen and answered; a dropped
+  blocking finding cannot. A declined MEDIUM finding that comes back as HIGH under another title
+  is likewise posted again. The prompt's list of open threads not to raise again now names two
+  open findings that share a title on one file separately.
+- **A status only the bot may write no longer closes a finding when the model writes it**: the
+  status of a previous finding is free text in the model's answer. When the model answered
+  `superseded` (the bot's own status for a finding whose code left the diff) for an open blocker
+  whose file had not changed, that round still held it, but the stored round carried the status
+  and every later round read it as a close: the next review could approve with the blocker gone.
+  The model's `resolved`, `justified` and `unresolved` are now the only values read as given;
+  anything else is `unresolved`. A round already stored with a `superseded` the model wrote no
+  longer closes its finding: the finding is open again on the next review unless its code really
+  left the diff.
 - **A finding raised again at a lower grade no longer loses the grade that blocks** (#1319): when
   a round raised an open finding again with the same file, line and title at a lower severity or
   confidence, later rounds saw only the lower copy, and the verdict could fall from changes

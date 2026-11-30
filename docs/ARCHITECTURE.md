@@ -401,7 +401,10 @@ again.
    directive from such an author on the PR conversation restores it in step 3. This runs whatever
    `REVIEW_DECLINE_RECHECK_ENABLED` says.
 2. A finding whose targeted code left the diff becomes `superseded`, unless the head is the one the
-   finding was raised on.
+   finding was raised on. Only the bot writes that status. The model may answer `resolved`,
+   `justified` or `unresolved` for a previous finding; any other value is read as `unresolved`
+   before it is weighed or stored. A `superseded` the model wrote in a round stored by an earlier
+   release does not close the finding either: the code is checked again.
 3. A maintainer's decline is a claim, not ground truth (`REVIEW_DECLINE_RECHECK_ENABLED`, on by
    default). When the only write-access reply on a thread rests on a premise the reviewed code
    contradicts, the finding goes back to `unresolved` for one more round. A second reply always
@@ -415,11 +418,18 @@ again.
    has to be on the pull request: a copy whose thread was refused or fell past the comment cap
    leaves the item listed. The round that raises the copy goes by what it is set to post (rated
    for a thread, on a changed file, within the comment cap). The open-thread guard drops a new
-   finding only when it is certainly a repeat of an open thread at no higher severity. A MEDIUM
-   or LOW finding is a repeat on a similar title or shared content within nine lines in the same
-   file, and further away only when it is also the same defect by the test below. A HIGH or
-   CRITICAL finding is a repeat only when that test, or a similar title within three lines,
-   confirms it: shared content alone never drops a finding that can block. Same defect
+   finding only when it is certainly a repeat of an open thread at no higher severity, and the
+   test differs by grade. A HIGH or CRITICAL finding is a repeat only by identity: the same title
+   (the same words, whatever the case and punctuation) within three lines in the same file, or the
+   same quoted line of code under titles that agree, at any distance. No similarity measure is
+   used for it, because two blocking defects can differ by one word of their titles. A MEDIUM or
+   LOW finding is a repeat on a similar title within three lines, or on shared content within nine
+   lines, in the same file, and further away only when it is also the same defect by the test
+   below. The nine lines are a judgement, not a measured value. The cost is accepted: a blocking
+   defect the model raises again in new words gets a thread for every wording (six wordings, six
+   threads; ten, ten), where a MEDIUM one stops at two or three. A duplicate thread can be seen and
+   answered; a dropped blocking finding is neither. The prompt lists every open thread as not to
+   be raised again, which is what keeps the model from rewording one. Same defect
    means, in the same file, the same title, a similar title within
    three lines, the same line with shared title words or a common identifier, or titles that restate
    each other; in any file, both titles naming the same key or symbol plus another shared word or
@@ -434,8 +444,9 @@ again.
    that blocks: a lower re-raise does not take an open blocker out of the verdict. A reply or a
    `resolved` on a thread settles that thread's finding only. A later repeat of an answered
    or cleared finding is not posted again when it is certainly that finding by the same rule as
-   the open-thread guard: a MEDIUM or LOW repeat within nine lines is dropped, a HIGH or CRITICAL
-   one is posted unless the strict test or a similar title nearby says it is the same defect. A
+   the open-thread guard: a MEDIUM or LOW repeat by resemblance within nine lines is dropped, a
+   HIGH or CRITICAL one is posted unless it has the same title within three lines or quotes the
+   same code. A
    finding with no thread stays open until it is cleared by name on the PR conversation or its
    code changes. Two stored findings that restate each other (a restatement rated higher than the
    thread it restates is posted on purpose) are two entries in every round. A

@@ -85,8 +85,36 @@ public class FollowUpAnalyzer {
    * | "unresolved" | "justified"). A value outside this set does not count as the model accounting
    * for a finding — see {@link #isRecognizedStatus}.
    */
+  /** What separates the words of a title: anything that is not a letter or a digit. */
+  private static final Pattern NOT_A_WORD = Pattern.compile("[^\\p{L}\\p{N}]+");
+
   private static final Set<String> RECOGNIZED_STATUSES =
       Set.of(STATUS_RESOLVED, STATUS_JUSTIFIED, STATUS_UNRESOLVED);
+
+  /**
+   * {@code statuses} as the model may give them: {@code resolved}, {@code justified} and {@code
+   * unresolved}, in any letter case. Anything else is read as {@code unresolved}, with its note:
+   * the field is free text from the model, and a status the pipeline does not check against the
+   * code or a maintainer's reply must not close a finding. In particular {@link #STATUS_SUPERSEDED}
+   * is the bot's own conclusion that the flagged code left the diff ({@link #supersedeVanished}),
+   * never the model's to give: a model that answered it for a blocker on an unchanged file had that
+   * answer stored, and every later round read the stored round as a close. The same list when
+   * nothing changed.
+   */
+  public static List<ReviewResponse.PreviousFindingStatus> asTheModelMayGive(
+      List<ReviewResponse.PreviousFindingStatus> statuses) {
+    if (statuses == null || statuses.stream().allMatch(s -> isRecognizedStatus(s.status()))) {
+      return statuses;
+    }
+    return statuses.stream()
+        .map(
+            s ->
+                isRecognizedStatus(s.status())
+                    ? s
+                    : new ReviewResponse.PreviousFindingStatus(
+                        s.id(), STATUS_UNRESOLVED, s.note(), s.key()))
+        .toList();
+  }
 
   /** Shared blank response for missing/unparseable persisted rounds (empty, never-null lists). */
   private static final ReviewResponse EMPTY_RESPONSE =
@@ -235,8 +263,9 @@ public class FollowUpAnalyzer {
    * Unnumbered list of the findings earlier rounds left open (#939). An entry the answered list
    * already carries (a maintainer replied on its thread) is left to that list, and one that is a
    * numbered finding, the same file, line and title, is left to the number, so no finding is shown
-   * twice. One that only reads like a numbered finding is another open thread and is listed: left
-   * out, the model was never told not to raise it again.
+   * twice. One that only reads like a numbered finding is another open thread and is listed, and so
+   * is one under the title of another entry on another line of the file: left out, the model was
+   * never told not to raise it again.
    */
   private static String formatOpenEarlier(
       List<ReviewResponse.Finding> openEarlier,
@@ -247,7 +276,7 @@ public class FollowUpAnalyzer {
     var sb = new StringBuilder();
     var seen = new HashSet<String>();
     for (var finding : openEarlier) {
-      if (!seen.add(finding.file() + "#" + finding.title())
+      if (!seen.add(findingKey(finding))
           || answeredRootComment(finding, inlineComments, botIdentity, writers) != null
           || previousFindings.stream().anyMatch(numbered -> sameKey(finding, numbered))) {
         continue;
@@ -339,7 +368,7 @@ public class FollowUpAnalyzer {
         continue;
       }
       for (var status : round.previousFindingsStatus()) {
-        if (closesStoredFinding(status.status())) {
+        if (closesStoredFinding(status)) {
           settled.add(status.id());
         }
       }
@@ -1256,17 +1285,13 @@ public class FollowUpAnalyzer {
         || DefectIdentity.classesConflict(finding.title(), prior.title())) {
       return false;
     }
-    return hasSimilarTitleNearby(finding, prior)
-        || FindingDeduplicator.contentOverlap(finding, prior)
-            >= FindingDeduplicator.CONTENT_OVERLAP_THRESHOLD;
-  }
-
-  /** The same anchor, give or take a re-raise's drift, with a similar title. */
-  private static boolean hasSimilarTitleNearby(
-      ReviewResponse.Finding finding, ReviewResponse.Finding prior) {
-    return Math.abs(finding.line() - prior.line()) <= DUPLICATE_LINE_TOLERANCE
+    if (Math.abs(finding.line() - prior.line()) <= DUPLICATE_LINE_TOLERANCE
         && FindingDeduplicator.titleSimilarity(finding.title(), prior.title())
-            >= FindingDeduplicator.TITLE_SIMILARITY_THRESHOLD;
+            >= FindingDeduplicator.TITLE_SIMILARITY_THRESHOLD) {
+      return true;
+    }
+    return FindingDeduplicator.contentOverlap(finding, prior)
+        >= FindingDeduplicator.CONTENT_OVERLAP_THRESHOLD;
   }
 
   /**
@@ -3816,49 +3841,74 @@ public class FollowUpAnalyzer {
   /**
    * Whether {@code finding} is certainly {@code prior} raised again, the test for dropping a new
    * finding without posting it: because {@code prior} is open on its thread ({@link
-   * #duplicatesOpenThread}), a maintainer answered it ({@link #findRepliedDuplicate}) or cleared it
-   * ({@link #findClearedDuplicate}), or the verifier rejected it ({@link VerifierRejectionMemory}).
-   * A drop cannot be seen or undone on the pull request, so shared content alone decides it only
-   * where a mistake cannot cost a blocker:
+   * #duplicatesOpenThread}), or a maintainer answered it ({@link #findRepliedDuplicate}) or cleared
+   * it ({@link #findClearedDuplicate}). A drop cannot be seen or undone on the pull request, so how
+   * much resemblance it takes depends on what a mistake would cost:
    *
    * <ul>
-   *   <li>a finding rated HIGH or CRITICAL is a repeat only when {@link #isSameFinding} holds and
-   *       is confirmed by {@link DefectIdentity#sameDefect} or by a similar title within {@link
-   *       #DUPLICATE_LINE_TOLERANCE} lines ({@link #hasSimilarTitleNearby}), at any distance.
-   *       Descriptions of two different defects in one file overlap as much as two wordings of one
-   *       (0.46 to 0.53 against 0.45 to 0.61 on the corpus), so no overlap threshold tells them
-   *       apart: {@code promote_next} ignoring overdue loans and {@code position()} returning a
-   *       0-based index, eight lines apart in ThrillhouseBot-test#298, read as one. The rule goes
-   *       by the grade, not by whether the finding blocks under the configured mode, so it does not
-   *       change with the mode;
+   *   <li>a finding rated HIGH or CRITICAL is a repeat only by identity ({@link
+   *       #isSameByIdentity}), never by resemblance. Two different blocking defects read alike in
+   *       every way a text measure can see: "Missing authorization check before issuing the refund"
+   *       and "Missing idempotency check before issuing the refund", two lines apart, differ by one
+   *       noun, and the descriptions of two defects in one file overlap as much as two wordings of
+   *       one ({@code promote_next} and {@code position()} in ThrillhouseBot-test#298). The rule
+   *       goes by the grade, not by whether the finding blocks under the configured mode, so it
+   *       does not change with the mode;
    *   <li>a finding rated MEDIUM or LOW is a repeat when {@link #isSameFinding} holds within {@link
    *       #REPEAT_WINDOW} lines, and beyond that only when {@link DefectIdentity#sameDefect} holds
-   *       too. Inside the window a similar title or enough shared content is the model rewording a
-   *       finding it raises again (ThrillhouseBot-test#146); beyond it the overlap arm alone also
-   *       reads a fetch that reads one page as the size limit never enforced 23 lines away
-   *       (ThrillhouseBot-test#292).
+   *       too. Inside the window a similar title within {@link #DUPLICATE_LINE_TOLERANCE} lines, or
+   *       enough shared content, is the model rewording a finding it raises again
+   *       (ThrillhouseBot-test#146); beyond it the overlap arm alone also reads a fetch that reads
+   *       one page as the size limit never enforced 23 lines away (ThrillhouseBot-test#292). Two
+   *       different MEDIUM or LOW findings inside the window that share enough wording are still
+   *       taken for one.
    * </ul>
    *
-   * <p>The cost is accepted: a blocking-grade defect the model keeps rewording can get more threads
-   * than a lower one. A second thread can be seen and answered; a dropped blocker cannot.
-   *
-   * <p>Not {@link DefectIdentity#sameDefect} alone either. It pairs any two findings whose titles
-   * name one symbol and share one more word, in any file and at any distance, which is right for
-   * pairing a thread with the double-check item it was raised for and wrong here: over the 167
-   * follow-up findings posted on the 16 corpus pull requests it dropped 16, 15 of them distinct
-   * defects, one of them blocking.
+   * <p>The cost is accepted and it is not bounded: a blocking-grade defect the model raises again
+   * in new words gets a thread for every wording, since no two wordings are identical. A second
+   * thread can be seen and answered; a dropped blocker cannot. What keeps the model from rewording
+   * an open finding in the first place is the prompt, which lists every open thread as not to be
+   * raised again.
    */
   static boolean isRepeat(ReviewResponse.Finding finding, ReviewResponse.Finding prior) {
-    if (!isSameFinding(finding, prior)) {
+    return switch (RiskLevel.fromString(finding.risk())) {
+      case CRITICAL, HIGH -> isSameByIdentity(finding, prior);
+      case MEDIUM, LOW ->
+          isSameFinding(finding, prior)
+              && (Math.abs(finding.line() - prior.line()) <= REPEAT_WINDOW
+                  || DefectIdentity.sameDefect(finding, prior));
+    };
+  }
+
+  /**
+   * Whether two findings on one file are one finding by identity: the same title, word for word
+   * once case and punctuation are set aside, within {@link #DUPLICATE_LINE_TOLERANCE} lines; or the
+   * same quoted code ({@link DefectIdentity#sharesAnchor}: a line of {@code suggestion_old} both
+   * carry, under titles that agree), wherever a push moved it. No similarity measure is consulted:
+   * a title that differs by one word is another finding.
+   */
+  static boolean isSameByIdentity(ReviewResponse.Finding finding, ReviewResponse.Finding prior) {
+    if (finding.file() == null || !FilePaths.same(finding.file(), prior.file())) {
       return false;
     }
-    if (DefectIdentity.sameDefect(finding, prior)) {
+    var title = titleWords(finding.title());
+    if (!title.isEmpty()
+        && title.equals(titleWords(prior.title()))
+        && Math.abs(finding.line() - prior.line()) <= DUPLICATE_LINE_TOLERANCE) {
       return true;
     }
-    return switch (RiskLevel.fromString(finding.risk())) {
-      case CRITICAL, HIGH -> hasSimilarTitleNearby(finding, prior);
-      case MEDIUM, LOW -> Math.abs(finding.line() - prior.line()) <= REPEAT_WINDOW;
-    };
+    return DefectIdentity.sharesAnchor(
+        Finding.fromAiResponse(finding), Finding.fromAiResponse(prior));
+  }
+
+  /** The words of a title: its runs of letters and digits, lower-cased, in order. */
+  private static List<String> titleWords(String title) {
+    return title == null
+        ? List.of()
+        : NOT_A_WORD
+            .splitAsStream(title.toLowerCase(Locale.ROOT))
+            .filter(word -> !word.isEmpty())
+            .toList();
   }
 
   /** Whether two findings are one stored finding: the same file, line and title. */
@@ -5081,19 +5131,19 @@ public class FollowUpAnalyzer {
       Map<String, OpenFinding> open,
       List<ReviewResponse.Finding> reportedRound,
       List<ReviewResponse.PreviousFindingStatus> statuses) {
-    removeReferenced(open, reportedRound, statuses, FollowUpAnalyzer::isRecognizedStatus);
+    removeReferenced(open, reportedRound, statuses, status -> isRecognizedStatus(status.status()));
   }
 
   private static void removeReferenced(
       Map<String, OpenFinding> open,
       List<ReviewResponse.Finding> reportedRound,
       List<ReviewResponse.PreviousFindingStatus> statuses,
-      Predicate<String> closesFinding) {
+      Predicate<ReviewResponse.PreviousFindingStatus> closesFinding) {
     if (statuses == null) {
       return;
     }
     for (var status : statuses) {
-      if (!closesFinding.test(status.status())) {
+      if (!closesFinding.test(status)) {
         continue;
       }
       var id = status.id();
@@ -5117,14 +5167,22 @@ public class FollowUpAnalyzer {
   }
 
   /**
-   * The stored statuses that close a finding for every later round: the addressed verdicts and
-   * {@code superseded}. A round stores its final statuses (#1409), so a {@code superseded} there is
-   * the code's finding that the flagged code had left the diff at that round's head; replaying it
-   * as open made the next round supersede, name and count the finding again. A round stored before
-   * #1409 holds the model's answer, which is never {@code superseded}.
+   * The stored statuses that close a finding for every later round: the addressed verdicts, and a
+   * {@code superseded} the bot wrote. A round stores its final statuses (#1409), so a {@code
+   * superseded} there is the code's finding that the flagged code had left the diff at that round's
+   * head; replaying it as open made the next round supersede, name and count the finding again.
+   *
+   * <p>Only the bot's own: a {@code superseded} carries {@link #SUPERSEDED_NOTE} when {@link
+   * #supersedeVanished} wrote it, and the text has not changed since the status exists. A round
+   * stored by an earlier release can hold one the model answered, with the model's note, for a
+   * finding whose code never left the diff; read as a close it took an open blocker out of every
+   * later round. That one keeps the finding open, and the backstop then judges it by the code as it
+   * judges any open finding.
    */
-  private static boolean closesStoredFinding(String status) {
-    return isAddressedVerdict(status) || STATUS_SUPERSEDED.equalsIgnoreCase(status);
+  private static boolean closesStoredFinding(ReviewResponse.PreviousFindingStatus status) {
+    return isAddressedVerdict(status.status())
+        || (STATUS_SUPERSEDED.equalsIgnoreCase(status.status())
+            && SUPERSEDED_NOTE.equals(status.note()));
   }
 
   /**

@@ -490,6 +490,75 @@ class OpenThreadDuplicateGuardTest {
     assertTrue(context.contains("Answered in earlier rounds"), context);
   }
 
+  /**
+   * Every open thread of an earlier round is in the list, which is what keeps the model from
+   * raising an open finding again in other words: two HIGH findings on one file, and a third under
+   * the title of the first on another line of it. Keyed by file and title alone, the list left the
+   * third out.
+   */
+  @Test
+  void twoOpenBlockingFindingsOnOneFileAreBothInTheList() {
+    var analyzer = new FollowUpAnalyzer(new ObjectMapper());
+    var overflow =
+        finding(
+            READING,
+            3,
+            "mean of an empty slice divides by zero",
+            "tail.iter().sum::<f64>() / n as f64");
+    var sameTitleElsewhere =
+        finding(READING, 6, offByOne.title(), "pub fn is_excursion(t: f64) -> bool { t > 8.0 }");
+    var first =
+        new ReviewResponse(List.of(offByOne, overflow, sameTitleElsewhere), List.of(), null);
+    var posted =
+        List.of(keyed(31, offByOne, 1), keyed(32, overflow, 2), keyed(33, sameTitleElsewhere, 3));
+
+    var open =
+        FollowUpAnalyzer.openEarlierRoundFindings(
+            List.of(roundTwo, first), resolver, Map.of(), posted, BOT);
+    var context =
+        analyzer.buildPreviousFindingsContext(
+            roundTwo.findings(),
+            true,
+            List.of(),
+            posted,
+            List.of(first),
+            BOT,
+            KnownWriters.ALL,
+            Set.of(),
+            open);
+
+    assertEquals(List.of(offByOne, overflow, sameTitleElsewhere), open);
+    assertTrue(
+        context.contains(
+            "do NOT include them in previous_findings_status:\n- "
+                + READING
+                + ":2 — "
+                + offByOne.title()
+                + "\n- "
+                + READING
+                + ":3 — "
+                + overflow.title()
+                + "\n- "
+                + READING
+                + ":6 — "
+                + offByOne.title()
+                + "\n"),
+        context);
+  }
+
+  private static GitHubReviewClient.PullRequestComment keyed(
+      long id, ReviewResponse.Finding finding, int marker) {
+    return comment(
+        id,
+        null,
+        finding.file(),
+        "**🟠 HIGH — "
+            + finding.title()
+            + "**\n\nWhy it matters.\n\n"
+            + SuggestionFormatter.findingMarker(
+                marker, finding.file(), finding.line(), finding.title()));
+  }
+
   @Test
   void theSectionRidesTheReviewBodyFallbackToo() {
     var analyzer = new FollowUpAnalyzer(new ObjectMapper());

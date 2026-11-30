@@ -350,17 +350,18 @@ public class VerdictBuilder {
     // is not the effective round's; its "resolved" goes to the backstop by the finding's key.
     // A "justified" stands only with a maintainer behind it: the model reads every thread reply,
     // and one from an author without confirmed write access cannot close a finding.
+    // The model's statuses are taken in here on every lane: anything it may not give, such as
+    // the bot's own "superseded", is an "unresolved" before it is weighed or stored.
+    var modelStatuses = FollowUpAnalyzer.asTheModelMayGive(aiResponse.previousFindingsStatus());
     var rawStatuses =
         FollowUpAnalyzer.withoutUnconfirmedDeclines(
             ctx.previousFindingsList(),
-            FollowUpAnalyzer.effectiveRoundStatuses(
-                ctx, aiResponse.previousFindingsStatus(), botIdentity),
+            FollowUpAnalyzer.effectiveRoundStatuses(ctx, modelStatuses, botIdentity),
             ctx.inlineComments(),
             botIdentity,
             ctx.verifiedWriters());
     var earlierResolutions =
-        FollowUpAnalyzer.earlierRoundResolutions(
-            ctx, aiResponse.previousFindingsStatus(), botIdentity);
+        FollowUpAnalyzer.earlierRoundResolutions(ctx, modelStatuses, botIdentity);
     // #1318/#1319: nothing whose file is unchanged since the round that raised it is superseded.
     var previousRound = FollowUpAnalyzer.effectivePreviousRoundIndex(ctx.priorAiResponses());
     var currentRenameTargets = renameTargets(ctx.files());
