@@ -643,6 +643,10 @@ class RedactedAnchorTest {
     assertTrue(
         RedactedAnchor.lineMatcher("x[redacted: -\uD83D\uDE00\u2026, 2 chars]")
             .test("x-\uD83D\uDE00"));
+    assertFalse(
+        RedactedAnchor.lineMatcher("x[redacted: -\uD83D\uDE00\u2026, 2 chars]")
+            .test("x-\uD83D\uDE00y"),
+        "read one way only, and not this line");
     // No character of two units in the prefix: one reading, and its cost is counted once.
     var plain = RedactedAnchor.lineMatcher("k=[redacted: ab\u2026, 5 chars]");
     assertEquals(new RedactedAnchor.Read(true, 3 + 7), plain.read("k=abxyz"));

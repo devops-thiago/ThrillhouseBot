@@ -609,6 +609,37 @@ class SupersededFindingsCarryoverTest {
     assertFalse(SupersededFindingsCarryover.received(at(A, 4, "d();\ne();"), threeLines, resolver));
   }
 
+  /**
+   * A removed line carries the number the next line of the head file takes, and an added line the
+   * number the next line of the base takes. Neither stands for that next line when the cut falls
+   * between the two.
+   */
+  @Test
+  void theLineBeforeTheCutDoesNotStandForTheLineOfTheSameNumberAfterIt() {
+    var replaced = "@@ -1,2 +1,2 @@\n one();\n-two();\n+three();";
+    var upToTheRemoval = sent(cut(diff(A, replaced), 3), diff(A, replaced));
+    assertTrue(upToTheRemoval.text().contains("-two();"));
+    assertFalse(upToTheRemoval.text().contains("+three();"));
+    assertFalse(
+        SupersededFindingsCarryover.received(
+            at(A, 2, "three();"), upToTheRemoval, new DiffLineResolver(Map.of(A, replaced))),
+        "the added line is past the cut");
+
+    var addedFirst = "@@ -1,2 +1,2 @@\n one();\n+three();\n-two();";
+    var upToTheAddition = sent(cut(diff(A, addedFirst), 3), diff(A, addedFirst));
+    assertTrue(upToTheAddition.text().contains("+three();"));
+    assertFalse(upToTheAddition.text().contains("-two();"));
+    assertFalse(
+        SupersededFindingsCarryover.received(
+            at(A, 2, "two();"), upToTheAddition, new DiffLineResolver(Map.of(A, addedFirst))),
+        "the removed line is past the cut");
+    assertTrue(
+        SupersededFindingsCarryover.received(
+            at(A, 2, "two();"),
+            sent(whole(diff(A, addedFirst)), diff(A, addedFirst)),
+            new DiffLineResolver(Map.of(A, addedFirst))));
+  }
+
   /** With no place to look for, only a call that got the whole patch got the finding's code. */
   @Test
   void aFindingWithNoQuoteOrOneThatFitsNoSinglePlaceIsGotOnlyWithTheWholePatch() {
