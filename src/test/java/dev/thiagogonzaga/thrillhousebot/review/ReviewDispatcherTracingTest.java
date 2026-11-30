@@ -93,6 +93,7 @@ class ReviewDispatcherTracingTest {
             ciHoldRevisit,
             approvalOnPush,
             coverage,
+            mock(HeldReviewDraftCheck.class),
             openTelemetry);
   }
 

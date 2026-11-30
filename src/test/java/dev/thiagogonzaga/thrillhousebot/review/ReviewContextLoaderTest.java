@@ -1391,6 +1391,10 @@ class ReviewContextLoaderTest {
       assertEquals("release", resolved.baseRef());
       assertEquals("main", resolved.defaultBranch());
       assertFalse(resolved.isManualTrigger());
+      // One read of the pull request, and nothing else, is what a held review costs here.
+      verify(prClient, times(1))
+          .getPullRequest(eq("Bearer tok"), anyString(), eq("owner"), eq("repo"), eq(7));
+      verifyNoMoreInteractions(prClient);
     }
 
     @Test

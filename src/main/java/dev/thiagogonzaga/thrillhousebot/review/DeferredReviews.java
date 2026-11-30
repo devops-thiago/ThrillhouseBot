@@ -24,6 +24,7 @@ import jakarta.inject.Inject;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.LongSupplier;
 import java.util.function.Predicate;
@@ -45,13 +46,13 @@ import java.util.function.Predicate;
  * so one repository cannot take the places of the others. An entry leaves when the pull request is
  * closed or merged, when a newer event for the pull request is dispatched, filtered out or skipped
  * because its head is already reviewed, when a review of its head is posted ({@link #reviewed}),
- * when {@link DeferredReviewRelease} finds the pull request paused, finds it a draft that is
- * skipped or has its hand-back refused by the executor, and at shutdown. Handing an entry out does
- * not remove it, and neither does its review starting: unless one of those removes it or a request
- * for another head replaces it, it stays, counted towards the limit, until {@link #GIVE_UP_AFTER}
- * has passed since it was first handed out. A request for the same head that comes back after that
- * long (a repository queue that stays full) is refused and its entry removed, instead of retried
- * without end.
+ * when {@link DeferredReviewRelease} finds the pull request paused or has its hand-back refused by
+ * the executor, when the dispatcher finds the pull request a draft that is skipped as the review is
+ * about to start, and at shutdown. Handing an entry out does not remove it, and neither does its
+ * review starting: unless one of those removes it or a request for another head replaces it, it
+ * stays, counted towards the limit, until {@link #GIVE_UP_AFTER} has passed since it was first
+ * handed out. A request for the same head that comes back after that long (a repository queue that
+ * stays full) is refused and its entry removed, instead of retried without end.
  *
  * <p>Memory. An entry keeps what names the review ({@link Held}) and not the pull request's
  * description, which GitHub allows to be 65,536 characters long and whoever opens the pull request
@@ -66,7 +67,8 @@ import java.util.function.Predicate;
  * #takeDue} left. An event that arrives before the request is handed back replaces or removes that
  * entry, so {@link DeferredReviewRelease} goes through {@link #handBack}, {@link #dropHandedOut}
  * and {@link #waitAgain}, which act on that entry alone and report {@link HandedOut#SUPERSEDED}
- * otherwise: the request then gives way and nothing is put back, removed or counted for it.
+ * otherwise: the request then gives way and nothing is put back, removed or counted for it. The
+ * dispatcher does the same for a handed-out request a limit turns away again ({@link #waitUntil}).
  *
  * <p>State is in memory, like the limits it serves: a restart forgets the reviews still waiting.
  */
@@ -166,26 +168,18 @@ public class DeferredReviews {
    * @param released whether it was handed out and has not come back
    * @param firstReleasedAt epoch millis this head was first handed out, or {@link #NEVER}
    * @param fromEvent whether an event put this head here, rather than a request coming back
-   * @param draftRead whether a read of the pull request answered for this head when it was handed
-   *     back, to see whether it is a draft now ({@link #draftWasRead})
    */
   record Pending(
-      Held held,
-      long dueAt,
-      boolean released,
-      long firstReleasedAt,
-      boolean fromEvent,
-      boolean draftRead) {}
+      Held held, long dueAt, boolean released, long firstReleasedAt, boolean fromEvent) {}
 
   /**
-   * A request handed out.
+   * An entry an event removed.
    *
-   * @param request the review to hand back to the dispatcher
-   * @param draftRead whether a read of the pull request already answered for this head on an
-   *     earlier hand-back; a head a limit keeps turning away comes back every time it is due, and
-   *     is read for until one read answers
+   * @param request the review it kept, as it was or would have been handed out
+   * @param handedOut whether that review was handed out and had not come back, so the dispatcher
+   *     may still hold it; {@code false} for one that still waited here
    */
-  public record HandOut(ReviewOrchestrator.ReviewRequest request, boolean draftRead) {}
+  public record Forgotten(ReviewOrchestrator.ReviewRequest request, boolean handedOut) {}
 
   /** What became of a request {@link #takeDue} handed out, when it came back to its entry. */
   public enum HandedOut {
@@ -256,8 +250,9 @@ public class DeferredReviews {
    * Keeps {@code request} to run from {@code dueAt} when it comes back from the dispatcher: a limit
    * turned it away on its worker. Such a request can be older than the entry: a push that arrived
    * while it waited for its turn put a newer head here. That head stays, and this request is
-   * dropped in its favour. Only for the pull request's worker; a request {@link #takeDue} handed
-   * out and that could not be handed back goes through {@link #waitAgain}.
+   * dropped in its favour. Only for the pull request's worker, and only for a request an event
+   * dispatched; a request {@link #takeDue} handed out goes back through {@link #waitAgain} or
+   * {@link #waitUntil}, which do not make an entry again that an event removed meanwhile.
    *
    * @return {@code false} when the pull request is left with no review waiting, so the caller
    *     records the skip, as for {@link #defer}; {@code true} when this request was kept or a newer
@@ -294,12 +289,7 @@ public class DeferredReviews {
           }
           outcome[0] = Outcome.KEPT;
           return new Pending(
-              held,
-              dueAt,
-              false,
-              retryingSince,
-              fromEvent || (sameHead && previous.fromEvent()),
-              sameHead && previous.draftRead());
+              held, dueAt, false, retryingSince, fromEvent || (sameHead && previous.fromEvent()));
         });
     logOutcome(outcome[0], request, dueAt - now);
     return outcome[0];
@@ -378,16 +368,8 @@ public class DeferredReviews {
    * description ({@link Held#request}).
    */
   public List<ReviewOrchestrator.ReviewRequest> takeDue() {
-    return takeDueHandOuts().stream().map(HandOut::request).toList();
-  }
-
-  /**
-   * Like {@link #takeDue}, saying for each request whether the pull request was already read for
-   * its head.
-   */
-  public List<HandOut> takeDueHandOuts() {
     long now = clock.getAsLong();
-    var due = new ArrayList<HandOut>();
+    var due = new ArrayList<ReviewOrchestrator.ReviewRequest>();
     for (var key : pending.keySet()) {
       pending.computeIfPresent(key, (_, entry) -> afterTick(entry, now, due));
     }
@@ -395,42 +377,21 @@ public class DeferredReviews {
   }
 
   /** The entry a tick leaves in place of {@code entry}; {@code null} removes it. */
-  private static Pending afterTick(Pending entry, long now, List<HandOut> due) {
+  private static Pending afterTick(
+      Pending entry, long now, List<ReviewOrchestrator.ReviewRequest> due) {
     if (entry.released()) {
       return now - entry.firstReleasedAt() >= GIVE_UP_AFTER.toMillis() ? null : entry;
     }
     if (entry.dueAt() > now) {
       return entry;
     }
-    due.add(new HandOut(entry.held().request(), entry.draftRead()));
+    due.add(entry.held().request());
     return new Pending(
         entry.held(),
         entry.dueAt(),
         true,
         entry.firstReleasedAt() == NEVER ? now : entry.firstReleasedAt(),
-        entry.fromEvent(),
-        entry.draftRead());
-  }
-
-  /**
-   * Records that the pull request of {@code request} was read for this head, if its entry is still
-   * the one {@link #takeDue} left, so later hand-outs of the head say so. Recorded once the read
-   * has answered, not when the head is first handed out: a hand-back that fails before the read, or
-   * a read that could not be made, leaves it to the next one.
-   */
-  public void draftWasRead(ReviewOrchestrator.ReviewRequest request) {
-    pending.computeIfPresent(
-        key(request),
-        (_, entry) ->
-            handedOut(entry, request)
-                ? new Pending(
-                    entry.held(),
-                    entry.dueAt(),
-                    true,
-                    entry.firstReleasedAt(),
-                    entry.fromEvent(),
-                    true)
-                : entry);
+        entry.fromEvent());
   }
 
   /**
@@ -482,14 +443,26 @@ public class DeferredReviews {
   }
 
   /**
-   * Makes {@code request} wait {@code delay} to be handed out again, if its entry is still the one
-   * {@link #takeDue} left, and removes the entry instead once {@link #GIVE_UP_AFTER} has passed
-   * since its first hand-out.
+   * Makes {@code request} wait {@code delay} to be handed out again, like {@link #waitUntil}.
    *
    * @return {@link HandedOut#WAITS_AGAIN}, {@link HandedOut#DROPPED} when it was given up, or
    *     {@link HandedOut#SUPERSEDED}
    */
   public HandedOut waitAgain(ReviewOrchestrator.ReviewRequest request, Duration delay) {
+    return waitUntil(request, clock.getAsLong() + delay.toMillis());
+  }
+
+  /**
+   * Makes {@code request} wait until {@code dueAt} to be handed out again, if its entry is still
+   * the one {@link #takeDue} left, and removes the entry instead once {@link #GIVE_UP_AFTER} has
+   * passed since its first hand-out. For a request that was handed out and could not be handed
+   * back, or that a limit turned away again on its worker: it goes back to its own entry and to no
+   * other, so an entry an event removed meanwhile is not made again.
+   *
+   * @return {@link HandedOut#WAITS_AGAIN}, {@link HandedOut#DROPPED} when it was given up, or
+   *     {@link HandedOut#SUPERSEDED}
+   */
+  public HandedOut waitUntil(ReviewOrchestrator.ReviewRequest request, long dueAt) {
     long now = clock.getAsLong();
     var fate = new HandedOut[] {HandedOut.SUPERSEDED};
     pending.computeIfPresent(
@@ -504,12 +477,7 @@ public class DeferredReviews {
           }
           fate[0] = HandedOut.WAITS_AGAIN;
           return new Pending(
-              entry.held(),
-              now + delay.toMillis(),
-              false,
-              entry.firstReleasedAt(),
-              entry.fromEvent(),
-              entry.draftRead());
+              entry.held(), dueAt, false, entry.firstReleasedAt(), entry.fromEvent());
         });
     return fate[0];
   }
@@ -522,21 +490,16 @@ public class DeferredReviews {
     return entry.released() && entry.held().equals(Held.of(request));
   }
 
-  /** Drops whatever is kept for the pull request: a newer event decides about it now. */
-  public void forget(RepoScope scope, int prNumber) {
-    pending.remove(new Key(scope.installationId(), scope.repositoryId(), prNumber));
-  }
-
   /**
-   * Drops whatever is kept for the pull request, like {@link #forget(RepoScope, int)}.
+   * Drops whatever is kept for the pull request: a newer event decides about it now.
    *
-   * @return whether a review that still waited to be handed out was dropped, so the caller counts
-   *     the skip; {@code false} when nothing was kept, and for an entry already handed out, whose
-   *     review this does not stop
+   * @return the entry that was dropped, if one was. Dropping an entry already handed out does not
+   *     by itself stop its review, which the dispatcher may hold: the caller tells the dispatcher
    */
-  public boolean forgetWaiting(RepoScope scope, int prNumber) {
+  public Optional<Forgotten> forget(RepoScope scope, int prNumber) {
     var removed = pending.remove(new Key(scope.installationId(), scope.repositoryId(), prNumber));
-    return removed != null && !removed.released();
+    return Optional.ofNullable(removed)
+        .map(entry -> new Forgotten(entry.held().request(), entry.released()));
   }
 
   /** Drops whatever is kept for the request's pull request. */

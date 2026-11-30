@@ -18,7 +18,6 @@ package dev.thiagogonzaga.thrillhousebot.review;
 import dev.thiagogonzaga.thrillhousebot.LogSafe;
 import dev.thiagogonzaga.thrillhousebot.config.ReviewExecutor;
 import dev.thiagogonzaga.thrillhousebot.webhook.PrPauseService;
-import dev.thiagogonzaga.thrillhousebot.webhook.ReviewTriggerFilter;
 import io.quarkus.logging.Log;
 import io.quarkus.runtime.ShutdownEvent;
 import io.quarkus.runtime.StartupEvent;
@@ -39,10 +38,15 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * so a pull request still gets at most one automatic review per window.
  *
  * <p>The request passed the pause, draft, branch and label filters when its event arrived. A pull
- * request paused since then is not reviewed, and neither is one that is a draft when drafts are
- * skipped, read when it is handed back until a read answers for the head ({@link
- * HeldReviewDraftCheck}); the labels and the head are read again by the review itself before its
- * first write, and an event the filters reject drops the deferred request when it arrives.
+ * request paused since then is not reviewed. Whether it is a draft now, while drafts are skipped,
+ * is read by the dispatcher on the pull request's own worker when the review is about to start
+ * ({@link HeldReviewDraftCheck}), not here; the labels and the head are read again by the review
+ * itself before its first write, and an event the filters reject drops the deferred request when it
+ * arrives.
+ *
+ * <p>The pass is one loop over every due request of every repository, so nothing in it may wait on
+ * GitHub: it reads the pause from the bot's own database and queues the request, and makes no
+ * GitHub call. One pull request whose reads are slow or fail therefore delays no other hand-back.
  */
 @ApplicationScoped
 public class DeferredReviewRelease {
@@ -56,7 +60,6 @@ public class DeferredReviewRelease {
   private final DeferredReviews deferred;
   private final ReviewDispatcher dispatcher;
   private final PrPauseService pauses;
-  private final HeldReviewDraftCheck draftCheck;
   private final ReviewSkipEmitter skipEmitter;
   private final Vertx vertx;
   private final ExecutorService executor;
@@ -68,14 +71,12 @@ public class DeferredReviewRelease {
       DeferredReviews deferred,
       ReviewDispatcher dispatcher,
       PrPauseService pauses,
-      HeldReviewDraftCheck draftCheck,
       ReviewSkipEmitter skipEmitter,
       Vertx vertx,
       @ReviewExecutor ExecutorService executor) {
     this.deferred = deferred;
     this.dispatcher = dispatcher;
     this.pauses = pauses;
-    this.draftCheck = draftCheck;
     this.skipEmitter = skipEmitter;
     this.vertx = vertx;
     this.executor = executor;
@@ -119,18 +120,16 @@ public class DeferredReviewRelease {
   /**
    * Hands every due request back to the dispatcher, unless an event replaced or removed its entry
    * since it was taken: such a request gives way and is neither handed back nor counted. One for a
-   * pull request paused since or converted to a draft that is skipped, or one the dispatcher's
-   * executor refuses, is dropped and counted as skipped at once. One whose hand-back threw waits
-   * again, and is counted as skipped once it has been failing for {@link
-   * DeferredReviews#GIVE_UP_AFTER}. Whatever one request throws, the rest of the due requests are
-   * still handed back: {@link DeferredReviews#takeDue} hands each out once, so a request this pass
-   * left behind would wait until it is given up.
+   * pull request paused since, or one the dispatcher's executor refuses, is dropped and counted as
+   * skipped at once. One whose hand-back threw waits again, and is counted as skipped once it has
+   * been failing for {@link DeferredReviews#GIVE_UP_AFTER}. Whatever one request throws, the rest
+   * of the due requests are still handed back: {@link DeferredReviews#takeDue} hands each out once,
+   * so a request this pass left behind would wait until it is given up.
    */
   void release() {
-    for (var handOut : deferred.takeDueHandOuts()) {
-      var request = handOut.request();
+    for (var request : deferred.takeDue()) {
       try {
-        handBackOrWaitAgain(handOut);
+        handBackOrWaitAgain(request);
       } catch (RuntimeException e) {
         Log.errorf(
             "Could not record what became of the deferred review of %s/%s #%d: %s",
@@ -142,11 +141,10 @@ public class DeferredReviewRelease {
   /** A request this pass dropped, to be counted as skipped. */
   private record Dropped(ReviewSkipReason reason, String detail) {}
 
-  private void handBackOrWaitAgain(DeferredReviews.HandOut handOut) {
-    var request = handOut.request();
+  private void handBackOrWaitAgain(ReviewOrchestrator.ReviewRequest request) {
     Optional<Dropped> dropped;
     try {
-      dropped = handBack(handOut);
+      dropped = handBack(request);
     } catch (RuntimeException e) {
       dropped = waitAgain(request, e);
     }
@@ -204,50 +202,12 @@ public class DeferredReviewRelease {
         : Optional.empty();
   }
 
-  /**
-   * Reads whether the pull request is a draft that is skipped, until a read answers for the head
-   * and not after: one a full queue keeps turning away comes back every 30 seconds ({@link
-   * ReviewDispatcher#QUEUE_FULL_RETRY}), and a read each time would cost its installation more
-   * calls than the review itself. The read counts once it has answered, so a hand-back that failed
-   * before it (the pause lookup threw) reads on its retry.
-   *
-   * <p>A read that could not be made does not count. {@link HeldReviewDraftCheck} answers it with
-   * no skip and this hand-back goes ahead, but the head is read again if it comes back: counting
-   * the failure would leave a missed {@code converted_to_draft} delivery unnoticed for as long as
-   * the head is kept, after one error. The cost is one failed attempt, and one warning in the log,
-   * each time the head is handed back while GitHub cannot be read. A head is handed back again when
-   * the repository queue was full or the hand-back threw, 30 seconds later either way ({@link
-   * #RETRY}), and when the rate window still held it on its worker, once that window has ended. It
-   * is never handed back more often than every {@link #TICK}, and no longer than {@link
-   * DeferredReviews#GIVE_UP_AFTER} after its first hand-out, so a full queue through an hour
-   * without an answer costs about 120 attempts for a head.
-   */
-  private Optional<ReviewTriggerFilter.Skip> draftSkip(DeferredReviews.HandOut handOut) {
-    if (handOut.draftRead()) {
-      return Optional.empty();
-    }
-    var answer = draftCheck.skipFor(handOut.request());
-    var skip = answer.skip();
-    if (answer.wasAnswered() && skip.isEmpty()) {
-      deferred.draftWasRead(handOut.request());
-    }
-    return skip;
-  }
-
-  private Optional<Dropped> handBack(DeferredReviews.HandOut handOut) {
-    var request = handOut.request();
+  private Optional<Dropped> handBack(ReviewOrchestrator.ReviewRequest request) {
     if (pauses.isPaused(request.scope(), request.owner(), request.repo(), request.prNumber())) {
       return drop(
           request,
           ReviewSkipReason.PAUSED,
           "PR was paused via /pause while its review waited for a limit");
-    }
-    var draft = draftSkip(handOut);
-    if (draft.isPresent()) {
-      return drop(
-          request,
-          draft.get().reason(),
-          draft.get().detail() + "; the review a limit held back for it is dropped");
     }
     // The review executor starts one virtual thread per task and has no size limit, so it refuses
     // work only once it shuts down. The request is then dropped, not deferred again: a shutdown

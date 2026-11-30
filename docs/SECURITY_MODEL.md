@@ -117,7 +117,14 @@ security limits. To report a vulnerability, see
   repository's queue stays full for an
   hour, if the review cannot be started (the executor refuses it, or starting
   it fails for an hour), or if the pull request is paused meanwhile, or
-  converted to a draft while drafts are skipped. The approval of the old head
+  converted to a draft while drafts are skipped. The bot learns of the draft
+  from the webhook, which stops the kept review until the moment it starts,
+  and reads the pull request once more just before starting it in case the
+  webhook was missed; if that read fails the review runs, and a review that
+  has already started is not stopped. A kept review also does not run when a
+  manual `/review` of the same commit was posted first. The bot keeps the
+  pull request's title for a kept review and not its description, at most
+  2,048 characters of text for each. The approval of the old head
   is dismissed on the push all the same, so the pull request is then left
   without the bot's approval, not with a stale one.
 - Only the latest release gets security fixes.

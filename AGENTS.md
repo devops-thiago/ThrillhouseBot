@@ -817,12 +817,36 @@ comment never binds; it only keeps the title scan for pre-marker comments from b
   An entry goes on close or merge, on a newer automatic dispatch, on
   an event for the head already reviewed, on a posted review of its head, on an event the
   pause or trigger filters reject, on `converted_to_draft` when drafts are skipped (a recorded skip when the review
-  still waited), on a hand-back
-  that finds the pull request paused, that finds it a draft while drafts are skipped
-  (`HeldReviewDraftCheck` reads the pull request for a head until one read answers, starting with the first hand-back that reaches the read, in case the
-  delivery was missed, and not on each retry of a full queue after that; a failed read hands the review back and does not count as the read, so the head is read again if it comes back) or that the executor refuses (all recorded skips), and at
+  had not started), on a hand-back
+  that finds the pull request paused or that the executor refuses (recorded skips), when the
+  review is about to start and the pull request is a draft while drafts are skipped (a recorded
+  skip), and at
   shutdown; a restart loses them all. Handing an entry out does not remove it: unless one of those
-  removes it, it stays, counted towards the 10,000, for an hour after its first hand-out. A new drop path for automatic reviews must defer the same way.
+  removes it, it stays, counted towards the 10,000, for an hour after its first hand-out.
+  **A held review that was handed back is still a held review until it starts.** It can wait
+  again, behind another review of its pull request or for a repository slot, so
+  `ReviewDispatcher` keeps it marked (`PerPrState.heldUnstarted`, set by `dispatchDeferred`,
+  cleared when the review starts, is replaced in the queue or ends any other way, an `Error`
+  included). An event that rules the pull request out (`dropDeferred`, `forgetDeferred`) removes
+  the entry and, through `DeferredReviews.Forgotten`, stops that review on its worker
+  (`ruleOutHeld`); `startHeld` makes "not ruled out" and "started" one step, so an event either
+  stops the review or finds it started, and `dropDeferred` answers `true` only for a review that
+  will not run. A handed-back review a limit turns away again on its worker goes back to its own
+  entry and to no other (`ReviewDispatcher.putBack`, `DeferredReviews.waitUntil` and `waitAgain`,
+  not `requeue`, which is for a request an event dispatched): `requeue` would make a new entry
+  for a review an event had just removed and counted, and bring it back. The draft is read from GitHub in one place, `ReviewDispatcher.heldMayStart`: on
+  the pull request's own worker, once the review has its slot and the rate window let it pass,
+  once per held review that gets that far (`HeldReviewDraftCheck`: one credential and one read
+  of the pull request, repeated once by the client on a rejected credential; nothing when
+  drafts are reviewed). The repository slot is held during the read, so a slow read delays the
+  repository's other reviews by that one read and nothing more. A read that fails lets the
+  review start; an event that ruled the pull request out stops it whatever the read said. **`DeferredReviewRelease.release` makes no GitHub
+  call**: it is one loop over every due review of every repository, so a read there that is
+  slow or fails for one pull request would delay all the others. It reads the pause from the
+  database and queues the review; do not add a GitHub read to it. No event causes a read or
+  brings a held review back: only the tick does, every 5 seconds, and a head a full queue or
+  the window turns away comes back after 30 seconds or at the window's end, for an hour at most.
+  A new drop path for automatic reviews must defer the same way.
 - **Nothing is written for a commenter before the write-access check.** `WebhookEvents`
   authorizes a command (`ManualReviewAuthorizer`) before the 👀 reaction and before the paused or
   closed notice, and drops a refused command without calling `CommentCommandService`, whose

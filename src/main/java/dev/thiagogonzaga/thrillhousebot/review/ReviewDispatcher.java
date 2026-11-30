@@ -59,7 +59,10 @@ import org.slf4j.LoggerFactory;
  * so a restart forgets it, a later event for the pull request replaces or drops it (a newer head,
  * the head already reviewed, a close, a pause or a filter), a request that comes back gives way to
  * a newer head an event kept since, and {@link DeferredReviewRelease} drops it when the pull
- * request was paused or the executor refuses it.
+ * request was paused or the executor refuses it. One that was handed back and has not started is
+ * stopped by an event that rules the pull request out ({@link #dropDeferred}), and is not started
+ * for a pull request that is a draft while drafts are skipped ({@link HeldReviewDraftCheck}, read
+ * on the pull request's own worker once the review has its slot).
  *
  * <p>A manual {@code /review} that arrives while a review is running reads the pull request's head
  * first (#1152). When it is the head under review, the running review already covers it: the
@@ -112,6 +115,7 @@ public final class ReviewDispatcher {
   private final CiHoldRevisit ciHoldRevisit;
   private final ApprovalOnPush approvalOnPush;
   private final RunningReviewCoverage coverage;
+  private final HeldReviewDraftCheck heldDraftCheck;
   private final Tracer tracer;
 
   private final ConcurrentHashMap<PrKey, PerPrState> states = new ConcurrentHashMap<>();
@@ -144,6 +148,7 @@ public final class ReviewDispatcher {
       CiHoldRevisit ciHoldRevisit,
       ApprovalOnPush approvalOnPush,
       RunningReviewCoverage coverage,
+      HeldReviewDraftCheck heldDraftCheck,
       OpenTelemetry openTelemetry) {
     this.reviewExecutor = reviewExecutor;
     this.orchestrator = orchestrator;
@@ -154,6 +159,7 @@ public final class ReviewDispatcher {
     this.ciHoldRevisit = ciHoldRevisit;
     this.approvalOnPush = approvalOnPush;
     this.coverage = coverage;
+    this.heldDraftCheck = heldDraftCheck;
     this.tracer = openTelemetry.getTracer("thrillhousebot");
   }
 
@@ -175,7 +181,7 @@ public final class ReviewDispatcher {
       // the executor refuses only once it is shut down, when the store is emptied anyway.
       deferredReviews.forget(req);
     }
-    return enqueue(req);
+    return enqueue(req, false);
   }
 
   /**
@@ -185,9 +191,13 @@ public final class ReviewDispatcher {
    * <p>{@link DeferredReviews#handBack} calls this while it updates that entry, so that a newer
    * event cannot be queued in between. Nothing on this path may call into {@link DeferredReviews},
    * and the review must start on another thread, as the executor's tasks do.
+   *
+   * <p>The request stays known as a held one until its review starts, so an event that rules the
+   * pull request out meanwhile stops it ({@link #dropDeferred}) and the pull request is read for a
+   * draft before it starts ({@link #heldMayStart}).
    */
   public boolean dispatchDeferred(ReviewOrchestrator.ReviewRequest req) {
-    return enqueue(req);
+    return enqueue(req, true);
   }
 
   /** What the rate window did with an automatic review. */
@@ -248,29 +258,44 @@ public final class ReviewDispatcher {
         : RateWindowHold.NOT_KEPT;
   }
 
-  /** Drops the review a limit held back for the pull request; a newer event ruled it out. */
+  /**
+   * Drops the review a limit held back for the pull request, like {@link #dropDeferred}, for an
+   * event that ruled the pull request out and records the skip itself.
+   */
   public void forgetDeferred(RepoScope scope, int prNumber) {
-    deferredReviews.forget(scope, prNumber);
+    dropDeferred(scope, prNumber);
   }
 
   /**
-   * Drops the review a limit held back for the pull request, like {@link #forgetDeferred}, for an
-   * event that records no skip of its own.
+   * Drops the review a limit held back for the pull request, for an event that rules the pull
+   * request out. A review that still waited in {@link DeferredReviews} is dropped there. One that
+   * was handed back and has not started is with its pull request's worker, queued or waiting for a
+   * repository slot, and is stopped there. One that has started runs on.
    *
-   * @return whether a review that still waited for the limit was dropped, so the caller counts it
+   * @return whether a review that had not started was dropped, so a caller that records no skip of
+   *     its own counts it
    */
   public boolean dropDeferred(RepoScope scope, int prNumber) {
-    return deferredReviews.forgetWaiting(scope, prNumber);
+    return deferredReviews
+        .forget(scope, prNumber)
+        .filter(gone -> !gone.handedOut() || stoppedBeforeItStarted(gone.request()))
+        .isPresent();
   }
 
-  private boolean enqueue(ReviewOrchestrator.ReviewRequest req) {
+  private boolean stoppedBeforeItStarted(ReviewOrchestrator.ReviewRequest handedOut) {
+    var state = states.get(new PrKey(handedOut.owner(), handedOut.repo(), handedOut.prNumber()));
+    return state != null && state.ruleOutHeld(handedOut);
+  }
+
+  private boolean enqueue(ReviewOrchestrator.ReviewRequest req, boolean held) {
     var key = new PrKey(req.owner(), req.repo(), req.prNumber());
     var trigger = Span.current().getSpanContext();
     var coveredHead = req.isManualTrigger() ? headUnderReview(key, req) : null;
 
     while (true) {
       var state = states.computeIfAbsent(key, ignored -> new PerPrState());
-      var result = state.onDispatch(req, coveredHead, trigger);
+      var result =
+          held ? state.onDispatchHeld(req, trigger) : state.onDispatch(req, coveredHead, trigger);
       if (result.removeAndRetry()) {
         states.remove(key, state);
         continue;
@@ -573,12 +598,17 @@ public final class ReviewDispatcher {
     // Re-check after dispatch: a request can pass the controller gate then reach here once the
     // window closed (coalesce or recordCompletion gap).
     var req = batch.request();
-    if (req.isManualTrigger()) {
-      withdrawWhatArrivedSince(state, req);
-      reviewBatch(state, batch, served);
-    } else if (!skippedAsThrottled(req)) {
-      withdrawWhatArrivedSince(state, req);
-      reviewWithinRepositoryLimit(state, batch, served);
+    try {
+      if (req.isManualTrigger()) {
+        withdrawWhatArrivedSince(state, req);
+        reviewBatch(state, batch, served);
+      } else if (!skippedAsThrottled(state, req)) {
+        withdrawWhatArrivedSince(state, req);
+        reviewWithinRepositoryLimit(state, batch, served);
+      }
+    } finally {
+      // However the request ended, it is no longer a held review that an event could still stop.
+      state.heldEnded(req);
     }
   }
 
@@ -596,10 +626,10 @@ public final class ReviewDispatcher {
     }
   }
 
-  private boolean skippedAsThrottled(ReviewOrchestrator.ReviewRequest req) {
+  private boolean skippedAsThrottled(PerPrState state, ReviewOrchestrator.ReviewRequest req) {
     // On the worker the request can be older than the head an event deferred while it waited for
     // its turn, so it is put back without displacing that head.
-    var hold = held(req, windowHold(req), deferredReviews::requeue);
+    var hold = held(req, windowHold(req), putBack(state, req));
     if (hold == RateWindowHold.NOT_HELD) {
       return false;
     }
@@ -616,11 +646,34 @@ public final class ReviewDispatcher {
   }
 
   /**
-   * Keeps a review the full repository queue turned away, unless a newer head an event kept since
-   * waits in its place, and records the skip when {@link DeferredReviews} refuses it.
+   * How a request a limit turns away on its worker goes back to {@link DeferredReviews}. One an
+   * event dispatched is kept there, unless a newer head waits ({@link DeferredReviews#requeue}).
+   * One the store handed out goes back to its own entry and to no other: when an event ruled the
+   * pull request out meanwhile, it removed that entry, and the review must not come back through a
+   * new one. Nothing is kept for it then, and nothing is counted: the event counted.
    */
-  private void deferQueueFull(ReviewOrchestrator.ReviewRequest req) {
-    if (deferredReviews.requeueFor(req, QUEUE_FULL_RETRY)) {
+  private Keeper putBack(PerPrState state, ReviewOrchestrator.ReviewRequest req) {
+    return state.holdsUnstarted(req)
+        ? (held, dueAt) -> stillKept(deferredReviews.waitUntil(held, dueAt))
+        : deferredReviews::requeue;
+  }
+
+  /** Whether a handed-out request is left with no skip to record: only a given-up one has one. */
+  private static boolean stillKept(DeferredReviews.HandedOut fate) {
+    return fate != DeferredReviews.HandedOut.DROPPED;
+  }
+
+  /**
+   * Keeps a review the full repository queue turned away ({@link #putBack}), unless a newer head an
+   * event kept since waits in its place, and records the skip when {@link DeferredReviews} refuses
+   * it.
+   */
+  private void deferQueueFull(PerPrState state, ReviewOrchestrator.ReviewRequest req) {
+    var kept =
+        state.holdsUnstarted(req)
+            ? stillKept(deferredReviews.waitAgain(req, QUEUE_FULL_RETRY))
+            : deferredReviews.requeueFor(req, QUEUE_FULL_RETRY);
+    if (kept) {
       return;
     }
     skipEmitter.recordSkip(
@@ -653,7 +706,7 @@ public final class ReviewDispatcher {
     var outcome = acquireSlot(state, req);
     switch (outcome) {
       case ACQUIRED -> reviewHoldingSlot(state, batch, served);
-      case QUEUE_FULL -> deferQueueFull(req);
+      case QUEUE_FULL -> deferQueueFull(state, req);
       // Replaced by a newer request for the pull request, which the worker takes next, or
       // interrupted by a shutdown.
       default ->
@@ -715,17 +768,65 @@ public final class ReviewDispatcher {
             state::withdrawalDueNow);
   }
 
-  /** Runs the review whose slot is held, unless the rate window now covers it, then frees it. */
+  /**
+   * Runs the review whose slot is held, unless the rate window now covers it or, for a review a
+   * limit held back, the pull request was ruled out since ({@link #heldMayStart}), then frees it.
+   */
   private void reviewHoldingSlot(
       PerPrState state, PerPrState.ReviewBatch batch, PerPrState.Served served) {
     var req = batch.request();
     try {
-      if (!skippedAsThrottled(req)) {
+      if (!skippedAsThrottled(state, req) && heldMayStart(state, req)) {
         reviewBatch(state, batch, served);
       }
     } finally {
       autoReviewSlots.release(req.installationId(), req.repositoryId());
     }
+  }
+
+  /**
+   * Whether the review may start, asked once it has its slot. Any review but one {@link
+   * DeferredReviews} handed back may. That one passed the trigger filters when its event arrived,
+   * possibly long ago, so two things are looked at again here, on the pull request's own worker:
+   * whether an event ruled the pull request out after the hand-back ({@link #dropDeferred}), and
+   * whether the pull request is a draft now while drafts are skipped, in case the {@code
+   * converted_to_draft} delivery was missed.
+   *
+   * <p>The draft is read from GitHub, once for each held review that gets this far and only while
+   * drafts are skipped: one credential and one read of the pull request, which the client repeats
+   * once on a rejected credential. A head a full queue or the rate window turns away does not get
+   * here, so it costs no read, and no event causes one. The repository slot is held while the read
+   * is made, so a slow read can delay the repository's other reviews by that one read, and nothing
+   * else. A read that fails lets the review start ({@link HeldReviewDraftCheck}); an event that
+   * ruled the pull request out stops it whatever the read said.
+   */
+  private boolean heldMayStart(PerPrState state, ReviewOrchestrator.ReviewRequest req) {
+    if (!state.holdsUnstarted(req)) {
+      return true;
+    }
+    var draft = heldDraftCheck.skipFor(req);
+    if (!state.startHeld(req)) {
+      log.info(
+          "Not running the review a limit held back for {}/{} #{}: an event ruled the pull request"
+              + " out after the review was handed back",
+          req.owner(),
+          req.repo(),
+          req.prNumber());
+      return false;
+    }
+    if (draft.isEmpty()) {
+      return true;
+    }
+    if (deferredReviews.dropHandedOut(req) == DeferredReviews.HandedOut.DROPPED) {
+      skipEmitter.recordSkip(
+          draft.get().reason(),
+          req.installationId(),
+          req.owner(),
+          req.repo(),
+          req.prNumber(),
+          draft.get().detail() + "; the review a limit held back for it is dropped");
+    }
+    return false;
   }
 
   private void recheckCi(CiHoldRevisit.Recheck task) {
@@ -989,6 +1090,16 @@ public final class ReviewDispatcher {
      */
     private boolean onlyWithdrawing;
 
+    /**
+     * The review {@link DeferredReviews} handed back that has not started: queued here, or taken by
+     * the worker and waiting for its turn or a repository slot. {@code null} once it started, was
+     * replaced in the queue or ended otherwise.
+     */
+    private ReviewOrchestrator.ReviewRequest heldUnstarted;
+
+    /** Whether an event ruled {@link #heldUnstarted} out after it was handed back. */
+    private boolean heldRuledOut;
+
     /** The requests the next review serves, and the spans they were dispatched under (#1263). */
     private final Triggers reviewTriggers = new Triggers();
 
@@ -1081,6 +1192,10 @@ public final class ReviewDispatcher {
           return new DispatchResult(true, false, 0, false);
         }
         var first = latestRequest == null && onlyWithdrawing;
+        if (latestRequest == heldUnstarted) {
+          // The held review that was queued is replaced by this request, and never starts.
+          heldUnstarted = null;
+        }
         latestRequest = req;
         reviewTriggers.add(trigger);
         if (running) {
@@ -1127,7 +1242,67 @@ public final class ReviewDispatcher {
           return false;
         }
         latestRequest = null;
+        // The worker has the review that just ran in hand, so a held review can only be the one
+        // dropped here, and it is no longer one an event could stop.
+        heldUnstarted = null;
         return true;
+      }
+    }
+
+    /** Dispatches a review {@link DeferredReviews} handed back, and keeps it as the held one. */
+    DispatchResult onDispatchHeld(ReviewOrchestrator.ReviewRequest req, SpanContext trigger) {
+      synchronized (lock) {
+        var result = onDispatch(req, trigger);
+        heldUnstarted = req;
+        heldRuledOut = false;
+        return result;
+      }
+    }
+
+    /**
+     * Rules the held review out when {@code handedOut} is the one that has not started.
+     *
+     * @return whether it was, so that it is now certain not to run
+     */
+    boolean ruleOutHeld(ReviewOrchestrator.ReviewRequest handedOut) {
+      synchronized (lock) {
+        if (!handedOut.equals(heldUnstarted)) {
+          return false;
+        }
+        heldRuledOut = true;
+        return true;
+      }
+    }
+
+    /** Whether {@code req}, which the worker has in hand, is the held review not started yet. */
+    boolean holdsUnstarted(ReviewOrchestrator.ReviewRequest req) {
+      synchronized (lock) {
+        return req == heldUnstarted;
+      }
+    }
+
+    /**
+     * Starts the held review the worker has in hand, in one step with the check that no event ruled
+     * it out: an event that arrives later finds it started and stops nothing.
+     *
+     * @return {@code false} when an event ruled it out, so the worker does not run it
+     */
+    boolean startHeld(ReviewOrchestrator.ReviewRequest req) {
+      synchronized (lock) {
+        if (req != heldUnstarted) {
+          return true;
+        }
+        heldUnstarted = null;
+        return !heldRuledOut;
+      }
+    }
+
+    /** Forgets {@code req} as the held review when the worker is done with it. */
+    void heldEnded(ReviewOrchestrator.ReviewRequest req) {
+      synchronized (lock) {
+        if (req == heldUnstarted) {
+          heldUnstarted = null;
+        }
       }
     }
 

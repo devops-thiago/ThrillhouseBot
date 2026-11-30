@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.timeout;
@@ -71,6 +72,7 @@ class ReviewedHeadIsNotReviewedAgainTest {
           mock(CiHoldRevisit.class),
           mock(ApprovalOnPush.class),
           coverage,
+          mock(HeldReviewDraftCheck.class),
           OpenTelemetry.noop());
 
   @AfterEach
@@ -249,6 +251,31 @@ class ReviewedHeadIsNotReviewedAgainTest {
 
     verify(orchestrator, timeout(5000)).review(automatic("sha3"));
     awaitIdle();
+  }
+
+  @Test
+  void aRequestQueuedBehindAnAutomaticReviewOfItsHeadIsLeftToTheRateWindow() throws Exception {
+    var started = new CountDownLatch(1);
+    var finish = new CountDownLatch(1);
+    when(orchestrator.review(automatic("sha1")))
+        .thenAnswer(
+            invocation -> {
+              started.countDown();
+              assertTrue(finish.await(5, TimeUnit.SECONDS));
+              return Reviews.posted(invocation);
+            });
+    dispatcher.dispatch(automatic("sha1"));
+    assertTrue(started.await(5, TimeUnit.SECONDS));
+
+    // The same head again, while its automatic review runs: the window decides, and counts it.
+    dispatcher.dispatch(automatic("sha1"));
+    finish.countDown();
+    awaitIdle();
+
+    verify(orchestrator, times(1)).review(automatic("sha1"));
+    verify(skipEmitter)
+        .recordSkip(
+            eq(ReviewSkipReason.RATE_LIMITED), anyLong(), eq("owner"), eq("repo"), eq(42), any());
   }
 
   @Test

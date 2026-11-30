@@ -260,6 +260,7 @@ class ApprovalOnPushTest {
             mock(CiHoldRevisit.class),
             approvalOnPush,
             mock(RunningReviewCoverage.class),
+            mock(HeldReviewDraftCheck.class),
             OpenTelemetry.noop());
     try {
       // The review of A approves it and opens the rate window.
@@ -472,6 +473,7 @@ class ApprovalOnPushTest {
               mock(CiHoldRevisit.class),
               approvalOnPush,
               mock(RunningReviewCoverage.class),
+              mock(HeldReviewDraftCheck.class),
               OpenTelemetry.noop());
       try {
         var stands = approvalOfShaAStands();

@@ -97,6 +97,7 @@ class ReviewDispatcherTest {
             ciHoldRevisit,
             approvalOnPush,
             coverage,
+            mock(HeldReviewDraftCheck.class),
             OpenTelemetry.noop());
   }
 
@@ -234,6 +235,7 @@ class ReviewDispatcherTest {
             ciHoldRevisit,
             approvalOnPush,
             coverage,
+            mock(HeldReviewDraftCheck.class),
             OpenTelemetry.noop());
 
     assertFalse(saturated.dispatchApprovalWithdrawal(push(42, "sha2")));
@@ -425,6 +427,7 @@ class ReviewDispatcherTest {
             ciHoldRevisit,
             approvalOnPush,
             coverage,
+            mock(HeldReviewDraftCheck.class),
             OpenTelemetry.noop());
 
     assertFalse(saturated.dispatchCiRecheck(recheck(42, "sha1")));
@@ -576,6 +579,7 @@ class ReviewDispatcherTest {
             ciHoldRevisit,
             approvalOnPush,
             coverage,
+            mock(HeldReviewDraftCheck.class),
             OpenTelemetry.noop());
 
     dispatcher.dispatch(reviewRequest("owner", "repo", 10, "sha1"));
@@ -722,6 +726,7 @@ class ReviewDispatcherTest {
             ciHoldRevisit,
             approvalOnPush,
             coverage,
+            mock(HeldReviewDraftCheck.class),
             OpenTelemetry.noop());
 
     // A rejected task means no review will run, so callers can roll back dedup state.
@@ -757,6 +762,7 @@ class ReviewDispatcherTest {
             ciHoldRevisit,
             approvalOnPush,
             coverage,
+            mock(HeldReviewDraftCheck.class),
             OpenTelemetry.noop());
 
     dispatcher.dispatch(reviewRequest("owner", "repo", 8, "sha1"));
@@ -1192,6 +1198,7 @@ class ReviewDispatcherTest {
         ciHoldRevisit,
         approvalOnPush,
         coverage,
+        mock(HeldReviewDraftCheck.class),
         OpenTelemetry.noop());
   }
 
@@ -1216,6 +1223,7 @@ class ReviewDispatcherTest {
         ciHoldRevisit,
         approvalOnPush,
         coverage,
+        mock(HeldReviewDraftCheck.class),
         OpenTelemetry.noop());
   }
 
@@ -1379,8 +1387,12 @@ class ReviewDispatcherTest {
     windowed.dispatch(reviewRequest("owner", "repo", 42, "sha1"));
     awaitEmptyDispatcherState(windowed, 5, TimeUnit.SECONDS);
 
-    // Handed back while the window of the review that just ran is open.
-    assertTrue(windowed.dispatchDeferred(reviewRequest("owner", "repo", 42, "sha2")));
+    // Handed back while the window of the review that just ran is open. It comes from its entry
+    // in the store, as every handed-back review does, and goes back to that entry.
+    deferred.defer(reviewRequest("owner", "repo", 42, "sha2"), now.get());
+    assertEquals(
+        DeferredReviews.HandedOut.HANDED_BACK,
+        deferred.handBack(deferred.takeDue().getFirst(), windowed::dispatchDeferred));
     awaitEmptyDispatcherState(windowed, 5, TimeUnit.SECONDS);
 
     // One automatic review per window: the second head waits for the window to close.
@@ -1408,6 +1420,7 @@ class ReviewDispatcherTest {
             ciHoldRevisit,
             approvalOnPush,
             coverage,
+            mock(HeldReviewDraftCheck.class),
             OpenTelemetry.noop());
     var push = reviewRequest("owner", "repo", 42, "sha2");
 
@@ -1498,17 +1511,9 @@ class ReviewDispatcherTest {
               dispatcher.dispatch(newer);
               return false;
             });
-    var draftCheck = mock(HeldReviewDraftCheck.class);
-    when(draftCheck.skipFor(any())).thenReturn(HeldReviewDraftCheck.Answer.notSkipped());
     var release =
         new DeferredReviewRelease(
-            deferred,
-            dispatcher,
-            pauses,
-            draftCheck,
-            skipEmitter,
-            mock(Vertx.class),
-            reviewExecutor);
+            deferred, dispatcher, pauses, skipEmitter, mock(Vertx.class), reviewExecutor);
 
     release.release();
 
@@ -1530,6 +1535,7 @@ class ReviewDispatcherTest {
             ciHoldRevisit,
             approvalOnPush,
             coverage,
+            mock(HeldReviewDraftCheck.class),
             OpenTelemetry.noop());
     var older = reviewRequest("owner", "repo", 42, "sha1");
     var newer = reviewRequest("owner", "repo", 42, "sha2");

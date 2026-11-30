@@ -16,10 +16,11 @@
 package dev.thiagogonzaga.thrillhousebot.review;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import dev.thiagogonzaga.thrillhousebot.github.GitHubAuthClient;
@@ -73,10 +74,7 @@ class HeldReviewDraftCheckTest {
     draftsAreSkipped();
     pullRequestIs(true);
 
-    var answer = check.skipFor(req);
-
-    assertEquals(Optional.of(DRAFT), answer.skip());
-    assertTrue(answer.wasAnswered());
+    assertEquals(Optional.of(DRAFT), check.skipFor(req));
   }
 
   @Test
@@ -84,52 +82,50 @@ class HeldReviewDraftCheckTest {
     draftsAreSkipped();
     pullRequestIs(false);
 
-    var answer = check.skipFor(req);
-
-    assertTrue(answer.skip().isEmpty());
-    assertTrue(answer.wasAnswered());
+    assertEquals(Optional.empty(), check.skipFor(req));
   }
 
   @Test
   void nothingIsReadWhenDraftsAreReviewed() {
-    var answer = check.skipFor(req);
+    assertEquals(Optional.empty(), check.skipFor(req));
 
-    // Nothing is left to ask for the head: the answer does not depend on GitHub.
-    assertTrue(answer.skip().isEmpty());
-    assertTrue(answer.wasAnswered());
+    // The answer does not depend on GitHub.
     verifyNoInteractions(authClient, prClient);
   }
 
   @Test
-  void aPullRequestGitHubReturnsNothingForIsNotSkippedAndCountsAsUnread() {
+  void theDraftIsReadWithOneCredentialAndOneReadOfThePullRequest() {
     draftsAreSkipped();
+    pullRequestIs(true);
 
-    var answer = check.skipFor(req);
+    check.skipFor(req);
 
-    assertTrue(answer.skip().isEmpty());
-    assertFalse(answer.wasAnswered());
+    verify(authClient, times(1)).getAuthHeader(3L, "repo");
+    verify(prClient, times(1)).getPullRequest("Bearer t", ACCEPT, "owner", "repo", 7);
+    verifyNoMoreInteractions(authClient, prClient);
   }
 
   @Test
-  void aReadThatFailsDoesNotSkipTheReviewAndCountsAsUnread() {
+  void aPullRequestGitHubReturnsNothingForIsNotSkipped() {
+    draftsAreSkipped();
+
+    assertEquals(Optional.empty(), check.skipFor(req));
+  }
+
+  @Test
+  void aReadThatFailsDoesNotSkipTheReview() {
     draftsAreSkipped();
     when(prClient.getPullRequest("Bearer t", ACCEPT, "owner", "repo", 7))
         .thenThrow(new IllegalStateException("GitHub unavailable"));
 
-    var answer = check.skipFor(req);
-
-    assertTrue(answer.skip().isEmpty());
-    assertFalse(answer.wasAnswered());
+    assertEquals(Optional.empty(), check.skipFor(req));
   }
 
   @Test
-  void aTokenThatCannotBeMintedDoesNotSkipTheReviewAndCountsAsUnread() {
+  void aTokenThatCannotBeMintedDoesNotSkipTheReview() {
     draftsAreSkipped();
     when(authClient.getAuthHeader(3L, "repo")).thenThrow(new IllegalStateException("no token"));
 
-    var answer = check.skipFor(req);
-
-    assertTrue(answer.skip().isEmpty());
-    assertFalse(answer.wasAnswered());
+    assertEquals(Optional.empty(), check.skipFor(req));
   }
 }

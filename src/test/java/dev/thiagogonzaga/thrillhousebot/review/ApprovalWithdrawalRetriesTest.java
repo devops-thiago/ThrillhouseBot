@@ -221,6 +221,7 @@ class ApprovalWithdrawalRetriesTest {
               ciHoldRevisit,
               approvalOnPush,
               mock(RunningReviewCoverage.class),
+              mock(HeldReviewDraftCheck.class),
               OpenTelemetry.noop());
       dispatcher.timeWithdrawalsBy(pauses::add, now::get);
     }
@@ -782,6 +783,7 @@ class ApprovalWithdrawalRetriesTest {
             world.ciHoldRevisit,
             world.approvalOnPush,
             mock(RunningReviewCoverage.class),
+            mock(HeldReviewDraftCheck.class),
             OpenTelemetry.noop()));
     dispatcher
         .get()
@@ -850,6 +852,7 @@ class ApprovalWithdrawalRetriesTest {
             world.ciHoldRevisit,
             approvalOnPush,
             mock(RunningReviewCoverage.class),
+            mock(HeldReviewDraftCheck.class),
             OpenTelemetry.noop());
     dispatcher.timeWithdrawalsBy(world.pauses::add, world.now::get);
     // Not a RuntimeException: nothing catches it, and it ends the pull request's worker.
@@ -883,6 +886,7 @@ class ApprovalWithdrawalRetriesTest {
             world.ciHoldRevisit,
             approvalOnPush,
             mock(RunningReviewCoverage.class),
+            mock(HeldReviewDraftCheck.class),
             OpenTelemetry.noop());
     dispatcher.timeWithdrawalsBy(world.pauses::add, world.now::get);
     doThrow(new IllegalStateException("a defect")).when(approvalOnPush).withdraw(any());
@@ -950,6 +954,7 @@ class ApprovalWithdrawalRetriesTest {
             world.ciHoldRevisit,
             approvalOnPush,
             mock(RunningReviewCoverage.class),
+            mock(HeldReviewDraftCheck.class),
             OpenTelemetry.noop());
     dispatcher.timeWithdrawalsBy(delay -> true, world.now::get);
     try {
@@ -1009,6 +1014,7 @@ class ApprovalWithdrawalRetriesTest {
             world.ciHoldRevisit,
             approvalOnPush,
             mock(RunningReviewCoverage.class),
+            mock(HeldReviewDraftCheck.class),
             OpenTelemetry.noop()));
     dispatcher.get().timeWithdrawalsBy(world.pauses::add, world.now::get);
 
