@@ -1,0 +1,143 @@
+/*
+ * Copyright 2026 Thiago Gonzaga
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package dev.thiagogonzaga.thrillhousebot.review;
+
+import static dev.thiagogonzaga.thrillhousebot.review.DescriptionSectionFixture.bullets;
+import static dev.thiagogonzaga.thrillhousebot.review.DescriptionSectionFixture.issue;
+import static dev.thiagogonzaga.thrillhousebot.review.DescriptionSectionFixture.render;
+import static dev.thiagogonzaga.thrillhousebot.review.DescriptionSectionFixture.summary;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
+import java.util.List;
+import java.util.Set;
+import org.junit.jupiter.api.Test;
+
+/**
+ * Code quoted as the evidence of a linked-issue criterion line is posted as code. On
+ * ThrillhouseBot-test#302 the line read {@code &#96;count_active(d, rider, now) > …&#96;}: the
+ * evidence was escaped for a place that keeps no markdown, then rendered as a bullet that does.
+ */
+class LinkedIssueEvidenceCodeTest {
+
+  private static final String RIDER_LIMIT =
+      "A rider may hold at most 2 unexpired codes at once; further requests are refused";
+
+  /** ThrillhouseBot-test#282, the issue #302 is linked to. */
+  private static final String ISSUE_282 =
+      issue(
+          282,
+          "Bike-share dock unlock code dispenser",
+          "Issues a numeric one-time unlock code for an occupied, unreserved dock at a configured"
+              + " station and sends it to the rider by SMS",
+          RIDER_LIMIT,
+          "Locks a dock for 10 minutes after 3 consecutive failed code entries",
+          "Refuses requests for stations that are not in the configured station list");
+
+  /** ThrillhouseBot-test#260, the issue #273 is linked to. */
+  private static final String ISSUE_260 =
+      issue(
+          260,
+          "Volunteer shift board",
+          "Coordinators can limit the board to a set of roles through configuration.",
+          "Shifts that start in less than 2 hours are locked: the Sign up button is disabled and"
+              + " the card shows \"Sign-ups closed\".");
+
+  private static List<String> verdictBullets(String issue, String criterion, String note) {
+    var sources =
+        new PrSummaryGenerator.DescriptionSources(
+            "",
+            Set.of(),
+            issue,
+            BaseCodeCitations.NONE,
+            List.of(new ReviewResponse.CriterionVerdict(criterion, "unmet", note)));
+    return bullets(render(List.of(), List.of(), sources));
+  }
+
+  @Test
+  void codeQuotedInAVerdictsEvidenceIsPostedAsCode() {
+    // #302, summary 6315288516, as far as the posted line was not cut.
+    var bullet =
+        verdictBullets(
+                ISSUE_282,
+                RIDER_LIMIT,
+                "c/src/dock.c:63 gates the limit with `count_active(d, rider, now) >"
+                    + " d->cfg->max_codes_per_rider`, so the third code is issued")
+            .getFirst();
+
+    assertTrue(
+        bullet.contains("`count_active(d, rider, now) > d->cfg->max_codes_per_rider`"), bullet);
+    assertFalse(bullet.contains("&#96;"), bullet);
+  }
+
+  @Test
+  void whatACodeSpanHoldsStaysInsideItAndTheRestCanNeitherMentionNorOpenATag() {
+    var bullet =
+        verdictBullets(
+                ISSUE_282,
+                RIDER_LIMIT,
+                "`notify(\"@ops\", \"<b>\")` runs first.\nThen @bob is paged </details>"
+                    + " <!-- thrillhousebot:section=gaps v=1 --> <img src=x>")
+            .getFirst();
+
+    // Inside a span nothing is a mention or a tag, so the code is posted as written.
+    assertTrue(bullet.contains("`notify(\"@ops\", \"<b>\")` runs first. Then"), bullet);
+    // Outside it the text is held as every other gap is.
+    var prose = bullet.substring(bullet.indexOf("runs first"));
+    assertFalse(prose.contains("@bob"), bullet);
+    assertTrue(prose.contains("bob is paged"), bullet);
+    assertFalse(prose.contains("</details>"), bullet);
+    assertFalse(prose.contains("<!--"), bullet);
+    assertFalse(prose.contains("<img"), bullet);
+  }
+
+  @Test
+  void codeQuotedInAWalkthroughClauseIsPostedAsCode() {
+    var rows =
+        List.of(
+            new ReviewResponse.FileSummary(
+                "react/src/components/ShiftBoard.tsx",
+                "Renders the shift cards; no lockout for shifts in `card`"));
+    var sources = new PrSummaryGenerator.DescriptionSources("", Set.of(), ISSUE_260);
+
+    var section = bullets(render(summary(List.of(), rows), List.of(), sources));
+
+    assertEquals(1, section.size(), section.toString());
+    assertTrue(
+        section
+            .getFirst()
+            .endsWith(" — `react/src/components/ShiftBoard.tsx`: no lockout for shifts in `card`"),
+        section.getFirst());
+  }
+
+  @Test
+  void aWalkthroughClauseCanNeitherMentionNorOpenATag() {
+    var rows =
+        List.of(
+            new ReviewResponse.FileSummary(
+                "react/src/components/ShiftBoard.tsx",
+                "Renders the shift cards; no lockout for shifts in `card` @bob </details>"));
+    var sources = new PrSummaryGenerator.DescriptionSources("", Set.of(), ISSUE_260);
+
+    var bullet = bullets(render(summary(List.of(), rows), List.of(), sources)).getFirst();
+
+    assertTrue(bullet.contains("no lockout for shifts in `card` "), bullet);
+    assertFalse(bullet.contains("@bob"), bullet);
+    assertFalse(bullet.contains("</details>"), bullet);
+  }
+}

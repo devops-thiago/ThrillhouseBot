@@ -123,6 +123,10 @@ cannot resolve its review threads.
 
 ### Fixed
 
+- **Code quoted as the evidence of a linked-issue criterion is shown as code** (#1200): a
+  `Linked issue #N:` line of Description vs. Implementation showed the code a review call or a
+  walkthrough row quoted between literal backticks, not as code. The line now keeps the code
+  span. A mention or an HTML tag in the evidence is still made harmless.
 - **A cancelled check that a newer run replaced no longer counts as failing** (#1575): when a
   workflow with `cancel-in-progress` ran twice on one commit, the review reported the first run's
   cancelled checks as failures and held approval, although the second run passed them. A cancelled

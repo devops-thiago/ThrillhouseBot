@@ -512,7 +512,7 @@ class LinkedIssueCriteriaTest {
   }
 
   @Test
-  void aWalkthroughClauseIsEscapedInTheLine() {
+  void aWalkthroughClauseIsWrittenOnOneLineAsItCame() {
     var lines =
         unmet(
                 ISSUE_260,
@@ -520,13 +520,14 @@ class LinkedIssueCriteriaTest {
                 null,
                 Map.of(
                     "react/src/components/ShiftBoard.tsx",
-                    "no lockout for imminent <b>shifts</b> | `x`"))
+                    "no lockout for imminent <b>shifts</b>\n| `x`"))
             .lines();
 
+    // The section escapes each gap when it renders it (LinkedIssueEvidenceCodeTest); escaping the
+    // clause here as well posted its code span as "&#96;x&#96;".
     assertEquals(1, lines.size(), lines.toString());
     assertTrue(
-        lines.getFirst().endsWith("no lockout for imminent &lt;b>shifts&lt;/b> \\| &#96;x&#96;"),
-        lines.toString());
+        lines.getFirst().endsWith("no lockout for imminent <b>shifts</b> | `x`"), lines.toString());
   }
 
   @Test
@@ -1297,7 +1298,7 @@ class LinkedIssueCriteriaTest {
   }
 
   @Test
-  void aVerdictsEvidenceIsOneEscapedBoundedLineOrTheVerdictAlone() {
+  void aVerdictsEvidenceIsOneBoundedLineOrTheVerdictAlone() {
     assertEquals(
         List.of(
             "Linked issue #281: "
@@ -1307,7 +1308,8 @@ class LinkedIssueCriteriaTest {
 
     var line =
         verdictLines(List.of(verdict(CRITERION_281_4, "unmet", "`len(v)` | <b>\nnext"))).getFirst();
-    assertTrue(line.endsWith("&#96;len(v)&#96; \\| &lt;b> next"), line);
+    // One line, otherwise as the call wrote it: the section escapes each gap when it renders it.
+    assertTrue(line.endsWith("`len(v)` | <b> next"), line);
 
     var longLine =
         verdictLines(

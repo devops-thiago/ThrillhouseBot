@@ -62,6 +62,11 @@ import java.util.stream.Stream;
  *       line, since it quotes the changed code.
  * </ul>
  *
+ * <p>A line is model text, as a gap of the summary call is: the criterion, a review call's evidence
+ * and a walkthrough clause are written into it as they came, on one line, and the section renders
+ * every gap with {@link MarkdownSafe#proseLine}, which keeps a code span and guards a mention or a
+ * tag. Escaping a part here as well showed the code a call quoted as {@code &#96;code&#96;}.
+ *
  * <p>Words match when equal after {@link SummarySurfaceDeduplicator#claim}'s crude stem, or when
  * one of at least {@value #MIN_FAMILY_CHARS} letters starts the other ("lock" and "lockout"). With
  * two linked issues or more nothing is added: which issue a sentence means is then a guess.
@@ -382,10 +387,7 @@ final class LinkedIssueCriteria {
         var at = clauseMatch(clause, placed.criteria());
         placed.place(
             met.contains(at) ? -1 : at,
-            " — `"
-                + MarkdownSafe.inlineCode(row.getKey())
-                + "`: "
-                + MarkdownSafe.inline(clause.strip()));
+            " — `" + MarkdownSafe.inlineCode(row.getKey()) + "`: " + MarkdownSafe.oneLine(clause));
       }
     }
   }
@@ -455,7 +457,7 @@ final class LinkedIssueCriteria {
       if (line.length() > MAX_EVIDENCE_CHARS) {
         line = line.substring(0, MAX_EVIDENCE_CHARS - 1).strip() + "…";
       }
-      return " — the review of the diff found it unmet: " + MarkdownSafe.inline(line);
+      return " — the review of the diff found it unmet: " + line;
     }
   }
 
