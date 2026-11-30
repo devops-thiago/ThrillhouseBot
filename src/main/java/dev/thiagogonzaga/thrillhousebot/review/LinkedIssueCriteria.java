@@ -84,6 +84,9 @@ final class LinkedIssueCriteria {
   /** Characters of a review call's evidence kept in the line it backs. */
   static final int MAX_EVIDENCE_CHARS = 200;
 
+  /** What a cut leaves hanging at the end of the evidence it keeps. */
+  private static final String DANGLING = " ,;:.([{—–-";
+
   /** The status a review call gives a criterion it judged met. */
   static final String VERDICT_MET = "met";
 
@@ -454,11 +457,44 @@ final class LinkedIssueCriteria {
       if (line.isEmpty()) {
         return " — the review of the diff found no change that meets it";
       }
-      if (line.length() > MAX_EVIDENCE_CHARS) {
-        line = line.substring(0, MAX_EVIDENCE_CHARS - 1).strip() + "…";
-      }
-      return " — the review of the diff found it unmet: " + line;
+      return " — the review of the diff found it unmet: " + cut(line);
     }
+  }
+
+  /**
+   * One line of evidence held to {@value #MAX_EVIDENCE_CHARS} characters: a longer one ends between
+   * two words, at the last blank that leaves room for the ellipsis, and loses the punctuation left
+   * hanging there ("issued; (" reads "issued…"). A cut inside a code span closes the span, so the
+   * code kept is still shown as code and the span cannot run on into what follows the line; a
+   * backtick with nothing kept after it goes instead. Only a word longer than the room there is,
+   * which has no blank to end at, is cut inside, and then never inside a character written as two
+   * {@code char}s.
+   */
+  static String cut(String line) {
+    if (line.length() <= MAX_EVIDENCE_CHARS) {
+      return line;
+    }
+    // Room for the backtick that may close a span, and for the ellipsis.
+    var room = MAX_EVIDENCE_CHARS - 2;
+    var end = line.lastIndexOf(' ', room);
+    if (end <= 0) {
+      end = Character.isHighSurrogate(line.charAt(room - 1)) ? room - 1 : room;
+    }
+    var kept = withoutDangling(line.substring(0, end));
+    if (kept.chars().filter(c -> c == '`').count() % 2 != 0) {
+      kept =
+          kept.endsWith("`") ? withoutDangling(kept.substring(0, kept.length() - 1)) : kept + "`";
+    }
+    return kept + "…";
+  }
+
+  /** {@code text} without the blanks and the opening or joining punctuation it ends with. */
+  private static String withoutDangling(String text) {
+    var end = text.length();
+    while (end > 0 && DANGLING.indexOf(text.charAt(end - 1)) >= 0) {
+      end--;
+    }
+    return text.substring(0, end);
   }
 
   /**

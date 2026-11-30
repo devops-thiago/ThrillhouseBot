@@ -123,6 +123,10 @@ cannot resolve its review threads.
 
 ### Fixed
 
+- **The evidence of a linked-issue criterion is no longer cut inside a word** (#1200): evidence
+  longer than 200 characters was cut at the 199th, which could end a `Linked issue #N:` line in
+  the middle of a word ("for this com…") or of a code span. It is now cut between two words,
+  punctuation left at the cut is dropped, and a code span the cut falls in is closed.
 - **Code quoted as the evidence of a linked-issue criterion is shown as code** (#1200): a
   `Linked issue #N:` line of Description vs. Implementation showed the code a review call or a
   walkthrough row quoted between literal backticks, not as code. The line now keeps the code
