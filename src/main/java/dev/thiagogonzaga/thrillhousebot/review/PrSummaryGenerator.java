@@ -51,6 +51,8 @@ public class PrSummaryGenerator {
 
   private final SummaryRibbon ribbon;
 
+  private final BrandChrome brand;
+
   @Inject
   public PrSummaryGenerator(ThrillhouseConfig config) {
     this(
@@ -60,7 +62,8 @@ public class PrSummaryGenerator {
         new SummaryRibbon(
             config.review().summaryRibbon().enabled(),
             config.review().summaryRibbon().impactLine(),
-            config.review().reviewConfidence().enabled()));
+            config.review().reviewConfidence().enabled()),
+        BrandChrome.from(config));
   }
 
   /** Visible for tests; the large-PR nudge stays off, matching its shipped default. */
@@ -75,23 +78,36 @@ public class PrSummaryGenerator {
 
   /** Visible for tests: also pins whether the long sections are folded, as they are by default. */
   PrSummaryGenerator(boolean diagramEnabled, LargePrNudge largePrNudge, boolean collapseSections) {
-    this(diagramEnabled, largePrNudge, collapseSections, new SummaryRibbon(true, false));
+    this(
+        diagramEnabled,
+        largePrNudge,
+        collapseSections,
+        new SummaryRibbon(true, false),
+        BrandChrome.PLAIN);
   }
 
   /** Visible for tests: also pins the ribbon, on without the impact line by default. */
   PrSummaryGenerator(boolean diagramEnabled, LargePrNudge largePrNudge, SummaryRibbon ribbon) {
-    this(diagramEnabled, largePrNudge, true, ribbon);
+    this(diagramEnabled, largePrNudge, true, ribbon, BrandChrome.PLAIN);
+  }
+
+  /** Visible for tests: also pins the branding, plain by default in the other test constructors. */
+  PrSummaryGenerator(
+      boolean diagramEnabled, LargePrNudge largePrNudge, SummaryRibbon ribbon, BrandChrome brand) {
+    this(diagramEnabled, largePrNudge, true, ribbon, brand);
   }
 
   private PrSummaryGenerator(
       boolean diagramEnabled,
       LargePrNudge largePrNudge,
       boolean collapseSections,
-      SummaryRibbon ribbon) {
+      SummaryRibbon ribbon,
+      BrandChrome brand) {
     this.diagramEnabled = diagramEnabled;
     this.largePrNudge = largePrNudge;
     this.collapseSections = collapseSections;
     this.ribbon = ribbon;
+    this.brand = brand;
   }
 
   private static final int TEASER_FILES = 3;
@@ -105,6 +121,31 @@ public class PrSummaryGenerator {
    * comment the bot already posted on a PR, so a re-review never duplicates it.
    */
   public static final String SUMMARY_HEADING = "## 🤖 ThrillhouseBot PR Summary";
+
+  /**
+   * The summary heading as it is posted with the mascot icon (#1583). {@link #SUMMARY_HEADING} is
+   * the same heading with the icon switched off, and what summaries posted before the icon carry.
+   */
+  static final String ICON_SUMMARY_HEADING = BrandChrome.DEFAULT.summaryHeading((String) null);
+
+  /** Every form of the heading a posted summary may carry. */
+  static final List<String> SUMMARY_HEADINGS = List.of(SUMMARY_HEADING, ICON_SUMMARY_HEADING);
+
+  /**
+   * Where the heading of {@code summaryMarkdown} and the blank line after it end, or {@code -1}
+   * when it has no heading. The heading is not always the first line: banners may sit above it.
+   */
+  static int headingEnd(String summaryMarkdown) {
+    var end = -1;
+    for (var heading : SUMMARY_HEADINGS) {
+      var withBlank = heading + "\n\n";
+      var at = summaryMarkdown.indexOf(withBlank);
+      if (at >= 0 && (end < 0 || at + withBlank.length() < end)) {
+        end = at + withBlank.length();
+      }
+    }
+    return end;
+  }
 
   /**
    * Invisible first line of the summary comment as posted, in the same {@code <!--
@@ -374,7 +415,7 @@ public class PrSummaryGenerator {
     var result = state.result();
     var carried = state.carried();
     var sb = new StringBuilder();
-    sb.append(SUMMARY_HEADING).append("\n\n");
+    sb.append(brand.summaryHeading((String) null)).append("\n\n");
     var underHeading = sb.length();
 
     // One observation must be published once. The findings are the most specific surface, so a
@@ -481,7 +522,8 @@ public class PrSummaryGenerator {
     appendMarkedWhenHeld(sb, result, CiSummarySections.CHECKS, ciChecksText(result));
 
     sb.append("---\n");
-    sb.append("*Automated review by ThrillhouseBot. Reply with `/review` to re-run.*\n");
+    sb.append(brand.summaryFooter((String) null, List.of("Reply with `/review` to re-run")))
+        .append("\n");
 
     return sb.toString();
   }

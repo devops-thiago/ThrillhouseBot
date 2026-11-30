@@ -499,7 +499,7 @@ class PrSummaryGeneratorTest {
     assertFalse(summary.contains("@octocat"), summary);
     assertFalse(summary.contains("@acme"), summary);
     // The bot's own hint is not model text and still reads as the command it names.
-    assertTrue(summary.contains("Reply with `/review` to re-run."), summary);
+    assertTrue(summary.contains("Reply with `/review` to re-run"), summary);
   }
 
   @Test
