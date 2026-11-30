@@ -18,6 +18,7 @@ package dev.thiagogonzaga.thrillhousebot.review;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -1206,5 +1207,277 @@ class SupersededFindingsCarryoverTest {
 
     carryover.onClosure(new PullRequestClosure(SCOPE, 18, true));
     assertTrue(carryover.take(SCOPE, "owner", "repo", 18, SUPERSEDING).isEmpty());
+  }
+
+  // --- One rule: the entry, each run's own copy of it, and what the summary says of it ---
+
+  private static final String PUT_THROUGH =
+      "put through the checks this review makes of its own findings, and posted";
+  private static final String STANDS =
+      "posted as the earlier review verified it, its file being unchanged since";
+  private static final String UNCONFIRMED =
+      "listed at low confidence and without a suggested fix, because this review could not"
+          + " confirm it against the current code";
+  private static final String LEFT_OUT =
+      "left out, because this review raised the same defect itself or its checks rejected it";
+  private static final String NOT_IN_DIFF =
+      "dropped, because the diff no longer holds the code it flagged";
+
+  private static final ReviewResponse NOTHING_RAISED =
+      new ReviewResponse(List.of(), List.of(), null);
+
+  /** What the scope note says became of the carried findings: its part after the colon. */
+  private static String became(
+      SupersededFindingsCarryover.Carried carried, List<ReviewResponse.Finding> endedWith) {
+    var note = SupersededFindingsCarryover.formatScopeNote(carried, endedWith);
+    return note.substring(note.indexOf(": ") + 2);
+  }
+
+  private SupersededFindingsCarryover.Carried takenFor(String head) {
+    return carryover.take(SCOPE, "owner", "repo", 9, head);
+  }
+
+  private void stashedBy(
+      String head,
+      List<ReviewResponse.Finding> findings,
+      List<GitHubPullRequestClient.FileDiff> files,
+      SupersededFindingsCarryover.Carried took) {
+    carryover.stash(SCOPE, "owner", "repo", 9, head, "next0000", findings, files, took);
+  }
+
+  /** The review posts {@code records} of what it took as verified, no call having read them. */
+  private static void postedWithoutACall(
+      SupersededFindingsCarryover.Carried took, SupersededFindingsCarryover.Verified... records) {
+    SupersededFindingsCarryover.joinedUnscreened(
+        NOTHING_RAISED,
+        Stream.of(records)
+            .map(r -> new SupersededFindingsCarryover.Placed(r.finding(), true, r))
+            .toList(),
+        List.of(),
+        new DiffLineResolver(Map.of()),
+        took.notGot());
+  }
+
+  /**
+   * The entry is kept until a review is posted, so two runs can take it one after the other. Each
+   * gets its own copy: what the first noted of the findings it posted is not there for the second,
+   * whose hand-on is decided by what the second did alone.
+   */
+  @Test
+  void whatARunNotedOfTheEntryDoesNotReachTheRunThatTakesItNext() {
+    var patch = lines("a();", "flagged();", "b();");
+    var lost = at(A, 2, "flagged();");
+    stashedBy(
+        SUPERSEDED,
+        List.of(lost),
+        List.of(blob(A, patch, "sha-a1")),
+        SupersededFindingsCarryover.Carried.NONE);
+    // The first run posts it as it was verified, and fails before its review is posted.
+    var first = takenFor(SUPERSEDING);
+    postedWithoutACall(first, first.verified().getFirst());
+    assertEquals("1 " + STANDS, became(first, List.of(lost)));
+
+    var second = takenFor("newer000");
+
+    assertEquals(first.verified(), second.verified());
+    assertNotSame(first.notGot(), second.notGot());
+    assertEquals("1 " + NOT_IN_DIFF, became(second, List.of(lost)), "the second noted nothing");
+    // The second read the file and raised the defect itself, then was superseded: the finding is
+    // its own, verified on its own head, and not the record the first run posted.
+    stashedBy("newer000", List.of(lost), List.of(blob(A, patch, "sha-a2")), second);
+    assertEquals(List.of(record(lost, "sha-a2", "newer000")), takenFor("newest00").verified());
+  }
+
+  /**
+   * A run that stands down replaces the entry: what it took and still posted goes on as it was
+   * verified, beside its own findings, and what it took and did not keep is gone.
+   */
+  @Test
+  void aRunThatStandsDownReplacesTheEntryWithWhatItKeptOfItAndItsOwn() {
+    var patch = lines("a();", "flagged();", "b();");
+    var kept = at(A, 2, "flagged();");
+    var notKept = at("src/B.java", 2, "flagged();");
+    stashedBy(
+        SUPERSEDED,
+        List.of(kept, notKept),
+        List.of(blob(A, patch, "sha-a1"), blob("src/B.java", patch, "sha-b1")),
+        SupersededFindingsCarryover.Carried.NONE);
+    var took = takenFor(SUPERSEDING);
+    postedWithoutACall(took, took.verified().getFirst());
+    var own = at("src/C.java", 1, "a();");
+
+    stashedBy(
+        SUPERSEDING,
+        List.of(kept, own),
+        List.of(blob(A, patch, "sha-a2"), blob("src/C.java", patch, "sha-c2")),
+        took);
+
+    assertEquals(
+        List.of(record(kept, "sha-a1", SUPERSEDED), record(own, "sha-c2", SUPERSEDING)),
+        takenFor("newer000").verified());
+  }
+
+  /** A run that stands down with no finding left hands nothing on, also of what it took. */
+  @Test
+  void aRunThatStandsDownWithNoFindingLeavesNothingOfWhatItTook() {
+    stashedBy(
+        SUPERSEDED, List.of(finding("Lost")), List.of(), SupersededFindingsCarryover.Carried.NONE);
+    var took = takenFor(SUPERSEDING);
+
+    stashedBy(SUPERSEDING, List.of(), List.of(), took);
+
+    assertTrue(takenFor("newer000").isEmpty());
+  }
+
+  @Test
+  void theScopeNoteNamesTheCountAndTheHeadsTheFindingsWereVerifiedOn() {
+    var one = new SupersededFindingsCarryover.Carried(List.of(verifiedEarlier(finding("Lost"))));
+    // Handed on from an earlier superseded run: each head once, in the order first met.
+    var three =
+        new SupersededFindingsCarryover.Carried(
+            List.of(
+                record(finding("Older"), "", "0a1b2c3d4e5f"),
+                record(finding("Lost"), "", SUPERSEDED),
+                record(finding("Also"), "", "0a1b2c3d4e5f")));
+
+    assertEquals(
+        "",
+        SupersededFindingsCarryover.formatScopeNote(
+            SupersededFindingsCarryover.Carried.NONE, List.of(finding("Lost"))));
+    assertEquals(
+        "1 finding from the review of superseded head `23e2771`, abandoned when the pull request"
+            + " head moved, was carried into this review: 1 "
+            + NOT_IN_DIFF,
+        SupersededFindingsCarryover.formatScopeNote(one, List.of()));
+    assertEquals(
+        "3 findings from the reviews of superseded heads `0a1b2c3`, `23e2771`, abandoned when the"
+            + " pull request head moved, were carried into this review: 3 "
+            + NOT_IN_DIFF,
+        SupersededFindingsCarryover.formatScopeNote(three, List.of()));
+  }
+
+  /** Every count in the note is of the findings the review did that with, and no other. */
+  @Test
+  void theScopeNoteCountsEachCarriedFindingByWhatTheReviewDidWithIt() {
+    var records =
+        Stream.of(
+                "Checked", "Stands", "Stands too", "Unconfirmed", "Raised here", "Rejected", "Gone")
+            .map(title -> verifiedEarlier(finding(title)))
+            .toList();
+    var carried = new SupersededFindingsCarryover.Carried(records);
+    var notes = carried.notGot();
+    var lowered =
+        new ReviewResponse.Finding(
+            "high", "low", "src/Main.java", 10, "Unconfirmed", "d", "q", null);
+    notes.note(
+        records.get(0), SupersededFindingsCarryover.Outcome.CHECKED_AGAIN, finding("Checked"));
+    notes.note(records.get(1), SupersededFindingsCarryover.Outcome.STANDS, finding("Stands"));
+    notes.note(records.get(2), SupersededFindingsCarryover.Outcome.STANDS, finding("Stands too"));
+    notes.note(records.get(3), SupersededFindingsCarryover.Outcome.UNCONFIRMED, lowered);
+    notes.note(
+        records.get(4), SupersededFindingsCarryover.Outcome.LEFT_OUT, finding("Raised here"));
+    // A call got it and its verifier turned it down: it is not among the findings in the end.
+    notes.note(
+        records.get(5), SupersededFindingsCarryover.Outcome.CHECKED_AGAIN, finding("Rejected"));
+    var endedWith =
+        List.of(
+            finding("Checked"),
+            finding("Stands"),
+            finding("Stands too"),
+            lowered,
+            finding("Raised here"),
+            finding("This review's own"));
+
+    assertEquals(
+        String.join(
+            "; ",
+            "1 " + PUT_THROUGH,
+            "2 " + STANDS,
+            "1 " + UNCONFIRMED,
+            "2 " + LEFT_OUT,
+            "1 " + NOT_IN_DIFF),
+        became(carried, endedWith));
+    // A finding noted as posted that a later guard of the review dropped was left out as well.
+    assertEquals("6 " + LEFT_OUT + "; 1 " + NOT_IN_DIFF, became(carried, List.of()));
+  }
+
+  /**
+   * A call notes what it did with a carried finding whose code it got. A call that is made again
+   * says what its last attempt did, and a call that failed in the end says nothing: the finding is
+   * then one no call got.
+   */
+  @Test
+  void theNoteOfACallIsOfItsLastAttemptAndGivesWayWhenTheCallFailed() {
+    var file = diff(A, EIGHT_LINES);
+    var resolver = new DiffLineResolver(Map.of(A, EIGHT_LINES));
+    var call = sent(whole(file), file);
+    var lost = graded("high", 5, "l5();");
+    var carried = new SupersededFindingsCarryover.Carried(List.of(record(lost, "sha", "head-one")));
+    var placed =
+        List.of(new SupersededFindingsCarryover.Placed(lost, true, carried.verified().getFirst()));
+    var raisingItAgain = new ReviewResponse(List.of(graded("high", 6, "l6();")), List.of(), null);
+
+    SupersededFindingsCarryover.joined(raisingItAgain, placed, call, resolver, carried.notGot());
+    assertEquals("1 " + LEFT_OUT, became(carried, List.of(lost)));
+
+    SupersededFindingsCarryover.joined(NOTHING_RAISED, placed, call, resolver, carried.notGot());
+    assertEquals("1 " + PUT_THROUGH, became(carried, List.of(lost)));
+    assertEquals("1 " + LEFT_OUT, became(carried, List.of()), "its verifier turned it down");
+
+    // The call answered: the end of the review leaves its note as it is.
+    SupersededFindingsCarryover.joinedUnscreened(
+        NOTHING_RAISED, placed, List.of(call), resolver, carried.notGot());
+    assertEquals("1 " + PUT_THROUGH, became(carried, List.of(lost)));
+
+    SupersededFindingsCarryover.joined(raisingItAgain, placed, call, resolver, carried.notGot());
+    SupersededFindingsCarryover.joinedUnscreened(
+        raisingItAgain, placed, List.of(call), resolver, carried.notGot());
+    assertEquals("1 " + LEFT_OUT, became(carried, List.of(lost)));
+
+    // The call failed after all, so no call got the finding: it stands on its unchanged file.
+    SupersededFindingsCarryover.joinedUnscreened(
+        NOTHING_RAISED, placed, List.of(), resolver, carried.notGot());
+    assertEquals("1 " + STANDS, became(carried, List.of(lost)));
+  }
+
+  /** What the end of the review notes of the findings no call got, and of one a call did get. */
+  @Test
+  void theEndOfTheReviewNotesWhatItDidWithEachFindingNoCallGot() {
+    var file = diff(A, EIGHT_LINES);
+    var resolver = new DiffLineResolver(Map.of(A, EIGHT_LINES));
+    // The hunk header and the first two lines: lines 5, 7 and 8 were not sent.
+    var calls = List.of(sent(cut(file, 3), file));
+    var got = record(at(A, 2, "l2();"), "sha", "head-one");
+    var stands = record(graded("high", 5, "l5();"), "sha", "head-one");
+    var demotedOne =
+        record(
+            new ReviewResponse.Finding("high", "high", A, 8, "Leak of handle", "d", "l8();", "x"),
+            "sha",
+            "head-one");
+    var raisedToo =
+        record(
+            new ReviewResponse.Finding("high", "high", A, 7, "Race on counter", "d", "l7();", "x"),
+            "sha",
+            "head-one");
+    var raisedHere =
+        new ReviewResponse.Finding("high", "high", A, 7, "Race on counter", "d", "l2();", "x");
+    var carried =
+        new SupersededFindingsCarryover.Carried(List.of(got, stands, demotedOne, raisedToo));
+
+    var joined =
+        SupersededFindingsCarryover.joinedUnscreened(
+            new ReviewResponse(List.of(got.finding(), raisedHere), List.of(), null),
+            List.of(
+                new SupersededFindingsCarryover.Placed(got.finding(), true, got),
+                new SupersededFindingsCarryover.Placed(stands.finding(), true, stands),
+                new SupersededFindingsCarryover.Placed(demotedOne.finding(), false, demotedOne),
+                new SupersededFindingsCarryover.Placed(raisedToo.finding(), false, raisedToo)),
+            calls,
+            resolver,
+            carried.notGot());
+
+    assertEquals(
+        String.join("; ", "1 " + PUT_THROUGH, "1 " + STANDS, "1 " + UNCONFIRMED, "1 " + LEFT_OUT),
+        became(carried, joined.findings()));
   }
 }

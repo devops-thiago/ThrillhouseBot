@@ -11331,7 +11331,7 @@ class ReviewOrchestratorTest {
       assertEquals(List.of(CARRIED + "@80 HIGH with its suggestion"), findings);
       assertEquals(List.of(CARRIED), putToTheReplacementsVerifier, "screened by the call");
       assertEquals(
-          "1 checked again by this review and posted with its findings",
+          "1 put through the checks this review makes of its own findings, and posted",
           carriedNoteOfTheReplacement());
     }
 

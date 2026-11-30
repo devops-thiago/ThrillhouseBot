@@ -38,7 +38,7 @@ import java.util.stream.IntStream;
 
 /**
  * Hands the verified findings of a run that stood down for {@link ReviewSkipReason#HEAD_MOVED} to
- * the coalesced run that replaces it (#806).
+ * the next review of the pull request (#806).
  *
  * <p>#704 made a run whose head moved abandon its post, because the dispatcher's coalesced run for
  * the new head re-reviews and posts in its place. That is right for the review body, but the
@@ -46,7 +46,7 @@ import java.util.stream.IntStream;
  * nothing about a fresh pass guarantees it finds them again. On a pull request pushed to while
  * under review, every run that found something was discarded and the only outcome that reached
  * GitHub was an approval from the one run that found nothing. The superseded run's findings are
- * stashed here instead, and the replacement adds those whose code the new diff still holds to its
+ * stashed here instead, and the next review adds those whose code the new diff still holds to its
  * own findings: one whose code a review call got is screened, verified and posted like any finding
  * that call raised ({@link #received}), and one whose code no call got is posted as the superseded
  * run verified it while its file is the file that run reviewed, and unable to block otherwise
@@ -111,8 +111,16 @@ public class SupersededFindingsCarryover {
     /** What became of a record in this run, and the finding it would be posted as. */
     private record Noted(Outcome outcome, String postedAs) {}
 
-    /** Notes what the run did with {@code record}; the first note of a record stands. */
+    /**
+     * Notes what the run did with {@code record}. The latest note stands, so a call that is made
+     * again after it failed says what its last attempt did.
+     */
     void note(Verified record, Outcome outcome, ReviewResponse.Finding as) {
+      outcomes.put(record.id(), new Noted(outcome, keyOf(as)));
+    }
+
+    /** Notes {@code outcome} for {@code record} unless the call that got its code already did. */
+    void noteUnlessNoted(Verified record, Outcome outcome, ReviewResponse.Finding as) {
       outcomes.putIfAbsent(record.id(), new Noted(outcome, keyOf(as)));
     }
 
@@ -461,6 +469,7 @@ public class SupersededFindingsCarryover {
       if (raisedAgain(response, finding)) {
         notGot.note(placed.record(), Outcome.LEFT_OUT, finding);
       } else {
+        notGot.note(placed.record(), Outcome.CHECKED_AGAIN, finding);
         screened.add(finding);
       }
     }
@@ -511,7 +520,7 @@ public class SupersededFindingsCarryover {
       var finding = placed.finding();
       if (calls.stream().anyMatch(call -> received(finding, call, resolver))) {
         // Its call screened it: it is among the findings when it passed, and not when it did not.
-        notGot.note(placed.record(), Outcome.CHECKED_AGAIN, finding);
+        notGot.noteUnlessNoted(placed.record(), Outcome.CHECKED_AGAIN, finding);
         continue;
       }
       var again = response.findings().stream().filter(own -> restates(own, finding)).toList();
@@ -642,7 +651,7 @@ public class SupersededFindingsCarryover {
   private static final Map<Outcome, String> SAID =
       Map.of(
           Outcome.CHECKED_AGAIN,
-          "checked again by this review and posted with its findings",
+          "put through the checks this review makes of its own findings, and posted",
           Outcome.STANDS,
           "posted as the earlier review verified it, its file being unchanged since",
           Outcome.UNCONFIRMED,

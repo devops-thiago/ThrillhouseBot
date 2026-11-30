@@ -2151,6 +2151,19 @@ class FindingPipelineTest {
         KnownWriters.ALL);
   }
 
+  private static final String STANDS_UNCHANGED =
+      "1 posted as the earlier review verified it, its file being unchanged since";
+  private static final String NOT_CONFIRMED =
+      "1 listed at low confidence and without a suggested fix, because this review could not"
+          + " confirm it against the current code";
+
+  /** What the summary's scope note says became of the carried finding: its part after the colon. */
+  private static String whatBecameOfTheCarried(
+      ReviewContextLoader.ReviewContext ctx, ReviewResponse result) {
+    var note = SupersededFindingsCarryover.formatScopeNote(ctx.carried(), result.findings());
+    return note.substring(note.indexOf(": ") + 2);
+  }
+
   /** How the finding on b.java was posted: its confidence, and whether it kept its suggestion. */
   private static List<String> onB(ReviewResponse result) {
     return result.findings().stream()
@@ -2206,11 +2219,7 @@ class FindingPipelineTest {
     var result = aReviewWhoseOnlyCallReadsAJava(ctx);
 
     assertEquals(List.of("Carried on b high with its suggestion"), onB(result));
-    assertTrue(
-        SupersededFindingsCarryover.formatScopeNote(ctx.carried(), result.findings())
-            .endsWith(
-                "carried into this review: 1 posted as the earlier review verified it, its file"
-                    + " being unchanged since"));
+    assertEquals(STANDS_UNCHANGED, whatBecameOfTheCarried(ctx, result));
   }
 
   @ParameterizedTest
@@ -2221,27 +2230,76 @@ class FindingPipelineTest {
     var result = aReviewWhoseOnlyCallReadsAJava(ctx);
 
     assertEquals(List.of("Carried on b low without its suggestion"), onB(result));
-    assertTrue(
-        SupersededFindingsCarryover.formatScopeNote(ctx.carried(), result.findings())
-            .endsWith(
-                "carried into this review: 1 listed at low confidence and without a suggested"
-                    + " fix, because this review could not confirm it against the current code"));
+    assertEquals(NOT_CONFIRMED, whatBecameOfTheCarried(ctx, result));
   }
 
   @ParameterizedTest
   @ValueSource(strings = {"superseding", "anotherhead", "oldhead"})
   void aReviewThatMakesNoReviewCallHoldsACarriedFindingToItsFileWhateverTheHead(String head) {
-    assertEquals(
-        List.of("Carried on b high with its suggestion"),
-        onB(aReviewThatMakesNoReviewCall(contextCarryingInto(head, "blob-b", "blob-b"))));
+    var ctx = contextCarryingInto(head, "blob-b", "blob-b");
+
+    var result = aReviewThatMakesNoReviewCall(ctx);
+
+    assertEquals(List.of("Carried on b high with its suggestion"), onB(result));
+    assertEquals(STANDS_UNCHANGED, whatBecameOfTheCarried(ctx, result));
   }
 
   @ParameterizedTest
   @ValueSource(strings = {"superseding", "anotherhead", "oldhead"})
   void aReviewThatMakesNoReviewCallCannotBlockOnACarriedFindingWhoseFileChanged(String head) {
-    assertEquals(
-        List.of("Carried on b low without its suggestion"),
-        onB(aReviewThatMakesNoReviewCall(contextCarryingInto(head, "blob-b", "blob-b2"))));
+    var ctx = contextCarryingInto(head, "blob-b", "blob-b2");
+
+    var result = aReviewThatMakesNoReviewCall(ctx);
+
+    assertEquals(List.of("Carried on b low without its suggestion"), onB(result));
+    assertEquals(NOT_CONFIRMED, whatBecameOfTheCarried(ctx, result));
+  }
+
+  /** One call per file; the call on a.java answers with nothing and the one on b.java fails. */
+  private ReviewResponse aReviewWhoseCallOnBFails(ReviewContextLoader.ReviewContext ctx) {
+    var session =
+        ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "Big PR", "sha");
+    when(aiReviewService.reviewBatch(eq(session), any(), eq(1), anyInt()))
+        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+    when(aiReviewService.reviewBatch(eq(session), any(), eq(2), anyInt()))
+        .thenThrow(new AiReviewException("batch blew up", 1, null));
+    when(aiReviewService.summarize(eq(session), any()))
+        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+    var plan = multiBatchPlan();
+    var result =
+        pipeline.run(
+            session,
+            new AiReviewService.PromptInputs("d", "ctx", "base", "stack", "tests", "", ""),
+            ctx,
+            plan,
+            new DiffLineResolver(Map.of("a.java", CHANGED, "b.java", CHANGED)),
+            ReviewEvidence.NONE);
+    assertEquals(List.of("b.java"), plan.runtimeUncoveredFiles());
+    return result;
+  }
+
+  /**
+   * The call that would have read b.java failed, so no call judged the finding carried on it: it
+   * stands while its file is the one that was reviewed, and the summary says that and no more.
+   */
+  @Test
+  void aCarriedFindingOnAFileWhoseCallFailedStandsWhileItsFileIsUnchanged() {
+    var ctx = contextCarryingInto("superseding", "blob-b", "blob-b");
+
+    var result = aReviewWhoseCallOnBFails(ctx);
+
+    assertEquals(List.of("Carried on b high with its suggestion"), onB(result));
+    assertEquals(STANDS_UNCHANGED, whatBecameOfTheCarried(ctx, result));
+  }
+
+  @Test
+  void aCarriedFindingOnAFileWhoseCallFailedCannotBlockOnceItsFileChanged() {
+    var ctx = contextCarryingInto("superseding", "blob-b", "blob-b2");
+
+    var result = aReviewWhoseCallOnBFails(ctx);
+
+    assertEquals(List.of("Carried on b low without its suggestion"), onB(result));
+    assertEquals(NOT_CONFIRMED, whatBecameOfTheCarried(ctx, result));
   }
 
   /** #628: a plan whose only gap is patchless still skips the review call, like all-omitted. */
