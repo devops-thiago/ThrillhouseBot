@@ -51,10 +51,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -12044,6 +12046,52 @@ class ReviewOrchestratorTest {
         assertTrue(orchestrator.review(requestFor("d4389d2aa")).isPresent());
 
         assertTheCarriedFindingWasPostedOnce();
+      }
+    }
+
+    /**
+     * The replacement takes the carried finding, raises one of its own and is superseded in turn:
+     * the head guard hands both on, and the review of the newest head posts both. Nothing is
+     * written back over what the guard handed on.
+     */
+    @Test
+    void aReplacementSupersededInTurnHandsOnTheCarriedFindingAndItsOwn() {
+      try (var mockedStatic = mockStatic(ReviewSession.class)) {
+        var session = stubbedSession();
+        mockedStatic
+            .when(
+                () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
+            .thenReturn(session);
+        stubTwoRuns();
+        var own =
+            new ReviewResponse.Finding(
+                "medium", "high", "src/Main.java", 10, "Unclosed stream", "leaks", "new", "x");
+        when(aiReviewService.review(any(ReviewSession.class), any()))
+            .thenReturn(new ReviewResponse(List.of(VERIFIED_BY_SUPERSEDED_RUN), List.of(), null))
+            .thenReturn(new ReviewResponse(List.of(own), List.of(), null))
+            .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        var reads = new AtomicInteger();
+        when(prClient.getPullRequest(anyString(), anyString(), anyString(), anyString(), anyInt()))
+            .thenAnswer(
+                invocation -> {
+                  var first = reads.getAndIncrement() == 0;
+                  if (run == 1) {
+                    return headAt(first ? "abcdefgh" : "d4389d2aa");
+                  }
+                  return headAt(run == 2 && first ? "d4389d2aa" : "e5f60718b");
+                });
+
+        run = 1;
+        assertFalse(orchestrator.review(requestFor("abcdefgh")).isPresent());
+        run = 2;
+        reads.set(0);
+        assertFalse(orchestrator.review(requestFor("d4389d2aa")).isPresent());
+        run = 3;
+        assertTrue(orchestrator.review(requestFor("e5f60718b")).isPresent());
+
+        assertEquals(
+            Set.of("Carried null dereference", "Unclosed stream"),
+            findingsOfTheReplacement().stream().map(Finding::title).collect(Collectors.toSet()));
       }
     }
 

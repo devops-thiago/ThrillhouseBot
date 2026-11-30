@@ -2422,6 +2422,27 @@ class FindingPipelineTest {
   }
 
   /**
+   * With nothing carried, or every carried finding got by a call, the checks are not made again.
+   */
+  @Test
+  void theChecksOfWhatThePullRequestAnsweredRunOnceWhenNoCarriedFindingWentUnread() {
+    var session = persistedSession();
+    when(aiReviewService.review(eq(session), any()))
+        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+
+    pipeline.run(
+        session,
+        new AiReviewService.PromptInputs("d", "ctx", "base", "stack", "tests", "", ""),
+        reviewContext(),
+        singleBatchPlan(batch("a.java"), List.of()),
+        new DiffLineResolver(Map.of("a.java", CHANGED)),
+        ReviewEvidence.NONE);
+
+    verify(followUpAnalyzer, times(1))
+        .dropRepliedDuplicates(any(), any(), any(), any(), any(), any());
+  }
+
+  /**
    * A later step writes the linked issue's number into the title of a carried finding no call got.
    * The finding is posted, and the summary counts it as posted, not as left out.
    */

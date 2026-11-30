@@ -457,8 +457,6 @@ public class ReviewOrchestrator {
           floorOnRefreshedCi(
               session, reviewed, ciFailures, renderedCiFailures, ctx.reviewableFiles());
 
-      leaveWhatWasLearned = () -> standDown.endedUnposted(ciReq, ctx, aiResponse);
-
       var ciCitations = CiFailureCitations.parse(renderedCiFailures, ctx.reviewableFiles());
       // #1074: the description findings the summary names must quote or paraphrase this text.
       var result =

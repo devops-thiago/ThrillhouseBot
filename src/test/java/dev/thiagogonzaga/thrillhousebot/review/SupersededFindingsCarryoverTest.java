@@ -1570,6 +1570,54 @@ class SupersededFindingsCarryoverTest {
     assertEquals(List.of(record(other, "", SUPERSEDING)), takenFor("newer000").verified());
   }
 
+  /** Two findings a run ended with that are one in file, line, title and quote are one record. */
+  @Test
+  void twoFindingsAlikeAreHandedOnAsOneRecord() {
+    stashedBy(
+        SUPERSEDED,
+        List.of(finding("Lost"), finding("Lost")),
+        List.of(),
+        SupersededFindingsCarryover.Carried.NONE);
+
+    assertEquals(List.of(record(finding("Lost"), "", SUPERSEDED)), takenFor("newer000").verified());
+  }
+
+  /**
+   * A finding no call got is posted at the confidence it was left with. The note says a later step
+   * set its confidence only when the confidence differs, in more than its letter case.
+   */
+  @Test
+  void aFindingNoCallGotIsRegradedOnlyWhenItsConfidenceDiffersInTheEnd() {
+    var ungraded =
+        new ReviewResponse.Finding("high", null, "src/Main.java", 10, "Ungraded", "d", "q", "x");
+    var carried =
+        new SupersededFindingsCarryover.Carried(
+            List.of(verifiedEarlier(finding("Lost")), verifiedEarlier(ungraded)));
+    var posted = endOfAReview(carried, carried.verified().get(0), carried.verified().get(1));
+
+    assertEquals("2 " + STANDS, became(carried, posted));
+    assertEquals(
+        "2 " + STANDS, became(carried, List.of(with(posted.get(0), "HIGH"), posted.get(1))));
+    assertEquals(
+        "1 " + STANDS + "; 1 " + REGRADED,
+        became(carried, List.of(with(posted.get(0), "medium"), posted.get(1))));
+    assertEquals(
+        "1 " + STANDS + "; 1 " + REGRADED,
+        became(carried, List.of(posted.get(0), with(posted.get(1), "low"))));
+    assertEquals(
+        "1 " + STANDS + "; 1 " + REGRADED,
+        became(
+            carried,
+            List.of(
+                with(posted.get(0), null),
+                posted.get(
+                    1)))); // Posted twice, the second time with another confidence: counted once,
+    // as first posted.
+    assertEquals(
+        "2 " + STANDS,
+        became(carried, List.of(posted.get(0), posted.get(1), with(posted.get(0), "medium"))));
+  }
+
   /** A finding a call got is counted as posted only while it is among the findings at the end. */
   @Test
   void aFindingACallGotIsLeftOutWhenTheReviewEndsWithoutIt() {
