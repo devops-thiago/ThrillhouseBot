@@ -68,6 +68,8 @@ cannot resolve its review threads.
 
 ### Changed
 
+- **A changed-files row without a summary reads "Not summarized"**: it read "Not summarized — no
+  model summary for this file", which named a part of the bot its reader does not see.
 - **The check run title says the verdict** (#1541): `Changes requested: 2 blocking findings`,
   `3 findings, none blocking`, `Approved ✅`, or what held the approval, in place of a title that
   repeated the check's name. The name stays `ThrillhouseBot Review`, so branch protection is not
@@ -123,8 +125,6 @@ cannot resolve its review threads.
 
 ### Fixed
 
-- **A changed-files row without a summary reads "Not summarized"**: it read "Not summarized — no
-  model summary for this file", which named a part of the bot its reader does not see.
 - **A cancelled check that a newer run replaced no longer counts as failing** (#1575): when a
   workflow with `cancel-in-progress` ran twice on one commit, the review reported the first run's
   cancelled checks as failures and held approval, although the second run passed them. A cancelled
@@ -295,8 +295,8 @@ cannot resolve its review threads.
   In all three places the name is now a code span (`build`, where it was **build**), in which
   GitHub reads no markdown. A name holding a `|` is a `<code>` element with its punctuation
   written as character references, which reads the same way in a table cell. A posted name holds
-  no control character and no mark that turns the direction of text, and a name with nothing to
-  show reads `(unnamed)`. The path in the bullet of a finding that got no thread is
+  no control or format character and no mark that turns the direction of text, and a name with
+  nothing a reader can see reads `(unnamed)`. The path in the bullet of a finding that got no thread is
   written the same way. A check's or a failing test's name quoted in the overview's CI sentence
   is handled in a separate change.
 - **Text a model wrote can no longer notify people, post raw HTML or offer its own suggestion**:
@@ -312,9 +312,11 @@ cannot resolve its review threads.
   closed. Code spans and fenced code show the code they were written with; a fenced block nested
   in a list or quote is moved to the top level, and a code span holding a `|` is posted as a
   `<code>` element, which GitHub shows as the same code in a paragraph and in a table cell (in a
-  cell it reads a backtick span holding a pipe as text). A description that opens with a table's
-  delimiter row or with `---` or `===` no longer turns the bullet above it into a table header or
-  a heading. A title copied from the rendered summary into an
+  cell it reads a backtick span holding a pipe as text). The bullet of a finding that got
+  no thread is followed by a blank line, so nothing in its description (a line of `---` or `===`,
+  a table's delimiter row) turns the bullet into a heading or a table header; and a fenced block
+  written on a list marker's line stays a list item holding the block, where the marker left
+  alone under a paragraph made that paragraph a heading. A title copied from the rendered summary into an
   `@thrillhousebot resolved` or `declined` comment still names its finding.
 - **The skip counter on `/metrics` no longer names repositories**: `thrillhouse.review.skips`
   carried a `repository` label (`owner/repo`), and the Prometheus endpoint is unauthenticated, so

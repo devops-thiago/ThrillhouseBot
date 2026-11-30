@@ -1013,20 +1013,33 @@ live `fence(...)` (#604).
   question moot (no line of a posted text, cut at its pipes, leaves a mention, tag or comment),
   and `MarkdownProseRendered.json` holds 366 texts with what `prose` posts and the code GitHub's
   markdown API rendered from it, which the test compares with the code each text was written
-  with; render again before updating the file. `prose` keeps a code element of exactly that
-  making when it reads its own output, and `unguarded` reads one back as the span. A delimiter
-  row or a heading underline (`---`, `===`) on a text's first line gets a backslash, so the
-  caller's line above it (a bullet the bot wrote) becomes neither a table header nor a heading.
+  with and that nothing live was rendered; render again before updating the file. `prose` keeps
+  a code element only when `MarkdownProse.CODE_ELEMENT` accepts it, which is exactly what
+  `codeElement` writes (each reference in its one spelling, the `@` reference always followed by
+  the empty `<span>`, never empty; `onlyWhatCodeElementWritesIsACodeElement` holds the two to
+  each other), and `unguarded` reads only such an element back as the span, outside backtick
+  spans. It reads a span padded with one blank at each end, or written under more backticks than
+  it needs, back in its shortest form, and a control character in a span holding a pipe is not
+  posted. A piped span on a line GitHub reads as indented code shows the element's source text;
+  `prose` cannot know that reading, and no line of the 16 corpus pull requests has the shape.
+  A fenced block that opens on a list marker's line keeps the marker on a line of its own under a
+  blank line, with the block indented under it by the marker's width (a list item holding the
+  block); a marker left alone on the line under a paragraph is a heading underline to GitHub.
+  `ReviewPublisher.appendFindingList` puts a blank line between its bullet and the description,
+  so no description can go on with the bullet's paragraph and make it a heading or a table's
+  header (`UnthreadedBulletRendered.json` holds the rendered proof); a text handed to `prose` is
+  always posted after a blank line.
   A carriage return ends a line
   as a line feed does, and every other backtick becomes `&#96;`. A name the bot did not write (a
   changed file's path, a CI check's name) is posted as a code span, never joined in raw:
   `MarkdownSafe.codeSpan`, and `ReviewResult.CiCheck.postedName` for a check. A name holding a `|`
   is the same `<code>` element instead: checked against GitHub's renderer, that form reads no
   mention, issue or commit reference, address or email and cuts no table cell (a backslash does
-  not stop `\#12`, `GH\-12` or a commit id). A posted name holds no control character and none of
-  the marks that turn the direction of the text (U+200E/F, U+202A–E, U+2066–9), so a name copied
-  from a comment is the name it shows; one with nothing to show, blanks of any kind included,
-  reads `(unnamed)`. The unthreaded-findings bullet (`ReviewPublisher.appendFindingList`) posts
+  not stop `\#12`, `GH\-12` or a commit id). A posted name holds no control or format character (a zero-width
+  space or joiner, a soft hyphen, a byte order mark, the marks that turn the direction of the
+  text), no tag character (U+E0000–E007F) and no combining mark without a character before it, so
+  a name copied from a comment is the name it shows; one with nothing a reader can see, blanks of
+  any kind included, reads `(unnamed)`. The unthreaded-findings bullet (`ReviewPublisher.appendFindingList`) posts
   its path the same way; `listingKey` is the start of that name (`codeSpanStart`), and
   `listingKeys` adds the key a path holding a `|` had between backticks, which
   `OutdatedOutputHider` still accepts. `inline`, `proseLine` and `proseCell` are for prose: a link, an
