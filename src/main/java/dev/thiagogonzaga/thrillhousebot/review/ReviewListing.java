@@ -60,12 +60,13 @@ import org.eclipse.microprofile.rest.client.inject.RestClient;
  * when every login's read failed.
  *
  * <p>The bot's {@code PENDING} review is asked for in the same call. A round opens a pending review
- * of its own and falls back to posting its inline comments one by one when GitHub turns that down,
- * which it does while an earlier pending review by the bot is there. So one that a round left
- * behind (it died between opening and submitting it) is deleted first, and it can lie outside the
- * listing like any other review. Whether GitHub answers an App's own pending review to this read
- * was not confirmed on a live pull request; the first one found this way is logged at info. An
- * answer without that list is logged at warn and costs the approvals nothing.
+ * of its own and falls back to posting its inline comments one by one when GitHub turns that down.
+ * The code takes an earlier pending review by the bot for a reason GitHub may do so, and does not
+ * rely on it. So one that a round left behind (it died between opening and submitting it) is
+ * deleted first, and it can lie outside the listing like any other review. Whether GitHub answers
+ * an App's own pending review to this read was not confirmed on a live pull request; the first one
+ * found this way is logged at info. An answer without that list is logged at warn and costs the
+ * approvals nothing.
  *
  * <p>Dismissed reviews are never taken back, so on a long pull request there can be more of the
  * bot's than one page holds, and the one for the covered head need not be among the newest. The
@@ -274,8 +275,8 @@ public class ReviewListing {
     if (!nodes.isArray()) {
       Log.warnf(
           "Reviews on %s/%s #%d reached the read limit and GitHub did not answer the pending"
-              + " review of %s: one left outside the reviews read is not deleted, and while it"
-              + " stands the round posts its inline comments one by one",
+              + " review of %s: one left outside the reviews read was not looked for and is not"
+              + " deleted",
           pull.owner(), pull.repo(), pull.number(), login);
       return;
     }

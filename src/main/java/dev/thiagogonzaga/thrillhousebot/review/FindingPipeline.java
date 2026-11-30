@@ -1870,8 +1870,9 @@ public class FindingPipeline {
    * What is stored for a round whose result could not be written: valid JSON that reads as no
    * response at all. The round is then in the history as one that could not be read, so the next
    * clean round is held for it ({@link ReviewContextLoader.ReviewContext#priorRoundsUnreadable()}).
-   * A session with nothing stored is left out of that history and holds nothing, which is right for
-   * a review that never reached a result and wrong for one that did.
+   * A review that never reached a result does not come here: it ends as failed, and only completed
+   * sessions are in that history. The orchestrator stores the result right before it marks the
+   * session completed, so a completed session always has one or this.
    */
   static final String RESULT_NOT_STORED = "null";
 

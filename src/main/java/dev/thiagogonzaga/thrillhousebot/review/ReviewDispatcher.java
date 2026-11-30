@@ -114,7 +114,9 @@ public final class ReviewDispatcher {
    * three attempts in all, 12 seconds of waiting at most. Each attempt costs what {@link
    * ApprovalOnPush} states: one listing of the reviews, one read of the head when the bot has an
    * approval, one call per approval dismissed. The wait is on the pull request's own worker, a
-   * virtual thread, so it delays that pull request's queued review and nothing else.
+   * virtual thread, and never while that worker holds a repository slot, so it delays that pull
+   * request's queued review and nothing else: a withdrawal that runs right before a review, with
+   * the slot held, makes one attempt and leaves the rest to the run after the review.
    */
   static final List<Duration> WITHDRAWAL_RETRY_DELAYS =
       List.of(Duration.ofSeconds(2), Duration.ofSeconds(10));
@@ -729,6 +731,14 @@ public final class ReviewDispatcher {
    * #retryOwedWithdrawal}). It never costs the pull request its queued review.
    */
   private void withdrawApproval(PrKey key, PerPrState state, PerPrState.Next next) {
+    withdrawApproval(key, state, next, true);
+  }
+
+  /**
+   * {@link #withdrawApproval(PrKey, PerPrState, PerPrState.Next)}, with one attempt only when
+   * {@code again} is {@code false}: no wait, and no dismissal for a head that could not be read.
+   */
+  private void withdrawApproval(PrKey key, PerPrState state, PerPrState.Next next, boolean again) {
     var push = next.withdrawal();
     var owed = owedWithdrawals.owe(key, push, null);
     inRunSpan(
@@ -737,7 +747,8 @@ public final class ReviewDispatcher {
         push.headSha(),
         next.served(),
         () -> {
-          boolean concluded = concluded(push);
+          boolean concluded =
+              again ? concluded(push) : attempt(push, approvalOnPush::withdraw) == null;
           // A review skipped as covered while this was pending is decided with what is true now.
           var skipped = state.endWithdrawal();
           if (skipped == null) {
@@ -862,8 +873,9 @@ public final class ReviewDispatcher {
     var due = state.withdrawalDueBeforeReview();
     if (due != null) {
       // It arrived after the worker took this review: it does not wait for the review to end.
+      // One attempt, since a repository slot may be held here; it runs again after the review.
       var req = batch.request();
-      withdrawApproval(new PrKey(req.owner(), req.repo(), req.prNumber()), state, due);
+      withdrawApproval(new PrKey(req.owner(), req.repo(), req.prNumber()), state, due, false);
     }
     logReviewStart(batch.request(), batch.coalesced(), batch.queueWaitMs());
     // The run's span, current here, also serves a /review this review covers (#1263).

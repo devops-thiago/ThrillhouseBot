@@ -80,7 +80,12 @@ public record ReviewResponse(
   /** This response recording {@code closed} as the earlier rounds' findings it closed. */
   public ReviewResponse withClosedEarlierRound(List<Finding> closed) {
     return new ReviewResponse(
-        findings, previousFindingsStatus, summary, closed, linkedIssueCriteria);
+        findings,
+        previousFindingsStatus,
+        summary,
+        closed,
+        linkedIssueCriteria,
+        heldForUnreadableRound);
   }
 
   /**
@@ -97,13 +102,23 @@ public record ReviewResponse(
   /** This response with {@code replaced} as its findings; every other field is kept. */
   public ReviewResponse withFindings(List<Finding> replaced) {
     return new ReviewResponse(
-        replaced, previousFindingsStatus, summary, closedEarlierRound, linkedIssueCriteria);
+        replaced,
+        previousFindingsStatus,
+        summary,
+        closedEarlierRound,
+        linkedIssueCriteria,
+        heldForUnreadableRound);
   }
 
   /** This response carrying {@code verdicts} as its criterion verdicts. */
   public ReviewResponse withLinkedIssueCriteria(List<CriterionVerdict> verdicts) {
     return new ReviewResponse(
-        findings, previousFindingsStatus, summary, closedEarlierRound, verdicts);
+        findings,
+        previousFindingsStatus,
+        summary,
+        closedEarlierRound,
+        verdicts,
+        heldForUnreadableRound);
   }
 
   /**

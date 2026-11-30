@@ -47,6 +47,7 @@ import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.github.ReviewThreadService;
 import dev.thiagogonzaga.thrillhousebot.review.ApprovalOnPush.NotConcluded;
 import dev.thiagogonzaga.thrillhousebot.review.ApprovalOnPush.Unconcluded;
+import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import io.opentelemetry.api.OpenTelemetry;
 import io.opentelemetry.api.trace.SpanContext;
 import jakarta.ws.rs.WebApplicationException;
@@ -64,6 +65,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Level;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -665,6 +667,71 @@ class ApprovalWithdrawalOwedTest {
     // An executor that takes no more work says so, and the withdrawal stays owed.
     assertFalse(dispatcher.retryOwedWithdrawal("o", "r", 1));
     assertTrue(dispatcher.owesWithdrawal("o", "r", 1));
+  }
+
+  @Test
+  void withdrawalRightBeforeAReviewMakesOneAttemptAndLeavesTheRestForAfterIt() {
+    var world = world();
+    world.fail(Point.LISTING, 2);
+    var worker = new AtomicBoolean();
+    var testThread = Thread.currentThread();
+    var rateLimiter = mock(AutoReviewRateLimiter.class);
+    // The push arrives after the worker took the review and before the review starts, which is
+    // where a repository slot can be held.
+    var dispatcher = new AtomicReference<ReviewDispatcher>();
+    when(rateLimiter.hold("o", "r", 1, "shaA"))
+        .thenAnswer(
+            call -> {
+              if (Thread.currentThread() != testThread && worker.compareAndSet(false, true)) {
+                assertTrue(dispatcher.get().dispatchApprovalWithdrawal(push("shaB")));
+              }
+              return AutoReviewRateLimiter.Hold.NONE;
+            });
+    var pausesBeforeTheReview = new AtomicInteger(-1);
+    when(world.orchestrator.review(any()))
+        .thenAnswer(
+            call -> {
+              pausesBeforeTheReview.set(world.pauses.size());
+              return true;
+            });
+    dispatcher.set(
+        new ReviewDispatcher(
+            world.executor,
+            world.orchestrator,
+            rateLimiter,
+            new AutoReviewSlots(1, 1),
+            world.deferred,
+            world.skipEmitter,
+            world.ciHoldRevisit,
+            world.approvalOnPush,
+            mock(RunningReviewCoverage.class),
+            OpenTelemetry.noop()));
+    dispatcher.get().pauseWithdrawalRetriesWith(world.pauses::add);
+
+    assertTrue(dispatcher.get().dispatch(request("shaA")));
+
+    verify(world.orchestrator, timeout(5000)).review(request("shaA"));
+    var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+    while (dispatcher.get().stateCount() > 0 && System.nanoTime() < deadline) {
+      Thread.onSpinWait();
+    }
+    // No wait while the slot was held; the run after the review tried again and concluded.
+    assertEquals(0, pausesBeforeTheReview.get());
+    assertEquals(List.of(ReviewDispatcher.WITHDRAWAL_RETRY_DELAYS.getFirst()), world.pauses);
+    assertFalse(world.stands.get());
+    assertFalse(dispatcher.get().owesWithdrawal("o", "r", 1));
+  }
+
+  @Test
+  void aStoredRoundKeepsThatItWasHeldThroughEveryCopyOfIt() {
+    var held =
+        new ReviewResponse(List.of(), List.of(), null).asRecorded(List.of(), List.of(), true);
+
+    assertTrue(held.heldForUnreadableRound());
+    assertTrue(held.withFindings(List.of()).heldForUnreadableRound());
+    assertTrue(held.withClosedEarlierRound(List.of()).heldForUnreadableRound());
+    assertTrue(held.withLinkedIssueCriteria(List.of()).heldForUnreadableRound());
+    assertFalse(held.asRecorded(List.of(), List.of(), false).heldForUnreadableRound());
   }
 
   @Test

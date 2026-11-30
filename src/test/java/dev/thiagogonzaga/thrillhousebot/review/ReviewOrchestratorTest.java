@@ -7313,12 +7313,6 @@ class ReviewOrchestratorTest {
       assertEquals(1, read.size());
       assertFalse(FollowUpAnalyzer.isPersistedResponse(read.getFirst()), stored);
     }
-
-    @Test
-    void aSessionWhoseReviewNeverReachedAResultStoresNone() {
-      // Such a round is left out of the history the next round reads, so it holds nothing.
-      assertNull(new ReviewSession().getAiResponseJson());
-    }
   }
 
   @Nested

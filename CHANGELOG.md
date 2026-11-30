@@ -198,8 +198,8 @@ cannot resolve its review threads.
   the stored result of an earlier review was unreadable, or could not be stored, a follow-up
   review had nothing to check what it raised against and approved if it found nothing new. The
   first review that would otherwise approve now ends as `COMMENT`, and the summary, the review
-  body and the check run say that an earlier review could not be read. This is done once for each
-  such review, whether or not other reviews can be read. A first review, and a pull request whose
+  body and the check run say that an earlier review could not be read. One such round covers every
+  unreadable review stored before it, whether or not other reviews can be read. A first review, and a pull request whose
   earlier reviews can all be read, are unchanged. **What you will notice:** a pull request that
   already has an unreadable stored review gets one such `COMMENT` round after the upgrade.
 - **A re-raised finding that quotes unchanged code is a repeat, not a gap (#1397)**: a finding
@@ -261,7 +261,7 @@ cannot resolve its review threads.
   failure no longer skips another pending review that waits to be deleted.
 - **A pending review the bot left behind is deleted on a pull request with more than 1,000
   reviews**: a round that died between opening its pending review and submitting it leaves that
-  review behind, and while it is there GitHub turns down the next one the bot opens. The bot found it only among the
+  review behind, which the bot deletes before it opens the next one. The bot found it only among the
   1,000 reviews it read, so one outside them stayed, and every later round posted its inline
   comments one by one. At that limit the bot now asks GitHub for its own pending review too, in
   the call that reads its approvals.

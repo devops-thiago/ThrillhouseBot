@@ -198,7 +198,13 @@ class GitHubReviewClientTest {
   void aListingOfExactlyTheFirstPagesIsReadWholeAndOnePageFurtherToSeeItEnds() {
     var client = clientWithReviewPages(GitHubReviewClient.MAX_REVIEW_PAGES, 100);
 
-    var all = client.listReviews("auth", "json", "o", "r", 7);
+    List<ReviewResponse> all;
+    try (var log = CapturedLog.of(GitHubReviewClient.class)) {
+      all = client.listReviews("auth", "json", "o", "r", 7);
+
+      // The header was right, and nothing says otherwise.
+      assertEquals(List.of(), log.at(Level.WARNING));
+    }
 
     assertEquals(100 * GitHubReviewClient.MAX_REVIEW_PAGES, all.size());
     assertEquals(1000L, all.getFirst().id());
@@ -393,6 +399,13 @@ class GitHubReviewClientTest {
 
     assertEquals(servedIds(340), ids(all));
     verify(client).listReviewsPage("auth", "json", "o", "r", 7, 100, 4);
+    try (var log = CapturedLog.of(GitHubReviewClient.class)) {
+      client.listReviews("auth", "json", "o", "r", 7);
+
+      var warnings = log.at(Level.WARNING);
+      assertEquals(1, warnings.size(), warnings.toString());
+      assertTrue(warnings.getFirst().contains("reviews follow that page"), warnings.getFirst());
+    }
     verifyPageReadsAtMost(client, PAGE_READS_WITH_A_WRONG_HEADER, "340 reviews, header says 3");
   }
 

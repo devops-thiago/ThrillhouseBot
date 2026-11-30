@@ -37,8 +37,8 @@ security limits. To report a vulnerability, see
   why, because the bot cannot confirm that what that review raised is closed.
   A review that does not approve for another reason does not count as that
   one, so the hold waits for the first review that would otherwise approve.
-  It is given once for each unreadable review: after it, what that review
-  raised is no longer tracked. A review whose result could not be stored
+  One such review covers every unreadable review stored before it: after it,
+  what those raised is no longer tracked. A review whose result could not be stored
   counts as unreadable; one that never reached a result does not.
 - The bot's approval is for one commit. When commits are pushed to a pull
   request the bot approved, it dismisses its approval at once, before any

@@ -332,8 +332,13 @@ public interface GitHubReviewClient {
         return from == 2 ? Optional.of(all) : Optional.empty();
       }
       if (full && page == last) {
-        warnOfWrongHeader(pull, last, "that page is full");
-        return Optional.of(forwardWalk(pull, all, last + 1, last + MAX_UNGUIDED_REVIEW_PAGES));
+        // A last page that is full may be the end all the same: only a review after it shows
+        // that the header named a page before the end.
+        var further = forwardWalk(pull, all, last + 1, last + MAX_UNGUIDED_REVIEW_PAGES);
+        if (further.size() > all.size()) {
+          warnOfWrongHeader(pull, last, "reviews follow that page");
+        }
+        return Optional.of(further);
       }
     }
     return Optional.of(all);
