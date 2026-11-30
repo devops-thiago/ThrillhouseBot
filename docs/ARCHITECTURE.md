@@ -420,17 +420,20 @@ again.
    for a thread, on a changed file, within the comment cap). The open-thread guard drops a new
    finding only when it is certainly a repeat of an open thread at no higher severity, and the
    test differs by grade. A HIGH or CRITICAL finding is a repeat only by identity: the same title
-   (the same words, whatever the case and punctuation) within three lines in the same file, or the
-   same quoted line of code under titles that agree, at any distance. No similarity measure is
-   used for it, because two blocking defects can differ by one word of their titles. A MEDIUM or
-   LOW finding is a repeat on a similar title within three lines, or on shared content within nine
-   lines, in the same file, and further away only when it is also the same defect by the test
-   below. The nine lines are a judgement, not a measured value. The cost is accepted: a blocking
-   defect the model raises again in new words gets a thread for every wording (six wordings, six
-   threads; ten, ten) and, after a maintainer declined it, comes back under the new title to be
-   answered again. Six wordings of a MEDIUM one end as two or three threads. A duplicate thread
-   can be seen and answered; a dropped blocking finding is neither. The prompt lists every open thread as not to
-   be raised again, which is what keeps the model from rewording one. Same defect
+   (the same words in the same order, whatever the case and punctuation) within three lines in the
+   same file; or a finding the MEDIUM rule below already takes for the open one, within nine
+   lines, that also quotes the same line of code under a title that agrees. A quoted line is
+   never enough alone (two findings on one line always quote the same code), and resemblance is
+   never enough alone, because two blocking defects can differ by one word of their titles. A
+   MEDIUM or LOW finding is a repeat on a similar title within three lines, or on shared content
+   within nine lines, in the same file, and further away only when it is also the same defect by
+   the test below. The nine lines are a judgement, not a measured value. The cost is accepted: a
+   blocking defect the model raises again in new words gets a thread for every wording (six
+   wordings, six threads; ten, ten) and, after a maintainer declined it, comes back under the new
+   title to be answered again. Six wordings of a MEDIUM one end as two or three threads. A
+   duplicate thread can be seen and answered; a dropped blocking finding is neither. The prompt
+   lists the open threads as not to be raised again, which is what keeps the model from rewording
+   one. Same defect
    means, in the same file, the same title, a similar title within
    three lines, the same line with shared title words or a common identifier, or titles that restate
    each other; in any file, both titles naming the same key or symbol plus another shared word or
@@ -446,8 +449,8 @@ again.
    `resolved` on a thread settles that thread's finding only. A later repeat of an answered
    or cleared finding is not posted again when it is certainly that finding by the same rule as
    the open-thread guard: a MEDIUM or LOW repeat by resemblance within nine lines is dropped, a
-   HIGH or CRITICAL one is posted unless it has the same title within three lines or quotes the
-   same code. A
+   HIGH or CRITICAL one is posted unless it has the same title within three lines, or resembles
+   the finding within nine lines and quotes the same code. A
    finding with no thread stays open until it is cleared by name on the PR conversation or its
    code changes. Two stored findings that restate each other (a restatement rated higher than the
    thread it restates is posted on purpose) are two entries in every round. A

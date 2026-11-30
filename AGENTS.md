@@ -637,10 +637,16 @@ also posts a finding through the publisher and finds its thread from the stored 
     conversation (`findClearedDuplicate`): `FollowUpAnalyzer.isRepeat`. A drop cannot be seen
     or undone on the pull request, so resemblance decides it only where a mistake cannot cost a
     blocker. A finding rated HIGH or CRITICAL is a repeat only by identity
-    (`isSameByIdentity`): the same title, word for word once case and punctuation are set
-    aside, on the same file within `DUPLICATE_LINE_TOLERANCE` lines, or the same quoted code
-    (`DefectIdentity.sharesAnchor`: a line of `suggestion_old` both carry, under titles that
-    agree). No similarity measure is read for it: two blocking defects two lines apart can
+    (`isSameByIdentity`): the same title, the same words in the same order once case and
+    punctuation are set aside, on the same file within `DUPLICATE_LINE_TOLERANCE` lines; or
+    the quoted code as a confirmation of the tolerant test, never alone: `isSameFinding` holds
+    with all its guards, the two are within `REPEAT_WINDOW` lines, and both carry a line of
+    `suggestion_old` under titles that agree (`DefectIdentity.sharesAnchor`). A shared quoted
+    line by itself says nothing: `FindingPipeline.populateMissingAnchors` writes the text of
+    the finding's own line into a missing `suggestion_old` before the guards run, so two
+    findings on one line always share it, and so do two on lines that read the same anywhere
+    in the file (a `catch (IOException e)` in `loadConfig` and one in `saveConfig`). Resemblance
+    alone never decides it: two blocking defects two lines apart can
     differ by one noun ("Missing authorization check before issuing the refund", "Missing
     idempotency check before issuing the refund"), and the descriptions of two different
     defects in one file overlap as much as two wordings of one (ThrillhouseBot-test #298,
@@ -652,7 +658,9 @@ also posts a finding through the publisher and finds its thread from the stored 
     window is a judgement, not derived from data: the corpus census is the same at every
     window. Known and left: two different MEDIUM or LOW findings inside the window that share
     enough wording are still taken for one (#298 `:42`/`:34`, #303 `:17`/`:19` at their posted
-    grades), and so are two blocking findings that quote the same line under agreeing titles.
+    grades), and so is the one blocking pair the tolerant test and the quoted line both take
+    for one: the two refund findings above, two lines apart, when both quote the same line (as
+    on the base; without the quote, or beyond the window, both are posted).
     `sameDefect` alone, which pairs any
     two findings whose titles name one symbol and share a word, in any file, dropped 16 of the
     167 follow-up findings posted on the corpus, 15 of them other defects, one blocking. The
@@ -672,16 +680,23 @@ also posts a finding through the publisher and finds its thread from the stored 
   one defect raised six times in six wordings, in the worst of the 720 orders, ends as 2 threads
   at MEDIUM when the copies sit a line or two apart and 3 when they drift up to 18 lines; at
   HIGH or CRITICAL every wording gets its thread, 6 of 6, 8 of 8, 10 of 10, near or far
-  (`OpenSetRoundsTest`). MEDIUM grows too once the copies drift: 4 threads for eight wordings
+  (`OpenSetRoundsTest`); quoting the flagged line does not change that once the copies drift
+  beyond the window or stop resembling each other (5 threads of 6). MEDIUM grows too once the copies drift: 4 threads for eight wordings
   and 5 for ten when they drift up to 50 lines, 2 when they stay within four lines. The cost
   is also answers: a blocking finding a maintainer declined or resolved comes back under
   another title, blocks again and needs its own answer, ten declines for ten wordings. A
-  duplicate thread can be seen and answered; a dropped blocking finding is neither. What keeps the model from
-  rewording an open finding in the first place is the prompt: every open thread is in it,
-  numbered for a status or under "Still open from earlier rounds ... do NOT raise these
-  again", one line per finding (`formatOpenEarlier`, keyed by file, line and title, so two
-  open findings under one title on a file are both there). An open finding with no thread is
-  not in that list on purpose: raising it again is the only way it can still get a thread.
+  duplicate thread can be seen and answered; a dropped blocking finding is neither. A blocking
+  finding with no thread (GitHub refused it, or it is only listed) that the model rewords every
+  round is the same cost without the threads: nothing is dropped as its repeat, so six
+  wordings are seven open entries, each listed and each holding the verdict, and none of them
+  is in the prompt's list. What keeps the model from rewording an open finding in the first
+  place is the prompt: an open thread is numbered for a status or is under "Still open from
+  earlier rounds ... do NOT raise these again", one line per finding (`formatOpenEarlier`,
+  keyed by file, line and title, so two open findings under one title on a file, or two on
+  one line, are both there). A thread a maintainer answered is under "Answered in earlier
+  rounds" instead, and that list still names one finding per file and title
+  (`appendAnsweredEntry`). An open finding with no thread is in neither list on purpose:
+  raising it again is the only way it can still get a thread.
   `DefectIdentity.sameDefect` is symmetric: in
   one file, the same title, a similar title or a title-vs-description phrase within three lines,
   the same line with two shared title words or a common identifier, or titles that restate each

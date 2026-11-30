@@ -149,15 +149,18 @@ cannot resolve its review threads.
   versions of one. A different defect rated no higher than the earlier one was dropped and posted
   nowhere, at any distance and at any severity; after a maintainer's reply, even a critical one.
   A HIGH or CRITICAL finding is now dropped only by identity: the same title within three lines
-  in the same file, or the same quoted line of code under titles that agree. Titles that differ
-  by one word are two findings, unless both quote the same line. A MEDIUM or LOW one is still dropped on a similar title within
-  three lines or shared wording within nine (the nine lines are a judgement, not a measured
-  value), and beyond that only with the stricter test. The cost is threads: a blocking defect the
-  model raises again in new words gets one thread per wording (six wordings, six threads), where
-  six wordings of a MEDIUM one end as two or three. A duplicate thread can be seen and answered; a dropped
-  blocking finding cannot. A declined MEDIUM finding that comes back as HIGH under another title
-  is likewise posted again. The prompt's list of open threads not to raise again now names two
-  open findings that share a title on one file separately.
+  in the same file, or a finding that reads like the earlier one within nine lines and also
+  quotes the same line of code. A quoted line alone is not enough, since two findings on one
+  line always quote the same code, and titles that differ by one word are two findings; the
+  one exception is such a pair a line or two apart that quotes the same line. A MEDIUM or LOW
+  one is still dropped on a similar title within three lines or shared wording within nine (the
+  nine lines are a judgement, not a measured value), and beyond that only with the stricter
+  test. The cost is threads: a blocking defect the model raises again in new words gets one
+  thread per wording (six wordings, six threads), where six wordings of a MEDIUM one end as two
+  or three. A duplicate thread can be seen and answered; a dropped blocking finding cannot. A
+  declined MEDIUM finding that comes back as HIGH under another title is likewise posted again.
+  The prompt's list of open threads not to raise again now names two open findings that share a
+  title on one file separately.
 - **A status only the bot may write no longer closes a finding when the model writes it**: the
   status of a previous finding is free text in the model's answer. When the model answered
   `superseded` (the bot's own status for a finding whose code left the diff) for an open blocker

@@ -80,14 +80,14 @@ public class FollowUpAnalyzer {
   private static final String PURE_RENAME_UNRESOLVED_NOTE =
       "The finding's file was renamed without content changes, so the finding remains unresolved.";
 
+  /** What separates the words of a title: anything that is not a letter or a digit. */
+  private static final Pattern NOT_A_WORD = Pattern.compile("[^\\p{L}\\p{N}]+");
+
   /**
    * The only statuses the prompt contract defines for {@code previous_findings_status} ("resolved"
    * | "unresolved" | "justified"). A value outside this set does not count as the model accounting
    * for a finding — see {@link #isRecognizedStatus}.
    */
-  /** What separates the words of a title: anything that is not a letter or a digit. */
-  private static final Pattern NOT_A_WORD = Pattern.compile("[^\\p{L}\\p{N}]+");
-
   private static final Set<String> RECOGNIZED_STATUSES =
       Set.of(STATUS_RESOLVED, STATUS_JUSTIFIED, STATUS_UNRESOLVED);
 
@@ -98,22 +98,34 @@ public class FollowUpAnalyzer {
    * code or a maintainer's reply must not close a finding. In particular {@link #STATUS_SUPERSEDED}
    * is the bot's own conclusion that the flagged code left the diff ({@link #supersedeVanished}),
    * never the model's to give: a model that answered it for a blocker on an unchanged file had that
-   * answer stored, and every later round read the stored round as a close. The same list when
-   * nothing changed.
+   * answer stored, and every later round read the stored round as a close.
+   *
+   * <p>An id gets at most one entry read that way, and none when the model also gave it a status
+   * that can be read: answered {@code resolved} and, in a second entry, {@code superseded}, the
+   * finding has its answer, and the entry that says nothing must not outvote it as an {@code
+   * unresolved}. The same list when nothing changed.
    */
   public static List<ReviewResponse.PreviousFindingStatus> asTheModelMayGive(
       List<ReviewResponse.PreviousFindingStatus> statuses) {
     if (statuses == null || statuses.stream().allMatch(s -> isRecognizedStatus(s.status()))) {
       return statuses;
     }
-    return statuses.stream()
-        .map(
-            s ->
-                isRecognizedStatus(s.status())
-                    ? s
-                    : new ReviewResponse.PreviousFindingStatus(
-                        s.id(), STATUS_UNRESOLVED, s.note(), s.key()))
-        .toList();
+    var answered =
+        statuses.stream()
+            .filter(s -> isRecognizedStatus(s.status()))
+            .map(ReviewResponse.PreviousFindingStatus::id)
+            .collect(Collectors.toCollection(HashSet::new));
+    var read = new ArrayList<ReviewResponse.PreviousFindingStatus>(statuses.size());
+    for (var status : statuses) {
+      if (isRecognizedStatus(status.status())) {
+        read.add(status);
+      } else if (answered.add(status.id())) {
+        read.add(
+            new ReviewResponse.PreviousFindingStatus(
+                status.id(), STATUS_UNRESOLVED, status.note(), status.key()));
+      }
+    }
+    return List.copyOf(read);
   }
 
   /** Shared blank response for missing/unparseable persisted rounds (empty, never-null lists). */
@@ -3881,11 +3893,18 @@ public class FollowUpAnalyzer {
   }
 
   /**
-   * Whether two findings on one file are one finding by identity: the same title, word for word
-   * once case and punctuation are set aside, within {@link #DUPLICATE_LINE_TOLERANCE} lines; or the
-   * same quoted code ({@link DefectIdentity#sharesAnchor}: a line of {@code suggestion_old} both
-   * carry, under titles that agree), wherever a push moved it. No similarity measure is consulted:
-   * a title that differs by one word is another finding.
+   * Whether two findings on one file are one finding by identity. Either the same title, the same
+   * words in the same order once case and punctuation are set aside, within {@link
+   * #DUPLICATE_LINE_TOLERANCE} lines. Or the quoted code as a confirmation of the tolerant test:
+   * {@link #isSameFinding} holds, with every guard it has, the two are within {@link
+   * #REPEAT_WINDOW} lines, and both quote a line of code under titles that agree ({@link
+   * DefectIdentity#sharesAnchor}).
+   *
+   * <p>A shared quoted line is never enough alone, and never across the file. A finding that
+   * carries no {@code suggestion_old} is given the text of its own line before the guards run, so
+   * two findings on one line always quote the same code, and so do two on lines that read the same
+   * anywhere in the file (a {@code catch (IOException e)} line): an exception swallowed in {@code
+   * loadConfig} and another in {@code saveConfig}, 80 lines apart, are two defects.
    */
   static boolean isSameByIdentity(ReviewResponse.Finding finding, ReviewResponse.Finding prior) {
     if (!FilePaths.same(finding.file(), prior.file())) {
@@ -3897,8 +3916,10 @@ public class FollowUpAnalyzer {
         && Math.abs(finding.line() - prior.line()) <= DUPLICATE_LINE_TOLERANCE) {
       return true;
     }
-    return DefectIdentity.sharesAnchor(
-        Finding.fromAiResponse(finding), Finding.fromAiResponse(prior));
+    return isSameFinding(finding, prior)
+        && Math.abs(finding.line() - prior.line()) <= REPEAT_WINDOW
+        && DefectIdentity.sharesAnchor(
+            Finding.fromAiResponse(finding), Finding.fromAiResponse(prior));
   }
 
   /** The words of a title: its runs of letters and digits, lower-cased, in order. */
@@ -5173,16 +5194,19 @@ public class FollowUpAnalyzer {
    * head; replaying it as open made the next round supersede, name and count the finding again.
    *
    * <p>Only the bot's own: a {@code superseded} carries {@link #SUPERSEDED_NOTE} when {@link
-   * #supersedeVanished} wrote it, and the text has not changed since the status exists. A round
-   * stored by an earlier release can hold one the model answered, with the model's note, for a
-   * finding whose code never left the diff; read as a close it took an open blocker out of every
-   * later round. That one keeps the finding open, and the backstop then judges it by the code as it
-   * judges any open finding.
+   * #supersedeVanished} wrote it, and the text has not changed since the status exists. That makes
+   * the text a contract with the rounds already stored: reworded, every close the bot stored under
+   * the old text would be read as the model's and its finding reopened. Blanks around it are set
+   * aside. A round stored by an earlier release can hold one the model answered, with the model's
+   * note, for a finding whose code never left the diff; read as a close it took an open blocker out
+   * of every later round. That one keeps the finding open, and the backstop then judges it by the
+   * code as it judges any open finding.
    */
   private static boolean closesStoredFinding(ReviewResponse.PreviousFindingStatus status) {
     return isAddressedVerdict(status.status())
         || (STATUS_SUPERSEDED.equalsIgnoreCase(status.status())
-            && SUPERSEDED_NOTE.equals(status.note()));
+            && status.note() != null
+            && SUPERSEDED_NOTE.equals(status.note().strip()));
   }
 
   /**

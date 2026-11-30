@@ -546,6 +546,38 @@ class OpenThreadDuplicateGuardTest {
         context);
   }
 
+  /** Two open findings on one line of a file, under two titles, are two lines of the list. */
+  @Test
+  void twoOpenFindingsOnOneLineAreBothInTheList() {
+    var analyzer = new FollowUpAnalyzer(new ObjectMapper());
+    var overflow = finding(READING, 2, "slice index underflows when n is zero", "let tail");
+
+    var context =
+        analyzer.buildPreviousFindingsContext(
+            roundTwo.findings(),
+            true,
+            List.of(),
+            List.of(),
+            List.of(roundOne),
+            BOT,
+            KnownWriters.ALL,
+            Set.of(),
+            List.of(offByOne, overflow, offByOne));
+
+    assertTrue(
+        context.endsWith(
+            "previous_findings_status:\n- "
+                + READING
+                + ":2 — "
+                + offByOne.title()
+                + "\n- "
+                + READING
+                + ":2 — "
+                + overflow.title()
+                + "\n"),
+        context);
+  }
+
   private static GitHubReviewClient.PullRequestComment keyed(
       long id, ReviewResponse.Finding finding, int marker) {
     return comment(

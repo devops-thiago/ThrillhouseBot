@@ -256,6 +256,109 @@ class ModelGivenStatusTest {
     assertEquals(ReviewState.APPROVE, second.reviewState());
   }
 
+  /**
+   * One id answered twice. The entry that can be read is the model's answer; a second entry for the
+   * id that cannot is dropped, wherever it sits, and does not come back as an {@code unresolved}
+   * that outvotes it. Two entries that cannot be read are one {@code unresolved}.
+   */
+  @Test
+  void anUnreadableSecondAnswerForAnIdIsDropped() {
+    var resolved = new ReviewResponse.PreviousFindingStatus(1, "resolved", "fixed", "aaaaaaaa");
+    var held = new ReviewResponse.PreviousFindingStatus(2, "unresolved", "still there", null);
+
+    for (var word : Arrays.asList("superseded", " resolved ", "fixed", null)) {
+      var again = new ReviewResponse.PreviousFindingStatus(1, word, "see above", "aaaaaaaa");
+      var other = new ReviewResponse.PreviousFindingStatus(3, word, "first", null);
+      var otherAgain = new ReviewResponse.PreviousFindingStatus(3, word, "second", null);
+
+      assertEquals(
+          List.of(resolved, held),
+          FollowUpAnalyzer.asTheModelMayGive(List.of(resolved, again, held)),
+          String.valueOf(word));
+      assertEquals(
+          List.of(resolved, held),
+          FollowUpAnalyzer.asTheModelMayGive(List.of(again, resolved, held)),
+          String.valueOf(word));
+      assertEquals(
+          List.of(new ReviewResponse.PreviousFindingStatus(3, "unresolved", "first", null)),
+          FollowUpAnalyzer.asTheModelMayGive(List.of(other, otherAgain)),
+          String.valueOf(word));
+    }
+  }
+
+  /**
+   * The same through the pipeline: the file is pushed, the model answers the blocker resolved and
+   * adds a second entry for it that is not a status. The finding is resolved, once, the round
+   * approves, and one status is stored. The second entry used to hold it open for a round as an
+   * unresolved beside the resolved.
+   */
+  @ParameterizedTest
+  @EnumSource(BlockingStrictness.class)
+  void aSecondUnreadableAnswerDoesNotHoldAFindingTheModelResolved(BlockingStrictness mode) {
+    for (var word : List.of("superseded", " resolved ", "fixed")) {
+      var rounds = new FollowUpRounds(mode);
+      rounds.round(List.of(BLOCKER));
+      rounds.push(SERVER);
+      rounds.answer =
+          statuses -> {
+            var twice = new ArrayList<ReviewResponse.PreviousFindingStatus>();
+            for (var s : statuses) {
+              twice.add(
+                  new ReviewResponse.PreviousFindingStatus(s.id(), "resolved", "fixed", s.key()));
+              twice.add(new ReviewResponse.PreviousFindingStatus(s.id(), word, "moved", s.key()));
+            }
+            return twice;
+          };
+
+      var second = rounds.round(List.of());
+
+      assertEquals(ReviewState.APPROVE, second.reviewState(), mode + " " + word);
+      assertEquals(1, second.previousCount("resolved"), second.previousStatuses().toString());
+      assertEquals(0, second.previousCount("unresolved"), second.previousStatuses().toString());
+      assertEquals(
+          List.of("resolved"),
+          second
+              .recordedResponse(new ReviewResponse(List.of(), List.of(), null))
+              .previousFindingsStatus()
+              .stream()
+              .map(ReviewResponse.PreviousFindingStatus::status)
+              .toList());
+    }
+  }
+
+  /**
+   * The note the bot writes with its own {@code superseded} is a contract with stored data since
+   * v0.9.3: it is what tells a close the bot stored from a status the model wrote. If this text is
+   * ever reworded, every round stored under the old text stops closing its findings and they are
+   * all open again on the next review, so a change here has to keep reading the old text too.
+   * Blanks around the stored note do not matter.
+   */
+  @Test
+  void theBotsSupersededNoteIsTheStoredRoundsContract() {
+    var note =
+        "The code this finding targeted is no longer in this revision's diff (removed by a"
+            + " force-push or a later commit) \u2014 superseded.";
+    assertEquals(note, FollowUpAnalyzer.SUPERSEDED_NOTE);
+    var first = new ReviewResponse(List.of(BLOCKER), List.of(), null);
+
+    for (var stored : List.of(note, note + " ", "\n" + note + "\n")) {
+      var second =
+          new ReviewResponse(
+              List.of(),
+              List.of(new ReviewResponse.PreviousFindingStatus(1, "Superseded", stored, null)),
+              null);
+
+      assertEquals(Set.of(1), FollowUpAnalyzer.settledPreviousIds(List.of(second, first)));
+    }
+    var reworded =
+        new ReviewResponse(
+            List.of(),
+            List.of(
+                new ReviewResponse.PreviousFindingStatus(1, "superseded", note + " Gone.", null)),
+            null);
+    assertEquals(Set.of(), FollowUpAnalyzer.settledPreviousIds(List.of(reworded, first)));
+  }
+
   /** The prompt hides a finding a newer round settled; a model-written superseded settles none. */
   @Test
   void aModelWrittenSupersededSettlesNothing() {

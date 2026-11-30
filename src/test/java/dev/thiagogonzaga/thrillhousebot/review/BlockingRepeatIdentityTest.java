@@ -280,50 +280,205 @@ class BlockingRepeatIdentityTest {
     assertFalse(FollowUpAnalyzer.isRepeat(high, first));
   }
 
-  private static ReviewResponse.Finding quoting(int line, String title, String quoted) {
-    return new ReviewResponse.Finding(
-        "high", "high", "lib/payments/refund.rb", line, title, "d", quoted, null);
+  private static ReviewResponse.Finding quoting(
+      String file, int line, String title, String description, String quoted) {
+    return new ReviewResponse.Finding("high", "high", file, line, title, description, quoted, null);
   }
 
   /**
-   * The quoted-code arm: a blocking finding raised again in other words, forty lines down after a
-   * push, is the same finding when both quote the same line of code and their titles agree. A quote
-   * too short to identify code, or titles that share nothing, is no identity.
+   * Pairs of different blocking defects that quote the same code. A finding with no quote of its
+   * own is given the text of its line, so two findings on one line always share it, and so do two
+   * on lines that read the same anywhere in the file.
+   */
+  static Stream<Arguments> pairsQuotingTheSameCode() {
+    return Stream.of(
+        Arguments.of(
+            "src/auth/login.js",
+            "  const user = await db.users.findOne({ email: req.body.email });",
+            18,
+            "Login query is vulnerable to NoSQL injection through req.body.email",
+            "req.body.email may be an object such as {$ne: null}; findOne then matches the first"
+                + " user and the attacker logs in as them.",
+            18,
+            "Login query does not filter out deactivated accounts",
+            "findOne has no active: true condition, so an account an admin deactivated can still"
+                + " sign in."),
+        Arguments.of(
+            "src/ledger/Account.java",
+            "    balance = balance - amount;",
+            73,
+            "Race condition: balance update is not atomic",
+            "Two concurrent withdrawals both read the old balance and both write, so one debit is"
+                + " lost.",
+            73,
+            "Missing overdraft check before the balance update",
+            "amount is never compared with balance, so a withdrawal larger than the balance leaves"
+                + " it negative."),
+        Arguments.of(
+            "src/auth/passwords.py",
+            "    password_hash = hashlib.md5(password.encode()).hexdigest()",
+            9,
+            "Passwords are hashed with MD5",
+            "MD5 is fast and broken; a leaked table is cracked at billions of guesses a second.",
+            9,
+            "Password hash is unsalted",
+            "No per-user salt is mixed in, so equal passwords share a hash and one rainbow table"
+                + " covers every user."),
+        Arguments.of(
+            "src/config/ConfigStore.java",
+            "    } catch (IOException e) {",
+            40,
+            "IOException swallowed in loadConfig hides a corrupt file",
+            "loadConfig catches IOException and returns defaults, so a truncated config silently"
+                + " resets every setting.",
+            120,
+            "IOException swallowed in saveConfig loses the write silently",
+            "saveConfig catches IOException and returns normally, so the caller reports success"
+                + " for a write that never reached disk."),
+        Arguments.of(
+            "src/api/AccountResource.java",
+            "    if (user == null) {",
+            30,
+            "Null user returns 200 instead of 401 in getProfile",
+            "An anonymous request to getProfile falls into the null branch and gets an empty 200"
+                + " body.",
+            210,
+            "Null user skips the audit log in deleteAccount",
+            "deleteAccount returns early for a null user before audit.record runs, so failed"
+                + " deletion attempts leave no trace."),
+        Arguments.of(
+            "src/api/AdminResource.java",
+            "    return Response.ok().build();",
+            55,
+            "deleteUser returns 200 without checking the caller's role",
+            "deleteUser has no @RolesAllowed and no role check; any signed-in user can delete any"
+                + " account.",
+            140,
+            "exportData returns 200 without checking the caller's role",
+            "exportData streams every customer's rows to any signed-in user: the admin check"
+                + " present on the sibling endpoints is missing."));
+  }
+
+  /**
+   * Both defects of each pair are posted, on every path: a quoted line they share is not enough to
+   * take one blocking finding for another, on the same line or 180 lines away. Taken for one, the
+   * second was posted nowhere, and after a maintainer's "resolved" on the first the round that
+   * raised it ended in an approval.
+   */
+  @ParameterizedTest
+  @MethodSource("pairsQuotingTheSameCode")
+  void twoBlockingDefectsQuotingTheSameCodeAreBothPosted(
+      String file,
+      String code,
+      int line,
+      String title,
+      String description,
+      int otherLine,
+      String other,
+      String otherText) {
+    var first = quoting(file, line, title, description, code);
+    var later = quoting(file, otherLine, other, otherText, code);
+
+    assertTrue(
+        DefectIdentity.sharesAnchor(Finding.fromAiResponse(later), Finding.fromAiResponse(first)));
+    for (var path : PATHS) {
+      assertTrue(posted(first, later, path), path);
+    }
+  }
+
+  private static final String REFUND = "lib/payments/refund.rb";
+
+  private static final String REFUND_CODE = "    Refund.issue(order, params[:amount])";
+
+  private static final String UNCHECKED =
+      "RefundsController#create calls Refund.issue without checking that current_user owns the"
+          + " order, so any signed-in user can refund any order.";
+
+  /**
+   * The quoted-code arm confirms what the tolerant test says and nothing more: a blocking finding
+   * raised again a few lines down in other words is the open one when the tolerant test takes it
+   * for that finding, it sits within the window, and both quote the same line under titles that
+   * agree. Take any one of the three away and it is another finding.
    */
   @Test
-  void theSameQuotedCodeUnderAgreeingTitlesIsARepeatAtAnyDistance() {
-    var code = "    Refund.issue(order, params[:amount])";
-    var first = quoting(21, "Missing authorization check before issuing the refund", code);
-    var moved =
-        quoting(61, "Refund is issued with no authorization check", "Refund.issue(order,   x)");
-    var movedSameCode =
+  void theSameQuotedCodeConfirmsARewordedCopyInsideTheWindowOnly() {
+    var window = FollowUpAnalyzer.REPEAT_WINDOW;
+    var first =
         quoting(
-            61,
-            "Refund is issued with no authorization check",
-            "\tRefund.issue(order, params[:amount])\n");
-    var shortQuote = quoting(21, first.title() + " call", "end");
-    var unrelated = quoting(61, "Amount is logged in clear text", code);
+            REFUND,
+            21,
+            "Missing authorization check before issuing the refund",
+            UNCHECKED,
+            REFUND_CODE);
+    var reworded = "Refund is issued with no authorization check";
+    var atTheEdge =
+        quoting(
+            REFUND, 21 + window, reworded, UNCHECKED, "\tRefund.issue(order, params[:amount])\n");
+    var beyond = quoting(REFUND, 22 + window, reworded, UNCHECKED, REFUND_CODE);
+    var otherCode = quoting(REFUND, 25, reworded, UNCHECKED, "Refund.issue(order,   x)");
+    var notTheSameFinding =
+        quoting(REFUND, 25, reworded, "The gateway call has no timeout.", REFUND_CODE);
+    var shortQuote = quoting(REFUND, 25, reworded, UNCHECKED, "end");
 
-    assertTrue(FollowUpAnalyzer.isRepeat(movedSameCode, first));
-    assertFalse(FollowUpAnalyzer.isRepeat(moved, first), "another line of code");
+    assertTrue(FollowUpAnalyzer.isSameFinding(beyond, first));
+    assertTrue(FollowUpAnalyzer.isRepeat(atTheEdge, first));
+    assertFalse(FollowUpAnalyzer.isRepeat(beyond, first), "one line beyond the window");
+    assertFalse(FollowUpAnalyzer.isRepeat(otherCode, first), "another line of code");
+    assertFalse(FollowUpAnalyzer.isSameFinding(notTheSameFinding, first));
+    assertFalse(FollowUpAnalyzer.isRepeat(notTheSameFinding, first), "the tolerant test says no");
     assertFalse(
-        FollowUpAnalyzer.isRepeat(shortQuote, quoting(21, first.title(), "end")),
+        FollowUpAnalyzer.isRepeat(shortQuote, quoting(REFUND, 21, first.title(), UNCHECKED, "end")),
         "three characters identify no code");
-    assertFalse(FollowUpAnalyzer.isRepeat(unrelated, first), "titles that share nothing");
   }
 
   /**
-   * Known reach of the quoted-code arm: two blocking defects that quote the same line under titles
-   * that agree are taken for one, as {@link DefectIdentity#sameDefect} has taken them since the arm
-   * exists. The second is then listed with the first's thread, not posted.
+   * Known and left, as on the base: the one look-alike pair still taken for one. The two refund
+   * defects two lines apart, quoting the same line, read alike to the tolerant test as well (their
+   * titles differ by one noun and their descriptions overlap), so the quoted line confirms it and
+   * the second is not posted. Without the quote, or beyond the window, both are posted.
    */
   @Test
-  void twoBlockingDefectsQuotingTheSameLineAreTakenForOne() {
-    var code = "    Refund.issue(order, params[:amount])";
-    var first = quoting(21, "Missing authorization check before issuing the refund", code);
-    var later = quoting(21, "Missing idempotency check before issuing the refund", code);
+  void theRefundPairQuotingOneLineTwoLinesApartIsStillTakenForOne() {
+    var first =
+        quoting(
+            REFUND,
+            21,
+            "Missing authorization check before issuing the refund",
+            UNCHECKED,
+            REFUND_CODE);
+    var later =
+        quoting(
+            REFUND,
+            23,
+            "Missing idempotency check before issuing the refund",
+            "RefundsController#create calls Refund.issue without looking up the idempotency key,"
+                + " so a retried request refunds the order twice.",
+            REFUND_CODE);
 
-    assertTrue(FollowUpAnalyzer.isRepeat(later, first));
+    assertFalse(posted(first, later, "guard"));
+    assertTrue(
+        posted(first, quoting(REFUND, 23, later.title(), later.description(), null), "guard"));
+    assertTrue(
+        posted(
+            first, quoting(REFUND, 61, later.title(), later.description(), REFUND_CODE), "guard"));
+  }
+
+  /**
+   * The title is compared as a sequence of words, not as a set: the same words in another order, or
+   * one of them said twice, are another title.
+   */
+  @Test
+  void theSameWordsInAnotherOrderAreAnotherTitle() {
+    var first = finding("high", "high", "src/B.java", 5, "Missing null check", "One.");
+
+    for (var title : List.of("Null check missing", "Missing null null check", "Missing check")) {
+      var other = finding("high", "high", "src/B.java", 5, title, "Other.");
+
+      assertFalse(FollowUpAnalyzer.isRepeat(other, first), title);
+    }
+    assertTrue(
+        FollowUpAnalyzer.isRepeat(
+            finding("high", "high", "src/B.java", 5, "MISSING: null-check!", "Other."), first));
   }
 
   /**
