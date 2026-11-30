@@ -124,7 +124,8 @@ class ReviewPublisherPromptLabelTest {
             + LEAKED.description()
             + "\n<!-- thrillhousebot:finding=1 -->";
 
-    publisher.publishSummary("auth", "o", "r", 1, result(true, leakedSummary), false);
+    publisher.publishSummary(
+        SummaryRequests.of("auth", "o", "r", 1, result(true, leakedSummary), false));
     var previous =
         List.of(
             new ReviewResponse.Finding(

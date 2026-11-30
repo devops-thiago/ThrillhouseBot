@@ -176,7 +176,7 @@ class ReviewPublisherTest {
             List.of(),
             List.of(),
             0);
-    publisher.publishSummary("auth", "o", "r", 1, round, true);
+    publisher.publishSummary(SummaryRequests.of("auth", "o", "r", 1, round, true));
     var created = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
     verify(commentClient)
         .createComment(anyString(), anyString(), eq("o"), eq("r"), eq(1), created.capture());
@@ -185,7 +185,7 @@ class ReviewPublisherTest {
         .thenReturn(
             List.of(new GitHubCommentClient.IssueComment(77L, created.getValue().body(), bot)));
 
-    publisher.publishSummary("auth", "o", "r", 1, round, false);
+    publisher.publishSummary(SummaryRequests.of("auth", "o", "r", 1, round, false));
 
     verify(commentClient, never())
         .updateComment(anyString(), anyString(), anyString(), anyString(), anyLong(), any());
@@ -231,7 +231,10 @@ class ReviewPublisherTest {
                 new GitHubCommentClient.IssueComment(
                     77L, PrSummaryGenerator.SUMMARY_HEADING + "\n\nstale", bot)));
 
-    assertTrue(publisher.publishSummary("auth", "o", "r", 1, SUPERSEDED_RESULT, false));
+    assertTrue(
+        publisher
+            .publishSummary(SummaryRequests.of("auth", "o", "r", 1, SUPERSEDED_RESULT, false))
+            .standsIn());
 
     verify(commentClient)
         .updateComment(anyString(), anyString(), anyString(), anyString(), eq(77L), any());
@@ -258,7 +261,10 @@ class ReviewPublisherTest {
                         + ", this was reviewed.",
                     bot)));
 
-    assertTrue(publisher.publishSummary("auth", "o", "r", 1, SUPERSEDED_RESULT, false));
+    assertTrue(
+        publisher
+            .publishSummary(SummaryRequests.of("auth", "o", "r", 1, SUPERSEDED_RESULT, false))
+            .standsIn());
 
     verify(commentClient)
         .updateComment(anyString(), anyString(), anyString(), anyString(), eq(66L), any());
@@ -281,7 +287,10 @@ class ReviewPublisherTest {
                 new GitHubCommentClient.IssueComment(3L, null, bot),
                 new GitHubCommentClient.IssueComment(4L, "just a reply", bot)));
 
-    assertTrue(publisher.publishSummary("auth", "o", "r", 1, SUPERSEDED_RESULT, false));
+    assertTrue(
+        publisher
+            .publishSummary(SummaryRequests.of("auth", "o", "r", 1, SUPERSEDED_RESULT, false))
+            .standsIn());
 
     verify(commentClient)
         .createComment(anyString(), anyString(), anyString(), anyString(), anyInt(), any());
@@ -325,7 +334,10 @@ class ReviewPublisherTest {
             List.of(),
             0);
 
-    assertTrue(partial.publishSummary("auth", "o", "r", 1, firstReview, false));
+    assertTrue(
+        partial
+            .publishSummary(SummaryRequests.of("auth", "o", "r", 1, firstReview, false))
+            .standsIn());
 
     var body = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
     verify(commentClient)
@@ -363,7 +375,17 @@ class ReviewPublisherTest {
 
     publisher.publishSummary(
         new ReviewPublisher.SummaryRequest(
-            "auth", "o", "r", 1, firstReview, false, null, null, head));
+            "auth",
+            "o",
+            "r",
+            1,
+            firstReview,
+            false,
+            null,
+            null,
+            head,
+            List.of(),
+            InlineComments.NONE));
 
     var body = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
     verify(commentClient)
@@ -409,7 +431,17 @@ class ReviewPublisherTest {
             0);
     publisher.publishSummary(
         new ReviewPublisher.SummaryRequest(
-            "auth", "o", "r", 1, round, false, null, lineResolver, "abcdef1234567890"));
+            "auth",
+            "o",
+            "r",
+            1,
+            round,
+            false,
+            null,
+            lineResolver,
+            "abcdef1234567890",
+            List.of(),
+            InlineComments.NONE));
     var body = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
     verify(commentClient)
         .createComment(anyString(), anyString(), eq("o"), eq("r"), eq(1), body.capture());
@@ -463,7 +495,9 @@ class ReviewPublisherTest {
             false,
             null,
             new DiffLineResolver(Map.of("src/B.java", "@@ -9 +9 @@\n+x")),
-            "abcdef1234567890"));
+            "abcdef1234567890",
+            List.of(),
+            InlineComments.NONE));
 
     var body = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
     verify(commentClient)
@@ -519,7 +553,9 @@ class ReviewPublisherTest {
             false,
             null,
             new DiffLineResolver(Map.of("src/B.java", "@@ -9 +9 @@\n+x")),
-            "abcdef1234567890"));
+            "abcdef1234567890",
+            List.of(),
+            InlineComments.NONE));
 
     var body = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
     verify(commentClient)
@@ -586,7 +622,17 @@ class ReviewPublisherTest {
 
     publisher.publishSummary(
         new ReviewPublisher.SummaryRequest(
-            "auth", "o", "r", 1, round, false, null, null, "abcdef1234567890"));
+            "auth",
+            "o",
+            "r",
+            1,
+            round,
+            false,
+            null,
+            null,
+            "abcdef1234567890",
+            List.of(),
+            InlineComments.NONE));
 
     var body = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
     verify(commentClient)
@@ -634,7 +680,7 @@ class ReviewPublisherTest {
             List.of(),
             0);
 
-    publisher.publishSummary("auth", req, result, null);
+    publisher.publishSummary("auth", req, result, null, List.of(), InlineComments.NONE);
 
     var body = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
     verify(commentClient)
@@ -686,7 +732,17 @@ class ReviewPublisherTest {
 
     publisher.publishSummary(
         new ReviewPublisher.SummaryRequest(
-            "auth", "o", "r", 1, followUp, false, null, null, newHead));
+            "auth",
+            "o",
+            "r",
+            1,
+            followUp,
+            false,
+            null,
+            null,
+            newHead,
+            List.of(),
+            InlineComments.NONE));
 
     var body = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
     verify(commentClient)
@@ -731,7 +787,17 @@ class ReviewPublisherTest {
 
     publisher.publishSummary(
         new ReviewPublisher.SummaryRequest(
-            "auth", "o", "r", 1, followUp, true, null, null, newHead));
+            "auth",
+            "o",
+            "r",
+            1,
+            followUp,
+            true,
+            null,
+            null,
+            newHead,
+            List.of(),
+            InlineComments.NONE));
 
     var body = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
     verify(commentClient)
@@ -759,7 +825,10 @@ class ReviewPublisherTest {
             List.of(),
             0);
 
-    assertTrue(publisher.publishSummary("auth", "o", "r", 1, result, false));
+    assertTrue(
+        publisher
+            .publishSummary(SummaryRequests.of("auth", "o", "r", 1, result, false))
+            .standsIn());
 
     var body = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
     verify(commentClient)
@@ -799,7 +868,10 @@ class ReviewPublisherTest {
             List.of(),
             0);
 
-    assertTrue(publisher.publishSummary("auth", "o", "r", 1, firstReview, false));
+    assertTrue(
+        publisher
+            .publishSummary(SummaryRequests.of("auth", "o", "r", 1, firstReview, false))
+            .standsIn());
 
     // The first round already knows there is no summary to edit (that is what makes it the first),
     // so it posts without listing the conversation.
@@ -822,7 +894,10 @@ class ReviewPublisherTest {
 
     // An ordinary follow-up's edit notifies nobody, so it does not stand in for the round's
     // outcome: the review and the delta comment still post.
-    assertFalse(publisher.publishSummary("auth", "o", "r", 1, RESOLVED_FOLLOW_UP, false));
+    assertFalse(
+        publisher
+            .publishSummary(SummaryRequests.of("auth", "o", "r", 1, RESOLVED_FOLLOW_UP, false))
+            .standsIn());
 
     var body = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
     verify(commentClient)
@@ -840,7 +915,7 @@ class ReviewPublisherTest {
         new GitHubCommentClient.IssueComment(
             8L, PrSummaryGenerator.SUMMARY_HEADING + "\n\nposted by an older version", BOT));
 
-    publisher.publishSummary("auth", "o", "r", 1, RESOLVED_FOLLOW_UP, false);
+    publisher.publishSummary(SummaryRequests.of("auth", "o", "r", 1, RESOLVED_FOLLOW_UP, false));
 
     verify(commentClient)
         .updateComment(anyString(), anyString(), anyString(), anyString(), eq(8L), any());
@@ -857,7 +932,10 @@ class ReviewPublisherTest {
         new GitHubCommentClient.IssueComment(
             4L, posted("quoted"), new GitHubReviewClient.ReviewResponse.User("maintainer")));
 
-    assertFalse(publisher.publishSummary("auth", "o", "r", 1, RESOLVED_FOLLOW_UP, false));
+    assertFalse(
+        publisher
+            .publishSummary(SummaryRequests.of("auth", "o", "r", 1, RESOLVED_FOLLOW_UP, false))
+            .standsIn());
 
     var body = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
     verify(commentClient)
@@ -875,7 +953,10 @@ class ReviewPublisherTest {
         .thenThrow(new WebApplicationException(404));
 
     // A failed edit must not cost the pull request its current summary.
-    assertFalse(publisher.publishSummary("auth", "o", "r", 1, RESOLVED_FOLLOW_UP, false));
+    assertFalse(
+        publisher
+            .publishSummary(SummaryRequests.of("auth", "o", "r", 1, RESOLVED_FOLLOW_UP, false))
+            .standsIn());
 
     var body = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
     verify(commentClient)
@@ -887,7 +968,10 @@ class ReviewPublisherTest {
   void followUpThatRendersTheSameSummarySpendsNoWrite() {
     existingComments(new GitHubCommentClient.IssueComment(5L, posted("summary"), BOT));
 
-    assertFalse(publisher.publishSummary("auth", "o", "r", 1, RESOLVED_FOLLOW_UP, false));
+    assertFalse(
+        publisher
+            .publishSummary(SummaryRequests.of("auth", "o", "r", 1, RESOLVED_FOLLOW_UP, false))
+            .standsIn());
 
     verify(commentClient, never())
         .updateComment(anyString(), anyString(), anyString(), anyString(), anyLong(), any());
@@ -914,7 +998,7 @@ class ReviewPublisherTest {
             List.of(),
             0);
 
-    publisher.publishSummary("auth", "o", "r", 1, firstReview, false);
+    publisher.publishSummary(SummaryRequests.of("auth", "o", "r", 1, firstReview, false));
     var open =
         ManifestThreads.openFindings(
             firstReview,
@@ -942,7 +1026,8 @@ class ReviewPublisherTest {
         new ReviewResult(
             List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, false, " ", List.of(), List.of(), 0);
 
-    assertFalse(publisher.publishSummary("auth", "o", "r", 1, blank, false));
+    assertFalse(
+        publisher.publishSummary(SummaryRequests.of("auth", "o", "r", 1, blank, false)).standsIn());
 
     verify(commentClient, never())
         .listComments(anyString(), anyString(), anyString(), anyString(), anyInt());

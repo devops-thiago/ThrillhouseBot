@@ -2039,7 +2039,8 @@ class SummaryAcrossRoundsTest {
             .contains(CRITICAL.title()));
     // An older round's close is not a reason to re-post the summary (#470).
     assertFalse(third.hasSupersededPrevious());
-    assertFalse(publisher.publishSummary("auth", "o", "r", 1, third, false));
+    assertFalse(
+        publisher.publishSummary(SummaryRequests.of("auth", "o", "r", 1, third, false)).standsIn());
 
     // Round four reads round three as stored, with the close it recorded.
     var storedThird = QUIET_ROUND_THREE.withClosedEarlierRound(third.earlierRoundCloses());
@@ -2839,7 +2840,10 @@ class SummaryAcrossRoundsTest {
   private String publishFirstRound(ReviewResponse findings) {
     var ctx = context(List.of(), List.of(), true, false);
     var result = builder.build(ctx, findings, CI_CLEAR, plan);
-    assertTrue(publisher.publishSummary("auth", "o", "r", 1, result, false));
+    assertTrue(
+        publisher
+            .publishSummary(SummaryRequests.of("auth", "o", "r", 1, result, false))
+            .standsIn());
     var captor = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
     verify(commentClient)
         .createComment(anyString(), anyString(), eq("o"), eq("r"), eq(1), captor.capture());
@@ -2854,7 +2858,7 @@ class SummaryAcrossRoundsTest {
     var existing = new GitHubCommentClient.IssueComment(55L, current, BOT_USER);
     when(commentClient.listComments(anyString(), anyString(), eq("o"), eq("r"), eq(1)))
         .thenReturn(List.of(existing));
-    publisher.publishSummary("auth", "o", "r", 1, result, false);
+    publisher.publishSummary(SummaryRequests.of("auth", "o", "r", 1, result, false));
     var captor = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
     verify(commentClient, atLeastOnce())
         .updateComment(anyString(), anyString(), eq("o"), eq("r"), eq(55L), captor.capture());

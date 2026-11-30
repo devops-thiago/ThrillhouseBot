@@ -241,7 +241,17 @@ class FindingsManifestThreadTest {
   private String publishedSummary(ReviewResult result, DiffLineResolver resolver) {
     publisher.publishSummary(
         new ReviewPublisher.SummaryRequest(
-            "auth", "o", "r", 1, result, false, null, resolver, null));
+            "auth",
+            "o",
+            "r",
+            1,
+            result,
+            false,
+            null,
+            resolver,
+            null,
+            List.of(),
+            InlineComments.NONE));
     var body = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
     verify(commentClient)
         .createComment(anyString(), anyString(), eq("o"), eq("r"), eq(1), body.capture());
@@ -268,7 +278,17 @@ class FindingsManifestThreadTest {
   private void publish(ReviewResult result, DiffLineResolver resolver) {
     publisher.publishSummary(
         new ReviewPublisher.SummaryRequest(
-            "auth", "o", "r", 1, result, false, null, resolver, null));
+            "auth",
+            "o",
+            "r",
+            1,
+            result,
+            false,
+            null,
+            resolver,
+            null,
+            List.of(),
+            InlineComments.NONE));
   }
 
   /** The bodies written to the comment {@code id}, oldest first. */
@@ -343,7 +363,17 @@ class FindingsManifestThreadTest {
     var result = threeOnTheChangedFile();
     publisher.publishSummary(
         new ReviewPublisher.SummaryRequest(
-            "auth", "o", "r", 1, result, false, null, resolver, "abc123"));
+            "auth",
+            "o",
+            "r",
+            1,
+            result,
+            false,
+            null,
+            resolver,
+            "abc123",
+            List.of(),
+            InlineComments.NONE));
     var body = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
     verify(commentClient)
         .createComment(anyString(), anyString(), eq("o"), eq("r"), eq(1), body.capture());

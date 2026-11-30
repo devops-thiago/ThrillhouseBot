@@ -488,7 +488,8 @@ class NotPostedInlineListTest {
 
   private ReviewPublisher.SummaryOutcome publishSummary(ReviewResult result) {
     return publisher.publishSummary(
-        new ReviewPublisher.SummaryRequest("auth", "o", "r", 1, result, false, null, null, null));
+        new ReviewPublisher.SummaryRequest(
+            "auth", "o", "r", 1, result, false, null, null, null, List.of(), InlineComments.NONE));
   }
 
   @Test

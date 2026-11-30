@@ -260,7 +260,8 @@ class RedactedSecretAcrossRoundsTest {
             mock(ThrillhouseConfig.class),
             BOT,
             new PendingReviewGuard());
-    assertTrue(publisher.publishSummary("auth", "o", "r", 1, result, true));
+    assertTrue(
+        publisher.publishSummary(SummaryRequests.of("auth", "o", "r", 1, result, true)).standsIn());
     var captor = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
     verify(commentClient)
         .createComment(anyString(), anyString(), eq("o"), eq("r"), eq(1), captor.capture());

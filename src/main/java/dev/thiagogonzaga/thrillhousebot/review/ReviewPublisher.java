@@ -116,83 +116,14 @@ public class ReviewPublisher {
   }
 
   /**
-   * Keeps one summary comment per pull request, carrying the current round's summary (#868). The
-   * first user-visible review posts it, and so does the {@code /summary} command ({@code
-   * forceSummary}), which runs only after it found no summary on the pull request: both already
-   * know there is nothing to edit, so they post without listing the conversation, unless Agent next
-   * steps is on and reads the prior head from it (#1442). Every later round finds the bot's summary
-   * comment by its marker and edits it in place, posting a new one only when none is left (a
-   * maintainer deleted it) — see {@link #upsertSummaryComment}.
-   *
-   * <p>The edit replaces the whole body, so nothing from an earlier round survives it: the
-   * disclosures (coverage and scope note, degradation and truncation banners, confidence hold,
-   * walkthrough) are the ones this round's render produced, and a banner the current round no
-   * longer earns is gone rather than left stale. That is why the render itself carries the earlier
-   * rounds' findings still open, not only the round's own (#917): a render of the round alone would
-   * erase every open finding from the counts and lists. The comment keeps no history of its own:
-   * the round-to-round story lives in the per-round surfaces, which stay append-only — each round's
-   * review, including its inline findings and opt-in delta section — and GitHub keeps the edit
-   * history of the comment itself. Keeping none also keeps the comment inside the same size budget
-   * the summary was always bounded by.
-   *
-   * @return {@code true} when this round's summary comment stands in for the round's outcome: it
-   *     was created (first review, {@code /summary}), or it was regenerated because a prior finding
-   *     was superseded ({@link ReviewResult#hasSupersededPrevious}) — its targeted code left the
-   *     diff, which is the round the summary used to be re-rendered for. {@code false} when this
-   *     review has no summary to post, and for the in-place edit of an ordinary follow-up round: an
-   *     edit notifies nobody, so the review stays that round's visible outcome. {@code postReview}
-   *     suppresses a redundant no-issues review (summary-only re-run, or a first review held back
-   *     solely by pending/failed CI) only when this returned {@code true} — a failed or skipped
-   *     summary must leave the review as the run's visible outcome.
-   */
-  boolean publishSummary(
-      String auth,
-      String owner,
-      String repo,
-      int prNumber,
-      ReviewResult result,
-      boolean forceSummary) {
-    return publishSummary(auth, owner, repo, prNumber, result, forceSummary, null);
-  }
-
-  /**
-   * {@link #publishSummary(String, String, String, int, ReviewResult, boolean)}, with the PR text
-   * the round judged its description gaps against fingerprinted in a hidden line under the marker
-   * ({@link DescriptionGapCarryover#prTextMarker}), so the next round on the same head can tell an
-   * edited description from a re-read (#1064). A {@code null} {@code prText} adds no line.
-   */
-  boolean publishSummary(
-      String auth,
-      String owner,
-      String repo,
-      int prNumber,
-      ReviewResult result,
-      boolean forceSummary,
-      String prText) {
-    return publishSummary(
-            new SummaryRequest(
-                auth, owner, repo, prNumber, result, forceSummary, prText, null, null))
-        .standsIn();
-  }
-
-  /**
    * {@link #publishSummary(SummaryRequest)} for a review request and its diff. {@code lineResolver}
    * is the round's diff, from which the manifest decides which findings {@link #postReview} will
-   * open a thread for (#1433); {@code null} falls back to {@link Finding#postsInline}.
-   */
-  SummaryOutcome publishSummary(
-      String auth,
-      ReviewOrchestrator.ReviewRequest req,
-      ReviewResult result,
-      DiffLineResolver lineResolver) {
-    return publishSummary(auth, req, result, lineResolver, List.of(), InlineComments.NONE);
-  }
-
-  /**
-   * {@link #publishSummary(String, ReviewOrchestrator.ReviewRequest, ReviewResult,
-   * DiffLineResolver)}, with the previous round's findings the closed list names (#1449) and the
-   * pull request's inline comments as the round loaded them, where the thread of a finding carried
-   * from an earlier round is looked for ({@link ManifestThreads#onThePullRequest}).
+   * open a thread for (#1433). {@code previousFindings} are the previous round's findings the
+   * closed list names (#1449), and {@code inlineComments} the pull request's inline comments as the
+   * round read them, where the thread of a finding carried from an earlier round is looked for
+   * ({@link ManifestThreads#onThePullRequest}). The request's title and description are
+   * fingerprinted in a hidden line under the marker ({@link DescriptionGapCarryover#prTextMarker}),
+   * so the next round on the same head can tell an edited description from a re-read (#1064).
    */
   SummaryOutcome publishSummary(
       String auth,
@@ -234,38 +165,12 @@ public class ReviewPublisher {
       DiffLineResolver lineResolver,
       String commitSha,
       List<ReviewResponse.Finding> previousFindings,
-      InlineComments inlineComments) {
-
-    SummaryRequest(
-        String auth,
-        String owner,
-        String repo,
-        int prNumber,
-        ReviewResult result,
-        boolean forceSummary,
-        String prText,
-        DiffLineResolver lineResolver,
-        String commitSha) {
-      this(
-          auth,
-          owner,
-          repo,
-          prNumber,
-          result,
-          forceSummary,
-          prText,
-          lineResolver,
-          commitSha,
-          List.of(),
-          InlineComments.NONE);
-    }
-  }
+      InlineComments inlineComments) {}
 
   /**
    * What a round's summary write left on the pull request.
    *
-   * @param standsIn whether the summary comment stands in for the round's outcome, the value the
-   *     {@code boolean} overloads of {@code publishSummary} return
+   * @param standsIn whether the summary comment stands in for the round's outcome
    * @param listsDoubleCheck whether the comment now carries this round's render with every finding
    *     of the round that is routed to "Things to double-check" listed there. An edit in place sets
    *     it too, although it does not stand in for the outcome. It is unset when an earlier finding
@@ -287,7 +192,37 @@ public class ReviewPublisher {
     summaryOfRound.remove(summaryKey(owner, repo, prNumber));
   }
 
-  /** See {@link #publishSummary(String, String, String, int, ReviewResult, boolean, String)}. */
+  /**
+   * Keeps one summary comment per pull request, carrying the current round's summary (#868). The
+   * first user-visible review posts it, and so does the {@code /summary} command ({@code
+   * forceSummary}), which runs only after it found no summary on the pull request: both already
+   * know there is nothing to edit, so they post without listing the conversation, unless Agent next
+   * steps is on and reads the prior head from it (#1442). Every later round finds the bot's summary
+   * comment by its marker and edits it in place, posting a new one only when none is left (a
+   * maintainer deleted it) — see {@link #upsertSummaryComment}.
+   *
+   * <p>The edit replaces the whole body, so nothing from an earlier round survives it: the
+   * disclosures (coverage and scope note, degradation and truncation banners, confidence hold,
+   * walkthrough) are the ones this round's render produced, and a banner the current round no
+   * longer earns is gone rather than left stale. That is why the render itself carries the earlier
+   * rounds' findings still open, not only the round's own (#917): a render of the round alone would
+   * erase every open finding from the counts and lists. The comment keeps no history of its own:
+   * the round-to-round story lives in the per-round surfaces, which stay append-only — each round's
+   * review, including its inline findings and opt-in delta section — and GitHub keeps the edit
+   * history of the comment itself. Keeping none also keeps the comment inside the same size budget
+   * the summary was always bounded by.
+   *
+   * @return what the write left on the pull request. {@link SummaryOutcome#standsIn} is {@code
+   *     true} when this round's summary comment stands in for the round's outcome: it was created
+   *     (first review, {@code /summary}), or it was regenerated because a prior finding was
+   *     superseded ({@link ReviewResult#hasSupersededPrevious}) — its targeted code left the diff,
+   *     which is the round the summary used to be re-rendered for. {@code false} when this review
+   *     has no summary to post, and for the in-place edit of an ordinary follow-up round: an edit
+   *     notifies nobody, so the review stays that round's visible outcome. {@code postReview}
+   *     suppresses a redundant no-issues review (summary-only re-run, or a first review held back
+   *     solely by pending/failed CI) only when this returned {@code true} — a failed or skipped
+   *     summary must leave the review as the run's visible outcome.
+   */
   SummaryOutcome publishSummary(SummaryRequest summary) {
     var auth = summary.auth();
     var owner = summary.owner();
