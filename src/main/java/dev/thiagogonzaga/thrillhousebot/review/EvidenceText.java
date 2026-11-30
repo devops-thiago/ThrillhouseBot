@@ -144,22 +144,43 @@ final class EvidenceText {
    * code span closes the span with the run that opened it, after a blank when the code kept ends in
    * a backtick, so the code is still shown as code and the span cannot run on; one inside a span's
    * opening run keeps nothing of the span. When that leaves nothing at all, the backticks go and
-   * the text is cut as text.
+   * the text is cut as text ({@link #opening}). A limit with no room for a character and the
+   * ellipsis gives the ellipsis alone, or nothing.
    */
   static String cut(String text, int limit) {
     if (text.length() <= limit) {
       return text;
+    }
+    if (limit < 2) {
+      // No room for a character and the ellipsis.
+      return limit < 1 ? "" : "…";
     }
     var spans = spans(text);
     var room = limit - 1;
     var blank = text.lastIndexOf(' ', room);
     var atWord = blank <= 0 ? "" : withoutDangling(within(text, spans, blank, room));
     var kept = atWord.length() >= limit * 6 / 10 ? atWord : within(text, spans, room, room);
-    if (kept.isEmpty()) {
-      // A span opened by a run of backticks longer than the room: its text is kept as text.
-      return cut(text.replace("`", ""), limit);
+    if (!kept.isEmpty()) {
+      return kept.stripTrailing() + "…";
     }
-    return kept.stripTrailing() + "…";
+    // Nothing whole fits: the text opens with a run of backticks, or with one character, longer
+    // than the room. It is kept as text, without its backticks.
+    var plain = text.replace("`", "");
+    return plain.length() <= limit ? plain : opening(plain, room) + "…";
+  }
+
+  /**
+   * The first {@code room} characters of {@code text}, which holds no backtick and is longer: up to
+   * the last position that splits nothing, or, when one character fills the room (a letter under
+   * hundreds of combining marks), up to the last code point that fits. Part of such a character is
+   * shown then; there is no whole one to show.
+   */
+  private static String opening(String text, int room) {
+    var at = whole(text, room);
+    if (at == 0) {
+      at = Character.isLowSurrogate(text.charAt(room)) ? room - 1 : room;
+    }
+    return text.substring(0, at);
   }
 
   /** The longest part of {@code text} ending at {@code from} or before it that fits the room. */
