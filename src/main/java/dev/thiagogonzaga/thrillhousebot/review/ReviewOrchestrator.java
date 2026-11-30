@@ -643,7 +643,14 @@ public class ReviewOrchestrator {
         ciHoldRegistry.release(req.owner(), req.repo(), req.prNumber());
       }
     }
-    // A request that names no head has had one read by now, blank at worst, so this is never null.
+    return headReviewed(resultSurfaced, req);
+  }
+
+  /**
+   * The head a posted review was of. A request that names no head has had one read by the time its
+   * review is posted, blank at worst, so the head is never null.
+   */
+  private static Optional<String> headReviewed(boolean resultSurfaced, ReviewRequest req) {
     return resultSurfaced ? Optional.of(req.commitSha()) : Optional.empty();
   }
 
