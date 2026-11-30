@@ -48,8 +48,16 @@ class ModelRecordBoundTest {
           UnitTestGenerationResponse.class,
           SummaryVerificationService.Verdict.class);
 
+  /**
+   * Compared with the diff or posted as code, or not text of an answer at all: {@code carriedId},
+   * {@code issueKey} and {@code verdictHead} are identifiers the bot writes (a carried record's id,
+   * a linked issue's key, a commit), never read from a model's answer and compared as they are.
+   */
   private static final Set<String> AS_WRITTEN =
       Set.of(
+          "ReviewResponse.CriterionVerdict.issueKey",
+          "ReviewResponse.CriterionVerdict.verdictHead",
+          "ReviewResponse.Finding.carriedId",
           "ReviewResponse.Finding.file",
           "ReviewResponse.Finding.suggestionOld",
           "ReviewResponse.Finding.suggestionNew",
@@ -102,6 +110,9 @@ class ModelRecordBoundTest {
     }
     if (type == int.class) {
       return 0;
+    }
+    if (type == boolean.class) {
+      return false;
     }
     return type == List.class ? List.of() : null;
   }
