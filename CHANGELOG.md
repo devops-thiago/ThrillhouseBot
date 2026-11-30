@@ -123,6 +123,14 @@ cannot resolve its review threads.
 
 ### Fixed
 
+- **Description vs. Implementation lists a gap once** (#1205): the section could list one gap two
+  or three times, and "Description gaps" in the ribbon counted each copy. Three cases are now one
+  bullet. A linked-issue criterion whose evidence names a finding listed in the section (the
+  finding's file with its line, or its file with the finding's title restated) becomes
+  `Linked issue #N: <criterion> — reported as a finding: …` in place of both bullets. Two gaps
+  naming the same criterion keep the one worded closest to the criterion. A gap restating the
+  title of a finding the section names gives way to that finding even when an earlier finding's
+  description shares a few words with it.
 - **An unmet linked-issue criterion stays listed on the next round** (#1200): the line of a
   criterion the review judged unmet read "the review of the diff found it unmet". The next round
   took those words for a gap that credits the review and dropped the line unless a finding

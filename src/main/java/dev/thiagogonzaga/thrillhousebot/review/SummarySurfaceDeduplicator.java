@@ -342,7 +342,7 @@ final class SummarySurfaceDeduplicator {
     var gapFindings = new LinkedHashSet<Finding>();
     for (String gap : descriptionGaps) {
       var candidate = claim(gap);
-      var at = restatedAt(candidate, claims);
+      var at = decidingClaim(candidate, claims);
       var withoutFrame = gapClaim(candidate);
       if (at >= 0 && named.test(owners.get(at))) {
         gapFindings.add(owners.get(at));
@@ -434,16 +434,45 @@ final class SummarySurfaceDeduplicator {
   /** The position of the first of {@code claims} that {@code candidate} restates, or -1. */
   private static int restatedAt(Claim candidate, List<Claim> claims) {
     for (var i = 0; i < claims.size(); i++) {
-      var claim = claims.get(i);
-      if (contradicts(candidate, claim)) {
-        continue;
-      }
-      if (sharesPhrase(candidate.phrases(), claim.phrases())
-          || (!claim.phraseOnly() && overlaps(candidate.wordSet(), claim.wordSet()))) {
+      if (restatesOne(candidate, claims.get(i))) {
         return i;
       }
     }
     return -1;
+  }
+
+  /**
+   * The position of the claim that decides whether a gap gives way: the first title of {@code
+   * claims} that {@code candidate} restates, and with none the first description. A title is the
+   * finding's own statement of its defect, while a description names far more than that ({@link
+   * #titleSharesPhraseWith}), so three words in a row shared with the description of a finding
+   * earlier in the list do not decide for a gap that restates a later finding's title. On corpus
+   * round 20 the audit-log gap of go #304 stayed beside "Reported as a finding: PR description
+   * claims per-allocation audit logging …" because the SQL injection finding's description came
+   * first, and the webhook gap of rust #296 beside its finding the same way.
+   */
+  private static int decidingClaim(Claim candidate, List<Claim> claims) {
+    var description = -1;
+    for (var i = 0; i < claims.size(); i++) {
+      var claim = claims.get(i);
+      if (!restatesOne(candidate, claim)) {
+        continue;
+      }
+      if (!claim.phraseOnly()) {
+        return i;
+      }
+      if (description < 0) {
+        description = i;
+      }
+    }
+    return description;
+  }
+
+  /** Whether {@code candidate} states the claim {@code claim} states, on the arms it is read on. */
+  private static boolean restatesOne(Claim candidate, Claim claim) {
+    return !contradicts(candidate, claim)
+        && (sharesPhrase(candidate.phrases(), claim.phrases())
+            || (!claim.phraseOnly() && overlaps(candidate.wordSet(), claim.wordSet())));
   }
 
   /**

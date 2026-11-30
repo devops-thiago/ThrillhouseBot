@@ -398,22 +398,24 @@ public class PrSummaryGenerator {
                 unanswered(surfaces.descriptionGaps(), round, sources), result.findings()),
             sources.linkedIssues(),
             sources.criterionVerdicts());
+    // One gap, one bullet: a gap or a verdict whose evidence reports a finding the section lists
+    // becomes the line pointing at that finding, and one criterion keeps one gap.
+    var listed = descriptionFindings(surfaces.gapFindings(), result.findings(), sources);
     var criteria =
         LinkedIssueCriteria.unmet(
             sources.linkedIssues(),
             rendered,
             result.findings(),
+            listed,
             aiSummary == null ? null : aiSummary.prPurpose(),
             summariesByPath(aiSummary),
             sources.criterionVerdicts());
     var gaps = new ArrayList<>(rendered);
+    criteria.replaced().forEach(gaps::remove);
     gaps.addAll(criteria.lines());
     // #1148: a criterion the description shows met by code already on the base branch.
     var split = sources.baseCode().split(gaps);
-    var gapFindings =
-        descriptionFindings(surfaces.gapFindings(), result.findings(), sources).stream()
-            .filter(f -> !criteria.pointed().contains(f))
-            .toList();
+    var gapFindings = listed.stream().filter(f -> !criteria.pointed().contains(f)).toList();
     sb.insert(
         underHeading,
         ribbon.render(

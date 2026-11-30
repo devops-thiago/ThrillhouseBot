@@ -20,6 +20,7 @@ import dev.thiagogonzaga.thrillhousebot.review.ai.SentenceBreaks;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -319,18 +320,22 @@ final class LinkedIssueCriteria {
   private static final Pattern NON_ALPHANUMERIC = Pattern.compile("[^\\p{L}\\p{N}]+");
 
   /**
-   * The criterion lines to render, and the findings whose own bullet one of them replaces.
+   * The criterion lines to render, the findings whose own bullet one of them replaces, and the
+   * section's gaps that leave it.
    *
    * @param lines the lines, in criteria order
    * @param pointed the findings a line points at
+   * @param replaced the gaps given to {@link #unmet} that are not rendered: another gap or a line
+   *     states the same criterion in their place
    */
-  record Lines(List<String> lines, Set<Finding> pointed) {
+  record Lines(List<String> lines, Set<Finding> pointed, List<String> replaced) {
 
-    static final Lines NONE = new Lines(List.of(), Set.of());
+    static final Lines NONE = new Lines(List.of(), Set.of(), List.of());
 
     Lines {
       lines = List.copyOf(lines);
       pointed = Set.copyOf(pointed);
+      replaced = List.copyOf(replaced);
     }
   }
 
@@ -353,12 +358,43 @@ final class LinkedIssueCriteria {
       String overview,
       Map<String, String> fileSummaries,
       List<ReviewResponse.CriterionVerdict> verdicts) {
+    return unmet(linkedIssues, gaps, findings, List.of(), overview, fileSummaries, verdicts);
+  }
+
+  /**
+   * {@link #unmet(String, List, List, String, Map, List)} for a section that gives each of {@code
+   * listed} a bullet of its own, with one bullet for one gap. Two bullets state the same gap when
+   * they name the same criterion, or when one names a criterion and its evidence reports the
+   * finding the other names ({@link #reported}):
+   *
+   * <ul>
+   *   <li>of several gaps naming one criterion ({@link Placed#criterionOf}) the one whose wording
+   *       is closest to the criterion stays, the earliest of equals;
+   *   <li>a gap whose evidence reports a listed finding gives way to the line pointing at that
+   *       finding, which also takes the place of the finding's bullet;
+   *   <li>a review call's unmet verdict whose evidence reports a listed finding gets that line too,
+   *       not a line of its own beside the finding's bullet.
+   * </ul>
+   *
+   * The gaps that give way are returned as {@link Lines#replaced}.
+   *
+   * @param listed the open findings the section names in a bullet of their own
+   */
+  static Lines unmet(
+      String linkedIssues,
+      List<String> gaps,
+      List<Finding> findings,
+      List<Finding> listed,
+      String overview,
+      Map<String, String> fileSummaries,
+      List<ReviewResponse.CriterionVerdict> verdicts) {
     var keys = TicketContextResolver.linkedKeys(linkedIssues);
     if (keys.size() != 1) {
       return Lines.NONE;
     }
-    var placed = new Placed(keys.getFirst(), criteria(linkedIssues), gaps);
+    var placed = Placed.of(keys.getFirst(), linkedIssues, gaps);
     var judged = Judged.of(verdicts, placed.criteria());
+    repoint(placed, listed);
     placeFindings(placed, findings);
     // The overview and the walkthrough are written without the diff; a call that read it and judged
     // the criterion met outweighs them. A finding does not: it quotes the changed line.
@@ -366,20 +402,67 @@ final class LinkedIssueCriteria {
     placeWalkthrough(placed, fileSummaries, judged.met());
     // Last, so a criterion another surface names keeps that line: a finding is the stronger proof.
     for (var unmet : judged.unmet().entrySet()) {
-      placed.place(unmet.getKey(), unmet.getValue());
+      var reported = reported(unmet.getValue(), listed);
+      if (reported == null) {
+        placed.place(unmet.getKey(), evidence(unmet.getValue()));
+      } else {
+        placed.point(unmet.getKey(), reported);
+      }
     }
-    return new Lines(List.copyOf(new TreeMap<>(placed.lines()).values()), placed.pointed());
+    return new Lines(
+        List.copyOf(new TreeMap<>(placed.lines()).values()), placed.pointed(), placed.replaced());
+  }
+
+  /**
+   * Gives each gap whose evidence reports one of {@code listed} over to the line pointing at that
+   * finding. A line an earlier round listed for a verdict comes back as such a gap, and stood
+   * beside the bullet of the finding it cites.
+   */
+  private static void repoint(Placed placed, List<Finding> listed) {
+    for (var gap : List.copyOf(placed.gaps())) {
+      var at = pointsAtFinding(gap) ? -1 : placed.criterionOf(gap);
+      var reported = at < 0 ? null : reported(evidenceOf(gap), listed);
+      if (reported != null) {
+        placed.replace(gap);
+        placed.point(at, reported);
+      }
+    }
+  }
+
+  /**
+   * The one of {@code findings} that {@code evidence} reports, or {@code null}: the first whose
+   * file it names ({@link FindingCitations}) and whose title it restates, on the arms a gap is
+   * weighed against a finding's title on; with none, the first whose file and line it cites. The
+   * file alone is not enough, since one file carries many findings, nor is the title alone, which
+   * two findings about one function may share half the words of.
+   */
+  private static Finding reported(String evidence, List<Finding> findings) {
+    Finding onLine = null;
+    for (var finding : findings) {
+      var cited = FindingCitations.of(evidence, finding);
+      if (cited != FindingCitations.Cited.NOWHERE
+          && SummarySurfaceDeduplicator.titlesStateOneClaim(evidence, finding.title())) {
+        return finding;
+      }
+      if (cited == FindingCitations.Cited.LINE && onLine == null) {
+        onLine = finding;
+      }
+    }
+    return onLine;
+  }
+
+  /** What a {@code Linked issue} gap says after its criterion; the criterion is the issue's. */
+  private static String evidenceOf(String gap) {
+    var rest = DescriptionGapCarryover.linkedIssueGap(gap).group(2);
+    return rest.substring(DescriptionGapCarryover.criterionOf(rest).length());
   }
 
   /** Places the line of each criterion an open finding citing the issue states unmet. */
   private static void placeFindings(Placed placed, List<Finding> findings) {
     for (var finding : findings) {
       var text = findingText(finding);
-      if (citesIssue(text)
-          && placed.place(
-              bestMatch(words(text), placed.criteria()),
-              FINDING_SEPARATOR + PrSummaryGenerator.findingReference(finding))) {
-        placed.pointed().add(finding);
+      if (citesIssue(text)) {
+        placed.point(bestMatch(words(text), placed.criteria()), finding);
       }
     }
   }
@@ -442,7 +525,7 @@ final class LinkedIssueCriteria {
    * the issue's, or whose status is neither, says nothing.
    *
    * @param met the criteria some call judged met
-   * @param unmet the line ending of each criterion judged unmet, by position
+   * @param unmet the evidence, on one line, of each criterion judged unmet, by position
    */
   private record Judged(Set<Integer> met, Map<Integer, String> unmet) {
 
@@ -455,21 +538,17 @@ final class LinkedIssueCriteria {
         if (at >= 0 && VERDICT_MET.equals(status)) {
           met.add(at);
         } else if (at >= 0 && VERDICT_UNMET.equals(status)) {
-          unmet.putIfAbsent(at, evidence(verdict.note()));
+          unmet.putIfAbsent(at, MarkdownSafe.oneLine(verdict.note()));
         }
       }
       unmet.keySet().removeAll(met);
       return new Judged(met, unmet);
     }
+  }
 
-    /** The line ending naming a call's evidence, or the verdict alone when it gave none. */
-    private static String evidence(String evidence) {
-      var line = MarkdownSafe.oneLine(evidence).strip();
-      if (line.isEmpty()) {
-        return NOTHING_MEETS_IT;
-      }
-      return NOT_MET + cut(line);
-    }
+  /** The line ending naming a call's evidence, or the verdict alone when it gave none. */
+  private static String evidence(String line) {
+    return line.isEmpty() ? NOTHING_MEETS_IT : NOT_MET + cut(line);
   }
 
   /**
@@ -513,19 +592,60 @@ final class LinkedIssueCriteria {
    *
    * @param key the linked issue's key
    * @param criteria its criteria
-   * @param gaps the section's gaps, a criterion one names gets no line
+   * @param complete whether {@code criteria} are all of the issue's, none left out of the section
+   * @param gaps the section's gaps still to render, a criterion one names gets no line
+   * @param replaced the section's gaps that are not rendered
    * @param lines the line of each criterion placed
    * @param pointed the findings a line points at
    */
   private record Placed(
       String key,
       List<String> criteria,
+      boolean complete,
       List<String> gaps,
+      List<String> replaced,
       Map<Integer, String> lines,
       Set<Finding> pointed) {
 
-    Placed(String key, List<String> criteria, List<String> gaps) {
-      this(key, criteria, gaps, new LinkedHashMap<>(), new LinkedHashSet<>());
+    /** The state for {@code gaps}, of which one is kept for each criterion they name. */
+    static Placed of(String key, String linkedIssues, List<String> gaps) {
+      var placed =
+          new Placed(
+              key,
+              LinkedIssueCriteria.criteria(linkedIssues),
+              listsEveryCriterion(linkedIssues),
+              new ArrayList<>(gaps),
+              new ArrayList<>(),
+              new LinkedHashMap<>(),
+              new LinkedHashSet<>());
+      placed.keepOnePerCriterion();
+      return placed;
+    }
+
+    /**
+     * Of the gaps naming one criterion ({@link #criterionOf}), keeps the one whose wording shares
+     * the most words with it, the earliest of equals: the criterion as the issue words it reads
+     * better than a paraphrase. A line pointing at a finding is not weighed; it leaves with its
+     * finding.
+     */
+    private void keepOnePerCriterion() {
+      var kept = new HashMap<Integer, String>();
+      for (var gap : List.copyOf(gaps)) {
+        var at = pointsAtFinding(gap) ? -1 : criterionOf(gap);
+        var earlier = at < 0 ? null : kept.putIfAbsent(at, gap);
+        if (earlier != null) {
+          var wanted = words(criteria.get(at));
+          var closer = shared(stated(gap), wanted) > shared(stated(earlier), wanted);
+          replace(closer ? earlier : gap);
+          kept.put(at, closer ? gap : earlier);
+        }
+      }
+    }
+
+    /** Takes {@code gap} out of the gaps to render. */
+    void replace(String gap) {
+      gaps.remove(gap);
+      replaced.add(gap);
     }
 
     /**
@@ -533,7 +653,7 @@ final class LinkedIssueCriteria {
      * was found, none is placed yet, and no {@code Linked issue} gap names it. Whether it did.
      */
     boolean place(int at, String evidence) {
-      if (at < 0 || lines.containsKey(at) || named(criteria.get(at))) {
+      if (at < 0 || lines.containsKey(at) || named(at)) {
         return false;
       }
       lines.put(
@@ -541,21 +661,56 @@ final class LinkedIssueCriteria {
       return true;
     }
 
-    /** Whether a {@code Linked issue} gap of {@link #gaps} names {@code criterion}. */
-    private boolean named(String criterion) {
-      var wanted = words(criterion);
-      for (var gap : gaps) {
-        var linked = DescriptionGapCarryover.linkedIssueGap(gap);
-        if (linked != null) {
-          var stated = words(DescriptionGapCarryover.criterionOf(linked.group(2)));
-          var shared = shared(stated, wanted);
-          if (shared * 2 >= Math.min(stated.size(), wanted.size()) && shared > 0) {
-            return true;
-          }
+    /** Places criterion {@code at}'s line pointing at {@code finding}, when it wants one. */
+    void point(int at, Finding finding) {
+      if (place(at, FINDING_SEPARATOR + PrSummaryGenerator.findingReference(finding))) {
+        pointed.add(finding);
+      }
+    }
+
+    /** Whether a {@code Linked issue} gap of {@link #gaps} names criterion {@code at}. */
+    private boolean named(int at) {
+      return gaps.stream().anyMatch(gap -> criterionOf(gap) == at || sharesHalf(stated(gap), at));
+    }
+
+    /**
+     * The criterion a {@code Linked issue} gap names, or -1 for any other gap and for one naming
+     * none. When the section lists every criterion of the issue, it is the one the gap's wording
+     * shares the most words with, at least {@value #MIN_SHARED} and more than with any other: the
+     * gap says it states a criterion of that issue, so a paraphrase ("the rider limit must refuse
+     * further requests") is tied to the criterion it is closest to, as a finding citing the issue
+     * is. When the section leaves criteria out, the gap may state one of those, and only wording
+     * that shares half its words with a listed criterion names it; that also decides when no
+     * criterion is the closest.
+     */
+    int criterionOf(String gap) {
+      var stated = stated(gap);
+      var best = complete ? bestMatch(stated, criteria) : -1;
+      for (var at = 0; best < 0 && at < criteria.size(); at++) {
+        if (sharesHalf(stated, at)) {
+          best = at;
         }
       }
-      return false;
+      return best;
     }
+
+    /** Whether {@code stated} shares half the words of criterion {@code at}, or half its own. */
+    private boolean sharesHalf(Set<String> stated, int at) {
+      var wanted = words(criteria.get(at));
+      var shared = shared(stated, wanted);
+      return shared > 0 && shared * 2 >= Math.min(stated.size(), wanted.size());
+    }
+  }
+
+  /** The words of the criterion a {@code Linked issue} gap states; none for any other gap. */
+  private static Set<String> stated(String gap) {
+    var linked = DescriptionGapCarryover.linkedIssueGap(gap);
+    return linked == null ? Set.of() : words(DescriptionGapCarryover.criterionOf(linked.group(2)));
+  }
+
+  /** Whether the linked-issue section lists every criterion of its issue, leaving none out. */
+  private static boolean listsEveryCriterion(String linkedIssues) {
+    return linkedIssues.lines().noneMatch(line -> MORE_NOT_SHOWN.matcher(line.strip()).matches());
   }
 
   /**
