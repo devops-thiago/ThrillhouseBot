@@ -605,11 +605,13 @@ public class ReviewContextLoader {
      * name, not to the approve backstop, whatever older rounds were read. So nothing from it can
      * hold the verdict, and a clean round says nothing about it.
      *
-     * <p>Only the newest round is asked. The round held for it is stored and can be read, so it is
-     * the newest one next time and the hold ends there; an unreadable round further back was the
-     * newest once and held its round then. Asking for every round would hold a pull request for as
-     * long as one unreadable row stays stored. A first review stores no round, and a round that was
-     * read and raised nothing is a round that was read, so neither is this.
+     * <p>Only the newest round is asked. The round that follows it is stored and can be read, so
+     * that one is the newest next time and this ends there. Asking for every round would hold a
+     * pull request for as long as one unreadable row stays stored. So this is one round's notice,
+     * not a lasting hold: a round that ends without approving for a reason of its own (a finding,
+     * an open earlier one) carries no notice, and the round after it is judged without the
+     * unreadable one too. A first review stores no round, and a round that was read and raised
+     * nothing is a round that was read, so neither is this.
      */
     public boolean priorRoundsUnreadable() {
       return !priorAiResponses.isEmpty()

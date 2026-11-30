@@ -364,9 +364,12 @@ comment never binds; it only keeps the title scan for pre-marker comments from b
   `ReviewContext.priorRoundsUnreadable` is true when prior responses are stored and the newest is
   not a persisted one (`FollowUpAnalyzer.isPersistedResponse`), whatever the older ones are: what
   that round raised is not listed to the model, its statuses are dropped and the backstop does not
-  replay it. Only the newest is asked, on purpose: the held round is stored readable and is the
-  newest next time, so the hold lasts one round; holding on any unreadable round would hold the
-  pull request for as long as the row is stored. The loader logs a
+  replay it. Only the newest is asked, on purpose: the round that follows is stored readable and is the
+  newest next time, so this lasts one round; holding on any unreadable round would hold the
+  pull request for as long as the row is stored. It is one round's notice, not a lasting hold: a
+  round that does not approve for a reason of its own carries no notice
+  (`heldOnUnreadableRounds` needs a verdict that was `APPROVE`), and the round after it is judged
+  without the unreadable one as well. The loader logs a
   WARN naming the pull request; `buildResult` holds a clean verdict at `COMMENT` and sets
   `ReviewResult.priorRoundsUnreadable` (copies of the result must carry it), which the
   summary banner, the review body, the check-run summary and `heldOnCiOnly` (no CI revisit) read.

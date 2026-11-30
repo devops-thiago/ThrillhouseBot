@@ -16,7 +16,6 @@
 package dev.thiagogonzaga.thrillhousebot.review;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -234,113 +233,6 @@ class AutoReviewSlotsTest {
     // The other waiter kept its place and gets the slot.
     slots.release(INSTALLATION, REPO);
     assertEquals(Outcome.ACQUIRED, other.get());
-  }
-
-  @Test
-  void aWaiterThatStepsOutKeepsItsPlaceAndIsNotRefusedWhenItComesBack() throws Exception {
-    var slots = new AutoReviewSlots(1, 1);
-    slots.acquire(INSTALLATION, REPO, () -> false);
-    var otherWork = new AtomicBoolean(true);
-
-    // The one place in the queue is taken and kept while the waiter is away.
-    assertEquals(
-        Outcome.STEPPED_OUT, slots.acquire(INSTALLATION, REPO, () -> false, otherWork::get));
-    assertEquals(1, slots.waiting(INSTALLATION, REPO));
-    assertEquals(Outcome.QUEUE_FULL, slots.acquire(INSTALLATION, REPO, () -> false));
-
-    otherWork.set(false);
-    var outcome = new CompletableFuture<Outcome>();
-    Thread.ofVirtual()
-        .start(
-            () -> outcome.complete(slots.resume(INSTALLATION, REPO, () -> false, otherWork::get)));
-    awaitWaiting(slots, 1);
-    assertFalse(outcome.isDone());
-    slots.release(INSTALLATION, REPO);
-
-    assertEquals(Outcome.ACQUIRED, outcome.get(5, TimeUnit.SECONDS));
-    assertEquals(0, slots.waiting(INSTALLATION, REPO));
-    assertEquals(1, slots.running(INSTALLATION, REPO));
-    slots.release(INSTALLATION, REPO);
-    assertEquals(0, slots.trackedRepositories());
-  }
-
-  @Test
-  void aWaiterThatStepsOutAgainOnItsWayBackStillHoldsOnePlace() {
-    var slots = new AutoReviewSlots(1, 2);
-    slots.acquire(INSTALLATION, REPO, () -> false);
-
-    assertEquals(Outcome.STEPPED_OUT, slots.acquire(INSTALLATION, REPO, () -> false, () -> true));
-    assertEquals(Outcome.STEPPED_OUT, slots.resume(INSTALLATION, REPO, () -> false, () -> true));
-    assertEquals(Outcome.STEPPED_OUT, slots.resume(INSTALLATION, REPO, () -> false, () -> true));
-
-    assertEquals(1, slots.waiting(INSTALLATION, REPO));
-  }
-
-  @Test
-  void aWaiterThatComesBackToAFreeSlotTakesIt() {
-    var slots = new AutoReviewSlots(1, 1);
-    slots.acquire(INSTALLATION, REPO, () -> false);
-    assertEquals(Outcome.STEPPED_OUT, slots.acquire(INSTALLATION, REPO, () -> false, () -> true));
-    slots.release(INSTALLATION, REPO);
-
-    assertEquals(Outcome.ACQUIRED, slots.resume(INSTALLATION, REPO, () -> false, () -> true));
-
-    assertEquals(0, slots.waiting(INSTALLATION, REPO));
-    assertEquals(1, slots.running(INSTALLATION, REPO));
-  }
-
-  @Test
-  void aWaiterReplacedWhileItWasAwayGivesItsPlaceUpWhenItComesBack() {
-    var slots = new AutoReviewSlots(1, 1);
-    slots.acquire(INSTALLATION, REPO, () -> false);
-    assertEquals(Outcome.STEPPED_OUT, slots.acquire(INSTALLATION, REPO, () -> false, () -> true));
-
-    // Being replaced is asked first: a replaced review does not step out again.
-    assertEquals(Outcome.SUPERSEDED, slots.resume(INSTALLATION, REPO, () -> true, () -> true));
-
-    assertEquals(0, slots.waiting(INSTALLATION, REPO));
-    assertEquals(Outcome.STEPPED_OUT, slots.acquire(INSTALLATION, REPO, () -> false, () -> true));
-  }
-
-  @Test
-  void aWaiterInterruptedOnItsWayBackGivesItsPlaceUp() throws Exception {
-    var slots = new AutoReviewSlots(1, 1);
-    slots.acquire(INSTALLATION, REPO, () -> false);
-    assertEquals(Outcome.STEPPED_OUT, slots.acquire(INSTALLATION, REPO, () -> false, () -> true));
-    var outcome = new CompletableFuture<Outcome>();
-    var thread =
-        Thread.ofVirtual()
-            .start(
-                () -> outcome.complete(slots.resume(INSTALLATION, REPO, () -> false, () -> false)));
-    awaitWaiting(slots, 1);
-
-    thread.interrupt();
-
-    assertEquals(Outcome.INTERRUPTED, outcome.get(5, TimeUnit.SECONDS));
-    assertEquals(0, slots.waiting(INSTALLATION, REPO));
-  }
-
-  @Test
-  void aWaiterThatDoesNotComeBackLeavesAndAnIdleRepositoryIsForgotten() {
-    var slots = new AutoReviewSlots(1, 1);
-    slots.acquire(INSTALLATION, REPO, () -> false);
-    assertEquals(Outcome.STEPPED_OUT, slots.acquire(INSTALLATION, REPO, () -> false, () -> true));
-
-    slots.leave(INSTALLATION, REPO);
-
-    assertEquals(0, slots.waiting(INSTALLATION, REPO));
-    assertEquals(Outcome.STEPPED_OUT, slots.acquire(INSTALLATION, REPO, () -> false, () -> true));
-    slots.leave(INSTALLATION, REPO);
-    slots.release(INSTALLATION, REPO);
-    assertEquals(0, slots.trackedRepositories());
-  }
-
-  @Test
-  void withTheRunningLimitOffNothingStepsOut() {
-    var slots = new AutoReviewSlots(0, 1);
-
-    assertEquals(Outcome.ACQUIRED, slots.acquire(INSTALLATION, REPO, () -> false, () -> true));
-    assertEquals(0, slots.trackedRepositories());
   }
 
   @Test

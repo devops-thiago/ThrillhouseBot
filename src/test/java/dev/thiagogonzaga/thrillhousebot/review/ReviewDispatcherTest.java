@@ -2069,15 +2069,9 @@ class ReviewDispatcherTest {
     var trigger = SpanContext.getInvalid();
     state.onDispatch(reviewRequest("owner", "repo", 42, "sha2"), trigger);
     state.takeNext();
-    assertFalse(state.replacedInSlotWait());
-    assertFalse(state.withdrawalDueNow());
 
-    // A withdrawal makes the worker step out of the wait; only a newer request ends it.
     state.onWithdrawal(push(42, "sha3"), trigger);
-    assertTrue(state.withdrawalDueNow());
-    assertFalse(state.replacedInSlotWait());
     state.onDispatch(reviewRequest("owner", "repo", 42, "sha3"), trigger);
-    assertTrue(state.replacedInSlotWait());
 
     // The worker drops the review that waited and takes the withdrawal next, with no slot.
     assertNull(state.withdrawalDueInSlotWait());

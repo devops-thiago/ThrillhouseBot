@@ -102,8 +102,9 @@ public class ApprovalOnPush {
       return;
     }
     var head = currentHead(auth, push);
-    if (head.filter(sha -> approves(approvals, sha)).isPresent()) {
-      logKeptForAnotherHead(push, head.get());
+    var approvedHead = head.filter(sha -> approves(approvals, sha));
+    if (approvedHead.isPresent()) {
+      logKeptForAnotherHead(push, approvedHead.get());
       return;
     }
     if (dismiss(auth, push, head, approvals)) {
