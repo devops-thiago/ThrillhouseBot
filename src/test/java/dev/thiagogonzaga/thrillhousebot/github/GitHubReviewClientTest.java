@@ -32,6 +32,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.CapturedLog;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.CreatePullRequestCommentRequest;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.CreateReviewRequest;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.PullRequestComment;
@@ -46,6 +47,7 @@ import jakarta.ws.rs.WebApplicationException;
 import jakarta.ws.rs.core.Response;
 import java.lang.reflect.Method;
 import java.util.List;
+import java.util.logging.Level;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 
@@ -193,14 +195,15 @@ class GitHubReviewClientTest {
   }
 
   @Test
-  void aListingOfExactlyTheFirstPagesIsReadWholeWithoutLookingFurther() {
+  void aListingOfExactlyTheFirstPagesIsReadWholeAndOnePageFurtherToSeeItEnds() {
     var client = clientWithReviewPages(GitHubReviewClient.MAX_REVIEW_PAGES, 100);
 
     var all = client.listReviews("auth", "json", "o", "r", 7);
 
     assertEquals(100 * GitHubReviewClient.MAX_REVIEW_PAGES, all.size());
     assertEquals(1000L, all.getFirst().id());
-    verify(client, times(GitHubReviewClient.MAX_REVIEW_PAGES))
+    // A last page that is full does not show the listing ends there, so the next one is read.
+    verify(client, times(GitHubReviewClient.MAX_REVIEW_PAGES + 1))
         .listReviewsPage(
             anyString(), anyString(), anyString(), anyString(), anyInt(), anyInt(), anyInt());
   }
@@ -271,7 +274,8 @@ class GitHubReviewClientTest {
 
   @Test
   void pageReadsAreBoundedWhateverTheLengthOfTheListing() {
-    int bound = GitHubReviewClient.MAX_REVIEW_PAGES + 2;
+    // The first page, one more page than is kept, and one after a last page that is full.
+    int bound = GitHubReviewClient.MAX_REVIEW_PAGES + 3;
     for (int last : new int[] {2, 3, 10, 11, 12, 13, 21, 22, 23, 40, 500, 5_000}) {
       for (int onLastPage : new int[] {1, 100}) {
         var client = clientWithReviewPages(last, onLastPage);
@@ -312,6 +316,137 @@ class GitHubReviewClientTest {
         client,
         GitHubReviewClient.MAX_REVIEW_PAGES + GitHubReviewClient.MAX_UNGUIDED_REVIEW_PAGES,
         "the forward walk");
+  }
+
+  /**
+   * A paging client that serves {@code reviews} reviews, 100 a page, while the header claims that
+   * {@code claimedLast} is the last page.
+   */
+  private static GitHubReviewClient clientWhoseHeaderIsWrong(int reviews, int claimedLast) {
+    var client = reviewPagingClient();
+    when(client.listReviewsPage(
+            anyString(), anyString(), anyString(), anyString(), anyInt(), anyInt(), anyInt()))
+        .thenAnswer(
+            call -> {
+              int page = call.getArgument(6);
+              int before = (page - 1) * 100;
+              return reviewPage(page, Math.clamp(reviews - before, 0, 100));
+            });
+    when(client.lastReviewPage("auth", "json", "o", "r", 7)).thenReturn(claimedLast);
+    return client;
+  }
+
+  /** The ids of {@code reviews} reviews as {@link #clientWhoseHeaderIsWrong} serves them. */
+  private static List<Long> servedIds(int reviews) {
+    int last = (reviews + 99) / 100;
+    return newestIds(last, reviews - (last - 1) * 100);
+  }
+
+  private static List<Long> ids(List<ReviewResponse> reviews) {
+    return reviews.stream().map(ReviewResponse::id).toList();
+  }
+
+  /** The most page reads a listing may cost when the header proves wrong: both walks. */
+  private static final int PAGE_READS_WITH_A_WRONG_HEADER =
+      1
+          + GitHubReviewClient.MAX_REVIEW_PAGES
+          + 1
+          + GitHubReviewClient.MAX_REVIEW_PAGES
+          + GitHubReviewClient.MAX_UNGUIDED_REVIEW_PAGES;
+
+  private static void verifyPageReadsAtMost(GitHubReviewClient client, int reads, String where) {
+    verify(client, atMost(reads).description(where))
+        .listReviewsPage(
+            anyString(), anyString(), anyString(), anyString(), anyInt(), anyInt(), anyInt());
+  }
+
+  @Test
+  void headerThatNamesAPageFarPastTheEndDoesNotEmptyTheListing() {
+    // 130 reviews on two pages; the header says thirty. The pages near thirty are empty.
+    var client = clientWhoseHeaderIsWrong(130, 30);
+
+    var all = client.listReviews("auth", "json", "o", "r", 7);
+
+    assertEquals(servedIds(130), ids(all));
+    verifyPageReadsAtMost(client, PAGE_READS_WITH_A_WRONG_HEADER, "130 reviews, header says 30");
+  }
+
+  @Test
+  void headerThatNamesAPagePastTheEndDoesNotCutAListingAtTheLimitShort() {
+    // 1,250 reviews on thirteen pages; the header says fourteen. A result under 1,000 would be
+    // taken for every review there is, and the bot's own reviews would not be read apart.
+    var client = clientWhoseHeaderIsWrong(1_250, 14);
+
+    var all = client.listReviews("auth", "json", "o", "r", 7);
+
+    assertEquals(1_000, all.size());
+    assertEquals(servedIds(1_250), ids(all));
+    verifyPageReadsAtMost(client, PAGE_READS_WITH_A_WRONG_HEADER, "1,250 reviews, header says 14");
+  }
+
+  @Test
+  void headerThatNamesAPageBeforeTheEndDoesNotLeaveTheNewestReviewsUnread() {
+    // 340 reviews on four pages; the header says three, and page three is full.
+    var client = clientWhoseHeaderIsWrong(340, 3);
+
+    var all = client.listReviews("auth", "json", "o", "r", 7);
+
+    assertEquals(servedIds(340), ids(all));
+    verify(client).listReviewsPage("auth", "json", "o", "r", 7, 100, 4);
+    verifyPageReadsAtMost(client, PAGE_READS_WITH_A_WRONG_HEADER, "340 reviews, header says 3");
+  }
+
+  @Test
+  void aShortListingIsNeverReturnedAsCompleteWhateverTheHeaderClaims() {
+    for (int reviews : new int[] {100, 130, 200, 340, 990, 1_000, 1_001, 1_250, 2_500, 4_000}) {
+      int real = (reviews + 99) / 100;
+      for (int claimed : new int[] {1, 2, 3, real - 1, real, real + 1, real + 11, 30, 400}) {
+        if (claimed < 1) {
+          continue;
+        }
+        var client = clientWhoseHeaderIsWrong(reviews, claimed);
+        var where = reviews + " reviews, header says " + claimed;
+
+        var all = client.listReviews("auth", "json", "o", "r", 7);
+
+        assertEquals(servedIds(reviews), ids(all), where);
+        verifyPageReadsAtMost(client, PAGE_READS_WITH_A_WRONG_HEADER, where);
+      }
+    }
+  }
+
+  @Test
+  void walkPastAFullLastPageIsBoundedAndSaysThatItStoppedShort() {
+    // The header says three pages and every page there is comes back full.
+    var client = clientWhoseHeaderIsWrong(1_000_000, 3);
+
+    try (var log = CapturedLog.of(GitHubReviewClient.class)) {
+      var all = client.listReviews("auth", "json", "o", "r", 7);
+
+      // A result of the full size, so the caller still reads the bot's own reviews apart.
+      assertEquals(1_000, all.size());
+      var warnings = log.at(Level.WARNING);
+      assertTrue(
+          warnings.stream().anyMatch(warning -> warning.contains("without reaching the end")),
+          warnings.toString());
+    }
+    verifyPageReadsAtMost(client, PAGE_READS_WITH_A_WRONG_HEADER, "no end in reach");
+  }
+
+  @Test
+  void headerReadThatGitHubRefusesFallsBackToTheForwardWalk() {
+    // What a server that does not answer HEAD on this route gives: 405, or 404.
+    for (int status : new int[] {405, 404, 501}) {
+      var client = clientWithReviewPages(13, 40);
+      when(client.lastReviewPage(anyString(), anyString(), anyString(), anyString(), anyInt()))
+          .thenCallRealMethod();
+      var refused = reviewHeaders(status, null);
+      when(client.lastReviewPageOnce("auth", "json", "o", "r", 7, 100)).thenReturn(refused);
+
+      var all = client.listReviews("auth", "json", "o", "r", 7);
+
+      assertEquals(newestIds(13, 40), ids(all), "HEAD answered " + status);
+    }
   }
 
   private static Response reviewHeaders(int status, String link) {
