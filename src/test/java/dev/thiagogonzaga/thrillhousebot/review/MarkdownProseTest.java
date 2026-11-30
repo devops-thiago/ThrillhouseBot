@@ -46,7 +46,7 @@ class MarkdownProseTest {
     var sb = new StringBuilder();
     String fence = null;
     for (var line : text.split("\n", -1)) {
-      if (fence == null && line.startsWith("```")) {
+      if (fence == null && line.strip().startsWith("```")) {
         fence = line.substring(0, line.lastIndexOf('`') + 1);
       } else if (fence != null) {
         fence = line.equals(fence) ? null : fence;
@@ -338,7 +338,8 @@ class MarkdownProseTest {
 
     assertFalse(posted.toLowerCase(java.util.Locale.ROOT).contains("suggestion"), posted);
     // The code itself is kept, in a plain block that is closed.
-    assertTrue(posted.contains("```\nevil()\n```"), posted);
+    var unindented = String.join("\n", posted.lines().map(String::strip).toList());
+    assertTrue(unindented.contains("```\nevil()\n```"), posted);
   }
 
   @Test
@@ -376,7 +377,8 @@ class MarkdownProseTest {
     assertEquals(
         "> Quoted:\n```\n@Test\n```\n> end",
         MarkdownSafe.prose("> Quoted:\n> ```\n> @Test\n> ```\n> end"));
-    assertEquals("-\n```sh\nnpm i @a/b\n```", MarkdownSafe.prose("- ```sh\n  npm i @a/b\n  ```"));
+    assertEquals(
+        "-\n  ```sh\n  npm i @a/b\n  ```", MarkdownSafe.prose("- ```sh\n  npm i @a/b\n  ```"));
   }
 
   @Test
@@ -585,8 +587,9 @@ class MarkdownProseTest {
     var texts = new ArrayList<String>();
     int i = 0;
     while (i < line.length()) {
-      if (line.startsWith("<code>", i) && line.indexOf("</code>", i) > 0) {
-        int end = line.indexOf("</code>", i);
+      var element = MarkdownProse.CODE_ELEMENT.matcher(line).region(i, line.length());
+      if (line.startsWith("<code>", i) && element.lookingAt()) {
+        int end = element.end() - 7;
         texts.add(
             REFERENCE
                 .matcher(line.substring(i + 6, end))
@@ -614,6 +617,10 @@ class MarkdownProseTest {
     return texts;
   }
 
+  private static String shownInAnElement(String code) {
+    return code.contains("|") ? code.replaceAll("[\\p{Cc}&&[^\\t]]", "") : code;
+  }
+
   private static String shown(String code) {
     boolean padded = code.length() > 1 && code.startsWith(" ") && code.endsWith(" ");
     return padded && !code.isBlank() ? code.substring(1, code.length() - 1) : code;
@@ -622,7 +629,31 @@ class MarkdownProseTest {
   private static final String MARKER = "<!-- thrillhousebot:finding:1 -->";
 
   private static final String[] PIECES = {
-    "`", "``", "|", " ", "a", "b c", "@v", "<b>", "||", "\\|", "\t", MARKER, "&", "*y*", "#1", "\\"
+    "`",
+    "``",
+    "|",
+    " ",
+    "a",
+    "b c",
+    "@v",
+    "<b>",
+    "||",
+    "\\|",
+    "\t",
+    MARKER,
+    "&",
+    "*y*",
+    "#1",
+    "\\",
+    "<code>a&#124;b</code>",
+    "<code>",
+    "</code>",
+    "&#64;v",
+    "&#064;v",
+    "<span></span>",
+    "é",
+    "\u007F",
+    "<code>x&#064;y&#46;z</code>"
   };
 
   /**
@@ -658,11 +689,21 @@ class MarkdownProseTest {
 
       assertEquals(written.length, posted.length, text);
       for (int i = 0; i < posted.length; i++) {
-        assertEquals(codeTexts(written[i]), codeTexts(posted[i]), text);
+        // A control character in a span holding a pipe is not posted.
+        assertEquals(
+            codeTexts(written[i]).stream().map(MarkdownProseTest::shownInAnElement).toList(),
+            codeTexts(posted[i]).stream().map(MarkdownProseTest::shownInAnElement).toList(),
+            text);
       }
       var flat = generatedLine(random);
       assertEquals(
-          codeTexts(MarkdownSafe.oneLine(flat)), codeTexts(MarkdownSafe.proseLine(flat)), flat);
+          codeTexts(MarkdownSafe.oneLine(flat)).stream()
+              .map(MarkdownProseTest::shownInAnElement)
+              .toList(),
+          codeTexts(MarkdownSafe.proseLine(flat)).stream()
+              .map(MarkdownProseTest::shownInAnElement)
+              .toList(),
+          flat);
     }
   }
 
@@ -677,8 +718,7 @@ class MarkdownProseTest {
   private static void assertNoPieceIsLive(String posted) {
     for (var line : posted.split("\n", -1)) {
       for (var piece : line.split("(?<!\\\\)\\|", -1)) {
-        var prose =
-            withoutSpans(piece.replaceAll("<code>[^<|]*(?:<span></span>[^<|]*)*</code>", " "));
+        var prose = withoutSpans(MarkdownProse.CODE_ELEMENT.matcher(piece).replaceAll(" "));
         assertFalse(LIVE_MENTION.matcher(prose).find(), piece + " in: " + posted);
         assertFalse(LIVE_TAG.matcher(prose).find(), piece + " in: " + posted);
       }
@@ -688,7 +728,7 @@ class MarkdownProseTest {
   /** Fails when a backtick span of {@code posted} holds a pipe no backslash escapes. */
   private static void assertNoSpanHoldsAPipe(String posted) {
     for (var line : posted.split("\n", -1)) {
-      for (var code : codeTexts(line.replaceAll("<code>.*?</code>", " "))) {
+      for (var code : codeTexts(MarkdownProse.CODE_ELEMENT.matcher(line).replaceAll(" "))) {
         assertFalse(Pattern.compile("(?<!\\\\)\\|").matcher(code).find(), code + " in: " + posted);
       }
     }
@@ -758,7 +798,7 @@ class MarkdownProseTest {
 
   /** One text and what {@code prose} posts for it, as GitHub's renderer showed the posted text. */
   @JsonIgnoreProperties(ignoreUnknown = true)
-  record Rendered(String input, String posted, List<String> code, boolean table) {}
+  record Rendered(String input, String posted, List<String> code, boolean table, boolean live) {}
 
   private static List<Rendered> rendered() throws IOException {
     try (var in = MarkdownProseTest.class.getResourceAsStream("MarkdownProseRendered.json")) {
@@ -785,6 +825,8 @@ class MarkdownProseTest {
     for (var c : cases) {
       assertEquals(c.posted(), MarkdownSafe.prose(c.input()), c.input());
       assertEquals(c.posted(), MarkdownSafe.prose(c.posted()), c.input());
+      // No mention, tag or hidden comment was rendered, and no link inside a piece of code.
+      assertFalse(c.live(), c.input());
       var written = new ArrayList<String>();
       for (var line : c.input().split("\n", -1)) {
         written.addAll(codeTexts(line));
@@ -799,25 +841,67 @@ class MarkdownProseTest {
     assertTrue(tables * 3 >= cases.size(), tables + " tables of " + cases.size());
   }
 
-  // The caller's own line above the text would be the header of a delimiter row that opens it, or
-  // a heading over a line of hyphens or equals signs.
-  @Test
-  void aFirstLineThatWouldRestructureTheLineAboveItIsEscaped() {
+  // A list marker a fence shared its line with is never left alone on the line under a paragraph,
+  // where GitHub reads it as the underline that makes the paragraph a heading: it follows a blank
+  // line, and the block hangs under it, which GitHub reads as a list item holding the block.
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "- | '  '",
+        "* | '  '",
+        "+ | '  '",
+        "1. | '   '",
+        "2) | '   '",
+        "12. | '    '",
+        "'  -' | '    '"
+      })
+  void aFenceOnAListMarkersLineHangsUnderTheMarkerAfterABlankLine(String marker, String hang) {
+    var posted =
+        MarkdownSafe.prose(
+            "Apply this:\n"
+                + marker
+                + " ```java\n"
+                + hang
+                + "int x; @v\n"
+                + hang
+                + "```\nafter @v");
+
     assertEquals(
-        "\\|-|-|\nrow <code>x &#124; &#64;<span></span>Kept</code>",
-        MarkdownSafe.prose("|-|-|\nrow `x | @Kept`"));
-    assertEquals("\\-|-", MarkdownSafe.prose("-|-"));
-    assertEquals("> \\:-:", MarkdownSafe.prose("> :-:"));
-    assertEquals("\\|-|-|", MarkdownSafe.prose(MarkdownSafe.prose("|-|-|")));
-    assertEquals("\\---\nafter", MarkdownSafe.prose("---\nafter"));
-    assertEquals("\\===  \nafter", MarkdownSafe.prose("===  \nafter"));
-    assertEquals("\\-", MarkdownSafe.prose("-"));
-    assertEquals("  \\--", MarkdownSafe.prose("  --"));
-    // A list item, a rule of stars and any later line are what they were.
-    assertEquals("- |", MarkdownSafe.prose("- |"));
-    assertEquals("- item\n---", MarkdownSafe.prose("- item\n---"));
-    assertEquals("***\n=x", MarkdownSafe.prose("***\n=x"));
-    assertEquals("", MarkdownSafe.prose(""));
+        "Apply this:\n\n"
+            + marker
+            + "\n"
+            + hang
+            + "```java\n"
+            + hang
+            + "int x; @v\n"
+            + hang
+            + "```\nafter @&#8203;v",
+        posted);
+    assertEquals(posted, MarkdownSafe.prose(posted));
+  }
+
+  // Where the marker's width is not certain, or quote markers stand before it, the block goes to
+  // the top level as any nested block does; the marker still follows a blank line.
+  @Test
+  void aFenceUnderAMarkerOfUncertainWidthGoesToTheTopLevel() {
+    assertEquals("x\n\n\t-\n```\ncode\n```", MarkdownSafe.prose("x\n\t- ```\n\t  code\n\t  ```"));
+    assertEquals(
+        "> x\n\n> -\n```\ncode\n```", MarkdownSafe.prose("> x\n> - ```\n>   code\n>   ```"));
+    // A blank line above is not doubled, and a fence only indented is at the top level.
+    assertEquals("x\n\n-\n  ```\n  code\n  ```", MarkdownSafe.prose("x\n\n- ```\n  code\n  ```"));
+    assertEquals("-\n```\ncode\n```", MarkdownSafe.prose("-\n   ```\n   code\n   ```"));
+    assertEquals("x\n```\ncode\n```", MarkdownSafe.prose("x\n  ```\n  code\n  ```"));
+    assertEquals("-\n```\ncode\n```", MarkdownSafe.prose("-\n\t ```\n\t code\n\t ```"));
+  }
+
+  // A text's first line is posted as written: the caller puts a blank line above it, so a rule, a
+  // delimiter row or an underline there is what the text meant.
+  @Test
+  void aFirstLineOfHyphensOrPipesIsPostedAsWritten() {
+    assertEquals("---\ntitle: x\n---", MarkdownSafe.prose("---\ntitle: x\n---"));
+    assertEquals("|-|-|\nrow", MarkdownSafe.prose("|-|-|\nrow"));
+    assertEquals("===", MarkdownSafe.prose("==="));
   }
 
   // A fenced block is code whatever it holds, and the text after it is prose again.
@@ -846,6 +930,139 @@ class MarkdownProseTest {
     assertEquals("The `a | b` claim", MarkdownSafe.unguarded("The &#96;a | b&#96; claim"));
     assertEquals("`` `|x ``", MarkdownSafe.unguarded("<code>&#96;&#124;x</code>"));
     assertEquals("`` x|` ``", MarkdownSafe.unguarded("<code>x&#124;&#96;</code>"));
+    assertEquals("a ` b `a|b`", MarkdownSafe.unguarded("a ` b <code>a&#124;b</code>"));
+  }
+
+  // Only an element of the bot's own making is read back, and never one a span quotes: a forged
+  // element cannot put a line break or another control character into the text that is compared.
+  @Test
+  void readingBackLeavesWhatIsNoCodeElementOfItsOwnMaking() {
+    for (var text :
+        List.of(
+            "a `<code>x&#124;y</code>` b",
+            "<code>a&#10;b</code>",
+            "<code>a&#0;b</code>",
+            "<code>a&#124b</code>",
+            "<code></code>",
+            "<code>a|b</code>")) {
+      assertEquals(text, MarkdownSafe.unguarded(text), text);
+    }
+    assertEquals(
+        "`a|b` `<code>x&#124;y</code>`",
+        MarkdownSafe.unguarded("<code>a&#124;b</code> `<code>x&#124;y</code>`"));
+  }
+
+  /**
+   * Pieces of a gap as a model writes one, with nothing {@code unguarded} is documented to lose.
+   */
+  private static final String[] GAP_PIECES = {
+    "`a|b`", "`x`", "``c `|` d``", " ", "word", "@octocat", "<tag>", "|", "~~~", "é", "`p @q | r`"
+  };
+
+  // What is read back from a posted line is the line that was written. The documented exceptions
+  // are left out of the pieces: a span holding a pipe that is padded with one blank at each end or
+  // written under more backticks than it needs reads back in its shortest form, and a control
+  // character in such a span is not posted at all.
+  @Test
+  void whatIsReadBackIsWhatWasWritten() {
+    var random = new Random(1195);
+    for (int round = 0; round < 3_000; round++) {
+      var sb = new StringBuilder("w");
+      for (int n = 1 + random.nextInt(8); n > 0; n--) {
+        sb.append(GAP_PIECES[random.nextInt(GAP_PIECES.length)]).append(' ');
+      }
+      var gap = sb.toString().strip().replaceAll(" +", " ");
+
+      assertEquals(gap, MarkdownSafe.unguarded(MarkdownSafe.proseLine(gap)), gap);
+    }
+    assertEquals("`a|b`", MarkdownSafe.unguarded(MarkdownSafe.proseLine("` a|b `")));
+    assertEquals("`a|b`", MarkdownSafe.unguarded(MarkdownSafe.proseLine("``a|b``")));
+    assertEquals(
+        "`a|b`", MarkdownSafe.unguarded(MarkdownSafe.proseLine("`a\u0001|\u007Fb\u0085`")));
+  }
+
+  // The recogniser accepts exactly what codeElement writes. Every element it writes is accepted
+  // and reads back as its code; and an element changed by one character is either refused or is
+  // itself exactly what codeElement writes for the code it reads back as.
+  @Test
+  void onlyWhatCodeElementWritesIsACodeElement() {
+    var random = new Random(64);
+    var alphabet = "ab9 |@`<>&#;:/\\*_[]().-\té\u00A0\u007F\u0001\u0085~\"'=";
+    var inserts =
+        List.of(
+            "0",
+            "6",
+            "4",
+            "&",
+            "#",
+            ";",
+            "<",
+            ">",
+            "/",
+            "a",
+            " ",
+            "@",
+            "|",
+            "\u007F",
+            "<span></span>");
+    for (int round = 0; round < 1_500; round++) {
+      var code = new StringBuilder("|");
+      for (int n = random.nextInt(8); n > 0; n--) {
+        code.insert(
+            random.nextInt(code.length() + 1), alphabet.charAt(random.nextInt(alphabet.length())));
+      }
+      var element = MarkdownProse.codeElement(code.toString());
+
+      assertTrue(MarkdownProse.CODE_ELEMENT.matcher(element).matches(), element);
+      assertEquals(element, MarkdownSafe.prose(element), element);
+      for (int at = 0; at <= element.length(); at++) {
+        for (var insert : inserts) {
+          assertExactOrRefused(element.substring(0, at) + insert + element.substring(at));
+          if (at < element.length()) {
+            assertExactOrRefused(element.substring(0, at) + insert + element.substring(at + 1));
+          }
+        }
+        if (at < element.length()) {
+          assertExactOrRefused(element.substring(0, at) + element.substring(at + 1));
+        }
+      }
+    }
+    // A reference in another spelling, or for a character codeElement never writes one for.
+    for (var forged :
+        List.of(
+            "<code>x&#064;<span></span>y</code>",
+            "<code>x&#064;example&#46;com</code>",
+            "<code>x&#64;example&#46;com</code>",
+            "<code>&#0;</code>",
+            "<code>&#000;</code>",
+            "<code>&#10;</code>",
+            "<code>&#97;</code>",
+            "<code>&#999;</code>",
+            "<code>&#127;</code>",
+            "<code>&#046;</code>",
+            "<code>&#x7c;</code>",
+            "<code>&amp;</code>",
+            "<code></code>",
+            "<code>a\u007Fb</code>",
+            "<code>a\u0085b</code>")) {
+      assertFalse(MarkdownProse.CODE_ELEMENT.matcher(forged).matches(), forged);
+      assertFalse(MarkdownSafe.prose(forged).contains("<code>"), forged);
+    }
+    assertEquals("<code>a&#124;b</code>", MarkdownSafe.prose("`a\u0001|\u007Fb\u0085`"));
+    assertEquals(
+        MarkdownSafe.prose("`a|\u007Fb`"), MarkdownSafe.prose(MarkdownSafe.prose("`a|\u007Fb`")));
+  }
+
+  /** A changed element is refused, or is what {@code codeElement} writes for the code it holds. */
+  private static void assertExactOrRefused(String changed) {
+    var posted = MarkdownSafe.prose(changed);
+    var kept = MarkdownProse.CODE_ELEMENT.matcher(posted);
+    while (kept.find()) {
+      var code = codeTexts(kept.group()).get(0);
+      assertEquals("<code>" + MarkdownProse.references(code) + "</code>", kept.group(), changed);
+    }
+    assertFalse(kept.replaceAll("").contains("<code>"), changed + " posted as " + posted);
+    assertEquals(posted, MarkdownSafe.prose(posted), changed);
   }
 
   // The width of a line's indentation is read once, however long it is.

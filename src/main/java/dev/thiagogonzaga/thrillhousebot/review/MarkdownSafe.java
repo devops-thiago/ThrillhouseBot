@@ -154,19 +154,11 @@ public final class MarkdownSafe {
   static final String UNNAMED = "(unnamed)";
 
   /**
-   * What a name is posted without: control characters, and the marks that turn the direction of the
-   * text after them (U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069), which would show a name
-   * as another one.
-   */
-  private static final Pattern UNSHOWN_IN_A_NAME =
-      Pattern.compile("[\\p{Cc}\u200E\u200F\u202A-\u202E\u2066-\u2069]");
-
-  /**
    * A name the bot did not write (a changed file's path, a CI check's name), written so that
    * nothing in it is read as a mention, a tag, a link, a reference or any other markdown: as a code
-   * span of its own, {@link #inlineCode} between backticks, without the characters {@link
-   * #UNSHOWN_IN_A_NAME} lists. A name with nothing to show, blanks of any kind included, reads
-   * {@value #UNNAMED}, since GitHub shows an empty span as two backticks.
+   * span of its own, {@link #inlineCode} between backticks, without the characters that show as
+   * nothing or change how the rest shows ({@link #name}). A name with nothing to show, blanks of
+   * any kind included, reads {@value #UNNAMED}, since GitHub shows an empty span as two backticks.
    *
    * <p>A name holding a {@code |} gets no backticks. In a table row GitHub ends the cell at the
    * pipe before it reads the span, which would leave the rest of the name as prose. Such a name is
@@ -194,12 +186,40 @@ public final class MarkdownSafe {
     return code.indexOf('|') < 0 ? "`" + code : "<code>" + MarkdownProse.references(code);
   }
 
-  /** {@code value} as a name shows: on one line, with no backtick and nothing unshown or blank. */
+  /**
+   * {@code value} as a name shows: on one line, with no backtick, and without what a reader cannot
+   * see or what shows the rest as another name: control and format characters (a zero-width space
+   * or joiner, a soft hyphen, a byte order mark, the marks that turn the direction of the text),
+   * the tag characters U+E0000 to U+E007F, and a combining mark with no character before it to
+   * combine with. A name left with nothing but blanks is empty.
+   */
   private static String name(String value) {
-    var shown = UNSHOWN_IN_A_NAME.matcher(inlineCode(value)).replaceAll("");
-    boolean blank =
-        shown.chars().allMatch(c -> Character.isWhitespace(c) || Character.isSpaceChar(c));
-    return blank ? "" : shown;
+    var shown = new StringBuilder();
+    boolean base = false;
+    boolean visible = false;
+    var code = inlineCode(value);
+    for (int i = 0; i < code.length(); i += Character.charCount(code.codePointAt(i))) {
+      int c = code.codePointAt(i);
+      boolean blank = Character.isWhitespace(c) || Character.isSpaceChar(c);
+      if (!unshown(c) && (base || !combines(c))) {
+        shown.appendCodePoint(c);
+        base = !blank;
+        visible |= !blank;
+      }
+    }
+    return visible ? shown.toString() : "";
+  }
+
+  private static boolean unshown(int c) {
+    int type = Character.getType(c);
+    return type == Character.CONTROL || type == Character.FORMAT || (c >= 0xE0000 && c <= 0xE007F);
+  }
+
+  private static boolean combines(int c) {
+    int type = Character.getType(c);
+    return type == Character.NON_SPACING_MARK
+        || type == Character.COMBINING_SPACING_MARK
+        || type == Character.ENCLOSING_MARK;
   }
 
   /**

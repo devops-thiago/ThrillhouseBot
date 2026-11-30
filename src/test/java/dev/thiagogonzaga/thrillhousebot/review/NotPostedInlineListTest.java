@@ -16,6 +16,7 @@
 package dev.thiagogonzaga.thrillhousebot.review;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -25,18 +26,23 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.github.ReviewThreadService;
+import java.io.IOException;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.Mockito;
 
 /**
  * The review body's list of findings that got no inline thread (#1438): how each bullet renders,
@@ -168,7 +174,7 @@ class NotPostedInlineListTest {
     assertEquals(
         LISTED_HEADER
             + bullet("MEDIUM", " " + LOW_NOTE)
-            + "\n  The test made the first lookup fail:\n"
+            + "\n\n  The test made the first lookup fail:\n"
             + "  \n"
             + "  ```\n"
             + "  when(client.checkOrgMember(anyString()))\n"
@@ -187,7 +193,7 @@ class NotPostedInlineListTest {
     assertEquals(
         LISTED_HEADER
             + bullet("MEDIUM", " " + LOW_NOTE)
-            + "\n  ```\n  call();\n  result();\n  ```\n  \n  Both run twice.\n",
+            + "\n\n  ```\n  call();\n  result();\n  ```\n  \n  Both run twice.\n",
         body);
   }
 
@@ -214,9 +220,9 @@ class NotPostedInlineListTest {
     assertEquals(
         LISTED_HEADER.replace("1 lower", "2 lower")
             + bullet("MEDIUM", " " + LOW_NOTE)
-            + "\n  Broken:\n  \n  ```java\n  int x = 1;\n  </details>\n  ```\n"
+            + "\n\n  Broken:\n  \n  ```java\n  int x = 1;\n  </details>\n  ```\n"
             + bullet("LOW", " " + LOW_NOTE)
-            + "\n  stray &lt;/details> in prose, and a lone &#96;&#96;&#96; run\n"
+            + "\n\n  stray &lt;/details> in prose, and a lone &#96;&#96;&#96; run\n"
             + "\n\n"
             + DELTA,
         body);
@@ -226,7 +232,7 @@ class NotPostedInlineListTest {
   void aBareCarriageReturnCannotEndTheBullet() {
     var body = postedBody(false, "", doubleCheck("first\r\rsecond\r\nthird"));
 
-    assertTrue(body.contains("\n  first\n  \n  second\n  third\n"), body);
+    assertTrue(body.contains("\n\n  first\n  \n  second\n  third\n"), body);
   }
 
   @Test
@@ -275,11 +281,87 @@ class NotPostedInlineListTest {
             + "- **MEDIUM:** T (<code>a &#124; &#64;<span></span>cli &#60;b&#62;x&#60;&#47;b&#62;"
             + "&#58;12</code>) "
             + LOW_NOTE
-            + "\n  \\|-|-|\n  row <code>p &#124; q</code> @&#8203;octocat\n",
+            + "\n\n  |-|-|\n  row <code>p &#124; q</code> @&#8203;octocat\n",
         body);
     assertTrue(body.contains(ReviewPublisher.listingKey(hostile)), body);
     var plain = new Finding(RiskLevel.LOW, Confidence.LOW, null, 3, "T", null, null, null);
     assertEquals(":** T (`:", ReviewPublisher.listingKey(plain));
+  }
+
+  /** A description and the bullet posted for it, with what GitHub rendered the bullet's line as. */
+  @JsonIgnoreProperties(ignoreUnknown = true)
+  record RenderedBullet(String description, String posted, String bullet, boolean live) {}
+
+  /**
+   * The bot's bullet stays what it is, whatever description follows it. {@code
+   * UnthreadedBulletRendered.json} holds descriptions that turned the bullet into a heading or a
+   * table header while the description went on from the bullet's own line (a line of hyphens or
+   * equals signs under a first line, a delimiter row, a list marker left alone above a fenced
+   * block), and ordinary ones, each with what is posted for it and the first block GitHub's
+   * markdown API rendered inside the list item. Here what is posted has to be the recorded text,
+   * and the recorded first block has to be the bullet as a paragraph, the same for every one.
+   */
+  @Test
+  void theBulletRendersAsTheSameParagraphWhateverDescriptionFollows() throws IOException {
+    List<RenderedBullet> cases;
+    try (var in = getClass().getResourceAsStream("UnthreadedBulletRendered.json")) {
+      cases = new ObjectMapper().readerForListOf(RenderedBullet.class).readValue(in);
+    }
+    assertTrue(cases.size() > 20, "cases: " + cases.size());
+    for (var c : cases) {
+      Mockito.clearInvocations(reviewClient);
+      var body = postedBody(false, "", finding(RiskLevel.MEDIUM, Confidence.HIGH, c.description()));
+
+      assertTrue(body.endsWith(c.posted()), c.description() + " posted as " + body);
+      assertEquals(
+          "<p><strong>MEDIUM:</strong> Stub vacates the path (<code>src/A.java:7</code>)</p>",
+          c.bullet(),
+          c.description());
+      assertFalse(c.live(), c.description());
+    }
+  }
+
+  // Why it holds for any description: a blank line follows the bullet, and every line after it is
+  // blank or indented into the item, so none can go on with the bullet's paragraph.
+  @Test
+  void nothingADescriptionHoldsGoesOnWithTheBulletsLine() {
+    var pieces =
+        List.of(
+            "---",
+            "===",
+            "-",
+            "|-|-|",
+            "- ```",
+            "```",
+            "1. ```java",
+            "> q",
+            "text",
+            "",
+            "  x",
+            "\t- ```",
+            "`a | b`",
+            "# h",
+            "*");
+    var random = new Random(1438);
+    for (int round = 0; round < 300; round++) {
+      var lines = new ArrayList<String>();
+      for (int n = 1 + random.nextInt(5); n > 0; n--) {
+        lines.add(pieces.get(random.nextInt(pieces.size())));
+      }
+      var description = String.join("\n", lines);
+      if (!description.isBlank()) {
+        Mockito.clearInvocations(reviewClient);
+        var body = postedBody(false, "", finding(RiskLevel.MEDIUM, Confidence.HIGH, description));
+
+        var posted = body.substring(body.indexOf("- **MEDIUM:**")).split("\n", -1);
+        assertEquals(
+            "- **MEDIUM:** Stub vacates the path (`src/A.java:7`)", posted[0], description);
+        assertEquals("", posted[1], description);
+        for (int i = 2; i < posted.length; i++) {
+          assertTrue(posted[i].isBlank() || posted[i].startsWith("  "), description + ": " + body);
+        }
+      }
+    }
   }
 
   @Test
@@ -290,7 +372,7 @@ class NotPostedInlineListTest {
 
     var body = postedBody(false, "", capped, certain, hedged);
 
-    var code = "\n  Quoted:\n  \n  ```\n  call();\n  ```\n";
+    var code = "\n\n  Quoted:\n  \n  ```\n  call();\n  ```\n";
     var mediumNote = " " + SuggestionFormatter.confidenceDisclaimer(Confidence.MEDIUM);
     assertTrue(
         body.contains(bullet("MEDIUM", mediumNote) + code + bullet("HIGH", "") + "\n"), body);
@@ -323,7 +405,7 @@ class NotPostedInlineListTest {
     assertEquals(
         (LISTED_HEADER
                 + bullet("MEDIUM", " " + LOW_NOTE)
-                + "\n  Quoted:\n  \n  ```\n  call();\n  ```")
+                + "\n\n  Quoted:\n  \n  ```\n  call();\n  ```")
             .strip(),
         context);
   }

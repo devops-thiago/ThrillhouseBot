@@ -1372,7 +1372,9 @@ public class ReviewPublisher {
         sb.append(' ').append(disclaimer);
       }
       if (f.description() != null && !f.description().isBlank()) {
-        sb.append("\n  ").append(listItemDescription(f));
+        // A blank line first: the description is the item's own blocks, never a line that goes on
+        // with the bullet's paragraph and makes it a heading or a table's header.
+        sb.append("\n\n  ").append(listItemDescription(f));
       }
       sb.append("\n");
     }

@@ -295,7 +295,7 @@ class ChangelogEntryGeneratorTest {
     draftReturns("---");
 
     assertEquals(
-        ChangelogEntryGenerator.HEADER + "\\---" + ChangelogEntryGenerator.FOOTER, generate());
+        ChangelogEntryGenerator.HEADER + "---" + ChangelogEntryGenerator.FOOTER, generate());
   }
 
   @Test

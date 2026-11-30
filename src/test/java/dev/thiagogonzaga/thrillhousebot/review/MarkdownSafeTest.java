@@ -19,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /** The one place model text is neutralized before it is spliced into posted markdown. */
@@ -108,6 +109,33 @@ class MarkdownSafeTest {
     assertEquals("(unnamed)", MarkdownSafe.codeSpan(" \u00A0\u2003\u3000 "));
     assertEquals("(unnamed)", MarkdownSafe.codeSpan("\u202E\u0001\u2069"));
     assertEquals("`a\u00A0b`", MarkdownSafe.codeSpan("a\u00A0b"));
+  }
+
+  // A character no reader can see is not part of a posted name: a zero-width space or joiner, a
+  // soft hyphen, a byte order mark, a tag character, or a combining mark with nothing to combine
+  // with. A name made of those alone has nothing to show.
+  @Test
+  void aNameIsPostedWithoutCharactersNoReaderSees() {
+    assertEquals(
+        "`build`", MarkdownSafe.codeSpan("b\u200Bu\u2060i\uFEFFl\u00ADd\u200D\uDB40\uDC41"));
+    assertEquals("`e\u0301 a`", MarkdownSafe.codeSpan("\u0301e\u0301 \u0301a"));
+    assertEquals("<code>a&#124;b c</code>", MarkdownSafe.codeSpan("\u200Ba|\u2060b \u0301c"));
+    for (var unseen :
+        List.of(
+            "\u200B",
+            "\u2060",
+            "\uFEFF",
+            "\u00AD",
+            "\uDB40\uDC41\uDB40\uDC7F",
+            "\u0301",
+            " \u0301\u200B ")) {
+      assertEquals("(unnamed)", MarkdownSafe.codeSpan(unseen), unseen);
+    }
+    assertEquals("`a`", MarkdownSafe.codeSpanStart("\u200Ba") + "`");
+    // The first tag code point is unassigned, a variation selector past the block combines, and a
+    // spacing or enclosing mark alone has nothing to mark either.
+    assertEquals("`ab\uDB40\uDD00`", MarkdownSafe.codeSpan("a\uDB40\uDC00b\uDB40\uDD00"));
+    assertEquals("`a\u0903 b\u20DD`", MarkdownSafe.codeSpan("\u0903a\u0903 \u20DDb\u20DD"));
   }
 
   // A span with nothing in it is two backticks to GitHub, which it shows as they are.
