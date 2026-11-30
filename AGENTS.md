@@ -884,11 +884,12 @@ also posts a finding through the publisher and finds its thread from the stored 
   English wording: keep those paths, and give any new read-back a marker.
   A reader takes a marker only where the bot writes it, because code is posted as it came and a
   changed file can hold a marker line: the summary's diagram, a quoted block in a finding's
-  description and a suggestion are all fenced text the bot did not write. Three readers of
+  description and a suggestion are all fenced text the bot did not write. The readers of
   a marker on a line of its own take it outside fenced blocks only, through `PostedFences.inCode`:
-  `CiSummarySections.replace`, `DescriptionGapCarryover.gapsHeadingLine` and
-  `AgentNextSteps.embedAfterHeading`. `FollowUpAnalyzer.withoutClosedFindingNames` does not yet,
-  and a new reader of a marker line must. `PostedFences` does not work out how GitHub nests blocks: it
+  `CiSummarySections.replace`, `DescriptionGapCarryover.gapsHeadingLine`,
+  `AgentNextSteps.embedAfterHeading` and `FollowUpAnalyzer.withoutClosedFindingNames` (its
+  markers, the closing one of the previous-findings section included, its list lead-ins, the
+  delta heading and the clearing sentence). A new reader of a marker line must. `PostedFences` does not work out how GitHub nests blocks: it
   reads the one form the bot's writers post a block in (a run of three or more backticks and at
   most a language tag, content with no run as long, the same run alone), and a tilde fence for
   comments from before that form. `PostedFencesTest` drives the writers against it, so a writer
