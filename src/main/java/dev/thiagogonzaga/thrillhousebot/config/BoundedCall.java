@@ -15,6 +15,7 @@
  */
 package dev.thiagogonzaga.thrillhousebot.config;
 
+import io.opentelemetry.context.Context;
 import java.time.Duration;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
@@ -25,9 +26,11 @@ import java.util.concurrent.TimeoutException;
 /**
  * Runs a blocking call that has no time limit of its own and stops waiting for it after one.
  *
- * <p>The call runs on a virtual thread of its own. When the limit passes, or the waiting thread is
- * interrupted, that thread is interrupted and the caller gets the exception straight away; the
- * caller closes whatever the call was reading, which is what ends a read that ignores interrupts.
+ * <p>The call runs on a virtual thread of its own, in the caller's trace: the OpenTelemetry context
+ * is handed over as it is for the review executor, and a new thread inherits the logging context
+ * (MDC) of the thread that starts it. When the limit passes, or the waiting thread is interrupted,
+ * that thread is interrupted and the caller gets the exception straight away; the caller closes
+ * whatever the call was reading, which is what ends a read that ignores interrupts.
  */
 public final class BoundedCall {
 
@@ -41,7 +44,7 @@ public final class BoundedCall {
    */
   public static <T> T within(Duration limit, Callable<T> call)
       throws InterruptedException, ExecutionException, TimeoutException {
-    var task = new FutureTask<>(call);
+    var task = new FutureTask<>(Context.current().wrap(call));
     Thread.ofVirtual().name("bounded-call").start(task);
     try {
       return task.get(limit.toNanos(), TimeUnit.NANOSECONDS);

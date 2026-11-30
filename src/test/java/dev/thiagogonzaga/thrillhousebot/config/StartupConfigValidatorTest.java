@@ -29,6 +29,7 @@ import io.smallrye.config.PropertiesConfigSource;
 import io.smallrye.config.SmallRyeConfigBuilder;
 import io.smallrye.config.WithName;
 import java.nio.file.Paths;
+import java.time.Duration;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -77,6 +78,8 @@ class StartupConfigValidatorTest {
     private Map<String, String> githubAddresses = Map.of();
     // A deployment behind a proxy, so a test of another setting is not refused for its listener.
     private Map<String, String> listener = Map.of(ListenerSettings.INSECURE_REQUESTS, "enabled");
+    private Duration httpConnectTimeout = Duration.ofSeconds(10);
+    private Duration httpRequestTimeout = Duration.ofSeconds(10);
     private String appId = "12345";
     private String privateKey = VALID_PRIVATE_KEY;
     private String webhookSecret = "webhook-secret";
@@ -222,6 +225,12 @@ class StartupConfigValidatorTest {
       return this;
     }
 
+    ConfigBuilder httpTimeouts(Duration connect, Duration request) {
+      this.httpConnectTimeout = connect;
+      this.httpRequestTimeout = request;
+      return this;
+    }
+
     ConfigBuilder listener(Map<String, String> v) {
       this.listener = v;
       return this;
@@ -302,6 +311,8 @@ class StartupConfigValidatorTest {
       var ai = mock(ThrillhouseConfig.AiPricingConfig.class);
       var reasoning = mock(ThrillhouseConfig.AiPricingConfig.ReasoningConfig.class);
       lenient().when(config.github()).thenReturn(github);
+      lenient().when(config.httpConnectTimeout()).thenReturn(httpConnectTimeout);
+      lenient().when(config.httpRequestTimeout()).thenReturn(httpRequestTimeout);
       lenient().when(config.dashboard()).thenReturn(dashboard);
       lenient().when(config.review()).thenReturn(review);
       lenient().when(config.ai()).thenReturn(ai);
@@ -462,6 +473,57 @@ class StartupConfigValidatorTest {
     lenient().when(settings.separateOutputBudget()).thenReturn(Optional.empty());
     lenient().when(settings.contextTokens()).thenReturn(Optional.empty());
     return settings;
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"PT0S", "PT-1S"})
+  void refusesAnOutboundHttpTimeoutThatIsNotAboveZero(String timeout) {
+    var none = Duration.parse(timeout);
+    var tenSeconds = Duration.ofSeconds(10);
+
+    var connect = assertFailsValidation(new ConfigBuilder().httpTimeouts(none, tenSeconds).build());
+    var request = assertFailsValidation(new ConfigBuilder().httpTimeouts(tenSeconds, none).build());
+
+    assertTrue(
+        connect
+            .getMessage()
+            .contains("HTTP_CONNECT_TIMEOUT must be above 0 (thrillhousebot.http-connect-timeout)"),
+        connect.getMessage());
+    assertFalse(connect.getMessage().contains("HTTP_REQUEST_TIMEOUT"), connect.getMessage());
+    assertTrue(
+        request
+            .getMessage()
+            .contains("HTTP_REQUEST_TIMEOUT must be above 0 (thrillhousebot.http-request-timeout)"),
+        request.getMessage());
+    assertFalse(request.getMessage().contains("HTTP_CONNECT_TIMEOUT"), request.getMessage());
+  }
+
+  private static ConfigBuilder withRestReadTimeout(String value) {
+    return new ConfigBuilder()
+        .listener(
+            Map.of(
+                ListenerSettings.INSECURE_REQUESTS,
+                "enabled",
+                "quarkus.rest-client.read-timeout",
+                value));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"0", "-1", "30s", "2147483648"})
+  void refusesARestReadTimeoutThatIsNotAPositiveNumberOfMilliseconds(String value) {
+    var message = assertFailsValidation(withRestReadTimeout(value).build()).getMessage();
+
+    assertTrue(
+        message.contains(
+            "quarkus.rest-client.read-timeout must be a whole number of milliseconds between 1"
+                + " and 2147483647"),
+        message);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"1", " 45000 ", "2147483647", ""})
+  void acceptsAPositiveRestReadTimeoutOrNone(String value) {
+    assertDoesNotThrow(() -> withRestReadTimeout(value).build().validate());
   }
 
   @Test

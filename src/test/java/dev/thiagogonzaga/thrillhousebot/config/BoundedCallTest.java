@@ -21,6 +21,8 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.opentelemetry.context.Context;
+import io.opentelemetry.context.ContextKey;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.concurrent.Callable;
@@ -29,6 +31,11 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.logging.Handler;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
+import org.jboss.logging.MDC;
 import org.junit.jupiter.api.Test;
 
 class BoundedCallTest {
@@ -100,5 +107,51 @@ class BoundedCallTest {
             ExecutionException.class, () -> waiting.get(PATIENT.toSeconds(), TimeUnit.SECONDS));
     assertInstanceOf(InterruptedException.class, thrown.getCause());
     assertTrue(interrupted.await(PATIENT.toSeconds(), TimeUnit.SECONDS), "the call still runs");
+  }
+
+  @Test
+  void theCallRunsInTheCallersTrace() throws Exception {
+    var key = ContextKey.<String>named("review");
+    try (var _ = Context.current().with(key, "review-7").makeCurrent()) {
+      assertEquals("review-7", BoundedCall.within(PATIENT, () -> Context.current().get(key)));
+    }
+  }
+
+  @Test
+  void aLogLineInsideTheCallCarriesTheCallersLoggingContext() throws Exception {
+    var seen = new AtomicReference<String>();
+    var handler =
+        new Handler() {
+          @Override
+          public void publish(LogRecord entry) {
+            seen.set(MDC.get("review") + " " + entry.getMessage());
+          }
+
+          @Override
+          public void flush() {
+            // Nothing is buffered.
+          }
+
+          @Override
+          public void close() {
+            // Nothing to release.
+          }
+        };
+    var logger = Logger.getLogger(BoundedCallTest.class.getName());
+    logger.addHandler(handler);
+    MDC.put("review", "review-7");
+    try {
+      BoundedCall.within(
+          PATIENT,
+          () -> {
+            logger.info("inside");
+            return null;
+          });
+    } finally {
+      MDC.remove("review");
+      logger.removeHandler(handler);
+    }
+
+    assertEquals("review-7 inside", seen.get());
   }
 }

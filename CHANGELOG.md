@@ -129,15 +129,24 @@ cannot resolve its review threads.
   repository slot until the connection closed. Now:
   - The installation reads (repository settings, the instructions file, the project stack, linked
     issues, dashboard membership) and the token request behind them end within
-    `HTTP_REQUEST_TIMEOUT`, as does the linked-issues GraphQL query; a read that runs out of time
-    is logged and treated like any other failed read, never cached as "no file".
+    `HTTP_REQUEST_TIMEOUT` each; the linked-issues GraphQL query gets one `HTTP_REQUEST_TIMEOUT`
+    for its token and the query together. A read that runs out of time is logged and treated like
+    any other failed read, never cached as "no file".
   - `HTTP_REQUEST_TIMEOUT` now covers the response body too for dashboard sign-in and sign-out, and
-    `NOTIFICATIONS_WEBHOOK_TIMEOUT` for a notification receiver; a receiver that stalls mid-answer
-    counts as a timeout and is retried like one.
+    `NOTIFICATIONS_WEBHOOK_TIMEOUT` for a notification receiver. A receiver that sends a 2xx status
+    and then never finishes its answer counts as a timeout and is sent the notification again, with
+    the same delivery id.
   - The GitHub REST clients close a connection that has carried nothing in either direction for
     the global REST read timeout (`quarkus.rest-client.read-timeout`, 30 seconds by default), so a
-    body that stalls fails the call as a silent GitHub already did.
+    body that stalls fails the call as a silent GitHub already did. A read timeout set for one
+    REST client alone and longer than the global one is cut at the global one.
   - The body of a coverage artifact or job log download has two minutes once its headers arrive.
+  - The bot no longer starts with `HTTP_CONNECT_TIMEOUT`, `HTTP_REQUEST_TIMEOUT` or
+    `quarkus.rest-client.read-timeout` at zero or below, and its log names the setting.
+
+  Not changed by this: when GitHub applies a write and its answer is lost, a finding comment or
+  the summary can still be posted a second time, and a check run whose creation answer is lost
+  stays in progress. `docs/OPERATIONS.md` lists every limit under "Outbound time limits".
 - **A cancelled check that a newer run replaced no longer counts as failing** (#1575): when a
   workflow with `cancel-in-progress` ran twice on one commit, the review reported the first run's
   cancelled checks as failures and held approval, although the second run passed them. A cancelled

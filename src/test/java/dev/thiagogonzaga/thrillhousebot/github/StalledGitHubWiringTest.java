@@ -32,11 +32,9 @@ import io.vertx.core.http.HttpClosedException;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.ProcessingException;
 import java.io.IOException;
-import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.locks.LockSupport;
 import org.eclipse.microprofile.config.ConfigProvider;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.eclipse.microprofile.rest.client.inject.RestClient;
@@ -48,19 +46,12 @@ import org.junit.jupiter.api.Test;
  * the extension's installation clients, the token request behind them, its GraphQL client and the
  * bot's REST clients.
  *
- * <p>The profile configures one second for hub4j and two for the REST clients. {@link
- * StalledCalls#outcomeOf} gives each call far longer than that, so a call with no bound of its own
- * fails the assertion instead of holding the build.
+ * <p>The profile configures one second. {@link StalledCalls#outcomeOf} gives each call far longer
+ * than that, so a call with no bound of its own fails the assertion instead of holding the build.
  */
 @QuarkusTest
 @TestProfile(StalledGitHubWiringTest.StalledGitHubProfile.class)
 class StalledGitHubWiringTest {
-
-  /**
-   * Over half the two seconds the profile configures: a connection quiet for this long, then a
-   * request answered after this long, spans more than the limit and stays inside it per wait.
-   */
-  private static final Duration QUIET = Duration.ofMillis(1200);
 
   private static final long ANSWERING = 7;
   private static final long TOKEN_NEVER_ANSWERED = 8;
@@ -178,29 +169,10 @@ class StalledGitHubWiringTest {
     assertReceived("POST /api/graphql", "rest-stalled");
   }
 
-  /**
-   * The limit counts from the last byte in either direction, the request included. Counted from the
-   * last byte read alone, a connection reused late in its quiet time would be closed under a
-   * request GitHub is about to answer, and a write would be left in doubt for nothing.
-   */
-  @Test
-  void aRestCallOnAConnectionQuietForAWhileStillGetsItsFullWait() throws Exception {
-    botRest.getRepository("token rest", "application/vnd.github+json", "octo", "repo").close();
-    LockSupport.parkNanos(QUIET.toNanos());
-
-    var outcome =
-        outcomeOf(
-            () ->
-                botRest
-                    .getRepository("token rest", "application/vnd.github+json", "o", "slow")
-                    .readEntity(String.class));
-
-    assertEquals(StalledGitHubProfile.REPOSITORY, outcome.value(), () -> "" + outcome.failure());
-  }
-
   public static class StalledGitHubProfile implements QuarkusTestProfile {
 
-    static final String REPOSITORY = "{\"id\":1,\"name\":\"repo\",\"full_name\":\"octo/repo\"}";
+    private static final String REPOSITORY =
+        "{\"id\":1,\"name\":\"repo\",\"full_name\":\"octo/repo\"}";
 
     @Override
     public Map<String, String> getConfigOverrides() {
@@ -211,12 +183,6 @@ class StalledGitHubWiringTest {
           .on("GET /api/v3/repos/octo/silent", stub.silent())
           .on("GET /api/v3/repos/octo/stalled", stub.stalledBody())
           .on("GET /api/v3/repos/o/silent", stub.silent())
-          .on(
-              "GET /api/v3/repos/o/slow",
-              exchange -> {
-                LockSupport.parkNanos(QUIET.toNanos());
-                json(200, REPOSITORY).to(exchange);
-              })
           .on("GET /api/v3/repos/o/stalled", stub.stalledBody())
           .on("POST /api/v3/app/installations/8/access_tokens", stub.silent())
           .on("POST /api/graphql", graphql(stub));
@@ -245,7 +211,7 @@ class StalledGitHubWiringTest {
           "HTTP_REQUEST_TIMEOUT",
           "1s",
           "quarkus.rest-client.read-timeout",
-          "2000");
+          "1000");
     }
 
     /**

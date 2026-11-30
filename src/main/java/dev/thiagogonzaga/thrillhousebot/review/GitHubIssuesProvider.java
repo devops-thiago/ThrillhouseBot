@@ -500,8 +500,11 @@ public class GitHubIssuesProvider implements IssueTrackerProvider {
    * The pull request node of the links query, or a missing node when it could not be read.
    *
    * <p>The extension's GraphQL client has no time limit, neither on the query nor on the check it
-   * makes when it hands the client out, so both run inside {@code HTTP_REQUEST_TIMEOUT} here.
-   * Closing the client is what gives up a connection the answer never came on.
+   * makes when it hands the client out, so both run inside one {@code HTTP_REQUEST_TIMEOUT} here. A
+   * client that was handed out is closed, which gives up the connection of a query that was never
+   * answered. When the stall is in the extension's own check, no client was handed out yet: the
+   * wait ends at the limit all the same, but the client the extension was building cannot be
+   * reached from here, and its connection stays open until GitHub or the network closes it.
    */
   private JsonNode readLinks(TicketLookup lookup) {
     try {
