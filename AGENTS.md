@@ -433,8 +433,8 @@ comment never binds; it only keeps the title scan for pre-marker comments from b
   (`reviews(author:, states:)`, filtered by GitHub, one call per `BotIdentity` login) and merges
   the ones the listing lacks into it by review id (`fullDatabaseId`, a `BigInt` that arrives as
   text; `databaseId` is deprecated, and a node with no readable id is left out with a warning), so the list stays oldest first even when the
-  forward walk stopped short of the newest reviews and one of them is newer than the listing; when that call fails it warns
-  and returns the listing alone. The dismissed ones are there for
+  forward walk stopped short of the newest reviews and one of them is newer than the listing; when a login's call fails it warns,
+  naming the login, and still adds what the other logins' calls returned; the listing is returned alone only when every login's call failed. The dismissed ones are there for
   `ApprovalOnPush.forgetCoveredHeadDismissedElsewhere`; every other reader takes only `APPROVED`
   or `PENDING` reviews, or the bot's latest. Dismissed reviews only pile up, so the pages of them
   before the newest are read too (`before:` the page's `startCursor`, at most

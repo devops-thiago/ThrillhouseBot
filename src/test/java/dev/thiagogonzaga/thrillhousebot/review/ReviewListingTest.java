@@ -16,6 +16,7 @@
 package dev.thiagogonzaga.thrillhousebot.review;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -402,6 +403,87 @@ class ReviewListingTest {
         assertTrue(warnings.getFirst().contains(BOT), warnings.getFirst());
       }
     }
+  }
+
+  /**
+   * A review that carries its id under both names, the one GitHub is removing and the one it keeps,
+   * so what the test shows does not depend on which of them is read.
+   */
+  private static String nodeWithBothIds(long id, String sha) {
+    return "{\"databaseId\":"
+        + id
+        + ",\"fullDatabaseId\":\""
+        + id
+        + "\",\"commit\":{\"oid\":\""
+        + sha
+        + "\"}}";
+  }
+
+  private void readFailsFor(String login, RuntimeException failure) {
+    when(graphQLClient.execute(
+            eq("auth"), argThat(request -> login.equals(request.variables().get("author")))))
+        .thenThrow(failure);
+  }
+
+  @Test
+  void failedReadForOneLoginKeepsWhatWasReadForTheOther() throws Exception {
+    // Whichever login's read fails, and whether it fails before or after the other's is made.
+    for (var failing : List.of(BOT, OTHER_BOT)) {
+      var read = failing.equals(BOT) ? OTHER_BOT : BOT;
+      var listed = fullListing();
+      ownReviewsBy(read, nodeWithBothIds(9L, "sha3"), nodeWithBothIds(7L, "sha1"));
+      readFailsFor(failing, new WebApplicationException(502));
+
+      try (var log = CapturedLog.of(ReviewListing.class)) {
+        var all = listing.list("auth", "o", "r", 1);
+
+        assertEquals(List.of(7L, 9L), firstIds(all, 2), failing);
+        assertEquals("DISMISSED", all.getFirst().state());
+        assertEquals("APPROVED", all.get(1).state());
+        assertEquals(read, all.get(1).user().login());
+        assertEquals(listed, all.subList(2, all.size()));
+        var warnings = log.at(Level.WARNING);
+        assertEquals(1, warnings.size(), warnings.toString());
+        assertTrue(warnings.getFirst().contains("o/r #1"), warnings.getFirst());
+        assertTrue(warnings.getFirst().contains(failing), warnings.getFirst());
+        assertTrue(warnings.getFirst().contains("neither seen nor dismissed"), warnings.getFirst());
+        assertFalse(warnings.getFirst().contains(read), warnings.getFirst());
+      }
+    }
+  }
+
+  @Test
+  void answerWithoutTheListsForOneLoginKeepsWhatWasReadForTheOther() throws Exception {
+    fullListing();
+    approvalsBy(BOT, nodeWithBothIds(7L, "sha1"));
+    when(graphQLClient.execute(
+            eq("auth"), argThat(request -> OTHER_BOT.equals(request.variables().get("author")))))
+        .thenReturn(json("{\"data\":{\"repository\":null},\"errors\":[{\"message\":\"nope\"}]}"));
+
+    try (var log = CapturedLog.of(ReviewListing.class)) {
+      var all = listing.list("auth", "o", "r", 1);
+
+      assertEquals(7L, all.getFirst().id());
+      assertEquals("APPROVED", all.getFirst().state());
+      assertEquals(1, log.at(Level.WARNING).size(), log.at(Level.WARNING).toString());
+    }
+  }
+
+  @Test
+  void failedReadForEveryLoginIsOneWarningThatNamesThemAll() {
+    var listed = fullListing();
+    when(graphQLClient.execute(eq("auth"), any())).thenThrow(new WebApplicationException(502));
+
+    try (var log = CapturedLog.of(ReviewListing.class)) {
+      assertSame(listed, listing.list("auth", "o", "r", 1));
+
+      var warnings = log.at(Level.WARNING);
+      assertEquals(1, warnings.size(), warnings.toString());
+      assertTrue(warnings.getFirst().contains(BOT), warnings.getFirst());
+      assertTrue(warnings.getFirst().contains(OTHER_BOT), warnings.getFirst());
+    }
+    // A failure for the first login does not stop the read for the second.
+    verify(graphQLClient, times(2)).execute(eq("auth"), any());
   }
 
   @Test

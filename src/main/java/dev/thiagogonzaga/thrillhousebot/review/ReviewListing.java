@@ -53,8 +53,10 @@ import org.eclipse.microprofile.rest.client.inject.RestClient;
  * there is rarely more than one. The bot's {@code DISMISSED} reviews are asked for the same way, on
  * their own so they cannot crowd an approval out: {@link ApprovalOnPush} reads them to tell that
  * the head the rate window covers lost its approval, and one GitHub dismissed on a push can lie
- * outside the listing just as an approval can. When that second read fails, the listing is returned
- * as it is and a warning says that an approval outside it was not checked.
+ * outside the listing just as an approval can. Each login is read by itself. When a login's read
+ * fails, a warning names it and says that an approval by it outside the listing was not checked;
+ * what the other logins' reads returned is still added, and the listing is returned as it is only
+ * when every login's read failed.
  *
  * <p>Dismissed reviews are never taken back, so on a long pull request there can be more of the
  * bot's than one page holds, and the one for the covered head need not be among the newest. The
@@ -147,6 +149,8 @@ public class ReviewListing {
    * The pull request's reviews, oldest first: in the order of their ids once the bot's own reviews
    * from outside the listing are added. A listing that fails throws, as {@link
    * GitHubReviewClient#listReviews} does; a failure to read the bot's own reviews apart does not.
+   * Each of the bot's logins is read by itself, so a read that fails for one is logged at warn and
+   * takes nothing from what was read for another.
    */
   public List<GitHubReviewClient.ReviewResponse> list(
       String auth, String owner, String repo, int prNumber) {
@@ -154,52 +158,66 @@ public class ReviewListing {
     if (listed.size() < MAX_LISTED_REVIEWS) {
       return listed;
     }
-    List<GitHubReviewClient.ReviewResponse> older;
-    try {
-      older = ownReviewsOutside(listed, auth, owner, repo, prNumber);
-    } catch (RuntimeException e) {
+    var outside = ownReviewsOutside(listed, new Pull(auth, owner, repo, prNumber));
+    if (!outside.unread().isEmpty()) {
       Log.warnf(
-          e,
-          "Reviews on %s/%s #%d reached the %d-review read limit and the bot's own approvals could"
-              + " not be read apart from them: the newest %d reviews read are acted on, and an"
-              + " approval of the bot's outside those is neither seen nor dismissed",
+          outside.failure(),
+          "Reviews on %s/%s #%d reached the %d-review read limit and the bot's own reviews could"
+              + " not be read apart from them for %s: the newest %d reviews read are acted on, and"
+              + " an approval by that login outside those is neither seen nor dismissed",
           owner,
           repo,
           prNumber,
           MAX_LISTED_REVIEWS,
+          String.join(", ", outside.unread()),
           MAX_LISTED_REVIEWS);
+    }
+    if (outside.unread().size() == botIdentity.logins().size()) {
       return listed;
     }
     Log.infof(
         "Reviews on %s/%s #%d reached the %d-review read limit: acting on the newest %d read and"
             + " on %d standing or dismissed review(s) of the bot's from outside them",
-        owner, repo, prNumber, MAX_LISTED_REVIEWS, MAX_LISTED_REVIEWS, older.size());
-    var all = new ArrayList<GitHubReviewClient.ReviewResponse>(older);
+        owner, repo, prNumber, MAX_LISTED_REVIEWS, MAX_LISTED_REVIEWS, outside.reviews().size());
+    var all = new ArrayList<GitHubReviewClient.ReviewResponse>(outside.reviews());
     all.addAll(listed);
     // One of the bot's can be newer than the listed reviews, so they are not simply put in front.
     all.sort(Comparator.comparingLong(GitHubReviewClient.ReviewResponse::id));
     return all;
   }
 
+  /**
+   * The bot's reviews from outside a listing: the ones read, the logins whose read failed, and the
+   * first of those failures for the log ({@code null} when every read worked).
+   */
+  private record Outside(
+      List<GitHubReviewClient.ReviewResponse> reviews,
+      List<String> unread,
+      RuntimeException failure) {}
+
   /** The bot's standing approvals and dismissed reviews that {@code listed} does not hold. */
-  private List<GitHubReviewClient.ReviewResponse> ownReviewsOutside(
-      List<GitHubReviewClient.ReviewResponse> listed,
-      String auth,
-      String owner,
-      String repo,
-      int prNumber) {
+  private Outside ownReviewsOutside(List<GitHubReviewClient.ReviewResponse> listed, Pull pull) {
     Set<Long> seen =
         listed.stream().map(GitHubReviewClient.ReviewResponse::id).collect(Collectors.toSet());
     var older = new ArrayList<GitHubReviewClient.ReviewResponse>();
-    var pull = new Pull(auth, owner, repo, prNumber);
+    var unread = new ArrayList<String>();
+    RuntimeException failure = null;
     for (var login : botIdentity.logins()) {
-      var own = ownReviews(pull, login);
+      JsonNode own;
+      try {
+        own = ownReviews(pull, login);
+      } catch (RuntimeException e) {
+        // The other logins are still read: what one read lost is not taken from the others.
+        unread.add(login);
+        failure = failure != null ? failure : e;
+        continue;
+      }
       addUnseen(older, seen, own.path("reviews").path(NODES), APPROVED, pull, login);
       var dismissed = own.path(DISMISSED_REVIEWS);
       addUnseen(older, seen, dismissed.path(NODES), DISMISSED, pull, login);
       addOlderDismissed(older, seen, dismissed, pull, login);
     }
-    return older;
+    return new Outside(older, unread, failure);
   }
 
   /**
