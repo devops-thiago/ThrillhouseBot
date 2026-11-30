@@ -15,6 +15,7 @@
  */
 package dev.thiagogonzaga.thrillhousebot.github;
 
+import dev.thiagogonzaga.thrillhousebot.review.CombiningMarks;
 import java.util.List;
 
 /**
@@ -146,6 +147,13 @@ public interface GitHubPullRequestClient {
       String state,
       // false when GitHub gives none.
       boolean draft) {
+
+    /** The text comes in with its runs of combining marks cut ({@link CombiningMarks}). */
+    public PullRequestDetails {
+      title = CombiningMarks.bounded(title);
+      body = CombiningMarks.bounded(body);
+    }
+
     public PullRequestDetails(String title, String body, Ref head, Ref base) {
       this(title, body, head, base, 0, 0, 0);
     }

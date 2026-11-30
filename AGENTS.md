@@ -1065,7 +1065,8 @@ live `fence(...)` (#604).
   patch holds it. No line is skipped for its length by this, so a finding on a minified line stays.
   Text that reaches many readers is bounded where it enters instead, so no reader needs a call of
   its own: the pull request's title and description (`ReviewOrchestrator.ReviewRequest`'s
-  constructor, and `WebhookPayload.PullRequest` and `Issue` for the paths that read the payload),
+  constructor, and `WebhookPayload.PullRequest`, `WebhookPayload.Issue` and
+  `GitHubPullRequestClient.PullRequestDetails` for the paths that read those instead),
   CI output and linked-issue text (`CiFailureContextResolver.clean`), every comment and review body
   (the constructors of `WebhookPayload.Comment`, `GitHubCommentClient.IssueComment`,
   `GitHubReviewClient.PullRequestComment` and `ReviewResponse`), and the prose of a model's answer
@@ -1075,11 +1076,14 @@ live `fence(...)` (#604).
   comments, so a run over 30 marks is cut there too. A new record that carries such text bounds it
   in its constructor, and `UntrustedTextBoundTest` walks a parsed answer for a string field that
   does not.
-  Three fields of a model's answer stay as written, because they are compared with the diff or
-  committed as code and cutting them would lose findings on a line that holds such a run: a
-  finding's `file`, `suggestion_old` and `suggestion_new`, and a file summary's `path`. No
-  word-boundary pattern reads them directly; a reader that needs one bounds its own copy, as
-  `LearningText.containsCredential` does for a learning's path. `BugFixContextResolver`,
+  Three fields of a model's answer stay as written, because they are matched line by line against
+  the diff or committed as code and cutting them would lose findings on a line that holds such a
+  run: a finding's `file`, `suggestion_old` and `suggestion_new`, and a file summary's `path`. No
+  word-boundary pattern was found reading them as fields; a reader that needs one bounds its own
+  copy, as `LearningText.containsCredential` does for a learning's path. A description is cut and
+  is compared with the diff too: where code it cites is looked up in the patch, both sides are
+  compared cut (`FindingQuoteValidator.descriptionCitesAbsentCode`), and a new comparison of prose
+  with patch text does the same. `BugFixContextResolver`,
   `FindingFeedbackCaptureService.isNotUsefulReply` and `RebuttalContradiction.heldPremiseNote`
   (reviewed code) bound their own copy too.
 - **An anchor or quote from the model is matched without backtracking into it.**
