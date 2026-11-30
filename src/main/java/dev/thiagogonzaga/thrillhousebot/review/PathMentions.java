@@ -20,7 +20,6 @@ import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import io.quarkus.logging.Log;
 import java.util.ArrayList;
-import java.util.BitSet;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -33,7 +32,6 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -64,13 +62,12 @@ import java.util.regex.Pattern;
  * </ol>
  *
  * <p>A token none of these resolves is invented: its sentence leaves the summary text, and the
- * mention (with a parenthetical holding only it) leaves a finding's description, unless the name is
- * missing on purpose: the model put it in a code span ("no {@code package-lock.json} is added",
- * #1095), or its clause reports it absent in so many words ("there is no toollib/server.py",
- * "toollib/server.py is missing"). Cutting such a name left the sentence without what it is about.
- * A finding is never dropped, and its title and file are never touched. When the repository could
- * not be listed, or the listing was truncated, a token the earlier steps do not resolve is left as
- * written: it may exist.
+ * mention (with a parenthetical holding only it) leaves a finding's description, unless the model
+ * put it in a code span: a name quoted that way is usually missing on purpose ("no {@code
+ * package-lock.json} is added"), and cutting it left the sentence without it (#1095). A finding is
+ * never dropped, and its title and file are never touched. When the repository could not be listed,
+ * or the listing was truncated, a token the earlier steps do not resolve is left as written: it may
+ * exist.
  *
  * <p>Two more checks on findings (#1094). A code span in a finding's description that quotes a line
  * of the finding's file with an absolute path the line does not hold ({@code COPY --from=build
@@ -311,78 +308,6 @@ final class PathMentions {
   private static final Pattern BARE_PATH = Pattern.compile("[\\w./-]+");
 
   private static final Pattern BLANK_RUN = Pattern.compile(" {2,}");
-
-  /** What a file is not, when a sentence says it is not there: "not added", "never committed". */
-  private static final String THERE =
-      "(?:there|present|added|included|committed|created|shipped|copied|found|provided|defined|in"
-          + "|part)\\b";
-
-  /**
-   * What a change does with a file it brings, or a program with a file it needs: negated right
-   * before the path ("does not add …", "never copies …", "cannot find …"), the sentence is about
-   * the file not being there.
-   */
-  private static final String BRINGS =
-      "(?:add|create|include|commit|ship|cop[yi]|provide|define|contain|produce|generate|find"
-          + "|open|read|load|import|locate)\\w{0,3}+";
-
-  /** What may stand between an absence word and the path it heads: "no such file", "a missing". */
-  private static final String NOUN_PHRASE =
-      "(?:(?:a|an|the|any|such|its|their)\\s++){0,2}+"
-          + "(?:(?:file|module|script|path|directory|folder|package|class|test)\\s++)?+"
-          + "(?:(?:named|called)\\s++)?+[*`(\"']*+";
-
-  /**
-   * An absence that heads the phrase holding the path, read up to where the path starts: "no …",
-   * "without …", "missing …", "lacks …", "neither …", or a negated {@link #BRINGS} verb. A negation
-   * of anything else earlier in the sentence ("does not validate the token before it calls …") says
-   * nothing about the file.
-   */
-  private static final Pattern ABSENT_BEFORE =
-      Pattern.compile(
-          "(?i)(?<![\\w./-])(?:(?:no|without|missing|absent|lacks?|lacking|neither|nor)"
-              + "|(?:(?:not|never|cannot)|\\w{0,6}n['’]t)\\s++(?:(?:yet|ever|been|be)\\s++)?+"
-              + BRINGS
-              + ")\\s++"
-              + NOUN_PHRASE
-              + "\\z");
-
-  /** What says after a path that the file is not there. */
-  private static final String NOT_THERE =
-      "(?:(?:is|are|was|were)(?:\\s++(?:still|also|simply|currently))?+\\s++(?:missing\\b|absent\\b"
-          + "|nowhere\\b|(?:not|never)\\s++(?:yet\\s++)?+"
-          + THERE
-          + "|\\w++\\s++but\\s++(?:not|never)\\s++"
-          + THERE
-          + ")|(?:is|are|was|were)n['’]t\\s++"
-          + THERE
-          + "|(?:has|have|had)(?:\\s++(?:not|never)|n['’]t)\\s++(?:yet\\s++)?+been\\s++"
-          + THERE
-          + "|(?:does|do|did)(?:n['’]t|\\s++not)\\s++exist\\b"
-          + "|(?:cannot|can['’]t|could\\s++not|couldn['’]t)\\s++be\\s++found\\b)";
-
-  /**
-   * The same report made after the path: "… is missing", "… was never added", "… has not been
-   * committed", "… does not exist", "… cannot be found", or in a clause attached to the name ("…,
-   * which is missing", "… but that file does not exist"). Only a statement that the file is not
-   * there: "… never backs off" and "… does not handle nulls" say what a file does, and treat it as
-   * present.
-   */
-  private static final Pattern ABSENT_AFTER =
-      Pattern.compile(
-          "(?i)(?::\\d++(?:-\\d++)?+)?+[*`)\"']*+(?:,?\\s++(?:which|that)|,?\\s++(?:but|and|yet|though"
-              + "|although|while)\\s++(?:it|(?:that|this|the|no\\s++such)(?:\\s++(?:file|path|module"
-              + "|script|directory|folder))?+))?+\\s++"
-              + NOT_THERE);
-
-  /** What joins two names into one list: a comma, a conjunction, or both, around their markup. */
-  private static final Pattern JOINED =
-      Pattern.compile(
-          "(?i)(?::\\d++(?:-\\d++)?+)?+[*`)\"']*+(?:\\s*+,\\s*+(?:(?:and|or|nor)\\s++)?+"
-              + "|\\s++(?:and|or|nor)\\s++)[*`(\"']*+");
-
-  /** How far around a path {@link #reportedAbsent} reads. */
-  private static final int ABSENCE_WINDOW = 120;
 
   private static final Pattern BLANK_BEFORE_PUNCTUATION = Pattern.compile(" ([.,;:!?])");
 
@@ -654,8 +579,8 @@ final class PathMentions {
   /**
    * {@code text} without its mentions of paths nothing resolves, mapped paths replaced: a mention
    * goes with the parenthetical when that holds only the mention. A mention inside a code span
-   * stays unless the span fills such a parenthetical (#1095), and so does one the sentence reports
-   * as absent ({@link #reportedAbsent}). Text that would be left blank is returned as it was.
+   * stays unless the span fills such a parenthetical (#1095). Text that would be left blank is
+   * returned as it was.
    */
   String withoutUnresolvedMentions(String text) {
     return withoutUnresolvedMentions(text, null);
@@ -676,15 +601,9 @@ final class PathMentions {
     var sb = new StringBuilder(rewritten.text());
     var spans = rewritten.unresolved();
     var code = codeSpans(rewritten.text());
-    var absent = reportedAbsent(rewritten.text(), spans);
     for (int i = spans.size() - 1; i >= 0; i--) {
       int start = spans.get(i)[0];
       int end = spans.get(i)[1];
-      if (absent.get(i)) {
-        // "there is no toollib/server.py": nothing resolves the name because the file is not
-        // there, which is what the sentence says. Cutting it left "there is no, and no …".
-        continue;
-      }
       if (inCodeSpan(code, start) && !spanFillsParenthetical(sb, start, end)) {
         // #1095: a name the model put in a code span is quoted on purpose ("no
         // `package-lock.json` is added"); cutting it left "no is added". Only a span that fills a
@@ -706,44 +625,6 @@ final class PathMentions {
     }
     var tidy = tidyOutsideFences(sb.toString());
     return tidy.isBlank() ? text : tidy;
-  }
-
-  /**
-   * Which of {@code mentions}, in text order, {@code text} reports as absent: the absence governs
-   * the path. An absence word heads the phrase holding it ({@link #ABSENT_BEFORE}: "no
-   * package-lock.json is added", "the image never copies conf/site.conf"), or the sentence says
-   * right after it that the file is not there ({@link #ABSENT_AFTER}: "toollib/server.py is
-   * missing"), or it is listed with a name of which that holds ("a.py and b.py are missing"). A
-   * model names a file that is not there to say so, with or without a code span, and that name is
-   * not invented. Only the text next to each path is read.
-   */
-  private static BitSet reportedAbsent(String text, List<int[]> mentions) {
-    var absent = new BitSet(mentions.size());
-    var before = ABSENT_BEFORE.matcher(text).useTransparentBounds(true);
-    var after = ABSENT_AFTER.matcher(text);
-    for (int i = 0; i < mentions.size(); i++) {
-      int start = mentions.get(i)[0];
-      int end = mentions.get(i)[1];
-      absent.set(
-          i,
-          before.region(Math.max(0, start - ABSENCE_WINDOW), start).find()
-              || after.region(end, Math.min(text.length(), end + ABSENCE_WINDOW)).lookingAt());
-    }
-    var joined = JOINED.matcher(text);
-    for (int i = 1; i < mentions.size(); i++) {
-      absent.set(i, absent.get(i) || (absent.get(i - 1) && joins(joined, mentions, i - 1)));
-    }
-    for (int i = mentions.size() - 2; i >= 0; i--) {
-      absent.set(i, absent.get(i) || (absent.get(i + 1) && joins(joined, mentions, i)));
-    }
-    return absent;
-  }
-
-  /** Whether nothing but a comma or a conjunction stands between mention {@code i} and the next. */
-  private static boolean joins(Matcher joined, List<int[]> mentions, int i) {
-    int from = mentions.get(i)[1];
-    int to = mentions.get(i + 1)[0];
-    return to - from <= ABSENCE_WINDOW && joined.region(from, to).matches();
   }
 
   /** {@code text} with doubled blanks and blanks before punctuation removed outside its fences. */
