@@ -33,6 +33,7 @@ import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
 import dev.thiagogonzaga.thrillhousebot.webhook.PrPauseService;
 import dev.thiagogonzaga.thrillhousebot.webhook.ReviewTriggerFilter;
 import io.opentelemetry.api.OpenTelemetry;
+import io.opentelemetry.api.trace.SpanContext;
 import io.vertx.core.Vertx;
 import java.util.List;
 import java.util.Optional;
@@ -135,15 +136,18 @@ class HeldReviewRuledOutTest {
         test.dispatcher.ruleOut(SCOPE, 2);
       }
     },
-    /** An event for the head the last review covered: the webhook records its skip. */
+    /**
+     * An event for the head of the held review, which the window covers by now: the webhook records
+     * its skip.
+     */
     COVERED_HEAD(ReviewSkipReason.RATE_LIMITED) {
       @Override
       void happens(HeldReviewRuledOutTest test) {
-        when(test.window.hold("owner", "repo", 2, "covered"))
+        when(test.window.hold("owner", "repo", 2, "SHA2"))
             .thenReturn(AutoReviewRateLimiter.Hold.SKIP);
         assertEquals(
             ReviewDispatcher.RateWindowHold.NOT_KEPT,
-            test.dispatcher.holdForRateWindow(request(2, "covered")));
+            test.dispatcher.holdForRateWindow(request(2, "SHA2")));
         test.theEventRecords(ReviewSkipReason.RATE_LIMITED);
       }
     },
@@ -340,6 +344,174 @@ class HeldReviewRuledOutTest {
     finish.countDown();
     awaitIdle();
     verify(orchestrator, never()).review(held);
+  }
+
+  static Stream<Reason> everyReasonAnEventGives() {
+    return Stream.of(Reason.values()).filter(reason -> reason != Reason.DRAFT_FOUND_AT_START);
+  }
+
+  private static ReviewOrchestrator.ReviewRequest manual() {
+    return new ReviewOrchestrator.ReviewRequest(
+        "owner",
+        "repo",
+        2,
+        "",
+        "(manual review)",
+        "",
+        "",
+        "main",
+        1L,
+        TestScopes.REPOSITORY_ID,
+        true);
+  }
+
+  /**
+   * A {@code /review} runs; the held review of the same head is handed back and queues behind it;
+   * the pull request is then ruled out; the {@code /review} posts that head. The held review did
+   * not run once, so it is counted once, by what ruled it out, and not again as already reviewed.
+   */
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("everyReasonAnEventGives")
+  void aHeldReviewRuledOutBehindAManualReviewOfItsHeadIsCountedOnce(Reason reason)
+      throws Exception {
+    var started = new CountDownLatch(1);
+    var finish = new CountDownLatch(1);
+    when(orchestrator.review(manual()))
+        .thenAnswer(
+            invocation -> {
+              started.countDown();
+              assertTrue(finish.await(5, TimeUnit.SECONDS));
+              return Optional.of("sha2");
+            });
+    dispatcher.dispatch(manual());
+    assertTrue(started.await(5, TimeUnit.SECONDS));
+    assertTrue(deferred.defer(request(2, "sha2"), now.get()));
+    var held = deferred.takeDue().getFirst();
+    deferred.handBack(held, dispatcher::dispatchDeferred);
+
+    reason.happens(this);
+    finish.countDown();
+    awaitIdle();
+
+    verify(orchestrator, never()).review(held);
+    assertEquals(List.of(reason.counted), skipsRecorded());
+  }
+
+  /**
+   * The worker has the held review in hand when a newer push of the pull request is dispatched,
+   * which drops the entry and queues the newer request. The rate window then turns the older one
+   * away. It was replaced, not skipped: nothing is counted for it, and the newer request is the
+   * pull request's review.
+   */
+  @Test
+  void aHeldReviewANewerRequestReplacedIsNotCountedWhenTheWindowThenTurnsItAway() {
+    var newer = request(2, "sha3");
+    when(window.hold("owner", "repo", 2, "sha2"))
+        .thenAnswer(
+            invocation -> {
+              dispatcher.dispatch(newer);
+              return new AutoReviewRateLimiter.Hold(true, OptionalLong.of(Long.MAX_VALUE));
+            });
+    assertTrue(deferred.defer(request(2, "sha2"), now.get()));
+    var held = deferred.takeDue().getFirst();
+
+    deferred.handBack(held, dispatcher::dispatchDeferred);
+    awaitIdle();
+
+    verify(orchestrator, never()).review(held);
+    verify(orchestrator).review(newer);
+    assertEquals(List.of(), skipsRecorded());
+  }
+
+  @Test
+  void aHeldReviewANewerRequestReplacedIsNotCountedWhenAFullQueueThenTurnsItAway()
+      throws Exception {
+    var finish = aReviewHoldsTheOnlySlot();
+    dispatcher.dispatch(request(3, "sha3"));
+    awaitWaitingForASlot();
+    var newer = request(2, "newer");
+    when(window.hold("owner", "repo", 2, "sha2"))
+        .thenAnswer(
+            invocation -> {
+              dispatcher.dispatch(newer);
+              return AutoReviewRateLimiter.Hold.NONE;
+            });
+    assertTrue(deferred.defer(request(2, "sha2"), now.get()));
+    var held = deferred.takeDue().getFirst();
+
+    deferred.handBack(held, dispatcher::dispatchDeferred);
+    var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+    while (dispatcher.stateCount() != 2 && System.nanoTime() < deadline) {
+      Thread.onSpinWait();
+    }
+    assertEquals(2, dispatcher.stateCount());
+
+    // The older one is not counted; the newer one, turned away in its turn, is kept for later.
+    assertEquals(List.of(), skipsRecorded());
+    assertEquals(
+        Optional.of(new DeferredReviews.Forgotten(newer, false)), deferred.forget(SCOPE, 2));
+    finish.countDown();
+    awaitIdle();
+    verify(orchestrator, never()).review(held);
+  }
+
+  /**
+   * States are kept by repository name, so a repository renamed while its reviews wait can have two
+   * for one pull request. An event stops the held review on both, and counts once.
+   */
+  @Test
+  void aPullRequestWithAStateUnderEachOfTwoNamesIsRuledOutOnBoth() {
+    var underTheOldName = new ReviewDispatcher.PerPrState();
+    var underTheNewName = new ReviewDispatcher.PerPrState();
+    var old = request(2, "sha2");
+    var renamed =
+        new ReviewOrchestrator.ReviewRequest(
+            "owner",
+            "renamed",
+            2,
+            "sha2",
+            "title",
+            null,
+            "",
+            "main",
+            1L,
+            TestScopes.REPOSITORY_ID,
+            false);
+    underTheOldName.onDispatchHeld(old, SpanContext.getInvalid());
+    underTheNewName.onDispatchHeld(renamed, SpanContext.getInvalid());
+    dispatcher.seedState(new ReviewDispatcher.PrKey("owner", "repo", 2), underTheOldName);
+    dispatcher.seedState(new ReviewDispatcher.PrKey("owner", "renamed", 2), underTheNewName);
+
+    Reason.CONVERTED_TO_DRAFT.happens(this);
+
+    assertEquals(List.of(ReviewSkipReason.DRAFT), skipsRecorded());
+    underTheOldName.takeNext();
+    underTheNewName.takeNext();
+    assertEquals(ReviewDispatcher.PerPrState.Held.RULED_OUT, underTheOldName.leaveHeld(old));
+    assertEquals(ReviewDispatcher.PerPrState.Held.RULED_OUT, underTheNewName.leaveHeld(renamed));
+  }
+
+  /**
+   * A delivery can be late or out of order. One that names a head the window covers does not show
+   * that the pull request left the head of the review that waits, so that review is not stopped: if
+   * the pull request did leave it, the review finds out when it starts.
+   */
+  @ParameterizedTest(name = "entry given up by the tick: {0}")
+  @MethodSource("withAndWithoutTheEntry")
+  void anEventForACoveredHeadLeavesAWaitingReviewOfAnotherHeadToRun(boolean entryGivenUp)
+      throws Exception {
+    var finish = aReviewHoldsTheOnlySlot();
+    var held = aHeldReviewWaitsForTheSlot(entryGivenUp);
+    when(window.hold("owner", "repo", 2, "covered")).thenReturn(AutoReviewRateLimiter.Hold.SKIP);
+
+    assertEquals(
+        ReviewDispatcher.RateWindowHold.NOT_KEPT,
+        dispatcher.holdForRateWindow(request(2, "covered")));
+    finish.countDown();
+
+    verify(orchestrator, timeout(5000)).review(held);
+    awaitIdle();
+    assertEquals(List.of(), skipsRecorded());
   }
 
   /** A reopening is no reason to stop anything. */

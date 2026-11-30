@@ -37,6 +37,7 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.function.LongSupplier;
+import java.util.function.Predicate;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -225,15 +226,33 @@ public final class ReviewDispatcher {
    * the review to run when the window closes if the window holds back a head its last automatic
    * review did not cover and {@link DeferredReviews} takes it; {@link RateWindowHold#NOT_KEPT} says
    * it did not. An event for the head that review covered needs no review, and says the pull
-   * request is back on that head, so a review kept for another head is dropped.
+   * request is back on that head, so a review kept for another head is dropped ({@link
+   * #ruleOutForCoveredHead}).
    */
   public RateWindowHold holdForRateWindow(ReviewOrchestrator.ReviewRequest req) {
     var hold = windowHold(req);
     if (hold.throttled() && hold.reviewDueAt().isEmpty() && hasHead(req)) {
-      // The caller records the skip of this event; the review of the other head is not counted.
-      ruleOut(req.scope(), req.prNumber());
+      ruleOutForCoveredHead(req);
     }
     return held(req, hold, deferredReviews::defer);
+  }
+
+  /**
+   * An event for the head the window covers needs no review. What is kept in {@link
+   * DeferredReviews} for the pull request is dropped, as before: the event says the pull request is
+   * back on the covered head. A held review the dispatcher has taken is stopped only when it is of
+   * that same head. One of another head is left to run: a delivery can be late or out of order, so
+   * the event does not prove the pull request left that head, and a review that starts on a head
+   * the pull request has left finds out for itself and stands down. The caller records the skip of
+   * the event; nothing more is counted.
+   */
+  private void ruleOutForCoveredHead(ReviewOrchestrator.ReviewRequest req) {
+    deferredReviews.forget(req);
+    states
+        .values()
+        .forEach(
+            state ->
+                state.ruleOutHeld(req.scope(), req.prNumber(), req.commitSha()::equalsIgnoreCase));
   }
 
   private static boolean hasHead(ReviewOrchestrator.ReviewRequest req) {
@@ -323,12 +342,14 @@ public final class ReviewDispatcher {
             .forget(scope, prNumber)
             .filter(kept -> !kept.handedBack())
             .map(DeferredReviews.Forgotten::request);
-    var stoppedOnItsWorker =
+    // Every state is asked, not only the first that answers: states are kept by name, and a
+    // repository renamed while its reviews wait has one under each name for the same pull request.
+    var stoppedOnTheirWorkers =
         states.values().stream()
-            .map(state -> state.ruleOutHeld(scope, prNumber))
+            .map(state -> state.ruleOutHeld(scope, prNumber, anyHead -> true))
             .flatMap(Optional::stream)
-            .findFirst();
-    return stoppedOnItsWorker.or(() -> notWithAWorker);
+            .toList();
+    return stoppedOnTheirWorkers.stream().findFirst().or(() -> notWithAWorker);
   }
 
   private boolean enqueue(ReviewOrchestrator.ReviewRequest req, boolean held) {
@@ -683,7 +704,7 @@ public final class ReviewDispatcher {
     // On the worker the request can be older than the head an event deferred while it waited for
     // its turn, so it is put back without displacing that head.
     Keeper keeper = held == PerPrState.Held.YES ? this::backToItsEntry : deferredReviews::requeue;
-    if (held(req, window, keeper) == RateWindowHold.NOT_KEPT) {
+    if (held(req, window, keeper) == RateWindowHold.NOT_KEPT && !replacedByANewerRequest(state)) {
       skipEmitter.recordSkip(
           ReviewSkipReason.RATE_LIMITED,
           req.installationId(),
@@ -734,7 +755,7 @@ public final class ReviewDispatcher {
         held == PerPrState.Held.YES
             ? stillKept(deferredReviews.waitAgain(req, QUEUE_FULL_RETRY))
             : deferredReviews.requeueFor(req, QUEUE_FULL_RETRY);
-    if (kept) {
+    if (kept || replacedByANewerRequest(state)) {
       return;
     }
     skipEmitter.recordSkip(
@@ -746,6 +767,15 @@ public final class ReviewDispatcher {
         "as many automatic reviews of the repository wait as AUTO_REVIEW_MAX_QUEUED_PER_REPO"
             + " allows, and the review could not be kept for later (a later push or a manual"
             + " /review reviews it)");
+  }
+
+  /**
+   * Whether a newer request of the pull request waits on its worker. The review a limit turns away
+   * is then replaced, not skipped: the newer request is the pull request's review, and whatever
+   * becomes of it is counted for it.
+   */
+  private static boolean replacedByANewerRequest(PerPrState state) {
+    return state.replacedInSlotWait();
   }
 
   /** The event that ruled the pull request out recorded the skip, where one was due. */
@@ -1041,7 +1071,8 @@ public final class ReviewDispatcher {
     if (req.isManualTrigger()) {
       autoReviewRateLimiter.coverHead(req.owner(), req.repo(), req.prNumber(), head);
       var queuedDropped = state.dropQueuedFor(head);
-      if (heldDropped || queuedDropped.isPresent()) {
+      // One an event had already ruled out is counted by that event, not again here.
+      if (heldDropped || queuedDropped.filter(dropped -> !dropped.ruledOut()).isPresent()) {
         skipEmitter.recordSkip(
             ReviewSkipReason.ALREADY_REVIEWED,
             req.installationId(),
@@ -1050,8 +1081,8 @@ public final class ReviewDispatcher {
             req.prNumber(),
             "a manual /review of the same commit was posted before this automatic review started");
       }
-      // The /review that had been merged into the dropped request is run by no review of its own:
-      // the one just posted is of the commit it asked about, and it is told so.
+      // The command that had been merged into the dropped request is run by no review of its own,
+      // and is told that a review of the commit was just posted.
       queuedDropped
           .flatMap(PerPrState.DroppedQueued::mergedCommand)
           .ifPresent(command -> coverage.notifyPosted(command, head));
@@ -1166,14 +1197,24 @@ public final class ReviewDispatcher {
     private boolean onlyWithdrawing;
 
     /**
-     * The review {@link DeferredReviews} handed back that has not started: queued here, or taken by
-     * the worker and waiting for its turn or a repository slot. {@code null} once it started, was
-     * replaced in the queue or ended otherwise.
+     * The review {@link DeferredReviews} handed back that is queued here and that the worker has
+     * not taken; {@code null} when none is, once the worker took it, and once another request
+     * replaced it in the queue.
      */
-    private ReviewOrchestrator.ReviewRequest heldUnstarted;
+    private ReviewOrchestrator.ReviewRequest heldQueued;
 
-    /** Whether an event ruled {@link #heldUnstarted} out after it was handed back. */
-    private boolean heldRuledOut;
+    /** Whether an event ruled {@link #heldQueued} out after it was handed back. */
+    private boolean heldQueuedRuledOut;
+
+    /**
+     * The held review the worker took and has not started: it waits for its turn or a repository
+     * slot. Kept apart from {@link #heldQueued}, so that a newer held review handed back meanwhile
+     * does not take over its mark. {@code null} once it started or ended otherwise.
+     */
+    private ReviewOrchestrator.ReviewRequest heldInHand;
+
+    /** Whether an event ruled {@link #heldInHand} out, before or after the worker took it. */
+    private boolean heldInHandRuledOut;
 
     /**
      * The last {@code /review} that a later request replaced in the queue, {@code null} when none
@@ -1274,9 +1315,9 @@ public final class ReviewDispatcher {
           return new DispatchResult(true, false, 0, false);
         }
         var first = latestRequest == null && onlyWithdrawing;
-        if (latestRequest == heldUnstarted) {
+        if (latestRequest == heldQueued) {
           // The held review that was queued is replaced by this request, and never starts.
-          heldUnstarted = null;
+          heldQueued = null;
         }
         if (latestRequest != null && latestRequest.isManualTrigger()) {
           replacedCommand = latestRequest;
@@ -1316,22 +1357,23 @@ public final class ReviewDispatcher {
     }
 
     /**
-     * The request {@link #dropQueuedFor} dropped.
+     * What {@link #dropQueuedFor} dropped with the queued request.
      *
-     * @param request the automatic request that is not run
-     * @param mergedCommand the {@code /review} that had been replaced in the queue by that request
-     *     or by one it replaced, if any: it is run by no review of its own
+     * @param mergedCommand the command ({@code /review}, {@code /summary}) that had been replaced
+     *     in the queue by the dropped request or by one it replaced, if any: it is run by no review
+     *     of its own
+     * @param ruledOut whether the dropped request was a held review an event had already ruled out,
+     *     which is counted as skipped already
      */
     record DroppedQueued(
-        ReviewOrchestrator.ReviewRequest request,
-        Optional<ReviewOrchestrator.ReviewRequest> mergedCommand) {}
+        Optional<ReviewOrchestrator.ReviewRequest> mergedCommand, boolean ruledOut) {}
 
     /**
      * Drops the queued request when it names {@code head}, the commit the review that just ran was
      * of, with what was counted for it: the requests merged into it and the spans they came under.
      * Called by the worker as that review ends, so the queued request is not in hand.
      *
-     * @return the request that was dropped, if one was
+     * @return what was dropped with the request, if one was dropped
      */
     Optional<DroppedQueued> dropQueuedFor(String head) {
       synchronized (lock) {
@@ -1339,24 +1381,33 @@ public final class ReviewDispatcher {
         if (queued == null || !head.equalsIgnoreCase(queued.commitSha())) {
           return Optional.empty();
         }
-        var dropped = new DroppedQueued(queued, Optional.ofNullable(replacedCommand));
+        var dropped =
+            new DroppedQueued(
+                Optional.ofNullable(replacedCommand), queued == heldQueued && heldQueuedRuledOut);
         latestRequest = null;
         replacedCommand = null;
         coalesced = 0;
         reviewTriggers.drain();
-        // The worker has the review that just ran in hand, so a held review can only be the one
-        // dropped here, and it is no longer one an event could stop.
-        heldUnstarted = null;
+        // A held review that is queued can only be the request dropped here, and it is no longer
+        // one an event could stop.
+        heldQueued = null;
         return Optional.of(dropped);
       }
     }
 
-    /** Dispatches a review {@link DeferredReviews} handed back, and keeps it as the held one. */
+    /**
+     * Dispatches a review {@link DeferredReviews} handed back, and keeps it as the held one that is
+     * queued. Not on a state that was retired under the caller: the caller dispatches again on a
+     * new state, and a mark left here would let an event that scans the states in between count a
+     * review that then runs there.
+     */
     DispatchResult onDispatchHeld(ReviewOrchestrator.ReviewRequest req, SpanContext trigger) {
       synchronized (lock) {
         var result = onDispatch(req, trigger);
-        heldUnstarted = req;
-        heldRuledOut = false;
+        if (!result.removeAndRetry()) {
+          heldQueued = req;
+          heldQueuedRuledOut = false;
+        }
         return result;
       }
     }
@@ -1372,46 +1423,62 @@ public final class ReviewDispatcher {
     }
 
     /**
-     * Rules out the held review that has not started, when it is of the pull request {@code
-     * prNumber} of {@code scope}.
+     * Rules out the held reviews that have not started, queued or in the worker's hand, when they
+     * are of the pull request {@code prNumber} of {@code scope} and {@code ofHead} accepts the
+     * commit they name.
      *
-     * @return that review, which is now certain not to run; empty when there is none, when it
-     *     started or ended already, and when an earlier event ruled it out
+     * @return a review that is now certain not to run, the queued one when both were stopped (the
+     *     one in hand had been replaced by it); empty when there is none, when it started or ended
+     *     already, and when an earlier event ruled it out
      */
-    Optional<ReviewOrchestrator.ReviewRequest> ruleOutHeld(RepoScope scope, int prNumber) {
+    Optional<ReviewOrchestrator.ReviewRequest> ruleOutHeld(
+        RepoScope scope, int prNumber, Predicate<String> ofHead) {
       synchronized (lock) {
-        var held = heldUnstarted;
-        if (held == null
-            || heldRuledOut
-            || held.prNumber() != prNumber
-            || !held.scope().equals(scope)) {
-          return Optional.empty();
+        ReviewOrchestrator.ReviewRequest stopped = null;
+        if (!heldInHandRuledOut && isOf(heldInHand, scope, prNumber, ofHead)) {
+          heldInHandRuledOut = true;
+          stopped = heldInHand;
         }
-        heldRuledOut = true;
-        return Optional.of(held);
+        if (!heldQueuedRuledOut && isOf(heldQueued, scope, prNumber, ofHead)) {
+          heldQueuedRuledOut = true;
+          stopped = heldQueued;
+        }
+        return Optional.ofNullable(stopped);
       }
     }
 
-    /** Whether {@code req}, which the worker has in hand, is the held review not started yet. */
+    private static boolean isOf(
+        ReviewOrchestrator.ReviewRequest held,
+        RepoScope scope,
+        int prNumber,
+        Predicate<String> ofHead) {
+      return held != null
+          && held.prNumber() == prNumber
+          && held.scope().equals(scope)
+          && ofHead.test(held.commitSha());
+    }
+
+    /** Whether {@code req}, which the worker has in hand, is a held review not started yet. */
     boolean holdsUnstarted(ReviewOrchestrator.ReviewRequest req) {
       synchronized (lock) {
-        return req == heldUnstarted;
+        return req == heldInHand;
       }
     }
 
     /**
-     * Takes {@code req} off the mark of the held review, in one step with reading whether an event
-     * ruled its pull request out. The worker calls it as the review starts and at every other way a
-     * held review ends, so an event either stops the review before this or finds it gone after, and
-     * never counts a review that the worker then starts, keeps again or counts itself.
+     * Takes {@code req} off the mark of the held review in the worker's hand, in one step with
+     * reading whether an event ruled its pull request out. The worker calls it as the review starts
+     * and at every other way a held review ends, so an event either stops the review before this or
+     * finds it gone after, and never counts a review that the worker then starts, keeps again or
+     * counts itself.
      */
     Held leaveHeld(ReviewOrchestrator.ReviewRequest req) {
       synchronized (lock) {
-        if (req != heldUnstarted) {
+        if (req != heldInHand) {
           return Held.NO;
         }
-        heldUnstarted = null;
-        return heldRuledOut ? Held.RULED_OUT : Held.YES;
+        heldInHand = null;
+        return heldInHandRuledOut ? Held.RULED_OUT : Held.YES;
       }
     }
 
@@ -1569,6 +1636,12 @@ public final class ReviewDispatcher {
         var req = latestRequest;
         latestRequest = null;
         replacedCommand = null;
+        if (req == heldQueued) {
+          // The mark goes with the review into the worker's hand, ruled out or not.
+          heldInHand = req;
+          heldInHandRuledOut = heldQueuedRuledOut;
+          heldQueued = null;
+        }
         var batch = new ReviewBatch(req, coalesced, System.currentTimeMillis() - queuedAtMs);
         coalesced = 0;
         queuedAtMs = System.currentTimeMillis();

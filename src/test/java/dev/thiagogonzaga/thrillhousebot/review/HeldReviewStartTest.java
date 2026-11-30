@@ -15,10 +15,12 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
+import static dev.thiagogonzaga.thrillhousebot.review.ReviewDispatcher.PerPrState.Held.NO;
 import static dev.thiagogonzaga.thrillhousebot.review.ReviewDispatcher.PerPrState.Held.RULED_OUT;
+import static dev.thiagogonzaga.thrillhousebot.review.ReviewDispatcher.PerPrState.Held.YES;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -610,129 +612,202 @@ class HeldReviewStartTest {
     assertFalse(ruledOutAndCounted(dispatcher));
   }
 
-  /** The marks {@link ReviewDispatcher.PerPrState} keeps for the held review not started yet. */
+  /**
+   * The marks {@link ReviewDispatcher.PerPrState} keeps for the held reviews not started yet: the
+   * one that is queued, and the one the worker took.
+   */
   @Nested
   class Marks {
 
     private final ReviewDispatcher.PerPrState state = new ReviewDispatcher.PerPrState();
     private final ReviewOrchestrator.ReviewRequest held = request(2, "sha2");
 
-    private ReviewOrchestrator.ReviewRequest sameAs(ReviewOrchestrator.ReviewRequest request) {
-      return request(request.prNumber(), request.commitSha());
+    private Optional<ReviewOrchestrator.ReviewRequest> ruleOut(RepoScope scope, int prNumber) {
+      return state.ruleOutHeld(scope, prNumber, anyHead -> true);
+    }
+
+    /** The worker takes the queued request, as it does before it asks anything about it. */
+    private void theWorkerTakes(ReviewOrchestrator.ReviewRequest expected) {
+      assertSame(expected, state.takeNext().review().request());
     }
 
     @Test
-    void theHeldReviewIsKnownByItsContentToAnEventAndByIdentityToTheWorker() {
+    void theWorkerKnowsTheHeldReviewItTookByIdentity() {
       state.onDispatchHeld(held, SpanContext.getInvalid());
+      assertFalse(state.holdsUnstarted(held), "queued, not in hand yet");
+
+      theWorkerTakes(held);
 
       assertTrue(state.holdsUnstarted(held));
-      assertFalse(state.holdsUnstarted(sameAs(held)), "the worker asks about the one it took");
-      assertTrue(state.ruleOutHeld(SCOPE, 2).isPresent(), "an event names it as the store kept it");
+      assertFalse(state.holdsUnstarted(request(2, "sha2")), "an equal request is not the one");
+      assertEquals(YES, state.leaveHeld(held));
+    }
+
+    @Test
+    void aHeldReviewRuledOutWhileQueuedIsStillRuledOutInTheWorkersHand() {
+      state.onDispatchHeld(held, SpanContext.getInvalid());
+
+      assertEquals(Optional.of(held), ruleOut(SCOPE, 2));
+      theWorkerTakes(held);
+
+      assertEquals(RULED_OUT, state.leaveHeld(held));
+    }
+
+    @Test
+    void aHeldReviewIsRuledOutInTheWorkersHandToo() {
+      state.onDispatchHeld(held, SpanContext.getInvalid());
+      theWorkerTakes(held);
+
+      assertEquals(Optional.of(held), ruleOut(SCOPE, 2));
+
       assertEquals(RULED_OUT, state.leaveHeld(held));
     }
 
     @Test
     void aSecondEventFindsTheHeldReviewAlreadyRuledOutAndNamesNothing() {
       state.onDispatchHeld(held, SpanContext.getInvalid());
+      assertEquals(Optional.of(held), ruleOut(SCOPE, 2));
+      assertEquals(Optional.empty(), ruleOut(SCOPE, 2));
 
-      assertEquals(Optional.of(held), state.ruleOutHeld(SCOPE, 2));
-      assertEquals(Optional.empty(), state.ruleOutHeld(SCOPE, 2));
+      theWorkerTakes(held);
+
+      assertEquals(Optional.empty(), ruleOut(SCOPE, 2));
       assertEquals(RULED_OUT, state.leaveHeld(held));
     }
 
     @Test
-    void anEventForAnotherPullRequestOrRepositoryRulesNothingOut() {
+    void anEventForAnotherPullRequestRepositoryOrInstallationRulesNothingOut() {
       state.onDispatchHeld(held, SpanContext.getInvalid());
 
-      assertFalse(
-          state.ruleOutHeld(new RepoScope(1L, TestScopes.REPOSITORY_ID + 1), 2).isPresent());
-      assertFalse(state.ruleOutHeld(new RepoScope(2L, TestScopes.REPOSITORY_ID), 2).isPresent());
-      assertEquals(ReviewDispatcher.PerPrState.Held.YES, state.leaveHeld(held));
+      assertEquals(Optional.empty(), ruleOut(SCOPE, 3));
+      assertEquals(Optional.empty(), ruleOut(new RepoScope(1L, TestScopes.REPOSITORY_ID + 1), 2));
+      assertEquals(Optional.empty(), ruleOut(new RepoScope(2L, TestScopes.REPOSITORY_ID), 2));
+      theWorkerTakes(held);
+      assertEquals(Optional.empty(), ruleOut(SCOPE, 3));
+      assertEquals(Optional.empty(), ruleOut(new RepoScope(1L, TestScopes.REPOSITORY_ID + 1), 2));
+      assertEquals(Optional.empty(), ruleOut(new RepoScope(2L, TestScopes.REPOSITORY_ID), 2));
+
+      assertEquals(YES, state.leaveHeld(held));
     }
 
     @Test
-    void anEventForAnotherReviewRulesNothingOut() {
+    void anEventThatNamesAHeadRulesOutOnlyTheHeldReviewOfThatHead() {
       state.onDispatchHeld(held, SpanContext.getInvalid());
 
-      assertFalse(state.ruleOutHeld(SCOPE, 3).isPresent());
-      assertNotEquals(RULED_OUT, state.leaveHeld(held));
+      assertEquals(Optional.empty(), state.ruleOutHeld(SCOPE, 2, "sha1"::equalsIgnoreCase));
+      theWorkerTakes(held);
+      assertEquals(Optional.empty(), state.ruleOutHeld(SCOPE, 2, "sha1"::equalsIgnoreCase));
+      assertEquals(Optional.of(held), state.ruleOutHeld(SCOPE, 2, "SHA2"::equalsIgnoreCase));
+
+      assertEquals(RULED_OUT, state.leaveHeld(held));
     }
 
     @Test
     void aReviewThatWasNotHeldBackIsNoHeldReview() {
       var plain = request(2, "sha2");
       state.onDispatch(plain, SpanContext.getInvalid());
+      assertEquals(Optional.empty(), ruleOut(SCOPE, 2));
+      theWorkerTakes(plain);
 
       assertFalse(state.holdsUnstarted(plain));
-      assertFalse(state.ruleOutHeld(SCOPE, 2).isPresent());
-      assertNotEquals(RULED_OUT, state.leaveHeld(plain));
+      assertEquals(Optional.empty(), ruleOut(SCOPE, 2));
+      assertEquals(NO, state.leaveHeld(plain));
     }
 
     @Test
-    void onceStartedAHeldReviewCanNoLongerBeRuledOut() {
+    void onceTheWorkerLeftItAHeldReviewCanNoLongerBeRuledOut() {
       state.onDispatchHeld(held, SpanContext.getInvalid());
+      theWorkerTakes(held);
 
-      assertNotEquals(RULED_OUT, state.leaveHeld(held));
+      assertEquals(YES, state.leaveHeld(held));
 
-      assertFalse(state.ruleOutHeld(SCOPE, 2).isPresent());
+      assertEquals(Optional.empty(), ruleOut(SCOPE, 2));
       assertFalse(state.holdsUnstarted(held));
+      assertEquals(NO, state.leaveHeld(held));
     }
 
     @Test
     void aRequestThatReplacesTheQueuedHeldReviewEndsIt() {
       state.onDispatchHeld(held, SpanContext.getInvalid());
 
-      state.onDispatch(request(2, "sha3"), SpanContext.getInvalid());
+      var newer = request(2, "sha3");
+      state.onDispatch(newer, SpanContext.getInvalid());
 
       // The held review never starts, so an event stops nothing and counts nothing.
-      assertFalse(state.ruleOutHeld(SCOPE, 2).isPresent());
+      assertEquals(Optional.empty(), ruleOut(SCOPE, 2));
+      theWorkerTakes(newer);
+      assertEquals(NO, state.leaveHeld(newer));
     }
 
     @Test
     void aRequestThatArrivesWhileTheHeldReviewIsInHandDoesNotEndIt() {
       state.onDispatchHeld(held, SpanContext.getInvalid());
-      state.takeNext();
+      theWorkerTakes(held);
 
       state.onDispatch(request(2, "sha3"), SpanContext.getInvalid());
 
       assertTrue(state.holdsUnstarted(held));
-      assertTrue(state.ruleOutHeld(SCOPE, 2).isPresent());
+      assertEquals(Optional.of(held), ruleOut(SCOPE, 2));
     }
 
+    /**
+     * A newer head is held back and handed back while the worker still has the older held review in
+     * hand. Each keeps its own mark: the newer one does not take over the older one's, so the older
+     * one is still read for a draft and still stopped when it was ruled out.
+     */
     @Test
-    void aHeldReviewTheWorkerIsDoneWithCanNoLongerBeRuledOut() {
+    void aNewerHeldReviewHandedBackMeanwhileLeavesTheOneInHandItsOwnMark() {
       state.onDispatchHeld(held, SpanContext.getInvalid());
-      state.takeNext();
-
-      state.leaveHeld(held);
-
-      assertFalse(state.ruleOutHeld(SCOPE, 2).isPresent());
-    }
-
-    @Test
-    void endingOrStartingAnotherRequestLeavesTheHeldReviewAsItIs() {
-      var earlier = request(2, "sha1");
-      state.onDispatch(earlier, SpanContext.getInvalid());
-      state.takeNext();
-      state.onDispatchHeld(held, SpanContext.getInvalid());
-      assertTrue(state.ruleOutHeld(SCOPE, 2).isPresent());
-
-      assertNotEquals(RULED_OUT, state.leaveHeld(earlier));
-      state.leaveHeld(earlier);
-
-      assertTrue(state.holdsUnstarted(held));
-      assertEquals(RULED_OUT, state.leaveHeld(held));
-    }
-
-    @Test
-    void aNewHeldReviewStartsWithoutTheMarkOfTheOneItReplaces() {
-      state.onDispatchHeld(held, SpanContext.getInvalid());
-      assertTrue(state.ruleOutHeld(SCOPE, 2).isPresent());
+      theWorkerTakes(held);
+      assertEquals(Optional.of(held), ruleOut(SCOPE, 2));
       var newer = request(2, "sha3");
 
       state.onDispatchHeld(newer, SpanContext.getInvalid());
 
-      assertNotEquals(RULED_OUT, state.leaveHeld(newer));
+      assertTrue(state.holdsUnstarted(held));
+      assertEquals(RULED_OUT, state.leaveHeld(held));
+      // The newer one was handed back after the event: it is not ruled out.
+      theWorkerTakes(newer);
+      assertEquals(YES, state.leaveHeld(newer));
+    }
+
+    @Test
+    void oneEventRulesOutTheHeldReviewInHandAndTheOneQueuedBehindItAndNamesTheNewer() {
+      state.onDispatchHeld(held, SpanContext.getInvalid());
+      theWorkerTakes(held);
+      var newer = request(2, "sha3");
+      state.onDispatchHeld(newer, SpanContext.getInvalid());
+
+      assertEquals(Optional.of(newer), ruleOut(SCOPE, 2));
+
+      assertEquals(RULED_OUT, state.leaveHeld(held));
+      theWorkerTakes(newer);
+      assertEquals(RULED_OUT, state.leaveHeld(newer));
+    }
+
+    @Test
+    void aNewHeldReviewStartsWithoutTheMarkOfTheQueuedOneItReplaces() {
+      state.onDispatchHeld(held, SpanContext.getInvalid());
+      assertEquals(Optional.of(held), ruleOut(SCOPE, 2));
+      var newer = request(2, "sha3");
+
+      state.onDispatchHeld(newer, SpanContext.getInvalid());
+      theWorkerTakes(newer);
+
+      assertEquals(YES, state.leaveHeld(newer));
+    }
+
+    /**
+     * A hand-back that finds the state retired is dispatched again on a new one. Nothing is marked
+     * on the retired state, which an event scanning the states could otherwise count.
+     */
+    @Test
+    void aHandBackOnARetiredStateLeavesNoMarkThere() {
+      state.markRetired();
+
+      assertTrue(state.onDispatchHeld(held, SpanContext.getInvalid()).removeAndRetry());
+
+      assertEquals(Optional.empty(), ruleOut(SCOPE, 2));
     }
 
     @Test
@@ -741,11 +816,31 @@ class HeldReviewStartTest {
       state.takeNext();
       state.onDispatchHeld(held, SpanContext.getInvalid());
 
-      assertTrue(state.dropQueuedFor("sha2").isPresent());
+      var dropped = state.dropQueuedFor("sha2").orElseThrow();
 
-      assertFalse(
-          state.ruleOutHeld(SCOPE, 2).isPresent(),
-          "it was dropped, so an event stops and counts nothing");
+      assertFalse(dropped.ruledOut());
+      assertEquals(Optional.empty(), ruleOut(SCOPE, 2));
+    }
+
+    @Test
+    void aQueuedHeldReviewAnEventRuledOutIsDroppedAsOneAlreadyCounted() {
+      state.onDispatch(request(2, "sha1"), SpanContext.getInvalid());
+      state.takeNext();
+      state.onDispatchHeld(held, SpanContext.getInvalid());
+      assertEquals(Optional.of(held), ruleOut(SCOPE, 2));
+
+      assertTrue(state.dropQueuedFor("sha2").orElseThrow().ruledOut());
+    }
+
+    @Test
+    void aQueuedRequestThatWasNotHeldBackIsNeverDroppedAsAlreadyCounted() {
+      state.onDispatchHeld(held, SpanContext.getInvalid());
+      assertEquals(Optional.of(held), ruleOut(SCOPE, 2));
+      state.takeNext();
+      state.onDispatch(request(2, "sha2"), SpanContext.getInvalid());
+
+      // The ruled-out held review is the one in hand; the queued request is another, and counts.
+      assertFalse(state.dropQueuedFor("sha2").orElseThrow().ruledOut());
     }
 
     @Test
@@ -776,7 +871,6 @@ class HeldReviewStartTest {
 
       var dropped = state.dropQueuedFor("sha2").orElseThrow();
 
-      assertEquals(held, dropped.request());
       assertEquals(Optional.of(manual), dropped.mergedCommand());
       // The next request starts from nothing: no merged requests, no spans, no command.
       var next = request(2, "sha3");

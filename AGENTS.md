@@ -829,7 +829,11 @@ comment never binds; it only keeps the title scan for pre-marker comments from b
   removes it, it stays, counted towards the 10,000, for an hour after its first hand-out.
   **A held review that was handed back is still a held review until it starts.** It can wait
   again, behind another review of its pull request or for a repository slot, so
-  `ReviewDispatcher` keeps it marked (`PerPrState.heldUnstarted`, set by `dispatchDeferred`).
+  `ReviewDispatcher` keeps it marked: `PerPrState.heldQueued` while it is queued (set by
+  `dispatchDeferred`, never on a state that was retired under the caller) and
+  `PerPrState.heldInHand` once the worker took it. They are two marks on purpose: a newer head
+  can be held back and handed back while the worker still has the older one in hand, and it
+  must not take over that one's mark.
   **One method rules a pull request's unstarted held review out: `ReviewDispatcher.ruleOut`.**
   Call it for every reason a pull request stops being one to review: closed or merged (the
   dispatcher observes `PullRequestClosure`), converted to a draft that is skipped, paused by an
@@ -839,12 +843,24 @@ comment never binds; it only keeps the title scan for pre-marker comments from b
   handed-out entry up after an hour and the review can wait longer. A review that still waits
   in the store, or is on its way from it (`Pending.handedBack` is false until the dispatcher
   took it), is dropped with its entry; one the dispatcher took is stopped on its worker
-  (`ruleOutHeld`), by installation, repository and number. Do not remove an entry for such a
-  reason anywhere else. **A held review that ends without running is counted as skipped exactly
+  (`ruleOutHeld`, asked of every state: states are kept by name, and a repository renamed
+  mid-flight has two), by installation, repository and number. Do not remove an entry for such
+  a reason anywhere else, with two exceptions that act on one entry only and must stay that
+  way. `DeferredReviewRelease.handBack` drops and counts the entry it is handing back when it
+  finds the pull request paused (`dropHandedOut`: only that entry, so a head kept after a
+  `/resume` that raced the lookup is not lost with it). An event for the head the window covers
+  (`ruleOutForCoveredHead`) forgets the entry as before and stops a review the dispatcher took
+  only when it is of that same head: a delivery can be late or out of order, so it does not
+  prove the pull request left another head, and a review that starts on a head the pull
+  request has left stands down by itself. **A held review that ends without running is counted as skipped exactly
   once**: by the event when it records a skip of its own (`ruleOut(scope, pr)`), by `ruleOut`
   with the caller's reason when the event records none (draft conversion, closure as
   `PULL_REQUEST_CLOSED`, `/pause`), by the worker for a draft found at the start, and by the
   worker under the limit's reason when a limit turns it away and no review is left waiting.
+  Not counted, because not skipped: a review a newer request of its own pull request replaced
+  (`replacedByANewerRequest`, asked before a limit's skip is recorded), and a queued held
+  review an event had already ruled out when a manual review of its head is posted
+  (`DroppedQueued.ruledOut`).
   The worker takes the review off the mark in one step with reading it
   (`PerPrState.leaveHeld`: as it starts, when a limit turns it away, and in a `finally` for
   every other end, an `Error` included), so an event either stops the review before that or
