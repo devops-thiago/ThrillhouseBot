@@ -134,6 +134,11 @@ class BrandChromeTest {
     assertEquals(
         "> [!CAUTION]\n> Blocking issue",
         BrandChrome.alertCard(BrandChrome.AlertKind.CAUTION, List.of("Blocking issue")));
+    assertEquals(
+        "> [!TIP]\n> **Approve** · `0 open`\n> Safe &lt;img src=\"x\"> @&#8203;octocat",
+        BrandChrome.alertCard(
+            BrandChrome.AlertKind.TIP,
+            List.of("**Approve** · `0 open`", "Safe <img src=\"x\"> @octocat")));
     assertThrows(NullPointerException.class, () -> BrandChrome.alertCard(null, List.of("x")));
   }
 
