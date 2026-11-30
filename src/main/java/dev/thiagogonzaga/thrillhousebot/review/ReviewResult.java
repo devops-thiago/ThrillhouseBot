@@ -56,7 +56,7 @@ public record ReviewResult(
     // run and the inline comments.
     List<Finding> openPreviousFindings,
     // True when the only thing between this verdict and APPROVE, besides CI and diff coverage, is
-    // that earlier rounds are stored for the pull request and none could be read — see
+    // that earlier rounds are stored for the pull request and the newest could not be read — see
     // #PRIOR_ROUNDS_UNREADABLE_NOTICE.
     boolean priorRoundsUnreadable) {
 
@@ -732,20 +732,20 @@ public record ReviewResult(
 
   /**
    * Banner of a round held from APPROVE because earlier rounds are stored for the pull request and
-   * none could be read. Nothing those rounds raised can be listed, reported on or replayed, so a
-   * clean round cannot show that what they raised is closed. Prepended to the summary and carried
-   * in the review body.
+   * the newest could not be read, alone or with older ones. Nothing such a round raised can be
+   * listed, reported on or replayed, so a clean round cannot show that what it raised is closed.
+   * Prepended to the summary and carried in the review body.
    */
   static final String PRIOR_ROUNDS_UNREADABLE_NOTICE =
       PRIOR_ROUNDS_UNREADABLE_LEAD_IN
-          + " The stored results of the earlier reviews of this pull request could not be read, so"
-          + " this review cannot confirm that what they raised is closed, and approval is held for"
-          + " this round. Check the earlier review threads before merging.\n\n";
+          + " The stored result of the latest earlier review of this pull request could not be"
+          + " read, so this review cannot confirm that what it raised is closed, and approval is"
+          + " held for this round. Check the earlier review threads before merging.\n\n";
 
   /** The one-sentence check-run form of {@link #PRIOR_ROUNDS_UNREADABLE_NOTICE}. */
   static final String PRIOR_ROUNDS_UNREADABLE_BRIEF =
-      "The earlier review rounds on this pull request could not be read — holding approval for"
-          + " this round.";
+      "The latest earlier review round on this pull request could not be read — holding approval"
+          + " for this round.";
 
   /** Lead-in of {@link #truncationNotice(int, TruncationDetail)}'s partial-review banner. */
   static final String TRUNCATION_NOTICE_LEAD_IN = "> ⚠️ **Large PR — partial review.**";

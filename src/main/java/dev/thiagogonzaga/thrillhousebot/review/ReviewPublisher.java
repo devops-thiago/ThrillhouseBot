@@ -1123,7 +1123,8 @@ public class ReviewPublisher {
         result.truncated() && post.followUpDeltaSection().isBlank()
             ? result.truncationNotice()
             : "";
-    // A round held because no stored earlier round could be read has nothing else to say why it
+    // A round held because the newest stored earlier round could not be read has nothing else to
+    // say why it
     // did not approve, and a follow-up posts no new summary comment to carry the banner.
     return ReadBackMarkers.status(
         result.priorRoundsUnreadable()

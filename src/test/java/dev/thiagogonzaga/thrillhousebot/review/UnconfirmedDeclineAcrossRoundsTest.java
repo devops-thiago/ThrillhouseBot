@@ -295,6 +295,50 @@ class UnconfirmedDeclineAcrossRoundsTest {
         VerdictBuilder.checkSummaryForResult(result));
   }
 
+  private static final String CLEAN_ROUND = json(new ReviewResponse(List.of(), List.of(), null));
+
+  @Test
+  void aCleanRoundIsHeldWhenTheNewestStoredRoundCannotBeReadWhateverTheOlderOnesAre() {
+    // Newest first. What the newest round raised is listed nowhere, so nothing shows it closed.
+    for (var stored :
+        List.of(
+            List.of("{not json", CLEAN_ROUND),
+            List.of(" ", CLEAN_ROUND),
+            List.of("null", CLEAN_ROUND, CLEAN_ROUND),
+            List.of("{not json", CLEAN_ROUND, "{not json"),
+            List.of("{not json", " "))) {
+      var ctx = storedContext(stored);
+      assertTrue(ctx.priorRoundsUnreadable(), stored.toString());
+
+      var result = roundReporting(ctx, List.of());
+
+      assertEquals(ReviewState.COMMENT, result.reviewState(), stored.toString());
+      assertTrue(result.priorRoundsUnreadable(), stored.toString());
+      assertTrue(
+          result.summaryMarkdown().startsWith(ReviewResult.PRIOR_ROUNDS_UNREADABLE_NOTICE),
+          result.summaryMarkdown());
+    }
+  }
+
+  @Test
+  void theHoldEndsOnceARoundThatCanBeReadIsTheNewestStored() {
+    // The round that was held is stored and read, so an unreadable row does not hold the pull
+    // request for good.
+    for (var stored :
+        List.of(
+            List.of(CLEAN_ROUND, "{not json"),
+            List.of(CLEAN_ROUND, "{not json", " "),
+            List.of(CLEAN_ROUND, CLEAN_ROUND, "{not json"))) {
+      var ctx = storedContext(stored);
+      assertFalse(ctx.priorRoundsUnreadable(), stored.toString());
+
+      var result = roundReporting(ctx, List.of());
+
+      assertEquals(ReviewState.APPROVE, result.reviewState(), stored.toString());
+      assertFalse(result.priorRoundsUnreadable(), stored.toString());
+    }
+  }
+
   @Test
   void aStatusReportedWhenNoStoredRoundCanBeReadDoesNotLiftTheHold() {
     var ctx = storedContext(List.of("{not json"));
@@ -330,9 +374,10 @@ class UnconfirmedDeclineAcrossRoundsTest {
 
   @Test
   void oneReadableRoundBesideAnUnreadableOneIsJudgedOnTheReadableRoundAlone() {
-    // The readable round's open finding is held by the backstop, as before.
+    // The readable round's open finding is held by the backstop, as before. The newest round is
+    // unreadable, which the context says; the result names what held the verdict, the finding.
     var open = storedContext(List.of("{not json", json(ROUND_ONE)));
-    assertFalse(open.priorRoundsUnreadable());
+    assertTrue(open.priorRoundsUnreadable());
     var held = roundReporting(open, List.of());
     assertNotEquals(ReviewState.APPROVE, held.reviewState());
     assertEquals(1, held.unresolvedPreviousCount());

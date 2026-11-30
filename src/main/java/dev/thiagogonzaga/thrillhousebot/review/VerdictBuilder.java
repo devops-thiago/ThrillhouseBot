@@ -604,9 +604,9 @@ public class VerdictBuilder {
   }
 
   /**
-   * The summary line of a round held because no stored earlier round could be read. Such a round
-   * raised nothing and holds nothing else open, so the hold is the whole story unless CI or diff
-   * coverage holds too, and then it follows their sentence.
+   * The summary line of a round held because the newest stored earlier round could not be read.
+   * Such a round raised nothing and holds nothing else open, so the hold is the whole story unless
+   * CI or diff coverage holds too, and then it follows their sentence.
    */
   private static String unreadableRoundsSummaryFor(ReviewResult result) {
     if (result.ciHoldsApproval() || result.truncated()) {
@@ -1105,9 +1105,9 @@ public class VerdictBuilder {
       state = ReviewState.COMMENT;
     }
 
-    // Earlier rounds are stored and none could be read: nothing they raised was listed to the
-    // model, so no status survived the screen and the backstop had no round to replay. A clean
-    // round then says nothing about what those rounds left open, so it does not approve. Judged
+    // Earlier rounds are stored and the newest could not be read: nothing it raised was listed to
+    // the model, so no status of it survived the screen and the backstop did not replay it. A clean
+    // round then says nothing about what that round left open, so it does not approve. Judged
     // before the CI and coverage holds, which a later reading can lift; this one they cannot.
     var heldOnUnreadableRounds = state == ReviewState.APPROVE && priorRoundsUnreadable;
     if (heldOnUnreadableRounds) {

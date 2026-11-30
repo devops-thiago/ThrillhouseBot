@@ -599,15 +599,21 @@ public class ReviewContextLoader {
     }
 
     /**
-     * Whether earlier rounds are stored for this pull request and none of them could be read: every
-     * stored response was blank or did not parse. There is then no finding to list to the model, no
-     * id its statuses can name and no round for the approve backstop to replay, so nothing from
-     * those rounds can hold the verdict. A first review stores no round, and a round that was read
-     * and raised nothing is a round that was read, so neither is this.
+     * Whether earlier rounds are stored for this pull request and the newest of them could not be
+     * read: its stored response was blank or did not parse. The rounds are newest first. What that
+     * round raised is then listed nowhere: not to the model, not among the ids its statuses can
+     * name, not to the approve backstop, whatever older rounds were read. So nothing from it can
+     * hold the verdict, and a clean round says nothing about it.
+     *
+     * <p>Only the newest round is asked. The round held for it is stored and can be read, so it is
+     * the newest one next time and the hold ends there; an unreadable round further back was the
+     * newest once and held its round then. Asking for every round would hold a pull request for as
+     * long as one unreadable row stays stored. A first review stores no round, and a round that was
+     * read and raised nothing is a round that was read, so neither is this.
      */
     public boolean priorRoundsUnreadable() {
       return !priorAiResponses.isEmpty()
-          && priorAiResponses.stream().noneMatch(FollowUpAnalyzer::isPersistedResponse);
+          && !FollowUpAnalyzer.isPersistedResponse(priorAiResponses.getFirst());
     }
   }
 
@@ -838,17 +844,19 @@ public class ReviewContextLoader {
   }
 
   /**
-   * {@code ctx}, after a warning when earlier rounds are stored for the pull request and none could
+   * {@code ctx}, after a warning when the newest stored earlier round of the pull request could not
    * be read ({@link ReviewContext#priorRoundsUnreadable()}). Such a round does not approve, and the
    * log is where an operator learns which pull request's stored results went bad.
    */
   private static ReviewContext warnWhenPriorRoundsUnreadable(
       ReviewOrchestrator.ReviewRequest req, ReviewContext ctx) {
     if (ctx.priorRoundsUnreadable()) {
+      var readable =
+          ctx.priorAiResponses().stream().filter(FollowUpAnalyzer::isPersistedResponse).count();
       Log.warnf(
-          "None of the %d stored earlier review round(s) of %s/%s #%d could be read — this"
-              + " round will not approve",
-          ctx.priorAiResponses().size(), req.owner(), req.repo(), req.prNumber());
+          "The newest of the %d stored earlier review round(s) of %s/%s #%d could not be read"
+              + " (%d of them could) — this round will not approve",
+          ctx.priorAiResponses().size(), req.owner(), req.repo(), req.prNumber(), readable);
     }
     return ctx;
   }

@@ -1026,6 +1026,20 @@ class ReviewContextLoaderTest {
     }
 
     @Test
+    void anUnreadableNewestRoundIsReportedEvenWhenAnOlderOneWasRead() {
+      stubLoad(List.of("{not json", "{\"findings\":[]}"));
+
+      try (var log = CapturedLog.of(ReviewContextLoader.class)) {
+        assertTrue(load().priorRoundsUnreadable());
+
+        var warnings = log.at(Level.WARNING);
+        assertEquals(1, warnings.size(), warnings.toString());
+        assertTrue(warnings.getFirst().contains("will not approve"), warnings.getFirst());
+        assertTrue(warnings.getFirst().contains("newest"), warnings.getFirst());
+      }
+    }
+
+    @Test
     void aFirstReviewHasNoUnreadableRounds() {
       stubLoad(List.of());
 
