@@ -164,6 +164,31 @@ class FindingBasisTest {
         ruleLine("src/**", instructions));
   }
 
+  // The heading is shown as plain words: its Markdown is taken off, and one that is nothing but
+  // Markdown is no heading.
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "## **Money** _handling_ | Money handling",
+        "## [Money](https://example.test/a_b) rules | Money rules",
+        "## snake_case_name and 2*3 | snake_case_name and 2*3",
+        "## `Money` handling | Money handling",
+        "## ` ` | ''",
+        "## *** | ''",
+        "## [](https://example.test) | ''",
+        "## __ | ''"
+      })
+  void showsAHeadingAsPlainWordsOrNotAtAll(String instructions, String heading) {
+    var line = ruleLine("src/**", instructions);
+
+    assertEquals(
+        heading.isEmpty()
+            ? "`src/**` cover this file"
+            : "`src/**` (heading `" + heading + "`) cover this file",
+        line.substring(line.indexOf("`src"), line.indexOf(" (from")));
+  }
+
   @Test
   void aNullRuleTextHasNoHeading() {
     assertFalse(ruleLine("src/**", null).contains("heading"), "no heading");

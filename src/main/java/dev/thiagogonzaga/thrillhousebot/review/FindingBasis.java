@@ -21,6 +21,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
@@ -40,6 +41,12 @@ final class FindingBasis implements FindingVerificationService.Outcomes {
   private static final int MAX_HEADING_LEVEL = 6;
 
   private static final int MAX_HEADING_INDENT = 3;
+
+  /** A Markdown link, whose text is its first group. */
+  private static final Pattern LINK = Pattern.compile("\\[([^\\]\\[]*+)]\\([^()\\s]*+\\)");
+
+  /** A run of emphasis marks that opens or closes a word; one inside a word is part of it. */
+  private static final Pattern EMPHASIS = Pattern.compile("(?<!\\S)[*_]++|[*_]++(?!\\S)");
 
   /** Records nothing, for a caller with no review of its own to account for. */
   static final FindingBasis DISCARD = new FindingBasis(false);
@@ -152,10 +159,20 @@ final class FindingBasis implements FindingVerificationService.Outcomes {
         || !Character.isWhitespace(text.charAt(level))) {
       return "";
     }
-    var title = MarkdownSafe.inlineCode(withoutClosingMarks(text.substring(level).strip()));
+    var title = plainWords(withoutClosingMarks(text.substring(level).strip()));
     return title.codePointCount(0, title.length()) > MAX_HEADING
         ? title.substring(0, title.offsetByCodePoints(0, MAX_HEADING)) + "…"
         : title;
+  }
+
+  /**
+   * {@code title} as the words a reader sees: a link as its text, no emphasis marks, no code spans,
+   * on one line. Empty when the title was nothing but Markdown.
+   */
+  private static String plainWords(String title) {
+    var unlinked = LINK.matcher(title).replaceAll("$1");
+    var unmarked = EMPHASIS.matcher(MarkdownSafe.inlineCode(unlinked)).replaceAll("");
+    return MarkdownSafe.inlineCode(unmarked).strip();
   }
 
   /** {@code title} without the run of "#" that may close a heading, which a space precedes. */
