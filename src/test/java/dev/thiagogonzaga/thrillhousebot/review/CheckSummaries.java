@@ -16,14 +16,25 @@
 package dev.thiagogonzaga.thrillhousebot.review;
 
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
+import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
+import java.util.List;
 
 /** The check-run summary of a result under the bot's default login, for tests that name none. */
 final class CheckSummaries {
 
+  private static final BotIdentity BOT = BotIdentity.from(BotIdentity.DEFAULT_LOGINS);
+
   private CheckSummaries() {}
 
+  /** On a pull request that carries no inline comment, so no open finding has a thread. */
   static String of(ReviewResult result) {
+    return of(result, List.of());
+  }
+
+  /** On a pull request that carries {@code inlineComments}. */
+  static String of(
+      ReviewResult result, List<GitHubReviewClient.PullRequestComment> inlineComments) {
     return VerdictBuilder.checkSummaryForResult(
-        result, BotIdentity.from(BotIdentity.DEFAULT_LOGINS));
+        result, BOT, ManifestThreads.onThePullRequest(inlineComments, BOT));
   }
 }

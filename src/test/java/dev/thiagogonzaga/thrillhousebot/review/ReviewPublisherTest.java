@@ -854,7 +854,8 @@ class ReviewPublisherTest {
             firstReview,
             new ManifestThreads.PostedThreads(
                 Set.of(SuggestionFormatter.findingKey("src/A.java", 12, "NPE"))),
-            BlockingStrictness.BALANCED);
+            BlockingStrictness.BALANCED,
+            carried -> false);
 
     var posted = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
     verify(commentClient)

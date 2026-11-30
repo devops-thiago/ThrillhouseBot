@@ -186,19 +186,22 @@ public class ReviewPublisher {
       ReviewOrchestrator.ReviewRequest req,
       ReviewResult result,
       DiffLineResolver lineResolver) {
-    return publishSummary(auth, req, result, lineResolver, List.of());
+    return publishSummary(auth, req, result, lineResolver, List.of(), List.of());
   }
 
   /**
    * {@link #publishSummary(String, ReviewOrchestrator.ReviewRequest, ReviewResult,
-   * DiffLineResolver)}, with the previous round's findings the closed list names (#1449).
+   * DiffLineResolver)}, with the previous round's findings the closed list names (#1449) and the
+   * pull request's inline comments as the round loaded them, where the thread of a finding carried
+   * from an earlier round is looked for ({@link ManifestThreads#onThePullRequest}).
    */
   SummaryOutcome publishSummary(
       String auth,
       ReviewOrchestrator.ReviewRequest req,
       ReviewResult result,
       DiffLineResolver lineResolver,
-      List<ReviewResponse.Finding> previousFindings) {
+      List<ReviewResponse.Finding> previousFindings,
+      List<GitHubReviewClient.PullRequestComment> inlineComments) {
     return publishSummary(
         new SummaryRequest(
             auth,
@@ -210,12 +213,15 @@ public class ReviewPublisher {
             PromptSections.prContext(req.prTitle(), req.prDescription()),
             lineResolver,
             req.commitSha(),
-            previousFindings));
+            previousFindings,
+            inlineComments));
   }
 
   /**
    * One summary to publish. {@code commitSha} is the reviewed head, named in the findings manifest
-   * and in the opt-in Agent next steps subsection (#1442).
+   * and in the opt-in Agent next steps subsection (#1442). {@code inlineComments} are the pull
+   * request's inline comments as the round loaded them: a finding carried from an earlier round has
+   * a thread when the bot's comment for it is among them.
    */
   record SummaryRequest(
       String auth,
@@ -227,7 +233,12 @@ public class ReviewPublisher {
       String prText,
       DiffLineResolver lineResolver,
       String commitSha,
-      List<ReviewResponse.Finding> previousFindings) {
+      List<ReviewResponse.Finding> previousFindings,
+      List<GitHubReviewClient.PullRequestComment> inlineComments) {
+
+    SummaryRequest {
+      inlineComments = inlineComments == null ? List.of() : List.copyOf(inlineComments);
+    }
 
     SummaryRequest(
         String auth,
@@ -249,6 +260,7 @@ public class ReviewPublisher {
           prText,
           lineResolver,
           commitSha,
+          List.of(),
           List.of());
     }
   }
@@ -284,7 +296,8 @@ public class ReviewPublisher {
     }
     var scrubbed = PromptLabelScrubber.scrub(result);
     var state = PrSummaryGenerator.currentState(scrubbed, blockingStrictness());
-    var announced = announcedThreads(scrubbed, summary.lineResolver());
+    var announced =
+        announcedThreads(scrubbed, summary.lineResolver(), carriedThread(summary.inlineComments()));
     var manifestLine = FindingsManifest.render(state, announced, commitSha);
     var agentEnabled = agentNextStepsEnabled();
     var prTextLine = prText == null ? "" : DescriptionGapCarryover.prTextMarker(prText) + "\n";
@@ -414,9 +427,16 @@ public class ReviewPublisher {
   }
 
   /** {@link ManifestThreads#announced} under this deployment's inline comment cap. */
-  private Predicate<Finding> announcedThreads(ReviewResult round, DiffLineResolver lineResolver) {
+  private Predicate<Finding> announcedThreads(
+      ReviewResult round, DiffLineResolver lineResolver, Predicate<Finding> carriedThread) {
     return ManifestThreads.announced(
-        round, lineResolver, () -> config.review().maxReviewComments());
+        round, lineResolver, () -> config.review().maxReviewComments(), carriedThread);
+  }
+
+  /** {@link ManifestThreads#onThePullRequest} for the bot this deployment answers as. */
+  private Predicate<Finding> carriedThread(
+      List<GitHubReviewClient.PullRequestComment> inlineComments) {
+    return ManifestThreads.onThePullRequest(inlineComments, botIdentity);
   }
 
   /**
@@ -432,11 +452,12 @@ public class ReviewPublisher {
   private void correctManifest(
       PostReviewRequest post, ReviewResult result, ManifestThreads.PostedThreads posted) {
     var state = PrSummaryGenerator.currentState(result, blockingStrictness());
+    var carriedThread = carriedThread(post.inlineComments());
     var announced =
         FindingsManifest.render(
-            state, announcedThreads(result, post.lineResolver()), post.commitSha());
-    var opened =
-        FindingsManifest.render(state, ManifestThreads.posted(result, posted), post.commitSha());
+            state, announcedThreads(result, post.lineResolver(), carriedThread), post.commitSha());
+    var landed = ManifestThreads.posted(result, posted, carriedThread);
+    var opened = FindingsManifest.render(state, landed, post.commitSha());
     if (announced.equals(opened)) {
       return;
     }
@@ -458,9 +479,7 @@ public class ReviewPublisher {
                       comment.id(),
                       new GitHubCommentClient.CreateCommentRequest(
                           instructingOnUnthreaded(
-                              comment.body().replace(announced, opened),
-                              state,
-                              ManifestThreads.posted(result, posted)))));
+                              comment.body().replace(announced, opened), state, landed))));
     } catch (RuntimeException e) {
       Log.warnf(
           e,
@@ -485,8 +504,9 @@ public class ReviewPublisher {
         || summaryCommandPosted) {
       return "";
     }
+    // The delta asks only about the round's own findings, never about a carried one.
     return FollowUpDeltaSummary.render(
-            result, previousFindings, announcedThreads(result, lineResolver))
+            result, previousFindings, announcedThreads(result, lineResolver, Finding::postsInline))
         .map(body -> PromptLabelScrubber.scrubMarkdown(body, result.findings()))
         .orElse("");
   }

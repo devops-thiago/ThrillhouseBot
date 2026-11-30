@@ -41,6 +41,7 @@ import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 @ApplicationScoped
@@ -467,7 +468,7 @@ public class ReviewOrchestrator {
 
       String conclusion = VerdictBuilder.conclusionForResult(result);
       String checkTitle = verdictBuilder.checkTitle(result);
-      String checkSummary = verdictBuilder.checkSummary(result);
+      String checkSummary = verdictBuilder.checkSummary(result, inlineComments);
       // #704/#1021: the model call can run for minutes. A push landing in that window supersedes
       // this run (the dispatcher already queued a coalesced run for the new head), and a label
       // added meanwhile — Dependabot labels a pull request a second or two after opening it — can
@@ -601,7 +602,12 @@ public class ReviewOrchestrator {
       // #73: the verdict is final for this run once it is on the pull request. A superseded run
       // returned above without reaching here, and a verdict held on CI is announced now, not again
       // when CiHoldRevisit posts the approval.
-      var openFindings = openFindingsOf(result, postedThreads, blockingStrictness());
+      var openFindings =
+          openFindingsOf(
+              result,
+              postedThreads,
+              blockingStrictness(),
+              verdictBuilder.carriedThread(inlineComments));
       runPostResultStep(
           doneReq,
           "send the outcome notification",
@@ -770,7 +776,7 @@ public class ReviewOrchestrator {
       String auth, ReviewRequest req, ReviewResult result, ReviewContextLoader.ReviewContext ctx) {
     try {
       return reviewPublisher.publishSummary(
-          auth, req, result, ctx.lineResolver(), ctx.previousFindingsList());
+          auth, req, result, ctx.lineResolver(), ctx.previousFindingsList(), ctx.inlineComments());
     } catch (RuntimeException e) {
       Log.warnf(
           e,
@@ -920,8 +926,11 @@ public class ReviewOrchestrator {
    * the orchestrator and everything it references.
    */
   private static Supplier<OpenFindings> openFindingsOf(
-      ReviewResult result, ManifestThreads.PostedThreads posted, BlockingStrictness strictness) {
-    return () -> ManifestThreads.openFindings(result, posted, strictness);
+      ReviewResult result,
+      ManifestThreads.PostedThreads posted,
+      BlockingStrictness strictness,
+      Predicate<Finding> carriedThread) {
+    return () -> ManifestThreads.openFindings(result, posted, strictness, carriedThread);
   }
 
   /**

@@ -1102,6 +1102,88 @@ class SummaryAcrossRoundsTest {
     assertInstructsOnceAsAcme(postedReviewBody(posting, oneNewOverADoubt, delta, List.of()));
   }
 
+  /** The summary comment and the check-run summary one round left. */
+  private record Summaries(String comment, String checkRun) {}
+
+  /**
+   * The summary and the check-run summary of a round with nothing new over round one's HIGH finding
+   * at high confidence, which the model reports unresolved, on a pull request that carries {@code
+   * threads}. The deployment posts no inline comment (a cap of 0).
+   */
+  private Summaries nothingNewOverTheHighFinding(
+      List<GitHubReviewClient.PullRequestComment> threads) {
+    var config = configWithWriteBudget();
+    when(config.review().maxReviewComments()).thenReturn(0);
+    var comments = mock(GitHubCommentClient.class);
+    var posting =
+        new ReviewPublisher(
+            mock(GitHubReviewClient.class),
+            comments,
+            mock(ReviewThreadService.class),
+            mock(SuggestionFormatter.class),
+            mock(FollowUpAnalyzer.class),
+            mock(PrLabeler.class),
+            config,
+            BOT,
+            new PendingReviewGuard());
+    var roundOne = new ReviewResponse(List.of(HIGH), List.of(), null);
+    var ctx = context(List.of(roundOne), List.of(), false, true, threads, PATCH);
+    var result = builder.build(ctx, response(List.of(), "unresolved"), CI_CLEAR, plan);
+    assertEquals(List.of(HIGH.title()), openTitles(result));
+    assertTrue(result.openPreviousFindings().get(0).postsInline());
+
+    posting.publishSummary(
+        new ReviewPublisher.SummaryRequest(
+            "auth",
+            "o",
+            "r",
+            1,
+            result,
+            true,
+            null,
+            ctx.lineResolver(),
+            "sha",
+            ctx.previousFindingsList(),
+            ctx.inlineComments()));
+    var captor = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
+    verify(comments)
+        .createComment(anyString(), anyString(), eq("o"), eq("r"), eq(1), captor.capture());
+    return new Summaries(
+        captor.getValue().body(), builder.checkSummary(result, ctx.inlineComments()));
+  }
+
+  /**
+   * A finding rated for a thread whose thread never reached the pull request (the comment cap was
+   * 0, or GitHub refused it) is carried into a round with nothing new. It has no thread to reply
+   * on, so the summary and the check-run summary say how to clear it, once each, and the manifest
+   * says it has none. Its grade used to answer for it: rated for a thread, it counted as threaded.
+   */
+  @Test
+  void aCarriedFindingWhoseThreadNeverLandedComesWithTheCommentThatClearsIt() {
+    var instruction = OpenFindingNames.clearingInstruction(BOT);
+
+    var seen = nothingNewOverTheHighFinding(List.of());
+
+    assertEquals(1, occurrences(seen.comment(), instruction), seen.comment());
+    assertTrue(seen.comment().contains("\"thread\":false"), seen.comment());
+    assertFalse(seen.comment().contains("\"thread\":true"), seen.comment());
+    assertTrue(seen.checkRun().endsWith(" " + instruction), seen.checkRun());
+    assertEquals(1, occurrences(seen.checkRun(), instruction), seen.checkRun());
+  }
+
+  /** The other direction: the thread is on the pull request, so neither surface adds a word. */
+  @Test
+  void aCarriedFindingWhoseThreadIsOnThePullRequestGetsNoClearingInstruction() {
+    var instruction = OpenFindingNames.clearingInstruction(BOT);
+
+    var seen = nothingNewOverTheHighFinding(List.of(rootComment(101L, HIGH, 1)));
+
+    assertEquals(0, occurrences(seen.comment(), instruction), seen.comment());
+    assertTrue(seen.comment().contains("\"thread\":true"), seen.comment());
+    assertFalse(seen.comment().contains("\"thread\":false"), seen.comment());
+    assertEquals(0, occurrences(seen.checkRun(), instruction), seen.checkRun());
+  }
+
   /** The instruction comes before the lists it serves, where a length cut cannot reach it. */
   @Test
   void theInstructionStandsAboveTheListsOfABodyThatCouldBeCut() {

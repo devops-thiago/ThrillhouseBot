@@ -18,6 +18,7 @@ package dev.thiagogonzaga.thrillhousebot.review;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
+import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.review.ai.FindingVerificationService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReasoningStepDown;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
@@ -32,6 +33,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.IntSupplier;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 /**
@@ -625,35 +627,52 @@ public class VerdictBuilder {
     return "No new findings";
   }
 
-  /** The check run's summary under the login this builder's deployment answers to. */
-  String checkSummary(ReviewResult result) {
-    return checkSummaryForResult(result, botIdentity);
+  /**
+   * Whether a finding carried from an earlier round has its thread among {@code inlineComments},
+   * the pull request's inline comments as the round loaded them, under the login this builder's
+   * deployment answers to ({@link ManifestThreads#onThePullRequest}).
+   */
+  Predicate<Finding> carriedThread(List<GitHubReviewClient.PullRequestComment> inlineComments) {
+    return ManifestThreads.onThePullRequest(inlineComments, botIdentity);
+  }
+
+  /**
+   * The check run's summary under the login this builder's deployment answers to, the threads of
+   * the findings still open looked for among {@code inlineComments}.
+   */
+  String checkSummary(
+      ReviewResult result, List<GitHubReviewClient.PullRequestComment> inlineComments) {
+    return checkSummaryForResult(result, botIdentity, carriedThread(inlineComments));
   }
 
   /**
    * The check-run summary line, ending with the sentence on clearing a finding with no thread,
    * under the login of {@code bot}, when the line says findings remain unresolved and one of them
    * has none: the check run is read without the review body. The sentence is given once, last, and
-   * never when every open finding has a thread.
+   * never when every open finding has a thread. {@code carriedThread} says which of them has one.
    */
-  static String checkSummaryForResult(ReviewResult result, BotIdentity bot) {
+  static String checkSummaryForResult(
+      ReviewResult result, BotIdentity bot, Predicate<Finding> carriedThread) {
     var summary = summaryWithoutInstruction(result);
-    return leavesAnUnthreadedFindingOpen(result)
+    return leavesAnUnthreadedFindingOpen(result, carriedThread)
         ? summary + " " + OpenFindingNames.clearingInstruction(bot)
         : summary;
   }
 
   /**
    * Whether a round with nothing new says findings remain unresolved of which one has no thread to
-   * reply on: a double-check item, by its grade, or a status with no finding to list, where nothing
-   * tells. A round that raised findings names what is open in its review body instead.
+   * reply on: one {@code carriedThread} finds no thread for (a double-check item, or a finding
+   * rated for a thread that never reached the pull request), or a status with no finding to list,
+   * where nothing tells. The findings are asked about as they are posted, as the review body's open
+   * list asks. A round that raised findings names what is open in its review body instead.
    */
-  private static boolean leavesAnUnthreadedFindingOpen(ReviewResult result) {
+  private static boolean leavesAnUnthreadedFindingOpen(
+      ReviewResult result, Predicate<Finding> carriedThread) {
     if (result.hasIssues() || result.unresolvedPreviousCount() == 0) {
       return false;
     }
-    var open = result.openPreviousFindings();
-    return open.isEmpty() || open.stream().anyMatch(finding -> !finding.postsInline());
+    var open = PromptLabelScrubber.scrubFindings(result.openPreviousFindings());
+    return open.isEmpty() || !open.stream().allMatch(carriedThread);
   }
 
   /**

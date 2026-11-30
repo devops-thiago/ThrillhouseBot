@@ -482,15 +482,21 @@ also posts a finding through the publisher and finds its thread from the stored 
   key finding the round opens no thread for takes it above the footer
   (`ReviewPublisher.instructingOnUnthreaded`, at publish and again when a refused thread corrects
   the manifest). A check-run summary that says findings remain unresolved on a round with nothing
-  new ends with it, once and last, when one of them has no thread (a double-check item, or a
-  status with no finding to list), and never when all have one (`VerdictBuilder.checkSummary`).
-  Two shapes are left without it. An open list squeezed to within the sentence's own length of
-  GitHub's limit drops it whole. And whether an earlier finding has a thread is read from its
-  grade (`Finding.postsInline`, as `ManifestThreads.roundRule` does for a carried entry), not from
-  the pull request: an earlier critical, high or confident finding whose thread was never opened
-  (past the comment cap, or refused) counts as threaded, so a follow-up summary or check summary
-  whose only thread-less item is such a finding carries no instruction. Closing that needs the
-  lookup of the bot's own comments on the pull request; do not approximate it from grades. Every posted sentence
+  new ends with it, once and last, when one of them has no thread (a double-check item, a finding
+  whose thread never reached the pull request, or a status with no finding to list), and never
+  when all have one (`VerdictBuilder.checkSummary`). Whether a finding carried from an earlier
+  round has a thread is one lookup, `FollowUpAnalyzer.openFindingThread`: the bot's own root
+  comment for it among the inline comments the round loaded. The review body's open list
+  (`OpenFindingNames.threadReference`), the manifest's `thread` flag and the summary's sentence
+  (`ManifestThreads.onThePullRequest`, for an entry the round did not raise) and the check
+  summary all ask it, with the finding as it is posted (after `PromptLabelScrubber`). Never read
+  it from the grade: a critical, high or confident finding is rated for a thread
+  (`Finding.postsInline`) and has none when it was past the comment cap or GitHub refused it. The
+  lookup follows the read: when the inline comments could not be fetched the round has none, so
+  every carried finding reads as having no thread and the instruction is given. A summary
+  published with no diff (`lineResolver` null) still goes by the grade. One shape is left without
+  the sentence: an open list squeezed to within the sentence's own length of GitHub's limit drops
+  it whole. Every posted sentence
   that names the bot takes the login from `BotIdentity` (`MaintainerReplyService`,
   `RebuttalContradiction` and `FollowUpAnalyzer` have their own, about one thread or one reply);
   none hard-codes it, and none says such a finding cannot be resolved. A new surface that lists
@@ -822,7 +828,8 @@ also posts a finding through the publisher and finds its thread from the stored 
   or suggestion enters it. `thread` comes from `ManifestThreads.announced`, which applies the
   rules `postInlineComments` posts by: a round finding that posts inline, on a path
   `DiffLineResolver.isChangedFile` accepts, within `maxReviewComments` in posting order, matched by
-  key; a carried finding keeps `Finding.postsInline`. The summary is written before the review, so
+  key; a carried finding has a thread when the pull request carries the bot's comment for it
+  (`ManifestThreads.onThePullRequest`). The summary is written before the review, so
   `announced` can only say which threads the round expects: it cannot know a post GitHub refuses,
   nor that `postInlineComments`, which counts the cap in landed threads, then gives the freed slot
   to a finding past the cap. `postReview` therefore returns the threads that landed

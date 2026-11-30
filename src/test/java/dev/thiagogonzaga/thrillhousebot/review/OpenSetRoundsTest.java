@@ -403,7 +403,8 @@ class OpenSetRoundsTest {
 
     var result = rounds.round(raised);
 
-    var setToPost = ManifestThreads.announced(result, ctx.lineResolver(), () -> 1);
+    var setToPost =
+        ManifestThreads.announced(result, ctx.lineResolver(), () -> 1, Finding::postsInline);
     var delta =
         FollowUpDeltaSummary.render(result, ctx.previousFindingsList(), setToPost).orElseThrow();
     assertFalse(delta.contains("now posted as threads"), delta);

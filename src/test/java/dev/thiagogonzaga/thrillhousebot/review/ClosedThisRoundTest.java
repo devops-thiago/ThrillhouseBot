@@ -263,7 +263,8 @@ class ClosedThisRoundTest {
             null,
             null,
             SHA,
-            List.of(finding("a.java", 3, "Fixed"))));
+            List.of(finding("a.java", 3, "Fixed")),
+            List.of()));
 
     var body = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
     verify(commentClient)

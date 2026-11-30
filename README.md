@@ -931,10 +931,10 @@ request, past the cap, or whose thread GitHub refused; the review body lists a
 refused finding. The summary is written before the review posts, so the line
 first holds the threads the review expects, and the bot edits it once the review
 has posted if GitHub refused a thread or a refusal let a finding past the cap
-take the freed slot. For a finding carried from an earlier review it says only
-that the finding is one that posts inline. An empty list is `[]`. The list stops
-at 100 entries or 16,000 characters, and `omitted=N` after `v=1` counts the
-entries left out. It contains no model-written text.
+take the freed slot. For a finding carried from an earlier review it is `true`
+when the pull request carries the bot's thread for it. An empty list is `[]`.
+The list stops at 100 entries or 16,000 characters, and `omitted=N` after `v=1`
+counts the entries left out. It contains no model-written text.
 
 The risk counts, Key Findings and "Things to double-check" cover the round's
 new findings and every earlier finding still open, each listed once and marked

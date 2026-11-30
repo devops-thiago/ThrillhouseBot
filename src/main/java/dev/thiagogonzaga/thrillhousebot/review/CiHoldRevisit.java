@@ -198,7 +198,7 @@ public class CiHoldRevisit {
           task,
           verdict,
           stillHeld,
-          verdictBuilder.checkSummary(stillHeld) + " " + REVISIT_NOTE);
+          verdictBuilder.checkSummary(stillHeld, List.of()) + " " + REVISIT_NOTE);
       return;
     }
 
@@ -221,7 +221,8 @@ public class CiHoldRevisit {
     // The approval is on the pull request; concluding the check run is best-effort after it, as
     // it is for a review's own post-result steps.
     try {
-      updateCheckRun(auth, task, verdict, approved, verdictBuilder.checkSummary(approved));
+      updateCheckRun(
+          auth, task, verdict, approved, verdictBuilder.checkSummary(approved, List.of()));
     } catch (RuntimeException e) {
       Log.warnf(
           e,

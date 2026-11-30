@@ -33,6 +33,7 @@ import dev.thiagogonzaga.thrillhousebot.config.ActiveModelSettings;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
+import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.github.InstructionsResolver;
 import dev.thiagogonzaga.thrillhousebot.review.ai.AiReviewService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.FindingVerificationService;
@@ -2970,6 +2971,24 @@ class VerdictBuilderTest {
     return summary.split(Pattern.quote("To clear an item"), -1).length - 1L;
   }
 
+  /** The thread the bot opened for {@code finding}, as the pull request carries it. */
+  private static GitHubReviewClient.PullRequestComment threadOf(long id, Finding finding) {
+    return new GitHubReviewClient.PullRequestComment(
+        id,
+        null,
+        finding.file(),
+        "**" + finding.risk() + " — " + finding.title() + "**\n\n" + finding.description(),
+        new GitHubReviewClient.ReviewResponse.User("acme-reviewer[bot]"),
+        null);
+  }
+
+  /** The check-run summary of {@code result} on a pull request that carries {@code threads}. */
+  private static String checkSummaryOver(
+      ReviewResult result, GitHubReviewClient.PullRequestComment... threads) {
+    return VerdictBuilder.checkSummaryForResult(
+        result, ACME, ManifestThreads.onThePullRequest(List.of(threads), ACME));
+  }
+
   // The check run is read without the review body. Whatever else holds the round, a summary that
   // says findings remain unresolved ends with the one instruction when one of them has no thread,
   // under the deployment's login, and nothing follows it.
@@ -2981,8 +3000,8 @@ class VerdictBuilderTest {
         new Finding(RiskLevel.LOW, Confidence.LOW, "src/A.java", 9, "Maybe", "d", null, null);
 
     var summary =
-        VerdictBuilder.checkSummaryForResult(
-            nothingNewOver(List.of(threaded, doubleCheck), hold), ACME);
+        checkSummaryOver(
+            nothingNewOver(List.of(threaded, doubleCheck), hold), threadOf(11L, threaded));
 
     assertTrue(summary.contains("2 previous finding(s) remain unresolved"), summary);
     assertEquals(1, instructionsIn(summary), summary);
@@ -2998,17 +3017,38 @@ class VerdictBuilderTest {
     var other = new Finding(RiskLevel.LOW, "src/A.java", 9, "Nit", "d", null, null);
 
     var summary =
-        VerdictBuilder.checkSummaryForResult(nothingNewOver(List.of(threaded, other), hold), ACME);
+        checkSummaryOver(
+            nothingNewOver(List.of(threaded, other), hold),
+            threadOf(11L, threaded),
+            threadOf(12L, other));
 
     assertTrue(summary.contains("2 previous finding(s) remain unresolved"), summary);
     assertEquals(0, instructionsIn(summary), summary);
+  }
+
+  // A finding rated for a thread has one only when the pull request carries it: past the comment
+  // cap, or refused by GitHub, it has nothing to reply on, whatever its grade.
+  @ParameterizedTest
+  @EnumSource(Hold.class)
+  void aCheckSummaryOverAFindingRatedForAThreadThatHasNoneGivesTheInstruction(Hold hold) {
+    var threaded = new Finding(RiskLevel.MEDIUM, "src/A.java", 3, "Leak", "d", null, null);
+    var neverPosted = new Finding(RiskLevel.HIGH, "src/Main.java", 20, "Overflow", "d", null, null);
+    assertTrue(neverPosted.postsInline());
+
+    var summary =
+        checkSummaryOver(
+            nothingNewOver(List.of(threaded, neverPosted), hold), threadOf(11L, threaded));
+
+    assertTrue(summary.contains("2 previous finding(s) remain unresolved"), summary);
+    assertEquals(1, instructionsIn(summary), summary);
+    assertTrue(summary.endsWith(" " + ACME_INSTRUCTION), summary);
   }
 
   // A status still unresolved with no finding to list: nothing says which has a thread, so the
   // instruction is given, as the review body gives it in the list's place.
   @Test
   void aCheckSummaryOverOpenFindingsItCannotListGivesTheInstruction() {
-    var summary = VerdictBuilder.checkSummaryForResult(nothingNewOver(List.of(), Hold.NONE), ACME);
+    var summary = checkSummaryOver(nothingNewOver(List.of(), Hold.NONE));
 
     assertEquals(ReviewResult.unresolvedPreviousMessage(1) + " " + ACME_INSTRUCTION, summary);
   }
@@ -3047,7 +3087,10 @@ class VerdictBuilderTest {
             List.of(doubleCheck),
             false);
 
-    assertEquals(0, instructionsIn(builder.checkSummary(clean)));
-    assertEquals(0, instructionsIn(builder.checkSummary(withNew)), builder.checkSummary(withNew));
+    assertEquals(0, instructionsIn(builder.checkSummary(clean, List.of())));
+    assertEquals(
+        0,
+        instructionsIn(builder.checkSummary(withNew, List.of())),
+        builder.checkSummary(withNew, List.of()));
   }
 }
