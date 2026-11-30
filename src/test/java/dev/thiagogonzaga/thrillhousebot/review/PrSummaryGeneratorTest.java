@@ -2820,6 +2820,71 @@ class PrSummaryGeneratorTest {
     assertTrue(summary.contains("### Previous Findings Status\n| Status | Count |"), summary);
   }
 
+  @Test
+  void contextSourcesFooterIsOmittedByDefaultAndRenderedOnlyWhenOptedIn() {
+    var round =
+        new ReviewResult(
+            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+    var sources =
+        new ContextSourcesFooter.ContextSources(
+            true,
+            true,
+            5,
+            10,
+            "gpt-4o",
+            1,
+            List.of("#42"),
+            2,
+            CiGatingMode.STRICT,
+            "https://bot.example/session/public-1");
+
+    var config = mock(ThrillhouseConfig.class);
+    var review = mock(ThrillhouseConfig.ReviewConfig.class);
+    var diagram = mock(ThrillhouseConfig.DiagramConfig.class);
+    var nudge = mock(ThrillhouseConfig.LargePrNudgeConfig.class);
+    var collapse = mock(ThrillhouseConfig.SummaryCollapseConfig.class);
+    var ribbon = mock(ThrillhouseConfig.SummaryRibbonConfig.class);
+    var summaryConfig = mock(ThrillhouseConfig.SummaryConfig.class);
+    var confidenceConfig = mock(ThrillhouseConfig.ReviewConfidenceConfig.class);
+    when(config.review()).thenReturn(review);
+    when(review.diagram()).thenReturn(diagram);
+    when(review.largePrNudge()).thenReturn(nudge);
+    when(review.summaryCollapse()).thenReturn(collapse);
+    when(collapse.enabled()).thenReturn(true);
+    when(review.summaryRibbon()).thenReturn(ribbon);
+    when(review.reviewConfidence()).thenReturn(confidenceConfig);
+    when(review.summary()).thenReturn(summaryConfig);
+    when(summaryConfig.contextSourcesEnabled()).thenReturn(false);
+
+    var stats = new PrSummaryGenerator.SummaryStats(1, 5, 0);
+    var disabledGenerator = new PrSummaryGenerator(config);
+    var baseline = disabledGenerator.generate(stats, List.of(), null, round, NO_SOURCES, sources);
+    assertFalse(baseline.contains("Context sources"), baseline);
+
+    when(summaryConfig.contextSourcesEnabled()).thenReturn(true);
+    var enabledGenerator = new PrSummaryGenerator(config);
+    var withFooter = enabledGenerator.generate(stats, List.of(), null, round, NO_SOURCES, sources);
+    assertTrue(withFooter.startsWith(baseline), withFooter);
+    assertTrue(
+        withFooter.contains("<details>\n<summary><strong>Context sources</strong></summary>"),
+        withFooter);
+    assertTrue(withFooter.contains("- **Review mode:** Manual `/review`"), withFooter);
+    assertTrue(withFooter.contains("- **Model lane:** gpt-4o · 1 batch"), withFooter);
+    assertTrue(withFooter.contains("- **Linked issues:** 1 (#42)"), withFooter);
+    assertTrue(withFooter.contains("- **Learnings replayed:** 2"), withFooter);
+    assertTrue(withFooter.contains("- **CI gating:** strict (clear)"), withFooter);
+    assertTrue(
+        withFooter.contains(
+            "- **Dashboard:** [View session](https://bot.example/session/public-1)"),
+        withFooter);
+    assertEquals(
+        countOccurrences(withFooter, "<details>"),
+        countOccurrences(withFooter, "</details>"),
+        withFooter);
+    // When no ContextSources record is passed, even an enabled generator leaves the footer out.
+    assertEquals(baseline, enabledGenerator.generate(1, 5, 0, List.of(), null, round));
+  }
+
   private static ReviewResult withFindings(RiskLevel... risks) {
     var findings =
         Arrays.stream(risks)

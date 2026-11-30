@@ -13336,4 +13336,151 @@ class ReviewOrchestratorTest {
       assertEquals(showEvidence, body.contains("- Verified: kept by the second pass"), body);
     }
   }
+
+  @Nested
+  class ContextSourcesFooterWiring {
+
+    @Test
+    void rendersContextSourcesFooterWithSessionLinkWhenEnabled() {
+      var summaryConfig = mock(ThrillhouseConfig.SummaryConfig.class);
+      when(reviewConfig.summary()).thenReturn(summaryConfig);
+      when(summaryConfig.contextSourcesEnabled()).thenReturn(true);
+      when(reviewConfig.dimensionRoutingEnabled()).thenReturn(true);
+      when(reviewConfig.ciGating()).thenReturn("strict");
+      when(reviewConfig.diagram()).thenReturn(diagramConfig);
+      var nudgeConfig = mock(ThrillhouseConfig.LargePrNudgeConfig.class);
+      when(reviewConfig.largePrNudge()).thenReturn(nudgeConfig);
+      var collapse = mock(ThrillhouseConfig.SummaryCollapseConfig.class);
+      when(collapse.enabled()).thenReturn(true);
+      when(reviewConfig.summaryCollapse()).thenReturn(collapse);
+      var ribbon = mock(ThrillhouseConfig.SummaryRibbonConfig.class);
+      when(ribbon.enabled()).thenReturn(true);
+      when(reviewConfig.summaryRibbon()).thenReturn(ribbon);
+      var confidenceConfig = mock(ThrillhouseConfig.ReviewConfidenceConfig.class);
+      when(reviewConfig.reviewConfidence()).thenReturn(confidenceConfig);
+
+      var realSummaryGenerator = new PrSummaryGenerator(config);
+      verdictBuilder =
+          new VerdictBuilder(
+              realSummaryGenerator,
+              followUpAnalyzer,
+              BOT_ID,
+              CiGatingMode.STRICT,
+              BlockingStrictness.BALANCED);
+      ticketContext = mock(TicketContextResolver.class);
+      when(ticketContext.resolve(any(), any(), any(), anyInt(), any(), anyLong()))
+          .thenReturn("Issues this pull request is linked to: #42, #43\n\n### Issue #42: Fix");
+      var learningView =
+          new ReviewLearningService.LearningView(
+              1L,
+              ReviewLearning.KIND_CONVENTION,
+              null,
+              null,
+              "src/main/java/A.java",
+              "Keep helpers pure.",
+              1,
+              null,
+              "maintainer",
+              java.time.Instant.now(),
+              true,
+              null,
+              null);
+      when(learnings.enabled()).thenReturn(true);
+      when(learnings.recall(any(), anyString(), anyString(), any()))
+          .thenReturn(
+              new ReviewLearnings.Recall("- [L1] Keep helpers pure.", List.of(learningView)));
+      orchestrator = newOrchestrator();
+
+      when(authClient.getAuthHeader(anyLong(), anyString())).thenReturn("Bearer test");
+      when(checkRunClient.createCheckRun(any(), any(), any(), any(), any()))
+          .thenReturn(new GitHubCheckRunClient.CheckRunResponse(1L, "http://check"));
+      when(commentClient.createComment(any(), any(), any(), any(), anyInt(), any()))
+          .thenReturn(new GitHubCommentClient.CommentResponse(1L, ""));
+      when(instructionsResolver.resolve(anyString(), anyString(), anyString(), anyLong()))
+          .thenReturn(
+              new InstructionsResolver.ResolvedInstructions(
+                  "Focus on security", ".github/thrillhousebot.md"));
+      when(prClient.compareCommits(
+              anyString(), anyString(), anyString(), anyString(), anyString(), anyString()))
+          .thenReturn(new GitHubPullRequestClient.CompareResponse(0, List.of()));
+      when(reviewClient.listReviews(anyString(), anyString(), anyString(), anyString(), anyInt()))
+          .thenReturn(List.of());
+
+      var req =
+          new ReviewOrchestrator.ReviewRequest(
+              "owner",
+              "repo",
+              42,
+              "abcdefgh",
+              "Title",
+              "",
+              "base-sha",
+              "main",
+              123L,
+              TestScopes.REPOSITORY_ID,
+              true,
+              "main");
+      var file =
+          new GitHubPullRequestClient.FileDiff(
+              "src/main/java/A.java", "modified", 1, 0, 1, "@@ -1 +1 @@\n+int a = 1;");
+      when(prClient.getPullRequestFiles(any(), any(), any(), any(), anyInt()))
+          .thenReturn(List.of(file));
+      when(aiReviewService.review(any(ReviewSession.class), any()))
+          .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+
+      orchestrator.review(req);
+
+      var commentCaptor = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
+      verify(commentClient)
+          .createComment(any(), any(), any(), any(), anyInt(), commentCaptor.capture());
+      var body = commentCaptor.getValue().body();
+      assertTrue(
+          body.contains("<details>\n<summary><strong>Context sources</strong></summary>"), body);
+      assertTrue(body.contains("- **Review mode:** Manual `/review` · dimension routing on"), body);
+      assertTrue(body.contains("- **Model lane:** m · 1 batch"), body);
+      assertTrue(body.contains("- **Linked issues:** 2 (#42, #43)"), body);
+      assertTrue(body.contains("- **Learnings replayed:** 1"), body);
+      assertFalse(body.contains("Keep helpers pure"), body);
+      assertTrue(body.contains("- **CI gating:** strict (clear)"), body);
+      assertTrue(
+          body.contains(
+              "- **Dashboard:** [View session](https://bot.example/session/test-public-id)"),
+          body);
+    }
+
+    @Test
+    void omitsDashboardSessionLinkWhenUrlOrSessionPublicIdIsAbsent() {
+      assertTrue(orchestrator.sessionDeepLink(null).isEmpty());
+
+      var session = new ReviewSession();
+      session.setPublicId("abc");
+      when(config.dashboard().url()).thenReturn(null);
+      assertTrue(orchestrator.sessionDeepLink(session).isEmpty());
+
+      when(config.dashboard().url()).thenReturn("   ");
+      assertTrue(orchestrator.sessionDeepLink(session).isEmpty());
+
+      when(config.dashboard().url()).thenReturn("https://bot.example");
+      session.setPublicId(null);
+      assertTrue(orchestrator.sessionDeepLink(session).isEmpty());
+
+      session.setPublicId("");
+      assertTrue(orchestrator.sessionDeepLink(session).isEmpty());
+
+      session.setPublicId("abc-999");
+      assertEquals(
+          Optional.of("https://bot.example/session/abc-999"),
+          orchestrator.sessionDeepLink(session));
+
+      when(config.dashboard()).thenReturn(null);
+      assertTrue(orchestrator.sessionDeepLink(session).isEmpty());
+
+      when(reviewConfig.ciGating()).thenReturn(null);
+      assertEquals(verdictBuilder.ciGatingMode(), orchestrator.resolveCiGatingMode());
+      when(reviewConfig.ciGating()).thenReturn("   ");
+      assertEquals(verdictBuilder.ciGatingMode(), orchestrator.resolveCiGatingMode());
+      when(reviewConfig.ciGating()).thenReturn("warn");
+      assertEquals(CiGatingMode.WARN, orchestrator.resolveCiGatingMode());
+    }
+  }
 }

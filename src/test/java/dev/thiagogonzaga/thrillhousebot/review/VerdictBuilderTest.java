@@ -3516,4 +3516,57 @@ class VerdictBuilderTest {
     assertEquals("", checked.instructionsSource());
     assertFalse(checked.configKeyContextUsed());
   }
+
+  @Test
+  void passesContextSourcesToSixArgSummaryGeneratorOnlyWhenEnabled() {
+    var enabledSummary = mock(PrSummaryGenerator.class);
+    when(enabledSummary.contextSourcesEnabled()).thenReturn(true);
+    when(enabledSummary.generate(
+            any(PrSummaryGenerator.SummaryStats.class), any(), any(), any(), any(), any()))
+        .thenReturn("summary-with-footer");
+    var enabledBuilder =
+        new VerdictBuilder(
+            enabledSummary,
+            followUpAnalyzer,
+            BotIdentity.from(List.of("thrillhousebot[bot]")),
+            CiGatingMode.WARN,
+            BlockingStrictness.BALANCED);
+    assertEquals(CiGatingMode.WARN, enabledBuilder.ciGatingMode());
+
+    var sources =
+        new ContextSourcesFooter.ContextSources(
+            true,
+            false,
+            10,
+            10,
+            "gpt-4o",
+            1,
+            List.of("#42"),
+            1,
+            CiGatingMode.WARN,
+            "https://bot.example/session/s1");
+    var result =
+        enabledBuilder.build(
+            contextWithLineCapOmissions(0),
+            new ReviewResponse(List.of(), List.of(), null),
+            new CiStatusEvaluator.CiEvaluation(List.of(), false),
+            new DiffBudgetPlanner.BudgetPlan(
+                List.of(), List.of(), List.of(), false, null, null, null, null),
+            new VerdictBuilder.RoundSources(
+                "",
+                CiFailureCitations.NONE,
+                new VerdictBuilder.LinkedIssueContext("", BaseCodeCitations.NONE),
+                VerdictBuilder.CheckedInputs.EMPTY,
+                sources));
+
+    assertEquals("summary-with-footer", result.summaryMarkdown());
+    verify(enabledSummary)
+        .generate(
+            any(PrSummaryGenerator.SummaryStats.class),
+            any(),
+            any(),
+            any(),
+            any(),
+            org.mockito.ArgumentMatchers.eq(sources));
+  }
 }

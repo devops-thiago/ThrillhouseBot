@@ -27,6 +27,7 @@ import dev.thiagogonzaga.thrillhousebot.review.ai.AiApiKeyRejectedException;
 import dev.thiagogonzaga.thrillhousebot.review.ai.AiContextWindowExceededException;
 import dev.thiagogonzaga.thrillhousebot.review.ai.AiResponseTruncatedException;
 import dev.thiagogonzaga.thrillhousebot.review.ai.FindingVerificationService;
+import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewDimension;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import io.quarkus.logging.Log;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -430,7 +431,8 @@ public class ReviewOrchestrator {
                       config.review().dimensionRoutingEnabled(),
                       learned.selected().size(),
                       !staticFindings.isBlank(),
-                      !ciFailures.isBlank())));
+                      !ciFailures.isBlank()),
+                  contextSources(req, session, ctx, plan, linkedIssues, learned)));
 
       String conclusion = VerdictBuilder.conclusionForResult(result);
       String checkTitle = verdictBuilder.checkTitle(result);
@@ -835,6 +837,57 @@ public class ReviewOrchestrator {
       return base + "/dashboard/sessions/";
     }
     return base + "/session/" + publicId;
+  }
+
+  /**
+   * Dashboard session deep-link for the summary's Context sources footer (#1451), present only when
+   * both the dashboard URL and the session's random public id are available at publish time.
+   */
+  Optional<String> sessionDeepLink(ReviewSession session) {
+    if (session == null || config.dashboard() == null) {
+      return Optional.empty();
+    }
+    var base = config.dashboard().url();
+    var publicId = session.getPublicId();
+    if (base == null || base.isBlank() || publicId == null || publicId.isBlank()) {
+      return Optional.empty();
+    }
+    return Optional.of(sessionUrl(session));
+  }
+
+  private ContextSourcesFooter.ContextSources contextSources(
+      ReviewRequest req,
+      ReviewSession session,
+      ReviewContextLoader.ReviewContext ctx,
+      DiffBudgetPlanner.BudgetPlan plan,
+      String linkedIssues,
+      ReviewLearnings.Recall learned) {
+    var routingEnabled = config.review().dimensionRoutingEnabled();
+    var totalDimensions = ReviewDimension.ALL.size();
+    var activeDimensions =
+        routingEnabled
+            ? ReviewDimensionRouter.routeFiles(ctx.reviewableFiles()).dimensions().size()
+            : totalDimensions;
+    var modelName = plan.modelName().orElse(budgetPlanner.activeModelName());
+    return new ContextSourcesFooter.ContextSources(
+        req.isManualTrigger(),
+        routingEnabled,
+        activeDimensions,
+        totalDimensions,
+        modelName,
+        plan.batches().size(),
+        TicketContextResolver.linkedKeys(linkedIssues),
+        learned.selected().size(),
+        resolveCiGatingMode(),
+        sessionDeepLink(session).orElse(null));
+  }
+
+  CiGatingMode resolveCiGatingMode() {
+    var raw = config.review().ciGating();
+    if (raw == null || raw.isBlank()) {
+      return verdictBuilder.ciGatingMode();
+    }
+    return CiGatingMode.parse(raw);
   }
 
   /**

@@ -296,19 +296,29 @@ public class VerdictBuilder {
         aiResponse,
         ciEvaluation,
         plan,
-        new RoundSources(claimText, ciCitations, linked, CheckedInputs.EMPTY));
+        new RoundSources(claimText, ciCitations, linked, CheckedInputs.EMPTY, null));
   }
 
   /**
    * What the summary is held to and reports beside the response: the claim text the Description vs.
-   * Implementation section is held to, the CI-failure section read back, the linked-issue context
-   * and the pipeline's checked inputs.
+   * Implementation section is held to, the CI-failure section read back, the linked-issue context,
+   * the pipeline's checked inputs and the deterministic context sources the footer renders (#1451).
    */
   record RoundSources(
       String claimText,
       CiFailureCitations ciCitations,
       LinkedIssueContext linked,
-      CheckedInputs checkedInputs) {}
+      CheckedInputs checkedInputs,
+      ContextSourcesFooter.ContextSources contextSources) {
+
+    RoundSources(
+        String claimText,
+        CiFailureCitations ciCitations,
+        LinkedIssueContext linked,
+        CheckedInputs checkedInputs) {
+      this(claimText, ciCitations, linked, checkedInputs, null);
+    }
+  }
 
   ReviewResult build(
       ReviewContextLoader.ReviewContext ctx,
@@ -320,6 +330,7 @@ public class VerdictBuilder {
     var ciCitations = inputs.ciCitations();
     var linked = inputs.linked();
     var checkedInputs = inputs.checkedInputs();
+    var contextSources = inputs.contextSources();
     // Budgeted: plan omitted + clipped files, with any file a failed batch left uncovered folded
     // into the omitted set (effective*); legacy: line-cap count — never sum both. Patchless files
     // are the one class both lanes carry (#785): the line cap counts sections it dropped, and a
@@ -573,7 +584,8 @@ public class VerdictBuilder {
                         linked.head()))
                 .withChecked(
                     checkedScope(
-                        ctx, omitted, verificationCoverage, ciEvaluation, linked, checkedInputs))),
+                        ctx, omitted, verificationCoverage, ciEvaluation, linked, checkedInputs)),
+            contextSources),
         ciEvaluation,
         backstopStatuses,
         ctx.priorRoundsUnreadable());
@@ -694,6 +706,10 @@ public class VerdictBuilder {
       }
     }
     return added.toString();
+  }
+
+  CiGatingMode ciGatingMode() {
+    return ciGating;
   }
 
   /**
@@ -1223,7 +1239,8 @@ public class VerdictBuilder {
       List<Finding> openPrevious,
       boolean overviewCarried,
       CiFailureCitations ciCitations,
-      PrSummaryGenerator.DescriptionSources descriptionSources) {}
+      PrSummaryGenerator.DescriptionSources descriptionSources,
+      ContextSourcesFooter.ContextSources contextSources) {}
 
   /**
    * The verdict of a round given its inputs directly, with no loaded context: the entry the tests
@@ -1259,7 +1276,8 @@ public class VerdictBuilder {
             unresolvedPrevious,
             false,
             CiFailureCitations.NONE,
-            PrSummaryGenerator.DescriptionSources.NONE),
+            PrSummaryGenerator.DescriptionSources.NONE,
+            null),
         ciEvaluation,
         backstopStatuses,
         false);
@@ -1324,35 +1342,47 @@ public class VerdictBuilder {
 
     // The overview's sentence on each failing check is computed over every finding the summary
     // lists, the earlier rounds' still open included (#1075).
+    var roundForSummary =
+        new ReviewResult(
+            tally.findings(),
+            tally.critical(),
+            tally.high(),
+            tally.medium(),
+            tally.low(),
+            tally.highest(),
+            state,
+            isFirstReview,
+            "",
+            previousStatuses,
+            offendingCiChecks,
+            diffStats.omittedFiles(),
+            ciUnreadable,
+            requiredContextsKnown,
+            diffStats.truncation(),
+            withheldByConfidence,
+            summaryInputs.openPrevious(),
+            heldOnUnreadableRounds);
     var overview =
         CiFailureOverview.apply(aiResponse.summary(), summaryInputs.ciCitations(), outstanding);
     var summaryMarkdown =
-        summaryGenerator.generate(
-            diffStats.filesChanged(),
-            diffStats.additions(),
-            diffStats.deletions(),
-            changedFiles,
-            overview,
-            new ReviewResult(
-                tally.findings(),
-                tally.critical(),
-                tally.high(),
-                tally.medium(),
-                tally.low(),
-                tally.highest(),
-                state,
-                isFirstReview,
-                "",
-                previousStatuses,
-                offendingCiChecks,
-                diffStats.omittedFiles(),
-                ciUnreadable,
-                requiredContextsKnown,
-                diffStats.truncation(),
-                withheldByConfidence,
-                summaryInputs.openPrevious(),
-                heldOnUnreadableRounds),
-            summaryInputs.descriptionSources());
+        summaryInputs.contextSources() != null && summaryGenerator.contextSourcesEnabled()
+            ? summaryGenerator.generate(
+                new PrSummaryGenerator.SummaryStats(
+                    diffStats.filesChanged(), diffStats.additions(), diffStats.deletions()),
+                changedFiles,
+                overview.summary(),
+                roundForSummary,
+                summaryInputs.descriptionSources(),
+                overview.ciSentences(),
+                summaryInputs.contextSources())
+            : summaryGenerator.generate(
+                diffStats.filesChanged(),
+                diffStats.additions(),
+                diffStats.deletions(),
+                changedFiles,
+                overview,
+                roundForSummary,
+                summaryInputs.descriptionSources());
     var scopeNote = reviewScopeNote(summaryInputs);
     if (!scopeNote.isEmpty()) {
       summaryMarkdown =
