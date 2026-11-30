@@ -472,8 +472,11 @@ also posts a finding through the publisher and finds its thread from the stored 
   a "0 new" round takes the with-findings paths too. What a check did is worded by
   `ReviewResult.CiCheck.outcome` ("failed", "is pending") in the review bodies
   (`ReviewPublisher.ciSection`) and the agent section (`AgentNextSteps.appendCi`), both over
-  `ReviewResult.namedCiChecks` (20 checks, names clipped to 120 characters, the rest counted),
-  and counted by
+  `ReviewResult.namedCiChecks` (20 checks, names clipped to 120 characters, the rest counted).
+  The review bodies write each name with `CiCheck.postedName` (a code span, or a `<code>`
+  element of character references for a name holding a `|`, at most about 2,200 characters for
+  one name: `BatchedInlineReviewTest.theLongestPostedCheckNamesStillLeaveTheBlockClosed`); the
+  agent section still writes its own backtick span. The checks are counted by
   `offendingCiChecksBrief` in the check run summary; the summary comment's CI table has its own
   header and status column (`PrSummaryGenerator.appendOffendingCiChecks`). In a
   body with findings the list sits inside the verdict block because `VerdictDigest.without` drops

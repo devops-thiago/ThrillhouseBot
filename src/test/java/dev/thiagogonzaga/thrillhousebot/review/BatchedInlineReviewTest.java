@@ -39,6 +39,7 @@ import static org.mockito.Mockito.when;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
+import dev.thiagogonzaga.thrillhousebot.github.CommentBodyLimit;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubGraphQLException;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
@@ -892,6 +893,51 @@ class BatchedInlineReviewTest {
     assertTrue(body.contains("\n- …and 5 more\n"), body);
     assertTrue(body.lines().allMatch(line -> line.length() < 400), body);
     assertTrue(body.strip().endsWith(VerdictDigest.END), body);
+  }
+
+  /**
+   * A check's name is text the pull request chooses, and in the verdict block of a round with
+   * findings it is posted as a name too: no link, image, mention, tag or reference in any bullet.
+   */
+  @Test
+  void theChecksNamedBesideFindingsLinkAndReferenceNothing() {
+    var checks =
+        PostedNames.HOSTILE.stream()
+            .map(name -> new ReviewResult.CiCheck(name, "check-run", "failing", "failure"))
+            .toList();
+
+    post(resultWithCi(ReviewState.REQUEST_CHANGES, checks, false, finding(1, "Bug")));
+
+    var body = submittedBody();
+    var bullets = body.lines().filter(line -> line.startsWith("- Check ")).toList();
+    assertEquals(PostedNames.HOSTILE.size(), bullets.size(), body);
+    bullets.forEach(PostedNames::assertInert);
+    bullets.forEach(bullet -> assertTrue(bullet.endsWith(" failed"), bullet));
+    assertTrue(body.strip().endsWith(VerdictDigest.END), body);
+  }
+
+  /**
+   * The longest a named check can be posted: a name of the clipped length in which every character
+   * is written as a reference (a pipe makes the name a code element, and an at sign is the longest
+   * of them). Twenty such bullets still leave the block closed inside GitHub's comment limit.
+   */
+  @Test
+  void theLongestPostedCheckNamesStillLeaveTheBlockClosed() {
+    var checks = new ArrayList<ReviewResult.CiCheck>();
+    for (int i = 0; i < 25; i++) {
+      checks.add(new ReviewResult.CiCheck("|" + "@".repeat(500), "check-run", "failing", "f"));
+    }
+
+    post(resultWithCi(ReviewState.REQUEST_CHANGES, checks, false, finding(1, "Bug")));
+
+    var body = submittedBody();
+    var bullets = body.lines().filter(line -> line.startsWith("- Check <code>")).toList();
+    assertEquals(20, bullets.size(), body);
+    bullets.forEach(PostedNames::assertInert);
+    assertTrue(bullets.stream().allMatch(bullet -> bullet.length() < 2400), bullets.get(0));
+    assertTrue(body.contains("\n- …and 5 more\n"), body);
+    assertTrue(body.strip().endsWith(VerdictDigest.END), body);
+    assertTrue(body.length() < CommentBodyLimit.MAX_LENGTH, "length " + body.length());
   }
 
   /** At the limit every check is named and nothing is counted as left out. */
