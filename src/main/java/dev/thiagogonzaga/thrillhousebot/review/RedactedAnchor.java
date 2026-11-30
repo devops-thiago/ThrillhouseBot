@@ -72,7 +72,22 @@ final class RedactedAnchor {
    * material markers leave many places open piece after piece: more than this many pieces between
    * markers that share one run of base64 characters, which no scrubbed line holds.
    */
-  private static final int MAX_READINGS = 64;
+  static final int MAX_READINGS = 64;
+
+  /**
+   * How many times over a matcher may read the lines it is tried on, all told, beyond {@link
+   * #ALLOWANCE}. One anchor line is tried on every line of a patch, so {@link #MAX_READINGS} for
+   * each of them would be that many readings of the whole patch. A scrubbed line is read once or
+   * twice, so this never decides for one.
+   */
+  static final int READINGS_PER_LINE = 8;
+
+  /**
+   * What a matcher may read before {@link #READINGS_PER_LINE} counts: {@link #MAX_READINGS}
+   * readings of a line of 65,536 characters, so a single line of up to that length is read as far
+   * as {@link #MAX_READINGS} allows wherever in a patch it stands.
+   */
+  static final long ALLOWANCE = (long) MAX_READINGS * (1 << 16);
 
   /** What no redacted value holds after its shown prefix: the scrub's whitespace, and a quote. */
   private static final String NOT_IN_A_VALUE = " \t\n\u000B\f\r\"'`";
@@ -204,7 +219,10 @@ final class RedactedAnchor {
     }
   }
 
-  /** A redacted value's characters after its shown prefix, counted as the scrub counted them. */
+  /**
+   * A redacted value's characters after its shown prefix: code points, as {@link
+   * SecretScanner#redact} counts the length it states.
+   */
   private record Value(int characters) implements Piece {
 
     /**
@@ -292,6 +310,57 @@ final class RedactedAnchor {
   private RedactedAnchor() {}
 
   /**
+   * What reading one diff line came to.
+   *
+   * @param matched whether the line is the anchor line's
+   * @param spent what the pieces cost: one each and the characters each read
+   */
+  record Read(boolean matched, long spent) {}
+
+  /**
+   * One anchor line, to be tried on the lines of one patch. It keeps count of what it has read
+   * ({@link #READINGS_PER_LINE}), so one is made for each search and not shared between threads.
+   */
+  static final class LineMatcher implements Predicate<String> {
+    private final String anchorLine;
+    private final List<List<Piece>> readings;
+    private long allowance = ALLOWANCE;
+
+    private LineMatcher(String anchorLine, List<List<Piece>> readings) {
+      this.anchorLine = anchorLine;
+      this.readings = readings;
+    }
+
+    @Override
+    public boolean test(String line) {
+      return read(line).matched();
+    }
+
+    /**
+     * Reads {@code line}. A line that is the anchor line's own text is the anchor's line whatever
+     * it holds: a diff can hold a redaction marker as text, and the scrub leaves such a line as it
+     * is. Otherwise the pieces of the anchor are read, in each way its markers can be read, within
+     * what is left of the matcher's allowance.
+     */
+    Read read(String line) {
+      if (anchorLine.equals(line)) {
+        return new Read(true, 0);
+      }
+      long spent = 0;
+      allowance += (long) READINGS_PER_LINE * (line.length() + 2);
+      for (var pieces : readings) {
+        var read = RedactedAnchor.read(pieces, line, allowance);
+        allowance -= read.spent();
+        spent += read.spent();
+        if (read.matched()) {
+          return new Read(true, spent);
+        }
+      }
+      return new Read(false, spent);
+    }
+  }
+
+  /**
    * A matcher for one trimmed anchor line against a trimmed right-side diff line.
    *
    * <p>The anchor is the model's text, so it may hold any number of markers in any order. Each
@@ -299,14 +368,43 @@ final class RedactedAnchor {
    * line is never read again for each way two markers could share a run of characters between them,
    * and a piece reads only from the first of those places to where the last lets it end. A diff
    * line is read {@value #MAX_READINGS} times over and one piece more at most, whatever the anchor
-   * holds.
+   * holds, and all the lines a matcher is tried on {@value #READINGS_PER_LINE} times over, {@link
+   * #ALLOWANCE} and one piece a line more.
+   *
+   * <p>A value marker states its length in characters (code points), shown prefix included, as
+   * {@link SecretScanner#redact} writes it. Markers written before that counted UTF-16 units, which
+   * differs when the shown prefix holds a character of two units; an anchor with such a prefix is
+   * read both ways.
    */
-  static Predicate<String> lineMatcher(String anchorLine) {
+  static LineMatcher lineMatcher(String anchorLine) {
+    var counted = pieces(anchorLine, false);
+    if (counted.isEmpty()) {
+      return new LineMatcher(anchorLine, List.of());
+    }
+    boolean readBothWays =
+        MARKER
+            .matcher(anchorLine)
+            .results()
+            .map(marker -> marker.group(1))
+            .anyMatch(
+                prefix ->
+                    prefix != null && prefix.length() != prefix.codePointCount(0, prefix.length()));
+    var inUnits = readBothWays ? pieces(anchorLine, true) : List.<Piece>of();
+    return new LineMatcher(
+        anchorLine, inUnits.isEmpty() ? List.of(counted) : List.of(counted, inUnits));
+  }
+
+  /**
+   * The pieces of an anchor line, none when it holds no marker a scrub could have written.
+   *
+   * @param prefixInUnits whether a marker's length counts its shown prefix in UTF-16 units
+   */
+  private static List<Piece> pieces(String anchorLine, boolean prefixInUnits) {
     var marker = MARKER.matcher(anchorLine);
     var pieces = new ArrayList<Piece>();
     int last = 0;
     while (marker.find()) {
-      var shape = shapeOf(marker);
+      var shape = shapeOf(marker, prefixInUnits);
       if (shape != null) {
         addText(pieces, anchorLine.substring(last, marker.start()));
         if (shape instanceof Value) {
@@ -316,20 +414,22 @@ final class RedactedAnchor {
         last = marker.end();
       }
     }
-    addText(pieces, anchorLine.substring(last));
     if (last == 0) {
-      return anchorLine::equals;
+      return List.of();
     }
-    return line -> matches(pieces, line);
+    addText(pieces, anchorLine.substring(last));
+    return pieces;
   }
 
   /** What one marker stands for, or {@code null} when it cannot be a scrub's output. */
-  private static Piece shapeOf(Matcher marker) {
+  private static Piece shapeOf(Matcher marker, boolean prefixInUnits) {
     var length = marker.group(2);
     if (length == null) {
       return new KeyMaterial(KEY_MATERIAL_MIN);
     }
-    int rest = Integer.parseInt(length) - marker.group(1).length();
+    var prefix = marker.group(1);
+    int shown = prefixInUnits ? prefix.length() : prefix.codePointCount(0, prefix.length());
+    int rest = Integer.parseInt(length) - shown;
     return rest < 0 ? null : new Value(rest);
   }
 
@@ -355,30 +455,31 @@ final class RedactedAnchor {
   }
 
   /**
-   * Whether {@code pieces}, one after the other, are the whole of {@code line}. Each piece costs
-   * one and the characters it read; the line is another line once the pieces have cost {@link
-   * #MAX_READINGS} readings of it.
+   * Reads {@code pieces}, one after the other, as the whole of {@code line}. Each piece costs one
+   * and the characters it read; the line is another line once the pieces have cost {@link
+   * #MAX_READINGS} readings of it, or {@code allowance} if that is less.
    */
-  private static boolean matches(List<Piece> pieces, String line) {
+  private static Read read(List<Piece> pieces, String line, long allowance) {
     // Nearly every diff line is some other line, and where it starts or ends is enough to tell.
     if (!pieces.getFirst().canStart(line) || !pieces.getLast().canEnd(line)) {
-      return false;
+      return new Read(false, 0);
     }
-    long left = (long) MAX_READINGS * (line.length() + 2);
+    long most = Math.min((long) MAX_READINGS * (line.length() + 2), allowance);
+    long spent = 0;
     // Where in the line the pieces read so far can end.
     var ends = new Places(line);
     var next = new Places(line);
     ends.add(0);
     for (var piece : pieces) {
-      left -= 1 + piece.after(line, ends, next);
-      if (next.none() || left < 0) {
-        return false;
+      spent += 1 + piece.after(line, ends, next);
+      if (next.none() || spent > most) {
+        return new Read(false, spent);
       }
       ends.clear();
       var read = ends;
       ends = next;
       next = read;
     }
-    return ends.last == line.length();
+    return new Read(ends.last == line.length(), spent);
   }
 }

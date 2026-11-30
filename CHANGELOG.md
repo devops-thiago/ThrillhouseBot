@@ -123,6 +123,17 @@ cannot resolve its review threads.
 
 ### Fixed
 
+- **A finding on a line that holds a redaction marker as text is no longer read as gone**: a diff
+  line such as `key = [redacted private key material]` (test fixtures and documents hold them) is
+  stored unchanged as the finding's anchor, and the anchor's marker was then read as standing for
+  a secret, which the line does not hold. The finding read as gone on the next round. A line equal
+  to the anchor line is now found first.
+- **A secret that holds an emoji or another character outside the Basic Multilingual Plane is
+  located on its line** (#1563): the redaction marker stated its length in UTF-16 units and could
+  cut the shown prefix through such a character, while the match counted characters, so the
+  finding read as gone on the next round. The marker now counts characters and shows whole ones.
+  The title of a scan finding on such a secret states the new count. A finding stored before this
+  with such a character after the shown prefix is still not located.
 - **A cancelled check that a newer run replaced no longer counts as failing** (#1575): when a
   workflow with `cancel-in-progress` ran twice on one commit, the review reported the first run's
   cancelled checks as failures and held approval, although the second run passed them. A cancelled
