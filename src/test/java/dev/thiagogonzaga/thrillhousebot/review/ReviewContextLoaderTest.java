@@ -993,7 +993,14 @@ class ReviewContextLoaderTest {
     @Test
     void carriedFindingsAreNeverPreviousFindingsOfAFirstReview() {
       stubLoad(List.of());
-      carryover.stash("owner", "repo", 1, "oldsha1", "headsha1", List.of(CARRIED));
+      carryover.stash(
+          "owner",
+          "repo",
+          1,
+          "oldsha1",
+          "headsha1",
+          List.of(CARRIED),
+          new DiffLineResolver(Map.of()));
 
       var ctx = load();
 
@@ -1035,7 +1042,14 @@ class ReviewContextLoaderTest {
     @Test
     void carriedFindingsLeaveThePostedRoundAsItWas() {
       stubLoad(List.of(POSTED_ROUND_JSON));
-      carryover.stash("owner", "repo", 1, "oldsha1", "headsha1", List.of(CARRIED));
+      carryover.stash(
+          "owner",
+          "repo",
+          1,
+          "oldsha1",
+          "headsha1",
+          List.of(CARRIED),
+          new DiffLineResolver(Map.of()));
 
       var ctx = load();
 
@@ -1049,7 +1063,14 @@ class ReviewContextLoaderTest {
     @Test
     void aReviewOfAnotherHeadCarriesNothingAndStartsClean() {
       stubLoad(List.of());
-      carryover.stash("owner", "repo", 1, "oldsha1", "someothersha", List.of(CARRIED));
+      carryover.stash(
+          "owner",
+          "repo",
+          1,
+          "oldsha1",
+          "someothersha",
+          List.of(CARRIED),
+          new DiffLineResolver(Map.of()));
 
       var ctx = load();
 

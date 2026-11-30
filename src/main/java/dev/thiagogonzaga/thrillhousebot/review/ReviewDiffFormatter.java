@@ -799,17 +799,72 @@ public class ReviewDiffFormatter {
     }
   }
 
+  /** The fence line a file's patch opens with in its section. */
+  private static final String PATCH_FENCE = "```diff\n";
+
+  /** The line a file's section opens with. */
+  private static String sectionHeader(GitHubPullRequestClient.FileDiff file) {
+    return "### "
+        + file.filename()
+        + " ("
+        + file.status()
+        + ", +"
+        + file.additions()
+        + " -"
+        + file.deletions()
+        + ")\n";
+  }
+
+  /**
+   * The part of {@code file}'s patch that {@code text}, a diff this formatter wrote, carries: the
+   * patch's lines from its first, as far as the file's section holds them. That is the whole patch
+   * for a section written whole, the lines kept for one cut to a line or token budget ({@link
+   * #truncateSection} keeps the leading lines), and nothing for a file left out or written without
+   * its patch.
+   *
+   * <p>The section is found by the header and fence {@link #formatFileSection} writes for this file
+   * and read against the file's own patch, line by line, so no other file's section and no text
+   * inside a file name can add a line to the answer that this file's patch does not hold at that
+   * place.
+   */
+  static String sentPatch(GitHubPullRequestClient.FileDiff file, String text) {
+    var patch = file.patch();
+    if (patch == null) {
+      return "";
+    }
+    var opening = sectionHeader(file) + PATCH_FENCE;
+    int most = 0;
+    for (int at = text.indexOf(opening); at >= 0; at = text.indexOf(opening, at + 1)) {
+      most = Math.max(most, leadingLines(patch, text, at + opening.length()));
+    }
+    return patch.substring(0, most);
+  }
+
+  /**
+   * How much of {@code patch}, in whole lines from its first, {@code text} holds from {@code from}:
+   * the end of the last such line in the patch.
+   */
+  private static int leadingLines(String patch, String text, int from) {
+    int held = 0;
+    int start = 0;
+    while (start <= patch.length()) {
+      int found = patch.indexOf('\n', start);
+      int end = found < 0 ? patch.length() : found;
+      boolean lineHeld =
+          text.regionMatches(from + start, patch, start, end - start)
+              && from + end < text.length()
+              && text.charAt(from + end) == '\n';
+      if (!lineHeld) {
+        break;
+      }
+      held = end;
+      start = end + 1;
+    }
+    return held;
+  }
+
   String formatFileSection(GitHubPullRequestClient.FileDiff file, Set<String> reviewableNames) {
-    var sb =
-        new StringBuilder("### ")
-            .append(file.filename())
-            .append(" (")
-            .append(file.status())
-            .append(", +")
-            .append(file.additions())
-            .append(" -")
-            .append(file.deletions())
-            .append(")\n");
+    var sb = new StringBuilder(sectionHeader(file));
     if (!reviewableNames.contains(file.filename())) {
       sb.append(
               String.format(
@@ -819,7 +874,7 @@ public class ReviewDiffFormatter {
       return sb.toString();
     }
     if (file.patch() != null) {
-      sb.append("```diff\n").append(file.patch()).append("\n```\n\n");
+      sb.append(PATCH_FENCE).append(file.patch()).append("\n```\n\n");
     }
     return sb.toString();
   }

@@ -1433,4 +1433,118 @@ class ReviewDiffFormatterTest {
       assertEquals("pkg/B.java", merged.get(1).filename(), "renames are appended after reviewable");
     }
   }
+
+  /** What part of a file's patch a diff this formatter wrote carries. */
+  @Nested
+  class SentPatch {
+
+    private static final String PATCH =
+        "@@ -1,3 +1,3 @@\n one();\n-two();\n+three();\n@@ -40,2 +40,3 @@\n forty();\n+tail();\n"
+            + " last();";
+
+    private final ReviewDiffFormatter formatter = new ReviewDiffFormatter(List.of(), 5000);
+
+    private static GitHubPullRequestClient.FileDiff file(String name, String patch) {
+      return new GitHubPullRequestClient.FileDiff(name, "modified", 2, 1, 3, patch);
+    }
+
+    private String section(GitHubPullRequestClient.FileDiff file) {
+      return formatter.formatFileSection(file, Set.of(file.filename()));
+    }
+
+    @Test
+    void aSectionWrittenWholeCarriesTheWholePatch() {
+      var file = file("src/A.java", PATCH);
+      var other = file("src/B.java", "@@ -1 +1 @@\n-b\n+c");
+
+      assertEquals(PATCH, ReviewDiffFormatter.sentPatch(file, section(file)));
+      assertEquals(
+          PATCH, ReviewDiffFormatter.sentPatch(file, "## Diff\n" + section(other) + section(file)));
+    }
+
+    @Test
+    void aSectionCutShortCarriesThePatchsLeadingLines() {
+      var file = file("src/A.java", PATCH);
+      var firstHunk = "@@ -1,3 +1,3 @@\n one();\n-two();\n+three();";
+
+      // Header, fence, four lines of the patch, the notice and the closing fence.
+      assertEquals(
+          firstHunk,
+          ReviewDiffFormatter.sentPatch(
+              file, ReviewDiffFormatter.truncateSection(section(file), 8)));
+      assertEquals(
+          "",
+          ReviewDiffFormatter.sentPatch(
+              file, ReviewDiffFormatter.truncateSection(section(file), 2)),
+          "cut to its header and the notice");
+      assertEquals(
+          "",
+          ReviewDiffFormatter.sentPatch(
+              file, ReviewDiffFormatter.truncateSection(section(file), 1)));
+    }
+
+    @Test
+    void aFileLeftOutOrWithNoPatchCarriesNothing() {
+      var file = file("src/A.java", PATCH);
+      var other = file("src/B.java", PATCH);
+
+      assertEquals("", ReviewDiffFormatter.sentPatch(file, section(other)), "another file's lines");
+      assertEquals("", ReviewDiffFormatter.sentPatch(file, ""));
+      assertEquals("", ReviewDiffFormatter.sentPatch(file("src/A.java", null), section(file)));
+      assertEquals(
+          "",
+          ReviewDiffFormatter.sentPatch(file, formatter.formatFileSection(file, Set.of())),
+          "written as skipped, without its patch");
+    }
+
+    /** A line counts when the text holds it whole: to its end, and followed by a line break. */
+    @Test
+    void aLineTheTextHoldsOnlyTheStartOfIsNotCarried() {
+      var file = file("src/A.java", "@@ -1 +1,2 @@\n+one();\n+two();");
+      var whole = section(file);
+      var opening = whole.substring(0, whole.indexOf("@@"));
+
+      assertEquals(
+          "@@ -1 +1,2 @@\n+one();",
+          ReviewDiffFormatter.sentPatch(file, opening + "@@ -1 +1,2 @@\n+one();\n+two();x\n"));
+      assertEquals(
+          "@@ -1 +1,2 @@\n+one();",
+          ReviewDiffFormatter.sentPatch(file, opening + "@@ -1 +1,2 @@\n+one();\n+two();"),
+          "the text ends inside the section");
+      assertEquals(
+          "@@ -1 +1,2 @@", ReviewDiffFormatter.sentPatch(file, opening + "@@ -1 +1,2 @@\n+one()"));
+    }
+
+    /**
+     * A file name is the pull request author's text. A name that writes another file's header and
+     * fence gives that file only the lines that are its patch's, from its first, at that place.
+     */
+    @Test
+    void aSectionHeaderInsideAnotherFilesNameAddsNoLineThePatchDoesNotHoldThere() {
+      var victim = file("src/A.java", PATCH);
+      var header = "### src/A.java (modified, +2 -1)\n```diff\n";
+      var otherLines = file("zz\n" + header + "@@ -9 +9 @@", "@@ -9 +9 @@\n-x\n+tail();");
+      var sameStart = file("zz\n" + header + "@@ -1,3 +1,3 @@", "@@ -1,3 +1,3 @@\n one();\n+x");
+
+      assertEquals("", ReviewDiffFormatter.sentPatch(victim, section(otherLines)));
+      assertEquals(
+          "",
+          ReviewDiffFormatter.sentPatch(victim, section(sameStart)),
+          "the line the name copied runs on into the rest of its own header");
+      var copiedWhole = file("zz\n" + header + "@@ -1,3 +1,3 @@\n", "@@ -1 +1 @@\n-x\n+y");
+      assertEquals(
+          "@@ -1,3 +1,3 @@",
+          ReviewDiffFormatter.sentPatch(victim, section(copiedWhole)),
+          "a line the name copied whole, and no line of the other file's");
+      // Its own section, cut or whole, counts for what it holds, wherever the other one stands.
+      var cut = ReviewDiffFormatter.truncateSection(section(victim), 8);
+      assertEquals(
+          "@@ -1,3 +1,3 @@\n one();\n-two();\n+three();",
+          ReviewDiffFormatter.sentPatch(victim, section(sameStart) + cut));
+      assertEquals(
+          PATCH, ReviewDiffFormatter.sentPatch(victim, section(victim) + section(sameStart)));
+      assertEquals(
+          PATCH, ReviewDiffFormatter.sentPatch(victim, section(sameStart) + section(victim)));
+    }
+  }
 }

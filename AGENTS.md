@@ -708,15 +708,18 @@ comment never binds; it only keeps the title scan for pre-marker comments from b
   run by `ReviewStandDown` before `LabelGateGuard`; the orchestrator only closes out the session.
   The next run adds the carried findings whose code its diff still holds to its own findings,
   ahead of the screens, never to the previous ones: no reader has seen them, so they have no
-  thread, status or "still open" count (#1411). A review call screens a carried finding only when
-  the text it got holds the finding's file whole (`SupersededFindingsCarryover.heldWhole`, read
-  from the call's own text, so it covers a file clipped to fit the budget, one cut at the line
-  cap and one left out past it); on any other file the finding stands as the superseded run
-  verified it, because the screen would read the missing code as a wrong quote and stop it
-  blocking. There it gives way to a fresh finding only when a call raised the same defect in
-  that same file on a line the carried finding quotes: the same title on other code, or in a
-  file whose path ends alike, is another finding, and posting one twice costs less than losing
-  a verified one.
+  thread, status or "still open" count (#1411). Who answers for a carried finding is asked of
+  the finding, not of its file (`SupersededFindingsCarryover.received`): the review call whose
+  text carries every line the finding quotes screens and verifies it like its own, and what
+  that call's screens or verifier turn down is not posted. The lines a call got of a file are
+  read from the section the formatter wrote for it, against the file's own patch
+  (`ReviewDiffFormatter.sentPatch`), never from headers found in the text, so a crafted file
+  name cannot add to them. A finding whose code no call got (the file was clipped to fit the
+  budget, cut at the line cap, left out past it, or its call failed) was verified against an
+  older head, so it stands as verified only while the lines it quotes and the three on each
+  side are the text the superseded run reviewed (a digest taken when the run stands down,
+  `around`); otherwise it is posted with low confidence and without its suggestion. Both joins
+  split on `received` alone, never on what the screens left.
 - **The label gates read the labels the pull request carries now, not only the payload's** (#1021).
   Dependabot labels a pull request a second or two after opening it, so `WebhookEvents` reads
   them from the API on `opened`, `reopened` and `ready_for_review` (payload fallback on a failed

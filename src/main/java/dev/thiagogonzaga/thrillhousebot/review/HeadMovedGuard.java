@@ -60,7 +60,8 @@ public class HeadMovedGuard implements PrePublishGuard {
         req.prNumber(),
         req.commitSha(),
         freshHead,
-        review.aiResponse().findings());
+        review.aiResponse().findings(),
+        review.ctx().lineResolver());
     return Optional.of(
         new StandDown(
             ReviewSkipReason.HEAD_MOVED,

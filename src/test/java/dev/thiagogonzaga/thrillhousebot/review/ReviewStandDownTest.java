@@ -33,6 +33,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -168,7 +169,14 @@ class ReviewStandDownTest {
     var finding =
         new dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse.Finding(
             "high", "high", "src/Main.java", 10, "Lost", "d", "guard(x)", "guard(x, y)");
-    carryover.stash("owner", "repo", 42, "oldhead1", "abcdefgh", List.of(finding));
+    carryover.stash(
+        "owner",
+        "repo",
+        42,
+        "oldhead1",
+        "abcdefgh",
+        List.of(finding),
+        new DiffLineResolver(Map.of()));
     var req = PrePublishGuardFixtures.request(false);
 
     standDown.supersededWhileLoading(AUTH, req, 9L, DETAILS, "newhead1");

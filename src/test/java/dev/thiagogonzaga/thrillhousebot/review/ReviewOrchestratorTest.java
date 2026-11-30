@@ -53,10 +53,12 @@ import java.util.Optional;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.ArgumentMatchers;
@@ -10608,12 +10610,34 @@ class ReviewOrchestratorTest {
       return replacementFindings(files, carried, List.of());
     }
 
-    /**
-     * @param ownFindings what the replacement's one review call raises itself
-     */
     private List<Finding> replacementFindings(
         List<GitHubPullRequestClient.FileDiff> files,
         ReviewResponse.Finding carried,
+        List<ReviewResponse.Finding> ownFindings) {
+      return replacementFindings(files, files, carried, ownFindings);
+    }
+
+    /**
+     * @param reviewed the files as the superseded run reviewed them
+     * @param ownFindings what the replacement's review call on the file raises itself
+     */
+    private List<Finding> replacementFindings(
+        List<GitHubPullRequestClient.FileDiff> reviewed,
+        List<GitHubPullRequestClient.FileDiff> files,
+        ReviewResponse.Finding carried,
+        List<ReviewResponse.Finding> ownFindings) {
+      return replacementFindings(reviewed, files, List.of(carried), ownFindings);
+    }
+
+    /** The section header of the file whose review call fails, when one is to fail. */
+    private String failingCallOn;
+
+    private int failedCalls;
+
+    private List<Finding> replacementFindings(
+        List<GitHubPullRequestClient.FileDiff> reviewed,
+        List<GitHubPullRequestClient.FileDiff> files,
+        List<ReviewResponse.Finding> carried,
         List<ReviewResponse.Finding> ownFindings) {
       try (var mockedStatic = mockStatic(ReviewSession.class)) {
         var session = stubbedSession();
@@ -10630,8 +10654,23 @@ class ReviewOrchestratorTest {
         when(aiReviewService.review(any(ReviewSession.class), any()))
             .thenReturn(new ReviewResponse(ownFindings, List.of(), null));
         when(aiReviewService.reviewBatch(any(ReviewSession.class), any(), anyInt(), anyInt()))
-            .thenReturn(new ReviewResponse(List.of(), List.of(), null));
-        carryover.stash("owner", "repo", 42, "abcdefgh", "d4389d2aa", List.of(carried));
+            .thenAnswer(
+                invocation -> {
+                  var diff = invocation.<AiReviewService.PromptInputs>getArgument(1).diff();
+                  if (failingCallOn != null && diff.contains(failingCallOn)) {
+                    failedCalls++;
+                    throw new IllegalStateException("the model did not answer");
+                  }
+                  return new ReviewResponse(List.of(), List.of(), null);
+                });
+        var reviewedDiff =
+            new DiffLineResolver(
+                reviewed.stream()
+                    .collect(
+                        Collectors.toMap(
+                            GitHubPullRequestClient.FileDiff::filename,
+                            GitHubPullRequestClient.FileDiff::patch)));
+        carryover.stash("owner", "repo", 42, "abcdefgh", "d4389d2aa", carried, reviewedDiff);
 
         assertTrue(orchestrator.review(requestFor("d4389d2aa")));
         return findingsOfTheReplacement();
@@ -10908,6 +10947,363 @@ class ReviewOrchestratorTest {
 
       assertTrue(diffsSentToTheModel().get(0).contains(TAIL_LINE), "in the part that was sent");
       assertStandsAsVerified(findings, findings.toString());
+    }
+
+    /** How the replacement's diff reaches the model. */
+    enum Lane {
+      /** No token budget: one call, its diff cut at the line cap. */
+      LINE_CAP(0, 5_900, false),
+      /** A token budget and one call, carrying the file clipped to its leading hunks. */
+      ONE_BUDGETED_CALL(20_000, 4_800, false),
+      /** A token budget and two calls, the clipped file in one and another file in the other. */
+      SEVERAL_CALLS(20_000, 4_800, true);
+
+      final int budget;
+      final int filler;
+      final boolean otherFile;
+
+      Lane(int budget, int filler, boolean otherFile) {
+        this.budget = budget;
+        this.filler = filler;
+        this.otherFile = otherFile;
+      }
+    }
+
+    private static final String CARRIED = "Carried null dereference";
+
+    /** The hundred lines the superseded run reviewed, {@link #TAIL_LINE} at the eightieth. */
+    private static List<String> reviewedLines() {
+      var lines = new ArrayList<String>();
+      for (int line = 1; line <= 100; line++) {
+        lines.add(line == 80 ? TAIL_LINE : "    reviewed" + line + "(input);");
+      }
+      return lines;
+    }
+
+    private static List<String> fillerLines(int count) {
+      var lines = new ArrayList<String>();
+      for (int line = 1; line <= count; line++) {
+        lines.add("    step" + line + "(input);");
+      }
+      return lines;
+    }
+
+    private static List<String> joinedLines(List<String> first, List<String> second) {
+      var lines = new ArrayList<>(first);
+      lines.addAll(second);
+      return lines;
+    }
+
+    private static GitHubPullRequestClient.FileDiff addedFile(String name, List<String> lines) {
+      return new GitHubPullRequestClient.FileDiff(
+          name,
+          "added",
+          lines.size(),
+          0,
+          lines.size(),
+          "@@ -0,0 +1," + lines.size() + " @@\n+" + String.join("\n+", lines));
+    }
+
+    /** What the superseded run verified on the eightieth of the lines it reviewed. */
+    private static ReviewResponse.Finding verifiedByTheSupersededRun() {
+      return verifiedOnTheTail("src/Main.java", 80);
+    }
+
+    private final List<String> rejectedByTheVerifier = new ArrayList<>();
+    private final List<String> putToTheReplacementsVerifier = new ArrayList<>();
+    private int run;
+
+    private List<GitHubPullRequestClient.FileDiff> filesOf(
+        Lane lane, GitHubPullRequestClient.FileDiff main) {
+      return lane.otherFile
+          ? List.of(main, addedFile("src/Other.java", fillerLines(1_500)))
+          : List.of(main);
+    }
+
+    /**
+     * A run of {@code before} that verifies {@link #verifiedByTheSupersededRun} and stands down for
+     * a push, then the run of {@code after} that replaces it, whose call on the file raises {@code
+     * own}. The verifier turns down the titles in {@link #rejectedByTheVerifier} in the replacement
+     * only.
+     *
+     * @return the replacement's findings, each as title, line, confidence and whether it holds a
+     *     suggestion
+     */
+    private List<String> replacementAfterASupersededRun(
+        Lane lane,
+        GitHubPullRequestClient.FileDiff before,
+        GitHubPullRequestClient.FileDiff after,
+        List<ReviewResponse.Finding> own) {
+      try (var mockedStatic = mockStatic(ReviewSession.class)) {
+        var session = stubbedSession();
+        mockedStatic
+            .when(
+                () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
+            .thenReturn(session);
+        stubTwoRuns();
+        if (lane.budget > 0) {
+          budgetEachCallTo(lane.budget);
+        }
+        when(prClient.getPullRequestFiles(
+                anyString(), anyString(), anyString(), anyString(), anyInt()))
+            .thenReturn(filesOf(lane, before))
+            .thenReturn(filesOf(lane, after));
+        org.mockito.stubbing.Answer<ReviewResponse> call =
+            invocation -> {
+              var diff = invocation.<AiReviewService.PromptInputs>getArgument(1).diff();
+              var raised = run == 1 ? List.of(verifiedByTheSupersededRun()) : own;
+              return new ReviewResponse(
+                  diff.contains("### src/Main.java") ? raised : List.of(), List.of(), null);
+            };
+        when(aiReviewService.review(any(ReviewSession.class), any())).thenAnswer(call);
+        when(aiReviewService.reviewBatch(any(ReviewSession.class), any(), anyInt(), anyInt()))
+            .thenAnswer(call);
+        when(findingVerificationService.verify(
+                anyLong(), any(), any(), any(), any(), any(), any(), any()))
+            .thenAnswer(
+                invocation -> {
+                  ReviewResponse asked = invocation.getArgument(1);
+                  if (run == 1) {
+                    return asked;
+                  }
+                  asked.findings().forEach(f -> putToTheReplacementsVerifier.add(f.title()));
+                  return asked.withFindings(
+                      asked.findings().stream()
+                          .filter(f -> !rejectedByTheVerifier.contains(f.title()))
+                          .toList());
+                });
+
+        run = 1;
+        assertFalse(orchestrator.review(requestFor("abcdefgh")));
+        run = 2;
+        assertTrue(orchestrator.review(requestFor("d4389d2aa")));
+
+        return findingsOfTheReplacement().stream()
+            .map(
+                f ->
+                    f.title()
+                        + "@"
+                        + f.line()
+                        + " "
+                        + f.confidence()
+                        + (f.suggestionNew() == null ? " no suggestion" : " with its suggestion"))
+            .toList();
+      }
+    }
+
+    /** The reviewed lines first: the replacement's call gets them, clipped or not. */
+    private static GitHubPullRequestClient.FileDiff receivedByTheCall(Lane lane) {
+      return addedFile("src/Main.java", joinedLines(reviewedLines(), fillerLines(lane.filler)));
+    }
+
+    /** The reviewed lines last, past where the replacement's diff is cut. */
+    private static GitHubPullRequestClient.FileDiff notReceivedByTheCall(Lane lane) {
+      return addedFile("src/Main.java", joinedLines(fillerLines(lane.filler), reviewedLines()));
+    }
+
+    private static GitHubPullRequestClient.FileDiff reviewedBySupersededRun() {
+      return addedFile("src/Main.java", reviewedLines());
+    }
+
+    private static ReviewResponse.Finding raisedAgain(int line) {
+      return new ReviewResponse.Finding(
+          "medium",
+          "high",
+          "src/Main.java",
+          line,
+          "Cache lookup result may be null",
+          "the lookup can return null",
+          TAIL_LINE.strip(),
+          "return cache.getOrDefault(key, EMPTY).value();");
+    }
+
+    /** Row 1: the call got the finding's code and the verifier keeps it: posted as verified. */
+    @ParameterizedTest
+    @EnumSource(Lane.class)
+    void aCarriedFindingTheCallGotAndTheVerifierKeepsIsPosted(Lane lane) {
+      var findings =
+          replacementAfterASupersededRun(
+              lane, reviewedBySupersededRun(), receivedByTheCall(lane), List.of());
+
+      assertEquals(List.of(CARRIED + "@80 HIGH with its suggestion"), findings);
+      assertEquals(List.of(CARRIED), putToTheReplacementsVerifier, "screened by the call");
+    }
+
+    /**
+     * Row 2: the call got the finding's code, in a file it got only in part, and this run's
+     * verifier turns the finding down: it is not posted.
+     */
+    @ParameterizedTest
+    @EnumSource(Lane.class)
+    void aCarriedFindingTheCallGotAndTheVerifierRejectsIsNotPosted(Lane lane) {
+      rejectedByTheVerifier.add(CARRIED);
+
+      var findings =
+          replacementAfterASupersededRun(
+              lane, reviewedBySupersededRun(), receivedByTheCall(lane), List.of());
+
+      assertEquals(List.of(), findings);
+      assertEquals(List.of(CARRIED), putToTheReplacementsVerifier);
+    }
+
+    /** Row 3: the call got the code and raised the finding again: the fresh one alone. */
+    @ParameterizedTest
+    @EnumSource(Lane.class)
+    void aCarriedFindingTheCallGotAndRaisedAgainGivesWayToTheFreshOne(Lane lane) {
+      var findings =
+          replacementAfterASupersededRun(
+              lane, reviewedBySupersededRun(), receivedByTheCall(lane), List.of(raisedAgain(80)));
+
+      assertEquals(
+          List.of("Cache lookup result may be null@80 HIGH with its suggestion"), findings);
+    }
+
+    /** Row 4: raised again, and the verifier turns the fresh one down: nothing is posted. */
+    @ParameterizedTest
+    @EnumSource(Lane.class)
+    void aCarriedFindingRaisedAgainAndThenRejectedIsNotPostedInItsOldForm(Lane lane) {
+      rejectedByTheVerifier.add("Cache lookup result may be null");
+
+      var findings =
+          replacementAfterASupersededRun(
+              lane, reviewedBySupersededRun(), receivedByTheCall(lane), List.of(raisedAgain(80)));
+
+      assertEquals(List.of(), findings);
+    }
+
+    /**
+     * Row 5: the call did not get the finding's code, and the lines around it are as the superseded
+     * run reviewed them: the finding stands as that run verified it.
+     */
+    @ParameterizedTest
+    @EnumSource(Lane.class)
+    void aCarriedFindingTheCallDidNotGetStandsWhenItsCodeIsAsItWasReviewed(Lane lane) {
+      var findings =
+          replacementAfterASupersededRun(
+              lane, reviewedBySupersededRun(), notReceivedByTheCall(lane), List.of());
+
+      assertEquals(
+          List.of(CARRIED + "@" + (lane.filler + 80) + " HIGH with its suggestion"), findings);
+      assertEquals(List.of(), putToTheReplacementsVerifier, "shown the file without its code");
+    }
+
+    /**
+     * Row 6: the call did not get the code, and the push changed a line beside it (a guard above):
+     * the finding was verified against other code, so it is posted unable to block and without its
+     * suggestion.
+     */
+    @ParameterizedTest
+    @EnumSource(Lane.class)
+    void aCarriedFindingTheCallDidNotGetIsDemotedWhenTheLinesAroundItChanged(Lane lane) {
+      var guarded = reviewedLines();
+      guarded.add(79, "    if (!cache.containsKey(key)) return EMPTY_VALUE;");
+      var after = addedFile("src/Main.java", joinedLines(fillerLines(lane.filler), guarded));
+
+      var findings =
+          replacementAfterASupersededRun(lane, reviewedBySupersededRun(), after, List.of());
+
+      assertEquals(List.of(CARRIED + "@" + (lane.filler + 81) + " LOW no suggestion"), findings);
+      assertEquals(List.of(), putToTheReplacementsVerifier);
+    }
+
+    /** A file that held the reviewed lines before the pull request, which adds lines above. */
+    private static GitHubPullRequestClient.FileDiff modifiedFile(
+        int added, boolean flaggedLineRemoved) {
+      var patch = new StringBuilder("@@ -1,100 +1," + (added + (flaggedLineRemoved ? 99 : 100)));
+      patch.append(" @@");
+      fillerLines(added).forEach(line -> patch.append("\n+").append(line));
+      for (var line : reviewedLines()) {
+        patch.append(line.equals(TAIL_LINE) && flaggedLineRemoved ? "\n-" : "\n ").append(line);
+      }
+      return new GitHubPullRequestClient.FileDiff(
+          "src/Main.java", "modified", added, flaggedLineRemoved ? 1 : 0, added, patch.toString());
+    }
+
+    /**
+     * Row 7: the call did not get the code, and the push removed the flagged line: the finding is
+     * about code that is gone, so it is posted unable to block and without its suggestion.
+     */
+    @ParameterizedTest
+    @EnumSource(Lane.class)
+    void aCarriedFindingOnALineThePushRemovedOutOfTheCallsSightIsDemoted(Lane lane) {
+      if (lane.budget > 0) {
+        budgetEachCallTo(lane.budget);
+      }
+      var findings =
+          replacementFindings(
+              filesOf(lane, modifiedFile(lane.filler, false)),
+              filesOf(lane, modifiedFile(lane.filler, true)),
+              verifiedOnTheTail("src/Main.java", lane.filler + 80),
+              List.of());
+
+      assertEquals(1, findings.size(), findings.toString());
+      assertEquals(CARRIED, findings.get(0).title());
+      assertEquals("LOW", String.valueOf(findings.get(0).confidence()), findings.toString());
+      assertNull(findings.get(0).suggestionNew(), findings.toString());
+      assertEquals(List.of(), carriedTitlesPutToTheVerifier());
+    }
+
+    /**
+     * Row 8: the call that was given the file failed, so no call got the finding's code: it stands
+     * while its code is as the superseded run reviewed it, like any the calls did not get.
+     */
+    @Test
+    void aCarriedFindingOnAFileWhoseCallFailedStandsWhenItsCodeIsAsItWasReviewed() {
+      budgetEachCallTo(20_000);
+      var files =
+          List.of(
+              addedFile("src/Main.java", joinedLines(reviewedLines(), fillerLines(4_800))),
+              addedFile("src/Other.java", fillerLines(1_500)));
+      failingCallOn = "### src/Main.java";
+
+      var findings = replacementFindings(files, verifiedOnTheTail("src/Main.java", 80), List.of());
+
+      assertTrue(failedCalls > 0, "the call on the file failed");
+      assertStandsAsVerified(findings, findings.toString());
+      assertEquals(List.of(), carriedTitlesPutToTheVerifier());
+    }
+
+    /**
+     * A carried finding the verifier turns down on a file a review of several calls got whole is
+     * not posted, and one in another call's file is: each call answers for its own.
+     */
+    @Test
+    void eachOfSeveralCallsAnswersForTheCarriedFindingsWhoseCodeItGot() {
+      budgetEachCallTo(20_000);
+      var files =
+          List.of(
+              addedFile("src/Main.java", joinedLines(reviewedLines(), fillerLines(4_800))),
+              addedFile("src/Other.java", joinedLines(reviewedLines(), fillerLines(1_400))));
+      var inOther =
+          new ReviewResponse.Finding(
+              "high",
+              "high",
+              "src/Other.java",
+              80,
+              "Rejected in the other file",
+              "the entry can be absent",
+              TAIL_LINE.strip(),
+              "return cache.getOrDefault(key, EMPTY).value();");
+      when(findingVerificationService.verify(
+              anyLong(), any(), any(), any(), any(), any(), any(), any()))
+          .thenAnswer(
+              invocation -> {
+                ReviewResponse asked = invocation.getArgument(1);
+                return asked.withFindings(
+                    asked.findings().stream()
+                        .filter(f -> !f.title().startsWith("Rejected"))
+                        .toList());
+              });
+
+      var findings =
+          replacementFindings(
+              files, files, List.of(verifiedOnTheTail("src/Main.java", 80), inOther), List.of());
+
+      assertEquals(2, diffsSentToTheModel().size());
+      assertEquals(List.of(CARRIED), findings.stream().map(Finding::title).toList());
+      assertEquals(
+          List.of(CARRIED, "Rejected in the other file"),
+          carriedTitlesPutToTheVerifier().stream().sorted().toList());
     }
 
     /**

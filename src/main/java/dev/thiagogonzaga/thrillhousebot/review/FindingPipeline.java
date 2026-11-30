@@ -319,8 +319,8 @@ public class FindingPipeline {
       logDimensionRouting(session, "single review call", ctx.reviewableFiles());
     }
     var callFiles = budgetedBatch == null ? ctx.reviewableFiles() : budgetedBatch.files();
-    // A carried finding is screened by this call only on a file its text holds whole.
-    var screenable = SupersededFindingsCarryover.heldWhole(callFiles, quoteSource);
+    // What this call got: it screens the carried findings whose code is in there.
+    var call = new SupersededFindingsCarryover.Sent(callFiles, quoteSource);
     ReviewResponse aiResponse;
     try {
       aiResponse = aiReviewService.review(session, singleInputs);
@@ -351,12 +351,12 @@ public class FindingPipeline {
     var mentions = pathMentions(ctx, promptInputs, evidence);
     aiResponse =
         SupersededFindingsCarryover.joined(
-            aiResponse, carriedStillInDiff(ctx, lineResolver), screenable);
+            aiResponse, carriedStillInDiff(ctx, lineResolver), call, lineResolver);
     var refined =
         finish(
             refine(
                 session, aiResponse, quoteSource, singleInputs, ctx, lineResolver, plan, evidence),
-            screenable,
+            List.of(call),
             ctx,
             lineResolver,
             promptInputs.linkedIssues(),
@@ -595,16 +595,14 @@ public class FindingPipeline {
             ctx.verifiedWriters());
     // #60: as in the single-call lane, after every model stage and before the summary call.
     var mentions = pathMentions(ctx, promptInputs, evidence);
-    var screened =
+    var answered =
         outcomes.stream()
             .map(o -> batches.get(o.index()))
-            .flatMap(
-                batch ->
-                    SupersededFindingsCarryover.heldWhole(batch.files(), batch.text()).stream())
+            .map(batch -> new SupersededFindingsCarryover.Sent(batch.files(), batch.text()))
             .toList();
     refined =
         finish(
-            refined, screened, ctx, lineResolver, promptInputs.linkedIssues(), evidence, mentions);
+            refined, answered, ctx, lineResolver, promptInputs.linkedIssues(), evidence, mentions);
     return withSummary(session, refined, promptInputs, ctx, plan, mentions);
   }
 
@@ -623,7 +621,7 @@ public class FindingPipeline {
    */
   private ReviewResponse finish(
       ReviewResponse refined,
-      List<GitHubPullRequestClient.FileDiff> screened,
+      List<SupersededFindingsCarryover.Sent> answered,
       ReviewContextLoader.ReviewContext ctx,
       DiffLineResolver lineResolver,
       String linkedIssues,
@@ -631,7 +629,7 @@ public class FindingPipeline {
       PathMentions mentions) {
     refined =
         SupersededFindingsCarryover.joinedUnscreened(
-            refined, carriedStillInDiff(ctx, lineResolver), screened);
+            refined, carriedStillInDiff(ctx, lineResolver), answered, lineResolver);
     refined =
         DeclineLearningGuard.apply(
             refined,
@@ -657,9 +655,10 @@ public class FindingPipeline {
 
   /**
    * The findings a superseded run carried whose code this review's diff still holds (#1411), each
-   * placed on the line the current head has that code at.
+   * placed on the line the current head has that code at, with whether that code is as the
+   * superseded run reviewed it.
    */
-  private List<ReviewResponse.Finding> carriedStillInDiff(
+  private List<SupersededFindingsCarryover.Placed> carriedStillInDiff(
       ReviewContextLoader.ReviewContext ctx, DiffLineResolver lineResolver) {
     if (ctx.carried().isEmpty()) {
       return List.of();
@@ -667,8 +666,20 @@ public class FindingPipeline {
     var present =
         SupersededFindingsCarryover.stillInDiff(
             ctx.carried(), lineResolver, VerdictBuilder.renameTargets(ctx.files()));
-    return populateMissingAnchors(new ReviewResponse(present, List.of(), null), lineResolver)
-        .findings();
+    // Placing keeps each finding and their order, so the two lists go side by side.
+    var placed =
+        populateMissingAnchors(
+                new ReviewResponse(
+                    present.stream().map(SupersededFindingsCarryover.Placed::finding).toList(),
+                    List.of(),
+                    null),
+                lineResolver)
+            .findings();
+    return IntStream.range(0, present.size())
+        .mapToObj(
+            at ->
+                new SupersededFindingsCarryover.Placed(placed.get(at), present.get(at).unchanged()))
+        .toList();
   }
 
   /**
@@ -1186,7 +1197,8 @@ public class FindingPipeline {
         SupersededFindingsCarryover.joined(
             batchResponse,
             carriedStillInDiff(run.ctx(), run.lineResolver()),
-            SupersededFindingsCarryover.heldWhole(batch.files(), batch.text()));
+            new SupersededFindingsCarryover.Sent(batch.files(), batch.text()),
+            run.lineResolver());
     var verified =
         findingScreen.screenBatch(
             run.session(), withCarried, batch.text(), batchInputs, run.plan(), run.evidence());
