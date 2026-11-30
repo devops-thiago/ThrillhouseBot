@@ -150,11 +150,11 @@ cannot resolve its review threads.
   nowhere, at any distance and at any severity; after a maintainer's reply, even a critical one.
   A HIGH or CRITICAL finding is now dropped only by identity: the same title within three lines
   in the same file, or the same quoted line of code under titles that agree. Titles that differ
-  by one word are two findings. A MEDIUM or LOW one is still dropped on a similar title within
+  by one word are two findings, unless both quote the same line. A MEDIUM or LOW one is still dropped on a similar title within
   three lines or shared wording within nine (the nine lines are a judgement, not a measured
   value), and beyond that only with the stricter test. The cost is threads: a blocking defect the
   model raises again in new words gets one thread per wording (six wordings, six threads), where
-  a MEDIUM one stops at two or three. A duplicate thread can be seen and answered; a dropped
+  six wordings of a MEDIUM one end as two or three. A duplicate thread can be seen and answered; a dropped
   blocking finding cannot. A declined MEDIUM finding that comes back as HIGH under another title
   is likewise posted again. The prompt's list of open threads not to raise again now names two
   open findings that share a title on one file separately.

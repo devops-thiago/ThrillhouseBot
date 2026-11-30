@@ -258,6 +258,10 @@ class BlockingRepeatIdentityTest {
     assertFalse(FollowUpAnalyzer.isSameByIdentity(dashes, dashes));
     assertFalse(FollowUpAnalyzer.isSameByIdentity(noTitle, noTitle));
     assertFalse(FollowUpAnalyzer.isSameByIdentity(noFile, noFile));
+    var onAFile = finding("high", "high", "src/A.java", 40, "Race on the counter", "One.");
+    assertFalse(FollowUpAnalyzer.isSameByIdentity(onAFile, noFile));
+    assertFalse(FollowUpAnalyzer.isSameByIdentity(noFile, onAFile));
+    assertTrue(FollowUpAnalyzer.isSameByIdentity(onAFile, onAFile));
   }
 
   /**

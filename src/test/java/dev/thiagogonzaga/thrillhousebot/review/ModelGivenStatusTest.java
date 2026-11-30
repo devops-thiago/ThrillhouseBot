@@ -217,7 +217,7 @@ class ModelGivenStatusTest {
     assertEquals(FollowUpAnalyzer.SUPERSEDED_NOTE, read.previousFindingsStatus().get(0).note());
     var first = new ReviewResponse(List.of(BLOCKER), List.of(), null);
     assertEquals(Set.of(1), FollowUpAnalyzer.settledPreviousIds(List.of(read, first)));
-    // The prompt no longer numbers a settled finding, so the model has no status to give for it.
+    // The model says nothing about the finding in the rounds after.
     rounds.modelReports = false;
     for (var later = 0; later < 2; later++) {
       var result = rounds.round(List.of());
@@ -226,6 +226,34 @@ class ModelGivenStatusTest {
       assertEquals(0, result.previousCount("superseded"));
       assertTrue(rounds.open().isEmpty());
     }
+  }
+
+  /**
+   * A round an earlier release stored with the model's {@code superseded}, for a finding whose code
+   * has since really left the diff: the bot's own check closes it, counts it superseded once, and
+   * the round after neither holds nor counts it again.
+   */
+  @Test
+  void aModelWrittenSupersededInAStoredRoundClosesOnceTheCodeReallyLeft() {
+    var rounds = new FollowUpRounds(BlockingStrictness.BALANCED);
+    rounds.alreadyStored(List.of(BLOCKER));
+    rounds.alreadyStored(
+        new ReviewResponse(
+            List.of(),
+            List.of(
+                new ReviewResponse.PreviousFindingStatus(
+                    1, "superseded", "The handler was rewritten.", null)),
+            null));
+    rounds.pushWithout(SERVER);
+    rounds.modelReports = false;
+
+    var first = rounds.round(List.of());
+    var second = rounds.round(List.of());
+
+    assertEquals(1, first.previousCount("superseded"), first.previousStatuses().toString());
+    assertTrue(rounds.open().isEmpty());
+    assertEquals(0, second.previousCount("superseded"), second.previousStatuses().toString());
+    assertEquals(ReviewState.APPROVE, second.reviewState());
   }
 
   /** The prompt hides a finding a newer round settled; a model-written superseded settles none. */

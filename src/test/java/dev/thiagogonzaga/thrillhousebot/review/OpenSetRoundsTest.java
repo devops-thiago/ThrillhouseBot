@@ -174,9 +174,10 @@ class OpenSetRoundsTest {
    * How many threads one defect gets when the model raises it again in each of six rounds, reworded
    * every time, a line or two away or up to 18 lines from the first anchor: the most any of the 720
    * orders of the six wordings ends with. A MEDIUM copy is dropped on resemblance within the
-   * window, so the count stops at two or three. A HIGH copy is dropped only by identity, and no two
-   * wordings are identical, so every wording gets its thread: the count is the number of wordings.
-   * That is the accepted cost of never dropping a finding that can block on resemblance.
+   * window, so six wordings end as two or three threads (ten wordings far apart reach five). A HIGH
+   * copy is dropped only by identity, and no two wordings are identical, so every wording gets its
+   * thread: the count is the number of wordings. That is the accepted cost of never dropping a
+   * finding that can block on resemblance.
    */
   @ParameterizedTest
   @CsvSource({"medium, true, 2", "medium, false, 3", "high, true, 6", "high, false, 6"})
@@ -192,9 +193,7 @@ class OpenSetRoundsTest {
 
   /**
    * At a blocking grade the count grows with the number of wordings, whatever the order: six, eight
-   * or ten wordings are six, eight or ten threads, near the first anchor or far from it. When every
-   * wording quotes the flagged line, as a finding with a suggested fix does, they are one thread
-   * wherever the anchor drifts, for the wordings whose titles agree with an open one.
+   * or ten wordings are six, eight or ten threads, near the first anchor or far from it.
    */
   @ParameterizedTest
   @CsvSource({"high, 6", "high, 8", "high, 10", "critical, 6", "critical, 8", "critical, 10"})
@@ -267,9 +266,10 @@ class OpenSetRoundsTest {
   }
 
   /**
-   * The maintainer answers once. A reply on the defect's thread settles that thread, and a copy the
-   * model raises afterwards in other words is dropped before it is posted, so there is no second
-   * thread to answer.
+   * The maintainer answers once, for a MEDIUM or LOW finding. A reply on the defect's thread
+   * settles that thread, and a copy the model raises afterwards in other words is dropped before it
+   * is posted, so there is no second thread to answer. At HIGH or CRITICAL the reworded copy is
+   * posted and has to be answered again: only the same title or the same quoted code is a repeat.
    */
   @Test
   void aDefectAnsweredOnItsThreadIsNotPostedAgainInOtherWords() {

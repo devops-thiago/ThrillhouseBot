@@ -427,8 +427,9 @@ again.
    lines, in the same file, and further away only when it is also the same defect by the test
    below. The nine lines are a judgement, not a measured value. The cost is accepted: a blocking
    defect the model raises again in new words gets a thread for every wording (six wordings, six
-   threads; ten, ten), where a MEDIUM one stops at two or three. A duplicate thread can be seen and
-   answered; a dropped blocking finding is neither. The prompt lists every open thread as not to
+   threads; ten, ten) and, after a maintainer declined it, comes back under the new title to be
+   answered again. Six wordings of a MEDIUM one end as two or three threads. A duplicate thread
+   can be seen and answered; a dropped blocking finding is neither. The prompt lists every open thread as not to
    be raised again, which is what keeps the model from rewording one. Same defect
    means, in the same file, the same title, a similar title within
    three lines, the same line with shared title words or a common identifier, or titles that restate

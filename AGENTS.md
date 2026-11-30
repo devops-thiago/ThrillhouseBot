@@ -672,8 +672,11 @@ also posts a finding through the publisher and finds its thread from the stored 
   one defect raised six times in six wordings, in the worst of the 720 orders, ends as 2 threads
   at MEDIUM when the copies sit a line or two apart and 3 when they drift up to 18 lines; at
   HIGH or CRITICAL every wording gets its thread, 6 of 6, 8 of 8, 10 of 10, near or far
-  (`OpenSetRoundsTest`), unless the copies quote the flagged line. A duplicate thread can be
-  seen and answered; a dropped blocking finding is neither. What keeps the model from
+  (`OpenSetRoundsTest`). MEDIUM grows too once the copies drift: 4 threads for eight wordings
+  and 5 for ten when they drift up to 50 lines, 2 when they stay within four lines. The cost
+  is also answers: a blocking finding a maintainer declined or resolved comes back under
+  another title, blocks again and needs its own answer, ten declines for ten wordings. A
+  duplicate thread can be seen and answered; a dropped blocking finding is neither. What keeps the model from
   rewording an open finding in the first place is the prompt: every open thread is in it,
   numbered for a status or under "Still open from earlier rounds ... do NOT raise these
   again", one line per finding (`formatOpenEarlier`, keyed by file, line and title, so two

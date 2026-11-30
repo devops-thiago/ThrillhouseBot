@@ -3888,7 +3888,7 @@ public class FollowUpAnalyzer {
    * a title that differs by one word is another finding.
    */
   static boolean isSameByIdentity(ReviewResponse.Finding finding, ReviewResponse.Finding prior) {
-    if (finding.file() == null || !FilePaths.same(finding.file(), prior.file())) {
+    if (!FilePaths.same(finding.file(), prior.file())) {
       return false;
     }
     var title = titleWords(finding.title());
