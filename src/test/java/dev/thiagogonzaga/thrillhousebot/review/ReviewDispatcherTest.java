@@ -110,7 +110,7 @@ class ReviewDispatcherTest {
             invocation -> {
               started.countDown();
               release.await(5, TimeUnit.SECONDS);
-              return true;
+              return Reviews.posted(invocation);
             })
         .when(orchestrator)
         .review(any(ReviewOrchestrator.ReviewRequest.class));
@@ -491,7 +491,7 @@ class ReviewDispatcherTest {
               reviewed.add(req);
               started.countDown();
               release.await(5, TimeUnit.SECONDS);
-              return true;
+              return Reviews.posted(invocation);
             })
         .when(orchestrator)
         .review(any(ReviewOrchestrator.ReviewRequest.class));
@@ -547,7 +547,7 @@ class ReviewDispatcherTest {
               firstReviewStarted.countDown();
               throw new RuntimeException("boom");
             })
-        .doAnswer(invocation -> true)
+        .doAnswer(Reviews::posted)
         .when(orchestrator)
         .review(any(ReviewOrchestrator.ReviewRequest.class));
 
@@ -604,7 +604,7 @@ class ReviewDispatcherTest {
                 aborted.countDown();
                 throw new AssertionError("fatal");
               }
-              return true;
+              return Reviews.posted(invocation);
             })
         .when(orchestrator)
         .review(any(ReviewOrchestrator.ReviewRequest.class));
@@ -629,7 +629,7 @@ class ReviewDispatcherTest {
                 // Sneaks past the drain loop's RuntimeException catch to the worker guard
                 throw new Exception("unexpected checked failure");
               }
-              return true;
+              return Reviews.posted(invocation);
             })
         .when(orchestrator)
         .review(any(ReviewOrchestrator.ReviewRequest.class));
@@ -654,7 +654,7 @@ class ReviewDispatcherTest {
               invocation -> {
                 started.countDown();
                 release.await(5, TimeUnit.SECONDS);
-                return true;
+                return Reviews.posted(invocation);
               })
           .when(orchestrator)
           .review(any(ReviewOrchestrator.ReviewRequest.class));
@@ -785,7 +785,7 @@ class ReviewDispatcherTest {
   @Test
   void shouldRecordCompletionForAutomaticReview() {
     ReviewOrchestrator.ReviewRequest req = reviewRequest("owner", "repo", 13, "sha1");
-    when(orchestrator.review(req)).thenReturn(true);
+    when(orchestrator.review(req)).thenAnswer(Reviews::posted);
 
     dispatcher.dispatch(req);
 
@@ -810,7 +810,7 @@ class ReviewDispatcherTest {
             1L,
             TestScopes.REPOSITORY_ID,
             true);
-    when(orchestrator.review(req)).thenReturn(true);
+    when(orchestrator.review(req)).thenAnswer(Reviews::posted);
 
     dispatcher.dispatch(req);
 
@@ -844,7 +844,7 @@ class ReviewDispatcherTest {
             invocation -> {
               started.countDown();
               release.await(5, TimeUnit.SECONDS);
-              return true;
+              return Reviews.posted(invocation);
             })
         .when(orchestrator)
         .review(any(ReviewOrchestrator.ReviewRequest.class));
@@ -911,7 +911,7 @@ class ReviewDispatcherTest {
             invocation -> {
               started.countDown();
               release.await(5, TimeUnit.SECONDS);
-              return true;
+              return Reviews.posted(invocation);
             })
         .when(orchestrator)
         .review(any(ReviewOrchestrator.ReviewRequest.class));
@@ -940,7 +940,7 @@ class ReviewDispatcherTest {
   @Test
   void shouldNotRecordCompletionWhenReviewNotSurfaced() {
     ReviewOrchestrator.ReviewRequest req = reviewRequest("owner", "repo", 16, "sha1");
-    when(orchestrator.review(req)).thenReturn(false);
+    when(orchestrator.review(req)).thenReturn(Reviews.notPosted());
 
     dispatcher.dispatch(req);
 
@@ -1250,7 +1250,7 @@ class ReviewDispatcherTest {
               started.countDown();
               release.await(5, TimeUnit.SECONDS);
               running.decrementAndGet();
-              return true;
+              return Reviews.posted(invocation);
             })
         .when(orchestrator)
         .review(any(ReviewOrchestrator.ReviewRequest.class));
@@ -1374,7 +1374,8 @@ class ReviewDispatcherTest {
   @Test
   void aDeferredReviewHandedBackInsideANewWindowWaitsForThatWindow() {
     var windowed = dispatcherWithRealWindow();
-    when(orchestrator.review(any(ReviewOrchestrator.ReviewRequest.class))).thenReturn(true);
+    when(orchestrator.review(any(ReviewOrchestrator.ReviewRequest.class)))
+        .thenAnswer(Reviews::posted);
     windowed.dispatch(reviewRequest("owner", "repo", 42, "sha1"));
     awaitEmptyDispatcherState(windowed, 5, TimeUnit.SECONDS);
 
@@ -1424,7 +1425,8 @@ class ReviewDispatcherTest {
   @Test
   void anEventForTheHeadJustReviewedIsSkippedAndNotKept() {
     var windowed = dispatcherWithRealWindow();
-    when(orchestrator.review(any(ReviewOrchestrator.ReviewRequest.class))).thenReturn(true);
+    when(orchestrator.review(any(ReviewOrchestrator.ReviewRequest.class)))
+        .thenAnswer(Reviews::posted);
     windowed.dispatch(reviewRequest("owner", "repo", 42, "sha1"));
     awaitEmptyDispatcherState(windowed, 5, TimeUnit.SECONDS);
 
@@ -1442,7 +1444,8 @@ class ReviewDispatcherTest {
   @Test
   void anEventForTheHeadJustReviewedDropsTheOlderHeadKeptForLater() {
     var windowed = dispatcherWithRealWindow();
-    when(orchestrator.review(any(ReviewOrchestrator.ReviewRequest.class))).thenReturn(true);
+    when(orchestrator.review(any(ReviewOrchestrator.ReviewRequest.class)))
+        .thenAnswer(Reviews::posted);
     windowed.dispatch(reviewRequest("owner", "repo", 42, "sha1"));
     awaitEmptyDispatcherState(windowed, 5, TimeUnit.SECONDS);
     assertEquals(
@@ -1461,7 +1464,8 @@ class ReviewDispatcherTest {
   @Test
   void anEventWithNoHeadInsideTheWindowLeavesTheHeadKeptForLater() {
     var windowed = dispatcherWithRealWindow();
-    when(orchestrator.review(any(ReviewOrchestrator.ReviewRequest.class))).thenReturn(true);
+    when(orchestrator.review(any(ReviewOrchestrator.ReviewRequest.class)))
+        .thenAnswer(Reviews::posted);
     windowed.dispatch(reviewRequest("owner", "repo", 42, "sha1"));
     awaitEmptyDispatcherState(windowed, 5, TimeUnit.SECONDS);
     windowed.holdForRateWindow(reviewRequest("owner", "repo", 42, "sha2"));
@@ -1598,7 +1602,8 @@ class ReviewDispatcherTest {
   @Test
   void aPushInsideTheWindowIsSkippedAndCountedWhenItCannotBeKept() {
     var windowed = dispatcherWithRealWindow(new DeferredReviews(0, now::get));
-    when(orchestrator.review(any(ReviewOrchestrator.ReviewRequest.class))).thenReturn(true);
+    when(orchestrator.review(any(ReviewOrchestrator.ReviewRequest.class)))
+        .thenAnswer(Reviews::posted);
     windowed.dispatch(reviewRequest("owner", "repo", 42, "sha1"));
     awaitEmptyDispatcherState(windowed, 5, TimeUnit.SECONDS);
 
@@ -1705,7 +1710,7 @@ class ReviewDispatcherTest {
                 manualStarted.countDown();
               }
               release.await(5, TimeUnit.SECONDS);
-              return true;
+              return Reviews.posted(invocation);
             })
         .when(orchestrator)
         .review(any(ReviewOrchestrator.ReviewRequest.class));
@@ -1736,7 +1741,7 @@ class ReviewDispatcherTest {
     var limited = limitedDispatcher(limits);
     when(orchestrator.review(any(ReviewOrchestrator.ReviewRequest.class)))
         .thenThrow(new IllegalStateException("model unavailable"))
-        .thenReturn(true);
+        .thenAnswer(Reviews::posted);
 
     limited.dispatch(reviewRequest("owner", "repo", 1, "sha1"));
     awaitEmptyDispatcherState(limited, 5, TimeUnit.SECONDS);
@@ -2127,7 +2132,7 @@ class ReviewDispatcherTest {
                 awaitNoneWaiting(limits);
                 Thread.currentThread().interrupt();
               }
-              return true;
+              return Reviews.posted(invocation);
             })
         .when(orchestrator)
         .review(any(ReviewOrchestrator.ReviewRequest.class));

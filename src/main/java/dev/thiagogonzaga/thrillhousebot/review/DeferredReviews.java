@@ -44,13 +44,14 @@ import java.util.function.Predicate;
  * #MAX_PENDING_PER_REPOSITORY} of them are pull requests of one repository, refused the same way,
  * so one repository cannot take the places of the others. An entry leaves when the pull request is
  * closed or merged, when a newer event for the pull request is dispatched, filtered out or skipped
- * because its head is already reviewed, when {@link DeferredReviewRelease} finds the pull request
- * paused, finds it a draft that is skipped or has its hand-back refused by the executor, and at
- * shutdown. Handing an entry out does not remove it, and neither does its review running: unless
- * one of those removes it or a request for another head replaces it, it stays, counted towards the
- * limit, until {@link #GIVE_UP_AFTER} has passed since it was first handed out. A request for the
- * same head that comes back after that long (a repository queue that stays full) is refused and its
- * entry removed, instead of retried without end.
+ * because its head is already reviewed, when a review of its head is posted ({@link #reviewed}),
+ * when {@link DeferredReviewRelease} finds the pull request paused, finds it a draft that is
+ * skipped or has its hand-back refused by the executor, and at shutdown. Handing an entry out does
+ * not remove it, and neither does its review starting: unless one of those removes it or a request
+ * for another head replaces it, it stays, counted towards the limit, until {@link #GIVE_UP_AFTER}
+ * has passed since it was first handed out. A request for the same head that comes back after that
+ * long (a repository queue that stays full) is refused and its entry removed, instead of retried
+ * without end.
  *
  * <p>Memory. An entry keeps what names the review ({@link Held}) and not the pull request's
  * description, which GitHub allows to be 65,536 characters long and whoever opens the pull request
@@ -541,6 +542,17 @@ public class DeferredReviews {
   /** Drops whatever is kept for the request's pull request. */
   public void forget(ReviewOrchestrator.ReviewRequest request) {
     pending.remove(key(request));
+  }
+
+  /**
+   * Drops the entry of the pull request when it is for {@code headSha}: a review of that head has
+   * been posted, by a manual {@code /review} or otherwise, so the head needs no review a limit held
+   * back. An entry for another head stays: that head was not reviewed.
+   */
+  public void reviewed(RepoScope scope, int prNumber, String headSha) {
+    pending.computeIfPresent(
+        new Key(scope.installationId(), scope.repositoryId(), prNumber),
+        (_, entry) -> headSha.equalsIgnoreCase(entry.held().commitSha()) ? null : entry);
   }
 
   /** A closed or merged pull request needs no review. In memory only: it runs on the ack path. */

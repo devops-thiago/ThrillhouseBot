@@ -2659,19 +2659,21 @@ class ReviewOrchestratorTest {
         orchestrator = newOrchestrator();
 
         var surfaced =
-            orchestrator.review(
-                new ReviewOrchestrator.ReviewRequest(
-                    "owner",
-                    "repo",
-                    42,
-                    "abcdefgh",
-                    "Test PR",
-                    "",
-                    "base1234567",
-                    "main",
-                    123L,
-                    TestScopes.REPOSITORY_ID,
-                    false));
+            orchestrator
+                .review(
+                    new ReviewOrchestrator.ReviewRequest(
+                        "owner",
+                        "repo",
+                        42,
+                        "abcdefgh",
+                        "Test PR",
+                        "",
+                        "base1234567",
+                        "main",
+                        123L,
+                        TestScopes.REPOSITORY_ID,
+                        false))
+                .isPresent();
 
         assertTrue(surfaced);
         verify(session).setStatus(ReviewSession.STATUS_COMPLETED);
@@ -4706,19 +4708,21 @@ class ReviewOrchestratorTest {
                     1));
 
         var surfaced =
-            orchestrator.review(
-                new ReviewOrchestrator.ReviewRequest(
-                    "owner",
-                    "repo",
-                    42,
-                    "abcdefgh",
-                    "Test PR",
-                    "",
-                    "base1234567",
-                    "main",
-                    123L,
-                    TestScopes.REPOSITORY_ID,
-                    false));
+            orchestrator
+                .review(
+                    new ReviewOrchestrator.ReviewRequest(
+                        "owner",
+                        "repo",
+                        42,
+                        "abcdefgh",
+                        "Test PR",
+                        "",
+                        "base1234567",
+                        "main",
+                        123L,
+                        TestScopes.REPOSITORY_ID,
+                        false))
+                .isPresent();
 
         assertFalse(surfaced);
         // Nothing lands on the PR: no review, no summary comment, no failure notice.
@@ -4795,7 +4799,7 @@ class ReviewOrchestratorTest {
         var session =
             stubLoadReadingHead(mockedStatic, new GitHubPullRequestClient.Ref("d4389d2aa"));
 
-        assertFalse(orchestrator.review(headRequest()));
+        assertFalse(orchestrator.review(headRequest()).isPresent());
 
         verify(aiReviewService, never()).review(any(ReviewSession.class), any());
         verify(commentClient, never())
@@ -4827,7 +4831,7 @@ class ReviewOrchestratorTest {
       try (var mockedStatic = mockStatic(ReviewSession.class)) {
         var session = stubLoadReadingHead(mockedStatic, new GitHubPullRequestClient.Ref(null));
 
-        assertFalse(orchestrator.review(headRequest()));
+        assertFalse(orchestrator.review(headRequest()).isPresent());
 
         verify(commentClient)
             .createComment(
@@ -8757,7 +8761,8 @@ class ReviewOrchestratorTest {
         when(prClient.getPullRequest(anyString(), anyString(), eq("owner"), eq("repo"), eq(7)))
             .thenThrow(new RuntimeException("PR was deleted"));
 
-        orchestrator.review(manualRequest(""));
+        // Nothing was posted, so no head is reported as reviewed.
+        assertEquals(Optional.empty(), orchestrator.review(manualRequest("")));
 
         verify(commentClient)
             .createComment(
@@ -8818,7 +8823,8 @@ class ReviewOrchestratorTest {
         when(aiReviewService.review(any(ReviewSession.class), any()))
             .thenReturn(new ReviewResponse(List.of(), List.of(), null));
 
-        orchestrator.review(manualRequest(""));
+        // The request named no head: the review reports the one it read and reviewed.
+        assertEquals(Optional.of("headsha1234"), orchestrator.review(manualRequest("")));
 
         verify(session).setPrTitle("add new API");
         verify(session).setCommitSha("headsha1234");
@@ -9625,7 +9631,7 @@ class ReviewOrchestratorTest {
         stubCommonReviewMocks(buildCheck("completed", "success"));
         excludeOnLabels(List.of("dependencies"));
 
-        assertFalse(orchestrator.review(request()));
+        assertFalse(orchestrator.review(request()).isPresent());
 
         verify(reviewClient, never())
             .createReview(anyString(), anyString(), anyString(), anyString(), anyInt(), any());
@@ -9656,20 +9662,22 @@ class ReviewOrchestratorTest {
         excludeOnLabels(List.of("dependencies"));
 
         assertTrue(
-            orchestrator.review(
-                new ReviewOrchestrator.ReviewRequest(
-                    "owner",
-                    "repo",
-                    42,
-                    "abcdefgh",
-                    "Test PR",
-                    "",
-                    "base1234567",
-                    "main",
-                    123L,
-                    TestScopes.REPOSITORY_ID,
-                    true,
-                    "main")));
+            orchestrator
+                .review(
+                    new ReviewOrchestrator.ReviewRequest(
+                        "owner",
+                        "repo",
+                        42,
+                        "abcdefgh",
+                        "Test PR",
+                        "",
+                        "base1234567",
+                        "main",
+                        123L,
+                        TestScopes.REPOSITORY_ID,
+                        true,
+                        "main"))
+                .isPresent());
 
         verify(labelGate, never()).currentLabels(anyString(), anyString(), anyString(), anyInt());
         verify(reviewClient)
@@ -9690,7 +9698,7 @@ class ReviewOrchestratorTest {
         when(labelGate.currentLabels("Bearer test", "owner", "repo", 42))
             .thenReturn(Optional.empty());
 
-        assertTrue(orchestrator.review(request()));
+        assertTrue(orchestrator.review(request()).isPresent());
 
         verify(reviewClient)
             .createReview(anyString(), anyString(), anyString(), anyString(), anyInt(), any());
@@ -10447,9 +10455,9 @@ class ReviewOrchestratorTest {
             .thenReturn(session);
         stubTwoRuns();
 
-        assertFalse(orchestrator.review(requestFor("abcdefgh")));
+        assertFalse(orchestrator.review(requestFor("abcdefgh")).isPresent());
         assertEquals(1L, skipEmitter.countsByReason(java.util.List.of(123L)).get("HEAD_MOVED"));
-        assertTrue(orchestrator.review(requestFor("d4389d2aa")));
+        assertTrue(orchestrator.review(requestFor("d4389d2aa")).isPresent());
 
         var prompts = ArgumentCaptor.forClass(AiReviewService.PromptInputs.class);
         verify(aiReviewService, times(2)).review(any(ReviewSession.class), prompts.capture());
@@ -10520,9 +10528,9 @@ class ReviewOrchestratorTest {
             .thenReturn(headAt("d4389d2aa"))
             .thenReturn(headAt("e5f60718b"));
 
-        assertFalse(orchestrator.review(requestFor("abcdefgh")));
-        assertFalse(orchestrator.review(requestFor("d4389d2aa")));
-        assertTrue(orchestrator.review(requestFor("e5f60718b")));
+        assertFalse(orchestrator.review(requestFor("abcdefgh")).isPresent());
+        assertFalse(orchestrator.review(requestFor("d4389d2aa")).isPresent());
+        assertTrue(orchestrator.review(requestFor("e5f60718b")).isPresent());
 
         assertEquals(2L, skipEmitter.countsByReason(java.util.List.of(123L)).get("HEAD_MOVED"));
         var comment =
@@ -10559,9 +10567,9 @@ class ReviewOrchestratorTest {
             .thenReturn(headAt("d4389d2aa"))
             .thenReturn(headAt("e5f60718b"));
 
-        assertFalse(orchestrator.review(requestFor("abcdefgh")));
-        assertFalse(orchestrator.review(requestFor("d4389d2aa")));
-        assertTrue(orchestrator.review(requestFor("e5f60718b")));
+        assertFalse(orchestrator.review(requestFor("abcdefgh")).isPresent());
+        assertFalse(orchestrator.review(requestFor("d4389d2aa")).isPresent());
+        assertTrue(orchestrator.review(requestFor("e5f60718b")).isPresent());
 
         assertEquals(2L, skipEmitter.countsByReason(java.util.List.of(123L)).get("HEAD_MOVED"));
         // Run 2 reviewed nothing: the model was called for run 1 and run 3 only.
@@ -10611,9 +10619,9 @@ class ReviewOrchestratorTest {
             .thenReturn(headAt("d4389d2aa"))
             .thenReturn(headAt("e5f60718b"));
 
-        assertFalse(orchestrator.review(requestFor("abcdefgh")));
+        assertFalse(orchestrator.review(requestFor("abcdefgh")).isPresent());
         // No run for d4389d2aa: the next review of the pull request is of e5f60718b.
-        assertTrue(orchestrator.review(requestFor("e5f60718b")));
+        assertTrue(orchestrator.review(requestFor("e5f60718b")).isPresent());
 
         assertTheCarriedFindingWasPostedOnce();
         // Posted: a later run of the pull request starts clean.
@@ -10641,9 +10649,9 @@ class ReviewOrchestratorTest {
             .thenThrow(new IllegalStateException("model unavailable"))
             .thenReturn(new ReviewResponse(List.of(), List.of(), null));
 
-        assertFalse(orchestrator.review(requestFor("abcdefgh")));
-        assertFalse(orchestrator.review(requestFor("d4389d2aa")));
-        assertTrue(orchestrator.review(requestFor("d4389d2aa")));
+        assertFalse(orchestrator.review(requestFor("abcdefgh")).isPresent());
+        assertFalse(orchestrator.review(requestFor("d4389d2aa")).isPresent());
+        assertTrue(orchestrator.review(requestFor("d4389d2aa")).isPresent());
 
         assertTheCarriedFindingWasPostedOnce();
       }
@@ -10676,9 +10684,9 @@ class ReviewOrchestratorTest {
                     new ReviewTriggerFilter.Skip(
                         ReviewSkipReason.EXCLUDED_LABEL, "label skip-review is excluded")));
 
-        assertFalse(orchestrator.review(requestFor("abcdefgh")));
-        assertFalse(orchestrator.review(requestFor("d4389d2aa")));
-        assertTrue(orchestrator.review(requestFor("d4389d2aa")));
+        assertFalse(orchestrator.review(requestFor("abcdefgh")).isPresent());
+        assertFalse(orchestrator.review(requestFor("d4389d2aa")).isPresent());
+        assertTrue(orchestrator.review(requestFor("d4389d2aa")).isPresent());
 
         assertTheCarriedFindingWasPostedOnce();
       }
@@ -10705,8 +10713,8 @@ class ReviewOrchestratorTest {
                 List.of(
                     new GitHubPullRequestClient.FileDiff(
                         "src/Main.java", "modified", 1, 1, 2, "@@ -10,1 +10,1 @@\n-old\n+other")));
-        assertFalse(orchestrator.review(requestFor("abcdefgh")));
-        assertTrue(orchestrator.review(requestFor("d4389d2aa")));
+        assertFalse(orchestrator.review(requestFor("abcdefgh")).isPresent());
+        assertTrue(orchestrator.review(requestFor("d4389d2aa")).isPresent());
 
         var posted = reviewPostedByTheReplacement();
         assertEquals("APPROVE", posted.event());

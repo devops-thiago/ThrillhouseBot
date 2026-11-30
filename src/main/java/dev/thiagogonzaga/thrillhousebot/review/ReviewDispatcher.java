@@ -66,6 +66,13 @@ import org.slf4j.LoggerFactory;
  * command gets a reply and no second run is queued. A moved head, a head the dispatcher cannot
  * read, or a running review whose head is not known yet queues the command as before.
  *
+ * <p>A head is not reviewed a second time because a review of it was asked for twice. When a review
+ * is posted, the review a limit held back for that same head is dropped ({@link
+ * DeferredReviews#reviewed}). After a manual review, which names its head only once it has run, the
+ * automatic request queued behind it for that head is dropped too, and inside an open rate window
+ * the head counts as the one covered ({@link AutoReviewRateLimiter#coverHead}), so a later event
+ * for it is skipped and not kept. All of it is decided by the commit id the review reports.
+ *
  * <p>Each review and CI re-evaluation runs in a span of its own (#1263), the root of a trace that
  * holds every span the run makes, its model calls included. The span links to the span that was
  * current when each request it serves was dispatched, normally the webhook delivery's: a review
@@ -828,14 +835,9 @@ public final class ReviewDispatcher {
     // The run's span, current here, also serves a /review this review covers (#1263).
     state.beginReview(batch.request().commitSha(), Span.current(), served);
     try {
-      var surfaced = orchestrator.review(batch.request());
-      if (surfaced && !batch.request().isManualTrigger()) {
-        autoReviewRateLimiter.recordCompletion(
-            batch.request().owner(),
-            batch.request().repo(),
-            batch.request().prNumber(),
-            batch.request().commitSha());
-      }
+      orchestrator
+          .review(batch.request())
+          .ifPresent(head -> afterPosted(state, batch.request(), head));
     } catch (RuntimeException e) {
       recordFailure(e);
       log.error(
@@ -846,6 +848,37 @@ public final class ReviewDispatcher {
           e);
     } finally {
       state.endReview();
+    }
+  }
+
+  /**
+   * Records that a review of {@code head} was posted, so the head is not reviewed again for a
+   * request made before. An automatic review opens the rate window, as before. The review a limit
+   * held back for that head is dropped, whoever asked for the one that ran. A manual review names
+   * its head only now, so two things an automatic one settles when it is dispatched are settled
+   * here: the request queued behind it for that head is dropped, and an open rate window takes the
+   * head as the one covered, without being moved.
+   */
+  private void afterPosted(PerPrState state, ReviewOrchestrator.ReviewRequest req, String head) {
+    if (!req.isManualTrigger()) {
+      autoReviewRateLimiter.recordCompletion(
+          req.owner(), req.repo(), req.prNumber(), req.commitSha());
+    }
+    if (head.isBlank()) {
+      return;
+    }
+    deferredReviews.reviewed(req.scope(), req.prNumber(), head);
+    if (req.isManualTrigger()) {
+      autoReviewRateLimiter.coverHead(req.owner(), req.repo(), req.prNumber(), head);
+      if (state.dropQueuedFor(head)) {
+        log.info(
+            "Not running the review queued for {}/{} #{}: the /review just posted covers its"
+                + " head {}",
+            req.owner(),
+            req.repo(),
+            req.prNumber(),
+            head);
+      }
     }
   }
 
@@ -1079,6 +1112,22 @@ public final class ReviewDispatcher {
           return new DispatchResult(false, false, 0, true);
         }
         return onDispatch(req, trigger);
+      }
+    }
+
+    /**
+     * Drops the queued request when it names {@code head}, the commit the review that just ran was
+     * of. Called by the worker as that review ends, so the queued request is not in hand.
+     *
+     * @return whether a request was dropped
+     */
+    boolean dropQueuedFor(String head) {
+      synchronized (lock) {
+        if (latestRequest == null || !head.equalsIgnoreCase(latestRequest.commitSha())) {
+          return false;
+        }
+        latestRequest = null;
+        return true;
       }
     }
 

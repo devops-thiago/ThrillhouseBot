@@ -806,8 +806,16 @@ comment never binds; it only keeps the title scan for pre-marker comments from b
   otherwise leave the request superseded, with nothing put back, removed or counted. `handBack`
   calls `dispatchDeferred` inside the store's update of that entry, and `dispatch` forgets the
   entry before it queues, so a request handed back late cannot replace a newer push already queued
-  for the pull request's worker. An entry goes on close or merge, on a newer automatic dispatch, on
-  an event for the head already reviewed, on an event the
+  for the pull request's worker. **A head is reviewed once, whoever asked.** `ReviewOrchestrator.review`
+  returns the head it posted a review of, which for a manual `/review` is known only then (its
+  request names none). `ReviewDispatcher.afterPosted` drops the entry held for that head
+  (`DeferredReviews.reviewed`), and after a manual review also the request queued behind it for
+  that head (`PerPrState.dropQueuedFor`) and makes an open rate window cover the head
+  (`AutoReviewRateLimiter.coverHead`: the deadline does not move and no window is opened, so a
+  manual review still never delays an automatic one). Every one of these compares commit ids;
+  a review of another head, one that was not posted and one that reports no head change nothing.
+  An entry goes on close or merge, on a newer automatic dispatch, on
+  an event for the head already reviewed, on a posted review of its head, on an event the
   pause or trigger filters reject, on `converted_to_draft` when drafts are skipped (a recorded skip when the review
   still waited), on a hand-back
   that finds the pull request paused, that finds it a draft while drafts are skipped

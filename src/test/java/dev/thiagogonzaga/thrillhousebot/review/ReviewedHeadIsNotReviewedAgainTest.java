@@ -1,0 +1,318 @@
+/*
+ * Copyright 2026 Thiago Gonzaga
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package dev.thiagogonzaga.thrillhousebot.review;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.timeout;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
+import io.opentelemetry.api.OpenTelemetry;
+import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+
+/**
+ * One head is reviewed once, however many times a review of it was asked for (#1152). A manual
+ * {@code /review} names its head only when it has run, so what an automatic review settles when it
+ * is dispatched is settled when the manual one is posted: the review a limit held back for that
+ * head, the automatic request queued behind it, and what the open rate window counts as covered.
+ * Each is decided by the commit id the review reports, and a review of another commit, or one that
+ * was not posted, changes none of them.
+ */
+class ReviewedHeadIsNotReviewedAgainTest {
+
+  private static final long WINDOW_MS = 60_000;
+
+  private final ReviewOrchestrator orchestrator = mock(ReviewOrchestrator.class);
+  private final ReviewSkipEmitter skipEmitter = mock(ReviewSkipEmitter.class);
+  private final RunningReviewCoverage coverage = mock(RunningReviewCoverage.class);
+  private final AtomicLong now = new AtomicLong(1_000);
+  private final DeferredReviews deferred = new DeferredReviews(100, now::get);
+  private final AutoReviewRateLimiter window =
+      new AutoReviewRateLimiter(WINDOW_MS, 10_000, now::get);
+  private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
+  private final ReviewDispatcher dispatcher =
+      new ReviewDispatcher(
+          executor,
+          orchestrator,
+          window,
+          new AutoReviewSlots(4, 50),
+          deferred,
+          skipEmitter,
+          mock(CiHoldRevisit.class),
+          mock(ApprovalOnPush.class),
+          coverage,
+          OpenTelemetry.noop());
+
+  @AfterEach
+  void stop() {
+    executor.shutdownNow();
+  }
+
+  private static ReviewOrchestrator.ReviewRequest automatic(String sha) {
+    return new ReviewOrchestrator.ReviewRequest(
+        "owner", "repo", 42, sha, "title", null, "", "main", 1L, TestScopes.REPOSITORY_ID, false);
+  }
+
+  private static ReviewOrchestrator.ReviewRequest manual() {
+    return new ReviewOrchestrator.ReviewRequest(
+        "owner",
+        "repo",
+        42,
+        "",
+        "(manual review)",
+        "",
+        "",
+        "main",
+        1L,
+        TestScopes.REPOSITORY_ID,
+        true);
+  }
+
+  /** Every automatic review is posted for the head it names, and the manual one for this head. */
+  private void theManualReviewIsOf(String head) {
+    when(orchestrator.review(any())).thenAnswer(Reviews::posted);
+    when(orchestrator.review(manual())).thenReturn(Optional.of(head));
+  }
+
+  private void awaitIdle() {
+    var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+    while (dispatcher.stateCount() > 0 && System.nanoTime() < deadline) {
+      Thread.onSpinWait();
+    }
+    assertEquals(0, dispatcher.stateCount(), "the dispatcher did not come to rest");
+  }
+
+  /** An automatic review of sha1 is posted, and a push of sha2 inside its window is held back. */
+  private void aPushIsHeldBackInsideTheWindow() {
+    dispatcher.dispatch(automatic("sha1"));
+    awaitIdle();
+    assertEquals(
+        ReviewDispatcher.RateWindowHold.KEPT, dispatcher.holdForRateWindow(automatic("sha2")));
+  }
+
+  private void theWindowCloses() {
+    now.addAndGet(WINDOW_MS);
+  }
+
+  @Test
+  void aManualReviewOfTheHeldHeadLeavesNoReviewOfItToRunWhenTheWindowCloses() {
+    theManualReviewIsOf("sha2");
+    aPushIsHeldBackInsideTheWindow();
+
+    dispatcher.dispatch(manual());
+    awaitIdle();
+
+    assertTrue(deferred.isEmpty(), "the head was reviewed, so nothing is held for it");
+    theWindowCloses();
+    assertEquals(List.of(), deferred.takeDue());
+    verify(orchestrator, never()).review(automatic("sha2"));
+    verify(skipEmitter, never()).recordSkip(any(), anyLong(), any(), any(), anyInt(), any());
+  }
+
+  @Test
+  void theHeadIsComparedWithoutRegardToCase() {
+    theManualReviewIsOf("SHA2");
+    aPushIsHeldBackInsideTheWindow();
+
+    dispatcher.dispatch(manual());
+    awaitIdle();
+
+    assertTrue(deferred.isEmpty());
+  }
+
+  @Test
+  void aManualReviewOfAnotherHeadLeavesTheHeldReviewToRun() {
+    theManualReviewIsOf("sha1");
+    aPushIsHeldBackInsideTheWindow();
+
+    dispatcher.dispatch(manual());
+    awaitIdle();
+
+    theWindowCloses();
+    assertEquals(List.of(automatic("sha2")), deferred.takeDue());
+  }
+
+  @Test
+  void aManualReviewThatWasNotPostedLeavesTheHeldReviewToRun() {
+    when(orchestrator.review(any())).thenAnswer(Reviews::posted);
+    when(orchestrator.review(manual())).thenReturn(Reviews.notPosted());
+    aPushIsHeldBackInsideTheWindow();
+
+    dispatcher.dispatch(manual());
+    awaitIdle();
+
+    theWindowCloses();
+    assertEquals(List.of(automatic("sha2")), deferred.takeDue());
+  }
+
+  @Test
+  void aManualReviewThatFailedLeavesTheHeldReviewToRun() {
+    when(orchestrator.review(any())).thenAnswer(Reviews::posted);
+    when(orchestrator.review(manual())).thenThrow(new IllegalStateException("model unavailable"));
+    aPushIsHeldBackInsideTheWindow();
+
+    dispatcher.dispatch(manual());
+    awaitIdle();
+
+    theWindowCloses();
+    assertEquals(List.of(automatic("sha2")), deferred.takeDue());
+  }
+
+  @Test
+  void aReviewThatReportsNoHeadDropsNothingNotEvenAReviewHeldForNoHead() {
+    theManualReviewIsOf("");
+    deferred.defer(automatic(""), Long.MAX_VALUE);
+
+    dispatcher.dispatch(manual());
+    awaitIdle();
+
+    assertFalse(deferred.isEmpty());
+  }
+
+  @Test
+  void theHeldReviewHandedBackWhileTheManualReviewRanIsNotRunAfterIt() throws Exception {
+    var started = new CountDownLatch(1);
+    var finish = new CountDownLatch(1);
+    when(orchestrator.review(any())).thenAnswer(Reviews::posted);
+    aPushIsHeldBackInsideTheWindow();
+    when(orchestrator.review(manual()))
+        .thenAnswer(
+            invocation -> {
+              started.countDown();
+              assertTrue(finish.await(5, TimeUnit.SECONDS));
+              return Optional.of("sha2");
+            });
+    dispatcher.dispatch(manual());
+    assertTrue(started.await(5, TimeUnit.SECONDS));
+
+    // The window closes while the manual review runs, and the held review queues behind it.
+    theWindowCloses();
+    var due = deferred.takeDue();
+    assertEquals(
+        DeferredReviews.HandedOut.HANDED_BACK,
+        deferred.handBack(due.getFirst(), dispatcher::dispatchDeferred));
+    finish.countDown();
+    awaitIdle();
+
+    verify(orchestrator, never()).review(automatic("sha2"));
+    assertTrue(deferred.isEmpty());
+  }
+
+  @Test
+  void aRequestQueuedBehindTheManualReviewForAnotherHeadStillRuns() throws Exception {
+    var started = new CountDownLatch(1);
+    var finish = new CountDownLatch(1);
+    when(orchestrator.review(any())).thenAnswer(Reviews::posted);
+    when(orchestrator.review(manual()))
+        .thenAnswer(
+            invocation -> {
+              started.countDown();
+              assertTrue(finish.await(5, TimeUnit.SECONDS));
+              return Optional.of("sha2");
+            });
+    dispatcher.dispatch(manual());
+    assertTrue(started.await(5, TimeUnit.SECONDS));
+
+    // A push that landed after the manual review read its head.
+    dispatcher.dispatch(automatic("sha3"));
+    finish.countDown();
+
+    verify(orchestrator, timeout(5000)).review(automatic("sha3"));
+    awaitIdle();
+  }
+
+  @Test
+  void anEventForTheHeadAManualReviewCoveredIsSkippedInsideTheWindowAndNotKept() {
+    theManualReviewIsOf("sha2");
+    aPushIsHeldBackInsideTheWindow();
+    dispatcher.dispatch(manual());
+    awaitIdle();
+
+    // The pull request is closed and reopened on the head the manual review covered.
+    assertEquals(
+        ReviewDispatcher.RateWindowHold.NOT_KEPT, dispatcher.holdForRateWindow(automatic("sha2")));
+    assertTrue(deferred.isEmpty());
+    // Another head is still reviewed when the window closes.
+    assertEquals(
+        ReviewDispatcher.RateWindowHold.KEPT, dispatcher.holdForRateWindow(automatic("sha3")));
+  }
+
+  @Test
+  void aManualReviewNeitherOpensNorMovesTheWindow() {
+    theManualReviewIsOf("sha2");
+
+    dispatcher.dispatch(manual());
+    awaitIdle();
+    // No automatic review ran, so there is no window, and the manual review opened none.
+    assertEquals(
+        ReviewDispatcher.RateWindowHold.NOT_HELD, dispatcher.holdForRateWindow(automatic("sha2")));
+
+    dispatcher.dispatch(automatic("sha1"));
+    awaitIdle();
+    now.addAndGet(WINDOW_MS - 1);
+    dispatcher.dispatch(manual());
+    awaitIdle();
+    // The window still closes when the automatic review's interval has passed.
+    now.addAndGet(1);
+    assertEquals(
+        ReviewDispatcher.RateWindowHold.NOT_HELD, dispatcher.holdForRateWindow(automatic("sha3")));
+  }
+
+  @Test
+  void aHeldReviewThatWasPostedLeavesNoEntryBehind() {
+    when(orchestrator.review(any())).thenAnswer(Reviews::posted);
+    aPushIsHeldBackInsideTheWindow();
+    theWindowCloses();
+
+    var due = deferred.takeDue();
+    deferred.handBack(due.getFirst(), dispatcher::dispatchDeferred);
+    awaitIdle();
+
+    verify(orchestrator, times(1)).review(automatic("sha2"));
+    assertTrue(deferred.isEmpty(), "its place in the store is free once it was reviewed");
+  }
+
+  @Test
+  void aHeldReviewThatWasNotPostedKeepsItsEntryUntilItIsGivenUp() {
+    when(orchestrator.review(automatic("sha1"))).thenAnswer(Reviews::posted);
+    when(orchestrator.review(automatic("sha2"))).thenReturn(Reviews.notPosted());
+    aPushIsHeldBackInsideTheWindow();
+    theWindowCloses();
+
+    var due = deferred.takeDue();
+    deferred.handBack(due.getFirst(), dispatcher::dispatchDeferred);
+    awaitIdle();
+
+    assertFalse(deferred.isEmpty());
+  }
+}

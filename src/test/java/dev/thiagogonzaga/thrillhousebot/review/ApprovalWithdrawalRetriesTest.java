@@ -202,7 +202,7 @@ class ApprovalWithdrawalRetriesTest {
                 dismissalReasons.add(call.getArgument(6));
                 return null;
               });
-      when(orchestrator.review(any())).thenReturn(true);
+      when(orchestrator.review(any())).thenAnswer(Reviews::posted);
       approvalOnPush =
           new ApprovalOnPush(
               authClient,
@@ -730,7 +730,7 @@ class ApprovalWithdrawalRetriesTest {
             call -> {
               reviewing.countDown();
               release.await(5, TimeUnit.SECONDS);
-              return false;
+              return Reviews.notPosted();
             });
     world.dispatcher.dispatch(
         new ReviewOrchestrator.ReviewRequest(
@@ -769,7 +769,7 @@ class ApprovalWithdrawalRetriesTest {
         .thenAnswer(
             call -> {
               dismissedBeforeTheReview.set(!world.stands.get());
-              return true;
+              return Reviews.posted(call);
             });
     dispatcher.set(
         new ReviewDispatcher(

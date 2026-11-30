@@ -468,6 +468,35 @@ class DeferredReviewsTest {
   }
 
   @Test
+  void aReviewPostedForTheHeadAnEntryHoldsDropsItWaitingOrHandedOut() {
+    deferred.defer(request(1, "sha-a"), 0);
+    deferred.defer(request(2, "sha-b"), 0);
+    deferred.takeDue();
+    deferred.defer(request(3, "sha-c"), Long.MAX_VALUE);
+
+    deferred.reviewed(SCOPE, 1, "SHA-A");
+    deferred.reviewed(SCOPE, 3, "sha-c");
+
+    assertEquals(1, deferred.pending.size());
+    assertEquals(DeferredReviews.HandedOut.SUPERSEDED, deferred.dropHandedOut(request(1, "sha-a")));
+    assertEquals(DeferredReviews.HandedOut.DROPPED, deferred.dropHandedOut(request(2, "sha-b")));
+  }
+
+  @Test
+  void aReviewPostedForAnotherHeadOrAnotherPullRequestDropsNothing() {
+    deferred.defer(request(1, "sha-a"), Long.MAX_VALUE);
+    deferred.defer(request(2, null), Long.MAX_VALUE);
+
+    deferred.reviewed(SCOPE, 1, "sha-b");
+    deferred.reviewed(SCOPE, 2, "sha-a");
+    deferred.reviewed(SCOPE, 3, "sha-a");
+    deferred.reviewed(new RepoScope(TestScopes.INSTALLATION_ID, OTHER_REPOSITORY), 1, "sha-a");
+    deferred.reviewed(new RepoScope(OTHER_INSTALLATION, TestScopes.REPOSITORY_ID), 1, "sha-a");
+
+    assertEquals(2, deferred.pending.size());
+  }
+
+  @Test
   void closingAPullRequestDropsItsDeferredReviewAndReopeningDoesNot() {
     deferred.defer(request(1, "sha-a"), 0);
     deferred.defer(request(2, "sha-b"), 0);

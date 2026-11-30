@@ -110,7 +110,7 @@ class ReviewDispatcherTracingTest {
             invocation -> {
               openTelemetry.getTracer("model").spanBuilder("chat").startSpan().end();
               done.countDown();
-              return true;
+              return Reviews.posted(invocation);
             })
         .when(orchestrator)
         .review(any());
@@ -141,7 +141,7 @@ class ReviewDispatcherTracingTest {
               started.countDown();
               release.await(5, TimeUnit.SECONDS);
               finished.countDown();
-              return true;
+              return Reviews.posted(invocation);
             })
         .when(orchestrator)
         .review(any());
@@ -196,7 +196,7 @@ class ReviewDispatcherTracingTest {
               var first = firstStarted.getCount() == 1;
               (first ? firstStarted : secondStarted).countDown();
               (first ? release : releaseSecond).await(5, TimeUnit.SECONDS);
-              return true;
+              return Reviews.posted(invocation);
             })
         .when(orchestrator)
         .review(any());
@@ -229,7 +229,7 @@ class ReviewDispatcherTracingTest {
             invocation -> {
               started.countDown();
               release.await(5, TimeUnit.SECONDS);
-              return true;
+              return Reviews.posted(invocation);
             })
         .when(orchestrator)
         .review(any());
@@ -250,7 +250,7 @@ class ReviewDispatcherTracingTest {
 
   @Test
   void aDispatchWithNoCurrentSpanLinksNothing() {
-    doAnswer(invocation -> true).when(orchestrator).review(any());
+    doAnswer(Reviews::posted).when(orchestrator).review(any());
 
     assertTrue(dispatcher.dispatch(request(5, "")));
 
@@ -261,7 +261,7 @@ class ReviewDispatcherTracingTest {
 
   @Test
   void aReviewWithNoHeadShaHasNoRevisionAttribute() {
-    doAnswer(invocation -> true).when(orchestrator).review(any());
+    doAnswer(Reviews::posted).when(orchestrator).review(any());
 
     dispatchUnder("POST /api/webhook", request(6, null));
 
@@ -334,7 +334,7 @@ class ReviewDispatcherTracingTest {
             invocation -> {
               started.countDown();
               release.await(5, TimeUnit.SECONDS);
-              return true;
+              return Reviews.posted(invocation);
             })
         .when(orchestrator)
         .review(any());
