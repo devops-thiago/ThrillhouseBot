@@ -1386,8 +1386,11 @@ finding explains a check when it names the check or one of the failing tests
 listed for it, and findings still open from earlier reviews count. A finding
 that names the test to say the failure is reported separately does not explain
 it, and neither does one that uses a word such as "passes" without saying that
-anything fails. Each failing test is tied to the one finding
-that names it; a test that more than one finding names is tied to none of them.
+anything fails; only such a word inside the test's own name, written as one
+identifier like `test_pass_through_quota`, is not counted. Each failing test is
+tied to the one finding that names it; a test that more than one finding names
+is tied to none of them. Two entries with the same file, title and description
+are one finding.
 
 Checks still running add only a count next to a failure. An automatic review
 usually starts before CI finishes, so the review call often sees no failure.

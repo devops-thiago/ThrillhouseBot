@@ -882,8 +882,8 @@ Two patterns. Pick the first unless the section must sit somewhere else in the u
    the test and calls the failure another finding's (`SET_ASIDE`, phrases that name a report or a
    finding, never a bare adverb) cites nothing, and neither does a finding that states no failure
    and uses a pass word anywhere outside the failing test's own name (`PASS_WORDS`,
-   `FailingTest.without`: only a name that is one identifier is taken out, never a phrase of
-   ordinary words, a subtest or a parameter). Do not add exceptions for a supposed or
+   `FailingTest.without`: only a name that is one identifier is taken out, and only as written,
+   never its words as prose, a phrase of ordinary words, a subtest or a parameter). Do not add exceptions for a supposed or
    conditional pass ("may pass
    only if"): every word list tried tied some finding that says the test passes, so such a
    finding stays untied (go ThrillhouseBot-test#304, pinned).

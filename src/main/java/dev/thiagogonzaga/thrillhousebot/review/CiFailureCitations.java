@@ -64,8 +64,10 @@ import java.util.regex.Pattern;
  * <p>Whether a named test or check is this finding's to explain is read in the clause that names
  * it: a clause that calls the failure another finding's ("reported separately") cites nothing, and
  * in another clause that wording is about something else. A finding that states no failure and uses
- * a pass word anywhere outside a failing test's own name does not cite that test. Of several
- * findings citing one failing test the sentence names none.
+ * a pass word anywhere does not cite a failing test; only a pass word inside that test's own name,
+ * when the name is one identifier and written as such, is not counted. Of several findings citing
+ * one failing test the sentence names none, and two entries are one finding when their file, title
+ * and description are the same.
  *
  * <p>A finding that quotes one of a failing test's assertions cites that test as if it named it
  * (#952): rust ThrillhouseBot-test#279's finding quoted the failing test's {@code assert!} line and
@@ -146,10 +148,11 @@ final class CiFailureCitations implements FindingVerificationService.FailingChec
    * without saying it fails explains that failure only when it does not say the test passes either:
    * "the test passes as written" names the test and contradicts the failure (#1091). Any of these
    * words withdraws the tie, wherever it stands in the finding and whatever stands around it,
-   * unless it is part of the failing test's own name ({@link FailingTest#without}). Nothing read
-   * here tells a supposed pass ("may pass only if") from a stated one ("is expected to pass, and
-   * does"), and a finding wrongly left untied only lacks a link, while one wrongly tied says a
-   * finding explains a failure it denies.
+   * unless it is part of the failing test's own name written as one identifier ({@link
+   * FailingTest#without}): a name that is a phrase, and an identifier's words written as prose, are
+   * read as the finding's own. Nothing read here tells a supposed pass ("may pass only if") from a
+   * stated one ("is expected to pass, and does"), and a finding wrongly left untied only lacks a
+   * link, while one wrongly tied says a finding explains a failure it denies.
    */
   private static final List<String> PASS_WORDS =
       phrases("pass", "passes", "passed", "passing", "succeeds", "succeeded");
@@ -353,27 +356,34 @@ final class CiFailureCitations implements FindingVerificationService.FailingChec
     }
 
     /**
-     * {@code text}, a finding's padded words, without this test's name when it is one identifier
-     * and without the names of the functions that print it, so that a word of such a name ({@code
-     * test_pass_through_quota}) is not read as the finding's own. A name that is a phrase of
-     * ordinary words stays: a finding says those in its own words too ("the request passes
-     * validation" for a test called "passes validation").
+     * {@code raw}, a finding's lower-cased text, without this test's name when it is one identifier
+     * and without the names of the functions that print it, each only as written, a whole token
+     * with its separators, so that a word of such a name ({@code test_pass_through_quota}) is not
+     * read as the finding's own. The name's words written as prose ("the test login passes") stay,
+     * and so does a name that is a phrase of ordinary words: a finding says those in its own words
+     * too ("the request passes validation" for a test called "passes validation").
      */
-    String without(String text) {
-      String rest = name.indexOf(' ') < 0 ? without(text, normalized(name)) : text;
+    String without(String raw) {
+      String rest = name.indexOf(' ') < 0 ? withoutIdentifier(raw, name) : raw;
       for (String function : functions) {
-        rest = without(rest, normalized(function));
+        rest = withoutIdentifier(rest, function);
       }
       return rest;
     }
 
-    /** {@code text} without every occurrence of {@code words}, ones that share a space too. */
-    private static String without(String text, String words) {
-      String rest = text;
-      while (rest.contains(words)) {
-        rest = rest.replace(words, " ");
+    /** {@code raw} with a blank for every whole-token occurrence of {@code name}. */
+    private static String withoutIdentifier(String raw, String name) {
+      String identifier = name.toLowerCase(Locale.ROOT);
+      var rest = new StringBuilder();
+      int from = 0;
+      for (int at = raw.indexOf(identifier); at >= 0; at = raw.indexOf(identifier, at + 1)) {
+        int end = at + identifier.length();
+        if (at >= from && !identifierChar(raw, at - 1) && !identifierChar(raw, end)) {
+          rest.append(raw, from, at).append(' ');
+          from = end;
+        }
       }
-      return rest;
+      return rest.append(raw, from, raw.length()).toString();
     }
 
     /** Whether one of {@code quotes} is part of one of this test's assertion lines. */
@@ -987,8 +997,8 @@ final class CiFailureCitations implements FindingVerificationService.FailingChec
   /**
    * A finding's words as its citations are read from them: lower-cased ({@code raw}), as padded
    * words ({@code text}), cut into clauses ({@link #sentences}), and the code it quotes. {@code
-   * noFailureStated} is whether the finding states no failure, so that a pass word outside a
-   * failing test's own name withdraws that test from it (#1091).
+   * noFailureStated} is whether the finding states no failure, so that a pass word withdraws a
+   * failing test from it (#1091), except inside that test's name written as one identifier.
    */
   private record Reading(
       String raw,
@@ -1005,7 +1015,8 @@ final class CiFailureCitations implements FindingVerificationService.FailingChec
   private static List<Citation> testCitations(Check check, Reading reading) {
     var cited = new ArrayList<Citation>();
     for (FailingTest test : check.tests()) {
-      if (reading.noFailureStated() && states(test.without(reading.text()), PASS_WORDS)) {
+      if (reading.noFailureStated()
+          && states(normalized(test.without(reading.raw())), PASS_WORDS)) {
         continue;
       }
       if (test.namedIn(reading.raw(), reading.text())) {

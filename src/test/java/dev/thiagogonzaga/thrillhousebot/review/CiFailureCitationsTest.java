@@ -26,6 +26,7 @@ import dev.thiagogonzaga.thrillhousebot.review.ai.FindingVerificationService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Locale;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -1903,6 +1904,48 @@ class CiFailureCitationsTest {
         "with a stated failure the phrase still names the test");
   }
 
+  /**
+   * Only the name as written is taken out, never its words written as prose: "the test login passes
+   * anyway" says that something passes, beside a mention of {@code test_login_passes}.
+   */
+  @Test
+  void theWordsOfAnIdentifierNameWrittenAsProseAreTheFindingsOwn() {
+    var citations = fromJobLog("--- FAIL: test_login_passes (0.00s)\nFAIL\n");
+    var prose =
+        described(
+            "See test_login_passes. Without the fix the test login passes anyway, so CI will"
+                + " confirm nothing.");
+    var named = described("CI will confirm with `test_login_passes`, (test_login_passes).");
+
+    assertFalse(
+        citations.overviewSentences(List.of(Finding.fromAiResponse(prose))).contains("explains"),
+        citations.overviewSentences(List.of(Finding.fromAiResponse(prose))));
+    assertTrue(
+        citations.overviewSentences(List.of(Finding.fromAiResponse(named))).contains("explains"));
+    assertFalse(
+        citations
+            .overviewSentences(
+                List.of(Finding.fromAiResponse(described("See test_login_passes_twice passes."))))
+            .contains("explains"),
+        "a longer identifier is not the name");
+  }
+
+  /** A phrase name written out in full is the finding's own words too, and is not taken out. */
+  @Test
+  void aPhraseNameWrittenInFullIsNotTakenOutEither() {
+    var citations = fromJobLog("not ok 1 - passes validation for large requests\n");
+
+    assertFalse(
+        citations
+            .overviewSentences(
+                List.of(
+                    Finding.fromAiResponse(
+                        described(
+                            "The limiter passes validation for large requests before reading the"
+                                + " cap."))))
+            .contains("explains"));
+  }
+
   /** An identifier name written twice in a row is taken out both times. */
   @Test
   void anIdentifierNameWrittenTwiceInARowIsTakenOutBothTimes() {
@@ -1964,6 +2007,21 @@ class CiFailureCitationsTest {
             null,
             null);
 
+    var shouted =
+        new Finding(
+            RiskLevel.HIGH,
+            "go/allocator.go",
+            31,
+            "Off-by-one",
+            atLine31
+                .description()
+                .toUpperCase(Locale.ROOT)
+                .replace("TESTALLOCATEEXACTFIT", "TestAllocateExactFit"),
+            null,
+            null);
+    assertFalse(
+        citations.overviewSentences(List.of(atLine31, shouted)).contains("explains"),
+        "a description is compared as written: other letters are other words");
     assertFalse(citations.overviewSentences(List.of(atLine31, atLine88)).contains("explains"));
     assertFalse(citations.overviewSentences(List.of(atLine88, atLine31)).contains("explains"));
   }
