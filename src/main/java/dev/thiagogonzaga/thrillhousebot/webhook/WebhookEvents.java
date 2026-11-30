@@ -235,6 +235,7 @@ public class WebhookEvents {
     }
 
     try {
+      retryOwedWithdrawal(payload);
       boolean handled = handle(eventType, payload);
       if (!handled) {
         deduplicator.forget(event.getDeliveryId());
@@ -242,6 +243,26 @@ public class WebhookEvents {
     } catch (RuntimeException e) {
       deduplicator.forget(event.getDeliveryId());
       log.error("Error processing webhook event", e);
+    }
+  }
+
+  /**
+   * Gives the withdrawal of the bot's approval that is still owed for the event's pull request
+   * another try ({@link ReviewDispatcher#retryOwedWithdrawal}): one that did not conclude after a
+   * push is not left to wait for the next push. Any event that names a pull request or its issue
+   * does it, before the event itself is handled. An executor that turns it away leaves it owed.
+   */
+  private void retryOwedWithdrawal(WebhookPayload payload) {
+    var repo = payload.repository();
+    if (repo == null || repo.owner() == null) {
+      return;
+    }
+    if (payload.pullRequest() != null) {
+      reviewDispatcher.retryOwedWithdrawal(
+          repo.owner().login(), repo.name(), payload.pullRequest().number());
+    } else if (payload.issue() != null) {
+      reviewDispatcher.retryOwedWithdrawal(
+          repo.owner().login(), repo.name(), payload.issue().number());
     }
   }
 

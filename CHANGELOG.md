@@ -260,7 +260,7 @@ cannot resolve its review threads.
   failure no longer skips another pending review that waits to be deleted.
 - **A pending review the bot left behind is deleted on a pull request with more than 1,000
   reviews**: a round that died between opening its pending review and submitting it leaves that
-  review behind, and GitHub allows one pending review per user. The bot found it only among the
+  review behind, and while it is there GitHub turns down the next one the bot opens. The bot found it only among the
   1,000 reviews it read, so one outside them stayed, and every later round posted its inline
   comments one by one. At that limit the bot now asks GitHub for its own pending review too, in
   the call that reads its approvals.
@@ -385,7 +385,9 @@ cannot resolve its review threads.
   shows a dismissal and a new approval for each push; a force-push back to the approved commit
   dismisses nothing. Each push costs one request to list the pull request's reviews, and one to
   read its head when the bot has an approval standing: the approval is kept only for the head
-  GitHub reports, whatever commit the event names. The dismissal
+  GitHub reports, whatever commit the event names. A dismissal that a failed read or a failed
+  call kept from finishing is tried three times and then again before the pull request's next
+  review and at its next event, until it is done. The dismissal
   uses the `Pull requests: Read & write` permission the App already has. On a protected branch
   GitHub may refuse it unless the App is allowed to dismiss reviews there (the rule's "Restrict who
   can dismiss pull request reviews" list): the bot then logs a warning, reviews as usual and the old

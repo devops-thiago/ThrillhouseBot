@@ -1510,6 +1510,40 @@ class WebhookEventsTest {
     verify(reviewDispatcher).dispatch(any(ReviewOrchestrator.ReviewRequest.class));
   }
 
+  /** The pull requests the dispatcher was asked to retry an owed approval withdrawal for. */
+  private List<List<Object>> owedWithdrawalRetries() {
+    // By name, so this reads the same against a dispatcher that has no such call yet.
+    return mockingDetails(reviewDispatcher).getInvocations().stream()
+        .filter(call -> call.getMethod().getName().equals("retryOwedWithdrawal"))
+        .map(call -> List.of(call.getArguments()))
+        .toList();
+  }
+
+  @Test
+  void anyEventThatNamesAPullRequestGivesItsOwedApprovalWithdrawalAnotherTry() {
+    // A comment that is no command, and a pull request event that starts no review of its own.
+    when(triggerDetector.isBotComment("octocat")).thenReturn(false);
+    deliver(
+        "issue_comment",
+        buildIssueCommentPayload("created", 77, "owner/repo", "octocat", "thanks"));
+    deliver("pull_request", buildPullRequestPayload("closed", 42, "owner/repo", "sha", "main"));
+
+    assertEquals(
+        List.of(List.<Object>of("owner", "repo", 77), List.<Object>of("owner", "repo", 42)),
+        owedWithdrawalRetries());
+  }
+
+  @Test
+  void eventThatNamesNoPullRequestRetriesNoOwedWithdrawal() {
+    deliver("status", buildStatusPayload("owner/repo", "sha", "success"));
+    deliver("pull_request", "{\"action\":\"opened\",\"pull_request\":{\"number\":42}}");
+    deliver(
+        "pull_request",
+        "{\"action\":\"opened\",\"pull_request\":{\"number\":42},\"repository\":{\"id\":1}}");
+
+    assertEquals(List.of(), owedWithdrawalRetries());
+  }
+
   @Test
   void shouldTriggerManualReviewOnReviewCommand() {
     when(triggerDetector.detectCommand("/review")).thenReturn(CommentCommand.REVIEW);

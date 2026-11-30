@@ -28,6 +28,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.eclipse.microprofile.rest.client.inject.RestClient;
@@ -58,11 +59,13 @@ import org.eclipse.microprofile.rest.client.inject.RestClient;
  * what the other logins' reads returned is still added, and the listing is returned as it is only
  * when every login's read failed.
  *
- * <p>The bot's {@code PENDING} review is asked for in the same call. GitHub keeps one pending
- * review per user, so one that a round left behind (it died between opening and submitting it)
- * keeps the next round from opening its own until it is deleted, and it can lie outside the listing
- * like any other review. An answer without that list is logged at warn and costs the approvals
- * nothing.
+ * <p>The bot's {@code PENDING} review is asked for in the same call. A round opens a pending review
+ * of its own and falls back to posting its inline comments one by one when GitHub turns that down,
+ * which it does while an earlier pending review by the bot is there. So one that a round left
+ * behind (it died between opening and submitting it) is deleted first, and it can lie outside the
+ * listing like any other review. Whether GitHub answers an App's own pending review to this read
+ * was not confirmed on a live pull request; the first one found this way is logged at info. An
+ * answer without that list is logged at warn and costs the approvals nothing.
  *
  * <p>Dismissed reviews are never taken back, so on a long pull request there can be more of the
  * bot's than one page holds, and the one for the covered head need not be among the newest. The
@@ -146,6 +149,9 @@ public class ReviewListing {
   private final GitHubGraphQLClient graphQLClient;
   private final BotIdentity botIdentity;
 
+  /** Whether a pending review from outside the listing was found yet; it is logged once. */
+  private final AtomicBoolean pendingFoundOutside = new AtomicBoolean();
+
   @Inject
   public ReviewListing(
       @RestClient GitHubReviewClient reviewClient,
@@ -157,17 +163,32 @@ public class ReviewListing {
   }
 
   /**
-   * The pull request's reviews, oldest first: in the order of their ids once the bot's own reviews
-   * from outside the listing are added. A listing that fails throws, as {@link
-   * GitHubReviewClient#listReviews} does; a failure to read the bot's own reviews apart does not.
-   * Each of the bot's logins is read by itself, so a read that fails for one is logged at warn and
-   * takes nothing from what was read for another.
+   * What was read of a pull request's reviews: the reviews, oldest first, and whether every
+   * approval the bot still has is known to be among them. That is not known when the listing
+   * reached its limit and the bot's own approvals could not all be read apart from it: a read that
+   * failed for a login, or an approval that came without a readable id. A caller that concludes
+   * "the bot has no approval here" must not do so from such a read.
    */
+  public record Listed(
+      List<GitHubReviewClient.ReviewResponse> reviews, boolean approvalsComplete) {}
+
+  /** {@link #read}, for a caller that acts on what was read whether or not it is complete. */
   public List<GitHubReviewClient.ReviewResponse> list(
       String auth, String owner, String repo, int prNumber) {
+    return read(auth, owner, repo, prNumber).reviews();
+  }
+
+  /**
+   * The pull request's reviews, oldest first: in the order of their ids once the bot's own reviews
+   * from outside the listing are added. A listing that fails throws, as {@link
+   * GitHubReviewClient#listReviews} does; a failure to read the bot's own reviews apart does not,
+   * and {@link Listed#approvalsComplete()} says so. Each of the bot's logins is read by itself, so
+   * a read that fails for one is logged at warn and takes nothing from what was read for another.
+   */
+  public Listed read(String auth, String owner, String repo, int prNumber) {
     var listed = reviewClient.listReviews(auth, ACCEPT, owner, repo, prNumber);
     if (listed.size() < MAX_LISTED_REVIEWS) {
-      return listed;
+      return new Listed(listed, true);
     }
     var outside = ownReviewsOutside(listed, new Pull(auth, owner, repo, prNumber));
     if (!outside.unread().isEmpty()) {
@@ -183,8 +204,9 @@ public class ReviewListing {
           String.join(", ", outside.unread()),
           MAX_LISTED_REVIEWS);
     }
+    boolean complete = outside.unread().isEmpty() && !outside.approvalLeftOut();
     if (outside.unread().size() == botIdentity.logins().size()) {
-      return listed;
+      return new Listed(listed, false);
     }
     Log.infof(
         "Reviews on %s/%s #%d reached the %d-review read limit: acting on the newest %d read and"
@@ -194,17 +216,19 @@ public class ReviewListing {
     all.addAll(listed);
     // One of the bot's can be newer than the listed reviews, so they are not simply put in front.
     all.sort(Comparator.comparingLong(GitHubReviewClient.ReviewResponse::id));
-    return all;
+    return new Listed(all, complete);
   }
 
   /**
-   * The bot's reviews from outside a listing: the ones read, the logins whose read failed, and the
-   * first of those failures for the log ({@code null} when every read worked).
+   * The bot's reviews from outside a listing: the ones read, the logins whose read failed, the
+   * first of those failures for the log ({@code null} when every read worked), and whether an
+   * approval was left out because its id could not be read.
    */
   private record Outside(
       List<GitHubReviewClient.ReviewResponse> reviews,
       List<String> unread,
-      RuntimeException failure) {}
+      RuntimeException failure,
+      boolean approvalLeftOut) {}
 
   /**
    * The bot's standing approvals, dismissed reviews and pending review that {@code listed} does not
@@ -216,6 +240,7 @@ public class ReviewListing {
     var older = new ArrayList<GitHubReviewClient.ReviewResponse>();
     var unread = new ArrayList<String>();
     RuntimeException failure = null;
+    boolean approvalLeftOut = false;
     for (var login : botIdentity.logins()) {
       JsonNode own;
       try {
@@ -226,20 +251,21 @@ public class ReviewListing {
         failure = failure != null ? failure : e;
         continue;
       }
-      addUnseen(older, seen, own.path("reviews").path(NODES), APPROVED, pull, login);
+      approvalLeftOut |=
+          addUnseen(older, seen, own.path("reviews").path(NODES), APPROVED, pull, login) > 0;
       var dismissed = own.path(DISMISSED_REVIEWS);
       addUnseen(older, seen, dismissed.path(NODES), DISMISSED, pull, login);
       addOlderDismissed(older, seen, dismissed, pull, login);
       addPending(older, seen, own.path(PENDING_REVIEWS).path(NODES), pull, login);
     }
-    return new Outside(older, unread, failure);
+    return new Outside(older, unread, failure, approvalLeftOut);
   }
 
   /**
    * Adds {@code login}'s pending review, the one a round that died before submitting it left
    * behind. An answer without that list warns and takes nothing from the approvals read with it.
    */
-  private static void addPending(
+  private void addPending(
       List<GitHubReviewClient.ReviewResponse> older,
       Set<Long> seen,
       JsonNode nodes,
@@ -253,7 +279,15 @@ public class ReviewListing {
           pull.owner(), pull.repo(), pull.number(), login);
       return;
     }
+    int before = older.size();
     addUnseen(older, seen, nodes, PENDING, pull, login);
+    if (older.size() > before && pendingFoundOutside.compareAndSet(false, true)) {
+      // Once a process: it shows that GitHub answers the bot's pending review to this read.
+      Log.infof(
+          "Found a pending review of %s on %s/%s #%d outside the reviews listed, by asking for"
+              + " it by author and state",
+          login, pull.owner(), pull.repo(), pull.number());
+    }
   }
 
   /**
@@ -305,8 +339,10 @@ public class ReviewListing {
    * Adds the reviews of {@code nodes} that {@code seen} lacks, as {@code login}'s in {@code state}.
    * A review whose id cannot be read is left out, since nothing could dismiss or delete it, and a
    * warning says so: it is a review that was not checked, not one that is not there.
+   *
+   * @return how many reviews were left out for want of a readable id
    */
-  private static void addUnseen(
+  private static int addUnseen(
       List<GitHubReviewClient.ReviewResponse> older,
       Set<Long> seen,
       JsonNode nodes,
@@ -336,6 +372,7 @@ public class ReviewListing {
               + " out: they are neither seen nor acted on",
           unreadable, state, login, pull.owner(), pull.repo(), pull.number());
     }
+    return unreadable;
   }
 
   /**

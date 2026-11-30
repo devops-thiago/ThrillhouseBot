@@ -22,7 +22,7 @@ import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubWriteBudget;
 import io.quarkus.logging.Log;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Dismisses the approvals this bot still has on a pull request: for a round that does not end in an
@@ -92,14 +92,15 @@ final class ApprovalWithdrawals {
       String commitSha,
       List<GitHubReviewClient.ReviewResponse> priorReviews) {
     return withdraw(
-        new Withdrawal(
-            auth,
-            owner,
-            repo,
-            prNumber,
-            approvalWithdrawnMessage(commitSha),
-            "the round for " + commitSha + " did not approve"),
-        priorReviews);
+            new Withdrawal(
+                auth,
+                owner,
+                repo,
+                prNumber,
+                approvalWithdrawnMessage(commitSha),
+                "the round for " + commitSha + " did not approve"),
+            priorReviews)
+        .dismissed();
   }
 
   /**
@@ -109,9 +110,9 @@ final class ApprovalWithdrawals {
    * for this case, under a write-retry budget of its own so a throttled dismissal cannot hold the
    * pull request's worker for longer than a review's publication may.
    *
-   * @return whether at least one approval was dismissed
+   * @return how the walk ended
    */
-  boolean afterPush(
+  Walk afterPush(
       String auth,
       String owner,
       String repo,
@@ -130,13 +131,14 @@ final class ApprovalWithdrawals {
   }
 
   /**
-   * Dismisses the approvals this bot still has in {@code reviews} because a push was reported and
-   * the pull request's head could not be read, so nothing says an approval is for it ({@link
-   * ApprovalOnPush}). The same walk and budget as {@link #afterPush}; the reason names no commit.
+   * Dismisses the approvals this bot still has in {@code reviews} because GitHub reported a change
+   * to the pull request and its head could not be read, so nothing says an approval is for it
+   * ({@link ApprovalOnPush}). The same walk and budget as {@link #afterPush}; the reason names no
+   * commit and claims no push.
    *
-   * @return whether at least one approval was dismissed
+   * @return how the walk ended
    */
-  boolean afterPushWithHeadUnread(
+  Walk afterPushWithHeadUnread(
       String auth,
       String owner,
       String repo,
@@ -149,18 +151,28 @@ final class ApprovalWithdrawals {
             repo,
             prNumber,
             approvalWithdrawnHeadUnreadMessage(),
-            "commits were pushed after it and the head could not be read"),
+            "GitHub reported a change to the pull request and its head could not be read"),
         reviews);
   }
 
-  private boolean withinOwnBudget(
+  private Walk withinOwnBudget(
       Withdrawal withdrawal, List<GitHubReviewClient.ReviewResponse> reviews) {
-    var dismissed = new AtomicBoolean();
+    var walk = new AtomicReference<>(Walk.NOTHING);
     GitHubWriteBudget.within(
         withdrawal.owner() + "/" + withdrawal.repo() + " #" + withdrawal.prNumber(),
         config.github().writeRetryBudget(),
-        () -> dismissed.set(withdraw(withdrawal, reviews)));
-    return dismissed.get();
+        () -> walk.set(withdraw(withdrawal, reviews)));
+    return walk.get();
+  }
+
+  /**
+   * How a walk over the bot's standing approvals ended: whether at least one was dismissed, whether
+   * GitHub refused a dismissal for want of permission (the walk stopped there), and whether at
+   * least one dismissal failed otherwise. With neither of the last two, no approval the walk was
+   * given still stands.
+   */
+  record Walk(boolean dismissed, boolean refused, boolean failed) {
+    static final Walk NOTHING = new Walk(false, false, false);
   }
 
   /** A submitted approval by this bot that GitHub has not already dismissed. */
@@ -179,16 +191,18 @@ final class ApprovalWithdrawals {
   }
 
   /** The walk: every standing approval, newest first, until GitHub refuses one. */
-  private boolean withdraw(Withdrawal withdrawal, List<GitHubReviewClient.ReviewResponse> reviews) {
+  private Walk withdraw(Withdrawal withdrawal, List<GitHubReviewClient.ReviewResponse> reviews) {
     var dismissed = false;
+    var failed = false;
     for (var approval : reviews.reversed().stream().filter(this::isStandingBotApproval).toList()) {
       var outcome = dismissApproval(withdrawal, approval);
       if (outcome == Dismissal.REFUSED) {
-        break;
+        return new Walk(dismissed, true, failed);
       }
       dismissed |= outcome == Dismissal.DONE;
+      failed |= outcome == Dismissal.FAILED;
     }
-    return dismissed;
+    return new Walk(dismissed, false, failed);
   }
 
   /**
@@ -277,11 +291,12 @@ final class ApprovalWithdrawals {
   }
 
   /**
-   * The reason beside an approval dismissed after a push when the pull request's head could not be
-   * read: no commit is named, since the only one known then is the one the approval is of.
+   * The reason beside an approval dismissed when the pull request's head could not be read: it says
+   * what is known, that GitHub reported a change and the head could not be confirmed. No commit is
+   * named and no push is claimed, since neither was established.
    */
   static String approvalWithdrawnHeadUnreadMessage() {
-    return "ThrillhouseBot withdrew this approval: commits were pushed after it, and the pull"
-        + " request's head could not be read to confirm that the approval is of it.";
+    return "ThrillhouseBot withdrew this approval: GitHub reported a change to the pull request,"
+        + " and its current head could not be read to confirm that this approval is of it.";
   }
 }

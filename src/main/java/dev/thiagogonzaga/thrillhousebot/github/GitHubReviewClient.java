@@ -114,7 +114,12 @@ public interface GitHubReviewClient {
             listReviewsPageOnce(credential, accept, owner, repo, pullNumber, perPage, page));
   }
 
-  /** One HTTP attempt at the headers of a PR's review listing. */
+  /**
+   * One HTTP attempt at the headers of a PR's review listing: the listing's own route, asked for
+   * with {@code HEAD} so that no page is read for its header. Nothing here relies on GitHub
+   * answering it: a status other than 200 and an answer without a {@code Link} header both leave
+   * the last page unknown, and the listing then walks forward ({@link #listReviews}).
+   */
   @HEAD
   @Path("/repos/{owner}/{repo}/pulls/{pullNumber}/reviews")
   Response lastReviewPageOnce(

@@ -104,19 +104,12 @@ public class AutoReviewSlots {
    *     lock is never held around a call into this class. {@link ReviewDispatcher}'s test takes its
    *     pull request's monitor, which is private to {@code PerPrState} and released before the
    *     dispatcher calls {@code acquire}, {@code release} or {@code recheckWaiters}.
-   */
-  public Outcome acquire(long installationId, long repositoryId, BooleanSupplier superseded) {
-    return acquire(installationId, repositoryId, superseded, () -> false);
-  }
-
-  /**
-   * {@link #acquire(long, long, BooleanSupplier)} for a waiter that may have other work to do while
-   * it waits.
-   *
    * @param stepsOut asked before each wait, after {@code superseded} and under the same rules;
    *     {@code true} ends the wait with {@link Outcome#STEPPED_OUT}. The waiter keeps its place in
    *     the queue: it still counts towards the queue limit, so a review that arrives while it is
-   *     away is the one turned away, not this one when it comes back with {@link #resume}.
+   *     away is the one turned away, not this one when it comes back with {@link #resume}. Neither
+   *     test is asked when a slot is free, which is taken at once: the caller checks for itself
+   *     what it has to do before the review starts.
    */
   public Outcome acquire(
       long installationId,
@@ -147,9 +140,9 @@ public class AutoReviewSlots {
 
   /**
    * Goes back to waiting for a slot after {@link Outcome#STEPPED_OUT}, in the place that was kept.
-   * The outcomes are those of {@link #acquire(long, long, BooleanSupplier, BooleanSupplier)},
-   * except that the queue is never full for a waiter that is already in it. Only for a caller whose
-   * last outcome for the repository was {@link Outcome#STEPPED_OUT}.
+   * The outcomes are those of {@link #acquire}, except that the queue is never full for a waiter
+   * that is already in it. Only for a caller whose last outcome for the repository was {@link
+   * Outcome#STEPPED_OUT}.
    */
   public Outcome resume(
       long installationId,

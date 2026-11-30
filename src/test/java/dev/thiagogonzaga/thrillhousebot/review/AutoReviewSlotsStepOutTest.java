@@ -32,6 +32,7 @@ import dev.thiagogonzaga.thrillhousebot.review.AutoReviewSlots.Outcome;
 import io.opentelemetry.api.OpenTelemetry;
 import io.opentelemetry.api.trace.SpanContext;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -50,6 +51,25 @@ class AutoReviewSlotsStepOutTest {
   private static final long INSTALLATION = 1L;
   private static final long REPO = 7L;
 
+  /** A test of being replaced that answers no and tells that the waiter asked it. */
+  private static BooleanSupplier asking(CountDownLatch asked) {
+    return () -> {
+      asked.countDown();
+      return false;
+    };
+  }
+
+  /**
+   * Returns once the waiter that came back is parked for a slot. The count of waiters does not show
+   * that, since the place was counted all along: the waiter asks its test under the slots' lock and
+   * gives the lock up only when it parks, so a call that needs the lock returns after.
+   */
+  private static void awaitParked(AutoReviewSlots slots, CountDownLatch asked)
+      throws InterruptedException {
+    assertTrue(asked.await(5, TimeUnit.SECONDS));
+    slots.recheckWaiters(INSTALLATION, REPO);
+  }
+
   private static void awaitWaiting(AutoReviewSlots slots, int expected) {
     var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
     while (slots.waiting(INSTALLATION, REPO) != expected && System.nanoTime() < deadline) {
@@ -61,21 +81,23 @@ class AutoReviewSlotsStepOutTest {
   @Test
   void aWaiterThatStepsOutKeepsItsPlaceAndIsNotRefusedWhenItComesBack() throws Exception {
     var slots = new AutoReviewSlots(1, 1);
-    slots.acquire(INSTALLATION, REPO, () -> false);
+    slots.acquire(INSTALLATION, REPO, () -> false, () -> false);
     var otherWork = new AtomicBoolean(true);
 
     // The one place in the queue is taken and kept while the waiter is away.
     assertEquals(
         Outcome.STEPPED_OUT, slots.acquire(INSTALLATION, REPO, () -> false, otherWork::get));
     assertEquals(1, slots.waiting(INSTALLATION, REPO));
-    assertEquals(Outcome.QUEUE_FULL, slots.acquire(INSTALLATION, REPO, () -> false));
+    assertEquals(Outcome.QUEUE_FULL, slots.acquire(INSTALLATION, REPO, () -> false, () -> false));
 
     otherWork.set(false);
+    var asked = new CountDownLatch(1);
     var outcome = new CompletableFuture<Outcome>();
     Thread.ofVirtual()
         .start(
-            () -> outcome.complete(slots.resume(INSTALLATION, REPO, () -> false, otherWork::get)));
-    awaitWaiting(slots, 1);
+            () ->
+                outcome.complete(slots.resume(INSTALLATION, REPO, asking(asked), otherWork::get)));
+    awaitParked(slots, asked);
     assertFalse(outcome.isDone());
     slots.release(INSTALLATION, REPO);
 
@@ -89,7 +111,7 @@ class AutoReviewSlotsStepOutTest {
   @Test
   void aWaiterThatStepsOutAgainOnItsWayBackStillHoldsOnePlace() {
     var slots = new AutoReviewSlots(1, 2);
-    slots.acquire(INSTALLATION, REPO, () -> false);
+    slots.acquire(INSTALLATION, REPO, () -> false, () -> false);
 
     assertEquals(Outcome.STEPPED_OUT, slots.acquire(INSTALLATION, REPO, () -> false, () -> true));
     assertEquals(Outcome.STEPPED_OUT, slots.resume(INSTALLATION, REPO, () -> false, () -> true));
@@ -101,7 +123,7 @@ class AutoReviewSlotsStepOutTest {
   @Test
   void aWaiterThatComesBackToAFreeSlotTakesIt() {
     var slots = new AutoReviewSlots(1, 1);
-    slots.acquire(INSTALLATION, REPO, () -> false);
+    slots.acquire(INSTALLATION, REPO, () -> false, () -> false);
     assertEquals(Outcome.STEPPED_OUT, slots.acquire(INSTALLATION, REPO, () -> false, () -> true));
     slots.release(INSTALLATION, REPO);
 
@@ -114,7 +136,7 @@ class AutoReviewSlotsStepOutTest {
   @Test
   void aWaiterReplacedWhileItWasAwayGivesItsPlaceUpWhenItComesBack() {
     var slots = new AutoReviewSlots(1, 1);
-    slots.acquire(INSTALLATION, REPO, () -> false);
+    slots.acquire(INSTALLATION, REPO, () -> false, () -> false);
     assertEquals(Outcome.STEPPED_OUT, slots.acquire(INSTALLATION, REPO, () -> false, () -> true));
 
     // Being replaced is asked first: a replaced review does not step out again.
@@ -127,14 +149,17 @@ class AutoReviewSlotsStepOutTest {
   @Test
   void aWaiterInterruptedOnItsWayBackGivesItsPlaceUp() throws Exception {
     var slots = new AutoReviewSlots(1, 1);
-    slots.acquire(INSTALLATION, REPO, () -> false);
+    slots.acquire(INSTALLATION, REPO, () -> false, () -> false);
     assertEquals(Outcome.STEPPED_OUT, slots.acquire(INSTALLATION, REPO, () -> false, () -> true));
+    var asked = new CountDownLatch(1);
     var outcome = new CompletableFuture<Outcome>();
     var thread =
         Thread.ofVirtual()
             .start(
-                () -> outcome.complete(slots.resume(INSTALLATION, REPO, () -> false, () -> false)));
-    awaitWaiting(slots, 1);
+                () ->
+                    outcome.complete(slots.resume(INSTALLATION, REPO, asking(asked), () -> false)));
+    awaitParked(slots, asked);
+    assertFalse(outcome.isDone());
 
     thread.interrupt();
 
@@ -145,7 +170,7 @@ class AutoReviewSlotsStepOutTest {
   @Test
   void aWaiterThatDoesNotComeBackLeavesAndAnIdleRepositoryIsForgotten() {
     var slots = new AutoReviewSlots(1, 1);
-    slots.acquire(INSTALLATION, REPO, () -> false);
+    slots.acquire(INSTALLATION, REPO, () -> false, () -> false);
     assertEquals(Outcome.STEPPED_OUT, slots.acquire(INSTALLATION, REPO, () -> false, () -> true));
 
     slots.leave(INSTALLATION, REPO);

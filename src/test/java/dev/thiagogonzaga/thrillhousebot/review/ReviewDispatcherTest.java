@@ -180,7 +180,10 @@ class ReviewDispatcherTest {
     assertTrue(dispatcher.dispatch(review));
 
     verify(orchestrator, timeout(2000)).review(review);
-    verify(approvalOnPush).withdraw(push(42, "sha2"));
+    // The withdrawal that failed is still owed, so it is made again before the review runs.
+    var order = inOrder(approvalOnPush, orchestrator);
+    order.verify(approvalOnPush, times(2)).withdraw(push(42, "sha2"));
+    order.verify(orchestrator).review(review);
   }
 
   @Test
@@ -1900,13 +1903,13 @@ class ReviewDispatcherTest {
     assertTrue(limited.dispatchApprovalWithdrawal(push(2, "sha3")));
     assertTrue(withdrawing.await(5, TimeUnit.SECONDS));
     assertTrue(limited.dispatch(reviewRequest("owner", "repo", 3, "sha9")));
-    verify(rateLimiter, timeout(5000)).hold("owner", "repo", 3, "sha9");
-    awaitWaiting(limits, 1);
+    // #3 is the one the full queue turns away, while the withdrawal still runs, and it is kept
+    // for later, as any review past the limit is. Only its arrival puts anything there.
+    awaitDeferred(1);
+    assertEquals(1, limits.waiting(1L, TestScopes.REPOSITORY_ID), "the place is still #2's");
     withdrawn.countDown();
 
-    // #3 is the one the full queue turns away, and it is kept for later, as any review past the
-    // limit is. #2 was in the queue before it and is reviewed once the slot is free.
-    awaitDeferred(1);
+    // #2 was in the queue before it and is reviewed once the slot is free.
     release.countDown();
     verify(orchestrator, timeout(5000)).review(reviewRequest("owner", "repo", 2, "sha2"));
     awaitEmptyDispatcherState(limited, 5, TimeUnit.SECONDS);
@@ -1971,6 +1974,9 @@ class ReviewDispatcherTest {
     // A place that stayed counted would shrink the repository's queue for good.
     awaitWaiting(limits, 0);
     awaitNoState(limited, 2);
+    // An Error is not caught on the way: it ends the pull request's worker, and the review that
+    // waited is gone with it, as with any worker that aborts. A later event starts a new one.
+    verify(orchestrator, never()).review(reviewRequest("owner", "repo", 2, "sha2"));
     limited.dispatch(reviewRequest("owner", "repo", 3, "sha9"));
     awaitWaiting(limits, 1);
     release.countDown();
@@ -1986,6 +1992,33 @@ class ReviewDispatcherTest {
       Thread.onSpinWait();
     }
     assertTrue(dispatcher.stateCount() < remaining);
+  }
+
+  @Test
+  void anApprovalWithdrawalThatArrivesAsTheReviewIsAboutToStartRunsBeforeIt() {
+    // The slot is free, so nothing waits: the push arrives after the worker took the review of
+    // the old head and before that review starts.
+    var worker = new AtomicBoolean();
+    var testThread = Thread.currentThread();
+    when(rateLimiter.hold("owner", "repo", 2, "sha2"))
+        .thenAnswer(
+            call -> {
+              if (Thread.currentThread() != testThread && worker.compareAndSet(false, true)) {
+                assertTrue(dispatcher.dispatchApprovalWithdrawal(push(2, "sha3")));
+              }
+              return AutoReviewRateLimiter.Hold.NONE;
+            });
+
+    dispatcher.dispatch(reviewRequest("owner", "repo", 2, "sha2"));
+
+    awaitEmptyDispatcherState(dispatcher, 5, TimeUnit.SECONDS);
+    // Before the review, so the approval of the old head does not count for as long as that
+    // review takes; and once more after it, since that review may approve the old head.
+    var order = inOrder(approvalOnPush, orchestrator);
+    order.verify(approvalOnPush).withdraw(push(2, "sha3"));
+    order.verify(orchestrator).review(reviewRequest("owner", "repo", 2, "sha2"));
+    order.verify(approvalOnPush).withdraw(push(2, "sha3"));
+    verify(approvalOnPush, times(2)).withdraw(any());
   }
 
   @Test

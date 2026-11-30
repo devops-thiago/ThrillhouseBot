@@ -1078,7 +1078,7 @@ public class ReviewPublisher {
   }
 
   /** {@link ApprovalWithdrawals#afterPush}, for {@link ApprovalOnPush}. */
-  boolean withdrawApprovalsAfterPush(
+  ApprovalWithdrawals.Walk withdrawApprovalsAfterPush(
       String auth,
       String owner,
       String repo,
@@ -1089,7 +1089,7 @@ public class ReviewPublisher {
   }
 
   /** {@link ApprovalWithdrawals#afterPushWithHeadUnread}, for {@link ApprovalOnPush}. */
-  boolean withdrawApprovalsWithHeadUnread(
+  ApprovalWithdrawals.Walk withdrawApprovalsWithHeadUnread(
       String auth,
       String owner,
       String repo,
@@ -1123,9 +1123,8 @@ public class ReviewPublisher {
         result.truncated() && post.followUpDeltaSection().isBlank()
             ? result.truncationNotice()
             : "";
-    // A round held because the newest stored earlier round could not be read has nothing else to
-    // say why it
-    // did not approve, and a follow-up posts no new summary comment to carry the banner.
+    // A round held because an earlier stored round could not be read has nothing else to say why
+    // it did not approve, and a follow-up posts no new summary comment to carry the banner.
     return ReadBackMarkers.status(
         result.priorRoundsUnreadable()
             ? truncation + ReviewResult.PRIOR_ROUNDS_UNREADABLE_NOTICE

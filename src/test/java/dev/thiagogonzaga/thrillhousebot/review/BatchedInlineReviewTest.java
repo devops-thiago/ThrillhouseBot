@@ -806,9 +806,9 @@ class BatchedInlineReviewTest {
 
       var warnings = log.at(Level.WARNING);
       assertEquals(1, warnings.size(), warnings.toString());
-      assertTrue(warnings.getFirst().contains("88"), warnings.getFirst());
-      assertTrue(warnings.getFirst().contains("owner"), warnings.getFirst());
-      assertTrue(warnings.getFirst().contains("7"), warnings.getFirst());
+      // Each of the two where the message puts it: the review, then the pull request.
+      assertTrue(warnings.getFirst().contains("pending review 88 "), warnings.getFirst());
+      assertTrue(warnings.getFirst().contains("on owner/repo #7 "), warnings.getFirst());
     }
   }
 

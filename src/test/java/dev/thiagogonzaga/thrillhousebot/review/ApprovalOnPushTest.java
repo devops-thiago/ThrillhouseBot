@@ -17,6 +17,7 @@ package dev.thiagogonzaga.thrillhousebot.review;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -47,9 +48,11 @@ import java.util.Collections;
 import java.util.List;
 import java.util.OptionalLong;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.logging.Level;
 import org.junit.jupiter.api.BeforeEach;
@@ -171,7 +174,7 @@ class ApprovalOnPushTest {
             anyString(), anyString(), anyString(), anyString(), anyInt(), anyLong(), anyString()))
         .thenThrow(new WebApplicationException(502));
 
-    approvalOnPush.withdraw(PUSH);
+    assertThrows(RuntimeException.class, () -> approvalOnPush.withdraw(PUSH));
 
     // The approval of sha1 still stands, so a return to sha1 needs no review.
     assertEquals(AutoReviewRateLimiter.Hold.SKIP, limiter.hold("o", "r", 1, "sha1"));
@@ -440,43 +443,6 @@ class ApprovalOnPushTest {
   }
 
   @Test
-  void headThatCannotBeReadNeverKeepsAnApprovalOnTheWordOfTheEvent() {
-    when(prClient.getPullRequest("auth", ACCEPT, "o", "r", 1))
-        .thenThrow(new WebApplicationException(502));
-    for (var eventSha : List.of("shaA", "SHAA", "shaB")) {
-      var stands = approvalOfShaAStands();
-
-      approvalOnPush.withdraw(push(eventSha));
-
-      assertFalse(stands.get(), "event for " + eventSha);
-    }
-  }
-
-  @Test
-  void approvalOfTheEventsCommitDismissedForAnUnreadHeadDoesNotCallThatCommitUnreviewed() {
-    reviewsAre(review(1L, "APPROVED", "sha2", BOT));
-    headIs(" ");
-
-    try (var log = CapturedLog.of(ApprovalOnPush.class)) {
-      approvalOnPush.withdraw(PUSH);
-
-      // The reason GitHub shows beside the dismissed approval, as a literal: it names no commit,
-      // because the only one known here is the one the approval is of.
-      verify(reviewClient)
-          .dismissReview(
-              "auth",
-              ACCEPT,
-              "o",
-              "r",
-              1,
-              1L,
-              "ThrillhouseBot withdrew this approval: commits were pushed after it, and the pull"
-                  + " request's head could not be read to confirm that the approval is of it.");
-      assertEquals(1, log.at(Level.WARNING).size(), log.at(Level.WARNING).toString());
-    }
-  }
-
-  @Test
   void eventsDeliveredOutOfOrderWhileTheWorkerIsBusyStillWithdrawTheApproval()
       throws InterruptedException {
     // Every order in which the events for the last two pushes can reach a busy worker, which
@@ -530,28 +496,106 @@ class ApprovalOnPushTest {
     }
   }
 
+  /** A dispatcher over the real withdrawal, with nothing else to do. */
+  private ReviewDispatcher dispatcherOver(ExecutorService executor) {
+    return new ReviewDispatcher(
+        executor,
+        mock(ReviewOrchestrator.class),
+        new AutoReviewRateLimiter(WINDOW_MS, 10_000, now::get),
+        new AutoReviewSlots(4, 50),
+        new DeferredReviews(100, now::get),
+        mock(ReviewSkipEmitter.class),
+        mock(CiHoldRevisit.class),
+        approvalOnPush,
+        mock(RunningReviewCoverage.class),
+        OpenTelemetry.noop());
+  }
+
   @Test
-  void headThatCannotBeReadFallsBackToThePushedCommit() {
+  void reviewListingThatFailsOnceDoesNotCostTheWithdrawal() throws InterruptedException {
+    var stands = approvalOfShaAStands();
+    var listings = new AtomicInteger();
+    when(reviewClient.listReviews("auth", ACCEPT, "o", "r", 1))
+        .thenAnswer(
+            call -> {
+              if (listings.getAndIncrement() == 0) {
+                throw new WebApplicationException(502);
+              }
+              return List.of(review(1L, stands.get() ? "APPROVED" : "DISMISSED", "shaA", BOT));
+            });
+    headIs("shaB");
+    var executor = Executors.newSingleThreadExecutor();
+    try {
+      // The only event for the push: no review follows, and nothing else comes for it.
+      assertTrue(dispatcherOver(executor).dispatchApprovalWithdrawal(push("shaB")));
+
+      verify(reviewClient, timeout(10_000))
+          .dismissReview(
+              "auth",
+              ACCEPT,
+              "o",
+              "r",
+              1,
+              1L,
+              ApprovalWithdrawals.approvalWithdrawnOnPushMessage("shaB"));
+    } finally {
+      executor.shutdownNow();
+      assertTrue(executor.awaitTermination(5, TimeUnit.SECONDS));
+    }
+  }
+
+  @Test
+  void headReadThatFailsOnceIsReadAgainBeforeAnApprovalOfTheHeadIsGivenUp()
+      throws InterruptedException {
+    var stands = approvalOfShaAStands();
+    var reads = new AtomicInteger();
+    when(prClient.getPullRequest("auth", ACCEPT, "o", "r", 1))
+        .thenAnswer(
+            call -> {
+              if (reads.getAndIncrement() == 0) {
+                throw new WebApplicationException(502);
+              }
+              return new GitHubPullRequestClient.PullRequestDetails(
+                  "t", "b", new GitHubPullRequestClient.Ref("shaA"), null);
+            });
+    var executor = Executors.newSingleThreadExecutor();
+    try {
+      var dispatcher = dispatcherOver(executor);
+      // Reopened on the commit the bot approved, and the first read of the head fails.
+      assertTrue(dispatcher.dispatchApprovalWithdrawal(push("shaA")));
+
+      verify(prClient, timeout(10_000).atLeast(2)).getPullRequest("auth", ACCEPT, "o", "r", 1);
+      awaitIdle(dispatcher);
+      assertTrue(stands.get(), "the head was read on the second try and the approval is of it");
+    } finally {
+      executor.shutdownNow();
+      assertTrue(executor.awaitTermination(5, TimeUnit.SECONDS));
+    }
+  }
+
+  @Test
+  void headThatCannotBeReadDismissesNothingOnThatAttemptAndDoesNotConclude() {
     reviewsAre(review(1L, "APPROVED", "sha1", BOT));
     when(prClient.getPullRequest("auth", ACCEPT, "o", "r", 1))
         .thenThrow(new WebApplicationException(502));
 
     try (var log = CapturedLog.of(ApprovalOnPush.class)) {
-      approvalOnPush.withdraw(PUSH);
+      // The event's commit is not taken for the head: the attempt fails and is made again.
+      assertThrows(RuntimeException.class, () -> approvalOnPush.withdraw(PUSH));
 
-      verifyDismissed(1L, "sha2");
+      verifyNothingDismissed();
       assertEquals(1, log.at(Level.WARNING).size(), log.at(Level.WARNING).toString());
     }
   }
 
   @Test
-  void headReadThatNamesNoCommitFallsBackToThePushedCommit() {
+  void headReadThatNamesNoCommitDismissesNothingOnThatAttemptAndDoesNotConclude() {
     reviewsAre(review(1L, "APPROVED", "sha1", BOT));
     headIs(" ");
 
-    approvalOnPush.withdraw(PUSH);
+    assertThrows(RuntimeException.class, () -> approvalOnPush.withdraw(PUSH));
 
-    verifyDismissed(1L, "sha2");
+    verifyNothingDismissed();
   }
 
   @Test
@@ -560,7 +604,8 @@ class ApprovalOnPushTest {
         .thenThrow(new WebApplicationException(502));
 
     try (var log = CapturedLog.of(ApprovalOnPush.class)) {
-      approvalOnPush.withdraw(PUSH);
+      // A listing that failed is not a pull request without approvals: the attempt fails.
+      assertThrows(RuntimeException.class, () -> approvalOnPush.withdraw(PUSH));
 
       verifyNothingDismissed();
       var warnings = log.at(Level.WARNING);
@@ -617,14 +662,14 @@ class ApprovalOnPushTest {
   }
 
   @Test
-  void dismissalGitHubRefusesIsLoggedAndDoesNotEscape() {
+  void dismissalGitHubRefusesIsLoggedAndLeavesTheWithdrawalUnconcluded() {
     reviewsAre(review(1L, "APPROVED", "sha1", BOT), review(2L, "APPROVED", "sha1", BOT));
     when(reviewClient.dismissReview(
             anyString(), anyString(), anyString(), anyString(), anyInt(), anyLong(), anyString()))
         .thenThrow(new WebApplicationException(403));
 
     try (var log = CapturedLog.of(ApprovalWithdrawals.class)) {
-      approvalOnPush.withdraw(PUSH);
+      assertThrows(RuntimeException.class, () -> approvalOnPush.withdraw(PUSH));
 
       verifyDismissed(2L, "sha2");
       verify(reviewClient, never())
