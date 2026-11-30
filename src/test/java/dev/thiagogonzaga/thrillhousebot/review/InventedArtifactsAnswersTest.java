@@ -28,13 +28,14 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
- * Holds {@link InventedArtifacts} to recorded answers. {@code invented-artifacts-answers.tsv} was
- * written once from the class as it read every artifact's clause from the start of its sentence,
- * before the clauses were read on from the last settled break; the two were then compared over two
- * million generated sentences with no difference. Each line is a set of words the change backs (or
- * {@code -}), whether the sentence invents an artifact under it, the sentence, and what is left of
- * it as a text ({@code =} for all of it). A sentence stands under several sets, so that an artifact
- * after the first is judged too: the answer stops at the first artifact nothing backs.
+ * Holds {@link InventedArtifacts} to recorded answers. {@code invented-artifacts-answers.tsv} holds
+ * what the class answered when every artifact's clause was read from the start of its sentence,
+ * before the clauses were read on from the last settled break; the two readings were compared over
+ * generated sentences with no difference, and lines added since were taken from the class as it
+ * stood then. Each line is a set of words the change backs (or {@code -}), whether the sentence
+ * invents an artifact under it, the sentence, and what is left of it as a text ({@code =} for all
+ * of it). A sentence stands under several sets, so that an artifact after the first is judged too:
+ * the answer stops at the first artifact nothing backs.
  *
  * <p>A line is changed only with the rule it records; a new reading of clauses adds lines.
  */
@@ -111,8 +112,8 @@ class InventedArtifactsAnswersTest {
    * read in a fraction of a second when every clause settles where the next one is read from: the
    * work grows with the sentence. Read from the start of the sentence for each artifact, the work
    * grows with its square and takes minutes at this size. The bound is about a hundred times what
-   * the reading needs and a tenth of what it takes without settling, so it fails only when breaks
-   * stop settling, whatever machine runs it.
+   * the reading needs, and without settling the reading takes between 7 and 25 times the bound,
+   * depending on the clause, so it fails only when breaks stop settling, whatever machine runs it.
    */
   @Test
   void aSentenceOfManyClausesIsReadOnFromEachSettledBreak() {

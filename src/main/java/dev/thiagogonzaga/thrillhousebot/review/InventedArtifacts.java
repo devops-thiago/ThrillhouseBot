@@ -877,9 +877,11 @@ final class InventedArtifacts {
   /**
    * Whether {@code text} between {@code from} and {@code to} holds a clause of its own: a negation,
    * a removal verb, an {@link #ADDITION} verb where a verb stands, or a subject or auxiliary word
-   * ({@link #VERB_LEAD}, "it", "is", "then"). Whichever it is stays one in a longer lead: the word
-   * that follows the lead is an artifact's "a", "an" or "new", which a verb stands before ({@link
-   * #OBJECT_LEAD}), so a verb read as one for being the lead's last word is still one.
+   * ({@link #VERB_LEAD}, "it", "is", "then"). Whichever it is stays one in a longer lead. A verb
+   * read as one for being the lead's last word is followed there by an artifact's "a", "an" or
+   * "new", which a verb stands before ({@link #OBJECT_LEAD}). The artifact's word boundary knows
+   * only ASCII letters, so a letter outside them can stand right before the article ("éa settings
+   * page"); the lead's last word then ends in that letter and was no verb form to begin with.
    */
   private static Opening opening(String text, int from, int to) {
     var segment = text.substring(from, to);
