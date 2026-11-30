@@ -998,13 +998,16 @@ live `fence(...)` (#604).
   and spaced dashes); a part set off by a separator stays (#974, #1095). A label rewritten in place
   after a possessive or "the"/"this"/"that" drops the referent's article
   (`DescriptionGapLabels.withoutBareLabels`, #1398). `PathMentions` never cuts a name out of a code span in a finding's description, only a
-  span that fills a parenthetical, and never one its clause reports as absent: an absence word stands
-  before it ("there is no toollib/server.py", "the image never copies conf/site.conf") or the
-  clause says right after it that the file is not there ("… is missing", "… does not exist").
+  span that fills a parenthetical, and never one the sentence reports as absent, which means the absence
+  governs the path: an absence word heads the phrase holding it ("there is no toollib/server.py",
+  "without …", "a missing …", or a negated verb of bringing or finding right before it: "never
+  copies conf/site.conf", "cannot find …"), the sentence says right after it that the file is not
+  there ("… is missing", "… has not been added", "… does not exist", "…, which is missing", "… but
+  that file does not exist"), or it is listed with such a name ("a.py and b.py are missing").
   Nothing resolves a file that is not there, so the failed lookup agrees with the sentence. A
-  clause runs to sentence punctuation or a blank line, and the absence word counts outside code
-  spans and outside the names. A negation after the name that says what the file does ("… never
-  backs off") keeps nothing: the cut still leaves such a sentence without its name, as
+  negation of anything else ("does not validate the token before it calls auth/verify.go", "…
+  never backs off") keeps nothing: the sentence treats the file as present and the name is cut,
+  which still leaves such a sentence without it, as
   `PathMentionsTest.aMentionIsStrippedWhereverItStands` pins. `PriorOverviewCarryover` replaces a purpose paragraph led by a size
   statement (`sizeOnly`: the first sentence's leading clause, followed by nothing or a side note that
   opens with "with", "plus", "including" or "also", then any later sentence, the computed CI

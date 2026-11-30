@@ -579,7 +579,16 @@ class PathMentionsTest {
         "The build lacks %s.",
         "It starts.\nThe module %s is absent; the start fails.",
         "The image is built, but there is no\n%s in it.",
-        "The entry point (%s) was never added."
+        "The entry point (%s) was never added.",
+        "%s has not been added.",
+        "%s is not yet committed.",
+        "%s is referenced but never created.",
+        "%s cannot be found in the diff.",
+        "%s is nowhere in the diff.",
+        "The image copies %s, which is missing.",
+        "The image copies %s but that file does not exist.",
+        "The change does not add %s.",
+        "A missing %s breaks the build."
       })
   void anAbsenceIsReportedInManyWordsAndKeepsTheName(String frame) {
     var mentions = mentions(REACT, null, REACT_TREE);
@@ -588,6 +597,59 @@ class PathMentionsTest {
 
       assertEquals(text, mentions.withoutUnresolvedMentions(text));
     }
+  }
+
+  /** The same for a file a changed Dockerfile names, with the Dockerfile's own name resolved. */
+  @Test
+  void aFileADockerfileCopiesButNothingAddsKeepsItsName() {
+    var mentions = mentions(PYTHON, "", PYTHON_TREE);
+    for (var text :
+        List.of(
+            "The Dockerfile copies lib/x.py, which is missing.",
+            "The Dockerfile copies lib/x.py but that file does not exist.")) {
+      assertEquals(text, mentions.withoutUnresolvedMentions(text, "python/Dockerfile"));
+    }
+  }
+
+  /** Names joined by a comma or a conjunction share the report: all of them are missing. */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "a/one.py and b/two.py are missing.",
+        "a/one.py and b/two.py do not exist.",
+        "a/one.py, b/two.py and c/three.py were never added.",
+        "There is no a/one.py or b/two.py in the image.",
+        "Neither `a/one.py` nor b/two.py is committed."
+      })
+  void namesReportedMissingTogetherAllStay(String text) {
+    assertEquals(text, mentions(REACT, null, REACT_TREE).withoutUnresolvedMentions(text));
+  }
+
+  /**
+   * A negation of something else in the sentence reports no absence of the file: the sentence
+   * treats the file as present, and the name nothing resolves is cut as before (#1076).
+   */
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      textBlock =
+          """
+          The handler does not validate the token before it calls auth/verify.go on line 3. | auth/verify.go
+          This is not thread-safe because src/cache/Lru.java shares the map. | src/cache/Lru.java
+          pageOf never clamps the page, so the loop in src/loans/table.tsx renders an empty page. | src/loans/table.tsx
+          Without a limit, the query in db/queries.sql scans the table. | db/queries.sql
+          The check cannot fail, and lib/guard.ts returns true. | lib/guard.ts
+          There is no cache (`lib/x.py`). | lib/x.py
+          The retry in docs/NOPE.md never backs off. | docs/NOPE.md
+          docs/NOPE.md does not handle nulls, and is not thread-safe. | docs/NOPE.md
+          The source is docs/NOPE.md, which is not cited. | docs/NOPE.md
+          No test covers the path, and lib/x.py is called twice. | lib/x.py
+          The loader does not call lib/x.py before it reads the map. | lib/x.py
+          """)
+  void aNegationOfSomethingElseKeepsNoName(String text, String invented) {
+    var posted = mentions(REACT, null, REACT_TREE).withoutUnresolvedMentions(text);
+
+    assertFalse(posted.contains(invented), posted);
   }
 
   /**
