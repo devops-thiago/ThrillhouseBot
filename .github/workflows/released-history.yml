@@ -6,6 +6,16 @@ name: Released history
 # any of them for a version with a vX.Y.Z tag; a correction goes into the next release as an
 # Errata entry. Adding a new release section or a new archive is allowed.
 #
+# CHANGELOG.md is held by its bytes: from the first released heading of the base branch's file to
+# the end, the pull request's file must end with the same text, so nothing there can be edited,
+# moved, removed or added to, however the change is written. Above it anything may change, except
+# what could change how the released text is read as Markdown or where its links point: a code
+# fence outside a block quote and less than four spaces in, an HTML block a blank line does not
+# end, an HTML block with no blank line between it and the first released heading, a line with
+# `]:` (a link definition), and a file starting with a line of dashes. An HTML element left open
+# above the released text is not caught. scripts/released-history/check.mjs has the rules and
+# the reasons.
+#
 # pull_request_target, so this file and the checker always come from the default branch, whatever
 # branch the pull request targets: under pull_request a pull request runs its own copy of the
 # workflow and could rewrite the check it is held to. Nothing from the pull request is executed

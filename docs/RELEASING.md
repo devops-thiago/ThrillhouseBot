@@ -174,8 +174,10 @@ being released, and check that `npm run build` picks up the new pages.
 The archive is locked once this pull request merges: for a tagged version, the
 `released-history` check fails any later pull request that changes an archive
 that already exists, so review the new archive here. The same check locks each
-tagged version's `CHANGELOG.md` section. A correction afterwards goes into the
-next release as an Errata entry.
+tagged version's `CHANGELOG.md` section: once the tag exists, the file is
+compared byte for byte from the first heading of a tagged version to its end,
+so the new section can still be corrected until the tag is pushed and not
+after. A correction afterwards goes into the next release as an Errata entry.
 
 Run `git status` after the second restore. Restoring from a tag brings back any
 file deleted since that tag, so a change outside the new archive directories and

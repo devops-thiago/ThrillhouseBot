@@ -102,6 +102,27 @@ archive that already exists, for a version with a `vX.Y.Z` tag. To correct one, 
 section instead. New entries under `[Unreleased]`, a new release section and a
 new docs archive are always allowed.
 
+`CHANGELOG.md` is compared byte for byte from the first heading of a tagged
+version to the end of the file, so that part cannot change at all: no edit, no
+added or removed blank line, no new text between two releases or after the last
+one. Everything above it is yours to change, with a few limits that keep the
+text above from changing how the released sections are read as Markdown and
+where their links point:
+
+- no code fence line (three backticks or tildes) at the start of a line or up
+  to three spaces in. Put a fenced example in a block quote, or under a list
+  item with the fence four or more spaces in;
+- no line that starts with `<!`, `<?`, `<script`, `<pre`, `<style` or
+  `<textarea`, and a blank line under any other HTML block that sits right
+  above the first released heading;
+- no `]:` anywhere, which is how a link or footnote definition is written;
+- no line of dashes as the first line of the file.
+
+The check names the line when one of these stops a pull request. It does not
+look for an HTML element left open above the released sections (a `<details>`
+with no `</details>`, for example), which also changes how they are shown, so
+close what you open.
+
 ## Coding style
 
 Java code follows the
