@@ -171,8 +171,11 @@ public class ReviewListing {
    * failed for a login, or an approval that came without a readable id. A caller that concludes
    * "the bot has no approval here" must not do so from such a read.
    */
-  public record Listed(
-      List<GitHubReviewClient.ReviewResponse> reviews, boolean approvalsComplete) {}
+  public record Listed(List<GitHubReviewClient.ReviewResponse> reviews, boolean approvalsComplete) {
+    public Listed {
+      reviews = List.copyOf(reviews);
+    }
+  }
 
   /** {@link #read}, for a caller that acts on what was read whether or not it is complete. */
   public List<GitHubReviewClient.ReviewResponse> list(
