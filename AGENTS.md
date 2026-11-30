@@ -1089,7 +1089,12 @@ live `fence(...)` (#604).
   does write such a line: it replaces a private key's body line wherever it occurs, also inside
   a longer run. So giving a line up is not an answer of "absent": `Read.gaveUp` says so,
   `DiffLineResolver.isFindingPresent` holds a finding as present when a line was given up and
-  no line matched, and a quote that was not placed gets no suggestion. Do not count across
+  no line matched, and `locateQuote`, `locateRemovedQuote` and `resolveSuggestionRange` place
+  nothing when any line of the search was given up, also when another line matched: that line
+  is not known to be the only one. The consequence of holding: such a finding stays open after
+  its line is removed for as long as a line of the same costly shape remains in the file. It
+  is cleared the way any held finding is: a maintainer resolves or declines it, or the model
+  reports it resolved in a round where its file changed since the round that raised it. Do not count across
   lines: a budget shared by the lines of a search made the answer depend on where the line
   stood and read a present finding as gone. The tests assert these counts, not elapsed time.
   A line equal to the anchor line matches before any marker is read (a diff can hold a marker

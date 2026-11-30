@@ -22,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
@@ -578,9 +579,9 @@ class RedactedAnchorTest {
     assertTrue(read.spent() <= mostFor(line) + line.length() + 2, "within the cap and one piece");
     for (int before : new int[] {0, 1, 60, 500}) {
       for (int after : new int[] {0, 1}) {
-        var lines = new ArrayList<String>(java.util.Collections.nCopies(before, other));
+        var lines = new ArrayList<String>(Collections.nCopies(before, other));
         lines.add(line);
-        lines.addAll(java.util.Collections.nCopies(after, other));
+        lines.addAll(Collections.nCopies(after, other));
         var file = added("src/Legacy.java", lines.toArray(String[]::new));
         var resolver = new DiffLineResolver(Map.of(file.filename(), file.patch()));
         assertTrue(
@@ -595,6 +596,55 @@ class RedactedAnchorTest {
         }
       }
     }
+  }
+
+  /**
+   * A quote is placed on a line only when that line is known to be the only one. When the search
+   * gave another line up, that line may hold the quote too: the finding is present, and nothing is
+   * placed, on the head file's lines or among the removed ones.
+   */
+  @Test
+  void aQuoteIsNotPlacedOnTheLineThatMatchedWhenAnotherLineWasGivenUp() {
+    var anchor = "decode(" + (KEY + "A").repeat(50) + ")";
+    var itsLine = "decode(" + "A".repeat(2_050) + ")";
+    var costly = "decode(" + "A".repeat(200_000) + ")";
+    var matcher = RedactedAnchor.lineMatcher(anchor);
+    assertTrue(matcher.read(itsLine).matched());
+    assertTrue(matcher.read(costly).gaveUp());
+
+    var alone = added("src/Legacy.java", itsLine, "x();", "y();");
+    var withCostly = added("src/Legacy.java", itsLine, "x();", costly);
+    var placedAlone = new DiffLineResolver(Map.of(alone.filename(), alone.patch()));
+    var resolver = new DiffLineResolver(Map.of(withCostly.filename(), withCostly.patch()));
+
+    assertEquals(1, placedAlone.locateQuote(alone.filename(), anchor, 1).orElseThrow().startLine());
+    assertTrue(resolver.isFindingPresent(withCostly.filename(), anchor));
+    assertTrue(resolver.locateQuote(withCostly.filename(), anchor, 1).isEmpty());
+    // A quote of two lines: its range is placed alone, and not beside a line given up.
+    var twoLines = "x();\n" + anchor;
+    var rangeAlone = added("src/Legacy.java", "x();", itsLine, "y();");
+    var rangeWithCostly = added("src/Legacy.java", "x();", itsLine, "x();", costly);
+    assertEquals(
+        2,
+        new DiffLineResolver(Map.of(rangeAlone.filename(), rangeAlone.patch()))
+            .resolveSuggestionRange(rangeAlone.filename(), twoLines)
+            .orElseThrow()
+            .endLine());
+    assertTrue(
+        new DiffLineResolver(Map.of(rangeWithCostly.filename(), rangeWithCostly.patch()))
+            .resolveSuggestionRange(rangeWithCostly.filename(), twoLines)
+            .isEmpty());
+    // Among removed lines: placed alone, and not beside a removed line given up.
+    var removedAlone = "@@ -1,2 +1,1 @@\n-" + itsLine + "\n x();";
+    var removedWithCostly = "@@ -1,3 +1,1 @@\n-" + itsLine + "\n x();\n-" + costly;
+    assertTrue(
+        new DiffLineResolver(Map.of("src/Legacy.java", removedAlone))
+            .locateRemovedQuote("src/Legacy.java", anchor, 1)
+            .isPresent());
+    assertTrue(
+        new DiffLineResolver(Map.of("src/Legacy.java", removedWithCostly))
+            .locateRemovedQuote("src/Legacy.java", anchor, 1)
+            .isEmpty());
   }
 
   /**
