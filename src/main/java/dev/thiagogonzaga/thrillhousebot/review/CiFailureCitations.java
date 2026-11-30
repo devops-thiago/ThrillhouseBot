@@ -63,9 +63,9 @@ import java.util.regex.Pattern;
  *
  * <p>Whether a named test or check is this finding's to explain is read in the clause that names
  * it: a clause that calls the failure another finding's ("reported separately") cites nothing, and
- * in another clause that wording is about something else. A finding that states no failure and
- * states, anywhere, that something passes cites no test. Of several findings citing one failing
- * test the sentence names none.
+ * in another clause that wording is about something else. A finding that states no failure and uses
+ * a pass word anywhere outside a failing test's own name does not cite that test. Of several
+ * findings citing one failing test the sentence names none.
  *
  * <p>A finding that quotes one of a failing test's assertions cites that test as if it named it
  * (#952): rust ThrillhouseBot-test#279's finding quoted the failing test's {@code assert!} line and
@@ -144,24 +144,15 @@ final class CiFailureCitations implements FindingVerificationService.FailingChec
   /**
    * What a finding says when it holds that a test passes. A finding that names a failing test
    * without saying it fails explains that failure only when it does not say the test passes either:
-   * "the test passes as written" names the test and contradicts the failure (#1091). The statement
-   * withdraws the tie wherever it stands in the finding ({@link #assertsAPass}).
+   * "the test passes as written" names the test and contradicts the failure (#1091). Any of these
+   * words withdraws the tie, wherever it stands in the finding and whatever stands around it,
+   * unless it is part of the failing test's own name ({@link FailingTest#without}). Nothing read
+   * here tells a supposed pass ("may pass only if") from a stated one ("is expected to pass, and
+   * does"), and a finding wrongly left untied only lacks a link, while one wrongly tied says a
+   * finding explains a failure it denies.
    */
-  private static final Set<String> PASS_WORDS =
-      Set.of("pass", "passes", "passed", "passing", "succeeds", "succeeded");
-
-  /**
-   * The words before a pass word that make it supposed or denied rather than stated: "may pass",
-   * "would pass", "for it to pass", "does not pass".
-   */
-  private static final Set<String> BEFORE_AN_UNSTATED_PASS =
-      Set.of(
-          "may", "might", "would", "could", "should", "to", "not", "cannot", "cant", "wont",
-          "doesnt", "didnt", "never");
-
-  /** The words after a pass word that make it conditional: "passes only if", "pass once". */
-  private static final Set<String> AFTER_A_CONDITIONAL_PASS =
-      Set.of("only", "if", "once", "unless");
+  private static final List<String> PASS_WORDS =
+      phrases("pass", "passes", "passed", "passing", "succeeds", "succeeded");
 
   /**
    * What a finding says when it names a failure as another finding's or as reported elsewhere: "the
@@ -359,6 +350,21 @@ final class CiFailureCitations implements FindingVerificationService.FailingChec
       }
       char c = text.charAt(at);
       return Character.isLetterOrDigit(c) || c == '_';
+    }
+
+    /**
+     * {@code text}, a finding's padded words, without this test's name and the names of the
+     * functions that print it, so that a word of the name is not read as the finding's own.
+     */
+    String without(String text) {
+      String rest = text;
+      for (String phrase : phrases) {
+        rest = rest.replace(phrase, " ");
+      }
+      for (String function : functions) {
+        rest = rest.replace(normalized(function), " ");
+      }
+      return rest;
     }
 
     /** Whether one of {@code quotes} is part of one of this test's assertion lines. */
@@ -934,12 +940,7 @@ final class CiFailureCitations implements FindingVerificationService.FailingChec
       return List.of();
     }
     var reading =
-        new Reading(
-            raw,
-            text,
-            sentences(raw),
-            TestAssertions.quotesIn(raw),
-            !failureStated && assertsAPass(text));
+        new Reading(raw, text, sentences(raw), TestAssertions.quotesIn(raw), !failureStated);
     var cited = new ArrayList<Citation>();
     for (Check check : checks) {
       if (failureStated && namedAsAFailingCheck(check, reading.clauses())) {
@@ -953,11 +954,15 @@ final class CiFailureCitations implements FindingVerificationService.FailingChec
   /**
    * A finding's words as its citations are read from them: lower-cased ({@code raw}), as padded
    * words ({@code text}), cut into clauses ({@link #sentences}), and the code it quotes. {@code
-   * passWithdraws} is whether the finding states no failure and states that something passes
-   * ({@link #assertsAPass}), which withdraws every failing test from it (#1091).
+   * noFailureStated} is whether the finding states no failure, so that a pass word outside a
+   * failing test's own name withdraws that test from it (#1091).
    */
   private record Reading(
-      String raw, String text, List<String> clauses, List<String> quotes, boolean passWithdraws) {}
+      String raw,
+      String text,
+      List<String> clauses,
+      List<String> quotes,
+      boolean noFailureStated) {}
 
   /**
    * The failing tests of {@code check} a finding names, or whose assertion it quotes. A test the
@@ -967,7 +972,7 @@ final class CiFailureCitations implements FindingVerificationService.FailingChec
   private static List<Citation> testCitations(Check check, Reading reading) {
     var cited = new ArrayList<Citation>();
     for (FailingTest test : check.tests()) {
-      if (reading.passWithdraws()) {
+      if (reading.noFailureStated() && states(test.without(reading.text()), PASS_WORDS)) {
         continue;
       }
       if (test.namedIn(reading.raw(), reading.text())) {
@@ -996,27 +1001,6 @@ final class CiFailureCitations implements FindingVerificationService.FailingChec
             .toList();
     return (naming.isEmpty() ? List.of(reading.text()) : naming)
         .stream().anyMatch(clause -> !states(clause, SET_ASIDE));
-  }
-
-  /**
-   * Whether the finding states, anywhere, that something passes: a pass word that is not supposed
-   * or denied by the word before it, nor made conditional by the word after it. go
-   * ThrillhouseBot-test#304's finding said "CI will confirm this when TestAllocateExactFit runs;
-   * the test may pass only if …", which states no pass, and was tied to nothing; "It passes as
-   * written" in any sentence of a finding states one, and such a finding is tied to no failure.
-   *
-   * @param text the finding's padded words
-   */
-  private static boolean assertsAPass(String text) {
-    String[] words = text.strip().split(" ");
-    for (int i = 0; i < words.length; i++) {
-      if (PASS_WORDS.contains(words[i])
-          && (i == 0 || !BEFORE_AN_UNSTATED_PASS.contains(words[i - 1]))
-          && (i == words.length - 1 || !AFTER_A_CONDITIONAL_PASS.contains(words[i + 1]))) {
-        return true;
-      }
-    }
-    return false;
   }
 
   /**

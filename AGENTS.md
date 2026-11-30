@@ -878,7 +878,10 @@ Two patterns. Pick the first unless the section must sit somewhere else in the u
    finding that names only the check is named when no finding cites a test. A clause that names
    the test and calls the failure another finding's (`SET_ASIDE`, phrases that name a report or a
    finding, never a bare adverb) cites nothing, and neither does a finding that states no failure
-   and states anywhere that something passes (`assertsAPass`; "may pass only if" states none).
+   and uses a pass word anywhere outside the failing test's own name (`PASS_WORDS`,
+   `FailingTest.without`). Do not add exceptions for a supposed or conditional pass ("may pass
+   only if"): every word list tried tied some finding that says the test passes, so such a
+   finding stays untied (go ThrillhouseBot-test#304, pinned).
    The sentence never depends on the order of the findings, and nothing is tied by what a
    finding is about: a wrong tie sends the reader to the wrong finding, a missing one only
    leaves out a link.

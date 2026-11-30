@@ -144,8 +144,8 @@ cannot resolve its review threads.
   A finding that names the test to say the failure is another finding's no longer counts, for the
   sentence or for the confidence floor. Each failing test is now tied to the one finding that
   names it, and a test that more than one finding names is tied to none, so a check with two
-  failing tests can name two findings. A finding that names the failing test is also no longer
-  left out because it says when the test "may pass"; one that says the test passes still is.
+  failing tests can name two findings. A failing test whose own name holds a word such as
+  "pass" can now be tied by that name.
 - **A round with findings still names the checks that have not passed**: the review body and the
   check run summary of a round that raised a finding, or moved an earlier item to a thread, said
   nothing about a failed or pending check, while those of a round without findings listed it.

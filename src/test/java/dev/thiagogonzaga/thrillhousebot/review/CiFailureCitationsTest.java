@@ -1611,23 +1611,20 @@ class CiFailureCitationsTest {
       """;
 
   /**
-   * go ThrillhouseBot-test#304: the finding names the failing test in one clause ("CI will confirm
-   * this when TestAllocateExactFit runs") and says in the next under what condition the test "may
-   * pass". A pass word outside the clause that names the test is about something else, as a failure
-   * word outside the clause that names a check is (#1194), so the finding explains the failure.
+   * go ThrillhouseBot-test#304, a known limit: the finding names the failing test and says under
+   * what condition the test "may pass". In a finding that states no failure, any pass word
+   * withdraws the tie, because nothing read here tells a supposed pass from a stated one without
+   * tying some finding that says the test passes. The sentence states the failure alone, which is
+   * the safe side: a link is missing and nothing false is said.
    */
   @Test
-  void aPassWordInAnotherClauseDoesNotWithdrawANamedFailingTest() {
+  void aFindingThatOnlySupposesAPassIsLeftUntied() {
     var citations = fromJobLog(GO_EXACT_FIT_LOG);
 
     assertEquals(
-        "CI on this commit fails the check \"test\" (failing test \"TestAllocateExactFit\"),"
-            + " which the finding \"Vehicles that exactly fill a lane are rejected (off-by-one)\""
-            + " explains.",
+        "CI on this commit fails the check \"test\" (failing test \"TestAllocateExactFit\").",
         citations.overviewSentences(List.of(Finding.fromAiResponse(GO_304_FINDING))));
-    assertFalse(
-        citations.cites(GO_304_FINDING),
-        "a finding that states no failure is not lifted off low confidence");
+    assertFalse(citations.cites(GO_304_FINDING));
   }
 
   /**
@@ -1674,28 +1671,101 @@ class CiFailureCitationsTest {
   }
 
   /**
-   * The opposite direction: a pass that is only supposed, conditional or denied says nothing about
-   * what the test did, so a finding that names the failing test keeps the tie.
+   * No wording around a pass word makes it safe to tie: each of these says or implies the test
+   * passes, and each was tied when words before or after a pass word were read as a supposition.
    */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "TestAllocateExactFit continues to pass because the guard is inclusive.",
+        "TestAllocateExactFit is expected to pass, and CI agrees.",
+        "TestAllocateExactFit should pass and does.",
+        "TestAllocateExactFit passes only because the mock returns a wide lane.",
+        "TestAllocateExactFit covers this path. It passes as written, so the guard is fine.",
+      })
+  void aFindingThatUsesAPassWordAndStatesNoFailureIsTiedToNothing(String text) {
+    assertEquals(
+        "CI on this commit fails the check \"test\" (failing test \"TestAllocateExactFit\").",
+        fromJobLog(GO_EXACT_FIT_LOG)
+            .overviewSentences(List.of(Finding.fromAiResponse(described(text)))));
+  }
+
+  /**
+   * The cost of that rule, all on the safe side: a pass word that is about something else, or that
+   * is denied, leaves a finding that names the failing test untied.
+   */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "TestAllocateExactFit shows it: the loop passes len+1 to the allocator.",
+        "TestAllocateExactFit shows it. A second pass over the slice skips the lane.",
+        "TestAllocateExactFit pins the boundary. It no longer passes.",
+      })
+  void aPassWordAboutSomethingElseAlsoLeavesTheFindingUntied(String text) {
+    assertFalse(
+        fromJobLog(GO_EXACT_FIT_LOG)
+            .overviewSentences(List.of(Finding.fromAiResponse(described(text))))
+            .contains("explains"));
+  }
+
+  /** The same texts keep the tie once they say the test fails: a stated failure decides. */
   @Test
-  void aSupposedOrConditionalOrDeniedPassDoesNotWithdrawTheTie() {
+  void aStatedFailureKeepsTheTieBesideAnyPassWord() {
     var citations = fromJobLog(GO_EXACT_FIT_LOG);
 
     for (String text :
         List.of(
-            "CI will confirm this when TestAllocateExactFit runs; the test may pass only if the"
-                + " check is meant to reject exact fits.",
-            "TestAllocateExactFit pins the boundary. It would pass with a strict comparison.",
-            "TestAllocateExactFit pins the boundary. For it to pass the comparison must be >.",
-            "TestAllocateExactFit pins the boundary, and it passes only if exact fits are let in.",
-            "TestAllocateExactFit pins the boundary and cannot pass with this comparison.",
-            "TestAllocateExactFit pins the boundary. It does not pass as written.")) {
+            "TestAllocateExactFit fails: the loop passes len+1 to the allocator.",
+            "TestAllocateExactFit fails here; with the fix it passes.")) {
       assertTrue(
           citations
               .overviewSentences(List.of(Finding.fromAiResponse(described(text))))
               .endsWith("which the finding \"Copy limit off by one\" explains."),
           text);
     }
+  }
+
+  /**
+   * A pass word inside the failing test's own name, or inside the name of the function that prints
+   * its label, is the name and says nothing: the finding that names the test is tied to it.
+   */
+  @Test
+  void aPassWordInsideTheFailingTestsOwnNameWithdrawsNothing() {
+    var byName = fromJobLog("--- FAIL: test_pass_through_quota (0.00s)\nFAIL\n");
+    assertTrue(
+        byName
+            .overviewSentences(
+                List.of(
+                    Finding.fromAiResponse(
+                        described("CI will confirm with test_pass_through_quota."))))
+            .endsWith("which the finding \"Copy limit off by one\" explains."));
+    assertFalse(
+        byName
+            .overviewSentences(
+                List.of(
+                    Finding.fromAiResponse(
+                        described("test_pass_through_quota passes on this commit."))))
+            .contains("explains"));
+
+    var byFunction =
+        CiFailureCitations.parse(
+            sectionFromJobLog("FAIL quota_lets_the_pass_through\n"),
+            List.of(
+                addedAt(
+                    "c/tests/test_quota.c",
+                    1,
+                    """
+                    static void test_passing_quota(void)
+                    {
+                        CHECK("quota_lets_the_pass_through", rc == 0);
+                    }
+                    """)));
+    assertTrue(
+        byFunction
+            .overviewSentences(
+                List.of(
+                    Finding.fromAiResponse(described("CI will confirm with test_passing_quota."))))
+            .endsWith("which the finding \"Copy limit off by one\" explains."));
   }
 
   /**
