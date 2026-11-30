@@ -123,6 +123,15 @@ cannot resolve its review threads.
 
 ### Fixed
 
+- **Text quoted in one of the bot's comments is not read as the bot's own hidden line**: the bot
+  finds its summary comment, the fingerprint of the description it last read and the description
+  gaps it listed by hidden lines and headings in its earlier comments. A line of quoted code
+  holding the same text was read as one. A comment of the bot's that quoted the summary's marker
+  or heading could be taken for the summary and rewritten, and lines quoted in the summary's
+  diagram could be carried into the next round as description gaps. The summary is now the comment
+  that opens with its marker (before 0.7.0, with its heading), its hidden lines are read from its
+  top, and a marker or heading inside a block of code is not read. **What you will notice:**
+  nothing on an ordinary pull request.
 - **A cancelled check that a newer run replaced no longer counts as failing** (#1575): when a
   workflow with `cancel-in-progress` ran twice on one commit, the review reported the first run's
   cancelled checks as failures and held approval, although the second run passed them. A cancelled

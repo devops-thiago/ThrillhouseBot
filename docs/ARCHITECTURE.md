@@ -438,8 +438,11 @@ That one set feeds the summary's counts and lists, the "Still present" count and
 ### The summary comment
 
 The summary is one comment per pull request, marked with `<!-- thrillhousebot:summary -->`. The
-first round posts it. Every later round finds the newest bot comment carrying the marker (or, for
-summaries posted before 0.7.0, the summary heading) and replaces its body. An unchanged body is
+first round posts it. Every later round finds the newest bot comment whose first line is the marker
+(or, for summaries posted before 0.7.0, whose first line of text is the summary heading) and
+replaces its body. A comment that only quotes the marker or the heading further down is not the
+summary, and the hidden lines inside a summary are read where the bot writes them, never from a
+block of code the summary quotes. An unchanged body is
 not rewritten. A new comment is posted when the old one was deleted or the edit failed, and when
 `/summary` asks for one. Under the marker, a hidden `<!-- thrillhousebot:findings v=1 head=<sha> [...] -->`
 line names the reviewed commit and lists the open findings the summary renders (key, file, line, risk, confidence, thread,

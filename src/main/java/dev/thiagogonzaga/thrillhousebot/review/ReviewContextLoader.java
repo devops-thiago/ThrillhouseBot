@@ -1169,22 +1169,27 @@ public class ReviewContextLoader {
   }
 
   /**
-   * Whether an issue-comment body is the bot's PR summary: a line that is exactly the summary
-   * marker ({@link PrSummaryGenerator#SUMMARY_MARKER}, #868) or exactly the summary heading, which
-   * is all a summary posted before the marker existed carries. The heading may be preceded by the
-   * truncation blockquote banner ({@link ReviewResult#truncationNotice(int)}), so a
-   * starts-with-heading check alone would miss an already-posted summary on a large PR and re-post
-   * it on every re-review. A whole-line match keeps a comment that only mentions the heading in a
-   * sentence from being taken for the summary.
+   * Whether an issue-comment body is the bot's PR summary: one whose first line is the summary
+   * marker ({@link PrSummaryGenerator#SUMMARY_MARKER}, #868), where every summary since has it, or,
+   * for a summary posted before the marker existed, one whose first line of text is exactly the
+   * summary heading. That heading may follow the notices such a summary opened with, which are
+   * quoted lines ({@link ReviewResult#truncationNotice(int)}), so a starts-with-heading check alone
+   * would miss an already-posted summary on a large PR and re-post it on every re-review.
+   *
+   * <p>Neither counts further down: a comment of the bot's that quotes the marker or the heading,
+   * in a reply or in a block of code, is not the summary.
    */
   static boolean isBotSummaryComment(String body) {
-    return body != null
-        && body.lines()
-            .map(String::strip)
-            .anyMatch(
-                line ->
-                    line.equals(PrSummaryGenerator.SUMMARY_MARKER)
-                        || line.equals(PrSummaryGenerator.SUMMARY_HEADING));
+    if (body == null) {
+      return false;
+    }
+    var lines = body.lines().map(String::strip).toList();
+    return (!lines.isEmpty() && lines.get(0).equals(PrSummaryGenerator.SUMMARY_MARKER))
+        || lines.stream()
+            .filter(line -> !line.isEmpty() && !line.startsWith(">"))
+            .findFirst()
+            .filter(PrSummaryGenerator.SUMMARY_HEADING::equals)
+            .isPresent();
   }
 
   List<GitHubCommentClient.IssueComment> fetchIssueComments(

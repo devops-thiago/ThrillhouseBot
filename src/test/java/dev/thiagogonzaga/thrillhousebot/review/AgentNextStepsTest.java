@@ -413,4 +413,45 @@ class AgentNextStepsTest {
     assertTrue(
         expected.equalsIgnoreCase(actual), () -> "expected " + expected + " but was " + actual);
   }
+
+  @Test
+  void thePriorHeadIsReadOnlyFromTheLinesTheSummaryOpensWith() {
+    var head = AgentNextSteps.headMarker(SHA);
+    var opening = PrSummaryGenerator.SUMMARY_MARKER + "\n<!-- thrillhousebot:pr-text=00ff -->\n";
+
+    assertEquals(SHA, AgentNextSteps.parsePriorHead(opening + "  " + head + "  \r\n## Summary"));
+    // A summary posted without the line can quote one: in a code span, in a block of code.
+    assertEquals(
+        null, AgentNextSteps.parsePriorHead(opening + "## Summary\n- a gap naming `" + head + "`"));
+    assertEquals(
+        null, AgentNextSteps.parsePriorHead(opening + "## Summary\n```\n" + head + "\n```"));
+    assertEquals(null, AgentNextSteps.parsePriorHead(opening + "\n" + head));
+    assertEquals(null, AgentNextSteps.parsePriorHead(opening + head + " trailing text"));
+  }
+
+  @Test
+  void theRibbonEndQuotedInAFencedBlockIsNotWhereTheSectionGoes() {
+    var heading = PrSummaryGenerator.SUMMARY_HEADING + "\n\n";
+    var quoted = "```mermaid\nsequenceDiagram\n" + SummaryRibbon.END + "\n\n  A->>B: call\n```\n";
+
+    // No ribbon: the section goes under the heading, not into the block.
+    assertEquals(
+        heading + "block\n\noverview\n" + quoted,
+        AgentNextSteps.embedAfterHeading(heading + "overview\n" + quoted, "block"));
+    // A ribbon: the section goes under it, whatever a block further down quotes.
+    var ribbon = "**Comment**\n\n" + SummaryRibbon.END + "\n\n";
+    assertEquals(
+        heading + ribbon + "block\n\noverview\n" + quoted,
+        AgentNextSteps.embedAfterHeading(heading + ribbon + "overview\n" + quoted, "block"));
+    // The marker ends the ribbon only with an empty line under it, as the ribbon writes it.
+    assertEquals(
+        heading + "block\n\n" + SummaryRibbon.END + "\nx\n\ny",
+        AgentNextSteps.embedAfterHeading(heading + SummaryRibbon.END + "\nx\n\ny", "block"));
+    assertEquals(
+        heading + "block\n\n" + SummaryRibbon.END + "\n",
+        AgentNextSteps.embedAfterHeading(heading + SummaryRibbon.END + "\n", "block"));
+    assertEquals(
+        heading + SummaryRibbon.END + "\n\nblock\n\n",
+        AgentNextSteps.embedAfterHeading(heading + SummaryRibbon.END + "\n\n", "block"));
+  }
 }

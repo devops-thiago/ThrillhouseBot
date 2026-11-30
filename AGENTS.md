@@ -644,6 +644,21 @@ comment never binds; it only keeps the title scan for pre-marker comments from b
   (model text is escaped everywhere else and cannot spell one). Each marker carries `v=1`, and a
   section closes with its own name. Comments posted before the markers are still read by their
   English wording: keep those paths, and give any new read-back a marker.
+  A reader takes a marker only where the bot writes it, because code is posted as it came and a
+  changed file can hold a marker line: the summary's diagram, a quoted block in a finding's
+  description and a suggestion are all fenced text the bot did not write. A marker on a line of
+  its own counts outside fenced blocks only (`PostedFences.inCode`, used by
+  `CiSummarySections.replace`, `DescriptionGapCarryover.gapsHeadingLine` and
+  `AgentNextSteps.embedAfterHeading`). `PostedFences` does not work out how GitHub nests blocks: it
+  reads the one form the bot's writers post a block in (a run of three or more backticks and at
+  most a language tag, content with no run as long, the same run alone), and a tilde fence for
+  comments from before that form. `PostedFencesTest` drives the writers against it, so a writer
+  that posts fenced text another way fails there. Where the readings could differ a line counts
+  as code: the marker is not found and the reader does what it does without one. The lines a
+  summary opens with are read from its top and nowhere further down (`ReadBackMarkers.header`:
+  the summary marker, `pr-text`, `head`, the manifest), and a comment is the summary only when its
+  first line is the summary marker, or, before 0.7.0, when its first line of text under the
+  quoted notices is the heading (`ReviewContextLoader.isBotSummaryComment`).
   A few shapes are read as they are and must stay fixed, or gain a marker first: the inline
   comment header (`" — " + title + "**"`, `FollowUpAnalyzer.bodyCarriesOwnContent`), the printed
   `path:line — title` row (`PRINTED_SEPARATOR`, `namesLocator`), the markers `SuggestionFormatter`

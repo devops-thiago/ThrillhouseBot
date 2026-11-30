@@ -113,6 +113,100 @@ class DescriptionGapCarryoverTest {
     }
 
     @Test
+    void aGapsMarkerOrHeadingQuotedInAFencedBlockIsNotTheSection() {
+      // The summary has no section of its own, and its diagram, posted in a fenced block as it was
+      // written, holds the lines of one.
+      for (var opening :
+          List.of(
+              ReadBackMarkers.GAPS + "\n" + PrSummaryGenerator.GAPS_HEADING,
+              PrSummaryGenerator.GAPS_HEADING)) {
+        var aiSummary =
+            new ReviewResponse.Summary(
+                0,
+                0,
+                0,
+                0,
+                0,
+                "ok",
+                "Adds retries.",
+                List.of(),
+                List.of(),
+                List.of(),
+                "sequenceDiagram\n  A->>B: call\n" + opening + "\n- " + CAP_GAP);
+        var body =
+            new PrSummaryGenerator(true)
+                .generate(
+                    1,
+                    5,
+                    0,
+                    List.of(),
+                    aiSummary,
+                    new ReviewResult(
+                        List.of(),
+                        0,
+                        0,
+                        0,
+                        0,
+                        null,
+                        ReviewState.APPROVE,
+                        true,
+                        "",
+                        List.of(),
+                        List.of(),
+                        0));
+        assertTrue(body.contains("```mermaid\nsequenceDiagram\n  A->>B: call\n" + opening), body);
+
+        assertEquals(List.of(), DescriptionGapCarryover.listedGaps(body), body);
+      }
+    }
+
+    @Test
+    void theSectionIsFoundAfterAFencedBlockThatQuotesItsMarker() {
+      var quoted = "```\n" + ReadBackMarkers.GAPS + "\nheading\n- quoted, not a gap\n```\n";
+      var section =
+          ReadBackMarkers.GAPS + "\n" + PrSummaryGenerator.GAPS_HEADING + "\n- " + CAP_GAP + "\n";
+
+      assertEquals(List.of(CAP_GAP), DescriptionGapCarryover.listedGaps(quoted + section));
+      assertEquals(
+          List.of(CAP_GAP),
+          DescriptionGapCarryover.listedGaps(
+              quoted.replace(ReadBackMarkers.GAPS + "\nheading", PrSummaryGenerator.GAPS_HEADING)
+                  + PrSummaryGenerator.GAPS_HEADING
+                  + "\n- "
+                  + CAP_GAP
+                  + "\n"));
+      // The section itself is read as before when a block follows it.
+      assertEquals(List.of(CAP_GAP), DescriptionGapCarryover.listedGaps(section + "\n" + quoted));
+    }
+
+    @Test
+    void theFingerprintIsReadOnlyFromTheLinesTheSummaryOpensWith() {
+      var marker = DescriptionGapCarryover.prTextMarker("Adds a retry cap.");
+      var fingerprint = DescriptionGapCarryover.fingerprint("Adds a retry cap.");
+      var opening = PrSummaryGenerator.SUMMARY_MARKER + "\n";
+
+      // Where every version has written it: under the summary marker, alone or before the lines
+      // later versions added, with or without the blanks a comment can gain.
+      assertEquals(
+          fingerprint,
+          DescriptionGapCarryover.markedFingerprint(opening + marker + "\n## Summary"));
+      assertEquals(
+          fingerprint,
+          DescriptionGapCarryover.markedFingerprint(
+              opening
+                  + AgentNextSteps.headMarker("abc1234")
+                  + "\r\n  "
+                  + marker
+                  + "  \r\n<!-- thrillhousebot:findings v=1 [] -->\n## Summary"));
+      // A summary without the line quotes one further down, in a block of code or after text.
+      assertNull(
+          DescriptionGapCarryover.markedFingerprint(
+              opening + "## Summary\n```\n" + marker + "\n```\n"));
+      assertNull(DescriptionGapCarryover.markedFingerprint(opening + "\n" + marker));
+      assertNull(DescriptionGapCarryover.markedFingerprint("x\n" + marker + "\ny"));
+    }
+
+    @Test
     void aSummaryThatEchoedALabelIsReadBackWithoutIt() {
       // #970: rounds 3 of ThrillhouseBot-test#185 and #186 posted "- G1: <gap>" and a bare "- G1"
       // bullet; the next round must carry the gap itself, not the label, nor an empty gap.
@@ -1127,7 +1221,8 @@ class DescriptionGapCarryoverTest {
 
       assertEquals(
           DescriptionGapCarryover.fingerprint(PR_TEXT),
-          DescriptionGapCarryover.markedFingerprint("x\n  " + marker + "  \ny"));
+          DescriptionGapCarryover.markedFingerprint(
+              PrSummaryGenerator.SUMMARY_MARKER + "\n  " + marker + "  \ny"));
       assertNull(DescriptionGapCarryover.markedFingerprint("no marker here"));
       assertThrows(
           IllegalStateException.class,
