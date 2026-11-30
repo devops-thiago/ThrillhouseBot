@@ -644,7 +644,7 @@ public class FindingPipeline {
       PathMentions mentions) {
     refined =
         SupersededFindingsCarryover.joinedUnscreened(
-            refined, carry.findings(), carry.answered(), lineResolver);
+            refined, carry.findings(), carry.answered(), lineResolver, ctx.carried().notGot());
     refined =
         DeclineLearningGuard.apply(
             refined,
@@ -693,7 +693,8 @@ public class FindingPipeline {
     return IntStream.range(0, present.size())
         .mapToObj(
             at ->
-                new SupersededFindingsCarryover.Placed(placed.get(at), present.get(at).unchanged()))
+                new SupersededFindingsCarryover.Placed(
+                    placed.get(at), present.get(at).unchanged(), present.get(at).record()))
         .toList();
   }
 

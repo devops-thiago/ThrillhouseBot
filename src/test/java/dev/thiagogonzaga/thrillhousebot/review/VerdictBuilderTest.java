@@ -2927,6 +2927,7 @@ class VerdictBuilderTest {
 
   private static SupersededFindingsCarryover.Verified verifiedEarlier(
       ReviewResponse.Finding finding) {
-    return new SupersededFindingsCarryover.Verified(finding, "", "23e277100000000");
+    return new SupersededFindingsCarryover.Verified(
+        finding, "", "23e277100000000", SupersededFindingsCarryover.idOf(finding));
   }
 }

@@ -11623,6 +11623,103 @@ class ReviewOrchestratorTest {
           carriedTitlesPutToTheVerifier().stream().sorted().toList());
     }
 
+    /** A file every lane sends whole, holding the same line twice, far from line 15 both times. */
+    private static GitHubPullRequestClient.FileDiff fileWithALineWrittenTwice(String lastLine) {
+      var lines = fillerLines(40);
+      lines.set(1, "    dup();");
+      lines.set(29, "    dup();");
+      lines.set(39, lastLine);
+      return addedFile("src/Main.java", lines);
+    }
+
+    /**
+     * This run's finding beside a carried finding no call got, on the same lines: the carried one
+     * quotes a line the file holds twice and cites neither, so no call answers for it, and this run
+     * raises and verifies the same defect two lines from where it cites.
+     *
+     * @param ownConfidence the confidence the run's own finding is raised and verified with
+     * @param fileChanged whether the push changed the file since the carried finding was verified
+     * @return the findings posted, each as its line and confidence
+     */
+    private List<String> thisRunsFindingBesideACarriedOne(
+        Lane lane, String ownConfidence, boolean fileChanged) {
+      if (lane.budget > 0) {
+        budgetEachCallTo(lane.budget);
+      }
+      var files = filesOf(lane, fileWithALineWrittenTwice("    last(input);"));
+      var reviewed =
+          fileChanged ? filesOf(lane, fileWithALineWrittenTwice("    before(input);")) : files;
+      var carried =
+          new ReviewResponse.Finding(
+              "high",
+              "high",
+              "src/Main.java",
+              15,
+              CARRIED,
+              "the entry can be absent",
+              "dup();",
+              "x();");
+      var own =
+          new ReviewResponse.Finding(
+              "high",
+              ownConfidence,
+              "src/Main.java",
+              17,
+              CARRIED,
+              "raised on this head",
+              "step17(input);",
+              "guarded(step17(input));");
+      ownAnswer =
+          invocation ->
+              new ReviewResponse(
+                  invocation
+                          .<AiReviewService.PromptInputs>getArgument(1)
+                          .diff()
+                          .contains("### src/Main.java")
+                      ? List.of(own)
+                      : List.of(),
+                  List.of(),
+                  null);
+
+      return replacementFindings(reviewed, files, List.of(carried), List.of()).stream()
+          .map(f -> f.line() + " " + f.confidence())
+          .toList();
+    }
+
+    /**
+     * A finding this run raised and verified with the code in hand stays, whatever a carried
+     * finding on its lines says: one that stands as verified, or one that could only be posted
+     * unable to block. One of the two is posted, never both.
+     */
+    @ParameterizedTest
+    @EnumSource(Lane.class)
+    void aFindingThisRunVerifiedStaysWhenACarriedOneNoCallGotIsOnItsLines(Lane lane) {
+      assertEquals(List.of("17 HIGH"), thisRunsFindingBesideACarriedOne(lane, "high", false));
+    }
+
+    @ParameterizedTest
+    @EnumSource(Lane.class)
+    void aFindingThisRunVerifiedStaysWhenTheCarriedOneCouldOnlyBePostedDemoted(Lane lane) {
+      assertEquals(List.of("17 HIGH"), thisRunsFindingBesideACarriedOne(lane, "high", true));
+    }
+
+    /**
+     * The one exception: this run's finding cannot block and the carried one stands as verified.
+     * The carried one is the stronger statement of the defect, and is the one posted.
+     */
+    @ParameterizedTest
+    @EnumSource(Lane.class)
+    void aCarriedFindingThatStandsIsPostedOverThisRunsFindingThatCannotBlock(Lane lane) {
+      assertEquals(List.of("15 HIGH"), thisRunsFindingBesideACarriedOne(lane, "low", false));
+    }
+
+    /** A carried finding posted unable to block never takes the place of this run's own. */
+    @ParameterizedTest
+    @EnumSource(Lane.class)
+    void aFindingThisRunRaisedStaysOverACarriedOneThatCouldOnlyBePostedDemoted(Lane lane) {
+      assertEquals(List.of("17 LOW"), thisRunsFindingBesideACarriedOne(lane, "low", true));
+    }
+
     /**
      * A carried finding whose code the diff no longer holds is left behind: here the new head
      * rewrote the line it quoted, so it is not posted.

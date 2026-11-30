@@ -712,21 +712,31 @@ comment never binds; it only keeps the title scan for pre-marker comments from b
   the finding, not of its file (`SupersededFindingsCarryover.received`): the review call whose
   text carries every line the finding quotes screens and verifies it like its own, and what
   that call's screens or verifier turn down is not posted. The lines a call got of a file are
-  read from the section the formatter wrote for it, against the file's own patch
-  (`ReviewDiffFormatter.sentPatch`). A file name is the author's text: the formatter writes it
-  on one line (`nameOnOneLine`), so a name that holds line breaks cannot write a header, a
-  fence or a line of code into the text the model, the quote screen and the verifier read. A
-  finding whose code no call got (the file was clipped to fit the budget, cut at the line cap,
-  left out past it, its call failed or no call was made) was verified against an older head, so
-  it stands as verified only while its file has the blob SHA it had then (`Verified.fileSha`,
+  read from the section the formatter wrote for it, where its header opens a line, against the
+  file's own patch (`ReviewDiffFormatter.sentPatch`). A file name is the author's text: every
+  place that writes one into model text writes it on one line (`nameOnOneLine`: the diff
+  sections, the not-included notice, the summary overview and its directory breakdown, and
+  what `CitedLocationResolver` tells the verifier), so a name that holds line breaks cannot
+  write a header, a fence or a line of its own there. A file whose name holds a line break is
+  written under a name another file can have, so nothing is read as sent of it. A finding
+  whose code no call got (the file was clipped to fit the budget, cut at the line cap, left
+  out past it, its call failed or no call was made) was verified against an older head, so it
+  stands as verified only while its file has the blob SHA it had then (`Verified.fileSha`,
   from the pull request's file listing, no extra call); any change to the file, or an unknown
   SHA, posts it with low confidence and without its suggestion. A fix in another file (a
   caller) leaves it standing: the accepted limit of a finding this run could not read. Both
-  joins split on `received` alone, never on what the screens left, and a finding a call raised
-  on the lines of a carried one it did not get gives way to the carried one. A run that is superseded hands each finding on
-  as one record (`Verified`: the finding as verified, its file's SHA, the head it was verified
-  on); a finding it could only post demoted is handed on as it was verified, because the
-  demotion is what one round could show.
+  joins split on `received` alone, never on what the screens left. A finding of this run has
+  passed this run's screens and verifier and always stays; where it is the same defect on the
+  lines of a carried finding no call got, one of the two is posted, and it is the carried one
+  only when that one stands as verified and this run's is the weaker statement (low
+  confidence, or no quote). A run that is superseded hands each finding on as one record
+  (`Verified`: the finding, its file's SHA, the head it was verified on, and an identity kept
+  for as long as it is handed on). A carried finding it posted without a call that got its
+  code (`NotGot`) is handed on as it was verified, standing or demoted, because the demotion
+  is what one round could show; every other finding is handed on as this run left it, with
+  this head; one its verifier turned down is not handed on. The entry always replaces the
+  pull request's earlier one, and the summary's scope note names the head each finding was
+  verified on.
 - **The label gates read the labels the pull request carries now, not only the payload's** (#1021).
   Dependabot labels a pull request a second or two after opening it, so `WebhookEvents` reads
   them from the API on `opened`, `reopened` and `ready_for_review` (payload fallback on a failed
