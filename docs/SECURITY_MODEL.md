@@ -66,9 +66,11 @@ security limits. To report a vulnerability, see
   taken off `GITHUB_ALLOWED_ACCOUNTS` after the approval (the bot then ignores
   every event from it); when GitHub refuses the dismissal for want of permission, which
   a branch protection rule that restricts who may dismiss reviews does (the bot
-  logs one warning for that push and does not try again for that head, unless
-  it could not read all of its approvals, in which case it retries as below and
-  logs one warning for each try); and in the three cases below.
+  logs one warning each time the dismissal runs, which is once for a push, or
+  twice when a review of the earlier commit was running, and does not try again
+  for that head; when it also could not read all of its approvals it retries as
+  below, with a warning for each of up to 15 attempts and one for each of up to
+  five tries); and in the three cases below.
   An event that arrives late, out of order or again decides nothing by the
   commit it names: the bot reads the pull request's head and keeps its approval
   only when it is of that head. The bot trusts that read; GitHub documents no

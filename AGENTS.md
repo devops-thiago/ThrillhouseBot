@@ -410,7 +410,8 @@ comment never binds; it only keeps the title scan for pre-marker comments from b
   a final answer: it is about one review, or comes from a proxy during an outage, and the next
   attempt's fresh listing shows whether the review is gone or dismissed. **A read that is not
   known to be complete concludes nothing, whatever else it showed**, a refusal and a dismissal of
-  everything listed included: an approval outside the listing was never read. The approved list's
+  everything listed included: an approval outside the listing was never read. The one exception
+  is a closed pull request, which ends the matter whatever was read. The approved list's
   `pageInfo` must say there are no more; absent means unknown. A failed read is never "nothing
   to dismiss", and nothing is dismissed on the strength of one: an unreadable head dismisses
   nothing. One run is three attempts (`ReviewDispatcher.WITHDRAWAL_RETRY_DELAYS`, 2 s and 10 s, on

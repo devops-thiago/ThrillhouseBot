@@ -141,13 +141,12 @@ final class ApprovalWithdrawals {
   }
 
   /**
-   * How a walk over the bot's standing approvals ended: whether at least one was dismissed, whether
-   * GitHub refused a dismissal for want of permission (the walk stopped there), and whether at
-   * least one dismissal failed otherwise. With neither of the last two, no approval the walk was
-   * given still stands.
+   * How a walk over the bot's standing approvals ended: whether at least one was dismissed, and
+   * whether at least one dismissal failed in a way a later call may not. A dismissal GitHub refused
+   * for want of permission stops the walk and is neither: the same refusal would meet a later call.
    */
-  record Walk(boolean dismissed, boolean refused, boolean failed) {
-    static final Walk NOTHING = new Walk(false, false, false);
+  record Walk(boolean dismissed, boolean failed) {
+    static final Walk NOTHING = new Walk(false, false);
   }
 
   /** A submitted approval by this bot that GitHub has not already dismissed. */
@@ -172,12 +171,12 @@ final class ApprovalWithdrawals {
     for (var approval : reviews.reversed().stream().filter(this::isStandingBotApproval).toList()) {
       var outcome = dismissApproval(withdrawal, approval);
       if (outcome == Dismissal.REFUSED) {
-        return new Walk(dismissed, true, failed);
+        return new Walk(dismissed, failed);
       }
       dismissed |= outcome == Dismissal.DONE;
       failed |= outcome == Dismissal.FAILED;
     }
-    return new Walk(dismissed, false, failed);
+    return new Walk(dismissed, failed);
   }
 
   /**

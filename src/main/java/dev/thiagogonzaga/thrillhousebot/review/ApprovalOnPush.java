@@ -52,8 +52,9 @@ import java.util.stream.Collectors;
  * listing's limit, the pull request or a dismissal failed. A 404 or a 422 on a dismissal is such a
  * failure: it is about one review, and the next attempt's fresh listing shows whether that review
  * is gone or dismissed. A read that is not known to be complete concludes nothing, whatever else it
- * showed, a refusal included. A failed read is never taken for "nothing to dismiss", and nothing is
- * ever dismissed on the strength of one: a head that could not be read dismisses nothing. {@link
+ * showed, a refusal included; the one exception is a closed pull request, where nothing is left to
+ * withdraw for. A failed read is never taken for "nothing to dismiss", and nothing is ever
+ * dismissed on the strength of one: a head that could not be read dismisses nothing. {@link
  * ReviewDispatcher} makes the attempts and the later retries.
  *
  * <p>Nothing is dismissed while the bot has a standing approval of the current head, so a
