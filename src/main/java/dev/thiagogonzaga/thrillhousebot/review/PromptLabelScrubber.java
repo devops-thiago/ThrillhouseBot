@@ -15,6 +15,7 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
+import dev.thiagogonzaga.thrillhousebot.CombiningMarks;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.Collection;
 import java.util.HashSet;
@@ -774,7 +775,7 @@ public final class PromptLabelScrubber {
       return prose;
     }
     var s = removeLabelParentheticals(prose);
-    s = removeNumberedLabels(s);
+    s = removeNumberedLabels(CombiningMarks.bounded(s));
     s = GUIDANCE_ASIDE.matcher(s).replaceAll(" ");
     s = RESTATED_RULE.matcher(s).replaceAll("");
     s = rewriteLearningIds(s);
@@ -801,7 +802,7 @@ public final class PromptLabelScrubber {
     // only when it closes the clause the note ended.
     s = PROVIDED_WITH_REVIEW_PARENTHETICAL.matcher(s).replaceAll("");
     s = PROVIDED_WITH_REVIEW_PARENTHETICAL_LEAD.matcher(s).replaceAll("(");
-    var opened = s;
+    var opened = CombiningMarks.bounded(s);
     s =
         PROVIDED_WITH_REVIEW_OPENING
             .matcher(opened)
@@ -811,7 +812,7 @@ public final class PromptLabelScrubber {
                         opensNote(opened, m)
                             ? m.group(1) + noteFollower(m.group(2), m.group(3))
                             : m.group()));
-    var noted = s;
+    var noted = CombiningMarks.bounded(s);
     s =
         PROVIDED_WITH_REVIEW
             .matcher(noted)
@@ -829,8 +830,9 @@ public final class PromptLabelScrubber {
                   var phrase = m.group(1).toLowerCase(Locale.ROOT) + " of";
                   return opensSentence(defined, m.start(), 0) ? capitalize(phrase) : phrase;
                 });
-    s = removeScratchText(removeSelfRatedConfidence(s), followsCode);
-    return removeRoutingNotes(rewriteWithheldTerms(s));
+    s = removeScratchText(removeSelfRatedConfidence(CombiningMarks.bounded(s)), followsCode);
+    return CombiningMarks.bounded(
+        removeRoutingNotes(CombiningMarks.bounded(rewriteWithheldTerms(s))));
   }
 
   /**
@@ -863,7 +865,7 @@ public final class PromptLabelScrubber {
                       };
                   return capitalizeLike(m.group(1), phrase);
                 });
-    var keyed = s;
+    var keyed = CombiningMarks.bounded(s);
     s =
         CITED_KEY
             .matcher(keyed)
@@ -1019,7 +1021,7 @@ public final class PromptLabelScrubber {
   private static String removeScratchText(String text, boolean followsCode) {
     var s = PARENTHETICAL_SELF_CORRECTION.matcher(text).replaceAll("(");
     s = DASH_SELF_CORRECTION.matcher(s).replaceAll(" $1 ");
-    var corrected = s;
+    var corrected = CombiningMarks.bounded(s);
     s =
         RESTARTED_SENTENCE
             .matcher(corrected)
@@ -1048,9 +1050,9 @@ public final class PromptLabelScrubber {
                         adjectiveConfirmed(verdicts, m.start(), followsCode)
                             ? capitalizeLike(m.group(1), m.group(2))
                             : m.group()));
-    s = removeNoFindingsAsides(s);
-    s = NOT_COUNTED.matcher(s).replaceAll("$1");
-    return FINDINGS_IN_BATCH.matcher(s).replaceAll("$1");
+    s = removeNoFindingsAsides(CombiningMarks.bounded(s));
+    s = NOT_COUNTED.matcher(CombiningMarks.bounded(s)).replaceAll("$1");
+    return FINDINGS_IN_BATCH.matcher(CombiningMarks.bounded(s)).replaceAll("$1");
   }
 
   /**
@@ -1499,7 +1501,7 @@ public final class PromptLabelScrubber {
                     CITING_LEADS.contains(m.group(1).strip().toLowerCase(Locale.ROOT))
                         ? ""
                         : Matcher.quoteReplacement(m.group()));
-    s = NAMED_LEARNING_IDS.matcher(s).replaceAll("$1");
+    s = NAMED_LEARNING_IDS.matcher(CombiningMarks.bounded(s)).replaceAll("$1");
     var m = LEARNING_IDS.matcher(s);
     var out = new StringBuilder(s.length());
     int at = 0;

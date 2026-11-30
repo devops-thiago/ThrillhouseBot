@@ -51,6 +51,9 @@ public final class MarkdownSafe {
   /** Any whitespace run, including the line breaks that would restructure a rendered comment. */
   private static final Pattern WHITESPACE_RUN = Pattern.compile("\\s+");
 
+  /** Three or more tildes: what opens a fenced block at the start of a line. */
+  private static final Pattern TILDE_FENCE = Pattern.compile("~{3,}+");
+
   private MarkdownSafe() {}
 
   /**
@@ -70,15 +73,17 @@ public final class MarkdownSafe {
    * A model string made safe to splice into block-level markdown prose (a bullet, a bold heading):
    * flattened to one line, then the characters that could break out of the enclosing block are
    * neutralized — {@code <} is escaped so no HTML tag such as {@code </details>} can form,
-   * backticks are escaped so a {@code ```} cannot open a code span, and {@code |} is escaped so it
-   * cannot split a table row. Text with none of these is returned flattened and otherwise
-   * unchanged.
+   * backticks are escaped so a {@code ```} cannot open a code span, {@code |} is escaped so it
+   * cannot split a table row, and each tilde of a run of three or more is escaped so the run cannot
+   * open a fenced block. Text with none of these is returned flattened and otherwise unchanged.
    */
   public static String inline(String value) {
-    return MarkdownProse.mentions(oneLine(value))
-        .replace("<", "&lt;")
-        .replace("`", "&#96;")
-        .replace("|", "\\|");
+    var escaped =
+        MarkdownProse.mentions(oneLine(value))
+            .replace("<", "&lt;")
+            .replace("`", "&#96;")
+            .replace("|", "\\|");
+    return TILDE_FENCE.matcher(escaped).replaceAll(run -> "\\\\~".repeat(run.end() - run.start()));
   }
 
   /**
