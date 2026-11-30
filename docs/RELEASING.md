@@ -174,8 +174,32 @@ being released, and check that `npm run build` picks up the new pages.
 The archive is locked once this pull request merges: for a tagged version, the
 `released-history` check fails any later pull request that changes an archive
 that already exists, so review the new archive here. The same check locks each
-tagged version's `CHANGELOG.md` section. A correction afterwards goes into the
-next release as an Errata entry.
+tagged version's `CHANGELOG.md` section: once the tag exists, the file is
+compared byte for byte from the first heading of a tagged version to its end,
+so the new section can still be corrected until the tag is pushed and not
+after. A correction afterwards goes into the next release as an Errata entry.
+
+Because that part of the file cannot change, a release section is only ever
+added above the newest tagged one. A patch to an older line (`1.0.5` cut from a
+maintenance branch after `1.1.0` shipped) gets its section on that branch. The
+check runs for pull requests into `main`, `develop` and `release/**` only, so a
+maintenance branch is checked when it is named `release/...`; on a branch with
+another name nothing holds its released sections. When the section is brought
+to `main` it goes at the top, above the newest tagged section, not between
+`1.1.0` and `1.0.0`: `main`'s sections are in the order the releases were
+recorded there, and each heading carries its version and date.
+
+Before tagging, check that the file has one heading for the version being
+released and that it sits where the release section belongs: once the tag
+exists, the first `## [X.Y.Z]` heading of a tagged version under
+`## [Unreleased]` is where the locked part starts, so a stray heading for that
+version higher up would lock the text under it.
+
+What the check guarantees is the lock: the released text cannot be changed,
+removed, reordered or added to by a pull request. Its rules for the text above
+the lock are a best-effort guard against text that would change how the
+released part is shown; they are not complete, so read the diff of that area
+in review as before.
 
 Run `git status` after the second restore. Restoring from a tag brings back any
 file deleted since that tag, so a change outside the new archive directories and

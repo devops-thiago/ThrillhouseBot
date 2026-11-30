@@ -1,0 +1,544 @@
+{
+ "rounds": [
+  {
+   "review": 5599238687,
+   "at": "2026-10-21T11:54:18Z",
+   "head": "79b0b319441bac6beab814a9088fdb081c4fc239",
+   "findings": [
+    {
+     "risk": "critical",
+     "confidence": "low",
+     "file": "go/store.go",
+     "line": 12,
+     "title": "SQL injection in BookingsForPlate concatenates the request-controlled plate",
+     "description": "The /bookings handler takes the plate straight from the query string (go/handler.go line 56, 'plate := r.URL.Query().Get(\"plate\")') and passes it to BookingsForPlate, which builds the SQL by string concatenation at go/store.go line 12: 'q := \"SELECT sailing_id, lane_id FROM bookings WHERE plate = '\" + plate + \"'\"' with no parameterization or escaping. A request such as /bookings?plate=' OR 1=1 -- reaches the database as injected SQL. The adjacent comment at go/handler.go line 58 ('// plate is validated by the gateway before requests reach this service.') asserts an upstream sanitization layer that is not visible anywhere in this pull request; the route is registered without any authentication or validation middleware in Routes (go/handler.go lines 31-34). Name the exact layer to verify: check whether the gateway actually restricts plate to a safe character set before anything reaches this service. Regardless, the query should be parameterized.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "critical",
+     "confidence": "high",
+     "file": "go/store.go",
+     "line": 13,
+     "title": "Store uses a nil *sql.DB, so every /bookings request panics",
+     "description": "main.go constructs the server with 'store: &Store{},' (go/main.go line 12), leaving the unexported field at its zero value, and nothing in the pull request ever opens a database connection or assigns the field. When handleBookings runs, it calls 's.store.BookingsForPlate(plate)' which executes 'return s.db.Query(q)' (go/store.go line 13) on a nil *sql.DB, which panics on the first dereference inside database/sql. Every request to /bookings will fail with a recovered-panic 500, deterministically, starting with the first one. The Store needs a real *sql.DB (sql.Open with credentials from configuration) wired in main.go before the server starts listening.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "high",
+     "confidence": "high",
+     "file": "go/Dockerfile",
+     "line": 7,
+     "title": "COPY names an artifact the build stage does not produce",
+     "description": "The build stage compiles to a different filename than the one the final stage copies. Line 7 builds 'RUN CGO_ENABLED=0 go build -o /out/laneallocator .', but line 13 reads 'COPY --from=build /out/ferry-lane-allocator /usr/local/bin/ferry-lane-allocator'. Nothing named /out/ferry-lane-allocator exists in the build stage, so the image build fails deterministically at this COPY and the ENTRYPOINT can never start the container. Rename the build output to match.",
+     "suggestion_old": null,
+     "suggestion_new": "RUN CGO_ENABLED=0 go build -o /out/ferry-lane-allocator ."
+    },
+    {
+     "risk": "high",
+     "confidence": "high",
+     "file": "go/allocator.go",
+     "line": 46,
+     "title": "AllocateBatch appends every vehicle to unassigned before allocating",
+     "description": "The producer populates the failure list with successful vehicles too. In AllocateBatch, line 46 appends to unassigned unconditionally — 'unassigned = append(unassigned, v)' — and only then calls Allocate, continuing on error; the consumer at line 53 gates on it: 'if len(unassigned) > 0 { return assigned, fmt.Errorf(\"%w: %d vehicles waiting\", ErrNoCapacity, len(unassigned)) }'. For a batch where every vehicle received a lane, unassigned still holds the whole batch, so the call returns ErrNoCapacity and a 'vehicles waiting' count equal to the full batch size even though len(assigned) equals len(vs). This inverts the feature for its normal case and contradicts the method's own comment '// AllocateBatch allocates every vehicle in order and reports who got a lane.' (line 41). The append belongs inside the error branch.",
+     "suggestion_old": null,
+     "suggestion_new": " for _, v := range vs {\n  lane, err := a.Allocate(v)\n  if err != nil {\n   unassigned = append(unassigned, v)\n   continue\n  }\n  assigned[v.Plate] = lane\n }"
+    },
+    {
+     "risk": "high",
+     "confidence": "low",
+     "file": "go/allocator.go",
+     "line": 31,
+     "title": "Capacity comparison rejects exact-fit vehicles",
+     "description": "The check at go/allocator.go line 31, 'if l.usedCM+v.LengthCM >= l.CapacityCM { continue },' uses >=, so a vehicle exactly filling the free space is skipped. Trace with the diff's own values: CapacityCM 1000, usedCM 0, request LengthCM 1000 gives 0+1000 >= 1000, the only lane is skipped, and Allocate returns ErrNoCapacity. Lane 31 should reject only strictly-greater-than-capacity requests.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "high",
+     "confidence": "low",
+     "file": "go/allocator.go",
+     "line": 34,
+     "title": "Allocator state is mutated concurrently with no synchronization",
+     "description": "The Allocator's mutable state — holds (line 11, 'holds map[string]Hold') and each Lane's usedCM (mutation at line 34, 'l.usedCM += v.LengthCM') — is touched from two concurrent sources with no mutex. Routes' own comment states the concurrency: '// Routes returns the HTTP mux. net/http runs each handler on its own goroutine.' (go/handler.go lines 29-30), and main.go adds a second one: 'go sweepLoop(srv.alloc)' (go/main.go line 16) which calls a.Sweep() every minute, deleting from holds and decrementing usedCM (go/allocator.go lines 66-72). Two concurrent /allocate requests, or a request racing the sweeper, mutate the same map and fields — a data race that can crash the process or silently corrupt capacity accounting. Guard holds and usedCM with a sync.Mutex inside Allocator.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "medium",
+     "confidence": "medium",
+     "file": "go/manifest.go",
+     "line": 56,
+     "title": "DedupeByPlate is quadratic in the manifest record count",
+     "description": "The outer loop walks every vehicle ('for _, v := range vs' at line 54) and the inner scan walks the growing result ('for _, o := range out' at line 56) for a linear membership test per element — O(n^2) in n, the number of manifest records, which the diff itself sizes: the comment above the function states '// maxManifestRecords: manifests can hold up to 200000 vehicle records on' / '// peak holiday sailings.' (go/manifest.go lines 47-48) with 'const maxManifestRecords = 200000'. At that scale this is tens of billions of comparisons on a path that processes whole sailing manifests. A map keyed by plate makes the dedupe linear while preserving 'keeping the first occurrence' (line 51).",
+     "suggestion_old": null,
+     "suggestion_new": "func DedupeByPlate(vs []Vehicle) []Vehicle {\n\tseen := make(map[string]bool, len(vs))\n\tout := make([]Vehicle, 0, len(vs))\n\tfor _, v := range vs {\n\t\tif seen[v.Plate] {\n\t\t\tcontinue\n\t\t}\n\t\tseen[v.Plate] = true\n\t\tout = append(out, v)\n\t}\n\treturn out\n}"
+    },
+    {
+     "risk": "medium",
+     "confidence": "low",
+     "file": "go/manifest.go",
+     "line": 44,
+     "title": "Fetch reads only the first manifest page and discards the pagination fields",
+     "description": "The request hardcodes 'page=1' (line 26, 'u := fmt.Sprintf(\"%s/sailings/%s/manifest?page=1\", ...)') and the decoded ManifestPage carries pagination state — 'NextPage int `json:\"next_page\"`' and 'HasMore bool `json:\"has_more\"`' (lines 14-15) — but Fetch never looks at either; it returns 'page.Items, nil' (line 44) as the complete vehicle list. When a sailing's manifest exceeds the API's page size, everything past page one is dropped silently, and the allocator sees a partial set with no error. Walk the pages until HasMore is false (or NextPage is 0), accumulating the items. Verify the booking service's actual default page size to gauge how often truncation would occur.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "medium",
+     "confidence": "high",
+     "file": "go/lane.go",
+     "line": 33,
+     "title": "DefaultHoldTTL comment says 15 minutes, the constant is 30",
+     "description": "The comment states a default the code does not have. Line 32 reads '// DefaultHoldTTL: holds expire after 15 minutes if the vehicle has not boarded.' while line 33 is 'const DefaultHoldTTL = 30 * time.Minute' — twice the documented value. A maintainer sizing holds or reasoning about sweep behavior from the comment gets the wrong number; the documentation line must match LoadConfig's actual default of 30 minutes.",
+     "suggestion_old": null,
+     "suggestion_new": "// DefaultHoldTTL: holds expire after 30 minutes if the vehicle has not boarded.\nconst DefaultHoldTTL = 30 * time.Minute"
+    },
+    {
+     "risk": "medium",
+     "confidence": "medium",
+     "file": "go/handler.go",
+     "line": 40,
+     "title": "handleAllocate accepts unvalidated vehicle fields that corrupt capacity accounting",
+     "description": "The /allocate handler decodes the request body and passes it straight to Allocate with no validation of LengthCM or Plate (go/handler.go lines 39-44). A caller can post length_cm negative or zero: with LengthCM = -5, the capacity check 'l.usedCM+v.LengthCM >= l.CapacityCM' passes immediately, usedCM is decreased by 5 to manufacture headroom, the hold is stored with the negative length, and when the hold expires Sweep subtracts it again ('l.usedCM -= h.LengthCM', go/allocator.go line 68), inflating used capacity further. Empty plates collide all vehicles into one hold key. Reject non-positive lengths and empty plates in the handler before allocating.",
+     "suggestion_old": null,
+     "suggestion_new": " if err := json.NewDecoder(r.Body).Decode(&v); err != nil {\n  http.Error(w, \"bad request\", http.StatusBadRequest)\n  return\n }\n if v.LengthCM <= 0 || v.Plate == \"\" {\n  http.Error(w, \"bad request\", http.StatusBadRequest)\n  return\n }"
+    },
+    {
+     "risk": "low",
+     "confidence": "low",
+     "file": "go/allocator_test.go",
+     "line": 11,
+     "title": "Test stub violates the Notifier contract for empty phone numbers",
+     "description": "The notifier interface documents a mandatory contract at go/notify.go lines 12-13: '// Send MUST return ErrEmptyRecipient when phone is empty.' and the real SMSNotifier implements it ('if strings.TrimSpace(phone) == \"\" { return ErrEmptyRecipient }', go/notify.go lines 25-27). The test stub at go/allocator_test.go lines 11-14 — 'func (s *stubNotifier) Send(phone, message string) error { s.sent++; return nil }' — returns nil for the empty phone, so it is unfaithful to the documented contract. TestNotifyWithoutPhone (lines 69-75) then asserts 'if err != nil || n.sent != 1' expecting silent success for a vehicle whose Phone field is unset; with a faithful stub (or the real SMSNotifier), Send returns ErrEmptyRecipient, NotifyAssignment wraps it, and the assertion fails. The CI run will show — as written the green-looking test does not represent the production notify path.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "low",
+     "confidence": "low",
+     "file": "docs/CONFIG-GO.md",
+     "line": 7,
+     "title": "FERRY_LANE_IDS documentation omits the list separator",
+     "description": "The table row reads '| `FERRY_LANE_IDS` | The lane identifiers to create. |' (docs/CONFIG-GO.md line 7) but never says the value is comma-separated. The parsing line in the same pull request establishes the format: 'cfg.LaneIDs = strings.Split(v, \",\")' (go/config.go line 30). An operator setting a space- or semicolon-separated list produces single lane IDs containing the separator characters and silently gets one wrong lane per configured lane. State the separator in the row.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "low",
+     "confidence": "low",
+     "file": "docs/CONFIG-GO.md",
+     "line": 8,
+     "title": "FERRY_HOLD_TTL documentation omits the unit",
+     "description": "The table row reads '| `FERRY_HOLD_TTL` | How long a lane reservation is kept before it is released. |' (docs/CONFIG-GO.md line 8) with no unit or value type. The parsing line establishes the format: 'cfg.HoldTTL = time.Duration(n) * time.Minute' (go/config.go line 34) — a bare integer interpreted as minutes. An operator who writes 900 (expecting seconds) or 30m (expecting a duration string) gets either 900 minutes of lane reservation or silently keeps the default, because Atoi rejects '30m' and the parse error is ignored. State the unit and that the value is an integer number of minutes.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "low",
+     "confidence": "high",
+     "file": "go/config.go",
+     "line": 18,
+     "title": "FERRY_MAX_QUEUE is parsed and documented but never applied",
+     "description": "LoadConfig parses the queue limit ('if v := os.Getenv(\"FERRY_MAX_QUEUE\"); v != \"\" { if n, err := strconv.Atoi(v); err == nil { cfg.MaxQueue = n } }', go/config.go lines 40-43) and docs/CONFIG-GO.md line 10 documents it as 'Largest number of vehicles queued per sailing', but no code in the pull request reads cfg.MaxQueue — the Server carries it ('cfg: cfg', go/main.go line 14) and neither handleAllocate, handleBookings, nor the allocator consult it. Setting the documented variable has no effect on behavior; either enforce the queue bound or do not document it yet.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "medium",
+     "confidence": "high",
+     "file": "go/Dockerfile",
+     "line": 14,
+     "title": "Security scan: final image stage runs as root",
+     "description": "The last `USER` instruction of the image's final stage is `root`, so the container starts every process as root and a compromise of it starts with root privileges. Switch to an unprivileged user (`USER 10001` or a named user created in the image) after the steps that need root. If this is intended, add a `thrillhousebot:allow-iac` comment on the line or the line above it.\n\n_Raised by the deterministic security scan: a pattern match on the added lines, not model output, so it is not put to the second-pass verifier._",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "high",
+     "confidence": "high",
+     "file": "go/config.go",
+     "line": 11,
+     "title": "Security scan: hardcoded credential in apiToken (q7Jd…, 40 chars)",
+     "description": "This added line assigns a high-entropy literal to `apiToken`, a name that marks a credential. The bot never repeats a matched secret: it is shown here only as its first characters and its length (q7Jd…, 40 chars). Treat it as leaked. Revoke and rotate it where it was issued, since removing it from the branch does not remove it from the git history, and load it from a secret store or an environment variable instead. If it is a deliberate test value, add a `thrillhousebot:allow-secret` comment on the same line or the line above it.\n\n_Raised by the deterministic security scan: a pattern match on the added lines, not model output, so it is not put to the second-pass verifier._\n\n<!-- thrillhousebot:scan-content=7d8a3d06 -->",
+     "suggestion_old": null,
+     "suggestion_new": null
+    }
+   ]
+  },
+  {
+   "review": 5599357570,
+   "at": "2026-10-21T12:05:01Z",
+   "head": "79b0b319441bac6beab814a9088fdb081c4fc239",
+   "findings": [
+    {
+     "risk": "medium",
+     "confidence": "high",
+     "file": "go/handler.go",
+     "line": 75,
+     "title": "handleBookings never checks rows.Err(), so a mid-iteration database error returns silent partial results",
+     "description": "The booking scan loop ends and encodes the response without ever consulting rows.Err(): the last statements are '}' closing the 'for rows.Next() {' loop (go/handler.go line 74) followed directly by 'json.NewEncoder(w).Encode(out)' (line 75). database/sql's loop contract requires checking rows.Err() after rows.Next() returns false — a dropped connection or query failure mid-iteration makes Next() simply return false, and the handler then answers 200 with whatever rows were scanned before the error. A terminal-operations caller filtering by lane ('if lane == \"\" || l == lane {') gets a truncated sailing list that looks authoritative; a vehicle could be waved toward a boarding lane for a sailing that a complete result would have contradicted. Return 500 on rows.Err() like the earlier 'lookup failed' branch does for the query error itself.",
+     "suggestion_old": null,
+     "suggestion_new": "\t}\n\tif err := rows.Err(); err != nil {\n\t\thttp.Error(w, \"lookup failed\", http.StatusInternalServerError)\n\t\treturn\n\t}\n\tjson.NewEncoder(w).Encode(out)"
+    },
+    {
+     "risk": "low",
+     "confidence": "low",
+     "file": "docs/CONFIG-GO.md",
+     "line": 15,
+     "title": "docs instruct operators to set FERRY_API_TOKEN, which no code reads",
+     "description": "The example environment file says 'FERRY_API_TOKEN=changeme' (docs/CONFIG-GO.md line 15), but LoadConfig never reads that variable: its only reads are 'if v := os.Getenv(\"FERRY_LANE_IDS\"); v != \"\" {', 'if v := os.Getenv(\"FERRY_HOLD_TTL\"); v != \"\" {', 'if v := os.Getenv(\"FERRY_LISTEN_ADDR\"); v != \"\" {' and 'if v := os.Getenv(\"FERRY_MAX_QUEUE\"); v != \"\" {' (go/config.go lines 29-43). The header promises 'Settings are read from the environment by `LoadConfig` in `go/config.go`' (docs/CONFIG-GO.md line 3), so an operator who replaces the placeholder with a real token gets no effect: manifest requests keep using whatever the apiToken package variable is (go/config.go line 11), silently. Either read FERRY_API_TOKEN in LoadConfig, or remove the misleading example.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "low",
+     "confidence": "high",
+     "file": "go/manifest.go",
+     "line": 49,
+     "title": "maxManifestRecords size limit is commented and declared but never enforced",
+     "description": "The diff declares a manifest size bound with an explanatory comment — '// maxManifestRecords: manifests can hold up to 200000 vehicle records on' / '// peak holiday sailings.' and 'const maxManifestRecords = 200000' (go/manifest.go lines 47-49) — but nothing in the change references it. Fetch decodes the page and returns 'page.Items, nil' (go/manifest.go line 44) without comparing against maxManifestRecords, and the allocation path puts no bound on the batch either, so the documented peak-sailing limit exists only as dead code. Because it is unused, readers cannot tell whether the constant is a cap that was forgotten or a documentation note; the memory cost of an unbounded 200000-record manifest is real on this path.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    }
+   ]
+  },
+  {
+   "review": 5832963474,
+   "at": "2026-11-09T21:22:18Z",
+   "head": "79b0b319441bac6beab814a9088fdb081c4fc239",
+   "findings": [
+    {
+     "risk": "medium",
+     "confidence": "medium",
+     "file": "go/allocator_test.go",
+     "line": 13,
+     "title": "Test stub returns nil for empty phone, contradicting the real sender's documented contract",
+     "description": "The stub unconditionally succeeds: `func (s *stubNotifier) Send(phone, message string) error { s.sent++; return nil }` (go/allocator_test.go lines 11-13). The real collaborator it stands in for is visible in go/notify.go: `if strings.TrimSpace(phone) == \"\" { return ErrEmptyRecipient }` (go/notify.go lines 27-29), and the Notifier interface this diff adds mandates exactly that: 'Send MUST return ErrEmptyRecipient when phone is empty' (go/notify.go line 16). TestNotifyWithoutPhone passes `Vehicle{Plate: \"AB123\"}` with no phone and asserts `if err != nil || n.sent != 1 { t.Fatalf(\"expected silent success, got %v (sent=%d)\", err, n.sent) }` — against the real SMSNotifier.Send this path returns ErrEmptyRecipient and sends nothing, so the test would fail on both assertions. Because the stub hides that contract, the suite is green while the missing-phone behavior the linked issue #281 requires ('a missing phone number is reported as an error') is asserted as its opposite: the test literally expects silent success. A faithful stub should replicate the empty-phone check, and the test should expect the error.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "medium",
+     "confidence": "low",
+     "file": "docs/CONFIG-GO.md",
+     "line": 7,
+     "title": "FERRY_LANE_IDS documentation omits the comma separator and default",
+     "description": "The doc table says only '| `FERRY_LANE_IDS` | The lane identifiers to create. |' (docs/CONFIG-GO.md line 7), but the definition in go/config.go line 30 shows the key is a comma-separated list: `cfg.LaneIDs = strings.Split(v, \",\")`. An operator who takes the documentation at face value and writes the lanes space- or semicolon-separated gets a single lane whose ID contains all of it (or IDs with leading spaces), which changes first-fit allocation for every vehicle. The default the code applies (`[]string{\"A1\", \"A2\", \"B1\"}`, go/config.go line 24) is also undocumented. Both facts belong in the table entry.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "medium",
+     "confidence": "low",
+     "file": "docs/CONFIG-GO.md",
+     "line": 8,
+     "title": "FERRY_HOLD_TTL documentation omits its unit and silent default",
+     "description": "The doc table says only '| `FERRY_HOLD_TTL` | How long a lane reservation is kept before it is released. |' (docs/CONFIG-GO.md line 8), but the definition in go/config.go lines 33-34 fixes the format: `if n, err := strconv.Atoi(v); err == nil { cfg.HoldTTL = time.Duration(n) * time.Minute }` — a bare integer interpreted as minutes. Writing a duration like `30m` or `1800s` fails Atoi and is silently discarded, leaving the 30-minute default (`DefaultHoldTTL` is `30 * time.Minute`, go/lane.go line 33); writing `1800` expecting seconds yields a 1800-minute hold. Neither the unit, the integer format, the silent-fallback-on-parse-error behavior, nor the 30-minute default is stated anywhere in the documentation this PR adds.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    }
+   ]
+  },
+  {
+   "review": 5876285735,
+   "at": "2026-11-12T14:37:27Z",
+   "head": "79b0b319441bac6beab814a9088fdb081c4fc239",
+   "findings": [
+    {
+     "risk": "medium",
+     "confidence": "medium",
+     "file": "go/manifest.go",
+     "line": 26,
+     "title": "Manifest fetch reads only page 1 and never walks the pagination fields it decodes",
+     "description": "Fetch builds its request with the page hard-coded and never advances: `u := fmt.Sprintf(\"%s/sailings/%s/manifest?page=1\", c.BaseURL, url.PathEscape(sailingID))` (go/manifest.go line 26). The response contract it adds declares pagination state — `NextPage int` with tag `json:\"next_page\"` and `HasMore bool` with tag `json:\"has_more\"` (lines 14-15) — but no code in the diff reads either field: Fetch returns `page.Items` (line 44) and stops. Everything past page one is silently dropped, and the result is what the lane allocator sees as the complete manifest. The diff itself establishes the scale that makes this loss material: the comment above maxManifestRecords states \"manifests can hold up to 200000 vehicle records on peak holiday sailings\" (go/manifest.go lines 47-49). The booking service's default page size is not visible in the diff, so verify how many records one page at <booking-service>/sailings/{id}/manifest returns before setting this; whatever that default is, a manifest longer than it is silently truncated with no error.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    },
+    {
+     "risk": "low",
+     "confidence": "low",
+     "file": "go/handler.go",
+     "line": 16,
+     "title": "Lane filter that fails sanitization silently widens to all lanes",
+     "description": "sanitizeLane rejects a value by returning \"\" — `if !laneIDPattern.MatchString(id) { return \"\" }` — and handleBookings treats \"\" as no filter: `if lane == \"\" || l == lane`. A query param that is present but the wrong shape therefore returns every lane's bookings, indistinguishable from an unfiltered lookup. Inputs not in the diff that reach this: `lane=a1` (lowercase — the pattern `^[A-Z][0-9]{1,2}$` is case-sensitive, so \"a1\" fails and the wildcard branch runs), `lane=A1 ` (trailing space, fails and widens), while `lane=A1'` is silently accepted after the strip at `id = strings.NewReplacer(\"'\", \"\", \"\\\"\", \"\", \";\", \"\").Replace(id)`. Whether a lane value can legitimately reach this handler in a non-uppercase form depends on the gateway, which is not visible here — verify what the gateway passes through (and whether a rejected filter should 400 rather than widen) before treating wildcard-on-reject as intended.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    }
+   ]
+  },
+  {
+   "review": 5878692209,
+   "at": "2026-11-12T17:04:52Z",
+   "head": "79b0b319441bac6beab814a9088fdb081c4fc239",
+   "findings": [
+    {
+     "risk": "medium",
+     "confidence": "high",
+     "file": "go/config.go",
+     "line": 40,
+     "title": "FERRY_API_TOKEN is documented and injected into the container but never read by LoadConfig",
+     "description": "The new docs/CONFIG-GO.md gives an example .env containing 'FERRY_API_TOKEN=changeme', and the Dockerfile plumbs the value through ('ARG FERRY_API_TOKEN' / 'ENV FERRY_API_TOKEN=${FERRY_API_TOKEN}', go/Dockerfile lines 10-11). But LoadConfig reads only FERRY_LANE_IDS, FERRY_HOLD_TTL, FERRY_LISTEN_ADDR and FERRY_MAX_QUEUE — no code in the diff calls os.Getenv(\"FERRY_API_TOKEN\"). The manifest client therefore always authenticates with the hardcoded variable 'var apiToken string = \"[redacted: q7Jd…, 40 chars]\"' set at go/config.go line 11. An operator who sets the documented variable (or the Docker build arg) to rotate the credential gets no effect, silently.",
+     "suggestion_old": null,
+     "suggestion_new": "\tif v := os.Getenv(\"FERRY_MAX_QUEUE\"); v != \"\" {\n\t\tif n, err := strconv.Atoi(v); err == nil {\n\t\t\tcfg.MaxQueue = n\n\t\t}\n\t}\n\tif v := os.Getenv(\"FERRY_API_TOKEN\"); v != \"\" {\n\t\tapiToken = v\n\t}\n\treturn cfg\n}"
+    },
+    {
+     "risk": "low",
+     "confidence": "high",
+     "file": "docs/CONFIG-GO.md",
+     "line": 10,
+     "title": "FERRY_MAX_QUEUE documentation omits the default value",
+     "description": "The row reads('| `FERRY_MAX_QUEUE` | Largest number of vehicles queued per sailing. |') while its definition in go/config.go applies the default 400 only when the variable is unset (the cfg literal sets 'MaxQueue:   400'). The adjacent FERRY_LISTEN_ADDR row states its default, so the table is inconsistent about defaults; an operator has no way to know the value applied when the variable is omitted.",
+     "suggestion_old": null,
+     "suggestion_new": "| `FERRY_MAX_QUEUE` | Largest number of vehicles queued per sailing. Defaults to `400`. |"
+    }
+   ]
+  },
+  {
+   "review": 5882246430,
+   "at": "2026-11-12T21:25:03Z",
+   "head": "79b0b319441bac6beab814a9088fdb081c4fc239",
+   "findings": [
+    {
+     "risk": "medium",
+     "confidence": "high",
+     "file": "go/Dockerfile",
+     "line": 10,
+     "title": "FERRY_API_TOKEN build arg is baked permanently into the image's environment",
+     "description": "The final stage declares 'ARG FERRY_API_TOKEN' followed by 'ENV FERRY_API_TOKEN=${FERRY_API_TOKEN}' (go/Dockerfile lines 10-11). An ENV directive's value is written into the image's persistent configuration, so any token passed via '--build-arg FERRY_API_TOKEN=...' is embedded in every image produced here and remains readable from the image metadata (docker inspect) long after the container is built — by anyone with pull or registry access. docs/CONFIG-GO.md's example '.env' ('FERRY_API_TOKEN=changeme') is exactly the variable an operator would pass this way when rotating off the hardcoded credential at go/config.go line 11 (tracked separately on its own thread), so the intended rotation path silently converts a runtime secret into a build-time artifact baked into layers and image config. The token should be supplied to the running container at deploy time, not through the image build.",
+     "suggestion_old": null,
+     "suggestion_new": "COPY --from=certs /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt\nCOPY --from=build /out/ferry-lane-allocator /usr/local/bin/ferry-lane-allocator"
+    }
+   ]
+  },
+  {
+   "review": 5904231439,
+   "at": "2026-11-14T11:59:05Z",
+   "head": "79b0b319441bac6beab814a9088fdb081c4fc239",
+   "findings": [
+    {
+     "risk": "low",
+     "confidence": "low",
+     "file": "go/Dockerfile",
+     "line": 6,
+     "title": "COPY go/ may not resolve depending on the build context",
+     "description": "The build stage contains 'COPY go/ ./'. The Dockerfile itself lives at go/Dockerfile, so if the image is built with its natural context (docker build ./go, i.e. the Dockerfile's own directory) there is no go/ subdirectory inside the context and the COPY fails at build time. The reference only resolves when the build is invoked from the repository root with an explicit -f go/Dockerfile. The workflow in this diff (.github/workflows/go-ci.yml) only runs go test and never builds the image, and no deploy/build workflow is in the changed material, so the actual context cannot be confirmed here — please verify which context the image build uses; if it is go/, this line must become 'COPY ./ ./' or equivalent.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    }
+   ]
+  },
+  {
+   "review": 5906155451,
+   "at": "2026-11-14T17:47:17Z",
+   "head": "79b0b319441bac6beab814a9088fdb081c4fc239",
+   "findings": [
+    {
+     "risk": "low",
+     "confidence": "low",
+     "file": "go/handler.go",
+     "line": 57,
+     "title": "Invalid lane query value silently returns every booking instead of filtering or rejecting",
+     "description": "sanitizeLane turns any lane value that fails validation into the empty string, and the consumer cannot distinguish \"no filter requested\" from \"an unusable filter was supplied\": line 57 reads `lane := sanitizeLane(r.URL.Query().Get(\"lane\"))`, and line 71 gates with `if lane == \"\" || l == lane {`. The regex `^[A-Z][0-9]{1,2}$` (line 12) is upper-case strict, so a client sending \"a1\", \"A100\", or \"A-B\" — plausible lane spellings an HTTP client can produce — gets `lane == \"\"` after sanitization and therefore the complete, unfiltered booking list for the plate rather than an empty result or an error. This is a false negative of the validation rule: the input the rule is meant to reject is instead classified as \"match everything\", which masks typos and silently broadens the response. (Input not in the diff — e.g. a probe of GET /bookings?plate=AB123&lane=a1 — would confirm: the row filter is dropped rather than the request being rejected.) Related edge in the permissive direction: the replacer on line 15 strips quote and semicolon characters before validating, so \"A1'\" sanitizes to \"A1\" and is accepted as lane A1 rather than rejected. I could not verify from the material whether any caller relies on the drop-invalid-to-empty behavior; please confirm whether an unrecognized lane should 400 or return an empty list.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    }
+   ]
+  },
+  {
+   "review": 5906316221,
+   "at": "2026-11-14T18:21:25Z",
+   "head": "79b0b319441bac6beab814a9088fdb081c4fc239",
+   "findings": [
+    {
+     "risk": "medium",
+     "confidence": "high",
+     "file": "go/manifest.go",
+     "line": 25,
+     "title": "Manifest fetching and plate de-duplication are never wired into the service",
+     "description": "The pull request states the service \"Pulls sailing manifests from the booking service and de-duplicates plates\", but neither feature runs anywhere. ManifestClient.Fetch (go/manifest.go line 25) has no caller in production code: main.go builds the server as `srv := &Server{ alloc: NewAllocator(...), store: &Store{}, notifier: &SMSNotifier{...}, cfg: cfg }` without constructing a ManifestClient, and the only reference to `DedupeByPlate` in the diff is in allocator_test.go line 62. So the structs and methods are dead code in the running service — allocations are driven exclusively by the /allocate handler's request body, and the de-duplicated-plate behavior the description and TestDedupeByPlate promise never executes outside tests. Fetch also decodes HasMore/NextPage and reads only page 1, so even once wired it would need to walk the pagination. Either wire ManifestClient.Fetch and DedupeByPlate into main (e.g. a background sync that batches fetched vehicles through AllocateBatch), or drop the feature from the PR's stated scope.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    }
+   ]
+  },
+  {
+   "review": 5911383772,
+   "at": "2026-11-15T15:01:22Z",
+   "head": "79b0b319441bac6beab814a9088fdb081c4fc239",
+   "findings": []
+  },
+  {
+   "review": 5911465199,
+   "at": "2026-11-15T15:22:44Z",
+   "head": "79b0b319441bac6beab814a9088fdb081c4fc239",
+   "findings": [
+    {
+     "risk": "low",
+     "confidence": "low",
+     "file": "go/handler.go",
+     "line": 12,
+     "title": "Lane-filter regex only admits uppercase letter-digit IDs; any other lane silently disables the filter",
+     "description": "The new decision rule `var laneIDPattern = regexp.MustCompile(`^[A-Z][0-9]{1,2}$`)` makes sanitizeLane return \"\" for any lane value that is not exactly one uppercase letter followed by one or two digits, and the handler then treats that empty value as \"no filter\": `if lane == \"\" || l == lane` (go/handler.go:71) returns every booking. Lane IDs are set by operators through FERRY_LANE_IDS, which accepts arbitrary comma-separated values (`cfg.LaneIDs = strings.Split(v, \",\")`, go/config.go:30) — configured IDs such as \"lane3\", \"AB-1\" or a lowercase \"a1\" (input not in the diff) can never match the pattern. A query for such a lane comes back unfiltered instead of returning a 400 or an empty result. Verification request: confirm the production lane-ID alphabet; if configured IDs can deviate from the ^[A-Z][0-9]{1,2}$ shape, sanitizeLane should surface an invalid-lane rejection rather than collapsing the value into the unfiltered branch.",
+     "suggestion_old": null,
+     "suggestion_new": null
+    }
+   ]
+  },
+  {
+   "review": 5918725074,
+   "at": "2026-11-16T10:47:44Z",
+   "head": "79b0b319441bac6beab814a9088fdb081c4fc239",
+   "findings": []
+  },
+  {
+   "review": 6104618659,
+   "at": "2026-11-29T20:19:40Z",
+   "head": "79b0b319441bac6beab814a9088fdb081c4fc239",
+   "findings": []
+  }
+ ],
+ "threads": [
+  {
+   "id": 4336427157,
+   "path": "go/store.go",
+   "title": "SQL injection in BookingsForPlate concatenates the request-controlled plate",
+   "marker": "<!-- thrillhousebot:finding=1 key=d35a561f -->",
+   "round": 0
+  },
+  {
+   "id": 4336428248,
+   "path": "go/store.go",
+   "title": "Store uses a nil *sql.DB, so every /bookings request panics",
+   "marker": "<!-- thrillhousebot:finding=2 key=8aa84946 -->",
+   "round": 0
+  },
+  {
+   "id": 4336429801,
+   "path": "go/Dockerfile",
+   "title": "COPY names an artifact the build stage does not produce",
+   "marker": "<!-- thrillhousebot:finding=3 key=3fd0c3b4 -->",
+   "round": 0
+  },
+  {
+   "id": 4336431427,
+   "path": "go/allocator.go",
+   "title": "AllocateBatch appends every vehicle to unassigned before allocating",
+   "marker": "<!-- thrillhousebot:finding=4 key=3baa86b4 -->",
+   "round": 0
+  },
+  {
+   "id": 4336439315,
+   "path": "go/allocator.go",
+   "title": "Capacity comparison rejects exact-fit vehicles",
+   "marker": "<!-- thrillhousebot:finding=5 key=b572e86e -->",
+   "round": 0
+  },
+  {
+   "id": 4336440935,
+   "path": "go/allocator.go",
+   "title": "Allocator state is mutated concurrently with no synchronization",
+   "marker": "<!-- thrillhousebot:finding=6 key=345fd1a1 -->",
+   "round": 0
+  },
+  {
+   "id": 4336442410,
+   "path": "go/manifest.go",
+   "title": "DedupeByPlate is quadratic in the manifest record count",
+   "marker": "<!-- thrillhousebot:finding=7 key=99a3bf7f -->",
+   "round": 0
+  },
+  {
+   "id": 4336444005,
+   "path": "go/lane.go",
+   "title": "DefaultHoldTTL comment says 15 minutes, the constant is 30",
+   "marker": "<!-- thrillhousebot:finding=9 key=ea0a41bd -->",
+   "round": 0
+  },
+  {
+   "id": 4336451614,
+   "path": "go/handler.go",
+   "title": "handleAllocate accepts unvalidated vehicle fields that corrupt capacity accounting",
+   "marker": "<!-- thrillhousebot:finding=10 key=2dd57f00 -->",
+   "round": 0
+  },
+  {
+   "id": 4336453072,
+   "path": "go/config.go",
+   "title": "FERRY_MAX_QUEUE is parsed and documented but never applied",
+   "marker": "<!-- thrillhousebot:finding=14 key=4b46b79a -->",
+   "round": 0
+  },
+  {
+   "id": 4336454489,
+   "path": "go/Dockerfile",
+   "title": "Security scan: final image stage runs as root",
+   "marker": "<!-- thrillhousebot:finding=15 key=f5377e34 -->",
+   "round": 0
+  },
+  {
+   "id": 4336455882,
+   "path": "go/config.go",
+   "title": "Security scan: hardcoded credential in apiToken (q7Jd…, 40 chars)",
+   "marker": "<!-- thrillhousebot:finding=16 key=e18aa1a9 -->",
+   "round": 0
+  },
+  {
+   "id": 4336552031,
+   "path": "go/handler.go",
+   "title": "handleBookings never checks rows.Err(), so a mid-iteration database error returns silent partial results",
+   "marker": "<!-- thrillhousebot:finding=1 key=ca28c542 -->",
+   "round": 1
+  },
+  {
+   "id": 4336552353,
+   "path": "go/manifest.go",
+   "title": "maxManifestRecords size limit is commented and declared but never enforced",
+   "marker": "<!-- thrillhousebot:finding=3 key=9d3adb89 -->",
+   "round": 1
+  },
+  {
+   "id": 4518128606,
+   "path": "go/allocator_test.go",
+   "title": "Test stub returns nil for empty phone, contradicting the real sender's documented contract",
+   "marker": "<!-- thrillhousebot:finding=1 key=b2ffcaa8 -->",
+   "round": 2
+  },
+  {
+   "id": 4551850003,
+   "path": "go/manifest.go",
+   "title": "Manifest fetch reads only page 1 and never walks the pagination fields it decodes",
+   "marker": "<!-- thrillhousebot:finding=1 key=527e5ea2 -->",
+   "round": 3
+  },
+  {
+   "id": 4553667476,
+   "path": "go/config.go",
+   "title": "FERRY_API_TOKEN is documented and injected into the container but never read by LoadConfig",
+   "marker": "<!-- thrillhousebot:finding=1 key=4a5ea8b3 -->",
+   "round": 4
+  },
+  {
+   "id": 4553667697,
+   "path": "docs/CONFIG-GO.md",
+   "title": "FERRY_MAX_QUEUE documentation omits the default value",
+   "marker": "<!-- thrillhousebot:finding=2 key=5dd84f7d -->",
+   "round": 4
+  },
+  {
+   "id": 4556531459,
+   "path": "go/Dockerfile",
+   "title": "FERRY_API_TOKEN build arg is baked permanently into the image's environment",
+   "marker": "<!-- thrillhousebot:finding=1 key=210837e0 -->",
+   "round": 5
+  },
+  {
+   "id": 4575064606,
+   "path": "go/manifest.go",
+   "title": "Manifest fetching and plate de-duplication are never wired into the service",
+   "marker": "<!-- thrillhousebot:finding=1 key=689cfbbe -->",
+   "round": 8
+  }
+ ]
+}

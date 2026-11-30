@@ -278,7 +278,7 @@ class CiHoldRevisitTest {
     assertEquals("neutral", update.getValue().conclusion());
     assertEquals("Held: required checks not green", update.getValue().title());
     assertTrue(
-        update.getValue().summary().contains("1 required CI check(s) are still pending or failing"),
+        update.getValue().summary().contains("1 required CI check(s) failed"),
         update.getValue().summary());
     assertTrue(update.getValue().summary().endsWith(CiHoldRevisit.REVISIT_NOTE));
     assertTrue(registry.heldAt("owner", "repo", 42, HEAD).isPresent());

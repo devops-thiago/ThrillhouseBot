@@ -45,6 +45,14 @@ final class ReadBackMarkers {
   /** At the end of a linked-issue criterion line that points at a finding. */
   static final String GAP_CRITERION_FINDING = "<!-- thrillhousebot:gap=criterion-finding v=1 -->";
 
+  /**
+   * Ends a bullet that is the line of a criterion's record ({@link LinkedIssueRecords}): the line
+   * is rebuilt every round from the verdicts given on the head under review, so the next round does
+   * not carry it as a gap. A bullet of model text cannot end in it: a {@code <!--} outside a code
+   * span is escaped when the bullet is rendered, and a code span ends in a backtick.
+   */
+  static final String GAP_CRITERION_RECORD = "<!-- thrillhousebot:gap=criterion-record v=1 -->";
+
   private ReadBackMarkers() {}
 
   /**

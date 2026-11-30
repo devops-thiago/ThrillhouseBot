@@ -15,6 +15,7 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
+import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.review.ai.PrReviewPrompts;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
@@ -22,10 +23,8 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.Comparator;
 import java.util.EnumMap;
-import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -51,6 +50,9 @@ public class PrSummaryGenerator {
 
   private final SummaryRibbon ribbon;
 
+  // Named in the instruction for clearing a double-check item, which has no thread.
+  private final BotIdentity botIdentity;
+
   @Inject
   public PrSummaryGenerator(ThrillhouseConfig config) {
     this(
@@ -60,7 +62,10 @@ public class PrSummaryGenerator {
         new SummaryRibbon(
             config.review().summaryRibbon().enabled(),
             config.review().summaryRibbon().impactLine(),
-            config.review().reviewConfidence().enabled()));
+            config.review().reviewConfidence().enabled(),
+            BlockingStrictness.fromString(config.review().blockingStrictness())
+                .orElse(BlockingStrictness.BALANCED)),
+        BotIdentity.from(config.github().botLogins()));
   }
 
   /** Visible for tests; the large-PR nudge stays off, matching its shipped default. */
@@ -83,18 +88,38 @@ public class PrSummaryGenerator {
     this(diagramEnabled, largePrNudge, true, ribbon);
   }
 
+  /** The bot's built-in logins stand in where a test pins everything else. */
   private PrSummaryGenerator(
       boolean diagramEnabled,
       LargePrNudge largePrNudge,
       boolean collapseSections,
       SummaryRibbon ribbon) {
+    this(
+        diagramEnabled,
+        largePrNudge,
+        collapseSections,
+        ribbon,
+        BotIdentity.from(BotIdentity.DEFAULT_LOGINS));
+  }
+
+  private PrSummaryGenerator(
+      boolean diagramEnabled,
+      LargePrNudge largePrNudge,
+      boolean collapseSections,
+      SummaryRibbon ribbon,
+      BotIdentity botIdentity) {
     this.diagramEnabled = diagramEnabled;
     this.largePrNudge = largePrNudge;
     this.collapseSections = collapseSections;
     this.ribbon = ribbon;
+    this.botIdentity = botIdentity;
   }
 
   private static final int TEASER_FILES = 3;
+
+  /** The rule and the line every summary ends with. */
+  static final String FOOTER =
+      "---\n*Automated review by ThrillhouseBot. Reply with `/review` to re-run.*\n";
 
   /** The clean-review celebration; rendered inside the summary, never as a separate comment. */
   public static final String ZERO_ISSUES_MESSAGE =
@@ -136,11 +161,13 @@ public class PrSummaryGenerator {
   /**
    * Summary cell for a reviewed row the model returned no per-file note for. The bare "-" it
    * replaces was indistinguishable from a rendering bug: it stated nothing about why the cell was
-   * empty, on exactly the rows a large PR leaves unsummarized (#547). Says the reason instead, for
-   * the same reason {@link #PURE_RENAME_SUMMARY} does — the two cover the whole unsummarized set,
-   * one row per cause.
+   * empty, on exactly the rows a large PR leaves unsummarized (#547). Says so instead, for the same
+   * reason {@link #PURE_RENAME_SUMMARY} does — the two cover the whole unsummarized set, one row
+   * per cause. It used to go on "— no model summary for this file", which named a part of the bot a
+   * reader of the summary never sees. The row is written anew each time the summary is rendered, so
+   * no posted copy is carried.
    */
-  static final String NO_MODEL_SUMMARY = "Not summarized — no model summary for this file";
+  static final String NO_MODEL_SUMMARY = "Not summarized";
 
   /** Heading of the Description vs. Implementation section when a mismatch exists. */
   static final String GAPS_HEADING = "### ⚠️ Description vs. Implementation";
@@ -243,6 +270,9 @@ public class PrSummaryGenerator {
    *     number; a gap restating one the round resolved leaves the section (#1387)
    * @param addedCode the pull request's added lines, {@code ""} when not known; a gap that only
    *     says nothing shows code these lines add by name leaves the section (#1387)
+   * @param records the criteria of the one linked issue that stand unmet by the verdicts given on
+   *     the head under review, this round's or a stored round's ({@link
+   *     LinkedIssueRecords#standing}); each gets its line while the section lists it
    */
   record DescriptionSources(
       String claimText,
@@ -251,7 +281,8 @@ public class PrSummaryGenerator {
       BaseCodeCitations baseCode,
       List<ReviewResponse.CriterionVerdict> criterionVerdicts,
       List<ReviewResponse.Finding> previousFindings,
-      String addedCode) {
+      String addedCode,
+      List<ReviewResponse.CriterionVerdict> records) {
 
     static final DescriptionSources NONE = new DescriptionSources("", Set.of());
 
@@ -263,6 +294,40 @@ public class PrSummaryGenerator {
       criterionVerdicts = List.copyOf(Objects.requireNonNullElse(criterionVerdicts, List.of()));
       previousFindings = List.copyOf(Objects.requireNonNullElse(previousFindings, List.of()));
       addedCode = Objects.requireNonNullElse(addedCode, "");
+      records = List.copyOf(Objects.requireNonNullElse(records, List.of()));
+    }
+
+    /** Sources with no record of an earlier verdict. */
+    DescriptionSources(
+        String claimText,
+        Set<String> previouslyNamed,
+        String linkedIssues,
+        BaseCodeCitations baseCode,
+        List<ReviewResponse.CriterionVerdict> criterionVerdicts,
+        List<ReviewResponse.Finding> previousFindings,
+        String addedCode) {
+      this(
+          claimText,
+          previouslyNamed,
+          linkedIssues,
+          baseCode,
+          criterionVerdicts,
+          previousFindings,
+          addedCode,
+          List.of());
+    }
+
+    /** These sources with {@code unmet} as the criteria the stored verdicts leave unmet. */
+    DescriptionSources withRecords(List<ReviewResponse.CriterionVerdict> unmet) {
+      return new DescriptionSources(
+          claimText,
+          previouslyNamed,
+          linkedIssues,
+          baseCode,
+          criterionVerdicts,
+          previousFindings,
+          addedCode,
+          unmet);
     }
 
     /** Sources with no previous findings and no added code known. */
@@ -287,7 +352,14 @@ public class PrSummaryGenerator {
     /** These sources with the round's previous findings and the pull request's added lines. */
     DescriptionSources withRound(List<ReviewResponse.Finding> previous, String added) {
       return new DescriptionSources(
-          claimText, previouslyNamed, linkedIssues, baseCode, criterionVerdicts, previous, added);
+          claimText,
+          previouslyNamed,
+          linkedIssues,
+          baseCode,
+          criterionVerdicts,
+          previous,
+          added,
+          records);
     }
 
     /** Sources with no description citations read. */
@@ -370,7 +442,7 @@ public class PrSummaryGenerator {
     // The nudge keys off this round (see LargePrNudge) and stays off while an earlier finding is
     // open (#933); every other section describes the pull request as it stands, earlier rounds'
     // open findings included (#917).
-    var state = currentState(round);
+    var state = currentState(round, ribbon.strictness());
     var result = state.result();
     var carried = state.carried();
     var sb = new StringBuilder();
@@ -405,8 +477,11 @@ public class PrSummaryGenerator {
             result.findings(),
             aiSummary == null ? null : aiSummary.prPurpose(),
             summariesByPath(aiSummary),
-            sources.criterionVerdicts());
+            sources.criterionVerdicts(),
+            sources.records());
     var gaps = new ArrayList<>(rendered);
+    // A gap stating a criterion a record stands for gives way to the record's line.
+    gaps.removeAll(criteria.replaced());
     gaps.addAll(criteria.lines());
     // #1148: a criterion the description shows met by code already on the base branch.
     var split = sources.baseCode().split(gaps);
@@ -424,7 +499,7 @@ public class PrSummaryGenerator {
                 changedFiles,
                 largePrNudge.overThreshold(filesChanged, additions, deletions),
                 aiSummary == null ? null : aiSummary.prPurpose())));
-    appendDescriptionGaps(sb, split.unmet(), gapFindings);
+    appendDescriptionGaps(sb, split.unmet(), gapFindings, criteria.records());
     appendMetByExistingCode(sb, split.met());
     appendWalkthroughDiagram(sb, aiSummary);
 
@@ -474,14 +549,13 @@ public class PrSummaryGenerator {
       sb.append(ClosedThisRound.ANCHOR);
     }
     appendFindingsOrCelebration(sb, result, carried);
-    appendDoubleCheckFindings(sb, result, carried);
+    appendDoubleCheckFindings(sb, result, carried, botIdentity);
     // After the findings sections so the note can refer back to them, and so a reader meets the
     // celebration (or the double-check list) before the caveat about how much to trust it.
     largePrNudge.render(filesChanged, additions, deletions, round).ifPresent(sb::append);
     appendMarkedWhenHeld(sb, result, CiSummarySections.CHECKS, ciChecksText(result));
 
-    sb.append("---\n");
-    sb.append("*Automated review by ThrillhouseBot. Reply with `/review` to re-run.*\n");
+    sb.append(FOOTER);
 
     return sb.toString();
   }
@@ -516,33 +590,19 @@ public class PrSummaryGenerator {
    * <p>Every still-open finding is listed; none is dropped for resembling another (#934). The only
    * fold is the same finding raised again by this round — the same file, line and title ({@link
    * #reRaises}) — which is listed once, as the round's entry, marked as open since an earlier
-   * review, and at the higher of the two severities. Each round finding absorbs at most one earlier
-   * one, so the carried count cannot fall below the still-open set.
+   * review, and at the grade of one of its two copies. Each round finding absorbs at most one
+   * earlier one, so the carried count cannot fall below the still-open set. The fold itself is
+   * {@link WeighedFindings#fold}, which the verdict is computed over too, and the grade a folded
+   * entry is listed at follows {@code strictness}, the mode the verdict was computed under.
    */
-  static CurrentState currentState(ReviewResult round) {
+  static CurrentState currentState(ReviewResult round, BlockingStrictness strictness) {
     var open = round.openPreviousFindings();
     if (open.isEmpty()) {
       return new CurrentState(round, Set.of());
     }
-    var own = round.findings();
-    var findings = new ArrayList<Finding>(own.size() + open.size());
-    findings.addAll(own);
-    var absorbed = new boolean[own.size()];
-    Set<Finding> carried = Collections.newSetFromMap(new IdentityHashMap<>());
-    for (var earlier : open) {
-      var at = reRaisedAt(own, absorbed, earlier);
-      if (at < 0) {
-        findings.add(earlier);
-        carried.add(earlier);
-        continue;
-      }
-      absorbed[at] = true;
-      var raised = own.get(at);
-      var kept =
-          earlier.risk().compareTo(raised.risk()) < 0 ? withRisk(raised, earlier.risk()) : raised;
-      findings.set(at, kept);
-      carried.add(kept);
-    }
+    var folded = WeighedFindings.fold(round.findings(), open, strictness);
+    var findings = folded.findings();
+    var carried = folded.carried();
     var counts = new EnumMap<RiskLevel, Integer>(RiskLevel.class);
     for (Finding f : findings) {
       counts.merge(f.risk(), 1, Integer::sum);
@@ -571,14 +631,13 @@ public class PrSummaryGenerator {
     return new CurrentState(result, carried);
   }
 
-  /** Position of the first round finding not yet absorbed that re-raises {@code earlier}, or -1. */
-  private static int reRaisedAt(List<Finding> own, boolean[] absorbed, Finding earlier) {
-    for (var i = 0; i < own.size(); i++) {
-      if (!absorbed[i] && reRaises(own.get(i), earlier)) {
-        return i;
-      }
-    }
-    return -1;
+  /**
+   * The findings {@code round} raised that are not open since an earlier review, as {@link
+   * CurrentState#newFindings()} gives them. Which findings those are does not depend on the
+   * blocking mode, only the grade a folded entry is listed at does, so this takes none.
+   */
+  static List<Finding> newFindings(ReviewResult round) {
+    return currentState(round, BlockingStrictness.BALANCED).newFindings();
   }
 
   /**
@@ -597,18 +656,6 @@ public class PrSummaryGenerator {
         && earlier.title() != null
         && !raised.title().isBlank()
         && raised.title().strip().equalsIgnoreCase(earlier.title().strip());
-  }
-
-  private static Finding withRisk(Finding finding, RiskLevel risk) {
-    return new Finding(
-        risk,
-        finding.confidence(),
-        finding.file(),
-        finding.line(),
-        finding.title(),
-        finding.description(),
-        finding.suggestionOld(),
-        finding.suggestionNew());
   }
 
   /**
@@ -684,10 +731,11 @@ public class PrSummaryGenerator {
     }
   }
 
-  private static void appendFindingsOrCelebration(
+  private void appendFindingsOrCelebration(
       StringBuilder sb, ReviewResult result, Set<Finding> carried) {
     if (result.hasIssues()) {
-      appendKeyFindings(sb, result, carried);
+      appendKeyFindings(
+          sb, result, new WeighedFindings(result.findings(), carried, ribbon.strictness()));
     } else if (hasNoUnresolvedPrevious(result)) {
       if (result.ciHoldsApproval()) {
         appendMarkedWhenHeld(sb, result, CiSummarySections.HOLD, ciHoldText(result));
@@ -704,10 +752,12 @@ public class PrSummaryGenerator {
 
   /**
    * The Key Findings list: the highest-ranked findings that post inline, then a line counting what
-   * the cap left out (#964). Nothing when no finding posts inline.
+   * the cap left out (#964). Nothing when no finding posts inline. A critical or high finding that
+   * does not block says so on its row.
    */
   private static void appendKeyFindings(
-      StringBuilder sb, ReviewResult result, Set<Finding> carried) {
+      StringBuilder sb, ReviewResult result, WeighedFindings open) {
+    var carried = open.carried();
     var keyFindings = result.keyFindings(carried::contains);
     if (keyFindings.isEmpty()) {
       return;
@@ -724,7 +774,8 @@ public class PrSummaryGenerator {
           .append(MarkdownSafe.inlineCode(f.file()))
           .append(":")
           .append(f.line())
-          .append("`)");
+          .append("`)")
+          .append(SummaryRibbon.notBlockingNote(f, open));
       if (carried.contains(f)) {
         sb.append(" ").append(CARRIED_NOTE);
       }
@@ -748,10 +799,11 @@ public class PrSummaryGenerator {
    * two independent defects, which is exactly the repetition-reads-as-severity failure the
    * deduplicator exists to prevent (#639). The bullet is annotated instead of dropped because it is
    * the finding's only rendered surface: it is the one place the {@code path:line} a maintainer
-   * needs to clear it from the PR conversation is printed (#548).
+   * needs to clear it from the PR conversation is printed (#548). The list ends with the comment
+   * that clears one, since none of its items has a thread to reply on.
    */
   private static void appendDoubleCheckFindings(
-      StringBuilder sb, ReviewResult result, Set<Finding> carried) {
+      StringBuilder sb, ReviewResult result, Set<Finding> carried, BotIdentity botIdentity) {
     var findings = result.doubleCheckFindings();
     if (findings.isEmpty()) {
       return;
@@ -785,6 +837,7 @@ public class PrSummaryGenerator {
           .ifPresent(published -> sb.append(" ").append(sameIssueNote(published)));
       sb.append("\n");
     }
+    sb.append('\n').append(OpenFindingNames.clearingInstruction(botIdentity)).append('\n');
     sb.append("\n</details>\n\n");
   }
 
@@ -874,9 +927,9 @@ public class PrSummaryGenerator {
     for (var check : result.offendingCiChecks()) {
       String statusEmoji = check.isFailing() ? "❌ Failed" : "⏳ Pending";
       String detail = check.conclusion() != null ? check.conclusion() : "-";
-      sb.append("| **")
-          .append(MarkdownSafe.proseCell(check.name()))
-          .append("** | ")
+      sb.append("| ")
+          .append(check.postedName())
+          .append(" | ")
           .append(MarkdownSafe.proseCell(check.type()))
           .append(" | ")
           .append(statusEmoji)
@@ -1005,7 +1058,7 @@ public class PrSummaryGenerator {
    * since ({@link DescriptionGapCarryover}, #923).
    */
   private static void appendDescriptionGaps(
-      StringBuilder sb, List<String> gaps, List<Finding> findings) {
+      StringBuilder sb, List<String> gaps, List<Finding> findings, Set<String> records) {
     if (gaps.isEmpty() && findings.isEmpty()) {
       return;
     }
@@ -1015,7 +1068,10 @@ public class PrSummaryGenerator {
     for (String gap : gaps) {
       // One line per gap: a gap's own line break could otherwise end the section early, and the
       // next round reads these bullets back as the gaps it carries (#923).
-      sb.append("- ").append(gapLine(gap)).append("\n");
+      sb.append("- ")
+          .append(gapLine(gap))
+          .append(records.contains(gap) ? ReadBackMarkers.GAP_CRITERION_RECORD : "")
+          .append("\n");
     }
     for (Finding f : findings) {
       sb.append("- ").append(findingBullet(f)).append("\n");

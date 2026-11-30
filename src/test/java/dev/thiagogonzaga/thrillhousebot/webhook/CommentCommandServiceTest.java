@@ -36,6 +36,7 @@ import dev.thiagogonzaga.thrillhousebot.review.PrImprovementService;
 import dev.thiagogonzaga.thrillhousebot.review.ReviewContextLoader;
 import dev.thiagogonzaga.thrillhousebot.review.ReviewDispatcher;
 import dev.thiagogonzaga.thrillhousebot.review.ReviewOrchestrator;
+import dev.thiagogonzaga.thrillhousebot.review.ReviewSkipReason;
 import dev.thiagogonzaga.thrillhousebot.review.UnitTestGenerator;
 import java.util.List;
 import java.util.Map;
@@ -523,6 +524,13 @@ class CommentCommandServiceTest {
 
     verify(prPauseService).pause(any(), eq("owner"), eq("repo"), eq(7));
     assertTrue(postedBody().contains("paused"));
+    // A review a limit held back and that has not started is not to run on a paused pull request.
+    verify(reviewDispatcher)
+        .ruleOut(
+            any(),
+            eq(7),
+            eq(ReviewSkipReason.PAUSED),
+            eq("PR was paused via /pause before the review a limit held back for it started"));
   }
 
   @Test
@@ -533,6 +541,7 @@ class CommentCommandServiceTest {
 
     verify(prPauseService, never()).pause(any(), any(), any(), anyInt());
     verify(commentClient, never()).createComment(any(), any(), any(), any(), anyInt(), any());
+    verify(reviewDispatcher, never()).ruleOut(any(), anyInt(), any(), any());
   }
 
   @Test
@@ -548,6 +557,7 @@ class CommentCommandServiceTest {
     service.handle(ctx(CommentCommand.PAUSE));
 
     assertTrue(postedBody().contains("paused"));
+    verify(reviewDispatcher).ruleOut(any(), eq(7), eq(ReviewSkipReason.PAUSED), any());
   }
 
   @Test
@@ -562,6 +572,8 @@ class CommentCommandServiceTest {
 
     // A real failure (no row afterwards) propagates to the top-level handler; no confirmation.
     verify(commentClient, never()).createComment(any(), any(), any(), any(), anyInt(), any());
+    // The pull request is not paused, so nothing is ruled out.
+    verify(reviewDispatcher, never()).ruleOut(any(), anyInt(), any(), any());
   }
 
   @Test

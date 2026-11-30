@@ -32,6 +32,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
@@ -163,19 +164,64 @@ class ReviewStandDownTest {
   }
 
   @Test
-  void aHeadThatMovedWhileLoadingPointsTheFindingsTheRunWasDueAtTheNewHead() {
+  void aHeadThatMovedWhileLoadingLeavesTheFindingsTheRunWasDueForTheNextReview() {
     // #1576: the run ended before it took what an earlier superseded run left for it.
     var finding =
-        new dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse.Finding(
+        new ReviewResponse.Finding(
             "high", "high", "src/Main.java", 10, "Lost", "d", "guard(x)", "guard(x, y)");
-    carryover.stash("owner", "repo", 42, "oldhead1", "abcdefgh", List.of(finding));
+    carryover.stash(
+        PrePublishGuardFixtures.request(false).scope(),
+        "owner",
+        "repo",
+        42,
+        "oldhead1",
+        "abcdefgh",
+        List.of(finding),
+        List.of(),
+        SupersededFindingsCarryover.Carried.NONE);
     var req = PrePublishGuardFixtures.request(false);
 
     standDown.supersededWhileLoading(AUTH, req, 9L, DETAILS, "newhead1");
 
-    var carried = carryover.take(req.owner(), req.repo(), req.prNumber(), "newhead1");
-    assertEquals("oldhead1", carried.supersededSha());
-    assertEquals(List.of(finding), carried.findings());
+    var carried =
+        carryover.take(
+            PrePublishGuardFixtures.request(false).scope(),
+            req.owner(),
+            req.repo(),
+            req.prNumber(),
+            "newhead1");
+    assertEquals("oldhead1", carried.verified().getFirst().head());
+    assertEquals(List.of(finding), findingsOf(carried));
+  }
+
+  @Test
+  void aRunThatPostedUsesUpTheFindingsLeftForItsPullRequest() {
+    var finding =
+        new ReviewResponse.Finding(
+            "high", "high", "src/Main.java", 10, "Lost", "d", "guard(x)", "guard(x, y)");
+    var req = PrePublishGuardFixtures.request(false);
+    carryover.stash(
+        PrePublishGuardFixtures.request(false).scope(),
+        req.owner(),
+        req.repo(),
+        req.prNumber(),
+        "oldhead1",
+        "abcdefgh",
+        List.of(finding),
+        List.of(),
+        SupersededFindingsCarryover.Carried.NONE);
+
+    standDown.published(req);
+
+    assertTrue(
+        carryover
+            .take(
+                PrePublishGuardFixtures.request(false).scope(),
+                req.owner(),
+                req.repo(),
+                req.prNumber(),
+                "abcdefgh")
+            .isEmpty());
   }
 
   @Test
@@ -190,5 +236,10 @@ class ReviewStandDownTest {
 
     assertSame(SUPERSEDED, wired.beforeFirstWrite(run).orElseThrow());
     verify(labelGate, never()).check(any());
+  }
+
+  private static List<ReviewResponse.Finding> findingsOf(
+      SupersededFindingsCarryover.Carried carried) {
+    return carried.verified().stream().map(SupersededFindingsCarryover.Verified::finding).toList();
   }
 }

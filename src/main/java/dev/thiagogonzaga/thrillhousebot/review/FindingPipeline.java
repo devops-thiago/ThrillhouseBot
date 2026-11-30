@@ -41,6 +41,7 @@ import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -95,6 +96,17 @@ public class FindingPipeline {
       List<ReviewResponse.PreviousFindingStatus> statuses) {}
 
   /**
+   * The findings a superseded run carried, placed on this head once for the run, and the review
+   * calls that answered: what the last step needs to add the ones no call got.
+   *
+   * @param session the review's session, whose head the verifier's earlier rejections are kept for
+   */
+  private record Carry(
+      List<SupersededFindingsCarryover.Placed> findings,
+      List<SupersededFindingsCarryover.Sent> answered,
+      ReviewSession session) {}
+
+  /**
    * Everything one multi-call review's batch lane needs beyond the index of the batch being worked
    * on: the planned batches, the session the calls are billed to, the shared prompt template, the
    * plan the coverage disclosures are recorded on, the previous-finding file index the statuses are
@@ -112,7 +124,8 @@ public class FindingPipeline {
       Map<Integer, String> previousFilesById,
       ReviewContextLoader.ReviewContext ctx,
       DiffLineResolver lineResolver,
-      ReviewEvidence evidence) {}
+      ReviewEvidence evidence,
+      List<SupersededFindingsCarryover.Placed> carried) {}
 
   /** The rendered file-section header {@link ReviewDiffFormatter#formatFileSection} emits. */
   private static final String SECTION_HEADER_PREFIX = "### ";
@@ -319,6 +332,9 @@ public class FindingPipeline {
       logDimensionRouting(session, "single review call", ctx.reviewableFiles());
     }
     var callFiles = budgetedBatch == null ? ctx.reviewableFiles() : budgetedBatch.files();
+    // What this call got: it screens the carried findings whose code is in there.
+    var call = new SupersededFindingsCarryover.Sent(callFiles, quoteSource);
+    var carried = carriedStillInDiff(ctx, lineResolver);
     ReviewResponse aiResponse;
     try {
       aiResponse = aiReviewService.review(session, singleInputs);
@@ -347,14 +363,12 @@ public class FindingPipeline {
     }
     // #60: the deterministic scan's findings join after verification, so no model grades them.
     var mentions = pathMentions(ctx, promptInputs, evidence);
-    aiResponse =
-        SupersededFindingsCarryover.joined(
-            aiResponse, carriedStillInDiff(ctx, lineResolver), callFiles);
+    aiResponse = SupersededFindingsCarryover.joined(aiResponse, carried, call, lineResolver);
     var refined =
         finish(
             refine(
                 session, aiResponse, quoteSource, singleInputs, ctx, lineResolver, plan, evidence),
-            callFiles,
+            new Carry(carried, List.of(call), session),
             ctx,
             lineResolver,
             promptInputs.linkedIssues(),
@@ -504,7 +518,8 @@ public class FindingPipeline {
             previousFilesById,
             ctx,
             lineResolver,
-            evidence);
+            evidence,
+            carriedStillInDiff(ctx, lineResolver));
     for (int i = 0; i < batches.size(); i++) {
       logDimensionRouting(
           session, "batch " + (i + 1) + "/" + batches.size(), batches.get(i).files());
@@ -564,39 +579,23 @@ public class FindingPipeline {
         SeverityCalibrator.calibrate(
             refined,
             (file, line) -> lineResolver.getLineText(lineResolver.diffPathFor(file), line));
-    refined =
-        followUpAnalyzer.dropRepliedDuplicates(
-            refined,
-            ctx.priorAiResponseJsons(),
-            ctx.inlineComments(),
-            botIdentity,
-            ctx.verifiedWriters(),
-            lineResolver);
-    refined =
-        FollowUpAnalyzer.withoutConversationCleared(
-            refined,
-            ctx.priorAiResponses(),
-            ctx.priorRoundStarts(),
-            ctx.conversationComments(),
-            lineResolver,
-            botIdentity,
-            ctx.verifiedWriters());
-    // #726: a novel lower-confidence hypothesis on an anchor the maintainer has already
-    // dispositioned twice is a re-roll of the dice, not a finding to disposition again.
-    refined =
-        FollowUpAnalyzer.withoutPreviouslyLitigated(
-            refined,
-            ctx.priorAiResponses(),
-            ctx.inlineComments(),
-            ctx.conversationComments(),
-            botIdentity,
-            ctx.verifiedWriters());
+    refined = withoutAnsweredOnThePullRequest(refined, ctx, lineResolver);
     // #60: as in the single-call lane, after every model stage and before the summary call.
     var mentions = pathMentions(ctx, promptInputs, evidence);
-    var screened = outcomes.stream().flatMap(o -> batches.get(o.index()).files().stream()).toList();
+    var answered =
+        outcomes.stream()
+            .map(o -> batches.get(o.index()))
+            .map(batch -> new SupersededFindingsCarryover.Sent(batch.files(), batch.text()))
+            .toList();
     refined =
         finish(
-            refined, screened, ctx, lineResolver, promptInputs.linkedIssues(), evidence, mentions);
+            refined,
+            new Carry(run.carried(), answered, session),
+            ctx,
+            lineResolver,
+            promptInputs.linkedIssues(),
+            evidence,
+            mentions);
     return withSummary(session, refined, promptInputs, ctx, plan, mentions);
   }
 
@@ -615,7 +614,7 @@ public class FindingPipeline {
    */
   private ReviewResponse finish(
       ReviewResponse refined,
-      List<GitHubPullRequestClient.FileDiff> screened,
+      Carry carry,
       ReviewContextLoader.ReviewContext ctx,
       DiffLineResolver lineResolver,
       String linkedIssues,
@@ -623,7 +622,10 @@ public class FindingPipeline {
       PathMentions mentions) {
     refined =
         SupersededFindingsCarryover.joinedUnscreened(
-            refined, carriedStillInDiff(ctx, lineResolver), screened);
+            refined,
+            carry.findings(),
+            carriedNoCallGot(carry, ctx, lineResolver),
+            ctx.carried().notGot());
     refined =
         DeclineLearningGuard.apply(
             refined,
@@ -649,18 +651,32 @@ public class FindingPipeline {
 
   /**
    * The findings a superseded run carried whose code this review's diff still holds (#1411), each
-   * placed on the line the current head has that code at.
+   * placed on the line the current head has that code at, with whether that code is as the
+   * superseded run reviewed it.
    */
-  private List<ReviewResponse.Finding> carriedStillInDiff(
+  private List<SupersededFindingsCarryover.Placed> carriedStillInDiff(
       ReviewContextLoader.ReviewContext ctx, DiffLineResolver lineResolver) {
     if (ctx.carried().isEmpty()) {
       return List.of();
     }
     var present =
         SupersededFindingsCarryover.stillInDiff(
-            ctx.carried(), lineResolver, VerdictBuilder.renameTargets(ctx.files()));
-    return populateMissingAnchors(new ReviewResponse(present, List.of(), null), lineResolver)
-        .findings();
+            ctx.carried(), lineResolver, VerdictBuilder.renameTargets(ctx.files()), ctx.files());
+    // Placing keeps each finding and their order, so the two lists go side by side.
+    var placed =
+        populateMissingAnchors(
+                new ReviewResponse(
+                    present.stream().map(SupersededFindingsCarryover.Placed::finding).toList(),
+                    List.of(),
+                    null),
+                lineResolver)
+            .findings();
+    return IntStream.range(0, present.size())
+        .mapToObj(
+            at ->
+                new SupersededFindingsCarryover.Placed(
+                    placed.get(at), present.get(at).unchanged(), present.get(at).record()))
+        .toList();
   }
 
   /**
@@ -1176,7 +1192,10 @@ public class FindingPipeline {
       BatchRun run) {
     var withCarried =
         SupersededFindingsCarryover.joined(
-            batchResponse, carriedStillInDiff(run.ctx(), run.lineResolver()), batch.files());
+            batchResponse,
+            run.carried(),
+            new SupersededFindingsCarryover.Sent(batch.files(), batch.text()),
+            run.lineResolver());
     var verified =
         findingScreen.screenBatch(
             run.session(), withCarried, batch.text(), batchInputs, run.plan(), run.evidence());
@@ -1272,7 +1291,7 @@ public class FindingPipeline {
         session,
         finish(
             new ReviewResponse(List.of(), List.of(), null),
-            List.of(),
+            new Carry(carriedStillInDiff(ctx, ctx.lineResolver()), List.of(), session),
             ctx,
             ctx.lineResolver(),
             promptInputs.linkedIssues(),
@@ -1498,8 +1517,14 @@ public class FindingPipeline {
     return List.copyOf(merged.values());
   }
 
+  /**
+   * How far a status goes towards closing its finding. The status is free text from the model and
+   * every later reader takes it in any letter case, so it is ranked that way here too: read
+   * case-sensitively, a {@code Resolved} ranked as no close, passed {@link #scopeStatusesToBatch}
+   * from a batch that never saw the finding's file, and was then read as a close.
+   */
   private static int statusRank(String status) {
-    return switch (status == null ? "" : status) {
+    return switch (status == null ? "" : status.toLowerCase(Locale.ROOT)) {
       case "resolved" -> 2;
       case "justified" -> 1;
       default -> 0;
@@ -1537,18 +1562,21 @@ public class FindingPipeline {
       rows.add(
           ReviewDiffFormatter.isPureRename(file)
               ? renamePath(file) + " (pure rename — no content change)"
-              : file.filename() + " (excluded from review scope by the ignore list)");
+              : ReviewDiffFormatter.nameOnOneLine(file.filename())
+                  + " (excluded from review scope by the ignore list)");
     }
     // Planned omissions are reviewable files that did not fit any batch: withheld for a third
     // reason, and just as invisible to this call as the two above.
     rows.addAll(
         plan.omittedFiles().stream()
+            .map(ReviewDiffFormatter::nameOnOneLine)
             .map(name -> name + " (exceeded the review call budget)")
             .toList());
     // Patchless files are withheld for a fourth reason (#628): GitHub returned no patch text for
     // them, so there was never any content to send — not a budget problem.
     rows.addAll(
         plan.patchlessFiles().stream()
+            .map(ReviewDiffFormatter::nameOnOneLine)
             .map(name -> name + " (no diff content from GitHub — binary, or too large to display)")
             .toList());
     if (rows.isEmpty()) {
@@ -1574,10 +1602,9 @@ public class FindingPipeline {
 
   /** "old → new" for a rename that carries its previous path, else the current path alone. */
   private static String renamePath(GitHubPullRequestClient.FileDiff file) {
-    var previous = file.previousFilename();
-    return previous == null || previous.isBlank()
-        ? file.filename()
-        : previous + " → " + file.filename();
+    var previous = ReviewDiffFormatter.nameOnOneLine(file.previousFilename());
+    var current = ReviewDiffFormatter.nameOnOneLine(file.filename());
+    return previous == null || previous.isBlank() ? current : previous + " → " + current;
   }
 
   /**
@@ -1665,7 +1692,7 @@ public class FindingPipeline {
           || ReviewDiffFormatter.namesContain(uncovered, file.filename())) {
         continue;
       }
-      sb.append(file.filename())
+      sb.append(ReviewDiffFormatter.nameOnOneLine(file.filename()))
           .append(" (")
           .append(file.status())
           .append(", +")
@@ -1679,10 +1706,11 @@ public class FindingPipeline {
           .append("\n");
     }
     for (var name : plan.omittedFiles()) {
-      sb.append(name).append(" (omitted — exceeded the review call budget; not analyzed)\n");
+      sb.append(ReviewDiffFormatter.nameOnOneLine(name))
+          .append(" (omitted — exceeded the review call budget; not analyzed)\n");
     }
     for (var name : plan.patchlessFiles()) {
-      sb.append(name).append(PATCHLESS_OVERVIEW_NOTE);
+      sb.append(ReviewDiffFormatter.nameOnOneLine(name)).append(PATCHLESS_OVERVIEW_NOTE);
     }
     // A file skipped at the spend ceiling is recorded as runtime-uncovered too (it holds approval
     // like any uncovered file), but its cause is a deliberate stop, not a call that failed. The
@@ -1778,7 +1806,7 @@ public class FindingPipeline {
     sb.append("Directories touched: ").append(byDirectory.size()).append("\n");
     for (var row : rows.subList(0, Math.min(rows.size(), MAX_SCOPE_DIRECTORIES))) {
       sb.append("- ")
-          .append(row.getKey())
+          .append(ReviewDiffFormatter.nameOnOneLine(row.getKey()))
           .append(": ")
           .append(row.getValue()[0])
           .append(row.getValue()[0] == 1 ? " file (+" : " files (+")
@@ -1836,41 +1864,89 @@ public class FindingPipeline {
         SeverityCalibrator.calibrate(
             aiResponse,
             (file, line) -> lineResolver.getLineText(lineResolver.diffPathFor(file), line));
-    aiResponse =
+    return withoutAnsweredOnThePullRequest(aiResponse, ctx, lineResolver);
+  }
+
+  /**
+   * {@code response} without the findings the pull request has already answered: one that restates
+   * a finding a reply settled, one a maintainer cleared from the conversation on an unchanged file,
+   * and a lower-confidence new hypothesis on an anchor already dispositioned twice (#726).
+   */
+  private ReviewResponse withoutAnsweredOnThePullRequest(
+      ReviewResponse response,
+      ReviewContextLoader.ReviewContext ctx,
+      DiffLineResolver lineResolver) {
+    var kept =
         followUpAnalyzer.dropRepliedDuplicates(
-            aiResponse,
+            response,
             ctx.priorAiResponseJsons(),
             ctx.inlineComments(),
             botIdentity,
             ctx.verifiedWriters(),
             lineResolver);
-    aiResponse =
+    kept =
         FollowUpAnalyzer.withoutConversationCleared(
-            aiResponse,
+            kept,
             ctx.priorAiResponses(),
             ctx.priorRoundStarts(),
             ctx.conversationComments(),
             lineResolver,
             botIdentity,
             ctx.verifiedWriters());
-    // #726: a novel lower-confidence hypothesis on an anchor the maintainer has already
-    // dispositioned twice is a re-roll of the dice, not a finding to disposition again.
-    aiResponse =
-        FollowUpAnalyzer.withoutPreviouslyLitigated(
-            aiResponse,
-            ctx.priorAiResponses(),
-            ctx.inlineComments(),
-            ctx.conversationComments(),
-            botIdentity,
-            ctx.verifiedWriters());
-    return aiResponse;
+    return FollowUpAnalyzer.withoutPreviouslyLitigated(
+        kept,
+        ctx.priorAiResponses(),
+        ctx.inlineComments(),
+        ctx.conversationComments(),
+        botIdentity,
+        ctx.verifiedWriters());
   }
+
+  /**
+   * The carried findings no review call got that may still be posted. No call screened them, so the
+   * checks that hold whoever raised a finding are made of them here: one the pull request has
+   * already answered is left out ({@link #withoutAnsweredOnThePullRequest}), and so is one whose
+   * claim the verifier rejected on this head in an earlier round (#711), which a file that is
+   * unchanged since would otherwise bring back as verified.
+   */
+  private List<SupersededFindingsCarryover.Placed> carriedNoCallGot(
+      Carry carry, ReviewContextLoader.ReviewContext ctx, DiffLineResolver lineResolver) {
+    var noCallGot =
+        SupersededFindingsCarryover.gotByNoCall(carry.findings(), carry.answered(), lineResolver);
+    if (noCallGot.isEmpty()) {
+      return noCallGot;
+    }
+    var candidates =
+        new ReviewResponse(
+            noCallGot.stream().map(SupersededFindingsCarryover.Placed::finding).toList(),
+            List.of(),
+            null);
+    return SupersededFindingsCarryover.among(
+        noCallGot,
+        findingScreen.withoutCarriedRejectedOnThisHead(
+            carry.session(), withoutAnsweredOnThePullRequest(candidates, ctx, lineResolver)));
+  }
+
+  /**
+   * What is stored for a round whose result could not be written: valid JSON that reads as no
+   * response at all. The round is then in the history as one that could not be read, so the next
+   * clean round is held for it ({@link ReviewContextLoader.ReviewContext#priorRoundsUnreadable()}).
+   * A review that never reached a result does not come here: it ends as failed, and only completed
+   * sessions are in that history. The orchestrator stores the result right before it marks the
+   * session completed, so a completed session always has one or this.
+   */
+  static final String RESULT_NOT_STORED = "null";
 
   void persistAiResponse(ReviewSession session, ReviewResponse aiResponse) {
     try {
       session.setAiResponseJson(mapper.writeValueAsString(aiResponse));
     } catch (JsonProcessingException e) {
-      Log.warn("Failed to serialize AI response for session persistence", e);
+      // Not left as it was: an earlier step's draft would be replayed as this round's result.
+      session.setAiResponseJson(RESULT_NOT_STORED);
+      Log.warn(
+          "Failed to serialize AI response for session persistence; the round is stored as one"
+              + " whose result was lost, and the next clean round is held for it",
+          e);
     }
   }
 
@@ -1897,7 +1973,7 @@ public class FindingPipeline {
               "Populating missing content anchor for finding '%s' (%s:%d)",
               LogSafe.oneLine(finding.title()), LogSafe.oneLine(finding.file()), finding.line());
           adjusted.add(
-              new ReviewResponse.Finding(
+              finding.with(
                   finding.risk(),
                   finding.confidence(),
                   finding.file(),
@@ -1951,7 +2027,7 @@ public class FindingPipeline {
 
   private static ReviewResponse.Finding atLine(
       ReviewResponse.Finding finding, int line, String description) {
-    return new ReviewResponse.Finding(
+    return finding.with(
         finding.risk(),
         finding.confidence(),
         finding.file(),

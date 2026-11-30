@@ -279,4 +279,19 @@ class GitHubCheckRunClientTest {
 
     assertEquals(101L, run.checkSuite().id());
   }
+
+  @Test
+  void aCheckRunIsReadWithWhenItStarted() throws Exception {
+    var mapper = new ObjectMapper();
+    var started =
+        mapper.readValue(
+            "{\"id\":5,\"name\":\"test\",\"started_at\":\"2026-11-29T20:08:22Z\"}",
+            GitHubCheckRunClient.CheckRunsResponse.CheckRun.class);
+    var queued =
+        mapper.readValue(
+            "{\"id\":6,\"name\":\"test\"}", GitHubCheckRunClient.CheckRunsResponse.CheckRun.class);
+
+    assertEquals("2026-11-29T20:08:22Z", started.startedAt());
+    assertNull(queued.startedAt());
+  }
 }

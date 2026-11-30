@@ -177,7 +177,7 @@ final class SuggestionAnchor {
 
   private static ReviewResponse.Finding atLine(
       ReviewResponse.Finding finding, int line, String suggestionNew) {
-    return new ReviewResponse.Finding(
+    return finding.with(
         finding.risk(),
         finding.confidence(),
         finding.file(),

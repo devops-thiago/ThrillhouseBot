@@ -35,9 +35,11 @@ import java.util.function.Predicate;
  * reviewed late instead of skipped, unless {@link DeferredReviews} cannot keep it or loses it.
  *
  * <p>Only the automatic path consults this limiter; a manual {@code /review} (or {@code
- * @thrillhousebot review}) never checks it and never records into it, so explicit triggers always
- * run and do not shift the automatic window. State is in-memory per replica, like {@link
- * ReviewDispatcher}.
+ * @thrillhousebot review}) never checks it and never opens or moves a window, so explicit triggers
+ * always run and do not shift the automatic window. Inside a window that is already open, the head
+ * a manual review was posted for becomes the one covered ({@link #coverHead}), so an event for it
+ * is skipped like one for a head an automatic review covered, and is not reviewed a second time
+ * when the window closes. State is in-memory per replica, like {@link ReviewDispatcher}.
  *
  * <p>Marking a draft ready lifts the window once for a head: a second {@code ready_for_review} of
  * the same head is throttled like any other event, so converting a pull request to draft and back
@@ -173,6 +175,17 @@ public class AutoReviewRateLimiter {
             window.sha() != null && lostItsApproval.test(window.sha())
                 ? new Window(window.deadline(), null)
                 : window);
+  }
+
+  /**
+   * Records that a manual review of {@code headSha} was posted, for a PR that has a window: the
+   * window keeps its deadline and now covers that head, the last one reviewed. A PR with no window
+   * gets none, so a manual review never delays an automatic one. {@link #forgetCoveredHead} forgets
+   * this head like any other when its approval is withdrawn.
+   */
+  public void coverHead(String owner, String repo, int prNumber, String headSha) {
+    deadlines.computeIfPresent(
+        key(owner, repo, prNumber), (ignored, window) -> new Window(window.deadline(), headSha));
   }
 
   /**
