@@ -156,10 +156,10 @@ cannot resolve its review threads.
   pause or a trigger filter skipped it, or it failed before it took them), the next one dropped
   them as meant for another commit; when it took them and then failed or was stopped by a label
   gate, they were lost with it. They are now kept until a review of the pull request is posted,
-  and the next review uses the ones whose code its diff still holds. In a review of another
-  commit than the one that superseded the run, a carried finding is used only where one of that
-  review's own calls reads its file. They are kept by repository id, not name, and dropped when
-  the pull request is closed.
+  and the next review uses the ones whose code its diff still holds, whichever commit it is of:
+  one whose code a review call reads goes through that review's checks, and one no call reads is
+  posted as verified only while its file is unchanged, and at low confidence otherwise. They are
+  kept by repository id, not name, and dropped when the pull request is closed.
 - **A commit a manual `/review` just reviewed is not reviewed again by the automatic review that
   waited behind it**: a push event that arrived while a `/review` of the same commit was running
   was queued and ran a second full review of that commit when the first finished. It is now
@@ -283,7 +283,10 @@ cannot resolve its review threads.
 - **Findings from a superseded review are now posted** (#1411): the review that replaces it posts
   the ones whose code its diff still holds, as its own findings. Before, they were never posted but
   were counted as "open since an earlier review", and some stayed open without appearing anywhere on
-  the pull request.
+  the pull request. The summary's review-scope note now counts them by what the review did with
+  each: put through its own checks and posted, posted as the earlier review verified it because
+  the file is unchanged, listed at low confidence because it could not be confirmed, left out, or
+  dropped because the diff no longer holds its code.
 - **A pending review the bot could not delete is logged as a warning**: deleting a pending review
   that an earlier round left behind, and a failure to delete it, were logged at debug only, so the
   default log did not say why later rounds posted their inline comments one by one. The delete is
