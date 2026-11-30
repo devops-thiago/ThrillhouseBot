@@ -19,16 +19,20 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.thiagogonzaga.thrillhousebot.review.ai.PrReviewPrompts;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ResponseRepairPrompts;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
+import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponseParser;
 import dev.thiagogonzaga.thrillhousebot.review.ai.TicketContextPrompts;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -95,6 +99,57 @@ class PromptContractValuesTest {
         .collect(Collectors.toCollection(LinkedHashSet::new));
   }
 
+  /**
+   * A review call's answer in which every JSON name of a finding and of a criterion verdict is
+   * given a value, a component's own name included where it has no JSON name, as the parser reads
+   * it. What the parsed records hold is what an answer can set.
+   */
+  private static ReviewResponse parsedAnswerSettingEveryField() {
+    var finding = new LinkedHashMap<String, Object>();
+    jsonNames(ReviewResponse.Finding.class).forEach(name -> finding.put(name, "high"));
+    finding.put("line", 3);
+    var verdict = new LinkedHashMap<String, Object>();
+    jsonNames(ReviewResponse.CriterionVerdict.class).forEach(name -> verdict.put(name, "met"));
+    try {
+      var mapper = new ObjectMapper();
+      return new ReviewResponseParser(mapper)
+          .parse(
+              mapper.writeValueAsString(
+                  Map.of(
+                      "findings",
+                      List.of(finding),
+                      "previous_findings_status",
+                      List.of(),
+                      "linked_issue_criteria",
+                      List.of(verdict))));
+    } catch (JsonProcessingException e) {
+      throw new IllegalStateException(e);
+    }
+  }
+
+  /**
+   * The JSON names of the components of {@code parsed} that an answer set: a component the bot
+   * alone writes (a stored round's issue key and commit, a carried record's id) is left null by the
+   * parser, and a prompt does not ask for it.
+   */
+  private static Set<String> namesAnAnswerSets(Record parsed) {
+    return Arrays.stream(parsed.getClass().getRecordComponents())
+        .filter(
+            component -> {
+              try {
+                return component.getAccessor().invoke(parsed) != null;
+              } catch (ReflectiveOperationException e) {
+                throw new IllegalStateException(e);
+              }
+            })
+        .map(
+            component -> {
+              var named = component.getAccessor().getAnnotation(JsonProperty.class);
+              return named == null ? component.getName() : named.value();
+            })
+        .collect(Collectors.toCollection(LinkedHashSet::new));
+  }
+
   private static Set<String> lowerCaseNames(Enum<?>[] values) {
     return Arrays.stream(values)
         .map(value -> value.name().toLowerCase(Locale.ROOT))
@@ -118,6 +173,12 @@ class PromptContractValuesTest {
     var listed = alternativesAfter(PrReviewPrompts.CORE_SELF_CHECK, "mark status:");
     assertEquals(3, listed.size(), listed.toString());
     assertEquals(listed, keptStatuses(listed), "a listed status the analysis drops");
+    // The verdict reads a model's status as given only when it is one of these: the bot's own
+    // "superseded", or any other word, counts as "unresolved" whoever wrote it in the answer.
+    assertEquals(listed, modelGiven(listed), "a listed status the verdict does not take as given");
+    assertEquals(
+        Set.of("unresolved"),
+        modelGiven(Set.of("superseded", "accepted", "declined", "fixed", "open", "wontfix")));
     // Statuses a model could plausibly write instead are not kept, so the list is the whole set.
     assertEquals(
         Set.of(),
@@ -128,6 +189,17 @@ class PromptContractValuesTest {
         "the repair contract lists the same statuses");
     var example = between(PrReviewPrompts.CORE_SELF_CHECK, "[{\"id\": 1", "}, ...]");
     assertTrue(listed.contains(matchesOne(example, "\"status\": \"([a-z]+)\"")), example);
+  }
+
+  /** The statuses {@code candidates} are read as when a model gives them. */
+  private static Set<String> modelGiven(Set<String> candidates) {
+    var given = new ArrayList<ReviewResponse.PreviousFindingStatus>();
+    candidates.forEach(
+        status ->
+            given.add(new ReviewResponse.PreviousFindingStatus(given.size() + 1, status, "")));
+    return FollowUpAnalyzer.asTheModelMayGive(given).stream()
+        .map(ReviewResponse.PreviousFindingStatus::status)
+        .collect(Collectors.toCollection(LinkedHashSet::new));
   }
 
   private static String matchesOne(String text, String regex) {
@@ -147,8 +219,11 @@ class PromptContractValuesTest {
         verdict ->
             assertTrue(
                 TicketContextPrompts.REVIEW_REQUEST.contains("- \"" + verdict + "\":"), verdict));
+    var verdictFields =
+        namesAnAnswerSets(parsedAnswerSettingEveryField().linkedIssueCriteria().get(0));
+    assertEquals(Set.of("criterion", "status", "evidence"), verdictFields);
     assertEquals(
-        jsonNames(ReviewResponse.CriterionVerdict.class),
+        verdictFields,
         matches(
             JSON_KEY,
             between(TicketContextPrompts.REVIEW_REQUEST, "{\"criterion\"", "<one short line>\"}")));
@@ -188,7 +263,8 @@ class PromptContractValuesTest {
 
   @Test
   void thePromptsNameTheFieldsTheResponseRecordsRead() {
-    var findingFields = jsonNames(ReviewResponse.Finding.class);
+    var findingFields = namesAnAnswerSets(parsedAnswerSettingEveryField().findings().get(0));
+    assertEquals(8, findingFields.size(), findingFields.toString());
     assertEquals(
         findingFields,
         matches(
