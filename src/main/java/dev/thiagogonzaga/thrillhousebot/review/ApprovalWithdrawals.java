@@ -22,7 +22,7 @@ import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubWriteBudget;
 import io.quarkus.logging.Log;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Dismisses the approvals this bot still has on a pull request: for a round that does not end in an
@@ -92,14 +92,15 @@ final class ApprovalWithdrawals {
       String commitSha,
       List<GitHubReviewClient.ReviewResponse> priorReviews) {
     return withdraw(
-        new Withdrawal(
-            auth,
-            owner,
-            repo,
-            prNumber,
-            approvalWithdrawnMessage(commitSha),
-            "the round for " + commitSha + " did not approve"),
-        priorReviews);
+            new Withdrawal(
+                auth,
+                owner,
+                repo,
+                prNumber,
+                approvalWithdrawnMessage(commitSha),
+                "the round for " + commitSha + " did not approve"),
+            priorReviews)
+        .dismissed();
   }
 
   /**
@@ -109,29 +110,43 @@ final class ApprovalWithdrawals {
    * for this case, under a write-retry budget of its own so a throttled dismissal cannot hold the
    * pull request's worker for longer than a review's publication may.
    *
-   * @return whether at least one approval was dismissed
+   * @return how the walk ended
    */
-  boolean afterPush(
+  Walk afterPush(
       String auth,
       String owner,
       String repo,
       int prNumber,
       String headSha,
       List<GitHubReviewClient.ReviewResponse> reviews) {
-    var withdrawal =
+    return withinOwnBudget(
         new Withdrawal(
             auth,
             owner,
             repo,
             prNumber,
             approvalWithdrawnOnPushMessage(headSha),
-            "commits were pushed after it and " + headSha + " has not been reviewed");
-    var dismissed = new AtomicBoolean();
+            "commits were pushed after it and " + headSha + " has not been reviewed"),
+        reviews);
+  }
+
+  private Walk withinOwnBudget(
+      Withdrawal withdrawal, List<GitHubReviewClient.ReviewResponse> reviews) {
+    var walk = new AtomicReference<>(Walk.NOTHING);
     GitHubWriteBudget.within(
-        owner + "/" + repo + " #" + prNumber,
+        withdrawal.owner() + "/" + withdrawal.repo() + " #" + withdrawal.prNumber(),
         config.github().writeRetryBudget(),
-        () -> dismissed.set(withdraw(withdrawal, reviews)));
-    return dismissed.get();
+        () -> walk.set(withdraw(withdrawal, reviews)));
+    return walk.get();
+  }
+
+  /**
+   * How a walk over the bot's standing approvals ended: whether at least one was dismissed, and
+   * whether at least one dismissal failed in a way a later call may not. A dismissal GitHub refused
+   * for want of permission stops the walk and is neither: the same refusal would meet a later call.
+   */
+  record Walk(boolean dismissed, boolean failed) {
+    static final Walk NOTHING = new Walk(false, false);
   }
 
   /** A submitted approval by this bot that GitHub has not already dismissed. */
@@ -150,16 +165,18 @@ final class ApprovalWithdrawals {
   }
 
   /** The walk: every standing approval, newest first, until GitHub refuses one. */
-  private boolean withdraw(Withdrawal withdrawal, List<GitHubReviewClient.ReviewResponse> reviews) {
+  private Walk withdraw(Withdrawal withdrawal, List<GitHubReviewClient.ReviewResponse> reviews) {
     var dismissed = false;
+    var failed = false;
     for (var approval : reviews.reversed().stream().filter(this::isStandingBotApproval).toList()) {
       var outcome = dismissApproval(withdrawal, approval);
       if (outcome == Dismissal.REFUSED) {
-        break;
+        return new Walk(dismissed, failed);
       }
       dismissed |= outcome == Dismissal.DONE;
+      failed |= outcome == Dismissal.FAILED;
     }
-    return dismissed;
+    return new Walk(dismissed, failed);
   }
 
   /**
@@ -174,7 +191,10 @@ final class ApprovalWithdrawals {
     DONE,
     /** GitHub answered 403 without throttling: the App may not dismiss reviews here. */
     REFUSED,
-    /** No answer, a server error, a throttle or a 4xx about this review: the next call may work. */
+    /**
+     * No answer, a server error, a throttle, or a 404 or 422 about this review: the next call, on a
+     * fresh listing, may work or may find the review gone or dismissed.
+     */
     FAILED
   }
 

@@ -599,15 +599,32 @@ public class ReviewContextLoader {
     }
 
     /**
-     * Whether earlier rounds are stored for this pull request and none of them could be read: every
-     * stored response was blank or did not parse. There is then no finding to list to the model, no
-     * id its statuses can name and no round for the approve backstop to replay, so nothing from
-     * those rounds can hold the verdict. A first review stores no round, and a round that was read
-     * and raised nothing is a round that was read, so neither is this.
+     * Whether an earlier round is stored for this pull request that could not be read (its stored
+     * response was blank or did not parse) and no clean round has been held for it yet. What such a
+     * round raised is listed nowhere: not to the model, not among the ids its statuses can name,
+     * not to the approve backstop, whatever other rounds were read. So nothing from it can hold the
+     * verdict, and a clean round says nothing about it.
+     *
+     * <p>Each unreadable round is owed one clean round that is held and says so. The round that was
+     * held records it ({@link ReviewResponse#heldForUnreadableRound()}), so the rounds are read
+     * from the newest back: a round held that way comes first when the hold was given, an
+     * unreadable one when it was not. A round that does not approve for a reason of its own (a
+     * finding, an open earlier one) is not that round and records nothing, so the hold waits for
+     * the first round that would otherwise approve. It is given once, which keeps one unreadable
+     * row from holding the pull request for as long as it is stored. A first review stores no
+     * round, and a round that was read and raised nothing is a round that was read, so neither is
+     * this.
      */
     public boolean priorRoundsUnreadable() {
-      return !priorAiResponses.isEmpty()
-          && priorAiResponses.stream().noneMatch(FollowUpAnalyzer::isPersistedResponse);
+      for (var round : priorAiResponses) {
+        if (!FollowUpAnalyzer.isPersistedResponse(round)) {
+          return true;
+        }
+        if (round.heldForUnreadableRound()) {
+          return false;
+        }
+      }
+      return false;
     }
   }
 
@@ -688,7 +705,8 @@ public class ReviewContextLoader {
     // A run of this pull request that stood down for this head (#806) left its verified findings
     // behind; the pipeline adds them to this round's own (#1411). The superseded session itself is
     // FAILED and never enters the persisted history (#624), so this is the only way back in.
-    var carried = carryover.take(req.owner(), req.repo(), req.prNumber(), req.commitSha());
+    var carried =
+        carryover.take(req.scope(), req.owner(), req.repo(), req.prNumber(), req.commitSha());
     // #1319: which files changed since the head each earlier round reviewed: from the stored
     // finding rows' blob SHAs first, else compared on first use.
     var rounds = new RoundFileChanges.Rounds(priorCommitShas, priorAiResponseJsons.size());
@@ -838,17 +856,20 @@ public class ReviewContextLoader {
   }
 
   /**
-   * {@code ctx}, after a warning when earlier rounds are stored for the pull request and none could
-   * be read ({@link ReviewContext#priorRoundsUnreadable()}). Such a round does not approve, and the
-   * log is where an operator learns which pull request's stored results went bad.
+   * {@code ctx}, after a warning when a stored earlier round of the pull request could not be read
+   * and no round has been held for it ({@link ReviewContext#priorRoundsUnreadable()}). A round that
+   * finds nothing then does not approve, and the log is where an operator learns which pull
+   * request's stored results went bad.
    */
   private static ReviewContext warnWhenPriorRoundsUnreadable(
       ReviewOrchestrator.ReviewRequest req, ReviewContext ctx) {
     if (ctx.priorRoundsUnreadable()) {
+      var readable =
+          ctx.priorAiResponses().stream().filter(FollowUpAnalyzer::isPersistedResponse).count();
       Log.warnf(
-          "None of the %d stored earlier review round(s) of %s/%s #%d could be read — this"
-              + " round will not approve",
-          ctx.priorAiResponses().size(), req.owner(), req.repo(), req.prNumber());
+          "A stored earlier review round of %s/%s #%d could not be read (%d of %d could) and no"
+              + " round has been held for it yet — this round will not approve",
+          req.owner(), req.repo(), req.prNumber(), readable, ctx.priorAiResponses().size());
     }
     return ctx;
   }
@@ -897,12 +918,17 @@ public class ReviewContextLoader {
   }
 
   /**
-   * Manual /review triggers arrive from issue_comment webhooks, which carry no PR head/base or
-   * title — fetch them so the check run gets a valid head_sha (GitHub rejects blank with 422).
+   * Reads what the request does not carry of its pull request. A manual /review arrives from an
+   * issue_comment webhook, which carries no head, base or title: they are read so the check run
+   * gets a valid head_sha (GitHub rejects blank with 422). A review a limit held back names its
+   * head and carries no description ({@link DeferredReviews}): its title, description and base are
+   * read, and the head it names is kept, so it is still the review of that commit and stands down
+   * like any other when the head has moved.
    */
   ReviewOrchestrator.ReviewRequest resolveMissingPrDetails(
       String auth, ReviewOrchestrator.ReviewRequest req) {
-    if (req.commitSha() != null && !req.commitSha().isBlank()) {
+    var namesHead = req.commitSha() != null && !req.commitSha().isBlank();
+    if (namesHead && req.prDescription() != null) {
       return req;
     }
     var pr = prClient.getPullRequest(auth, ACCEPT, req.owner(), req.repo(), req.prNumber());
@@ -910,7 +936,7 @@ public class ReviewContextLoader {
         req.owner(),
         req.repo(),
         req.prNumber(),
-        pr.head() != null ? pr.head().sha() : "",
+        namesHead ? req.commitSha() : headOf(pr),
         pr.title() != null ? pr.title() : req.prTitle(),
         pr.body() != null ? pr.body() : "",
         pr.base() != null ? pr.base().sha() : "",
@@ -920,6 +946,10 @@ public class ReviewContextLoader {
         req.isManualTrigger(),
         pr.base() != null ? pr.base().ref() : "",
         req.forceSummary());
+  }
+
+  private static String headOf(GitHubPullRequestClient.PullRequestDetails pr) {
+    return pr.head() != null ? pr.head().sha() : "";
   }
 
   /**
@@ -1169,22 +1199,27 @@ public class ReviewContextLoader {
   }
 
   /**
-   * Whether an issue-comment body is the bot's PR summary: a line that is exactly the summary
-   * marker ({@link PrSummaryGenerator#SUMMARY_MARKER}, #868) or exactly the summary heading, which
-   * is all a summary posted before the marker existed carries. The heading may be preceded by the
-   * truncation blockquote banner ({@link ReviewResult#truncationNotice(int)}), so a
-   * starts-with-heading check alone would miss an already-posted summary on a large PR and re-post
-   * it on every re-review. A whole-line match keeps a comment that only mentions the heading in a
-   * sentence from being taken for the summary.
+   * Whether an issue-comment body is the bot's PR summary: one whose first line is the summary
+   * marker ({@link PrSummaryGenerator#SUMMARY_MARKER}, #868), where every summary since has it, or,
+   * for a summary posted before the marker existed, one whose first line of text is exactly the
+   * summary heading. That heading may follow the notices such a summary opened with, which are
+   * quoted lines ({@link ReviewResult#truncationNotice(int)}), so a starts-with-heading check alone
+   * would miss an already-posted summary on a large PR and re-post it on every re-review.
+   *
+   * <p>Neither counts further down: a comment of the bot's that quotes the marker or the heading,
+   * in a reply or in a block of code, is not the summary.
    */
   static boolean isBotSummaryComment(String body) {
-    return body != null
-        && body.lines()
-            .map(String::strip)
-            .anyMatch(
-                line ->
-                    line.equals(PrSummaryGenerator.SUMMARY_MARKER)
-                        || line.equals(PrSummaryGenerator.SUMMARY_HEADING));
+    if (body == null) {
+      return false;
+    }
+    var lines = body.lines().map(String::strip).toList();
+    return (!lines.isEmpty() && lines.get(0).equals(PrSummaryGenerator.SUMMARY_MARKER))
+        || lines.stream()
+            .filter(line -> !line.isEmpty() && !line.startsWith(">"))
+            .findFirst()
+            .filter(PrSummaryGenerator.SUMMARY_HEADING::equals)
+            .isPresent();
   }
 
   List<GitHubCommentClient.IssueComment> fetchIssueComments(

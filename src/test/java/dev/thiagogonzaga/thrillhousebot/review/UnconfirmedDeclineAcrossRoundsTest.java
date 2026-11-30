@@ -292,7 +292,133 @@ class UnconfirmedDeclineAcrossRoundsTest {
     assertFalse(summary.contains(PrSummaryGenerator.ZERO_ISSUES_MESSAGE), summary);
     assertEquals(
         "No new issues found. " + ReviewResult.PRIOR_ROUNDS_UNREADABLE_BRIEF,
-        VerdictBuilder.checkSummaryForResult(result));
+        CheckSummaries.of(result));
+  }
+
+  private static final String CLEAN_ROUND = json(new ReviewResponse(List.of(), List.of(), null));
+
+  @Test
+  void aCleanRoundIsHeldWhenTheNewestStoredRoundCannotBeReadWhateverTheOlderOnesAre() {
+    // Newest first. What the newest round raised is listed nowhere, so nothing shows it closed.
+    for (var stored :
+        List.of(
+            List.of("{not json", CLEAN_ROUND),
+            List.of(" ", CLEAN_ROUND),
+            List.of("null", CLEAN_ROUND, CLEAN_ROUND),
+            List.of("{not json", CLEAN_ROUND, "{not json"),
+            List.of("{not json", " "))) {
+      var ctx = storedContext(stored);
+      assertTrue(ctx.priorRoundsUnreadable(), stored.toString());
+
+      var result = roundReporting(ctx, List.of());
+
+      assertEquals(ReviewState.COMMENT, result.reviewState(), stored.toString());
+      assertTrue(result.priorRoundsUnreadable(), stored.toString());
+      assertTrue(
+          result.summaryMarkdown().startsWith(ReviewResult.PRIOR_ROUNDS_UNREADABLE_NOTICE),
+          result.summaryMarkdown());
+    }
+  }
+
+  @Test
+  // A guard of the way out: one held round ends the hold, so an unreadable row cannot hold a pull
+  // request for good. It passes where no round is held past the first readable one as well.
+  void theHoldEndsOnceACleanRoundWasHeldForTheUnreadableOne() {
+    // The round that was held is stored as held, so an unreadable row does not hold the pull
+    // request for good.
+    for (var unreadable : List.of(List.of("{not json"), List.of("{not json", " "))) {
+      var held = roundOver(unreadable, List.of());
+      assertEquals(ReviewState.COMMENT, held.result().reviewState());
+      var stored = new ArrayList<String>(List.of(json(held.stored())));
+      stored.addAll(unreadable);
+      var ctx = storedContext(stored);
+      assertFalse(ctx.priorRoundsUnreadable(), stored.toString());
+
+      var result = roundReporting(ctx, List.of());
+
+      assertEquals(ReviewState.APPROVE, result.reviewState(), stored.toString());
+      assertFalse(result.priorRoundsUnreadable(), stored.toString());
+    }
+  }
+
+  @Test
+  void aReadableRoundThatWasNotHeldDoesNotEndTheHoldForAnOlderUnreadableOne() {
+    // Nothing says a clean round was ever held for the unreadable one: this one is.
+    for (var stored :
+        List.of(
+            List.of(CLEAN_ROUND, "{not json"),
+            List.of(CLEAN_ROUND, CLEAN_ROUND, "{not json"),
+            List.of(CLEAN_ROUND, "{not json", CLEAN_ROUND))) {
+      var ctx = storedContext(stored);
+      assertTrue(ctx.priorRoundsUnreadable(), stored.toString());
+
+      assertEquals(ReviewState.COMMENT, roundReporting(ctx, List.of()).reviewState());
+    }
+  }
+
+  /** A round over stored rounds, newest first, that reports the open finding declined. */
+  private Round roundOver(
+      List<String> stored, List<GitHubReviewClient.PullRequestComment> replies) {
+    var ctx = context(stored, new FollowUpAnalyzer(MAPPER).parsePreviousResponses(stored), replies);
+    var answer =
+        new ReviewResponse(
+            List.of(),
+            List.of(
+                new ReviewResponse.PreviousFindingStatus(
+                    1,
+                    "justified",
+                    "the author says this is by design",
+                    SuggestionFormatter.findingKey(OPEN.file(), OPEN.line(), OPEN.title()))),
+            null);
+    var screened = FollowUpAnalyzer.screenModelStatuses(answer, ctx, ctx.lineResolver(), BOT);
+    var result = builder.build(ctx, screened, CI_CLEAR, PLAN);
+    return new Round(result, result.recordedResponse(screened));
+  }
+
+  @Test
+  void theHoldFollowsAnUnreadableRoundUntilACleanRoundWasHeldForIt() {
+    var authorReply =
+        reply(1001L, "pr-author", "CONTRIBUTOR", "Won't fix. This is intentional, by design.");
+    var maintainerReply =
+        reply(1002L, "maintainer", "MEMBER", "Agreed, accepted for this release.");
+    var roundOne = json(ROUND_ONE);
+    var roundTwo = "{not json";
+
+    // Round three does not approve for a reason of its own, the finding of round one: it is not
+    // held for the unreadable round two and carries no notice of it.
+    var three = roundOver(List.of(roundTwo, roundOne), List.of(authorReply));
+    assertNotEquals(ReviewState.APPROVE, three.result().reviewState());
+    assertFalse(three.result().priorRoundsUnreadable());
+
+    // Round four closes that finding. What round two raised was still never confirmed closed.
+    var four =
+        roundOver(
+            List.of(json(three.stored()), roundTwo, roundOne),
+            List.of(authorReply, maintainerReply));
+    assertEquals(1, justified(four.result()));
+    assertEquals(ReviewState.COMMENT, four.result().reviewState());
+    assertTrue(four.result().priorRoundsUnreadable());
+    assertTrue(
+        four.result().summaryMarkdown().startsWith(ReviewResult.PRIOR_ROUNDS_UNREADABLE_NOTICE),
+        four.result().summaryMarkdown());
+
+    // That was the hold for round two. It was given once, so round five approves.
+    var five =
+        roundOver(
+            List.of(json(four.stored()), json(three.stored()), roundTwo, roundOne),
+            List.of(authorReply, maintainerReply));
+    assertEquals(ReviewState.APPROVE, five.result().reviewState());
+    assertFalse(five.result().priorRoundsUnreadable());
+  }
+
+  @Test
+  void aRoundThatBecomesUnreadableAfterAHoldIsHeldForAgain() {
+    var held = roundOver(List.of("{not json"), List.of());
+    assertTrue(held.result().priorRoundsUnreadable());
+
+    var ctx = storedContext(List.of(" ", json(held.stored()), "{not json"));
+
+    assertTrue(ctx.priorRoundsUnreadable(), "the newest unreadable round has had no hold yet");
   }
 
   @Test
@@ -330,20 +456,22 @@ class UnconfirmedDeclineAcrossRoundsTest {
 
   @Test
   void oneReadableRoundBesideAnUnreadableOneIsJudgedOnTheReadableRoundAlone() {
-    // The readable round's open finding is held by the backstop, as before.
+    // The readable round's open finding is held by the backstop, as before. The newest round is
+    // unreadable, which the context says; the result names what held the verdict, the finding.
     var open = storedContext(List.of("{not json", json(ROUND_ONE)));
-    assertFalse(open.priorRoundsUnreadable());
+    assertTrue(open.priorRoundsUnreadable());
     var held = roundReporting(open, List.of());
     assertNotEquals(ReviewState.APPROVE, held.reviewState());
     assertEquals(1, held.unresolvedPreviousCount());
     assertFalse(held.priorRoundsUnreadable());
 
-    // A readable round that raised nothing leaves nothing to hold, as before.
+    // A readable round that raised nothing leaves nothing of its own to hold. The unreadable one
+    // behind it has had no clean round held for it, so this clean round is the one.
     var clean =
         storedContext(List.of(json(new ReviewResponse(List.of(), List.of(), null)), "{not json"));
-    var approved = roundReporting(clean, List.of());
-    assertEquals(ReviewState.APPROVE, approved.reviewState());
-    assertFalse(approved.priorRoundsUnreadable());
+    var heldOnce = roundReporting(clean, List.of());
+    assertEquals(ReviewState.COMMENT, heldOnce.reviewState());
+    assertTrue(heldOnce.priorRoundsUnreadable());
   }
 
   @Test
@@ -363,7 +491,7 @@ class UnconfirmedDeclineAcrossRoundsTest {
     assertTrue(result.priorRoundsUnreadable());
     // The CI revisit posts the approval a round held on CI alone earned; this one earned none.
     assertFalse(result.heldOnCiOnly());
-    var checkSummary = VerdictBuilder.checkSummaryForResult(result);
+    var checkSummary = CheckSummaries.of(result);
     assertTrue(checkSummary.startsWith("No new issues found, but 1 "), checkSummary);
     assertTrue(checkSummary.endsWith(ReviewResult.PRIOR_ROUNDS_UNREADABLE_BRIEF), checkSummary);
     assertTrue(
@@ -394,7 +522,7 @@ class UnconfirmedDeclineAcrossRoundsTest {
             List.of(),
             true);
 
-    var checkSummary = VerdictBuilder.checkSummaryForResult(partial);
+    var checkSummary = CheckSummaries.of(partial);
 
     assertTrue(
         checkSummary.contains("this is a partial review, so approval is held."), checkSummary);

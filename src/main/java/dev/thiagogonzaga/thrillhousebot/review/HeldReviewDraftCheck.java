@@ -24,17 +24,19 @@ import jakarta.inject.Inject;
 import java.util.Optional;
 
 /**
- * Applies the draft filter to a review a limit held back, when the review is handed back. The
+ * Applies the draft filter to a review a limit held back, as the review is about to start. The
  * request passed the filter when its event arrived, and it does not say whether the pull request is
  * a draft now. A {@code converted_to_draft} delivery drops the held review, but a delivery can be
  * missed, so the pull request is read again here.
  *
- * <p>{@link DeferredReviewRelease} asks until a read answers for a head, starting with the first
- * hand-back that gets as far as asking, and not again after that each time a full repository queue
- * turns the head away. Nothing is read when drafts are reviewed ({@code
+ * <p>{@link ReviewDispatcher} asks once for a held review, on the pull request's own worker, when
+ * the review has its repository slot and would start next. It does not ask for a head a full queue
+ * or the rate window turns away again, and the pass that hands held reviews back ({@link
+ * DeferredReviewRelease}) reads nothing from GitHub. A read that is slow or fails therefore holds
+ * up its own pull request, and the repository's other reviews for as long as that one read keeps
+ * the slot, and nothing else. Nothing is read when drafts are reviewed ({@code
  * webhook.triggers.skip-drafts} off, the default). A read that fails lets the review go ahead: the
- * webhook is what normally drops it, and a review is not lost to a read that could not be made. The
- * {@link Answer} says the read was not made, so a head that comes back is read again.
+ * webhook is what normally drops it, and a review is not lost to a read that could not be made.
  */
 @ApplicationScoped
 public class HeldReviewDraftCheck {
@@ -56,84 +58,33 @@ public class HeldReviewDraftCheck {
   }
 
   /**
-   * What the check found. No skip has two meanings the caller must tell apart: the question was
-   * answered and the review may run, or the pull request could not be read and the question is
-   * still open.
+   * @return the draft skip when drafts are not reviewed and the pull request is a draft now; none
+   *     when it is not, when drafts are reviewed, and when the pull request could not be read,
+   *     which includes a response without a pull request in it
    */
-  public static final class Answer {
-
-    private static final Answer NOT_SKIPPED = new Answer(true, null);
-    private static final Answer UNREAD = new Answer(false, null);
-
-    private final boolean answered;
-    private final ReviewTriggerFilter.Skip draft;
-
-    private Answer(boolean answered, ReviewTriggerFilter.Skip draft) {
-      this.answered = answered;
-      this.draft = draft;
-    }
-
-    /** The pull request is not a draft, or drafts are reviewed. */
-    static Answer notSkipped() {
-      return NOT_SKIPPED;
-    }
-
-    /** The pull request is a draft now and drafts are not reviewed. */
-    static Answer skipped(ReviewTriggerFilter.Skip draft) {
-      return new Answer(true, draft);
-    }
-
-    /** The pull request could not be read. */
-    static Answer unread() {
-      return UNREAD;
-    }
-
-    /**
-     * @return the draft skip when drafts are not reviewed and the pull request is a draft now
-     */
-    public Optional<ReviewTriggerFilter.Skip> skip() {
-      return Optional.ofNullable(draft);
-    }
-
-    /**
-     * @return false when the pull request could not be read, so whether it is a draft is not known
-     */
-    public boolean wasAnswered() {
-      return answered;
-    }
-  }
-
-  /**
-   * @return the draft skip when drafts are not reviewed and the pull request is a draft now; no
-   *     skip when it is not and when drafts are reviewed; no skip and not answered when it could
-   *     not be read, which includes a response without a pull request in it
-   */
-  public Answer skipFor(ReviewOrchestrator.ReviewRequest req) {
+  public Optional<ReviewTriggerFilter.Skip> skipFor(ReviewOrchestrator.ReviewRequest req) {
     if (!triggerFilter.skipsDrafts()) {
-      return Answer.notSkipped();
+      return Optional.empty();
     }
     try {
       var auth = authClient.getAuthHeader(req.installationId(), req.repo());
       var pr = prClient.getPullRequest(auth, ACCEPT, req.owner(), req.repo(), req.prNumber());
       if (pr == null) {
         Log.warnf(
-            "GitHub returned nothing for %s/%s #%d, so whether it is a draft is not known; handing"
-                + " its held review back",
+            "GitHub returned nothing for %s/%s #%d, so whether it is a draft is not known; starting"
+                + " its held review",
             req.owner(), req.repo(), req.prNumber());
-        return Answer.unread();
+        return Optional.empty();
       }
-      return triggerFilter
-          .draftSkipReason(pr.draft())
-          .map(Answer::skipped)
-          .orElseGet(Answer::notSkipped);
+      return triggerFilter.draftSkipReason(pr.draft());
     } catch (RuntimeException e) {
       Log.warnf(
           e,
-          "Could not read whether %s/%s #%d is a draft; handing its held review back",
+          "Could not read whether %s/%s #%d is a draft; starting its held review",
           req.owner(),
           req.repo(),
           req.prNumber());
-      return Answer.unread();
+      return Optional.empty();
     }
   }
 }

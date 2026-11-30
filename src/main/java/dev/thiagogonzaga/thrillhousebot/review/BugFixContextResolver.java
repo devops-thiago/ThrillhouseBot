@@ -15,6 +15,7 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
+import dev.thiagogonzaga.thrillhousebot.CombiningMarks;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
 import io.quarkus.logging.Log;
 import jakarta.enterprise.context.ApplicationScoped;

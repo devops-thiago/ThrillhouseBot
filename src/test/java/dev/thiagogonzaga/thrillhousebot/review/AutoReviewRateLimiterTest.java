@@ -280,6 +280,47 @@ class AutoReviewRateLimiterTest {
   }
 
   @Test
+  void aHeadCoveredInsideAnOpenWindowIsSkippedLikeTheOneThatOpenedIt() {
+    var clock = new MutableClock(0);
+    var limiter = new AutoReviewRateLimiter(INTERVAL_MS, BIG_THRESHOLD, clock);
+    limiter.recordCompletion("owner", "repo", 1, "sha-a");
+    clock.advance(INTERVAL_MS / 2);
+
+    limiter.coverHead("owner", "repo", 1, "sha-b");
+
+    // The head just covered needs no review; the window itself is where it was.
+    assertEquals(AutoReviewRateLimiter.Hold.SKIP, limiter.hold("owner", "repo", 1, "SHA-B"));
+    assertEquals(
+        new AutoReviewRateLimiter.Hold(true, OptionalLong.of(INTERVAL_MS)),
+        limiter.hold("owner", "repo", 1, "sha-a"));
+    clock.advance(INTERVAL_MS / 2);
+    assertEquals(AutoReviewRateLimiter.Hold.NONE, limiter.hold("owner", "repo", 1, "sha-b"));
+  }
+
+  @Test
+  void coveringAHeadOpensNoWindowAndTouchesNoOtherPullRequest() {
+    var limiter = new AutoReviewRateLimiter(INTERVAL_MS, BIG_THRESHOLD, new MutableClock(0));
+    limiter.recordCompletion("owner", "repo", 2, "sha-a");
+
+    limiter.coverHead("owner", "repo", 1, "sha-b");
+
+    assertEquals(AutoReviewRateLimiter.Hold.NONE, limiter.hold("owner", "repo", 1, "sha-b"));
+    assertEquals(AutoReviewRateLimiter.Hold.SKIP, limiter.hold("owner", "repo", 2, "sha-a"));
+    assertTrue(limiter.hold("owner", "repo", 2, "sha-b").reviewDueAt().isPresent());
+  }
+
+  @Test
+  void aCoveredHeadIsForgottenLikeAnyOtherWhenItsApprovalIsWithdrawn() {
+    var limiter = new AutoReviewRateLimiter(INTERVAL_MS, BIG_THRESHOLD, new MutableClock(0));
+    limiter.recordCompletion("owner", "repo", 1, "sha-a");
+    limiter.coverHead("owner", "repo", 1, "sha-b");
+
+    limiter.forgetCoveredHead("owner", "repo", 1);
+
+    assertTrue(limiter.hold("owner", "repo", 1, "sha-b").reviewDueAt().isPresent());
+  }
+
+  @Test
   void forgettingTheCoveredHeadOfAPullRequestWithNoWindowOpensNone() {
     var limiter = new AutoReviewRateLimiter(INTERVAL_MS, BIG_THRESHOLD, new MutableClock(0));
 

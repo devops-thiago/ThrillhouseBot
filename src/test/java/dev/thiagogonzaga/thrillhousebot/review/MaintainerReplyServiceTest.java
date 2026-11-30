@@ -23,6 +23,7 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import dev.thiagogonzaga.thrillhousebot.CombiningMarks;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubAuthClient;
@@ -351,7 +352,24 @@ class MaintainerReplyServiceTest {
     service.handle(threadReply("@thrillhousebot resolved src/Bar.java:3 — other", "OWNER"));
 
     verifyNoInteractions(reviewThreadService, replyAssistant);
-    assertEquals(MaintainerReplyService.THREAD_CLEAR_OTHER_FINDING_ACK, threadAck());
+    assertEquals(
+        MaintainerReplyService.threadClearOtherFindingAck(BotIdentity.from(null)), threadAck());
+    assertTrue(threadAck().contains("reply `@thrillhousebot resolved` here"), threadAck());
+  }
+
+  /** The reply names the login the deployment answers to, not the default one. */
+  @Test
+  void theReplyToADirectiveNamingAnotherFindingNamesTheConfiguredLogin() {
+    authorize();
+    // The thread is recognised by the trigger detector, which this test leaves on its defaults;
+    // the reply is worded by the service, under the login it was given.
+    botFindingThread();
+    var custom = serviceWith(diffFormatter, BotIdentity.of("my-review-bot[bot]"));
+
+    custom.handle(threadReply("@my-review-bot resolved src/Bar.java:3 — other", "OWNER"));
+
+    assertTrue(threadAck().contains("reply `@my-review-bot resolved` here"), threadAck());
+    assertFalse(threadAck().contains("thrillhousebot"), threadAck());
   }
 
   /** Another line of the same file is another finding too. */
@@ -363,7 +381,8 @@ class MaintainerReplyServiceTest {
     service.handle(threadReply("@thrillhousebot resolved src/Foo.java:15 — other bug", "OWNER"));
 
     verifyNoInteractions(reviewThreadService, replyAssistant);
-    assertEquals(MaintainerReplyService.THREAD_CLEAR_OTHER_FINDING_ACK, threadAck());
+    assertEquals(
+        MaintainerReplyService.threadClearOtherFindingAck(BotIdentity.from(null)), threadAck());
   }
 
   /** An outdated thread keeps its original line, which the locator may name. */
@@ -487,6 +506,69 @@ class MaintainerReplyServiceTest {
 
     verifyNoInteractions(reviewClient, commentClient, replyAssistant);
     verify(authClient, never()).getAuthHeader(anyLong(), anyString());
+  }
+
+  @Test
+  void aModelReplyThatOpensWithTheSummaryHeadingIsPostedSoThatItIsNotTheSummary() {
+    authorize();
+    when(reviewClient.listPullRequestComments(
+            eq(AUTH), anyString(), eq("owner"), eq("repo"), eq(42)))
+        .thenReturn(List.of(comment(99L, null, BOT, "**CRITICAL — possible NPE** on user lookup")));
+    when(replyAssistant.reply(any(), any(), any(), any(), any()))
+        .thenReturn(aiOk(PrSummaryGenerator.SUMMARY_HEADING + "\n\nNothing else changed."));
+
+    service.handle(reviewThreadTask(false));
+
+    var reply = ArgumentCaptor.forClass(GitHubReviewClient.ReplyToReviewCommentRequest.class);
+    verify(reviewClient)
+        .replyToReviewComment(
+            eq(AUTH), anyString(), eq("owner"), eq("repo"), eq(42), eq(99L), reply.capture());
+    assertFalse(ReviewContextLoader.isBotSummaryComment(reply.getValue().body()));
+    assertEquals(
+        "\\" + PrSummaryGenerator.SUMMARY_HEADING + "\n\nNothing else changed.",
+        reply.getValue().body());
+  }
+
+  @Test
+  void aReplyThatOpensWithTheSummaryHeadingIsNotPostedAsOne() {
+    var heading = PrSummaryGenerator.SUMMARY_HEADING;
+
+    for (var reply :
+        List.of(
+            heading + "\n\nHere it is again.",
+            "\n  " + heading + "  \nmore",
+            "> you asked\n> " + heading + "\n\n" + heading + "\ntext",
+            heading + "\n" + heading + "\nonly the first line of text decides",
+            heading)) {
+      var posted = MaintainerReplyService.notTheSummary(reply);
+
+      assertFalse(ReviewContextLoader.isBotSummaryComment(posted), posted);
+      assertEquals(reply, posted.replaceFirst("\\\\#", "#"));
+    }
+    // Any other reply is posted as it is, the heading further down included.
+    for (var reply : List.of("Answer.", "It reads:\n\n" + heading, "> " + heading + "\nNo.")) {
+      assertSame(reply, MaintainerReplyService.notTheSummary(reply));
+    }
+  }
+
+  @Test
+  void aReplyIsPostedWithItsRunsOfCombiningMarksCut() {
+    authorize();
+    when(reviewClient.listPullRequestComments(
+            eq(AUTH), anyString(), eq("owner"), eq("repo"), eq(42)))
+        .thenReturn(List.of(comment(99L, null, BOT, "**CRITICAL — possible NPE** on user lookup")));
+    when(replyAssistant.reply(any(), any(), any(), any(), any()))
+        .thenReturn(aiOk("Because a" + "\u0301".repeat(200) + " can be null."));
+
+    service.handle(reviewThreadTask(false));
+
+    var reply = ArgumentCaptor.forClass(GitHubReviewClient.ReplyToReviewCommentRequest.class);
+    verify(reviewClient)
+        .replyToReviewComment(
+            eq(AUTH), anyString(), eq("owner"), eq("repo"), eq(42), eq(99L), reply.capture());
+    assertEquals(
+        "Because a" + "\u0301".repeat(CombiningMarks.MAX_RUN) + " can be null.",
+        reply.getValue().body());
   }
 
   @Test

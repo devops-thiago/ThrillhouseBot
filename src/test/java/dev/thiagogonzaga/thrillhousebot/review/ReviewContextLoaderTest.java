@@ -133,6 +133,43 @@ class ReviewContextLoaderTest {
   }
 
   @Nested
+  class RecognizingTheSummaryComment {
+
+    @Test
+    void aSummaryIsOneThatOpensWithTheMarkerOrTheHeadingOfEarlierVersions() {
+      var marker = PrSummaryGenerator.SUMMARY_MARKER;
+      var heading = PrSummaryGenerator.SUMMARY_HEADING;
+
+      assertTrue(ReviewContextLoader.isBotSummaryComment(marker + "\n" + heading + "\n\ntext"));
+      assertTrue(ReviewContextLoader.isBotSummaryComment("  " + marker + "  \r\ntext"));
+      // Before the marker existed: the heading, alone or under the notices of a partial review.
+      assertTrue(ReviewContextLoader.isBotSummaryComment(heading + "\n\ntext"));
+      assertTrue(
+          ReviewContextLoader.isBotSummaryComment(
+              ReviewResult.truncationNotice(3) + heading + "\n\ntext"));
+      assertTrue(ReviewContextLoader.isBotSummaryComment("\n> a notice\n>\n> more\n\n" + heading));
+    }
+
+    @Test
+    void aCommentThatQuotesTheMarkerOrTheHeadingFurtherDownIsNotTheSummary() {
+      var marker = PrSummaryGenerator.SUMMARY_MARKER;
+      var heading = PrSummaryGenerator.SUMMARY_HEADING;
+
+      assertFalse(ReviewContextLoader.isBotSummaryComment(null));
+      assertFalse(ReviewContextLoader.isBotSummaryComment(""));
+      assertFalse(ReviewContextLoader.isBotSummaryComment("> quoted only\n"));
+      assertFalse(
+          ReviewContextLoader.isBotSummaryComment("The file holds:\n```\n" + marker + "\n```\n"));
+      assertFalse(ReviewContextLoader.isBotSummaryComment("\n" + marker + "\n"));
+      assertFalse(
+          ReviewContextLoader.isBotSummaryComment("Here is the summary again:\n\n" + heading));
+      assertFalse(
+          ReviewContextLoader.isBotSummaryComment("> quoted\n\nA reply.\n" + heading + "\n"));
+      assertFalse(ReviewContextLoader.isBotSummaryComment(heading + " and more"));
+    }
+  }
+
+  @Nested
   class BuildDiffString {
 
     @Test
@@ -993,18 +1030,29 @@ class ReviewContextLoaderTest {
     @Test
     void carriedFindingsAreNeverPreviousFindingsOfAFirstReview() {
       stubLoad(List.of());
-      carryover.stash("owner", "repo", 1, "oldsha1", "headsha1", List.of(CARRIED));
+      carryover.stash(
+          request().scope(),
+          "owner",
+          "repo",
+          1,
+          "oldsha1",
+          "headsha1",
+          List.of(CARRIED),
+          List.of(),
+          SupersededFindingsCarryover.Carried.NONE);
 
       var ctx = load();
 
       assertFalse(ctx.hasContext());
-      assertEquals(List.of(CARRIED), ctx.carried().findings());
-      assertEquals("oldsha1", ctx.carried().supersededSha());
+      assertEquals(List.of(CARRIED), findingsOf(ctx.carried()));
+      assertEquals("oldsha1", ctx.carried().verified().getFirst().head());
       assertTrue(ctx.previousFindingsList().isEmpty());
       assertTrue(ctx.priorAiResponseJsons().isEmpty());
       assertEquals("", ctx.previousFindings());
-      // Consumed: the next load of this pull request starts without it.
-      assertTrue(carryover.take("owner", "repo", 1, "headsha1").isEmpty());
+      // Not used up by the load: a run that ends before it posts leaves it to the next one.
+      assertEquals(
+          List.of(CARRIED),
+          findingsOf(carryover.take(request().scope(), "owner", "repo", 1, "headsha1")));
     }
 
     @Test
@@ -1019,10 +1067,34 @@ class ReviewContextLoaderTest {
     }
 
     @Test
-    void aStoredRoundThatWasReadAndRaisedNothingIsNotUnreadable() {
+    void aRoundHeldForTheUnreadableOneBehindItEndsTheHold() {
+      stubLoad(List.of("{\"findings\":[],\"held_for_unreadable_round\":true}", "{not json"));
+
+      try (var log = CapturedLog.of(ReviewContextLoader.class)) {
+        assertFalse(load().priorRoundsUnreadable());
+        assertEquals(List.of(), log.at(Level.WARNING));
+      }
+    }
+
+    @Test
+    void aReadableRoundThatWasNotHeldLeavesTheUnreadableOneBehindItUnconfirmed() {
       stubLoad(List.of("{\"findings\":[]}", "{not json"));
 
-      assertFalse(load().priorRoundsUnreadable());
+      assertTrue(load().priorRoundsUnreadable());
+    }
+
+    @Test
+    void anUnreadableNewestRoundIsReportedEvenWhenAnOlderOneWasRead() {
+      stubLoad(List.of("{not json", "{\"findings\":[]}"));
+
+      try (var log = CapturedLog.of(ReviewContextLoader.class)) {
+        assertTrue(load().priorRoundsUnreadable());
+
+        var warnings = log.at(Level.WARNING);
+        assertEquals(1, warnings.size(), warnings.toString());
+        assertTrue(warnings.getFirst().contains("will not approve"), warnings.getFirst());
+        assertTrue(warnings.getFirst().contains("owner/repo #1"), warnings.getFirst());
+      }
     }
 
     @Test
@@ -1035,7 +1107,16 @@ class ReviewContextLoaderTest {
     @Test
     void carriedFindingsLeaveThePostedRoundAsItWas() {
       stubLoad(List.of(POSTED_ROUND_JSON));
-      carryover.stash("owner", "repo", 1, "oldsha1", "headsha1", List.of(CARRIED));
+      carryover.stash(
+          request().scope(),
+          "owner",
+          "repo",
+          1,
+          "oldsha1",
+          "headsha1",
+          List.of(CARRIED),
+          List.of(),
+          SupersededFindingsCarryover.Carried.NONE);
 
       var ctx = load();
 
@@ -1047,14 +1128,24 @@ class ReviewContextLoaderTest {
     }
 
     @Test
-    void aReviewOfAnotherHeadCarriesNothingAndStartsClean() {
+    void aReviewOfAnotherHeadThanTheSupersedingOneStillCarriesThem() {
+      // The run queued for someothersha never started; this is the next review of the pull request.
       stubLoad(List.of());
-      carryover.stash("owner", "repo", 1, "oldsha1", "someothersha", List.of(CARRIED));
+      carryover.stash(
+          request().scope(),
+          "owner",
+          "repo",
+          1,
+          "oldsha1",
+          "someothersha",
+          List.of(CARRIED),
+          List.of(),
+          SupersededFindingsCarryover.Carried.NONE);
 
       var ctx = load();
 
       assertFalse(ctx.hasContext());
-      assertTrue(ctx.carried().isEmpty());
+      assertEquals(List.of(CARRIED), findingsOf(ctx.carried()));
       assertEquals("", ctx.previousFindings());
     }
 
@@ -1328,6 +1419,64 @@ class ReviewContextLoaderTest {
 
       assertSame(req, resolved);
       verifyNoInteractions(prClient);
+    }
+
+    /** A review a limit held back, as {@link DeferredReviews} hands it out. */
+    private ReviewOrchestrator.ReviewRequest heldRequest(String sha) {
+      return new ReviewOrchestrator.ReviewRequest(
+          "owner",
+          "repo",
+          7,
+          sha,
+          "old title",
+          null,
+          "",
+          "main",
+          123L,
+          TestScopes.REPOSITORY_ID,
+          false);
+    }
+
+    @Test
+    void aReviewThatCarriesNoDescriptionReadsItAndKeepsTheHeadItNames() {
+      when(prClient.getPullRequest(anyString(), anyString(), eq("owner"), eq("repo"), eq(7)))
+          .thenReturn(
+              new GitHubPullRequestClient.PullRequestDetails(
+                  "new title",
+                  "Adds a new API endpoint",
+                  new GitHubPullRequestClient.Ref("movedhead99"),
+                  new GitHubPullRequestClient.Ref("basesha5678", "release")));
+
+      var resolved = loader.resolveMissingPrDetails("Bearer tok", heldRequest("heldhead11"));
+
+      // Still the review of the commit the limit held back; the head guards see that it moved.
+      assertEquals("heldhead11", resolved.commitSha());
+      assertEquals("new title", resolved.prTitle());
+      assertEquals("Adds a new API endpoint", resolved.prDescription());
+      assertEquals("basesha5678", resolved.baseSha());
+      assertEquals("release", resolved.baseRef());
+      assertEquals("main", resolved.defaultBranch());
+      assertFalse(resolved.isManualTrigger());
+      // One read of the pull request, and nothing else, is what a held review costs here.
+      verify(prClient, times(1))
+          .getPullRequest(eq("Bearer tok"), anyString(), eq("owner"), eq("repo"), eq(7));
+      verifyNoMoreInteractions(prClient);
+    }
+
+    @Test
+    void aReviewThatCarriesNoDescriptionAndNoHeadReadsBoth() {
+      when(prClient.getPullRequest(anyString(), anyString(), eq("owner"), eq("repo"), eq(7)))
+          .thenReturn(
+              new GitHubPullRequestClient.PullRequestDetails(
+                  "new title",
+                  null,
+                  new GitHubPullRequestClient.Ref("headsha1234"),
+                  new GitHubPullRequestClient.Ref("basesha5678")));
+
+      var resolved = loader.resolveMissingPrDetails("Bearer tok", heldRequest(" "));
+
+      assertEquals("headsha1234", resolved.commitSha());
+      assertEquals("", resolved.prDescription());
     }
 
     @Test
@@ -2106,5 +2255,10 @@ class ReviewContextLoaderTest {
       assertEquals(1, unresolved.size());
       assertEquals(OTHER_FILE, unresolved.get(0).file(), "id 2 no longer names the same finding");
     }
+  }
+
+  private static List<ReviewResponse.Finding> findingsOf(
+      SupersededFindingsCarryover.Carried carried) {
+    return carried.verified().stream().map(SupersededFindingsCarryover.Verified::finding).toList();
   }
 }

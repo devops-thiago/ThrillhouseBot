@@ -18,6 +18,7 @@ package dev.thiagogonzaga.thrillhousebot.review.ai;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.langchain4j.service.Result;
+import dev.thiagogonzaga.thrillhousebot.CombiningMarks;
 import dev.thiagogonzaga.thrillhousebot.LogSafe;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.review.PromptTemplateEscaper;
@@ -308,7 +309,11 @@ public class SummaryVerificationService {
   }
 
   /** One entry of the answer: the evidence and where the call says it comes from. */
-  record Verdict(String evidence, SummaryStatements.Source source) {}
+  record Verdict(String evidence, SummaryStatements.Source source) {
+    Verdict {
+      evidence = CombiningMarks.bounded(evidence);
+    }
+  }
 
   /**
    * The ids the answer lists, upper-cased, each with its evidence and source (the first, for an id

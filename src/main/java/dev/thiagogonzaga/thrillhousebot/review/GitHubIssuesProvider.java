@@ -15,15 +15,20 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.MissingNode;
+import dev.thiagogonzaga.thrillhousebot.config.BoundedCall;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubUrls;
 import io.quarkiverse.githubapp.GitHubClientProvider;
 import io.quarkus.logging.Log;
+import io.smallrye.graphql.client.dynamic.api.DynamicGraphQLClient;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.io.IOException;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -31,6 +36,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ExecutionException;
 import java.util.regex.Pattern;
 import org.kohsuke.github.GHFileNotFoundException;
 import org.kohsuke.github.GHRepository;
@@ -107,10 +113,12 @@ public class GitHubIssuesProvider implements IssueTrackerProvider {
   private static final String NUMBER = "number";
 
   private final GitHubClientProvider clientProvider;
+  private final Duration linksTimeout;
 
   @Inject
-  public GitHubIssuesProvider(GitHubClientProvider clientProvider) {
+  public GitHubIssuesProvider(GitHubClientProvider clientProvider, ThrillhouseConfig config) {
     this.clientProvider = clientProvider;
+    this.linksTimeout = config.httpRequestTimeout();
   }
 
   @Override
@@ -488,31 +496,26 @@ public class GitHubIssuesProvider implements IssueTrackerProvider {
     }
   }
 
-  /** The pull request node of the links query, or a missing node when it could not be read. */
+  /**
+   * The pull request node of the links query, or a missing node when it could not be read.
+   *
+   * <p>The extension's GraphQL client has no time limit, neither on the query nor on the check it
+   * makes when it hands the client out, so both run inside one {@code HTTP_REQUEST_TIMEOUT} here. A
+   * client that was handed out is closed, which gives up the connection of a query that was never
+   * answered. When the stall is in the extension's own check, no client was handed out yet: the
+   * wait ends at the limit all the same, but the client the extension was building cannot be
+   * reached from here, and its connection stays open until GitHub or the network closes it.
+   */
   private JsonNode readLinks(TicketLookup lookup) {
     try {
-      var variables = new LinkedHashMap<String, Object>();
-      variables.put("owner", lookup.owner());
-      variables.put("name", lookup.repo());
-      variables.put(NUMBER, lookup.prNumber());
-      var client = clientProvider.getInstallationGraphQLClient(lookup.installationId());
-      var response = client.executeSync(LINKS_QUERY, variables);
-      if (response == null || !response.hasData()) {
-        return MissingNode.getInstance();
-      }
-      if (response.hasError()) {
-        // Partial data is still usable: a field the app may not read comes back null with an error.
-        Log.debugf(
-            "Closing references of %s/%s#%d came back with %d error(s)",
-            lookup.owner(), lookup.repo(), lookup.prNumber(), response.getErrors().size());
-      }
-      var data = response.getData();
-      if (data == null) {
-        return MissingNode.getInstance();
-      }
-      var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
-      var tree = mapper.readTree(data.toString());
-      return tree.path("repository").path("pullRequest");
+      return BoundedCall.within(
+          linksTimeout,
+          () -> {
+            try (var client =
+                clientProvider.getInstallationGraphQLClient(lookup.installationId())) {
+              return links(client, lookup);
+            }
+          });
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
       Log.debugf(
@@ -531,6 +534,29 @@ public class GitHubIssuesProvider implements IssueTrackerProvider {
           lookup.prNumber());
       return MissingNode.getInstance();
     }
+  }
+
+  private static JsonNode links(DynamicGraphQLClient client, TicketLookup lookup)
+      throws ExecutionException, InterruptedException, JsonProcessingException {
+    var variables = new LinkedHashMap<String, Object>();
+    variables.put("owner", lookup.owner());
+    variables.put("name", lookup.repo());
+    variables.put(NUMBER, lookup.prNumber());
+    var response = client.executeSync(LINKS_QUERY, variables);
+    if (response == null || !response.hasData()) {
+      return MissingNode.getInstance();
+    }
+    if (response.hasError()) {
+      // Partial data is still usable: a field the app may not read comes back null with an error.
+      Log.debugf(
+          "Closing references of %s/%s#%d came back with %d error(s)",
+          lookup.owner(), lookup.repo(), lookup.prNumber(), response.getErrors().size());
+    }
+    var data = response.getData();
+    if (data == null) {
+      return MissingNode.getInstance();
+    }
+    return new ObjectMapper().readTree(data.toString()).path("repository").path("pullRequest");
   }
 
   /** Issue numbers of {@code owner/repo} among the query's closing references. */

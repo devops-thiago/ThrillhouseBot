@@ -16,6 +16,7 @@
 package dev.thiagogonzaga.thrillhousebot.review.ai;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import dev.thiagogonzaga.thrillhousebot.CombiningMarks;
 import io.quarkus.runtime.annotations.RegisterForReflection;
 import java.util.List;
 import java.util.Objects;
@@ -43,6 +44,13 @@ public record ImprovementResponse(List<Improvement> improvements) {
       String rationale,
       @JsonProperty("suggestion_old") String suggestionOld,
       @JsonProperty("suggestion_new") String suggestionNew) {
+
+    /** The prose is cut (CombiningMarks); the file and the code stay as written. */
+    public Improvement {
+      title = CombiningMarks.bounded(title);
+      category = CombiningMarks.bounded(category);
+      rationale = CombiningMarks.bounded(rationale);
+    }
 
     /**
      * Whether this improvement carries the data needed to render a suggestion: a file, a positive

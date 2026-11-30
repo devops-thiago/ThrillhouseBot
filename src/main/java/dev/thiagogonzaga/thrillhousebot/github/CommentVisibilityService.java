@@ -16,6 +16,7 @@
 package dev.thiagogonzaga.thrillhousebot.github;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import dev.thiagogonzaga.thrillhousebot.CombiningMarks;
 import io.quarkus.logging.Log;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -82,7 +83,13 @@ public class CommentVisibilityService {
    * {@code state} is empty for a comment.
    */
   public record Entry(
-      String id, String body, String login, Instant createdAt, boolean minimized, String state) {}
+      String id, String body, String login, Instant createdAt, boolean minimized, String state) {
+
+    /** The text comes in with its runs of combining marks cut ({@link CombiningMarks}). */
+    public Entry {
+      body = CombiningMarks.bounded(body);
+    }
+  }
 
   private final GitHubGraphQLClient graphQLClient;
   private final GitHubWriteRetry writeRetry;

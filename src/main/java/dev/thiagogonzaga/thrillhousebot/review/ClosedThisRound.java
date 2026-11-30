@@ -102,13 +102,32 @@ final class ClosedThisRound {
     return sb.toString();
   }
 
+  /**
+   * {@code text} with a backslash before each tilde that has none: one preceded by an even number
+   * of backslashes. {@link MarkdownSafe#inline} escapes a run of three or more by itself, and a
+   * tilde escaped twice would show its backslash and close the strike-through.
+   */
+  static String tildesEscaped(String text) {
+    var out = new StringBuilder(text.length() + 8);
+    var backslashes = 0;
+    for (int i = 0; i < text.length(); i++) {
+      char c = text.charAt(i);
+      if (c == '~' && backslashes % 2 == 0) {
+        out.append('\\');
+      }
+      backslashes = c == '\\' ? backslashes + 1 : 0;
+      out.append(c);
+    }
+    return out.toString();
+  }
+
   /** Backslashes are doubled first, so that none of the title's own can eat a closing tilde. */
   private static String row(
       ReviewResponse.Finding finding, String outcome, String note, Set<String> fixedReasons) {
     var locator = "`" + MarkdownSafe.inlineCode(finding.file() + ":" + finding.line()) + "`";
     var title =
-        MarkdownSafe.inline(MarkdownSafe.oneLine(finding.title()).replace("\\", "\\\\"))
-            .replace("~", "\\~");
+        tildesEscaped(
+            MarkdownSafe.inline(MarkdownSafe.oneLine(finding.title()).replace("\\", "\\\\")));
     var named = title.isBlank() ? locator : "~~" + title + "~~ (" + locator + ")";
     var reason =
         note != null && fixedReasons.contains(note) ? ": " + MarkdownSafe.inline(note) : "";

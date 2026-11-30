@@ -16,7 +16,9 @@
 package dev.thiagogonzaga.thrillhousebot.review;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -32,6 +34,7 @@ import dev.thiagogonzaga.thrillhousebot.review.DiffLineResolver.FileChange;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
@@ -134,6 +137,138 @@ class RoundFileChangesTest {
     assertEquals(Optional.of(Set.of(2)), changes.addedLinesSince(0, "src/A.java"), "its own name");
     assertEquals(Optional.of(Set.of(8)), changes.addedLinesSince(0, "app/src/A.java"));
     assertEquals(Optional.empty(), changes.addedLinesSince(0, "repo/app/src/A.java"));
+  }
+
+  private static final String PROPERTIES = "src/main/resources/application.properties";
+  private static final String MODULE_PROPERTIES = "module/" + PROPERTIES;
+
+  private static FileDiff patched(String name, String patch) {
+    return new FileDiff(name, "modified", 1, 0, 1, patch, null);
+  }
+
+  /** A file the comparison lists and gives no patch for: binary, or too large to diff. */
+  private static FileDiff patchless(String name) {
+    return new FileDiff(name, "modified", 0, 0, 0, null, null);
+  }
+
+  /**
+   * #1553: a file listed with no patch has no known added lines, whatever other file's name ends
+   * like its own. The same file in another module is a different file.
+   */
+  @Test
+  void aFileListedWithNoPatchIsNotAnsweredFromItsPathVariantTwin() {
+    compares(
+        ROUND,
+        new CompareResponse(
+            1,
+            List.of(patchless(PROPERTIES), patched(MODULE_PROPERTIES, "@@ -7 +7,2 @@\n a\n+b")),
+            "ahead"));
+    var changes = changes(ROUND);
+
+    assertEquals(FileChange.CHANGED, changes.since(0, PROPERTIES));
+    assertEquals(Optional.empty(), changes.addedLinesSince(0, PROPERTIES), "no patch of its own");
+    assertEquals(
+        Optional.of(Set.of(8)), changes.addedLinesSince(0, MODULE_PROPERTIES), "its own patch");
+  }
+
+  @Test
+  void aFileListedWithNoPatchIsNotAnsweredFromTheTwinListedBeforeOrAfterIt() {
+    compares(
+        ROUND,
+        new CompareResponse(
+            1,
+            List.of(patched(MODULE_PROPERTIES, "@@ -7 +7,2 @@\n a\n+b"), patchless(PROPERTIES)),
+            "ahead"));
+
+    assertEquals(Optional.empty(), changes(ROUND).addedLinesSince(0, PROPERTIES));
+  }
+
+  /** Two listed files fit the path; that one of them has no patch does not single out the other. */
+  @Test
+  void aPathVariantThatFitsAPatchedFileAndAPatchlessOneHasNoKnownAddedLines() {
+    compares(
+        ROUND,
+        new CompareResponse(
+            1,
+            List.of(patched("src/A.java", "@@ -1 +1,2 @@\n a\n+b"), patchless("app/src/A.java")),
+            "ahead"));
+    var changes = changes(ROUND);
+
+    assertEquals(Optional.empty(), changes.addedLinesSince(0, "repo/app/src/A.java"));
+    assertEquals(Optional.of(Set.of(2)), changes.addedLinesSince(0, "src/A.java"), "its own name");
+    assertEquals(Optional.empty(), changes.addedLinesSince(0, "app/src/A.java"), "its own name");
+  }
+
+  @Test
+  void aPathVariantOfOneFileListedWithNoPatchHasNoKnownAddedLines() {
+    compares(
+        ROUND,
+        new CompareResponse(
+            1,
+            List.of(patchless("src/Big.bin"), patched("src/A.java", "@@ -1 +1,2 @@\n a\n+b")),
+            "ahead"));
+    var changes = changes(ROUND);
+
+    assertEquals(Optional.empty(), changes.addedLinesSince(0, "repo/src/Big.bin"));
+    assertEquals(Optional.of(Set.of(2)), changes.addedLinesSince(0, "repo/src/A.java"));
+  }
+
+  /** The name a renamed file had is a listed name: a path that fits it and another fits two. */
+  @Test
+  void aPathVariantThatFitsAFilesFormerNameAndAnotherFileHasNoKnownAddedLines() {
+    compares(
+        ROUND,
+        new CompareResponse(
+            1,
+            List.of(
+                new FileDiff(
+                    "lib/Renamed.java", "renamed", 1, 0, 1, "@@ -1 +1,2 @@\n a\n+b", "src/A.java"),
+                patched("app/src/A.java", "@@ -7 +7,2 @@\n a\n+b")),
+            "ahead"));
+    var changes = changes(ROUND);
+
+    assertEquals(Optional.empty(), changes.addedLinesSince(0, "src/A.java"), "the name it had");
+    assertEquals(Optional.empty(), changes.addedLinesSince(0, "repo/app/src/A.java"));
+    assertEquals(Optional.of(Set.of(8)), changes.addedLinesSince(0, "app/src/A.java"));
+    assertEquals(Optional.of(Set.of(2)), changes.addedLinesSince(0, "lib/Renamed.java"));
+  }
+
+  @Test
+  void aFileListedWithABlankPatchHasNoKnownAddedLines() {
+    compares(
+        ROUND,
+        new CompareResponse(
+            1, List.of(patched(PROPERTIES, ""), patched("src/Blank.java", " \n")), "ahead"));
+    var changes = changes(ROUND);
+
+    assertEquals(FileChange.CHANGED, changes.since(0, PROPERTIES));
+    assertEquals(Optional.empty(), changes.addedLinesSince(0, PROPERTIES));
+    assertEquals(Optional.empty(), changes.addedLinesSince(0, "src/Blank.java"));
+  }
+
+  /**
+   * What the patch decides (#1553): a quote on lines the comparison cannot speak for is not known
+   * to be unchanged, so the finding that quotes it is kept.
+   */
+  @Test
+  void aQuoteInAFileListedWithNoPatchIsNotKnownToBeUnchanged() {
+    compares(
+        ROUND,
+        new CompareResponse(
+            1,
+            List.of(patchless(PROPERTIES), patched(MODULE_PROPERTIES, "@@ -1 +1,2 @@\n a\n+b")),
+            "ahead"));
+    var diff =
+        Map.of(
+            PROPERTIES, "@@ -6,2 +6,3 @@\n a\n+timeout=0\n c",
+            MODULE_PROPERTIES, "@@ -6,2 +6,3 @@\n a\n+timeout=0\n c");
+    var resolver =
+        new DiffLineResolver(diff, List.of(), DiffLineResolver.HeadFiles.NONE, changes(ROUND));
+
+    assertFalse(resolver.quotesOnlyLinesUnchangedSince(0, PROPERTIES, "timeout=0", 7));
+    assertTrue(
+        resolver.quotesOnlyLinesUnchangedSince(0, MODULE_PROPERTIES, "timeout=0", 7),
+        "the twin's own patch added line 2 only");
   }
 
   @Test

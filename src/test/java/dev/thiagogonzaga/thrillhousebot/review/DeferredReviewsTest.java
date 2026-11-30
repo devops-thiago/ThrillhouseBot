@@ -20,12 +20,12 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import dev.thiagogonzaga.thrillhousebot.github.PullRequestClosure;
 import dev.thiagogonzaga.thrillhousebot.github.RepoScope;
 import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.Test;
 
@@ -173,50 +173,6 @@ class DeferredReviewsTest {
   }
 
   @Test
-  void aHandOutSaysWhetherThePullRequestWasReadForItsHead() {
-    deferred.defer(request(1, "sha-a"), 0);
-    assertEquals(
-        List.of(new DeferredReviews.HandOut(request(1, "sha-a"), false)),
-        deferred.takeDueHandOuts());
-
-    // Handed out again with no read in between: it is still to be read.
-    deferred.waitAgain(request(1, "sha-a"), Duration.ZERO);
-    assertEquals(
-        List.of(new DeferredReviews.HandOut(request(1, "sha-a"), false)),
-        deferred.takeDueHandOuts());
-
-    deferred.draftWasRead(request(1, "sha-a"));
-    deferred.waitAgain(request(1, "sha-a"), Duration.ZERO);
-    assertEquals(
-        List.of(new DeferredReviews.HandOut(request(1, "sha-a"), true)),
-        deferred.takeDueHandOuts());
-    deferred.requeue(request(1, "sha-a"), 0);
-    assertEquals(
-        List.of(new DeferredReviews.HandOut(request(1, "sha-a"), true)),
-        deferred.takeDueHandOuts());
-
-    deferred.defer(request(1, "sha-b"), 0);
-    assertEquals(
-        List.of(new DeferredReviews.HandOut(request(1, "sha-b"), false)),
-        deferred.takeDueHandOuts());
-  }
-
-  @Test
-  void aReadIsNotRecordedForAnEntryThatIsNoLongerTheOneHandedOut() {
-    deferred.draftWasRead(request(1, "sha-a"));
-    assertTrue(deferred.isEmpty());
-
-    deferred.defer(request(1, "sha-a"), 0);
-    deferred.takeDue();
-    deferred.defer(request(1, "sha-b"), 0);
-    deferred.draftWasRead(request(1, "sha-a"));
-
-    assertEquals(
-        List.of(new DeferredReviews.HandOut(request(1, "sha-b"), false)),
-        deferred.takeDueHandOuts());
-  }
-
-  @Test
   void aNewHeadStartsItsOwnGiveUpTime() {
     deferred.defer(request(1, "sha-a"), 0);
     deferred.takeDue();
@@ -343,10 +299,9 @@ class DeferredReviewsTest {
   @Test
   void aRequestIsNotHandedBackOnceAnEventReplacedOrRemovedItsEntry() {
     var handedBack = new ArrayList<ReviewOrchestrator.ReviewRequest>();
-    // Never kept.
+    // Never kept: nothing is there for the pull request.
     assertEquals(
-        DeferredReviews.HandedOut.SUPERSEDED,
-        deferred.handBack(request(1, "sha-a"), handedBack::add));
+        DeferredReviews.HandedOut.GONE, deferred.handBack(request(1, "sha-a"), handedBack::add));
     // Kept and not handed out yet.
     deferred.defer(request(1, "sha-a"), 0);
     assertEquals(
@@ -400,7 +355,7 @@ class DeferredReviewsTest {
 
   @Test
   void onlyTheEntryOfTheHandedOutRequestIsDropped() {
-    assertEquals(DeferredReviews.HandedOut.SUPERSEDED, deferred.dropHandedOut(request(1, "sha-a")));
+    assertEquals(DeferredReviews.HandedOut.GONE, deferred.dropHandedOut(request(1, "sha-a")));
     deferred.defer(request(1, "sha-a"), 0);
     deferred.takeDue();
     // A push arrives before the request is dropped: its head stays.
@@ -441,8 +396,7 @@ class DeferredReviewsTest {
     deferred.takeDue();
     // A newer push was dispatched, which drops the entry, and its worker put it back.
     deferred.forget(request(1, "sha-a"));
-    assertEquals(
-        DeferredReviews.HandedOut.SUPERSEDED, deferred.waitAgain(request(1, "sha-a"), delay));
+    assertEquals(DeferredReviews.HandedOut.GONE, deferred.waitAgain(request(1, "sha-a"), delay));
     assertTrue(deferred.isEmpty());
 
     deferred.requeue(request(1, "sha-b"), 500);
@@ -453,29 +407,58 @@ class DeferredReviewsTest {
   }
 
   @Test
-  void droppingAPullRequestSaysWhetherAReviewStillWaited() {
-    assertFalse(deferred.forgetWaiting(SCOPE, 1));
+  void droppingAPullRequestSaysWhichReviewWasKeptAndWhetherTheDispatcherHasIt() {
+    assertEquals(Optional.empty(), deferred.forget(SCOPE, 1));
 
     deferred.defer(request(1, "sha-a"), 1_000);
-    assertTrue(deferred.forgetWaiting(SCOPE, 1));
+    assertEquals(
+        Optional.of(new DeferredReviews.Forgotten(request(1, "sha-a"), false)),
+        deferred.forget(SCOPE, 1));
     assertTrue(deferred.isEmpty());
 
-    // One already handed out is removed too, and is not a review this stopped.
+    // Handed out and not handed back yet: removing the entry keeps the review from running.
     deferred.defer(request(1, "sha-a"), 0);
-    deferred.takeDue();
-    assertFalse(deferred.forgetWaiting(SCOPE, 1));
+    var onItsWay = deferred.takeDue().getFirst();
+    assertEquals(
+        Optional.of(new DeferredReviews.Forgotten(onItsWay, false)), deferred.forget(SCOPE, 1));
+    assertEquals(DeferredReviews.HandedOut.GONE, deferred.handBack(onItsWay, taken -> true));
+
+    // Taken by the dispatcher: only the dispatcher can say whether it still waits to start.
+    deferred.defer(request(1, "sha-a"), 0);
+    var handedBack = deferred.takeDue().getFirst();
+    deferred.handBack(handedBack, taken -> true);
+    assertEquals(
+        Optional.of(new DeferredReviews.Forgotten(handedBack, true)), deferred.forget(SCOPE, 1));
     assertTrue(deferred.isEmpty());
   }
 
   @Test
-  void closingAPullRequestDropsItsDeferredReviewAndReopeningDoesNot() {
+  void aReviewPostedForTheHeadAnEntryHoldsDropsItWaitingOrHandedOut() {
     deferred.defer(request(1, "sha-a"), 0);
     deferred.defer(request(2, "sha-b"), 0);
+    deferred.takeDue();
+    deferred.defer(request(3, "sha-c"), Long.MAX_VALUE);
 
-    deferred.onClosure(new PullRequestClosure(SCOPE, 1, true));
-    deferred.onClosure(new PullRequestClosure(SCOPE, 2, false));
+    deferred.reviewed(SCOPE, 1, "SHA-A");
+    deferred.reviewed(SCOPE, 3, "sha-c");
 
-    assertEquals(List.of(request(2, "sha-b")), deferred.takeDue());
+    assertEquals(1, deferred.pending.size());
+    assertEquals(DeferredReviews.HandedOut.GONE, deferred.dropHandedOut(request(1, "sha-a")));
+    assertEquals(DeferredReviews.HandedOut.DROPPED, deferred.dropHandedOut(request(2, "sha-b")));
+  }
+
+  @Test
+  void aReviewPostedForAnotherHeadOrAnotherPullRequestDropsNothing() {
+    deferred.defer(request(1, "sha-a"), Long.MAX_VALUE);
+    deferred.defer(request(2, null), Long.MAX_VALUE);
+
+    deferred.reviewed(SCOPE, 1, "sha-b");
+    deferred.reviewed(SCOPE, 2, "sha-a");
+    deferred.reviewed(SCOPE, 3, "sha-a");
+    deferred.reviewed(new RepoScope(TestScopes.INSTALLATION_ID, OTHER_REPOSITORY), 1, "sha-a");
+    deferred.reviewed(new RepoScope(OTHER_INSTALLATION, TestScopes.REPOSITORY_ID), 1, "sha-a");
+
+    assertEquals(2, deferred.pending.size());
   }
 
   @Test
@@ -501,6 +484,11 @@ class DeferredReviewsTest {
     return request(TestScopes.INSTALLATION_ID, repositoryId, prNumber, sha);
   }
 
+  /**
+   * A request as {@link DeferredReviews} hands it out, with no description and no base: the tests
+   * compare what comes back from the store with what went in. {@code HeldReviewMemoryTest} covers
+   * what the store keeps of a request that carries both.
+   */
   private static ReviewOrchestrator.ReviewRequest request(
       long installationId, long repositoryId, int prNumber, String sha) {
     return new ReviewOrchestrator.ReviewRequest(
@@ -509,8 +497,8 @@ class DeferredReviewsTest {
         prNumber,
         sha,
         "title",
+        null,
         "",
-        "base",
         "main",
         installationId,
         repositoryId,

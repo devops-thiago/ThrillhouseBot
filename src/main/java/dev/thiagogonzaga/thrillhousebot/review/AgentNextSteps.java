@@ -18,6 +18,7 @@ package dev.thiagogonzaga.thrillhousebot.review;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.review.ReviewResult.CiCheck;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.regex.Matcher;
@@ -57,12 +58,20 @@ final class AgentNextSteps {
     return HEAD_MARKER_PREFIX + commitSha.strip().toLowerCase(Locale.ROOT) + MARKER_SUFFIX;
   }
 
+  /**
+   * The head an earlier summary was written for, or {@code null}: what the head line among the
+   * lines the summary opens with holds ({@link ReadBackMarkers#header}).
+   */
   static String parsePriorHead(String summaryBody) {
-    if (summaryBody == null || summaryBody.isBlank()) {
+    if (summaryBody == null) {
       return null;
     }
-    Matcher m = HEAD_MARKER.matcher(summaryBody);
-    return m.find() ? m.group(1).toLowerCase(Locale.ROOT) : null;
+    return ReadBackMarkers.header(summaryBody).stream()
+        .map(HEAD_MARKER::matcher)
+        .filter(Matcher::matches)
+        .map(head -> head.group(1).toLowerCase(Locale.ROOT))
+        .findFirst()
+        .orElse(null);
   }
 
   /**
@@ -82,14 +91,29 @@ final class AgentNextSteps {
     if (headingStart < 0) {
       return section + "\n\n" + summaryMarkdown;
     }
-    var ribbon = SummaryRibbon.END + "\n\n";
-    var ribbonStart = summaryMarkdown.indexOf(ribbon, headingStart);
-    var headingEnd =
-        ribbonStart < 0 ? headingStart + heading.length() : ribbonStart + ribbon.length();
+    var headingEnd = afterRibbon(summaryMarkdown, headingStart + heading.length());
     return summaryMarkdown.substring(0, headingEnd)
         + section
         + "\n\n"
         + summaryMarkdown.substring(headingEnd);
+  }
+
+  /**
+   * Where the text under the ribbon starts, or {@code from} for a summary without one. The ribbon
+   * ends at the first line that is its closing marker with an empty line under it, outside every
+   * fenced block ({@link PostedFences}): a summary without a ribbon can still quote that marker.
+   */
+  private static int afterRibbon(String summaryMarkdown, int from) {
+    var lines = Arrays.asList(summaryMarkdown.substring(from).split("\n", -1));
+    var code = PostedFences.inCode(lines);
+    var at = from;
+    for (int i = 0; i + 2 < lines.size(); i++) {
+      at += lines.get(i).length() + 1;
+      if (!code.get(i) && lines.get(i).equals(SummaryRibbon.END) && lines.get(i + 1).isEmpty()) {
+        return at + 1;
+      }
+    }
+    return from;
   }
 
   static String render(
@@ -208,14 +232,33 @@ final class AgentNextSteps {
       }
       return;
     }
-    sb.append("pending or failing — ");
-    var names = new ArrayList<String>();
-    for (CiCheck check : result.offendingCiChecks()) {
-      names.add('`' + MarkdownSafe.inlineCode(check.name()) + '`');
+    // A name holding a pipe is posted as a code element many times its length, so the line also
+    // stops naming at a length: the first check is always named, the rest are counted.
+    var checks = new ArrayList<String>();
+    int length = 0;
+    for (CiCheck check : result.namedCiChecks()) {
+      var named = check.postedName() + " " + check.outcome();
+      if (!checks.isEmpty() && length + named.length() > MAX_CI_LINE_CHARS) {
+        break;
+      }
+      checks.add(named);
+      length += named.length() + CHECK_SEPARATOR.length();
     }
-    sb.append(String.join(", ", names));
+    sb.append(String.join(CHECK_SEPARATOR, checks));
+    int notNamed = result.offendingCiChecks().size() - checks.size();
+    if (notNamed > 0) {
+      sb.append(", and ").append(notNamed).append(" more");
+    }
     sb.append(".\n\n");
   }
+
+  private static final String CHECK_SEPARATOR = ", ";
+
+  /**
+   * Characters of named checks the CI line holds: room for {@link ReviewResult#MAX_CI_CHECKS_NAMED}
+   * names of the clipped length in a code span, which is every name a workflow would give.
+   */
+  static final int MAX_CI_LINE_CHARS = 2_800;
 
   private static void appendSuggestedCommands(
       StringBuilder sb, ReviewResult result, List<Finding> findings, BotIdentity botIdentity) {

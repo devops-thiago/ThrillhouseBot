@@ -30,9 +30,15 @@ public class HttpClientProducer {
     this.config = config;
   }
 
+  /**
+   * The shared outbound client. A {@code send} through it ends within the request's own timeout, or
+   * {@code HTTP_REQUEST_TIMEOUT} when the request sets none, the response body included.
+   */
   @Produces
   @ApplicationScoped
   HttpClient httpClient() {
-    return HttpClient.newBuilder().connectTimeout(config.httpConnectTimeout()).build();
+    return new BoundedHttpClient(
+        HttpClient.newBuilder().connectTimeout(config.httpConnectTimeout()).build(),
+        config.httpRequestTimeout());
   }
 }

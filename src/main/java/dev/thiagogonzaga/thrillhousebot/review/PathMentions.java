@@ -15,6 +15,7 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
+import dev.thiagogonzaga.thrillhousebot.CombiningMarks;
 import dev.thiagogonzaga.thrillhousebot.LogSafe;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
@@ -461,7 +462,7 @@ final class PathMentions {
       } else {
         changedAny = true;
         findings.add(
-            new ReviewResponse.Finding(
+            finding.with(
                 finding.risk(),
                 finding.confidence(),
                 finding.file(),
@@ -541,7 +542,8 @@ final class PathMentions {
       sb.delete(spans.get(i)[0], spans.get(i)[1]);
     }
     String result = sb.toString();
-    return result.equals(text) ? text : result;
+    // Taking a path out from between two runs of combining marks joins them.
+    return result.equals(text) ? text : CombiningMarks.bounded(result);
   }
 
   /**

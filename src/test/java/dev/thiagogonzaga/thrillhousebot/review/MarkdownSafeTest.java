@@ -19,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /** The one place model text is neutralized before it is spliced into posted markdown. */
@@ -59,46 +60,111 @@ class MarkdownSafeTest {
   void aCodeSpanTakesOutACarriageReturnLikeAnyOtherLineBreak() {
     assertEquals("`x <img src=x>`", MarkdownSafe.codeSpan("x\r<img src=x>"));
     assertEquals("`x <img src=x>`", MarkdownSafe.codeSpan("x\r\n<img src=x>"));
-    assertEquals("x \\| y", MarkdownSafe.codeSpan("x\r| y"));
+    assertEquals("<code>x &#124; y</code>", MarkdownSafe.codeSpan("x\r| y"));
   }
 
-  // In a table row GitHub ends the cell at a pipe before it reads the span, and a pipe escaped
-  // inside a span shows its backslash in a paragraph, so such a name is text that reads one way.
+  // In a table row GitHub ends the cell at a pipe before it reads a span, so a name holding one is
+  // a code element instead, with every punctuation character written as a character reference:
+  // GitHub reads nothing in it, in a cell and in a paragraph, and it shows the name as it is.
   @Test
-  void aNameHoldingAPipeIsPostedAsEscapedTextRatherThanACodeSpan() {
-    assertEquals("a\\|b\\.txt", MarkdownSafe.codeSpan("a|b.txt"));
-    assertEquals("x\\/\\@&#8203;victim\\|y", MarkdownSafe.codeSpan("x/@victim|y"));
-    assertEquals("a\\|&lt;img src\\=x\\> b", MarkdownSafe.codeSpan("a|<img src=x>`\nb"));
+  void aNameHoldingAPipeIsACodeElementOfCharacterReferences() {
+    assertEquals("<code>a&#124;b&#46;txt</code>", MarkdownSafe.codeSpan("a|b.txt"));
     assertEquals(
-        "a\\|&lt;\\!\\-\\- thrillhousebot\\:finding\\=1 \\-\\-\\>",
-        MarkdownSafe.codeSpan("a|<!-- thrillhousebot:finding=1 -->"));
-    // A backslash before the pipe cannot take the escape for itself.
-    assertEquals("a\\\\\\|b", MarkdownSafe.codeSpan("a\\|b"));
+        "<code>x&#47;&#64;<span></span>victim&#124;y</code>", MarkdownSafe.codeSpan("x/@victim|y"));
+    assertEquals(
+        "<code>a&#124;&#60;img src&#61;x&#62; b</code>",
+        MarkdownSafe.codeSpan("a|<img src=x>`\nb"));
+    assertEquals("<code>a&#92;&#124;b ü</code>", MarkdownSafe.codeSpan("a\\|b ü"));
   }
 
-  // Without a span the name would be markdown, so nothing in it is left to read as any.
+  // A name is posted so that nothing in it is markup: no link, image, address, tag, mention,
+  // commit or reference to an issue, with a pipe in it or without, in a paragraph and in a table
+  // cell. It holds no invisible character, so a name copied from the comment is the name.
   @Test
-  void aNameHoldingAPipeCarriesNoLinkEntityOrEmphasis() {
-    assertEquals(
-        "\\[x\\]\\(https\\:\\/\\/evil\\.example\\/\\@&#8203;v\\)\\|www\\.evil\\.example \\#1 \\*b\\*",
-        MarkdownSafe.codeSpan("[x](https://evil.example/@v)|www.evil.example #1 *b*"));
-    assertEquals(
-        "\\&\\#64\\;v\\|a\\@&#8203;b \\_\\_c\\_\\_ \\~\\~\\~",
-        MarkdownSafe.codeSpan("&#64;v|a@b __c__ ~~~"));
+  void aNameIsPostedAsTextThatLinksAndReferencesNothing() {
+    for (var name : PostedNames.HOSTILE) {
+      var posted = MarkdownSafe.codeSpan(name);
+
+      PostedNames.assertInert(posted);
+      // In a row the name stays in its cell: it holds no pipe.
+      assertEquals(name.indexOf('|') < 0, posted.startsWith("`"), posted);
+      assertFalse(name.indexOf('|') >= 0 && posted.contains("|"), posted);
+      assertEquals(name, PostedNames.copied(posted));
+    }
   }
 
+  // A mark that turns the direction of the text after it shows a name as another one, and a
+  // control character shows as nothing or as a box: a posted name holds neither, in either form.
   @Test
-  void aNameHoldingAPipeStaysInOneTableCellAndReadsTheSameOutOfATable() {
-    var mention = MarkdownSafe.codeSpan("x/@victim|y");
-    var row = "| " + mention + " | " + MarkdownSafe.codeSpan("a|b.txt") + " |";
+  void aNameIsPostedWithoutDirectionMarksOrControlCharacters() {
+    assertEquals("`gpj.exe`", MarkdownSafe.codeSpan("\u202Egpj\u202C.exe\u200E\u200F"));
+    assertEquals("`ab`", MarkdownSafe.codeSpan("\u2066a\u2069\u2067b\u2068\u202A\u202B\u202D"));
+    assertEquals("`a[31mb`", MarkdownSafe.codeSpan("a\u0001\u001B[31m\u007Fb\u0085"));
+    assertEquals(
+        "<code>a&#124;b&#91;31mc</code>",
+        MarkdownSafe.codeSpan("\u202Ea|\u0001b\u001B[31m\u2066c"));
+    assertEquals("<code>a&#124;b", MarkdownSafe.codeSpanStart("a\u0007|\u202Eb"));
+    // What is left blank has nothing to show: blanks of any kind, or only what was taken out.
+    assertEquals("(unnamed)", MarkdownSafe.codeSpan("\u00A0"));
+    assertEquals("(unnamed)", MarkdownSafe.codeSpan(" \u00A0\u2003\u3000 "));
+    assertEquals("(unnamed)", MarkdownSafe.codeSpan("\u202E\u0001\u2069"));
+    assertEquals("`a\u00A0b`", MarkdownSafe.codeSpan("a\u00A0b"));
+  }
 
-    assertEquals("| x\\/\\@&#8203;victim\\|y | a\\|b\\.txt |", row);
-    // Two cells: the only bare pipes are the three the row itself writes.
-    assertEquals(3, row.replace("\\|", "").chars().filter(c -> c == '|').count());
-    assertEquals(row, MarkdownSafe.prose(row));
-    assertEquals("On " + mention + ".", MarkdownSafe.prose("On " + mention + "."));
-    var crafted = MarkdownSafe.codeSpan("[x](https://evil.example/@v)|&#64;v ~~~ <b>");
-    assertEquals(crafted, MarkdownSafe.prose(crafted));
+  // A character no reader can see is not part of a posted name: a zero-width space or joiner, a
+  // soft hyphen, a byte order mark, a tag character, or a combining mark with nothing to combine
+  // with. A name made of those alone has nothing to show.
+  @Test
+  void aNameIsPostedWithoutCharactersNoReaderSees() {
+    assertEquals(
+        "`build`", MarkdownSafe.codeSpan("b\u200Bu\u2060i\uFEFFl\u00ADd\u200D\uDB40\uDC41"));
+    assertEquals("`e\u0301 a`", MarkdownSafe.codeSpan("\u0301e\u0301 \u0301a"));
+    assertEquals("<code>a&#124;b c</code>", MarkdownSafe.codeSpan("\u200Ba|\u2060b \u0301c"));
+    for (var unseen :
+        List.of(
+            "\u200B",
+            "\u2060",
+            "\uFEFF",
+            "\u00AD",
+            "\uDB40\uDC41\uDB40\uDC7F",
+            "\u0301",
+            " \u0301\u200B ")) {
+      assertEquals("(unnamed)", MarkdownSafe.codeSpan(unseen), unseen);
+    }
+    assertEquals("`a`", MarkdownSafe.codeSpanStart("\u200Ba") + "`");
+    // The first tag code point is unassigned, a variation selector past the block combines, and a
+    // spacing or enclosing mark alone has nothing to mark either.
+    assertEquals("`ab\uDB40\uDD00`", MarkdownSafe.codeSpan("a\uDB40\uDC00b\uDB40\uDD00"));
+    assertEquals("`a\u0903 b\u20DD`", MarkdownSafe.codeSpan("\u0903a\u0903 \u20DDb\u20DD"));
+  }
+
+  // A joiner some scripts need between two letters is part of the name; at an end or beside a
+  // blank it joins nothing. A letter that shows as a blank does not make a name visible.
+  @Test
+  void aNameKeepsAJoinerBetweenLettersAndCountsBlankLettersAsBlank() {
+    assertEquals("`می\u200Cخواهم.txt`", MarkdownSafe.codeSpan("می\u200Cخواهم.txt"));
+    assertEquals("`a\u200Db`", MarkdownSafe.codeSpan("\u200Ca\u200Db\u200D"));
+    assertEquals("`a b`", MarkdownSafe.codeSpan("a\u200C \u200Db"));
+    for (var unseen :
+        List.of("\u3164", "\u115F\u1160", "\u2800", "\u200C\u200D", " \u3164\u200D\u2800 ")) {
+      assertEquals("(unnamed)", MarkdownSafe.codeSpan(unseen), unseen);
+    }
+    assertEquals("`a\u3164b`", MarkdownSafe.codeSpan("a\u3164b"));
+    // Beside a blank of any kind, not only one Java's patterns call a space.
+    assertEquals("`a\u00A0b`", MarkdownSafe.codeSpan("a\u00A0\u200Db"));
+    assertEquals("`a\u3000b`", MarkdownSafe.codeSpan("a\u200C\u3000\u200Db"));
+    assertEquals("`\u3164a`", MarkdownSafe.codeSpan("\u3164\u200Da"));
+    assertEquals("`a\u200C\u200Db`", MarkdownSafe.codeSpan("a\u200C\u200Db"));
+  }
+
+  // A span with nothing in it is two backticks to GitHub, which it shows as they are.
+  @Test
+  void aNameWithNothingToShowIsNamedAsSuch() {
+    assertEquals("(unnamed)", MarkdownSafe.codeSpan(null));
+    assertEquals("(unnamed)", MarkdownSafe.codeSpan(""));
+    assertEquals("(unnamed)", MarkdownSafe.codeSpan(" \n\t"));
+    assertEquals("(unnamed)", MarkdownSafe.codeSpan("``"));
+    assertEquals("(unnamed)", MarkdownSafe.codeSpan("` `"));
   }
 
   @Test
@@ -154,5 +220,12 @@ class MarkdownSafeTest {
     assertEquals("mail dev@example.com", MarkdownSafe.inline("mail dev@example.com"));
     // Backticks are escaped here, so a span cannot shelter the name either.
     assertEquals("&#96;@&#8203;octocat&#96;", MarkdownSafe.inline("`@octocat`"));
+  }
+
+  @Test
+  void aRunOfTildesInInlineTextIsEscapedAsProseEscapesIt() {
+    assertEquals("\\~\\~\\~ x", MarkdownSafe.inline("~~~ x"));
+    assertEquals(MarkdownSafe.proseLine("a ~~~~ b"), MarkdownSafe.inline("a ~~~~ b"));
+    assertEquals("a ~~struck~~ b ~ c", MarkdownSafe.inline("a ~~struck~~ b ~ c"));
   }
 }

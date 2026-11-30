@@ -24,6 +24,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.sun.net.httpserver.HttpServer;
+import dev.thiagogonzaga.thrillhousebot.config.TestHttpClients;
+import dev.thiagogonzaga.thrillhousebot.github.StalledCalls;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.URI;
@@ -192,6 +194,36 @@ class WebhookDeliveryTest {
     assertThat(result).isEqualTo(WebhookDelivery.Result.REJECTED);
     assertThat(hits).hasValue(1);
     assertThat(redirectTargetHits).hasValue(0);
+  }
+
+  @Test
+  void aReceiverThatNeverFinishesItsAnswerIsRetriedAsATimeoutAndThenDropped() throws Exception {
+    // The handler returns with the exchange still open: the headers are out, the body never is.
+    server.createContext(
+        "/stalled",
+        exchange -> {
+          hits.incrementAndGet();
+          exchange.getRequestBody().readAllBytes();
+          exchange.sendResponseHeaders(200, 100);
+          exchange.getResponseBody().flush();
+        });
+    var stalled =
+        new NotificationSettings(
+            URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/stalled"),
+            NotificationFormat.JSON,
+            Optional.empty(),
+            Set.of(ReviewOutcome.Event.COMPLETED),
+            false,
+            false,
+            Duration.ofMillis(300),
+            2);
+    var delivery = new WebhookDelivery(TestHttpClients.shared(Duration.ofHours(1)), sleeps::add);
+
+    var outcome = StalledCalls.outcomeOf(() -> delivery.deliver(stalled, REQUEST));
+
+    assertThat(outcome.value()).isEqualTo(WebhookDelivery.Result.DROPPED);
+    assertThat(hits.get()).isEqualTo(2);
+    assertThat(sleeps).containsExactly(Duration.ofSeconds(1));
   }
 
   @Test

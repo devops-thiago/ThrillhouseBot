@@ -61,6 +61,9 @@ class PrSummaryGeneratorTest {
         .thenReturn(mock(ThrillhouseConfig.ReviewConfidenceConfig.class));
     when(ribbon.enabled()).thenReturn(true);
     when(ribbon.impactLine()).thenReturn(true);
+    var github = mock(ThrillhouseConfig.GitHubConfig.class);
+    when(config.github()).thenReturn(github);
+    when(github.botLogins()).thenReturn(List.of("acme-reviewer[bot]"));
 
     var fromConfig = new PrSummaryGenerator(config);
     var result =
@@ -81,6 +84,27 @@ class PrSummaryGeneratorTest {
         fromConfig
             .generate(42, 3102, 876, List.of(), null, result)
             .contains(LargePrNudge.NUDGE_HEADING));
+    // The double-check list names the bot this install answers to.
+    var doubtful =
+        new Finding(RiskLevel.LOW, Confidence.LOW, "src/A.java", 3, "Maybe", "desc", null, null);
+    var withDoubt =
+        new ReviewResult(
+            List.of(doubtful),
+            0,
+            0,
+            0,
+            1,
+            null,
+            ReviewState.COMMENT,
+            true,
+            "",
+            List.of(),
+            List.of(),
+            0);
+    assertTrue(
+        fromConfig
+            .generate(1, 5, 0, List.of(), null, withDoubt)
+            .contains("comment `@acme-reviewer resolved <path>:<line> — <title>` on this"));
   }
 
   @Test
@@ -808,8 +832,8 @@ class PrSummaryGeneratorTest {
     assertTrue(summary.contains("Required CI Checks Status"));
     assertTrue(summary.contains("❌ Failed"));
     assertTrue(summary.contains("⏳ Pending"));
-    assertTrue(summary.contains("**build**"));
-    assertTrue(summary.contains("**test**"));
+    assertTrue(summary.contains("| `build` |"));
+    assertTrue(summary.contains("| `test` |"));
   }
 
   @Test
@@ -887,7 +911,7 @@ class PrSummaryGeneratorTest {
     assertTrue(summary.contains("Key Findings"));
     assertTrue(summary.contains("Required CI Checks Status"));
     assertTrue(summary.contains("❌ Failed"));
-    assertTrue(summary.contains("**lint**"));
+    assertTrue(summary.contains("| `lint` |"));
   }
 
   @Test
@@ -900,8 +924,38 @@ class PrSummaryGeneratorTest {
 
     var summary = generator.generate(1, 10, 2, List.of(), null, result);
 
-    assertTrue(summary.contains("build \\| strict"));
+    assertTrue(summary.contains("| <code>build &#124; strict</code> | check-run |"), summary);
     assertFalse(summary.contains("build | strict"));
+  }
+
+  // A reader of the summary knows no "model": a row without a summary says only that.
+  @Test
+  void aRowWithoutASummarySaysSoInTheReadersWords() {
+    assertEquals("Not summarized", PrSummaryGenerator.NO_MODEL_SUMMARY);
+  }
+
+  // A check is named by the workflow, which a fork's pull request writes.
+  @Test
+  void aCheckNameInTheCiTableLinksAndReferencesNothing() {
+    for (var name : PostedNames.HOSTILE) {
+      var checks = List.of(new ReviewResult.CiCheck(name, "check-run", "failing", "failure"));
+      var result =
+          new ReviewResult(
+              List.of(), 0, 0, 0, 0, null, ReviewState.COMMENT, true, "", List.of(), checks, 0);
+
+      var summary = generator.generate(1, 10, 2, List.of(), null, result);
+
+      var row =
+          summary
+              .lines()
+              .filter(line -> line.endsWith("| check-run | ❌ Failed | failure |"))
+              .toList();
+      assertEquals(1, row.size(), summary);
+      var cells = row.get(0).split("(?<!\\\\)\\|", -1);
+      // The name fills the one cell before the type: the row has its four cells and no more.
+      assertEquals(6, cells.length, row.get(0));
+      PostedNames.assertInert(cells[1]);
+    }
   }
 
   @Test
@@ -914,7 +968,7 @@ class PrSummaryGeneratorTest {
     var summary = generator.generate(1, 10, 2, List.of(), null, result);
 
     assertTrue(summary.contains("Required CI Checks Status"));
-    assertTrue(summary.contains("⏳ Pending"));
+    assertTrue(summary.contains("| (unnamed) | missing | ⏳ Pending | - |"), summary);
   }
 
   @Test
@@ -2011,7 +2065,9 @@ class PrSummaryGeneratorTest {
             0,
             0,
             RiskLevel.HIGH,
-            ReviewState.COMMENT,
+            // The state a high finding at high confidence gives; a comment review would mark its
+            // row.
+            ReviewState.REQUEST_CHANGES,
             false,
             "",
             List.of(
@@ -2041,7 +2097,7 @@ class PrSummaryGeneratorTest {
         summary);
     assertTrue(
         summary.contains("Maybe racy (`src/Old.java:9`) ")
-            && summary.contains(PrSummaryGenerator.CARRIED_NOTE + "\n\n</details>"),
+            && summary.contains(PrSummaryGenerator.CARRIED_NOTE + "\n\nTo clear an item that"),
         summary);
   }
 
@@ -2061,7 +2117,7 @@ class PrSummaryGeneratorTest {
     var round =
         new ReviewResult(
             List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, false, "", List.of(), List.of(), 0);
-    var state = PrSummaryGenerator.currentState(round);
+    var state = PrSummaryGenerator.currentState(round, BlockingStrictness.BALANCED);
     assertSame(round, state.result());
     assertTrue(state.carried().isEmpty());
   }
@@ -2099,7 +2155,8 @@ class PrSummaryGeneratorTest {
     var other = finding(RiskLevel.MEDIUM, "src/A.java", 12, "Unbounded body size");
 
     var state =
-        PrSummaryGenerator.currentState(roundWith(List.of(raised), List.of(earlier, other)));
+        PrSummaryGenerator.currentState(
+            roundWith(List.of(raised), List.of(earlier, other)), BlockingStrictness.BALANCED);
 
     assertEquals(2, state.result().findings().size());
     var folded = state.result().findings().get(0);
@@ -2118,7 +2175,9 @@ class PrSummaryGeneratorTest {
     var second = finding(RiskLevel.LOW, "src/A.java", 3, "Same title");
     var raised = finding(RiskLevel.HIGH, "src/A.java", 3, "Same title");
 
-    var state = PrSummaryGenerator.currentState(roundWith(List.of(raised), List.of(first, second)));
+    var state =
+        PrSummaryGenerator.currentState(
+            roundWith(List.of(raised), List.of(first, second)), BlockingStrictness.BALANCED);
 
     assertSame(raised, state.result().findings().get(0));
     assertSame(second, state.result().findings().get(1));
@@ -2640,7 +2699,7 @@ class PrSummaryGeneratorTest {
 
     var checks = red.substring(red.indexOf("CI Checks Status"));
     assertFalse(checks.contains("<details>"), red);
-    assertTrue(checks.contains("| **build** |"), red);
+    assertTrue(checks.contains("| `build` |"), red);
     assertFalse(green.contains("CI Checks Status"), green);
   }
 
@@ -2734,5 +2793,50 @@ class PrSummaryGeneratorTest {
   private static ReviewResult withStatuses(List<ReviewResult.PreviousFindingStatus> statuses) {
     return new ReviewResult(
         List.of(), 0, 0, 0, 0, null, ReviewState.COMMENT, false, "", statuses, List.of(), 0);
+  }
+
+  @Test
+  void aPurposeThatStartsWithTildesDoesNotHideTheSummarysSections() {
+    var gap = "The description says retries are capped, but the loop has no limit.";
+    var aiSummary =
+        new ReviewResponse.Summary(0, 0, 0, 0, 0, "ok", "~~~ adds retries", List.of(gap));
+    var held =
+        new ReviewResult(
+            List.of(),
+            0,
+            0,
+            0,
+            0,
+            null,
+            ReviewState.COMMENT,
+            true,
+            "",
+            List.of(),
+            List.of(new ReviewResult.CiCheck("build", "check-run", "pending", null)),
+            0,
+            false);
+    var summary = new PrSummaryGenerator(true).generate(1, 5, 0, List.of(), aiSummary, held);
+
+    assertEquals(List.of(gap), DescriptionGapCarryover.listedGaps(summary), summary);
+    var released =
+        CiSummarySections.refresh(
+            summary,
+            new ReviewResult(
+                List.of(),
+                0,
+                0,
+                0,
+                0,
+                null,
+                ReviewState.APPROVE,
+                true,
+                "",
+                List.of(),
+                List.of(),
+                0,
+                false),
+            ReviewConfidenceTest.UNCAPPED);
+    assertFalse(released.contains("cannot be approved"), released);
+    assertFalse(released.contains("CI hold"), released);
   }
 }

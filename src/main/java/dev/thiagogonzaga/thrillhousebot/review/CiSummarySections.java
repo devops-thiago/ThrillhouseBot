@@ -15,6 +15,11 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.BitSet;
+import java.util.List;
+
 /**
  * The parts of a summary comment that describe a CI hold (#1462). A held verdict's summary wraps
  * them in hidden markers, so the CI completion that releases or keeps the hold can rewrite them
@@ -72,21 +77,41 @@ final class CiSummarySections {
 
   /**
    * Replaces what the last marker pair of {@code name} encloses. The opening marker counts only as
-   * a whole line and the closing one only at the start of a line, and the last pair wins, so text
-   * quoted earlier in the summary cannot stand in for it.
+   * a whole line and the closing one only at the start of a line, neither inside a fenced block
+   * ({@link PostedFences}), so text quoted anywhere in the summary cannot stand in for the pair.
    */
   private static String replace(String body, String name, String content) {
-    var opening = "\n" + start(name) + "\n";
-    var from = body.lastIndexOf(opening);
-    if (from < 0) {
+    var lines = Arrays.asList(body.split("\n", -1));
+    var code = PostedFences.inCode(lines);
+    var opening = lastLine(lines, code, start(name));
+    var closing = opening < 0 ? -1 : firstLine(lines, code, end(name), opening + 1);
+    if (closing < 0) {
       return body;
     }
-    var contentFrom = from + opening.length();
-    var to = body.indexOf("\n" + end(name), contentFrom);
-    if (to < 0) {
-      return body;
+    var rewritten = new ArrayList<>(lines.subList(0, opening + 1));
+    rewritten.add(content.stripTrailing());
+    rewritten.addAll(lines.subList(closing, lines.size()));
+    return String.join("\n", rewritten);
+  }
+
+  /** The last line outside code that is exactly {@code wanted}. */
+  private static int lastLine(List<String> lines, BitSet code, String wanted) {
+    for (int i = lines.size() - 1; i >= 0; i--) {
+      if (!code.get(i) && lines.get(i).equals(wanted)) {
+        return i;
+      }
     }
-    return body.substring(0, contentFrom) + content.stripTrailing() + body.substring(to);
+    return -1;
+  }
+
+  /** The first line from {@code from} that is outside code and starts with {@code prefix}. */
+  private static int firstLine(List<String> lines, BitSet code, String prefix, int from) {
+    for (int i = from; i < lines.size(); i++) {
+      if (!code.get(i) && lines.get(i).startsWith(prefix)) {
+        return i;
+      }
+    }
+    return -1;
   }
 
   private static String start(String name) {

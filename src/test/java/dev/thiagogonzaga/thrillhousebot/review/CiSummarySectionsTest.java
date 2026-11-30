@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
+import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -45,7 +46,7 @@ class CiSummarySectionsTest {
 
   private static String heldAgentSection() {
     var held = ci(ReviewState.COMMENT, List.of(PENDING));
-    var state = PrSummaryGenerator.currentState(held);
+    var state = PrSummaryGenerator.currentState(held, BlockingStrictness.BALANCED);
     return "intro\n"
         + AgentNextSteps.render(
             held,
@@ -60,7 +61,7 @@ class CiSummarySectionsTest {
   @Test
   void aReleasedHoldAlsoUpdatesTheAgentNextStepsSection() {
     var held = heldAgentSection();
-    assertTrue(held.contains("**CI:** pending or failing"), held);
+    assertTrue(held.contains("**CI:** `" + PENDING.name() + "` is pending."), held);
     assertTrue(held.contains("Fix failing CI"), held);
 
     var released =
@@ -68,7 +69,7 @@ class CiSummarySectionsTest {
             held, ci(ReviewState.APPROVE, List.of()), ReviewConfidenceTest.UNCAPPED);
 
     assertTrue(released.contains("**CI:** required checks green."), released);
-    assertFalse(released.contains("pending or failing"), released);
+    assertFalse(released.contains("is pending"), released);
     assertFalse(released.contains("Fix failing CI"), released);
     assertTrue(released.endsWith("outro"), released);
   }
@@ -81,8 +82,7 @@ class CiSummarySectionsTest {
             ci(ReviewState.COMMENT, List.of(FAILED)),
             ReviewConfidenceTest.UNCAPPED);
 
-    assertTrue(kept.contains("**CI:** pending or failing"), kept);
-    assertTrue(kept.contains('`' + FAILED.name() + '`'), kept);
+    assertTrue(kept.contains("**CI:** `" + FAILED.name() + "` failed."), kept);
     assertTrue(kept.contains("Fix failing CI"), kept);
   }
 
@@ -183,5 +183,134 @@ class CiSummarySectionsTest {
                 false));
 
     assertFalse(summary.contains("thrillhousebot:ci-"), summary);
+  }
+
+  /** The lines of every CI section's marker pair around {@code quoted}, as a file could hold. */
+  private static String everyPairAround(String quoted) {
+    var text = new StringBuilder();
+    for (var name :
+        List.of(
+            CiSummarySections.HOLD,
+            CiSummarySections.CHECKS,
+            CiSummarySections.AGENT_CI,
+            CiSummarySections.VERDICT,
+            CiSummarySections.CONFIDENCE,
+            CiSummarySections.CONFIDENCE_MARKER)) {
+      text.append("<!-- thrillhousebot:").append(name).append(" -->\n");
+      text.append(quoted).append('\n');
+      text.append("<!-- /thrillhousebot:").append(name).append(" -->\n");
+    }
+    return text.toString();
+  }
+
+  /** A summary whose diagram, which is posted in a fenced block as written, is {@code diagram}. */
+  private String summaryWithDiagram(String diagram, ReviewResult round) {
+    var aiSummary =
+        new ReviewResponse.Summary(
+            0, 0, 0, 0, 0, "ok", "Adds retries.", List.of(), List.of(), List.of(), diagram);
+    return generator.generate(1, 5, 0, List.of(), aiSummary, round);
+  }
+
+  @Test
+  void markerPairsQuotedInAFencedBlockAreNotTheSectionsRewritten() {
+    var quoted = everyPairAround("QUOTED");
+    var held =
+        summaryWithDiagram(
+            "sequenceDiagram\n  A->>B: call\n" + quoted, ci(ReviewState.COMMENT, List.of(PENDING)));
+    assertTrue(held.contains("```mermaid\nsequenceDiagram\n  A->>B: call\n" + quoted), held);
+    assertTrue(held.contains("CI hold"), held);
+
+    var released =
+        CiSummarySections.refresh(
+            held, ci(ReviewState.APPROVE, List.of()), ReviewConfidenceTest.UNCAPPED);
+
+    // The block is posted as it was, and every section the bot wrote shows the release: the
+    // ribbon above the block, the hold and the checks below it.
+    assertTrue(released.contains(quoted), released);
+    assertFalse(released.contains("CI hold"), released);
+    assertFalse(released.contains("cannot be approved"), released);
+    assertTrue(released.contains("**Approve**"), released);
+    assertTrue(released.contains("the held approval was posted"), released);
+    assertTrue(released.contains("All required checks are green."), released);
+  }
+
+  @Test
+  void aMarkerPairQuotedInAFencedBlockIsNotASectionWhenTheSummaryHasNone() {
+    var approved =
+        summaryWithDiagram(
+            "sequenceDiagram\n  A->>B: call\n" + everyPairAround("QUOTED"),
+            ci(ReviewState.APPROVE, List.of()));
+
+    assertEquals(
+        approved,
+        CiSummarySections.refresh(
+            approved, ci(ReviewState.COMMENT, List.of(FAILED)), ReviewConfidenceTest.UNCAPPED));
+  }
+
+  @Test
+  void aSectionBetweenTwoFencedBlocksIsStillRewritten() {
+    var body =
+        "x\n```\nfirst\n```\n"
+            + CiSummarySections.wrap(CiSummarySections.CHECKS, "old")
+            + "````text\n```\n"
+            + everyPairAround("QUOTED")
+            + "````\ntail";
+
+    var released =
+        CiSummarySections.refresh(
+            body, ci(ReviewState.APPROVE, List.of()), ReviewConfidenceTest.UNCAPPED);
+
+    assertEquals(
+        body.replace(
+            "\nold\n", "\n### ✅ Required CI Checks Status\nAll required checks are green.\n"),
+        released);
+  }
+
+  @Test
+  void aSectionOnTheFirstLineIsRewrittenAndOneNeverClosedOutsideCodeIsLeft() {
+    var first = CiSummarySections.wrap(CiSummarySections.CHECKS, "old") + "tail";
+    assertFalse(
+        CiSummarySections.refresh(
+                first, ci(ReviewState.APPROVE, List.of()), ReviewConfidenceTest.UNCAPPED)
+            .contains("old"));
+
+    // The only closing marker is inside a block, so the section has no end.
+    var open =
+        "x\n<!-- thrillhousebot:ci-checks -->\nold\n```\n<!-- /thrillhousebot:ci-checks -->\n```";
+    assertEquals(
+        open,
+        CiSummarySections.refresh(
+            open, ci(ReviewState.APPROVE, List.of()), ReviewConfidenceTest.UNCAPPED));
+  }
+
+  @Test
+  void theLastOfTwoSectionsOutsideCodeIsTheOneRewritten() {
+    var body =
+        "x\n"
+            + CiSummarySections.wrap(CiSummarySections.CHECKS, "first")
+            + CiSummarySections.wrap(CiSummarySections.CHECKS, "second")
+            + "tail";
+
+    var released =
+        CiSummarySections.refresh(
+            body, ci(ReviewState.APPROVE, List.of()), ReviewConfidenceTest.UNCAPPED);
+
+    assertTrue(released.contains("\nfirst\n"), released);
+    assertFalse(released.contains("second"), released);
+  }
+
+  @Test
+  void aSectionIsRewrittenWithNoEmptyLineBeforeItsClosingMarker() {
+    var held = ci(ReviewState.COMMENT, List.of(FAILED));
+    assertTrue(PrSummaryGenerator.ciChecksText(held).endsWith("\n"));
+
+    var kept =
+        CiSummarySections.refresh(
+            "x\n" + CiSummarySections.wrap(CiSummarySections.CHECKS, "old") + "tail",
+            held,
+            ReviewConfidenceTest.UNCAPPED);
+
+    assertTrue(kept.contains("<!-- /thrillhousebot:ci-checks -->"), kept);
+    assertFalse(kept.contains("\n\n<!-- /thrillhousebot:ci-checks -->"), kept);
   }
 }

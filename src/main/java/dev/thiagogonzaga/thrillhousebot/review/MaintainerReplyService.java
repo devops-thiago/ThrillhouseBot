@@ -15,6 +15,7 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
+import dev.thiagogonzaga.thrillhousebot.CombiningMarks;
 import dev.thiagogonzaga.thrillhousebot.LogSafe;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
@@ -245,7 +246,7 @@ public class MaintainerReplyService {
       ack = THREAD_CLEAR_NOT_A_FINDING_ACK;
     } else if (!FollowUpAnalyzer.threadDirectiveNamesItsFinding(
         task.question(), botRoot.path(), FollowUpAnalyzer.threadLines(botRoot))) {
-      ack = THREAD_CLEAR_OTHER_FINDING_ACK;
+      ack = threadClearOtherFindingAck(botIdentity);
     } else {
       ack = resolveAndAcknowledge(auth, task);
     }
@@ -318,10 +319,13 @@ public class MaintainerReplyService {
   }
 
   /** Acknowledgement when the directive's naming is not this thread's finding's locator. */
-  static final String THREAD_CLEAR_OTHER_FINDING_ACK =
-      "That reply names a `path:line` that is not this thread's finding, so nothing was closed"
-          + " here. Reply on that finding's own thread, post the directive on the PR conversation,"
-          + " or reply `@thrillhousebot resolved` here with no locator to close this one.";
+  static String threadClearOtherFindingAck(BotIdentity botIdentity) {
+    return "That reply names a `path:line` that is not this thread's finding, so nothing was closed"
+        + " here. Reply on that finding's own thread, post the directive on the PR conversation,"
+        + " or reply `@"
+        + botIdentity.primaryMention()
+        + " resolved` here with no locator to close this one.";
+  }
 
   /** Acknowledgement when the directive is replied on a thread that is not one of the bot's. */
   static final String THREAD_CLEAR_NOT_A_FINDING_ACK =
@@ -552,6 +556,27 @@ public class MaintainerReplyService {
   }
 
   /**
+   * {@code reply} with the summary's heading, where it is the reply's first line of text, written
+   * as text and not as a heading. A comment of the bot's that opens with that heading is how a
+   * summary posted before 0.7.0 is recognized ({@link ReviewContextLoader#isBotSummaryComment}),
+   * and a reply must never be taken for the summary.
+   */
+  static String notTheSummary(String reply) {
+    if (!ReviewContextLoader.isBotSummaryComment(reply)) {
+      return reply;
+    }
+    var lines = reply.split("\n", -1);
+    for (int i = 0; i < lines.length; i++) {
+      if (lines[i].strip().equals(PrSummaryGenerator.SUMMARY_HEADING)) {
+        var at = lines[i].indexOf('#');
+        lines[i] = lines[i].substring(0, at) + "\\" + lines[i].substring(at);
+        break;
+      }
+    }
+    return String.join("\n", lines);
+  }
+
+  /**
    * Calls the assistant with already-raw inputs, escaping each for templating. Null on failure. A
    * call that spent its whole cap reasoning is repeated once at a lower effort, metered as its own
    * ledger run (#1175).
@@ -594,7 +619,9 @@ public class MaintainerReplyService {
       // The paths the reply can really be about are passed, so a file of this pull request that
       // happens to be named like the prompt's example locator is kept.
       // The reply is the model's markdown, posted as prose: it must not notify anyone it names.
-      return MarkdownSafe.prose(PromptLabelScrubber.scrub(reply.strip(), realPaths));
+      return notTheSummary(
+          MarkdownSafe.prose(
+              PromptLabelScrubber.scrub(CombiningMarks.bounded(reply.strip()), realPaths)));
     } catch (AiResponseTruncatedException e) {
       // Named separately from the generic failure: the cause is a cap the operator set, not a
       // provider error, and the message says which knob to raise.

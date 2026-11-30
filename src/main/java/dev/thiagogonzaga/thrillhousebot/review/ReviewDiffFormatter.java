@@ -26,7 +26,9 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 import java.util.stream.Collectors;
 import org.jboss.logging.Logger;
@@ -792,34 +794,106 @@ public class ReviewDiffFormatter {
       }
       String line =
           String.format(
-              "(%s omitted: +%d -%d)", file.filename(), file.additions(), file.deletions());
+              "(%s omitted: +%d -%d)",
+              nameOnOneLine(file.filename()), file.additions(), file.deletions());
       var lineBlock = line + "\n";
       output.append(lineBlock);
       usedLines += lineCount(lineBlock);
     }
   }
 
+  /** The fence line a file's patch opens with in its section. */
+  private static final String PATCH_FENCE = "```diff\n";
+
+  /** Any line break a file name can hold: it would end the line the name is written on. */
+  private static final Pattern LINE_BREAK = Pattern.compile("\\R");
+
+  /**
+   * A file's name as it is written into the diff text: on one line. A file name is the pull request
+   * author's text and may hold a line break; written as it is, what follows the break would be a
+   * line of its own and could read as another file's section header, a fence or a line of code that
+   * no file holds. Each break is written as a space.
+   */
+  static String nameOnOneLine(String filename) {
+    return filename == null ? null : LINE_BREAK.matcher(filename).replaceAll(" ");
+  }
+
+  /** The line a file's section opens with. */
+  private static String sectionHeader(GitHubPullRequestClient.FileDiff file) {
+    return "### "
+        + nameOnOneLine(file.filename())
+        + " ("
+        + file.status()
+        + ", +"
+        + file.additions()
+        + " -"
+        + file.deletions()
+        + ")\n";
+  }
+
+  /**
+   * The part of {@code file}'s patch that {@code text}, a diff this formatter wrote, carries: the
+   * patch's lines from its first, as far as the file's section holds them. That is the whole patch
+   * for a section written whole, the lines kept for one cut to a line or token budget ({@link
+   * #truncateSection} keeps the leading lines), and nothing for a file left out or written without
+   * its patch.
+   *
+   * <p>The section is found by the header and fence {@link #formatFileSection} writes for this
+   * file, where they open a line, and read against the file's own patch, line by line. A header
+   * that stands inside a line is part of another file's name, not a header. A file whose name holds
+   * a line break is written under the name {@link #nameOnOneLine} gives it, which another file can
+   * have, so what was sent of it cannot be told and the answer is nothing.
+   */
+  static String sentPatch(GitHubPullRequestClient.FileDiff file, String text) {
+    var patch = file.patch();
+    if (patch == null || !Objects.equals(file.filename(), nameOnOneLine(file.filename()))) {
+      return "";
+    }
+    var opening = sectionHeader(file) + PATCH_FENCE;
+    int most = 0;
+    for (int at = text.indexOf(opening); at >= 0; at = text.indexOf(opening, at + 1)) {
+      if (at == 0 || text.charAt(at - 1) == '\n') {
+        most = Math.max(most, leadingLines(patch, text, at + opening.length()));
+      }
+    }
+    return patch.substring(0, most);
+  }
+
+  /**
+   * How much of {@code patch}, in whole lines from its first, {@code text} holds from {@code from}:
+   * the end of the last such line in the patch.
+   */
+  private static int leadingLines(String patch, String text, int from) {
+    int held = 0;
+    int start = 0;
+    while (start <= patch.length()) {
+      int found = patch.indexOf('\n', start);
+      int end = found < 0 ? patch.length() : found;
+      boolean lineHeld =
+          text.regionMatches(from + start, patch, start, end - start)
+              && from + end < text.length()
+              && text.charAt(from + end) == '\n';
+      if (!lineHeld) {
+        break;
+      }
+      held = end;
+      start = end + 1;
+    }
+    return held;
+  }
+
   String formatFileSection(GitHubPullRequestClient.FileDiff file, Set<String> reviewableNames) {
-    var sb =
-        new StringBuilder("### ")
-            .append(file.filename())
-            .append(" (")
-            .append(file.status())
-            .append(", +")
-            .append(file.additions())
-            .append(" -")
-            .append(file.deletions())
-            .append(")\n");
+    var sb = new StringBuilder(sectionHeader(file));
     if (!reviewableNames.contains(file.filename())) {
       sb.append(
               String.format(
                   "(%s skipped: matches ignored pattern, +%d -%d)",
-                  file.filename(), file.additions(), file.deletions()))
+                  nameOnOneLine(file.filename()), file.additions(), file.deletions()))
           .append("\n\n");
       return sb.toString();
     }
     if (file.patch() != null) {
-      sb.append("```diff\n").append(file.patch()).append("\n```\n\n");
+      sb.append(PATCH_FENCE).append(file.patch()).append("\n```\n\n");
     }
     return sb.toString();
   }

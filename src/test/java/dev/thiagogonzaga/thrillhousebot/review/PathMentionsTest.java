@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertTimeout;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.thiagogonzaga.thrillhousebot.CombiningMarks;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.time.Duration;
@@ -1577,5 +1578,33 @@ class PathMentionsTest {
     assertEquals(
         List.of("400001-400006"),
         assertTimeoutPreemptively(Duration.ofSeconds(10), () -> spansNow(onAHyphen)));
+  }
+
+  private static int longestRunOfMarks(String text) {
+    int longest = 0;
+    int run = 0;
+    for (int i = 0; i < text.length(); i++) {
+      run = Character.getType(text.charAt(i)) == Character.NON_SPACING_MARK ? run + 1 : 0;
+      longest = Math.max(longest, run);
+    }
+    return longest;
+  }
+
+  /**
+   * Text comes in with its runs of combining marks cut, and taking a path out from between two runs
+   * joins them: what is handed on is cut again, as every reader that takes text out does.
+   */
+  @ParameterizedTest
+  @ValueSource(strings = {"src/gone/Missing.java", "`src/gone/Missing.java`", " lib/none.ts "})
+  void takingAnUnresolvedPathOutFromBetweenTwoRunsOfMarksLeavesNoLongerRun(String path) {
+    var mentions = mentions(REACT, "", REACT_TREE);
+    var marks = "\u0301".repeat(CombiningMarks.MAX_RUN);
+    var diagram = "flowchart TD\n  A[\"a" + (marks + path).repeat(40) + marks + "\"] --> B";
+    assertEquals(CombiningMarks.MAX_RUN, longestRunOfMarks(diagram));
+
+    var screened = mentions.withoutUnresolvedPaths(diagram);
+
+    assertFalse(screened.contains("Missing.java") || screened.contains("none.ts"), screened);
+    assertEquals(CombiningMarks.MAX_RUN, longestRunOfMarks(screened), screened);
   }
 }

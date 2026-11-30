@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
+import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -49,7 +50,7 @@ class AgentNextStepsTest {
             List.of(),
             List.of(),
             0);
-    var state = PrSummaryGenerator.currentState(round);
+    var state = PrSummaryGenerator.currentState(round, BlockingStrictness.BALANCED);
     var manifest = FindingsManifest.render(state);
     var section = AgentNextSteps.render(round, SHA, null, state, manifest, BOT);
 
@@ -78,7 +79,7 @@ class AgentNextStepsTest {
             List.of(),
             List.of(),
             0);
-    var state = PrSummaryGenerator.currentState(round);
+    var state = PrSummaryGenerator.currentState(round, BlockingStrictness.BALANCED);
     var section =
         AgentNextSteps.render(
             round, SHA, SHA, state, "<!-- thrillhousebot:findings v=1 [] -->", BOT);
@@ -108,12 +109,188 @@ class AgentNextStepsTest {
             List.of(),
             List.of(),
             0);
-    var state = PrSummaryGenerator.currentState(round);
+    var state = PrSummaryGenerator.currentState(round, BlockingStrictness.BALANCED);
     var section =
         AgentNextSteps.render(round, SHA, null, state, FindingsManifest.render(state), CUSTOM_BOT);
 
     assertTrue(section.contains("**Acme-reviewer on this pull request**"));
     assertTrue(section.contains("@acme-reviewer review"));
+  }
+
+  /** The CI line says of each check what it did: a failed check is not "pending or failing". */
+  @Test
+  void theCiLineSaysWhichCheckFailedAndWhichIsPending() {
+    var held =
+        new ReviewResult(
+            List.of(),
+            0,
+            0,
+            0,
+            0,
+            null,
+            ReviewState.COMMENT,
+            true,
+            "summary",
+            List.of(),
+            List.of(
+                new ReviewResult.CiCheck("build", "check-run", "failing", "failure"),
+                new ReviewResult.CiCheck("lint", "check-run", "pending", null)),
+            0);
+
+    assertTrue(
+        AgentNextSteps.heldCiText(held)
+            .startsWith("**CI:** `build` failed, `lint` is pending.\n\n"),
+        AgentNextSteps.heldCiText(held));
+  }
+
+  /**
+   * A check's name is text a pull request can choose. The CI line posts it as every other surface
+   * does ({@code CiCheck.postedName}): one name at a time, nothing in the line is a link, an image,
+   * a mention, a tag or a reference, and the name copies as it is.
+   */
+  @Test
+  void theCiLineNamesAHostileCheckInertly() {
+    for (var name : PostedNames.HOSTILE) {
+      var held =
+          new ReviewResult(
+              List.of(),
+              0,
+              0,
+              0,
+              0,
+              null,
+              ReviewState.COMMENT,
+              true,
+              "summary",
+              List.of(),
+              List.of(new ReviewResult.CiCheck(name, "check-run", "failing", "failure")),
+              0);
+
+      var line = AgentNextSteps.heldCiText(held).lines().findFirst().orElseThrow();
+
+      assertTrue(line.startsWith("**CI:** ") && line.endsWith(" failed."), line);
+      var posted = line.substring("**CI:** ".length(), line.length() - " failed.".length());
+      PostedNames.assertInert(posted);
+      assertEquals(name, PostedNames.copied(posted));
+    }
+  }
+
+  /**
+   * Names posted in their longest form (a code element of character references) do not make the
+   * line grow with them: it names the first and as many as fit, and counts the rest.
+   */
+  @Test
+  void theCiLineStaysBoundedWhenEveryNameIsPostedAsACodeElement() {
+    var checks = new ArrayList<ReviewResult.CiCheck>();
+    for (int i = 0; i < 25; i++) {
+      checks.add(new ReviewResult.CiCheck("|" + "@".repeat(500), "check-run", "failing", "f"));
+    }
+    var held =
+        new ReviewResult(
+            List.of(),
+            0,
+            0,
+            0,
+            0,
+            null,
+            ReviewState.COMMENT,
+            true,
+            "summary",
+            List.of(),
+            checks,
+            0);
+
+    var line = AgentNextSteps.heldCiText(held).lines().findFirst().orElseThrow();
+
+    int named = line.split("</code> failed", -1).length - 1;
+    assertTrue(named >= 1 && named < 20, line.length() + " characters, " + named + " named");
+    assertTrue(line.endsWith("</code> failed, and " + (25 - named) + " more."), line);
+    assertTrue(line.length() < 2 * AgentNextSteps.MAX_CI_LINE_CHARS, "" + line.length());
+  }
+
+  private static String ciLineFor(String checkName) {
+    var held =
+        new ReviewResult(
+            List.of(),
+            0,
+            0,
+            0,
+            0,
+            null,
+            ReviewState.COMMENT,
+            true,
+            "summary",
+            List.of(),
+            List.of(new ReviewResult.CiCheck(checkName, "check-run", "failing", "failure")),
+            0);
+    return AgentNextSteps.heldCiText(held).lines().findFirst().orElseThrow();
+  }
+
+  /**
+   * The name is the one a reader sees and copies: no character that shows nothing or turns the text
+   * around is posted, and a name with nothing to show reads as unnamed, as on every other surface
+   * that names a check.
+   */
+  @Test
+  void theCiLinePostsNoInvisibleCharacterOfACheckName() {
+    assertEquals("**CI:** `build` failed.", ciLineFor("bu\u200Bild"));
+    assertEquals("**CI:** `tset` failed.", ciLineFor("\u202Etset\u202C"));
+    assertEquals("**CI:** (unnamed) failed.", ciLineFor("\u200B\u2060"));
+    assertEquals(
+        "**CI:** " + new ReviewResult.CiCheck("a|b", "", "", "").postedName() + " failed.",
+        ciLineFor("a|b"));
+  }
+
+  /**
+   * A check's name is the workflow's own text and a commit can carry any number of checks, so the
+   * line names twenty, clips each name and counts the rest, as the review body does.
+   */
+  @Test
+  void theCiLineIsBounded() {
+    var checks = new ArrayList<ReviewResult.CiCheck>();
+    for (int i = 0; i < 25; i++) {
+      checks.add(
+          new ReviewResult.CiCheck(
+              "job-" + i + "-" + "x".repeat(500), "check-run", "failing", "f"));
+    }
+    var held =
+        new ReviewResult(
+            List.of(),
+            0,
+            0,
+            0,
+            0,
+            null,
+            ReviewState.COMMENT,
+            true,
+            "summary",
+            List.of(),
+            checks,
+            0);
+
+    var line = AgentNextSteps.heldCiText(held).lines().findFirst().orElseThrow();
+
+    assertEquals(20, line.split("` failed", -1).length - 1, line);
+    assertTrue(line.endsWith("` failed, and 5 more."), line);
+    assertTrue(line.length() < 20 * 140, line);
+    assertTrue(line.contains("`job-19-"), line);
+    assertFalse(line.contains("job-20-"), line);
+
+    var atTheLimit =
+        new ReviewResult(
+            List.of(),
+            0,
+            0,
+            0,
+            0,
+            null,
+            ReviewState.COMMENT,
+            true,
+            "summary",
+            List.of(),
+            checks.subList(0, 20),
+            0);
+    assertFalse(AgentNextSteps.heldCiText(atTheLimit).contains("more"));
   }
 
   @Test
@@ -135,12 +312,11 @@ class AgentNextStepsTest {
             List.of(),
             checks,
             0);
-    var state = PrSummaryGenerator.currentState(round);
+    var state = PrSummaryGenerator.currentState(round, BlockingStrictness.BALANCED);
     var section =
         AgentNextSteps.render(round, SHA, null, state, FindingsManifest.render(state), BOT);
 
-    assertTrue(section.contains("pending or failing"));
-    assertTrue(section.contains("`build`"));
+    assertTrue(section.contains("**CI:** `build` failed."), section);
     assertTrue(section.contains("Fix failing CI"));
     assertFalse(section.contains("After addressing findings"));
     assertFalse(section.contains("@thrillhousebot resolved `src/B.java:9`"));
@@ -161,7 +337,7 @@ class AgentNextStepsTest {
     assertEquals("block", AgentNextSteps.embedAfterHeading("  ", "block"));
 
     var round = emptyRound(ReviewState.APPROVE);
-    var state = PrSummaryGenerator.currentState(round);
+    var state = PrSummaryGenerator.currentState(round, BlockingStrictness.BALANCED);
     var section =
         AgentNextSteps.render(round, "  ", null, state, FindingsManifest.render(state), BOT);
 
@@ -188,7 +364,7 @@ class AgentNextStepsTest {
             List.of(),
             List.of(),
             0);
-    var state = PrSummaryGenerator.currentState(round);
+    var state = PrSummaryGenerator.currentState(round, BlockingStrictness.BALANCED);
 
     for (var manifest : new String[] {null, ""}) {
       var rows =
@@ -220,7 +396,7 @@ class AgentNextStepsTest {
             List.of(),
             checks,
             0);
-    var state = PrSummaryGenerator.currentState(round);
+    var state = PrSummaryGenerator.currentState(round, BlockingStrictness.BALANCED);
     var section =
         AgentNextSteps.render(round, SHA, null, state, FindingsManifest.render(state), BOT);
 
@@ -230,7 +406,7 @@ class AgentNextStepsTest {
   @Test
   void appendHeadCoversUnknownShaNewHeadAndShortShas() {
     var round = emptyRound(ReviewState.APPROVE);
-    var state = PrSummaryGenerator.currentState(round);
+    var state = PrSummaryGenerator.currentState(round, BlockingStrictness.BALANCED);
     var unknown =
         AgentNextSteps.render(round, null, null, state, FindingsManifest.render(state), BOT);
     assertTrue(unknown.contains("**Head:** unknown"));
@@ -279,7 +455,7 @@ class AgentNextStepsTest {
             List.of(),
             List.of(),
             0);
-    var state = PrSummaryGenerator.currentState(round);
+    var state = PrSummaryGenerator.currentState(round, BlockingStrictness.BALANCED);
     var section =
         AgentNextSteps.render(
             round, SHA, null, state, "<!-- thrillhousebot:findings v=1 [] -->", BOT);
@@ -307,7 +483,7 @@ class AgentNextStepsTest {
             true,
             true,
             null);
-    var state = PrSummaryGenerator.currentState(round);
+    var state = PrSummaryGenerator.currentState(round, BlockingStrictness.BALANCED);
     var section =
         AgentNextSteps.render(round, SHA, null, state, FindingsManifest.render(state), BOT);
     assertTrue(section.contains("status could not be read"));
@@ -339,7 +515,7 @@ class AgentNextStepsTest {
             List.of(),
             List.of(),
             0);
-    var state = PrSummaryGenerator.currentState(round);
+    var state = PrSummaryGenerator.currentState(round, BlockingStrictness.BALANCED);
     var section =
         AgentNextSteps.render(round, SHA, null, state, FindingsManifest.render(state), BOT);
 
@@ -391,7 +567,7 @@ class AgentNextStepsTest {
             List.of(),
             List.of(),
             0);
-    var state = PrSummaryGenerator.currentState(round);
+    var state = PrSummaryGenerator.currentState(round, BlockingStrictness.BALANCED);
     var section =
         AgentNextSteps.render(round, SHA, null, state, FindingsManifest.render(state), BOT);
 
@@ -412,5 +588,46 @@ class AgentNextStepsTest {
   private static void assertEqualsIgnoreCase(String expected, String actual) {
     assertTrue(
         expected.equalsIgnoreCase(actual), () -> "expected " + expected + " but was " + actual);
+  }
+
+  @Test
+  void thePriorHeadIsReadOnlyFromTheLinesTheSummaryOpensWith() {
+    var head = AgentNextSteps.headMarker(SHA);
+    var opening = PrSummaryGenerator.SUMMARY_MARKER + "\n<!-- thrillhousebot:pr-text=00ff -->\n";
+
+    assertEquals(SHA, AgentNextSteps.parsePriorHead(opening + "  " + head + "  \r\n## Summary"));
+    // A summary posted without the line can quote one: in a code span, in a block of code.
+    assertEquals(
+        null, AgentNextSteps.parsePriorHead(opening + "## Summary\n- a gap naming `" + head + "`"));
+    assertEquals(
+        null, AgentNextSteps.parsePriorHead(opening + "## Summary\n```\n" + head + "\n```"));
+    assertEquals(null, AgentNextSteps.parsePriorHead(opening + "\n" + head));
+    assertEquals(null, AgentNextSteps.parsePriorHead(opening + head + " trailing text"));
+  }
+
+  @Test
+  void theRibbonEndQuotedInAFencedBlockIsNotWhereTheSectionGoes() {
+    var heading = PrSummaryGenerator.SUMMARY_HEADING + "\n\n";
+    var quoted = "```mermaid\nsequenceDiagram\n" + SummaryRibbon.END + "\n\n  A->>B: call\n```\n";
+
+    // No ribbon: the section goes under the heading, not into the block.
+    assertEquals(
+        heading + "block\n\noverview\n" + quoted,
+        AgentNextSteps.embedAfterHeading(heading + "overview\n" + quoted, "block"));
+    // A ribbon: the section goes under it, whatever a block further down quotes.
+    var ribbon = "**Comment**\n\n" + SummaryRibbon.END + "\n\n";
+    assertEquals(
+        heading + ribbon + "block\n\noverview\n" + quoted,
+        AgentNextSteps.embedAfterHeading(heading + ribbon + "overview\n" + quoted, "block"));
+    // The marker ends the ribbon only with an empty line under it, as the ribbon writes it.
+    assertEquals(
+        heading + "block\n\n" + SummaryRibbon.END + "\nx\n\ny",
+        AgentNextSteps.embedAfterHeading(heading + SummaryRibbon.END + "\nx\n\ny", "block"));
+    assertEquals(
+        heading + "block\n\n" + SummaryRibbon.END + "\n",
+        AgentNextSteps.embedAfterHeading(heading + SummaryRibbon.END + "\n", "block"));
+    assertEquals(
+        heading + SummaryRibbon.END + "\n\nblock\n\n",
+        AgentNextSteps.embedAfterHeading(heading + SummaryRibbon.END + "\n\n", "block"));
   }
 }

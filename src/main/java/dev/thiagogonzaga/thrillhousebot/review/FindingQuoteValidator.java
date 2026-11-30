@@ -15,6 +15,7 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
+import dev.thiagogonzaga.thrillhousebot.CombiningMarks;
 import dev.thiagogonzaga.thrillhousebot.LogSafe;
 import dev.thiagogonzaga.thrillhousebot.review.ai.FindingVerificationService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
@@ -177,12 +178,18 @@ public class FindingQuoteValidator {
     if (cited.isEmpty()) {
       return false;
     }
-    String compactedScope = compactScope(index.quotableLines(finding.file()));
+    // A description holds its runs of combining marks cut (CombiningMarks), the diff and the
+    // suggestion do not: all three are compared cut, after the whitespace is out, so a chain cited
+    // from a line with a longer run is found there.
+    String compactedScope =
+        CombiningMarks.bounded(compactScope(index.quotableLines(finding.file())));
     String compactedSuggestion =
-        finding.suggestionNew() == null ? "" : stripWhitespace(finding.suggestionNew());
+        finding.suggestionNew() == null
+            ? ""
+            : CombiningMarks.bounded(stripWhitespace(finding.suggestionNew()));
     boolean fabricated = false;
     for (String expression : cited) {
-      String needle = stripWhitespace(expression);
+      String needle = CombiningMarks.bounded(stripWhitespace(expression));
       if (appearsIn(needle, compactedScope)) {
         return false;
       }
@@ -503,7 +510,7 @@ public class FindingQuoteValidator {
   }
 
   private static ReviewResponse.Finding withoutSuggestion(ReviewResponse.Finding finding) {
-    return new ReviewResponse.Finding(
+    return finding.with(
         finding.risk(),
         LOW_CONFIDENCE,
         finding.file(),

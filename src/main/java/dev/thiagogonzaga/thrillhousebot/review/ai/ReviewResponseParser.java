@@ -54,6 +54,12 @@ public class ReviewResponseParser {
    */
   private static final String CLOSED_EARLIER_ROUND = "closed_earlier_round";
 
+  /**
+   * The stored-only field ({@link ReviewResponse#heldForUnreadableRound}) a model answer may not
+   * set: it would end the hold owed to a round that could not be read.
+   */
+  private static final String HELD_FOR_UNREADABLE_ROUND = "held_for_unreadable_round";
+
   private static final String LINKED_ISSUE_CRITERIA = "linked_issue_criteria";
 
   private static final String STATUS = "status";
@@ -158,6 +164,7 @@ public class ReviewResponseParser {
     // #1066: the earlier-round closes a round records are the verdict's, set only after it; a
     // model answer that writes the field must not close earlier findings on later rounds.
     root.remove(CLOSED_EARLIER_ROUND);
+    root.remove(HELD_FOR_UNREADABLE_ROUND);
     // #1200: read apart and leniently, so a mis-shaped verdict never costs the findings a retry.
     // Only the review lane's verdicts count: the summary call does not see the diff.
     var verdictNode = root.remove(LINKED_ISSUE_CRITERIA);

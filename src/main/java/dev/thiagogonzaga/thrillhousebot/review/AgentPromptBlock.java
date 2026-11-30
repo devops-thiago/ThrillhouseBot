@@ -57,7 +57,6 @@ final class AgentPromptBlock {
     if (file == null || file.isBlank()) {
       return "";
     }
-    var safeFile = MarkdownSafe.inline(file);
     var codeFile = MarkdownSafe.inlineCode(file);
     var line = finding.line();
     var title = MarkdownSafe.inline(finding.title());
@@ -75,9 +74,7 @@ final class AgentPromptBlock {
         + problem
         + "\n\n"
         + "Scope: "
-        + safeFile
-        + ":"
-        + line
+        + MarkdownSafe.codeSpan(file + ":" + line)
         + ". Do not change other files unless the fix requires it.\n\n"
         + "Recommended fix: "
         + recommended

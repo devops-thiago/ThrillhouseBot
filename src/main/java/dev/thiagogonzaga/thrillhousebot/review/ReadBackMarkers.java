@@ -15,12 +15,17 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
+import java.util.List;
+
 /**
  * The hidden lines by which a later round recognizes what an earlier one posted, whatever language
  * its visible text is in (#1260). Comments posted before the markers existed carry only the English
  * text, so every reader accepts that too.
  *
- * <p>Model text cannot spell a marker outside code: every {@code <} it carries is escaped.
+ * <p>Model text cannot spell a marker outside code: every {@code <} it carries is escaped. Inside
+ * code it is posted as written, so a reader takes a marker only where the bot writes it: a line of
+ * its own outside every fenced block ({@link PostedFences}), the end of a bullet, or the lines a
+ * summary opens with ({@link #header}).
  */
 final class ReadBackMarkers {
 
@@ -45,7 +50,28 @@ final class ReadBackMarkers {
   /** At the end of a linked-issue criterion line that points at a finding. */
   static final String GAP_CRITERION_FINDING = "<!-- thrillhousebot:gap=criterion-finding v=1 -->";
 
+  /**
+   * Ends a bullet that is the line of a criterion's record ({@link LinkedIssueRecords}): the line
+   * is rebuilt every round from the verdicts given on the head under review, so the next round does
+   * not carry it as a gap. A bullet of model text cannot end in it: a {@code <!--} outside a code
+   * span is escaped when the bullet is rendered, and a code span ends in a backtick.
+   */
+  static final String GAP_CRITERION_RECORD = "<!-- thrillhousebot:gap=criterion-record v=1 -->";
+
+  /** How every hidden line of the bot's opens. */
+  private static final String OPENING = "<!-- thrillhousebot:";
+
   private ReadBackMarkers() {}
+
+  /**
+   * The hidden lines a summary comment opens with, stripped: its marker, then the lines written
+   * under it before any visible text (the description's fingerprint, the head, the findings). Each
+   * is read here and nowhere else in the comment, since a line further down can be text the comment
+   * quotes. A comment that opens with anything else has none.
+   */
+  static List<String> header(String body) {
+    return body.lines().map(String::strip).takeWhile(line -> line.startsWith(OPENING)).toList();
+  }
 
   /**
    * {@code text} marked as the bot's own verdict prose, or {@code text} itself when it is blank or

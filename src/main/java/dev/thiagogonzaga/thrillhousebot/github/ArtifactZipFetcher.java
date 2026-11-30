@@ -15,6 +15,7 @@
  */
 package dev.thiagogonzaga.thrillhousebot.github;
 
+import dev.thiagogonzaga.thrillhousebot.config.BoundedCall;
 import io.quarkus.logging.Log;
 import jakarta.annotation.PreDestroy;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -27,6 +28,8 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.Arrays;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeoutException;
 
 /**
  * Fetches the bytes behind the pre-signed URL GitHub redirects an artifact download to — and, for
@@ -61,6 +64,13 @@ public class ArtifactZipFetcher {
   private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(10);
   private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(30);
 
+  /**
+   * The longest the body of one download may take once its headers have arrived. The request
+   * timeout stops at the headers, so without this a blob host that stalls mid-body would hold the
+   * review. Two minutes passes the largest body read here on a slow link.
+   */
+  private static final Duration BODY_TIMEOUT = Duration.ofMinutes(2);
+
   /** Every failure path: no bytes, which every caller reads as "no coverage report". */
   private static final byte[] NOTHING = new byte[0];
 
@@ -84,7 +94,16 @@ public class ArtifactZipFetcher {
    */
   private final HttpClient client;
 
+  private final Duration requestTimeout;
+  private final Duration bodyTimeout;
+
   public ArtifactZipFetcher() {
+    this(REQUEST_TIMEOUT, BODY_TIMEOUT);
+  }
+
+  ArtifactZipFetcher(Duration requestTimeout, Duration bodyTimeout) {
+    this.requestTimeout = requestTimeout;
+    this.bodyTimeout = bodyTimeout;
     var builder =
         HttpClient.newBuilder()
             .connectTimeout(CONNECT_TIMEOUT)
@@ -160,20 +179,21 @@ public class ArtifactZipFetcher {
 
   private byte[] transfer(URI location, BodyReader reader) {
     try {
-      var request = HttpRequest.newBuilder(location).timeout(REQUEST_TIMEOUT).GET().build();
+      var request = HttpRequest.newBuilder(location).timeout(requestTimeout).GET().build();
       var response = client.send(request, HttpResponse.BodyHandlers.ofInputStream());
       if (response.statusCode() / 100 != 2) {
         Log.debugf("Download from %s returned HTTP %d", location.getHost(), response.statusCode());
         return NOTHING;
       }
+      // Closing the body is what frees a read still waiting when the limit passes.
       try (var body = response.body()) {
-        return reader.read(body);
+        return BoundedCall.within(bodyTimeout, () -> reader.read(body));
       }
     } catch (InterruptedException _) {
       Thread.currentThread().interrupt();
       Log.debug("Interrupted while downloading from blob storage");
       return NOTHING;
-    } catch (IOException | RuntimeException e) {
+    } catch (IOException | RuntimeException | ExecutionException | TimeoutException e) {
       Log.debugf(e, "Could not download from %s", location.getHost());
       return NOTHING;
     }

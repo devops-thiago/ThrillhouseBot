@@ -33,6 +33,7 @@ import dev.thiagogonzaga.thrillhousebot.github.ReviewThreadService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.List;
 import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -53,12 +54,9 @@ class ClosedThisRoundTest {
   }
 
   private static ReviewResult.PreviousFindingStatus earlier(
-      ReviewResponse.Finding finding, String status, boolean namedByTheRound) {
+      ReviewResponse.Finding finding, String status) {
     return new ReviewResult.PreviousFindingStatus(
-        0,
-        status,
-        FollowUpAnalyzer.FIX_LANDED_NOTE,
-        new ReviewResult.EarlierRound(finding, null, List.of(finding), namedByTheRound));
+        0, status, FollowUpAnalyzer.FIX_LANDED_NOTE, new ReviewResult.EarlierRound(finding, null));
   }
 
   private static ReviewResult round(ReviewResult.PreviousFindingStatus... statuses) {
@@ -109,6 +107,22 @@ class ClosedThisRoundTest {
   }
 
   @Test
+  void everyTildeOfATitleIsEscapedOnceHoweverManyStandTogether() {
+    for (var tildes : List.of("~", "~~", "~~~", "~~~~~")) {
+      var previous = List.of(finding("a.java", 3, "drop " + tildes + "this\\" + tildes + " now"));
+
+      var list = ClosedThisRound.render(round(status(1, "resolved", null)), previous, null, BOT);
+
+      var escaped = "\\~".repeat(tildes.length());
+      assertTrue(
+          list.contains("- ~~drop " + escaped + "this\\\\" + escaped + " now~~ (`a.java:3`)"),
+          list);
+    }
+    assertEquals("a\\~b", ClosedThisRound.tildesEscaped("a\\~b"));
+    assertEquals("a\\\\\\~b", ClosedThisRound.tildesEscaped("a\\\\~b"));
+  }
+
+  @Test
   void aTitleCannotBreakTheStrikethroughAndABlankOneLeavesTheLocation() {
     var previous = List.of(finding("a.java", 3, "drop ~~this~~"), finding("b.java", 4, " "));
     var result = round(status(1, "resolved", null), status(2, "resolved", null));
@@ -119,19 +133,23 @@ class ClosedThisRoundTest {
     assertTrue(list.contains("- `b.java:4` ✓ Resolved"), list);
   }
 
+  /**
+   * Every earlier round's finding the round closed is counted and named: the count is the number of
+   * statuses. One of two used to be left out when the round's own status closed a finding that read
+   * like it, so two findings left the open set with one counted.
+   */
   @Test
-  void anEarlierRoundsFindingIsNamedOnce() {
-    var named = finding("old.java", 9, "Older");
+  void everyEarlierRoundsFindingTheRoundClosedIsNamed() {
     var result =
         round(
-            earlier(named, "resolved", false),
-            earlier(finding("x.java", 1, "Counted already"), "resolved", true));
+            earlier(finding("old.java", 9, "Older"), "resolved"),
+            earlier(finding("x.java", 1, "Older copy of a finding the round closed"), "resolved"));
 
     var list = ClosedThisRound.render(result, null, SHA, BOT);
 
-    assertTrue(list.contains("Closed this round: 1</summary>"), list);
+    assertTrue(list.contains("Closed this round: 2</summary>"), list);
     assertTrue(list.contains("~~Older~~ (`old.java:9`)"), list);
-    assertFalse(list.contains("Counted already"), list);
+    assertTrue(list.contains("Older copy of a finding the round closed"), list);
   }
 
   @Test
@@ -142,7 +160,7 @@ class ClosedThisRoundTest {
             status(1, "unresolved", null),
             status(0, "resolved", null),
             status(5, "resolved", null),
-            earlier(finding("b.java", 1, "Held"), "unresolved", false));
+            earlier(finding("b.java", 1, "Held"), "unresolved"));
 
     assertFalse(ClosedThisRound.any(result, previous));
     assertEquals("", ClosedThisRound.render(result, previous, SHA, BOT));
@@ -211,17 +229,15 @@ class ClosedThisRoundTest {
     assertFalse(open.contains(ClosedThisRound.ANCHOR), open);
   }
 
-  @ParameterizedTest
-  @ValueSource(strings = {"on", "off", "unset"})
-  void thePublisherPutsTheListInItsPlaceOrTakesThePlaceOut(String setting) {
-    var enabled = "on".equals(setting);
+  /** The summary comment posted for {@code summary} under the closed-list {@code setting}. */
+  private static String postedSummary(String setting, String summary) {
     var commentClient = mock(GitHubCommentClient.class);
     var config = mock(ThrillhouseConfig.class);
     var reviewConfig = mock(ThrillhouseConfig.ReviewConfig.class);
     when(config.review()).thenReturn(reviewConfig);
     if (!"unset".equals(setting)) {
       var closedList = mock(ThrillhouseConfig.SummaryClosedListConfig.class);
-      when(closedList.enabled()).thenReturn(enabled);
+      when(closedList.enabled()).thenReturn("on".equals(setting));
       when(reviewConfig.summaryClosedList()).thenReturn(closedList);
     }
     var publisher =
@@ -245,7 +261,7 @@ class ClosedThisRoundTest {
             null,
             null,
             false,
-            "before\n\n" + ClosedThisRound.ANCHOR + "after",
+            summary,
             List.of(status(1, "resolved", null)),
             List.of(),
             0,
@@ -262,16 +278,59 @@ class ClosedThisRoundTest {
             null,
             null,
             SHA,
-            List.of(finding("a.java", 3, "Fixed"))));
+            List.of(finding("a.java", 3, "Fixed")),
+            List.of()));
 
     var body = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
     verify(commentClient)
         .createComment(anyString(), any(), eq("o"), eq("r"), eq(1), body.capture());
-    var posted = body.getValue().body();
+    return body.getValue().body();
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"on", "off", "unset"})
+  void thePublisherPutsTheListInItsPlaceOrTakesThePlaceOut(String setting) {
+    var enabled = "on".equals(setting);
+
+    var posted = postedSummary(setting, "before\n\n" + ClosedThisRound.ANCHOR + "after");
+
     assertFalse(posted.contains(ClosedThisRound.ANCHOR.strip()), posted);
     assertEquals(enabled, posted.contains("~~Fixed~~ (`a.java:3`)"), posted);
     assertEquals(enabled, posted.contains("Checked at " + SHA), posted);
     assertTrue(posted.contains("before\n\n"), posted);
     assertTrue(posted.endsWith("after"), posted);
+  }
+
+  /**
+   * The place is the line the summary wrote, outside any fenced block. A block of quoted code can
+   * hold the same line, before the place or after it: it is code, and stays as it was posted. Every
+   * such line used to be replaced, so the list, or nothing, stood inside the quoted code.
+   */
+  @ParameterizedTest
+  @ValueSource(strings = {"on", "off"})
+  void theListTakesThePlaceTheSummaryMarkedAndNoLineOfQuotedCode(String setting) {
+    var quoted = "```html\n" + ClosedThisRound.ANCHOR + "<p>template</p>\n```";
+    var summary =
+        "before\n\n" + quoted + "\n\n" + ClosedThisRound.ANCHOR + "after\n\n" + quoted + "\n";
+
+    var posted = postedSummary(setting, summary);
+
+    assertEquals(2, posted.split(Pattern.quote(quoted), -1).length - 1, posted);
+    var between = posted.substring(posted.indexOf(quoted) + quoted.length());
+    between = between.substring(0, between.indexOf(quoted));
+    assertFalse(between.contains(ClosedThisRound.ANCHOR.strip()), posted);
+    assertEquals("on".equals(setting), between.contains("~~Fixed~~ (`a.java:3`)"), posted);
+    assertEquals("on".equals(setting) ? 1 : 0, posted.split("~~Fixed~~", -1).length - 1, posted);
+  }
+
+  /** A summary whose only such line is quoted code has no place: nothing is put in or taken out. */
+  @Test
+  void aSummaryThatOnlyQuotesTheLineIsLeftAsItIs() {
+    var summary = "before\n\n```\n" + ClosedThisRound.ANCHOR + "code\n```\n\nafter";
+
+    var posted = postedSummary("on", summary);
+
+    assertTrue(posted.contains(summary), posted);
+    assertFalse(posted.contains("~~Fixed~~"), posted);
   }
 }

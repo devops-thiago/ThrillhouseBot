@@ -46,6 +46,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.logging.Handler;
 import java.util.logging.LogRecord;
@@ -846,7 +847,7 @@ class WebhookEventsTest {
 
     deliverPullRequest("push-paused", "synchronize", 55, "owner/repo", "sha55");
 
-    verify(reviewDispatcher).forgetDeferred(any(RepoScope.class), eq(55));
+    verify(reviewDispatcher).ruleOut(any(RepoScope.class), eq(55));
   }
 
   @Test
@@ -857,7 +858,7 @@ class WebhookEventsTest {
 
     deliverPullRequest("push-draft", "synchronize", 55, "owner/repo", "sha55");
 
-    verify(reviewDispatcher).forgetDeferred(any(RepoScope.class), eq(55));
+    verify(reviewDispatcher).ruleOut(any(RepoScope.class), eq(55));
     verify(reviewDispatcher, never()).holdForRateWindow(any());
   }
 
@@ -1003,37 +1004,24 @@ class WebhookEventsTest {
   }
 
   @Test
-  void convertingToDraftDropsTheReviewALimitHeldBackWhenDraftsAreSkipped() {
+  void convertingToDraftRulesOutTheReviewALimitHeldBackWhenDraftsAreSkipped() {
     when(triggerFilter.skipReason(any()))
         .thenReturn(
             Optional.of(new ReviewTriggerFilter.Skip(ReviewSkipReason.DRAFT, "PR is a draft")));
 
     deliverPullRequest("to-draft", "converted_to_draft", 55, "owner/repo", "sha55");
 
-    verify(reviewDispatcher).dropDeferred(any(RepoScope.class), eq(55));
+    // The dispatcher drops the review wherever it is, and counts it when one was dropped.
+    verify(reviewDispatcher)
+        .ruleOut(
+            any(RepoScope.class),
+            eq(55),
+            eq(ReviewSkipReason.DRAFT),
+            eq("PR is a draft; the review a limit held back for it is dropped"));
     verify(reviewDispatcher, never()).dispatch(any(ReviewOrchestrator.ReviewRequest.class));
     verify(deduplicator, never()).forget(anyString());
-    // Nothing waited for a limit, so there is no review to count as skipped.
+    // The event starts no review of its own, so it records no skip of its own either.
     verifyNoInteractions(skipEmitter);
-  }
-
-  @Test
-  void aReviewStillWaitingForALimitThatADraftConversionDropsIsCountedAsSkipped() {
-    when(triggerFilter.skipReason(any()))
-        .thenReturn(
-            Optional.of(new ReviewTriggerFilter.Skip(ReviewSkipReason.DRAFT, "PR is a draft")));
-    when(reviewDispatcher.dropDeferred(any(RepoScope.class), eq(55))).thenReturn(true);
-
-    deliverPullRequest("to-draft", "converted_to_draft", 55, "owner/repo", "sha55");
-
-    verify(skipEmitter)
-        .recordSkip(
-            ReviewSkipReason.DRAFT,
-            12345L,
-            "owner",
-            "repo",
-            55,
-            "PR is a draft; the review a limit held back for it is dropped");
   }
 
   @Test
@@ -1042,8 +1030,8 @@ class WebhookEventsTest {
 
     deliverPullRequest("to-draft", "converted_to_draft", 55, "owner/repo", "sha55");
 
-    verify(reviewDispatcher, never()).dropDeferred(any(), anyInt());
-    verify(reviewDispatcher, never()).forgetDeferred(any(), anyInt());
+    verify(reviewDispatcher, never()).ruleOut(any(), anyInt());
+    verify(reviewDispatcher, never()).ruleOut(any(), anyInt(), any(), any());
   }
 
   @Test
@@ -1051,7 +1039,7 @@ class WebhookEventsTest {
     deliver("pull_request", "{\"action\":\"converted_to_draft\"}");
     deliver("pull_request", "{\"action\":\"converted_to_draft\",\"pull_request\":{\"number\":55}}");
 
-    verify(reviewDispatcher, never()).dropDeferred(any(), anyInt());
+    verify(reviewDispatcher, never()).ruleOut(any(), anyInt(), any(), any());
     verifyNoInteractions(triggerFilter);
   }
 
@@ -1508,6 +1496,62 @@ class WebhookEventsTest {
     assertEquals("wip", pr.labels().get(0).name());
     // Filter said review (default empty Optional), so dispatch still happens.
     verify(reviewDispatcher).dispatch(any(ReviewOrchestrator.ReviewRequest.class));
+  }
+
+  /** Every call the events made on the dispatcher that has to do with an approval withdrawal. */
+  private List<String> withdrawalCalls() {
+    // By name, so this reads the same whatever withdrawal entry points the dispatcher has.
+    return mockingDetails(reviewDispatcher).getInvocations().stream()
+        .map(call -> call.getMethod().getName())
+        .filter(name -> name.toLowerCase(Locale.ROOT).contains("withdrawal"))
+        .toList();
+  }
+
+  @Test
+  void commentsHoweverManyAndWhoeverWritesThemCauseNoApprovalWithdrawal() {
+    when(triggerDetector.isBotComment("octocat")).thenReturn(false);
+    when(triggerDetector.isBotComment("thrillhousebot[bot]")).thenReturn(true);
+    for (int event = 0; event < 200; event++) {
+      var author = event % 2 == 0 ? "octocat" : "thrillhousebot[bot]";
+      deliver(
+          "issue_comment",
+          event(
+              "issue_comment",
+              "00000000-0000-0000-0000-" + String.format("%012d", event),
+              buildIssueCommentPayload("created", 77, "owner/repo", author, "any comment " + event)
+                  .getBytes(StandardCharsets.UTF_8)));
+    }
+    for (int event = 0; event < 50; event++) {
+      deliver(
+          "pull_request_review_comment",
+          event(
+              "pull_request_review_comment",
+              "00000000-0000-0000-0001-" + String.format("%012d", event),
+              buildReviewCommentPayload(
+                      "created", 77, "owner/repo", "octocat", "a reply " + event, 1L, 500L + event)
+                  .getBytes(StandardCharsets.UTF_8)));
+    }
+    deliver("check_suite", buildCheckSuitePayload("completed", "owner/repo", "sha", 77));
+    deliver("status", buildStatusPayload("owner/repo", "sha", "success"));
+    deliver("pull_request", buildPullRequestPayload("closed", 42, "owner/repo", "sha", "main"));
+
+    assertEquals(List.of(), withdrawalCalls());
+  }
+
+  @Test
+  void onlyAnEventThatMovesTheHeadQueuesAnApprovalWithdrawal() {
+    deliver("pull_request", buildPullRequestPayload("opened", 42, "owner/repo", "sha", "main"));
+    assertEquals(List.of(), withdrawalCalls());
+
+    deliver(
+        "pull_request",
+        event(
+            "pull_request",
+            "00000000-0000-0000-0000-000000000002",
+            buildPullRequestPayload("synchronize", 42, "owner/repo", "sha2", "main")
+                .getBytes(StandardCharsets.UTF_8)));
+
+    assertEquals(List.of("dispatchApprovalWithdrawal"), withdrawalCalls());
   }
 
   @Test

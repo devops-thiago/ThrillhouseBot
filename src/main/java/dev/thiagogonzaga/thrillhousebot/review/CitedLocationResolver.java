@@ -320,14 +320,15 @@ public class CitedLocationResolver {
             finding,
             preamble
                 + "This pull request deletes `"
-                + match.filename()
+                + ReviewDiffFormatter.nameOnOneLine(match.filename())
                 + "`, so it has no content at the head commit.");
       }
       var lines = linesOf(match.filename());
       if (lines.isEmpty()) {
         return null;
       }
-      var body = resolveWithin(finding, match.filename(), lines.get());
+      var body =
+          resolveWithin(finding, ReviewDiffFormatter.nameOnOneLine(match.filename()), lines.get());
       return body == null ? null : attach(finding, preamble + body);
     }
 
@@ -456,17 +457,17 @@ public class CitedLocationResolver {
       }
       if (cited.equals(match.previousFilename())) {
         return "This pull request renames `"
-            + cited
+            + ReviewDiffFormatter.nameOnOneLine(cited)
             + "` to `"
-            + match.filename()
+            + ReviewDiffFormatter.nameOnOneLine(match.filename())
             + "`; the content below is read from the new path. ";
       }
       Log.infof(
           "A finding cites %s, which no file in the pull request has; the only changed file"
               + " matching it is %s, and the verifier is told so",
-          LogSafe.oneLine(cited), match.filename());
+          LogSafe.oneLine(cited), LogSafe.oneLine(match.filename()));
       return "No file in the pull request has the cited path exactly; `"
-          + match.filename()
+          + ReviewDiffFormatter.nameOnOneLine(match.filename())
           + "` is the only changed file it matches, and the content below is read from there. ";
     }
 

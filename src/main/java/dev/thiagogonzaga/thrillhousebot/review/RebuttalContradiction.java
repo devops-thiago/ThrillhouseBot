@@ -15,6 +15,7 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
+import dev.thiagogonzaga.thrillhousebot.CombiningMarks;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.ArrayList;
@@ -277,7 +278,8 @@ final class RebuttalContradiction {
    * opposite of what it says. A comment wrapped across lines is read whole ({@link #statements}).
    */
   static String heldPremiseNote(String claim, String reviewedCode, String file) {
-    for (var statement : statements(rightSideLines(reviewedCode, file))) {
+    // The code is read as the diff holds it, so its runs of combining marks are cut on this copy.
+    for (var statement : statements(rightSideLines(CombiningMarks.bounded(reviewedCode), file))) {
       var at = concurrencyStatedAt(statement);
       if (at >= 0) {
         return NOTE_LEAD_IN
