@@ -93,7 +93,8 @@ class ReviewDispatcherTracingTest {
             ciHoldRevisit,
             approvalOnPush,
             coverage,
-            openTelemetry);
+            openTelemetry,
+            new WithdrawalTiming());
   }
 
   @AfterEach

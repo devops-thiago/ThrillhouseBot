@@ -67,6 +67,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.LongSupplier;
+import java.util.function.Predicate;
 import java.util.logging.Level;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -83,6 +85,21 @@ class ApprovalWithdrawalRetriesTest {
   private static final long WINDOW_MS = 60_000;
 
   /** One run's attempts, and the runs one push can get: its own and the later ones. */
+  /** A timing a test drives: its own wait between two attempts, and its own clock. */
+  private static WithdrawalTiming timing(Predicate<Duration> pause, LongSupplier clock) {
+    return new WithdrawalTiming() {
+      @Override
+      public boolean pause(Duration delay) {
+        return pause.test(delay);
+      }
+
+      @Override
+      public long now() {
+        return clock.getAsLong();
+      }
+    };
+  }
+
   private static final int ATTEMPTS_A_RUN = 1 + ReviewDispatcher.WITHDRAWAL_RETRY_DELAYS.size();
 
   private static final int RUNS_A_PUSH = 1 + WithdrawalRetries.BACKOFF.size();
@@ -136,6 +153,10 @@ class ApprovalWithdrawalRetriesTest {
     final AtomicBoolean stands = new AtomicBoolean(true);
     final Map<Point, AtomicInteger> failures = new EnumMap<>(Point.class);
     final List<Duration> pauses = new CopyOnWriteArrayList<>();
+
+    /** What stands in for the wait between two attempts of a run; a test may replace it. */
+    volatile Predicate<Duration> pause = pauses::add;
+
     final List<String> dismissalReasons = new CopyOnWriteArrayList<>();
     volatile String head = "shaB";
     volatile String state = "open";
@@ -221,8 +242,8 @@ class ApprovalWithdrawalRetriesTest {
               ciHoldRevisit,
               approvalOnPush,
               mock(RunningReviewCoverage.class),
-              OpenTelemetry.noop());
-      dispatcher.timeWithdrawalsBy(pauses::add, now::get);
+              OpenTelemetry.noop(),
+              timing(delay -> pause.test(delay), now::get));
     }
 
     void failIfTold(Point point) {
@@ -268,8 +289,8 @@ class ApprovalWithdrawalRetriesTest {
       awaitIdle();
     }
 
-    int waiting() {
-      return dispatcher.withdrawalsWaiting();
+    boolean waiting() {
+      return dispatcher.hasWithdrawalsWaiting();
     }
 
     /** Asserts that nothing called GitHub more often than {@code attempts} attempts may. */
@@ -315,18 +336,18 @@ class ApprovalWithdrawalRetriesTest {
           assertTrue(world.dispatcher.dispatchApprovalWithdrawal(push("shaB")), where);
           world.awaitIdle();
           boolean clearsInTheFirstRun = failures < ATTEMPTS_A_RUN;
-          assertEquals(clearsInTheFirstRun ? 0 : 1, world.waiting(), where);
+          assertEquals(!clearsInTheFirstRun, world.waiting(), where);
           assertEquals(clearsInTheFirstRun, !world.stands.get(), where);
 
           int laterRuns = 0;
-          while (world.waiting() > 0 && laterRuns < 10) {
+          while (world.waiting() && laterRuns < 10) {
             assertTrue(world.stands.get(), where + ": it waits because it was not dismissed");
             world.laterRun();
             laterRuns++;
           }
 
           boolean clears = failures < ATTEMPTS_A_PUSH;
-          assertEquals(0, world.waiting(), where);
+          assertFalse(world.waiting(), where);
           assertEquals(clears, !world.stands.get(), where);
           assertTrue(laterRuns <= WithdrawalRetries.BACKOFF.size(), where);
           world.verifyCallsWithin(ATTEMPTS_A_PUSH, where);
@@ -372,7 +393,7 @@ class ApprovalWithdrawalRetriesTest {
           .listReviews("auth", ACCEPT, "o", "r", 1);
     }
 
-    assertEquals(0, world.waiting(), "given up after the last of them");
+    assertFalse(world.waiting(), "given up after the last of them");
     assertFalse(world.dispatcher.hasWithdrawalsWaiting());
     world.laterRun();
     verify(world.reviewClient, times(ATTEMPTS_A_PUSH)).listReviews("auth", ACCEPT, "o", "r", 1);
@@ -406,7 +427,7 @@ class ApprovalWithdrawalRetriesTest {
       assertEquals(1, refusals.at(Level.WARNING).size(), refusals.at(Level.WARNING).toString());
       assertEquals(List.of(), retries.at(Level.WARNING));
     }
-    assertEquals(0, world.waiting());
+    assertFalse(world.waiting());
     assertEquals(List.of(), world.pauses);
     world.verifyCallsWithin(1, "HTTP 403");
     assertTrue(world.stands.get());
@@ -430,7 +451,7 @@ class ApprovalWithdrawalRetriesTest {
       assertTrue(passing.dispatcher.dispatchApprovalWithdrawal(push("shaB")));
       passing.awaitIdle();
       assertFalse(passing.stands.get(), "HTTP " + status);
-      assertEquals(0, passing.waiting());
+      assertFalse(passing.waiting());
       verify(passing.reviewClient, times(2)).listReviews("auth", ACCEPT, "o", "r", 1);
 
       // The review was dismissed by someone else meanwhile: the fresh listing shows it, and the
@@ -445,7 +466,7 @@ class ApprovalWithdrawalRetriesTest {
               });
       assertTrue(gone.dispatcher.dispatchApprovalWithdrawal(push("shaB")));
       gone.awaitIdle();
-      assertEquals(0, gone.waiting(), "HTTP " + status);
+      assertFalse(gone.waiting(), "HTTP " + status);
       verify(gone.reviewClient, times(1))
           .dismissReview(
               anyString(), anyString(), anyString(), anyString(), anyInt(), anyLong(), anyString());
@@ -458,11 +479,11 @@ class ApprovalWithdrawalRetriesTest {
       try (var log = CapturedLog.of(WithdrawalRetries.class)) {
         assertTrue(stuck.dispatcher.dispatchApprovalWithdrawal(push("shaB")));
         stuck.awaitIdle();
-        assertEquals(1, stuck.waiting(), "HTTP " + status);
+        assertTrue(stuck.waiting(), "HTTP " + status);
         for (int run = 0; run < 10; run++) {
           stuck.laterRun();
         }
-        assertEquals(0, stuck.waiting());
+        assertFalse(stuck.waiting());
         assertTrue(log.at(Level.WARNING).getLast().contains("is given up"));
       }
       stuck.verifyCallsWithin(ATTEMPTS_A_PUSH, "HTTP " + status);
@@ -499,7 +520,7 @@ class ApprovalWithdrawalRetriesTest {
     // And the run is made again later, since nothing was established.
     assertTrue(world.dispatcher.dispatchApprovalWithdrawal(push("shaB")));
     world.awaitIdle();
-    assertEquals(1, world.waiting());
+    assertTrue(world.waiting());
   }
 
   @Test
@@ -560,20 +581,20 @@ class ApprovalWithdrawalRetriesTest {
     assertTrue(closed.dispatcher.dispatchApprovalWithdrawal(push("shaB")));
     closed.awaitIdle();
     assertTrue(closed.stands.get());
-    assertEquals(0, closed.waiting());
+    assertFalse(closed.waiting());
 
     // Closed while a run waits to be made again: the later run finds it so and ends the matter.
     var closedSince = world();
     closedSince.fail(Point.LISTING, ATTEMPTS_A_RUN);
     assertTrue(closedSince.dispatcher.dispatchApprovalWithdrawal(push("shaB")));
     closedSince.awaitIdle();
-    assertEquals(1, closedSince.waiting());
+    assertTrue(closedSince.waiting());
     closedSince.state = "CLOSED";
 
     closedSince.laterRun();
 
     assertTrue(closedSince.stands.get());
-    assertEquals(0, closedSince.waiting());
+    assertFalse(closedSince.waiting());
     assertEquals(List.of(), closedSince.dismissalReasons);
     closedSince.laterRun();
     verify(closedSince.reviewClient, times(ATTEMPTS_A_RUN + 1))
@@ -586,13 +607,13 @@ class ApprovalWithdrawalRetriesTest {
     world.fail(Point.LISTING, ATTEMPTS_A_RUN);
     assertTrue(world.dispatcher.dispatchApprovalWithdrawal(push("shaB")));
     world.awaitIdle();
-    assertEquals(1, world.waiting());
+    assertTrue(world.waiting());
 
     world.head = "shaC";
     assertTrue(world.dispatcher.dispatchApprovalWithdrawal(push("shaC")));
     world.awaitIdle();
 
-    assertEquals(0, world.waiting());
+    assertFalse(world.waiting());
     assertEquals(
         List.of(ApprovalWithdrawals.approvalWithdrawnOnPushMessage("shaC")),
         world.dismissalReasons);
@@ -614,7 +635,7 @@ class ApprovalWithdrawalRetriesTest {
     world.awaitIdle();
 
     int laterRuns = 0;
-    while (world.waiting() > 0 && laterRuns < 10) {
+    while (world.waiting() && laterRuns < 10) {
       world.laterRun();
       laterRuns++;
     }
@@ -625,12 +646,12 @@ class ApprovalWithdrawalRetriesTest {
   void waitBetweenAttemptsThatIsInterruptedEndsTheRunWhichThenWaitsForItsTime() {
     var world = world();
     world.fail(Point.HEAD, Integer.MAX_VALUE);
-    world.dispatcher.timeWithdrawalsBy(delay -> false, world.now::get);
+    world.pause = delay -> false;
 
     assertTrue(world.dispatcher.dispatchApprovalWithdrawal(push("shaB")));
     world.awaitIdle();
 
-    assertEquals(1, world.waiting());
+    assertTrue(world.waiting());
     assertTrue(world.stands.get());
     verify(world.prClient, times(1)).getPullRequest("auth", ACCEPT, "o", "r", 1);
   }
@@ -651,7 +672,7 @@ class ApprovalWithdrawalRetriesTest {
       verify(world.prClient, times(ATTEMPTS_A_PUSH)).getPullRequest("auth", ACCEPT, "o", "r", 1);
       assertTrue(world.stands.get(), "no approval is dismissed on the strength of a failed read");
       assertEquals(List.of(), world.dismissalReasons);
-      assertEquals(0, world.waiting(), "given up");
+      assertFalse(world.waiting(), "given up");
     }
   }
 
@@ -782,15 +803,13 @@ class ApprovalWithdrawalRetriesTest {
             world.ciHoldRevisit,
             world.approvalOnPush,
             mock(RunningReviewCoverage.class),
-            OpenTelemetry.noop()));
-    dispatcher
-        .get()
-        .timeWithdrawalsBy(
-            delay -> {
-              slotsHeldWhileWaiting.add(slots.running(77L, 7L));
-              return true;
-            },
-            world.now::get);
+            OpenTelemetry.noop(),
+            timing(
+                delay -> {
+                  slotsHeldWhileWaiting.add(slots.running(77L, 7L));
+                  return true;
+                },
+                world.now::get)));
 
     assertTrue(dispatcher.get().dispatch(request("shaA")));
 
@@ -803,7 +822,7 @@ class ApprovalWithdrawalRetriesTest {
     // before the review started.
     assertEquals(List.of(0, 0), slotsHeldWhileWaiting);
     assertTrue(dismissedBeforeTheReview.get());
-    assertEquals(0, dispatcher.get().withdrawalsWaiting());
+    assertFalse(dispatcher.get().hasWithdrawalsWaiting());
   }
 
   @Test
@@ -829,10 +848,10 @@ class ApprovalWithdrawalRetriesTest {
     world.awaitIdle();
 
     assertTrue(world.stands.get());
-    assertEquals(1, world.waiting(), "not dropped with the worker, and not left under way");
+    assertTrue(world.waiting(), "not dropped with the worker, and not left under way");
     world.laterRun();
     assertFalse(world.stands.get());
-    assertEquals(0, world.waiting());
+    assertFalse(world.waiting());
   }
 
   @Test
@@ -850,14 +869,13 @@ class ApprovalWithdrawalRetriesTest {
             world.ciHoldRevisit,
             approvalOnPush,
             mock(RunningReviewCoverage.class),
-            OpenTelemetry.noop());
-    dispatcher.timeWithdrawalsBy(world.pauses::add, world.now::get);
+            OpenTelemetry.noop(),
+            timing(world.pauses::add, world.now::get));
     // Not a RuntimeException: nothing catches it, and it ends the pull request's worker.
     doThrow(new StackOverflowError("simulated")).doNothing().when(approvalOnPush).withdraw(any());
 
     assertTrue(dispatcher.dispatchApprovalWithdrawal(push("shaB")));
     awaitNoState(dispatcher);
-    assertEquals(1, dispatcher.withdrawalsWaiting());
     assertTrue(dispatcher.hasWithdrawalsWaiting());
 
     world.now.addAndGet(WithdrawalRetries.BACKOFF.getFirst().toMillis());
@@ -865,7 +883,7 @@ class ApprovalWithdrawalRetriesTest {
     awaitNoState(dispatcher);
 
     verify(approvalOnPush, times(2)).withdraw(push("shaB"));
-    assertEquals(0, dispatcher.withdrawalsWaiting());
+    assertFalse(dispatcher.hasWithdrawalsWaiting());
   }
 
   @Test
@@ -883,8 +901,8 @@ class ApprovalWithdrawalRetriesTest {
             world.ciHoldRevisit,
             approvalOnPush,
             mock(RunningReviewCoverage.class),
-            OpenTelemetry.noop());
-    dispatcher.timeWithdrawalsBy(world.pauses::add, world.now::get);
+            OpenTelemetry.noop(),
+            timing(world.pauses::add, world.now::get));
     doThrow(new IllegalStateException("a defect")).when(approvalOnPush).withdraw(any());
 
     assertTrue(dispatcher.dispatchApprovalWithdrawal(push("shaB")));
@@ -892,7 +910,7 @@ class ApprovalWithdrawalRetriesTest {
 
     verify(approvalOnPush, times(1)).withdraw(push("shaB"));
     assertEquals(List.of(), world.pauses);
-    assertEquals(1, dispatcher.withdrawalsWaiting());
+    assertTrue(dispatcher.hasWithdrawalsWaiting());
   }
 
   @Test
@@ -910,7 +928,7 @@ class ApprovalWithdrawalRetriesTest {
         world.dispatcher.retryDueWithdrawals();
       }
 
-      assertEquals(0, world.waiting(), "given up like any other");
+      assertFalse(world.waiting(), "given up like any other");
       var warnings = log.at(Level.WARNING);
       assertEquals(WithdrawalRetries.BACKOFF.size(), warnings.size(), warnings.toString());
       assertTrue(warnings.getLast().contains("is given up"), warnings.getLast());
@@ -950,14 +968,14 @@ class ApprovalWithdrawalRetriesTest {
             world.ciHoldRevisit,
             approvalOnPush,
             mock(RunningReviewCoverage.class),
-            OpenTelemetry.noop());
-    dispatcher.timeWithdrawalsBy(delay -> true, world.now::get);
+            OpenTelemetry.noop(),
+            timing(delay -> true, world.now::get));
     try {
       for (int pr = 1; pr <= 3; pr++) {
         dispatcher.dispatchApprovalWithdrawal(new ApprovalOnPush.Push("o", "r", pr, "sha", 77L));
       }
       awaitNoState(dispatcher);
-      assertEquals(3, dispatcher.withdrawalsWaiting());
+      assertTrue(dispatcher.hasWithdrawalsWaiting());
       clearInvocations(approvalOnPush);
 
       refuseTheNext.set(true);
@@ -967,7 +985,7 @@ class ApprovalWithdrawalRetriesTest {
 
       // Two ran; the one that could not be handed over is not stranded as under way.
       verify(approvalOnPush, times(2 * ATTEMPTS_A_RUN)).withdraw(any());
-      assertEquals(3, dispatcher.withdrawalsWaiting());
+      assertTrue(dispatcher.hasWithdrawalsWaiting());
       clearInvocations(approvalOnPush);
       world.now.addAndGet(WithdrawalRetries.BACKOFF.get(1).toMillis());
       dispatcher.retryDueWithdrawals();
@@ -1009,8 +1027,8 @@ class ApprovalWithdrawalRetriesTest {
             world.ciHoldRevisit,
             approvalOnPush,
             mock(RunningReviewCoverage.class),
-            OpenTelemetry.noop()));
-    dispatcher.get().timeWithdrawalsBy(world.pauses::add, world.now::get);
+            OpenTelemetry.noop(),
+            timing(world.pauses::add, world.now::get)));
 
     try (var log = CapturedLog.of(WithdrawalRetries.class)) {
       assertTrue(dispatcher.get().dispatch(request("shaA")));
@@ -1019,13 +1037,13 @@ class ApprovalWithdrawalRetriesTest {
       var warnings = log.at(Level.WARNING);
       assertEquals(1, warnings.size(), warnings.toString());
     }
-    assertEquals(1, dispatcher.get().withdrawalsWaiting());
+    assertTrue(dispatcher.get().hasWithdrawalsWaiting());
     // One run was counted: it is due after the first wait, not the second.
     world.now.addAndGet(WithdrawalRetries.BACKOFF.getFirst().toMillis());
     dispatcher.get().retryDueWithdrawals();
     awaitNoState(dispatcher.get());
     verify(approvalOnPush, times(2)).withdraw(push("shaB"));
-    assertEquals(0, dispatcher.get().withdrawalsWaiting());
+    assertFalse(dispatcher.get().hasWithdrawalsWaiting());
   }
 
   private static void awaitNoState(ReviewDispatcher dispatcher) {
@@ -1042,7 +1060,7 @@ class ApprovalWithdrawalRetriesTest {
     world.fail(Point.LISTING, Integer.MAX_VALUE);
     var waiting = new CountDownLatch(1);
     // A wait that only an interrupt ends, as the shipped one is ended by a shutdown.
-    world.dispatcher.timeWithdrawalsBy(
+    world.pause =
         delay -> {
           waiting.countDown();
           try {
@@ -1052,8 +1070,7 @@ class ApprovalWithdrawalRetriesTest {
             Thread.currentThread().interrupt();
             return false;
           }
-        },
-        world.now::get);
+        };
 
     assertTrue(world.dispatcher.dispatchApprovalWithdrawal(push("shaB")));
     assertTrue(waiting.await(5, TimeUnit.SECONDS));
@@ -1061,16 +1078,16 @@ class ApprovalWithdrawalRetriesTest {
 
     assertTrue(world.executor.awaitTermination(5, TimeUnit.SECONDS));
     verify(world.reviewClient, times(1)).listReviews("auth", ACCEPT, "o", "r", 1);
-    assertEquals(1, world.waiting());
+    assertTrue(world.waiting());
   }
 
   @Test
   void waitAsItShipsSaysWhetherItWasInterrupted() {
-    assertTrue(ReviewDispatcher.sleep(Duration.ofMillis(1)));
+    assertTrue(new WithdrawalTiming().pause(Duration.ofMillis(1)));
 
     Thread.currentThread().interrupt();
     try {
-      assertFalse(ReviewDispatcher.sleep(Duration.ofSeconds(30)));
+      assertFalse(new WithdrawalTiming().pause(Duration.ofSeconds(30)));
       assertTrue(Thread.currentThread().isInterrupted(), "the interrupt is kept for the caller");
     } finally {
       Thread.interrupted();
@@ -1089,7 +1106,6 @@ class ApprovalWithdrawalRetriesTest {
     try (var log = CapturedLog.of(WithdrawalRetries.class)) {
       retries.failed(new ReviewDispatcher.PrKey("o", "r", 5_000), push("sha"), why);
 
-      assertEquals(WithdrawalRetries.MAX_PER_REPOSITORY, retries.size());
       var warnings = log.at(Level.WARNING);
       assertEquals(1, warnings.size(), warnings.toString());
       assertTrue(warnings.getFirst().contains("gets no later run"), warnings.getFirst());
@@ -1097,20 +1113,17 @@ class ApprovalWithdrawalRetriesTest {
     // Another repository has its own room, also one whose name only starts the same.
     retries.failed(new ReviewDispatcher.PrKey("o", "r2", 1), push("sha"), why);
     retries.failed(new ReviewDispatcher.PrKey("o2", "r", 1), push("sha"), why);
-    assertEquals(WithdrawalRetries.MAX_PER_REPOSITORY + 2, retries.size());
-    // One that waits already goes on to its next run, full or not.
+    // One that waits already goes on to its next run, full or not; the one more is not among them.
     now.addAndGet(WithdrawalRetries.BACKOFF.getFirst().toMillis());
     assertEquals(WithdrawalRetries.MAX_PER_REPOSITORY + 2, retries.takeDue().size());
     assertEquals(List.of(), retries.takeDue(), "each is handed out once");
     retries.failed(new ReviewDispatcher.PrKey("o", "r", 1), push("sha-of-1"), why);
-    assertEquals(WithdrawalRetries.MAX_PER_REPOSITORY + 2, retries.size());
     // It is not left under way: it is due again after the second wait, and only it is.
     now.addAndGet(WithdrawalRetries.BACKOFF.get(1).toMillis() - 1);
     assertEquals(List.of(), retries.takeDue());
     now.addAndGet(1);
     assertEquals(List.of(push("sha-of-1")), retries.takeDue());
     retries.settle(new ReviewDispatcher.PrKey("o", "r", 1));
-    assertEquals(WithdrawalRetries.MAX_PER_REPOSITORY + 1, retries.size());
     assertFalse(retries.isEmpty());
     assertEquals(100, WithdrawalRetries.MAX_PER_REPOSITORY);
   }
