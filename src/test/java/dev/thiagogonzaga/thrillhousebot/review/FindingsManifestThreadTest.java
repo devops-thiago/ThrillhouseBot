@@ -313,7 +313,9 @@ class FindingsManifestThreadTest {
         "only the manifest line changes");
     assertEquals(
         Map.of(2, false, 4, true, 5, true),
-        threadsIn(ManifestThreads.openFindings(result, posted).entries(), false));
+        threadsIn(
+            ManifestThreads.openFindings(result, posted, BlockingStrictness.BALANCED).entries(),
+            false));
   }
 
   // The correction compares the line the summary wrote, which is rendered from scrubbed findings,
@@ -329,8 +331,10 @@ class FindingsManifestThreadTest {
                 labelled(5, "Unbounded loop (dimension 1)")),
             List.of());
     assertNotEquals(
-        manifestKeys(PrSummaryGenerator.currentState(result)),
-        manifestKeys(PrSummaryGenerator.currentState(PromptLabelScrubber.scrub(result))),
+        manifestKeys(PrSummaryGenerator.currentState(result, BlockingStrictness.BALANCED)),
+        manifestKeys(
+            PrSummaryGenerator.currentState(
+                PromptLabelScrubber.scrub(result), BlockingStrictness.BALANCED)),
         "the scrubber changes the keys of this round");
     var summary = publishedSummary(result, resolver);
     assertEquals(Map.of(2, true, 4, true, 5, false), threadsIn(summary, true));
@@ -343,7 +347,7 @@ class FindingsManifestThreadTest {
     assertEquals(keysIn(summary), keysIn(edited), "the edit keeps the keys the summary wrote");
     assertEquals(
         keysIn(summary),
-        keysOf(ManifestThreads.openFindings(result, posted).entries()),
+        keysOf(ManifestThreads.openFindings(result, posted, BlockingStrictness.BALANCED).entries()),
         "the notification lists the same keys");
   }
 
@@ -381,7 +385,9 @@ class FindingsManifestThreadTest {
     verify(commentClient, never()).updateComment(any(), any(), any(), any(), anyLong(), any());
     assertEquals(
         Map.of(2, true, 4, true, 5, false),
-        threadsIn(ManifestThreads.openFindings(result, posted).entries(), false));
+        threadsIn(
+            ManifestThreads.openFindings(result, posted, BlockingStrictness.BALANCED).entries(),
+            false));
   }
 
   @Test
@@ -417,7 +423,9 @@ class FindingsManifestThreadTest {
     verify(commentClient, never()).updateComment(any(), any(), any(), any(), anyLong(), any());
     assertEquals(
         Map.of(2, false, 4, true, 5, true),
-        threadsIn(ManifestThreads.openFindings(result, posted).entries(), false));
+        threadsIn(
+            ManifestThreads.openFindings(result, posted, BlockingStrictness.BALANCED).entries(),
+            false));
   }
 
   @Test
@@ -586,7 +594,9 @@ class FindingsManifestThreadTest {
     verify(commentClient).createComment(any(), any(), any(), any(), anyInt(), any());
     assertEquals(
         Map.of(2, false, 4, true, 5, true),
-        threadsIn(ManifestThreads.openFindings(result, posted).entries(), false));
+        threadsIn(
+            ManifestThreads.openFindings(result, posted, BlockingStrictness.BALANCED).entries(),
+            false));
   }
 
   @Test
@@ -608,6 +618,8 @@ class FindingsManifestThreadTest {
     assertEquals(Map.of(2, false, 4, false, 5, false), threadsIn(editedSummary(), true));
     assertEquals(
         Map.of(2, false, 4, false, 5, false),
-        threadsIn(ManifestThreads.openFindings(result, posted).entries(), false));
+        threadsIn(
+            ManifestThreads.openFindings(result, posted, BlockingStrictness.BALANCED).entries(),
+            false));
   }
 }

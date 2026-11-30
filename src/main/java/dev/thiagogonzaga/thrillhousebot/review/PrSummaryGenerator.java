@@ -83,14 +83,6 @@ public class PrSummaryGenerator {
     this(diagramEnabled, largePrNudge, collapseSections, new SummaryRibbon(true, false));
   }
 
-  /**
-   * {@link #currentState(ReviewResult, BlockingStrictness)} under the default mode, for a reader of
-   * what does not depend on the mode: which findings are new this round and which are carried.
-   */
-  static CurrentState currentState(ReviewResult round) {
-    return currentState(round, BlockingStrictness.BALANCED);
-  }
-
   /** Visible for tests: also pins the ribbon, on without the impact line by default. */
   PrSummaryGenerator(boolean diagramEnabled, LargePrNudge largePrNudge, SummaryRibbon ribbon) {
     this(diagramEnabled, largePrNudge, true, ribbon);
@@ -587,6 +579,15 @@ public class PrSummaryGenerator {
             open,
             round.priorRoundsUnreadable());
     return new CurrentState(result, carried);
+  }
+
+  /**
+   * The findings {@code round} raised that are not open since an earlier review, as {@link
+   * CurrentState#newFindings()} gives them. Which findings those are does not depend on the
+   * blocking mode, only the grade a folded entry is listed at does, so this takes none.
+   */
+  static List<Finding> newFindings(ReviewResult round) {
+    return currentState(round, BlockingStrictness.BALANCED).newFindings();
   }
 
   /**

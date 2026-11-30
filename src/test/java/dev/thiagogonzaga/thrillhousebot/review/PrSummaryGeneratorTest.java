@@ -2087,7 +2087,7 @@ class PrSummaryGeneratorTest {
     var round =
         new ReviewResult(
             List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, false, "", List.of(), List.of(), 0);
-    var state = PrSummaryGenerator.currentState(round);
+    var state = PrSummaryGenerator.currentState(round, BlockingStrictness.BALANCED);
     assertSame(round, state.result());
     assertTrue(state.carried().isEmpty());
   }
@@ -2125,7 +2125,8 @@ class PrSummaryGeneratorTest {
     var other = finding(RiskLevel.MEDIUM, "src/A.java", 12, "Unbounded body size");
 
     var state =
-        PrSummaryGenerator.currentState(roundWith(List.of(raised), List.of(earlier, other)));
+        PrSummaryGenerator.currentState(
+            roundWith(List.of(raised), List.of(earlier, other)), BlockingStrictness.BALANCED);
 
     assertEquals(2, state.result().findings().size());
     var folded = state.result().findings().get(0);
@@ -2144,7 +2145,9 @@ class PrSummaryGeneratorTest {
     var second = finding(RiskLevel.LOW, "src/A.java", 3, "Same title");
     var raised = finding(RiskLevel.HIGH, "src/A.java", 3, "Same title");
 
-    var state = PrSummaryGenerator.currentState(roundWith(List.of(raised), List.of(first, second)));
+    var state =
+        PrSummaryGenerator.currentState(
+            roundWith(List.of(raised), List.of(first, second)), BlockingStrictness.BALANCED);
 
     assertSame(raised, state.result().findings().get(0));
     assertSame(second, state.result().findings().get(1));

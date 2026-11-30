@@ -1522,7 +1522,7 @@ class SummaryAcrossRoundsTest {
         nudgingBuilder.build(followUp(List.of(ROUND_ONE), List.of()), round, CI_FAILING, plan);
     var summary = publishFollowUp(result, first);
     var body = postedReviewBody(result);
-    var checkSummary = VerdictBuilder.checkSummaryForResult(result);
+    var checkSummary = CheckSummaries.of(result);
 
     assertEquals(0, result.totalFindings());
     assertEquals(3, result.unresolvedPreviousCount());
@@ -1568,9 +1568,7 @@ class SummaryAcrossRoundsTest {
             ReadBackMarkers.STATUS + "\n" + ReviewResult.NO_ISSUES_CI_PENDING_LEAD_IN),
         heldBody);
     assertFalse(heldBody.contains("remain unresolved"), heldBody);
-    assertFalse(
-        VerdictBuilder.checkSummaryForResult(held).contains("remain unresolved"),
-        VerdictBuilder.checkSummaryForResult(held));
+    assertFalse(CheckSummaries.of(held).contains("remain unresolved"), CheckSummaries.of(held));
 
     var approved =
         nudgingBuilder.build(followUp(List.of(ROUND_ONE), List.of()), round, CI_CLEAR, plan);
@@ -1578,8 +1576,7 @@ class SummaryAcrossRoundsTest {
     var approvedSummary = publishFollowUp(approved, heldSummary);
     assertTrue(approvedSummary.contains(PrSummaryGenerator.ZERO_ISSUES_MESSAGE), approvedSummary);
     assertTrue(approvedSummary.contains(LargePrNudge.NUDGE_HEADING), approvedSummary);
-    assertEquals(
-        PrSummaryGenerator.ZERO_ISSUES_MESSAGE, VerdictBuilder.checkSummaryForResult(approved));
+    assertEquals(PrSummaryGenerator.ZERO_ISSUES_MESSAGE, CheckSummaries.of(approved));
   }
 
   // #934: the carried set is the still-open set by identity.
@@ -2239,7 +2236,7 @@ class SummaryAcrossRoundsTest {
     assertTrue(delta.contains("- **New findings this round:** 1"), delta);
     assertTrue(delta.contains("- **Previous findings still open:** 4"), delta);
     // #1199: the check run counts the same five open, one of them new, not the replacement twice.
-    var checkSummary = VerdictBuilder.checkSummaryForResult(result);
+    var checkSummary = CheckSummaries.of(result);
     assertTrue(
         checkSummary.startsWith(
             "5 open findings: 1 new (0 critical, 0 high, 0 medium, 1 low), 4 still open"),
@@ -2332,7 +2329,7 @@ class SummaryAcrossRoundsTest {
     assertTrue(delta.contains("- **New findings this round:** 1"), delta);
     assertTrue(delta.contains("- **Previous findings still open:** 4"), delta);
     // Check run: the same five open, one new (LOW_NOTE), four still open.
-    var checkSummary = VerdictBuilder.checkSummaryForResult(result);
+    var checkSummary = CheckSummaries.of(result);
     assertTrue(
         checkSummary.startsWith(
             "5 open findings: 1 new (0 critical, 0 high, 0 medium, 1 low), 4 still open"),
@@ -3052,9 +3049,9 @@ class SummaryAcrossRoundsTest {
     assertRisk(summary, 1, 0, 2, 1);
     assertTrue(summary.contains("| ⚠️ Still present | 3 |"), summary);
     assertTrue(
-        VerdictBuilder.checkSummaryForResult(result)
+        CheckSummaries.of(result)
             .startsWith(
                 "4 open findings: 1 new (0 critical, 0 high, 1 medium, 0 low), 3 still open"),
-        VerdictBuilder.checkSummaryForResult(result));
+        CheckSummaries.of(result));
   }
 }

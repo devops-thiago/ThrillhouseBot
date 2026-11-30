@@ -603,12 +603,7 @@ public class ReviewOrchestrator {
       // #73: the verdict is final for this run once it is on the pull request. A superseded run
       // returned above without reaching here, and a verdict held on CI is announced now, not again
       // when CiHoldRevisit posts the approval.
-      var openFindings =
-          openFindingsOf(
-              result,
-              postedThreads,
-              BlockingStrictness.fromString(config.review().blockingStrictness())
-                  .orElse(BlockingStrictness.BALANCED));
+      var openFindings = openFindingsOf(result, postedThreads, blockingStrictness());
       runPostResultStep(
           doneReq,
           "send the outcome notification",
@@ -702,7 +697,7 @@ public class ReviewOrchestrator {
             sessionUrl(session),
             req.isManualTrigger(),
             ReviewConfidence.apartFromCi(
-                result, PrSummaryGenerator.currentState(result).result())));
+                result, PrSummaryGenerator.currentState(result, blockingStrictness()).result())));
     Log.infof(
         "Holding the approval of %s/%s #%d on CI for %s — re-evaluated when its checks complete",
         req.owner(), req.repo(), req.prNumber(), req.commitSha());
@@ -915,6 +910,12 @@ public class ReviewOrchestrator {
     return String.join(
         ", ",
         evaluation.offendingChecks().stream().map(check -> LogSafe.oneLine(check.name())).toList());
+  }
+
+  /** The mode the verdict was computed under, which the summary's listing follows. */
+  private BlockingStrictness blockingStrictness() {
+    return BlockingStrictness.fromString(config.review().blockingStrictness())
+        .orElse(BlockingStrictness.BALANCED);
   }
 
   /**

@@ -472,9 +472,16 @@ comment never binds; it only keeps the title scan for pre-marker comments from b
   block, which gives both comments, is in the comment; a summary with no such list that names a
   key finding the round opens no thread for takes it above the footer
   (`ReviewPublisher.instructingOnUnthreaded`, at publish and again when a refused thread corrects
-  the manifest). The check-run summary of a round with nothing new carries it
-  (`VerdictBuilder.checkSummary`). The one shape left without it is an open list squeezed to within
-  the sentence's own length of GitHub's limit, where it is dropped whole. Every posted sentence
+  the manifest). A check-run summary that says findings remain unresolved on a round with nothing
+  new ends with it, once and last, when one of them has no thread (a double-check item, or a
+  status with no finding to list), and never when all have one (`VerdictBuilder.checkSummary`).
+  Two shapes are left without it. An open list squeezed to within the sentence's own length of
+  GitHub's limit drops it whole. And whether an earlier finding has a thread is read from its
+  grade (`Finding.postsInline`, as `ManifestThreads.roundRule` does for a carried entry), not from
+  the pull request: an earlier critical, high or confident finding whose thread was never opened
+  (past the comment cap, or refused) counts as threaded, so a follow-up summary or check summary
+  whose only thread-less item is such a finding carries no instruction. Closing that needs the
+  lookup of the bot's own comments on the pull request; do not approximate it from grades. Every posted sentence
   that names the bot takes the login from `BotIdentity` (`MaintainerReplyService`,
   `RebuttalContradiction` and `FollowUpAnalyzer` have their own, about one thread or one reply);
   none hard-codes it, and none says such a finding cannot be resolved. A new surface that lists

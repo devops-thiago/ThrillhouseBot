@@ -83,7 +83,7 @@ final class FollowUpDeltaSummary {
    */
   static Optional<String> render(
       ReviewResult result, List<ReviewResponse.Finding> previousFindings) {
-    var newFindings = PrSummaryGenerator.currentState(result).newFindings();
+    var newFindings = PrSummaryGenerator.newFindings(result);
     var resolved = result.resolvedPreviousCount();
     var superseded = result.supersededPreviousCount();
     var promoted = promotedThreads(result, previousFindings);
@@ -236,6 +236,6 @@ final class FollowUpDeltaSummary {
    * (#1199).
    */
   static int newFindingCount(ReviewResult result) {
-    return PrSummaryGenerator.currentState(result).newFindings().size();
+    return PrSummaryGenerator.newFindings(result).size();
   }
 }

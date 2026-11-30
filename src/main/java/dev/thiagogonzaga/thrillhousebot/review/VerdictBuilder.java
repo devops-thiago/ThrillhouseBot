@@ -570,6 +570,37 @@ public class VerdictBuilder {
     return "No new findings";
   }
 
+  /** The check run's summary under the login this builder's deployment answers to. */
+  String checkSummary(ReviewResult result) {
+    return checkSummaryForResult(result, botIdentity);
+  }
+
+  /**
+   * The check-run summary line, ending with the sentence on clearing a finding with no thread,
+   * under the login of {@code bot}, when the line says findings remain unresolved and one of them
+   * has none: the check run is read without the review body. The sentence is given once, last, and
+   * never when every open finding has a thread.
+   */
+  static String checkSummaryForResult(ReviewResult result, BotIdentity bot) {
+    var summary = summaryWithoutInstruction(result);
+    return leavesAnUnthreadedFindingOpen(result)
+        ? summary + " " + OpenFindingNames.clearingInstruction(bot)
+        : summary;
+  }
+
+  /**
+   * Whether a round with nothing new says findings remain unresolved of which one has no thread to
+   * reply on: a double-check item, by its grade, or a status with no finding to list, where nothing
+   * tells. A round that raised findings names what is open in its review body instead.
+   */
+  private static boolean leavesAnUnthreadedFindingOpen(ReviewResult result) {
+    if (result.hasIssues() || result.unresolvedPreviousCount() == 0) {
+      return false;
+    }
+    var open = result.openPreviousFindings();
+    return open.isEmpty() || open.stream().anyMatch(finding -> !finding.postsInline());
+  }
+
   /**
    * The check-run summary line. Every branch below explains a verdict, so the confidence-hold
    * clause is appended once around all of them rather than woven into each: a critical/high finding
@@ -578,28 +609,14 @@ public class VerdictBuilder {
    * silent. Empty whenever confidence was not what decided the verdict, so no existing summary
    * changes.
    */
-  static String checkSummaryForResult(ReviewResult result) {
-    return checkSummaryForResult(result, BotIdentity.from(BotIdentity.DEFAULT_LOGINS));
-  }
-
-  /** The check run's summary under the login this builder's deployment answers to. */
-  String checkSummary(ReviewResult result) {
-    return checkSummaryForResult(result, botIdentity);
-  }
-
-  /**
-   * {@link #checkSummaryForResult(ReviewResult)} naming {@code bot} in the sentence on clearing a
-   * finding with no thread, which a round with nothing new and findings still open carries: the
-   * check run is read without the review body.
-   */
-  static String checkSummaryForResult(ReviewResult result, BotIdentity bot) {
+  private static String summaryWithoutInstruction(ReviewResult result) {
     if (result.priorRoundsUnreadable()) {
-      return unreadableRoundsSummaryFor(result, bot);
+      return unreadableRoundsSummaryFor(result);
     }
     if (!result.confidenceHeldTheVerdict()) {
-      return verdictSummaryFor(result, bot);
+      return verdictSummaryFor(result);
     }
-    return verdictSummaryFor(result, bot)
+    return verdictSummaryFor(result)
         + " "
         + ReviewResult.confidenceHoldBrief(result.blockingWithheldByConfidence());
   }
@@ -609,14 +626,14 @@ public class VerdictBuilder {
    * raised nothing and holds nothing else open, so the hold is the whole story unless CI or diff
    * coverage holds too, and then it follows their sentence.
    */
-  private static String unreadableRoundsSummaryFor(ReviewResult result, BotIdentity bot) {
+  private static String unreadableRoundsSummaryFor(ReviewResult result) {
     if (result.ciHoldsApproval() || result.truncated()) {
-      return verdictSummaryFor(result, bot) + " " + ReviewResult.PRIOR_ROUNDS_UNREADABLE_BRIEF;
+      return verdictSummaryFor(result) + " " + ReviewResult.PRIOR_ROUNDS_UNREADABLE_BRIEF;
     }
     return "No new issues found. " + ReviewResult.PRIOR_ROUNDS_UNREADABLE_BRIEF;
   }
 
-  private static String verdictSummaryFor(ReviewResult result, BotIdentity bot) {
+  private static String verdictSummaryFor(ReviewResult result) {
     var truncationSuffix = truncationSuffixFor(result);
     if (result.hasIssues()) {
       return newFindingsSummary(result) + truncationSuffix;
@@ -668,10 +685,7 @@ public class VerdictBuilder {
     if (unresolved == 0) {
       return PrSummaryGenerator.ZERO_ISSUES_MESSAGE + truncationSuffix;
     }
-    return ReviewResult.unresolvedPreviousMessage(unresolved)
-        + " "
-        + OpenFindingNames.clearingInstruction(bot)
-        + truncationSuffix;
+    return ReviewResult.unresolvedPreviousMessage(unresolved) + truncationSuffix;
   }
 
   /**
@@ -692,7 +706,7 @@ public class VerdictBuilder {
           + grades(
               result.criticalCount(), result.highCount(), result.mediumCount(), result.lowCount());
     }
-    var fresh = PrSummaryGenerator.currentState(result).newFindings();
+    var fresh = PrSummaryGenerator.newFindings(result);
     return String.format(
         "%d open findings: %d new (%s), %d still open from earlier rounds",
         fresh.size() + stillOpen,

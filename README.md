@@ -845,7 +845,11 @@ findings by what keeps them from blocking, their confidence or the severity the
 blocks on, and states that mode's rule; each such row under **Key Findings**
 says the same. A finding raised again by a later round is listed once, at the
 grade of one of its two copies: the one that blocks under the configured mode,
-else one that has a review thread, else the more severe.
+else one whose grade is posted on the diff (any critical or high finding, and a
+medium or low one above low confidence), else the more severe. So a medium
+finding at low confidence that a later round raises again as low at higher
+confidence is listed as low, with its thread, where the earlier round counted a
+medium.
 It costs no model call. `REVIEW_SUMMARY_IMPACT_LINE_ENABLED=true` adds an **Impact** line
 naming the highest severity still open; it is derived from the findings, not a
 model's confidence score. `REVIEW_SUMMARY_RIBBON_ENABLED=false` leaves the

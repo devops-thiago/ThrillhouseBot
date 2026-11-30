@@ -61,7 +61,11 @@ record WeighedFindings(List<Finding> listed, Set<Finding> carried, BlockingStric
   /**
    * {@code raised} followed by the entries of {@code openPrevious} it did not raise again, each
    * folded entry at the grade {@code strictness} shows it at. Which entries are folded, and which
-   * are carried, does not depend on the mode.
+   * are carried, does not depend on the mode, given that no instance is in both lists: the carried
+   * set is kept by identity. {@code VerdictBuilder} builds the two from different sources ({@code
+   * Finding.fromAiResponse} for this round's, {@code FollowUpAnalyzer.stillOpenFindings} for the
+   * earlier ones, which maps each to a new instance), so an entry that is one of the round's
+   * findings again (#969) is an equal record, never the same object.
    */
   static Folded fold(
       List<Finding> raised, List<Finding> openPrevious, BlockingStrictness strictness) {

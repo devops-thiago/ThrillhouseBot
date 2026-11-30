@@ -323,7 +323,7 @@ class Pr1315ReplayTest {
         previous,
         new PrSummaryGenerator(false).generate(1, 1, 0, List.of(), null, result),
         FollowUpDeltaSummary.render(result, previous).orElse(""),
-        VerdictBuilder.checkSummaryForResult(result));
+        CheckSummaries.of(result));
   }
 
   private static int count(String text, String label) {
