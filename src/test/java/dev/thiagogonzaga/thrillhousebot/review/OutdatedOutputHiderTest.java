@@ -191,6 +191,7 @@ class OutdatedOutputHiderTest {
     for (var notice :
         List.of(
             RunningReviewCoverage.coveredNotice("abcdef1234"),
+            RunningReviewCoverage.postedNotice("abcdef1234"),
             MaintainerReplyService.CLEAR_DIRECTIVE_ACK,
             MaintainerReplyService.DECLINE_DIRECTIVE_ACK,
             MaintainerReplyService.CLEAR_DIRECTIVE_AMBIGUOUS_RANGE_ACK,

@@ -812,7 +812,11 @@ comment never binds; it only keeps the title scan for pre-marker comments from b
   (`DeferredReviews.reviewed`), and after a manual review also the request queued behind it for
   that head (`PerPrState.dropQueuedFor`) and makes an open rate window cover the head
   (`AutoReviewRateLimiter.coverHead`: the deadline does not move and no window is opened, so a
-  manual review still never delays an automatic one). Every one of these compares commit ids;
+  manual review still never delays an automatic one). The automatic review a manual one makes
+  unnecessary is counted once as `ALREADY_REVIEWED`, whether it waited in the store, in the
+  queue or in both; `dropQueuedFor` clears what was counted for the dropped request, and a
+  `/review` that had been replaced in the queue by that request is answered
+  (`RunningReviewCoverage.notifyPosted`). Every one of these compares commit ids;
   a review of another head, one that was not posted and one that reports no head change nothing.
   An entry goes on close or merge, on a newer automatic dispatch, on
   an event for the head already reviewed, on a posted review of its head, on an event the
@@ -825,16 +829,30 @@ comment never binds; it only keeps the title scan for pre-marker comments from b
   removes it, it stays, counted towards the 10,000, for an hour after its first hand-out.
   **A held review that was handed back is still a held review until it starts.** It can wait
   again, behind another review of its pull request or for a repository slot, so
-  `ReviewDispatcher` keeps it marked (`PerPrState.heldUnstarted`, set by `dispatchDeferred`,
-  cleared when the review starts, is replaced in the queue or ends any other way, an `Error`
-  included). An event that rules the pull request out (`dropDeferred`, `forgetDeferred`) removes
-  the entry and, through `DeferredReviews.Forgotten`, stops that review on its worker
-  (`ruleOutHeld`); `startHeld` makes "not ruled out" and "started" one step, so an event either
-  stops the review or finds it started, and `dropDeferred` answers `true` only for a review that
-  will not run. A handed-back review a limit turns away again on its worker goes back to its own
-  entry and to no other (`ReviewDispatcher.putBack`, `DeferredReviews.waitUntil` and `waitAgain`,
-  not `requeue`, which is for a request an event dispatched): `requeue` would make a new entry
-  for a review an event had just removed and counted, and bring it back. The draft is read from GitHub in one place, `ReviewDispatcher.heldMayStart`: on
+  `ReviewDispatcher` keeps it marked (`PerPrState.heldUnstarted`, set by `dispatchDeferred`).
+  **One method rules a pull request's unstarted held review out: `ReviewDispatcher.ruleOut`.**
+  Call it for every reason a pull request stops being one to review: closed or merged (the
+  dispatcher observes `PullRequestClosure`), converted to a draft that is skipped, paused by an
+  event or by the `/pause` command (`CommentCommandService.handlePause`), filtered out, back on
+  a head the window already covers (`holdForRateWindow`). It asks the store and the worker's
+  mark both, always, because the mark must not depend on the entry: the tick gives a
+  handed-out entry up after an hour and the review can wait longer. A review that still waits
+  in the store, or is on its way from it (`Pending.handedBack` is false until the dispatcher
+  took it), is dropped with its entry; one the dispatcher took is stopped on its worker
+  (`ruleOutHeld`), by installation, repository and number. Do not remove an entry for such a
+  reason anywhere else. **A held review that ends without running is counted as skipped exactly
+  once**: by the event when it records a skip of its own (`ruleOut(scope, pr)`), by `ruleOut`
+  with the caller's reason when the event records none (draft conversion, closure as
+  `PULL_REQUEST_CLOSED`, `/pause`), by the worker for a draft found at the start, and by the
+  worker under the limit's reason when a limit turns it away and no review is left waiting.
+  The worker takes the review off the mark in one step with reading it
+  (`PerPrState.leaveHeld`: as it starts, when a limit turns it away, and in a `finally` for
+  every other end, an `Error` included), so an event either stops the review before that or
+  finds nothing and counts nothing. A handed-back review a limit turns away again goes back to
+  its own entry and to no other (`DeferredReviews.waitUntil` and `waitAgain`, not `requeue`,
+  which is for a request an event dispatched): `HandedOut.SUPERSEDED` means a newer head waits
+  in its place, `GONE` that the pull request has no entry, which for a review nobody ruled out
+  means it was given up, and is counted. The draft is read from GitHub in one place, `ReviewDispatcher.heldMayStart`: on
   the pull request's own worker, once the review has its slot and the rate window let it pass,
   once per held review that gets that far (`HeldReviewDraftCheck`: one credential and one read
   of the pull request, repeated once by the client on a rejected credential; nothing when

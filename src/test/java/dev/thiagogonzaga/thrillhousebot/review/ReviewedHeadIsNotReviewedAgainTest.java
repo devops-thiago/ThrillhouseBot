@@ -19,7 +19,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -27,6 +26,8 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
@@ -138,7 +139,11 @@ class ReviewedHeadIsNotReviewedAgainTest {
     theWindowCloses();
     assertEquals(List.of(), deferred.takeDue());
     verify(orchestrator, never()).review(automatic("sha2"));
-    verify(skipEmitter, never()).recordSkip(any(), anyLong(), any(), any(), anyInt(), any());
+    // The automatic review that is not run is counted, once.
+    verify(skipEmitter, times(1))
+        .recordSkip(
+            eq(ReviewSkipReason.ALREADY_REVIEWED), eq(1L), eq("owner"), eq("repo"), eq(42), any());
+    verifyNoMoreInteractions(skipEmitter);
   }
 
   @Test
@@ -228,6 +233,87 @@ class ReviewedHeadIsNotReviewedAgainTest {
 
     verify(orchestrator, never()).review(automatic("sha2"));
     assertTrue(deferred.isEmpty());
+    // Held and queued at once, and still one review that is not run: counted once.
+    verify(skipEmitter, times(1))
+        .recordSkip(
+            eq(ReviewSkipReason.ALREADY_REVIEWED), eq(1L), eq("owner"), eq("repo"), eq(42), any());
+    verifyNoMoreInteractions(skipEmitter);
+  }
+
+  /**
+   * A second {@code /review} waited behind the running one, and an automatic request for the head
+   * then took its place in the queue. When that request is dropped, the command it replaced is
+   * answered: the review just posted is of the commit it asked about.
+   */
+  @Test
+  void aCommandMergedIntoTheDroppedRequestIsToldTheReviewJustPostedCoversIt() throws Exception {
+    var started = new CountDownLatch(1);
+    var finish = new CountDownLatch(1);
+    when(orchestrator.review(manual()))
+        .thenAnswer(
+            invocation -> {
+              started.countDown();
+              assertTrue(finish.await(5, TimeUnit.SECONDS));
+              return Optional.of("sha2");
+            });
+    dispatcher.dispatch(manual());
+    assertTrue(started.await(5, TimeUnit.SECONDS));
+    var second = manual();
+
+    dispatcher.dispatch(second);
+    dispatcher.dispatch(automatic("sha2"));
+    finish.countDown();
+    awaitIdle();
+
+    verify(orchestrator, times(1)).review(any());
+    verify(coverage).notifyPosted(second, "sha2");
+    verify(skipEmitter, times(1))
+        .recordSkip(eq(ReviewSkipReason.ALREADY_REVIEWED), anyLong(), any(), any(), eq(42), any());
+  }
+
+  @Test
+  void aRequestDroppedWithNoCommandMergedIntoItAnswersNobody() throws Exception {
+    var started = new CountDownLatch(1);
+    var finish = new CountDownLatch(1);
+    when(orchestrator.review(manual()))
+        .thenAnswer(
+            invocation -> {
+              started.countDown();
+              assertTrue(finish.await(5, TimeUnit.SECONDS));
+              return Optional.of("sha2");
+            });
+    dispatcher.dispatch(manual());
+    assertTrue(started.await(5, TimeUnit.SECONDS));
+
+    dispatcher.dispatch(automatic("sha2"));
+    finish.countDown();
+    awaitIdle();
+
+    verify(coverage, never()).notifyPosted(any(), any());
+    verify(coverage, never()).notifyCovered(any(), any());
+  }
+
+  /**
+   * The held review of the head ran and failed, so its entry is still there, taken by the
+   * dispatcher. A manual review of that head then drops the entry, and no review with it: there is
+   * nothing to count.
+   */
+  @Test
+  void theEntryOfAHeldReviewThatAlreadyRanIsDroppedWithoutBeingCounted() {
+    when(orchestrator.review(automatic("sha1"))).thenAnswer(Reviews::posted);
+    when(orchestrator.review(automatic("sha2"))).thenReturn(Reviews.notPosted());
+    when(orchestrator.review(manual())).thenReturn(Optional.of("sha2"));
+    aPushIsHeldBackInsideTheWindow();
+    theWindowCloses();
+    deferred.handBack(deferred.takeDue().getFirst(), dispatcher::dispatchDeferred);
+    awaitIdle();
+    assertFalse(deferred.isEmpty());
+
+    dispatcher.dispatch(manual());
+    awaitIdle();
+
+    assertTrue(deferred.isEmpty());
+    verifyNoInteractions(skipEmitter);
   }
 
   @Test

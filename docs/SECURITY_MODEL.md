@@ -116,11 +116,12 @@ security limits. To report a vulnerability, see
   requests, or 1,000 of the same repository, already have one kept, if the
   repository's queue stays full for an
   hour, if the review cannot be started (the executor refuses it, or starting
-  it fails for an hour), or if the pull request is paused meanwhile, or
-  converted to a draft while drafts are skipped. The bot learns of the draft
-  from the webhook, which stops the kept review until the moment it starts,
+  it fails for an hour), or if the pull request is closed, merged or paused
+  meanwhile (by an event or by a `/pause` comment), or
+  converted to a draft while drafts are skipped. The bot learns of each of
+  these from the webhook, which stops the kept review until the moment it starts,
   and reads the pull request once more just before starting it in case the
-  webhook was missed; if that read fails the review runs, and a review that
+  webhook for a draft was missed; if that read fails the review runs, and a review that
   has already started is not stopped. A kept review also does not run when a
   manual `/review` of the same commit was posted first. The bot keeps the
   pull request's title for a kept review and not its description, at most

@@ -15,18 +15,22 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
+import static dev.thiagogonzaga.thrillhousebot.review.ReviewDispatcher.PerPrState.Held.RULED_OUT;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockingDetails;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import dev.thiagogonzaga.thrillhousebot.github.RepoScope;
@@ -35,6 +39,8 @@ import dev.thiagogonzaga.thrillhousebot.webhook.PrPauseService;
 import dev.thiagogonzaga.thrillhousebot.webhook.ReviewTriggerFilter;
 import io.opentelemetry.api.OpenTelemetry;
 import io.opentelemetry.api.trace.SpanContext;
+import io.opentelemetry.api.trace.TraceFlags;
+import io.opentelemetry.api.trace.TraceState;
 import io.vertx.core.Vertx;
 import java.util.List;
 import java.util.Optional;
@@ -61,6 +67,7 @@ import org.junit.jupiter.api.Test;
 class HeldReviewStartTest {
 
   private static final RepoScope SCOPE = new RepoScope(1L, TestScopes.REPOSITORY_ID);
+  private static final String RULED_OUT_DETAIL = "ruled out by the event of the test";
   private static final ReviewTriggerFilter.Skip DRAFT =
       new ReviewTriggerFilter.Skip(ReviewSkipReason.DRAFT, "PR is a draft");
 
@@ -110,6 +117,29 @@ class HeldReviewStartTest {
         1L,
         TestScopes.REPOSITORY_ID,
         false);
+  }
+
+  /**
+   * Rules pull request 2 out the way an event that records no skip of its own does (a conversion to
+   * draft, a closure, a {@code /pause}), and says whether a review was dropped and counted.
+   */
+  private boolean ruledOutAndCounted(ReviewDispatcher target) {
+    var before = countedByTheEvent();
+    target.ruleOut(SCOPE, 2, ReviewSkipReason.DRAFT, RULED_OUT_DETAIL);
+    return countedByTheEvent() > before;
+  }
+
+  private long countedByTheEvent() {
+    return mockingDetails(skipEmitter).getInvocations().stream()
+        .filter(call -> RULED_OUT_DETAIL.equals(call.getArgument(5)))
+        .count();
+  }
+
+  /** The event counted the review it dropped, and nothing else counted it again. */
+  private void onlyTheEventCounted() {
+    verify(skipEmitter)
+        .recordSkip(ReviewSkipReason.DRAFT, 1L, "owner", "repo", 2, RULED_OUT_DETAIL);
+    verifyNoMoreInteractions(skipEmitter);
   }
 
   private void awaitIdle() {
@@ -164,15 +194,15 @@ class HeldReviewStartTest {
     awaitWaitingForASlot(1);
 
     // converted_to_draft is delivered while the review waits: it has not started, so it counts.
-    assertTrue(dispatcher.dropDeferred(SCOPE, 2));
+    assertTrue(ruledOutAndCounted(dispatcher));
     finish.countDown();
     awaitIdle();
 
     verify(orchestrator, never()).review(held);
     assertTrue(deferred.isEmpty());
     assertEquals(0, slots.running(1L, TestScopes.REPOSITORY_ID));
-    // The event counts the skip; the worker counts none of its own.
-    verifyNoInteractions(skipEmitter);
+    // The event counted the skip; the worker counts none of its own.
+    onlyTheEventCounted();
   }
 
   @Test
@@ -181,7 +211,7 @@ class HeldReviewStartTest {
     var finish = aReviewHoldsTheOnlySlot(request(2, "sha1"));
     var held = handedBack(request(2, "sha2"));
 
-    assertTrue(dispatcher.dropDeferred(SCOPE, 2));
+    assertTrue(ruledOutAndCounted(dispatcher));
     finish.countDown();
     awaitIdle();
 
@@ -195,7 +225,7 @@ class HeldReviewStartTest {
     awaitWaitingForASlot(1);
 
     // A pause, or an event the trigger filters reject.
-    dispatcher.forgetDeferred(SCOPE, 2);
+    dispatcher.ruleOut(SCOPE, 2);
     finish.countDown();
     awaitIdle();
 
@@ -218,7 +248,7 @@ class HeldReviewStartTest {
     deferred.handBack(deferred.takeDue().getFirst(), dispatcher::dispatchDeferred);
     assertTrue(started.await(5, TimeUnit.SECONDS));
 
-    assertFalse(dispatcher.dropDeferred(SCOPE, 2));
+    assertFalse(ruledOutAndCounted(dispatcher));
     finish.countDown();
     awaitIdle();
 
@@ -248,7 +278,7 @@ class HeldReviewStartTest {
     assertTrue(manualStarted.await(5, TimeUnit.SECONDS));
 
     // The held review is with nobody now: the event stops nothing, so it counts nothing.
-    assertFalse(dispatcher.dropDeferred(SCOPE, 2));
+    assertFalse(ruledOutAndCounted(dispatcher));
     manualFinish.countDown();
     finish.countDown();
     awaitIdle();
@@ -262,7 +292,7 @@ class HeldReviewStartTest {
     awaitIdle();
 
     // Its entry is still there, handed out, and no worker holds the review any more.
-    assertFalse(dispatcher.dropDeferred(SCOPE, 2));
+    assertFalse(ruledOutAndCounted(dispatcher));
     assertTrue(deferred.isEmpty());
   }
 
@@ -270,8 +300,8 @@ class HeldReviewStartTest {
   void aReviewThatStillWaitsInTheStoreIsDroppedThereAndCounted() {
     deferred.defer(request(2, "sha2"), Long.MAX_VALUE);
 
-    assertTrue(dispatcher.dropDeferred(SCOPE, 2));
-    assertFalse(dispatcher.dropDeferred(SCOPE, 2));
+    assertTrue(ruledOutAndCounted(dispatcher));
+    assertFalse(ruledOutAndCounted(dispatcher));
     assertTrue(deferred.isEmpty());
   }
 
@@ -332,7 +362,7 @@ class HeldReviewStartTest {
         .thenAnswer(
             invocation -> {
               // The event arrives while the read is under way, and the read then fails.
-              counted.set(dispatcher.dropDeferred(SCOPE, 2));
+              counted.set(ruledOutAndCounted(dispatcher));
               return Optional.empty();
             });
 
@@ -341,14 +371,14 @@ class HeldReviewStartTest {
 
     assertTrue(counted.get(), "the review had not started when the event arrived");
     verify(orchestrator, never()).review(held);
-    verifyNoInteractions(skipEmitter);
+    onlyTheEventCounted();
   }
 
   @Test
   void aHeldReviewAnEventRuledOutIsNotKeptAgainWhenTheWindowThenTurnsItAway() throws Exception {
     var finish = aReviewHoldsTheOnlySlot(request(2, "sha1"));
     var held = handedBack(request(2, "sha2"));
-    assertTrue(dispatcher.dropDeferred(SCOPE, 2));
+    assertTrue(ruledOutAndCounted(dispatcher));
     // The review that ran opened the window, which now holds the handed-back review.
     when(window.hold(any(), any(), anyInt(), any()))
         .thenReturn(new AutoReviewRateLimiter.Hold(true, OptionalLong.of(now.get() + 60_000)));
@@ -359,7 +389,7 @@ class HeldReviewStartTest {
     // The event dropped it and counted it: it does not come back, and is not counted again.
     assertTrue(deferred.isEmpty());
     verify(orchestrator, never()).review(held);
-    verifyNoInteractions(skipEmitter);
+    onlyTheEventCounted();
   }
 
   @Test
@@ -400,7 +430,7 @@ class HeldReviewStartTest {
     when(window.hold("owner", "repo", 2, "sha2"))
         .thenAnswer(
             invocation -> {
-              counted.set(limited.dropDeferred(SCOPE, 2));
+              counted.set(ruledOutAndCounted(limited));
               return AutoReviewRateLimiter.Hold.NONE;
             });
     assertTrue(deferred.defer(request(2, "sha2"), now.get()));
@@ -410,7 +440,7 @@ class HeldReviewStartTest {
 
     assertTrue(counted.get());
     assertTrue(deferred.isEmpty(), "the full queue did not keep it again");
-    verifyNoInteractions(skipEmitter);
+    onlyTheEventCounted();
     finish.countDown();
     awaitStates(limited, 0);
     verify(orchestrator, never()).review(request(2, "sha2"));
@@ -577,7 +607,7 @@ class HeldReviewStartTest {
     assertEquals(0, slots.running(1L, TestScopes.REPOSITORY_ID));
     verify(orchestrator, never()).review(any());
     // The worker is gone: the review is with nobody, and an event stops nothing.
-    assertFalse(dispatcher.dropDeferred(SCOPE, 2));
+    assertFalse(ruledOutAndCounted(dispatcher));
   }
 
   /** The marks {@link ReviewDispatcher.PerPrState} keeps for the held review not started yet. */
@@ -597,16 +627,35 @@ class HeldReviewStartTest {
 
       assertTrue(state.holdsUnstarted(held));
       assertFalse(state.holdsUnstarted(sameAs(held)), "the worker asks about the one it took");
-      assertTrue(state.ruleOutHeld(sameAs(held)), "an event names it as the store kept it");
-      assertFalse(state.startHeld(held));
+      assertTrue(state.ruleOutHeld(SCOPE, 2).isPresent(), "an event names it as the store kept it");
+      assertEquals(RULED_OUT, state.leaveHeld(held));
+    }
+
+    @Test
+    void aSecondEventFindsTheHeldReviewAlreadyRuledOutAndNamesNothing() {
+      state.onDispatchHeld(held, SpanContext.getInvalid());
+
+      assertEquals(Optional.of(held), state.ruleOutHeld(SCOPE, 2));
+      assertEquals(Optional.empty(), state.ruleOutHeld(SCOPE, 2));
+      assertEquals(RULED_OUT, state.leaveHeld(held));
+    }
+
+    @Test
+    void anEventForAnotherPullRequestOrRepositoryRulesNothingOut() {
+      state.onDispatchHeld(held, SpanContext.getInvalid());
+
+      assertFalse(
+          state.ruleOutHeld(new RepoScope(1L, TestScopes.REPOSITORY_ID + 1), 2).isPresent());
+      assertFalse(state.ruleOutHeld(new RepoScope(2L, TestScopes.REPOSITORY_ID), 2).isPresent());
+      assertEquals(ReviewDispatcher.PerPrState.Held.YES, state.leaveHeld(held));
     }
 
     @Test
     void anEventForAnotherReviewRulesNothingOut() {
       state.onDispatchHeld(held, SpanContext.getInvalid());
 
-      assertFalse(state.ruleOutHeld(request(2, "another")));
-      assertTrue(state.startHeld(held));
+      assertFalse(state.ruleOutHeld(SCOPE, 3).isPresent());
+      assertNotEquals(RULED_OUT, state.leaveHeld(held));
     }
 
     @Test
@@ -615,17 +664,17 @@ class HeldReviewStartTest {
       state.onDispatch(plain, SpanContext.getInvalid());
 
       assertFalse(state.holdsUnstarted(plain));
-      assertFalse(state.ruleOutHeld(plain));
-      assertTrue(state.startHeld(plain));
+      assertFalse(state.ruleOutHeld(SCOPE, 2).isPresent());
+      assertNotEquals(RULED_OUT, state.leaveHeld(plain));
     }
 
     @Test
     void onceStartedAHeldReviewCanNoLongerBeRuledOut() {
       state.onDispatchHeld(held, SpanContext.getInvalid());
 
-      assertTrue(state.startHeld(held));
+      assertNotEquals(RULED_OUT, state.leaveHeld(held));
 
-      assertFalse(state.ruleOutHeld(held));
+      assertFalse(state.ruleOutHeld(SCOPE, 2).isPresent());
       assertFalse(state.holdsUnstarted(held));
     }
 
@@ -636,7 +685,7 @@ class HeldReviewStartTest {
       state.onDispatch(request(2, "sha3"), SpanContext.getInvalid());
 
       // The held review never starts, so an event stops nothing and counts nothing.
-      assertFalse(state.ruleOutHeld(held));
+      assertFalse(state.ruleOutHeld(SCOPE, 2).isPresent());
     }
 
     @Test
@@ -647,7 +696,7 @@ class HeldReviewStartTest {
       state.onDispatch(request(2, "sha3"), SpanContext.getInvalid());
 
       assertTrue(state.holdsUnstarted(held));
-      assertTrue(state.ruleOutHeld(held));
+      assertTrue(state.ruleOutHeld(SCOPE, 2).isPresent());
     }
 
     @Test
@@ -655,9 +704,9 @@ class HeldReviewStartTest {
       state.onDispatchHeld(held, SpanContext.getInvalid());
       state.takeNext();
 
-      state.heldEnded(held);
+      state.leaveHeld(held);
 
-      assertFalse(state.ruleOutHeld(held));
+      assertFalse(state.ruleOutHeld(SCOPE, 2).isPresent());
     }
 
     @Test
@@ -666,24 +715,24 @@ class HeldReviewStartTest {
       state.onDispatch(earlier, SpanContext.getInvalid());
       state.takeNext();
       state.onDispatchHeld(held, SpanContext.getInvalid());
-      assertTrue(state.ruleOutHeld(held));
+      assertTrue(state.ruleOutHeld(SCOPE, 2).isPresent());
 
-      assertTrue(state.startHeld(earlier));
-      state.heldEnded(earlier);
+      assertNotEquals(RULED_OUT, state.leaveHeld(earlier));
+      state.leaveHeld(earlier);
 
       assertTrue(state.holdsUnstarted(held));
-      assertFalse(state.startHeld(held), "it is still ruled out");
+      assertEquals(RULED_OUT, state.leaveHeld(held));
     }
 
     @Test
     void aNewHeldReviewStartsWithoutTheMarkOfTheOneItReplaces() {
       state.onDispatchHeld(held, SpanContext.getInvalid());
-      assertTrue(state.ruleOutHeld(held));
+      assertTrue(state.ruleOutHeld(SCOPE, 2).isPresent());
       var newer = request(2, "sha3");
 
       state.onDispatchHeld(newer, SpanContext.getInvalid());
 
-      assertTrue(state.startHeld(newer));
+      assertNotEquals(RULED_OUT, state.leaveHeld(newer));
     }
 
     @Test
@@ -692,21 +741,117 @@ class HeldReviewStartTest {
       state.takeNext();
       state.onDispatchHeld(held, SpanContext.getInvalid());
 
-      assertTrue(state.dropQueuedFor("sha2"));
+      assertTrue(state.dropQueuedFor("sha2").isPresent());
 
-      assertFalse(state.ruleOutHeld(held), "it was dropped, so an event stops and counts nothing");
+      assertFalse(
+          state.ruleOutHeld(SCOPE, 2).isPresent(),
+          "it was dropped, so an event stops and counts nothing");
+    }
+
+    @Test
+    void whatWasCountedForADroppedRequestIsNotCountedForTheNextOne() {
+      var manual =
+          new ReviewOrchestrator.ReviewRequest(
+              "owner",
+              "repo",
+              2,
+              "",
+              "(manual)",
+              "",
+              "",
+              "main",
+              1L,
+              TestScopes.REPOSITORY_ID,
+              true);
+      var trigger =
+          SpanContext.create(
+              "0af7651916cd43dd8448eb211c80319c",
+              "b7ad6b7169203331",
+              TraceFlags.getSampled(),
+              TraceState.getDefault());
+      state.onDispatch(request(2, "sha1"), SpanContext.getInvalid());
+      state.takeNext();
+      state.onDispatch(manual, trigger);
+      state.onDispatch(held, trigger);
+
+      var dropped = state.dropQueuedFor("sha2").orElseThrow();
+
+      assertEquals(held, dropped.request());
+      assertEquals(Optional.of(manual), dropped.mergedCommand());
+      // The next request starts from nothing: no merged requests, no spans, no command.
+      var next = request(2, "sha3");
+      assertEquals(1, state.onDispatch(next, SpanContext.getInvalid()).coalescedCount());
+      var taken = state.takeNext();
+      assertEquals(1, taken.review().coalesced());
+      assertEquals(1, taken.served().requests());
+      assertEquals(List.of(), taken.served().links());
+      // An automatic request that another one replaces is no command to answer.
+      state.onDispatch(request(2, "other"), SpanContext.getInvalid());
+      state.onDispatch(request(2, "sha3"), SpanContext.getInvalid());
+      assertEquals(Optional.empty(), state.dropQueuedFor("sha3").orElseThrow().mergedCommand());
+    }
+
+    @Test
+    void aCommandAnsweredForOneDroppedRequestIsNotAnsweredAgainForTheNext() {
+      var manual =
+          new ReviewOrchestrator.ReviewRequest(
+              "owner",
+              "repo",
+              2,
+              "",
+              "(manual)",
+              "",
+              "",
+              "main",
+              1L,
+              TestScopes.REPOSITORY_ID,
+              true);
+      state.onDispatch(request(2, "sha1"), SpanContext.getInvalid());
+      state.takeNext();
+      state.onDispatch(manual, SpanContext.getInvalid());
+      state.onDispatch(held, SpanContext.getInvalid());
+      assertEquals(Optional.of(manual), state.dropQueuedFor("sha2").orElseThrow().mergedCommand());
+
+      // The worker has not taken anything since; the next request has no command merged into it.
+      state.onDispatch(request(2, "sha3"), SpanContext.getInvalid());
+
+      assertEquals(Optional.empty(), state.dropQueuedFor("sha3").orElseThrow().mergedCommand());
+    }
+
+    @Test
+    void aCommandTheWorkerTookWithItsRequestIsNotAnsweredLater() {
+      var manual =
+          new ReviewOrchestrator.ReviewRequest(
+              "owner",
+              "repo",
+              2,
+              "",
+              "(manual)",
+              "",
+              "",
+              "main",
+              1L,
+              TestScopes.REPOSITORY_ID,
+              true);
+      state.onDispatch(manual, SpanContext.getInvalid());
+      state.onDispatch(request(2, "sha1"), SpanContext.getInvalid());
+      // The worker takes the request the command was merged into: its review serves the command.
+      state.takeNext();
+      state.onDispatch(held, SpanContext.getInvalid());
+
+      assertEquals(Optional.empty(), state.dropQueuedFor("sha2").orElseThrow().mergedCommand());
     }
 
     @Test
     void theQueuedRequestIsDroppedOnlyForTheHeadItNames() {
       state.onDispatch(request(2, "sha1"), SpanContext.getInvalid());
       state.takeNext();
-      assertFalse(state.dropQueuedFor("sha2"), "nothing is queued");
+      assertFalse(state.dropQueuedFor("sha2").isPresent());
       state.onDispatch(held, SpanContext.getInvalid());
 
-      assertFalse(state.dropQueuedFor("sha3"));
+      assertFalse(state.dropQueuedFor("sha3").isPresent());
       assertFalse(state.tryRetireIfIdle());
-      assertTrue(state.dropQueuedFor("SHA2"));
+      assertTrue(state.dropQueuedFor("SHA2").isPresent());
       assertTrue(state.tryRetireIfIdle(), "nothing waits any more");
     }
   }

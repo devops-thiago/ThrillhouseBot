@@ -2097,6 +2097,12 @@ reason in the dashboard summary
    once. Push again later or comment
    `/review`. See
    [Limits on automatic reviews](#limits-on-automatic-reviews).
+10. **Closed while a review was kept for later** (`reason=PULL_REQUEST_CLOSED`): the pull
+    request was closed or merged before the review a limit had held back for it started. Nothing
+    to do.
+11. **Already reviewed by a `/review`** (`reason=ALREADY_REVIEWED`): a manual `/review` of the
+    same commit was posted while the automatic review waited, so the commit was not reviewed a
+    second time. Nothing to do.
 
 A review that seems slow to start may be waiting for one of the repository's
 `AUTO_REVIEW_MAX_CONCURRENT_PER_REPO` slots.

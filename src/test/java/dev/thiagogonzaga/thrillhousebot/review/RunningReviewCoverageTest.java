@@ -115,6 +115,24 @@ class RunningReviewCoverageTest {
   }
 
   @Test
+  void shouldReplyThatTheReviewJustPostedCoversTheHead() {
+    coverage.notifyPosted(req, "abc1234def");
+
+    verify(commentClient)
+        .createComment(
+            "Bearer t",
+            ACCEPT,
+            "owner",
+            "repo",
+            7,
+            new GitHubCommentClient.CreateCommentRequest(
+                RunningReviewCoverage.postedNotice("abc1234def")));
+    assertTrue(
+        RunningReviewCoverage.postedNotice("abc1234def").contains("`abc1234` was just posted"));
+    assertTrue(RunningReviewCoverage.postedNotice("abc").contains("`abc`"));
+  }
+
+  @Test
   void shouldReplyThatTheRunningReviewCoversTheHead() {
     coverage.notifyCovered(req, "abc1234def");
 

@@ -33,6 +33,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import dev.thiagogonzaga.thrillhousebot.github.RepoScope;
@@ -1548,7 +1549,7 @@ class ReviewDispatcherTest {
 
     // The older head is not handed back in its place, and nothing else is counted for it.
     assertEquals(
-        DeferredReviews.HandedOut.SUPERSEDED, deferred.handBack(older, refusing::dispatchDeferred));
+        DeferredReviews.HandedOut.GONE, deferred.handBack(older, refusing::dispatchDeferred));
     verify(rejecting, times(1)).execute(any());
     verify(skipEmitter, never()).recordSkip(any(), anyLong(), any(), any(), anyInt(), any());
     assertTrue(deferred.isEmpty());
@@ -1646,23 +1647,31 @@ class ReviewDispatcherTest {
   }
 
   @Test
-  void droppingTheDeferredReviewOfAPullRequestSaysWhetherOneStillWaited() {
+  void rulingAPullRequestOutDropsTheReviewThatStillWaitedAndCountsItOnce() {
     deferred.defer(reviewRequest("owner", "repo", 7, "sha1"), Long.MAX_VALUE);
+    var scope = new RepoScope(1L, TestScopes.REPOSITORY_ID);
 
-    assertFalse(dispatcher.dropDeferred(new RepoScope(1L, TestScopes.REPOSITORY_ID), 8));
-    assertTrue(dispatcher.dropDeferred(new RepoScope(1L, TestScopes.REPOSITORY_ID), 7));
+    dispatcher.ruleOut(scope, 8, ReviewSkipReason.DRAFT, "PR is a draft");
+    assertFalse(deferred.isEmpty());
+    verifyNoInteractions(skipEmitter);
+
+    dispatcher.ruleOut(scope, 7, ReviewSkipReason.DRAFT, "PR is a draft");
+    dispatcher.ruleOut(scope, 7, ReviewSkipReason.DRAFT, "PR is a draft");
     assertTrue(deferred.isEmpty());
+    verify(skipEmitter, times(1))
+        .recordSkip(ReviewSkipReason.DRAFT, 1L, "owner", "repo", 7, "PR is a draft");
   }
 
   @Test
-  void theDeferredReviewOfAPullRequestCanBeDroppedByScope() {
+  void anEventThatCountsItsOwnSkipRulesThePullRequestOutWithoutCountingAgain() {
     deferred.defer(reviewRequest("owner", "repo", 7, "sha1"), Long.MAX_VALUE);
 
-    dispatcher.forgetDeferred(new RepoScope(1L, TestScopes.REPOSITORY_ID), 8);
+    dispatcher.ruleOut(new RepoScope(1L, TestScopes.REPOSITORY_ID), 8);
     assertFalse(deferred.isEmpty());
 
-    dispatcher.forgetDeferred(new RepoScope(1L, TestScopes.REPOSITORY_ID), 7);
+    dispatcher.ruleOut(new RepoScope(1L, TestScopes.REPOSITORY_ID), 7);
     assertTrue(deferred.isEmpty());
+    verifyNoInteractions(skipEmitter);
   }
 
   @Test

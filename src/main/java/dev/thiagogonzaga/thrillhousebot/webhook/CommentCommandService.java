@@ -31,6 +31,7 @@ import dev.thiagogonzaga.thrillhousebot.review.PrImprovementService;
 import dev.thiagogonzaga.thrillhousebot.review.ReviewContextLoader;
 import dev.thiagogonzaga.thrillhousebot.review.ReviewDispatcher;
 import dev.thiagogonzaga.thrillhousebot.review.ReviewOrchestrator;
+import dev.thiagogonzaga.thrillhousebot.review.ReviewSkipReason;
 import dev.thiagogonzaga.thrillhousebot.review.UnitTestGenerator;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -577,6 +578,12 @@ public class CommentCommandService {
     if (!pauseIfPossible(ctx)) {
       return;
     }
+    // A review a limit held back and that has not started is not to run on a paused pull request.
+    reviewDispatcher.ruleOut(
+        ctx.scope(),
+        ctx.prNumber(),
+        ReviewSkipReason.PAUSED,
+        "PR was paused via /pause before the review a limit held back for it started");
     postComment(
         auth,
         ctx,
