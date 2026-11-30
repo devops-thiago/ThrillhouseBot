@@ -99,7 +99,10 @@ installation client is built on the ack path: the observers receive the raw even
 arrives while a review of the same PR runs replaces any request already waiting, so only the
 newest head is reviewed next. A manual `/review` first reads the head: if the running review
 already covers that commit, the command acknowledges it without queuing another run. A moved
-head or a failed head read queues a run. A CI-hold recheck runs once no review of that PR is queued.
+head or a failed head read queues a run. When a manual review is posted, the automatic request
+queued behind it for the same commit is dropped, and a command that request had replaced in the
+queue gets a reply: a `/review` that the review just posted covers it, a `/summary` that it was
+not run and can be asked for again (`RunningReviewCoverage.notifyPosted`). A CI-hold recheck runs once no review of that PR is queued.
 A `synchronize` or `reopened` event also queues the withdrawal of the bot's approval of an earlier head
 (`ApprovalOnPush`): the worker runs it after a review in flight and before the review the push
 queued, and it runs even when the pause, a trigger filter or the rate window stops that review.

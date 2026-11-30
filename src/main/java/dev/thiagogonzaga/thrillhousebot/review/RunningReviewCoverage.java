@@ -92,12 +92,12 @@ public class RunningReviewCoverage {
   }
 
   /**
-   * Answers a {@code /review} that waited behind a review of {@code headSha} and is not run: that
-   * review has been posted and is of the commit the command asked about. Best-effort, like {@link
-   * #notifyCovered}.
+   * Answers a command that waited behind a review of {@code headSha} and is not run: a {@code
+   * /review}, which the review just posted covers, or a {@code /summary}, which is to be asked for
+   * again. Best-effort, like {@link #notifyCovered}.
    */
-  public void notifyPosted(ReviewOrchestrator.ReviewRequest req, String headSha) {
-    reply(req, postedNotice(headSha));
+  public void notifyPosted(ReviewOrchestrator.ReviewRequest command, String headSha) {
+    reply(command, command.forceSummary() ? summaryNotRunNotice(headSha) : postedNotice(headSha));
   }
 
   private void reply(ReviewOrchestrator.ReviewRequest req, String notice) {
@@ -121,6 +121,20 @@ public class RunningReviewCoverage {
         + shortSha(headSha)
         + "` was just posted and covers this `/review`, so no second review was started."
         + " Push a new commit or comment `/review` again to review again.";
+  }
+
+  static String summaryNotRunNotice(String headSha) {
+    return "A review of `"
+        + shortSha(headSha)
+        + "` was just posted, so this `/summary` was not run."
+        + " Comment `/summary` again to post the summary again.";
+  }
+
+  /** Whether {@code body} is one of the replies this class posts, by their fixed wording. */
+  public static boolean isReply(String body) {
+    return body.startsWith("A review of `")
+        && (body.contains("covers this `/review`")
+            || body.contains("so this `/summary` was not run"));
   }
 
   private static String shortSha(String headSha) {

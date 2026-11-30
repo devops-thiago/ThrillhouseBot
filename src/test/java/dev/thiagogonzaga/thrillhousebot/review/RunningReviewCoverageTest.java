@@ -16,6 +16,7 @@
 package dev.thiagogonzaga.thrillhousebot.review;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -130,6 +131,49 @@ class RunningReviewCoverageTest {
     assertTrue(
         RunningReviewCoverage.postedNotice("abc1234def").contains("`abc1234` was just posted"));
     assertTrue(RunningReviewCoverage.postedNotice("abc").contains("`abc`"));
+  }
+
+  @Test
+  void shouldTellAReplacedSummaryCommandThatItWasNotRunAndNameThatCommand() {
+    var summary =
+        new ReviewOrchestrator.ReviewRequest(
+            "owner",
+            "repo",
+            7,
+            "",
+            "(manual summary)",
+            "",
+            "",
+            "main",
+            3L,
+            TestScopes.REPOSITORY_ID,
+            true,
+            "",
+            true);
+
+    coverage.notifyPosted(summary, "abc1234def");
+
+    var notice = RunningReviewCoverage.summaryNotRunNotice("abc1234def");
+    verify(commentClient)
+        .createComment(
+            "Bearer t",
+            ACCEPT,
+            "owner",
+            "repo",
+            7,
+            new GitHubCommentClient.CreateCommentRequest(notice));
+    assertTrue(notice.contains("`abc1234` was just posted, so this `/summary` was not run"));
+    assertFalse(notice.contains("/review"), notice);
+  }
+
+  @Test
+  void itsOwnRepliesAreRecognisedByTheirWordingAndNothingElseIs() {
+    assertTrue(RunningReviewCoverage.isReply(RunningReviewCoverage.coveredNotice("abc1234")));
+    assertTrue(RunningReviewCoverage.isReply(RunningReviewCoverage.postedNotice("abc1234")));
+    assertTrue(RunningReviewCoverage.isReply(RunningReviewCoverage.summaryNotRunNotice("abc1234")));
+    assertFalse(RunningReviewCoverage.isReply("A review of `abc1234` found two problems."));
+    assertFalse(RunningReviewCoverage.isReply("Note: this covers this `/review` too."));
+    assertFalse(RunningReviewCoverage.isReply("Sorry, so this `/summary` was not run."));
   }
 
   @Test

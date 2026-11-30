@@ -174,7 +174,7 @@ public class OutdatedOutputHider {
   /** Whether {@code body} opens as one of the bot's status notices or acknowledgements. */
   public static boolean isNotice(String body) {
     return NOTICE_OPENINGS.stream().anyMatch(body::startsWith)
-        || (body.startsWith("A review of `") && body.contains("covers this `/review`"))
+        || RunningReviewCoverage.isReply(body)
         || THREADS_LEFT_OPEN.matcher(body).find();
   }
 
