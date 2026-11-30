@@ -17,7 +17,7 @@ package dev.thiagogonzaga.thrillhousebot.review.ai;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
-import dev.thiagogonzaga.thrillhousebot.review.CombiningMarks;
+import dev.thiagogonzaga.thrillhousebot.CombiningMarks;
 import io.quarkus.runtime.annotations.RegisterForReflection;
 import java.util.List;
 import java.util.Objects;
@@ -100,6 +100,7 @@ public record ReviewResponse(
   public record CriterionVerdict(
       String criterion, String status, @JsonProperty("evidence") String note) {
     public CriterionVerdict {
+      status = CombiningMarks.bounded(status);
       criterion = CombiningMarks.bounded(criterion);
       note = CombiningMarks.bounded(note);
     }
@@ -123,6 +124,8 @@ public record ReviewResponse(
      * suggestion fields stay as written: they are compared with the diff and committed as code.
      */
     public Finding {
+      risk = CombiningMarks.bounded(risk);
+      confidence = CombiningMarks.bounded(confidence);
       title = CombiningMarks.bounded(title);
       description = CombiningMarks.bounded(description);
     }
@@ -155,6 +158,8 @@ public record ReviewResponse(
       @JsonInclude(JsonInclude.Include.NON_NULL) String key) {
 
     public PreviousFindingStatus {
+      status = CombiningMarks.bounded(status);
+      key = CombiningMarks.bounded(key);
       note = CombiningMarks.bounded(note);
     }
 

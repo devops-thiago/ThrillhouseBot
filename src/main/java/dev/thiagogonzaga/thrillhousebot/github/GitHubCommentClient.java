@@ -16,7 +16,7 @@
 package dev.thiagogonzaga.thrillhousebot.github;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
-import dev.thiagogonzaga.thrillhousebot.review.CombiningMarks;
+import dev.thiagogonzaga.thrillhousebot.CombiningMarks;
 import io.quarkus.runtime.annotations.RegisterForReflection;
 import jakarta.ws.rs.*;
 import jakarta.ws.rs.core.MediaType;
@@ -199,6 +199,12 @@ public interface GitHubCommentClient {
       String title,
       String body,
       @JsonProperty("pull_request") PullRequestRef pullRequest) {
+
+    /** The text comes in with its runs of combining marks cut ({@link CombiningMarks}). */
+    public IssueDetails {
+      title = CombiningMarks.bounded(title);
+      body = CombiningMarks.bounded(body);
+    }
 
     /** An issue — not a pull request — with the given title and body. */
     public IssueDetails(int number, String title, String body) {

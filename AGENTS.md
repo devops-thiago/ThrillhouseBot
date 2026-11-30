@@ -658,7 +658,9 @@ comment never binds; it only keeps the title scan for pre-marker comments from b
   summary opens with are read from its top and nowhere further down (`ReadBackMarkers.header`:
   the summary marker, `pr-text`, `head`, the manifest), and a comment is the summary only when its
   first line is the summary marker, or, before 0.7.0, when its first line of text under the
-  quoted notices is the heading (`ReviewContextLoader.isBotSummaryComment`).
+  quoted notices is the heading (`ReviewContextLoader.isBotSummaryComment`). A model's reply is
+  posted so that it cannot be that comment: a heading that opens it is written as text
+  (`MaintainerReplyService.notTheSummary`).
   A few shapes are read as they are and must stay fixed, or gain a marker first: the inline
   comment header (`" — " + title + "**"`, `FollowUpAnalyzer.bodyCarriesOwnContent`), the printed
   `path:line — title` row (`PRINTED_SEPARATOR`, `namesLocator`), the markers `SuggestionFormatter`
@@ -1076,7 +1078,7 @@ live `fence(...)` (#604).
   comments, so a run over 30 marks is cut there too. A new record that carries such text bounds it
   in its constructor, and `UntrustedTextBoundTest` walks a parsed answer for a string field that
   does not.
-  Three fields of a model's answer stay as written, because they are matched line by line against
+  Four fields of a model's answer stay as written, because they are matched line by line against
   the diff or committed as code and cutting them would lose findings on a line that holds such a
   run: a finding's `file`, `suggestion_old` and `suggestion_new`, and a file summary's `path`. No
   word-boundary pattern was found reading them as fields; a reader that needs one bounds its own
@@ -1086,6 +1088,16 @@ live `fence(...)` (#604).
   with patch text does the same. `BugFixContextResolver`,
   `FindingFeedbackCaptureService.isNotUsefulReply` and `RebuttalContradiction.heldPremiseNote`
   (reviewed code) bound their own copy too.
+  The bound is a property of the text as it came in, and code that takes characters out from
+  between two runs joins them. Whatever shortens text and hands it to a pattern or to another
+  reader cuts the result again: `InventedArtifacts.plain` (code-span and emphasis marks),
+  `FindingVerificationService.withoutUnverifiedNote`, `PrSummaryGenerator.sanitizeDiagram`
+  (backticks). A step that replaces with a space or a word, removes only at the start or the end,
+  or removes once (`replaceFirst`) cannot build a run longer than two kept ones and needs nothing.
+  The other records that hold such text follow the same rule: `review/Finding`, the verifier's and
+  the command assistants' answers (`ModelRecordBoundTest` builds every record of a model's answer
+  and fails for a text field that is neither cut nor listed there as code),
+  `GitHubCommentClient.IssueDetails` and `CommentVisibilityService.Entry`.
 - **An anchor or quote from the model is matched without backtracking into it.**
   `RedactedAnchor` matches piece by piece rather than with a compiled pattern, finds a text
   piece's occurrences in one pass of the line, and reads a line of more than 64 pieces as text;

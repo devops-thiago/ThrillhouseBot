@@ -283,4 +283,35 @@ class CiSummarySectionsTest {
         CiSummarySections.refresh(
             open, ci(ReviewState.APPROVE, List.of()), ReviewConfidenceTest.UNCAPPED));
   }
+
+  @Test
+  void theLastOfTwoSectionsOutsideCodeIsTheOneRewritten() {
+    var body =
+        "x\n"
+            + CiSummarySections.wrap(CiSummarySections.CHECKS, "first")
+            + CiSummarySections.wrap(CiSummarySections.CHECKS, "second")
+            + "tail";
+
+    var released =
+        CiSummarySections.refresh(
+            body, ci(ReviewState.APPROVE, List.of()), ReviewConfidenceTest.UNCAPPED);
+
+    assertTrue(released.contains("\nfirst\n"), released);
+    assertFalse(released.contains("second"), released);
+  }
+
+  @Test
+  void aSectionIsRewrittenWithNoEmptyLineBeforeItsClosingMarker() {
+    var held = ci(ReviewState.COMMENT, List.of(FAILED));
+    assertTrue(PrSummaryGenerator.ciChecksText(held).endsWith("\n"));
+
+    var kept =
+        CiSummarySections.refresh(
+            "x\n" + CiSummarySections.wrap(CiSummarySections.CHECKS, "old") + "tail",
+            held,
+            ReviewConfidenceTest.UNCAPPED);
+
+    assertTrue(kept.contains("<!-- /thrillhousebot:ci-checks -->"), kept);
+    assertFalse(kept.contains("\n\n<!-- /thrillhousebot:ci-checks -->"), kept);
+  }
 }

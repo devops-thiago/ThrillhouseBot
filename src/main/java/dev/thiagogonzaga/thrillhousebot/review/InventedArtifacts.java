@@ -15,6 +15,7 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
+import dev.thiagogonzaga.thrillhousebot.CombiningMarks;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import dev.thiagogonzaga.thrillhousebot.review.ai.SentenceBreaks;
@@ -483,6 +484,16 @@ final class InventedArtifacts {
   }
 
   /**
+   * {@code sentence} without its code-span and emphasis marks, as {@link #invents} reads it. Taking
+   * the marks out can join two runs of combining marks that each came in cut, so the result is cut
+   * again ({@link CombiningMarks}) before a pattern with a word boundary reads it.
+   */
+  static String plain(String sentence) {
+    return CombiningMarks.bounded(
+        UNDERSCORE_EMPHASIS.matcher(sentence.replace("`", "").replace("*", "")).replaceAll(""));
+  }
+
+  /**
    * Whether {@code sentence} introduces an artifact {@code change} does not back. An artifact a
    * removal verb governs, earlier in its clause ("removes a settings page"), is not judged: what
    * backs it is a deleted file, which never backs an addition; "adds a settings page and removes
@@ -503,9 +514,7 @@ final class InventedArtifacts {
   static boolean invents(String sentence, Change change) {
     // A qualifier in a code span ("a `settings` page") or in asterisk or underscore emphasis ("a
     // **settings page**", "a _settings page_") is read as its words.
-    var plain =
-        UNDERSCORE_EMPHASIS.matcher(sentence.replace("`", "").replace("*", "")).replaceAll("");
-    var text = CAMEL_HUMP.matcher(plain).replaceAll(" ");
+    var text = CAMEL_HUMP.matcher(plain(sentence)).replaceAll(" ");
     var introduced = INTRODUCED.matcher(text);
     while (introduced.find()) {
       var lead = text.substring(0, introduced.start());

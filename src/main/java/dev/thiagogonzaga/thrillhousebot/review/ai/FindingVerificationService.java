@@ -19,6 +19,7 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.langchain4j.service.Result;
+import dev.thiagogonzaga.thrillhousebot.CombiningMarks;
 import dev.thiagogonzaga.thrillhousebot.LogSafe;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.review.Confidence;
@@ -2166,7 +2167,8 @@ public class FindingVerificationService {
     if (description == null || !description.contains(UNVERIFIED_NOTE)) {
       return description;
     }
-    return description.replace(UNVERIFIED_NOTE, "").strip();
+    // Taking the note out can join two runs of combining marks that each came in cut.
+    return CombiningMarks.bounded(description.replace(UNVERIFIED_NOTE, "").strip());
   }
 
   /** Applies the verdict's risk/confidence, but only ever in the lowering direction. */

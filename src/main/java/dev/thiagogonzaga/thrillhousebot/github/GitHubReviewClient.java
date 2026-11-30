@@ -17,7 +17,7 @@ package dev.thiagogonzaga.thrillhousebot.github;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
-import dev.thiagogonzaga.thrillhousebot.review.CombiningMarks;
+import dev.thiagogonzaga.thrillhousebot.CombiningMarks;
 import jakarta.ws.rs.*;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;

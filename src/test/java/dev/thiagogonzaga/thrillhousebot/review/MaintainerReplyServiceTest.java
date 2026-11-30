@@ -23,6 +23,7 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import dev.thiagogonzaga.thrillhousebot.CombiningMarks;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubAuthClient;
@@ -487,6 +488,28 @@ class MaintainerReplyServiceTest {
 
     verifyNoInteractions(reviewClient, commentClient, replyAssistant);
     verify(authClient, never()).getAuthHeader(anyLong(), anyString());
+  }
+
+  @Test
+  void aReplyThatOpensWithTheSummaryHeadingIsNotPostedAsOne() {
+    var heading = PrSummaryGenerator.SUMMARY_HEADING;
+
+    for (var reply :
+        List.of(
+            heading + "\n\nHere it is again.",
+            "\n  " + heading + "  \nmore",
+            "> you asked\n> " + heading + "\n\n" + heading + "\ntext",
+            heading + "\n" + heading + "\nonly the first line of text decides",
+            heading)) {
+      var posted = MaintainerReplyService.notTheSummary(reply);
+
+      assertFalse(ReviewContextLoader.isBotSummaryComment(posted), posted);
+      assertEquals(reply, posted.replaceFirst("\\\\#", "#"));
+    }
+    // Any other reply is posted as it is, the heading further down included.
+    for (var reply : List.of("Answer.", "It reads:\n\n" + heading, "> " + heading + "\nNo.")) {
+      assertSame(reply, MaintainerReplyService.notTheSummary(reply));
+    }
   }
 
   @Test

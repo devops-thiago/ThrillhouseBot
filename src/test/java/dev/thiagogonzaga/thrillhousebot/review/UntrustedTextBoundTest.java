@@ -16,15 +16,17 @@
 package dev.thiagogonzaga.thrillhousebot.review;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.CombiningMarks;
+import dev.thiagogonzaga.thrillhousebot.github.CommentVisibilityService;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
+import dev.thiagogonzaga.thrillhousebot.review.ai.FindingVerificationService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponseParser;
 import dev.thiagogonzaga.thrillhousebot.webhook.WebhookPayload;
@@ -33,8 +35,6 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
-import java.util.function.BooleanSupplier;
-import java.util.function.IntFunction;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -233,53 +233,105 @@ class UntrustedTextBoundTest {
     assertNull(new GitHubReviewClient.ReviewResponse(1, null, "COMMENTED", null, null).body());
   }
 
+  /** Thirty marks, the longest run kept, {@code times} over with {@code between} after each. */
+  private static String runsJoinedBy(String between, int times) {
+    return ("\u0301".repeat(CombiningMarks.MAX_RUN) + between).repeat(times);
+  }
+
+  @Test
+  void aLearningIsScreenedForCredentialsOnTextWithItsRunsCut() {
+    assertTrue(LearningText.containsCredential("src/a" + "\u0301".repeat(50) + " ghp_abcd1234"));
+
+    assertEquals("src/" + CUT, LearningText.screened("src/" + RUN));
+    assertEquals(CombiningMarks.MAX_RUN, longestRun(LearningText.screened(RUN.repeat(40))));
+  }
+
+  @Test
+  void reviewedCodeIsReadForStatedConcurrencyWithItsRunsCut() {
+    var stated = " // a" + "\u0301".repeat(50) + " is called concurrently by every handler.";
+    var note = RebuttalContradiction.heldPremiseNote("it is serial", stated, "a.go");
+
+    assertNotNull(note);
+    assertEquals(CombiningMarks.MAX_RUN, longestRun(note));
+  }
+
   /**
-   * Whether the time {@code work} takes grows no faster than its input when the input is eight
-   * times as long: at most 24 times the time, where reading a run once per mark takes 64. The work
-   * is run once before it is timed, the best of three runs is taken at each size, and a time under
-   * five milliseconds counts as five, so neither a cold start nor a busy machine decides the
-   * result.
+   * Text comes in cut, and taking characters out from between two runs joins them. Whatever takes
+   * text out hands on a result that is cut again.
    */
-  private static boolean growsWithItsInput(IntFunction<Runnable> work) {
-    work.apply(2_000).run();
-    long small = Math.max(best(work.apply(2_000)), 5_000_000L);
-    return best(work.apply(16_000)) <= 24 * small;
-  }
-
-  private static long best(Runnable work) {
-    long best = Long.MAX_VALUE;
-    for (int round = 0; round < 3; round++) {
-      long start = System.nanoTime();
-      work.run();
-      best = Math.min(best, System.nanoTime() - start);
+  @Test
+  void takingTextOutFromBetweenTwoRunsDoesNotLeaveALongerOne() {
+    for (var removed : List.of("`", "*", "**", "`*`")) {
+      var sentence = "It adds a new " + runsJoinedBy(removed, 40) + " page.";
+      assertEquals(CombiningMarks.MAX_RUN, longestRun(sentence), sentence);
+      assertEquals(CombiningMarks.MAX_RUN, longestRun(InventedArtifacts.plain(sentence)), removed);
     }
-    return best;
+    assertEquals("a settings page", InventedArtifacts.plain("a `settings` **page**"));
+
+    var noted =
+        "Race a" + runsJoinedBy(FindingVerificationService.UNVERIFIED_NOTE, 40) + " in the cache.";
+    assertEquals(
+        CombiningMarks.MAX_RUN,
+        longestRun(FindingVerificationService.withoutUnverifiedNote(noted)));
+    assertEquals(
+        "Race in the cache.",
+        FindingVerificationService.withoutUnverifiedNote(
+            "Race in the cache." + FindingVerificationService.UNVERIFIED_NOTE));
+
+    for (var label : List.of("(G1)", " (G1) ", "G1", " G1 and G2 ")) {
+      var gap = "The cap a" + runsJoinedBy(label, 40) + " is missing.";
+      var gaps =
+          new ReviewResponse.Summary(0, 0, 0, 0, 0, "ok", "p", List.of(gap)).descriptionGaps();
+      assertEquals(1, gaps.size(), label);
+      assertEquals(CombiningMarks.MAX_RUN, longestRun(gaps.get(0)), label + " -> " + gaps);
+    }
+
+    var diagram = "sequenceDiagram\n  A->>B: a" + runsJoinedBy("`", 40);
+    var summary =
+        new PrSummaryGenerator(true)
+            .generate(
+                1,
+                5,
+                0,
+                List.of(),
+                new ReviewResponse.Summary(
+                    0, 0, 0, 0, 0, "ok", "Adds retries.", List.of(), List.of(), List.of(), diagram),
+                new ReviewResult(
+                    List.of(),
+                    0,
+                    0,
+                    0,
+                    0,
+                    null,
+                    ReviewState.APPROVE,
+                    true,
+                    "",
+                    List.of(),
+                    List.of(),
+                    0));
+    assertTrue(summary.contains("```mermaid\nsequenceDiagram"), summary);
+    assertEquals(CombiningMarks.MAX_RUN, longestRun(summary));
   }
 
   @Test
-  void aLearningIsScreenedForCredentialsInTimeThatGrowsWithItsLength() {
-    BooleanSupplier found =
-        () -> LearningText.containsCredential("src/a" + "́".repeat(50) + " ghp_abcd1234");
-    assertTrue(found.getAsBoolean());
+  void aFindingAsTheReviewHoldsItHasItsProseCut() {
+    var finding = new Finding(RiskLevel.HIGH, "F " + RUN, 1, "T " + RUN, "D " + RUN, RUN, RUN);
 
-    assertTrue(
-        growsWithItsInput(
-            marks -> () -> LearningText.containsCredential("src/a" + "́".repeat(marks))));
+    assertEquals("T " + CUT, finding.title());
+    assertEquals("D " + CUT, finding.description());
+    assertEquals("F " + RUN, finding.file());
+    assertEquals(RUN, finding.suggestionOld());
+    assertEquals(RUN, finding.suggestionNew());
+    assertNull(new Finding(RiskLevel.HIGH, "a", 1, null, null, null, null).title());
   }
 
   @Test
-  void reviewedCodeIsReadForStatedConcurrencyInTimeThatGrowsWithItsLength() {
-    var stated = " // a" + "́".repeat(50) + " is called concurrently by every handler.";
-    assertNotNull(RebuttalContradiction.heldPremiseNote("it is serial", stated, "a.go"));
-    assertFalse(
-        RebuttalContradiction.heldPremiseNote("it is serial", stated, "a.go")
-            .contains("́".repeat(CombiningMarks.MAX_RUN + 1)));
+  void anIssueAndAHiddenOrShownCommentReadFromGitHubComeInCut() throws Exception {
+    var issue = new GitHubCommentClient.IssueDetails(3, RUN, RUN);
+    assertEquals(CUT, issue.title());
+    assertEquals(CUT, issue.body());
 
-    assertTrue(
-        growsWithItsInput(
-            marks ->
-                () ->
-                    RebuttalContradiction.heldPremiseNote(
-                        "it is serial", " a" + "́".repeat(marks), "a.go")));
+    var entry = new CommentVisibilityService.Entry("id", RUN, "bot", null, false, "");
+    assertEquals(CUT, entry.body());
   }
 }

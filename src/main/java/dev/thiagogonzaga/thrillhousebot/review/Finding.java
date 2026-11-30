@@ -15,6 +15,7 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
+import dev.thiagogonzaga.thrillhousebot.CombiningMarks;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 
 /** A single review finding, enriched from the AI response. */
@@ -28,6 +29,10 @@ public record Finding(
     String suggestionOld,
     String suggestionNew) {
   public Finding {
+    // Prose that word-boundary patterns read: its runs of combining marks are cut (CombiningMarks),
+    // whatever built the finding. The file and the suggestion stay as written.
+    title = CombiningMarks.bounded(title);
+    description = CombiningMarks.bounded(description);
     // Findings persisted before the confidence field existed keep their blocking semantics.
     if (confidence == null) {
       confidence = Confidence.HIGH;

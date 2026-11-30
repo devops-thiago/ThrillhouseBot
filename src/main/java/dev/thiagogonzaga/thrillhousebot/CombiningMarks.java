@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package dev.thiagogonzaga.thrillhousebot.review;
+package dev.thiagogonzaga.thrillhousebot;
 
 /**
  * Bounds the runs of combining marks in text the bot did not write, before a pattern with a word

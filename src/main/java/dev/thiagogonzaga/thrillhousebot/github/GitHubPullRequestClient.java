@@ -15,7 +15,7 @@
  */
 package dev.thiagogonzaga.thrillhousebot.github;
 
-import dev.thiagogonzaga.thrillhousebot.review.CombiningMarks;
+import dev.thiagogonzaga.thrillhousebot.CombiningMarks;
 import java.util.List;
 
 /**

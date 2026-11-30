@@ -15,6 +15,7 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
+import dev.thiagogonzaga.thrillhousebot.CombiningMarks;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.review.ai.PrReviewPrompts;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
@@ -1308,7 +1309,8 @@ public class PrSummaryGenerator {
     }
     // Mermaid source never contains a backtick; dropping them all unwraps an accidental
     // ```mermaid fence and keeps a stray ``` from closing our fence early.
-    String cleaned = raw.replace("`", "").strip();
+    // Taking them out can join two runs of combining marks that each came in cut.
+    String cleaned = CombiningMarks.bounded(raw.replace("`", "")).strip();
     // An unwrapped fence leaves a bare "mermaid" language tag as the first line; drop it.
     if (cleaned.regionMatches(true, 0, "mermaid", 0, "mermaid".length())) {
       int firstBreak = cleaned.indexOf('\n');

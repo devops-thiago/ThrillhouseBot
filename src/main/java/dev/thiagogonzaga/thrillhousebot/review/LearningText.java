@@ -15,6 +15,7 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
+import dev.thiagogonzaga.thrillhousebot.CombiningMarks;
 import java.util.List;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -97,6 +98,11 @@ final class LearningText {
             + ASSIGNED_VALUE);
   }
 
+  /** {@code text} as the credential shapes read it: with its runs of combining marks cut. */
+  static String screened(String text) {
+    return CombiningMarks.bounded(text);
+  }
+
   /** Whether {@code text} carries anything credential-shaped; such a text is never stored. */
   static boolean containsCredential(String text) {
     if (text == null || text.isEmpty()) {
@@ -104,7 +110,7 @@ final class LearningText {
     }
     // A path or a stored learning comes here as it was written, so its runs of combining marks are
     // cut on the copy the word-boundary shapes read.
-    var read = CombiningMarks.bounded(text);
+    var read = screened(text);
     for (var shape : CREDENTIAL_SHAPES) {
       if (shape.matcher(read).find()) {
         return true;
