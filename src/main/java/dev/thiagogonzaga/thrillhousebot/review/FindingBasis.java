@@ -20,6 +20,7 @@ import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -50,6 +51,17 @@ final class FindingBasis implements FindingVerificationService.Outcomes {
 
   /** A Markdown link, whose text is its first group. */
   private static final Pattern LINK = Pattern.compile("\\[([^\\]\\[]*+)]\\([^()\\s]*+\\)");
+
+  /** A link the end of the text falls inside: its text so far is the first group. */
+  private static final Pattern UNFINISHED_LINK =
+      Pattern.compile("\\[([^\\]\\[]*+)(?:]\\([^()\\s]*+)?\\z");
+
+  /**
+   * Characters outside the format category that take room or none without showing: the line and
+   * paragraph separators, the combining grapheme joiner and the Hangul fillers.
+   */
+  private static final Set<Integer> INVISIBLE =
+      Set.of(0x2028, 0x2029, 0x034F, 0x3164, 0x115F, 0x1160);
 
   /** A run of emphasis marks that opens or closes a word; one inside a word is part of it. */
   private static final Pattern EMPHASIS = Pattern.compile("(?<!\\S)[*_]++|[*_]++(?!\\S)");
@@ -165,7 +177,9 @@ final class FindingBasis implements FindingVerificationService.Outcomes {
         || !first.substring(0, marks).chars().allMatch(c -> c == ' ')) {
       return "";
     }
-    var text = first.substring(marks, Math.min(first.length(), marks + MAX_HEADING_SOURCE));
+    var line = first.substring(marks);
+    var cut = line.codePointCount(0, line.length()) > MAX_HEADING_SOURCE;
+    var text = cut ? line.substring(0, line.offsetByCodePoints(0, MAX_HEADING_SOURCE)) : line;
     var level = 0;
     while (level < text.length() && text.charAt(level) == '#') {
       level++;
@@ -175,7 +189,7 @@ final class FindingBasis implements FindingVerificationService.Outcomes {
         || !Character.isWhitespace(text.charAt(level))) {
       return "";
     }
-    var title = plainWords(withoutClosingMarks(text.substring(level).strip()));
+    var title = plainWords(withoutClosingMarks(text.substring(level).strip()), cut);
     return title.codePointCount(0, title.length()) > MAX_HEADING
         ? title.substring(0, title.offsetByCodePoints(0, MAX_HEADING)) + "…"
         : title;
@@ -183,16 +197,18 @@ final class FindingBasis implements FindingVerificationService.Outcomes {
 
   /**
    * {@code title} as the words a reader sees: a link as its text, no emphasis marks, no code spans,
-   * no format characters (the ones that reorder or hide text without showing), on one line. Empty
-   * when the title was nothing but Markdown.
+   * no format characters (the ones that reorder or hide text without showing) nor the other {@link
+   * #INVISIBLE} ones, on one line. A link that {@code cut}, the end of what is read of the line,
+   * fell inside is shown as the text read of it. Empty when the title was nothing but Markdown.
    */
-  private static String plainWords(String title) {
+  private static String plainWords(String title, boolean cut) {
     var visible = new StringBuilder(title.length());
     title
         .codePoints()
-        .filter(c -> Character.getType(c) != Character.FORMAT)
+        .filter(c -> Character.getType(c) != Character.FORMAT && !INVISIBLE.contains(c))
         .forEach(visible::appendCodePoint);
-    var unlinked = LINK.matcher(visible).replaceAll("$1");
+    var whole = LINK.matcher(visible).replaceAll("$1");
+    var unlinked = cut ? UNFINISHED_LINK.matcher(whole).replaceFirst("$1") : whole;
     var unmarked = EMPHASIS.matcher(MarkdownSafe.inlineCode(unlinked)).replaceAll("");
     return MarkdownSafe.inlineCode(unmarked).strip();
   }

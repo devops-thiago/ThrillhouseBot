@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.thiagogonzaga.thrillhousebot.review.ai.FindingVerificationService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -189,26 +190,65 @@ class FindingBasisTest {
         line.substring(line.indexOf("`src"), line.indexOf(" (from")));
   }
 
-  // Rules are up to 4,000 characters of maintainer text, read for every finding a scope covers:
-  // a long run of emphasis marks must not cost more than a short heading does.
+  // Rules are up to 4,000 characters of maintainer text, read for every finding a scope covers.
+  // Only the start of a heading line is read: whatever follows its first 320 characters, however
+  // long or however built, changes nothing. (A bound on what is read, not on a clock.)
+  @ParameterizedTest
+  @ValueSource(ints = {0, 1, 500, 3_600})
+  void nothingPastTheStartOfAHeadingLineIsRead(int tail) {
+    var start = "# Money " + "word ".repeat(62) + "end";
+    assertEquals(321, start.length());
+
+    var plain = ruleLine("src/**", start);
+
+    assertEquals(plain, ruleLine("src/**", start + "*".repeat(tail) + "b"));
+    assertEquals(plain, ruleLine("src/**", start + "_".repeat(tail) + "[x](y"));
+    assertEquals(plain, ruleLine("src/**", start + " ".repeat(tail) + "#".repeat(tail)));
+    assertTrue(plain.contains("(heading `Money word word"), plain);
+  }
+
+  // The cut is made between characters, never inside one.
   @Test
-  void aHeadingMadeToBeSlowToReadIsReadQuickly() {
-    var crafted = "# a" + "*".repeat(3_990) + "b";
-    var rules =
-        new PathScopedInstructions(
-            List.of(
-                new PathScopedInstructions.AppliedScope("src/**", crafted, List.of("src/A.java"))),
-            ".github/thrillhousebot.yml");
-    new FindingBasis().render(finding("warm up"), rules, CiFailureCitations.NONE);
+  void theCutNeverSplitsACharacter() {
+    var line = ruleLine("src/**", "# " + "[a](u)".repeat(52) + "xxxxx" + "😀 tail");
+    var heading = line.substring(line.indexOf("(heading `"), line.indexOf("`) cover"));
 
-    var started = System.nanoTime();
-    for (var i = 0; i < 40; i++) {
-      new FindingBasis().render(finding("desc"), rules, CiFailureCitations.NONE);
-    }
-    var millis = (System.nanoTime() - started) / 1_000_000;
+    assertEquals(
+        heading, new String(heading.getBytes(StandardCharsets.UTF_8), StandardCharsets.UTF_8));
+    assertTrue(heading.startsWith("(heading `" + "a".repeat(52) + "xxxxx"), heading);
+  }
 
-    assertTrue(millis < 400, "40 readings took " + millis + " ms");
-    assertTrue(ruleLine("src/**", crafted).contains("(heading `a"), ruleLine("src/**", crafted));
+  // A link or an emphasis the cut falls inside is shown as the words read so far.
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "# [Rules](https://example.com/%s) | Rules",
+        "# Money [rules that %s | Money rules that",
+        "# Money **rules %s | Money rules"
+      })
+  void syntaxLeftUnfinishedByTheCutIsShownAsItsWords(String shape, String opening) {
+    var line = ruleLine("src/**", shape.formatted("a".repeat(330)));
+    var heading = line.substring(line.indexOf("(heading `") + 10, line.indexOf("`) cover"));
+
+    assertTrue(heading.startsWith(opening), heading);
+    assertFalse(heading.contains("["), heading);
+    assertFalse(heading.contains("]("), heading);
+    assertFalse(heading.contains("*"), heading);
+  }
+
+  // The same link written whole and short is a heading's text as before.
+  @Test
+  void anUnfinishedLinkInAShortHeadingIsLeftAsWritten() {
+    assertTrue(ruleLine("src/**", "# Array [0").contains("(heading `Array [0`)"));
+  }
+
+  // Characters that take room or none without showing, beyond the format category.
+  @Test
+  void aHeadingCarriesNoOtherInvisibleCharacters() {
+    var line = ruleLine("src/**", "## Mo\u034Fney\u2028 ha\u2029nd\u3164li\u115Fng\u1160 rules");
+
+    assertTrue(line.contains("(heading `Money handling rules`)"), line);
   }
 
   // A heading is read once per scope, and the same for a caller that records nothing.
