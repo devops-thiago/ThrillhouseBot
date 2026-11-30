@@ -198,13 +198,27 @@ class VerdictLineAcrossRoundsTest {
   }
 
   @Test
-  void aNewVerdictWithoutEvidenceLeavesTheLinesEvidenceAsItIs() {
+  void aNewVerdictWithoutEvidenceReplacesTheOlderEvidence() {
+    // The older evidence may cite a line that is gone; the newest judgement is the one shown.
     var carried = line(SIZE, "upload.py:40 has no size check");
 
     var rendered =
         render(List.of(carried), List.of(), sources(List.of(verdict(SIZE, "unmet", " "))));
 
-    assertEquals(List.of(carried), bullets(rendered), rendered);
+    assertEquals(
+        List.of(line(SIZE, "no change in the diff meets it")), bullets(rendered), rendered);
+  }
+
+  @Test
+  void ofTwoVerdictsOfOneRoundTheOneWithEvidenceIsShownWhicheverComesFirst() {
+    var with = verdict(SIZE, "unmet", "api.py:3 lacks it");
+    var without = verdict(SIZE, "unmet", "");
+    var later = verdict(SIZE, "unmet", "a second batch says the same");
+
+    for (var verdicts : List.of(List.of(without, with, later), List.of(with, without, later))) {
+      var rendered = render(List.of(), List.of(), sources(verdicts));
+      assertEquals(List.of(line(SIZE, "api.py:3 lacks it")), bullets(rendered), rendered);
+    }
   }
 
   @Test

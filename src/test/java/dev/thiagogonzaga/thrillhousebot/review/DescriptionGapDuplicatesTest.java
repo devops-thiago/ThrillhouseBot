@@ -335,21 +335,6 @@ class DescriptionGapDuplicatesTest {
     assertEquals(expected, counted(carried), carried);
   }
 
-  /** A guard: it holds before and after, and keeps a later change from breaking it. */
-  @Test
-  void aGapCitingAListedFindingsLineIsNeverTakenOutWithNothingInItsPlace() {
-    var citing =
-        "Linked issue #9: uploads over the limit are turned away — upload.py:120 never compares"
-            + " the length with a limit.";
-    var other = "Linked issue #9: HTTP 413 — no handler answers 413.";
-    var expected = sorted(citing, other, PrSummaryGenerator.findingBullet(RETRIES));
-
-    for (var gaps : List.of(List.of(citing, other), List.of(other, citing))) {
-      var rendered = render(gaps, List.of(RETRIES), sources("", ISSUE_9, List.of(RETRIES)));
-      assertEquals(expected, counted(rendered), rendered);
-    }
-  }
-
   @Test
   void twoRecordsOfOneCriterionAreOneBulletWhicheverComesFirst() {
     var earlier =

@@ -69,12 +69,18 @@ import java.util.stream.Stream;
  * part here as well showed the code a call quoted as {@code &#96;code&#96;}. Each part keeps its
  * code spans to itself ({@link EvidenceText#selfContained}).
  *
- * <p>The line of a verdict is the bot's own record ({@link Recorded}): the next round reads it
- * back, knows it by its shape, and lists it again until a call judges the criterion met or the
- * issue no longer lists the criterion. It is not screened by its wording as a gap of the summary
- * call is, and a new verdict on the same criterion rewrites it. Two records of one criterion are
- * one line; nothing else is ever taken for the same gap as a record, whatever words or lines of
- * code the two share.
+ * <p>The line of a verdict is the bot's own record ({@link Recorded}): the next round reads it back
+ * and knows it by its shape, which holds one of the issue's criteria word for word. While it is
+ * known it is listed again, not screened by its wording as a gap of the summary call is, until a
+ * call judges the criterion met; a call that judges it unmet again rewrites it with that round's
+ * evidence, or with none when the call gave none. A line whose criterion the issue no longer lists
+ * in those words is not known any more: it is a gap like any other from then on, screened and
+ * carried as such. Two records of one criterion are one line; nothing else is ever taken for the
+ * same gap as a record, whatever words or lines of code the two share.
+ *
+ * <p>The shape is text, so it is only as good as the text that comes back: a summary call that
+ * writes a gap in the same shape for a listed criterion is taken for a record, and a line whose
+ * criterion a later step rewrote (a scrubbed word, an entity the issue itself wrote) is not.
  *
  * <p>Words match when equal after {@link SummarySurfaceDeduplicator#claim}'s crude stem, or when
  * one of at least {@value #MIN_FAMILY_CHARS} letters starts the other ("lock" and "lockout"). With
@@ -418,7 +424,8 @@ final class LinkedIssueCriteria {
    * @param linkedIssues the unfenced linked-issue section, {@code ""} when none
    * @param gaps the section's gaps as they will be rendered, the records of earlier verdicts among
    *     them ({@link #records}); each record is returned in {@link Lines#replaced} and, while its
-   *     criterion is not judged met, as a line, with this round's evidence when a call gave some
+   *     criterion is not judged met, as a line, rewritten with this round's verdict when a call
+   *     judged the criterion unmet again
    * @param findings the pull request's open findings
    * @param overview the summary's "What this PR does" text, {@code null} when none
    * @param fileSummaries the walkthrough notes by path
@@ -447,11 +454,12 @@ final class LinkedIssueCriteria {
     // Last, so a criterion another surface names keeps that line: a finding is the stronger proof.
     for (var unmet : judged.unmet().entrySet()) {
       var at = unmet.getKey();
-      if (!recorded.contains(at)) {
-        placed.place(at, evidence(unmet.getValue()));
-      } else if (!unmet.getValue().isEmpty()) {
-        // The record is this criterion's own line: the new evidence is the one to show.
+      if (recorded.contains(at)) {
+        // The record is this criterion's own line, and this round's judgement is the one to show:
+        // older evidence may cite a line that is gone, so none given now reads as none.
         placed.lines().put(at, placed.line(at, evidence(unmet.getValue())));
+      } else {
+        placed.place(at, evidence(unmet.getValue()));
       }
     }
     return new Lines(
@@ -528,8 +536,8 @@ final class LinkedIssueCriteria {
   /**
    * The criteria the review calls judged (#1200). A call sees only its own batch of files, so a
    * criterion one call judges met is met, whatever another judged; one judged unmet by a call and
-   * met by none is unmet, with the first call's evidence. A verdict whose criterion matches none of
-   * the issue's, or whose status is neither, says nothing.
+   * met by none is unmet, with the evidence of the first call that gave some. A verdict whose
+   * criterion matches none of the issue's, or whose status is neither, says nothing.
    *
    * @param met the criteria some call judged met
    * @param unmet the evidence, on one line, of each criterion judged unmet, by position
@@ -545,7 +553,11 @@ final class LinkedIssueCriteria {
         if (at >= 0 && VERDICT_MET.equals(status)) {
           met.add(at);
         } else if (at >= 0 && VERDICT_UNMET.equals(status)) {
-          unmet.putIfAbsent(at, MarkdownSafe.oneLine(verdict.note()));
+          // A call that gave evidence is shown before one that gave none, whichever came first.
+          unmet.merge(
+              at,
+              MarkdownSafe.oneLine(verdict.note()),
+              (first, later) -> first.isEmpty() ? later : first);
         }
       }
       unmet.keySet().removeAll(met);
