@@ -368,6 +368,88 @@ class FixServiceTest {
   }
 
   @Test
+  void abandonsAnEditWhenGitHubReturnsNoTree() {
+    findingThreadExists();
+    prWithFooFile();
+    when(prClient.getTree(any(), any(), eq("owner"), eq("repo"), eq(HEAD_SHA), eq("1")))
+        .thenReturn(null);
+    modelEditsFoo();
+
+    service.execute(task());
+
+    assertEquals(FixService.MODE_CHECK_FAILED, threadReply());
+    verifyNoGitWrites();
+  }
+
+  @Test
+  void abandonsAnEditWhenTheTreeListsTheFileWithoutAMode() {
+    findingThreadExists();
+    prWithFooFile();
+    fooIsStoredWithMode(null);
+    modelEditsFoo();
+
+    service.execute(task());
+
+    assertEquals(FixService.MODE_CHECK_FAILED, threadReply());
+    verifyNoGitWrites();
+  }
+
+  @Test
+  void skipsATreeEntryWithoutAPathWhenReadingModes() {
+    findingThreadExists();
+    prWithFooFile();
+    when(prClient.getTree(any(), any(), eq("owner"), eq("repo"), eq(HEAD_SHA), eq("1")))
+        .thenReturn(
+            new GitHubPullRequestClient.TreeResponse(
+                "basetree",
+                List.of(
+                    new GitHubPullRequestClient.TreeEntry(null, "blob", 40, "120000"),
+                    new GitHubPullRequestClient.TreeEntry("src/Foo.java", "blob", 40, "100755")),
+                false));
+    gitDataSucceeds();
+    modelEditsFoo();
+
+    service.execute(task());
+
+    assertEquals("100755", writtenEntry(0).mode());
+  }
+
+  @Test
+  void readsTheTreeOnceForAFixThatEditsSeveralFiles() {
+    findingThreadExists();
+    prWithFiles(modified("src/Foo.java"), modified("src/Bar.java"));
+    stubFileContent("src/Foo.java", FOO_CONTENT);
+    stubFileContent("src/Bar.java", "class Bar {\n  int y = 1;\n}\n");
+    when(prClient.getTree(any(), any(), eq("owner"), eq("repo"), eq(HEAD_SHA), eq("1")))
+        .thenReturn(
+            new GitHubPullRequestClient.TreeResponse(
+                "basetree",
+                List.of(
+                    new GitHubPullRequestClient.TreeEntry("src/Foo.java", "blob", 40, "100644"),
+                    new GitHubPullRequestClient.TreeEntry("src/Bar.java", "blob", 40, "100755")),
+                false));
+    gitDataSucceeds();
+    modelReturns(
+        """
+        {"summary": "Set x and y to 2", "edits": [
+          {"file": "src/Foo.java", "operation": "replace",
+           "search": "int x = 1;", "replace": "int x = 2;"},
+          {"file": "src/Bar.java", "operation": "replace",
+           "search": "int y = 1;", "replace": "int y = 2;"}
+        ], "notes": ""}
+        """);
+
+    service.execute(task());
+
+    var tree = ArgumentCaptor.forClass(GitHubGitDataClient.CreateTreeRequest.class);
+    verify(gitDataClient).createTree(any(), any(), eq("owner"), eq("repo"), tree.capture());
+    assertEquals(2, tree.getValue().tree().size());
+    assertEquals("100644", tree.getValue().tree().get(0).mode());
+    assertEquals("100755", tree.getValue().tree().get(1).mode());
+    verify(prClient).getTree(any(), any(), eq("owner"), eq("repo"), eq(HEAD_SHA), eq("1"));
+  }
+
+  @Test
   void repliesForkUnsupportedWithoutTouchingGitData() {
     findingThreadExists();
     prWithHead(new Ref(HEAD_SHA, "feature-branch", new RefRepo("someone-else/fork")));
