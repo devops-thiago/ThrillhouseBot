@@ -962,21 +962,6 @@ live `fence(...)` (#604).
   untrusted accessors from the `*Response` records in `review.ai` and fails on a log call that
   splices one in, directly or through a same-file local. It cannot follow a value across a method
   boundary, so wrap early. `%d` numbers are exempt.
-- **The prompts' names for their own input are scrubbed only where the grammar ties them to the
-  review.** A call is given "material" and is not sent what is "withheld", and both are ordinary
-  words a sentence about the change may use ("the review material for each unit", "the tax
-  withheld from the payout"). A rewritten sentence about the author's code is worse than a leaked
-  word, so `PromptLabelScrubber` rewrites "the material" (alone or after `THE_MATERIAL`'s
-  qualifiers) only in a sentence that finds nothing in it ("nothing in the material shows",
-  "anywhere in the material."), says what it does not show ("shows no", "does not show", "only
-  shows", "lacks") or judges from it ("based on the material", "from the material whether"), and
-  "withheld" only as "the withheld list/path", "withheld from … review/diff/prompt", "withheld by
-  the review" and "was withheld, so it cannot be verified". Verbs are matched whole, never as
-  stems. `PromptLabelScrubberTest` lists, as decided, the copied shapes that stay ("the material
-  shows X", "nothing in the material builds X" as #954 pinned, "X is withheld"), and reads the
-  prompt sources so that a new word before "material" or after "withheld" has to be classified.
-  Text the bot writes itself is fixed where it is written, not scrubbed: a changed-files row
-  without a summary reads "Not summarized".
 - **Text screens preserve code and ordinary claims.** `PromptLabelScrubber` keeps the case of a
   recovered compound identifier and removes "confirmed" only when it labels findings, never as
   the verb in "Tests confirmed findings" or "This confirmed findings" (#1098, #1102). Standalone
@@ -1000,17 +985,7 @@ live `fence(...)` (#604).
   and spaced dashes); a part set off by a separator stays (#974, #1095). A label rewritten in place
   after a possessive or "the"/"this"/"that" drops the referent's article
   (`DescriptionGapLabels.withoutBareLabels`, #1398). `PathMentions` never cuts a name out of a code span in a finding's description, only a
-  span that fills a parenthetical, and never one the sentence reports as absent, which means the absence
-  governs the path: an absence word heads the phrase holding it ("there is no toollib/server.py",
-  "without …", "a missing …", or a negated verb of bringing or finding right before it: "never
-  copies conf/site.conf", "cannot find …"), the sentence says right after it that the file is not
-  there ("… is missing", "… has not been added", "… does not exist", "…, which is missing", "… but
-  that file does not exist"), or it is listed with such a name ("a.py and b.py are missing").
-  Nothing resolves a file that is not there, so the failed lookup agrees with the sentence. A
-  negation of anything else ("does not validate the token before it calls auth/verify.go", "…
-  never backs off") keeps nothing: the sentence treats the file as present and the name is cut,
-  which still leaves such a sentence without it, as
-  `PathMentionsTest.aMentionIsStrippedWhereverItStands` pins. `PriorOverviewCarryover` replaces a purpose paragraph led by a size
+  span that fills a parenthetical. `PriorOverviewCarryover` replaces a purpose paragraph led by a size
   statement (`sizeOnly`: the first sentence's leading clause, followed by nothing or a side note that
   opens with "with", "plus", "including" or "also", then any later sentence, the computed CI
   sentence aside) on an unchanged head (#1095).
@@ -1025,35 +1000,36 @@ live `fence(...)` (#604).
   block and closes an unclosed fence. `MarkdownProse` rewrites rather than screens: a guess at what
   is code that differs from GitHub's reading posts a mention untouched, so fenced blocks are
   emitted at the top level under a fence longer than their content, code spans count only when
-  they close on their own line, and on a line that could be a table row only when they hold no `|`
-  (GitHub ends a table cell at a pipe before it reads a span; only the opening run of such a span
-  is escaped, so the runs after it on the line pair anew from its closing run on, as GitHub pairs
-  them). `MarkdownProse.block` decides which lines could be rows and, where GitHub's reading is
-  not certain, counts the line as a row, since a row taken for a paragraph posts what the span
-  holds as prose. A table is a delimiter row (hyphens with a pipe or a colon; `- |` is a list
-  item) under a line of prose at the same quote depth that holds as many cells (a pipe inside a
-  code span cuts a cell, `\|` does not; a heading is no header; under a list item's first line the
-  delimiter row has to be indented into the item). Its rows run to a line of only spaces and tabs,
-  a fenced block, a line at another quote depth, or a line that starts a list item, a heading or a
-  rule. A delimiter row on the text's first line gets a backslash, so the caller's line above it
-  (a bullet the bot wrote) is no header. These rules were checked against GitHub's markdown API:
-  `MarkdownProseRendered.json` holds 364 texts with what `prose` posts for each, both rendered when
-  the file was made, and `MarkdownProseTest` fails when a posted text changes; render the new text
-  again before updating the file. Two shapes are known to be read as rows though GitHub reads
-  code: a delimiter row indented four columns, and a line indented four columns after a table.
-  Every other line keeps a span holding a `|`, which GitHub reads as code in a paragraph or a list
-  item; so does `proseLine`, whose one line the caller posts as a paragraph or a list item of its
-  own and never as a table row, and `proseCell`, since it escapes the pipes. A carriage return ends a line
+  they close on their own line, and a span holding a `|` that no backslash escapes is posted as a
+  `<code>` element with every ASCII character that is no letter, digit or space as a character
+  reference and an empty `<span>` after each `@` (`MarkdownProse.codeElement`). GitHub ends a
+  table cell at a pipe before it reads a span, so such a span is code in a paragraph and text in a
+  row, and whether a line is a row depends on GitHub's block parser (a numbered item that is no
+  `1`, a line indented four columns and a quote inside a list item all continue a paragraph and
+  can head a table). Three attempts to decide that here each missed real tables, so it is not
+  decided: the element is the same code in a paragraph, a list item, a quote, a heading and a
+  cell, reads nothing inside it and cuts no cell. Do not add table detection back.
+  `MarkdownProseTest.noLineCutAtItsPipesLeavesAnythingLive` holds the property that makes the
+  question moot (no line of a posted text, cut at its pipes, leaves a mention, tag or comment),
+  and `MarkdownProseRendered.json` holds 366 texts with what `prose` posts and the code GitHub's
+  markdown API rendered from it, which the test compares with the code each text was written
+  with; render again before updating the file. `prose` keeps a code element of exactly that
+  making when it reads its own output, and `unguarded` reads one back as the span. A delimiter
+  row or a heading underline (`---`, `===`) on a text's first line gets a backslash, so the
+  caller's line above it (a bullet the bot wrote) becomes neither a table header nor a heading.
+  A carriage return ends a line
   as a line feed does, and every other backtick becomes `&#96;`. A name the bot did not write (a
   changed file's path, a CI check's name) is posted as a code span, never joined in raw:
   `MarkdownSafe.codeSpan`, and `ReviewResult.CiCheck.postedName` for a check. A name holding a `|`
-  is a `<code>` element instead, with every ASCII character that is no letter, digit or space as a
-  character reference and an empty `<span>` after each `@`: checked against GitHub's renderer,
-  that form reads no mention, issue or commit reference, address or email and cuts no table cell,
-  and it holds no invisible character, so a name copied from a comment is the name (a backslash
-  does not stop `\#12`, `GH\-12` or a commit id). A name with nothing to show reads `(unnamed)`.
-  The unthreaded-findings bullet (`ReviewPublisher.appendFindingList`) posts its path the same
-  way, and `listingKey` is the start of that name (`codeSpanStart`). `inline`, `proseLine` and `proseCell` are for prose: a link, an
+  is the same `<code>` element instead: checked against GitHub's renderer, that form reads no
+  mention, issue or commit reference, address or email and cuts no table cell (a backslash does
+  not stop `\#12`, `GH\-12` or a commit id). A posted name holds no control character and none of
+  the marks that turn the direction of the text (U+200E/F, U+202A–E, U+2066–9), so a name copied
+  from a comment is the name it shows; one with nothing to show, blanks of any kind included,
+  reads `(unnamed)`. The unthreaded-findings bullet (`ReviewPublisher.appendFindingList`) posts
+  its path the same way; `listingKey` is the start of that name (`codeSpanStart`), and
+  `listingKeys` adds the key a path holding a `|` had between backticks, which
+  `OutdatedOutputHider` still accepts. `inline`, `proseLine` and `proseCell` are for prose: a link, an
   image, a web address and an issue reference stay markdown in them, so a name posted on its own
   does not go through them. One place still does: the overview's CI sentence
   (`CiFailureCitations.overviewSentences`) quotes a check's and a failing test's name inside the

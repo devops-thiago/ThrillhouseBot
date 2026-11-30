@@ -123,31 +123,8 @@ cannot resolve its review threads.
 
 ### Fixed
 
-- **More of the review's working words stay out of comments**: the review calls its input "the
-  material" and the files it was not sent "withheld", and a model copies both. Only "the provided
-  material", "the withheld list" and "a withheld path" were rewritten. Both are ordinary words as
-  well, so the rest are rewritten only where the sentence ties them to the review: one that finds
-  nothing in "the material" or says what it does not show ("nothing in the material shows …",
-  "the material contains no …", "based on the material") now reads "the reviewed code";
-  "withheld from AI review" reads "left out of AI review"; "no withheld or omitted file list"
-  and "was withheld, so it cannot be verified" read as files not shown; "… by the computed
-  findings." reads "the review's findings" and "G-labeled" reads "earlier". The same words in any
-  other sentence ("the material shows a cover image", "tax withheld from the payout") are posted
-  as written, including some the model copied ("the material shows X"). The summary call is now
-  told, as the review call is, not to name its instructions or inputs. A changed-files row
-  without a summary reads "Not summarized", where it read "Not summarized — no model summary for
-  this file".
-- **A file a finding reports as missing keeps its name**: a finding's description lost every file
-  name that no changed or repository file matched, unless the name was in a code span. When the
-  finding was that the file is not there, the sentence lost what it was about: "there is no
-  toollib/server.py, and no …" was posted as "there is no, and no …". A name now stays, with or
-  without a code span, when the sentence reports that file as absent: an absence word heads the
-  phrase holding the name ("there is no …", "without …", "never copies …", "cannot find …"), the
-  sentence says right after the name that the file is not there ("… is missing", "… has not been
-  added", "… does not exist", "…, which is missing"), or the name is listed with one of which
-  that holds ("a.py and b.py are missing"). A name in a sentence that negates something else
-  ("does not validate the token before it calls auth/verify.go", "… never backs off") is removed
-  as before.
+- **A changed-files row without a summary reads "Not summarized"**: it read "Not summarized — no
+  model summary for this file", which named a part of the bot its reader does not see.
 - **A cancelled check that a newer run replaced no longer counts as failing** (#1575): when a
   workflow with `cancel-in-progress` ran twice on one commit, the review reported the first run's
   cancelled checks as failures and held approval, although the second run passed them. A cancelled
@@ -317,8 +294,9 @@ cannot resolve its review threads.
   commit; in the review body it could also open an HTML comment that hid the rest of the review.
   In all three places the name is now a code span (`build`, where it was **build**), in which
   GitHub reads no markdown. A name holding a `|` is a `<code>` element with its punctuation
-  written as character references, which reads the same way in a table cell, and a name with
-  nothing to show reads `(unnamed)`. The path in the bullet of a finding that got no thread is
+  written as character references, which reads the same way in a table cell. A posted name holds
+  no control character and no mark that turns the direction of text, and a name with nothing to
+  show reads `(unnamed)`. The path in the bullet of a finding that got no thread is
   written the same way. A check's or a failing test's name quoted in the overview's CI sentence
   is handled in a separate change.
 - **Text a model wrote can no longer notify people, post raw HTML or offer its own suggestion**:
@@ -331,8 +309,12 @@ cannot resolve its review threads.
   is unchanged, and so is one after a `/` in the path of an `http(s)://` address (bare, as a
   markdown link's destination, or in `<…>`), where GitHub reads no mention. In descriptions, notes and replies a `<` that could open a tag or comment is
   escaped, a fenced block marked `suggestion` becomes a plain code block, and an unclosed fence is
-  closed. Code spans and fenced code keep their content byte for byte; a fenced block nested in a
-  list or quote is moved to the top level. A title copied from the rendered summary into an
+  closed. Code spans and fenced code show the code they were written with; a fenced block nested
+  in a list or quote is moved to the top level, and a code span holding a `|` is posted as a
+  `<code>` element, which GitHub shows as the same code in a paragraph and in a table cell (in a
+  cell it reads a backtick span holding a pipe as text). A description that opens with a table's
+  delimiter row or with `---` or `===` no longer turns the bullet above it into a table header or
+  a heading. A title copied from the rendered summary into an
   `@thrillhousebot resolved` or `declined` comment still names its finding.
 - **The skip counter on `/metrics` no longer names repositories**: `thrillhouse.review.skips`
   carried a `repository` label (`owner/repo`), and the Prometheus endpoint is unauthenticated, so
