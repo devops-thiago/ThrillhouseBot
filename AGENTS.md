@@ -524,8 +524,9 @@ also posts a finding through the publisher and finds its thread from the stored 
   `ReviewResult.namedCiChecks` (20 checks, names clipped to 120 characters, the rest counted).
   The review bodies write each name with `CiCheck.postedName` (a code span, or a `<code>`
   element of character references for a name holding a `|`, at most about 2,200 characters for
-  one name: `BatchedInlineReviewTest.theLongestPostedCheckNamesStillLeaveTheBlockClosed`); the
-  agent section still writes its own backtick span. The checks are counted by
+  one name: `BatchedInlineReviewTest.theLongestPostedCheckNamesStillLeaveTheBlockClosed`), and so does the
+  agent section, whose line also stops naming at `AgentNextSteps.MAX_CI_LINE_CHARS` and counts
+  the rest. The checks are counted by
   `offendingCiChecksBrief` in the check run summary; the summary comment's CI table has its own
   header and status column (`PrSummaryGenerator.appendOffendingCiChecks`). In a
   body with findings the list sits inside the verdict block because `VerdictDigest.without` drops

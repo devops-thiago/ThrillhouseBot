@@ -232,16 +232,33 @@ final class AgentNextSteps {
       }
       return;
     }
+    // A name holding a pipe is posted as a code element many times its length, so the line also
+    // stops naming at a length: the first check is always named, the rest are counted.
     var checks = new ArrayList<String>();
+    int length = 0;
     for (CiCheck check : result.namedCiChecks()) {
-      checks.add('`' + MarkdownSafe.inlineCode(check.name()) + "` " + check.outcome());
+      var named = check.postedName() + " " + check.outcome();
+      if (!checks.isEmpty() && length + named.length() > MAX_CI_LINE_CHARS) {
+        break;
+      }
+      checks.add(named);
+      length += named.length() + CHECK_SEPARATOR.length();
     }
-    sb.append(String.join(", ", checks));
-    if (result.ciChecksNotNamed() > 0) {
-      sb.append(", and ").append(result.ciChecksNotNamed()).append(" more");
+    sb.append(String.join(CHECK_SEPARATOR, checks));
+    int notNamed = result.offendingCiChecks().size() - checks.size();
+    if (notNamed > 0) {
+      sb.append(", and ").append(notNamed).append(" more");
     }
     sb.append(".\n\n");
   }
+
+  private static final String CHECK_SEPARATOR = ", ";
+
+  /**
+   * Characters of named checks the CI line holds: room for {@link ReviewResult#MAX_CI_CHECKS_NAMED}
+   * names of the clipped length in a code span, which is every name a workflow would give.
+   */
+  static final int MAX_CI_LINE_CHARS = 2_800;
 
   private static void appendSuggestedCommands(
       StringBuilder sb, ReviewResult result, List<Finding> findings, BotIdentity botIdentity) {
