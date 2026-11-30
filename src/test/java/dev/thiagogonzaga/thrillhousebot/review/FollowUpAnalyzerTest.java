@@ -7346,4 +7346,21 @@ class FollowUpAnalyzerTest {
         java.util.Optional.of(42L),
         FollowUpAnalyzer.openFindingThread(finding, List.of(thread), BOT_ID));
   }
+
+  @Test
+  void preKeyThreadMatchesEscapedMentionTitleRenderedBySuggestionFormatter() {
+    var finding =
+        new Finding(
+            RiskLevel.HIGH, "src/A.java", 10, "Ask @octocat before merging", "d", null, null);
+    var body =
+        "`🟠 HIGH` · **Ask @&#8203;octocat before merging**\n\nd\n\n"
+            + SuggestionFormatter.findingMarker(1);
+    var thread =
+        new GitHubReviewClient.PullRequestComment(
+            43L, null, "src/A.java", body, new GitHubReviewClient.ReviewResponse.User(BOT));
+
+    assertEquals(
+        java.util.Optional.of(43L),
+        FollowUpAnalyzer.openFindingThread(finding, List.of(thread), BOT_ID));
+  }
 }

@@ -694,6 +694,11 @@ class FollowUpDeltaSummaryTest {
         branded);
     assertTrue(lastLineOfSection(branded).startsWith("- **Previous findings still open:** 1"));
     assertFalse(ReviewContextLoader.isBotSummaryComment(branded), branded);
+    assertEquals(
+        "## 🤖 ThrillhouseBot — changes since the last review", FollowUpDeltaSummary.DELTA_HEADING);
+    assertTrue(
+        FollowUpDeltaSummary.isDeltaHeading(
+            "## 🤖 ThrillhouseBot — changes since the last review"));
     assertTrue(FollowUpDeltaSummary.isDeltaHeading(FollowUpDeltaSummary.DELTA_HEADING));
     assertTrue(FollowUpDeltaSummary.isDeltaHeading(FollowUpDeltaSummary.BRANDED_DELTA_HEADING));
     assertFalse(FollowUpDeltaSummary.isDeltaHeading(null));
