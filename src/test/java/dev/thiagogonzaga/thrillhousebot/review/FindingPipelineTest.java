@@ -2188,8 +2188,8 @@ class FindingPipelineTest {
   private static final String STANDS_UNCHANGED =
       "1 posted as the earlier review left it, its file being unchanged since";
   private static final String NOT_CONFIRMED =
-      "1 listed at low confidence and without a suggested fix, because this review could not"
-          + " confirm it against the current code";
+      "1 listed at low confidence and without a suggested fix: no review call read"
+          + " its code, and its file changed or a claim like it was rejected on this commit";
 
   /** What the summary's scope note says became of the carried finding: its part after the colon. */
   private static String whatBecameOfTheCarried(
@@ -2385,9 +2385,15 @@ class FindingPipelineTest {
             store.take(scope, "owner", "repo", 1, "sha"),
             priorRounds,
             conversation);
-    var session = persistedSession();
-    when(aiReviewService.review(eq(session), any()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+    return theOnlyCallReadsAJava(persistedSession(), linkedIssues);
+  }
+
+  /** What the one review call of {@link #theOnlyCallReadsAJava} answers; nothing by default. */
+  private ReviewResponse theCallAnswers = new ReviewResponse(List.of(), List.of(), null);
+
+  /** Runs the review of {@link #lastContext} for {@code session}: one call, which reads a.java. */
+  private ReviewResponse theOnlyCallReadsAJava(ReviewSession session, String linkedIssues) {
+    when(aiReviewService.review(eq(session), any())).thenReturn(theCallAnswers);
     return pipeline.run(
         session,
         new AiReviewService.PromptInputs(
@@ -2396,6 +2402,88 @@ class FindingPipelineTest {
         singleBatchPlan(batch("a.java"), List.of("b.java")),
         new DiffLineResolver(Map.of("a.java", CHANGED, "b.java", CHANGED)),
         ReviewEvidence.NONE);
+  }
+
+  /**
+   * Three heads. A run on head A left the finding verified, with its suggestion. On head B a claim
+   * under its title, in other words, was rejected, so the run on B lists the finding as not
+   * confirmed; a push supersedes that run before it posts, and it hands on what it ended with. On
+   * head C b.java is still the blob it was on A and nothing is on record against the finding. A
+   * finding that was doubted on the way does not stand as verified there: it is still listed at low
+   * confidence, without its suggestion. One that was never doubted stands as it was left.
+   */
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void aCarriedFindingDoubtedOnOneHeadDoesNotStandAsVerifiedOnTheNext(boolean doubted) {
+    var own = CARRIED_REFUND_WITHOUT_AUTHORIZATION;
+    if (doubted) {
+      rejectionMemory.remember(
+          persistedSession(),
+          List.of(onB("high", 30, own.title(), "Reworded: the owner is never compared.")),
+          List.of());
+    }
+    var onHeadB = onlyAJavaIsRead(own, "blob-b", "blob-b", "");
+    assertEquals(
+        List.of(own.title() + (doubted ? " low without" : " high with") + " its suggestion"),
+        onB(onHeadB));
+
+    var scope = new RepoScope(TestScopes.INSTALLATION_ID, TestScopes.REPOSITORY_ID);
+    var store = new SupersededFindingsCarryover();
+    store.stash(
+        scope,
+        "owner",
+        "repo",
+        1,
+        "sha",
+        "head-c",
+        onHeadB.findings(),
+        filesWithBOf("blob-b"),
+        lastContext.carried());
+    lastContext =
+        contextOf(filesWithBOf("blob-b"), "raw", store.take(scope, "owner", "repo", 1, "head-c"));
+    var onHeadC =
+        ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "Big PR", "head-c");
+    onHeadC.id = 43L;
+
+    var result = theOnlyCallReadsAJava(onHeadC, "");
+
+    assertEquals(
+        List.of(own.title() + (doubted ? " low without" : " high with") + " its suggestion"),
+        onB(result));
+    assertTrue(
+        noteOf(result)
+            .startsWith(doubted ? "1 listed at low confidence" : "1 posted as the earlier"),
+        noteOf(result));
+  }
+
+  /**
+   * The rejection that casts the doubt can be this review's own: a call of this round raised a
+   * claim under the carried finding's title and the verifier turned it down before the carried
+   * findings are weighed. It is the same commit, so it counts as one from an earlier review of it.
+   */
+  @Test
+  void aRejectionOfThisSameReviewCastsTheDoubtToo() {
+    var own = CARRIED_REFUND_WITHOUT_AUTHORIZATION;
+    theCallAnswers =
+        new ReviewResponse(
+            List.of(onB("high", 30, own.title(), "Reworded: the owner is never compared.")),
+            List.of(),
+            null);
+    when(findingVerificationService.verify(
+            anyLong(), any(), any(), any(), any(), any(), any(), any()))
+        .thenAnswer(
+            invocation -> {
+              ReviewResponse asked = invocation.getArgument(1);
+              return asked.withFindings(
+                  asked.findings().stream()
+                      .filter(finding -> !finding.description().startsWith("Reworded"))
+                      .toList());
+            });
+
+    var result = onlyAJavaIsRead(own, "blob-b", "blob-b", "");
+
+    assertEquals(List.of(own.title() + " low without its suggestion"), onB(result));
+    assertTrue(noteOf(result).startsWith("1 listed at low confidence"), noteOf(result));
   }
 
   /** The context of the last {@link #onlyAJavaIsRead}, whose notes the summary reads. */
@@ -3040,8 +3128,8 @@ class FindingPipelineTest {
     var low =
         countOf(
             note,
-            "listed at low confidence and without a suggested fix, because this review could not"
-                + " confirm it against the current code");
+            "listed at low confidence and without a suggested fix: no review call read"
+                + " its code, and its file changed or a claim like it was rejected on this commit");
     var regraded =
         countOf(
             note,

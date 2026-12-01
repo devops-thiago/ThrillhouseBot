@@ -98,7 +98,16 @@ public class SupersededFindingsCarryover {
    * @param id what tells this record from every other for as long as it is handed on: a digest of
    *     the file, line, title and quote the finding had when it was verified ({@link #idOf})
    */
-  public record Verified(ReviewResponse.Finding finding, String fileSha, String head, String id) {}
+  public record Verified(ReviewResponse.Finding finding, String fileSha, String head, String id) {
+
+    /**
+     * This record with no file SHA: what it was verified against no longer vouches for it, so no
+     * file reads as unchanged for it ({@link Placed#unchanged}).
+     */
+    Verified doubted() {
+      return new Verified(finding, "", head, id);
+    }
+  }
 
   /**
    * What one run did with the entry it took, by the identity of each record ({@link Verified#id}):
@@ -170,7 +179,11 @@ public class SupersededFindingsCarryover {
     CHECKED_AGAIN,
     /** No call got its code and its file is unchanged: posted as the earlier run left it. */
     STANDS,
-    /** No call got its code and its file changed or is not known: posted at low confidence. */
+    /**
+     * No call got its code, and it cannot stand as it was left: its file changed or is not known,
+     * or a claim with its title or its description was rejected on this commit. Posted at low
+     * confidence, without its suggestion.
+     */
     UNCONFIRMED,
     /** No call got its code, and a later step of the review gave it another risk or confidence. */
     REGRADED,
@@ -208,8 +221,9 @@ public class SupersededFindingsCarryover {
    * A carried finding on the current head.
    *
    * @param finding the finding, on the path the diff has its file at
-   * @param unchanged whether its file is byte for byte the file the run that verified it reviewed:
-   *     the same blob SHA ({@link Verified#fileSha})
+   * @param unchanged whether the finding may stand as the run that verified it left it: its file is
+   *     byte for byte the file that run reviewed, the same blob SHA ({@link Verified#fileSha}), and
+   *     no rejection on this commit casts a doubt on it ({@link #unconfirmedWhere})
    * @param record the record it was carried as
    */
   record Placed(ReviewResponse.Finding finding, boolean unchanged, Verified record) {}
@@ -538,7 +552,11 @@ public class SupersededFindingsCarryover {
   /**
    * {@code candidates} with each one of {@code doubted} no longer standing as the earlier run left
    * it, whatever its file: it is posted as a finding this review could not confirm ({@link
-   * Outcome#UNCONFIRMED}), at low confidence and without its suggestion.
+   * Outcome#UNCONFIRMED}), at low confidence and without its suggestion. The doubt stays with the
+   * record: it loses the file SHA it was verified against ({@link Verified#doubted}), so when this
+   * run is superseded and hands it on, no later head can take its file for unchanged and post it as
+   * verified. A later run screens it if a call gets its code, and lists it unconfirmed if none
+   * does.
    */
   static List<Placed> unconfirmedWhere(
       List<Placed> candidates, List<ReviewResponse.Finding> doubted) {
@@ -551,7 +569,7 @@ public class SupersededFindingsCarryover {
         .map(
             one ->
                 ids.contains(one.record().id())
-                    ? new Placed(one.finding(), false, one.record())
+                    ? new Placed(one.finding(), false, one.record().doubted())
                     : one)
         .toList();
   }
@@ -561,9 +579,10 @@ public class SupersededFindingsCarryover {
    * review call got ({@link #gotByNoCall}) that nothing else has ruled out. Each was verified
    * against an older head, so one is posted as it was left only while its file is byte for byte the
    * file that was reviewed then ({@link Placed#unchanged}). Any other is posted at low confidence
-   * and without its suggestion ({@link #unverified}): the file changed, or what it was is not
-   * known. A change in another file, a caller's say, does not show here: that is the limit of a
-   * finding this run could not read.
+   * and without its suggestion ({@link #unverified}): the file changed, what it was is not known,
+   * or a claim with the finding's title or description was rejected on this commit ({@link
+   * #unconfirmedWhere}). A change in another file, a caller's say, does not show here: that is the
+   * limit of a finding this run could not read.
    *
    * <p>Every finding of {@code response} has passed this run's screens and verifier, so it always
    * stays, with one exception. Where one of them is the same defect on the same lines as a carried
@@ -725,8 +744,8 @@ public class SupersededFindingsCarryover {
           Outcome.STANDS,
           "posted as the earlier review left it, its file being unchanged since",
           Outcome.UNCONFIRMED,
-          "listed at low confidence and without a suggested fix, because this review could not"
-              + " confirm it against the current code",
+          "listed at low confidence and without a suggested fix: no review call read its code, and"
+              + " its file changed or a claim like it was rejected on this commit",
           Outcome.REGRADED,
           "posted with a grade a later step of this review set, no review call having read its code",
           Outcome.LEFT_OUT,

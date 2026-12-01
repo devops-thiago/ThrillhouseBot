@@ -11856,8 +11856,8 @@ class ReviewOrchestratorTest {
       assertEquals(List.of(CARRIED + "@" + (lane.filler + 579) + " LOW no suggestion"), findings);
       assertEquals(List.of(), putToTheReplacementsVerifier, "shown the file without its code");
       assertEquals(
-          "1 listed at low confidence and without a suggested fix, because this "
-              + "review could not confirm it against the current code",
+          "1 listed at low confidence and without a suggested fix: no review call read"
+              + " its code, and its file changed or a claim like it was rejected on this commit",
           carriedNoteOfTheReplacement());
     }
 

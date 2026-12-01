@@ -817,8 +817,12 @@ also posts a finding through the publisher and finds its thread from the stored 
     reads, and also how another finding reads that shares a generic title or a description,
     and no text measure separates the two. Such a finding is kept and no longer stands as
     verified: it is listed as `SupersededFindingsCarryover.Outcome.UNCONFIRMED`, at low
-    confidence and without its suggestion (`unconfirmedWhere`), so a rejected own copy never
-    returns as verified and another finding is never dropped unseen. Under the tolerant test
+    confidence and without its suggestion (`unconfirmedWhere`), so another finding is never dropped unseen, and a finding that was doubted does not
+    return as verified: not on this commit, and not on a later one when the run is superseded,
+    since its record is handed on without the file SHA it was verified against
+    (`Verified.doubted`) and no file then reads as unchanged for it. The rejection that casts
+    the doubt can be this review's own: the memory already holds what this round's verifier
+    turned down when the carried findings are weighed. Under the tolerant test
     the rejection of another blocking defect a line away took the carried one out (the two
     refund findings above). The costs that remain: a carried finding whose own claim was
     rejected under another title and in other words is posted again as verified; another
@@ -1035,7 +1039,7 @@ also posts a finding through the publisher and finds its thread from the stored 
   what the screens left. No call screens a finding no call got, so the last step holds it to
   what holds any finding (`FindingPipeline.carriedNoCallGot`): one the pull request already
   answered is left out (the replied-duplicate, conversation-cleared and litigated-anchor
-  filters), and so is one whose claim the verifier rejected on this head in an earlier round
+  filters), and so is one whose claim the verifier rejected on this commit, in this review or an earlier one
   (`VerifierRejectionMemory`, #711; matched as its own rejection, `isOwnRejection`), while
   one a rejection only may be the own copy of is listed as not confirmed (`mayBeOwnRejection`). Both are asked of the finding at the grade it was
   verified with; one on a changed file is lowered only after them, when it joins. A finding of this run has passed this run's screens and

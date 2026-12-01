@@ -344,8 +344,9 @@ cannot resolve its review threads.
   its diff still holds, whichever commit it is of: one whose code a review call reads goes
   through that review's checks, and one no call reads is posted as the earlier review left it
   only while its file is unchanged, and at low confidence otherwise (which cannot hold approval,
-  except under strict mode, like any low-confidence high-severity finding). One the verifier
-  rejected on the same commit, or that the pull request already answered, is not posted again.
+  except under strict mode, like any low-confidence high-severity finding). One the pull request already answered is not posted
+  again, and neither is one the verifier rejected on the same commit. When a claim rejected on
+  that commit only shares its title or its description, it is listed at low confidence instead.
   They are kept by repository id, not name, and dropped when the pull request is closed.
 - **A commit a manual `/review` just reviewed is not reviewed again by the automatic review that
   waited behind it**: a push event that arrived while a `/review` of the same commit was running
