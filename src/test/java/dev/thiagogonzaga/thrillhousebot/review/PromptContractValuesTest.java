@@ -16,6 +16,7 @@
 package dev.thiagogonzaga.thrillhousebot.review;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -54,11 +55,17 @@ class PromptContractValuesTest {
   /** A run of quoted alternatives joined by bars. */
   private static final String ALTERNATIVES = "(\"[a-z_]+\"(?: \\| \"[a-z_]+\")+)";
 
+  /**
+   * A name a prompt can give a field: any JSON name written as an identifier, in whatever case. A
+   * field the prompt names in camel case is a field it asks for, and is read as one.
+   */
+  private static final String FIELD_NAME = "[A-Za-z_][A-Za-z0-9_]*";
+
   /** A field of a list of fields: "- risk: …". */
-  private static final Pattern LISTED_FIELD = Pattern.compile("(?m)^- ([a-z_]+):");
+  private static final Pattern LISTED_FIELD = Pattern.compile("(?m)^- (" + FIELD_NAME + "):");
 
   /** A key of a JSON example: {@code "id":}. */
-  private static final Pattern JSON_KEY = Pattern.compile("\"([a-z_]+)\":");
+  private static final Pattern JSON_KEY = Pattern.compile("\"(" + FIELD_NAME + ")\":");
 
   private static String oneLine(String text) {
     return BLANKS.matcher(text).replaceAll(" ");
@@ -259,6 +266,32 @@ class PromptContractValuesTest {
         level ->
             assertEquals(
                 level, Confidence.fromString(level).name().toLowerCase(Locale.ROOT), level));
+  }
+
+  /**
+   * The field readers see a field whatever case its name is in: a prompt that asked for one more
+   * field, named in camel case, no longer lists what the records read, in a list of fields and in a
+   * JSON example alike.
+   */
+  @Test
+  void aFieldAPromptNamesInCamelCaseIsReadAsAField() {
+    var findingFields = namesAnAnswerSets(parsedAnswerSettingEveryField().findings().get(0));
+    var listed =
+        between(
+            PrReviewPrompts.CORE_FINDING_FIELDS_AND_SEVERITY,
+            "For each finding, provide:",
+            "Write the title and description");
+    assertEquals(findingFields, matches(LISTED_FIELD, listed));
+    var oneMore = matches(LISTED_FIELD, listed + "\n- lineEnd: the last line it covers\n");
+    assertNotEquals(findingFields, oneMore);
+    assertTrue(oneMore.contains("lineEnd"), oneMore.toString());
+
+    var statusFields = jsonNames(ReviewResponse.PreviousFindingStatus.class);
+    var example = between(PrReviewPrompts.CORE_SELF_CHECK, "[{\"id\": 1", "}, ...]");
+    assertEquals(statusFields, matches(JSON_KEY, example));
+    var oneMoreKey = matches(JSON_KEY, example + ", \"fixedIn2\": \"sha\"");
+    assertNotEquals(statusFields, oneMoreKey);
+    assertTrue(oneMoreKey.contains("fixedIn2"), oneMoreKey.toString());
   }
 
   @Test
