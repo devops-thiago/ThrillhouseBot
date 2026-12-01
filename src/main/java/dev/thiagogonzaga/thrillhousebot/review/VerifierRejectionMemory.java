@@ -108,22 +108,35 @@ public class VerifierRejectionMemory {
    * {@code response}, the carried findings no call of this review got, without those whose own
    * claim was rejected on this head in an earlier round. Such a finding was verified by the run
    * that left it, and no call and no verifier of this review sees it: leaving it out is a drop that
-   * nothing on the pull request shows, so only the finding's own rejection does it ({@link
-   * FollowUpAnalyzer#isOwnRejection}). That is a rejected claim under the finding's title or with
-   * its description, wherever in the file the rejected copy sat, since a model anchors one claim at
-   * another line from round to round; or a repeat as every other drop reads one ({@link
-   * FollowUpAnalyzer#isRepeat}), which for a MEDIUM or LOW finding is other words nearby.
+   * nothing on the pull request shows, so only a rejection that is the finding itself does it
+   * ({@link FollowUpAnalyzer#isOwnRejection}): a repeat as every other drop reads one, or a
+   * rejected claim with the finding's title and its description, wherever in the file it sat.
    *
    * <p>Under the tolerant test above, the rejection of another blocking defect a line away, whose
-   * title differs by one noun, took a carried HIGH finding out; matched by {@code isRepeat} alone,
-   * a finding's own rejection a few lines further on did not take it out. Two costs remain. A
-   * carried blocking finding whose claim was rejected under another title and in other words is
-   * posted again. And two findings of one file under one title, or with one description, are one
-   * here, so the rejection of either leaves the other out.
+   * title differs by one noun, took a carried HIGH finding out. A rejection that shares only the
+   * title or only the description is weighed apart ({@link #doubtedOnThisHead}).
    */
   public ReviewResponse withoutCarriedRejectedOnThisHead(
       ReviewSession session, ReviewResponse response) {
     return withoutRejections(session, response, FollowUpAnalyzer::isOwnRejection);
+  }
+
+  /**
+   * The findings of {@code response}, carried findings no call of this review got, that a claim
+   * rejected on this head may be the own copy of without that being settled ({@link
+   * FollowUpAnalyzer#mayBeOwnRejection}): it has the finding's title or its description, not both.
+   * Such a finding is not dropped, since the rejected claim may as well be another finding of the
+   * file, and it does not come back as verified either: the caller lists it as not confirmed.
+   */
+  public List<ReviewResponse.Finding> doubtedOnThisHead(
+      ReviewSession session, ReviewResponse response) {
+    var rejected = rejectedAt(session);
+    return response.findings().stream()
+        .filter(
+            finding ->
+                rejected.stream()
+                    .anyMatch(prior -> FollowUpAnalyzer.mayBeOwnRejection(finding, prior)))
+        .toList();
   }
 
   private ReviewResponse withoutRejections(

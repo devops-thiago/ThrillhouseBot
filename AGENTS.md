@@ -800,17 +800,25 @@ also posts a finding through the publisher and finds its thread from the stored 
     blocking grade when that call failed open. One caller is different: a carried finding no
     call of the review got (`FindingPipeline.carriedNoCallGot`) was verified by the run that
     left it and reaches no verifier after this check, so leaving it out is a drop nothing shows.
-    It is asked with `FollowUpAnalyzer.isOwnRejection` (`withoutCarriedRejectedOnThisHead`):
-    only the finding's own rejection leaves it out. That is a rejected claim under the
-    finding's title or with its description, word for word, wherever in the file the rejected
-    copy sat (a model anchors one claim at another line from round to round), or a repeat as
-    `isRepeat` reads one. Under the tolerant test the rejection of another blocking defect a
-    line away took it out (the two refund findings above); under `isRepeat` alone its own
-    rejection a few lines further on did not. Two costs remain and are accepted: a carried
-    blocking finding whose claim was rejected under another title and in other words is
-    posted again, and two findings of one file under one title, or with one description, are
-    one for this check, so the rejection of either leaves the other out
-    (`FindingPipelineTest`, the `aRejection…` cases, both directions at HIGH and MEDIUM).
+    Two answers are asked of it, and only one drops. `FollowUpAnalyzer.isOwnRejection`
+    (`withoutCarriedRejectedOnThisHead`) leaves it out: the rejected claim is a repeat as
+    `isRepeat` reads one, or has the finding's title and its description, word for word,
+    wherever in the file the rejected copy sat (a model anchors one claim at another line from
+    round to round). `FollowUpAnalyzer.mayBeOwnRejection` (`doubtedOnThisHead`) does not: a
+    rejected claim with the title alone or the description alone is how a reworded own copy
+    reads, and also how another finding reads that shares a generic title or a description,
+    and no text measure separates the two. Such a finding is kept and no longer stands as
+    verified: it is listed as `SupersededFindingsCarryover.Outcome.UNCONFIRMED`, at low
+    confidence and without its suggestion (`unconfirmedWhere`), so a rejected own copy never
+    returns as verified and another finding is never dropped unseen. Under the tolerant test
+    the rejection of another blocking defect a line away took the carried one out (the two
+    refund findings above). The costs that remain: a carried finding whose own claim was
+    rejected under another title and in other words is posted again as verified; another
+    finding that shares only a title or a description with a rejected one is listed at low
+    confidence, with no suggestion, for as long as the head stands; and what `isRepeat`
+    itself takes for one is still dropped (two MEDIUM or LOW findings under one title, or two
+    blocking ones under one title within three lines). `FindingPipelineTest`, the
+    `aRejection…` cases, holds both directions.
   - *Dropping a new double-check item that restates an open one* (`restatesListed`), *replacing
     a double-check item* (`replaces`) and *the "Same issue as" note* (`restatedBy`):
     `sameDefect`. These pair a listed item with one other finding and the item stays visible as
@@ -1013,7 +1021,8 @@ also posts a finding through the publisher and finds its thread from the stored 
   what holds any finding (`FindingPipeline.carriedNoCallGot`): one the pull request already
   answered is left out (the replied-duplicate, conversation-cleared and litigated-anchor
   filters), and so is one whose claim the verifier rejected on this head in an earlier round
-  (`VerifierRejectionMemory`, #711; matched as its own rejection, `isOwnRejection`). Both are asked of the finding at the grade it was
+  (`VerifierRejectionMemory`, #711; matched as its own rejection, `isOwnRejection`), while
+  one a rejection only may be the own copy of is listed as not confirmed (`mayBeOwnRejection`). Both are asked of the finding at the grade it was
   verified with; one on a changed file is lowered only after them, when it joins. A finding of this run has passed this run's screens and
   verifier and stays, with one exception: where it is the same defect on the lines of a
   carried finding no call got, one of the two is posted, and it is the carried one only when

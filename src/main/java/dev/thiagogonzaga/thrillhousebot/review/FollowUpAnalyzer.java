@@ -3937,19 +3937,30 @@ public class FollowUpAnalyzer {
    * Whether {@code rejected}, a claim the verifier threw out on this head, is {@code finding}
    * itself: a finding carried from an earlier run that no call of this review got. A model anchors
    * one claim at another line from round to round, so the rejected copy can sit anywhere in the
-   * file, and the line settles nothing. What makes it the finding's own is that it says the same
-   * thing: the same title, or the same description, word for word once case and punctuation are set
-   * aside. A {@link #isRepeat repeat} is the finding too, as it is for every other drop.
+   * file, and the line settles nothing. It is the finding itself when it is a {@link #isRepeat
+   * repeat} of it, as for every other drop, or when it has both the finding's title and its
+   * description, word for word once case and punctuation are set aside.
    *
-   * <p>A rejection of another finding does not qualify at a blocking grade, however near and
-   * however alike the two read, since its title and its description are its own. Two findings of
-   * one file under one title, or with one description, are one here: the rejection of either leaves
-   * the other out.
+   * <p>Either of the two alone is not enough to drop a finding nothing else will look at: see
+   * {@link #mayBeOwnRejection}.
    */
   static boolean isOwnRejection(ReviewResponse.Finding finding, ReviewResponse.Finding rejected) {
-    if (isRepeat(finding, rejected)) {
-      return true;
-    }
+    return isRepeat(finding, rejected)
+        || (FilePaths.same(finding.file(), rejected.file())
+            && sameWords(finding.title(), rejected.title())
+            && sameWords(finding.description(), rejected.description()));
+  }
+
+  /**
+   * Whether {@code rejected} may be {@code finding} itself without it being settled: it has the
+   * finding's title or its description, word for word, anywhere in the file. That is how a
+   * finding's own rejected copy reads when the model reworded the other half, and it is also how
+   * another finding reads that shares a generic title ("Missing null check" twice in one file) or a
+   * description. Nothing in the two texts tells these apart, so the match decides no drop: the
+   * caller stops treating the finding as verified and lists it as not confirmed.
+   */
+  static boolean mayBeOwnRejection(
+      ReviewResponse.Finding finding, ReviewResponse.Finding rejected) {
     return FilePaths.same(finding.file(), rejected.file())
         && (sameWords(finding.title(), rejected.title())
             || sameWords(finding.description(), rejected.description()));

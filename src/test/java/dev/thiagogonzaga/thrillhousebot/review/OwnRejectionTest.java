@@ -19,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -41,38 +42,40 @@ class OwnRejectionTest {
           "Missing authorization check before issuing the refund",
           "The handler never compares the order's owner with the caller.");
 
+  private static ReviewResponse.Finding far(String title, String description) {
+    return finding("critical", CARRIED.file(), 300, title, description);
+  }
+
   @Test
-  void theSameTitleOrTheSameDescriptionAnywhereInTheFileIsTheFindingItself() {
-    assertTrue(
-        FollowUpAnalyzer.isOwnRejection(
-            CARRIED,
-            finding(
-                "critical",
-                CARRIED.file(),
-                300,
-                "MISSING authorization-check before issuing the refund!",
-                "Other words.")));
-    assertTrue(
-        FollowUpAnalyzer.isOwnRejection(
-            CARRIED,
-            finding("high", CARRIED.file(), 300, "Owner is not checked", CARRIED.description())));
+  void theTitleAndTheDescriptionTogetherAreTheFindingItselfAnywhereInTheFile() {
+    var both = far("MISSING authorization-check before issuing the refund!", CARRIED.description());
+
+    assertTrue(FollowUpAnalyzer.isOwnRejection(CARRIED, both));
+    assertTrue(FollowUpAnalyzer.mayBeOwnRejection(CARRIED, both));
+  }
+
+  @Test
+  void theTitleAloneOrTheDescriptionAloneSettlesNothing() {
+    for (var one :
+        List.of(
+            far(CARRIED.title(), "Other words."),
+            far("Owner is not checked", CARRIED.description()))) {
+      assertFalse(FollowUpAnalyzer.isOwnRejection(CARRIED, one), one.toString());
+      assertTrue(FollowUpAnalyzer.mayBeOwnRejection(CARRIED, one), one.toString());
+    }
   }
 
   @Test
   void anotherFileOrOtherWordsIsAnotherClaim() {
-    assertFalse(
-        FollowUpAnalyzer.isOwnRejection(
-            CARRIED,
-            finding("high", "src/Payouts.java", 10, CARRIED.title(), CARRIED.description())));
-    assertFalse(
-        FollowUpAnalyzer.isOwnRejection(
-            CARRIED,
-            finding(
-                "high",
-                CARRIED.file(),
-                11,
+    for (var other :
+        List.of(
+            finding("high", "src/Payouts.java", 300, CARRIED.title(), CARRIED.description()),
+            far(
                 "Missing idempotency check before issuing the refund",
-                "A retried request pays the customer twice.")));
+                "A retried request pays the customer twice."))) {
+      assertFalse(FollowUpAnalyzer.isOwnRejection(CARRIED, other), other.toString());
+      assertFalse(FollowUpAnalyzer.mayBeOwnRejection(CARRIED, other), other.toString());
+    }
   }
 
   /** A text with no word in it is nobody's own: two findings without a title are not one. */
@@ -81,14 +84,18 @@ class OwnRejectionTest {
     var untitled = finding("high", "src/Refunds.java", 10, " ", "The owner is never compared.");
 
     assertFalse(
-        FollowUpAnalyzer.isOwnRejection(
+        FollowUpAnalyzer.mayBeOwnRejection(
             untitled, finding("high", "src/Refunds.java", 300, "—", "The total can wrap.")));
     assertFalse(
-        FollowUpAnalyzer.isOwnRejection(
+        FollowUpAnalyzer.mayBeOwnRejection(
             finding("high", "src/Refunds.java", 10, "Owner unchecked", null),
             finding("high", "src/Refunds.java", 300, "Total wraps", null)));
     assertFalse(
         FollowUpAnalyzer.isOwnRejection(
+            finding("high", "src/Refunds.java", 10, " ", " "),
+            finding("high", "src/Refunds.java", 300, " ", " ")));
+    assertFalse(
+        FollowUpAnalyzer.mayBeOwnRejection(
             finding("high", null, 10, "Owner unchecked", "d"),
             finding("high", null, 300, "Owner unchecked", "d")));
   }

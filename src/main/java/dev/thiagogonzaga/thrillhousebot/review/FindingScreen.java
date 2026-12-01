@@ -128,6 +128,16 @@ public class FindingScreen {
     return rejectionScreen.withoutCarriedRejectedOnThisHead(session, response);
   }
 
+  /**
+   * The findings of {@code response} that a rejection on the session's head may be the own copy of,
+   * without that being settled ({@link VerifierRejectionMemory#doubtedOnThisHead}): they are kept,
+   * and no longer stand as verified.
+   */
+  List<ReviewResponse.Finding> carriedDoubtedOnThisHead(
+      ReviewSession session, ReviewResponse response) {
+    return rejectionScreen.carriedDoubtedOnThisHead(session, response);
+  }
+
   /** The single-call lane's stages, in the order they run. */
   List<FindingStage> singleCallStages() {
     return singleCallStages;

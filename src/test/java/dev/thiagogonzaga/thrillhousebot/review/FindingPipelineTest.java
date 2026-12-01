@@ -80,8 +80,10 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
@@ -2531,13 +2533,14 @@ class FindingPipelineTest {
           "log.info(masked);");
 
   /**
-   * A model anchors one claim at another line from round to round, so the rejected copy of a
-   * carried HIGH finding can sit anywhere in the file: under the finding's own title it is that
-   * finding, however far away and whatever code its line holds, and the finding is left out.
+   * A rejection on this head under the carried HIGH finding's title, in other words and anywhere in
+   * the file, may be the finding's own copy or another finding that shares the title: nothing read
+   * here tells. So the finding does not come back as verified, and is not dropped either: it is
+   * listed at low confidence and without its suggestion.
    */
   @ParameterizedTest
   @ValueSource(ints = {5, 10, 21, 80})
-  void aRejectionUnderTheCarriedHighFindingsTitleLeavesItOutWhereverItSat(int line) {
+  void aRejectionUnderTheCarriedHighFindingsTitleAloneListsItUnconfirmed(int line) {
     var own = CARRIED_REFUND_WITHOUT_AUTHORIZATION;
     rejectionMemory.remember(
         persistedSession(),
@@ -2546,18 +2549,14 @@ class FindingPipelineTest {
 
     var result = onlyAJavaIsRead(own, "blob-b", "blob-b", "");
 
-    assertEquals(List.of(), onB(result));
-    assertTrue(noteOf(result).startsWith("1 left out, because"), noteOf(result));
+    assertEquals(List.of(own.title() + " low without its suggestion"), onB(result));
+    assertTrue(noteOf(result).startsWith(NOT_CONFIRMED), noteOf(result));
   }
 
-  /**
-   * The same for a carried MEDIUM finding whose rejected copy was titled in other words and says
-   * what the finding says: beyond the lines a reworded finding is looked for in, it is still that
-   * finding by its description.
-   */
+  /** The same for a carried MEDIUM finding rejected under another title with its description. */
   @ParameterizedTest
   @ValueSource(ints = {16, 25, 80})
-  void aRejectionInTheCarriedMediumFindingsOwnWordsLeavesItOutWhereverItSat(int line) {
+  void aRejectionWithTheCarriedMediumFindingsDescriptionAloneListsItUnconfirmed(int line) {
     var own = CARRIED_CARD_NUMBER_IN_THE_LOG;
     rejectionMemory.remember(
         persistedSession(),
@@ -2566,8 +2565,123 @@ class FindingPipelineTest {
 
     var result = onlyAJavaIsRead(own, "blob-b", "blob-b", "");
 
+    assertEquals(List.of(own.title() + " low without its suggestion"), onB(result));
+    assertTrue(noteOf(result).startsWith(NOT_CONFIRMED), noteOf(result));
+  }
+
+  /**
+   * The title and the description together, word for word, are the finding itself wherever the
+   * rejected copy sat and whatever grade it had: it is left out.
+   */
+  @ParameterizedTest
+  @CsvSource({"high, 30", "high, 300", "medium, 30", "medium, 300"})
+  void aRejectionInTheCarriedFindingsOwnTitleAndDescriptionLeavesItOut(String risk, int line) {
+    var own =
+        "high".equals(risk) ? CARRIED_REFUND_WITHOUT_AUTHORIZATION : CARRIED_CARD_NUMBER_IN_THE_LOG;
+    rejectionMemory.remember(
+        persistedSession(),
+        List.of(onB("critical", line, own.title(), own.description())),
+        List.of());
+
+    var result = onlyAJavaIsRead(own, "blob-b", "blob-b", "");
+
     assertEquals(List.of(), onB(result));
     assertTrue(noteOf(result).startsWith("1 left out, because"), noteOf(result));
+  }
+
+  /** A carried finding as the earlier run left it: it quotes no line, and suggests a fix. */
+  private static ReviewResponse.Finding carriedOnB(
+      String risk, int line, String title, String description) {
+    return new ReviewResponse.Finding(
+        risk, "high", "b.java", line, title, description, "", "fix();");
+  }
+
+  private static final String MAY_BE_NULL =
+      "The value is dereferenced without a check and can be null here.";
+
+  /**
+   * Two findings of one file that share a title, or a description, are not one finding: the
+   * rejection of one must not take the other out, since no call or verifier of this review sees the
+   * carried one and the drop would show nowhere. Each row is a carried finding and the rejection of
+   * another finding: a generic title used twice, one title on two lines that read the same, other
+   * titles with one short or one long description, and one title over descriptions that differ by a
+   * configuration key. The carried finding is listed, at low confidence. The rows are at HIGH: a
+   * MEDIUM or LOW finding under a title used twice is a repeat already by the tolerant rule every
+   * drop of that grade goes by ({@code FollowUpAnalyzer.isRepeat}).
+   */
+  static Stream<Arguments> anotherFindingsRejections() {
+    return Stream.of(
+        Arguments.of(
+            carriedOnB(
+                "high",
+                40,
+                "Missing null check",
+                "`user` can be null here when the session has expired, and it is dereferenced."),
+            new ReviewResponse.Finding(
+                "high",
+                "high",
+                "b.java",
+                200,
+                "Missing null check",
+                "`config.get(key)` returns null for an unknown key and the result is dereferenced.",
+                "var limit = config.get(key).intValue();",
+                null)),
+        Arguments.of(
+            carriedOnB(
+                "high", 40, "Exception swallowed", "loadConfig hides a failed read of the file."),
+            new ReviewResponse.Finding(
+                "high",
+                "high",
+                "b.java",
+                120,
+                "Exception swallowed",
+                "saveConfig reports success after a failed write.",
+                "} catch (IOException e) {",
+                null)),
+        Arguments.of(
+            carriedOnB("high", 40, "User may be absent", "This value can be null."),
+            onB("high", 200, "Config key may be absent", "This value can be null.")),
+        Arguments.of(
+            carriedOnB("high", 40, "User may be absent", MAY_BE_NULL),
+            onB("high", 200, "Config key may be absent", MAY_BE_NULL)),
+        Arguments.of(
+            carriedOnB(
+                "high",
+                40,
+                "Retry limit is never validated",
+                "The key `payments.retry.max` is read as an int and never checked against zero."),
+            new ReviewResponse.Finding(
+                "high",
+                "high",
+                "b.java",
+                90,
+                "Retry limit is never validated",
+                "The key `refunds.retry.max` is read as an int and never checked against zero.",
+                "int max = cfg.getInt(\"refunds.retry.max\");",
+                null)));
+  }
+
+  @ParameterizedTest
+  @MethodSource("anotherFindingsRejections")
+  void aRejectionOfAnotherFindingThatSharesATitleOrADescriptionDoesNotTakeTheCarriedOneOut(
+      ReviewResponse.Finding carried, ReviewResponse.Finding rejected) {
+    rejectionMemory.remember(persistedSession(), List.of(rejected), List.of());
+
+    var result = onlyAJavaIsRead(carried, "blob-b", "blob-b", "");
+
+    assertEquals(List.of(carried.title() + " low without its suggestion"), onB(result));
+    assertTrue(noteOf(result).startsWith(NOT_CONFIRMED), noteOf(result));
+  }
+
+  /** The other direction of each row: with no rejection on record, the finding stands as it was. */
+  @ParameterizedTest
+  @MethodSource("anotherFindingsRejections")
+  void withNoRejectionOnRecordTheCarriedFindingStands(
+      ReviewResponse.Finding carried, ReviewResponse.Finding rejected) {
+    var result = onlyAJavaIsRead(carried, "blob-b", "blob-b", "");
+
+    assertEquals(List.of(carried.title() + " high with its suggestion"), onB(result));
+    assertTrue(noteOf(result).startsWith("1 posted as the earlier review"), noteOf(result));
   }
 
   /**

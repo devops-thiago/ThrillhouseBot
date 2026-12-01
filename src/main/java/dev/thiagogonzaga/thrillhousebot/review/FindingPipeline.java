@@ -1907,7 +1907,8 @@ public class FindingPipeline {
    * checks that hold whoever raised a finding are made of them here: one the pull request has
    * already answered is left out ({@link #withoutAnsweredOnThePullRequest}), and so is one whose
    * claim the verifier rejected on this head in an earlier round (#711), which a file that is
-   * unchanged since would otherwise bring back as verified.
+   * unchanged since would otherwise bring back as verified. One that a rejection only may be the
+   * own copy of is kept and no longer stands as verified: it is listed as not confirmed.
    */
   private List<SupersededFindingsCarryover.Placed> carriedNoCallGot(
       Carry carry, ReviewContextLoader.ReviewContext ctx, DiffLineResolver lineResolver) {
@@ -1921,10 +1922,12 @@ public class FindingPipeline {
             noCallGot.stream().map(SupersededFindingsCarryover.Placed::finding).toList(),
             List.of(),
             null);
-    return SupersededFindingsCarryover.among(
-        noCallGot,
+    var kept =
         findingScreen.withoutCarriedRejectedOnThisHead(
-            carry.session(), withoutAnsweredOnThePullRequest(candidates, ctx, lineResolver)));
+            carry.session(), withoutAnsweredOnThePullRequest(candidates, ctx, lineResolver));
+    var doubted = findingScreen.carriedDoubtedOnThisHead(carry.session(), kept);
+    return SupersededFindingsCarryover.unconfirmedWhere(
+        SupersededFindingsCarryover.among(noCallGot, kept), doubted);
   }
 
   /**

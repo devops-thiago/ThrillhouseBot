@@ -536,6 +536,27 @@ public class SupersededFindingsCarryover {
   }
 
   /**
+   * {@code candidates} with each one of {@code doubted} no longer standing as the earlier run left
+   * it, whatever its file: it is posted as a finding this review could not confirm ({@link
+   * Outcome#UNCONFIRMED}), at low confidence and without its suggestion.
+   */
+  static List<Placed> unconfirmedWhere(
+      List<Placed> candidates, List<ReviewResponse.Finding> doubted) {
+    var ids =
+        doubted.stream()
+            .map(ReviewResponse.Finding::carriedId)
+            .filter(Objects::nonNull)
+            .collect(Collectors.toSet());
+    return candidates.stream()
+        .map(
+            one ->
+                ids.contains(one.record().id())
+                    ? new Placed(one.finding(), false, one.record())
+                    : one)
+        .toList();
+  }
+
+  /**
    * {@code response} with the {@code unscreened} carried findings ahead of its own: the ones no
    * review call got ({@link #gotByNoCall}) that nothing else has ruled out. Each was verified
    * against an older head, so one is posted as it was left only while its file is byte for byte the
