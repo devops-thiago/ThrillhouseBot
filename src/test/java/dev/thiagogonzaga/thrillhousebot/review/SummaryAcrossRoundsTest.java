@@ -1178,13 +1178,15 @@ class SummaryAcrossRoundsTest {
 
     assertTrue(unread.comment().contains("### Things to double-check"), unread.comment());
     assertEquals(0, occurrences(unread.comment(), CLEARING), unread.comment());
-    assertEquals(2, occurrences(unread.comment(), "\"thread\":null"), unread.comment());
+    assertEquals(2, occurrences(unread.comment(), "\"threadRead\":false"), unread.comment());
+    assertEquals(2, occurrences(unread.comment(), "\"thread\":false"), unread.comment());
     assertEquals(0, occurrences(unread.checkRun(), CLEARING), unread.checkRun());
 
     // The other direction: read in full with no thread for either, both surfaces say it once.
     var none = nothingNewOver(roundOne, InlineComments.NONE, "unresolved", "unresolved");
     assertEquals(1, occurrences(none.comment(), CLEARING), none.comment());
     assertEquals(2, occurrences(none.comment(), "\"thread\":false"), none.comment());
+    assertEquals(0, occurrences(none.comment(), "threadRead"), none.comment());
     assertEquals(1, occurrences(none.checkRun(), CLEARING), none.checkRun());
   }
 

@@ -8859,7 +8859,9 @@ class ReviewOrchestratorTest {
       assertFalse(posted.reviewBody().contains(CLEARING_DIRECTIVE), posted.reviewBody());
       assertTrue(posted.checkSummary().contains("remain unresolved"), posted.checkSummary());
       assertFalse(posted.checkSummary().contains(CLEARING_DIRECTIVE), posted.checkSummary());
-      assertTrue(posted.summaryComment().contains("\"thread\":null"), posted.summaryComment());
+      assertTrue(posted.summaryComment().contains("\"thread\":false,"), posted.summaryComment());
+      assertTrue(
+          posted.summaryComment().contains(",\"threadRead\":false}"), posted.summaryComment());
       assertFalse(posted.summaryComment().contains(CLEARING_DIRECTIVE), posted.summaryComment());
     }
 

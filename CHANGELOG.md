@@ -432,6 +432,13 @@ cannot resolve its review threads.
 - **An environment read named in a docstring is not a read (#1473)**: a read named inside a
   multi-line docstring or block comment counted as one when the bot chose which changed files to
   fetch for configuration-key context.
+- **The findings manifest says when it could not look for a thread**: an entry for a finding
+  carried from an earlier review read `"thread":true` or `false` from the finding's grade, whether
+  or not the pull request had the bot's thread for it. `thread` is now `true` only when the thread
+  is on the pull request. When the bot could not read the pull request's inline comments, or read
+  the first 1,000 without finding the thread, the entry reads `"thread":false` and ends with a new
+  optional member, `"threadRead":false`. The member is absent from every other entry, `thread`
+  stays a boolean and `v` stays `1`; `review.open_findings` in the webhook carries the same entries.
 - **The findings manifest's `thread` value follows the threads that were opened (#1465)**: when
   GitHub refused a thread, or a refusal let a finding past the comment cap take the freed slot, the
   summary's manifest still carried the value announced before the review posted. The bot now

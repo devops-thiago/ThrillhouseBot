@@ -45,10 +45,13 @@ import java.util.regex.Pattern;
  * instead, or a refusal lets a finding past the cap take the freed slot, {@code ReviewPublisher}
  * rewrites the line from the threads that landed. {@code false} means no thread: listed under
  * "Things to double-check", on a file outside the pull request, past the comment cap or refused by
- * GitHub; such a finding is cleared through {@code @thrillhousebot resolved}. {@code null} means
- * the round could not tell: the finding is carried from an earlier round, and the pull request's
- * inline comments could not be read, or the read stopped at its limit without finding the thread
- * ({@code ManifestThreads.Presence.UNKNOWN}). It is never written as {@code false}.
+ * GitHub; such a finding is cleared through {@code @thrillhousebot resolved}. An entry whose thread
+ * could not be told also reads {@code false}, and ends with one more member, {@code
+ * "threadRead":false}: the finding is carried from an earlier round, and the pull request's inline
+ * comments could not be read, or the read stopped at its limit without finding the thread ({@code
+ * ManifestThreads.Presence.UNKNOWN}). The member is absent from every other entry, so the line is
+ * the released {@code v=1} form unless a read was incomplete, and a reader of that form, which
+ * takes {@code thread} for a boolean, still gets one.
  *
  * <p>The array is bounded twice, so a pathological pull request cannot push the comment over
  * GitHub's size limit: at {@value #MAX_ENTRIES} entries, and at {@value #MAX_ARRAY_CHARS} rendered
@@ -148,14 +151,11 @@ final class FindingsManifest {
     return new OpenFindings("[" + String.join(",", kept) + "]", ordered.size() - kept.size());
   }
 
-  /** {@code thread} as the entry states it: {@code true}, {@code false}, or {@code null}. */
-  private static String threadValue(ManifestThreads.Presence thread) {
-    return switch (thread) {
-      case PRESENT -> "true";
-      case ABSENT -> "false";
-      case UNKNOWN -> "null";
-    };
-  }
+  /**
+   * The member an entry ends with when its thread could not be told. It is added after the members
+   * of the released form and only then, so every other entry is that form byte for byte.
+   */
+  private static final String THREAD_NOT_READ = ",\"threadRead\":false";
 
   private static String entry(Finding finding, boolean carried, ManifestThreads.Presence thread) {
     return "{\"key\":\""
@@ -169,11 +169,12 @@ final class FindingsManifest {
         + "\",\"confidence\":\""
         + finding.confidence().name().toLowerCase(Locale.ROOT)
         + "\",\"status\":\"open\",\"thread\":"
-        + threadValue(thread)
+        + (thread == ManifestThreads.Presence.PRESENT)
         + ",\"hasSuggestion\":"
         + finding.hasSuggestion()
         + ",\"carried\":"
         + carried
+        + (thread == ManifestThreads.Presence.UNKNOWN ? THREAD_NOT_READ : "")
         + "}";
   }
 

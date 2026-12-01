@@ -973,9 +973,11 @@ refused finding. The summary is written before the review posts, so the line
 first holds the threads the review expects, and the bot edits it once the review
 has posted if GitHub refused a thread or a refusal let a finding past the cap
 take the freed slot. For a finding carried from an earlier review it is `true`
-when the pull request carries the bot's thread for it, and `null` when the bot
-could not tell: it could not read the pull request's inline comments, or read
-the first 1,000 of them without finding the thread. An empty list is `[]`.
+when the pull request carries the bot's thread for it. When the bot could not
+tell (it could not read the pull request's inline comments, or read the first
+1,000 of them without finding the thread), `thread` is `false` and the entry
+ends with one more member, `"threadRead":false`. No other entry has that member:
+`thread` is always `true` or `false`. An empty list is `[]`.
 The list stops at 100 entries or 16,000 characters, and `omitted=N` after `v=1`
 counts the entries left out. It contains no model-written text.
 
@@ -1698,7 +1700,9 @@ rounds, as the summary comment's findings manifest lists them.
 }
 ```
 
-The entry fields, order and limits are the manifest's; `omitted` gives how many
+The entry fields, order and limits are the manifest's, the optional
+`threadRead` member included (present, as `false`, only on an entry whose thread
+the bot could not look for); `omitted` gives how many
 findings the limits left out, and is absent when none were. The entries hold file
 paths and lines but no titles.
 

@@ -16,6 +16,7 @@
 package dev.thiagogonzaga.thrillhousebot.review;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -198,6 +199,62 @@ class FindingsManifestThreadTest {
         threads,
         "outside the diff, listed only and past the cap of two expect no thread; a carried"
             + " finding has one when the pull request carries its thread, whatever its grade");
+  }
+
+  private static final Function<Finding, ManifestThreads.Presence> THREADS_UNREAD =
+      finding -> ManifestThreads.Presence.UNKNOWN;
+
+  /**
+   * The line as tag v0.9.3 wrote it for these two findings, the first with a thread and the second
+   * without: a manifest whose threads are all known is that line byte for byte, so a reader written
+   * for the released form reads it unchanged.
+   */
+  @Test
+  void aManifestWhoseThreadsAreKnownIsTheReleasedLineByteForByte() {
+    var threaded = finding(RiskLevel.HIGH, Confidence.HIGH, "src/A.java", 2);
+    var listed = finding(RiskLevel.MEDIUM, Confidence.LOW, "src/A.java", 3);
+    var state =
+        PrSummaryGenerator.currentState(
+            result(List.of(threaded), List.of(listed)), BlockingStrictness.BALANCED);
+
+    var line =
+        FindingsManifest.render(
+            state, finding -> ManifestThreads.Presence.of(finding == threaded), "0a1b2c3d");
+
+    assertEquals(
+        "<!-- thrillhousebot:findings v=1 head=0a1b2c3d [{\"key\":\""
+            + ManifestThreads.manifestKey(threaded)
+            + "\",\"file\":\"src/A.java\",\"line\":2,\"risk\":\"high\",\"confidence\":\"high\","
+            + "\"status\":\"open\",\"thread\":true,\"hasSuggestion\":false,\"carried\":false},"
+            + "{\"key\":\""
+            + ManifestThreads.manifestKey(listed)
+            + "\",\"file\":\"src/A.java\",\"line\":3,\"risk\":\"medium\",\"confidence\":\"low\","
+            + "\"status\":\"open\",\"thread\":false,\"hasSuggestion\":false,\"carried\":true}] -->",
+        line);
+  }
+
+  /**
+   * {@code thread} is a boolean in every entry, true only for a thread that was found. An entry
+   * whose thread could not be told says so in a member of its own, {@code threadRead}, written last
+   * and only then, which a reader of the released form passes over.
+   */
+  @Test
+  void anEntryWhoseThreadCouldNotBeToldKeepsABooleanThreadAndSaysTheReadWasNotComplete()
+      throws Exception {
+    var carried = finding(RiskLevel.HIGH, Confidence.HIGH, "src/A.java", 2);
+    var state =
+        PrSummaryGenerator.currentState(
+            result(List.of(), List.of(carried)), BlockingStrictness.BALANCED);
+
+    var known = FindingsManifest.collect(state, NO_EARLIER_THREAD).entries();
+    var unknown = FindingsManifest.collect(state, THREADS_UNREAD).entries();
+
+    assertFalse(known.contains("threadRead"), known);
+    assertEquals(known.replace("}]", ",\"threadRead\":false}]"), unknown);
+    var entry = new ObjectMapper().readTree(unknown).get(0);
+    assertTrue(entry.get("thread").isBoolean(), unknown);
+    assertFalse(entry.get("thread").asBoolean(), unknown);
+    assertFalse(entry.get("threadRead").asBoolean(), unknown);
   }
 
   private static Map<Integer, Boolean> threadsIn(String manifestOrBody, boolean wholeLine)

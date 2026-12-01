@@ -569,7 +569,8 @@ also posts a finding through the publisher and finds its thread from the stored 
   many comments as the client walks (`MAX_INLINE_COMMENTS`) is not complete either. A thread
   that is found is a thread whatever the read left out; one that is not found is missing only
   in a complete read, and otherwise unknown (`ManifestThreads.Presence.UNKNOWN`). Unknown is
-  never treated as missing: the manifest writes `"thread":null`, the open list's row says the
+  never treated as missing: the manifest keeps `thread` a boolean (`false`) and ends that entry
+  with `"threadRead":false`, the open list's row says the
   threads could not all be read (`OpenFindingNames.THREADS_UNREAD_MARK`, for a double-check
   item too, which can have had a thread posted later), and no surface gives the instruction on
   the strength of it: a summary in which no listed finding is known to have no thread and one
@@ -952,7 +953,14 @@ also posts a finding through the publisher and finds its thread from the stored 
   computed over the scrubbed title). It is a view, never a source of truth: nothing reads it back.
   Entries hold identifiers and enums only (`key`, `file`, `line`, `risk`, `confidence`, `status`
   always `open`, `thread`, `hasSuggestion`, `carried`), most severe first; no title, description
-  or suggestion enters it. `thread` comes from `ManifestThreads.announced`, which applies the
+  or suggestion enters it. The line is a published contract (`docs/VERSIONING.md`): `v=1`
+  entries keep these members, in this order, with these types, and `thread` is a boolean,
+  true only for a thread that was found. What `v=1` did not say is added as an optional member
+  after them that an existing reader passes over, never by changing a member's type:
+  `"threadRead":false` ends an entry whose thread could not be told and is absent otherwise,
+  so a manifest with complete reads is the released line byte for byte
+  (`FindingsManifestThreadTest.aManifestWhoseThreadsAreKnownIsTheReleasedLineByteForByte`).
+  A change an existing reader cannot pass over raises `v`. `thread` comes from `ManifestThreads.announced`, which applies the
   rules `postInlineComments` posts by: a round finding that posts inline, on a path
   `DiffLineResolver.isChangedFile` accepts, within `maxReviewComments` in posting order, matched by
   key; a carried finding has a thread when the pull request carries the bot's comment for it
