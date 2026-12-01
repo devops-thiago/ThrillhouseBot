@@ -1577,7 +1577,10 @@ live `fence(...)` (#604).
   pattern on it.
   Four fields of a model's answer stay as written, because they are matched line by line against
   the diff or committed as code and cutting them would lose findings on a line that holds such a
-  run: a finding's `file`, `suggestion_old` and `suggestion_new`, and a file summary's `path`. No
+  run: a finding's `file`, `suggestion_old` and `suggestion_new`, and a file summary's `path`. A
+  `/fix` answer's edits stay as written for the same reason (`FixResponse.FileEdit`'s `file`,
+  `search` and `replace`: matched against the file and committed), while its summary and notes
+  are cut. No
   word-boundary pattern was found reading them as fields; a reader that needs one bounds its own
   copy, as `LearningText.containsCredential` does for a learning's path. A description is cut and
   is compared with the diff too: where code it cites is looked up in the patch, both sides are

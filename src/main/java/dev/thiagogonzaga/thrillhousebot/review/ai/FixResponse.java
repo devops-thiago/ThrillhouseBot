@@ -15,6 +15,7 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review.ai;
 
+import dev.thiagogonzaga.thrillhousebot.CombiningMarks;
 import io.quarkus.runtime.annotations.RegisterForReflection;
 import java.util.List;
 import java.util.Objects;
@@ -30,6 +31,9 @@ public record FixResponse(String summary, List<FileEdit> edits, String notes) {
     // The model may emit null array elements; drop them before copying so a single bad entry never
     // fails the whole command.
     edits = List.copyOf(withoutNulls(edits));
+    // The summary and the notes are prose the bot posts, cut like every model answer's prose.
+    summary = CombiningMarks.bounded(summary);
+    notes = CombiningMarks.bounded(notes);
   }
 
   private static List<FileEdit> withoutNulls(List<FileEdit> values) {
@@ -42,6 +46,14 @@ public record FixResponse(String summary, List<FileEdit> edits, String notes) {
    */
   @RegisterForReflection
   public record FileEdit(String file, String operation, String search, String replace) {
+
+    /**
+     * The path, the snippet looked for and its replacement stay as written: they are compared with
+     * the repository's files and committed as code.
+     */
+    public FileEdit {
+      operation = CombiningMarks.bounded(operation);
+    }
 
     public boolean isCreate() {
       return "create".equalsIgnoreCase(operation);
