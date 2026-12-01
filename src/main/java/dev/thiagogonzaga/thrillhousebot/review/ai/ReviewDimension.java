@@ -65,6 +65,11 @@ public enum ReviewDimension {
     return number + ":" + label;
   }
 
+  /** The dimension name without its internal prompt number, e.g. {@code config-iac}. */
+  public String dimensionName() {
+    return label;
+  }
+
   /** Whether every review call carries this dimension, whatever its files. */
   public boolean alwaysOn() {
     return alwaysOn;

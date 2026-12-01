@@ -70,14 +70,6 @@ class AutoReviewSlotsStepOutTest {
     slots.recheckWaiters(INSTALLATION, REPO);
   }
 
-  private static void awaitWaiting(AutoReviewSlots slots, int expected) {
-    var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-    while (slots.waiting(INSTALLATION, REPO) != expected && System.nanoTime() < deadline) {
-      Thread.onSpinWait();
-    }
-    assertEquals(expected, slots.waiting(INSTALLATION, REPO));
-  }
-
   @Test
   void aWaiterThatStepsOutKeepsItsPlaceAndIsNotRefusedWhenItComesBack() throws Exception {
     var slots = new AutoReviewSlots(1, 1);
