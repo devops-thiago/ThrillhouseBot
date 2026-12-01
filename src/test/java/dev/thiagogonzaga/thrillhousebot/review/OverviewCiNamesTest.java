@@ -235,10 +235,16 @@ class OverviewCiNamesTest {
     return paragraph;
   }
 
-  /** The quoted lines of the ribbon, which holds one at most: the excerpt. */
+  /**
+   * The quoted lines of the ribbon after its verdict card, which hold one at most: the excerpt. The
+   * card is the ribbon's first quote, an alert that ends at the blank line under it.
+   */
   private static List<String> ribbonExcerpts(String summary) {
     var end = summary.indexOf(SummaryRibbon.END);
     assertFalse(end < 0, summary);
-    return summary.substring(0, end).lines().filter(line -> line.startsWith("> ")).toList();
+    var ribbon = summary.substring(0, end);
+    var card = ribbon.indexOf("> [!");
+    var afterCard = card < 0 ? ribbon : ribbon.substring(ribbon.indexOf("\n\n", card));
+    return afterCard.lines().filter(line -> line.startsWith("> ")).toList();
   }
 }
