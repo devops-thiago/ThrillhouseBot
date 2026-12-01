@@ -29,6 +29,7 @@ import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileConte
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.PullRequestDetails;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.Ref;
+import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.RefRepo;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.TreeEntry;
 import jakarta.ws.rs.ProcessingException;
 import java.net.http.HttpClient;
@@ -113,6 +114,19 @@ class GitHubPullRequestReadsTest {
             "T", "B", new Ref("h1", "feature"), new Ref("b1", "main"), 27, 975, 196, "open"),
         pr);
     assertEquals(List.of("GET " + ROOT, "GET " + ROOT + "/pulls/7"), sent());
+  }
+
+  @Test
+  void aPullRequestHeadNamesTheRepositoryItLivesIn() {
+    given(
+        "/pulls/7",
+        PULL_BODY.replace(
+            "\"ref\":\"feature\"",
+            "\"ref\":\"feature\",\"repo\":{\"id\":2,\"name\":\"r\",\"full_name\":\"fork/r\"}"));
+
+    var head = reads.getPullRequest(AUTH, JSON, "o", "r", 7).head();
+
+    assertEquals(new RefRepo("fork/r"), head.repo());
   }
 
   @Test
@@ -250,7 +264,7 @@ class GitHubPullRequestReadsTest {
     given(
         "/git/trees/h1",
         "{\"sha\":\"t1\",\"truncated\":true,\"tree\":[{\"path\":\"src\",\"type\":\"tree\"},"
-            + "{\"path\":\"pom.xml\",\"type\":\"blob\",\"size\":12}]}");
+            + "{\"path\":\"pom.xml\",\"type\":\"blob\",\"size\":12,\"mode\":\"100755\"}]}");
 
     var flat = reads.getTree(AUTH, JSON, "o", "r", "h1", null);
     var recursive = reads.getTree(AUTH, JSON, "o", "r", "h1", "1");
@@ -258,7 +272,7 @@ class GitHubPullRequestReadsTest {
     assertEquals("t1", flat.sha());
     assertTrue(flat.truncated());
     assertEquals(
-        List.of(new TreeEntry("src", "tree", 0), new TreeEntry("pom.xml", "blob", 12)),
+        List.of(new TreeEntry("src", "tree", 0), new TreeEntry("pom.xml", "blob", 12, "100755")),
         recursive.tree());
     assertEquals(
         List.of(
