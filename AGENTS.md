@@ -575,8 +575,9 @@ also posts a finding through the publisher and finds its thread from the stored 
   the strength of it. A caller that knows there is nothing to look for (a first review,
   `CiHoldRevisit`) passes `InlineComments.NONE`; never pass an empty list for a read that
   failed. The rest of the round still reads `ReviewContext.inlineComments()` as a plain list
-  and goes on without thread context after a failed read. A summary
-  published with no diff (`lineResolver` null) still goes by the grade. One shape is left without
+  and goes on without thread context after a failed read. Every summary and review is published
+  with the round's diff (`ManifestThreads.announced` takes no null `lineResolver`), so a round's
+  own finding is never read from the grade either. One shape is left without
   the sentence: an open list squeezed to within the sentence's own length of GitHub's limit drops
   it whole. Every posted sentence
   that names the bot takes the login from `BotIdentity` (`MaintainerReplyService`,
@@ -927,7 +928,8 @@ also posts a finding through the publisher and finds its thread from the stored 
 - **The summary carries a machine-readable manifest of the open findings** (#1433).
   `ReviewPublisher.publishSummary` writes one hidden line under the summary marker, after the
   `pr-text` fingerprint: `<!-- thrillhousebot:findings v=1 head=<sha> [...] -->`
-  (`FindingsManifest.render`, over `PrSummaryGenerator.currentState(PromptLabelScrubber.scrub(result))`,
+  (`FindingsManifest.render`, over
+  `PrSummaryGenerator.currentState(PromptLabelScrubber.scrub(result), strictness)`,
   so it lists exactly the set the summary renders and its `key` equals the inline marker's, which is
   computed over the scrubbed title). It is a view, never a source of truth: nothing reads it back.
   Entries hold identifiers and enums only (`key`, `file`, `line`, `risk`, `confidence`, `status`

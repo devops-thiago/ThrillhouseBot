@@ -15,13 +15,15 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 
 /**
- * Summary requests for tests that publish a summary without a review round around it: no diff, no
- * reviewed commit, no previous round and no inline comment on the pull request. Each goes through
- * {@link ReviewPublisher#publishSummary(ReviewPublisher.SummaryRequest)}, the entry point a review
- * uses.
+ * Summary requests for tests that publish a summary without a review round around it: a diff that
+ * changes every finding's file, no reviewed commit, no previous round and no inline comment on the
+ * pull request. Each goes through {@link
+ * ReviewPublisher#publishSummary(ReviewPublisher.SummaryRequest)}, the entry point a review uses.
  */
 final class SummaryRequests {
 
@@ -50,9 +52,18 @@ final class SummaryRequests {
         result,
         force,
         prText,
-        null,
+        everyFindingOnAChangedFile(result),
         null,
         List.of(),
         InlineComments.NONE);
+  }
+
+  /** A diff that changes the file of every finding of {@code result}, with no patch to read. */
+  private static DiffLineResolver everyFindingOnAChangedFile(ReviewResult result) {
+    var files = new HashSet<String>();
+    result.findings().forEach(finding -> files.add(finding.file()));
+    result.openPreviousFindings().forEach(finding -> files.add(finding.file()));
+    files.remove(null);
+    return new DiffLineResolver(Map.of(), files);
   }
 }

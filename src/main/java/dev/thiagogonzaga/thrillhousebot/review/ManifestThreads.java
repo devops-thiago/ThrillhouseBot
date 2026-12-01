@@ -123,17 +123,14 @@ final class ManifestThreads {
    * written before the review, so this is what the round expects: it cannot know which posts GitHub
    * will refuse, nor that a refusal frees a cap slot for a finding it put past the cap. The
    * publisher rewrites the line from {@link #posted} once the review has posted and the two
-   * disagree. The cap is read only when there is a diff to place threads on; a summary published
-   * with no diff ({@code lineResolver} null) goes by {@link Finding#postsInline} for every entry.
+   * disagree. {@code lineResolver} is the round's diff and is never {@code null}: every summary and
+   * review is published for a round that has one.
    */
   static Function<Finding, Presence> announced(
       ReviewResult round,
       DiffLineResolver lineResolver,
       IntSupplier maxReviewComments,
       Function<Finding, Presence> carriedThread) {
-    if (lineResolver == null) {
-      return finding -> Presence.of(finding.postsInline());
-    }
     return roundRule(
         round, setToPost(round.findings(), lineResolver, maxReviewComments), carriedThread);
   }
@@ -146,15 +143,18 @@ final class ManifestThreads {
    */
   static Set<String> setToPost(
       List<Finding> round, DiffLineResolver lineResolver, IntSupplier maxReviewComments) {
-    var threadKeys = new HashSet<String>();
-    var slots = maxReviewComments.getAsInt();
-    for (var finding : round) {
-      if (slots > 0 && finding.postsInline() && lineResolver.isChangedFile(finding.file())) {
-        threadKeys.add(manifestKey(finding));
-        slots--;
-      }
+    var candidates =
+        round.stream()
+            .filter(finding -> finding.postsInline() && lineResolver.isChangedFile(finding.file()))
+            .toList();
+    if (candidates.isEmpty()) {
+      return new HashSet<>();
     }
-    return threadKeys;
+    // The cap is read only when a finding could take a thread.
+    return candidates.stream()
+        .limit(Math.max(0, maxReviewComments.getAsInt()))
+        .map(ManifestThreads::manifestKey)
+        .collect(Collectors.toCollection(HashSet::new));
   }
 
   /**

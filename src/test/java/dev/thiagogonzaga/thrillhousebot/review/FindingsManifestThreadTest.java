@@ -199,20 +199,6 @@ class FindingsManifestThreadTest {
             + " finding has one when the pull request carries its thread, whatever its grade");
   }
 
-  @Test
-  void withoutTheDiffEveryInlineFindingExpectsAThread() throws Exception {
-    var threads =
-        threads(
-            result(
-                List.of(
-                    finding(RiskLevel.HIGH, Confidence.HIGH, "src/Other.java", 1),
-                    finding(RiskLevel.MEDIUM, Confidence.LOW, "src/A.java", 3)),
-                List.of()),
-            null);
-
-    assertEquals(Map.of(1, true, 3, false), threads);
-  }
-
   private static Map<Integer, Boolean> threadsIn(String manifestOrBody, boolean wholeLine)
       throws Exception {
     var entries = manifestOrBody;

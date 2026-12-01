@@ -808,6 +808,7 @@ class ReviewPublisherTest {
 
   @Test
   void theSummaryCarriesTheOpenFindingsManifestBetweenTheMarkerAndTheProse() {
+    when(reviewConfig.maxReviewComments()).thenReturn(10);
     var open =
         new Finding(RiskLevel.HIGH, Confidence.HIGH, "src/A.java", 12, "NPE", "d", null, null);
     var result =
@@ -981,6 +982,7 @@ class ReviewPublisherTest {
 
   @Test
   void theOpenFindingsHandedOutAreTheOnesTheSummaryManifestLists() {
+    when(reviewConfig.maxReviewComments()).thenReturn(10);
     var finding =
         new Finding(RiskLevel.HIGH, Confidence.HIGH, "src/A.java", 12, "NPE", "d", null, null);
     var firstReview =
@@ -1036,7 +1038,10 @@ class ReviewPublisherTest {
   @Test
   void followUpDeltaIsAbsentWhenTheFeatureIsOff() {
     followUpSummaryEnabled(false);
-    assertEquals("", publisher.followUpDeltaSection(RESOLVED_FOLLOW_UP, false, List.of(), null));
+    assertEquals(
+        "",
+        publisher.followUpDeltaSection(
+            RESOLVED_FOLLOW_UP, false, List.of(), new DiffLineResolver(Map.of())));
   }
 
   @Test
@@ -1044,7 +1049,10 @@ class ReviewPublisherTest {
     followUpSummaryEnabled(true);
     var body =
         publisher.followUpDeltaSection(
-            RESOLVED_FOLLOW_UP, false, List.of(THREADLESS_PREVIOUS), null);
+            RESOLVED_FOLLOW_UP,
+            false,
+            List.of(THREADLESS_PREVIOUS),
+            new DiffLineResolver(Map.of()));
     assertTrue(
         body.startsWith(ReadBackMarkers.PREVIOUS_START + "\n" + FollowUpDeltaSummary.DELTA_HEADING),
         body);
@@ -1059,7 +1067,9 @@ class ReviewPublisherTest {
     followUpSummaryEnabled(true);
     var stalled =
         followUpResult(List.of(new ReviewResult.PreviousFindingStatus(1, "unresolved", "still")));
-    assertEquals("", publisher.followUpDeltaSection(stalled, false, List.of(), null));
+    assertEquals(
+        "",
+        publisher.followUpDeltaSection(stalled, false, List.of(), new DiffLineResolver(Map.of())));
   }
 
   @Test
@@ -1079,13 +1089,19 @@ class ReviewPublisherTest {
             List.of(new ReviewResult.PreviousFindingStatus(1, "resolved", "fixed")),
             List.of(),
             0);
-    assertEquals("", publisher.followUpDeltaSection(firstReview, false, List.of(), null));
+    assertEquals(
+        "",
+        publisher.followUpDeltaSection(
+            firstReview, false, List.of(), new DiffLineResolver(Map.of())));
   }
 
   @Test
   void successfulSummaryCommandDoesNotGainAFollowUpDelta() {
     followUpSummaryEnabled(true);
-    assertEquals("", publisher.followUpDeltaSection(RESOLVED_FOLLOW_UP, true, List.of(), null));
+    assertEquals(
+        "",
+        publisher.followUpDeltaSection(
+            RESOLVED_FOLLOW_UP, true, List.of(), new DiffLineResolver(Map.of())));
   }
 
   /**
@@ -1121,7 +1137,10 @@ class ReviewPublisherTest {
 
     var delta =
         publisher.followUpDeltaSection(
-            RESOLVED_FOLLOW_UP, false, List.of(THREADLESS_PREVIOUS), null);
+            RESOLVED_FOLLOW_UP,
+            false,
+            List.of(THREADLESS_PREVIOUS),
+            new DiffLineResolver(Map.of()));
     publisher.resolveAddressedThreads(
         "auth",
         req,
