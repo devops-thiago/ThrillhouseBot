@@ -865,6 +865,40 @@ final class InventedArtifacts {
       }
       settled = textAt + breakEnd - leadAt;
     }
+
+    /**
+     * Whether {@code text} between {@code from} and {@code to} holds a clause of its own: a
+     * negation, a removal verb, an {@link #ADDITION} verb where a verb stands, or a subject or
+     * auxiliary word ({@link #VERB_LEAD}, "it", "is", "then"). Whichever it is stays one in a
+     * longer lead. A verb read as one for being the lead's last word is followed there by an
+     * artifact's "a", "an" or "new", which a verb stands before ({@link #OBJECT_LEAD}). The
+     * artifact's word boundary knows only ASCII letters, so a letter outside them can stand right
+     * before the article ("éa settings page"); the lead's last word then ends in that letter and
+     * was no verb form to begin with.
+     */
+    private static Opening opening(String text, int from, int to) {
+      var segment = text.substring(from, to);
+      // Read from the break on, so an inflected verb opening the segment opens a clause ("…,
+      // removing old settings", "— drops admin screens") and its last word still sees what follows
+      // it. A bare form opening it continues a list of verbs ("does not add, ship or modify a …").
+      var length = to - from;
+      if (NEGATION.matcher(segment).find()) {
+        return Opening.SETTLED;
+      }
+      var word = WORD.matcher(segment);
+      while (word.find()) {
+        if (VERB_LEAD.contains(word.group().toLowerCase(Locale.ROOT))) {
+          return Opening.SETTLED;
+        }
+      }
+      var read = Words.of(text, from, length);
+      return Stream.concat(
+                  verbs(read, REMOVAL, REMOVAL_BARE).stream(),
+                  verbs(read, ADDITION, ADDITION_BARE).stream())
+              .anyMatch(verb -> verb.start() < length && !continuesVerbList(verb, segment))
+          ? Opening.SETTLED
+          : Opening.NONE;
+    }
   }
 
   /** Whether a break starts a clause, and whether it does so whatever text follows the lead. */
@@ -872,39 +906,6 @@ final class InventedArtifacts {
     NONE,
     HERE,
     SETTLED
-  }
-
-  /**
-   * Whether {@code text} between {@code from} and {@code to} holds a clause of its own: a negation,
-   * a removal verb, an {@link #ADDITION} verb where a verb stands, or a subject or auxiliary word
-   * ({@link #VERB_LEAD}, "it", "is", "then"). Whichever it is stays one in a longer lead. A verb
-   * read as one for being the lead's last word is followed there by an artifact's "a", "an" or
-   * "new", which a verb stands before ({@link #OBJECT_LEAD}). The artifact's word boundary knows
-   * only ASCII letters, so a letter outside them can stand right before the article ("éa settings
-   * page"); the lead's last word then ends in that letter and was no verb form to begin with.
-   */
-  private static Opening opening(String text, int from, int to) {
-    var segment = text.substring(from, to);
-    // Read from the break on, so an inflected verb opening the segment opens a clause ("…,
-    // removing old settings", "— drops admin screens") and its last word still sees what follows
-    // it. A bare form opening it continues a list of verbs ("does not add, ship or modify a …").
-    var length = to - from;
-    if (NEGATION.matcher(segment).find()) {
-      return Opening.SETTLED;
-    }
-    var word = WORD.matcher(segment);
-    while (word.find()) {
-      if (VERB_LEAD.contains(word.group().toLowerCase(Locale.ROOT))) {
-        return Opening.SETTLED;
-      }
-    }
-    var read = Words.of(text, from, length);
-    return Stream.concat(
-                verbs(read, REMOVAL, REMOVAL_BARE).stream(),
-                verbs(read, ADDITION, ADDITION_BARE).stream())
-            .anyMatch(verb -> verb.start() < length && !continuesVerbList(verb, segment))
-        ? Opening.SETTLED
-        : Opening.NONE;
   }
 
   /** Whether {@code verb} is a bare form opening {@code segment}, after a list of verbs. */
