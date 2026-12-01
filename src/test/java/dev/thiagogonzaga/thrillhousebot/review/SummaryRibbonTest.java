@@ -316,7 +316,6 @@ class SummaryRibbonTest {
     assertTrue(summary.startsWith(PrSummaryGenerator.SUMMARY_HEADING + "\n\n###"), summary);
   }
 
-<<<<<<< HEAD
   @ParameterizedTest
   @CsvSource({
     "REQUEST_CHANGES, HIGH, CAUTION",
@@ -543,17 +542,14 @@ class SummaryRibbonTest {
 
     var ribbon = new SummaryRibbon(true, false, false, true);
     var result = round(ReviewState.APPROVE, true);
-    var rendered =
-        ribbon.render(
-            new SummaryRibbon.Facts(
-                result,
-                new PrSummaryGenerator.CurrentState(result, java.util.Set.of()),
-                0,
-                List.of(),
-                false,
-                null));
+    var state = new PrSummaryGenerator.CurrentState(result, java.util.Set.of());
+    var renderedDefault =
+        ribbon.render(new SummaryRibbon.Facts(result, state, 0, List.of(), false, null));
+    var renderedNullDiffSize =
+        ribbon.render(new SummaryRibbon.Facts(result, state, 0, List.of(), false, null, null));
 
-    assertTrue(rendered.contains("`🕐 <15 min`"), rendered);
+    assertTrue(renderedDefault.contains("`🕐 <15 min`"), renderedDefault);
+    assertTrue(renderedNullDiffSize.contains("`🕐 <15 min`"), renderedNullDiffSize);
   }
 
   @Test
