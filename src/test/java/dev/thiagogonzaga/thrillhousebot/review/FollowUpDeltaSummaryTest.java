@@ -18,10 +18,19 @@ package dev.thiagogonzaga.thrillhousebot.review;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
+import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
+import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
+import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
+import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
+import dev.thiagogonzaga.thrillhousebot.github.ReviewThreadService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
@@ -117,6 +126,62 @@ class FollowUpDeltaSummaryTest {
   private static String lastLineOfSection(String body) {
     var lines = englishOnly(body);
     return lines.get(FollowUpDeltaSummary.endOfSection(lines, 0) - 1);
+  }
+
+  /**
+   * The publisher asks the delta's question of the threads the round is set to post: the earlier
+   * double-check item is named as now posted when its thread is within the comment cap on a file
+   * the pull request changes, and not when the cap leaves it out.
+   */
+  @Test
+  void thePublishersDeltaNamesAPromotedThreadOnlyWhenTheRoundIsSetToPostIt() {
+    var file = "java/src/test/java/bloodbank/ExpiryTrackerTest.java";
+    var item =
+        listed(file, 74, "Offline-sensor stub returns a sentinel that the sensor contract forbids");
+    var thread =
+        inline(
+            file,
+            74,
+            "Test stub returns a sentinel value the sensor contract forbids, leaving the offline"
+                + " path untested");
+    var prior = List.of(new ReviewResponse(List.of(item), List.of(), null));
+    var replacedNow = FollowUpAnalyzer.replacedThisRound(prior, List.of(thread), RATED);
+    var statuses =
+        FollowUpAnalyzer.withoutReplaced(
+            List.of(item),
+            List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there")),
+            FollowUpAnalyzer.replacedPriors(prior, List.of(thread), RATED),
+            replacedNow);
+    var result =
+        withOpen(
+            List.of(Finding.fromAiResponse(thread)),
+            statuses.stream()
+                .map(s -> new ReviewResult.PreviousFindingStatus(s.id(), s.status(), s.note()))
+                .toList(),
+            FollowUpAnalyzer.stillOpenFindings(List.of(item), statuses, List.of(), replacedNow));
+    var config = mock(ThrillhouseConfig.class, RETURNS_DEEP_STUBS);
+    when(config.review().followUpSummary().enabled()).thenReturn(true);
+    when(config.review().maxReviewComments()).thenReturn(10, 0);
+    var publisher =
+        new ReviewPublisher(
+            mock(GitHubReviewClient.class),
+            mock(GitHubCommentClient.class),
+            mock(ReviewThreadService.class),
+            mock(SuggestionFormatter.class),
+            mock(FollowUpAnalyzer.class),
+            mock(PrLabeler.class),
+            config,
+            BotIdentity.of("thrillhousebot[bot]"),
+            new PendingReviewGuard());
+    var changed = new DiffLineResolver(Map.of(), List.of(file));
+
+    var withinTheCap = publisher.followUpDeltaSection(result, false, List.of(item), changed);
+    var pastTheCap = publisher.followUpDeltaSection(result, false, List.of(item), changed);
+
+    assertTrue(
+        withinTheCap.contains("- **Earlier double-check items now posted as threads:** 1"),
+        withinTheCap);
+    assertFalse(pastTheCap.contains("now posted as threads"), pastTheCap);
   }
 
   @Test

@@ -550,11 +550,10 @@ cannot resolve its review threads.
   zero-width joiner or non-joiner between two visible characters, which some scripts need in a
   path; a name with nothing a reader can see reads `(unnamed)`. The path in the bullet of a
   finding that got no thread is written the same way. So are the names in the sentence the
-  summary writes on each failing check under "What this PR does": the check, its failing tests as
-  the job log prints them, and the place of a finding that has no title (`test`, where it was
-  "test"). That sentence is now written after the paragraph the model wrote, not as a part of
-  it, and the line under the summary's title that quotes the paragraph's first sentence quotes
-  the model's text only: when that text was nothing but a remark on CI, the line is left out.
+  summary writes on each failing check under "What this PR does": the check and the failing tests
+  the job log names are code spans (`test`, where it was "test"), and a finding without a title
+  is named there by its path and line as a code span too. The sentence is written after the
+  paragraph the model wrote and is no longer escaped with it as prose.
 - **Text a model wrote can no longer notify people, post raw HTML or offer its own suggestion**:
   a finding's title and description, a status note, a file summary, a description gap, a reply and
   the `/describe` and `/changelog` drafts were posted as the model wrote them, so text steered by a
