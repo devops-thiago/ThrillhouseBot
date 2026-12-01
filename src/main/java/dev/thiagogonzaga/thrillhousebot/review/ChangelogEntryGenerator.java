@@ -16,6 +16,7 @@
 package dev.thiagogonzaga.thrillhousebot.review;
 
 import dev.thiagogonzaga.thrillhousebot.config.ActiveModelSettings;
+import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
 import dev.thiagogonzaga.thrillhousebot.github.InstructionsResolver;
@@ -67,7 +68,7 @@ public class ChangelogEntryGenerator extends AbstractPrSuggestionGenerator {
    */
   private static final String TRAILING_MARKERS = "`*_.!";
 
-  static final String HEADER = "## 🤖 ThrillhouseBot — suggested CHANGELOG entry\n\n";
+  private static final String TITLE_SUFFIX = "— suggested CHANGELOG entry";
 
   /**
    * Posted when the plan covered nothing: every file overflowed even a single-file batch, which
@@ -80,14 +81,9 @@ public class ChangelogEntryGenerator extends AbstractPrSuggestionGenerator {
           + " so it has nothing to draft a CHANGELOG entry from. Raise the input-token budget and"
           + " re-run `/changelog`.";
 
-  static final String FOOTER =
-      """
-
-
-      ---
-      *Suggestion only — nothing was committed. Copy whatever fits into `CHANGELOG.md` \
-      under the `[Unreleased]` section. Re-run with `/changelog`.*
-      """;
+  private static final String DISCLAIMER =
+      "*Suggestion only — nothing was committed. Copy whatever fits into `CHANGELOG.md` under"
+          + " the `[Unreleased]` section. Re-run with `/changelog`.*";
 
   private final ChangelogAssistant changelogAssistant;
 
@@ -101,7 +97,8 @@ public class ChangelogEntryGenerator extends AbstractPrSuggestionGenerator {
       ActiveModelSettings activeModel,
       ThrillhouseConfig config,
       ChangelogAssistant changelogAssistant,
-      ReviewTokenLedger tokenLedger) {
+      ReviewTokenLedger tokenLedger,
+      BotIdentity botIdentity) {
     super(
         new Shared(
             prClient,
@@ -111,7 +108,8 @@ public class ChangelogEntryGenerator extends AbstractPrSuggestionGenerator {
             budgetPlanner,
             activeModel,
             config,
-            tokenLedger));
+            tokenLedger),
+        botIdentity);
     this.changelogAssistant = changelogAssistant;
   }
 
@@ -179,12 +177,20 @@ public class ChangelogEntryGenerator extends AbstractPrSuggestionGenerator {
     if (entry == null || isNoneVerdict(entry)) {
       return null;
     }
-    return HEADER
+    return header()
         + MarkdownSafe.prose(entry)
         + batchFailureNote(
             drafted.failedBatches(), COMMAND, "the files in them are not covered by this entry.")
-        + FOOTER
+        + footer()
         + disclosure(plan);
+  }
+
+  String header() {
+    return commentHeader(TITLE_SUFFIX);
+  }
+
+  String footer() {
+    return commentFooter(DISCLAIMER);
   }
 
   /** The per-batch candidate entries worth keeping, plus how many batch calls failed. */

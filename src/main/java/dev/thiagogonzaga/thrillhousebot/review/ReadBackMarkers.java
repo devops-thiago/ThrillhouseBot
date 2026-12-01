@@ -45,6 +45,12 @@ final class ReadBackMarkers {
   /** At the end of a linked-issue criterion line that points at a finding. */
   static final String GAP_CRITERION_FINDING = "<!-- thrillhousebot:gap=criterion-finding v=1 -->";
 
+  /**
+   * The line above the summary's footer rule. The footer's own text depends on the branding
+   * settings, so a sentence placed above the footer is placed by this marker.
+   */
+  static final String FOOTER = "<!-- thrillhousebot:footer v=1 -->";
+
   private ReadBackMarkers() {}
 
   /**
