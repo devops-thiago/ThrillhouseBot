@@ -634,14 +634,17 @@ public class FindingPipeline {
             evidence.contextEvidence(),
             ctx.instructions().content(),
             evidence.basis());
+    // A carried finding listed as not confirmed stays at low confidence, whatever the linked
+    // issue's rule would give a finding a call verified.
+    var cited =
+        ctx.carried()
+            .notGot()
+            .unconfirmedKeptLow(LinkedIssueCitations.apply(refined, linkedIssues));
     // #1076: a path no file resolves leaves the description; the finding stays.
     return mentions.screen(
         FollowUpAnalyzer.withoutOpenThreadDuplicates(
             securityScan.merge(
-                securityScan.withoutStandInSecrets(
-                    LinkedIssueCitations.apply(refined, linkedIssues), lineResolver),
-                ctx,
-                botIdentity),
+                securityScan.withoutStandInSecrets(cited, lineResolver), ctx, botIdentity),
             ctx.priorAiResponses(),
             ctx.inlineComments(),
             lineResolver,

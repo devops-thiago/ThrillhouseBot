@@ -1083,7 +1083,10 @@ also posts a finding through the publisher and finds its thread from the stored 
   low), posted with a grade a later step set (its risk or its confidence differs from what
   it joined with; a reworded title or description does not count), left out (raised again
   here, turned down by a check, or already answered), or dropped because the diff no longer
-  holds its code. The
+  holds its code. A finding listed as not confirmed stays at low confidence for the rest of
+  the review (`NotGot.unconfirmedKeptLow`): `LinkedIssueCitations` raises a finding that
+  reports an unmet criterion to medium for a finding a call verified, and what a finding
+  says does not confirm one no call read; a later step may still change its risk. The
   note must never claim a check no call made.
 - **The label gates read the labels the pull request carries now, not only the payload's** (#1021).
   Dependabot labels a pull request a second or two after opening it, so `WebhookEvents` reads

@@ -140,6 +140,41 @@ public class SupersededFindingsCarryover {
           new Unscreened(carried.record(), carried.unchanged(), as.risk(), as.confidence()));
     }
 
+    /**
+     * {@code response} with every finding this run listed as not confirmed still at low confidence.
+     * A later step that raises a finding's confidence for what it says (an unmet criterion of the
+     * linked issue) does so for a finding a call verified; one no call got and nothing confirmed is
+     * not confirmed by its own words.
+     */
+    ReviewResponse unconfirmedKeptLow(ReviewResponse response) {
+      if (response.findings().stream().noneMatch(this::liftedThoughUnconfirmed)) {
+        return response;
+      }
+      return response.withFindings(
+          response.findings().stream()
+              .map(
+                  finding ->
+                      liftedThoughUnconfirmed(finding)
+                          ? finding.with(
+                              finding.risk(),
+                              LOW_CONFIDENCE,
+                              finding.file(),
+                              finding.line(),
+                              finding.title(),
+                              finding.description(),
+                              finding.suggestionOld(),
+                              finding.suggestionNew())
+                          : finding)
+              .toList());
+    }
+
+    private boolean liftedThoughUnconfirmed(ReviewResponse.Finding finding) {
+      var posted = finding.carriedId() == null ? null : unscreened.get(finding.carriedId());
+      return posted != null
+          && !posted.unchanged()
+          && !LOW_CONFIDENCE.equalsIgnoreCase(finding.confidence());
+    }
+
     /** The record {@code ended} is still the earlier run's finding of: one no call got. */
     Optional<Verified> recordOf(ReviewResponse.Finding ended) {
       return Optional.ofNullable(ended.carriedId()).map(unscreened::get).map(Unscreened::record);

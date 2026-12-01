@@ -2861,31 +2861,56 @@ class FindingPipelineTest {
     assertTrue(noteOf(result).startsWith("1 posted as the earlier review"), noteOf(result));
   }
 
+  private static final ReviewResponse.Finding CARRIED_UNMET_CRITERION =
+      new ReviewResponse.Finding(
+          "high",
+          "high",
+          "b.java",
+          0,
+          "Charges outside the renewal month",
+          "The acceptance criterion for annual-plan subscribers charged only in their renewal"
+              + " month is unmet.",
+          "",
+          "fix();");
+
   /**
    * A carried finding no call got, on a changed file, reports an unmet criterion of the linked
-   * issue, and a later step lifts it to medium confidence for that. The summary does not say it is
-   * listed at low confidence.
+   * issue. A finding a call verified is raised to medium confidence for that; this one was listed
+   * at low confidence because nothing of this review confirmed it, and a later step's rule about
+   * what a finding says does not confirm it either. It stays at low confidence, and the summary
+   * says so.
    */
   @Test
-  void aCarriedFindingALaterStepLiftsIsNotSaidToBeAtLowConfidence() {
-    var carried =
-        new ReviewResponse.Finding(
-            "high",
-            "high",
-            "b.java",
-            0,
-            "Charges outside the renewal month",
-            "The acceptance criterion for annual-plan subscribers charged only in their renewal"
-                + " month is unmet.",
-            "",
-            "fix();");
-
-    var result = onlyAJavaIsRead(carried, "blob-b", "blob-b2", LINKED_228);
+  void aCarriedFindingThisReviewCouldNotConfirmStaysAtLowConfidenceWhateverItReports() {
+    var result = onlyAJavaIsRead(CARRIED_UNMET_CRITERION, "blob-b", "blob-b2", LINKED_228);
 
     assertEquals(
-        List.of("Charges outside the renewal month medium without its suggestion"), onB(result));
-    assertFalse(noteOf(result).contains("low confidence"), noteOf(result));
-    assertTrue(noteOf(result).startsWith("1 posted with a grade a later step"), noteOf(result));
+        List.of("Charges outside the renewal month low without its suggestion"), onB(result));
+    assertTrue(noteOf(result).startsWith(NOT_CONFIRMED), noteOf(result));
+  }
+
+  /** The same for one listed at low confidence because a claim like it was rejected. */
+  @Test
+  void aDoubtedCarriedFindingStaysAtLowConfidenceWhateverItReports() {
+    rejectionMemory.remember(
+        persistedSession(),
+        List.of(onB("high", 40, CARRIED_UNMET_CRITERION.title(), "Reworded: charged every month.")),
+        List.of());
+
+    var result = onlyAJavaIsRead(CARRIED_UNMET_CRITERION, "blob-b", "blob-b", LINKED_228);
+
+    assertEquals(
+        List.of("Charges outside the renewal month low without its suggestion"), onB(result));
+    assertTrue(noteOf(result).startsWith(NOT_CONFIRMED), noteOf(result));
+  }
+
+  /** The other direction: on an unchanged file with nothing against it, it stands as it was. */
+  @Test
+  void aCarriedFindingThatStandsKeepsTheConfidenceItWasLeftWith() {
+    var result = onlyAJavaIsRead(CARRIED_UNMET_CRITERION, "blob-b", "blob-b", LINKED_228);
+
+    assertEquals(
+        List.of("Charges outside the renewal month high with its suggestion"), onB(result));
   }
 
   /**
@@ -3141,9 +3166,12 @@ class FindingPipelineTest {
             "left out, because this review raised the same defect itself, its checks rejected it"
                 + " or it was already answered on the pull request");
     var dropped = countOf(note, "dropped, because the diff no longer holds the code it flagged");
-    // The later steps were at work: a title holds the issue's number, a confidence was lifted.
+    // The later steps were at work: a title holds the issue's number, and the confidence of the
+    // finding that reports an unmet criterion was lifted where a call verified it. Where no call
+    // got it and its file changed, it is listed as not confirmed and stays at low confidence.
     assertTrue(ended.stream().anyMatch(f -> f.title().contains("#228")), ended.toString());
-    assertTrue(
+    assertEquals(
+        lane.got,
         ended.stream()
             .anyMatch(
                 f -> f.title().startsWith("Charges outside") && !"low".equals(f.confidence())),
@@ -3159,14 +3187,14 @@ class FindingPipelineTest {
       assertEquals(ended.stream().filter(f -> "b.java".equals(f.file())).count(), stands, note);
       assertEquals(3, stands, note);
       assertEquals(ended.stream().filter(f -> "low".equals(f.confidence())).count(), low, note);
-      assertEquals(1, low, note);
+      assertEquals(2, low, note);
       assertEquals(
           ended.stream()
               .filter(f -> "c.java".equals(f.file()) && !"low".equals(f.confidence()))
               .count(),
           regraded,
           note);
-      assertEquals(1, regraded, note);
+      assertEquals(0, regraded, note);
     }
 
     // Superseded now: each record goes on as it was verified exactly when no call got its code.
