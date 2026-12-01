@@ -891,7 +891,8 @@ sentence `ReviewPublisher` adds above the footer is placed by it. A reader
   description and a suggestion are all fenced text the bot did not write. The readers of
   a marker on a line of its own take it outside fenced blocks only, through `PostedFences.inCode`:
   `CiSummarySections.replace`, `DescriptionGapCarryover.gapsHeadingLine`,
-  `AgentNextSteps.embedAfterHeading` and `FollowUpAnalyzer.withoutClosedFindingNames` (its
+  `ReviewPublisher.footerLineAt` (the footer the clearing sentence goes above; a summary with no
+  marker outside code takes the sentence at its end), `AgentNextSteps.embedAfterHeading` and `FollowUpAnalyzer.withoutClosedFindingNames` (its
   markers, the closing one of the previous-findings section included, its list lead-ins, the
   delta heading and the clearing sentence). A new reader of a marker line must. `PostedFences` does not work out how GitHub nests blocks: it
   reads the one form the bot's writers post a block in (a run of three or more backticks and at
