@@ -1042,11 +1042,9 @@ public class PrSummaryGenerator {
           .append(f.risk().name())
           .append(":** ")
           .append(MarkdownSafe.inline(f.title()))
-          .append(" (`")
-          .append(MarkdownSafe.inlineCode(f.file()))
-          .append(":")
-          .append(f.line())
-          .append("`)")
+          .append(" (")
+          .append(MarkdownSafe.codeSpan(f.file() + ":" + f.line()))
+          .append(")")
           .append(SummaryRibbon.notBlockingNote(f, open));
       if (carried.contains(f)) {
         sb.append(" ").append(CARRIED_NOTE);
@@ -1096,11 +1094,9 @@ public class PrSummaryGenerator {
           .append(f.risk().name())
           .append(":** ")
           .append(MarkdownSafe.inline(f.title()))
-          .append(" (`")
-          .append(MarkdownSafe.inlineCode(f.file()))
-          .append(":")
-          .append(f.line())
-          .append("`) ")
+          .append(" (")
+          .append(MarkdownSafe.codeSpan(f.file() + ":" + f.line()))
+          .append(") ")
           .append(SuggestionFormatter.confidenceDisclaimer(Confidence.LOW));
       if (carried.contains(f)) {
         sb.append(" ").append(CARRIED_NOTE);
@@ -1122,11 +1118,8 @@ public class PrSummaryGenerator {
    */
   private static String sameIssueNote(Finding published) {
     return SAME_ISSUE_PREFIX
-        + "`"
-        + MarkdownSafe.inlineCode(published.file())
-        + ":"
-        + published.line()
-        + "`._";
+        + MarkdownSafe.codeSpan(published.file() + ":" + published.line())
+        + "._";
   }
 
   /**
@@ -1493,9 +1486,9 @@ public class PrSummaryGenerator {
     sb.append("|------|--------|---------|\n");
     for (ChangedFile file : rows) {
       String summary = summaryByPath.getOrDefault(file.path(), "");
-      sb.append("| `")
-          .append(MarkdownSafe.tableCell(MarkdownSafe.inlineCode(file.path())))
-          .append("` | ")
+      sb.append("| ")
+          .append(MarkdownSafe.codeSpan(file.path()))
+          .append(" | ")
           .append(changeTypeLabel(file.changeType()))
           .append(" | ")
           .append(summaryCell(file, summary))
@@ -1518,7 +1511,7 @@ public class PrSummaryGenerator {
   private static String walkthroughTeaser(List<ChangedFile> rows) {
     return rows.stream()
         .limit(TEASER_FILES)
-        .map(file -> "`" + MarkdownSafe.inlineCode(file.path()) + "`")
+        .map(file -> MarkdownSafe.codeSpan(file.path()))
         .collect(Collectors.joining(", ", "Includes ", ".\n\n"));
   }
 

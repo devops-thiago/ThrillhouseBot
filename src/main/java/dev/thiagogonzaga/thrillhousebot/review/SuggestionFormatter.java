@@ -291,12 +291,12 @@ public class SuggestionFormatter {
    *
    * <p>Every field here is model output, so each is routed through {@link MarkdownSafe}: the source
    * through {@link MarkdownSafe#fencedBlock(String, String)} (the fence widens past any backtick
-   * run so a fenced block inside the test cannot break out), the path through {@link
-   * MarkdownSafe#inlineCode} and the "covers" note through {@link MarkdownSafe#inline}, so a diff
+   * run so a fenced block inside the test cannot break out), the path as a name ({@link
+   * MarkdownSafe#codeSpan}) and the "covers" note through {@link MarkdownSafe#inline}, so a diff
    * that prompt-injects the model cannot restructure the bot's comment.
    */
   public String formatGeneratedTestFile(String path, String language, String covers, String code) {
-    var sb = new StringBuilder("### `").append(MarkdownSafe.inlineCode(path)).append("`\n");
+    var sb = new StringBuilder("### ").append(MarkdownSafe.codeSpan(path)).append('\n');
     if (covers != null && !covers.isBlank()) {
       sb.append(MarkdownSafe.inline(covers)).append('\n');
     }
