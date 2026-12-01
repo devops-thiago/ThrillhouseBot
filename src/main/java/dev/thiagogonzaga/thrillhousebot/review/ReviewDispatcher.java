@@ -30,6 +30,7 @@ import jakarta.inject.Inject;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
@@ -363,7 +364,8 @@ public final class ReviewDispatcher {
         continue;
       }
       if (result.covered()) {
-        answerCovered(req, coveredHead);
+        answerCovered(
+            req, Objects.requireNonNull(coveredHead, "only a head read for the request covers it"));
         return true;
       }
       if (result.coalescedCount() > 0) {
@@ -375,21 +377,27 @@ public final class ReviewDispatcher {
         logQueued(req);
       }
 
-      if (result.startWorker()) {
-        try {
-          reviewExecutor.execute(() -> runSerialized(key, state));
-        } catch (RejectedExecutionException e) {
-          log.warn(
-              "Failed to queue review for {}/{} #{} — executor rejected task",
-              req.owner(),
-              req.repo(),
-              req.prNumber(),
-              e);
-          retire(key, state);
-          return false;
-        }
-      }
+      return !result.startWorker() || startWorker(req, key, state);
+    }
+  }
+
+  /**
+   * Hands the pull request's worker to the review executor; {@code false}, with the state retired,
+   * when the executor turns it away.
+   */
+  private boolean startWorker(ReviewOrchestrator.ReviewRequest req, PrKey key, PerPrState state) {
+    try {
+      reviewExecutor.execute(() -> runSerialized(key, state));
       return true;
+    } catch (RejectedExecutionException e) {
+      log.warn(
+          "Failed to queue review for {}/{} #{} — executor rejected task",
+          req.owner(),
+          req.repo(),
+          req.prNumber(),
+          e);
+      retire(key, state);
+      return false;
     }
   }
 

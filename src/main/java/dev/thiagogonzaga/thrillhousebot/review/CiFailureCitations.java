@@ -118,6 +118,9 @@ final class CiFailureCitations implements FindingVerificationService.FailingChec
   /** Findings named per check in the summary's sentence; the rest are counted. */
   static final int MAX_FINDINGS_NAMED = 2;
 
+  /** What joins the last name of a list to the one before it, or to the count of the rest. */
+  private static final String AND = " and ";
+
   /** A finding that cites a check says it failed. */
   private static final List<String> FAILURE_WORDS =
       phrases("fail", "fails", "failed", "failing", "failure", "failures");
@@ -938,9 +941,7 @@ final class CiFailureCitations implements FindingVerificationService.FailingChec
     var named = findings.stream().limit(MAX_FINDINGS_NAMED).map(CiFailureCitations::label).toList();
     int more = findings.size() - named.size();
     return ", which the findings "
-        + (more > 0
-            ? String.join(", ", named) + " and " + more + " more"
-            : String.join(" and ", named))
+        + (more > 0 ? String.join(", ", named) + AND + more + " more" : String.join(AND, named))
         + " explain.";
   }
 
@@ -953,7 +954,7 @@ final class CiFailureCitations implements FindingVerificationService.FailingChec
     var more = tests.size() - named.size();
     return (tests.size() == 1 ? " (failing test " : " (failing tests ")
         + String.join(", ", named)
-        + (more > 0 ? " and " + more + " more" : "")
+        + (more > 0 ? AND + more + " more" : "")
         + ")";
   }
 

@@ -451,7 +451,7 @@ class HeldReviewStartTest {
   }
 
   @Test
-  void aHeldReviewGivenUpWhenALimitTurnsItAwayAgainIsCountedAsSkipped() throws Exception {
+  void aHeldReviewGivenUpWhenALimitTurnsItAwayAgainIsCountedAsSkipped() {
     when(window.hold(any(), any(), anyInt(), any()))
         .thenReturn(new AutoReviewRateLimiter.Hold(true, OptionalLong.of(Long.MAX_VALUE)));
     assertTrue(deferred.defer(request(2, "sha2"), now.get()));

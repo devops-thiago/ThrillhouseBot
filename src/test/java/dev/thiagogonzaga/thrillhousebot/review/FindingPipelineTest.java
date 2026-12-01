@@ -2902,13 +2902,13 @@ class FindingPipelineTest {
     for (var finding : ended) {
       var earlier =
           ctx.carried().verified().stream()
-              .filter(record -> record.id().equals(finding.carriedId()))
+              .filter(one -> one.id().equals(finding.carriedId()))
               .findFirst()
               .orElseThrow();
       assertEquals(!lane.got, handedOn.contains(earlier), finding.title());
     }
     assertEquals(
-        lane.got ? Set.of("sha") : Set.of("oldhead"),
+        Set.of(lane.got ? "sha" : "oldhead"),
         handedOn.stream()
             .map(SupersededFindingsCarryover.Verified::head)
             .collect(Collectors.toSet()));

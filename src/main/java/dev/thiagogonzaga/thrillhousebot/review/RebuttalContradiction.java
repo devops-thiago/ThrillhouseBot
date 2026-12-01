@@ -22,6 +22,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -279,7 +280,10 @@ final class RebuttalContradiction {
    */
   static String heldPremiseNote(String claim, String reviewedCode, String file) {
     // The code is read as the diff holds it, so its runs of combining marks are cut on this copy.
-    for (var statement : statements(rightSideLines(CombiningMarks.bounded(reviewedCode), file))) {
+    // A decline is weighed only against code the review read, so there is always some here.
+    var code =
+        CombiningMarks.bounded(Objects.requireNonNull(reviewedCode, "no code to weigh it against"));
+    for (var statement : statements(rightSideLines(code, file))) {
       var at = concurrencyStatedAt(statement);
       if (at >= 0) {
         return NOTE_LEAD_IN

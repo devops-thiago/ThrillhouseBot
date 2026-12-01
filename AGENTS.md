@@ -891,7 +891,8 @@ sentence `ReviewPublisher` adds above the footer is placed by it. A reader
   description and a suggestion are all fenced text the bot did not write. The readers of
   a marker on a line of its own take it outside fenced blocks only, through `PostedFences.inCode`:
   `CiSummarySections.replace`, `DescriptionGapCarryover.gapsHeadingLine`,
-  `AgentNextSteps.embedAfterHeading` and `FollowUpAnalyzer.withoutClosedFindingNames` (its
+  `ReviewPublisher.footerLineAt` (the footer the clearing sentence goes above; a summary with no
+  marker outside code takes the sentence at its end), `AgentNextSteps.embedAfterHeading` and `FollowUpAnalyzer.withoutClosedFindingNames` (its
   markers, the closing one of the previous-findings section included, its list lead-ins, the
   delta heading and the clearing sentence). A new reader of a marker line must. `PostedFences` does not work out how GitHub nests blocks: it
   reads the one form the bot's writers post a block in (a run of three or more backticks and at
@@ -906,7 +907,8 @@ sentence `ReviewPublisher` adds above the footer is placed by it. A reader
   posted so that it cannot be that comment: a heading that opens it is written as text
   (`MaintainerReplyService.notTheSummary`).
   A few shapes are read as they are and must stay fixed, or gain a marker first: the inline
-  comment header (`" — " + title + "**"`, `FollowUpAnalyzer.bodyCarriesOwnContent`), the printed
+  comment header in both its forms (`" — " + title + "**"` and the branded `" · **" + title +
+  "**"`, each read by `FollowUpAnalyzer.bodyCarriesOwnContent`), the printed
   `path:line — title` row (`PRINTED_SEPARATOR`, `namesLocator`), the markers `SuggestionFormatter`
   writes, the scan's titles and `PROVENANCE` line, which are its findings' identity
   (`SecurityRule.fromTitle`, `SecurityScan.raisedByScan`), and the `Linked issue #N:` opening of a

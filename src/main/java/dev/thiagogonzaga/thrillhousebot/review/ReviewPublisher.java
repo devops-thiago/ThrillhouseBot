@@ -33,6 +33,7 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.WebApplicationException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -379,10 +380,29 @@ public class ReviewPublisher {
       return summary;
     }
     // Found by its marker: the footer's own text follows the branding settings.
-    var footer = summary.lastIndexOf(ReadBackMarkers.FOOTER);
+    var footer = footerLineAt(summary);
     var at = footer < 0 ? summary.length() : footer;
     var above = summary.substring(0, at).stripTrailing() + "\n\n" + instruction;
     return footer < 0 ? above + "\n" : above + "\n\n" + summary.substring(at);
+  }
+
+  /**
+   * Where the last line of {@code summary} that is the footer's {@linkplain ReadBackMarkers#FOOTER
+   * marker} starts, outside fenced blocks only ({@link PostedFences}): a block can hold the
+   * marker's line as text. -1 when there is none, and then the sentence ends the summary.
+   */
+  private static int footerLineAt(String summary) {
+    var lines = Arrays.asList(summary.split("\n", -1));
+    var code = PostedFences.inCode(lines);
+    var footer = -1;
+    var at = 0;
+    for (int i = 0; i < lines.size(); i++) {
+      if (!code.get(i) && lines.get(i).strip().equals(ReadBackMarkers.FOOTER)) {
+        footer = at;
+      }
+      at += lines.get(i).length() + 1;
+    }
+    return footer;
   }
 
   /**
