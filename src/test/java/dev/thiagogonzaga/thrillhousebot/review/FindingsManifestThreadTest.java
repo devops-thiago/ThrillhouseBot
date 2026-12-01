@@ -155,7 +155,7 @@ class FindingsManifestThreadTest {
             resolver,
             null,
             List.of(),
-            InlineComments.complete(inlineComments)));
+            new InlineComments(inlineComments, true)));
     var body = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
     verify(commentClient)
         .createComment(anyString(), anyString(), eq("o"), eq("r"), eq(1), body.capture());

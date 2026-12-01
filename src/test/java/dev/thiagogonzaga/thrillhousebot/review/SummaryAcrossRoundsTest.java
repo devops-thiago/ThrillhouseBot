@@ -897,7 +897,7 @@ class SummaryAcrossRoundsTest {
             List.of(),
             finding -> "",
             false,
-            InlineComments.complete(inline)));
+            new InlineComments(inline, true)));
     var captor = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
     verify(reviews, atLeastOnce())
         .createReview(anyString(), anyString(), eq("o"), eq("r"), eq(1), captor.capture());
@@ -1436,7 +1436,7 @@ class SummaryAcrossRoundsTest {
             List.of(),
             finding -> "",
             false,
-            InlineComments.complete(inlineComments)));
+            new InlineComments(inlineComments, true)));
     var captor = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
     verify(reviewClient, atLeastOnce())
         .createReview(anyString(), anyString(), eq("o"), eq("r"), eq(1), captor.capture());

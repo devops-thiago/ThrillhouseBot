@@ -43,9 +43,4 @@ public record InlineComments(
   public InlineComments {
     comments = List.copyOf(comments);
   }
-
-  /** {@code comments} as a read known to hold every inline comment of the pull request. */
-  public static InlineComments complete(List<GitHubReviewClient.PullRequestComment> comments) {
-    return new InlineComments(comments, true);
-  }
 }

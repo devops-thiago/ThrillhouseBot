@@ -1552,7 +1552,7 @@ class ReviewContextLoaderTest {
           .thenReturn(List.of(comment));
 
       assertEquals(
-          InlineComments.complete(List.of(comment)),
+          new InlineComments(List.of(comment), true),
           loader.fetchPullRequestComments("auth", "owner", "repo", 1));
     }
 
@@ -1572,7 +1572,7 @@ class ReviewContextLoaderTest {
           new InlineComments(atTheLimit, false),
           loader.fetchPullRequestComments("auth", "owner", "repo", 1));
       assertEquals(
-          InlineComments.complete(below),
+          new InlineComments(below, true),
           loader.fetchPullRequestComments("auth", "owner", "repo", 1));
     }
   }

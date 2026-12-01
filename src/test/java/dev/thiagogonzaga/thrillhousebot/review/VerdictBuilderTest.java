@@ -3264,7 +3264,7 @@ class VerdictBuilderTest {
     return VerdictBuilder.checkSummaryForResult(
         result,
         ACME,
-        ManifestThreads.onThePullRequest(InlineComments.complete(List.of(threads)), ACME));
+        ManifestThreads.onThePullRequest(new InlineComments(List.of(threads), true), ACME));
   }
 
   // The check run is read without the review body. Whatever else holds the round, a summary that

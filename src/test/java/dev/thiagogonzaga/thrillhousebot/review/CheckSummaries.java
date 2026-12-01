@@ -34,7 +34,7 @@ final class CheckSummaries {
   /** On a pull request that carries {@code inlineComments}, all of them read. */
   static String of(
       ReviewResult result, List<GitHubReviewClient.PullRequestComment> inlineComments) {
-    return of(result, InlineComments.complete(inlineComments));
+    return of(result, new InlineComments(inlineComments, true));
   }
 
   /** On a pull request whose inline comments were read as {@code inlineComments}. */

@@ -68,7 +68,7 @@ class OpenFindingNamesTest {
       int maxLength) {
     return OpenFindingNames.section(
         open,
-        new OpenFindingNames.Threads(InlineComments.complete(comments), postedNow, BOT_ID, PR_URL),
+        new OpenFindingNames.Threads(new InlineComments(comments, true), postedNow, BOT_ID, PR_URL),
         maxLength);
   }
 
@@ -237,7 +237,7 @@ class OpenFindingNamesTest {
         OpenFindingNames.section(
             List.of(injection, table, image, docs),
             new OpenFindingNames.Threads(
-                InlineComments.complete(List.of(root(4336432865L, injection))),
+                new InlineComments(List.of(root(4336432865L, injection)), true),
                 List.of(),
                 BOT_ID,
                 url),
