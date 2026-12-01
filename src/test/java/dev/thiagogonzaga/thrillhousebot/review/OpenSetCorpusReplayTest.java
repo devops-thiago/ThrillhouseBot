@@ -529,8 +529,11 @@ class OpenSetCorpusReplayTest {
         replayed
             .delta()
             .contains(
-                "- **New findings this round:** 1\n  - `python/tests/test_waitlist.py:13` — FakeMailer"
-                    + " accepts recipients the real Mailer.send rejects\n"),
+                """
+                - **New findings this round:** 1
+                  - `python/tests/test_waitlist.py:13` — FakeMailer accepts recipients the real \
+                Mailer.send rejects
+                """),
         replayed.delta());
   }
 
