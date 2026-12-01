@@ -453,7 +453,13 @@ class SummaryRibbonTest {
         quotedPlain + PrSummaryGenerator.ICON_SUMMARY_HEADING + "\n\n### Added\n\nbody",
         AgentNextSteps.embedAfterHeading(branded, "### Added"));
     assertEquals(
-        "### Added\n\n" + onlyQuoted, AgentNextSteps.embedAfterHeading(onlyQuoted, "### Added"));
+        "### Added\n\n" + onlyQuoted,
+        AgentNextSteps.embedAfterHeading(
+            onlyQuoted,
+            "### Added")); // The heading is a line of its own with a blank line under it, as the
+    // generator writes it.
+    assertEquals(
+        -1, PrSummaryGenerator.headingEnd(PrSummaryGenerator.SUMMARY_HEADING + "\nbody\n"));
   }
 
   @Test
