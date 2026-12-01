@@ -70,6 +70,6 @@ final class UncoveredFileList {
   }
 
   private static String entry(String name, String reason) {
-    return "- `" + MarkdownSafe.inlineCode(name) + "`: " + reason;
+    return "- " + MarkdownSafe.codeSpan(name) + ": " + reason;
   }
 }
