@@ -572,7 +572,9 @@ also posts a finding through the publisher and finds its thread from the stored 
   never treated as missing: the manifest writes `"thread":null`, the open list's row says the
   threads could not all be read (`OpenFindingNames.THREADS_UNREAD_MARK`, for a double-check
   item too, which can have had a thread posted later), and no surface gives the instruction on
-  the strength of it. A caller that knows there is nothing to look for (a first review,
+  the strength of it: a summary in which no listed finding is known to have no thread and one
+  could not be told drops the sentence its double-check list ends with
+  (`ReviewPublisher.instructingOnUnthreaded`). A caller that knows there is nothing to look for (a first review,
   `CiHoldRevisit`) passes `InlineComments.NONE`; never pass an empty list for a read that
   failed. The rest of the round still reads `ReviewContext.inlineComments()` as a plain list
   and goes on without thread context after a failed read. Every summary and review is published

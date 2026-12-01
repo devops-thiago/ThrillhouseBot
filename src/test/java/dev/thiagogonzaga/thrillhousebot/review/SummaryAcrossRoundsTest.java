@@ -1113,6 +1113,18 @@ class SummaryAcrossRoundsTest {
    */
   private Summaries nothingNewOverTheHighFinding(
       List<GitHubReviewClient.PullRequestComment> threads) {
+    var roundOne = new ReviewResponse(List.of(HIGH), List.of(), null);
+    return nothingNewOver(roundOne, new InlineComments(threads, true), "unresolved");
+  }
+
+  /**
+   * The summary and the check-run summary of a round with nothing new over {@code roundOne}, whose
+   * findings the model reports with {@code statuses}, on a pull request whose inline comments were
+   * read as {@code read}. The deployment posts no inline comment (a cap of 0).
+   */
+  private Summaries nothingNewOver(
+      ReviewResponse roundOne, InlineComments read, String... statuses) {
+    var threads = read.comments();
     var config = configWithWriteBudget();
     when(config.review().maxReviewComments()).thenReturn(0);
     var comments = mock(GitHubCommentClient.class);
@@ -1127,11 +1139,11 @@ class SummaryAcrossRoundsTest {
             config,
             BOT,
             new PendingReviewGuard());
-    var roundOne = new ReviewResponse(List.of(HIGH), List.of(), null);
     var ctx = context(List.of(roundOne), List.of(), false, true, threads, PATCH);
-    var result = builder.build(ctx, response(List.of(), "unresolved"), CI_CLEAR, plan);
-    assertEquals(List.of(HIGH.title()), openTitles(result));
-    assertTrue(result.openPreviousFindings().get(0).postsInline());
+    var result = builder.build(ctx, response(List.of(), statuses), CI_CLEAR, plan);
+    assertEquals(
+        roundOne.findings().stream().map(ReviewResponse.Finding::title).toList(),
+        openTitles(result));
 
     posting.publishSummary(
         new ReviewPublisher.SummaryRequest(
@@ -1145,12 +1157,35 @@ class SummaryAcrossRoundsTest {
             ctx.lineResolver(),
             "sha",
             ctx.previousFindingsList(),
-            ctx.inlineCommentsRead()));
+            read));
     var captor = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
     verify(comments)
         .createComment(anyString(), anyString(), eq("o"), eq("r"), eq(1), captor.capture());
-    return new Summaries(
-        captor.getValue().body(), builder.checkSummary(result, ctx.inlineCommentsRead()));
+    return new Summaries(captor.getValue().body(), builder.checkSummary(result, read));
+  }
+
+  /**
+   * The real summary of a round whose read of the inline comments failed, over a finding rated for
+   * a thread and a double-check item, both carried. Whether either has a thread is not known: the
+   * manifest says so of both, and neither the summary, whose double-check list would otherwise end
+   * with it, nor the check-run summary gives the comment that clears an item without a thread.
+   */
+  @Test
+  void aFailedReadOfTheInlineCommentsGivesNoClearingCommentInTheSummary() {
+    var roundOne = new ReviewResponse(List.of(HIGH, DOUBLE_CHECK), List.of(), null);
+
+    var unread = nothingNewOver(roundOne, InlineComments.UNREAD, "unresolved", "unresolved");
+
+    assertTrue(unread.comment().contains("### Things to double-check"), unread.comment());
+    assertEquals(0, occurrences(unread.comment(), CLEARING), unread.comment());
+    assertEquals(2, occurrences(unread.comment(), "\"thread\":null"), unread.comment());
+    assertEquals(0, occurrences(unread.checkRun(), CLEARING), unread.checkRun());
+
+    // The other direction: read in full with no thread for either, both surfaces say it once.
+    var none = nothingNewOver(roundOne, InlineComments.NONE, "unresolved", "unresolved");
+    assertEquals(1, occurrences(none.comment(), CLEARING), none.comment());
+    assertEquals(2, occurrences(none.comment(), "\"thread\":false"), none.comment());
+    assertEquals(1, occurrences(none.checkRun(), CLEARING), none.checkRun());
   }
 
   /**

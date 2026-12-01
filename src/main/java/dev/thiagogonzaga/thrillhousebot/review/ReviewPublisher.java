@@ -296,18 +296,25 @@ public class ReviewPublisher {
    * {@code summary} saying how to clear a finding with no thread when it lists one, by {@code
    * thread}, and does not say it yet: a key finding the round opens no thread for (past the comment
    * cap, off the diff, refused by GitHub) in a summary with no double-check list. A finding whose
-   * thread is not known is not such a finding. The Agent next steps block, when there, has said it.
-   * The sentence goes above the footer.
+   * thread is not known is not such a finding: when no listed finding is known to have none and one
+   * could not be told, the summary does not say it at all, the double-check list's own sentence
+   * included. The Agent next steps block, when there, has said it. The sentence goes above the
+   * footer.
    */
   private String instructingOnUnthreaded(
       String summary,
       PrSummaryGenerator.CurrentState state,
       Function<Finding, ManifestThreads.Presence> thread) {
     var instruction = OpenFindingNames.clearingInstruction(botIdentity);
-    if (state.result().findings().stream()
-            .noneMatch(finding -> thread.apply(finding) == ManifestThreads.Presence.ABSENT)
-        || summary.contains(instruction)
-        || summary.contains(AgentNextSteps.SECTION_HEADING)) {
+    var threads = state.result().findings().stream().map(thread).toList();
+    if (!threads.contains(ManifestThreads.Presence.ABSENT)) {
+      // No listed finding is known to have no thread. Where one could not be told, the sentence
+      // the double-check list ends with would say it of that item, so it goes.
+      return threads.contains(ManifestThreads.Presence.UNKNOWN)
+          ? summary.replace("\n" + instruction + "\n", "")
+          : summary;
+    }
+    if (summary.contains(instruction) || summary.contains(AgentNextSteps.SECTION_HEADING)) {
       return summary;
     }
     // The footer is looked for without its last newline, which a stored body may have lost.
