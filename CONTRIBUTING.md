@@ -108,7 +108,7 @@ changed, removed, reordered or added to by a pull request: no edit, no added or
 removed blank line, no change of line endings or of the last line ending, no
 new text between two releases or after the last one. This is exact. A new
 release section therefore always goes above the newest tagged one, also for a
-patch to an older line (see [docs/RELEASING.md](docs/RELEASING.md)).
+patch to an older line (see [docs/RELEASING.md](https://github.com/devops-thiago/ThrillhouseBot/blob/main/docs/RELEASING.md)).
 
 The text above that part is yours to change. The check also looks at it for
 text that would change how the released part is shown on GitHub. Those rules
