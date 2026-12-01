@@ -951,7 +951,7 @@ public class PrSummaryGenerator {
           .append(" routed (")
           .append(
               checked.dimensions().stream()
-                  .map(d -> "`" + MarkdownSafe.inlineCode(d) + "`")
+                  .map(MarkdownSafe::codeSpan)
                   .collect(Collectors.joining(", ")))
           .append(')');
     } else {
@@ -1010,10 +1010,9 @@ public class PrSummaryGenerator {
               + ")");
     }
     if (!checked.instructionsSource().isBlank()) {
+      // A path the bot did not write, posted as a name.
       sources.add(
-          "repository instructions (`"
-              + MarkdownSafe.inlineCode(checked.instructionsSource())
-              + "`)");
+          "repository instructions (" + MarkdownSafe.codeSpan(checked.instructionsSource()) + ")");
     }
     if (checked.configKeyContextUsed()) {
       sources.add("config-key documentation cross-check");

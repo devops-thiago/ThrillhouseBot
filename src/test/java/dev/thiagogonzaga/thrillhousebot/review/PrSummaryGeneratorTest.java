@@ -2848,6 +2848,45 @@ class PrSummaryGeneratorTest {
     assertTrue(summary.contains("\n</details>\n"), summary);
   }
 
+  // The instructions file is a path the bot did not write: it is posted as a name, so a pipe in
+  // it cannot end a table cell and a character a reader cannot see does not go into the comment.
+  @Test
+  void whatWasCheckedWritesTheInstructionsPathAsAName() {
+    var clean =
+        new ReviewResult(
+            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+    var source = "docs/re\u200Bview|rules.md";
+    var checked =
+        new PrSummaryGenerator.CheckedScope(
+            1,
+            0,
+            0,
+            List.of("security"),
+            true,
+            false,
+            0,
+            false,
+            false,
+            "",
+            false,
+            false,
+            0,
+            false,
+            0,
+            0,
+            source,
+            false);
+
+    var summary =
+        generator.generate(1, 5, 0, List.of(), null, clean, NO_SOURCES.withChecked(checked));
+
+    assertTrue(
+        summary.contains("repository instructions (" + MarkdownSafe.codeSpan(source) + ")"),
+        summary);
+    assertTrue(summary.contains("routed (" + MarkdownSafe.codeSpan("security") + ")"), summary);
+    assertFalse(summary.contains("\u200B"), summary);
+  }
+
   @Test
   void cleanPassRendersFullSuiteSingularCountsAndOpenHeadingWhenFoldingIsOff() {
     var clean =

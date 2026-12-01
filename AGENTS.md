@@ -1352,7 +1352,9 @@ structured command replies, and generator output) must preserve these invariants
   their required positions (`SUMMARY_MARKER` at the top, `finding=` last after any
   `AgentPromptBlock` or `<sub>` provenance/feedback block). Route all untrusted or model-supplied
   text embedded in chrome through `MarkdownSafe` (`MarkdownSafe.inline` for headings, display names,
-  and provenance cues; `MarkdownSafe.codeSpan` inside `BrandChrome.pill`; `MarkdownSafe.proseLine`
+  and provenance cues; `MarkdownSafe.codeSpan` inside `BrandChrome.pill` and for every name in
+  the `What was checked` block, the repository instructions path and the dimensions, as for any
+  name the bot did not write; `MarkdownSafe.proseLine`
   for every line inside `BrandChrome.alertCard`; `MarkdownSafe.oneLine` for `summaryFooter` extra
   segments). Optional inline footers (`AgentPromptBlock`, `SuggestionFormatter.FEEDBACK_CUE`,
   `SuggestionFormatter.withProvenance`) must check `CommentBodyLimit.MAX_LENGTH -
