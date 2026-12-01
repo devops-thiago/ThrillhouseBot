@@ -1056,7 +1056,9 @@ public final class PromptLabelScrubber {
                         adjectiveConfirmed(verdicts, m.start(), followsCode)
                             ? capitalizeLike(m.group(1), m.group(2))
                             : m.group()));
-    s = removeNoFindingsAsides(CombiningMarks.bounded(s));
+    s =
+        removeNoFindingsAsides(
+            CombiningMarks.bounded(Objects.requireNonNull(s, "a replaced text is never null")));
     s = NOT_COUNTED.matcher(CombiningMarks.bounded(s)).replaceAll("$1");
     return FINDINGS_IN_BATCH.matcher(CombiningMarks.bounded(s)).replaceAll("$1");
   }
