@@ -3316,7 +3316,7 @@ class VerdictBuilderTest {
 
   @Test
   void aCheckSummaryWithNothingOpenOrWithNewFindingsCarriesNoInstruction() {
-    var builder =
+    var acmeBuilder =
         new VerdictBuilder(
             new PrSummaryGenerator(false),
             mock(FollowUpAnalyzer.class),
@@ -3348,10 +3348,10 @@ class VerdictBuilderTest {
             List.of(doubleCheck),
             false);
 
-    assertEquals(0, instructionsIn(builder.checkSummary(clean, List.of())));
+    assertEquals(0, instructionsIn(acmeBuilder.checkSummary(clean, List.of())));
     assertEquals(
         0,
-        instructionsIn(builder.checkSummary(withNew, List.of())),
-        builder.checkSummary(withNew, List.of()));
+        instructionsIn(acmeBuilder.checkSummary(withNew, List.of())),
+        acmeBuilder.checkSummary(withNew, List.of()));
   }
 }
