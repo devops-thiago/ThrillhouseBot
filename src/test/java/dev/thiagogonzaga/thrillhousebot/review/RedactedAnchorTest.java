@@ -122,6 +122,33 @@ class RedactedAnchorTest {
     assertFalse(matcher.test("other = \"zKXq123456\";"), "the text around it must match");
   }
 
+  /** The line a generic value stands on, and the anchor the scrub stores for it. */
+  private static void assertLocated(String value) {
+    var line = "apiToken = \"" + value + "\"";
+    var anchor = SecretScanner.redactAssignedLiterals(line, 3.5);
+
+    assertNotEquals(line, anchor, "the value is redacted");
+    assertTrue(RedactedAnchor.lineMatcher(anchor).test(line), anchor);
+    assertFalse(RedactedAnchor.lineMatcher(anchor).test("apiToken = \"" + value + "x\""), anchor);
+  }
+
+  @Test
+  void aValueWithASupplementaryCharacterInItsPrefixIsLocated() {
+    // #1563: cut in UTF-16 chars, the prefix ended on the first half of the emoji's pair.
+    var value = "zK9\uD83D\uDD11" + fake.genericSecret(31);
+    assertLocated(value);
+
+    var redacted =
+        SecretScanner.redact(new SecretScanner.Hit(SecurityRule.GENERIC_SECRET, value, "k"));
+    assertTrue(redacted.startsWith("zK9\uD83D\uDD11…, 35 chars"), redacted);
+  }
+
+  @Test
+  void aValueWithASupplementaryCharacterAfterItsPrefixIsLocated() {
+    // #1563: stated in UTF-16 chars, the length was one more than the code points matched.
+    assertLocated(fake.genericSecret(20) + "\uD83D\uDD11" + fake.genericSecret(14));
+  }
+
   @Test
   void aValueShownWithNoPrefixStillMatchesByLength() {
     var matcher = RedactedAnchor.lineMatcher("pw: '[redacted: …, 7 chars]'");
@@ -974,7 +1001,8 @@ class RedactedAnchorTest {
    * The pattern an anchor line was compiled to before it was matched piece by piece.
    *
    * @param prefixInUnits whether a marker's length counts its shown prefix in UTF-16 units, as
-   *     v0.9.3 did
+   *     v0.9.3 did; otherwise with the one difference #1563 made: the shown prefix is taken off the
+   *     stated length in code points, the unit the pattern counts the rest of the value in
    */
   private static Pattern formerPattern(String anchorLine, boolean prefixInUnits) {
     var marker =
