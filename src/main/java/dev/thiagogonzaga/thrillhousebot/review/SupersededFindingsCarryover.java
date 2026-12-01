@@ -33,6 +33,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.function.ToIntFunction;
 import java.util.stream.Collectors;
@@ -122,6 +123,31 @@ public class SupersededFindingsCarryover {
   public static final class NotGot {
     private final Set<String> placed = ConcurrentHashMap.newKeySet();
     private final Map<String, Unscreened> unscreened = new ConcurrentHashMap<>();
+
+    /**
+     * Where a doubt cast on records of this run is written to what is kept for the pull request.
+     */
+    private final Consumer<Set<String>> kept;
+
+    /** The notes of a run whose records are kept nowhere. */
+    public NotGot() {
+      this(ids -> {});
+    }
+
+    private NotGot(Consumer<Set<String>> kept) {
+      this.kept = kept;
+    }
+
+    /**
+     * Notes that the records {@code ids} were doubted by this run, on the entry they were taken
+     * from, at once: a run can end in ways that write nothing back (its post fails, a label gate
+     * stops it), and the doubt must not end with it.
+     */
+    void doubted(Set<String> ids) {
+      if (!ids.isEmpty()) {
+        kept.accept(ids);
+      }
+    }
 
     /** A record posted without a call that got its code, and the grade it was posted at. */
     private record Unscreened(Verified record, boolean unchanged, String risk, String confidence) {}
@@ -215,9 +241,11 @@ public class SupersededFindingsCarryover {
     /** No call got its code and its file is unchanged: posted as the earlier run left it. */
     STANDS,
     /**
-     * No call got its code, and it cannot stand as it was left: its file changed or is not known,
-     * or a claim with its title or its description was rejected since it was verified, on this
-     * commit or on one a superseded run reviewed. Posted at low confidence, without its suggestion.
+     * No call got its code, and it cannot stand as it was left, for one of three reasons: its file
+     * changed; its file could not be compared, because the SHA it was verified against or the one
+     * it has now is not known; or a claim with its title or its description was rejected since it
+     * was verified, on this commit or on one an earlier run reviewed. Posted at low confidence,
+     * without its suggestion.
      */
     UNCONFIRMED,
     /** No call got its code, and a later step of the review gave it another risk or confidence. */
@@ -389,6 +417,25 @@ public class SupersededFindingsCarryover {
     }
   }
 
+  /**
+   * Marks the records {@code ids} of the pull request's entry as doubted ({@link Verified#doubted})
+   * and changes nothing else of it: no record is added, dropped or regraded, since the run that
+   * casts the doubt has posted nothing and what it ended with is not what is kept. An entry that is
+   * gone, or was replaced by one without those records, is left as it is.
+   */
+  private void doubt(PrKey key, Set<String> ids) {
+    synchronized (lock) {
+      // Replaced in place, so the entry keeps its turn for eviction.
+      entries.computeIfPresent(
+          key,
+          (unused, entry) ->
+              new Carried(
+                  entry.verified().stream()
+                      .map(one -> ids.contains(one.id()) ? one.doubted() : one)
+                      .toList()));
+    }
+  }
+
   /** A record's identity: a digest of the file, line, title and quote of the finding verified. */
   static String idOf(ReviewResponse.Finding finding) {
     return SuggestionFormatter.findingKey(
@@ -419,7 +466,8 @@ public class SupersededFindingsCarryover {
     if (kept == null) {
       return Carried.NONE;
     }
-    var carried = new Carried(kept.verified());
+    var key = PrKey.of(scope, prNumber);
+    var carried = new Carried(kept.verified(), new NotGot(ids -> doubt(key, ids)));
     Log.infof(
         "Carrying %d findings from the superseded review of %s/%s #%d on head %s into the review"
             + " of %s",
@@ -589,18 +637,20 @@ public class SupersededFindingsCarryover {
    * {@code candidates} with each one of {@code doubted} no longer standing as the earlier run left
    * it, whatever its file: it is posted as a finding this review could not confirm ({@link
    * Outcome#UNCONFIRMED}), at low confidence and without its suggestion. The doubt stays with the
-   * record: it loses the file SHA it was verified against ({@link Verified#doubted}), so when this
-   * run is superseded and hands it on, no later head can take its file for unchanged and post it as
-   * verified. A later run screens it if a call gets its code, and lists it unconfirmed if none
-   * does.
+   * record: it loses the file SHA it was verified against ({@link Verified#doubted}), in this run's
+   * copy and, at once, in what is kept for the pull request ({@link NotGot#doubted}). So however
+   * this run ends (superseded, failed, stopped by a gate), no later head can take the record's file
+   * for unchanged and post it as verified. A later run screens it if a call gets its code, and
+   * lists it unconfirmed if none does.
    */
   static List<Placed> unconfirmedWhere(
-      List<Placed> candidates, List<ReviewResponse.Finding> doubted) {
+      List<Placed> candidates, List<ReviewResponse.Finding> doubted, NotGot notGot) {
     var ids =
         doubted.stream()
             .map(ReviewResponse.Finding::carriedId)
             .filter(Objects::nonNull)
             .collect(Collectors.toSet());
+    notGot.doubted(ids);
     return candidates.stream()
         .map(
             one ->
@@ -781,7 +831,8 @@ public class SupersededFindingsCarryover {
           "posted as the earlier review left it, its file being unchanged since",
           Outcome.UNCONFIRMED,
           "listed at low confidence and without a suggested fix: no review call read its code, and"
-              + " its file changed or a claim like it was rejected since it was verified",
+              + " its file changed or could not be compared, or a claim like it was rejected since"
+              + " it was verified",
           Outcome.REGRADED,
           "posted with a grade a later step of this review set, no review call having read its code",
           Outcome.LEFT_OUT,

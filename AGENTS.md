@@ -826,8 +826,11 @@ also posts a finding through the publisher and finds its thread from the stored 
     verified: it is listed as `SupersededFindingsCarryover.Outcome.UNCONFIRMED`, at low
     confidence and without its suggestion (`unconfirmedWhere`), so another finding is never dropped unseen, and a finding that was doubted does not
     return as verified: not on this commit, and not on a later one when the run is superseded,
-    since its record is handed on without the file SHA it was verified against
-    (`Verified.doubted`) and no file then reads as unchanged for it. The rejection that casts
+    since its record loses the file SHA it was verified against (`Verified.doubted`) and no
+    file then reads as unchanged for it. The doubt is written to the entry kept for the pull
+    request the moment it is cast (`NotGot.doubted`), and only the doubt: a run can end with
+    no write at all (its post fails, a label gate stops it), and what an unposted run ended
+    with is never written back. The rejection that casts
     the doubt can be this review's own: the memory already holds what this round's verifier
     turned down when the carried findings are weighed. Under the tolerant test
     the rejection of another blocking defect a line away took the carried one out (the two

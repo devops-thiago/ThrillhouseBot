@@ -2189,7 +2189,7 @@ class FindingPipelineTest {
       "1 posted as the earlier review left it, its file being unchanged since";
   private static final String NOT_CONFIRMED =
       "1 listed at low confidence and without a suggested fix: no review call read"
-          + " its code, and its file changed or a claim like it was rejected since it was verified";
+          + " its code, and its file changed or could not be compared, or a claim like it was rejected since it was verified";
 
   /** What the summary's scope note says became of the carried finding: its part after the colon. */
   private static String whatBecameOfTheCarried(
@@ -2368,6 +2368,7 @@ class FindingPipelineTest {
       List<dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient.IssueComment> conversation) {
     var scope = new RepoScope(TestScopes.INSTALLATION_ID, TestScopes.REPOSITORY_ID);
     var store = new SupersededFindingsCarryover();
+    lastStore = store;
     store.stash(
         scope,
         "owner",
@@ -2458,6 +2459,49 @@ class FindingPipelineTest {
   }
 
   /**
+   * Three heads again, and the run on head B ends without posting and without being superseded: its
+   * post failed, or it stood down for a label gate. Neither writes to what is kept for the pull
+   * request, so the next review takes the same entry. The doubt cast on B is on that entry already:
+   * on head C, with the file unchanged and nothing on record against the finding, it is still
+   * listed at low confidence and without its suggestion. One never doubted stands.
+   */
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void aDoubtOutlivesARunThatEndsWithoutPostingOrBeingSuperseded(boolean doubted) {
+    var own = CARRIED_REFUND_WITHOUT_AUTHORIZATION;
+    if (doubted) {
+      rejectionMemory.remember(
+          persistedSession(),
+          List.of(onB("high", 30, own.title(), "Reworded: the owner is never compared.")),
+          List.of());
+    }
+    var onHeadB = onlyAJavaIsRead(own, "blob-b", "blob-b", "");
+    assertEquals(
+        List.of(own.title() + (doubted ? " low without" : " high with") + " its suggestion"),
+        onB(onHeadB));
+
+    // The run on B ends here. Nothing is stashed and nothing is posted.
+    var scope = new RepoScope(TestScopes.INSTALLATION_ID, TestScopes.REPOSITORY_ID);
+    lastContext =
+        contextOf(
+            filesWithBOf("blob-b"), "raw", lastStore.take(scope, "owner", "repo", 1, "head-c"));
+    var onHeadC =
+        ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "Big PR", "head-c");
+    onHeadC.id = 43L;
+
+    var result = theOnlyCallReadsAJava(onHeadC, "");
+
+    assertEquals(
+        List.of(own.title() + (doubted ? " low without" : " high with") + " its suggestion"),
+        onB(result));
+    assertEquals(
+        doubted
+            ? NOT_CONFIRMED
+            : "1 posted as the earlier review left it, its file being unchanged since",
+        noteOf(result));
+  }
+
+  /**
    * The rejection that casts the doubt can be this review's own: a call of this round raised a
    * claim under the carried finding's title and the verifier turned it down before the carried
    * findings are weighed. It is the same commit, so it counts as one from an earlier review of it.
@@ -2489,6 +2533,9 @@ class FindingPipelineTest {
 
   /** The context of the last {@link #onlyAJavaIsRead}, whose notes the summary reads. */
   private ReviewContextLoader.ReviewContext lastContext;
+
+  /** The store the last {@link #onlyAJavaIsRead} took its carried finding from. */
+  private SupersededFindingsCarryover lastStore;
 
   private String noteOf(ReviewResponse result) {
     var note =
@@ -2890,6 +2937,39 @@ class FindingPipelineTest {
     assertTrue(noteOf(result).startsWith(NOT_CONFIRMED), noteOf(result));
   }
 
+  /**
+   * The step that keeps the confidence low still raises the risk of such a finding from low to
+   * medium, as it does for any finding that reports an unmet criterion. The finding is then posted
+   * at medium risk and low confidence, and counted as posted with a grade a later step set, no
+   * review call having read its code: both halves of that sentence hold.
+   */
+  @Test
+  void aLowRiskCarriedFindingThisReviewCouldNotConfirmIsRaisedInRiskOnlyAndCountedAsRegraded() {
+    var c = CARRIED_UNMET_CRITERION;
+    var lowRisk =
+        new ReviewResponse.Finding(
+            "low",
+            "high",
+            c.file(),
+            c.line(),
+            c.title(),
+            c.description(),
+            c.suggestionOld(),
+            c.suggestionNew());
+
+    var result = onlyAJavaIsRead(lowRisk, "blob-b", "blob-b2", LINKED_228);
+
+    var ended =
+        result.findings().stream().filter(f -> "b.java".equals(f.file())).findFirst().orElseThrow();
+    assertEquals("medium", ended.risk());
+    assertEquals("low", ended.confidence());
+    assertNull(ended.suggestionNew());
+    assertEquals(
+        "1 posted with a grade a later step of this review set, no review call having read its"
+            + " code",
+        noteOf(result));
+  }
+
   /** The same for one listed at low confidence because a claim like it was rejected. */
   @Test
   void aDoubtedCarriedFindingStaysAtLowConfidenceWhateverItReports() {
@@ -3155,7 +3235,7 @@ class FindingPipelineTest {
         countOf(
             note,
             "listed at low confidence and without a suggested fix: no review call read"
-                + " its code, and its file changed or a claim like it was rejected since it was verified");
+                + " its code, and its file changed or could not be compared, or a claim like it was rejected since it was verified");
     var regraded =
         countOf(
             note,
