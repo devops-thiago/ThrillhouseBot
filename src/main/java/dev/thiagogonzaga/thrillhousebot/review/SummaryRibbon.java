@@ -54,7 +54,7 @@ record SummaryRibbon(
   private static final int MAX_EXCERPT = 160;
 
   /** "etc." read just before a sentence end, which {@link SentenceBreaks} never ends one at. */
-  private static final Pattern ETC = Pattern.compile("\\b(?i:etc)\\.\\z");
+  private static final Pattern ETC = Pattern.compile("(?i)\\betc\\.\\z");
 
   private static final int ETC_CHARS = 4;
 

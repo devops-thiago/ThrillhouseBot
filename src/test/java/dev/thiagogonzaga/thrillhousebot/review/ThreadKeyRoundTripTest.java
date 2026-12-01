@@ -17,6 +17,7 @@ package dev.thiagogonzaga.thrillhousebot.review;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -167,7 +168,7 @@ class ThreadKeyRoundTripTest {
   void aTitleNamingThePromptsOwnLabelsIsStoredRewritten() {
     var title = "The provided materials show the limit is never enforced";
 
-    assertFalse(title.equals(stored(title, "d").findings().get(0).title()));
+    assertNotEquals(title, stored(title, "d").findings().get(0).title());
   }
 
   /**
