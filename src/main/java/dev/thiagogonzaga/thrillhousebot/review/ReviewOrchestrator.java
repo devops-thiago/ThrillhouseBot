@@ -502,6 +502,7 @@ public class ReviewOrchestrator {
           auth, req.owner(), req.repo(), req.prNumber(), priorReviews);
       // summaryPosted gates the redundant-review skips: a failed summary post leaves review
       // posting enabled.
+      var showEvidence = config.review().showEvidence();
       var postedThreads =
           reviewPublisher.postReview(
               new ReviewPublisher.PostReviewRequest(
@@ -516,16 +517,16 @@ public class ReviewOrchestrator {
                   previousFindings,
                   followUpDelta,
                   priorReviews,
-                  config.review().showEvidence()
+                  showEvidence
                       ? finding ->
                           evidence.basis().render(finding, ctx.pathInstructions(), ciCitations)
                       : finding -> "",
                   summary.listsDoubleCheck(),
                   inlineComments,
-                  finding ->
-                      evidence
-                          .basis()
-                          .provenance(finding, ctx.pathInstructions(), ciCitations, linkedIssues)));
+                  // The cue is the Basis block's companion: off with it, and only what it lacks.
+                  showEvidence
+                      ? finding -> evidence.basis().provenance(finding, linkedIssues)
+                      : finding -> ""));
 
       resultSurfaced = true;
       final var doneReq = req;

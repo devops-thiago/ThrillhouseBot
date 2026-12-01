@@ -101,47 +101,21 @@ final class FindingBasis implements FindingVerificationService.Outcomes {
   }
 
   /**
-   * Whether the second-pass verifier recorded a verdict for {@code finding} and it does not carry
-   * the unverified fail-open disclaimer.
+   * The deterministic cue an inline comment carries in its {@code <sub>} footer (#1586), or {@code
+   * ""}: what {@link #render} does not state. The verifier's verdict, the failing check cited and
+   * the scoped rules are the Basis block's own lines, so the cue names only the scan as a finding's
+   * source and a linked issue the finding quotes or names a criterion of, when the issue holds it.
    */
-  boolean isVerified(Finding finding) {
-    if (finding == null || finding.file() == null || finding.file().isBlank()) {
-      return false;
-    }
-    var description = finding.description();
-    if (description != null && description.contains(FindingVerificationService.UNVERIFIED_NOTE)) {
-      return false;
-    }
-    return verdicts.containsKey(new FindingKey(finding.file(), finding.line(), finding.title()));
-  }
-
-  /**
-   * Concise deterministic provenance tags for an inline comment's {@code <sub>} footer (#1586),
-   * joined by {@code ·}, or {@code ""} when no deterministic source or grounding applies. Never
-   * duplicates the unverified disclaimer already carried in the finding's description/header.
-   */
-  String provenance(
-      Finding finding, PathScopedInstructions rules, CiFailureCitations ci, String linkedIssues) {
+  String provenance(Finding finding, String linkedIssues) {
     if (finding == null) {
       return "";
     }
     var parts = new ArrayList<String>();
     if (SecurityScan.raisedByScan(finding.title(), finding.description())) {
       parts.add("Source: deterministic security scan");
-    } else if (isVerified(finding)) {
-      parts.add("Verified against diff");
-    }
-    if (ci != null && !ci.citedNames(finding.title(), finding.description()).isEmpty()) {
-      parts.add("Grounded in failing CI check");
     }
     if (LinkedIssueCitations.citesLinkedIssue(finding, linkedIssues)) {
       parts.add("Grounded in linked issue");
-    }
-    if (rules != null
-        && !rules.isEmpty()
-        && finding.file() != null
-        && rules.scopes().stream().anyMatch(scope -> scope.files().contains(finding.file()))) {
-      parts.add("Path rule active (" + rules.source() + ")");
     }
     return String.join(" · ", parts);
   }

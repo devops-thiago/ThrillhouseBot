@@ -492,11 +492,11 @@ class FindingBasisTest {
     }
   }
 
+  // The cue states only what the Basis block does not: the verifier's verdict, the cited check and
+  // the scoped rules are the Basis block's lines, with the outcome and names it gives them.
   @Test
-  void provenanceSurfacesScanVerifiedCiLinkedIssueAndPathRuleWithoutDuplicatingUnverified() {
+  void provenanceLeavesTheVerdictTheCheckAndTheRulesToTheBasisBlock() {
     basis.recordOutcome(raised(), "kept by the second pass");
-
-    // Verified + CI + linked issue + path rule
     var linkedIssue =
         """
         Issues this pull request is linked to: #42
@@ -508,12 +508,13 @@ class FindingBasisTest {
         finding(
             "The CI check \"test (conclusion: failure)\" fails and the linked issue #42 requires"
                 + " 'Reject negative values'.");
-    assertEquals(
-        "Verified against diff · Grounded in failing CI check · Grounded in linked issue · Path"
-            + " rule active (.thrillhousebot.yml)",
-        basis.provenance(verified, RULES, CiFailureCitations.parse(CI), linkedIssue));
 
-    // Deterministic security scan skips verification and reports scan origin
+    assertEquals("Grounded in linked issue", basis.provenance(verified, linkedIssue));
+    assertEquals("", basis.provenance(finding("desc"), linkedIssue));
+  }
+
+  @Test
+  void provenanceNamesTheScanAsTheSourceOfItsFindings() {
     var scanFinding =
         new Finding(
             RiskLevel.HIGH,
@@ -523,20 +524,25 @@ class FindingBasisTest {
             "Leaked token.\n\n" + SecurityScan.PROVENANCE,
             null,
             null);
-    assertEquals(
-        "Source: deterministic security scan · Path rule active (.thrillhousebot.yml)",
-        basis.provenance(scanFinding, RULES, CiFailureCitations.NONE, ""));
 
-    // Unverified finding must not claim verified or duplicate unverified disclaimers
-    var unverified = finding("desc\n\n" + FindingVerificationService.UNVERIFIED_NOTE);
-    assertFalse(basis.isVerified(unverified));
-    assertEquals(
-        "", basis.provenance(unverified, PathScopedInstructions.NONE, CiFailureCitations.NONE, ""));
-    assertFalse(
-        basis.isVerified(new Finding(RiskLevel.LOW, null, 10, "Title", "desc", null, null)));
-    assertFalse(basis.isVerified(new Finding(RiskLevel.LOW, " ", 10, "Title", "desc", null, null)));
-    assertFalse(basis.isVerified(null));
-    assertEquals("", basis.provenance(null, RULES, CiFailureCitations.NONE, ""));
+    assertEquals("Source: deterministic security scan", basis.provenance(scanFinding, ""));
+    assertEquals("", basis.provenance(null, ""));
+  }
+
+  // A mention of the issue that quotes nothing of it could not be held to it, so it is not
+  // grounded in it.
+  @Test
+  void provenanceClaimsNoLinkedIssueItCouldNotJudge() {
+    var linkedIssue =
+        """
+        Issues this pull request is linked to: #42
+
+        ### Issue #42: Enforce limit
+        - [ ] Reject negative values
+        """;
+    var mentioning = finding("The linked issue is about limits.");
+
+    assertEquals("", basis.provenance(mentioning, linkedIssue));
   }
 
   @Test
@@ -544,14 +550,11 @@ class FindingBasisTest {
     var otherFile =
         new Finding(RiskLevel.LOW, "other/B.java", 10, "Title", "plain desc", null, null);
 
-    assertEquals("", basis.provenance(otherFile, null, null, null));
-    assertEquals("", basis.provenance(otherFile, RULES, CiFailureCitations.NONE, ""));
+    assertEquals("", basis.provenance(otherFile, null));
+    assertEquals("", basis.provenance(otherFile, ""));
     assertEquals(
         "",
         basis.provenance(
-            new Finding(RiskLevel.LOW, null, 10, "Title", "plain desc", null, null),
-            RULES,
-            CiFailureCitations.NONE,
-            ""));
+            new Finding(RiskLevel.LOW, null, 10, "Title", "plain desc", null, null), ""));
   }
 }

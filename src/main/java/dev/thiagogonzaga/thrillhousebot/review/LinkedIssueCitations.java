@@ -357,8 +357,8 @@ final class LinkedIssueCitations {
   }
 
   /**
-   * Whether {@code finding} cites a resolved linked issue or a matching acceptance criterion in
-   * {@code linkedIssues}, for inline provenance cues (#1586).
+   * Whether {@code finding} quotes or names an acceptance criterion that {@code linkedIssues}
+   * holds, for inline provenance cues (#1586). A citation that could not be judged does not count.
    */
   static boolean citesLinkedIssue(Finding finding, String linkedIssues) {
     if (finding == null || linkedIssues == null || linkedIssues.isBlank()) {
@@ -377,7 +377,8 @@ final class LinkedIssueCitations {
     if (text == null || text.isBlank()) {
       return false;
     }
-    return citations(text, keys, sources).stream().anyMatch(c -> c.verdict() != Verdict.UNMATCHED);
+    // Only a citation the issue holds: one that could not be judged grounds nothing.
+    return citations(text, keys, sources).stream().anyMatch(c -> c.verdict() == Verdict.MATCHED);
   }
 
   /**

@@ -11059,8 +11059,12 @@ class ReviewOrchestratorTest {
     }
   }
 
-  @Test
-  void reviewWiresInlineProvenanceTagOntoPostedCommentWithRealFormatter() {
+  // The cue sits behind the Basis switch, and with it on the verifier's verdict is the Basis
+  // block's line, as the verifier gave it, not a tag claiming more.
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void reviewKeepsTheProvenanceCueBehindTheBasisSwitch(boolean showEvidence) {
+    when(reviewConfig.showEvidence()).thenReturn(showEvidence);
     try (var mockedStatic = mockStatic(ReviewSession.class)) {
       var session = mock(ReviewSession.class);
       session.id = 92L;
@@ -11142,11 +11146,10 @@ class ReviewOrchestratorTest {
           .createPullRequestComment(
               anyString(), anyString(), eq("owner"), eq("repo"), eq(42), postedComment.capture());
       var body = postedComment.getValue().body();
-      assertTrue(body.contains("<sub>Verified against diff</sub>"), body);
-      assertTrue(
-          body.indexOf("<sub>Verified against diff</sub>")
-              < body.lastIndexOf("<!-- thrillhousebot:finding=1 "),
-          body);
+      // The only <sub> line is the feedback cue: the verified finding gets no provenance cue.
+      assertEquals(1, body.split("<sub>", -1).length - 1, body);
+      assertFalse(body.contains("Verified against diff"), body);
+      assertEquals(showEvidence, body.contains("- Verified: kept by the second pass"), body);
     }
   }
 }
