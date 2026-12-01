@@ -181,6 +181,24 @@ class SuggestionFormatterTest {
     assertTrue(
         insertedBeforeMarker.endsWith("<details>p</details>\n\n<!-- thrillhousebot:finding=1 -->"),
         insertedBeforeMarker);
+
+    var shortPrefix = "short\n<!-- thrillhousebot:finding=1 -->";
+    assertEquals(
+        "short\n<details>p</details>\n\n<!-- thrillhousebot:finding=1 -->",
+        SuggestionFormatter.withBlockBeforeMarker(shortPrefix, "<details>p</details>"));
+
+    var whitespaceOnlyPrefix = "   \n<!-- thrillhousebot:finding=1 -->";
+    assertEquals(
+        "   \n<details>p</details>\n\n<!-- thrillhousebot:finding=1 -->",
+        SuggestionFormatter.withBlockBeforeMarker(whitespaceOnlyPrefix, "<details>p</details>"));
+
+    var inlineCueSameLine =
+        "inline " + SuggestionFormatter.FEEDBACK_CUE + "\n<!-- thrillhousebot:finding=1 -->";
+    assertEquals(
+        "inline "
+            + SuggestionFormatter.FEEDBACK_CUE
+            + "\n<details>p</details>\n\n<!-- thrillhousebot:finding=1 -->",
+        SuggestionFormatter.withBlockBeforeMarker(inlineCueSameLine, "<details>p</details>"));
   }
 
   @Test
