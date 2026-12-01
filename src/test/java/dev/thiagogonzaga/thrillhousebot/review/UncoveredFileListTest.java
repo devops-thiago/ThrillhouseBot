@@ -128,4 +128,15 @@ class UncoveredFileListTest {
     assertEquals(Map.of("a.java", CallFailureCause.TIMED_OUT), plan.callFailureCauses());
     assertEquals(Map.of(), failed(List.of("a.java"), null).callFailureCauses());
   }
+
+  // A file's name is the pull request's: each is posted as a name, whatever it holds.
+  @Test
+  void eachFileIsPostedAsAName() {
+    var section = UncoveredFileList.section(failed(PostedNames.HOSTILE_OR_INVISIBLE, Map.of()));
+
+    var entries =
+        section.lines().filter(line -> line.endsWith(": not reviewed, the call failed")).toList();
+    assertEquals(PostedNames.HOSTILE_OR_INVISIBLE.size(), entries.size(), section);
+    entries.forEach(PostedNames::assertInert);
+  }
 }
