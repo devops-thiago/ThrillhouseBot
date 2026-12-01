@@ -3510,7 +3510,7 @@ class ReviewOrchestratorTest {
                 anyInt(),
                 argThat(
                     req ->
-                        req.body().contains(FollowUpDeltaSummary.DELTA_HEADING)
+                        req.body().contains(FollowUpDeltaSummary.BRANDED_DELTA_HEADING)
                             && req.body().contains("**New findings this round:** 1")
                             && req.body().contains("**Previous findings resolved:** 1")
                             && !ReviewContextLoader.isBotSummaryComment(req.body())));
@@ -3543,7 +3543,7 @@ class ReviewOrchestratorTest {
                 anyInt(),
                 argThat(
                     req ->
-                        req.body().contains(FollowUpDeltaSummary.DELTA_HEADING)
+                        req.body().contains(FollowUpDeltaSummary.BRANDED_DELTA_HEADING)
                             && req.body().contains("**New findings this round:** 1")
                             && req.body().contains("src/Main.java:5")
                             && req.body().indexOf("Null check")
@@ -3583,7 +3583,10 @@ class ReviewOrchestratorTest {
                 anyString(),
                 anyString(),
                 anyInt(),
-                argThat(req -> !req.body().contains(FollowUpDeltaSummary.DELTA_HEADING)));
+                argThat(
+                    req ->
+                        !req.body().contains(FollowUpDeltaSummary.DELTA_HEADING)
+                            && !req.body().contains(FollowUpDeltaSummary.BRANDED_DELTA_HEADING)));
         verify(findingStates).save(pending);
         verify(session).setStatus(ReviewSession.STATUS_COMPLETED);
       }
@@ -3625,7 +3628,7 @@ class ReviewOrchestratorTest {
                 anyString(),
                 anyString(),
                 anyInt(),
-                argThat(req -> req.body().contains(FollowUpDeltaSummary.DELTA_HEADING)));
+                argThat(req -> req.body().contains(FollowUpDeltaSummary.BRANDED_DELTA_HEADING)));
       }
     }
 
@@ -3650,7 +3653,10 @@ class ReviewOrchestratorTest {
                 anyString(),
                 anyString(),
                 anyInt(),
-                argThat(req -> req.body().startsWith(FollowUpDeltaSummary.DELTA_HEADING)));
+                argThat(
+                    req ->
+                        req.body().startsWith(FollowUpDeltaSummary.DELTA_HEADING)
+                            || req.body().startsWith(FollowUpDeltaSummary.BRANDED_DELTA_HEADING)));
         verify(reviewClient)
             .createReview(
                 anyString(),
@@ -3661,6 +3667,7 @@ class ReviewOrchestratorTest {
                 argThat(
                     req ->
                         !req.body().contains(FollowUpDeltaSummary.DELTA_HEADING)
+                            && !req.body().contains(FollowUpDeltaSummary.BRANDED_DELTA_HEADING)
                             && req.body().contains("Null check")));
         verify(session).setStatus(ReviewSession.STATUS_COMPLETED);
       }
@@ -3686,7 +3693,8 @@ class ReviewOrchestratorTest {
                     req ->
                         req.body().contains("Null check")
                             && req.body().contains(ClosedFindingNames.REVIEW_BODY_LEAD_IN)
-                            && !req.body().contains(FollowUpDeltaSummary.DELTA_HEADING)));
+                            && !req.body().contains(FollowUpDeltaSummary.DELTA_HEADING)
+                            && !req.body().contains(FollowUpDeltaSummary.BRANDED_DELTA_HEADING)));
         verify(session).setStatus(ReviewSession.STATUS_COMPLETED);
       }
     }
@@ -3710,7 +3718,7 @@ class ReviewOrchestratorTest {
                 argThat(
                     req ->
                         req.body().contains("Null check")
-                            && req.body().contains(FollowUpDeltaSummary.DELTA_HEADING)));
+                            && req.body().contains(FollowUpDeltaSummary.BRANDED_DELTA_HEADING)));
         verify(session).setStatus(ReviewSession.STATUS_COMPLETED);
       }
     }

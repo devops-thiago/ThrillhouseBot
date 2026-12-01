@@ -17,6 +17,11 @@ cannot resolve its review threads.
 
 ### Added
 
+- **Unified `BrandChrome` styling for inline findings, follow-up delta, and generator comments**
+  (#1584): inline finding comments now use `BrandChrome.severityPill` headers with a subtle `<sub>`
+  reaction feedback cue above the hidden finding marker (omitted near GitHub's body limit),
+  `FollowUpDeltaSummary` uses `BrandChrome` headings (respecting `REVIEW_BRANDING_ICON_ENABLED`),
+  and `/add-docs` and `/improve` inline/copy-paste comments use `BrandChrome.pill` headers.
 - **PR summary visual identity** (#1583): renders the PR summary heading with the mascot icon,
   wraps the verdict ribbon in a native GitHub Alert card (`[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`,
   `[!CAUTION]`) that updates on CI-hold release, and signs the footer with links to the

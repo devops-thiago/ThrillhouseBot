@@ -664,12 +664,26 @@ class ReviewPublisherTest {
     var body =
         publisher.followUpDeltaSection(RESOLVED_FOLLOW_UP, false, List.of(THREADLESS_PREVIOUS));
     assertTrue(
-        body.startsWith(ReadBackMarkers.PREVIOUS_START + "\n" + FollowUpDeltaSummary.DELTA_HEADING),
+        body.startsWith(
+            ReadBackMarkers.PREVIOUS_START + "\n" + FollowUpDeltaSummary.BRANDED_DELTA_HEADING),
         body);
     assertTrue(body.contains("**Previous findings resolved:** 1"), body);
     assertTrue(body.contains("src/main/java/A.java:42") && body.contains("Unbounded retry"), body);
     verify(commentClient, never())
         .createComment(anyString(), anyString(), anyString(), anyString(), anyInt(), any());
+  }
+
+  @Test
+  void followUpDeltaFallsBackToPlainHeadingWhenBrandingIconIsDisabled() {
+    followUpSummaryEnabled(true);
+    var branding = mock(ThrillhouseConfig.BrandingConfig.class);
+    when(reviewConfig.branding()).thenReturn(branding);
+    when(branding.iconEnabled()).thenReturn(false);
+    var body =
+        publisher.followUpDeltaSection(RESOLVED_FOLLOW_UP, false, List.of(THREADLESS_PREVIOUS));
+    assertTrue(
+        body.startsWith(ReadBackMarkers.PREVIOUS_START + "\n" + FollowUpDeltaSummary.DELTA_HEADING),
+        body);
   }
 
   @Test

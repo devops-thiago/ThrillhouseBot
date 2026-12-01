@@ -17,6 +17,7 @@ package dev.thiagogonzaga.thrillhousebot.review;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import dev.thiagogonzaga.thrillhousebot.github.CommentBodyLimit;
 import dev.thiagogonzaga.thrillhousebot.review.ai.FindingVerificationService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.regex.Pattern;
@@ -65,7 +66,7 @@ class SuggestionFormatterTest {
 
     var comment = formatter.formatReviewComment(finding);
 
-    assertTrue(comment.contains("HIGH"));
+    assertTrue(comment.startsWith("`🟠 HIGH` · **Bug**\n\n"), comment);
     assertTrue(comment.contains("Fix it"));
     assertTrue(comment.contains("```suggestion"));
     assertTrue(comment.contains("new code"));
@@ -125,9 +126,79 @@ class SuggestionFormatterTest {
 
     // #927: the position plus the finding's own key, so the marker is unique across rounds.
     var key = SuggestionFormatter.findingKey("Main.java", 10, "Bug");
-    assertTrue(comment.contains("<!-- thrillhousebot:finding=3 key=" + key + " -->"), comment);
+    var marker = "<!-- thrillhousebot:finding=3 key=" + key + " -->";
+    assertTrue(comment.contains(SuggestionFormatter.FEEDBACK_CUE), comment);
+    assertTrue(comment.contains(marker), comment);
+    assertTrue(
+        comment.indexOf(SuggestionFormatter.FEEDBACK_CUE) < comment.indexOf(marker), comment);
     assertEquals(3, SuggestionFormatter.parseFindingMarker(comment).getAsInt());
     assertEquals(java.util.Optional.of(key), SuggestionFormatter.parseFindingKey(comment));
+  }
+
+  @Test
+  void shouldOmitFeedbackCueWhenItWouldExceedBodyLimitAndKeepMarker() {
+    var longDescription = "x".repeat(CommentBodyLimit.MAX_LENGTH - 90);
+    var finding = new Finding(RiskLevel.HIGH, "Main.java", 10, "Bug", longDescription, null, null);
+
+    var comment = formatter.formatReviewComment(finding, false, 3);
+
+    assertFalse(comment.contains(SuggestionFormatter.FEEDBACK_CUE), "cue should be omitted");
+    assertEquals(3, SuggestionFormatter.parseFindingMarker(comment).orElseThrow());
+  }
+
+  @Test
+  void shouldOmitBlankTitleFromReviewCommentHeader() {
+    var finding = new Finding(RiskLevel.MEDIUM, "Main.java", 10, "  ", "Fix it", null, null);
+
+    var comment = formatter.formatReviewComment(finding);
+
+    assertTrue(comment.startsWith("`🟡 MEDIUM`\n\n"), comment);
+    assertFalse(comment.contains("****"), comment);
+  }
+
+  @Test
+  void withBlockBeforeMarkerPlacesBlockAheadOfFeedbackCueWhenPresent() {
+    var finding = new Finding(RiskLevel.HIGH, "Main.java", 10, "Bug", "Fix it", null, null);
+    var base = formatter.formatReviewComment(finding, false, 2);
+
+    var withPrompt = SuggestionFormatter.withBlockBeforeMarker(base, "<details>prompt</details>");
+
+    int detailsAt = withPrompt.indexOf("<details>prompt</details>");
+    int cueAt = withPrompt.indexOf(SuggestionFormatter.FEEDBACK_CUE);
+    int markerAt = withPrompt.lastIndexOf("<!-- thrillhousebot:finding=2");
+    assertTrue(detailsAt > 0 && detailsAt < cueAt && cueAt < markerAt, withPrompt);
+
+    var cueAtStart = SuggestionFormatter.FEEDBACK_CUE + "\n<!-- thrillhousebot:finding=1 -->\n";
+    var insertedAtStart =
+        SuggestionFormatter.withBlockBeforeMarker(cueAtStart, "<details>p</details>");
+    assertTrue(
+        insertedAtStart.startsWith("<details>p</details>\n\n" + cueAtStart), insertedAtStart);
+
+    var cueInBodyNotFooter =
+        "desc " + SuggestionFormatter.FEEDBACK_CUE + "\nmore\n<!-- thrillhousebot:finding=1 -->";
+    var insertedBeforeMarker =
+        SuggestionFormatter.withBlockBeforeMarker(cueInBodyNotFooter, "<details>p</details>");
+    assertTrue(
+        insertedBeforeMarker.endsWith("<details>p</details>\n\n<!-- thrillhousebot:finding=1 -->"),
+        insertedBeforeMarker);
+
+    var shortPrefix = "short\n<!-- thrillhousebot:finding=1 -->";
+    assertEquals(
+        "short\n<details>p</details>\n\n<!-- thrillhousebot:finding=1 -->",
+        SuggestionFormatter.withBlockBeforeMarker(shortPrefix, "<details>p</details>"));
+
+    var whitespaceOnlyPrefix = "   \n<!-- thrillhousebot:finding=1 -->";
+    assertEquals(
+        "   \n<details>p</details>\n\n<!-- thrillhousebot:finding=1 -->",
+        SuggestionFormatter.withBlockBeforeMarker(whitespaceOnlyPrefix, "<details>p</details>"));
+
+    var inlineCueSameLine =
+        "inline " + SuggestionFormatter.FEEDBACK_CUE + "\n<!-- thrillhousebot:finding=1 -->";
+    assertEquals(
+        "inline "
+            + SuggestionFormatter.FEEDBACK_CUE
+            + "\n<details>p</details>\n\n<!-- thrillhousebot:finding=1 -->",
+        SuggestionFormatter.withBlockBeforeMarker(inlineCueSameLine, "<details>p</details>"));
   }
 
   @Test
@@ -192,7 +263,9 @@ class SuggestionFormatterTest {
   void shouldOmitFindingMarkerWithoutId() {
     var finding = new Finding(RiskLevel.HIGH, "Main.java", 10, "Bug", "Fix it", null, null);
 
-    assertFalse(formatter.formatReviewComment(finding).contains("thrillhousebot:finding"));
+    var comment = formatter.formatReviewComment(finding);
+    assertFalse(comment.contains("thrillhousebot:finding"));
+    assertFalse(comment.contains(SuggestionFormatter.FEEDBACK_CUE));
   }
 
   @Test
@@ -231,7 +304,7 @@ class SuggestionFormatterTest {
         formatter.formatDocComment(
             "Foo.bar(int)", "public int bar(int x) {", "/** doc */\npublic int bar(int x) {");
 
-    assertTrue(comment.contains("📝 Documentation for `Foo.bar(int)`"));
+    assertTrue(comment.startsWith("`📝 Documentation` for `Foo.bar(int)`\n"), comment);
     assertTrue(comment.contains("```suggestion"));
     assertTrue(comment.contains("/** doc */"));
     assertTrue(comment.contains("public int bar(int x) {"));
@@ -243,7 +316,7 @@ class SuggestionFormatterTest {
     var nullSymbol = formatter.formatDocComment(null, "old", "/** doc */\nold");
 
     for (var comment : new String[] {blank, nullSymbol}) {
-      assertTrue(comment.contains("📝 Documentation**"), comment);
+      assertTrue(comment.startsWith("`📝 Documentation`\n"), comment);
       assertFalse(comment.contains("for `"), comment);
       assertTrue(comment.contains("```suggestion"), comment);
     }
@@ -253,7 +326,7 @@ class SuggestionFormatterTest {
   void shouldFormatDocNoteStatingTheGapWithoutACommittableSuggestion() {
     var note = formatter.formatDocNote("Foo.bar(int)", "/** doc */");
 
-    assertTrue(note.contains("📝 Documentation for `Foo.bar(int)`"), note);
+    assertTrue(note.startsWith("`📝 Documentation` for `Foo.bar(int)`\n"), note);
     assertTrue(note.contains("missing documentation"), note);
     assertTrue(note.contains("/** doc */"), note);
     // It's a note describing the gap, not a committable suggestion.
@@ -266,7 +339,7 @@ class SuggestionFormatterTest {
     var nullSymbol = formatter.formatDocNote(null, "/** doc */");
 
     for (var note : new String[] {blank, nullSymbol}) {
-      assertTrue(note.contains("📝 Documentation**"), note);
+      assertTrue(note.startsWith("`📝 Documentation`\n"), note);
       assertFalse(note.contains("for `"), note);
     }
     // A null draft renders an empty block rather than the literal "null".
@@ -283,8 +356,7 @@ class SuggestionFormatterTest {
             "var in = open();",
             "try (var in = open()) {");
 
-    assertTrue(body.contains("**✨ Improvement — Close the stream**"), body);
-    assertTrue(body.contains("`error-handling`"), body);
+    assertTrue(body.startsWith("`✨ Improvement` · **Close the stream** `error-handling`"), body);
     assertTrue(body.contains("The stream leaks when read() throws."), body);
     assertTrue(body.contains("```suggestion"), body);
     assertTrue(body.contains("try (var in = open()) {"), body);
@@ -296,10 +368,10 @@ class SuggestionFormatterTest {
     var blanks = formatter.formatImprovementComment("  ", " ", " \n ", "old", "new");
 
     for (var body : new String[] {nulls, blanks}) {
-      // The header degrades to the bare label rather than rendering "null" or an empty backtick
+      // The header degrades to the bare pill rather than rendering "null" or an empty backtick
       // pair, and the committable suggestion is still emitted.
-      assertTrue(body.startsWith("**✨ Improvement**"), body);
-      assertFalse(body.contains("—"), body);
+      assertTrue(body.startsWith("`✨ Improvement`\n\n"), body);
+      assertFalse(body.contains("·"), body);
       assertFalse(body.contains("``` `"), body);
       assertFalse(body.contains("null"), body);
       assertTrue(body.contains("```suggestion"), body);
@@ -317,9 +389,10 @@ class SuggestionFormatterTest {
             80,
             "retryPolicy.run(this::call);\n");
 
-    assertTrue(block.startsWith("**Extract the retry loop**"), block);
-    assertTrue(block.contains("`maintainability`"), block);
-    assertTrue(block.contains("`src/Foo.java:80`"), block);
+    assertTrue(
+        block.startsWith(
+            "`✨ Improvement` · **Extract the retry loop** `maintainability` — `src/Foo.java:80`"),
+        block);
     assertTrue(block.contains("Duplicated in three call sites."), block);
     assertTrue(block.contains("retryPolicy.run(this::call);"), block);
     // Copy-paste only — it must never render as a committable suggestion.
@@ -332,7 +405,7 @@ class SuggestionFormatterTest {
     // the block must open and close on their own lines with no blank line inside it.
     var block = formatter.formatImprovementBlock("T", null, null, null, 0, "line one\nline two");
 
-    assertEquals("**T**\n\n```\nline one\nline two\n```\n", block);
+    assertEquals("`✨ Improvement` · **T**\n\n```\nline one\nline two\n```\n", block);
   }
 
   @Test
@@ -343,7 +416,7 @@ class SuggestionFormatterTest {
     // assertion: the fence constant supplies both newlines itself.
     assertEquals(
         """
-        **📝 Documentation for `Foo.bar()`**
+        `📝 Documentation` for `Foo.bar()`
         This symbol is missing documentation. Suggested:
 
         ```
@@ -358,12 +431,13 @@ class SuggestionFormatterTest {
     var nulls = formatter.formatImprovementBlock(null, null, null, null, 0, null);
     var blanks = formatter.formatImprovementBlock(" ", "  ", " \n ", "  ", 0, "code");
 
-    assertTrue(nulls.startsWith("**Improvement**"), nulls);
-    assertTrue(blanks.startsWith("**Improvement**"), blanks);
+    assertTrue(nulls.startsWith("`✨ Improvement`\n"), nulls);
+    assertTrue(blanks.startsWith("`✨ Improvement`\n"), blanks);
     for (var block : new String[] {nulls, blanks}) {
       assertFalse(block.contains("null"), block);
       assertFalse(block.contains(":0`"), block);
       assertFalse(block.contains("—"), block);
+      assertFalse(block.contains("·"), block);
     }
   }
 
@@ -442,7 +516,10 @@ class SuggestionFormatterTest {
 
     // Title/category/rationale/file are flattened and neutralized; code is fenced with a widened
     // fence, so nothing can start a new block or close the copy-paste block early.
-    assertTrue(block.startsWith("**" + MarkdownSafe.inline("Title\n\n## Injected") + "**"), block);
+    assertTrue(
+        block.startsWith(
+            "`✨ Improvement` · **" + MarkdownSafe.inline("Title\n\n## Injected") + "**"),
+        block);
     assertTrue(block.contains("`" + MarkdownSafe.inlineCode("cat\negory") + "`"), block);
     assertTrue(block.contains("`" + MarkdownSafe.inlineCode("src/Foo.java`\n## x") + ":7`"), block);
     assertTrue(block.contains(MarkdownSafe.inline("why\n\n</details>")), block);
@@ -460,7 +537,7 @@ class SuggestionFormatterTest {
             "Title\n## Injected", "ca\nt", "why\n\n</details>", "old", "new ``` code");
 
     assertTrue(
-        body.startsWith("**✨ Improvement — " + MarkdownSafe.inline("Title\n## Injected") + "**"),
+        body.startsWith("`✨ Improvement` · **" + MarkdownSafe.inline("Title\n## Injected") + "**"),
         body);
     assertTrue(body.contains("`" + MarkdownSafe.inlineCode("ca\nt") + "`"), body);
     assertTrue(body.contains(MarkdownSafe.inline("why\n\n</details>")), body);
@@ -476,7 +553,7 @@ class SuggestionFormatterTest {
     var note = formatter.formatDocNote("Foo`\n## X", "/** ``` */");
 
     assertTrue(
-        note.startsWith("**📝 Documentation for `" + MarkdownSafe.inlineCode("Foo`\n## X") + "`**"),
+        note.startsWith("`📝 Documentation` for `" + MarkdownSafe.inlineCode("Foo`\n## X") + "`"),
         note);
     assertFalse(note.contains("\n## X"), note);
     assertTrue(note.contains("\n````\n"), note);
@@ -489,7 +566,7 @@ class SuggestionFormatterTest {
 
     assertTrue(
         comment.startsWith(
-            "**📝 Documentation for `" + MarkdownSafe.inlineCode("Foo`\n## X") + "`**"),
+            "`📝 Documentation` for `" + MarkdownSafe.inlineCode("Foo`\n## X") + "`"),
         comment);
     assertFalse(comment.contains("\n## X"), comment);
   }
@@ -529,7 +606,7 @@ class SuggestionFormatterTest {
 
     var comment = formatter.formatReviewComment(finding, true, 3);
 
-    assertTrue(comment.contains(" — Ask @&#8203;octocat before merging**"), comment);
+    assertTrue(comment.contains("`🟠 HIGH` · **Ask @&#8203;octocat before merging**"), comment);
     assertTrue(
         comment.contains(
             "This needs @&#8203;acme/security and @&#8203;octocat to sign off.\n(@&#8203;hubot too)"),
@@ -634,7 +711,8 @@ class SuggestionFormatterTest {
 
     var comment = formatter.formatReviewComment(finding);
 
-    assertTrue(comment.contains(" — Pin https://www.npmjs.com/package/@types/node**"), comment);
+    assertTrue(
+        comment.contains("`🔵 LOW` · **Pin https://www.npmjs.com/package/@types/node**"), comment);
     assertTrue(
         comment.contains(
             "See [the package](https://www.npmjs.com/package/@types/node),"
