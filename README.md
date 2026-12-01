@@ -196,12 +196,15 @@ change that resolves that finding — across multiple files when needed — comm
 bot-owned `thrillhousebot/fix-*` branch, and opens a pull request **targeting the reviewed
 PR's branch**, so merging the fix PR updates the original PR. The fix PR and its commit are
 clearly attributed to the bot, name the requesting user, link the finding thread, and carry
-an AI-generated disclaimer; nothing ever lands without a human merging it, keeping the
+an AI-generated disclaimer. Their title and commit subject are fixed text naming the original
+PR ("proposed fix for a review finding on pull request #N"); the model's summary of the change
+appears only in the fix PR's description. Nothing ever lands without a human merging it, keeping the
 [advisory stance](https://github.com/devops-thiago/ThrillhouseBot#responsible-use-and-security). Fixes are all-or-nothing (a fix whose
 edits no longer match the files — e.g. after a new push — is abandoned with a reply, never
 partially applied), capped at `REVIEW_FIX_MAX_EDITED_FILES` files, never written to `.github/` or a
 `CODEOWNERS` file, and unavailable on fork
-PRs (the bot can only push branches to the repository it is installed on). Enabling it
+PRs (the bot can only push branches to the repository it is installed on) and on a PR whose
+branch is the repository's default branch. Enabling it
 requires the GitHub App to hold the **contents: write** permission and
 `REVIEW_FIX_ENABLED=true`. Each run spends AI budget and is restricted to the same
 write-access holders as `/review`.

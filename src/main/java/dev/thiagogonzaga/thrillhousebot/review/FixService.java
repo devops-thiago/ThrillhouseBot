@@ -77,7 +77,11 @@ public class FixService {
   private static final int MAX_FILE_CHARS = 40_000;
   private static final int MAX_TOTAL_CONTEXT_CHARS = 120_000;
 
-  private static final int MAX_TITLE_CHARS = 70;
+  /**
+   * The generic wording for a fix: the start of the fix commit's subject and the fix pull request's
+   * title, and what the body says it proposes when the model gives no summary.
+   */
+  private static final String GENERIC_CHANGE = "proposed fix for a review finding";
 
   static final String NO_THREAD =
       "🔧 ThrillhouseBot could not load this finding thread to draft a fix. "
@@ -89,6 +93,13 @@ public class FixService {
   static final String NO_PR_DETAILS =
       "🔧 ThrillhouseBot could not load this pull request to draft a fix. "
           + "Please try `/fix` again.";
+  private static final String DECLINED =
+      "🔧 ThrillhouseBot declined to draft a fix for this finding.";
+  static final String DEFAULT_BRANCH_HEAD =
+      DECLINED
+          + " A fix pull request targets this pull request's head branch, which is the"
+          + " repository's default branch, and `/fix` does not open one against the default"
+          + " branch.";
   static final String FORK_UNSUPPORTED =
       "🔧 ThrillhouseBot cannot open fix PRs for pull requests from a fork — it can only push "
           + "branches to this repository.";
@@ -245,6 +256,12 @@ public class FixService {
       }
       if (isForkPr(task, pr)) {
         reply(auth, task, FORK_UNSUPPORTED);
+        return;
+      }
+      // The fix pull request's body carries the model's text, and GitHub acts on the closing
+      // keywords in the body of a pull request whose base is the default branch.
+      if (pr.head().ref().equals(task.defaultBranch())) {
+        reply(auth, task, DEFAULT_BRANCH_HEAD);
         return;
       }
 
@@ -464,7 +481,7 @@ public class FixService {
   }
 
   private static String declinedMessage(FixResponse response) {
-    var message = new StringBuilder("🔧 ThrillhouseBot declined to draft a fix for this finding.");
+    var message = new StringBuilder(DECLINED);
     if (!isBlank(response.notes())) {
       // The model's markdown, posted as prose: it notifies nobody it names and writes no tag.
       message.append("\n\n").append(MarkdownSafe.prose(response.notes().strip()));
@@ -678,7 +695,7 @@ public class FixService {
               task.owner(),
               task.repo(),
               new GitHubGitDataClient.CreateCommitRequest(
-                  commitMessage(task, response), tree.sha(), List.of(headSha)));
+                  commitMessage(task), tree.sha(), List.of(headSha)));
       var branch =
           BRANCH_PREFIX
               + task.prNumber()
@@ -700,7 +717,7 @@ public class FixService {
               task.owner(),
               task.repo(),
               new GitHubGitDataClient.CreatePullRequestRequest(
-                  prTitle(response),
+                  prTitle(task),
                   prBody(task, pr, response, changed),
                   branch,
                   pr.head().ref(),
@@ -733,8 +750,8 @@ public class FixService {
     }
   }
 
-  private static String commitMessage(FixTask task, FixResponse response) {
-    return subjectLine(response)
+  private static String commitMessage(FixTask task) {
+    return subjectLine(task)
         + "\n\nProposed by ThrillhouseBot in response to a /fix request by @"
         + task.login()
         + " on "
@@ -746,18 +763,22 @@ public class FixService {
         + ". AI-generated — review before merging.";
   }
 
-  private static String prTitle(FixResponse response) {
-    return "🤖 Fix: " + subjectLine(response);
+  private static String prTitle(FixTask task) {
+    return "🤖 Fix: " + subjectLine(task);
   }
 
-  /** The model's summary squeezed onto one bounded line, with a fallback when it is blank. */
-  private static String subjectLine(FixResponse response) {
+  /**
+   * The fix commit's subject and the fix pull request's title: fixed text naming the original pull
+   * request. The model's summary is posted only in the body, where it is escaped as markdown.
+   */
+  private static String subjectLine(FixTask task) {
+    return GENERIC_CHANGE + " on pull request #" + task.prNumber();
+  }
+
+  /** The model's summary on one line, or the generic wording when it is blank. */
+  private static String summaryLine(FixResponse response) {
     var summary = response.summary();
-    if (isBlank(summary)) {
-      return "proposed fix for a review finding";
-    }
-    var line = summary.strip().replaceAll("\\s+", " ");
-    return line.length() <= MAX_TITLE_CHARS ? line : line.substring(0, MAX_TITLE_CHARS - 1) + "…";
+    return isBlank(summary) ? GENERIC_CHANGE : MarkdownSafe.inline(summary);
   }
 
   private String prBody(
@@ -782,9 +803,7 @@ public class FixService {
         .append(", so merging it updates #")
         .append(task.prNumber())
         .append(".\n\n");
-    sb.append("### Proposed change\n")
-        .append(MarkdownSafe.inline(subjectLine(response)))
-        .append("\n\n");
+    sb.append("### Proposed change\n").append(summaryLine(response)).append("\n\n");
     sb.append("**Files touched:**\n");
     changed
         .keySet()
