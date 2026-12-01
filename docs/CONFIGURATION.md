@@ -204,6 +204,13 @@ Prices used for cost tracking, keyed by model name (the `AI_MODEL` value) like t
 |---|---|---|---|
 | `REVIEW_AGENT_NEXT_STEPS_ENABLED`<br>`thrillhousebot.review.agent-next-steps.enabled` | Add the Agent next steps subsection under the summary heading. | boolean | `false` |
 
+## `thrillhousebot.review.branding`
+
+| Variable | Description | Type | Default |
+|---|---|---|---|
+| `REVIEW_BRANDING_ICON_ENABLED`<br>`thrillhousebot.review.branding.icon-enabled` | Render the ThrillhouseBot mascot icon in structured GitHub comment headings and footers. Set `false` in air-gapped or white-label deployments to fall back to plain text and emoji. | boolean | `true` |
+| `REVIEW_BRANDING_SITE_LINKS_ENABLED`<br>`thrillhousebot.review.branding.site-links-enabled` | Include links to the ThrillhouseBot documentation site and commands reference in comment footers. Set `false` in white-label or internal deployments to show the bot name only. | boolean | `true` |
+
 ## `thrillhousebot.review.ci-context`
 
 | Variable | Description | Type | Default |

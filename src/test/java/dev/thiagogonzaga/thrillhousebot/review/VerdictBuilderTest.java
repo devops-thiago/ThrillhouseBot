@@ -2431,7 +2431,7 @@ class VerdictBuilderTest {
     var heading = PrSummaryGenerator.SUMMARY_HEADING + "\n\n";
     var end = SummaryRibbon.END + "\n\n";
     var ribbonEnd = summary.indexOf(end);
-    assertTrue(summary.startsWith(heading + "**") && ribbonEnd > 0, summary);
+    assertTrue(summary.startsWith(heading + "> [!") && ribbonEnd > 0, summary);
     return heading + summary.substring(ribbonEnd + end.length());
   }
 
@@ -2918,5 +2918,149 @@ class VerdictBuilderTest {
     assertEquals(
         new VerificationCoverage(1, 0),
         VerdictBuilder.postedCoverage(new VerificationCoverage(2, 1), List.of(lookalike)));
+  }
+
+  @Test
+  void buildPopulatesCheckedScopeFromDeterministicPipelineStateOnly() {
+    var summaryCapture = ArgumentCaptor.forClass(PrSummaryGenerator.DescriptionSources.class);
+    var strictBuilder =
+        new VerdictBuilder(
+            summaryGenerator,
+            followUpAnalyzer,
+            BotIdentity.from(List.of("thrillhousebot[bot]")),
+            CiGatingMode.STRICT,
+            BlockingStrictness.BALANCED,
+            new SecurityScan(true, true, 3.5, List.of()));
+    var files =
+        List.of(
+            new FileDiff("src/Main.java", "modified", 2, 0, 2, "@@ -1 +1 @@\n+int x = 1;"),
+            new FileDiff("src/Moved.java", "renamed", 0, 0, 0, "", "src/Old.java"),
+            new FileDiff("package-lock.json", "modified", 10, 0, 10, ""));
+    var reviewable = List.of(files.getFirst());
+    var ctx =
+        new ReviewContextLoader.ReviewContext(
+                files,
+                "",
+                "",
+                0,
+                List.of(),
+                List.of(),
+                List.of(),
+                true,
+                false,
+                null,
+                List.of(),
+                "",
+                new InstructionsResolver.ResolvedInstructions("Follow style.", ".github/bot.md"),
+                new PathScopedInstructions(
+                    List.of(
+                        new PathScopedInstructions.AppliedScope(
+                            "src/**", "Check nulls.", List.of("src/Main.java"))),
+                    ".github/thrillhousebot.yml"),
+                List.of(),
+                "",
+                "",
+                "Key docs",
+                "Line 1 uncovered",
+                reviewable,
+                () -> new DiffLineResolver(Map.of()),
+                null)
+            .withVerifiedWriters(KnownWriters.ALL);
+    var plan =
+        new DiffBudgetPlanner.BudgetPlan(
+            List.of(new DiffBudgetPlanner.DiffBatch("diff", reviewable, 10)),
+            List.of(),
+            List.of(),
+            true,
+            null,
+            null,
+            null,
+            null);
+    plan.recordVerificationCoverage(new VerificationCoverage(2, 2));
+
+    strictBuilder.build(
+        ctx,
+        CLEAN_RESPONSE,
+        CI_CLEAR,
+        plan,
+        "",
+        CiFailureCitations.NONE,
+        new VerdictBuilder.LinkedIssueContext(
+            "Issues this pull request is linked to: #42\n\n### Issue #42: Limit",
+            BaseCodeCitations.NONE),
+        new VerdictBuilder.CheckedInputs(true, true, 3, true, true));
+
+    verify(summaryGenerator)
+        .generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), summaryCapture.capture());
+    var checked = summaryCapture.getValue().checked();
+    assertEquals(1, checked.filesReviewed());
+    assertEquals(1, checked.pureRenames());
+    assertEquals(1, checked.ignoredFiles());
+    assertTrue(checked.dimensionRouted());
+    assertEquals(
+        List.of(
+            "functional-correctness",
+            "security",
+            "regressions",
+            "comment-contradicts-code",
+            "code-quality-and-complexity",
+            "producer-consumer"),
+        checked.dimensions());
+    assertTrue(checked.verifierRan());
+    assertEquals(2, checked.verifierCandidates());
+    assertTrue(checked.secretScanRan());
+    assertTrue(checked.iacScanRan());
+    assertEquals("strict", checked.ciGatingStatus());
+    assertTrue(checked.staticAnalysisUsed());
+    assertTrue(checked.ciFailureContextUsed());
+    assertEquals(1, checked.linkedIssuesCount());
+    assertTrue(checked.patchCoverageUsed());
+    assertEquals(3, checked.learningsCount());
+    assertEquals(1, checked.pathRulesCount());
+    assertEquals(".github/bot.md", checked.instructionsSource());
+    assertTrue(checked.configKeyContextUsed());
+  }
+
+  @Test
+  void buildNeverClaimsDisabledOrFailOpenChecksInCheckedScope() {
+    var summaryCapture = ArgumentCaptor.forClass(PrSummaryGenerator.DescriptionSources.class);
+    var offBuilder =
+        new VerdictBuilder(
+            summaryGenerator,
+            followUpAnalyzer,
+            BotIdentity.from(List.of("thrillhousebot[bot]")),
+            CiGatingMode.OFF,
+            BlockingStrictness.BALANCED,
+            SecurityScan.disabled());
+    var ctx = contextWithLineCapOmissions(0, List.of());
+    var plan =
+        new DiffBudgetPlanner.BudgetPlan(
+            List.of(), List.of(), List.of(), true, null, null, null, null);
+    plan.recordVerificationCoverage(new VerificationCoverage(1, 0));
+
+    offBuilder.build(
+        ctx,
+        CLEAN_RESPONSE,
+        CI_UNREADABLE,
+        plan,
+        "",
+        CiFailureCitations.NONE,
+        new VerdictBuilder.LinkedIssueContext("", BaseCodeCitations.NONE),
+        new VerdictBuilder.CheckedInputs(true, false, 0, false, false));
+
+    verify(summaryGenerator)
+        .generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), summaryCapture.capture());
+    var checked = summaryCapture.getValue().checked();
+    assertEquals(0, checked.filesReviewed());
+    assertTrue(checked.dimensions().isEmpty());
+    assertFalse(checked.verifierRan());
+    assertFalse(checked.secretScanRan());
+    assertFalse(checked.iacScanRan());
+    assertEquals("", checked.ciGatingStatus());
+    assertFalse(checked.patchCoverageUsed());
+    assertEquals(0, checked.linkedIssuesCount());
+    assertEquals(0, checked.pathRulesCount());
+    assertEquals("", checked.instructionsSource());
+    assertFalse(checked.configKeyContextUsed());
   }
 }

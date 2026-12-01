@@ -20,14 +20,17 @@ import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
 import dev.thiagogonzaga.thrillhousebot.review.ai.FindingVerificationService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReasoningStepDown;
+import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewDimension;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -258,6 +261,19 @@ public class VerdictBuilder {
   }
 
   /**
+   * Orchestrator-level pipeline settings and context flags for the clean-pass "What was checked"
+   * summary (#1586).
+   */
+  record CheckedInputs(
+      boolean verifierEnabled,
+      boolean dimensionRoutingEnabled,
+      int learningsCount,
+      boolean staticAnalysisUsed,
+      boolean ciFailureContextUsed) {
+    static final CheckedInputs EMPTY = new CheckedInputs(false, false, 0, false, false);
+  }
+
+  /**
    * {@link #build(ReviewContextLoader.ReviewContext, ReviewResponse,
    * CiStatusEvaluator.CiEvaluation, DiffBudgetPlanner.BudgetPlan, String, CiFailureCitations,
    * String)} given the linked-issue section together with the code the PR description cites.
@@ -270,6 +286,19 @@ public class VerdictBuilder {
       String claimText,
       CiFailureCitations ciCitations,
       LinkedIssueContext linked) {
+    return build(
+        ctx, aiResponse, ciEvaluation, plan, claimText, ciCitations, linked, CheckedInputs.EMPTY);
+  }
+
+  ReviewResult build(
+      ReviewContextLoader.ReviewContext ctx,
+      ReviewResponse aiResponse,
+      CiStatusEvaluator.CiEvaluation ciEvaluation,
+      DiffBudgetPlanner.BudgetPlan plan,
+      String claimText,
+      CiFailureCitations ciCitations,
+      LinkedIssueContext linked,
+      CheckedInputs checkedInputs) {
     // Budgeted: plan omitted + clipped files, with any file a failed batch left uncovered folded
     // into the omitted set (effective*); legacy: line-cap count — never sum both. Patchless files
     // are the one class both lanes carry (#785): the line cap counts sections it dropped, and a
@@ -511,10 +540,92 @@ public class VerdictBuilder {
                     linked.section(),
                     linked.baseCode(),
                     linked.verdicts())
-                .withRound(ctx.previousFindingsList(), addedCode(ctx.files()))),
+                .withRound(ctx.previousFindingsList(), addedCode(ctx.files()))
+                .withChecked(
+                    checkedScope(
+                        ctx, omitted, verificationCoverage, ciEvaluation, linked, checkedInputs))),
         ciEvaluation,
         backstopStatuses,
         ctx.priorRoundsUnreadable());
+  }
+
+  private PrSummaryGenerator.CheckedScope checkedScope(
+      ReviewContextLoader.ReviewContext ctx,
+      int omitted,
+      VerificationCoverage verificationCoverage,
+      CiStatusEvaluator.CiEvaluation ciEvaluation,
+      LinkedIssueContext linked,
+      CheckedInputs checkedInputs) {
+    var inputs = Objects.requireNonNullElse(checkedInputs, CheckedInputs.EMPTY);
+    int pureRenames = ReviewDiffFormatter.pureRenameFiles(ctx.files()).size();
+    var reviewableNames = ReviewDiffFormatter.namesOf(ctx.reviewableFiles());
+    int ignoredFiles =
+        (int)
+            ctx.files().stream()
+                .filter(
+                    f ->
+                        !ReviewDiffFormatter.isPureRename(f)
+                            && !reviewableNames.contains(f.filename()))
+                .count();
+    int reviewedFiles = Math.max(0, ctx.reviewableFiles().size() - omitted);
+    List<String> dimensions;
+    if (reviewedFiles <= 0) {
+      dimensions = List.of();
+    } else if (inputs.dimensionRoutingEnabled()) {
+      var routed = ReviewDimensionRouter.routeFiles(ctx.reviewableFiles()).dimensions();
+      dimensions =
+          Arrays.stream(ReviewDimension.values())
+              .filter(routed::contains)
+              .map(ReviewDimension::dimensionName)
+              .toList();
+    } else {
+      dimensions =
+          Arrays.stream(ReviewDimension.values()).map(ReviewDimension::dimensionName).toList();
+    }
+    boolean verifierRan =
+        inputs.verifierEnabled()
+            && verificationCoverage.candidates() > 0
+            && !verificationCoverage.disclosed();
+    int verifierCandidates = verifierRan ? verificationCoverage.candidates() : 0;
+    boolean secretScanRan = securityScan.secretsEnabled() && !ctx.reviewableFiles().isEmpty();
+    boolean iacScanRan = securityScan.iacEnabled() && !ctx.reviewableFiles().isEmpty();
+    String ciGatingStatus =
+        ciGating != CiGatingMode.OFF
+                && !ciEvaluation.unreadable()
+                && ciEvaluation.offendingChecks().isEmpty()
+            ? ciGating.name().toLowerCase(Locale.ROOT)
+            : "";
+    int linkedIssuesCount = TicketContextResolver.linkedKeys(linked.section()).size();
+    boolean patchCoverageUsed = ctx.patchCoverage() != null && !ctx.patchCoverage().isBlank();
+    int pathRulesCount =
+        ctx.pathInstructions() == null ? 0 : ctx.pathInstructions().scopes().size();
+    String instructionsSource =
+        ctx.instructions() != null
+                && ctx.instructions().content() != null
+                && !ctx.instructions().content().isBlank()
+            ? ctx.instructions().source()
+            : "";
+    boolean configKeyContextUsed =
+        ctx.configKeyContext() != null && !ctx.configKeyContext().isBlank();
+    return new PrSummaryGenerator.CheckedScope(
+        reviewedFiles,
+        pureRenames,
+        ignoredFiles,
+        dimensions,
+        inputs.dimensionRoutingEnabled(),
+        verifierRan,
+        verifierCandidates,
+        secretScanRan,
+        iacScanRan,
+        ciGatingStatus,
+        inputs.staticAnalysisUsed(),
+        inputs.ciFailureContextUsed(),
+        linkedIssuesCount,
+        patchCoverageUsed,
+        inputs.learningsCount(),
+        pathRulesCount,
+        instructionsSource,
+        configKeyContextUsed);
   }
 
   /**

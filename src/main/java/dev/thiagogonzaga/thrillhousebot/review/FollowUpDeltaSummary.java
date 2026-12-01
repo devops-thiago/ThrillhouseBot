@@ -53,11 +53,17 @@ import java.util.regex.Pattern;
  */
 final class FollowUpDeltaSummary {
 
+  /** Title passed to {@link BrandChrome#heading(int, String)} for the delta section. */
+  static final String DELTA_TITLE = "ThrillhouseBot — changes since the last review";
+
   /**
-   * First line of the delta section. Distinct from {@link PrSummaryGenerator#SUMMARY_HEADING} on
-   * purpose — see the class javadoc.
+   * Plain Markdown heading of the delta section. Distinct from {@link
+   * PrSummaryGenerator#SUMMARY_HEADING} on purpose — see the class javadoc.
    */
-  static final String DELTA_HEADING = "## 🤖 ThrillhouseBot — changes since the last review";
+  static final String DELTA_HEADING = BrandChrome.PLAIN.heading(2, DELTA_TITLE);
+
+  /** Mascot-branded heading of the delta section when {@link BrandChrome#iconEnabled()} is on. */
+  static final String BRANDED_DELTA_HEADING = BrandChrome.DEFAULT.heading(2, DELTA_TITLE);
 
   private static final String NEW_COUNT = "- **New findings this round:** ";
   private static final String RESOLVED_COUNT = "- **Previous findings resolved:** ";
@@ -89,6 +95,18 @@ final class FollowUpDeltaSummary {
       ReviewResult result,
       List<ReviewResponse.Finding> previousFindings,
       Predicate<Finding> setToPost) {
+    return render(result, previousFindings, setToPost, BrandChrome.PLAIN);
+  }
+
+  /**
+   * Renders the delta section with {@code brand}'s heading chrome, or {@link Optional#empty()} when
+   * this round has no delta to report.
+   */
+  static Optional<String> render(
+      ReviewResult result,
+      List<ReviewResponse.Finding> previousFindings,
+      Predicate<Finding> setToPost,
+      BrandChrome brand) {
     var newFindings = PrSummaryGenerator.currentState(result).newFindings();
     var resolved = result.resolvedPreviousCount();
     var superseded = result.supersededPreviousCount();
@@ -96,10 +114,11 @@ final class FollowUpDeltaSummary {
     if (newFindings.isEmpty() && resolved == 0 && superseded == 0 && promoted.isEmpty()) {
       return Optional.empty();
     }
+    var heading = (brand == null ? BrandChrome.DEFAULT : brand).heading(2, DELTA_TITLE);
     var body =
         ReadBackMarkers.PREVIOUS_START
             + "\n"
-            + DELTA_HEADING
+            + heading
             + "\n\n"
             + NEW_COUNT
             + newFindings.size()
@@ -135,9 +154,18 @@ final class FollowUpDeltaSummary {
     return Optional.of(body);
   }
 
+  /** Whether {@code line} is either the plain or mascot-branded delta section heading. */
+  static boolean isDeltaHeading(String line) {
+    if (line == null) {
+      return false;
+    }
+    var trimmed = line.strip();
+    return trimmed.equals(DELTA_HEADING) || trimmed.equals(BRANDED_DELTA_HEADING);
+  }
+
   /** End of this producer's counts and closed-name section, never a following findings list. */
   static int endOfSection(List<String> lines, int start) {
-    if (!lines.get(start).strip().equals(DELTA_HEADING)) {
+    if (!isDeltaHeading(lines.get(start))) {
       return start;
     }
     var at = start + 1;

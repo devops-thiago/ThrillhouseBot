@@ -746,7 +746,9 @@ public class FollowUpAnalyzer {
    */
   private static boolean bodyCarriesOwnContent(String title, String description, String body) {
     if (title != null && !title.isBlank()) {
-      return body.contains(" — " + title + "**");
+      return printedForms(title)
+          .anyMatch(
+              form -> body.contains(" — " + form + "**") || body.contains(" · **" + form + "**"));
     }
     return description != null && !description.isBlank() && body.contains(description);
   }
@@ -5433,7 +5435,7 @@ public class FollowUpAnalyzer {
     return line.equals(ReadBackMarkers.STATUS)
         || line.equals(ReadBackMarkers.PREVIOUS_START)
         || ReviewResult.isUnresolvedPreviousMessage(line)
-        || line.equals(FollowUpDeltaSummary.DELTA_HEADING)
+        || FollowUpDeltaSummary.isDeltaHeading(line)
         || isNamedListLeadIn(line)
         || line.startsWith(ReviewResult.NO_ISSUES_CI_PENDING_LEAD_IN)
         || line.startsWith(ReviewResult.NO_ISSUES_CI_UNREADABLE_LEAD_IN)

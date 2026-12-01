@@ -17,6 +17,7 @@ package dev.thiagogonzaga.thrillhousebot.review;
 
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.review.ai.PrReviewPrompts;
+import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewDimension;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -51,6 +52,8 @@ public class PrSummaryGenerator {
 
   private final SummaryRibbon ribbon;
 
+  private final BrandChrome brand;
+
   @Inject
   public PrSummaryGenerator(ThrillhouseConfig config) {
     this(
@@ -60,7 +63,8 @@ public class PrSummaryGenerator {
         new SummaryRibbon(
             config.review().summaryRibbon().enabled(),
             config.review().summaryRibbon().impactLine(),
-            config.review().reviewConfidence().enabled()));
+            config.review().reviewConfidence().enabled()),
+        BrandChrome.from(config));
   }
 
   /** Visible for tests; the large-PR nudge stays off, matching its shipped default. */
@@ -75,23 +79,36 @@ public class PrSummaryGenerator {
 
   /** Visible for tests: also pins whether the long sections are folded, as they are by default. */
   PrSummaryGenerator(boolean diagramEnabled, LargePrNudge largePrNudge, boolean collapseSections) {
-    this(diagramEnabled, largePrNudge, collapseSections, new SummaryRibbon(true, false));
+    this(
+        diagramEnabled,
+        largePrNudge,
+        collapseSections,
+        new SummaryRibbon(true, false),
+        BrandChrome.PLAIN);
   }
 
   /** Visible for tests: also pins the ribbon, on without the impact line by default. */
   PrSummaryGenerator(boolean diagramEnabled, LargePrNudge largePrNudge, SummaryRibbon ribbon) {
-    this(diagramEnabled, largePrNudge, true, ribbon);
+    this(diagramEnabled, largePrNudge, true, ribbon, BrandChrome.PLAIN);
+  }
+
+  /** Visible for tests: also pins the branding, plain by default in the other test constructors. */
+  PrSummaryGenerator(
+      boolean diagramEnabled, LargePrNudge largePrNudge, SummaryRibbon ribbon, BrandChrome brand) {
+    this(diagramEnabled, largePrNudge, true, ribbon, brand);
   }
 
   private PrSummaryGenerator(
       boolean diagramEnabled,
       LargePrNudge largePrNudge,
       boolean collapseSections,
-      SummaryRibbon ribbon) {
+      SummaryRibbon ribbon,
+      BrandChrome brand) {
     this.diagramEnabled = diagramEnabled;
     this.largePrNudge = largePrNudge;
     this.collapseSections = collapseSections;
     this.ribbon = ribbon;
+    this.brand = brand;
   }
 
   private static final int TEASER_FILES = 3;
@@ -105,6 +122,31 @@ public class PrSummaryGenerator {
    * comment the bot already posted on a PR, so a re-review never duplicates it.
    */
   public static final String SUMMARY_HEADING = "## 🤖 ThrillhouseBot PR Summary";
+
+  /**
+   * The summary heading as it is posted with the mascot icon (#1583). {@link #SUMMARY_HEADING} is
+   * the same heading with the icon switched off, and what summaries posted before the icon carry.
+   */
+  static final String ICON_SUMMARY_HEADING = BrandChrome.DEFAULT.summaryHeading((String) null);
+
+  /** Every form of the heading a posted summary may carry. */
+  static final List<String> SUMMARY_HEADINGS = List.of(SUMMARY_HEADING, ICON_SUMMARY_HEADING);
+
+  /**
+   * Where the heading of {@code summaryMarkdown} and the blank line after it end, or {@code -1}
+   * when it has no heading. The heading is not always the first line: banners may sit above it.
+   */
+  static int headingEnd(String summaryMarkdown) {
+    var end = -1;
+    for (var heading : SUMMARY_HEADINGS) {
+      var withBlank = heading + "\n\n";
+      var at = summaryMarkdown.indexOf(withBlank);
+      if (at >= 0 && (end < 0 || at + withBlank.length() < end)) {
+        end = at + withBlank.length();
+      }
+    }
+    return end;
+  }
 
   /**
    * Invisible first line of the summary comment as posted, in the same {@code <!--
@@ -222,6 +264,62 @@ public class PrSummaryGenerator {
   }
 
   /**
+   * Deterministic summary of what a clean review inspected (#1586), built from pipeline state with
+   * zero extra model calls. Every flag and count covers only checks and context sources that ran
+   * and succeeded — disabled, skipped-at-ceiling, or fail-open items stay false or zero.
+   */
+  record CheckedScope(
+      int filesReviewed,
+      int pureRenames,
+      int ignoredFiles,
+      List<String> dimensions,
+      boolean dimensionRouted,
+      boolean verifierRan,
+      int verifierCandidates,
+      boolean secretScanRan,
+      boolean iacScanRan,
+      String ciGatingStatus,
+      boolean staticAnalysisUsed,
+      boolean ciFailureContextUsed,
+      int linkedIssuesCount,
+      boolean patchCoverageUsed,
+      int learningsCount,
+      int pathRulesCount,
+      String instructionsSource,
+      boolean configKeyContextUsed) {
+
+    static final CheckedScope NONE =
+        new CheckedScope(
+            0, 0, 0, List.of(), false, false, 0, false, false, "", false, false, 0, false, 0, 0, "",
+            false);
+
+    CheckedScope {
+      dimensions = dimensions == null ? List.of() : List.copyOf(dimensions);
+      ciGatingStatus = Objects.requireNonNullElse(ciGatingStatus, "");
+      instructionsSource = Objects.requireNonNullElse(instructionsSource, "");
+    }
+
+    boolean isEmpty() {
+      return filesReviewed <= 0
+          && pureRenames <= 0
+          && ignoredFiles <= 0
+          && dimensions.isEmpty()
+          && !verifierRan
+          && !secretScanRan
+          && !iacScanRan
+          && ciGatingStatus.isBlank()
+          && !staticAnalysisUsed
+          && !ciFailureContextUsed
+          && linkedIssuesCount <= 0
+          && !patchCoverageUsed
+          && learningsCount <= 0
+          && pathRulesCount <= 0
+          && instructionsSource.isBlank()
+          && !configKeyContextUsed;
+    }
+  }
+
+  /**
    * What the Description vs. Implementation section is held to (#1074).
    *
    * @param claimText the PR title and description and the linked-issue section, unfenced; a finding
@@ -243,6 +341,7 @@ public class PrSummaryGenerator {
    *     number; a gap restating one the round resolved leaves the section (#1387)
    * @param addedCode the pull request's added lines, {@code ""} when not known; a gap that only
    *     says nothing shows code these lines add by name leaves the section (#1387)
+   * @param checked deterministic scope and checks that actually ran on this round (#1586)
    */
   record DescriptionSources(
       String claimText,
@@ -251,7 +350,8 @@ public class PrSummaryGenerator {
       BaseCodeCitations baseCode,
       List<ReviewResponse.CriterionVerdict> criterionVerdicts,
       List<ReviewResponse.Finding> previousFindings,
-      String addedCode) {
+      String addedCode,
+      CheckedScope checked) {
 
     static final DescriptionSources NONE = new DescriptionSources("", Set.of());
 
@@ -263,6 +363,27 @@ public class PrSummaryGenerator {
       criterionVerdicts = List.copyOf(Objects.requireNonNullElse(criterionVerdicts, List.of()));
       previousFindings = List.copyOf(Objects.requireNonNullElse(previousFindings, List.of()));
       addedCode = Objects.requireNonNullElse(addedCode, "");
+      checked = Objects.requireNonNullElse(checked, CheckedScope.NONE);
+    }
+
+    /** Sources with no checked scope attached. */
+    DescriptionSources(
+        String claimText,
+        Set<String> previouslyNamed,
+        String linkedIssues,
+        BaseCodeCitations baseCode,
+        List<ReviewResponse.CriterionVerdict> criterionVerdicts,
+        List<ReviewResponse.Finding> previousFindings,
+        String addedCode) {
+      this(
+          claimText,
+          previouslyNamed,
+          linkedIssues,
+          baseCode,
+          criterionVerdicts,
+          previousFindings,
+          addedCode,
+          CheckedScope.NONE);
     }
 
     /** Sources with no previous findings and no added code known. */
@@ -287,7 +408,27 @@ public class PrSummaryGenerator {
     /** These sources with the round's previous findings and the pull request's added lines. */
     DescriptionSources withRound(List<ReviewResponse.Finding> previous, String added) {
       return new DescriptionSources(
-          claimText, previouslyNamed, linkedIssues, baseCode, criterionVerdicts, previous, added);
+          claimText,
+          previouslyNamed,
+          linkedIssues,
+          baseCode,
+          criterionVerdicts,
+          previous,
+          added,
+          checked);
+    }
+
+    /** These sources with the round's deterministic checked scope (#1586). */
+    DescriptionSources withChecked(CheckedScope checkedScope) {
+      return new DescriptionSources(
+          claimText,
+          previouslyNamed,
+          linkedIssues,
+          baseCode,
+          criterionVerdicts,
+          previousFindings,
+          addedCode,
+          checkedScope);
     }
 
     /** Sources with no description citations read. */
@@ -374,7 +515,7 @@ public class PrSummaryGenerator {
     var result = state.result();
     var carried = state.carried();
     var sb = new StringBuilder();
-    sb.append(SUMMARY_HEADING).append("\n\n");
+    sb.append(brand.summaryHeading((String) null)).append("\n\n");
     var underHeading = sb.length();
 
     // One observation must be published once. The findings are the most specific surface, so a
@@ -473,7 +614,7 @@ public class PrSummaryGenerator {
     if (ClosedThisRound.any(round, sources.previousFindings())) {
       sb.append(ClosedThisRound.ANCHOR);
     }
-    appendFindingsOrCelebration(sb, result, carried);
+    appendFindingsOrCelebration(sb, result, carried, changedFiles, sources);
     appendDoubleCheckFindings(sb, result, carried);
     // After the findings sections so the note can refer back to them, and so a reader meets the
     // celebration (or the double-check list) before the caveat about how much to trust it.
@@ -481,7 +622,8 @@ public class PrSummaryGenerator {
     appendMarkedWhenHeld(sb, result, CiSummarySections.CHECKS, ciChecksText(result));
 
     sb.append("---\n");
-    sb.append("*Automated review by ThrillhouseBot. Reply with `/review` to re-run.*\n");
+    sb.append(brand.summaryFooter((String) null, List.of("Reply with `/review` to re-run")))
+        .append("\n");
 
     return sb.toString();
   }
@@ -684,8 +826,12 @@ public class PrSummaryGenerator {
     }
   }
 
-  private static void appendFindingsOrCelebration(
-      StringBuilder sb, ReviewResult result, Set<Finding> carried) {
+  private void appendFindingsOrCelebration(
+      StringBuilder sb,
+      ReviewResult result,
+      Set<Finding> carried,
+      List<ChangedFile> changedFiles,
+      DescriptionSources sources) {
     if (result.hasIssues()) {
       appendKeyFindings(sb, result, carried);
     } else if (hasNoUnresolvedPrevious(result)) {
@@ -698,7 +844,182 @@ public class PrSummaryGenerator {
         sb.append("No new issues found in this round.\n\n");
       } else {
         sb.append(ZERO_ISSUES_MESSAGE).append("\n\n");
+        appendWhatWasChecked(sb, result, changedFiles, sources.checked());
       }
+    }
+  }
+
+  /**
+   * Collapsed deterministic audit list on a clean pass (#1586): omitted whenever any file gap,
+   * summary degradation, fail-open verification, or failing CI check occurred.
+   */
+  private void appendWhatWasChecked(
+      StringBuilder sb,
+      ReviewResult result,
+      List<ChangedFile> changedFiles,
+      CheckedScope explicit) {
+    if (result.truncation().hasFileGaps()
+        || result.truncation().summaryDegradation() != SummaryDegradation.NONE
+        || result.truncation().verification().disclosed()
+        || hasFailingCi(result)) {
+      return;
+    }
+    var checked = resolveCheckedScope(changedFiles, explicit);
+    if (checked.isEmpty()) {
+      return;
+    }
+    if (collapseSections) {
+      sb.append("<details>\n<summary>What was checked</summary>\n\n");
+    } else {
+      sb.append("### What was checked\n");
+    }
+    appendCheckedFilesLine(sb, checked);
+    appendCheckedDimensionsLine(sb, checked);
+    appendCheckedPassesLine(sb, checked);
+    appendCheckedContextLine(sb, checked);
+    if (collapseSections) {
+      sb.append("\n</details>\n\n");
+    } else {
+      sb.append('\n');
+    }
+  }
+
+  private static boolean hasFailingCi(ReviewResult result) {
+    return result.offendingCiChecks().stream().anyMatch(ReviewResult.CiCheck::isFailing);
+  }
+
+  static CheckedScope resolveCheckedScope(List<ChangedFile> changedFiles, CheckedScope explicit) {
+    if (explicit != null && !explicit.isEmpty()) {
+      return explicit;
+    }
+    if (changedFiles == null || changedFiles.isEmpty()) {
+      return CheckedScope.NONE;
+    }
+    int pureRenames = (int) changedFiles.stream().filter(ChangedFile::pureRename).count();
+    int reviewed = changedFiles.size() - pureRenames;
+    return new CheckedScope(
+        reviewed,
+        pureRenames,
+        0,
+        List.of(),
+        false,
+        false,
+        0,
+        false,
+        false,
+        "",
+        false,
+        false,
+        0,
+        false,
+        0,
+        0,
+        "",
+        false);
+  }
+
+  private static void appendCheckedFilesLine(StringBuilder sb, CheckedScope checked) {
+    if (checked.filesReviewed() <= 0 && checked.pureRenames() <= 0 && checked.ignoredFiles() <= 0) {
+      return;
+    }
+    sb.append("- **Files reviewed:** ").append(fileCount(checked.filesReviewed()));
+    var excluded = new ArrayList<String>(2);
+    if (checked.pureRenames() > 0) {
+      excluded.add(
+          checked.pureRenames() + (checked.pureRenames() == 1 ? " pure rename" : " pure renames"));
+    }
+    if (checked.ignoredFiles() > 0) {
+      excluded.add(
+          checked.ignoredFiles()
+              + (checked.ignoredFiles() == 1 ? " ignored file" : " ignored files"));
+    }
+    if (!excluded.isEmpty()) {
+      sb.append(" (").append(String.join(", ", excluded)).append(')');
+    }
+    sb.append('\n');
+  }
+
+  private static void appendCheckedDimensionsLine(StringBuilder sb, CheckedScope checked) {
+    if (checked.dimensions().isEmpty()) {
+      return;
+    }
+    sb.append("- **Review dimensions:** ");
+    if (checked.dimensionRouted()) {
+      sb.append(checked.dimensions().size())
+          .append(" of ")
+          .append(ReviewDimension.values().length)
+          .append(" routed (")
+          .append(
+              checked.dimensions().stream()
+                  .map(d -> "`" + MarkdownSafe.inlineCode(d) + "`")
+                  .collect(Collectors.joining(", ")))
+          .append(')');
+    } else {
+      sb.append("standard full suite (").append(checked.dimensions().size()).append(" dimensions)");
+    }
+    sb.append('\n');
+  }
+
+  private static void appendCheckedPassesLine(StringBuilder sb, CheckedScope checked) {
+    var checks = new ArrayList<String>();
+    if (checked.verifierRan()) {
+      checks.add(
+          "second-pass finding verifier ("
+              + checked.verifierCandidates()
+              + (checked.verifierCandidates() == 1 ? " candidate" : " candidates")
+              + " screened)");
+    }
+    if (checked.secretScanRan()) {
+      checks.add("secret scan");
+    }
+    if (checked.iacScanRan()) {
+      checks.add("IaC scan");
+    }
+    if (!checked.ciGatingStatus().isBlank()) {
+      checks.add("CI status gate (" + MarkdownSafe.inline(checked.ciGatingStatus()) + ")");
+    }
+    if (!checks.isEmpty()) {
+      sb.append("- **Checks:** ").append(String.join(", ", checks)).append('\n');
+    }
+  }
+
+  private static void appendCheckedContextLine(StringBuilder sb, CheckedScope checked) {
+    var sources = new ArrayList<String>();
+    if (checked.linkedIssuesCount() > 0) {
+      sources.add(
+          checked.linkedIssuesCount()
+              + (checked.linkedIssuesCount() == 1 ? " linked issue" : " linked issues"));
+    }
+    if (checked.patchCoverageUsed()) {
+      sources.add("patch coverage");
+    }
+    if (checked.staticAnalysisUsed()) {
+      sources.add("static-analysis annotations");
+    }
+    if (checked.ciFailureContextUsed()) {
+      sources.add("CI failure context");
+    }
+    if (checked.learningsCount() > 0) {
+      sources.add("repository learnings (" + checked.learningsCount() + " recalled)");
+    }
+    if (checked.pathRulesCount() > 0) {
+      sources.add(
+          "path-scoped rules ("
+              + checked.pathRulesCount()
+              + (checked.pathRulesCount() == 1 ? " scope" : " scopes")
+              + ")");
+    }
+    if (!checked.instructionsSource().isBlank()) {
+      sources.add(
+          "repository instructions (`"
+              + MarkdownSafe.inlineCode(checked.instructionsSource())
+              + "`)");
+    }
+    if (checked.configKeyContextUsed()) {
+      sources.add("config-key documentation cross-check");
+    }
+    if (!sources.isEmpty()) {
+      sb.append("- **Context sources:** ").append(String.join(", ", sources)).append('\n');
     }
   }
 

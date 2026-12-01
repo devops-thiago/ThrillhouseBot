@@ -463,7 +463,13 @@ public class ReviewOrchestrator {
                   linkedIssues,
                   BaseCodeCitations.of(req.prDescription(), ctx.files(), evidence.citedLocations()),
                   // #1200: the calls are done, so every batch's verdicts are in.
-                  evidence.criterionVerdicts().all()));
+                  evidence.criterionVerdicts().all()),
+              new VerdictBuilder.CheckedInputs(
+                  config.review().verifierEnabled(),
+                  config.review().dimensionRoutingEnabled(),
+                  learned.selected().size(),
+                  !staticFindings.isBlank(),
+                  !ciFailures.isBlank()));
 
       String conclusion = VerdictBuilder.conclusionForResult(result);
       String checkTitle = verdictBuilder.checkTitle(result);
@@ -514,7 +520,11 @@ public class ReviewOrchestrator {
                           evidence.basis().render(finding, ctx.pathInstructions(), ciCitations)
                       : finding -> "",
                   summary.listsDoubleCheck(),
-                  inlineComments));
+                  inlineComments,
+                  finding ->
+                      evidence
+                          .basis()
+                          .provenance(finding, ctx.pathInstructions(), ciCitations, linkedIssues)));
 
       resultSurfaced = true;
       final var doneReq = req;
