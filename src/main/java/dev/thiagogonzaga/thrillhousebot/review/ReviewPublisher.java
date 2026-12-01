@@ -485,15 +485,15 @@ public class ReviewPublisher {
         || summaryCommandPosted) {
       return "";
     }
-    // The delta asks only about the round's own findings, never about a carried one, so every
-    // answer it gets is a thread or none.
-    var announced =
-        announcedThreads(
-            result, lineResolver, finding -> ManifestThreads.Presence.of(finding.postsInline()));
+    // The delta asks only about the round's own findings, never about a carried one: the ones the
+    // round is set to open a thread for.
+    var setToPost =
+        ManifestThreads.setToPost(
+            result.findings(), lineResolver, () -> config.review().maxReviewComments());
     return FollowUpDeltaSummary.render(
             result,
             previousFindings,
-            finding -> announced.apply(finding) == ManifestThreads.Presence.PRESENT)
+            finding -> setToPost.contains(ManifestThreads.manifestKey(finding)))
         .map(body -> PromptLabelScrubber.scrubMarkdown(body, result.findings()))
         .orElse("");
   }
