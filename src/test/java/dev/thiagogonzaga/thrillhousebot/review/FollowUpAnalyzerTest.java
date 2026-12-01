@@ -6954,6 +6954,36 @@ class FollowUpAnalyzerTest {
   }
 
   @Test
+  void aLaterReplacementIsWorkedOutForTheRoundItIsAskedAbout() {
+    var item =
+        new ReviewResponse.Finding(
+            "medium",
+            "low",
+            "src/A.java",
+            10,
+            "Possible null user before logging",
+            "d",
+            null,
+            null);
+    var inline =
+        new ReviewResponse.Finding(
+            "high", "high", "src/A.java", 10, "Possible null user before logging", "d", null, null);
+    // One finding object stored in two rounds: round two replaced the first copy, and nothing after
+    // round three replaced the second, so this round's finding replaces that one.
+    var roundOne = new ReviewResponse(List.of(item), List.of(), null);
+    var roundTwo = new ReviewResponse(List.of(inline), List.of(), null);
+    var roundThree = new ReviewResponse(List.of(item), List.of(), null);
+    var threads =
+        new FollowUpAnalyzer.Threads(null, null, f -> Finding.fromAiResponse(f).postsInline());
+
+    var now =
+        FollowUpAnalyzer.replacedThisRound(
+            List.of(roundThree, roundTwo, roundOne), List.of(inline), threads);
+
+    assertSame(inline, now.get(item));
+  }
+
+  @Test
   void carriedByReplacementKeepsOnlyAHoldThisRoundReplaced() {
     var item =
         new ReviewResponse.Finding("medium", "low", "src/A.java", 10, "Item", "d", null, null);
