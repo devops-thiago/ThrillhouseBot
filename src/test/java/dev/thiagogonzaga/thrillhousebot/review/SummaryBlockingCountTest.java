@@ -24,7 +24,6 @@ import static org.mockito.Mockito.when;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -34,8 +33,6 @@ import org.junit.jupiter.params.provider.EnumSource;
  * not. The number is the one the check run's title and the review body give.
  */
 class SummaryBlockingCountTest {
-
-  private static final Pattern TITLE_COUNT = Pattern.compile("(\\d+) blocking finding");
 
   private final PrSummaryGenerator balanced =
       new PrSummaryGenerator(false, LargePrNudge.DISABLED, new SummaryRibbon(true, false, true));
@@ -110,9 +107,11 @@ class SummaryBlockingCountTest {
     assertEquals("**Request changes** · 3 blocking · 1 critical · 4 high", line(ribbon, 0), ribbon);
     assertTrue(
         ribbon.contains(
-            "\nNot blocking: 2 at lower confidence (1 critical, 1 high). A critical or high finding"
-                + " blocks only at high"
-                + " confidence (`REVIEW_BLOCKING_STRICTNESS=balanced`).\n"),
+            """
+
+            Not blocking: 2 at lower confidence (1 critical, 1 high). A critical or high finding \
+            blocks only at high confidence (`REVIEW_BLOCKING_STRICTNESS=balanced`).
+            """),
         ribbon);
     assertTrue(
         ribbon.contains("Review confidence: **1/5** (a critical finding is open, not blocking) "),
@@ -143,9 +142,11 @@ class SummaryBlockingCountTest {
 
     assertTrue(
         summary.contains(
-            "(`zig/src/reading.zig:24`) _(low confidence, not blocking)_\n"
-                + "- **HIGH:** Mean divided by count minus one; single-reading buckets get inf/NaN"
-                + " (`zig/src/compactor.zig:114`)\n"),
+            """
+            (`zig/src/reading.zig:24`) _(low confidence, not blocking)_
+            - **HIGH:** Mean divided by count minus one; single-reading buckets get inf/NaN \
+            (`zig/src/compactor.zig:114`)
+            """),
         summary);
     assertTrue(
         summary.contains("(`zig/Dockerfile:13`) _(medium confidence, not blocking)_\n"), summary);
@@ -194,9 +195,12 @@ class SummaryBlockingCountTest {
     assertEquals("**Request changes** · 1 blocking · 2 critical · 4 high", line(ribbon, 0), ribbon);
     assertTrue(
         ribbon.contains(
-            "\nNot blocking: 1 at lower confidence (1 critical); 4 high below the severity this mode"
-                + " blocks on. Only a critical finding at high confidence blocks"
-                + " (`REVIEW_BLOCKING_STRICTNESS=lenient`).\n"),
+            """
+
+            Not blocking: 1 at lower confidence (1 critical); 4 high below the severity this mode \
+            blocks on. Only a critical finding at high confidence blocks \
+            (`REVIEW_BLOCKING_STRICTNESS=lenient`).
+            """),
         ribbon);
     assertTrue(
         summary.contains(
@@ -317,9 +321,14 @@ class SummaryBlockingCountTest {
   }
 
   private static long titleCount(ReviewResult round, BlockingStrictness mode) {
-    var title = TITLE_COUNT.matcher(VerdictBuilder.checkTitleForResult(round, mode));
-    assertTrue(title.find(), "no count in the check title");
-    return Long.parseLong(title.group(1));
+    var title = VerdictBuilder.checkTitleForResult(round, mode);
+    var end = title.indexOf(" blocking finding");
+    assertTrue(end > 0, "no count in the check title: " + title);
+    var start = end;
+    while (start > 0 && Character.isDigit(title.charAt(start - 1))) {
+      start--;
+    }
+    return Long.parseLong(title.substring(start, end));
   }
 
   private static String ribbon(String summary) {
@@ -340,9 +349,12 @@ class SummaryBlockingCountTest {
     when(config.review()).thenReturn(review);
     when(config.github()).thenReturn(github);
     when(github.botLogins()).thenReturn(List.of("thrillhousebot[bot]"));
-    when(review.diagram()).thenReturn(mock(ThrillhouseConfig.DiagramConfig.class));
-    when(review.largePrNudge()).thenReturn(mock(ThrillhouseConfig.LargePrNudgeConfig.class));
-    when(review.summaryCollapse()).thenReturn(mock(ThrillhouseConfig.SummaryCollapseConfig.class));
+    var diagram = mock(ThrillhouseConfig.DiagramConfig.class);
+    var largePrNudge = mock(ThrillhouseConfig.LargePrNudgeConfig.class);
+    var summaryCollapse = mock(ThrillhouseConfig.SummaryCollapseConfig.class);
+    when(review.diagram()).thenReturn(diagram);
+    when(review.largePrNudge()).thenReturn(largePrNudge);
+    when(review.summaryCollapse()).thenReturn(summaryCollapse);
     when(review.summaryRibbon()).thenReturn(ribbon);
     when(ribbon.enabled()).thenReturn(true);
     when(review.reviewConfidence()).thenReturn(confidence);

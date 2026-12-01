@@ -112,12 +112,14 @@ final class MarkdownProse {
    * letter, a digit, a space, a character from U+00A0 on, the reference {@link #references} writes
    * for a tab or an ASCII punctuation character (in its one spelling, no leading zero), or the
    * {@code @} reference followed by {@link #AFTER_AT}. An element a text brings along in any other
-   * spelling is a tag like any other, since GitHub would read a link or a mention out of it.
+   * spelling is a tag like any other, since GitHub would read a link or a mention out of it. The
+   * one character class is every character but the controls, ASCII punctuation and U+007F to
+   * U+009F: a letter, a digit, a space or a character from U+00A0 on.
    */
   static final Pattern CODE_ELEMENT =
       Pattern.compile(
           "<code>((?:&#64;<span></span>|&#(?:9|3[3-9]|4[0-7]|5[89]|6[0-3]|9[1-6]|12[3-6]);"
-              + "|[A-Za-z0-9 ]|[^\\x00-\\x9F])++)</code>");
+              + "|[^\\x00-\\x1F!-/:-@\\[-`{-\\x9F])++)</code>");
 
   /** A character reference, or what {@link #codeElement} writes after an {@code @}. */
   private static final Pattern REFERENCE = Pattern.compile("&#(\\d{1,3});|<span></span>");

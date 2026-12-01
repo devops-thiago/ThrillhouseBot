@@ -1422,7 +1422,7 @@ class LinkedIssueCriteriaTest {
 
   @Test
   void whichIssuesCriterionAGapStatesDecidesWhetherItGivesWayToARecord() {
-    var record = new ReviewResponse.CriterionVerdict(CRITERION_281_4, "unmet", "x", "#281", "h");
+    var verdict = new ReviewResponse.CriterionVerdict(CRITERION_281_4, "unmet", "x", "#281", "h");
     var unnumbered = "Linked issue: " + CRITERION_281_4 + " — nothing answers 413.";
     var otherIssue = "Linked issue #290: " + CRITERION_281_4 + " — nothing answers 413.";
     var twoIssues = "Linked issue #281, #290: " + CRITERION_281_4 + " — nothing answers 413.";
@@ -1438,13 +1438,14 @@ class LinkedIssueCriteriaTest {
     assertEquals(
         List.of(unnumbered),
         LinkedIssueCriteria.unmet(
-                ISSUE_281, gaps, List.of(), null, Map.of(), List.of(), List.of(record))
+                ISSUE_281, gaps, List.of(), null, Map.of(), List.of(), List.of(verdict))
             .replaced());
     // With two linked, the gap naming none could mean either.
     var both = ISSUE_281.replace("linked to: #281", "linked to: #281, #290");
     assertEquals(
         List.of(),
-        LinkedIssueCriteria.unmet(both, gaps, List.of(), null, Map.of(), List.of(), List.of(record))
+        LinkedIssueCriteria.unmet(
+                both, gaps, List.of(), null, Map.of(), List.of(), List.of(verdict))
             .replaced());
     // A record of another issue than the one the gap names is not the gap's either.
     var elsewhere = new ReviewResponse.CriterionVerdict(CRITERION_281_4, "unmet", "x", "#290", "h");
@@ -1464,14 +1465,14 @@ class LinkedIssueCriteriaTest {
   /** A guard: the records the summary is given are already held to the section. */
   @Test
   void aRecordOfACriterionTheSectionDoesNotListPlacesNoLine() {
-    var record =
+    var verdict =
         new ReviewResponse.CriterionVerdict(
             "Exports a nightly CSV", "unmet", "no export", "#281", "h");
 
     assertEquals(
         List.of(),
         LinkedIssueCriteria.unmet(
-                ISSUE_281, List.of(), List.of(), null, Map.of(), List.of(), List.of(record))
+                ISSUE_281, List.of(), List.of(), null, Map.of(), List.of(), List.of(verdict))
             .lines());
   }
 
