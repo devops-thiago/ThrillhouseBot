@@ -16,6 +16,8 @@
 package dev.thiagogonzaga.thrillhousebot.webhook;
 
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
+import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
+import dev.thiagogonzaga.thrillhousebot.review.BrandChrome;
 import dev.thiagogonzaga.thrillhousebot.review.MarkdownSafe;
 import dev.thiagogonzaga.thrillhousebot.review.ReviewLearning;
 import dev.thiagogonzaga.thrillhousebot.review.ReviewLearningService;
@@ -60,6 +62,8 @@ public class LearningCommands {
           + " every reply's in_reply_to_id is the thread root`.";
 
   private final ReviewLearnings learnings;
+  private final BotIdentity botIdentity;
+  private final ThrillhouseConfig config;
 
   /**
    * The command word of {@code /remember} or {@code @<bot> remember}; the text follows it. The
@@ -69,8 +73,11 @@ public class LearningCommands {
   private final Pattern rememberWord;
 
   @Inject
-  public LearningCommands(ReviewLearnings learnings, BotIdentity botIdentity) {
+  public LearningCommands(
+      ReviewLearnings learnings, BotIdentity botIdentity, ThrillhouseConfig config) {
     this.learnings = learnings;
+    this.botIdentity = botIdentity;
+    this.config = config;
     var mentions =
         botIdentity.mentionNames().stream().map(Pattern::quote).collect(Collectors.joining("|"));
     this.rememberWord =
@@ -96,14 +103,21 @@ public class LearningCommands {
   private String list(CommentCommandService.CommandContext ctx) {
     var active = learnings.list(ctx.scope());
     if (active.isEmpty()) {
-      return "🧠 ThrillhouseBot has no active learnings for this repository.";
+      return "🧠 "
+          + MarkdownSafe.inline(BrandChrome.displayName(botIdentity))
+          + " has no active learnings for this repository.";
     }
-    return renderList(active, learnings.maxPerRepo());
+    return renderList(BrandChrome.from(config), botIdentity, active, learnings.maxPerRepo());
   }
 
-  static String renderList(List<ReviewLearningService.LearningView> active, int cap) {
+  static String renderList(
+      BrandChrome chrome,
+      BotIdentity botIdentity,
+      List<ReviewLearningService.LearningView> active,
+      int cap) {
     var sb =
-        new StringBuilder("## 🧠 ThrillhouseBot learnings for this repository\n\n")
+        new StringBuilder(chrome.botHeading(2, botIdentity, "learnings for this repository"))
+            .append("\n\n")
             .append(active.size())
             .append(" of at most ")
             .append(cap)
@@ -120,7 +134,10 @@ public class LearningCommands {
           .append(ReviewLearningService.MAX_AUDIT_ROWS)
           .append(".");
     }
-    return sb.toString().stripTrailing();
+    var footer =
+        chrome.summaryFooter(
+            botIdentity, List.of("Retract one with <code>/forget &lt;id&gt;</code>"));
+    return sb.toString().stripTrailing() + "\n\n" + footer;
   }
 
   private static String row(ReviewLearningService.LearningView l) {

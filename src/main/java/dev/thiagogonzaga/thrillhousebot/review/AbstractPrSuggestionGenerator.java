@@ -17,6 +17,7 @@ package dev.thiagogonzaga.thrillhousebot.review;
 
 import dev.langchain4j.service.Result;
 import dev.thiagogonzaga.thrillhousebot.config.ActiveModelSettings;
+import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
 import dev.thiagogonzaga.thrillhousebot.github.InstructionsResolver;
@@ -100,6 +101,7 @@ public abstract class AbstractPrSuggestionGenerator {
   private ActiveModelSettings activeModel;
   private ThrillhouseConfig config;
   private ReviewTokenLedger tokenLedger;
+  private BotIdentity botIdentity;
 
   /**
    * No-args constructor required so CDI can synthesize the client-proxy subclass for the
@@ -120,6 +122,10 @@ public abstract class AbstractPrSuggestionGenerator {
       ReviewTokenLedger tokenLedger) {}
 
   protected AbstractPrSuggestionGenerator(Shared shared) {
+    this(shared, null);
+  }
+
+  protected AbstractPrSuggestionGenerator(Shared shared, BotIdentity botIdentity) {
     this.prClient = shared.prClient();
     this.diffFormatter = shared.diffFormatter();
     this.instructionsResolver = shared.instructionsResolver();
@@ -128,6 +134,7 @@ public abstract class AbstractPrSuggestionGenerator {
     this.activeModel = shared.activeModel();
     this.config = shared.config();
     this.tokenLedger = shared.tokenLedger();
+    this.botIdentity = botIdentity;
   }
 
   /**
@@ -402,5 +409,23 @@ public abstract class AbstractPrSuggestionGenerator {
   /** The deployment configuration, so subclasses can read their own caps. */
   protected ThrillhouseConfig config() {
     return config;
+  }
+
+  /** Visual chrome resolved from the current branding configuration. */
+  protected BrandChrome brandChrome() {
+    return BrandChrome.from(config);
+  }
+
+  /** Renders the top-level branded heading for a suggestion comment, ending with a blank line. */
+  protected String commentHeader(String titleSuffix) {
+    return brandChrome().botHeading(2, botIdentity, titleSuffix) + "\n\n";
+  }
+
+  /** Renders the suggestion-only disclaimer followed by the compact {@link BrandChrome} footer. */
+  protected String commentFooter(String disclaimer) {
+    return "\n\n\n---\n"
+        + disclaimer
+        + "\n\n"
+        + brandChrome().summaryFooter(botIdentity, List.of());
   }
 }

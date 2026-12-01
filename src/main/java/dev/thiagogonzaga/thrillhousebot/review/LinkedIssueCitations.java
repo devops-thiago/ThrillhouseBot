@@ -357,6 +357,31 @@ final class LinkedIssueCitations {
   }
 
   /**
+   * Whether {@code finding} quotes or names an acceptance criterion that {@code linkedIssues}
+   * holds, for inline provenance cues (#1586). A citation that could not be judged does not count.
+   */
+  static boolean citesLinkedIssue(Finding finding, String linkedIssues) {
+    if (finding == null || linkedIssues == null || linkedIssues.isBlank()) {
+      return false;
+    }
+    var keys = TicketContextResolver.linkedKeys(linkedIssues);
+    if (keys.isEmpty()) {
+      return false;
+    }
+    var sources = Sources.of(linkedIssues, keys);
+    return hasGroundedCitation(finding.title(), keys, sources)
+        || hasGroundedCitation(finding.description(), keys, sources);
+  }
+
+  private static boolean hasGroundedCitation(String text, List<String> keys, Sources sources) {
+    if (text == null || text.isBlank()) {
+      return false;
+    }
+    // Only a citation the issue holds: one that could not be judged grounds nothing.
+    return citations(text, keys, sources).stream().anyMatch(c -> c.verdict() == Verdict.MATCHED);
+  }
+
+  /**
    * Every criterion {@code text} cites, in order: a quote after a cue naming the linked issue or a
    * criterion, or, after a criterion noun, the words naming its subject. Cues inside a citation
    * already found are part of it.
