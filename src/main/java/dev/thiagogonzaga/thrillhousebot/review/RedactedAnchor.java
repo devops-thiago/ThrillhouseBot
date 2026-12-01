@@ -286,7 +286,9 @@ final class RedactedAnchor {
     if (length == null) {
       return new KeyMaterial(KEY_MATERIAL_MIN);
     }
-    int rest = Integer.parseInt(length) - marker.group(1).length();
+    var prefix = marker.group(1);
+    // In code points, as the scrub states the length and as the value is read in the line.
+    int rest = Integer.parseInt(length) - prefix.codePointCount(0, prefix.length());
     return rest < 0 ? null : new Value(rest);
   }
 
