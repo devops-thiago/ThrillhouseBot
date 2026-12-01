@@ -805,6 +805,20 @@ class SecretScannerTest {
   }
 
   @Test
+  void theShownPrefixAndTheLengthAreCountedInCodePoints() {
+    // #1563: the unit RedactedAnchor matches the marker in.
+    assertEquals(
+        "q8#\uD83D\uDD11…, 24 chars",
+        SecretScanner.redact(
+            new SecretScanner.Hit(
+                SecurityRule.GENERIC_SECRET, "q8#\uD83D\uDD11" + "m".repeat(20), "k")));
+    assertEquals(
+        "q\uD83D\uDD11…, 8 chars",
+        SecretScanner.redact(
+            new SecretScanner.Hit(SecurityRule.GENERIC_SECRET, "q\uD83D\uDD11#Lm2!v", "k")));
+  }
+
+  @Test
   void aPrivateKeyShowsNoneOfItsMaterial() {
     var header = FakeCredentials.pemHeader("RSA");
     assertEquals(

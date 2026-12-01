@@ -133,6 +133,7 @@ same diff.
 | `/learnings`, `/remember`, `/forget` | `webhook/LearningCommands` (routed by `CommentCommandService`) |
 | Maintainer replies and mentions. A clear directive replied on a finding's thread is applied, never answered by the model: the thread is resolved and a fixed acknowledgement posted (`clearFromThread`, #1066). GitHub refuses `resolveReviewThread` without the App's `Contents: Read & write`, in the `errors` of an HTTP 200: `ReviewThreadService.resolve` raises them as `GitHubGraphQLException`, and a missing permission is named to the maintainer here and on `/resolve` (#1471). `threadsByRootComment` raises the same exception for `errors` with no thread list, so a failed read is never taken for a pull request without threads: `/resolve` then says the threads could not be read, and it counts the threads it tried and GitHub left open instead of answering that there was nothing to resolve. That permission serves nothing else; the bot writes no repository content. The reply and the review accept the same lines for it (`FollowUpAnalyzer.threadLines`): the thread's line and original line, and, on a thread posted on removed lines, the finding's head-side line its marker carries (`line=`, `SuggestionFormatter.withMarkedLine`, #1360) | `review/MaintainerReplyService`, `review/MaintainerReplyDispatcher` |
 | On-request commands (`/describe`, `/changelog`, `/add-docs`, `/improve`, `/generate-tests`) | `review/AbstractPrSuggestionGenerator` and its subclasses |
+| Opt-in `/fix` on a finding thread (#57): routed by `WebhookEvents.handleFixCommand` (switch, pause, write access, then the 👀 ack), drafted by `review/ai/FixGenerator`, applied all-or-nothing and pushed to a `thrillhousebot/fix-*` branch through `github/GitHubGitDataClient`, the only client that writes repository content | `review/FixService` |
 
 ## Model-call invariants
 
@@ -1603,7 +1604,10 @@ live `fence(...)` (#604).
   pattern on it.
   Four fields of a model's answer stay as written, because they are matched line by line against
   the diff or committed as code and cutting them would lose findings on a line that holds such a
-  run: a finding's `file`, `suggestion_old` and `suggestion_new`, and a file summary's `path`. No
+  run: a finding's `file`, `suggestion_old` and `suggestion_new`, and a file summary's `path`. A
+  `/fix` answer's edits stay as written for the same reason (`FixResponse.FileEdit`'s `file`,
+  `search` and `replace`: matched against the file and committed), while its summary and notes
+  are cut. No
   word-boundary pattern was found reading them as fields; a reader that needs one bounds its own
   copy, as `LearningText.containsCredential` does for a learning's path. A description is cut and
   is compared with the diff too: where code it cites is looked up in the patch, both sides are

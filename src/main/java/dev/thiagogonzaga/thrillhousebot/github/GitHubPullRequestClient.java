@@ -184,11 +184,18 @@ public interface GitHubPullRequestClient {
     }
   }
 
-  record Ref(String sha, String ref) {
+  record Ref(String sha, String ref, RefRepo repo) {
     public Ref(String sha) {
-      this(sha, null);
+      this(sha, null, null);
+    }
+
+    public Ref(String sha, String ref) {
+      this(sha, ref, null);
     }
   }
+
+  /** The repository a PR ref lives in; used to detect fork PRs (head repo ≠ base repo). */
+  record RefRepo(String fullName) {}
 
   record FileDiff(
       String filename,
@@ -245,9 +252,14 @@ public interface GitHubPullRequestClient {
       long size) {}
 
   /**
-   * One entry of a git tree listing; {@code type} is {@code blob}, {@code tree} or {@code commit}.
+   * One entry of a git tree listing; {@code type} is {@code blob}, {@code tree} or {@code commit},
+   * and {@code mode} is git's file mode, such as {@code 100644} or {@code 100755}.
    */
-  record TreeEntry(String path, String type, long size) {}
+  record TreeEntry(String path, String type, long size, String mode) {
+    public TreeEntry(String path, String type, long size) {
+      this(path, type, size, null);
+    }
+  }
 
   /**
    * A git tree listing; {@code truncated} is true when GitHub dropped entries from the response.
