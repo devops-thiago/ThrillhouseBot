@@ -132,10 +132,13 @@ class PostedThreadCommentTest {
         Optional.of(SuggestionFormatter.findingKey(file, 1, "Bug")),
         SuggestionFormatter.parseFindingKey(body),
         body);
-    // The block is closed before the marker, which is the last line of the comment.
+    // The block is closed before the feedback cue and the marker, which is the last line.
     assertTrue(body.strip().endsWith("-->"), body);
+    assertTrue(body.indexOf("</details>") < body.indexOf(SuggestionFormatter.FEEDBACK_CUE), body);
     assertTrue(
-        body.indexOf("</details>") < body.lastIndexOf("<!-- thrillhousebot:finding=1 "), body);
+        body.indexOf(SuggestionFormatter.FEEDBACK_CUE)
+            < body.lastIndexOf("<!-- thrillhousebot:finding=1 "),
+        body);
   }
 
   @Test
@@ -260,5 +263,78 @@ class PostedThreadCommentTest {
     assertEquals(
         text + "\n\n" + block + closing, SecurityScan.withBlockAppended(text + closing, block));
     assertEquals(text + "\n\n" + block, SecurityScan.withBlockAppended(text, block));
+  }
+
+  @Test
+  void provenanceFooterCoexistsWithBasisAndAgentPromptAboveFindingMarker() {
+    gitHubAcceptsEveryComment();
+    var finding = new Finding(RiskLevel.HIGH, "a.txt", 1, "Bug", "desc", "old", "new");
+
+    publisher.postInlineComments(
+        new ReviewPublisher.CommentTarget(
+            "Bearer tok",
+            "owner",
+            "repo",
+            8,
+            "sha",
+            Optional.empty(),
+            posted -> "**Basis**\n- Verified: kept by the second pass",
+            posted -> "Verified against diff · Path rule active (.github/thrillhousebot.yml)"),
+        resultOf(finding),
+        new DiffLineResolver(Map.of("a.txt", PATCH)));
+    var comment = ArgumentCaptor.forClass(CreatePullRequestCommentRequest.class);
+    verify(reviewClient, atLeastOnce())
+        .createPullRequestComment(any(), any(), any(), any(), eq(8), comment.capture());
+    var body = comment.getValue().body();
+
+    assertTrue(body.contains("**Basis**\n- Verified: kept by the second pass"), body);
+    assertTrue(body.contains("<summary>Agent prompt</summary>"), body);
+    assertTrue(
+        body.contains(
+            "<sub>Verified against diff · Path rule active (.github/thrillhousebot.yml)</sub>"),
+        body);
+    assertTrue(body.indexOf("</details>") < body.indexOf("<sub>"), body);
+    assertTrue(body.indexOf("<sub>") < body.lastIndexOf("<!-- thrillhousebot:finding=1 "), body);
+    assertEquals(1, SuggestionFormatter.parseFindingMarker(body).orElseThrow(), body);
+  }
+
+  @Test
+  void fileLevelThreadAlsoCarriesProvenanceAboveFindingMarker() {
+    when(reviewClient.createPullRequestComment(any(), any(), any(), any(), eq(8), any()))
+        .thenAnswer(
+            inv -> {
+              var req = inv.getArgument(5, CreatePullRequestCommentRequest.class);
+              if (req.line() != null) {
+                throw new WebApplicationException(
+                    Response.status(422).entity(UNRESOLVABLE_LINE_BODY).build());
+              }
+              return new GitHubReviewClient.PullRequestCommentResponse(2L, "c", "a.txt", null);
+            });
+    var finding = new Finding(RiskLevel.HIGH, "a.txt", 1, "Bug", "desc", "old", "new");
+
+    publisher.postInlineComments(
+        new ReviewPublisher.CommentTarget(
+            "Bearer tok",
+            "owner",
+            "repo",
+            8,
+            "sha",
+            Optional.empty(),
+            posted -> "",
+            posted -> "Grounded in failing CI check"),
+        resultOf(finding),
+        new DiffLineResolver(Map.of("a.txt", PATCH)));
+    var comment = ArgumentCaptor.forClass(CreatePullRequestCommentRequest.class);
+    verify(reviewClient, atLeastOnce())
+        .createPullRequestComment(any(), any(), any(), any(), eq(8), comment.capture());
+    var fileLevel =
+        comment.getAllValues().stream().filter(req -> req.line() == null).findFirst().orElseThrow();
+
+    assertTrue(
+        fileLevel.body().contains("<sub>Grounded in failing CI check</sub>"), fileLevel.body());
+    assertTrue(
+        fileLevel.body().indexOf("<sub>")
+            < fileLevel.body().lastIndexOf("<!-- thrillhousebot:finding=1 "),
+        fileLevel.body());
   }
 }

@@ -741,6 +741,9 @@ public interface ThrillhouseConfig {
     @WithName("summary-closed-list")
     SummaryClosedListConfig summaryClosedList();
 
+    /** Visual branding of the bot's GitHub comments (#1582). */
+    BrandingConfig branding();
+
     @WithName("large-pr-nudge")
     LargePrNudgeConfig largePrNudge();
 
@@ -1199,6 +1202,29 @@ public interface ThrillhouseConfig {
     /** List the findings the round closed, folded, under the previous findings status. */
     @WithDefault("true")
     boolean enabled();
+  }
+
+  /**
+   * Visual branding on the bot's GitHub comments (#1582): the mascot icon in structured headings
+   * and links to the project documentation in comment footers. Both default on and can be switched
+   * off independently for air-gapped GitHub Enterprise Server or white-label deployments.
+   */
+  interface BrandingConfig {
+    /**
+     * Render the ThrillhouseBot mascot icon in structured GitHub comment headings and footers. Set
+     * {@code false} in air-gapped or white-label deployments to fall back to plain text and emoji.
+     */
+    @WithName("icon-enabled")
+    @WithDefault("true")
+    boolean iconEnabled();
+
+    /**
+     * Include links to the ThrillhouseBot documentation site and commands reference in comment
+     * footers. Set {@code false} in white-label or internal deployments to show the bot name only.
+     */
+    @WithName("site-links-enabled")
+    @WithDefault("true")
+    boolean siteLinksEnabled();
   }
 
   /**

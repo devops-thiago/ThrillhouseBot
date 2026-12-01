@@ -16,6 +16,7 @@
 package dev.thiagogonzaga.thrillhousebot.review;
 
 import dev.thiagogonzaga.thrillhousebot.config.ActiveModelSettings;
+import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
 import dev.thiagogonzaga.thrillhousebot.github.InstructionsResolver;
@@ -57,7 +58,7 @@ public class PrDescriptionGenerator extends AbstractPrSuggestionGenerator {
   /** One call of the allowance is held back for the synthesis that composes the partials. */
   private static final int SYNTHESIS_CALLS = 1;
 
-  static final String HEADER = "## 🤖 ThrillhouseBot — suggested title & description\n\n";
+  private static final String TITLE_SUFFIX = "— suggested title & description";
 
   /**
    * Posted when the plan covered nothing: every file overflowed even a single-file batch, which
@@ -69,14 +70,9 @@ public class PrDescriptionGenerator extends AbstractPrSuggestionGenerator {
       "🤖 ThrillhouseBot could not fit any part of this PR into the per-call input-token budget,"
           + " so it has nothing to describe. Raise the input-token budget and re-run `/describe`.";
 
-  static final String FOOTER =
-      """
-
-
-      ---
-      *Suggestion only — your PR was not modified. Copy whatever is useful into the title and \
-      description. Re-run with `/describe`.*
-      """;
+  private static final String DISCLAIMER =
+      "*Suggestion only — your PR was not modified. Copy whatever is useful into the title and"
+          + " description. Re-run with `/describe`.*";
 
   private final PrDescribeAssistant describeAssistant;
 
@@ -90,7 +86,8 @@ public class PrDescriptionGenerator extends AbstractPrSuggestionGenerator {
       ActiveModelSettings activeModel,
       ThrillhouseConfig config,
       PrDescribeAssistant describeAssistant,
-      ReviewTokenLedger tokenLedger) {
+      ReviewTokenLedger tokenLedger,
+      BotIdentity botIdentity) {
     super(
         new Shared(
             prClient,
@@ -100,7 +97,8 @@ public class PrDescriptionGenerator extends AbstractPrSuggestionGenerator {
             budgetPlanner,
             activeModel,
             config,
-            tokenLedger));
+            tokenLedger),
+        botIdentity);
     this.describeAssistant = describeAssistant;
   }
 
@@ -165,12 +163,20 @@ public class PrDescriptionGenerator extends AbstractPrSuggestionGenerator {
     if (suggestion == null) {
       return null;
     }
-    return HEADER
+    return header()
         + MarkdownSafe.prose(suggestion)
         + batchFailureNote(
             drafted.failedBatches(), COMMAND, "the files in them are not described here.")
-        + FOOTER
+        + footer()
         + disclosure(plan);
+  }
+
+  String header() {
+    return commentHeader(TITLE_SUFFIX);
+  }
+
+  String footer() {
+    return commentFooter(DISCLAIMER);
   }
 
   /** The per-batch partial descriptions that came back, plus how many batch calls failed. */

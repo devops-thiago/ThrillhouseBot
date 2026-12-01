@@ -17,6 +17,34 @@ cannot resolve its review threads.
 
 ### Added
 
+- **Inline finding provenance cue and clean-pass "What was checked" summary** (#1586): inline
+  review comments now render a concise deterministic `<sub>` provenance footer above the hidden
+  finding marker when known (deterministic security scan origin, verified against diff, grounded in
+  failing CI check or linked issue, or active path-scoped rule), omitted cleanly when adding it
+  would cross GitHub's comment-body limit; clean passes with zero open findings and no truncation,
+  degradation, fail-open verification, or failing CI now include a collapsed
+  `<details><summary>What was checked</summary>` summary populated strictly from deterministic
+  pipeline state with zero extra model calls.
+- **Branded headings and site links on command replies and suggestion generators** (#1585):
+  `/help`, `/learnings`, `/describe`, `/changelog`, and `/generate-tests` now render their
+  top-level heading and compact `<sub>` footer through `BrandChrome`, respecting
+  `REVIEW_BRANDING_ICON_ENABLED`, `REVIEW_BRANDING_SITE_LINKS_ENABLED`, and `BotIdentity`, while
+  keeping one-line status notices unadorned.
+- **Unified `BrandChrome` styling for inline findings, follow-up delta, and generator comments**
+  (#1584): inline finding comments now use `BrandChrome.severityPill` headers with a subtle `<sub>`
+  reaction feedback cue above the hidden finding marker (omitted near GitHub's body limit),
+  `FollowUpDeltaSummary` uses `BrandChrome` headings (respecting `REVIEW_BRANDING_ICON_ENABLED`),
+  and `/add-docs` and `/improve` inline/copy-paste comments use `BrandChrome.pill` headers.
+- **PR summary visual identity** (#1583): renders the PR summary heading with the mascot icon,
+  wraps the verdict ribbon in a native GitHub Alert card (`[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`,
+  `[!CAUTION]`) that updates on CI-hold release, and signs the footer with links to the
+  documentation site (controlled by `REVIEW_BRANDING_ICON_ENABLED` and
+  `REVIEW_BRANDING_SITE_LINKS_ENABLED`).
+- **Visual branding configuration and `BrandChrome` helper** (#1582): adds
+  `REVIEW_BRANDING_ICON_ENABLED` and `REVIEW_BRANDING_SITE_LINKS_ENABLED` (both default `true`,
+  independently switchable for air-gapped GitHub Enterprise Server or white-label installs) and
+  the shared `BrandChrome` renderer for mascot headings, native GitHub Alert cards, severity/status
+  pills, and branded footers.
 - **Agentic `/fix` command that opens a PR with the change** (opt-in, off by default): replying `/fix` on a review finding thread makes the bot draft the fix — across multiple files when the finding requires it — apply it as verbatim search/replace edits against the PR's current files, commit it to a bot-owned `thrillhousebot/fix-*` branch via the Git Data API, and open a clearly attributed PR targeting the reviewed PR's branch (merging the fix PR updates the original PR; a human always merges). Gated on `REVIEW_FIX_ENABLED=true`, the same write-access authorization as a manual `/review`, and the pause state; requires the GitHub App to hold `contents: write`. Fixes are all-or-nothing — an edit that no longer matches the files (e.g. after a new push) abandons the run with a thread reply instead of committing a partial change — capped at `REVIEW_FIX_MAX_EDITED_FILES` files (default 10), and unsupported on fork PRs. The fix PR and commit name the requesting user, link the finding thread, and carry an AI-generated disclaimer, keeping the project's "AI review is advisory" stance
 - **A review confidence score** (#1456): the summary shows a score from 1 to 5 with the reason that
   caps it, and carries it in a hidden `thrillhousebot:review-confidence` marker for coding agents.

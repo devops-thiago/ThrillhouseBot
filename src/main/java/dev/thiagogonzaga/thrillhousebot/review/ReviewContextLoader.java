@@ -1184,7 +1184,7 @@ public class ReviewContextLoader {
             .anyMatch(
                 line ->
                     line.equals(PrSummaryGenerator.SUMMARY_MARKER)
-                        || line.equals(PrSummaryGenerator.SUMMARY_HEADING));
+                        || PrSummaryGenerator.SUMMARY_HEADINGS.contains(line));
   }
 
   List<GitHubCommentClient.IssueComment> fetchIssueComments(
