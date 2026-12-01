@@ -155,7 +155,7 @@ answer. A push still dismisses an approval the bot gave an earlier commit.
 `/review`, `/summary`, `/describe`, `/changelog`, `/add-docs`, `/improve` and
 `/generate-tests` reply with a short paused notice and do nothing else. `/help`, `/resolve`, `/resume` and the learnings commands keep
 working. `/pause` also drops a review that was kept for later (see
-[Limits on automatic reviews](#limits-on-automatic-reviews)) and had not
+[Limits on automatic reviews](https://github.com/devops-thiago/ThrillhouseBot#limits-on-automatic-reviews)) and had not
 started; `/resume` does not bring it back, as it brings back no push that
 arrived during the pause. Comment `/review` after `/resume` to review the
 current commit.
