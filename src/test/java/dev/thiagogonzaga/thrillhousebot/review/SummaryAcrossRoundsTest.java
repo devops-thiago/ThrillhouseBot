@@ -1176,6 +1176,13 @@ class SummaryAcrossRoundsTest {
 
   private static final String RESOLVED_COMMAND = " resolved `" + FILE + ":";
 
+  /** The Agent next steps line that says how to clear a finding when it lists none to clear. */
+  private static final String GENERIC_CLEARING_HINT = "- To clear a finding:";
+
+  /** The line of the block's fixed reference on the same command, which is always there. */
+  private static final String CHEATSHEET_RESOLVED =
+      " resolved <path>:<line> — <title>` — mark a finding settled when it has no inline thread";
+
   /**
    * Every surface of a round with nothing new over {@code roundOne}, all its findings reported
    * unresolved, on a pull request whose inline comments were read as {@code read}: the summary
@@ -1273,6 +1280,26 @@ class SummaryAcrossRoundsTest {
     assertTrue(found.reviewBody().contains("#discussion_r101"), found.reviewBody());
     assertFalse(
         found.summaryWithAgentSteps().contains(RESOLVED_COMMAND), found.summaryWithAgentSteps());
+    assertFalse(
+        found.summaryWithAgentSteps().contains(GENERIC_CLEARING_HINT),
+        found.summaryWithAgentSteps());
+    assertTrue(
+        found.summaryWithAgentSteps().contains(CHEATSHEET_RESOLVED),
+        "the fixed reference lists every command, whatever is open");
+
+    // A double-check item is no exception: with its thread found too, its list gives no sentence.
+    var bothFound =
+        surfacesOver(
+            new ReviewResponse(List.of(HIGH, DOUBLE_CHECK), List.of(), null),
+            new InlineComments(
+                List.of(rootComment(101L, HIGH, 1), rootComment(102L, DOUBLE_CHECK, 2)), true));
+    assertTrue(bothFound.summary().contains("### Things to double-check"), bothFound.summary());
+    for (var surface : bothFound.all()) {
+      assertEquals(0, occurrences(surface, CLEARING), surface);
+    }
+    assertFalse(
+        bothFound.summaryWithAgentSteps().contains(GENERIC_CLEARING_HINT),
+        bothFound.summaryWithAgentSteps());
 
     var notFound = surfacesOver(roundOne, InlineComments.NONE);
     assertTrue(

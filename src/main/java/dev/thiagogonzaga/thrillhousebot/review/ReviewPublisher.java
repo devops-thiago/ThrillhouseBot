@@ -312,9 +312,12 @@ public class ReviewPublisher {
       Function<Finding, ManifestThreads.Presence> thread) {
     var instruction = OpenFindingNames.clearingInstruction(botIdentity);
     if (state.result().findings().stream()
-            .allMatch(finding -> thread.apply(finding) == ManifestThreads.Presence.PRESENT)
-        || summary.contains(instruction)
-        || summary.contains(AgentNextSteps.SECTION_HEADING)) {
+        .allMatch(finding -> thread.apply(finding) == ManifestThreads.Presence.PRESENT)) {
+      // Every listed finding has its thread, a double-check item with one included: the sentence
+      // its list ends with has no item to speak of.
+      return summary.replace("\n" + instruction + "\n", "");
+    }
+    if (summary.contains(instruction) || summary.contains(AgentNextSteps.SECTION_HEADING)) {
       return summary;
     }
     // The footer is looked for without its last newline, which a stored body may have lost.
@@ -1302,6 +1305,7 @@ public class ReviewPublisher {
     return new OpenFindingNames.Threads(
         post.inlineComments(),
         postedNow,
+        post.result().findings(),
         botIdentity,
         GitHubUrls.pullRequest(post.owner(), post.repo(), post.prNumber()));
   }

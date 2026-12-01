@@ -598,9 +598,10 @@ class AgentNextStepsTest {
         AgentNextSteps.render(
             round, SHA, null, state, FindingsManifest.render(state), BOT, THREADS_BY_GRADE);
 
-    assertTrue(
-        section.contains(
-            "- To clear a finding: `@thrillhousebot resolved <path>:<line> — <title>`"));
+    // Every open finding has its thread, so no line says how to clear one without; the fixed
+    // reference still lists both commands.
+    assertFalse(section.contains("To clear a finding"), section);
+    assertTrue(section.contains("- `@thrillhousebot resolved <path>:<line> — <title>` — "));
     assertTrue(section.contains("- `@thrillhousebot declined <path>:<line> — <title>` plus"));
     var outsideCodeSpans = section.replaceAll("`[^`\n]*`", "");
     assertFalse(outsideCodeSpans.contains("<path>"), outsideCodeSpans);

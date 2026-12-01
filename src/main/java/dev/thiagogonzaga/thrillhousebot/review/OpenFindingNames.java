@@ -82,11 +82,14 @@ final class OpenFindingNames {
    *     that read is complete
    * @param postedNow the findings this review opened a thread for, which {@code inlineComments}
    *     predates
+   * @param raisedNow the findings this review raised. One of them that is not in {@code postedNow}
+   *     got no thread from this review, and that is known whatever was read of the inline comments
    * @param pullRequestUrl the pull request's page, which a thread anchor is appended to
    */
   record Threads(
       InlineComments inlineComments,
       List<Finding> postedNow,
+      List<Finding> raisedNow,
       BotIdentity botIdentity,
       String pullRequestUrl) {}
 
@@ -204,7 +207,9 @@ final class OpenFindingNames {
    * Where the thread of {@code finding} is, or the mark saying why there is none. A thread that was
    * not found is said to be missing only when the inline comments were all read; otherwise the mark
    * says they were not ({@link #THREADS_UNREAD_MARK}), whatever the finding is rated for, since a
-   * double-check item can have had a thread posted for it in a later round.
+   * double-check item can have had a thread posted for it in a later round. A finding this review
+   * raised is the exception: it has the thread this review opened for it or none, and that is known
+   * whatever was read.
    */
   static String threadReference(Finding finding, Threads threads) {
     var root =
@@ -217,7 +222,10 @@ final class OpenFindingNames {
         .anyMatch(posted -> PrSummaryGenerator.reRaises(posted, finding))) {
       return NEW_THREAD_MARK;
     }
-    if (!threads.inlineComments().complete()) {
+    var raisedNow =
+        threads.raisedNow().stream()
+            .anyMatch(raised -> PrSummaryGenerator.reRaises(raised, finding));
+    if (!raisedNow && !threads.inlineComments().complete()) {
       return THREADS_UNREAD_MARK;
     }
     return finding.postsInline() ? NO_THREAD_MARK : DOUBLE_CHECK_MARK;

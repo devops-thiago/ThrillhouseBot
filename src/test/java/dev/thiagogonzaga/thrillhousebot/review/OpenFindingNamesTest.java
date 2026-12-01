@@ -69,7 +69,8 @@ class OpenFindingNamesTest {
       int maxLength) {
     return OpenFindingNames.section(
         open,
-        new OpenFindingNames.Threads(new InlineComments(comments, true), postedNow, BOT_ID, PR_URL),
+        new OpenFindingNames.Threads(
+            new InlineComments(comments, true), postedNow, List.of(), BOT_ID, PR_URL),
         maxLength);
   }
 
@@ -136,7 +137,7 @@ class OpenFindingNamesTest {
       var section =
           OpenFindingNames.section(
               List.of(DOUBLE_CHECK, HIGH, critical),
-              new OpenFindingNames.Threads(read, List.of(critical), BOT_ID, PR_URL),
+              new OpenFindingNames.Threads(read, List.of(critical), List.of(), BOT_ID, PR_URL),
               10_000);
 
       assertFalse(section.contains(OpenFindingNames.NO_THREAD_MARK), section);
@@ -171,7 +172,7 @@ class OpenFindingNamesTest {
     var section =
         OpenFindingNames.section(
             List.of(DOUBLE_CHECK),
-            new OpenFindingNames.Threads(InlineComments.NONE, List.of(), acme, PR_URL),
+            new OpenFindingNames.Threads(InlineComments.NONE, List.of(), List.of(), acme, PR_URL),
             10_000);
 
     assertTrue(section.contains("`@acme-reviewer resolved <path>:<line> — <title>`"), section);
@@ -239,6 +240,7 @@ class OpenFindingNamesTest {
             List.of(injection, table, image, docs),
             new OpenFindingNames.Threads(
                 new InlineComments(List.of(root(4336432865L, injection)), true),
+                List.of(),
                 List.of(),
                 BOT_ID,
                 url),

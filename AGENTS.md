@@ -580,7 +580,14 @@ also posts a finding through the publisher and finds its thread from the stored 
   check summary (`leavesAnUnthreadedFindingOpen`), the body's open list and verdict block
   (`OpenFindingNames.pointsAtAThread`) and the Agent next steps block, which lists the
   `resolved` comment of each finding not known to have a thread (`AgentNextSteps.render`
-  takes the same answer, never the grade).
+  takes the same answer, never the grade). With a thread found for every listed finding no
+  surface instructs: the summary drops the sentence its double-check list ends with, and the
+  Agent block gives no command. Two things are left alone because they are always right:
+  the block's fixed reference, which lists every command whatever is open (its `resolved`
+  line says "when it has no inline thread"), and README's command table. A finding this
+  review raised is never unknown: it has the thread this review opened or none
+  (`OpenFindingNames.Threads.raisedNow`), so a finding past the comment cap reads "no thread"
+  in the verdict block as it does in the manifest, whatever was read of the inline comments.
   `SummaryAcrossRoundsTest.everySurfaceGivesOneAnswerForAThreadFoundNotFoundAndNotKnown`
   walks them. A caller that knows there is nothing to look for (a first review,
   `CiHoldRevisit`) passes `InlineComments.NONE`; never pass an empty list for a read that

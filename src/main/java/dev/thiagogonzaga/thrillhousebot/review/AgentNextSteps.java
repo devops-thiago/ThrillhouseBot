@@ -291,8 +291,9 @@ final class AgentNextSteps {
     sb.append("**Suggested commands:**\n");
     var mention = botIdentity.primaryMention();
     sb.append("- After addressing findings: `/review` or @").append(mention).append(" review\n");
-    var listed = open.unthreaded().stream().limit(MAX_LISTED_FINDINGS).toList();
-    for (Finding f : listed) {
+    // One command per finding not known to have a thread. With a thread for every finding there
+    // is none to give: the fixed reference below lists the command for whoever needs it.
+    for (Finding f : open.unthreaded().stream().limit(MAX_LISTED_FINDINGS).toList()) {
       sb.append("- @")
           .append(mention)
           .append(" resolved `")
@@ -302,11 +303,6 @@ final class AgentNextSteps {
           .append("` — ")
           .append(MarkdownSafe.inline(f.title()))
           .append('\n');
-    }
-    if (listed.isEmpty()) {
-      sb.append("- To clear a finding: `@")
-          .append(mention)
-          .append(" resolved <path>:<line> — <title>` on this pull request.\n");
     }
     sb.append('\n');
   }
