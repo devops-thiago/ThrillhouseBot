@@ -51,8 +51,8 @@ final class OpenFindingNames {
   /**
    * What a row says when the finding's thread was looked for and not found among inline comments
    * that were not all read ({@link InlineComments}): whether it has one is not known, so the row
-   * does not say it has none, and the sentence on clearing an item without a thread is not given
-   * for it.
+   * does not say it has none. The sentence on clearing an item that has no thread is still given:
+   * it is conditional, and the reader has nowhere else to learn it.
    */
   static final String THREADS_UNREAD_MARK = " _(review threads could not all be read)_";
 
@@ -122,8 +122,7 @@ final class OpenFindingNames {
    * The section listing {@code open}, at most {@code maxLength} characters when that leaves room
    * for its first line, or an empty string when nothing is open. It ends with {@link
    * #clearingInstruction} when a row has no thread, listed or left out by the length cut, and the
-   * whole instruction fits. A read of the inline comments that is not complete tells of no row that
-   * it has no thread, so the instruction is not given on the strength of it.
+   * whole instruction fits. A row whose thread could not be told counts as one with no thread link.
    */
   static String section(List<Finding> open, Threads threads, int maxLength) {
     return section(open, threads, maxLength, true);
@@ -154,7 +153,7 @@ final class OpenFindingNames {
             .map(finding -> Map.entry(finding, threadReference(finding, threads)))
             .toList();
     var rows = references.stream().map(row -> row(row.getKey(), row.getValue())).toList();
-    var threadless = references.stream().anyMatch(row -> knownThreadless(row.getValue()));
+    var threadless = references.stream().anyMatch(row -> !pointsAtAThread(row.getValue()));
     var instruction =
         instruct && threadless ? "\n" + clearingInstruction(threads.botIdentity()) + "\n" : "";
     var all = leadIn + String.join("", rows) + instruction + ReadBackMarkers.PREVIOUS_END;
@@ -191,11 +190,14 @@ final class OpenFindingNames {
   }
 
   /**
-   * Whether {@code reference}, as {@link #threadReference} gives it, says the finding has no
-   * thread. One whose thread could not be told ({@link #THREADS_UNREAD_MARK}) does not.
+   * Whether {@code reference}, as {@link #threadReference} gives it, points at a thread. A row
+   * whose thread could not be told ({@link #THREADS_UNREAD_MARK}) does not, like one known to have
+   * none: either way nothing on the row says where to reply.
    */
-  private static boolean knownThreadless(String reference) {
-    return reference.equals(NO_THREAD_MARK) || reference.equals(DOUBLE_CHECK_MARK);
+  static boolean pointsAtAThread(String reference) {
+    return !reference.equals(NO_THREAD_MARK)
+        && !reference.equals(DOUBLE_CHECK_MARK)
+        && !reference.equals(THREADS_UNREAD_MARK);
   }
 
   /**

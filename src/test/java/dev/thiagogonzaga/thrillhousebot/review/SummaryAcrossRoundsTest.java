@@ -41,6 +41,7 @@ import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -1164,30 +1165,167 @@ class SummaryAcrossRoundsTest {
     return new Summaries(captor.getValue().body(), builder.checkSummary(result, read));
   }
 
+  /** What one round with nothing new left on each surface that speaks of a finding's thread. */
+  private record ThreadSurfaces(
+      String summary, String summaryWithAgentSteps, String checkRun, String reviewBody) {
+
+    List<String> all() {
+      return List.of(summary, summaryWithAgentSteps, checkRun, reviewBody);
+    }
+  }
+
+  private static final String RESOLVED_COMMAND = " resolved `" + FILE + ":";
+
   /**
-   * The real summary of a round whose read of the inline comments failed, over a finding rated for
-   * a thread and a double-check item, both carried. Whether either has a thread is not known: the
-   * manifest says so of both, and neither the summary, whose double-check list would otherwise end
-   * with it, nor the check-run summary gives the comment that clears an item without a thread.
+   * Every surface of a round with nothing new over {@code roundOne}, all its findings reported
+   * unresolved, on a pull request whose inline comments were read as {@code read}: the summary
+   * comment without and with the Agent next steps block, the check-run summary and the review body.
+   * The deployment posts no inline comment (a cap of 0).
+   */
+  private ThreadSurfaces surfacesOver(ReviewResponse roundOne, InlineComments read) {
+    var statuses = new String[roundOne.findings().size()];
+    Arrays.fill(statuses, "unresolved");
+    var plain = nothingNewOver(roundOne, read, statuses);
+    var ctx = context(List.of(roundOne), List.of(), false, true, read.comments(), PATCH);
+    var result = builder.build(ctx, response(List.of(), statuses), CI_CLEAR, plan);
+
+    var config = configWithWriteBudget();
+    when(config.review().maxReviewComments()).thenReturn(0);
+    var agentSteps = mock(ThrillhouseConfig.AgentNextStepsConfig.class);
+    when(agentSteps.enabled()).thenReturn(true);
+    when(config.review().agentNextSteps()).thenReturn(agentSteps);
+    var comments = mock(GitHubCommentClient.class);
+    var reviews = mock(GitHubReviewClient.class);
+    var posting =
+        new ReviewPublisher(
+            reviews,
+            comments,
+            mock(ReviewThreadService.class),
+            mock(SuggestionFormatter.class),
+            mock(FollowUpAnalyzer.class),
+            mock(PrLabeler.class),
+            config,
+            BOT,
+            new PendingReviewGuard());
+    posting.publishSummary(
+        new ReviewPublisher.SummaryRequest(
+            "auth",
+            "o",
+            "r",
+            1,
+            result,
+            true,
+            null,
+            ctx.lineResolver(),
+            "sha",
+            ctx.previousFindingsList(),
+            read));
+    var summary = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
+    verify(comments)
+        .createComment(anyString(), anyString(), eq("o"), eq("r"), eq(1), summary.capture());
+    posting.postReview(
+        new ReviewPublisher.PostReviewRequest(
+            "auth",
+            "o",
+            "r",
+            1,
+            "sha",
+            result,
+            ctx.lineResolver(),
+            false,
+            ctx.previousFindingsList(),
+            "",
+            List.of(),
+            finding -> "",
+            false,
+            read));
+    var body = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
+    verify(reviews).createReview(anyString(), anyString(), eq("o"), eq("r"), eq(1), body.capture());
+    return new ThreadSurfaces(
+        plain.comment(), summary.getValue().body(), plain.checkRun(), body.getValue().body());
+  }
+
+  /**
+   * One rule on every surface, for a finding rated for a thread and carried into a round with
+   * nothing new. Its thread found: every surface links or counts it and none says how to clear an
+   * item without one. Not found in a complete read: the body says it has none, the manifest says
+   * {@code false}, and every surface says how to clear it, once. Not known, the read having failed
+   * or stopped at its limit: no surface says the finding has no thread, the manifest marks the
+   * entry, and every surface still says how to clear an item that has none, since that sentence is
+   * conditional and nothing else on the pull request would say it.
    */
   @Test
-  void aFailedReadOfTheInlineCommentsGivesNoClearingCommentInTheSummary() {
+  void everySurfaceGivesOneAnswerForAThreadFoundNotFoundAndNotKnown() {
+    var roundOne = new ReviewResponse(List.of(HIGH), List.of(), null);
+    var atTheLimit = new ArrayList<GitHubReviewClient.PullRequestComment>();
+    for (long id = 1; id <= ReviewContextLoader.MAX_INLINE_COMMENTS; id++) {
+      atTheLimit.add(maintainerReply(5_000 + id, 4_000L, "a reply on another thread"));
+    }
+
+    var found =
+        surfacesOver(roundOne, new InlineComments(List.of(rootComment(101L, HIGH, 1)), true));
+    for (var surface : found.all()) {
+      assertEquals(0, occurrences(surface, CLEARING), surface);
+      assertFalse(surface.contains(OpenFindingNames.NO_THREAD_MARK), surface);
+      assertFalse(surface.contains(OpenFindingNames.THREADS_UNREAD_MARK), surface);
+    }
+    assertTrue(found.summary().contains("\"thread\":true"), found.summary());
+    assertTrue(found.reviewBody().contains("#discussion_r101"), found.reviewBody());
+    assertFalse(
+        found.summaryWithAgentSteps().contains(RESOLVED_COMMAND), found.summaryWithAgentSteps());
+
+    var notFound = surfacesOver(roundOne, InlineComments.NONE);
+    assertTrue(
+        notFound.reviewBody().contains(OpenFindingNames.NO_THREAD_MARK), notFound.reviewBody());
+    assertTrue(notFound.summary().contains("\"thread\":false"), notFound.summary());
+    assertFalse(notFound.summary().contains("threadRead"), notFound.summary());
+    assertSaysHowToClear(notFound);
+
+    for (var read : List.of(InlineComments.UNREAD, new InlineComments(atTheLimit, false))) {
+      var notKnown = surfacesOver(roundOne, read);
+      for (var surface : notKnown.all()) {
+        assertFalse(surface.contains(OpenFindingNames.NO_THREAD_MARK), surface);
+      }
+      assertTrue(
+          notKnown.reviewBody().contains(OpenFindingNames.THREADS_UNREAD_MARK),
+          notKnown.reviewBody());
+      assertTrue(notKnown.summary().contains("\"thread\":false,"), notKnown.summary());
+      assertTrue(notKnown.summary().contains("\"threadRead\":false"), notKnown.summary());
+      assertSaysHowToClear(notKnown);
+    }
+  }
+
+  /** The sentence once on each surface; the Agent next steps block gives the command instead. */
+  private static void assertSaysHowToClear(ThreadSurfaces surfaces) {
+    assertEquals(1, occurrences(surfaces.summary(), CLEARING), surfaces.summary());
+    assertEquals(1, occurrences(surfaces.checkRun(), CLEARING), surfaces.checkRun());
+    assertEquals(1, occurrences(surfaces.reviewBody(), CLEARING), surfaces.reviewBody());
+    assertEquals(
+        1,
+        occurrences(surfaces.summaryWithAgentSteps(), RESOLVED_COMMAND),
+        surfaces.summaryWithAgentSteps());
+  }
+
+  /**
+   * A double-check item carried beside it follows the same rule: with the read failed, its row says
+   * the threads could not be read, and the summary's double-check list keeps its sentence.
+   */
+  @Test
+  void aCarriedDoubleCheckItemWhoseThreadIsNotKnownKeepsTheClearingSentence() {
     var roundOne = new ReviewResponse(List.of(HIGH, DOUBLE_CHECK), List.of(), null);
 
-    var unread = nothingNewOver(roundOne, InlineComments.UNREAD, "unresolved", "unresolved");
+    var notKnown = surfacesOver(roundOne, InlineComments.UNREAD);
 
-    assertTrue(unread.comment().contains("### Things to double-check"), unread.comment());
-    assertEquals(0, occurrences(unread.comment(), CLEARING), unread.comment());
-    assertEquals(2, occurrences(unread.comment(), "\"threadRead\":false"), unread.comment());
-    assertEquals(2, occurrences(unread.comment(), "\"thread\":false"), unread.comment());
-    assertEquals(0, occurrences(unread.checkRun(), CLEARING), unread.checkRun());
-
-    // The other direction: read in full with no thread for either, both surfaces say it once.
-    var none = nothingNewOver(roundOne, InlineComments.NONE, "unresolved", "unresolved");
-    assertEquals(1, occurrences(none.comment(), CLEARING), none.comment());
-    assertEquals(2, occurrences(none.comment(), "\"thread\":false"), none.comment());
-    assertEquals(0, occurrences(none.comment(), "threadRead"), none.comment());
-    assertEquals(1, occurrences(none.checkRun(), CLEARING), none.checkRun());
+    assertTrue(notKnown.summary().contains("### Things to double-check"), notKnown.summary());
+    assertEquals(2, occurrences(notKnown.summary(), "\"threadRead\":false"), notKnown.summary());
+    assertTrue(
+        notKnown.reviewBody().contains(DOUBLE_CHECK.title() + OpenFindingNames.THREADS_UNREAD_MARK),
+        notKnown.reviewBody());
+    assertFalse(
+        notKnown.reviewBody().contains(OpenFindingNames.DOUBLE_CHECK_MARK), notKnown.reviewBody());
+    assertEquals(1, occurrences(notKnown.summary(), CLEARING), notKnown.summary());
+    assertEquals(1, occurrences(notKnown.checkRun(), CLEARING), notKnown.checkRun());
+    assertEquals(1, occurrences(notKnown.reviewBody(), CLEARING), notKnown.reviewBody());
   }
 
   /**

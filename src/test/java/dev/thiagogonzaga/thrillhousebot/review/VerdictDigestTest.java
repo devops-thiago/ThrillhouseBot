@@ -71,9 +71,12 @@ class VerdictDigestTest {
     assertFalse(body.contains("@thrillhousebot declined"), body);
   }
 
-  /** A thread not found in a read that failed is not a missing thread: no command is given. */
+  /**
+   * A thread not found in a read that failed is not said to be missing, and the command that
+   * declines a finding without a thread is given all the same.
+   */
   @Test
-  void aBlockingFindingWhoseThreadCouldNotBeToldGetsNoCommand() {
+  void aBlockingFindingWhoseThreadCouldNotBeToldIsNotSaidToHaveNoneAndGetsTheCommand() {
     var finding = finding(1, RiskLevel.HIGH, Confidence.HIGH);
     var unread =
         new OpenFindingNames.Threads(
@@ -86,7 +89,7 @@ class VerdictDigestTest {
 
     assertTrue(body.contains("Title 1" + OpenFindingNames.THREADS_UNREAD_MARK), body);
     assertFalse(body.contains(OpenFindingNames.NO_THREAD_MARK), body);
-    assertFalse(body.contains("@thrillhousebot declined"), body);
+    assertTrue(body.contains("@thrillhousebot declined"), body);
   }
 
   @Test

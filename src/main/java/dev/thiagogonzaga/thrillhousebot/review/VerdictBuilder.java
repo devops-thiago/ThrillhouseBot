@@ -678,9 +678,9 @@ public class VerdictBuilder {
    * reply on: one {@code carriedThread} finds no thread for (a double-check item, or a finding
    * rated for a thread that never reached the pull request), or a status with no finding to list,
    * where nothing tells. The findings are asked about as they are posted, as the review body's open
-   * list asks. A finding whose thread is not known ({@link ManifestThreads.Presence#UNKNOWN}) is
-   * not one without a thread. A round that raised findings names what is open in its review body
-   * instead.
+   * list asks. A finding whose thread is not known ({@link ManifestThreads.Presence#UNKNOWN}) gets
+   * the sentence too: it says how to clear an item that has no thread, and states of no item that
+   * it has none. A round that raised findings names what is open in its review body instead.
    */
   private static boolean leavesAnUnthreadedFindingOpen(
       ReviewResult result, Function<Finding, ManifestThreads.Presence> carriedThread) {
@@ -690,7 +690,7 @@ public class VerdictBuilder {
     var open = PromptLabelScrubber.scrubFindings(result.openPreviousFindings());
     return open.isEmpty()
         || open.stream()
-            .anyMatch(finding -> carriedThread.apply(finding) == ManifestThreads.Presence.ABSENT);
+            .anyMatch(finding -> carriedThread.apply(finding) != ManifestThreads.Presence.PRESENT);
   }
 
   /**

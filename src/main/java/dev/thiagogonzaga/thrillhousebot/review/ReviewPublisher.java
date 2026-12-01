@@ -252,7 +252,10 @@ public class ReviewPublisher {
     var priorHead = agentEnabled ? priorHeadSha(existing) : null;
     var prose =
         withClosedList(
-            summaryProse(result, state, manifestLine, commitSha, priorHead, agentEnabled), summary);
+            agentEnabled
+                ? withAgentNextSteps(result, state, manifestLine, commitSha, priorHead, announced)
+                : PromptLabelScrubber.scrubMarkdown(result.summaryMarkdown(), result.findings()),
+            summary);
     var request =
         new GitHubCommentClient.CreateCommentRequest(
             PrSummaryGenerator.SUMMARY_MARKER
@@ -272,22 +275,25 @@ public class ReviewPublisher {
     return new SummaryOutcome(result.hasSupersededPrevious(), listsDoubleCheck);
   }
 
-  private String summaryProse(
+  /**
+   * The summary's prose with the Agent next steps block under its heading. {@code thread} says
+   * which findings have a thread: the block lists the comment that clears each one that is not
+   * known to have one.
+   */
+  private String withAgentNextSteps(
       ReviewResult result,
       PrSummaryGenerator.CurrentState state,
       String manifestLine,
       String commitSha,
       String priorHead,
-      boolean agentEnabled) {
+      Function<Finding, ManifestThreads.Presence> thread) {
     var prose = PromptLabelScrubber.scrubMarkdown(result.summaryMarkdown(), result.findings());
-    if (!agentEnabled) {
-      return prose;
-    }
     // The block gives the resolved and declined comments, so the double-check list's sentence on
     // them would say it a second time in one comment.
     prose = prose.replace("\n" + OpenFindingNames.clearingInstruction(botIdentity) + "\n", "");
     var section =
-        AgentNextSteps.render(result, commitSha, priorHead, state, manifestLine, botIdentity);
+        AgentNextSteps.render(
+            result, commitSha, priorHead, state, manifestLine, botIdentity, thread);
     var scrubbedSection = PromptLabelScrubber.scrubMarkdown(section, result.findings());
     return AgentNextSteps.embedAfterHeading(prose, scrubbedSection);
   }
@@ -296,25 +302,19 @@ public class ReviewPublisher {
    * {@code summary} saying how to clear a finding with no thread when it lists one, by {@code
    * thread}, and does not say it yet: a key finding the round opens no thread for (past the comment
    * cap, off the diff, refused by GitHub) in a summary with no double-check list. A finding whose
-   * thread is not known is not such a finding: when no listed finding is known to have none and one
-   * could not be told, the summary does not say it at all, the double-check list's own sentence
-   * included. The Agent next steps block, when there, has said it. The sentence goes above the
-   * footer.
+   * thread could not be told gets the sentence as well: it is conditional, and says of no finding
+   * that it has no thread. The Agent next steps block, when there, has said it. The sentence goes
+   * above the footer.
    */
   private String instructingOnUnthreaded(
       String summary,
       PrSummaryGenerator.CurrentState state,
       Function<Finding, ManifestThreads.Presence> thread) {
     var instruction = OpenFindingNames.clearingInstruction(botIdentity);
-    var threads = state.result().findings().stream().map(thread).toList();
-    if (!threads.contains(ManifestThreads.Presence.ABSENT)) {
-      // No listed finding is known to have no thread. Where one could not be told, the sentence
-      // the double-check list ends with would say it of that item, so it goes.
-      return threads.contains(ManifestThreads.Presence.UNKNOWN)
-          ? summary.replace("\n" + instruction + "\n", "")
-          : summary;
-    }
-    if (summary.contains(instruction) || summary.contains(AgentNextSteps.SECTION_HEADING)) {
+    if (state.result().findings().stream()
+            .allMatch(finding -> thread.apply(finding) == ManifestThreads.Presence.PRESENT)
+        || summary.contains(instruction)
+        || summary.contains(AgentNextSteps.SECTION_HEADING)) {
       return summary;
     }
     // The footer is looked for without its last newline, which a stored body may have lost.

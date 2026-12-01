@@ -23,6 +23,7 @@ import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Pattern;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -124,8 +125,8 @@ class OpenFindingNamesTest {
 
   /**
    * A read of the inline comments that is not complete settles of no row that it has no thread,
-   * whatever the finding is rated for: the row says the threads were not all read, and the section
-   * does not say how to clear an item without one. A thread found in such a read is still linked.
+   * whatever the finding is rated for: the row says the threads were not all read. The section
+   * still says how to clear an item that has none, once. A thread found in such a read is linked.
    */
   @Test
   void aReadThatIsNotCompleteSaysOfNoRowThatItHasNoThread() {
@@ -140,7 +141,7 @@ class OpenFindingNamesTest {
 
       assertFalse(section.contains(OpenFindingNames.NO_THREAD_MARK), section);
       assertFalse(section.contains(OpenFindingNames.DOUBLE_CHECK_MARK), section);
-      assertFalse(section.contains("resolved"), section);
+      assertEquals(1, section.split(Pattern.quote(CLEARING), -1).length - 1, section);
       assertEquals(
           List.of(
               "- `src/A.java:5` — Injection" + OpenFindingNames.NEW_THREAD_MARK,

@@ -569,13 +569,20 @@ also posts a finding through the publisher and finds its thread from the stored 
   many comments as the client walks (`MAX_INLINE_COMMENTS`) is not complete either. A thread
   that is found is a thread whatever the read left out; one that is not found is missing only
   in a complete read, and otherwise unknown (`ManifestThreads.Presence.UNKNOWN`). Unknown is
-  never treated as missing: the manifest keeps `thread` a boolean (`false`) and ends that entry
-  with `"threadRead":false`, the open list's row says the
-  threads could not all be read (`OpenFindingNames.THREADS_UNREAD_MARK`, for a double-check
-  item too, which can have had a thread posted later), and no surface gives the instruction on
-  the strength of it: a summary in which no listed finding is known to have no thread and one
-  could not be told drops the sentence its double-check list ends with
-  (`ReviewPublisher.instructingOnUnthreaded`). A caller that knows there is nothing to look for (a first review,
+  never said to be missing: the manifest keeps `thread` a boolean (`false`) and ends that entry
+  with `"threadRead":false`, and the open list's row says the threads could not all be read
+  (`OpenFindingNames.THREADS_UNREAD_MARK`, for a double-check item too, which can have had a
+  thread posted later). The instruction is given for it all the same, on every surface that
+  gives it for a finding known to have no thread: the sentence is conditional ("To clear an
+  item that has no review thread…"), it states of no finding that it has none, and on a pull
+  request past the comment ceiling nothing else would ever say it. So each surface asks one
+  question, whether the thread is `PRESENT`: the summary (`instructingOnUnthreaded`), the
+  check summary (`leavesAnUnthreadedFindingOpen`), the body's open list and verdict block
+  (`OpenFindingNames.pointsAtAThread`) and the Agent next steps block, which lists the
+  `resolved` comment of each finding not known to have a thread (`AgentNextSteps.render`
+  takes the same answer, never the grade).
+  `SummaryAcrossRoundsTest.everySurfaceGivesOneAnswerForAThreadFoundNotFoundAndNotKnown`
+  walks them. A caller that knows there is nothing to look for (a first review,
   `CiHoldRevisit`) passes `InlineComments.NONE`; never pass an empty list for a read that
   failed. The rest of the round still reads `ReviewContext.inlineComments()` as a plain list
   and goes on without thread context after a failed read. Every summary and review is published

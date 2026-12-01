@@ -8852,30 +8852,35 @@ class ReviewOrchestratorTest {
       return comments;
     }
 
-    private static void assertSaysNothingOfTheThread(Posted posted) {
+    private static void assertDoesNotSayTheFindingHasNoThread(Posted posted) {
       assertTrue(posted.reviewBody().contains("Dropped finding"), posted.reviewBody());
       assertFalse(
           posted.reviewBody().contains(OpenFindingNames.NO_THREAD_MARK), posted.reviewBody());
-      assertFalse(posted.reviewBody().contains(CLEARING_DIRECTIVE), posted.reviewBody());
+      assertTrue(
+          posted.reviewBody().contains("Dropped finding" + OpenFindingNames.THREADS_UNREAD_MARK),
+          posted.reviewBody());
       assertTrue(posted.checkSummary().contains("remain unresolved"), posted.checkSummary());
-      assertFalse(posted.checkSummary().contains(CLEARING_DIRECTIVE), posted.checkSummary());
       assertTrue(posted.summaryComment().contains("\"thread\":false,"), posted.summaryComment());
       assertTrue(
           posted.summaryComment().contains(",\"threadRead\":false}"), posted.summaryComment());
-      assertFalse(posted.summaryComment().contains(CLEARING_DIRECTIVE), posted.summaryComment());
+      // The sentence on clearing an item that has no thread is conditional: it is still given.
+      for (var surface :
+          List.of(posted.reviewBody(), posted.checkSummary(), posted.summaryComment())) {
+        assertEquals(1, surface.split(Pattern.quote(CLEARING_DIRECTIVE), -1).length - 1, surface);
+      }
     }
 
     /**
      * A read of the inline comments that failed says nothing of a carried finding's thread: no
-     * surface says the finding has none, and none gives the comment that clears a finding without a
-     * thread on the strength of it.
+     * surface says the finding has none. Each still gives, once, the comment that clears an item
+     * that has no thread.
      */
     @Test
     void aFailedReadOfTheInlineCommentsLeavesACarriedFindingsThreadUnknown() {
       var posted =
           roundWithAnOpenFinding(read -> read.thenThrow(new RuntimeException("503 from GitHub")));
 
-      assertSaysNothingOfTheThread(posted);
+      assertDoesNotSayTheFindingHasNoThread(posted);
     }
 
     /** A read that stopped at its limit and did not find the thread does not settle it either. */
@@ -8885,7 +8890,7 @@ class ReviewOrchestratorTest {
           roundWithAnOpenFinding(
               read -> read.thenReturn(aFullRead(inlineComment(5L, "not the finding's"))));
 
-      assertSaysNothingOfTheThread(posted);
+      assertDoesNotSayTheFindingHasNoThread(posted);
     }
 
     /** A thread found in a read that stopped at its limit is a thread: finding it settles it. */

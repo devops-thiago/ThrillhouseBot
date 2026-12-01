@@ -57,7 +57,7 @@ final class VerdictDigest {
     var rows = new ArrayList<String>();
     for (var finding : blocking) {
       var reference = OpenFindingNames.threadReference(finding, threads);
-      threadless |= reference.equals(OpenFindingNames.NO_THREAD_MARK);
+      threadless |= !OpenFindingNames.pointsAtAThread(reference);
       rows.add(
           "- **"
               + finding.risk().name()

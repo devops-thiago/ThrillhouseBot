@@ -22,11 +22,16 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.List;
+import java.util.function.Function;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class CiSummarySectionsTest {
+
+  /** A thread for every finding rated for one: a round whose threads all landed. */
+  private static final Function<Finding, ManifestThreads.Presence> THREADS_BY_GRADE =
+      finding -> ManifestThreads.Presence.of(finding.postsInline());
 
   private static final ReviewResult.CiCheck PENDING =
       new ReviewResult.CiCheck("build", "check-run", "pending", null);
@@ -54,7 +59,8 @@ class CiSummarySectionsTest {
             null,
             state,
             FindingsManifest.render(state),
-            BotIdentity.of("thrillhousebot[bot]"))
+            BotIdentity.of("thrillhousebot[bot]"),
+            THREADS_BY_GRADE)
         + "\n\noutro";
   }
 

@@ -21,6 +21,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -122,7 +123,8 @@ final class AgentNextSteps {
       String priorHeadSha,
       PrSummaryGenerator.CurrentState state,
       String manifestLine,
-      BotIdentity botIdentity) {
+      BotIdentity botIdentity,
+      Function<Finding, ManifestThreads.Presence> thread) {
     var findings = state.result().findings();
     var sb = new StringBuilder();
     sb.append(SECTION_HEADING).append("\n\n");
@@ -132,7 +134,7 @@ final class AgentNextSteps {
       sb.append(CiSummarySections.wrap(CiSummarySections.AGENT_CI, heldCiText(round)));
     } else {
       appendCi(sb, round);
-      appendSuggestedCommands(sb, round, findings, botIdentity);
+      appendSuggestedCommands(sb, round, withoutAKnownThread(findings, thread), botIdentity);
     }
     appendInteractionCheatsheet(sb, botIdentity);
     return sb.toString().stripTrailing();
@@ -260,20 +262,36 @@ final class AgentNextSteps {
    */
   static final int MAX_CI_LINE_CHARS = 2_800;
 
+  /**
+   * The open findings and, of them, the ones not known to have a thread, by the one answer every
+   * surface gives ({@link ManifestThreads.Presence}): never the grade, which rates a finding for a
+   * thread it may not have got. One whose thread could not be told is listed too, since the command
+   * clears it whether or not it has one.
+   */
+  private record Open(List<Finding> all, List<Finding> unthreaded) {}
+
+  private static Open withoutAKnownThread(
+      List<Finding> findings, Function<Finding, ManifestThreads.Presence> thread) {
+    return new Open(
+        findings,
+        findings.stream()
+            .filter(finding -> thread.apply(finding) != ManifestThreads.Presence.PRESENT)
+            .toList());
+  }
+
   private static void appendSuggestedCommands(
-      StringBuilder sb, ReviewResult result, List<Finding> findings, BotIdentity botIdentity) {
+      StringBuilder sb, ReviewResult result, Open open, BotIdentity botIdentity) {
     if (!ciGreen(result)) {
       appendFixCi(sb);
       return;
     }
-    if (findings.isEmpty()) {
+    if (open.all().isEmpty()) {
       return;
     }
     sb.append("**Suggested commands:**\n");
     var mention = botIdentity.primaryMention();
     sb.append("- After addressing findings: `/review` or @").append(mention).append(" review\n");
-    var listed =
-        findings.stream().filter(f -> !f.postsInline()).limit(MAX_LISTED_FINDINGS).toList();
+    var listed = open.unthreaded().stream().limit(MAX_LISTED_FINDINGS).toList();
     for (Finding f : listed) {
       sb.append("- @")
           .append(mention)
