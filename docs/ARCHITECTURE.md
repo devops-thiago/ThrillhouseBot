@@ -623,8 +623,10 @@ third-party badge CDNs. `REVIEW_BRANDING_ICON_ENABLED` and `REVIEW_BRANDING_SITE
 allow air-gapped or white-label deployments to fall back to plain Markdown, while clean passes
 render a deterministic `What was checked` scope block (`PrSummaryGenerator.CheckedScope`) with zero
 extra model calls. Machine readers (`ReviewContextLoader`, `FollowUpAnalyzer`, `CiSummarySections`,
-`AgentNextSteps`, `FindingsManifest`) stay decoupled via `<!-- thrillhousebot:... -->` markers, and
-short one-line operational notices (`/pause`, `/resume`, closed-PR, disabled/no-output) stay
+`AgentNextSteps`, `FindingsManifest`) find the bot's text by `<!-- thrillhousebot:... -->` markers
+(the summary by the marker on its first line, whatever heading it carries) and read the few fixed
+shapes left, such as a heading's position, in both their plain and branded forms. Short
+one-line operational notices (`/pause`, `/resume`, closed-PR, disabled/no-output) stay
 un-chromed for `OutdatedOutputHider`. See the full UI contract in
 [AGENTS.md](https://github.com/devops-thiago/ThrillhouseBot/blob/main/AGENTS.md#github-output-visual-identity).
 

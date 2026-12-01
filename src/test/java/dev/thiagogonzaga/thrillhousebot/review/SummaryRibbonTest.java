@@ -437,6 +437,25 @@ class SummaryRibbonTest {
         summary);
   }
 
+  // A heading quoted in a fenced block is code, not the summary's heading, in either form.
+  @Test
+  void placesASectionUnderTheHeadingOutsideCodeOnly() {
+    var quotedIcon = "```\n" + PrSummaryGenerator.ICON_SUMMARY_HEADING + "\n\n```\n\n";
+    var quotedPlain = "~~~\n" + PrSummaryGenerator.SUMMARY_HEADING + "\n\n~~~\n\n";
+    var summary = quotedIcon + PrSummaryGenerator.SUMMARY_HEADING + "\n\nbody";
+    var branded = quotedPlain + PrSummaryGenerator.ICON_SUMMARY_HEADING + "\n\nbody";
+    var onlyQuoted = quotedIcon + "body";
+
+    assertEquals(
+        quotedIcon + PrSummaryGenerator.SUMMARY_HEADING + "\n\n### Added\n\nbody",
+        AgentNextSteps.embedAfterHeading(summary, "### Added"));
+    assertEquals(
+        quotedPlain + PrSummaryGenerator.ICON_SUMMARY_HEADING + "\n\n### Added\n\nbody",
+        AgentNextSteps.embedAfterHeading(branded, "### Added"));
+    assertEquals(
+        "### Added\n\n" + onlyQuoted, AgentNextSteps.embedAfterHeading(onlyQuoted, "### Added"));
+  }
+
   @Test
   void findsTheHeadingInBothFormsToPlaceASectionUnderIt() {
     var plain = PrSummaryGenerator.SUMMARY_HEADING + "\n\nbody";

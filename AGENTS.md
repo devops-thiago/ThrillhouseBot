@@ -960,8 +960,9 @@ sentence `ReviewPublisher` adds above the footer is placed by it. A reader
   closure note joins that set in `ClosedThisRound.render`.
 - **Opt-in Agent next steps** (#1442, `REVIEW_AGENT_NEXT_STEPS_ENABLED`): when on,
   `ReviewPublisher.publishSummary` writes a hidden `<!-- thrillhousebot:head=… -->` line after the
-  `pr-text` fingerprint, then embeds `AgentNextSteps.render` directly under
-  `PrSummaryGenerator.SUMMARY_HEADING` in the scrubbed markdown — head change vs the prior
+  `pr-text` fingerprint, then embeds `AgentNextSteps.render` directly under the summary heading
+  (after the ribbon when there is one) in the scrubbed markdown, the heading found as a whole line
+  in its plain or branded form outside every fenced block (`PrSummaryGenerator.headingEnd`) — head change vs the prior
   summary's marker, open count, offending required-check names, situation-specific hints and a fixed
   ThrillhouseBot command cheat sheet (self-sufficient without repo AGENTS.md); no model call and no
   second manifest. Banners prepended above the heading stay above it, and command placeholders such
@@ -1707,11 +1708,18 @@ structured command replies, and generator output) must preserve these invariants
   deployments (#1487).
 - **Strict separation of presentation from machine readers.** Internal readers
   (`ReviewContextLoader.isBotSummaryComment`, `FollowUpAnalyzer`, `CiSummarySections`,
-  `AgentNextSteps`) and external agent contracts (`FindingsManifest`, `AgentNextSteps`) must rely on
-  `<!-- thrillhousebot:... -->` HTML markers (#1260) and fixed identity shapes (such as
-  `PrSummaryGenerator.SUMMARY_HEADINGS` / `headingEnd`, `FollowUpDeltaSummary.isDeltaHeading`, and
-  `FollowUpAnalyzer.bodyCarriesOwnContent` accepting both `" — " + title + "**"` and
-  `" · **" + title + "**"`), never on decorative icons or HTML styling. Keep hidden markers at
+  `AgentNextSteps`) and external agent contracts (`FindingsManifest`, `AgentNextSteps`) rely on
+  `<!-- thrillhousebot:... -->` HTML markers (#1260). The summary is recognised only by
+  `SUMMARY_MARKER` on its first line (or, for a summary from before #868, the plain heading as its
+  first line of text), never by a heading on any other line, the mascot heading included. Where a
+  position is still read from a shape, the shape is fixed and matched in both its plain and its
+  branded form, the branded one with its `<img>` tag and `<h2>` element as `BrandChrome` writes
+  them: the summary heading a section is placed under (`PrSummaryGenerator.SUMMARY_HEADINGS` /
+  `headingEnd`, a whole line outside every fenced block), the delta heading
+  (`FollowUpDeltaSummary.isDeltaHeading`), and the inline comment header
+  (`FollowUpAnalyzer.bodyCarriesOwnContent`, both `" — " + title + "**"` and
+  `" · **" + title + "**"`). A new branded form of such a shape joins its reader in the same
+  change; a new read-back gets a marker instead. Keep hidden markers at
   their required positions (`SUMMARY_MARKER` at the top, `finding=` last after any
   `AgentPromptBlock` or `<sub>` provenance/feedback block). Route all untrusted or model-supplied
   text embedded in chrome through `MarkdownSafe` (`MarkdownSafe.inline` for headings, display names,
