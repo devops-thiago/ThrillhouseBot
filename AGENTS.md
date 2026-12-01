@@ -907,7 +907,8 @@ sentence `ReviewPublisher` adds above the footer is placed by it. A reader
   posted so that it cannot be that comment: a heading that opens it is written as text
   (`MaintainerReplyService.notTheSummary`).
   A few shapes are read as they are and must stay fixed, or gain a marker first: the inline
-  comment header (`" — " + title + "**"`, `FollowUpAnalyzer.bodyCarriesOwnContent`), the printed
+  comment header in both its forms (`" — " + title + "**"` and the branded `" · **" + title +
+  "**"`, each read by `FollowUpAnalyzer.bodyCarriesOwnContent`), the printed
   `path:line — title` row (`PRINTED_SEPARATOR`, `namesLocator`), the markers `SuggestionFormatter`
   writes, the scan's titles and `PROVENANCE` line, which are its findings' identity
   (`SecurityRule.fromTitle`, `SecurityScan.raisedByScan`), and the `Linked issue #N:` opening of a

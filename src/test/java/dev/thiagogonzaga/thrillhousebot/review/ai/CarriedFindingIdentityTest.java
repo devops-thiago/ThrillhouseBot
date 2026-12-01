@@ -17,6 +17,7 @@ package dev.thiagogonzaga.thrillhousebot.review.ai;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -154,8 +155,8 @@ class CarriedFindingIdentityTest {
               "high", "medium", "src/A.java", 7, "Title", "d", "new();", null),
           new ReviewResponse.Finding("high", "medium", "src/A.java", 7, "Title", "d", "old();", "x")
         }) {
-      assertFalse(OWN.equals(other), other.toString());
+      assertNotEquals(OWN, other, other.toString());
     }
-    assertFalse(OWN.equals(plain));
+    assertNotEquals(OWN, plain);
   }
 }
