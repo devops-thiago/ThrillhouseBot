@@ -1354,9 +1354,11 @@ class FixServiceTest {
 
   /** The fix commit's message for any answer: the same fixed subject over the attribution. */
   private static final String FIXED_COMMIT_MESSAGE =
-      "proposed fix for a review finding on pull request #7\n\n"
-          + "Proposed by ThrillhouseBot in response to a /fix request by @alice on owner/repo#7."
-          + " AI-generated — review before merging.";
+      """
+      proposed fix for a review finding on pull request #7
+
+      Proposed by ThrillhouseBot in response to a /fix request by @alice on owner/repo#7. \
+      AI-generated — review before merging.""";
 
   /** Opens the fix pull request for an answer with {@code summary} and returns it. */
   private GitHubGitDataClient.CreatePullRequestRequest fixPrFor(String summary) throws Exception {

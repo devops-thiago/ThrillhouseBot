@@ -1132,15 +1132,15 @@ class SummaryAcrossRoundsTest {
   }
 
   /**
-   * The summary and the check-run summary of a round with nothing new over {@code roundOne}, whose
-   * findings the model reports with {@code statuses}, on a pull request whose inline comments were
-   * read as {@code read}. The deployment posts no inline comment (a cap of 0).
-   */
-  /**
    * What the round of {@link #nothingNewOver} and {@link #surfacesOver} raises; nothing unless set.
    */
   private List<ReviewResponse.Finding> raisedOverRoundOne = List.of();
 
+  /**
+   * The summary and the check-run summary of a round with nothing new over {@code roundOne}, whose
+   * findings the model reports with {@code statuses}, on a pull request whose inline comments were
+   * read as {@code read}. The deployment posts no inline comment (a cap of 0).
+   */
   private Summaries nothingNewOver(
       ReviewResponse roundOne, InlineComments read, String... statuses) {
     var threads = read.comments();

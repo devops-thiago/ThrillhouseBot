@@ -880,6 +880,24 @@ public record ReviewResult(
       """;
 
   /**
+   * The banner of a summary-only degradation: the carried-overview banner when the overview shown
+   * is the previous review's (#965), else the one naming the cut, the ceiling, the call cap or the
+   * failure; {@code ""} with no degradation.
+   */
+  static String summaryOnlyNotice(SummaryDegradation degradation, boolean carried) {
+    if (carried) {
+      return overviewCarriedNotice(degradation);
+    }
+    return switch (degradation) {
+      case RESPONSE_CUT -> SUMMARY_CUT_NOTICE;
+      case SKIPPED_AT_CEILING -> SUMMARY_SKIPPED_NOTICE;
+      case SKIPPED_AT_CALL_CAP -> SUMMARY_CALL_CAP_NOTICE;
+      case SUMMARY_FAILED -> SUMMARY_FAILED_NOTICE;
+      case NONE -> "";
+    };
+  }
+
+  /**
    * The banner of a degraded summary whose overview is carried from the previous review of the same
    * commit (#965), in place of the counts-only banners above, which would say only the counts are
    * shown under an overview that is plainly there. It names the same cause and setting the
