@@ -2603,11 +2603,12 @@ class FindingPipelineTest {
    * Two findings of one file that share a title, or a description, are not one finding: the
    * rejection of one must not take the other out, since no call or verifier of this review sees the
    * carried one and the drop would show nowhere. Each row is a carried finding and the rejection of
-   * another finding: a generic title used twice, one title on two lines that read the same, other
-   * titles with one short or one long description, and one title over descriptions that differ by a
-   * configuration key. The carried finding is listed, at low confidence. The rows are at HIGH: a
-   * MEDIUM or LOW finding under a title used twice is a repeat already by the tolerant rule every
-   * drop of that grade goes by ({@code FollowUpAnalyzer.isRepeat}).
+   * another finding: a generic title used twice, one title under two descriptions (the row with two
+   * lines that read the same is in {@code OwnRejectionTest}: a carried finding here quotes no
+   * line), other titles with one short or one long description, and one title over descriptions
+   * that differ by a configuration key. The carried finding is listed, at low confidence. The rows
+   * are at HIGH: a MEDIUM or LOW finding under a title used twice is a repeat already by the
+   * tolerant rule every drop of that grade goes by ({@code FollowUpAnalyzer.isRepeat}).
    */
   static Stream<Arguments> anotherFindingsRejections() {
     return Stream.of(

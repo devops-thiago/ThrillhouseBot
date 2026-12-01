@@ -49,9 +49,9 @@ import java.util.regex.Pattern;
  * could not be told also reads {@code false}, and ends with one more member, {@code
  * "threadRead":false}: the finding is carried from an earlier round, and the pull request's inline
  * comments could not be read, or the read stopped at its limit without finding the thread ({@code
- * ManifestThreads.Presence.UNKNOWN}). The member is absent from every other entry, so the line is
- * the released {@code v=1} form unless a read was incomplete, and a reader of that form, which
- * takes {@code thread} for a boolean, still gets one.
+ * ManifestThreads.Presence.UNKNOWN}). The member is absent from every other entry, so the entries
+ * are the released {@code v=1} entries unless a read was incomplete, and a reader of that form,
+ * which takes {@code thread} for a boolean, still gets one.
  *
  * <p>The array is bounded twice, so a pathological pull request cannot push the comment over
  * GitHub's size limit: at {@value #MAX_ENTRIES} entries, and at {@value #MAX_ARRAY_CHARS} rendered
@@ -153,7 +153,7 @@ final class FindingsManifest {
 
   /**
    * The member an entry ends with when its thread could not be told. It is added after the members
-   * of the released form and only then, so every other entry is that form byte for byte.
+   * of the released entry and only then, so every other entry is the released one byte for byte.
    */
   private static final String THREAD_NOT_READ = ",\"threadRead\":false";
 

@@ -35,9 +35,10 @@ final class ManifestThreads {
   /**
    * What a round knows of a finding's inline thread. {@link #UNKNOWN} is the answer for a finding
    * carried from an earlier round whose thread was looked for among inline comments that were not
-   * all read and was not found there ({@link InlineComments}). It is never read as {@link #ABSENT}:
-   * no surface says such a finding has no thread, and none gives the comment that clears a finding
-   * without one on the strength of it.
+   * all read and was not found there ({@link InlineComments}). It is never said to be {@link
+   * #ABSENT}: no surface states that such a finding has no thread. The comment that clears an item
+   * with no thread is still given for it, since that sentence is conditional and nothing else on
+   * the pull request would say it; every surface asks only whether the thread is {@link #PRESENT}.
    */
   enum Presence {
     PRESENT,

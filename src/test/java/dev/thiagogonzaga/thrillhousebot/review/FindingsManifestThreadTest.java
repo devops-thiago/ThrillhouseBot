@@ -206,8 +206,8 @@ class FindingsManifestThreadTest {
 
   /**
    * The line as tag v0.9.3 wrote it for these two findings, the first with a thread and the second
-   * without: a manifest whose threads are all known is that line byte for byte, so a reader written
-   * for the released form reads it unchanged.
+   * without (that release named no commit in the header): a manifest whose threads are all known
+   * has the released entries byte for byte, so a reader written for them reads it unchanged.
    */
   @Test
   void aManifestWhoseThreadsAreKnownIsTheReleasedLineByteForByte() {
@@ -218,11 +218,10 @@ class FindingsManifestThreadTest {
             result(List.of(threaded), List.of(listed)), BlockingStrictness.BALANCED);
 
     var line =
-        FindingsManifest.render(
-            state, finding -> ManifestThreads.Presence.of(finding == threaded), "0a1b2c3d");
+        FindingsManifest.render(state, finding -> ManifestThreads.Presence.of(finding == threaded));
 
     assertEquals(
-        "<!-- thrillhousebot:findings v=1 head=0a1b2c3d [{\"key\":\""
+        "<!-- thrillhousebot:findings v=1 [{\"key\":\""
             + ManifestThreads.manifestKey(threaded)
             + "\",\"file\":\"src/A.java\",\"line\":2,\"risk\":\"high\",\"confidence\":\"high\","
             + "\"status\":\"open\",\"thread\":true,\"hasSuggestion\":false,\"carried\":false},"

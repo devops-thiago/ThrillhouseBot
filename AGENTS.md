@@ -965,7 +965,7 @@ also posts a finding through the publisher and finds its thread from the stored 
   true only for a thread that was found. What `v=1` did not say is added as an optional member
   after them that an existing reader passes over, never by changing a member's type:
   `"threadRead":false` ends an entry whose thread could not be told and is absent otherwise,
-  so a manifest with complete reads is the released line byte for byte
+  so the entries of a manifest with complete reads are the released ones byte for byte
   (`FindingsManifestThreadTest.aManifestWhoseThreadsAreKnownIsTheReleasedLineByteForByte`).
   A change an existing reader cannot pass over raises `v`. `thread` comes from `ManifestThreads.announced`, which applies the
   rules `postInlineComments` posts by: a round finding that posts inline, on a path
@@ -1669,7 +1669,8 @@ live `fence(...)` (#604).
   the same way. A locator that is a key between two held values (`DirectiveFeedback.locator`)
   is not a read-back comparison and stays as written. These are the comparisons known today,
   not a closed list: a new reader that looks for a held value in a text read back uses one
-  of the two and adds its case to `ReadBackPathFormTest`. That class's source check covers
+  of the two and adds its case to `ReadBackPathFormTest` (the previously-named lookup's case
+  sits with that section's tests, in `DescriptionSectionScreenTest`). That class's source check covers
   one mechanism only: the two private lookups of a `path:line` in `FollowUpAnalyzer`, and
   that every locator that file joins goes through the helper. The known cost: two paths that
   differ only past the mark bound read as one in a clear or decline directive and in a

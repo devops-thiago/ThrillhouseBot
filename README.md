@@ -1112,7 +1112,10 @@ lists an open finding that has no thread: at the end of the summary's "Things to
 double-check" list (or in the Agent next steps block when that is on), and once
 in a review body that names a blocking finding with no thread, lists findings it
 could not post on the diff, or lists earlier findings still open of which one
-has no thread link. It names the bot by the login the deployment answers to.
+has no thread link. It gives it as well for an open finding whose thread it could
+not look for (it could not read the pull request's inline comments, or there are
+more than 1,000 of them), without saying that the finding has none. It names the
+bot by the login the deployment answers to.
 
 Closing a finding by mistake is worse than leaving it open, so the match is
 strict, and an ambiguous comment leaves the finding held:

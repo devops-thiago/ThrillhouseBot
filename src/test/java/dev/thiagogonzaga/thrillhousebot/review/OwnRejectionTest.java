@@ -99,4 +99,37 @@ class OwnRejectionTest {
             finding("high", null, 10, "Owner unchecked", "d"),
             finding("high", null, 300, "Owner unchecked", "d")));
   }
+
+  /**
+   * One title on two lines that read the same, 80 lines apart, under descriptions of their own: two
+   * defects. The shared line settles nothing, so the rejection of one is not the other's own, and
+   * only may be. The pipeline's cases cannot hold this row, since a carried finding there quotes no
+   * line of the file it is placed on.
+   */
+  @Test
+  void oneTitleOnTwoLinesThatReadTheSameIsNotTheFindingItself() {
+    var load =
+        new ReviewResponse.Finding(
+            "high",
+            "high",
+            "src/Config.java",
+            40,
+            "Exception swallowed",
+            "loadConfig hides a failed read of the file.",
+            "} catch (IOException e) {",
+            null);
+    var save =
+        new ReviewResponse.Finding(
+            "high",
+            "high",
+            "src/Config.java",
+            120,
+            "Exception swallowed",
+            "saveConfig reports success after a failed write.",
+            "} catch (IOException e) {",
+            null);
+
+    assertFalse(FollowUpAnalyzer.isOwnRejection(load, save));
+    assertTrue(FollowUpAnalyzer.mayBeOwnRejection(load, save));
+  }
 }

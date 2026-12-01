@@ -38,7 +38,9 @@ import org.junit.jupiter.api.Test;
  * A text read back from GitHub comes in with its runs of combining marks cut, and a finding's path
  * is held as written. Wherever a path is looked for in such a text, it is looked for in the form
  * the text has ({@link ReadBack#of}), so a path that holds a longer run than the cut keeps is found
- * like any other. Each reader of a comment that names a path has its case here.
+ * like any other. Each reader of a comment that names a path has its case here; the lookup of the
+ * findings a previous summary named has its own beside the other cases of that section ({@code
+ * DescriptionSectionScreenTest#aFindingThePreviousRoundNamedOnAPathCutWhenReadStaysNamed}).
  */
 class ReadBackPathFormTest {
 
