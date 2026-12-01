@@ -1278,6 +1278,26 @@ class SupersededFindingsCarryoverTest {
     assertTrue(takenFor("head-d").isEmpty());
   }
 
+  /**
+   * Records built by hand, with no entry behind them, keep their notes nowhere: a doubt cast on
+   * them still marks the findings, and nothing is written for the pull request or fails.
+   */
+  @Test
+  void aRunWhoseRecordsAreKeptNowhereCanDoubtThemWithNothingWritten() {
+    var record = record(finding("Doubted"), "sha", "head-one");
+    var carried = new SupersededFindingsCarryover.Carried(List.of(record));
+    var placed = List.of(placed(record, true));
+
+    var after =
+        SupersededFindingsCarryover.unconfirmedWhere(
+            placed, List.of(placed.getFirst().finding()), carried.notGot());
+
+    assertFalse(after.getFirst().unchanged());
+    assertEquals("", after.getFirst().record().fileSha());
+    assertEquals(List.of(record), carried.verified());
+    assertTrue(takenFor(SUPERSEDING).isEmpty());
+  }
+
   private SupersededFindingsCarryover.Carried takenFor(String head) {
     return carryover.take(SCOPE, "owner", "repo", 9, head);
   }
