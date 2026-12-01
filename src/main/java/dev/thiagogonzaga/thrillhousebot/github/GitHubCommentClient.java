@@ -237,11 +237,11 @@ public interface GitHubCommentClient {
    * write access, so neither a drive-by commenter's comment nor a read-only member's counts.
    *
    * @param body the comment's text as every reader takes it, with its runs of combining marks cut
-   * @param rawBody the text as GitHub holds it. It is never read from JSON, which leaves it {@code
-   *     null}: it is then kept from {@code body} as that came in. Only what edits the bot's own
-   *     comment in place takes it, to find in the comment what it wrote there and to write the rest
-   *     back unchanged: a path the bot posted as written can hold a longer run than {@code body}
-   *     keeps
+   * @param rawBody the text as GitHub holds it: always {@code body} as that came in, before its
+   *     runs were cut. A value passed here, by a caller or from JSON (which never sets it), is not
+   *     kept. Only what edits the bot's own comment in place takes it, to find in the comment what
+   *     it wrote there and to write the rest back unchanged: a path the bot posted as written can
+   *     hold a longer run than {@code body} keeps
    */
   record IssueComment(
       long id,
