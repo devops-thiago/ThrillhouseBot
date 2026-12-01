@@ -802,7 +802,9 @@ also posts a finding through the publisher and finds its thread from the stored 
   finding of its own), whose findings-like rows are never prior findings;
   `PREVIOUS_START`/`PREVIOUS_END` bound the delta and closed or open finding names inside a body
   that also carries this round's findings; `GAPS` sits above the Description vs. Implementation
-  heading; `GAP_FINDING` and `GAP_CRITERION_FINDING` end a bullet that names a finding. A reader
+  heading; `GAP_FINDING` and `GAP_CRITERION_FINDING` end a bullet that names a finding; `FOOTER`
+sits above the summary's footer rule, whose text follows the branding settings, so the clearing
+sentence `ReviewPublisher` adds above the footer is placed by it. A reader
   takes a bullet marker only at the end, so a bullet quoting one in code is not mistaken for it
   (model text is escaped everywhere else and cannot spell one). Each marker carries `v=1`, and a
   section closes with its own name. Comments posted before the markers are still read by their

@@ -363,7 +363,73 @@ class ReviewPublisherTest {
     assertFalse(text.contains("### Things to double-check"), text);
     assertEquals(1, text.split(Pattern.quote(CLEARING_OPENING), -1).length - 1, text);
     assertTrue(text.indexOf(CLEARING_OPENING) > text.indexOf("### Key Findings"), text);
-    assertTrue(text.indexOf(CLEARING_OPENING) < text.indexOf("\n---\n*Automated review"), text);
+    assertTrue(text.indexOf(CLEARING_OPENING) < text.indexOf(ReadBackMarkers.FOOTER), text);
+  }
+
+  // The footer's wording follows the branding settings, so the sentence is placed by the marker
+  // the generator writes above the footer, never by the footer's text.
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void theClearingInstructionGoesAboveTheFooterWhateverTheBranding(boolean branded) {
+    when(reviewConfig.maxReviewComments()).thenReturn(0);
+    var capped = new Finding(RiskLevel.HIGH, "src/B.java", 9, "Unchecked cast", "d", null, null);
+    var counts =
+        new ReviewResult(
+            List.of(capped),
+            0,
+            1,
+            0,
+            0,
+            null,
+            ReviewState.REQUEST_CHANGES,
+            true,
+            "",
+            List.of(),
+            List.of(),
+            0);
+    var generator =
+        new PrSummaryGenerator(
+            false,
+            LargePrNudge.DISABLED,
+            new SummaryRibbon(true, false),
+            new BrandChrome(branded, branded));
+    var summary = generator.generate(1, 5, 0, List.of(), null, counts);
+    var round =
+        new ReviewResult(
+            List.of(capped),
+            0,
+            1,
+            0,
+            0,
+            null,
+            ReviewState.REQUEST_CHANGES,
+            true,
+            summary,
+            List.of(),
+            List.of(),
+            0);
+
+    publisher.publishSummary(
+        new ReviewPublisher.SummaryRequest(
+            "auth",
+            "o",
+            "r",
+            1,
+            round,
+            false,
+            null,
+            new DiffLineResolver(Map.of("src/B.java", "@@ -9 +9 @@\n+x")),
+            "abcdef1234567890"));
+
+    var body = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
+    verify(commentClient)
+        .createComment(anyString(), anyString(), eq("o"), eq("r"), eq(1), body.capture());
+    var text = body.getValue().body();
+    var footer = text.lastIndexOf("\n---\n<sub>");
+    assertTrue(footer > 0, text);
+    assertTrue(text.indexOf(CLEARING_OPENING) > text.indexOf("### Key Findings"), text);
+    assertTrue(text.indexOf(CLEARING_OPENING) < footer, text);
+    assertTrue(text.endsWith("</sub>\n"), text);
   }
 
   // A summary that does not end with the footer, as one built outside the generator may, takes
@@ -460,14 +526,10 @@ class ReviewPublisherTest {
         .createComment(anyString(), anyString(), eq("o"), eq("r"), eq(1), body.capture());
     var text = body.getValue().body();
     assertTrue(
-        text.endsWith(
-            """
-            Both need write access to the repository.
-
-            ---
-            *Automated review by ThrillhouseBot. Reply with `/review` to re-run.*\
-            """),
+        text.contains(
+            "Both need write access to the repository.\n\n" + ReadBackMarkers.FOOTER + "\n---\n"),
         text);
+    assertTrue(text.endsWith("Reply with `/review` to re-run</sub>"), text);
     assertTrue(text.contains("\n\n" + CLEARING_OPENING), text);
   }
 

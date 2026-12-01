@@ -368,8 +368,8 @@ public class ReviewPublisher {
         || summary.contains(AgentNextSteps.SECTION_HEADING)) {
       return summary;
     }
-    // The footer is looked for without its last newline, which a stored body may have lost.
-    var footer = summary.lastIndexOf(PrSummaryGenerator.FOOTER.stripTrailing());
+    // Found by its marker: the footer's own text follows the branding settings.
+    var footer = summary.lastIndexOf(ReadBackMarkers.FOOTER);
     var at = footer < 0 ? summary.length() : footer;
     var above = summary.substring(0, at).stripTrailing() + "\n\n" + instruction;
     return footer < 0 ? above + "\n" : above + "\n\n" + summary.substring(at);
