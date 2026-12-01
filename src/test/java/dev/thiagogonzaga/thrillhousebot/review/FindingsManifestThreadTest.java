@@ -205,31 +205,48 @@ class FindingsManifestThreadTest {
       finding -> ManifestThreads.Presence.UNKNOWN;
 
   /**
-   * The line as tag v0.9.3 wrote it for these two findings, the first with a thread and the second
-   * without (that release named no commit in the header): a manifest whose threads are all known
-   * has the released entries byte for byte, so a reader written for them reads it unchanged.
+   * The entries as tag v0.9.3 wrote them for these two findings, the first with a thread and the
+   * second without, in the summary the publisher posts: when every thread is known, the entries are
+   * the released ones byte for byte, so a reader written for them reads them unchanged. (The header
+   * is not compared: it may name the reviewed commit, which that release did not.)
    */
   @Test
-  void aManifestWhoseThreadsAreKnownIsTheReleasedLineByteForByte() {
+  void theEntriesOfAPostedManifestWhoseThreadsAreKnownAreTheReleasedEntriesByteForByte() {
     var threaded = finding(RiskLevel.HIGH, Confidence.HIGH, "src/A.java", 2);
     var listed = finding(RiskLevel.MEDIUM, Confidence.LOW, "src/A.java", 3);
-    var state =
-        PrSummaryGenerator.currentState(
-            result(List.of(threaded), List.of(listed)), BlockingStrictness.BALANCED);
 
-    var line =
-        FindingsManifest.render(state, finding -> ManifestThreads.Presence.of(finding == threaded));
+    publisher.publishSummary(
+        new ReviewPublisher.SummaryRequest(
+            "auth",
+            "o",
+            "r",
+            1,
+            result(List.of(threaded), List.of(listed)),
+            false,
+            null,
+            new DiffLineResolver(Map.of("src/A.java", PATCH)),
+            "0a1b2c3d",
+            List.of(),
+            InlineComments.NONE));
 
+    var body = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
+    verify(commentClient)
+        .createComment(anyString(), anyString(), eq("o"), eq("r"), eq(1), body.capture());
+    var posted =
+        Pattern.compile(
+                "^<!-- thrillhousebot:findings v=1 head=0a1b2c3d (.*) -->$", Pattern.MULTILINE)
+            .matcher(body.getValue().body());
+    assertTrue(posted.find(), body.getValue().body());
     assertEquals(
-        "<!-- thrillhousebot:findings v=1 [{\"key\":\""
+        "[{\"key\":\""
             + ManifestThreads.manifestKey(threaded)
             + "\",\"file\":\"src/A.java\",\"line\":2,\"risk\":\"high\",\"confidence\":\"high\","
             + "\"status\":\"open\",\"thread\":true,\"hasSuggestion\":false,\"carried\":false},"
             + "{\"key\":\""
             + ManifestThreads.manifestKey(listed)
             + "\",\"file\":\"src/A.java\",\"line\":3,\"risk\":\"medium\",\"confidence\":\"low\","
-            + "\"status\":\"open\",\"thread\":false,\"hasSuggestion\":false,\"carried\":true}] -->",
-        line);
+            + "\"status\":\"open\",\"thread\":false,\"hasSuggestion\":false,\"carried\":true}]",
+        posted.group(1));
   }
 
   /**

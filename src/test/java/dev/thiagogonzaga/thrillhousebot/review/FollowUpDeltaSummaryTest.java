@@ -131,7 +131,8 @@ class FollowUpDeltaSummaryTest {
   /**
    * The publisher asks the delta's question of the threads the round is set to post: the earlier
    * double-check item is named as now posted when its thread is within the comment cap on a file
-   * the pull request changes, and not when the cap leaves it out.
+   * the pull request changes, and not when the cap leaves it out or the pull request does not
+   * change its file.
    */
   @Test
   void thePublishersDeltaNamesAPromotedThreadOnlyWhenTheRoundIsSetToPostIt() {
@@ -161,7 +162,7 @@ class FollowUpDeltaSummaryTest {
             FollowUpAnalyzer.stillOpenFindings(List.of(item), statuses, List.of(), replacedNow));
     var config = mock(ThrillhouseConfig.class, RETURNS_DEEP_STUBS);
     when(config.review().followUpSummary().enabled()).thenReturn(true);
-    when(config.review().maxReviewComments()).thenReturn(10, 0);
+    when(config.review().maxReviewComments()).thenReturn(10, 0, 10);
     var publisher =
         new ReviewPublisher(
             mock(GitHubReviewClient.class),
@@ -175,13 +176,17 @@ class FollowUpDeltaSummaryTest {
             new PendingReviewGuard());
     var changed = new DiffLineResolver(Map.of(), List.of(file));
 
+    var notInTheDiff = new DiffLineResolver(Map.of(), List.of("another/File.java"));
+
     var withinTheCap = publisher.followUpDeltaSection(result, false, List.of(item), changed);
     var pastTheCap = publisher.followUpDeltaSection(result, false, List.of(item), changed);
+    var offTheDiff = publisher.followUpDeltaSection(result, false, List.of(item), notInTheDiff);
 
     assertTrue(
         withinTheCap.contains("- **Earlier double-check items now posted as threads:** 1"),
         withinTheCap);
     assertFalse(pastTheCap.contains("now posted as threads"), pastTheCap);
+    assertFalse(offTheDiff.contains("now posted as threads"), offTheDiff);
   }
 
   @Test

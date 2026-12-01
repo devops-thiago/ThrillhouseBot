@@ -977,7 +977,7 @@ also posts a finding through the publisher and finds its thread from the stored 
   after them that an existing reader passes over, never by changing a member's type:
   `"threadRead":false` ends an entry whose thread could not be told and is absent otherwise,
   so the entries of a manifest with complete reads are the released ones byte for byte
-  (`FindingsManifestThreadTest.aManifestWhoseThreadsAreKnownIsTheReleasedLineByteForByte`).
+  (`FindingsManifestThreadTest.theEntriesOfAPostedManifestWhoseThreadsAreKnownAreTheReleasedEntriesByteForByte`).
   A change an existing reader cannot pass over raises `v`. `thread` comes from `ManifestThreads.announced`, which applies the
   rules `postInlineComments` posts by: a round finding that posts inline, on a path
   `DiffLineResolver.isChangedFile` accepts, within `maxReviewComments` in posting order, matched by
