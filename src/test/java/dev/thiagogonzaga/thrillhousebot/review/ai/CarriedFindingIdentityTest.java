@@ -157,6 +157,8 @@ class CarriedFindingIdentityTest {
         }) {
       assertNotEquals(OWN, other, other.toString());
     }
-    assertNotEquals(OWN, plain);
+    // The hand-written equals must still refuse another type that holds the same fields.
+    Object sameFieldsOtherType = plain;
+    assertNotEquals(OWN, sameFieldsOtherType);
   }
 }
