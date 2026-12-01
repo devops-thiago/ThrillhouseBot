@@ -92,9 +92,9 @@ class ModelRecordBoundTest {
   }
 
   /** A record's name under the class it is declared in, so two of one name are told apart. */
-  private static String named(Class<?> record) {
-    var outer = record.getEnclosingClass();
-    return (outer == null ? "" : outer.getSimpleName() + ".") + record.getSimpleName();
+  private static String named(Class<?> type) {
+    var outer = type.getEnclosingClass();
+    return (outer == null ? "" : outer.getSimpleName() + ".") + type.getSimpleName();
   }
 
   private static boolean listOfText(RecordComponent component) {
@@ -125,19 +125,19 @@ class ModelRecordBoundTest {
   void everyTextFieldOfAModelAnswerIsCutOrListedAsWritten() throws Exception {
     var uncut = new TreeSet<String>();
     var kept = new TreeSet<String>();
-    for (var record : records()) {
-      var components = record.getRecordComponents();
+    for (var answer : records()) {
+      var components = answer.getRecordComponents();
       var types = new Class<?>[components.length];
       var values = new Object[components.length];
       for (int i = 0; i < components.length; i++) {
         types[i] = components[i].getType();
         values[i] = given(components[i]);
       }
-      var constructor = record.getDeclaredConstructor(types);
+      var constructor = answer.getDeclaredConstructor(types);
       constructor.setAccessible(true);
       var built = constructor.newInstance(values);
       for (var component : components) {
-        var name = named(record) + "." + component.getName();
+        var name = named(answer) + "." + component.getName();
         var accessor = component.getAccessor();
         accessor.setAccessible(true);
         var value = accessor.invoke(built);

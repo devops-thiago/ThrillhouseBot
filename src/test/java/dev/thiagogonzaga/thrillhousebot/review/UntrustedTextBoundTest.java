@@ -328,7 +328,7 @@ class UntrustedTextBoundTest {
   }
 
   @Test
-  void anIssueAndAHiddenOrShownCommentReadFromGitHubComeInCut() throws Exception {
+  void anIssueAndAHiddenOrShownCommentReadFromGitHubComeInCut() {
     var issue = new GitHubCommentClient.IssueDetails(3, RUN, RUN);
     assertEquals(CUT, issue.title());
     assertEquals(CUT, issue.body());
