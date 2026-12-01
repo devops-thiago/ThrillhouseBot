@@ -375,16 +375,24 @@ public interface GitHubReviewClient {
         return from == 2 ? Optional.of(all) : Optional.empty();
       }
       if (full && page == last) {
-        // A last page that is full may be the end all the same: only a review after it shows
-        // that the header named a page before the end.
-        var further = forwardWalk(pull, all, last + 1, last + MAX_UNGUIDED_REVIEW_PAGES);
-        if (further.size() > all.size()) {
-          warnOfWrongHeader(pull, last, "reviews follow that page");
-        }
-        return Optional.of(further);
+        return Optional.of(pastAFullLastPage(pull, all, last));
       }
     }
     return Optional.of(all);
+  }
+
+  /**
+   * {@code read}, which ends with the full page the header names as last ({@code last}), followed
+   * by any reviews after it. A last page that is full may be the end all the same: only a review
+   * after it shows that the header named a page before the end, which is logged at warn.
+   */
+  private static List<ReviewResponse> pastAFullLastPage(
+      ReviewPages pull, List<ReviewResponse> read, int last) {
+    var further = forwardWalk(pull, read, last + 1, last + MAX_UNGUIDED_REVIEW_PAGES);
+    if (further.size() > read.size()) {
+      warnOfWrongHeader(pull, last, "reviews follow that page");
+    }
+    return further;
   }
 
   /**
