@@ -58,6 +58,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -68,6 +69,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.ArgumentMatchers;
 import org.mockito.Mock;
+import org.mockito.Mockito;
 import org.mockito.MockitoAnnotations;
 import org.mockito.stubbing.Answer;
 
@@ -323,6 +325,18 @@ class ReviewOrchestratorTest {
     when(reviewClient.createPullRequestComment(
             anyString(), anyString(), anyString(), anyString(), anyInt(), any()))
         .thenReturn(new GitHubReviewClient.PullRequestCommentResponse(1L, "ok", "main.py", 10));
+  }
+
+  /**
+   * Releases every mock this test made. The inline mock maker keeps each mock's stubbings in a map
+   * whose keys are weak but whose values are not, so an answer that captures the test instance (a
+   * nested class's field, its {@code this}) keeps the mock, and through it the whole instance with
+   * its orchestrators and token counters, alive for the rest of the run. Without this the class
+   * holds one instance per such test and outgrows a 4 GB heap.
+   */
+  @AfterEach
+  void releaseMocks() {
+    Mockito.framework().clearInlineMocks();
   }
 
   /**
