@@ -31,6 +31,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import dev.thiagogonzaga.thrillhousebot.CombiningMarks;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.CommentVisibilityService;
@@ -153,6 +154,22 @@ class OutdatedOutputHiderTest {
     reviews.add(review("LAST", "latest", "COMMENTED", 4));
 
     assertEquals(List.of("OLDER", "NAMES"), hidden());
+  }
+
+  // A review body is read back with its runs of combining marks cut, and the finding's path is
+  // held as written: the body that lists the finding is still found by its path.
+  @Test
+  void keepsTheBodyThatDescribesAFindingWhosePathIsCutWhenRead() {
+    var path = "src/Cafe" + "\u0301".repeat(CombiningMarks.MAX_RUN + 10) + ".java";
+    var open =
+        new Finding(RiskLevel.HIGH, Confidence.HIGH, path, 3, "Null check", "why", null, null);
+    var listed = "- **HIGH:** Null check (" + MarkdownSafe.codeSpan(path + ":3") + ")\n  why";
+    stillOpen.add(open);
+    reviews.add(review("OLDER", listed, "COMMENTED", 1));
+    reviews.add(review("HOLDS", listed, "COMMENTED", 2));
+    reviews.add(review("LAST", "latest", "COMMENTED", 3));
+
+    assertEquals(List.of("OLDER"), hidden());
   }
 
   // A path holding a pipe was written between backticks before it was a code element: a body

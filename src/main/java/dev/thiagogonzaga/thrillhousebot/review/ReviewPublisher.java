@@ -1466,10 +1466,13 @@ public class ReviewPublisher {
 
   /**
    * The part of a listed bullet that names its finding whatever the line and risk are, which {@link
-   * OutdatedOutputHider} looks for before hiding a body (#1441).
+   * OutdatedOutputHider} looks for before hiding a body (#1441). It is looked for in a body read
+   * back, so it is in the form such a text has ({@link ReadBack}); the bullet itself is written
+   * with the path as it is.
    */
   static String listingKey(Finding f) {
-    return ":** " + MarkdownSafe.inline(f.title()) + " (" + MarkdownSafe.codeSpanStart(location(f));
+    return ReadBack.of(
+        ":** " + MarkdownSafe.inline(f.title()) + " (" + MarkdownSafe.codeSpanStart(location(f)));
   }
 
   /**
@@ -1478,7 +1481,8 @@ public class ReviewPublisher {
    */
   static List<String> listingKeys(Finding f) {
     var earlier =
-        ":** " + MarkdownSafe.inline(f.title()) + " (`" + MarkdownSafe.inlineCode(location(f));
+        ReadBack.of(
+            ":** " + MarkdownSafe.inline(f.title()) + " (`" + MarkdownSafe.inlineCode(location(f)));
     var key = listingKey(f);
     return key.equals(earlier) ? List.of(key) : List.of(key, earlier);
   }

@@ -1624,13 +1624,23 @@ live `fence(...)` (#604).
   comments, so a run over 30 marks is cut there too. A new record that carries such text bounds it
   in its constructor, and `UntrustedTextBoundTest` walks a parsed answer for a string field that
   does not.
-  One reader needs the text as GitHub holds it: the edit in place of the bot's own summary. A
-  path is posted as written, so the summary can hold a longer run than its cut copy, and the
-  copy does not contain the manifest line the bot wrote, is never equal to a new render, and
-  written back names another file. `GitHubCommentClient.IssueComment.rawBody` keeps that text
-  (never read from JSON), and only `ReviewPublisher`'s three edits take it: `correctManifest`,
-  the unchanged-body check in `upsertSummaryComment` and `refreshCiState`. Nothing matches a
-  pattern on it.
+  **A text read back is cut, and a path is held as written, so the two are compared in one
+  form.** A path names a file to GitHub and is never cut; a comment, a review body or a
+  directive that holds it comes in with a run of combining marks longer than
+  `CombiningMarks.MAX_RUN` cut short. There are two ways to bring the sides together, and
+  each comparison takes one. What is looked for in a text read back goes through
+  `ReadBack.of` as its last step, after any rendering: every `path:line` looked for in a
+  comment is built by `FollowUpAnalyzer.locatorAsRead` (the conversation's clear and decline
+  directives, a directive on a finding's own thread, `DirectiveFeedback`), and the key of a
+  listed bullet by `ReviewPublisher.listingKey` (`OutdatedOutputHider`). Or the reader takes
+  the text as GitHub holds it: `GitHubCommentClient.IssueComment.rawBody` (never read from
+  JSON) is for the edit in place of the bot's own summary, whose cut copy does not contain
+  the manifest line the bot wrote, is never equal to a new render, and written back names
+  another file. `ReviewPublisher`'s three edits take it (`correctManifest`, the
+  unchanged-body check in `upsertSummaryComment` and `refreshCiState`), and nothing matches
+  a pattern on it. These are the comparisons known today, not a closed list: a new reader
+  that looks for a held value in a text read back uses one of the two, and adds its case to
+  `ReadBackPathFormTest`, which also fails when a locator is joined outside the helper.
   Four fields of a model's answer stay as written, because they are matched line by line against
   the diff or committed as code and cutting them would lose findings on a line that holds such a
   run: a finding's `file`, `suggestion_old` and `suggestion_new`, and a file summary's `path`. No

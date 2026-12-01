@@ -1815,7 +1815,7 @@ public class FollowUpAnalyzer {
     if (anchor == null) {
       return false;
     }
-    String locator = finding.file() + ":" + finding.line();
+    String locator = locatorAsRead(finding.file(), finding.line());
     // The naming may sit in backticks (the shape the summary prints); only the directive token
     // may not — see isClearDirective.
     return conversationComments.stream()
@@ -1876,7 +1876,7 @@ public class FollowUpAnalyzer {
     if (anchor == null) {
       return List.of();
     }
-    String locator = finding.file() + ":" + finding.line();
+    String locator = locatorAsRead(finding.file(), finding.line());
     return directives.stream()
         .filter(decline -> namesFinding(decline.naming(), locator, anchor))
         .toList();
@@ -1897,6 +1897,15 @@ public class FollowUpAnalyzer {
       VerifiedWriters writers) {
     return clearedInConversation(finding, conversationComments, botIdentity, writers)
         || !conversationDeclineReasons(finding, directives).isEmpty();
+  }
+
+  /**
+   * A finding's {@code path:line} as a comment read from GitHub holds it ({@link ReadBack}). Every
+   * locator looked for in a comment's text is built here: a path is held as written, and the
+   * comment that names it came in with its runs of combining marks cut.
+   */
+  static String locatorAsRead(String path, int line) {
+    return ReadBack.of(path + ":" + line);
   }
 
   /**
@@ -1926,12 +1935,13 @@ public class FollowUpAnalyzer {
 
     /** Whether the comment names the finding as a clear or decline directive requires. */
     boolean names(String file, int line, String anchor) {
-      return namesFinding(text, file + ":" + line, anchor);
+      return namesFinding(text, locatorAsRead(file, line), anchor);
     }
 
     /** Whether the comment names the finding's {@code path:line}, whatever the title. */
     boolean namesPathAndLine(String file, int line, String anchor) {
-      return printedForms(anchor).anyMatch(form -> namesLocator(text, file + ":" + line, form));
+      return printedForms(anchor)
+          .anyMatch(form -> namesLocator(text, locatorAsRead(file, line), form));
     }
   }
 
@@ -2135,7 +2145,7 @@ public class FollowUpAnalyzer {
     return path != null
         && lines.stream()
             .filter(Objects::nonNull)
-            .anyMatch(line -> namesWholeLocator(naming, path + ":" + line));
+            .anyMatch(line -> namesWholeLocator(naming, locatorAsRead(path, line)));
   }
 
   /**
@@ -3047,7 +3057,7 @@ public class FollowUpAnalyzer {
     if (conversationComments == null || finding.file() == null || anchor == null) {
       return List.of();
     }
-    String locator = finding.file() + ":" + finding.line();
+    String locator = locatorAsRead(finding.file(), finding.line());
     var sources = new ArrayList<DeclineSource>();
     for (var comment : conversationComments) {
       if (!isMaintainerConversationComment(comment, botIdentity, writers)) {
