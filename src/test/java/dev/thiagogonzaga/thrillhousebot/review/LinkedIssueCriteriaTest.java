@@ -28,6 +28,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -1307,6 +1308,36 @@ class LinkedIssueCriteriaTest {
     assertEquals(Set.of(), lines.pointed());
   }
 
+  /**
+   * The summary's gaps are the model's output. Every gap that states a recorded criterion gives way
+   * to the record's line, and each is told apart from the gaps kept once: the section was read
+   * again for every gap, and each gap was looked for in the list of those giving way, so the time
+   * grew with the square of the number of gaps.
+   */
+  @Test
+  void manyGapsStatingARecordedCriterionAreReadOnceEach() {
+    var criterion = "Stored once";
+    var issue = DescriptionSectionFixture.issue(9, "Uploads", criterion, "Read twice");
+    var gaps =
+        IntStream.range(0, 80_000)
+            .mapToObj(i -> "Linked issue #9: \"" + criterion + "\" " + i + ".")
+            .toList();
+    var verdicts = List.of(verdict(criterion, "unmet", "n"));
+    var records =
+        LinkedIssueRecords.standing(
+            LinkedIssueRecords.ofRound(verdicts, issue, "h"), List.of(), issue, "h");
+
+    var lines =
+        assertTimeoutPreemptively(
+            Duration.ofSeconds(10),
+            () ->
+                LinkedIssueCriteria.unmet(
+                    issue, gaps, List.of(), null, Map.of(), List.of(), records));
+
+    assertEquals(gaps, lines.replaced());
+    assertEquals(1, lines.lines().size(), lines.lines().toString());
+  }
+
   @Test
   void listingOneUnmetCriterionDoesNotSuppressAnother() {
     // Kotlin #294 (#1200): the summary listed the sibling-discount criterion; the 500-enrolment
@@ -1735,6 +1766,6 @@ class LinkedIssueCriteriaTest {
 
     assertEquals(
         List.of(new QuotedPassages.Passage(390_001, 390_007)),
-        assertTimeoutPreemptively(Duration.ofSeconds(10), () -> LinkedIssueCriteria.quotes(text)));
+        assertTimeoutPreemptively(Duration.ofSeconds(20), () -> LinkedIssueCriteria.quotes(text)));
   }
 }

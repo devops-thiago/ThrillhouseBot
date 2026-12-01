@@ -18,6 +18,7 @@ package dev.thiagogonzaga.thrillhousebot.review;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -1155,6 +1156,73 @@ class ApprovalWithdrawalRetriesTest {
       var warnings = log.at(Level.WARNING);
       assertEquals(1, warnings.size(), warnings.toString());
       return warnings.getFirst().contains("gets no later run") ? "refused" : "taken in";
+    }
+  }
+
+  // A booking counts only its own repository's withdrawals. Across many repositories each new one
+  // was counted by walking every withdrawal that waits, so booking them took the square of their
+  // number.
+  @Test
+  void bookingAWithdrawalCountsOnlyItsOwnRepository() {
+    var now = new AtomicLong(1_000);
+    var retries = new WithdrawalRetries(now::get);
+    var why = new IllegalStateException("502");
+
+    try (var log = CapturedLog.of(WithdrawalRetries.class)) {
+      Logger.getLogger(WithdrawalRetries.class.getName()).setLevel(Level.OFF);
+      assertTimeoutPreemptively(
+          Duration.ofSeconds(10),
+          () -> {
+            for (int repo = 0; repo < 1_000; repo++) {
+              for (int pr = 0; pr <= WithdrawalRetries.MAX_PER_REPOSITORY; pr++) {
+                retries.failed(new ReviewDispatcher.PrKey("o", "r" + repo, pr), push("sha"), why);
+              }
+            }
+          });
+    }
+
+    now.addAndGet(WithdrawalRetries.BACKOFF.getFirst().toMillis());
+    assertEquals(1_000 * WithdrawalRetries.MAX_PER_REPOSITORY, retries.takeDue().size());
+  }
+
+  // A repository has room again for each one that leaves: settled, or given up after its last run.
+  // A newer push for one that waits takes no second place.
+  @Test
+  void aRepositoryHasRoomAgainForEachWithdrawalThatLeaves() {
+    var now = new AtomicLong(1_000);
+    var retries = new WithdrawalRetries(now::get);
+    var why = new IllegalStateException("502");
+    for (int pr = 1; pr <= WithdrawalRetries.MAX_PER_REPOSITORY; pr++) {
+      retries.failed(new ReviewDispatcher.PrKey("o", "r", pr), push("sha"), why);
+    }
+    retries.failed(new ReviewDispatcher.PrKey("o", "r", 1), push("newer"), why);
+    assertEquals(
+        "and gets no later run, because too many of the repository wait", fateSaid(retries, 1_001));
+
+    retries.settle(new ReviewDispatcher.PrKey("o", "r", 2));
+    retries.settle(new ReviewDispatcher.PrKey("o", "r", 2));
+    assertEquals("and is run again in 1 minute(s)", fateSaid(retries, 1_002));
+    assertEquals(
+        "and gets no later run, because too many of the repository wait", fateSaid(retries, 1_003));
+
+    for (int run = 1; run <= WithdrawalRetries.BACKOFF.size(); run++) {
+      retries.failed(new ReviewDispatcher.PrKey("o", "r", 3), push("sha"), why);
+    }
+    assertEquals("and is run again in 1 minute(s)", fateSaid(retries, 1_004));
+  }
+
+  /** What the warning says becomes of a withdrawal booked for pull request {@code pr} of o/r. */
+  private static String fateSaid(WithdrawalRetries retries, int pr) {
+    try (var log = CapturedLog.of(WithdrawalRetries.class)) {
+      retries.failed(
+          new ReviewDispatcher.PrKey("o", "r", pr), push("sha"), new IllegalStateException("502"));
+      var warning =
+          log.at(Level.WARNING).stream()
+              .filter(line -> line.contains(" on o/r #" + pr + " "))
+              .findFirst()
+              .orElseThrow();
+      return warning.substring(
+          warning.indexOf(" conclude ") + " conclude ".length(), warning.indexOf(" — "));
     }
   }
 

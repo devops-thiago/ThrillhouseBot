@@ -1295,7 +1295,8 @@ class PrSummaryGeneratorTest {
 
     var summary = generator.generate(1, 1, 0, changedFiles, aiSummary, result);
 
-    assertTrue(summary.contains("src/a\\|b.java"));
+    // A path holding a pipe is posted as a name: a code element no cell is cut at.
+    assertTrue(summary.contains("| <code>src&#47;a&#124;b&#46;java</code> | Modified |"), summary);
     assertTrue(summary.contains("handles a \\| b case"));
   }
 
@@ -3133,6 +3134,54 @@ class PrSummaryGeneratorTest {
             withFindings(RiskLevel.LOW))) {
       var summary = generator.generate(2, 10, 0, List.of(), null, result, sources, "");
       assertFalse(summary.contains("What was checked"), summary);
+    }
+  }
+
+  // A changed file's path is the pull request's: its row, the line above the folded table, and the
+  // locator of a finding on it post it as a name.
+  @Test
+  void aChangedFilesPathIsPostedAsANameInEveryPlaceTheSummaryShowsIt() {
+    for (var name : PostedNames.HOSTILE_OR_INVISIBLE) {
+      var high = new Finding(RiskLevel.HIGH, name, 4, "Null user logged", "d", null, null);
+      var unsure =
+          new Finding(
+              RiskLevel.MEDIUM, Confidence.LOW, name, 9, "Cache may be stale", "d", null, null);
+      var result =
+          new ReviewResult(
+              List.of(high, unsure),
+              0,
+              1,
+              1,
+              0,
+              RiskLevel.HIGH,
+              ReviewState.COMMENT,
+              true,
+              "",
+              List.of(),
+              List.of(),
+              0);
+
+      var summary =
+          generator.generate(
+              1,
+              10,
+              1,
+              List.of(new PrSummaryGenerator.ChangedFile(name, "modified")),
+              null,
+              result);
+
+      var named =
+          summary
+              .lines()
+              .filter(
+                  line ->
+                      line.startsWith("Includes ")
+                          || line.contains("| Modified |")
+                          || line.contains("Null user logged")
+                          || line.contains("Cache may be stale"))
+              .toList();
+      assertEquals(4, named.size(), summary);
+      named.forEach(PostedNames::assertInert);
     }
   }
 }

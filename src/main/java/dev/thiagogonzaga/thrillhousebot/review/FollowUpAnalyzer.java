@@ -4138,8 +4138,8 @@ public class FollowUpAnalyzer {
 
     private final PostedThreads posted;
     private final Predicate<ReviewResponse.Finding> announced;
-    private final Map<ReviewResponse.Finding, Optional<ReviewResponse.Finding>> laterReplacements =
-        new IdentityHashMap<>();
+    private final Map<Integer, Map<ReviewResponse.Finding, Optional<ReviewResponse.Finding>>>
+        laterReplacements = new HashMap<>();
     private List<ReviewResponse> laterReplacementsOf;
 
     /**
@@ -4168,9 +4168,10 @@ public class FollowUpAnalyzer {
     }
 
     /**
-     * {@link FollowUpAnalyzer#laterReplacement} of {@code prior}, worked out once per list of
-     * stored rounds: the verdict asks it of every double-check item twice, for the items replaced
-     * and for those replaced now.
+     * {@link FollowUpAnalyzer#laterReplacement} of {@code prior} at {@code round}, worked out once
+     * per list of stored rounds: the verdict asks it of every double-check item twice, for the
+     * items replaced and for those replaced now. The answer is kept per round, since the search
+     * starts after the round asked about and one finding object can sit in two rounds.
      */
     private Optional<ReviewResponse.Finding> laterReplacement(
         List<ReviewResponse> priorAiResponses,
@@ -4181,8 +4182,10 @@ public class FollowUpAnalyzer {
         laterReplacements.clear();
         laterReplacementsOf = priorAiResponses;
       }
-      return laterReplacements.computeIfAbsent(
-          prior, item -> FollowUpAnalyzer.laterReplacement(chrono, round, item, posted::holds));
+      return laterReplacements
+          .computeIfAbsent(round, r -> new IdentityHashMap<>())
+          .computeIfAbsent(
+              prior, item -> FollowUpAnalyzer.laterReplacement(chrono, round, item, posted::holds));
     }
   }
 
