@@ -3138,4 +3138,34 @@ class PrSummaryGeneratorTest {
       named.forEach(PostedNames::assertInert);
     }
   }
+
+  // A finding with no file has only the colon and its line, as v0.9.3 posted it and as the review
+  // body's list writes it, never the word null.
+  @Test
+  void aFindingWithNoFileIsLocatedByItsLineAlone() {
+    var high = new Finding(RiskLevel.HIGH, null, 4, "Null user logged", "d", null, null);
+    var unsure =
+        new Finding(
+            RiskLevel.MEDIUM, Confidence.LOW, null, 9, "Cache may be stale", "d", null, null);
+    var result =
+        new ReviewResult(
+            List.of(high, unsure),
+            0,
+            1,
+            1,
+            0,
+            RiskLevel.HIGH,
+            ReviewState.COMMENT,
+            true,
+            "",
+            List.of(),
+            List.of(),
+            0);
+
+    var summary = generator.generate(1, 10, 1, List.of(), null, result);
+
+    assertTrue(summary.contains("Null user logged (`:4`)"), summary);
+    assertTrue(summary.contains("Cache may be stale (`:9`)"), summary);
+    assertFalse(summary.contains("null:"), summary);
+  }
 }
