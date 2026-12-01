@@ -215,7 +215,10 @@ public final class MarkdownSafe {
         joiners.append(base ? Character.toString(c) : "");
       } else if (!unshown(c) && (base || !combines(c))) {
         boolean blank = blank(c);
-        shown.append(blank ? "" : joiners).appendCodePoint(c);
+        if (!blank) {
+          shown.append(joiners);
+        }
+        shown.appendCodePoint(c);
         joiners.setLength(0);
         base = !blank;
         visible |= !blank;
