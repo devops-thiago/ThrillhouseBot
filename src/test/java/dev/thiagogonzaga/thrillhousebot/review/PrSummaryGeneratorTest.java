@@ -2735,4 +2735,260 @@ class PrSummaryGeneratorTest {
     return new ReviewResult(
         List.of(), 0, 0, 0, 0, null, ReviewState.COMMENT, false, "", statuses, List.of(), 0);
   }
+
+  @Test
+  void cleanPassRendersCollapsedWhatWasCheckedFromDeterministicFacts() {
+    var clean =
+        new ReviewResult(
+            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+    var checked =
+        new PrSummaryGenerator.CheckedScope(
+            3,
+            1,
+            2,
+            List.of("functional-correctness", "security", "regressions"),
+            true,
+            true,
+            2,
+            true,
+            true,
+            "strict",
+            true,
+            true,
+            1,
+            true,
+            4,
+            1,
+            ".github/thrillhousebot.md",
+            true);
+    var sources = NO_SOURCES.withChecked(checked);
+
+    var summary = generator.generate(6, 40, 10, List.of(), null, clean, sources);
+
+    assertTrue(summary.contains("<details>\n<summary>What was checked</summary>"), summary);
+    assertTrue(
+        summary.contains("- **Files reviewed:** 3 files (1 pure rename, 2 ignored files)"),
+        summary);
+    assertTrue(
+        summary.contains(
+            "- **Review dimensions:** 3 of 10 routed (`functional-correctness`, `security`,"
+                + " `regressions`)"),
+        summary);
+    assertTrue(
+        summary.contains(
+            "- **Checks:** second-pass finding verifier (2 candidates screened), secret scan, IaC"
+                + " scan, CI status gate (strict)"),
+        summary);
+    assertTrue(
+        summary.contains(
+            "- **Context sources:** 1 linked issue, patch coverage, static-analysis annotations,"
+                + " CI failure context, repository learnings (4 recalled), path-scoped rules (1"
+                + " scope), repository instructions (`.github/thrillhousebot.md`), config-key"
+                + " documentation cross-check"),
+        summary);
+    assertTrue(summary.contains("\n</details>\n"), summary);
+  }
+
+  @Test
+  void cleanPassRendersFullSuiteSingularCountsAndOpenHeadingWhenFoldingIsOff() {
+    var clean =
+        new ReviewResult(
+            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+    var checked =
+        new PrSummaryGenerator.CheckedScope(
+            1,
+            2,
+            1,
+            List.of("functional-correctness", "security"),
+            false,
+            true,
+            1,
+            false,
+            false,
+            "",
+            false,
+            false,
+            2,
+            false,
+            0,
+            2,
+            "",
+            false);
+    var open = new PrSummaryGenerator(false, LargePrNudge.DISABLED, false);
+
+    var summary = open.generate(4, 10, 0, List.of(), null, clean, NO_SOURCES.withChecked(checked));
+
+    assertFalse(summary.contains("<details>"), summary);
+    assertTrue(summary.contains("### What was checked\n"), summary);
+    assertTrue(
+        summary.contains("- **Files reviewed:** 1 file (2 pure renames, 1 ignored file)"), summary);
+    assertTrue(
+        summary.contains("- **Review dimensions:** standard full suite (2 dimensions)"), summary);
+    assertTrue(
+        summary.contains("- **Checks:** second-pass finding verifier (1 candidate screened)"),
+        summary);
+    assertTrue(
+        summary.contains("- **Context sources:** 2 linked issues, path-scoped rules (2 scopes)"),
+        summary);
+  }
+
+  @Test
+  void cleanPassWithoutExplicitScopeDerivesChangedFilesAndOmitsWhenEmpty() {
+    var clean =
+        new ReviewResult(
+            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+    var files =
+        List.of(
+            new PrSummaryGenerator.ChangedFile("src/A.java", "modified", false),
+            new PrSummaryGenerator.ChangedFile("src/Moved.java", "renamed", true));
+
+    var withFiles = generator.generate(2, 5, 0, files, null, clean);
+    var withoutFiles = generator.generate(0, 0, 0, List.of(), null, clean);
+
+    assertTrue(withFiles.contains("<summary>What was checked</summary>"), withFiles);
+    assertTrue(withFiles.contains("- **Files reviewed:** 1 file (1 pure rename)"), withFiles);
+    assertFalse(withFiles.contains("- **Checks:**"), withFiles);
+    assertFalse(withoutFiles.contains("What was checked"), withoutFiles);
+  }
+
+  @Test
+  void whatWasCheckedIsOmittedOnTruncatedDegradedFailOpenHeldAndFailingCiRuns() {
+    var checked =
+        new PrSummaryGenerator.CheckedScope(
+            2,
+            0,
+            0,
+            List.of("security"),
+            true,
+            true,
+            1,
+            true,
+            false,
+            "strict",
+            false,
+            false,
+            0,
+            false,
+            0,
+            0,
+            "",
+            false);
+    var sources = NO_SOURCES.withChecked(checked);
+
+    var truncated =
+        new ReviewResult(
+            List.of(), 0, 0, 0, 0, null, ReviewState.COMMENT, true, "", List.of(), List.of(), 1);
+    var fileGapOnly =
+        new ReviewResult(
+            List.of(),
+            0,
+            0,
+            0,
+            0,
+            null,
+            ReviewState.COMMENT,
+            true,
+            "",
+            List.of(),
+            List.of(),
+            0,
+            false,
+            true,
+            new ReviewResult.TruncationDetail(
+                List.of("a.java"),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                SummaryDegradation.NONE));
+    var degradedSummary =
+        new ReviewResult(
+            List.of(),
+            0,
+            0,
+            0,
+            0,
+            null,
+            ReviewState.APPROVE,
+            true,
+            "",
+            List.of(),
+            List.of(),
+            0,
+            false,
+            true,
+            new ReviewResult.TruncationDetail(
+                List.of(), List.of(), List.of(), List.of(), SummaryDegradation.SKIPPED_AT_CEILING));
+    var failOpenVerifier =
+        new ReviewResult(
+            List.of(),
+            0,
+            0,
+            0,
+            0,
+            null,
+            ReviewState.APPROVE,
+            true,
+            "",
+            List.of(),
+            List.of(),
+            0,
+            false,
+            true,
+            new ReviewResult.TruncationDetail(
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                SummaryDegradation.NONE,
+                new VerificationCoverage(1, 0)));
+    var failingCiUnderWarn =
+        new ReviewResult(
+            List.of(),
+            0,
+            0,
+            0,
+            0,
+            null,
+            ReviewState.APPROVE,
+            true,
+            "",
+            List.of(),
+            List.of(new ReviewResult.CiCheck("test", "check_run", "failing", "failure")),
+            0);
+    var unreadablePrior =
+        new ReviewResult(
+            List.of(),
+            0,
+            0,
+            0,
+            0,
+            null,
+            ReviewState.COMMENT,
+            false,
+            "",
+            List.of(),
+            List.of(),
+            0,
+            false,
+            true,
+            ReviewResult.TruncationDetail.EMPTY,
+            0,
+            List.of(),
+            true);
+
+    for (var result :
+        List.of(
+            truncated,
+            fileGapOnly,
+            degradedSummary,
+            failOpenVerifier,
+            failingCiUnderWarn,
+            unreadablePrior,
+            withFindings(RiskLevel.LOW))) {
+      var summary = generator.generate(2, 10, 0, List.of(), null, result, sources);
+      assertFalse(summary.contains("What was checked"), summary);
+    }
+  }
 }

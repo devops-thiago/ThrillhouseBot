@@ -10997,4 +10997,161 @@ class ReviewOrchestratorTest {
       assertFalse(inputs.getValue().repoInstructions().contains("Prior Maintainer Decisions"));
     }
   }
+
+  @Test
+  void reviewWiresInlineProvenanceAndCleanWhatWasCheckedWithZeroExtraAiCalls() {
+    try (var mockedStatic = mockStatic(ReviewSession.class)) {
+      var session = mock(ReviewSession.class);
+      session.id = 91L;
+      when(session.getRepository()).thenReturn("owner/repo");
+      when(session.getPrNumber()).thenReturn(42);
+      when(session.getPrTitle()).thenReturn("Test PR");
+      when(session.getCommitSha()).thenReturn("abcdefgh");
+      when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+      mockedStatic
+          .when(() -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
+          .thenReturn(session);
+
+      when(reviewConfig.verifierEnabled()).thenReturn(true);
+      when(reviewConfig.dimensionRoutingEnabled()).thenReturn(true);
+      when(authClient.getAuthHeader(123L, "repo")).thenReturn("Bearer test");
+      when(checkRunClient.createCheckRun(anyString(), anyString(), anyString(), anyString(), any()))
+          .thenReturn(new GitHubCheckRunClient.CheckRunResponse(1L, "http://check"));
+      doNothing()
+          .when(checkRunClient)
+          .updateCheckRun(anyString(), anyString(), anyString(), anyString(), anyLong(), any());
+      when(prClient.getPullRequestFiles(
+              anyString(), anyString(), anyString(), anyString(), anyInt()))
+          .thenReturn(List.of(fileDiffWithLine("src/Main.java", 10)));
+      when(prClient.compareCommits(
+              anyString(), anyString(), anyString(), anyString(), anyString(), anyString()))
+          .thenReturn(new GitHubPullRequestClient.CompareResponse(0, List.of()));
+      when(reviewClient.listReviews(anyString(), anyString(), anyString(), anyString(), anyInt()))
+          .thenReturn(List.of());
+      when(instructionsResolver.resolve(anyString(), anyString(), anyString(), anyLong()))
+          .thenReturn(InstructionsResolver.ResolvedInstructions.EMPTY);
+      when(aiReviewService.review(any(ReviewSession.class), any()))
+          .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+
+      var realSummary = new PrSummaryGenerator(false);
+      verdictBuilder =
+          new VerdictBuilder(realSummary, followUpAnalyzer, BOT_ID, BlockingStrictness.BALANCED);
+      var realOrchestrator = newOrchestrator();
+
+      realOrchestrator.review(
+          new ReviewOrchestrator.ReviewRequest(
+              "owner",
+              "repo",
+              42,
+              "abcdefgh",
+              "Test PR",
+              "",
+              "base1234567",
+              "main",
+              123L,
+              TestScopes.REPOSITORY_ID,
+              false));
+
+      var postedSummary = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
+      verify(commentClient)
+          .createComment(
+              anyString(), anyString(), eq("owner"), eq("repo"), eq(42), postedSummary.capture());
+      var body = postedSummary.getValue().body();
+      assertTrue(body.contains("<summary>What was checked</summary>"), body);
+      assertTrue(body.contains("- **Files reviewed:** 1 file"), body);
+      assertTrue(body.contains("- **Review dimensions:** 6 of 10 routed"), body);
+      verify(aiReviewService, times(1)).review(any(ReviewSession.class), any());
+    }
+  }
+
+  @Test
+  void reviewWiresInlineProvenanceTagOntoPostedCommentWithRealFormatter() {
+    try (var mockedStatic = mockStatic(ReviewSession.class)) {
+      var session = mock(ReviewSession.class);
+      session.id = 92L;
+      when(session.getRepository()).thenReturn("owner/repo");
+      when(session.getPrNumber()).thenReturn(42);
+      when(session.getPrTitle()).thenReturn("Test PR");
+      when(session.getCommitSha()).thenReturn("abcdefgh");
+      when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+      mockedStatic
+          .when(() -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
+          .thenReturn(session);
+
+      when(authClient.getAuthHeader(123L, "repo")).thenReturn("Bearer test");
+      when(checkRunClient.createCheckRun(anyString(), anyString(), anyString(), anyString(), any()))
+          .thenReturn(new GitHubCheckRunClient.CheckRunResponse(1L, "http://check"));
+      doNothing()
+          .when(checkRunClient)
+          .updateCheckRun(anyString(), anyString(), anyString(), anyString(), anyLong(), any());
+      when(prClient.getPullRequestFiles(
+              anyString(), anyString(), anyString(), anyString(), anyInt()))
+          .thenReturn(List.of(fileDiffWithLine("src/Main.java", 10)));
+      when(prClient.compareCommits(
+              anyString(), anyString(), anyString(), anyString(), anyString(), anyString()))
+          .thenReturn(new GitHubPullRequestClient.CompareResponse(0, List.of()));
+      when(reviewClient.listReviews(anyString(), anyString(), anyString(), anyString(), anyInt()))
+          .thenReturn(List.of());
+      when(instructionsResolver.resolve(anyString(), anyString(), anyString(), anyLong()))
+          .thenReturn(InstructionsResolver.ResolvedInstructions.EMPTY);
+      when(aiReviewService.review(any(ReviewSession.class), any()))
+          .thenReturn(
+              new ReviewResponse(
+                  List.of(
+                      new ReviewResponse.Finding(
+                          "high", "high", "src/Main.java", 10, "Bug", "Null deref", null, null)),
+                  List.of(),
+                  null));
+      when(findingVerificationService.verify(
+              anyLong(), any(), any(), any(), any(), any(), any(), any()))
+          .thenAnswer(
+              inv -> {
+                var response = inv.getArgument(1, ReviewResponse.class);
+                var evidence = inv.getArgument(6, FindingVerificationService.FindingEvidence.class);
+                evidence
+                    .outcomes()
+                    .recordOutcome(response.findings().getFirst(), "kept by the second pass");
+                return response;
+              });
+
+      reviewPublisher =
+          new ReviewPublisher(
+              reviewClient,
+              commentClient,
+              reviewThreadService,
+              new SuggestionFormatter(),
+              followUpAnalyzer,
+              labeler,
+              config,
+              BOT_ID,
+              new PendingReviewGuard());
+      var realOrchestrator = newOrchestrator();
+
+      realOrchestrator.review(
+          new ReviewOrchestrator.ReviewRequest(
+              "owner",
+              "repo",
+              42,
+              "abcdefgh",
+              "Test PR",
+              "",
+              "base1234567",
+              "main",
+              123L,
+              TestScopes.REPOSITORY_ID,
+              false));
+
+      var postedComment =
+          ArgumentCaptor.forClass(GitHubReviewClient.CreatePullRequestCommentRequest.class);
+      verify(reviewClient)
+          .createPullRequestComment(
+              anyString(), anyString(), eq("owner"), eq("repo"), eq(42), postedComment.capture());
+      var body = postedComment.getValue().body();
+      assertTrue(body.contains("<sub>Verified against diff</sub>"), body);
+      assertTrue(
+          body.indexOf("<sub>Verified against diff</sub>")
+              < body.lastIndexOf("<!-- thrillhousebot:finding=1 "),
+          body);
+    }
+  }
 }
