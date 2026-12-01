@@ -377,9 +377,15 @@ final class LinkedIssueCriteria {
     if (keys.size() != 1) {
       return Lines.NONE;
     }
-    var copies = gaps.stream().filter(gap -> repeatsARecord(gap, records, linkedIssues)).toList();
-    var kept = gaps.stream().filter(gap -> !copies.contains(gap)).toList();
-    var placed = new Placed(keys.getFirst(), criteria(linkedIssues), kept);
+    // The section is read once, not once per gap: the gaps are the model's output.
+    var criteria = criteria(linkedIssues);
+    var linked = Set.copyOf(keys);
+    var copies = new ArrayList<String>();
+    var kept = new ArrayList<String>();
+    for (var gap : gaps) {
+      (repeatsARecord(gap, records, linked, criteria) ? copies : kept).add(gap);
+    }
+    var placed = new Placed(keys.getFirst(), criteria, kept);
     var met = met(verdicts, placed.criteria());
     placeFindings(placed, findings);
     // The overview and the walkthrough are written without the diff; a call that read it and judged
@@ -408,19 +414,23 @@ final class LinkedIssueCriteria {
    * CriterionText#ofGap}): the summary call's own gap on it, which the prompt asks to shorten the
    * criterion, or a line an earlier version posted for the verdict. A gap naming another issue than
    * the linked one states none of its criteria.
+   *
+   * @param linkedKeys the issues the section links
+   * @param criteria the linked issue's criteria as the section lists them
    */
   private static boolean repeatsARecord(
-      String gap, List<ReviewResponse.CriterionVerdict> records, String linkedIssues) {
+      String gap,
+      List<ReviewResponse.CriterionVerdict> records,
+      Set<String> linkedKeys,
+      List<String> criteria) {
     var linked = DescriptionGapCarryover.linkedIssueGap(gap);
     if (linked == null || records.isEmpty() || pointsAtFinding(gap)) {
       return false;
     }
     var named = DescriptionGapCarryover.issuesNamed(linked.group(1));
-    if (!named.isEmpty()
-        && !named.equals(Set.copyOf(TicketContextResolver.linkedKeys(linkedIssues)))) {
+    if (!named.isEmpty() && !named.equals(linkedKeys)) {
       return false;
     }
-    var criteria = criteria(linkedIssues);
     var at = CriterionText.ofGap(linked.group(2), criteria);
     return at >= 0
         && records.stream()
