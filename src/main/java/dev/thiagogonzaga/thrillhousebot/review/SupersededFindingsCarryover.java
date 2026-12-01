@@ -672,8 +672,8 @@ public class SupersededFindingsCarryover {
     return candidates.stream()
         .map(
             one ->
-                ids.contains(one.record().id())
-                    ? new Placed(one.finding(), false, one.record().doubted())
+                ids.contains(one.verified().id())
+                    ? new Placed(one.finding(), false, one.verified().doubted())
                     : one)
         .toList();
   }

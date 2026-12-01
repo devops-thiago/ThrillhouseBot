@@ -1266,7 +1266,7 @@ class SupersededFindingsCarryoverTest {
     var kept = takenFor("head-c").verified();
     assertEquals(2, kept.size());
     assertEquals("", kept.getFirst().fileSha());
-    assertEquals(doubtedPlaced.record().id(), kept.getFirst().id());
+    assertEquals(doubtedPlaced.verified().id(), kept.getFirst().id());
     assertEquals(took.verified().getLast(), kept.getLast());
 
     // Nothing doubted writes nothing; an entry that is gone stays gone.
@@ -1284,17 +1284,17 @@ class SupersededFindingsCarryoverTest {
    */
   @Test
   void aRunWhoseRecordsAreKeptNowhereCanDoubtThemWithNothingWritten() {
-    var record = record(finding("Doubted"), "sha", "head-one");
-    var carried = new SupersededFindingsCarryover.Carried(List.of(record));
-    var placed = List.of(placed(record, true));
+    var doubted = verifiedRecord(finding("Doubted"), "sha", "head-one");
+    var carried = new SupersededFindingsCarryover.Carried(List.of(doubted));
+    var placed = List.of(placed(doubted, true));
 
     var after =
         SupersededFindingsCarryover.unconfirmedWhere(
             placed, List.of(placed.getFirst().finding()), carried.notGot());
 
     assertFalse(after.getFirst().unchanged());
-    assertEquals("", after.getFirst().record().fileSha());
-    assertEquals(List.of(record), carried.verified());
+    assertEquals("", after.getFirst().verified().fileSha());
+    assertEquals(List.of(doubted), carried.verified());
     assertTrue(takenFor(SUPERSEDING).isEmpty());
   }
 

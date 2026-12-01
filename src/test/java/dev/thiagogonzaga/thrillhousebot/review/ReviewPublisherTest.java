@@ -667,7 +667,9 @@ class ReviewPublisherTest {
             false,
             null,
             new DiffLineResolver(Map.of("src/B.java", "@@ -9 +9 @@\n+x")),
-            "abcdef1234567890"));
+            "abcdef1234567890",
+            List.of(),
+            InlineComments.NONE));
 
     var body = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
     verify(commentClient)
