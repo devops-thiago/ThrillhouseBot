@@ -51,6 +51,8 @@ public class PrSummaryGenerator {
 
   private final boolean collapseSections;
 
+  private final boolean nestedFindingDetails;
+
   private final SummaryRibbon ribbon;
 
   // Named in the instruction for clearing a double-check item, which has no thread.
@@ -64,6 +66,7 @@ public class PrSummaryGenerator {
         config.review().diagram().enabled(),
         LargePrNudge.from(config.review().largePrNudge()),
         config.review().summaryCollapse().enabled(),
+        config.review().summaryCollapse().nestedFindingDetailsEnabled(),
         new SummaryRibbon(
             config.review().summaryRibbon().enabled(),
             config.review().summaryRibbon().impactLine(),
@@ -91,19 +94,38 @@ public class PrSummaryGenerator {
         diagramEnabled,
         largePrNudge,
         collapseSections,
+        false,
+        new SummaryRibbon(true, false),
+        BrandChrome.PLAIN);
+  }
+
+  /**
+   * Visible for tests: also pins whether non-inline finding lists use per-finding {@code <details>}
+   * blocks.
+   */
+  PrSummaryGenerator(
+      boolean diagramEnabled,
+      LargePrNudge largePrNudge,
+      boolean collapseSections,
+      boolean nestedFindingDetails) {
+    this(
+        diagramEnabled,
+        largePrNudge,
+        collapseSections,
+        nestedFindingDetails,
         new SummaryRibbon(true, false),
         BrandChrome.PLAIN);
   }
 
   /** Visible for tests: also pins the ribbon, on without the impact line by default. */
   PrSummaryGenerator(boolean diagramEnabled, LargePrNudge largePrNudge, SummaryRibbon ribbon) {
-    this(diagramEnabled, largePrNudge, true, ribbon, BrandChrome.PLAIN);
+    this(diagramEnabled, largePrNudge, true, false, ribbon, BrandChrome.PLAIN);
   }
 
   /** Visible for tests: also pins the branding, plain by default in the other test constructors. */
   PrSummaryGenerator(
       boolean diagramEnabled, LargePrNudge largePrNudge, SummaryRibbon ribbon, BrandChrome brand) {
-    this(diagramEnabled, largePrNudge, true, ribbon, brand);
+    this(diagramEnabled, largePrNudge, true, false, ribbon, brand);
   }
 
   /** The bot's built-in logins stand in where a test pins everything else. */
@@ -111,6 +133,7 @@ public class PrSummaryGenerator {
       boolean diagramEnabled,
       LargePrNudge largePrNudge,
       boolean collapseSections,
+      boolean nestedFindingDetails,
       SummaryRibbon ribbon,
       BrandChrome brand) {
     this(
@@ -132,6 +155,7 @@ public class PrSummaryGenerator {
     this.diagramEnabled = diagramEnabled;
     this.largePrNudge = largePrNudge;
     this.collapseSections = collapseSections;
+    this.nestedFindingDetails = nestedFindingDetails;
     this.ribbon = ribbon;
     this.botIdentity = botIdentity;
     this.brand = brand;
@@ -679,7 +703,7 @@ public class PrSummaryGenerator {
       sb.append(ClosedThisRound.ANCHOR);
     }
     appendFindingsOrCelebration(sb, result, carried, changedFiles, sources);
-    appendDoubleCheckFindings(sb, result, carried, botIdentity);
+    appendDoubleCheckFindings(sb, result, carried, botIdentity, nestedFindingDetails);
     // After the findings sections so the note can refer back to them, and so a reader meets the
     // celebration (or the double-check list) before the caveat about how much to trust it.
     largePrNudge.render(filesChanged, additions, deletions, round).ifPresent(sb::append);
@@ -1112,7 +1136,11 @@ public class PrSummaryGenerator {
    * that clears one, since none of its items has a thread to reply on.
    */
   private static void appendDoubleCheckFindings(
-      StringBuilder sb, ReviewResult result, Set<Finding> carried, BotIdentity botIdentity) {
+      StringBuilder sb,
+      ReviewResult result,
+      Set<Finding> carried,
+      BotIdentity botIdentity,
+      boolean nestedDetails) {
     var findings = result.doubleCheckFindings();
     if (findings.isEmpty()) {
       return;
@@ -1125,6 +1153,11 @@ public class PrSummaryGenerator {
         .append(" lower-confidence finding")
         .append(findings.size() == 1 ? "" : "s")
         .append("</summary>\n\n");
+    if (nestedDetails) {
+      NestedFindingDetails.appendAll(sb, findings, f -> doubleCheckNotes(f, carried, inline));
+      sb.append("</details>\n\n");
+      return;
+    }
     for (Finding f : findings) {
       // By construction these findings are confidence LOW, so the disclaimer is always present.
       // Model-supplied title/path is flattened and its break-outs neutralized so an embedded
@@ -1136,16 +1169,21 @@ public class PrSummaryGenerator {
           .append(" (")
           .append(ClosedFindingNames.locator(f.file(), f.line()))
           .append(") ")
-          .append(SuggestionFormatter.confidenceDisclaimer(Confidence.LOW));
-      if (carried.contains(f)) {
-        sb.append(" ").append(CARRIED_NOTE);
-      }
-      SummarySurfaceDeduplicator.restatedBy(f, inline)
-          .ifPresent(published -> sb.append(" ").append(sameIssueNote(published)));
+          .append(doubleCheckNotes(f, carried, inline));
       sb.append("\n");
     }
     sb.append('\n').append(OpenFindingNames.clearingInstruction(botIdentity)).append('\n');
     sb.append("\n</details>\n\n");
+  }
+
+  private static String doubleCheckNotes(Finding f, Set<Finding> carried, List<Finding> inline) {
+    var notes = new StringBuilder(SuggestionFormatter.confidenceDisclaimer(Confidence.LOW));
+    if (carried.contains(f)) {
+      notes.append(" ").append(CARRIED_NOTE);
+    }
+    SummarySurfaceDeduplicator.restatedBy(f, inline)
+        .ifPresent(published -> notes.append(" ").append(sameIssueNote(published)));
+    return notes.toString();
   }
 
   /** Opening of the cross-reference appended to a double-check bullet that restates a finding. */

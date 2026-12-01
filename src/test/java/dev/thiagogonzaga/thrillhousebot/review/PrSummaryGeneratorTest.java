@@ -2820,6 +2820,121 @@ class PrSummaryGeneratorTest {
     assertTrue(summary.contains("### Previous Findings Status\n| Status | Count |"), summary);
   }
 
+  @Test
+  void nestedFindingDetailsRendersPerFindingDetailsInDoubleCheckWhileKeepingKeyFindingsOneLine() {
+    var inline =
+        new Finding(
+            RiskLevel.HIGH,
+            Confidence.HIGH,
+            "src/A.java",
+            1,
+            "Real bug",
+            "Inline description should not appear in Key Findings",
+            null,
+            null);
+    var lowConfidence =
+        new Finding(
+            RiskLevel.MEDIUM,
+            Confidence.LOW,
+            "src/B.java",
+            22,
+            "Possible NPE",
+            "Guard `input` before calling `trim()`.\n</details> @bob",
+            null,
+            null);
+    var result =
+        new ReviewResult(
+            List.of(inline, lowConfidence),
+            0,
+            1,
+            1,
+            0,
+            RiskLevel.HIGH,
+            ReviewState.COMMENT,
+            true,
+            "",
+            List.of(),
+            List.of(),
+            0);
+    var nested = new PrSummaryGenerator(false, LargePrNudge.DISABLED, true, true);
+
+    var summary = nested.generate(2, 10, 2, List.of(), null, result);
+
+    // Key Findings stays one-line for fast scan.
+    int keyIdx = summary.indexOf("### Key Findings");
+    int doubleCheckIdx = summary.indexOf("### Things to double-check");
+    assertTrue(keyIdx >= 0 && doubleCheckIdx > keyIdx);
+    String keySection = summary.substring(keyIdx, doubleCheckIdx);
+    assertTrue(keySection.contains("- **HIGH:** Real bug (`src/A.java:1`)"), keySection);
+    assertFalse(
+        keySection.contains("Inline description should not appear in Key Findings"), keySection);
+
+    // Things to double-check has outer <details> + per-finding <details>.
+    String doubleCheck = summary.substring(doubleCheckIdx);
+    assertTrue(
+        doubleCheck.contains("<summary>**MEDIUM:** Possible NPE (`src/B.java:22`)</summary>"),
+        doubleCheck);
+    assertTrue(
+        doubleCheck.contains("Guard `input` before calling `trim()`.\n&lt;/details> @&#8203;bob"),
+        doubleCheck);
+    assertTrue(doubleCheck.contains("_(low confidence — verify before acting)_"), doubleCheck);
+    assertEquals(
+        countOccurrences(doubleCheck, "<details>"),
+        countOccurrences(doubleCheck, "</details>"),
+        doubleCheck);
+  }
+
+  @Test
+  void injectConstructorWiresNestedFindingDetailsEnabledFromConfig() {
+    var config = mock(ThrillhouseConfig.class);
+    var review = mock(ThrillhouseConfig.ReviewConfig.class);
+    var diagram = mock(ThrillhouseConfig.DiagramConfig.class);
+    var nudge = mock(ThrillhouseConfig.LargePrNudgeConfig.class);
+    var collapse = mock(ThrillhouseConfig.SummaryCollapseConfig.class);
+    var ribbon = mock(ThrillhouseConfig.SummaryRibbonConfig.class);
+    when(config.review()).thenReturn(review);
+    when(review.diagram()).thenReturn(diagram);
+    when(review.largePrNudge()).thenReturn(nudge);
+    when(review.summaryCollapse()).thenReturn(collapse);
+    when(collapse.enabled()).thenReturn(true);
+    when(collapse.nestedFindingDetailsEnabled()).thenReturn(true);
+    var confidence = mock(ThrillhouseConfig.ReviewConfidenceConfig.class);
+    when(review.summaryRibbon()).thenReturn(ribbon);
+    when(review.reviewConfidence()).thenReturn(confidence);
+
+    var fromConfig = new PrSummaryGenerator(config);
+    var lowConfidence =
+        new Finding(
+            RiskLevel.MEDIUM,
+            Confidence.LOW,
+            "src/B.java",
+            22,
+            "Possible NPE",
+            "Details",
+            null,
+            null);
+    var result =
+        new ReviewResult(
+            List.of(lowConfidence),
+            0,
+            0,
+            1,
+            0,
+            RiskLevel.MEDIUM,
+            ReviewState.COMMENT,
+            true,
+            "",
+            List.of(),
+            List.of(),
+            0);
+
+    var summary = fromConfig.generate(1, 5, 0, List.of(), null, result);
+
+    assertTrue(
+        summary.contains("<summary>**MEDIUM:** Possible NPE (`src/B.java:22`)</summary>"), summary);
+    assertTrue(summary.contains("Details"), summary);
+  }
+
   private static ReviewResult withFindings(RiskLevel... risks) {
     var findings =
         Arrays.stream(risks)

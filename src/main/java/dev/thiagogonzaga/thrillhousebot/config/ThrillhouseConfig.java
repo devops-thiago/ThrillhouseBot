@@ -1190,6 +1190,15 @@ public interface ThrillhouseConfig {
      */
     @WithDefault("true")
     boolean enabled();
+
+    /**
+     * Fold each finding's description behind a per-finding {@code <details>} block in non-inline
+     * lists (Things to double-check in the summary and unanchored or fallback lists in the review
+     * body). Defaults off so existing summaries and review bodies stay unchanged.
+     */
+    @WithName("nested-finding-details-enabled")
+    @WithDefault("false")
+    boolean nestedFindingDetailsEnabled();
   }
 
   /**

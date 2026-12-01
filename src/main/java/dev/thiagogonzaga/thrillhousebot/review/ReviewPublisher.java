@@ -396,6 +396,12 @@ public class ReviewPublisher {
         && review.summaryClosedList().enabled();
   }
 
+  /** Partial config mocks in unit tests leave the setting unset, which reads as off. */
+  private boolean nestedFindingDetailsEnabled() {
+    var collapse = config.review().summaryCollapse();
+    return collapse != null && collapse.nestedFindingDetailsEnabled();
+  }
+
   /**
    * Whether the opt-in Agent next steps subsection is on ({@link
    * ThrillhouseConfig.AgentNextStepsConfig#enabled()}). Partial config mocks in unit tests may
@@ -1117,7 +1123,7 @@ public class ReviewPublisher {
     parts.add(findingsOpening(result, post, List.of()));
     var listings = new ArrayList<String>();
     if (!unpublished.isEmpty()) {
-      listings.add(unpublishedFindingsBody(unpublished));
+      listings.add(unpublishedFindingsBody(unpublished, nestedFindingDetailsEnabled()));
     }
     listings.addAll(skippedFindingsBodyParts(inline, result, post));
     addUnderClearingInstruction(parts, listings);
@@ -1275,18 +1281,24 @@ public class ReviewPublisher {
       ReviewResult result,
       PostReviewRequest post) {
     var parts = new ArrayList<String>();
+    var nestedDetails = nestedFindingDetailsEnabled();
     if (!inline.unanchored().isEmpty()) {
-      parts.add(skippedSection(unanchoredFindingsBody(inline), inline.unanchored(), result));
+      parts.add(
+          skippedSection(
+              unanchoredFindingsBody(inline, nestedDetails), inline.unanchored(), result));
     }
     if (!inline.capSkipped().isEmpty()) {
       parts.add(
-          skippedSection(capSkippedFindingsBody(inline.capSkipped()), inline.capSkipped(), result));
+          skippedSection(
+              capSkippedFindingsBody(inline.capSkipped(), nestedDetails),
+              inline.capSkipped(),
+              result));
     }
     if (!inline.confidenceSkipped().isEmpty()) {
       parts.add(
           skippedSection(
               confidenceSkippedFindingsBody(
-                  inline.confidenceSkipped(), post.summaryListsDoubleCheck()),
+                  inline.confidenceSkipped(), post.summaryListsDoubleCheck(), nestedDetails),
               inline.confidenceSkipped(),
               result));
     }
@@ -1398,7 +1410,8 @@ public class ReviewPublisher {
    * <p>A finding that names a file the pull request does not change, with no changed file its path
    * could be mapped to, was never offered to GitHub, and the section says so (#925).
    */
-  private static String unanchoredFindingsBody(InlineFindingThreads.InlineCommentResult inline) {
+  private static String unanchoredFindingsBody(
+      InlineFindingThreads.InlineCommentResult inline, boolean nestedDetails) {
     var findings = inline.unanchored();
     var throttled = inline.throttled();
     var sb = new StringBuilder();
@@ -1418,7 +1431,7 @@ public class ReviewPublisher {
                         "s write-retry budget waiting on GitHub's rate limit, and a finding refused"
                             + " after that was not retried, so re-running `/review` may post it"));
     sb.append(":\n\n");
-    appendFindingList(sb, findings);
+    appendFindingList(sb, findings, nestedDetails);
     if (throttled > 0) {
       sb.append("\n_")
           .append(throttled == findings.size() ? "All of these" : throttled + " of these")
@@ -1459,7 +1472,7 @@ public class ReviewPublisher {
    * The findings whose threads sat on a batched review GitHub did not submit (#1434): the pending
    * review was discarded with them, so they are listed here rather than lost.
    */
-  private static String unpublishedFindingsBody(List<Finding> findings) {
+  private static String unpublishedFindingsBody(List<Finding> findings, boolean nestedDetails) {
     var sb = new StringBuilder();
     sb.append(FOUND_PREFIX)
         .append(findings.size())
@@ -1469,11 +1482,11 @@ public class ReviewPublisher {
             the review that held them:
 
             """);
-    appendFindingList(sb, findings);
+    appendFindingList(sb, findings, nestedDetails);
     return sb.toString();
   }
 
-  private static String capSkippedFindingsBody(List<Finding> findings) {
+  private static String capSkippedFindingsBody(List<Finding> findings, boolean nestedDetails) {
     var sb = new StringBuilder();
     sb.append(FOUND_PREFIX)
         .append(findings.size())
@@ -1483,7 +1496,7 @@ public class ReviewPublisher {
             `/review` or raise the comment cap:
 
             """);
-    appendFindingList(sb, findings);
+    appendFindingList(sb, findings, nestedDetails);
     return sb.toString();
   }
 
@@ -1496,7 +1509,7 @@ public class ReviewPublisher {
    * here, 3 there).
    */
   private static String confidenceSkippedFindingsBody(
-      List<Finding> findings, boolean summaryListsThem) {
+      List<Finding> findings, boolean summaryListsThem, boolean nestedDetails) {
     var sb = new StringBuilder();
     sb.append("ThrillhouseBot noted ")
         .append(findings.size())
@@ -1507,15 +1520,22 @@ public class ReviewPublisher {
                     + " posted as inline threads)"
                 : ", listed here and not posted as inline threads")
         .append(":\n\n");
-    appendFindingList(sb, findings);
+    appendFindingList(sb, findings, nestedDetails);
     return sb.toString();
   }
 
   /**
-   * One bullet per finding, with the title and path neutralised as the summary does them, the
-   * confidence disclaimer, and the description nested under the bullet.
+   * One bullet per finding (or a per-finding {@code <details>} block when {@code nestedDetails} is
+   * enabled), with the title and path neutralised as the summary does them, the confidence
+   * disclaimer, and the description nested under the item.
    */
-  private static void appendFindingList(StringBuilder sb, List<Finding> findings) {
+  private static void appendFindingList(
+      StringBuilder sb, List<Finding> findings, boolean nestedDetails) {
+    if (nestedDetails) {
+      NestedFindingDetails.appendAll(
+          sb, findings, f -> SuggestionFormatter.confidenceDisclaimer(f.confidence()));
+      return;
+    }
     for (Finding f : findings) {
       sb.append("- **")
           .append(f.risk().name())

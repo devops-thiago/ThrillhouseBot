@@ -26,6 +26,11 @@ cannot resolve its review threads.
   shows a deterministic `🕐 <15 min`, `🕐 15-30 min`, or `🕐 30+ min` pill computed from changed
   files, added and removed lines, open findings, and first vs. follow-up review, with no extra
   model call (`REVIEW_SUMMARY_REVIEW_TIME_ENABLED=false` leaves it out).
+- **Per-finding nested `<details>` for non-inline finding lists** (#1455): opt-in via
+  `REVIEW_SUMMARY_NESTED_FINDING_DETAILS_ENABLED=true` (default `false`), folding each finding's
+  capped, sanitized description and confidence disclaimer behind a per-finding `<details>` block
+  in **Things to double-check** and review-body fallback lists while keeping **Key Findings**
+  one-line.
 - **Inline finding provenance cue and clean-pass "What was checked" summary** (#1586): inline
   review comments with `REVIEW_SHOW_EVIDENCE` on now render a concise deterministic `<sub>`
   provenance footer above the hidden finding marker, stating what the Basis block does not: the
