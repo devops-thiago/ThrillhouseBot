@@ -22,6 +22,7 @@ import static org.mockito.Mockito.*;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.thiagogonzaga.thrillhousebot.config.ActiveModelSettings;
+import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSessionPersistence;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
@@ -123,7 +124,8 @@ class UnitTestGeneratorTest {
             new SuggestionFormatter(),
             sessionPersistence,
             new FollowUpAnalyzer(new ObjectMapper()),
-            mock(ReviewTokenLedger.class));
+            mock(ReviewTokenLedger.class),
+            BotIdentity.of("thrillhousebot[bot]"));
   }
 
   private static FileDiff foo() {
@@ -177,12 +179,60 @@ class UnitTestGeneratorTest {
     String body = generate();
 
     assertNotNull(body);
-    assertTrue(body.startsWith(UnitTestGenerator.HEADER), body);
+    assertTrue(body.startsWith(generator.header()), body);
+    assertTrue(
+        body.startsWith(
+            "<h2><img src=\""
+                + BrandChrome.ICON_URL
+                + "\" width=\"24\" height=\"24\" align=\"absmiddle\" alt=\"\" />"
+                + " ThrillhouseBot — suggested unit tests</h2>\n\n"),
+        body);
     assertTrue(body.contains("### `src/test/java/com/example/FooTest.java`"), body);
     assertTrue(body.contains("Foo.bar(int) rejects a negative amount"), body);
     assertTrue(body.contains("```java\nclass FooTest {"), body);
     assertTrue(body.contains("void rejects() {}"), body);
-    assertTrue(body.endsWith(UnitTestGenerator.FOOTER), body);
+    assertTrue(body.endsWith(generator.footer()), body);
+    assertTrue(body.contains(BrandChrome.SITE_URL), body);
+    assertTrue(body.contains(BrandChrome.COMMANDS_URL), body);
+    assertTrue(body.endsWith("</sub>"), body);
+  }
+
+  @Test
+  void respectsBrandingFlagsAndCustomBotIdentity() {
+    var branding = mock(ThrillhouseConfig.BrandingConfig.class);
+    when(reviewConfig.branding()).thenReturn(branding);
+    when(branding.iconEnabled()).thenReturn(false);
+    when(branding.siteLinksEnabled()).thenReturn(false);
+    var customGenerator =
+        new UnitTestGenerator(
+            prClient,
+            diffFormatter,
+            instructionsResolver,
+            repoSettingsResolver,
+            new DiffBudgetPlanner(diffFormatter, new TokenCounter(), config, activeModel),
+            activeModel,
+            config,
+            projectStackResolver,
+            testAssistant,
+            new UnitTestGenerationParser(new ObjectMapper()),
+            new SuggestionFormatter(),
+            sessionPersistence,
+            new FollowUpAnalyzer(new ObjectMapper()),
+            mock(ReviewTokenLedger.class),
+            BotIdentity.of("acme-bot[bot]"));
+    diffReturns();
+    prDetails();
+    when(testAssistant.generate(any(), any(), any(), any(), any())).thenReturn(aiOk(ONE_TEST));
+
+    String body =
+        customGenerator.generate(
+            "owner", "repo", 7, "main", 12345L, TestScopes.REPOSITORY_ID, AUTH);
+
+    assertNotNull(body);
+    assertTrue(body.startsWith("## 🤖 Acme-bot — suggested unit tests\n\n"), body);
+    assertFalse(body.contains("<img"), body);
+    assertFalse(body.contains(BrandChrome.SITE_URL), body);
+    assertTrue(body.endsWith("\n\n<sub><b>Acme-bot</b></sub>"), body);
   }
 
   @Test
@@ -348,7 +398,7 @@ class UnitTestGeneratorTest {
     String body = generate();
 
     assertNotNull(body);
-    assertTrue(body.endsWith(UnitTestGenerator.FOOTER), body);
+    assertTrue(body.endsWith(generator.footer()), body);
     assertFalse(body.contains("partial coverage"), body);
   }
 
@@ -745,7 +795,8 @@ class UnitTestGeneratorTest {
             new SuggestionFormatter(),
             sessionPersistence,
             brokenAnalyzer,
-            mock(ReviewTokenLedger.class));
+            mock(ReviewTokenLedger.class),
+            BotIdentity.of("thrillhousebot[bot]"));
     priorRoundFound(finding("critical", "src/Foo.java", 42, "Leaky sink", "d"));
     diffReturns();
     prDetails();

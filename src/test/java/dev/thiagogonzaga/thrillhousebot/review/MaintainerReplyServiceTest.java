@@ -361,8 +361,8 @@ class MaintainerReplyServiceTest {
   @Test
   void theReplyToADirectiveNamingAnotherFindingNamesTheConfiguredLogin() {
     authorize();
-    // The thread is recognised by the trigger detector, which this test leaves on its defaults;
-    // the reply is worded by the service, under the login it was given.
+    // The thread is recognised by the trigger detector, which this test leaves on its defaults,
+    // and the reply is worded by the service, under the login it was given.
     botFindingThread();
     var custom = serviceWith(diffFormatter, BotIdentity.of("my-review-bot[bot]"));
 
@@ -548,6 +548,23 @@ class MaintainerReplyServiceTest {
     // Any other reply is posted as it is, the heading further down included.
     for (var reply : List.of("Answer.", "It reads:\n\n" + heading, "> " + heading + "\nNo.")) {
       assertSame(reply, MaintainerReplyService.notTheSummary(reply));
+    }
+  }
+
+  // Every summary opens with its hidden marker, the branded one included, so a reply that opens
+  // with the marker would be taken for the summary: the marker goes out as text.
+  @Test
+  void aReplyThatOpensWithTheSummaryMarkerIsNotPostedAsOne() {
+    var marker = PrSummaryGenerator.SUMMARY_MARKER;
+
+    for (var reply :
+        List.of(
+            marker + "\nThe answer, with no heading under it.",
+            marker + "\n" + PrSummaryGenerator.ICON_SUMMARY_HEADING + "\n\nbody")) {
+      var posted = MaintainerReplyService.notTheSummary(reply);
+
+      assertFalse(ReviewContextLoader.isBotSummaryComment(posted), posted);
+      assertTrue(posted.startsWith("&lt;!-- thrillhousebot:summary -->\n"), posted);
     }
   }
 

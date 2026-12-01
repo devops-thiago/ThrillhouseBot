@@ -7399,14 +7399,7 @@ class FollowUpAnalyzerTest {
    * marker took everything after it out of the body, to the body's end when nothing closed it.
    */
   @ParameterizedTest
-  @ValueSource(
-      strings = {
-        ReadBackMarkers.PREVIOUS_START,
-        ReadBackMarkers.STATUS,
-        ClosedFindingNames.REVIEW_BODY_LEAD_IN + "1 finding(s):",
-        OpenFindingNames.REVIEW_BODY_LEAD_IN + "1 previous finding(s) as open:",
-        FollowUpDeltaSummary.DELTA_HEADING
-      })
+  @MethodSource("linesOfTheBotsOwn")
   void aLineOfTheBotsOwnQuotedInAFencedBlockIsKeptWithWhatFollowsIt(String quoted) {
     var body =
         String.join(
@@ -7422,6 +7415,17 @@ class FollowUpAnalyzerTest {
             "The text after the block is the finding's own.");
 
     assertEquals(body, FollowUpAnalyzer.withoutClosedFindingNames(body));
+  }
+
+  /** The delta's headings are built from the branding, so they are no compile-time constants. */
+  static Stream<String> linesOfTheBotsOwn() {
+    return Stream.of(
+        ReadBackMarkers.PREVIOUS_START,
+        ReadBackMarkers.STATUS,
+        ClosedFindingNames.REVIEW_BODY_LEAD_IN + "1 finding(s):",
+        OpenFindingNames.REVIEW_BODY_LEAD_IN + "1 previous finding(s) as open:",
+        FollowUpDeltaSummary.DELTA_HEADING,
+        FollowUpDeltaSummary.BRANDED_DELTA_HEADING);
   }
 
   /** A quoted clearing sentence is code too, and the line under it stays. */
@@ -7458,5 +7462,51 @@ class FollowUpAnalyzerTest {
     var read = FollowUpAnalyzer.withoutClosedFindingNames(body);
 
     assertEquals(List.of("Before", "After"), read.lines().filter(l -> !l.isBlank()).toList());
+  }
+
+  @Test
+  void brandedDeltaHeadingIsRecognizedAsSelfAuthoredAndStrippedFromFallbackContext() {
+    var delta =
+        FollowUpDeltaSummary.BRANDED_DELTA_HEADING
+            + "\n\n"
+            + "- **New findings this round:** 1\n"
+            + "- **Previous findings resolved:** 1\n"
+            + "  - src/A.java:10 — Closed bug\n"
+            + "- **Previous findings still open:** 1\n";
+    assertTrue(FollowUpAnalyzer.isSelfAuthoredStatusBody(delta));
+    assertEquals(
+        "real finding", FollowUpAnalyzer.withoutClosedFindingNames("real finding\n\n" + delta));
+  }
+
+  @Test
+  void preKeyThreadWithBrandChromeHeaderMatchesItsOwnFinding() {
+    var finding =
+        new Finding(RiskLevel.HIGH, "src/A.java", 10, "Race on shared counter", "d", null, null);
+    var body =
+        "`🟠 HIGH` · **Race on shared counter**\n\nd\n\n" + SuggestionFormatter.findingMarker(1);
+    var thread =
+        new GitHubReviewClient.PullRequestComment(
+            42L, null, "src/A.java", body, new GitHubReviewClient.ReviewResponse.User(BOT));
+
+    assertEquals(
+        java.util.Optional.of(42L),
+        FollowUpAnalyzer.openFindingThread(finding, List.of(thread), BOT_ID));
+  }
+
+  @Test
+  void preKeyThreadMatchesEscapedMentionTitleRenderedBySuggestionFormatter() {
+    var finding =
+        new Finding(
+            RiskLevel.HIGH, "src/A.java", 10, "Ask @octocat before merging", "d", null, null);
+    var body =
+        "`🟠 HIGH` · **Ask @&#8203;octocat before merging**\n\nd\n\n"
+            + SuggestionFormatter.findingMarker(1);
+    var thread =
+        new GitHubReviewClient.PullRequestComment(
+            43L, null, "src/A.java", body, new GitHubReviewClient.ReviewResponse.User(BOT));
+
+    assertEquals(
+        java.util.Optional.of(43L),
+        FollowUpAnalyzer.openFindingThread(finding, List.of(thread), BOT_ID));
   }
 }

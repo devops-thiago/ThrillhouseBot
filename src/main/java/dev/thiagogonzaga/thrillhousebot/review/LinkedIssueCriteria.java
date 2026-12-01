@@ -392,10 +392,10 @@ final class LinkedIssueCriteria {
     var own = new LinkedHashSet<String>();
     // The records come on the criteria's text as the section lists it.
     var listed = placed.criteria().stream().map(MarkdownSafe::oneLine).toList();
-    for (var record : records) {
-      var at = listed.indexOf(record.criterion());
+    for (var saved : records) {
+      var at = listed.indexOf(saved.criterion());
       if (at >= 0
-          && placed.lines().putIfAbsent(at, placed.line(at, evidence(record.note()))) == null) {
+          && placed.lines().putIfAbsent(at, placed.line(at, evidence(saved.note()))) == null) {
         own.add(placed.lines().get(at));
       }
     }
@@ -424,7 +424,7 @@ final class LinkedIssueCriteria {
     var at = CriterionText.ofGap(linked.group(2), criteria);
     return at >= 0
         && records.stream()
-            .anyMatch(record -> record.criterion().equals(MarkdownSafe.oneLine(criteria.get(at))));
+            .anyMatch(saved -> saved.criterion().equals(MarkdownSafe.oneLine(criteria.get(at))));
   }
 
   /** The criteria a call of this round judged met ({@link CriterionText#ofVerdict}). */

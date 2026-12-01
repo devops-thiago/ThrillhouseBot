@@ -25,6 +25,7 @@ import dev.langchain4j.model.output.FinishReason;
 import dev.langchain4j.model.output.TokenUsage;
 import dev.langchain4j.service.Result;
 import dev.thiagogonzaga.thrillhousebot.config.ActiveModelSettings;
+import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
@@ -103,6 +104,11 @@ class PrDescriptionGeneratorTest {
   }
 
   private PrDescriptionGenerator generatorWith(ReviewDiffFormatter formatter) {
+    return generatorWith(formatter, BotIdentity.of("thrillhousebot[bot]"));
+  }
+
+  private PrDescriptionGenerator generatorWith(
+      ReviewDiffFormatter formatter, BotIdentity botIdentity) {
     return new PrDescriptionGenerator(
         prClient,
         formatter,
@@ -112,7 +118,8 @@ class PrDescriptionGeneratorTest {
         activeModel,
         config,
         describeAssistant,
-        tokenLedger);
+        tokenLedger,
+        botIdentity);
   }
 
   private static FileDiff foo() {
@@ -186,9 +193,39 @@ class PrDescriptionGeneratorTest {
     String body = generate();
 
     assertNotNull(body);
-    assertTrue(body.startsWith(PrDescriptionGenerator.HEADER));
+    assertTrue(body.startsWith(generator.header()), body);
+    assertTrue(
+        body.startsWith(
+            "<h2><img src=\""
+                + BrandChrome.ICON_URL
+                + "\" width=\"24\" height=\"24\" align=\"absmiddle\" alt=\"\" />"
+                + " ThrillhouseBot — suggested title & description</h2>\n\n"),
+        body);
     assertTrue(body.contains("### Suggested title"));
-    assertTrue(body.endsWith(PrDescriptionGenerator.FOOTER));
+    assertTrue(body.endsWith(generator.footer()), body);
+    assertTrue(body.contains(BrandChrome.SITE_URL), body);
+    assertTrue(body.contains(BrandChrome.COMMANDS_URL), body);
+    assertTrue(body.endsWith("</sub>"), body);
+  }
+
+  @Test
+  void respectsBrandingFlagsAndCustomBotIdentity() {
+    var branding = mock(ThrillhouseConfig.BrandingConfig.class);
+    when(reviewConfig.branding()).thenReturn(branding);
+    when(branding.iconEnabled()).thenReturn(false);
+    when(branding.siteLinksEnabled()).thenReturn(false);
+    prWithFiles(foo());
+    describeReturns("### Suggested title\n`feat: do x`\n");
+
+    String body =
+        generatorWith(diffFormatter, BotIdentity.of("acme-bot[bot]"))
+            .generate("owner", "repo", 7, "main", 12345L, AUTH);
+
+    assertNotNull(body);
+    assertTrue(body.startsWith("## 🤖 Acme-bot — suggested title & description\n\n"), body);
+    assertFalse(body.contains("<img"), body);
+    assertFalse(body.contains(BrandChrome.SITE_URL), body);
+    assertTrue(body.endsWith("\n\n<sub><b>Acme-bot</b></sub>"), body);
   }
 
   @Test
@@ -199,7 +236,7 @@ class PrDescriptionGeneratorTest {
     String body = generate();
 
     assertNotNull(body);
-    assertTrue(body.endsWith(PrDescriptionGenerator.FOOTER));
+    assertTrue(body.endsWith(generator.footer()));
     assertFalse(body.contains("were omitted"), body);
   }
 

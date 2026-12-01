@@ -70,16 +70,18 @@ final class WithdrawalRetries {
    */
   void failed(ReviewDispatcher.PrKey key, ApprovalOnPush.Push push, Throwable why) {
     var fate = fateOf(key, push);
-    log.warn(
-        "The withdrawal of the bot's approval on {}/{} #{} after the event for {} did not conclude"
-            + " {} — an approval it gave may still count until a later push, a review that does"
-            + " not approve or a person withdraws it: {}",
-        key.owner(),
-        key.repo(),
-        key.prNumber(),
-        push.headSha(),
-        fate,
-        LogSafe.oneLine(why + (why.getCause() == null ? "" : " (" + why.getCause() + ")")));
+    if (log.isWarnEnabled()) {
+      log.warn(
+          "The withdrawal of the bot's approval on {}/{} #{} after the event for {} did not"
+              + " conclude {} — an approval it gave may still count until a later push, a review"
+              + " that does not approve or a person withdraws it: {}",
+          key.owner(),
+          key.repo(),
+          key.prNumber(),
+          push.headSha(),
+          fate,
+          LogSafe.oneLine(why + (why.getCause() == null ? "" : " (" + why.getCause() + ")")));
+    }
   }
 
   /** Books the run that did not conclude and says what becomes of the withdrawal. */

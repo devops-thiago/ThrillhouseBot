@@ -381,6 +381,30 @@ class FollowUpDeltaSummaryTest {
   }
 
   @Test
+  void aCopyWithNoThreadReplacesTheItemOnlyWhenRatedNoLower() {
+    // A finding of the round with no thread replaces an earlier item only when rated no lower. A
+    // lower-rated copy leaves the item to the thread after it, which is named; a copy at the
+    // item's rating is the replacement, and it carries no thread, so none is named.
+    var item = listed("src/A.java", 10, "Retry loop never backs off");
+    var lower =
+        Finding.fromAiResponse(
+            new ReviewResponse.Finding(
+                "low", "low", "src/A.java", 10, "Retry loop never backs off", "d", null, null));
+    var restated = Finding.fromAiResponse(listed("src/A.java", 10, "Retry loop never backs off"));
+    var thread = Finding.fromAiResponse(inline("src/A.java", 10, "Retry loop never backs off"));
+    var open = List.of(Finding.fromAiResponse(item));
+
+    var outranked = withOpen(List.of(lower, thread), List.of(replaced(1)), open);
+    var matched = withOpen(List.of(restated, thread), List.of(replaced(1)), open);
+
+    assertEquals(
+        List.of(thread),
+        FollowUpDeltaSummary.promotedThreads(outranked, List.of(item), thread::equals));
+    assertEquals(
+        List.of(), FollowUpDeltaSummary.promotedThreads(matched, List.of(item), thread::equals));
+  }
+
+  @Test
   void noNewFindingsAndNothingResolvedRendersNothing() {
     // The anti-noise case: a follow-up pass where nothing moved. Previous findings that merely
     // stayed open are not a delta and must never produce a comment on their own.
@@ -811,5 +835,32 @@ class FollowUpDeltaSummaryTest {
             .lines()
             .filter(line -> line.strip().equals(PrSummaryGenerator.SUMMARY_HEADING))
             .count());
+  }
+
+  @Test
+  void brandedDeltaHeadingRendersMascotAndParsesEndOfSection() {
+    var result = followUp(List.of(finding("a.java")), List.of(status(1, "unresolved")), 0);
+    var branded =
+        FollowUpDeltaSummary.render(result, List.of(), Finding::postsInline, BrandChrome.DEFAULT)
+            .orElseThrow();
+    var defaulted =
+        FollowUpDeltaSummary.render(result, List.of(), Finding::postsInline, null).orElseThrow();
+
+    assertEquals(branded, defaulted);
+    assertTrue(
+        branded.startsWith(
+            ReadBackMarkers.PREVIOUS_START + "\n" + FollowUpDeltaSummary.BRANDED_DELTA_HEADING),
+        branded);
+    assertTrue(lastLineOfSection(branded).startsWith("- **Previous findings still open:** 1"));
+    assertFalse(ReviewContextLoader.isBotSummaryComment(branded), branded);
+    assertEquals(
+        "## 🤖 ThrillhouseBot — changes since the last review", FollowUpDeltaSummary.DELTA_HEADING);
+    assertTrue(
+        FollowUpDeltaSummary.isDeltaHeading(
+            "## 🤖 ThrillhouseBot — changes since the last review"));
+    assertTrue(FollowUpDeltaSummary.isDeltaHeading(FollowUpDeltaSummary.DELTA_HEADING));
+    assertTrue(FollowUpDeltaSummary.isDeltaHeading(FollowUpDeltaSummary.BRANDED_DELTA_HEADING));
+    assertFalse(FollowUpDeltaSummary.isDeltaHeading(null));
+    assertFalse(FollowUpDeltaSummary.isDeltaHeading(PrSummaryGenerator.SUMMARY_HEADING));
   }
 }

@@ -274,6 +274,7 @@ class FollowUpReviewNoiseTest {
     var body = postedReview().body();
     assertTrue(body.contains(ReviewResult.unresolvedPreviousMessage(1)), body);
     assertFalse(body.contains(FollowUpDeltaSummary.DELTA_HEADING), body);
+    assertFalse(body.contains(FollowUpDeltaSummary.BRANDED_DELTA_HEADING), body);
     assertFalse(body.contains("**New findings this round:** 0"), body);
   }
 
@@ -293,6 +294,7 @@ class FollowUpReviewNoiseTest {
     assertTrue(body.contains(ClosedFindingNames.REVIEW_BODY_LEAD_IN), body);
     assertTrue(body.contains(CLOSED.title()), body);
     assertFalse(body.contains(FollowUpDeltaSummary.DELTA_HEADING), body);
+    assertFalse(body.contains(FollowUpDeltaSummary.BRANDED_DELTA_HEADING), body);
   }
 
   @Test
@@ -320,6 +322,7 @@ class FollowUpReviewNoiseTest {
     assertTrue(body.contains(ClosedFindingNames.REVIEW_BODY_LEAD_IN), body);
     assertTrue(body.contains(ReviewResult.TRUNCATION_NOTICE_LEAD_IN), body);
     assertFalse(body.contains(FollowUpDeltaSummary.DELTA_HEADING), body);
+    assertFalse(body.contains(FollowUpDeltaSummary.BRANDED_DELTA_HEADING), body);
   }
 
   @Test

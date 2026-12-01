@@ -55,12 +55,18 @@ class NotPostedInlineListTest {
   private static final String LOW_NOTE = SuggestionFormatter.confidenceDisclaimer(Confidence.LOW);
 
   private static final String LISTED_HEADER =
-      "ThrillhouseBot noted 1 lower-confidence item(s), listed here and not posted as inline"
-          + " threads:\n\n";
+      """
+      ThrillhouseBot noted 1 lower-confidence item(s), listed here and not posted as inline \
+      threads:
+
+      """;
 
   private static final String SUMMARY_HEADER =
-      "ThrillhouseBot noted 1 lower-confidence item(s) in this round, listed under **Things to"
-          + " double-check** in the PR summary (not posted as inline threads):\n\n";
+      """
+      ThrillhouseBot noted 1 lower-confidence item(s) in this round, listed under **Things to \
+      double-check** in the PR summary (not posted as inline threads):
+
+      """;
 
   private static final String DELTA =
       FollowUpDeltaSummary.DELTA_HEADING
@@ -163,11 +169,14 @@ class NotPostedInlineListTest {
    */
   private static String withoutClearingInstruction(String posted) {
     var instruction =
-        "To clear an item that has no review thread, comment `@thrillhousebot resolved"
-            + " <path>:<line> — <title>` on this pull request once it is fixed, or"
-            + " `@thrillhousebot declined <path>:<line> — <title>` with the reason on the next"
-            + " line, using the item's own path, line and title. Both need write access to the"
-            + " repository.\n\n";
+        """
+        To clear an item that has no review thread, comment `@thrillhousebot resolved \
+        <path>:<line> — <title>` on this pull request once it is fixed, or \
+        `@thrillhousebot declined <path>:<line> — <title>` with the reason on the next \
+        line, using the item's own path, line and title. Both need write access to the \
+        repository.
+
+        """;
     assertEquals(2, posted.split(Pattern.quote(instruction.strip()), -1).length, posted);
     return VerdictDigest.without(posted).replace(instruction, "");
   }

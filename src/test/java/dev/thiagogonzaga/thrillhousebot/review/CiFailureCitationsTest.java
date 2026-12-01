@@ -1966,6 +1966,52 @@ class CiFailureCitationsTest {
   }
 
   /**
+   * The name is taken out only as a whole token: written inside a longer identifier it is part of
+   * that one, whose pass word is the finding's own and leaves the finding untied.
+   */
+  @Test
+  void theNameInsideALongerIdentifierIsNotTakenOut() {
+    var citations = fromJobLog("--- FAIL: test_pass_through_quota (0.00s)\nFAIL\n");
+
+    for (var longer : List.of("old_test_pass_through_quota", "test_pass_through_quota_v2")) {
+      assertFalse(
+          citations
+              .overviewSentences(
+                  List.of(
+                      Finding.fromAiResponse(
+                          described(
+                              "CI will confirm with test_pass_through_quota; "
+                                  + longer
+                                  + " is untouched."))))
+              .contains("explains"),
+          longer);
+    }
+  }
+
+  /**
+   * A name whose start is also its end can be written overlapping itself: the first whole copy is
+   * taken out, and the rest of the run is the finding's own text.
+   */
+  @Test
+  void aNameWrittenOverlappingItselfIsTakenOutOnce() {
+    var citations = fromJobLog("not ok 1 - quota-passes-quota\n");
+
+    assertTrue(
+        citations
+            .overviewSentences(
+                List.of(
+                    Finding.fromAiResponse(described("CI will confirm with quota-passes-quota."))))
+            .contains("explains"));
+    assertFalse(
+        citations
+            .overviewSentences(
+                List.of(
+                    Finding.fromAiResponse(
+                        described("CI will confirm with quota-passes-quota-passes-quota."))))
+            .contains("explains"));
+  }
+
+  /**
    * The limit of that: a Go subtest or a pytest parameter is not part of the name the log line is
    * read as, so a pass word in it is the finding's own and leaves the finding untied.
    */

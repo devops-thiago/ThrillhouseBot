@@ -338,7 +338,7 @@ class ModelGivenStatusTest {
     var note =
         "The code this finding targeted is no longer in this revision's diff (removed by a"
             + " force-push or a later commit) \u2014 superseded.";
-    assertEquals(note, FollowUpAnalyzer.SUPERSEDED_NOTE);
+    assertEquals(FollowUpAnalyzer.SUPERSEDED_NOTE, note);
     var first = new ReviewResponse(List.of(BLOCKER), List.of(), null);
 
     for (var stored : List.of(note, note + " ", "\n" + note + "\n")) {

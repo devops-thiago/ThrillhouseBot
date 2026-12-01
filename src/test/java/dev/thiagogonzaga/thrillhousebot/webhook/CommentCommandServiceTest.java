@@ -20,6 +20,7 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubAuthClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
@@ -29,6 +30,7 @@ import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.PullRequestCom
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.ReviewResponse;
 import dev.thiagogonzaga.thrillhousebot.github.ReviewThreadService;
 import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
+import dev.thiagogonzaga.thrillhousebot.review.BrandChrome;
 import dev.thiagogonzaga.thrillhousebot.review.ChangelogEntryGenerator;
 import dev.thiagogonzaga.thrillhousebot.review.DocGenerationService;
 import dev.thiagogonzaga.thrillhousebot.review.PrDescriptionGenerator;
@@ -104,7 +106,8 @@ class CommentCommandServiceTest {
             improvementService,
             testGenerator,
             config,
-            learningCommands);
+            learningCommands,
+            BotIdentity.of("thrillhousebot[bot]"));
   }
 
   private CommentCommandService.CommandContext ctx(CommentCommand command) {
@@ -127,9 +130,68 @@ class CommentCommandServiceTest {
   void helpPostsCommandListWithoutAuthorization() {
     service.handle(ctx(CommentCommand.HELP));
 
-    assertEquals(CommentCommandService.HELP_TEXT, postedBody());
+    var body = postedBody();
+    assertEquals(service.helpText(), body);
+    assertTrue(
+        body.startsWith(
+            "<h2><img src=\""
+                + BrandChrome.ICON_URL
+                + "\" width=\"24\" height=\"24\" align=\"absmiddle\" alt=\"\" />"
+                + " ThrillhouseBot commands</h2>"),
+        body);
+    assertTrue(body.contains(BrandChrome.SITE_URL), body);
+    assertTrue(body.contains(BrandChrome.COMMANDS_URL), body);
+    assertTrue(body.endsWith("</sub>"), body);
     verifyNoInteractions(authorizer);
     verify(reviewDispatcher, never()).dispatch(any());
+  }
+
+  @Test
+  void helpRespectsBrandingFlagsAndCustomBotIdentity() {
+    var branding = mock(ThrillhouseConfig.BrandingConfig.class);
+    when(reviewConfig.branding()).thenReturn(branding);
+    when(branding.iconEnabled()).thenReturn(false);
+    when(branding.siteLinksEnabled()).thenReturn(false);
+    var customService =
+        new CommentCommandService(
+            executor,
+            authClient,
+            commentClient,
+            reviewClient,
+            reviewThreadService,
+            reviewDispatcher,
+            contextLoader,
+            prPauseService,
+            authorizer,
+            new TriggerDetector(),
+            descriptionGenerator,
+            changelogGenerator,
+            docGenerationService,
+            improvementService,
+            testGenerator,
+            config,
+            learningCommands,
+            BotIdentity.of("acme-bot[bot]"));
+
+    customService.handle(ctx(CommentCommand.HELP));
+
+    var body = postedBody();
+    assertTrue(body.startsWith("## 🤖 Acme-bot commands\n\n"), body);
+    assertTrue(body.contains("Resolve Acme-bot's open finding threads"), body);
+    assertTrue(body.contains("`@acme-bot review`"), body);
+    assertFalse(body.contains("<img"), body);
+    assertFalse(body.contains("<sub>"), body);
+    assertFalse(body.contains(BrandChrome.SITE_URL), body);
+
+    var linksOnly =
+        CommentCommandService.helpText(
+            new BrandChrome(false, true), BotIdentity.of("acme-bot[bot]"));
+    assertTrue(linksOnly.startsWith("## 🤖 Acme-bot commands\n\n"), linksOnly);
+    assertTrue(linksOnly.contains(BrandChrome.COMMANDS_URL), linksOnly);
+    assertFalse(linksOnly.contains("<img"), linksOnly);
+
+    var nullIdentity = CommentCommandService.helpText(BrandChrome.PLAIN, null);
+    assertTrue(nullIdentity.startsWith("## 🤖 ThrillhouseBot commands\n\n"), nullIdentity);
   }
 
   @Test
@@ -508,7 +570,9 @@ class CommentCommandServiceTest {
 
   @Test
   void helpTextListsFixCommand() {
-    assertTrue(CommentCommandService.HELP_TEXT.contains("`/fix`"));
+    service.handle(ctx(CommentCommand.HELP));
+
+    assertTrue(postedBody().contains("`/fix`"));
   }
 
   @Test
@@ -937,9 +1001,10 @@ class CommentCommandServiceTest {
 
   @Test
   void helpListsTheLearningsCommands() {
-    assertTrue(CommentCommandService.HELP_TEXT.contains("`/learnings`"));
-    assertTrue(CommentCommandService.HELP_TEXT.contains("`/remember <text>`"));
-    assertTrue(CommentCommandService.HELP_TEXT.contains("`/forget <id>`"));
+    var help = service.helpText();
+    assertTrue(help.contains("`/learnings`"));
+    assertTrue(help.contains("`/remember <text>`"));
+    assertTrue(help.contains("`/forget <id>`"));
   }
 
   private static PullRequestComment comment(long id, Long inReplyToId, String login) {

@@ -50,9 +50,13 @@ class DescriptionGapDuplicatesTest {
 
   /** The PR text the two findings below quote, so the section names them. */
   private static final String UPLOAD_PR =
-      "Title: feat: add the upload service\nDescription:\nFailed uploads are retried three times"
-          + " with a short pause between attempts. The client gives up after a 30-second timeout on"
-          + " each request it sends.\n\nCloses #9";
+      """
+      Title: feat: add the upload service
+      Description:
+      Failed uploads are retried three times with a short pause between attempts. The client \
+      gives up after a 30-second timeout on each request it sends.
+
+      Closes #9""";
 
   private static final Finding RETRIES =
       new Finding(

@@ -22,6 +22,7 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 import dev.thiagogonzaga.thrillhousebot.config.ActiveModelSettings;
+import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
@@ -146,6 +147,11 @@ class ChangelogEntryGeneratorTest {
   }
 
   private ChangelogEntryGenerator generatorWith(ReviewDiffFormatter formatter) {
+    return generatorWith(formatter, BotIdentity.of("thrillhousebot[bot]"));
+  }
+
+  private ChangelogEntryGenerator generatorWith(
+      ReviewDiffFormatter formatter, BotIdentity botIdentity) {
     return new ChangelogEntryGenerator(
         prClient,
         formatter,
@@ -155,7 +161,8 @@ class ChangelogEntryGeneratorTest {
         activeModel,
         config,
         changelogAssistant,
-        mock(ReviewTokenLedger.class));
+        mock(ReviewTokenLedger.class),
+        botIdentity);
   }
 
   private static FileDiff foo() {
@@ -231,9 +238,39 @@ class ChangelogEntryGeneratorTest {
     String body = generate();
 
     assertNotNull(body);
-    assertTrue(body.startsWith(ChangelogEntryGenerator.HEADER));
+    assertTrue(body.startsWith(generator.header()), body);
+    assertTrue(
+        body.startsWith(
+            "<h2><img src=\""
+                + BrandChrome.ICON_URL
+                + "\" width=\"24\" height=\"24\" align=\"absmiddle\" alt=\"\" />"
+                + " ThrillhouseBot — suggested CHANGELOG entry</h2>\n\n"),
+        body);
     assertTrue(body.contains("### Added"));
-    assertTrue(body.endsWith(ChangelogEntryGenerator.FOOTER));
+    assertTrue(body.endsWith(generator.footer()), body);
+    assertTrue(body.contains(BrandChrome.SITE_URL), body);
+    assertTrue(body.contains(BrandChrome.COMMANDS_URL), body);
+    assertTrue(body.endsWith("</sub>"), body);
+  }
+
+  @Test
+  void respectsBrandingFlagsAndCustomBotIdentity() {
+    var branding = mock(ThrillhouseConfig.BrandingConfig.class);
+    when(reviewConfig.branding()).thenReturn(branding);
+    when(branding.iconEnabled()).thenReturn(false);
+    when(branding.siteLinksEnabled()).thenReturn(false);
+    prWithFiles(foo());
+    draftReturns("### Added\n- **Thing**: does x (#7)\n");
+
+    String body =
+        generatorWith(diffFormatter, BotIdentity.of("acme-bot[bot]"))
+            .generate("owner", "repo", 7, "main", 12345L, AUTH);
+
+    assertNotNull(body);
+    assertTrue(body.startsWith("## 🤖 Acme-bot — suggested CHANGELOG entry\n\n"), body);
+    assertFalse(body.contains("<img"), body);
+    assertFalse(body.contains(BrandChrome.SITE_URL), body);
+    assertTrue(body.endsWith("\n\n<sub><b>Acme-bot</b></sub>"), body);
   }
 
   @Test
@@ -244,7 +281,7 @@ class ChangelogEntryGeneratorTest {
     String body = generate();
 
     assertNotNull(body);
-    assertTrue(body.endsWith(ChangelogEntryGenerator.FOOTER));
+    assertTrue(body.endsWith(generator.footer()));
     assertFalse(body.contains("were omitted"), body);
   }
 
@@ -294,8 +331,7 @@ class ChangelogEntryGeneratorTest {
     prWithFiles(foo());
     draftReturns("---");
 
-    assertEquals(
-        ChangelogEntryGenerator.HEADER + "---" + ChangelogEntryGenerator.FOOTER, generate());
+    assertEquals(generator.header() + "---" + generator.footer(), generate());
   }
 
   @Test
