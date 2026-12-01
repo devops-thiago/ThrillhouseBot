@@ -43,6 +43,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.eclipse.microprofile.rest.client.inject.RestClient;
 
@@ -556,6 +557,12 @@ public class MaintainerReplyService {
   }
 
   /**
+   * Where a line ends as {@link String#lines()} reads it: after a line feed, or after a carriage
+   * return that no line feed follows. A split here keeps each break with the line it ends.
+   */
+  private static final Pattern LINE_END = Pattern.compile("(?<=\\n)|(?<=\\r)(?!\\n)");
+
+  /**
    * {@code reply} with the summary's heading, where it is the reply's first line of text, written
    * as text and not as a heading, and with the summary marker, where it is the reply's first line,
    * written as text and not as a hidden line. A comment of the bot's that opens with the marker is
@@ -567,7 +574,8 @@ public class MaintainerReplyService {
     if (!ReviewContextLoader.isBotSummaryComment(reply)) {
       return reply;
     }
-    var lines = reply.split("\n", -1);
+    // The lines isBotSummaryComment reads, each with the break that ends it, which is kept.
+    var lines = LINE_END.split(reply, -1);
     for (int i = 0; i < lines.length; i++) {
       if (lines[i].strip().equals(PrSummaryGenerator.SUMMARY_HEADING)) {
         var at = lines[i].indexOf('#');
@@ -578,7 +586,7 @@ public class MaintainerReplyService {
     if (lines[0].strip().equals(PrSummaryGenerator.SUMMARY_MARKER)) {
       lines[0] = lines[0].replace("<", "&lt;");
     }
-    return String.join("\n", lines);
+    return String.join("", lines);
   }
 
   /**
