@@ -1129,9 +1129,31 @@ class ApprovalWithdrawalRetriesTest {
     assertEquals(List.of(), retries.takeDue());
     now.addAndGet(1);
     assertEquals(List.of(push("sha-of-1")), retries.takeDue());
+    // Failing again took no second place and gave none up: the repository is still full.
+    assertEquals("refused", fateOfOneMore(retries, 6_000, why));
+    // Settling takes out that one and no other: there is room for exactly one more.
     retries.settle(new ReviewDispatcher.PrKey("o", "r", 1));
     assertFalse(retries.isEmpty());
+    assertEquals("taken in", fateOfOneMore(retries, 6_001, why));
+    assertEquals("refused", fateOfOneMore(retries, 6_002, why));
+    now.addAndGet(WithdrawalRetries.BACKOFF.getFirst().toMillis());
+    assertEquals(List.of(push("sha-of-6001")), retries.takeDue(), "only the one taken in is due");
     assertEquals(100, WithdrawalRetries.MAX_PER_REPOSITORY);
+  }
+
+  /**
+   * Whether a withdrawal of a pull request of {@code o/r} that does not wait yet is taken in or
+   * refused, by the one warning it gets: how many of the repository wait is read from outside.
+   */
+  private static String fateOfOneMore(WithdrawalRetries retries, int prNumber, Throwable why) {
+    try (var log = CapturedLog.of(WithdrawalRetries.class)) {
+      retries.failed(
+          new ReviewDispatcher.PrKey("o", "r", prNumber), push("sha-of-" + prNumber), why);
+
+      var warnings = log.at(Level.WARNING);
+      assertEquals(1, warnings.size(), warnings.toString());
+      return warnings.getFirst().contains("gets no later run") ? "refused" : "taken in";
+    }
   }
 
   @Test
