@@ -510,8 +510,11 @@ class SummaryAcrossRoundsTest {
     assertEquals("Changes requested: 2 blocking findings", builder.checkTitle(firstResult));
     assertTrue(
         edited.contains(
-            "\n**Request changes** · 2 blocking · 1 critical · 1 high · 3 open from an earlier"
-                + " review\n"),
+            """
+
+            **Request changes** · 2 blocking · 1 critical · 1 high · 3 open from an earlier \
+            review
+            """),
         edited);
     assertTrue(body.contains("**Changes requested: 2 findings block this merge.**"), body);
     assertEquals("Changes requested: 2 blocking findings", builder.checkTitle(result));
@@ -759,8 +762,8 @@ class SummaryAcrossRoundsTest {
         var comment =
             new GitHubCommentClient.IssueComment(
                 900L,
-                "@thrillhousebot %s `%s:%d` — %s\n\nThe cart is capped upstream."
-                    .formatted(verb, FILE, HIGH.line(), HIGH.title()),
+                "@thrillhousebot %s `%s:%d` — %s".formatted(verb, FILE, HIGH.line(), HIGH.title())
+                    + "\n\nThe cart is capped upstream.",
                 new GitHubReviewClient.ReviewResponse.User("maintainer"),
                 "MEMBER");
         scenarios.add(
@@ -825,9 +828,12 @@ class SummaryAcrossRoundsTest {
     when(config.github()).thenReturn(github);
     when(github.botLogins()).thenReturn(List.of("thrillhousebot[bot]"));
     when(github.writeRetryBudget()).thenReturn(Duration.ofMinutes(5));
-    when(review.diagram()).thenReturn(mock(ThrillhouseConfig.DiagramConfig.class));
-    when(review.largePrNudge()).thenReturn(mock(ThrillhouseConfig.LargePrNudgeConfig.class));
-    when(review.summaryCollapse()).thenReturn(mock(ThrillhouseConfig.SummaryCollapseConfig.class));
+    var diagram = mock(ThrillhouseConfig.DiagramConfig.class);
+    var largePrNudge = mock(ThrillhouseConfig.LargePrNudgeConfig.class);
+    var summaryCollapse = mock(ThrillhouseConfig.SummaryCollapseConfig.class);
+    when(review.diagram()).thenReturn(diagram);
+    when(review.largePrNudge()).thenReturn(largePrNudge);
+    when(review.summaryCollapse()).thenReturn(summaryCollapse);
     when(review.summaryRibbon()).thenReturn(ribbon);
     when(ribbon.enabled()).thenReturn(true);
     when(review.reviewConfidence()).thenReturn(confidence);

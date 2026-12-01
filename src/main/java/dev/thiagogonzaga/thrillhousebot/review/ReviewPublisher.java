@@ -237,7 +237,7 @@ public class ReviewPublisher {
       List<GitHubReviewClient.PullRequestComment> inlineComments) {
 
     SummaryRequest {
-      inlineComments = inlineComments == null ? List.of() : List.copyOf(inlineComments);
+      inlineComments = List.copyOf(inlineComments);
     }
 
     SummaryRequest(
