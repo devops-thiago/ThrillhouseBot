@@ -557,9 +557,11 @@ public class MaintainerReplyService {
 
   /**
    * {@code reply} with the summary's heading, where it is the reply's first line of text, written
-   * as text and not as a heading. A comment of the bot's that opens with that heading is how a
-   * summary posted before 0.7.0 is recognized ({@link ReviewContextLoader#isBotSummaryComment}),
-   * and a reply must never be taken for the summary.
+   * as text and not as a heading, and with the summary marker, where it is the reply's first line,
+   * written as text and not as a hidden line. A comment of the bot's that opens with the marker is
+   * a summary, the branded one included, and one that opens with that heading is how a summary
+   * posted before 0.7.0 is recognized ({@link ReviewContextLoader#isBotSummaryComment}); a reply
+   * must never be taken for the summary.
    */
   static String notTheSummary(String reply) {
     if (!ReviewContextLoader.isBotSummaryComment(reply)) {
@@ -572,6 +574,9 @@ public class MaintainerReplyService {
         lines[i] = lines[i].substring(0, at) + "\\" + lines[i].substring(at);
         break;
       }
+    }
+    if (lines[0].strip().equals(PrSummaryGenerator.SUMMARY_MARKER)) {
+      lines[0] = lines[0].replace("<", "&lt;");
     }
     return String.join("\n", lines);
   }

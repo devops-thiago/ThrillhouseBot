@@ -913,9 +913,13 @@ sentence `ReviewPublisher` adds above the footer is placed by it. A reader
   gap, which the prompts ask the model for, `LinkedIssueCriteria` writes and
   `DescriptionGapCarryover.linkedIssueGap` parses (the carry-over, `stillLinked`, `named`,
   `withoutMet`). The last two stay in English whatever language a review is written in.
-- **The summary comment is found by its marker every round** (`<!-- thrillhousebot:summary -->`,
-  or the heading for summaries from before #868), never by an id held in memory, so a restart
-  loses nothing. An unchanged body is not rewritten; a failed edit posts a new comment.
+- **The summary comment is found by its marker every round** (`<!-- thrillhousebot:summary -->`
+  on its first line, or the plain heading as the first line of text for summaries from before
+  #868), never by an id held in memory, so a restart loses nothing. The branded summary opens with
+  the marker too, so the mascot heading is no anchor of its own: a comment that carries either
+  heading further down is not the summary (`ReviewContextLoader.isBotSummaryComment`), and a
+  maintainer reply that opens with the marker or the heading is posted with it as text
+  (`MaintainerReplyService.notTheSummary`). An unchanged body is not rewritten; a failed edit posts a new comment.
 - **The summary carries a machine-readable manifest of the open findings** (#1433).
   `ReviewPublisher.publishSummary` writes one hidden line under the summary marker, after the
   `pr-text` fingerprint: `<!-- thrillhousebot:findings v=1 head=<sha> [...] -->`

@@ -551,6 +551,23 @@ class MaintainerReplyServiceTest {
     }
   }
 
+  // Every summary opens with its hidden marker, the branded one included, so a reply that opens
+  // with the marker would be taken for the summary: the marker goes out as text.
+  @Test
+  void aReplyThatOpensWithTheSummaryMarkerIsNotPostedAsOne() {
+    var marker = PrSummaryGenerator.SUMMARY_MARKER;
+
+    for (var reply :
+        List.of(
+            marker + "\nThe answer, with no heading under it.",
+            marker + "\n" + PrSummaryGenerator.ICON_SUMMARY_HEADING + "\n\nbody")) {
+      var posted = MaintainerReplyService.notTheSummary(reply);
+
+      assertFalse(ReviewContextLoader.isBotSummaryComment(posted), posted);
+      assertTrue(posted.startsWith("&lt;!-- thrillhousebot:summary -->\n"), posted);
+    }
+  }
+
   @Test
   void aReplyIsPostedWithItsRunsOfCombiningMarksCut() {
     authorize();

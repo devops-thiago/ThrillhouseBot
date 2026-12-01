@@ -451,11 +451,22 @@ class SummaryRibbonTest {
     assertEquals(-1, PrSummaryGenerator.headingEnd("no heading here"));
   }
 
+  // The branded summary opens with the hidden marker like every summary since #868, so the mascot
+  // heading is no anchor of its own: a comment that carries it further down is not the summary.
   @Test
-  void recognizesASummaryWhoseOnlyAnchorIsTheMascotHeading() {
+  void recognizesTheBrandedSummaryByItsMarkerNotByTheMascotHeading() {
+    var branded =
+        new PrSummaryGenerator(
+                false, LargePrNudge.DISABLED, new SummaryRibbon(true, false), BrandChrome.DEFAULT)
+            .generate(1, 5, 0, List.of(), null, round(ReviewState.APPROVE, true));
+
     assertTrue(
         ReviewContextLoader.isBotSummaryComment(
+            PrSummaryGenerator.SUMMARY_MARKER + "\n" + branded));
+    assertFalse(
+        ReviewContextLoader.isBotSummaryComment(
             "intro\n" + PrSummaryGenerator.ICON_SUMMARY_HEADING + "\n\nbody"));
+    assertFalse(ReviewContextLoader.isBotSummaryComment(branded));
     assertFalse(
         ReviewContextLoader.isBotSummaryComment(
             "see " + PrSummaryGenerator.ICON_SUMMARY_HEADING + " for details"));
