@@ -96,17 +96,6 @@ public class FindingPipeline {
       List<ReviewResponse.PreviousFindingStatus> statuses) {}
 
   /**
-   * The findings a superseded run carried, placed on this head once for the run, and the review
-   * calls that answered: what the last step needs to add the ones no call got.
-   *
-   * @param session the review's session, whose head the verifier's earlier rejections are kept for
-   */
-  private record Carry(
-      List<SupersededFindingsCarryover.Placed> findings,
-      List<SupersededFindingsCarryover.Sent> answered,
-      ReviewSession session) {}
-
-  /**
    * Everything one multi-call review's batch lane needs beyond the index of the batch being worked
    * on: the planned batches, the session the calls are billed to, the shared prompt template, the
    * plan the coverage disclosures are recorded on, the previous-finding file index the statuses are
@@ -368,7 +357,7 @@ public class FindingPipeline {
         finish(
             refine(
                 session, aiResponse, quoteSource, singleInputs, ctx, lineResolver, plan, evidence),
-            new Carry(carried, List.of(call), session),
+            new SupersededFindingsCarryover.Carry(carried, List.of(call), session),
             ctx,
             lineResolver,
             promptInputs.linkedIssues(),
@@ -590,7 +579,7 @@ public class FindingPipeline {
     refined =
         finish(
             refined,
-            new Carry(run.carried(), answered, session),
+            new SupersededFindingsCarryover.Carry(run.carried(), answered, session),
             ctx,
             lineResolver,
             promptInputs.linkedIssues(),
@@ -614,7 +603,7 @@ public class FindingPipeline {
    */
   private ReviewResponse finish(
       ReviewResponse refined,
-      Carry carry,
+      SupersededFindingsCarryover.Carry carry,
       ReviewContextLoader.ReviewContext ctx,
       DiffLineResolver lineResolver,
       String linkedIssues,
@@ -675,7 +664,7 @@ public class FindingPipeline {
         .mapToObj(
             at ->
                 new SupersededFindingsCarryover.Placed(
-                    placed.get(at), present.get(at).unchanged(), present.get(at).record()))
+                    placed.get(at), present.get(at).unchanged(), present.get(at).verified()))
         .toList();
   }
 
@@ -1291,7 +1280,8 @@ public class FindingPipeline {
         session,
         finish(
             new ReviewResponse(List.of(), List.of(), null),
-            new Carry(carriedStillInDiff(ctx, ctx.lineResolver()), List.of(), session),
+            new SupersededFindingsCarryover.Carry(
+                carriedStillInDiff(ctx, ctx.lineResolver()), List.of(), session),
             ctx,
             ctx.lineResolver(),
             promptInputs.linkedIssues(),
@@ -1910,7 +1900,9 @@ public class FindingPipeline {
    * unchanged since would otherwise bring back as verified.
    */
   private List<SupersededFindingsCarryover.Placed> carriedNoCallGot(
-      Carry carry, ReviewContextLoader.ReviewContext ctx, DiffLineResolver lineResolver) {
+      SupersededFindingsCarryover.Carry carry,
+      ReviewContextLoader.ReviewContext ctx,
+      DiffLineResolver lineResolver) {
     var noCallGot =
         SupersededFindingsCarryover.gotByNoCall(carry.findings(), carry.answered(), lineResolver);
     if (noCallGot.isEmpty()) {

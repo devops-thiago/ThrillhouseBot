@@ -37,6 +37,9 @@ public class RunningReviewCoverage {
 
   private static final String ACCEPT = "application/vnd.github+json";
 
+  /** How every reply this class posts opens, and what {@link #isReply} looks for first. */
+  private static final String REPLY_OPENING = "A review of `";
+
   private final GitHubAuthClient authClient;
   private final GitHubPullRequestClient prClient;
   private final GitHubCommentClient commentClient;
@@ -117,14 +120,14 @@ public class RunningReviewCoverage {
   }
 
   static String postedNotice(String headSha) {
-    return "A review of `"
+    return REPLY_OPENING
         + shortSha(headSha)
         + "` was just posted and covers this `/review`, so no second review was started."
         + " Push a new commit or comment `/review` again to review again.";
   }
 
   static String summaryNotRunNotice(String headSha) {
-    return "A review of `"
+    return REPLY_OPENING
         + shortSha(headSha)
         + "` was just posted, so this `/summary` was not run."
         + " Comment `/summary` again to post the summary again.";
@@ -132,7 +135,7 @@ public class RunningReviewCoverage {
 
   /** Whether {@code body} is one of the replies this class posts, by their fixed wording. */
   public static boolean isReply(String body) {
-    return body.startsWith("A review of `")
+    return body.startsWith(REPLY_OPENING)
         && (body.contains("covers this `/review`")
             || body.contains("so this `/summary` was not run"));
   }
@@ -142,7 +145,7 @@ public class RunningReviewCoverage {
   }
 
   static String coveredNotice(String headSha) {
-    return "A review of `"
+    return REPLY_OPENING
         + shortSha(headSha)
         + "` is already running and covers this `/review`, so no second review was started."
         + " Push a new commit or comment `/review` again after it finishes to review again.";
