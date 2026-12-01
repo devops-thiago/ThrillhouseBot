@@ -282,7 +282,6 @@ class GitHubCheckRunClientTest {
 
   @Test
   void aCheckRunIsReadWithWhenItStarted() throws Exception {
-    var mapper = new ObjectMapper();
     var started =
         mapper.readValue(
             "{\"id\":5,\"name\":\"test\",\"started_at\":\"2026-11-29T20:08:22Z\"}",
