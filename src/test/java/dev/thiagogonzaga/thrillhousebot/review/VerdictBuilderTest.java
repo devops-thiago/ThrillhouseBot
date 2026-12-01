@@ -35,6 +35,7 @@ import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.github.InstructionsResolver;
+import dev.thiagogonzaga.thrillhousebot.github.IssueComments;
 import dev.thiagogonzaga.thrillhousebot.review.ai.AiReviewService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.FindingVerificationService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReasoningStepDown;
@@ -689,7 +690,7 @@ class VerdictBuilderTest {
       String bullet, boolean headUnchanged) {
     var file = new FileDiff("a.java", "modified", 1, 0, 1, "");
     var summary =
-        dev.thiagogonzaga.thrillhousebot.github.IssueComments.of(
+        IssueComments.of(
             PrSummaryGenerator.SUMMARY_MARKER
                 + "\n"
                 + PrSummaryGenerator.SUMMARY_HEADING

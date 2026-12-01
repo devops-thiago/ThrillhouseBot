@@ -1642,7 +1642,8 @@ live `fence(...)` (#604).
   unchanged-body check in `upsertSummaryComment` and `refreshCiState`), and nothing matches
   a pattern on it. These are the comparisons known today, not a closed list: a new reader
   that looks for a held value in a text read back uses one of the two, and adds its case to
-  `ReadBackPathFormTest`, which also fails when a locator is joined outside the helper.
+  `ReadBackPathFormTest`, which also fails when `FollowUpAnalyzer` or `DirectiveFeedback`
+  joins a path and a line outside the helper (it reads those two sources, no others).
   Four fields of a model's answer stay as written, because they are matched line by line against
   the diff or committed as code and cutting them would lose findings on a line that holds such a
   run: a finding's `file`, `suggestion_old` and `suggestion_new`, and a file summary's `path`. No

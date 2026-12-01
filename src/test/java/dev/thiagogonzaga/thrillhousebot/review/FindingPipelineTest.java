@@ -44,6 +44,7 @@ import dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSession;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
 import dev.thiagogonzaga.thrillhousebot.github.InstructionsResolver;
+import dev.thiagogonzaga.thrillhousebot.github.IssueComments;
 import dev.thiagogonzaga.thrillhousebot.github.RepoScope;
 import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
 import dev.thiagogonzaga.thrillhousebot.review.ai.AiApiKeyRejectedException;
@@ -500,7 +501,7 @@ class FindingPipelineTest {
   /** A write-capable maintainer's "@thrillhousebot resolved" comment on the PR conversation. */
   private static dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient.IssueComment
       maintainerClears(long id, String locator, String title) {
-    return dev.thiagogonzaga.thrillhousebot.github.IssueComments.of(
+    return IssueComments.of(
         id,
         "@thrillhousebot resolved `" + locator + "` — " + title,
         new dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.ReviewResponse.User(
@@ -5278,7 +5279,7 @@ class FindingPipelineTest {
   /** The previous round's summary comment, as the bot posted it, listing {@link #CARRIED_GAP}. */
   private static ReviewContextLoader.ReviewContext contextAfterASummaryListing(String gap) {
     var posted =
-        dev.thiagogonzaga.thrillhousebot.github.IssueComments.of(
+        IssueComments.of(
             1L,
             PrSummaryGenerator.SUMMARY_MARKER
                 + "\n"
