@@ -16,6 +16,7 @@
 package dev.thiagogonzaga.thrillhousebot.review;
 
 import dev.thiagogonzaga.thrillhousebot.LogSafe;
+import dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSession;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
 import dev.thiagogonzaga.thrillhousebot.github.PullRequestClosure;
 import dev.thiagogonzaga.thrillhousebot.github.RepoScope;
@@ -154,11 +155,12 @@ public class SupersededFindingsCarryover {
     }
 
     /** A record posted without a call that got its code, and the grade it was posted at. */
-    private record Unscreened(Verified record, boolean unchanged, String risk, String confidence) {}
+    private record Unscreened(
+        Verified verified, boolean unchanged, String risk, String confidence) {}
 
     /** Notes the records whose code the run's diff still holds. */
     void placed(List<Placed> carried) {
-      carried.forEach(one -> placed.add(one.record().id()));
+      carried.forEach(one -> placed.add(one.verified().id()));
     }
 
     /**
@@ -166,8 +168,8 @@ public class SupersededFindingsCarryover {
      */
     void postedUnscreened(Placed carried, ReviewResponse.Finding as) {
       unscreened.put(
-          carried.record().id(),
-          new Unscreened(carried.record(), carried.unchanged(), as.risk(), as.confidence()));
+          carried.verified().id(),
+          new Unscreened(carried.verified(), carried.unchanged(), as.risk(), as.confidence()));
     }
 
     /**
@@ -207,22 +209,23 @@ public class SupersededFindingsCarryover {
 
     /** The record {@code ended} is still the earlier run's finding of: one no call got. */
     Optional<Verified> recordOf(ReviewResponse.Finding ended) {
-      return Optional.ofNullable(ended.carriedId()).map(unscreened::get).map(Unscreened::record);
+      return Optional.ofNullable(ended.carriedId()).map(unscreened::get).map(Unscreened::verified);
     }
 
     /**
-     * What became of {@code record} in the run this belongs to, decided by what the run ended with.
+     * What became of {@code verified} in the run this belongs to, decided by what the run ended
+     * with.
      *
      * @param ended the finding the run ended with for this record, or {@code null} for none
      */
-    Outcome outcomeOf(Verified record, ReviewResponse.Finding ended) {
-      if (!placed.contains(record.id())) {
+    Outcome outcomeOf(Verified verified, ReviewResponse.Finding ended) {
+      if (!placed.contains(verified.id())) {
         return Outcome.NOT_IN_DIFF;
       }
       if (ended == null) {
         return Outcome.LEFT_OUT;
       }
-      var posted = unscreened.get(record.id());
+      var posted = unscreened.get(verified.id());
       if (posted == null) {
         return Outcome.CHECKED_AGAIN;
       }
@@ -292,9 +295,9 @@ public class SupersededFindingsCarryover {
    *     byte for byte the file that run reviewed, the same blob SHA ({@link Verified#fileSha}), and
    *     no rejection since casts a doubt on it, on this commit ({@link #unconfirmedWhere}) or on an
    *     earlier one, whose record then comes without a SHA ({@link Verified#doubted})
-   * @param record the record it was carried as
+   * @param verified the record it was carried as
    */
-  record Placed(ReviewResponse.Finding finding, boolean unchanged, Verified record) {}
+  record Placed(ReviewResponse.Finding finding, boolean unchanged, Verified verified) {}
 
   /**
    * What one review call got: the files it was given and the diff text written for them, which may
@@ -305,6 +308,17 @@ public class SupersededFindingsCarryover {
       files = List.copyOf(files);
     }
   }
+
+  /**
+   * The findings a superseded run carried, placed on this head once for the run, and the review
+   * calls that answered: what the last step needs to add the ones no call got.
+   *
+   * @param findings the carried findings whose code the diff still holds, as {@link #stillInDiff}
+   *     placed them
+   * @param answered what each review call that answered got
+   * @param session the review's session, whose head the verifier's earlier rejections are kept for
+   */
+  record Carry(List<Placed> findings, List<Sent> answered, ReviewSession session) {}
 
   /** A pull request as the signed webhook payload names it, so a rename changes nothing. */
   private record PrKey(long installationId, long repositoryId, int prNumber) {
@@ -380,7 +394,7 @@ public class SupersededFindingsCarryover {
     var kept = findings.size() > MAX_FINDINGS ? findings.subList(0, MAX_FINDINGS) : findings;
     var byId = new LinkedHashMap<String, Verified>();
     for (var finding : kept) {
-      var record =
+      var verified =
           previous
               .notGot()
               .recordOf(finding)
@@ -394,8 +408,8 @@ public class SupersededFindingsCarryover {
                           head,
                           idOf(finding)));
       byId.merge(
-          record.id(),
-          record,
+          verified.id(),
+          verified,
           (first, later) -> STRONGER_FIRST.compare(later, first) < 0 ? later : first);
     }
     return List.copyOf(byId.values());
@@ -634,7 +648,7 @@ public class SupersededFindingsCarryover {
             .map(ReviewResponse.Finding::carriedId)
             .filter(Objects::nonNull)
             .collect(Collectors.toSet());
-    return candidates.stream().filter(one -> ids.contains(one.record().id())).toList();
+    return candidates.stream().filter(one -> ids.contains(one.verified().id())).toList();
   }
 
   /**
@@ -805,7 +819,7 @@ public class SupersededFindingsCarryover {
         carried.verified().stream()
             .collect(
                 Collectors.groupingBy(
-                    record -> carried.notGot().outcomeOf(record, ended.get(record.id())),
+                    one -> carried.notGot().outcomeOf(one, ended.get(one.id())),
                     Collectors.counting()));
     var parts = new ArrayList<String>();
     for (var outcome : Outcome.values()) {

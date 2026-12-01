@@ -568,6 +568,25 @@ class MaintainerReplyServiceTest {
     }
   }
 
+  // The summary is told by its lines as String.lines() reads them, where a lone carriage return
+  // ends a line too, so a reply is read by those same lines; its line breaks are kept as they are.
+  @Test
+  void aReplyWhoseLinesEndInALoneCarriageReturnIsNotPostedAsTheSummary() {
+    var marker = PrSummaryGenerator.SUMMARY_MARKER;
+    var heading = PrSummaryGenerator.SUMMARY_HEADING;
+
+    for (var reply :
+        List.of(
+            marker + "\rThe answer, with no heading under it.",
+            "\r" + heading + "\rtext",
+            "> you asked\r\n" + heading + "\r\ntext")) {
+      var posted = MaintainerReplyService.notTheSummary(reply);
+
+      assertFalse(ReviewContextLoader.isBotSummaryComment(posted), posted);
+      assertEquals(reply, posted.replaceFirst("\\\\#", "#").replaceFirst("^&lt;", "<"));
+    }
+  }
+
   @Test
   void aReplyIsPostedWithItsRunsOfCombiningMarksCut() {
     authorize();

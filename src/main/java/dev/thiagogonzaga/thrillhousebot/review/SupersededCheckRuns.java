@@ -251,7 +251,7 @@ final class SupersededCheckRuns {
   private static long startOf(CheckRun run) {
     try {
       return run.startedAt() == null ? 0L : Instant.parse(run.startedAt()).toEpochMilli();
-    } catch (DateTimeParseException | ArithmeticException e) {
+    } catch (DateTimeParseException | ArithmeticException _) {
       return 0L;
     }
   }

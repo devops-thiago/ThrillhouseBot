@@ -807,6 +807,18 @@ final class InventedArtifacts {
     }
 
     /**
+     * What the break that ends at {@code from} of {@code lead} opens. A break that is no list break
+     * always starts a clause, settled once a word follows it; a list break starts one when its
+     * segment, up to {@code to}, holds a clause of its own ({@link InventedArtifacts#opening}).
+     */
+    private static Opening opensAt(String lead, int from, int to, boolean listBreak) {
+      if (listBreak) {
+        return opening(lead, from, to);
+      }
+      return WORD.matcher(lead).region(from, lead.length()).find() ? Opening.SETTLED : Opening.HERE;
+    }
+
+    /**
      * Whether the last comma or dash of {@code lead} can still turn out to open a {@link
      * #PARENTHETICAL} once the lead is longer. A parenthetical holds at most three runs of letters,
      * digits, apostrophes and full stops, and an artifact is at least three words, so the two fit
@@ -860,18 +872,6 @@ final class InventedArtifacts {
     NONE,
     HERE,
     SETTLED
-  }
-
-  /**
-   * What the break that ends at {@code from} of {@code lead} opens. A break that is no list break
-   * always starts a clause, settled once a word follows it; a list break starts one when its
-   * segment, up to {@code to}, holds a clause of its own ({@link #opening}).
-   */
-  private static Opening opensAt(String lead, int from, int to, boolean listBreak) {
-    if (listBreak) {
-      return opening(lead, from, to);
-    }
-    return WORD.matcher(lead).region(from, lead.length()).find() ? Opening.SETTLED : Opening.HERE;
   }
 
   /**

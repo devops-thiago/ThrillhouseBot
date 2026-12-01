@@ -634,6 +634,49 @@ class ReviewPublisherTest {
     assertTrue(text.contains("\n\n" + CLEARING_OPENING), text);
   }
 
+  // The footer's marker is read on a line of its own outside fenced blocks only: a block in the
+  // summary can hold that line as text, and the sentence never goes inside it. A summary with no
+  // marker outside code gets the sentence at its end.
+  @Test
+  void theClearingInstructionIsNotPlacedByAFooterMarkerInsideAFencedBlock() {
+    when(reviewConfig.maxReviewComments()).thenReturn(0);
+    var capped = new Finding(RiskLevel.HIGH, "src/B.java", 9, "Unchecked cast", "d", null, null);
+    var fenced = "```text\n" + ReadBackMarkers.FOOTER + "\n```\n";
+    var round =
+        new ReviewResult(
+            List.of(capped),
+            0,
+            1,
+            0,
+            0,
+            null,
+            ReviewState.REQUEST_CHANGES,
+            true,
+            PrSummaryGenerator.SUMMARY_HEADING + "\n\nThe diagram:\n\n" + fenced,
+            List.of(),
+            List.of(),
+            0);
+
+    publisher.publishSummary(
+        new ReviewPublisher.SummaryRequest(
+            "auth",
+            "o",
+            "r",
+            1,
+            round,
+            false,
+            null,
+            new DiffLineResolver(Map.of("src/B.java", "@@ -9 +9 @@\n+x")),
+            "abcdef1234567890"));
+
+    var body = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
+    verify(commentClient)
+        .createComment(anyString(), anyString(), eq("o"), eq("r"), eq(1), body.capture());
+    var text = body.getValue().body();
+    assertTrue(text.contains(fenced + "\n" + CLEARING_OPENING), text);
+    assertTrue(text.endsWith("\n"), text);
+  }
+
   // The other direction: every listed finding is set to get its thread, so nothing is added.
   @Test
   void aSummaryWhoseKeyFindingsAllGetThreadsAddsNoInstruction() {
