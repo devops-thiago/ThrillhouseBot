@@ -977,7 +977,10 @@ when the pull request carries the bot's thread for it. When the bot could not
 tell (it could not read the pull request's inline comments, or read the first
 1,000 of them without finding the thread), `thread` is `false` and the entry
 ends with one more member, `"threadRead":false`. No other entry has that member:
-`thread` is always `true` or `false`. An empty list is `[]`.
+`thread` is always `true` or `false`. A reader must pass over header attributes
+and entry members it does not know: adding one keeps `v=1`, and only removing
+one, renaming one or changing its type raises `v` (the rule is in
+`docs/VERSIONING.md`). An empty list is `[]`.
 The list stops at 100 entries or 16,000 characters, and `omitted=N` after `v=1`
 counts the entries left out. It contains no model-written text.
 

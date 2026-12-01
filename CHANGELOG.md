@@ -64,7 +64,8 @@ cannot resolve its review threads.
   `<!-- thrillhousebot:findings v=1 ... -->` line in the summary comment now carries
   `head=<sha>`, so an agent or script can tell whether the list covers the latest push. The
   entries and `v=1` are unchanged; a consumer that expects `[` right after `v=1` has to allow
-  the new header attribute.
+  the new header attribute. A reader passes over attributes and members it does not know
+  (docs/VERSIONING.md).
 
 ### Changed
 
@@ -440,6 +441,7 @@ cannot resolve its review threads.
   the first 1,000 without finding the thread, the entry reads `"thread":false` and ends with a new
   optional member, `"threadRead":false`. The member is absent from every other entry, `thread`
   stays a boolean and `v` stays `1`; `review.open_findings` in the webhook carries the same entries.
+  A reader passes over attributes and members it does not know (docs/VERSIONING.md).
 - **The findings manifest's `thread` value follows the threads that were opened (#1465)**: when
   GitHub refused a thread, or a refusal let a finding past the comment cap take the freed slot, the
   summary's manifest still carried the value announced before the review posted. The bot now

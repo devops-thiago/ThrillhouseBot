@@ -971,14 +971,15 @@ also posts a finding through the publisher and finds its thread from the stored 
   computed over the scrubbed title). It is a view, never a source of truth: nothing reads it back.
   Entries hold identifiers and enums only (`key`, `file`, `line`, `risk`, `confidence`, `status`
   always `open`, `thread`, `hasSuggestion`, `carried`), most severe first; no title, description
-  or suggestion enters it. The line is a published contract (`docs/VERSIONING.md`): `v=1`
-  entries keep these members, in this order, with these types, and `thread` is a boolean,
-  true only for a thread that was found. What `v=1` did not say is added as an optional member
-  after them that an existing reader passes over, never by changing a member's type:
-  `"threadRead":false` ends an entry whose thread could not be told and is absent otherwise,
-  so the entries of a manifest with complete reads are the released ones byte for byte
+  or suggestion enters it. The line is a published contract, and `docs/VERSIONING.md` holds its one
+  rule: a reader passes over header attributes and entry members it does not know, so adding
+  one is compatible and keeps `v`; removing one, renaming one or changing its type raises
+  `v`. `head=<sha>` in the header and `threadRead` in an entry were added under that rule.
+  `thread` stays a boolean, true only for a thread that was found; `"threadRead":false` ends
+  an entry whose thread could not be told and is absent otherwise, so the entries of a
+  manifest with complete reads are the released ones byte for byte
   (`FindingsManifestThreadTest.theEntriesOfAPostedManifestWhoseThreadsAreKnownAreTheReleasedEntriesByteForByte`).
-  A change an existing reader cannot pass over raises `v`. `thread` comes from `ManifestThreads.announced`, which applies the
+  `thread` comes from `ManifestThreads.announced`, which applies the
   rules `postInlineComments` posts by: a round finding that posts inline, on a path
   `DiffLineResolver.isChangedFile` accepts, within `maxReviewComments` in posting order, matched by
   key; a carried finding has a thread when the pull request carries the bot's comment for it

@@ -89,6 +89,11 @@ The exception is the open-findings line in the summary comment,
 read: a release that changes its shape incompatibly raises `v`, and the notes
 say so.
 
+A reader of that line must pass over any header attribute (such as `head=<sha>`
+or `omitted=N`) and any entry member it does not know. Adding an attribute or a
+member is compatible and keeps `v`. Removing one, renaming one or changing its
+type raises `v`.
+
 ## Deprecation and removal
 
 No setting, command or image tag has been renamed or removed so far.
