@@ -403,12 +403,9 @@ final class RepoSettingsParser {
     var raw = node.asText().trim();
     var parsed = CheckFailOn.fromString(raw);
     if (parsed.isEmpty()) {
-      if (log.isWarnEnabled()) {
-        log.warn(
-            "Repository config {}: invalid review.check-fail-on '{}'; ignoring it",
-            source,
-            LogSafe.oneLine(raw));
-      }
+      var safeRaw = LogSafe.oneLine(raw);
+      log.warn(
+          "Repository config {}: invalid review.check-fail-on '{}'; ignoring it", source, safeRaw);
       return null;
     }
     return parsed.get();
