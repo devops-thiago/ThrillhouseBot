@@ -474,7 +474,8 @@ class SuggestionFormatterTest {
   void shouldTolerateAMissingPathCoversAndCode() {
     var block = formatter.formatGeneratedTestFile(null, "java", "  ", null);
 
-    assertTrue(block.startsWith("### ``\n"), block);
+    // A name with nothing in it reads (unnamed): GitHub shows an empty span as two backticks.
+    assertTrue(block.startsWith("### " + MarkdownSafe.UNNAMED + "\n"), block);
     assertFalse(block.contains("null"), block);
   }
 
@@ -485,7 +486,8 @@ class SuggestionFormatterTest {
         formatter.formatGeneratedTestFile(
             "t/FooTest.java`\n\n## Injected\n```", "java", null, "code");
 
-    assertTrue(block.startsWith("### `t/FooTest.java ## Injected `\n"), block);
+    // The path is posted as a name: on one line, without a backtick or a blank at either end.
+    assertTrue(block.startsWith("### `t/FooTest.java ## Injected`\n"), block);
     assertFalse(block.contains("\n## Injected"), block);
   }
 
@@ -766,5 +768,21 @@ class SuggestionFormatterTest {
 
     assertEquals(hugeBase, hugeWithProvenance);
     assertFalse(hugeWithProvenance.contains("Verified against diff"), hugeWithProvenance);
+  }
+
+  // The path of a generated test is the model's, in the pull request: it is posted as a name.
+  @Test
+  void aGeneratedTestsPathIsPostedAsAName() {
+    for (var name : PostedNames.HOSTILE_OR_INVISIBLE) {
+      var heading =
+          formatter
+              .formatGeneratedTestFile(name, "java", null, "x")
+              .lines()
+              .findFirst()
+              .orElseThrow();
+
+      assertTrue(heading.startsWith("### "), heading);
+      PostedNames.assertInert(heading);
+    }
   }
 }
