@@ -16,15 +16,21 @@
 package dev.thiagogonzaga.thrillhousebot.review;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 
 import java.util.List;
 import java.util.Set;
+import java.util.regex.Pattern;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
 /** Which criterion a verdict or a gap speaks about. */
 class CriterionTextTest {
+
+  /** Every character Unicode counts as white space. */
+  private static final Pattern WHITE_SPACE = Pattern.compile("^\\p{IsWhite_Space}$");
 
   private static final List<String> CRITERIA =
       List.of(
@@ -34,6 +40,30 @@ class CriterionTextTest {
           "Batches larger than 5000 rows are rejected with HTTP 400",
           "`GET /history` rejects stores this instance is not configured for with 400",
           "Owners without a phone number on file are skipped and counted separately");
+
+  // A criterion of an issue written with any blank, the ideographic one of a CJK text included,
+  // reads as the same criterion copied with a plain space.
+  @Test
+  void everyBlankReadsAsASpace() {
+    var spaced = CriterionText.canonical(CRITERIA.get(1));
+    var blanks =
+        IntStream.rangeClosed(0, Character.MAX_VALUE)
+            .mapToObj(c -> String.valueOf((char) c))
+            .filter(WHITE_SPACE.asPredicate())
+            .toList();
+
+    for (var blank : blanks) {
+      var written = CRITERIA.get(1).replace(" ", blank);
+      assertEquals(spaced, CriterionText.canonical(written), Integer.toHexString(blank.charAt(0)));
+    }
+    assertEquals(25, blanks.size());
+  }
+
+  // A character that shows as nothing is no blank: it does not part two words.
+  @Test
+  void aZeroWidthCharacterIsNoBlank() {
+    assertNotEquals("stale readings", CriterionText.canonical("stale\u200Breadings"));
+  }
 
   @ParameterizedTest
   @CsvSource(

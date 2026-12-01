@@ -50,8 +50,11 @@ final class CriterionText {
    */
   static final int MAX_TEXT_CHARS = 400;
 
-  /** A blank of any kind, the no-break ones included, which {@code \s} leaves out. */
-  private static final Pattern BLANKS = Pattern.compile("[\\s\\u00A0\\u2007\\u202F]++");
+  /**
+   * A blank of any kind: every character Unicode counts as white space, the no-break and the
+   * ideographic ones included, which {@code \s} leaves out.
+   */
+  private static final Pattern BLANKS = Pattern.compile("\\p{IsWhite_Space}++");
 
   /**
    * A mark opening a text in canonical form, with the blank after it: a list mark ("-", "+", "1.",
