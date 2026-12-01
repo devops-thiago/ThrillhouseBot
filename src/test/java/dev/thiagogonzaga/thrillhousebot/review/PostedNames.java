@@ -91,10 +91,25 @@ final class PostedNames {
 
   private PostedNames() {}
 
-  /** Fails when {@code posted}, one line of a paragraph or one table cell, holds live markup. */
+  /** A pipe no backslash escapes, where GitHub ends a cell of a table row. */
+  private static final Pattern CELL_END = Pattern.compile("(?<!\\\\)\\|");
+
+  /**
+   * Fails when {@code posted}, one line of a paragraph or of a table row, holds live markup. In a
+   * row GitHub ends a cell at a pipe no backslash escapes before it reads a span, so the line is
+   * cut there first and each piece is read on its own: a span holding such a pipe is no span in a
+   * row, and what it held is read as text.
+   */
   static void assertInert(String posted) {
     assertFalse(posted.contains("&#8203;") || posted.contains("\u200B"), "invisible: " + posted);
-    var elements = CODE_ELEMENT.matcher(posted);
+    for (var cell : CELL_END.split(posted, -1)) {
+      assertCellInert(cell, posted);
+    }
+  }
+
+  /** Fails when {@code cell}, one piece of {@code posted}, holds live markup. */
+  private static void assertCellInert(String cell, String posted) {
+    var elements = CODE_ELEMENT.matcher(cell);
     while (elements.find()) {
       assertFalse(BARE_AT.matcher(elements.group(1)).find(), "an email in: " + posted);
     }
