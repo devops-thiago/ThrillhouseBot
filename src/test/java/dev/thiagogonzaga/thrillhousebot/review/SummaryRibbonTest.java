@@ -323,7 +323,19 @@ class SummaryRibbonTest {
       ReviewState state, RiskLevel risk, BrandChrome.AlertKind expected) {
     var round = risk == null ? round(state, true) : round(state, true, risk);
 
-    assertEquals(expected, SummaryRibbon.alertKind(round));
+    assertEquals(expected, SummaryRibbon.alertKind(round, 0));
+  }
+
+  // The card's colour follows the blocking count the verdict line gives: a comment that counts
+  // blocking findings is not drawn in the colour of a review with nothing blocking.
+  @Test
+  void drawsACommentThatCountsBlockingFindingsInTheBlockingColour() {
+    var round = round(ReviewState.COMMENT, false, RiskLevel.HIGH, RiskLevel.HIGH);
+
+    var summary = generator.generate(1, 5, 0, List.of(), null, round);
+
+    assertTrue(summary.contains("> [!CAUTION]\n> **Comment** · 2 blocking · 2 high\n"), summary);
+    assertFalse(summary.contains("[!IMPORTANT]"), summary);
   }
 
   @Test
@@ -347,8 +359,8 @@ class SummaryRibbonTest {
         new ReviewResult(
             List.of(), 0, 0, 0, 0, null, ReviewState.COMMENT, true, "", List.of(), List.of(), 5);
 
-    assertEquals(BrandChrome.AlertKind.WARNING, SummaryRibbon.alertKind(withFailingCi));
-    assertEquals(BrandChrome.AlertKind.WARNING, SummaryRibbon.alertKind(partial));
+    assertEquals(BrandChrome.AlertKind.WARNING, SummaryRibbon.alertKind(withFailingCi, 0));
+    assertEquals(BrandChrome.AlertKind.WARNING, SummaryRibbon.alertKind(partial, 0));
   }
 
   @Test

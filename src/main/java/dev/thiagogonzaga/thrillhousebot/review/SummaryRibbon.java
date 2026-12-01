@@ -79,7 +79,7 @@ record SummaryRibbon(
     var weighed = new WeighedFindings(open.findings(), facts.state().carried(), strictness);
     var verdict = verdict(round, open, weighed);
     var sb = new StringBuilder();
-    var card = verdictCard(round, verdict);
+    var card = verdictCard(round, verdict, weighed.blocking().size());
     // The blank line after the card ends its blockquote: the lines under it are not its text.
     sb.append(
         round.heldOnCiOnly()
@@ -107,20 +107,31 @@ record SummaryRibbon(
   }
 
   /**
-   * The verdict as a native GitHub Alert (#1583), coloured by {@link #alertKind}. GitHub draws an
-   * alert in its own theme, so the card needs no image and reads in a dark or light page alike.
+   * The verdict of a round with no configured mode as a native GitHub Alert: the rewrite of a
+   * CI-held summary, weighed as {@link #verdict(ReviewResult, ReviewResult, int)} weighs it.
    */
   static String verdictCard(ReviewResult round, String verdict) {
-    return BrandChrome.alertCard(alertKind(round), List.of(verdict));
+    var weighed = new WeighedFindings(round.findings(), Set.of(), BALANCED);
+    return verdictCard(round, verdict, weighed.blocking().size());
   }
 
   /**
-   * The colour of the verdict card: red for a review that requests changes; amber when part of the
-   * review could not be trusted (a failing or unreadable CI, a diff not read in full); green for an
-   * approval with nothing open; purple, the mascot's colour, for every other comment.
+   * The verdict as a native GitHub Alert (#1583), coloured by {@link #alertKind}. GitHub draws an
+   * alert in its own theme, so the card needs no image and reads in a dark or light page alike.
+   * {@code blocking} is the number of open findings that block, the count the verdict line gives.
    */
-  static BrandChrome.AlertKind alertKind(ReviewResult round) {
-    if (round.reviewState() == ReviewState.REQUEST_CHANGES) {
+  static String verdictCard(ReviewResult round, String verdict, int blocking) {
+    return BrandChrome.alertCard(alertKind(round, blocking), List.of(verdict));
+  }
+
+  /**
+   * The colour of the verdict card: red for a review that requests changes or counts a blocking
+   * finding; amber when part of the review could not be trusted (a failing or unreadable CI, a diff
+   * not read in full); green for an approval with nothing open; purple, the mascot's colour, for
+   * every other comment.
+   */
+  static BrandChrome.AlertKind alertKind(ReviewResult round, int blocking) {
+    if (round.reviewState() == ReviewState.REQUEST_CHANGES || blocking > 0) {
       return BrandChrome.AlertKind.CAUTION;
     }
     var failingCi = round.offendingCiChecks().stream().anyMatch(ReviewResult.CiCheck::isFailing);

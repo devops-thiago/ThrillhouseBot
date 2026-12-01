@@ -1257,11 +1257,13 @@ structured command replies, and generator output) must preserve these invariants
 - **GitHub Alert verdict mapping (`SummaryRibbon.alertKind` / `verdictCard`).** Wrap the summary
   verdict ribbon in a native GitHub Alert via `BrandChrome.alertCard(BrandChrome.AlertKind, List)`
   followed by a blank line so subsequent Markdown does not stay inside the blockquote:
-  - `REQUEST_CHANGES` → `[!CAUTION]` (`AlertKind.CAUTION`)
+  - `REQUEST_CHANGES`, or any verdict whose line counts a blocking finding (the count
+    `WeighedFindings.blocking` gives under the configured `BlockingStrictness`) → `[!CAUTION]`
+    (`AlertKind.CAUTION`); a `COMMENT` that says "2 blocking" is drawn as blocking
   - Failing or unreadable CI (`offendingCiChecks` with `isFailing`, `ciUnreadable`), truncated
     diff, or file gaps (`truncation.hasFileGaps()`) → `[!WARNING]` (`AlertKind.WARNING`)
   - Clean `APPROVE` with no open findings (`!round.hasIssues()`) → `[!TIP]` (`AlertKind.TIP`)
-  - `COMMENT`, pending CI hold, or any other non-blocking comment → `[!IMPORTANT]`
+  - `COMMENT` with nothing blocking, pending CI hold, or any other comment → `[!IMPORTANT]`
     (`AlertKind.IMPORTANT`, purple brand signature)
   - **`CiSummarySections.refresh` invariant:** on a CI-held round, `SummaryRibbon` wraps the
     alert card inside `CiSummarySections.VERDICT` (`<!-- thrillhousebot:ci-verdict -->` …
