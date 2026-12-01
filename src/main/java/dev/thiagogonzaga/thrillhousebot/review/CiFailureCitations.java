@@ -881,8 +881,9 @@ final class CiFailureCitations implements FindingVerificationService.FailingChec
     if (aTestIsCited) {
       return List.copyOf(byTest);
     }
-    var byName =
-        citing(open, citedBy, citation -> citation.check() == check && citation.test() == null);
+    // Every citation of one of the check's tests was counted above, so what cites the check now
+    // cites it by its name.
+    var byName = citing(open, citedBy, citation -> citation.check() == check);
     return byName.size() == 1 ? List.copyOf(byName) : List.of();
   }
 
