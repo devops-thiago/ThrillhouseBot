@@ -62,10 +62,12 @@ record SummaryRibbon(boolean enabled, boolean impactLine, boolean confidence) {
     }
     var verdict = verdict(round, open, facts.state().carried().size());
     var sb = new StringBuilder();
+    var card = verdictCard(round, verdict);
+    // The blank line after the card ends its blockquote: the lines under it are not its text.
     sb.append(
         round.heldOnCiOnly()
-            ? CiSummarySections.wrap(CiSummarySections.VERDICT, verdict)
-            : verdict + "\n");
+            ? CiSummarySections.wrap(CiSummarySections.VERDICT, card)
+            : card + "\n\n");
     sb.append(scorecard(open, facts.descriptionGaps())).append('\n');
     sb.append(chips(facts)).append('\n');
     if (impactLine) {
@@ -84,6 +86,35 @@ record SummaryRibbon(boolean enabled, boolean impactLine, boolean confidence) {
   /** A CI-held round's score changes when CI completes, so it is marked for that rewrite. */
   private static String confidenceSection(ReviewResult round, String section, String content) {
     return round.heldOnCiOnly() ? CiSummarySections.wrap(section, content) : content + "\n";
+  }
+
+  /**
+   * The verdict as a native GitHub Alert (#1583), coloured by {@link #alertKind}. GitHub draws an
+   * alert in its own theme, so the card needs no image and reads in a dark or light page alike.
+   */
+  static String verdictCard(ReviewResult round, String verdict) {
+    return BrandChrome.alertCard(alertKind(round), List.of(verdict));
+  }
+
+  /**
+   * The colour of the verdict card: red for a review that requests changes; amber when part of the
+   * review could not be trusted (a failing or unreadable CI, a diff not read in full); green for an
+   * approval with nothing open; purple, the mascot's colour, for every other comment.
+   */
+  static BrandChrome.AlertKind alertKind(ReviewResult round) {
+    if (round.reviewState() == ReviewState.REQUEST_CHANGES) {
+      return BrandChrome.AlertKind.CAUTION;
+    }
+    var failingCi = round.offendingCiChecks().stream().anyMatch(ReviewResult.CiCheck::isFailing);
+    if (failingCi
+        || round.ciUnreadable()
+        || round.truncated()
+        || round.truncation().hasFileGaps()) {
+      return BrandChrome.AlertKind.WARNING;
+    }
+    return round.reviewState() == ReviewState.APPROVE && !round.hasIssues()
+        ? BrandChrome.AlertKind.TIP
+        : BrandChrome.AlertKind.IMPORTANT;
   }
 
   /** The first line: what the review of {@code round} posts, and why it is not an approval. */

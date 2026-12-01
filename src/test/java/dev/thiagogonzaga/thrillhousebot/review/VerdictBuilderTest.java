@@ -2431,7 +2431,7 @@ class VerdictBuilderTest {
     var heading = PrSummaryGenerator.SUMMARY_HEADING + "\n\n";
     var end = SummaryRibbon.END + "\n\n";
     var ribbonEnd = summary.indexOf(end);
-    assertTrue(summary.startsWith(heading + "**") && ribbonEnd > 0, summary);
+    assertTrue(summary.startsWith(heading + "> [!") && ribbonEnd > 0, summary);
     return heading + summary.substring(ribbonEnd + end.length());
   }
 

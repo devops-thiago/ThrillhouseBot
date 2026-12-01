@@ -17,6 +17,11 @@ cannot resolve its review threads.
 
 ### Added
 
+- **PR summary visual identity** (#1583): renders the PR summary heading with the mascot icon,
+  wraps the verdict ribbon in a native GitHub Alert card (`[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`,
+  `[!CAUTION]`) that updates on CI-hold release, and signs the footer with links to the
+  documentation site (controlled by `REVIEW_BRANDING_ICON_ENABLED` and
+  `REVIEW_BRANDING_SITE_LINKS_ENABLED`).
 - **Visual branding configuration and `BrandChrome` helper** (#1582): adds
   `REVIEW_BRANDING_ICON_ENABLED` and `REVIEW_BRANDING_SITE_LINKS_ENABLED` (both default `true`,
   independently switchable for air-gapped GitHub Enterprise Server or white-label installs) and
