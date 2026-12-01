@@ -18,6 +18,8 @@ package dev.thiagogonzaga.thrillhousebot.webhook;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
+import dev.thiagogonzaga.thrillhousebot.review.BrandChrome;
 import dev.thiagogonzaga.thrillhousebot.review.OutdatedOutputHider;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -36,6 +38,11 @@ class OutdatedNoticeTest {
             CommentCommandService.RESOLVE_LISTING_FAILED_NOTICE)) {
       assertTrue(OutdatedOutputHider.isNotice(notice), notice);
     }
-    assertFalse(OutdatedOutputHider.isNotice(CommentCommandService.HELP_TEXT));
+    assertFalse(
+        OutdatedOutputHider.isNotice(
+            CommentCommandService.helpText(BrandChrome.DEFAULT, BotIdentity.from(null))));
+    assertFalse(
+        OutdatedOutputHider.isNotice(
+            CommentCommandService.helpText(BrandChrome.PLAIN, BotIdentity.from(null))));
   }
 }

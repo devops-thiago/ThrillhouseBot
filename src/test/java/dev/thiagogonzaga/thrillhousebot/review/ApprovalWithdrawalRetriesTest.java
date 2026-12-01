@@ -70,6 +70,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.LongSupplier;
 import java.util.function.Predicate;
 import java.util.logging.Level;
+import java.util.logging.Logger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -84,7 +85,9 @@ class ApprovalWithdrawalRetriesTest {
   private static final String BOT = "thrillhousebot";
   private static final long WINDOW_MS = 60_000;
 
-  /** One run's attempts, and the runs one push can get: its own and the later ones. */
+  /** The push to {@code shaB} that the withdrawals below answer. */
+  private static final ApprovalOnPush.Push PUSH_TO_B = push("shaB");
+
   /** A timing a test drives: its own wait between two attempts, and its own clock. */
   private static WithdrawalTiming timing(Predicate<Duration> pause, LongSupplier clock) {
     return new WithdrawalTiming() {
@@ -400,12 +403,12 @@ class ApprovalWithdrawalRetriesTest {
     verify(world.reviewClient, times(ATTEMPTS_A_PUSH)).listReviews("auth", ACCEPT, "o", "r", 1);
     assertTrue(world.stands.get());
     assertEquals(
+        WithdrawalRetries.BACKOFF,
         List.of(
             Duration.ofMinutes(1),
             Duration.ofMinutes(5),
             Duration.ofMinutes(15),
-            Duration.ofMinutes(30)),
-        WithdrawalRetries.BACKOFF);
+            Duration.ofMinutes(30)));
   }
 
   @Test
@@ -508,7 +511,7 @@ class ApprovalWithdrawalRetriesTest {
             anyString(), anyString(), anyString(), anyString(), anyInt(), anyLong(), anyString()))
         .thenThrow(new WebApplicationException(403));
 
-    assertThrows(NotConcluded.class, () -> world.approvalOnPush.withdraw(push("shaB")));
+    assertThrows(NotConcluded.class, () -> world.approvalOnPush.withdraw(PUSH_TO_B));
 
     // The refusal still stops the walk: the older approval is not tried in this attempt.
     verify(world.reviewClient, times(1))
@@ -678,14 +681,13 @@ class ApprovalWithdrawalRetriesTest {
   }
 
   @Test
-  void attemptThatEstablishesNothingSaysSoWhereverItFailsAndDismissesNothingItShouldNot()
-      throws Exception {
+  void attemptThatEstablishesNothingSaysSoWhereverItFailsAndDismissesNothingItShouldNot() {
     for (var point : Point.values()) {
       var world = world();
       world.fail(point, 1);
 
       var failure =
-          assertThrows(NotConcluded.class, () -> world.approvalOnPush.withdraw(push("shaB")));
+          assertThrows(NotConcluded.class, () -> world.approvalOnPush.withdraw(PUSH_TO_B));
 
       assertTrue(failure.getMessage().contains("o/r #1"), failure.getMessage());
       assertTrue(failure.getMessage().contains("shaB"), failure.getMessage());
@@ -694,14 +696,14 @@ class ApprovalWithdrawalRetriesTest {
     // A pull request that comes back empty, or without a head, is a read that failed too.
     var empty = world();
     when(empty.prClient.getPullRequest("auth", ACCEPT, "o", "r", 1)).thenReturn(null);
-    assertThrows(NotConcluded.class, () -> empty.approvalOnPush.withdraw(push("shaB")));
+    assertThrows(NotConcluded.class, () -> empty.approvalOnPush.withdraw(PUSH_TO_B));
     var headless = world();
     headless.head = " ";
-    assertThrows(NotConcluded.class, () -> headless.approvalOnPush.withdraw(push("shaB")));
+    assertThrows(NotConcluded.class, () -> headless.approvalOnPush.withdraw(PUSH_TO_B));
     var noRef = world();
     when(noRef.prClient.getPullRequest("auth", ACCEPT, "o", "r", 1))
         .thenReturn(new GitHubPullRequestClient.PullRequestDetails("t", "b", null, null));
-    assertThrows(NotConcluded.class, () -> noRef.approvalOnPush.withdraw(push("shaB")));
+    assertThrows(NotConcluded.class, () -> noRef.approvalOnPush.withdraw(PUSH_TO_B));
     assertTrue(empty.stands.get() && headless.stands.get() && noRef.stands.get());
   }
 
@@ -710,7 +712,7 @@ class ApprovalWithdrawalRetriesTest {
     // Past the read limit, with the read of the bot's own approvals failing every time.
     var nothingSeen = world();
     nothingSeen.fail(Point.BY_AUTHOR, Integer.MAX_VALUE);
-    assertThrows(NotConcluded.class, () -> nothingSeen.approvalOnPush.withdraw(push("shaB")));
+    assertThrows(NotConcluded.class, () -> nothingSeen.approvalOnPush.withdraw(PUSH_TO_B));
     verify(nothingSeen.prClient, never()).getPullRequest(any(), any(), any(), any(), anyInt());
 
     // An approval of the head is in the listing: it is kept, and still nothing says it is the
@@ -719,14 +721,14 @@ class ApprovalWithdrawalRetriesTest {
     approvalOfHead.fail(Point.BY_AUTHOR, Integer.MAX_VALUE);
     approvalOfHead.head = "shaA";
     listingAtTheLimitWith(approvalOfHead, review(1L, "APPROVED", BOT));
-    assertThrows(NotConcluded.class, () -> approvalOfHead.approvalOnPush.withdraw(push("shaB")));
+    assertThrows(NotConcluded.class, () -> approvalOfHead.approvalOnPush.withdraw(PUSH_TO_B));
     assertTrue(approvalOfHead.stands.get());
 
     // An approval of another commit is in the listing: it is dismissed, and the same holds.
     var approvalOfAnother = world();
     approvalOfAnother.fail(Point.BY_AUTHOR, Integer.MAX_VALUE);
     listingAtTheLimitWith(approvalOfAnother, review(1L, "APPROVED", BOT));
-    assertThrows(NotConcluded.class, () -> approvalOfAnother.approvalOnPush.withdraw(push("shaB")));
+    assertThrows(NotConcluded.class, () -> approvalOfAnother.approvalOnPush.withdraw(PUSH_TO_B));
     assertFalse(approvalOfAnother.stands.get());
   }
 
@@ -1134,6 +1136,24 @@ class ApprovalWithdrawalRetriesTest {
     assertEquals(100, WithdrawalRetries.MAX_PER_REPOSITORY);
   }
 
+  // The warning sits behind a level check, since its last argument is built eagerly. With
+  // warnings off nothing is logged, and the run that did not conclude is still booked.
+  @Test
+  void aWithdrawalThatDidNotConcludeIsStillBookedWhenWarningsAreOff() {
+    var now = new AtomicLong(1_000);
+    var retries = new WithdrawalRetries(now::get);
+
+    try (var log = CapturedLog.of(WithdrawalRetries.class)) {
+      Logger.getLogger(WithdrawalRetries.class.getName()).setLevel(Level.OFF);
+      retries.failed(
+          new ReviewDispatcher.PrKey("o", "r", 1), push("sha"), new IllegalStateException("502"));
+
+      assertEquals(List.of(), log.at(Level.WARNING));
+    }
+    now.addAndGet(WithdrawalRetries.BACKOFF.getFirst().toMillis());
+    assertEquals(List.of(push("sha")), retries.takeDue());
+  }
+
   @Test
   void readSaysWhetherEveryApprovalOfTheBotsIsKnownToBeInIt() throws Exception {
     var below = world();
@@ -1164,7 +1184,7 @@ class ApprovalWithdrawalRetriesTest {
       assertFalse(listing(moreThanRead).read("auth", "o", "r", 1).approvalsComplete(), pageInfo);
       // No approval was seen, and the withdrawal does not take that for none.
       assertThrows(
-          NotConcluded.class, () -> moreThanRead.approvalOnPush.withdraw(push("shaB")), pageInfo);
+          NotConcluded.class, () -> moreThanRead.approvalOnPush.withdraw(PUSH_TO_B), pageInfo);
     }
 
     var approvalWithoutAnId = world();

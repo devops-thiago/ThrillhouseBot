@@ -49,7 +49,7 @@ final class CiSummarySections {
         replace(
             replace(replace(body, HOLD, hold), CHECKS, checks),
             VERDICT,
-            SummaryRibbon.verdict(ci, ci, 0));
+            SummaryRibbon.verdictCard(ci, SummaryRibbon.verdict(ci, ci, 0)));
     var confidence = ReviewConfidence.of(ci, ci).lowest(apartFromCi);
     var scored =
         replace(

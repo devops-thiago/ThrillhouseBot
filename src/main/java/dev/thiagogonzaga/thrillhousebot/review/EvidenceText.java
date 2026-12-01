@@ -198,9 +198,11 @@ final class EvidenceText {
       if (span.start() < at && at < span.end()) {
         var code = text.substring(span.content(), Math.min(at, span.contentEnd())).stripTrailing();
         var run = text.substring(span.start(), span.content());
-        return code.isEmpty()
-            ? text.substring(0, span.start())
-            : text.substring(0, span.content()) + code + (code.endsWith("`") ? " " : "") + run;
+        if (code.isEmpty()) {
+          return text.substring(0, span.start());
+        }
+        var beforeRun = code.endsWith("`") ? " " : "";
+        return text.substring(0, span.content()) + code + beforeRun + run;
       }
     }
     return text.substring(0, at);
