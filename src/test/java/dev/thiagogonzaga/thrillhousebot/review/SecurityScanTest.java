@@ -2087,6 +2087,9 @@ class SecurityScanTest {
     assertNotEquals(newForm, earlierForm);
     assertTrue(now.get(0).title().contains("(" + newForm + ")"), now.get(0).title());
     var posted = now.get(0);
+    // A secret finding quotes no line, now as in v0.9.3, so only its title held the earlier form:
+    // the anchor half of its key is the same under both forms.
+    assertNull(posted.suggestionOld());
     var postedEarlier =
         new ReviewResponse.Finding(
             posted.risk(),
