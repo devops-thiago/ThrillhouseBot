@@ -350,7 +350,7 @@ class ReviewPublisherTest {
     return body.getValue().body();
   }
 
-  // A key finding the round will open no thread for (here the comment cap leaves it out) is
+  // A key finding that gets no thread this round, here because the comment cap leaves it out, is
   // listed in a summary with no double-check list: the summary says how to clear it all the same.
   @Test
   void aSummaryListingAKeyFindingThatGetsNoThreadSaysHowToClearIt() {
@@ -461,8 +461,12 @@ class ReviewPublisherTest {
     var text = body.getValue().body();
     assertTrue(
         text.endsWith(
-            "Both need write access to the repository.\n\n---\n*Automated review by"
-                + " ThrillhouseBot. Reply with `/review` to re-run.*"),
+            """
+            Both need write access to the repository.
+
+            ---
+            *Automated review by ThrillhouseBot. Reply with `/review` to re-run.*\
+            """),
         text);
     assertTrue(text.contains("\n\n" + CLEARING_OPENING), text);
   }

@@ -260,12 +260,12 @@ class FindingBasisTest {
                 new PathScopedInstructions.AppliedScope(
                     "src/**", "## Money handling\nUse cents.", List.of("src/A.java"))),
             ".github/thrillhousebot.yml");
-    var basis = new FindingBasis();
+    var fresh = new FindingBasis();
 
-    var first = basis.render(finding("one"), rules, CiFailureCitations.NONE);
+    var first = fresh.render(finding("one"), rules, CiFailureCitations.NONE);
 
     assertTrue(first.contains("(heading `Money handling`)"), first);
-    assertEquals(first, basis.render(finding("two"), rules, CiFailureCitations.NONE));
+    assertEquals(first, fresh.render(finding("two"), rules, CiFailureCitations.NONE));
     assertEquals(
         first, FindingBasis.DISCARD.render(finding("three"), rules, CiFailureCitations.NONE));
   }
