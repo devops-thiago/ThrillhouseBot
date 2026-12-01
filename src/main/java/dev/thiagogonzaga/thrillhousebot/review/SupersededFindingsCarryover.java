@@ -67,14 +67,18 @@ import java.util.stream.IntStream;
  * {@link #stillInDiff}, {@link #received} and the file's blob SHA ({@link Placed#unchanged}). A run
  * that takes the entry does not use it up, and gets a copy of its own ({@link #take}). The entry
  * stays until a review of the pull request has been posted ({@link #posted}). A run that stands
- * down for a moved head replaces it with what that run hands on ({@link #stash}). No other run
- * changes it: one that ends without posting and was not superseded, by a label gate or by a failure
- * whenever it comes, leaves the entry exactly as it found it. It goes when the pull request is
- * closed. The entry itself is capped in findings, and the store in pull requests, so a burst of
- * abandoned runs cannot grow it without bound: past the cap the pull request least recently stashed
- * loses its entry. State is per replica and lost on restart, which is the same bound the
- * dispatcher's own coalescing state has; the review of the new head reads the whole diff again
- * either way.
+ * down for a moved head replaces it with what that run hands on ({@link #stash}). Any other run
+ * that posts nothing changes it only by the doubts it casts: a doubt on a carried finding is
+ * written to the entry when it is cast ({@link NotGot#doubted}), and the record then loses the file
+ * SHA it was verified against and nothing else. So a run that ends without posting and was not
+ * superseded, by a label gate or by a failure whenever it comes, leaves the entry as it found it
+ * but for those doubts. A doubt is kept by pull request and record, not by head: it stays through a
+ * replaced head until a superseded run hands the record on as a call of its got and screened it, or
+ * does not hand it on, or a review is posted. The entry goes when the pull request is closed. The
+ * entry itself is capped in findings, and the store in pull requests, so a burst of abandoned runs
+ * cannot grow it without bound: past the cap the pull request least recently stashed loses its
+ * entry. State is per replica and lost on restart, which is the same bound the dispatcher's own
+ * coalescing state has; the review of the new head reads the whole diff again either way.
  */
 @ApplicationScoped
 public class SupersededFindingsCarryover {
