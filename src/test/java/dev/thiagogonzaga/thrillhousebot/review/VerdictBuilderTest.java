@@ -1281,6 +1281,70 @@ class VerdictBuilderTest {
     assertEquals(ReviewResult.TruncationDetail.EMPTY, stats.truncation());
   }
 
+  @Test
+  void roundSourcesRoutesSessionUrlAndCommitShaWhenDeepLinksEnabled() {
+    var ctx = contextWithLineCapOmissions(0);
+    var plan =
+        new DiffBudgetPlanner.BudgetPlan(
+            List.of(), List.of(), List.of(), true, null, null, null, null);
+    when(summaryGenerator.deepLinksEnabled()).thenReturn(true);
+    when(summaryGenerator.generate(any(PrSummaryGenerator.SummaryRequest.class), any()))
+        .thenReturn("summary with deep links");
+
+    var result =
+        builder.build(
+            ctx,
+            CLEAN_RESPONSE,
+            CI_CLEAR,
+            plan,
+            new VerdictBuilder.RoundSources(
+                "claim",
+                CiFailureCitations.NONE,
+                new VerdictBuilder.LinkedIssueContext("", BaseCodeCitations.NONE),
+                "https://bot.example/session/abc",
+                "1234567890"));
+
+    assertEquals("summary with deep links", result.summaryMarkdown());
+    var inputsCaptor = ArgumentCaptor.forClass(PrSummaryGenerator.SummaryInputs.class);
+    verify(summaryGenerator)
+        .generate(any(PrSummaryGenerator.SummaryRequest.class), inputsCaptor.capture());
+    assertEquals("https://bot.example/session/abc", inputsCaptor.getValue().sessionUrl());
+    assertEquals("1234567890", inputsCaptor.getValue().commitSha());
+
+    // When deepLinksEnabled is true but both sessionUrl and commitSha are null, falls back to
+    // the 7-arg generate(...) path.
+    when(summaryGenerator.generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), any()))
+        .thenReturn("legacy summary");
+    var fallback =
+        builder.build(
+            ctx,
+            CLEAN_RESPONSE,
+            CI_CLEAR,
+            plan,
+            new VerdictBuilder.RoundSources(
+                "claim",
+                CiFailureCitations.NONE,
+                new VerdictBuilder.LinkedIssueContext("", BaseCodeCitations.NONE),
+                null,
+                null));
+    assertEquals("legacy summary", fallback.summaryMarkdown());
+
+    // When only commitSha is present (sessionUrl is null), still routes through SummaryRequest.
+    var commitOnly =
+        builder.build(
+            ctx,
+            CLEAN_RESPONSE,
+            CI_CLEAR,
+            plan,
+            new VerdictBuilder.RoundSources(
+                "claim",
+                CiFailureCitations.NONE,
+                new VerdictBuilder.LinkedIssueContext("", BaseCodeCitations.NONE),
+                null,
+                "abcdef1234"));
+    assertEquals("summary with deep links", commitOnly.summaryMarkdown());
+  }
+
   /** The previous round's persisted response: one finding anchored in src/Gone.java. */
   private static final String PRIOR_JSON =
       """
@@ -3440,7 +3504,9 @@ class VerdictBuilderTest {
             new VerdictBuilder.LinkedIssueContext(
                 "Issues this pull request is linked to: #42\n\n### Issue #42: Limit",
                 BaseCodeCitations.NONE),
-            new VerdictBuilder.CheckedInputs(true, true, 3, true, true)));
+            new VerdictBuilder.CheckedInputs(true, true, 3, true, true),
+            null,
+            null));
 
     verify(summaryGenerator)
         .generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), summaryCapture.capture());
@@ -3499,7 +3565,9 @@ class VerdictBuilderTest {
             "",
             CiFailureCitations.NONE,
             new VerdictBuilder.LinkedIssueContext("", BaseCodeCitations.NONE),
-            new VerdictBuilder.CheckedInputs(true, false, 0, false, false)));
+            new VerdictBuilder.CheckedInputs(true, false, 0, false, false),
+            null,
+            null));
 
     verify(summaryGenerator)
         .generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), summaryCapture.capture());

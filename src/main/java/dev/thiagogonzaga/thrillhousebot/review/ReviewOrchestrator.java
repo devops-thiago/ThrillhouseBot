@@ -430,7 +430,10 @@ public class ReviewOrchestrator {
                       config.review().dimensionRoutingEnabled(),
                       learned.selected().size(),
                       !staticFindings.isBlank(),
-                      !ciFailures.isBlank())));
+                      !ciFailures.isBlank()),
+                  // #1452: the summary footer's dashboard session link and reviewed commit.
+                  sessionUrl(session),
+                  req.commitSha()));
 
       String conclusion = VerdictBuilder.conclusionForResult(result);
       String checkTitle = verdictBuilder.checkTitle(result);
@@ -826,7 +829,13 @@ public class ReviewOrchestrator {
    * (pre-migration rows) link to the sessions list instead.
    */
   String sessionUrl(ReviewSession session) {
+    if (config.dashboard() == null) {
+      return null;
+    }
     var base = config.dashboard().url();
+    if (base == null || base.isBlank()) {
+      return null;
+    }
     if (base.endsWith("/")) {
       base = base.substring(0, base.length() - 1);
     }

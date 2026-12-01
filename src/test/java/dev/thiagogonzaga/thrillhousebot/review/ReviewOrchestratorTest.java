@@ -7410,6 +7410,20 @@ class ReviewOrchestratorTest {
           "https://bot.example/dashboard/sessions/",
           orchestrator.sessionUrl(sessionWithPublicId("  ")));
     }
+
+    @Test
+    void shouldReturnNullWhenDashboardUrlMissingOrBlank() {
+      ThrillhouseConfig.DashboardConfig blankConfig = mock(ThrillhouseConfig.DashboardConfig.class);
+      when(config.dashboard()).thenReturn(blankConfig);
+      when(blankConfig.url()).thenReturn("  ");
+      assertNull(orchestrator.sessionUrl(sessionWithPublicId("test-public-id")));
+
+      when(blankConfig.url()).thenReturn(null);
+      assertNull(orchestrator.sessionUrl(sessionWithPublicId("test-public-id")));
+
+      when(config.dashboard()).thenReturn(null);
+      assertNull(orchestrator.sessionUrl(sessionWithPublicId("test-public-id")));
+    }
   }
 
   @Nested
