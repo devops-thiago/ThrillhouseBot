@@ -42,7 +42,7 @@ class SummaryRibbonTest {
     assertTrue(
         summary.startsWith(
             PrSummaryGenerator.SUMMARY_HEADING
-                + "\n\n**Request changes** · 2 blocking · 2 high\n"
+                + "\n\n> [!CAUTION]\n> **Request changes** · 2 blocking · 2 high\n\n"
                 + "🔴 Critical 0 · 🟠 High 2 · 🟡 Medium 0 · 🔵 Low 0\n"
                 + "`Tests touched` `Follow-up`\n\n"
                 + SummaryRibbon.END),
@@ -233,14 +233,19 @@ class SummaryRibbonTest {
     var single = withPurpose("Caches the token lookup.");
 
     assertTrue(summary.contains("> Caches the token lookup.\n\n" + SummaryRibbon.END), summary);
-    assertFalse(single.contains("\n> "), single);
+    assertFalse(single.contains("\n> Caches"), single);
   }
 
   @Test
   void cutsAFirstSentenceThatRunsLong() {
     var summary = withPurpose("word ".repeat(60).strip() + ".");
 
-    var quote = summary.lines().filter(l -> l.startsWith("> ")).findFirst().orElseThrow();
+    var quote =
+        summary
+            .lines()
+            .filter(l -> l.startsWith("> ") && !l.startsWith("> [!") && !l.startsWith("> **"))
+            .findFirst()
+            .orElseThrow();
     assertTrue(quote.endsWith("word…"), quote);
     assertTrue(quote.length() <= 163, quote);
   }
@@ -281,8 +286,9 @@ class SummaryRibbonTest {
         CiSummarySections.refresh(
             summary, round(ReviewState.APPROVE, true), ReviewConfidenceTest.UNCAPPED);
 
-    assertTrue(summary.contains("\n**Comment** · CI hold\n"), summary);
-    assertTrue(released.contains("\n**Approve**\n"), released);
+    assertTrue(summary.contains("> [!IMPORTANT]\n> **Comment** · CI hold\n"), summary);
+    assertTrue(released.contains("> [!TIP]\n> **Approve**\n"), released);
+    assertFalse(released.contains("[!IMPORTANT]"), released);
     assertFalse(released.contains("CI hold\n"), released);
   }
 
@@ -304,6 +310,191 @@ class SummaryRibbonTest {
     assertFalse(summary.contains(SummaryRibbon.END), summary);
     assertFalse(summary.contains("Impact:"), summary);
     assertTrue(summary.startsWith(PrSummaryGenerator.SUMMARY_HEADING + "\n\n###"), summary);
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "REQUEST_CHANGES, HIGH, CAUTION",
+    "COMMENT, MEDIUM, IMPORTANT",
+    "APPROVE, LOW, IMPORTANT",
+    "APPROVE, , TIP"
+  })
+  void coloursTheVerdictCardByWhatTheReviewPosts(
+      ReviewState state, RiskLevel risk, BrandChrome.AlertKind expected) {
+    var round = risk == null ? round(state, true) : round(state, true, risk);
+
+    assertEquals(expected, SummaryRibbon.alertKind(round, 0));
+  }
+
+  // The card's colour follows the blocking count the verdict line gives: a comment that counts
+  // blocking findings is not drawn in the colour of a review with nothing blocking.
+  @Test
+  void drawsACommentThatCountsBlockingFindingsInTheBlockingColour() {
+    var round = round(ReviewState.COMMENT, false, RiskLevel.HIGH, RiskLevel.HIGH);
+
+    var summary = generator.generate(1, 5, 0, List.of(), null, round);
+
+    assertTrue(summary.contains("> [!CAUTION]\n> **Comment** · 2 blocking · 2 high\n"), summary);
+    assertFalse(summary.contains("[!IMPORTANT]"), summary);
+  }
+
+  @Test
+  void warnsInAmberWhenCiFailsOrPartOfTheDiffWasNotRead() {
+    var failing = new ReviewResult.CiCheck("build", "check-run", "failing", "failure");
+    var withFailingCi =
+        new ReviewResult(
+            List.of(),
+            0,
+            0,
+            0,
+            0,
+            null,
+            ReviewState.COMMENT,
+            true,
+            "",
+            List.of(),
+            List.of(failing),
+            0);
+    var partial =
+        new ReviewResult(
+            List.of(), 0, 0, 0, 0, null, ReviewState.COMMENT, true, "", List.of(), List.of(), 5);
+
+    assertEquals(BrandChrome.AlertKind.WARNING, SummaryRibbon.alertKind(withFailingCi, 0));
+    assertEquals(BrandChrome.AlertKind.WARNING, SummaryRibbon.alertKind(partial, 0));
+  }
+
+  @Test
+  void aReleasedHoldTurnsAnAmberCardGreenAndAFailingOneStaysAmber() {
+    var pending = new ReviewResult.CiCheck("build", "check-run", "pending", null);
+    var held =
+        new ReviewResult(
+            List.of(),
+            0,
+            0,
+            0,
+            0,
+            null,
+            ReviewState.COMMENT,
+            true,
+            "",
+            List.of(),
+            List.of(pending),
+            0);
+    var summary = generator.generate(1, 5, 0, List.of(), null, held);
+    var failing = new ReviewResult.CiCheck("build", "check-run", "failing", "failure");
+    var stillHeld =
+        new ReviewResult(
+            List.of(),
+            0,
+            0,
+            0,
+            0,
+            null,
+            ReviewState.COMMENT,
+            true,
+            "",
+            List.of(),
+            List.of(failing),
+            0);
+
+    var refreshed = CiSummarySections.refresh(summary, stillHeld, ReviewConfidenceTest.UNCAPPED);
+
+    assertTrue(refreshed.contains("> [!WARNING]\n> **Comment**"), refreshed);
+    assertFalse(refreshed.contains("[!IMPORTANT]"), refreshed);
+  }
+
+  @Test
+  void keepsTheScorecardOutOfTheCardsBlockquote() {
+    var summary = generator.generate(1, 5, 0, List.of(), null, round(ReviewState.APPROVE, true));
+
+    assertTrue(summary.contains("> [!TIP]\n> **Approve**\n\n🔴 Critical 0"), summary);
+  }
+
+  @Test
+  void signsTheSummaryWithTheMascotAndTheSiteWhenBrandingIsOn() {
+    var branded =
+        new PrSummaryGenerator(
+            false, LargePrNudge.DISABLED, new SummaryRibbon(true, false), BrandChrome.DEFAULT);
+
+    var summary = branded.generate(1, 5, 0, List.of(), null, round(ReviewState.APPROVE, true));
+
+    assertTrue(
+        summary.startsWith(PrSummaryGenerator.ICON_SUMMARY_HEADING + "\n\n> [!TIP]"), summary);
+    assertTrue(summary.contains("<a href=\"" + BrandChrome.SITE_URL + "\">"), summary);
+    assertTrue(summary.contains("Reply with `/review` to re-run</sub>"), summary);
+    assertFalse(summary.contains("Automated review by"), summary);
+  }
+
+  @Test
+  void leavesNoImageOrLinkWhenBrandingIsOff() {
+    var summary = generator.generate(1, 5, 0, List.of(), null, round(ReviewState.APPROVE, true));
+
+    assertTrue(summary.startsWith(PrSummaryGenerator.SUMMARY_HEADING + "\n\n"), summary);
+    assertFalse(summary.contains("<img"), summary);
+    assertFalse(summary.contains("<a href"), summary);
+    assertTrue(
+        summary.endsWith("<sub><b>ThrillhouseBot</b> · Reply with `/review` to re-run</sub>\n"),
+        summary);
+  }
+
+  // A heading quoted in a fenced block is code, not the summary's heading, in either form.
+  @Test
+  void placesASectionUnderTheHeadingOutsideCodeOnly() {
+    var quotedIcon = "```\n" + PrSummaryGenerator.ICON_SUMMARY_HEADING + "\n\n```\n\n";
+    var quotedPlain = "~~~\n" + PrSummaryGenerator.SUMMARY_HEADING + "\n\n~~~\n\n";
+    var summary = quotedIcon + PrSummaryGenerator.SUMMARY_HEADING + "\n\nbody";
+    var branded = quotedPlain + PrSummaryGenerator.ICON_SUMMARY_HEADING + "\n\nbody";
+    var onlyQuoted = quotedIcon + "body";
+
+    assertEquals(
+        quotedIcon + PrSummaryGenerator.SUMMARY_HEADING + "\n\n### Added\n\nbody",
+        AgentNextSteps.embedAfterHeading(summary, "### Added"));
+    assertEquals(
+        quotedPlain + PrSummaryGenerator.ICON_SUMMARY_HEADING + "\n\n### Added\n\nbody",
+        AgentNextSteps.embedAfterHeading(branded, "### Added"));
+    assertEquals(
+        "### Added\n\n" + onlyQuoted,
+        AgentNextSteps.embedAfterHeading(
+            onlyQuoted,
+            "### Added")); // The heading is a line of its own with a blank line under it, as the
+    // generator writes it.
+    assertEquals(
+        -1, PrSummaryGenerator.headingEnd(PrSummaryGenerator.SUMMARY_HEADING + "\nbody\n"));
+  }
+
+  @Test
+  void findsTheHeadingInBothFormsToPlaceASectionUnderIt() {
+    var plain = PrSummaryGenerator.SUMMARY_HEADING + "\n\nbody";
+    var icon = "> banner\n\n" + PrSummaryGenerator.ICON_SUMMARY_HEADING + "\n\nbody";
+
+    assertEquals(
+        PrSummaryGenerator.SUMMARY_HEADING + "\n\n### Added\n\nbody",
+        AgentNextSteps.embedAfterHeading(plain, "### Added"));
+    assertEquals(
+        "> banner\n\n" + PrSummaryGenerator.ICON_SUMMARY_HEADING + "\n\n### Added\n\nbody",
+        AgentNextSteps.embedAfterHeading(icon, "### Added"));
+    assertEquals(-1, PrSummaryGenerator.headingEnd("no heading here"));
+  }
+
+  // The branded summary opens with the hidden marker like every summary since #868, so the mascot
+  // heading is no anchor of its own: a comment that carries it further down is not the summary.
+  @Test
+  void recognizesTheBrandedSummaryByItsMarkerNotByTheMascotHeading() {
+    var branded =
+        new PrSummaryGenerator(
+                false, LargePrNudge.DISABLED, new SummaryRibbon(true, false), BrandChrome.DEFAULT)
+            .generate(1, 5, 0, List.of(), null, round(ReviewState.APPROVE, true));
+
+    assertTrue(
+        ReviewContextLoader.isBotSummaryComment(
+            PrSummaryGenerator.SUMMARY_MARKER + "\n" + branded));
+    assertFalse(
+        ReviewContextLoader.isBotSummaryComment(
+            "intro\n" + PrSummaryGenerator.ICON_SUMMARY_HEADING + "\n\nbody"));
+    assertFalse(ReviewContextLoader.isBotSummaryComment(branded));
+    assertFalse(
+        ReviewContextLoader.isBotSummaryComment(
+            "see " + PrSummaryGenerator.ICON_SUMMARY_HEADING + " for details"));
   }
 
   private String withPurpose(String purpose) {

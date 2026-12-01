@@ -613,6 +613,23 @@ the cited failing check and where it annotated the finding's file, the verifier'
 paths, ids and fixed phrases only, plus the `#` heading a scope's rules open with, in a code span
 and cut to 80 characters.
 
+### Visual identity and presentation
+
+Structured GitHub comments (the PR summary heading, `SummaryRibbon`'s native GitHub Alert verdict
+card and footer, `FollowUpDeltaSummary`, `SuggestionFormatter` inline findings and provenance
+footers, `AbstractPrSuggestionGenerator` replies, and `/help` or `/learnings` replies) share
+`review/BrandChrome` so headings, pills, alert cards, and `<sub>` footers remain consistent without
+third-party badge CDNs. `REVIEW_BRANDING_ICON_ENABLED` and `REVIEW_BRANDING_SITE_LINKS_ENABLED`
+allow air-gapped or white-label deployments to fall back to plain Markdown, while clean passes
+render a deterministic `What was checked` scope block (`PrSummaryGenerator.CheckedScope`) with zero
+extra model calls. Machine readers (`ReviewContextLoader`, `FollowUpAnalyzer`, `CiSummarySections`,
+`AgentNextSteps`, `FindingsManifest`) find the bot's text by `<!-- thrillhousebot:... -->` markers
+(the summary by the marker on its first line, whatever heading it carries) and read the few fixed
+shapes left, such as a heading's position, in both their plain and branded forms. Short
+one-line operational notices (`/pause`, `/resume`, closed-PR, disabled/no-output) stay
+un-chromed for `OutdatedOutputHider`. See the full UI contract in
+[AGENTS.md](https://github.com/devops-thiago/ThrillhouseBot/blob/main/AGENTS.md#github-output-visual-identity).
+
 ## Context sections
 
 These sections ride the review call's trailing guidance, fenced as untrusted data, so every batch
@@ -820,7 +837,7 @@ diff, filtered by the ignore globs.
 | Package | Responsibility | Notable classes |
 |---|---|---|
 | `webhook/` | The webhook entry: the Quarkiverse GitHub App extension verifies the signature and parses deliveries, then applies trigger filters, pause state and the auto-review window, drops redeliveries, checks a commenter's write access before acking a command with 👀, routes commands and replies, starts CI-hold rechecks | `WebhookEvents`, `WebhookDeduplicator`, `SeenDeliveries`, `DeliveryPurge`, `TriggerDetector`, `ReviewTriggerFilter`, `ManualReviewAuthorizer`, `AckReactionService`, `HelpReplyLimiter`, `CommentCommandService`, `LearningCommands`, `PrPauseService` |
-| `review/` | Everything from "a review was requested" to "the result is on GitHub": dispatch, context, prompt assembly, budgeting, the finding chain, the security scan, follow-up reconciliation, verdict, publishing, CI gating, learnings, replies, the on-request commands and the opt-in `/fix` pull request | `ReviewDispatcher`, `ReviewOrchestrator`, `ReviewContextLoader`, `ReviewPromptAssembler`, `DiffBudgetPlanner`, `FindingPipeline`, `FindingScreen`, `SecurityScan`, `FollowUpAnalyzer`, `VerdictBuilder`, `ReviewPublisher`, `FindingsManifest`, `PrSummaryGenerator`, `CiStatusEvaluator`, `CiHoldRevisit`, `TicketContextResolver`, `ReviewLearnings`, `MaintainerReplyService`, `FixService` |
+| `review/` | Everything from "a review was requested" to "the result is on GitHub": dispatch, context, prompt assembly, budgeting, the finding chain, the security scan, follow-up reconciliation, verdict, publishing, CI gating, learnings, replies, the on-request commands and the opt-in `/fix` pull request | `ReviewDispatcher`, `ReviewOrchestrator`, `ReviewContextLoader`, `ReviewPromptAssembler`, `DiffBudgetPlanner`, `FindingPipeline`, `FindingScreen`, `SecurityScan`, `FollowUpAnalyzer`, `VerdictBuilder`, `ReviewPublisher`, `FindingsManifest`, `PrSummaryGenerator`, `SummaryRibbon`, `BrandChrome`, `CiStatusEvaluator`, `CiHoldRevisit`, `TicketContextResolver`, `ReviewLearnings`, `MaintainerReplyService`, `FixService` |
 | `review/ai/` | The LangChain4j layer: AI service interfaces and prompts, streaming and retries, response parsing and salvage, the verifier, the token ledger and the call gate | `AiReviewService`, `PrReviewer`, `PrSummarizer`, `FindingVerifier`, `FindingVerificationService`, `ReviewResponseParser`, `ReplyAssistant`, `ModelCallGate`, `ReviewTokenLedger`, `FixGenerator` |
 | `github/` | GitHub REST and GraphQL clients, Git Data writes (blobs, trees, commits and refs, used only by `/fix`), app auth, write pacing and retry, the instructions file and repository settings | `GitHubAuthClient`, `GitHubReviewClient`, `GitHubCheckRunClient`, `GitHubWritePacer`, `GitHubWriteRetry`, `InstructionsResolver`, `RepoSettingsResolver`, `ReviewThreadService`, `GitHubGitDataClient` |
 | `observability/` | Metrics export and the OpenTelemetry resource | `PrometheusMetricsResource`, `ReviewOutcomeMetrics`, `ServiceInstanceResource` |

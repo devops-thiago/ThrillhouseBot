@@ -101,6 +101,7 @@ public class ReviewListing {
 
   private static final String APPROVED = "APPROVED";
   private static final String DISMISSED = "DISMISSED";
+  private static final String REVIEWS = "reviews";
   private static final String DISMISSED_REVIEWS = "dismissed";
   private static final String PENDING = "PENDING";
   private static final String PENDING_REVIEWS = "pending";
@@ -257,8 +258,8 @@ public class ReviewListing {
         continue;
       }
       approvalLeftOut |=
-          addUnseen(older, seen, own.path("reviews").path(NODES), APPROVED, pull, login) > 0;
-      approvalLeftOut |= moreApprovalsThanWereRead(own.path("reviews"), pull, login);
+          addUnseen(older, seen, own.path(REVIEWS).path(NODES), APPROVED, pull, login) > 0;
+      approvalLeftOut |= moreApprovalsThanWereRead(own.path(REVIEWS), pull, login);
       var dismissed = own.path(DISMISSED_REVIEWS);
       addUnseen(older, seen, dismissed.path(NODES), DISMISSED, pull, login);
       addOlderDismissed(older, seen, dismissed, pull, login);
@@ -430,7 +431,7 @@ public class ReviewListing {
                     "last",
                     APPROVALS_PER_LOGIN)));
     var pullRequest = pullRequestOf(response);
-    if (!pullRequest.path("reviews").path(NODES).isArray()
+    if (!pullRequest.path(REVIEWS).path(NODES).isArray()
         || !pullRequest.path(DISMISSED_REVIEWS).path(NODES).isArray()) {
       throw GitHubGraphQLException.from(response.path("errors"));
     }

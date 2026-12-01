@@ -252,7 +252,8 @@ public interface GitHubCommentClient {
 
     /** The text comes in with its runs of combining marks cut ({@link CombiningMarks}). */
     public IssueComment {
-      rawBody = rawBody == null ? body : rawBody;
+      // Whatever a caller or the JSON hands in, the kept text is the body as it came.
+      rawBody = body;
       body = CombiningMarks.bounded(body);
     }
 

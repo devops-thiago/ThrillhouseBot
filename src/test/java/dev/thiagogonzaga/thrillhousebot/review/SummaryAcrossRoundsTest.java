@@ -504,14 +504,19 @@ class SummaryAcrossRoundsTest {
     var edited = publishFollowUp(result, first);
     var body = postedReviewBody(result, delta, List.of());
 
-    assertTrue(first.contains("\n**Request changes** · 2 blocking · 1 critical · 1 high\n"), first);
+    assertTrue(
+        first.contains("\n> **Request changes** · 2 blocking · 1 critical · 1 high\n"), first);
     assertTrue(
         firstBody.contains("**Changes requested: 2 findings block this merge.**"), firstBody);
     assertEquals("Changes requested: 2 blocking findings", builder.checkTitle(firstResult));
     assertTrue(
         edited.contains(
-            "\n**Request changes** · 2 blocking · 1 critical · 1 high · 3 open from an earlier"
-                + " review\n"),
+            """
+
+            > [!CAUTION]
+            > **Request changes** · 2 blocking · 1 critical · 1 high · 3 open from an earlier \
+            review
+            """),
         edited);
     assertTrue(body.contains("**Changes requested: 2 findings block this merge.**"), body);
     assertEquals("Changes requested: 2 blocking findings", builder.checkTitle(result));
@@ -759,8 +764,8 @@ class SummaryAcrossRoundsTest {
         var comment =
             new GitHubCommentClient.IssueComment(
                 900L,
-                "@thrillhousebot %s `%s:%d` — %s\n\nThe cart is capped upstream."
-                    .formatted(verb, FILE, HIGH.line(), HIGH.title()),
+                "@thrillhousebot %s `%s:%d` — %s".formatted(verb, FILE, HIGH.line(), HIGH.title())
+                    + "\n\nThe cart is capped upstream.",
                 new GitHubReviewClient.ReviewResponse.User("maintainer"),
                 "MEMBER");
         scenarios.add(
@@ -825,9 +830,12 @@ class SummaryAcrossRoundsTest {
     when(config.github()).thenReturn(github);
     when(github.botLogins()).thenReturn(List.of("thrillhousebot[bot]"));
     when(github.writeRetryBudget()).thenReturn(Duration.ofMinutes(5));
-    when(review.diagram()).thenReturn(mock(ThrillhouseConfig.DiagramConfig.class));
-    when(review.largePrNudge()).thenReturn(mock(ThrillhouseConfig.LargePrNudgeConfig.class));
-    when(review.summaryCollapse()).thenReturn(mock(ThrillhouseConfig.SummaryCollapseConfig.class));
+    var diagram = mock(ThrillhouseConfig.DiagramConfig.class);
+    var largePrNudge = mock(ThrillhouseConfig.LargePrNudgeConfig.class);
+    var summaryCollapse = mock(ThrillhouseConfig.SummaryCollapseConfig.class);
+    when(review.diagram()).thenReturn(diagram);
+    when(review.largePrNudge()).thenReturn(largePrNudge);
+    when(review.summaryCollapse()).thenReturn(summaryCollapse);
     when(review.summaryRibbon()).thenReturn(ribbon);
     when(ribbon.enabled()).thenReturn(true);
     when(review.reviewConfidence()).thenReturn(confidence);
@@ -846,7 +854,8 @@ class SummaryAcrossRoundsTest {
       ReviewState state, String title, String body, String summary, String ribbon) {
 
     String verdictLine() {
-      return ribbon.lines().skip(2).findFirst().orElse("");
+      // The verdict is the first line of the alert card under the heading.
+      return ribbon.lines().filter(line -> line.startsWith("> **")).findFirst().orElse("");
     }
   }
 
@@ -904,7 +913,11 @@ class SummaryAcrossRoundsTest {
     var summary = result.summaryMarkdown();
     var ribbon =
         summary.substring(
-            summary.indexOf(PrSummaryGenerator.SUMMARY_HEADING),
+            PrSummaryGenerator.SUMMARY_HEADINGS.stream()
+                .mapToInt(summary::indexOf)
+                .filter(at -> at >= 0)
+                .min()
+                .orElseThrow(),
             summary.indexOf(SummaryRibbon.END));
     return new Surfaces(
         result.reviewState(),

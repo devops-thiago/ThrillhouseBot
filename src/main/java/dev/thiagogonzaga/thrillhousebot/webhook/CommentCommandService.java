@@ -15,6 +15,7 @@
  */
 package dev.thiagogonzaga.thrillhousebot.webhook;
 
+import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ReviewExecutor;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubAuthClient;
@@ -23,8 +24,10 @@ import dev.thiagogonzaga.thrillhousebot.github.GitHubGraphQLException;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.github.RepoScope;
 import dev.thiagogonzaga.thrillhousebot.github.ReviewThreadService;
+import dev.thiagogonzaga.thrillhousebot.review.BrandChrome;
 import dev.thiagogonzaga.thrillhousebot.review.ChangelogEntryGenerator;
 import dev.thiagogonzaga.thrillhousebot.review.DocGenerationService;
+import dev.thiagogonzaga.thrillhousebot.review.MarkdownSafe;
 import dev.thiagogonzaga.thrillhousebot.review.OutdatedOutputHider;
 import dev.thiagogonzaga.thrillhousebot.review.PrDescriptionGenerator;
 import dev.thiagogonzaga.thrillhousebot.review.PrImprovementService;
@@ -105,10 +108,8 @@ public class CommentCommandService {
       "📋 A ThrillhouseBot summary is already on this PR, so `/summary` did nothing. "
           + "Delete that summary comment and comment `/summary` again to regenerate it.";
 
-  static final String HELP_TEXT =
+  private static final String HELP_BODY_TEMPLATE =
       """
-      ## 🤖 ThrillhouseBot commands
-
       | Command | What it does |
       |---------|--------------|
       | `/review` | Run a fresh review of this PR |
@@ -119,7 +120,7 @@ public class CommentCommandService {
       | `/improve` | Suggest committable improvements across the whole PR |
       | `/generate-tests` | Suggest unit tests for the code changed in this PR |
       | `/fix` | On a finding thread: open a PR with a proposed fix for that finding (opt-in) |
-      | `/resolve` | Resolve ThrillhouseBot's open finding threads on this PR |
+      | `/resolve` | Resolve {botName}'s open finding threads on this PR |
       | `/pause` | Silence the bot on this PR (no automatic or manual reviews) |
       | `/resume` | Re-enable the bot on a paused PR |
       | `/learnings` | List what the bot remembers about this repository (when learnings are on) |
@@ -127,7 +128,7 @@ public class CommentCommandService {
       | `/forget <id>` | Retract one remembered learning |
       | `/help` | Show this list |
 
-      You can also use the mention form, e.g. `@Thrillhousebot review`. \
+      You can also use the mention form, e.g. `@{botMention} review`. \
       Every command except `/help` requires write access to the repository.""";
 
   private final ExecutorService executor;
@@ -147,6 +148,7 @@ public class CommentCommandService {
   private final UnitTestGenerator testGenerator;
   private final ThrillhouseConfig config;
   private final LearningCommands learningCommands;
+  private final BotIdentity botIdentity;
 
   @Inject
   public CommentCommandService(
@@ -166,7 +168,8 @@ public class CommentCommandService {
       PrImprovementService improvementService,
       UnitTestGenerator testGenerator,
       ThrillhouseConfig config,
-      LearningCommands learningCommands) {
+      LearningCommands learningCommands,
+      BotIdentity botIdentity) {
     this.executor = executor;
     this.authClient = authClient;
     this.commentClient = commentClient;
@@ -184,6 +187,7 @@ public class CommentCommandService {
     this.testGenerator = testGenerator;
     this.config = config;
     this.learningCommands = learningCommands;
+    this.botIdentity = botIdentity;
   }
 
   /**
@@ -274,7 +278,7 @@ public class CommentCommandService {
     try {
       var auth = authClient.getAuthHeader(ctx.installationId(), ctx.repo());
       switch (ctx.command()) {
-        case HELP -> postComment(auth, ctx, HELP_TEXT);
+        case HELP -> postComment(auth, ctx, helpText());
         case SUMMARY -> handleSummary(ctx, auth);
         case DESCRIBE -> handleDescribe(ctx, auth);
         case CHANGELOG -> handleChangelog(ctx, auth);
@@ -297,6 +301,27 @@ public class CommentCommandService {
           num(ctx),
           e);
     }
+  }
+
+  String helpText() {
+    return helpText(BrandChrome.from(config), botIdentity);
+  }
+
+  static String helpText(BrandChrome chrome, BotIdentity identity) {
+    var effectiveIdentity = identity != null ? identity : BotIdentity.from(null);
+    var safeName = MarkdownSafe.inline(BrandChrome.displayName(effectiveIdentity));
+    var safeMention = MarkdownSafe.inlineCode(effectiveIdentity.primaryMention());
+    var sb =
+        new StringBuilder(chrome.botHeading(2, effectiveIdentity, "commands"))
+            .append("\n\n")
+            .append(
+                HELP_BODY_TEMPLATE
+                    .replace("{botName}", safeName)
+                    .replace("{botMention}", safeMention));
+    if (chrome.siteLinksEnabled()) {
+      sb.append("\n\n").append(chrome.summaryFooter(effectiveIdentity, List.of()));
+    }
+    return sb.toString();
   }
 
   private void handleSummary(CommandContext ctx, String auth) {

@@ -416,7 +416,10 @@ a Markdown `#` heading, the failing check the finding cites with up to three pla
 check annotated the finding's file, what the second pass did with it, and the
 review learning that demoted it. A line is left out when the review has
 nothing for it. It says what the review had, not what the model was thinking, and
-makes no model call.
+makes no model call. With it on, a small line above the comment's hidden marker
+also says what the block does not: that the deterministic scan raised the finding,
+or that the finding quotes or names a criterion its linked issue holds. With it
+off, neither is printed.
 
 `REVIEW_BATCHED_INLINE_REVIEW_ENABLED=true` opens one pending pull request review
 per round, attaches each inline finding to it and submits it once, instead of

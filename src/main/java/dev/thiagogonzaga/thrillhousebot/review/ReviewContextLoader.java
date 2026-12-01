@@ -1200,7 +1200,8 @@ public class ReviewContextLoader {
 
   /**
    * Whether an issue-comment body is the bot's PR summary: one whose first line is the summary
-   * marker ({@link PrSummaryGenerator#SUMMARY_MARKER}, #868), where every summary since has it, or,
+   * marker ({@link PrSummaryGenerator#SUMMARY_MARKER}, #868), where every summary since has it, the
+   * branded one with the mascot heading included, so that heading needs no check of its own, or,
    * for a summary posted before the marker existed, one whose first line of text is exactly the
    * summary heading. That heading may follow the notices such a summary opened with, which are
    * quoted lines ({@link ReviewResult#truncationNotice(int)}), so a starts-with-heading check alone

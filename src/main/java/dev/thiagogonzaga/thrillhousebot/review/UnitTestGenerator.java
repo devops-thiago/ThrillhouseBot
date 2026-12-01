@@ -16,6 +16,7 @@
 package dev.thiagogonzaga.thrillhousebot.review;
 
 import dev.thiagogonzaga.thrillhousebot.config.ActiveModelSettings;
+import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSessionPersistence;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
@@ -79,17 +80,13 @@ public class UnitTestGenerator extends AbstractPrSuggestionGenerator {
   /** Upper bound on test files rendered into one comment, so a huge PR cannot flood the thread. */
   static final int MAX_TEST_FILES = 5;
 
-  static final String HEADER = "## 🤖 ThrillhouseBot — suggested unit tests\n\n";
+  private static final String TITLE_SUFFIX = "— suggested unit tests";
 
-  static final String FOOTER =
-      """
-
-
-      ---
-      *Suggestion only — nothing was committed. Create each file at the path shown (or merge the \
-      cases into the existing file), then run them: treat the code as a starting point and adjust \
-      imports and fixtures to match your suite. Re-run with `/generate-tests`.*
-      """;
+  private static final String DISCLAIMER =
+      "*Suggestion only — nothing was committed. Create each file at the path shown (or merge"
+          + " the cases into the existing file), then run them: treat the code as a starting"
+          + " point and adjust imports and fixtures to match your suite. Re-run with"
+          + " `/generate-tests`.*";
 
   static final String NOTHING_TO_TEST =
       "🧪 ThrillhouseBot found nothing in this PR's changes that warrants a new unit test.";
@@ -144,7 +141,8 @@ public class UnitTestGenerator extends AbstractPrSuggestionGenerator {
       SuggestionFormatter suggestionFormatter,
       ReviewSessionPersistence sessionPersistence,
       FollowUpAnalyzer followUpAnalyzer,
-      ReviewTokenLedger tokenLedger) {
+      ReviewTokenLedger tokenLedger,
+      BotIdentity botIdentity) {
     super(
         new Shared(
             prClient,
@@ -154,7 +152,8 @@ public class UnitTestGenerator extends AbstractPrSuggestionGenerator {
             budgetPlanner,
             activeModel,
             config,
-            tokenLedger));
+            tokenLedger),
+        botIdentity);
     this.projectStackResolver = projectStackResolver;
     this.testAssistant = testAssistant;
     this.parser = parser;
@@ -437,7 +436,7 @@ public class UnitTestGenerator extends AbstractPrSuggestionGenerator {
     if (tests.isEmpty()) {
       return NOTHING_TO_TEST + notesLine(notes);
     }
-    var sb = new StringBuilder(HEADER);
+    var sb = new StringBuilder(header());
     int rendered = Math.min(tests.size(), MAX_TEST_FILES);
     for (var test : tests.subList(0, rendered)) {
       sb.append(
@@ -458,7 +457,15 @@ public class UnitTestGenerator extends AbstractPrSuggestionGenerator {
           .append(" each proposed file is complete, so they are alternatives rather than extra")
           .append(" cases. Re-run `/generate-tests` once these are in._\n");
     }
-    return sb.append(notesLine(notes)).append(FOOTER).toString();
+    return sb.append(notesLine(notes)).append(footer()).toString();
+  }
+
+  String header() {
+    return commentHeader(TITLE_SUFFIX);
+  }
+
+  String footer() {
+    return commentFooter(DISCLAIMER);
   }
 
   /**
