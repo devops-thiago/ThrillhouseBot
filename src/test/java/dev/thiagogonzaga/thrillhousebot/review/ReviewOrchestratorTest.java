@@ -29,6 +29,7 @@ import dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSessionPersistence;
 import dev.thiagogonzaga.thrillhousebot.dashboard.SessionEventBroadcaster;
 import dev.thiagogonzaga.thrillhousebot.github.*;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubGraphQLClient;
+import dev.thiagogonzaga.thrillhousebot.github.IssueComments;
 import dev.thiagogonzaga.thrillhousebot.github.RepoScope;
 import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
 import dev.thiagogonzaga.thrillhousebot.notification.ReviewNotifier;
@@ -3891,7 +3892,7 @@ class ReviewOrchestratorTest {
       when(commentClient.listComments(anyString(), anyString(), anyString(), anyString(), anyInt()))
           .thenReturn(
               List.of(
-                  new GitHubCommentClient.IssueComment(
+                  IssueComments.of(
                       7L,
                       PrSummaryGenerator.SUMMARY_MARKER + "\nolder",
                       new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"),
@@ -4658,7 +4659,7 @@ class ReviewOrchestratorTest {
                 anyString(), anyString(), anyString(), anyString(), anyInt()))
             .thenReturn(
                 List.of(
-                    new GitHubCommentClient.IssueComment(
+                    IssueComments.of(
                         PrSummaryGenerator.SUMMARY_HEADING + "\n\nAlready posted earlier",
                         new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))));
         when(instructionsResolver.resolve(anyString(), anyString(), anyString(), anyLong()))

@@ -22,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient.IssueComment;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
+import dev.thiagogonzaga.thrillhousebot.github.IssueComments;
 import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
@@ -288,7 +289,7 @@ class DescriptionSectionScreenTest {
   // Rule 3: the previous round's named findings, read back from its summary.
 
   private static IssueComment summaryComment(String body) {
-    return new IssueComment(
+    return IssueComments.of(
         PrSummaryGenerator.SUMMARY_MARKER + "\n" + body,
         new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"));
   }

@@ -18,8 +18,8 @@ package dev.thiagogonzaga.thrillhousebot.review;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
-import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
+import dev.thiagogonzaga.thrillhousebot.github.IssueComments;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -130,7 +130,7 @@ final class DescriptionSectionFixture {
                   prText + "\n" + linkedIssues,
                   DescriptionGapCarryover.previousFindingReferences(
                       List.of(
-                          new GitHubCommentClient.IssueComment(
+                          IssueComments.of(
                               posted, new GitHubReviewClient.ReviewResponse.User(BOT_LOGIN))),
                       BotIdentity.of(BOT_LOGIN)),
                   linkedIssues,

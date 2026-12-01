@@ -35,6 +35,7 @@ import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.github.InstructionsResolver;
+import dev.thiagogonzaga.thrillhousebot.github.IssueComments;
 import dev.thiagogonzaga.thrillhousebot.github.ReviewThreadService;
 import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
@@ -757,7 +758,7 @@ class SummaryAcrossRoundsTest {
       }
       for (var verb : List.of("resolved", "declined")) {
         var comment =
-            new GitHubCommentClient.IssueComment(
+            IssueComments.of(
                 900L,
                 "@thrillhousebot %s `%s:%d` — %s\n\nThe cart is capped upstream."
                     .formatted(verb, FILE, HIGH.line(), HIGH.title()),
@@ -1570,7 +1571,7 @@ class SummaryAcrossRoundsTest {
     assertRisk(thirdBody, 1, 1, 1, 0);
 
     var clear =
-        new GitHubCommentClient.IssueComment(
+        IssueComments.of(
             900L,
             "@thrillhousebot resolved `"
                 + FILE
@@ -2071,7 +2072,7 @@ class SummaryAcrossRoundsTest {
   @Test
   void aConversationClearOnAnEarlierRoundFindingWhoseCodeLeftTheDiffResolvesItsThread() {
     var clear =
-        new GitHubCommentClient.IssueComment(
+        IssueComments.of(
             900L,
             "@thrillhousebot resolved `" + FILE + ":10` — " + CRITICAL.title(),
             new GitHubReviewClient.ReviewResponse.User("maintainer"),
@@ -2110,7 +2111,7 @@ class SummaryAcrossRoundsTest {
   void anEarlierRoundFindingClearedFromTheConversationIsNamedOnceAndNotAgain() {
     var first = publishFirstRound(ROUND_ONE_WITH_RACE);
     var clear =
-        new GitHubCommentClient.IssueComment(
+        IssueComments.of(
             900L,
             "@thrillhousebot resolved `" + FILE + ":20` — " + HIGH.title(),
             new GitHubReviewClient.ReviewResponse.User("maintainer"),
@@ -2855,7 +2856,7 @@ class SummaryAcrossRoundsTest {
    * edit in place rather than post again. Returns the edited body.
    */
   private String publishFollowUp(ReviewResult result, String current) {
-    var existing = new GitHubCommentClient.IssueComment(55L, current, BOT_USER);
+    var existing = IssueComments.of(55L, current, BOT_USER);
     when(commentClient.listComments(anyString(), anyString(), eq("o"), eq("r"), eq(1)))
         .thenReturn(List.of(existing));
     publisher.publishSummary(SummaryRequests.of("auth", "o", "r", 1, result, false));
@@ -3377,7 +3378,7 @@ class SummaryAcrossRoundsTest {
             new GitHubReviewClient.ReviewResponse.User("maintainer"),
             "OWNER");
     var clear =
-        new GitHubCommentClient.IssueComment(
+        IssueComments.of(
             900L,
             "@thrillhousebot resolved `" + SERVER + ":32` — " + NULL_BODY.title(),
             new GitHubReviewClient.ReviewResponse.User("maintainer"),

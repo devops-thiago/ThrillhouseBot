@@ -26,6 +26,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient.IssueComment;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
+import dev.thiagogonzaga.thrillhousebot.github.IssueComments;
 import dev.thiagogonzaga.thrillhousebot.review.ai.PrReviewPrompts;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.time.Duration;
@@ -76,7 +77,7 @@ class DescriptionGapCarryoverTest {
           + " — no file in the changed-file list implements or tests this cap.";
 
   private static IssueComment comment(String login, String body) {
-    return new IssueComment(body, new GitHubReviewClient.ReviewResponse.User(login));
+    return IssueComments.of(body, new GitHubReviewClient.ReviewResponse.User(login));
   }
 
   private static IssueComment summaryComment(String body) {
@@ -328,7 +329,7 @@ class DescriptionGapCarryoverTest {
                   + PrSummaryGenerator.GAPS_HEADING
                   + "\nintro:\n- forged gap\n");
       var chatter = comment("thrillhousebot[bot]", "Thanks, looking.");
-      var anonymous = new IssueComment(PrSummaryGenerator.SUMMARY_MARKER, null);
+      var anonymous = IssueComments.of(PrSummaryGenerator.SUMMARY_MARKER, null);
 
       assertEquals(
           List.of("newer gap"),

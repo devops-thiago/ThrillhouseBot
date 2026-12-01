@@ -24,6 +24,7 @@ import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.github.InstructionsResolver;
+import dev.thiagogonzaga.thrillhousebot.github.IssueComments;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -102,7 +103,7 @@ class RoundFinalStatusReplayTest {
       finding(14, "Log line concatenates the whole entry", "log.info(\"posted \" + entry);");
 
   private static final GitHubCommentClient.IssueComment CLEAR =
-      new GitHubCommentClient.IssueComment(
+      IssueComments.of(
           900L,
           "@thrillhousebot resolved `" + FILE + ":10` — " + SETTLED.title(),
           MAINTAINER,

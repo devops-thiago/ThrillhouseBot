@@ -22,10 +22,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
-import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.github.InstructionsResolver;
+import dev.thiagogonzaga.thrillhousebot.github.IssueComments;
 import dev.thiagogonzaga.thrillhousebot.review.DiffLineResolver.FileChange;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.io.IOException;
@@ -831,7 +831,7 @@ class OpenSetCorpusReplayTest {
         new GitHubReviewClient.PullRequestComment(
             9001L, thread.id(), file, "This is intended.", maintainer, "OWNER");
     var clear =
-        new GitHubCommentClient.IssueComment(
+        IssueComments.of(
             9002L,
             "@thrillhousebot resolved `" + file + ":" + line + "` — " + earlier.title(),
             maintainer,

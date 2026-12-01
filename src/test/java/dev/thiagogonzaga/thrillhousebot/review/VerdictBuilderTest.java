@@ -689,7 +689,7 @@ class VerdictBuilderTest {
       String bullet, boolean headUnchanged) {
     var file = new FileDiff("a.java", "modified", 1, 0, 1, "");
     var summary =
-        new dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient.IssueComment(
+        dev.thiagogonzaga.thrillhousebot.github.IssueComments.of(
             PrSummaryGenerator.SUMMARY_MARKER
                 + "\n"
                 + PrSummaryGenerator.SUMMARY_HEADING

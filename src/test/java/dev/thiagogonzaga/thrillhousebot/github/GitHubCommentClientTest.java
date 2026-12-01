@@ -47,7 +47,7 @@ import org.junit.jupiter.api.Test;
 class GitHubCommentClientTest {
 
   private static List<IssueComment> page(int count) {
-    return IntStream.range(0, count).mapToObj(i -> new IssueComment("comment " + i, null)).toList();
+    return IntStream.range(0, count).mapToObj(i -> IssueComments.of("comment " + i, null)).toList();
   }
 
   /** A mock whose default {@code listComments} runs the real pagination loop. */

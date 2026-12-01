@@ -39,6 +39,7 @@ import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
+import dev.thiagogonzaga.thrillhousebot.github.IssueComments;
 import dev.thiagogonzaga.thrillhousebot.github.ReviewThreadService;
 import jakarta.ws.rs.WebApplicationException;
 import java.time.Duration;
@@ -253,7 +254,7 @@ class FindingsManifestThreadTest {
     when(commentClient.listComments(anyString(), anyString(), eq("o"), eq("r"), eq(1)))
         .thenReturn(
             List.of(
-                new GitHubCommentClient.IssueComment(
+                IssueComments.of(
                     id, body, new GitHubReviewClient.ReviewResponse.User("thrillhousebot"))));
   }
 

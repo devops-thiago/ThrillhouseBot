@@ -32,6 +32,7 @@ import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
+import dev.thiagogonzaga.thrillhousebot.github.IssueComments;
 import dev.thiagogonzaga.thrillhousebot.github.ReviewThreadService;
 import java.io.IOException;
 import java.time.Duration;
@@ -502,7 +503,7 @@ class NotPostedInlineListTest {
   @Test
   void aSummaryEditedInPlaceListsThemThoughItDoesNotStandIn() {
     var existing =
-        new GitHubCommentClient.IssueComment(
+        IssueComments.of(
             9L,
             PrSummaryGenerator.SUMMARY_MARKER + "\nold",
             new GitHubReviewClient.ReviewResponse.User("thrillhousebot"));

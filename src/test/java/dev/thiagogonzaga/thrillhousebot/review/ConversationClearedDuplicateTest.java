@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.fail;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
+import dev.thiagogonzaga.thrillhousebot.github.IssueComments;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.time.Instant;
 import java.util.Arrays;
@@ -231,7 +232,7 @@ class ConversationClearedDuplicateTest {
 
   private static GitHubCommentClient.IssueComment says(
       String body, String association, String createdAt) {
-    return new GitHubCommentClient.IssueComment(
+    return IssueComments.of(
         901L,
         body,
         new GitHubReviewClient.ReviewResponse.User("maintainer"),

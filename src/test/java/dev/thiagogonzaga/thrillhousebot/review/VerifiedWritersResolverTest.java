@@ -31,6 +31,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
+import dev.thiagogonzaga.thrillhousebot.github.IssueComments;
 import io.quarkiverse.githubapp.GitHubClientProvider;
 import java.io.IOException;
 import java.util.List;
@@ -73,7 +74,7 @@ class VerifiedWritersResolverTest {
   }
 
   private static GitHubCommentClient.IssueComment conversation(String login, String association) {
-    return new GitHubCommentClient.IssueComment(3L, "a comment", user(login), association);
+    return IssueComments.of(3L, "a comment", user(login), association);
   }
 
   private static GitHubReviewClient.ReviewResponse.User user(String login) {

@@ -499,7 +499,7 @@ class FindingPipelineTest {
   /** A write-capable maintainer's "@thrillhousebot resolved" comment on the PR conversation. */
   private static dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient.IssueComment
       maintainerClears(long id, String locator, String title) {
-    return new dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient.IssueComment(
+    return dev.thiagogonzaga.thrillhousebot.github.IssueComments.of(
         id,
         "@thrillhousebot resolved `" + locator + "` — " + title,
         new dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.ReviewResponse.User(
@@ -5208,7 +5208,7 @@ class FindingPipelineTest {
   /** The previous round's summary comment, as the bot posted it, listing {@link #CARRIED_GAP}. */
   private static ReviewContextLoader.ReviewContext contextAfterASummaryListing(String gap) {
     var posted =
-        new dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient.IssueComment(
+        dev.thiagogonzaga.thrillhousebot.github.IssueComments.of(
             1L,
             PrSummaryGenerator.SUMMARY_MARKER
                 + "\n"

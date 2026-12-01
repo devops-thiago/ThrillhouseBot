@@ -21,6 +21,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
+import dev.thiagogonzaga.thrillhousebot.github.IssueComments;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.ArrayList;
 import java.util.List;
@@ -120,7 +121,7 @@ class FollowUpAnalyzerLearningsTest {
   }
 
   static GitHubCommentClient.IssueComment conversation(long id, String body) {
-    return new GitHubCommentClient.IssueComment(
+    return IssueComments.of(
         id, body, new GitHubReviewClient.ReviewResponse.User("maintainer"), "OWNER");
   }
 
@@ -265,7 +266,7 @@ class FollowUpAnalyzerLearningsTest {
             List.of(),
             List.of(
                 conversation(900L, "unrelated remark"),
-                new GitHubCommentClient.IssueComment(
+                IssueComments.of(
                     901L,
                     directive,
                     new GitHubReviewClient.ReviewResponse.User("outsider"),

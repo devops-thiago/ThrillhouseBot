@@ -21,8 +21,8 @@ import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
-import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient.IssueComment;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
+import dev.thiagogonzaga.thrillhousebot.github.IssueComments;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.time.Duration;
 import java.util.List;
@@ -1163,7 +1163,7 @@ class LinkedIssueCriteriaTest {
     // it is fixed on a moved head the line goes with it.
     var conversation =
         List.of(
-            new IssueComment(
+            IssueComments.of(
                 PrSummaryGenerator.SUMMARY_MARKER + "\n" + rendered,
                 new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]")));
     var bot = BotIdentity.of("thrillhousebot[bot]");

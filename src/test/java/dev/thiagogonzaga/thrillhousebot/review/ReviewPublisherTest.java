@@ -35,6 +35,7 @@ import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
+import dev.thiagogonzaga.thrillhousebot.github.IssueComments;
 import dev.thiagogonzaga.thrillhousebot.github.ReviewThreadService;
 import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
@@ -144,7 +145,7 @@ class ReviewPublisherTest {
             + ":3`\n\n"
             + CiSummarySections.wrap(CiSummarySections.HOLD, "cannot be approved");
     when(commentClient.listComments(anyString(), anyString(), anyString(), anyString(), anyInt()))
-        .thenReturn(List.of(new GitHubCommentClient.IssueComment(77L, marked, bot)));
+        .thenReturn(List.of(IssueComments.of(77L, marked, bot)));
 
     publisher.refreshCiState("auth", "o", "r", 1, approvedOnCi(), ReviewConfidenceTest.UNCAPPED);
 
@@ -182,8 +183,7 @@ class ReviewPublisherTest {
         .createComment(anyString(), anyString(), eq("o"), eq("r"), eq(1), created.capture());
     assertTrue(created.getValue().body().contains(LONG_RUN_PATH));
     when(commentClient.listComments(anyString(), anyString(), anyString(), anyString(), anyInt()))
-        .thenReturn(
-            List.of(new GitHubCommentClient.IssueComment(77L, created.getValue().body(), bot)));
+        .thenReturn(List.of(IssueComments.of(77L, created.getValue().body(), bot)));
 
     publisher.publishSummary(SummaryRequests.of("auth", "o", "r", 1, round, false));
 
@@ -199,11 +199,10 @@ class ReviewPublisherTest {
             + "\n\n"
             + CiSummarySections.wrap(CiSummarySections.HOLD, "cannot be approved");
     when(commentClient.listComments(anyString(), anyString(), anyString(), anyString(), anyInt()))
-        .thenReturn(List.of(new GitHubCommentClient.IssueComment(77L, marked, bot)))
+        .thenReturn(List.of(IssueComments.of(77L, marked, bot)))
         .thenReturn(
             List.of(
-                new GitHubCommentClient.IssueComment(
-                    78L, PrSummaryGenerator.SUMMARY_HEADING + "\n\nunmarked", bot)))
+                IssueComments.of(78L, PrSummaryGenerator.SUMMARY_HEADING + "\n\nunmarked", bot)))
         .thenReturn(List.of());
 
     publisher.refreshCiState("auth", "o", "r", 1, approvedOnCi(), ReviewConfidenceTest.UNCAPPED);
@@ -226,10 +225,8 @@ class ReviewPublisherTest {
     when(commentClient.listComments(anyString(), anyString(), anyString(), anyString(), anyInt()))
         .thenReturn(
             List.of(
-                new GitHubCommentClient.IssueComment(
-                    66L, PrSummaryGenerator.SUMMARY_HEADING + "\n\nolder", bot),
-                new GitHubCommentClient.IssueComment(
-                    77L, PrSummaryGenerator.SUMMARY_HEADING + "\n\nstale", bot)));
+                IssueComments.of(66L, PrSummaryGenerator.SUMMARY_HEADING + "\n\nolder", bot),
+                IssueComments.of(77L, PrSummaryGenerator.SUMMARY_HEADING + "\n\nstale", bot)));
 
     assertTrue(
         publisher
@@ -248,13 +245,13 @@ class ReviewPublisherTest {
     when(commentClient.listComments(anyString(), anyString(), anyString(), anyString(), anyInt()))
         .thenReturn(
             List.of(
-                new GitHubCommentClient.IssueComment(
+                IssueComments.of(
                     66L,
                     ReviewResult.truncationNotice(2)
                         + PrSummaryGenerator.SUMMARY_HEADING
                         + "\n\nstale",
                     bot),
-                new GitHubCommentClient.IssueComment(
+                IssueComments.of(
                     77L,
                     "As noted in the "
                         + PrSummaryGenerator.SUMMARY_HEADING
@@ -279,13 +276,13 @@ class ReviewPublisherTest {
     when(commentClient.listComments(anyString(), anyString(), anyString(), anyString(), anyInt()))
         .thenReturn(
             List.of(
-                new GitHubCommentClient.IssueComment(1L, PrSummaryGenerator.SUMMARY_HEADING, null),
-                new GitHubCommentClient.IssueComment(
+                IssueComments.of(1L, PrSummaryGenerator.SUMMARY_HEADING, null),
+                IssueComments.of(
                     2L,
                     PrSummaryGenerator.SUMMARY_HEADING,
                     new GitHubReviewClient.ReviewResponse.User("someone-else")),
-                new GitHubCommentClient.IssueComment(3L, null, bot),
-                new GitHubCommentClient.IssueComment(4L, "just a reply", bot)));
+                IssueComments.of(3L, null, bot),
+                IssueComments.of(4L, "just a reply", bot)));
 
     assertTrue(
         publisher
@@ -709,9 +706,9 @@ class ReviewPublisherTest {
             + PrSummaryGenerator.SUMMARY_HEADING;
     var comments = new java.util.ArrayList<GitHubCommentClient.IssueComment>();
     for (int i = 0; i < 50; i++) {
-      comments.add(new GitHubCommentClient.IssueComment(i, "noise " + i, null));
+      comments.add(IssueComments.of(i, "noise " + i, null));
     }
-    comments.add(new GitHubCommentClient.IssueComment(99L, priorSummary, BOT));
+    comments.add(IssueComments.of(99L, priorSummary, BOT));
     when(commentClient.listComments(anyString(), anyString(), anyString(), anyString(), anyInt()))
         .thenReturn(comments);
 
@@ -768,7 +765,7 @@ class ReviewPublisherTest {
             + "\n"
             + PrSummaryGenerator.SUMMARY_HEADING;
     when(commentClient.listComments(anyString(), anyString(), anyString(), anyString(), anyInt()))
-        .thenReturn(List.of(new GitHubCommentClient.IssueComment(99L, priorSummary, BOT)));
+        .thenReturn(List.of(IssueComments.of(99L, priorSummary, BOT)));
 
     var followUp =
         new ReviewResult(
@@ -890,8 +887,7 @@ class ReviewPublisherTest {
     // #868: a follow-up round used to leave the first round's summary standing, stale. It now
     // rewrites that comment with the current round's render, marker included, and posts nothing.
     existingComments(
-        new GitHubCommentClient.IssueComment(
-            5L, posted(ReviewResult.truncationNotice(3) + "round one"), BOT));
+        IssueComments.of(5L, posted(ReviewResult.truncationNotice(3) + "round one"), BOT));
 
     // An ordinary follow-up's edit notifies nobody, so it does not stand in for the round's
     // outcome: the review and the delta comment still post.
@@ -913,7 +909,7 @@ class ReviewPublisherTest {
   @Test
   void followUpFindsASummaryPostedBeforeTheMarkerExistedByItsHeading() {
     existingComments(
-        new GitHubCommentClient.IssueComment(
+        IssueComments.of(
             8L, PrSummaryGenerator.SUMMARY_HEADING + "\n\nposted by an older version", BOT));
 
     publisher.publishSummary(SummaryRequests.of("auth", "o", "r", 1, RESOLVED_FOLLOW_UP, false));
@@ -928,9 +924,8 @@ class ReviewPublisherTest {
   void followUpPostsAFreshSummaryWhenTheMarkedCommentWasDeleted() {
     // Only the delta comment and a maintainer's reply are left: neither is the summary.
     existingComments(
-        new GitHubCommentClient.IssueComment(
-            3L, FollowUpDeltaSummary.DELTA_HEADING + "\n\n- counts", BOT),
-        new GitHubCommentClient.IssueComment(
+        IssueComments.of(3L, FollowUpDeltaSummary.DELTA_HEADING + "\n\n- counts", BOT),
+        IssueComments.of(
             4L, posted("quoted"), new GitHubReviewClient.ReviewResponse.User("maintainer")));
 
     assertFalse(
@@ -948,7 +943,7 @@ class ReviewPublisherTest {
 
   @Test
   void refusedEditFallsBackToPostingANewSummary() {
-    existingComments(new GitHubCommentClient.IssueComment(5L, posted("round one"), BOT));
+    existingComments(IssueComments.of(5L, posted("round one"), BOT));
     when(commentClient.updateComment(
             anyString(), anyString(), anyString(), anyString(), anyLong(), any()))
         .thenThrow(new WebApplicationException(404));
@@ -967,7 +962,7 @@ class ReviewPublisherTest {
 
   @Test
   void followUpThatRendersTheSameSummarySpendsNoWrite() {
-    existingComments(new GitHubCommentClient.IssueComment(5L, posted("summary"), BOT));
+    existingComments(IssueComments.of(5L, posted("summary"), BOT));
 
     assertFalse(
         publisher
