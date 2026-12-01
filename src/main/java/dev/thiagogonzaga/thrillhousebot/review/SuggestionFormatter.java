@@ -15,6 +15,7 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
+import dev.thiagogonzaga.thrillhousebot.github.CommentBodyLimit;
 import jakarta.enterprise.context.ApplicationScoped;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
@@ -30,6 +31,10 @@ import java.util.regex.Pattern;
 /** Formats suggestions as GitHub ```suggestion blocks for click-to-apply. */
 @ApplicationScoped
 public class SuggestionFormatter {
+
+  static final String DOC_PILL_LABEL = "📝 Documentation";
+  static final String IMPROVEMENT_PILL_LABEL = "✨ Improvement";
+  static final String FEEDBACK_CUE = "<sub>React 👍/👎 to tune future reviews</sub>";
 
   private static final Pattern FINDING_MARKER_PATTERN =
       Pattern.compile(
@@ -117,9 +122,10 @@ public class SuggestionFormatter {
   }
 
   /**
-   * {@code body} with {@code block} as a paragraph ahead of its last finding marker, or at its end
-   * when it has none. The marker stays the last one in the comment, which is the one every reader
-   * takes, whatever {@code block} repeats from the pull request.
+   * {@code body} with {@code block} as a paragraph ahead of its last finding marker (and ahead of
+   * {@link #FEEDBACK_CUE} when that footer sits directly above the marker), or at its end when it
+   * has none. The marker stays the last one in the comment, which is the one every reader takes,
+   * whatever {@code block} repeats from the pull request.
    *
    * <p>A body with no marker has nothing to keep last, so a block that holds marker-shaped text
    * would supply the only one: that block is left off and {@code body} is returned as it is.
@@ -129,8 +135,22 @@ public class SuggestionFormatter {
     if (marker.isEmpty()) {
       return lastMarker(block).isPresent() ? body : body + "\n\n" + block;
     }
-    var start = marker.get().start();
-    return body.substring(0, start) + block + "\n\n" + body.substring(start);
+    var insertAt = insertionOffsetBeforeFooter(body, marker.get().start());
+    return body.substring(0, insertAt) + block + "\n\n" + body.substring(insertAt);
+  }
+
+  private static int insertionOffsetBeforeFooter(String body, int markerStart) {
+    int cueEnd = markerStart;
+    while (cueEnd > 0 && Character.isWhitespace(body.charAt(cueEnd - 1))) {
+      cueEnd--;
+    }
+    int cueStart = cueEnd - FEEDBACK_CUE.length();
+    if (cueStart >= 0
+        && body.startsWith(FEEDBACK_CUE, cueStart)
+        && (cueStart == 0 || body.charAt(cueStart - 1) == '\n')) {
+      return cueStart;
+    }
+    return markerStart;
   }
 
   /**
@@ -179,19 +199,33 @@ public class SuggestionFormatter {
     }
   }
 
+  private static String docHeader(String symbol) {
+    var sb = new StringBuilder(BrandChrome.pill(DOC_PILL_LABEL));
+    if (symbol != null && !symbol.isBlank()) {
+      sb.append(" for ").append(BrandChrome.pill(symbol));
+    }
+    return sb.toString();
+  }
+
+  private static String improvementHeader(String title, String category) {
+    var sb = new StringBuilder(BrandChrome.pill(IMPROVEMENT_PILL_LABEL));
+    var safeTitle = MarkdownSafe.inline(title);
+    if (!safeTitle.isEmpty()) {
+      sb.append(" · **").append(safeTitle).append("**");
+    }
+    if (category != null && !category.isBlank()) {
+      sb.append(' ').append(BrandChrome.pill(category));
+    }
+    return sb.toString();
+  }
+
   /**
    * Builds the body of an {@code /add-docs} inline comment: a short header naming the symbol,
    * followed by the documentation as a committable suggestion block. The suggestion block
    * reproduces the original declaration line so applying it only inserts documentation.
    */
   public String formatDocComment(String symbol, String suggestionOld, String suggestionNew) {
-    var sb = new StringBuilder("**📝 Documentation");
-    if (symbol != null && !symbol.isBlank()) {
-      sb.append(" for `").append(MarkdownSafe.inlineCode(symbol)).append("`");
-    }
-    sb.append("**\n");
-    sb.append(formatSuggestionBlock(suggestionOld, suggestionNew));
-    return sb.toString();
+    return docHeader(symbol) + "\n" + formatSuggestionBlock(suggestionOld, suggestionNew);
   }
 
   /**
@@ -201,14 +235,9 @@ public class SuggestionFormatter {
    * shows the drafted documentation as a plain block to add manually, so the gap is still surfaced.
    */
   public String formatDocNote(String symbol, String suggestionNew) {
-    var sb = new StringBuilder("**📝 Documentation");
-    if (symbol != null && !symbol.isBlank()) {
-      sb.append(" for `").append(MarkdownSafe.inlineCode(symbol)).append("`");
-    }
-    sb.append("**\n");
-    sb.append("This symbol is missing documentation. Suggested:\n");
-    sb.append(MarkdownSafe.fencedBlock(suggestionNew));
-    return sb.toString();
+    return docHeader(symbol)
+        + "\nThis symbol is missing documentation. Suggested:\n"
+        + MarkdownSafe.fencedBlock(suggestionNew);
   }
 
   /**
@@ -218,15 +247,7 @@ public class SuggestionFormatter {
    */
   public String formatImprovementComment(
       String title, String category, String rationale, String suggestionOld, String suggestionNew) {
-    var sb = new StringBuilder("**✨ Improvement");
-    if (title != null && !title.isBlank()) {
-      sb.append(" — ").append(MarkdownSafe.inline(title));
-    }
-    sb.append("**");
-    if (category != null && !category.isBlank()) {
-      sb.append(" `").append(MarkdownSafe.inlineCode(category)).append("`");
-    }
-    sb.append("\n\n");
+    var sb = new StringBuilder(improvementHeader(title, category)).append("\n\n");
     if (rationale != null && !rationale.isBlank()) {
       sb.append(MarkdownSafe.inline(rationale)).append("\n");
     }
@@ -246,14 +267,9 @@ public class SuggestionFormatter {
       String file,
       int line,
       String suggestionNew) {
-    var sb = new StringBuilder("**");
-    sb.append(title == null || title.isBlank() ? "Improvement" : MarkdownSafe.inline(title))
-        .append("**");
-    if (category != null && !category.isBlank()) {
-      sb.append(" `").append(MarkdownSafe.inlineCode(category)).append("`");
-    }
+    var sb = new StringBuilder(improvementHeader(title, category));
     if (file != null && !file.isBlank()) {
-      sb.append(" — `").append(MarkdownSafe.inlineCode(file)).append(":").append(line).append("`");
+      sb.append(" — ").append(BrandChrome.pill(file.strip() + ":" + line));
     }
     sb.append("\n");
     if (rationale != null && !rationale.isBlank()) {
@@ -335,16 +351,17 @@ public class SuggestionFormatter {
     return formatReviewComment(finding, includeSuggestion, 0);
   }
 
-  /** Variant that appends the hidden finding marker when {@code findingId} is positive. */
+  /**
+   * Variant that appends the feedback cue (when within GitHub's body limit) and the hidden finding
+   * marker when {@code findingId} is positive.
+   */
   public String formatReviewComment(Finding finding, boolean includeSuggestion, int findingId) {
     var sb = new StringBuilder();
-    sb.append("**")
-        .append(finding.risk().toEmoji())
-        .append(" ")
-        .append(finding.risk().name())
-        .append(" — ")
-        .append(MarkdownSafe.inline(finding.title()))
-        .append("**");
+    sb.append(BrandChrome.severityPill(finding.risk()));
+    var safeTitle = MarkdownSafe.inline(finding.title());
+    if (!safeTitle.isEmpty()) {
+      sb.append(" · **").append(safeTitle).append("**");
+    }
     String disclaimer = confidenceDisclaimer(finding.confidence());
     if (!disclaimer.isEmpty()) {
       sb.append(' ').append(disclaimer);
@@ -359,11 +376,44 @@ public class SuggestionFormatter {
     }
 
     if (findingId > 0) {
-      sb.append("\n")
-          .append(findingMarker(findingId, finding.file(), finding.line(), finding.title()))
-          .append("\n");
+      var marker = findingMarker(findingId, finding.file(), finding.line(), finding.title());
+      var cueBlock = "\n" + FEEDBACK_CUE + "\n";
+      if (sb.length() + cueBlock.length() + 1 + marker.length() + 1
+          <= CommentBodyLimit.MAX_LENGTH - AgentPromptBlock.MARKER_RESERVE) {
+        sb.append(cueBlock);
+      }
+      sb.append("\n").append(marker).append("\n");
     }
 
     return sb.toString();
+  }
+
+  /**
+   * Variant that also appends a concise deterministic provenance cue in {@code <sub>} above the
+   * hidden finding marker (#1586), omitting it when blank or when it would push the comment past
+   * GitHub's body limit.
+   */
+  public String formatReviewComment(
+      Finding finding, boolean includeSuggestion, int findingId, String provenance) {
+    return withProvenance(formatReviewComment(finding, includeSuggestion, findingId), provenance);
+  }
+
+  /**
+   * {@code body} with {@code provenance} rendered in {@code <sub>...</sub>} ahead of its last
+   * finding marker (#1586), or {@code body} unchanged when {@code provenance} is blank or adding it
+   * would exceed {@link CommentBodyLimit#MAX_LENGTH} minus {@link AgentPromptBlock#MARKER_RESERVE}.
+   */
+  static String withProvenance(String body, String provenance) {
+    if (body == null || provenance == null || provenance.isBlank()) {
+      return body;
+    }
+    var safe = MarkdownSafe.inline(provenance);
+    if (safe.isEmpty()) {
+      return body;
+    }
+    var withBlock = withBlockBeforeMarker(body, "<sub>" + safe + "</sub>");
+    return withBlock.length() > CommentBodyLimit.MAX_LENGTH - AgentPromptBlock.MARKER_RESERVE
+        ? body
+        : withBlock;
   }
 }

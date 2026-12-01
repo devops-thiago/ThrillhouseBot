@@ -504,7 +504,8 @@ class SummaryAcrossRoundsTest {
     var edited = publishFollowUp(result, first);
     var body = postedReviewBody(result, delta, List.of());
 
-    assertTrue(first.contains("\n**Request changes** · 2 blocking · 1 critical · 1 high\n"), first);
+    assertTrue(
+        first.contains("\n> **Request changes** · 2 blocking · 1 critical · 1 high\n"), first);
     assertTrue(
         firstBody.contains("**Changes requested: 2 findings block this merge.**"), firstBody);
     assertEquals("Changes requested: 2 blocking findings", builder.checkTitle(firstResult));
@@ -512,7 +513,8 @@ class SummaryAcrossRoundsTest {
         edited.contains(
             """
 
-            **Request changes** · 2 blocking · 1 critical · 1 high · 3 open from an earlier \
+            > [!CAUTION]
+            > **Request changes** · 2 blocking · 1 critical · 1 high · 3 open from an earlier \
             review
             """),
         edited);
@@ -852,7 +854,8 @@ class SummaryAcrossRoundsTest {
       ReviewState state, String title, String body, String summary, String ribbon) {
 
     String verdictLine() {
-      return ribbon.lines().skip(2).findFirst().orElse("");
+      // The verdict is the first line of the alert card under the heading.
+      return ribbon.lines().filter(line -> line.startsWith("> **")).findFirst().orElse("");
     }
   }
 
@@ -910,7 +913,11 @@ class SummaryAcrossRoundsTest {
     var summary = result.summaryMarkdown();
     var ribbon =
         summary.substring(
-            summary.indexOf(PrSummaryGenerator.SUMMARY_HEADING),
+            PrSummaryGenerator.SUMMARY_HEADINGS.stream()
+                .mapToInt(summary::indexOf)
+                .filter(at -> at >= 0)
+                .min()
+                .orElseThrow(),
             summary.indexOf(SummaryRibbon.END));
     return new Surfaces(
         result.reviewState(),
