@@ -25,13 +25,14 @@ import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.github.IssueComments;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
-import java.util.regex.Pattern;
+import java.util.Set;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -138,29 +139,39 @@ class ReadBackPathFormTest {
   }
 
   /**
-   * What this checks, and no more: a {@code path:line} is looked for in a comment's text only by
-   * two private methods of {@code FollowUpAnalyzer}, so only that source can hand them a locator,
-   * and every path and line it joins, other than for a log line, is joined by the read-back helper.
-   * A comparison of another kind, in another source, is not seen here; its case belongs in this
-   * class.
+   * The two lookups of a {@code path:line} in a comment's text, and the test of a finding's naming
+   * built on them, take a {@code FollowUpAnalyzer.Locator} and no string that could be one. A
+   * locator can be made in one way, from a path and a line, in the form a text read back has. So no
+   * caller, in this source or another, can look for a path it joined itself.
    */
   @Test
-  void followUpAnalyzerJoinsEveryLocatorItLooksForThroughTheReadBackHelper() throws IOException {
-    var source =
-        Files.readString(
-            Path.of("src/main/java/dev/thiagogonzaga/thrillhousebot/review/FollowUpAnalyzer.java"));
-    for (var lookup : List.of("namesLocator(", "namesWholeLocator(")) {
-      assertTrue(source.contains("private static boolean " + lookup), lookup);
-    }
-    var joined = Pattern.compile("\\+ \":\" \\+");
-
+  void aLocatorLookedForInACommentCanOnlyBeBuiltFromAPathAndALine() {
+    var lookups =
+        Arrays.stream(FollowUpAnalyzer.class.getDeclaredMethods())
+            .filter(method -> LOOKUPS.contains(method.getName()))
+            .toList();
     assertEquals(
-        List.of("return ReadBack.of(path + \":\" + line);"),
-        source
-            .lines()
-            .filter(line -> joined.matcher(line).find())
-            .filter(line -> !line.contains("LogSafe.oneLine("))
-            .map(String::strip)
-            .toList());
+        LOOKUPS, lookups.stream().map(Method::getName).collect(Collectors.toSet()), "all three");
+    for (var lookup : lookups) {
+      assertTrue(Modifier.isPrivate(lookup.getModifiers()), lookup.toString());
+      assertEquals(
+          FollowUpAnalyzer.Locator.class, lookup.getParameterTypes()[1], lookup.toString());
+    }
+
+    var constructors = FollowUpAnalyzer.Locator.class.getDeclaredConstructors();
+    assertEquals(1, constructors.length);
+    assertTrue(Modifier.isPrivate(constructors[0].getModifiers()));
+    var factories =
+        Arrays.stream(FollowUpAnalyzer.Locator.class.getDeclaredMethods())
+            .filter(method -> Modifier.isStatic(method.getModifiers()) && !method.isSynthetic())
+            .toList();
+    assertEquals(1, factories.size(), factories.toString());
+    assertEquals(
+        List.of(String.class, int.class), List.of(factories.getFirst().getParameterTypes()));
+    assertEquals(ReadBack.of(PATH + ":5"), FollowUpAnalyzer.Locator.of(PATH, 5).asRead());
+    assertEquals("src/A.java:5", FollowUpAnalyzer.Locator.of("src/A.java", 5).asRead());
   }
+
+  private static final Set<String> LOOKUPS =
+      Set.of("namesLocator", "namesWholeLocator", "namesFinding");
 }

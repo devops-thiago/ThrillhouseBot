@@ -1815,7 +1815,7 @@ public class FollowUpAnalyzer {
     if (anchor == null) {
       return false;
     }
-    String locator = locatorAsRead(finding.file(), finding.line());
+    var locator = Locator.of(finding.file(), finding.line());
     // The naming may sit in backticks (the shape the summary prints); only the directive token
     // may not — see isClearDirective.
     return conversationComments.stream()
@@ -1876,7 +1876,7 @@ public class FollowUpAnalyzer {
     if (anchor == null) {
       return List.of();
     }
-    String locator = locatorAsRead(finding.file(), finding.line());
+    var locator = Locator.of(finding.file(), finding.line());
     return directives.stream()
         .filter(decline -> namesFinding(decline.naming(), locator, anchor))
         .toList();
@@ -1903,22 +1903,37 @@ public class FollowUpAnalyzer {
    * A finding's {@code path:line} as a comment read from GitHub holds it ({@link ReadBack}): a path
    * is held as written, and the comment that names it came in with its runs of combining marks cut.
    * {@link #namesLocator} and {@link #namesWholeLocator}, the two lookups of a locator in a
-   * comment's text, are private to this class and take what this builds. A locator that is only
-   * compared with another held value (a key in a set) is not one of these and stays as written.
+   * comment's text, take one of these and nothing else, and the only way to make one is {@link
+   * #of}, from the path and the line: no caller can hand them a locator it joined itself. A locator
+   * that is only compared with another held value (a key in a set) is not one of these and stays a
+   * plain string.
    *
    * <p>Two paths that differ only past the bound read as one here, so a directive naming one names
    * the other as well; a file path with a run of more than {@code CombiningMarks.MAX_RUN} marks is
    * the cost.
    */
-  static String locatorAsRead(String path, int line) {
-    return ReadBack.of(path + ":" + line);
+  static final class Locator {
+
+    private final String asRead;
+
+    private Locator(String asRead) {
+      this.asRead = asRead;
+    }
+
+    static Locator of(String path, int line) {
+      return new Locator(ReadBack.of(path + ":" + line));
+    }
+
+    String asRead() {
+      return asRead;
+    }
   }
 
   /**
    * Whether {@code namingText} names the finding by both its whole locator and its own content —
    * the two-part naming both conversation directives require.
    */
-  private static boolean namesFinding(String namingText, String locator, String anchor) {
+  private static boolean namesFinding(String namingText, Locator locator, String anchor) {
     return printedForms(anchor)
         .anyMatch(form -> namesLocator(namingText, locator, form) && namingText.contains(form));
   }
@@ -1941,13 +1956,13 @@ public class FollowUpAnalyzer {
 
     /** Whether the comment names the finding as a clear or decline directive requires. */
     boolean names(String file, int line, String anchor) {
-      return namesFinding(text, locatorAsRead(file, line), anchor);
+      return namesFinding(text, Locator.of(file, line), anchor);
     }
 
     /** Whether the comment names the finding's {@code path:line}, whatever the title. */
     boolean namesPathAndLine(String file, int line, String anchor) {
       return printedForms(anchor)
-          .anyMatch(form -> namesLocator(text, locatorAsRead(file, line), form));
+          .anyMatch(form -> namesLocator(text, Locator.of(file, line), form));
     }
   }
 
@@ -1974,7 +1989,8 @@ public class FollowUpAnalyzer {
    * printed row itself — a range's end line is a number, not the finding's title — so the match
    * counts ({@link #separatorLeadsOwnContent}).
    */
-  private static boolean namesLocator(String body, String locator, String anchor) {
+  private static boolean namesLocator(String body, Locator named, String anchor) {
+    var locator = named.asRead();
     for (var at = body.indexOf(locator); at >= 0; at = body.indexOf(locator, at + 1)) {
       var after = at + locator.length();
       if (after >= body.length()) {
@@ -2151,7 +2167,7 @@ public class FollowUpAnalyzer {
     return path != null
         && lines.stream()
             .filter(Objects::nonNull)
-            .anyMatch(line -> namesWholeLocator(naming, locatorAsRead(path, line)));
+            .anyMatch(line -> namesWholeLocator(naming, Locator.of(path, line)));
   }
 
   /**
@@ -2159,7 +2175,8 @@ public class FollowUpAnalyzer {
    * {@link #namesLocator} reads the end, with no spaced range) and not a longer path before it, so
    * {@code other/src/A.java:5} does not name {@code src/A.java:5}.
    */
-  private static boolean namesWholeLocator(String naming, String locator) {
+  private static boolean namesWholeLocator(String naming, Locator named) {
+    var locator = named.asRead();
     for (var at = naming.indexOf(locator); at >= 0; at = naming.indexOf(locator, at + 1)) {
       var after = at + locator.length();
       var whole =
@@ -3063,7 +3080,7 @@ public class FollowUpAnalyzer {
     if (conversationComments == null || finding.file() == null || anchor == null) {
       return List.of();
     }
-    String locator = locatorAsRead(finding.file(), finding.line());
+    var locator = Locator.of(finding.file(), finding.line());
     var sources = new ArrayList<DeclineSource>();
     for (var comment : conversationComments) {
       if (!isMaintainerConversationComment(comment, botIdentity, writers)) {

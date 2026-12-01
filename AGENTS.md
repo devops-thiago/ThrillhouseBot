@@ -1670,7 +1670,7 @@ live `fence(...)` (#604).
   `CombiningMarks.MAX_RUN` cut short. There are two ways to bring the sides together, and
   each comparison takes one. What is looked for in a text read back goes through
   `ReadBack.of` as its last step, after any rendering: every `path:line` looked for in a
-  comment is built by `FollowUpAnalyzer.locatorAsRead` (the conversation's clear and decline
+  comment is a `FollowUpAnalyzer.Locator`, made only from a path and a line (the conversation's clear and decline
   directives, a directive on a finding's own thread, `DirectiveFeedback`), and the key of a
   listed bullet by `ReviewPublisher.listingKey` (`OutdatedOutputHider`). Or the reader takes
   the text as GitHub holds it: `GitHubCommentClient.IssueComment.rawBody` (never read from
@@ -1684,9 +1684,10 @@ live `fence(...)` (#604).
   is not a read-back comparison and stays as written. These are the comparisons known today,
   not a closed list: a new reader that looks for a held value in a text read back uses one
   of the two and adds its case to `ReadBackPathFormTest` (the previously-named lookup's case
-  sits with that section's tests, in `DescriptionSectionScreenTest`). That class's source check covers
-  one mechanism only: the two private lookups of a `path:line` in `FollowUpAnalyzer`, and
-  that every locator that file joins goes through the helper. The known cost: two paths that
+  sits with that section's tests, in `DescriptionSectionScreenTest`). That class also holds the structure in place: the two lookups of a
+  `path:line` in a comment and the naming test built on them take a `Locator` and no
+  string, and a `Locator` has one private constructor and one factory, so no caller can
+  look for a path it joined itself. The known cost: two paths that
   differ only past the mark bound read as one in a clear or decline directive and in a
   listing key, so a directive naming one names the other too.
   Four fields of a model's answer stay as written, because they are matched line by line against
