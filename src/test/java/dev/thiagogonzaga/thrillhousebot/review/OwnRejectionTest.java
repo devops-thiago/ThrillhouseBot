@@ -1,0 +1,95 @@
+/*
+ * Copyright 2026 Thiago Gonzaga
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package dev.thiagogonzaga.thrillhousebot.review;
+
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
+import org.junit.jupiter.api.Test;
+
+/**
+ * {@link FollowUpAnalyzer#isOwnRejection}: a rejected claim is a carried finding's own when it says
+ * what the finding says, wherever in the file it sat. The pipeline's cases are in {@code
+ * FindingPipelineTest}; these are the edges of the rule itself.
+ */
+class OwnRejectionTest {
+
+  private static ReviewResponse.Finding finding(
+      String risk, String file, int line, String title, String description) {
+    return new ReviewResponse.Finding(risk, "high", file, line, title, description, null, null);
+  }
+
+  private static final ReviewResponse.Finding CARRIED =
+      finding(
+          "high",
+          "src/Refunds.java",
+          10,
+          "Missing authorization check before issuing the refund",
+          "The handler never compares the order's owner with the caller.");
+
+  @Test
+  void theSameTitleOrTheSameDescriptionAnywhereInTheFileIsTheFindingItself() {
+    assertTrue(
+        FollowUpAnalyzer.isOwnRejection(
+            CARRIED,
+            finding(
+                "critical",
+                CARRIED.file(),
+                300,
+                "MISSING authorization-check before issuing the refund!",
+                "Other words.")));
+    assertTrue(
+        FollowUpAnalyzer.isOwnRejection(
+            CARRIED,
+            finding("high", CARRIED.file(), 300, "Owner is not checked", CARRIED.description())));
+  }
+
+  @Test
+  void anotherFileOrOtherWordsIsAnotherClaim() {
+    assertFalse(
+        FollowUpAnalyzer.isOwnRejection(
+            CARRIED,
+            finding("high", "src/Payouts.java", 10, CARRIED.title(), CARRIED.description())));
+    assertFalse(
+        FollowUpAnalyzer.isOwnRejection(
+            CARRIED,
+            finding(
+                "high",
+                CARRIED.file(),
+                11,
+                "Missing idempotency check before issuing the refund",
+                "A retried request pays the customer twice.")));
+  }
+
+  /** A text with no word in it is nobody's own: two findings without a title are not one. */
+  @Test
+  void aTitleOrDescriptionWithoutAWordIdentifiesNothing() {
+    var untitled = finding("high", "src/Refunds.java", 10, " ", "The owner is never compared.");
+
+    assertFalse(
+        FollowUpAnalyzer.isOwnRejection(
+            untitled, finding("high", "src/Refunds.java", 300, "—", "The total can wrap.")));
+    assertFalse(
+        FollowUpAnalyzer.isOwnRejection(
+            finding("high", "src/Refunds.java", 10, "Owner unchecked", null),
+            finding("high", "src/Refunds.java", 300, "Total wraps", null)));
+    assertFalse(
+        FollowUpAnalyzer.isOwnRejection(
+            finding("high", null, 10, "Owner unchecked", "d"),
+            finding("high", null, 300, "Owner unchecked", "d")));
+  }
+}

@@ -3950,8 +3950,7 @@ public class FollowUpAnalyzer {
     if (isRepeat(finding, rejected)) {
       return true;
     }
-    return finding.file() != null
-        && FilePaths.same(finding.file(), rejected.file())
+    return FilePaths.same(finding.file(), rejected.file())
         && (sameWords(finding.title(), rejected.title())
             || sameWords(finding.description(), rejected.description()));
   }
