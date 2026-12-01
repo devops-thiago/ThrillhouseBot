@@ -461,6 +461,51 @@ class FixServiceTest {
     verifyNoInteractions(fixGenerator);
   }
 
+  private GitHubGitDataClient.CreatePullRequestRequest openedPullRequest() {
+    var pr = ArgumentCaptor.forClass(GitHubGitDataClient.CreatePullRequestRequest.class);
+    verify(gitDataClient).createPullRequest(any(), any(), eq("owner"), eq("repo"), pr.capture());
+    return pr.getValue();
+  }
+
+  /**
+   * The branch a pull request comes from and the path of a file are names its author chooses. The
+   * fix PR's body and the reply on the thread post them as names, where nothing is a mention, a
+   * reference or a link. Between backticks of its own, a name holding a backtick ended the span and
+   * what followed was live.
+   */
+  @Test
+  void theFixPrAndTheReplyPostTheBranchAndTheTouchedFilesAsNames() {
+    var branch = "feat/a`@octocat`#5|GH-6";
+    var created = "docs/b`@octocat`www.example.invalid`.md";
+    findingThreadExists();
+    prWithHead(new Ref(HEAD_SHA, branch));
+    gitDataSucceeds();
+    when(prClient.getFileContent(any(), any(), eq("owner"), eq("repo"), eq(created), eq(HEAD_SHA)))
+        .thenThrow(new WebApplicationException(Response.status(404).build()));
+    modelReturns(
+        """
+        {"summary": "Set x to 2", "edits": [
+          {"file": "src/Foo.java", "operation": "replace",
+           "search": "int x = 1;", "replace": "int x = 2;"},
+          {"file": "docs/b`@octocat`www.example.invalid`.md", "operation": "create",
+           "search": "", "replace": "notes"}
+        ], "notes": ""}
+        """);
+
+    service.execute(task());
+
+    var body = openedPullRequest().body();
+    var postedBranch = MarkdownSafe.codeSpan(branch);
+    PostedNames.assertInert(postedBranch);
+    assertEquals(branch.replace("`", ""), PostedNames.copied(postedBranch));
+    assertTrue(body.contains(")). It targets " + postedBranch + ", so merging it updates #7."));
+    assertEquals(
+        List.of("- `src/Foo.java`", "- " + MarkdownSafe.codeSpan(created)),
+        body.lines().filter(line -> line.startsWith("- ")).toList());
+    body.lines().filter(line -> line.startsWith("- ")).forEach(PostedNames::assertInert);
+    assertTrue(threadReply().contains(" It targets " + postedBranch + ", so merging it"));
+  }
+
   @Test
   void repliesDeclineWithModelNotesWhenNoEdits() {
     findingThreadExists();
