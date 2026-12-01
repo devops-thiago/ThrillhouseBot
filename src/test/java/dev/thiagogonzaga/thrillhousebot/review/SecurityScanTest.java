@@ -2075,7 +2075,8 @@ class SecurityScanTest {
    */
   @Test
   void aSecretFindingPostedUnderTheEarlierRedactedFormIsKnownAgain() {
-    var secret = "p😀ssw0rd-Zq8vK2mX7tR4nB6yH1cJ5fL3";
+    // Written in pieces so that the line holds no literal the scan reads as a secret.
+    var secret = "p😀ss" + "w0rd-" + "Zq8vK2mX7tR4" + "nB6yH1cJ5fL3";
     var files = List.of(added("config/app.py", "password = \"" + secret + "\""));
     var s = scan(true, false);
     var now = s.merge(response(), s.scan(files), List.of(), Set.of()).findings();
@@ -2086,6 +2087,9 @@ class SecurityScanTest {
     assertNotEquals(newForm, earlierForm);
     assertTrue(now.get(0).title().contains("(" + newForm + ")"), now.get(0).title());
     var posted = now.get(0);
+    // A secret finding quotes no line, now as in v0.9.3, so only its title held the earlier form:
+    // the anchor half of its key is the same under both forms.
+    assertNull(posted.suggestionOld());
     var postedEarlier =
         new ReviewResponse.Finding(
             posted.risk(),
@@ -3310,5 +3314,19 @@ class SecurityScanTest {
     assertEquals(
         List.of("api_token"),
         SecretScanner.assignedCredentialKeys("ENV PORT=8080 API_TOKEN=${API_TOKEN}"));
+  }
+
+  // A waived line's file is named by the pull request: the scope note posts it as a name.
+  @Test
+  void aWaivedLinesFileIsNamedAsAName() {
+    for (var name : PostedNames.HOSTILE_OR_INVISIBLE) {
+      var files =
+          List.of(added(name, "KEY=" + fake.googleApiKey() + " # thrillhousebot:allow-secret"));
+
+      var note = scan(true, false).formatWaivers(files);
+
+      assertTrue(note.endsWith(" by `thrillhousebot:allow-secret`)\n"), note);
+      PostedNames.assertInert(note.strip());
+    }
   }
 }

@@ -17,10 +17,12 @@ package dev.thiagogonzaga.thrillhousebot.review;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.opentest4j.AssertionFailedError;
 
 /** The one place model text is neutralized before it is spliced into posted markdown. */
 class MarkdownSafeTest {
@@ -80,6 +82,13 @@ class MarkdownSafeTest {
   // A name is posted so that nothing in it is markup: no link, image, address, tag, mention,
   // commit or reference to an issue, with a pipe in it or without, in a paragraph and in a table
   // cell. It holds no invisible character, so a name copied from the comment is the name.
+  // In a table row GitHub ends the cell at the pipe before it reads the span, so the checker reads
+  // what the span held as text.
+  @Test
+  void aSpanHoldingAPipeIsNotInertInARow() {
+    assertThrows(AssertionFailedError.class, () -> PostedNames.assertInert("x `a|@octocat` y | z"));
+  }
+
   @Test
   void aNameIsPostedAsTextThatLinksAndReferencesNothing() {
     for (var name : PostedNames.HOSTILE) {
