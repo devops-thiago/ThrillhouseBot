@@ -86,16 +86,15 @@ final class AgentNextSteps {
     if (summaryMarkdown == null || summaryMarkdown.isBlank()) {
       return section;
     }
-    var heading = PrSummaryGenerator.SUMMARY_HEADING + "\n\n";
-    var headingStart = summaryMarkdown.indexOf(heading);
-    if (headingStart < 0) {
+    var headingEnd = PrSummaryGenerator.headingEnd(summaryMarkdown);
+    if (headingEnd < 0) {
       return section + "\n\n" + summaryMarkdown;
     }
-    var headingEnd = afterRibbon(summaryMarkdown, headingStart + heading.length());
-    return summaryMarkdown.substring(0, headingEnd)
+    var insertAt = afterRibbon(summaryMarkdown, headingEnd);
+    return summaryMarkdown.substring(0, insertAt)
         + section
         + "\n\n"
-        + summaryMarkdown.substring(headingEnd);
+        + summaryMarkdown.substring(insertAt);
   }
 
   /**

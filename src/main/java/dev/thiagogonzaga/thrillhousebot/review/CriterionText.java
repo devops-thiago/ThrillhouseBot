@@ -54,15 +54,20 @@ final class CriterionText {
   private static final Pattern BLANKS = Pattern.compile("[\\s\\u00A0\\u2007\\u202F]++");
 
   /**
-   * A mark or a label opening a text in canonical form, with the blank after it: a list mark ("-",
-   * "+", "1.", "1)"), a task mark ("[ ]", "[x]"), or a number given to the criterion ("ac1:",
-   * "ac-1:", "criterion 1 -", "(1)"). An issue reference ("#12 is fixed") and a number before a
-   * colon ("404: returned when …") are what the criterion says, not a label.
+   * A mark opening a text in canonical form, with the blank after it: a list mark ("-", "+", "1.",
+   * "1)"), a task mark ("[ ]", "[x]"), or a number in brackets ("(1)"). An issue reference ("#12 is
+   * fixed") and a number before a colon ("404: returned when …") are what the criterion says, not a
+   * mark. {@link #LEADING_LABEL} is tried after it.
    */
   private static final Pattern LEADING_MARK =
-      Pattern.compile(
-          "(?:[-+]|\\[[ x]]|\\d{1,4}[.)]|\\(\\d{1,4}\\)"
-              + "|ac[ -]?\\d{1,4} ?[-.):]|criterion \\d{1,4} ?[-.):])(?: |$)");
+      Pattern.compile("(?:[-+]|\\[[ x]]|\\d{1,4}[.)]|\\(\\d{1,4}\\))(?: |$)");
+
+  /**
+   * A number given to the criterion opening a text in canonical form, with the blank after it:
+   * "ac1:", "ac-1:", "criterion 1 -".
+   */
+  private static final Pattern LEADING_LABEL =
+      Pattern.compile("(?:ac[ -]?|criterion )\\d{1,4} ?[-.):](?: |$)");
 
   /**
    * A run of emphasis or code marks where it is one: at the edge of a word. Between two letters or
@@ -116,6 +121,21 @@ final class CriterionText {
   }
 
   /**
+   * Where {@code text} goes on after the mark or label ({@link #LEADING_MARK}, else {@link
+   * #LEADING_LABEL}) that opens its region from {@code start} to {@code end}; {@code start} when
+   * none does.
+   */
+  private static int afterLeadingMark(String text, int start, int end) {
+    for (var opening : List.of(LEADING_MARK, LEADING_LABEL)) {
+      var mark = opening.matcher(text).region(start, end);
+      if (mark.lookingAt()) {
+        return mark.end();
+      }
+    }
+    return start;
+  }
+
+  /**
    * {@code text} without the marks before it, the quotes around it and the punctuation closing it.
    * Both ends only ever move inwards, so the text is walked once however many marks it opens with.
    */
@@ -129,10 +149,7 @@ final class CriterionText {
       while (start < end && text.charAt(start) == ' ') {
         start++;
       }
-      var mark = LEADING_MARK.matcher(text).region(start, end);
-      if (mark.lookingAt()) {
-        start = mark.end();
-      }
+      start = afterLeadingMark(text, start, end);
       while (end > start && (" " + SENTENCE_END).indexOf(text.charAt(end - 1)) >= 0) {
         end--;
       }

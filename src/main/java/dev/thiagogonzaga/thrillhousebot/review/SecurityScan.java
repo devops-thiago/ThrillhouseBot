@@ -376,6 +376,14 @@ public class SecurityScan {
     return secretsEnabled || iacEnabled;
   }
 
+  boolean secretsEnabled() {
+    return secretsEnabled;
+  }
+
+  boolean iacEnabled() {
+    return iacEnabled;
+  }
+
   /**
    * One scan finding and the rule that raised it.
    *

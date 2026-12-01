@@ -476,7 +476,13 @@ public class ReviewOrchestrator {
                   BaseCodeCitations.of(req.prDescription(), ctx.files(), evidence.citedLocations()),
                   // #1200: the calls are done, so every batch's verdicts are in.
                   evidence.criterionVerdicts().all(),
-                  req.commitSha()));
+                  req.commitSha()),
+              new VerdictBuilder.CheckedInputs(
+                  config.review().verifierEnabled(),
+                  config.review().dimensionRoutingEnabled(),
+                  learned.selected().size(),
+                  !staticFindings.isBlank(),
+                  !ciFailures.isBlank()));
 
       String conclusion = VerdictBuilder.conclusionForResult(result);
       String checkTitle = verdictBuilder.checkTitle(result);
@@ -510,6 +516,7 @@ public class ReviewOrchestrator {
             auth, req.owner(), req.repo(), req.prNumber(), priorReviews);
         // summaryPosted gates the redundant-review skips: a failed summary post leaves review
         // posting enabled.
+        var showEvidence = config.review().showEvidence();
         postedThreads =
             reviewPublisher.postReview(
                 new ReviewPublisher.PostReviewRequest(
@@ -524,12 +531,16 @@ public class ReviewOrchestrator {
                     previousFindings,
                     followUpDelta,
                     priorReviews,
-                    config.review().showEvidence()
+                    showEvidence
                         ? finding ->
                             evidence.basis().render(finding, ctx.pathInstructions(), ciCitations)
                         : finding -> "",
                     summary.listsDoubleCheck(),
-                    inlineComments));
+                    inlineComments,
+                    // The cue is the Basis block's companion: off with it, and only what it lacks.
+                    showEvidence
+                        ? finding -> evidence.basis().provenance(finding, linkedIssues)
+                        : finding -> ""));
       } finally {
         // The summary comment the publisher kept for this round is the round's own until the
         // review has posted. However this part ends, an Error included, nothing keeps it after.

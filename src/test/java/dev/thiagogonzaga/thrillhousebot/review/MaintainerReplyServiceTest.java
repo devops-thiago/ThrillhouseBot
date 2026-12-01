@@ -361,8 +361,8 @@ class MaintainerReplyServiceTest {
   @Test
   void theReplyToADirectiveNamingAnotherFindingNamesTheConfiguredLogin() {
     authorize();
-    // The thread is recognised by the trigger detector, which this test leaves on its defaults;
-    // the reply is worded by the service, under the login it was given.
+    // The thread is recognised by the trigger detector, which this test leaves on its defaults,
+    // and the reply is worded by the service, under the login it was given.
     botFindingThread();
     var custom = serviceWith(diffFormatter, BotIdentity.of("my-review-bot[bot]"));
 
