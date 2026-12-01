@@ -466,7 +466,8 @@ public class FixService {
   private static String declinedMessage(FixResponse response) {
     var message = new StringBuilder("🔧 ThrillhouseBot declined to draft a fix for this finding.");
     if (!isBlank(response.notes())) {
-      message.append("\n\n").append(response.notes().strip());
+      // The model's markdown, posted as prose: it notifies nobody it names and writes no tag.
+      message.append("\n\n").append(MarkdownSafe.prose(response.notes().strip()));
     }
     return message.toString();
   }
@@ -781,13 +782,17 @@ public class FixService {
         .append(", so merging it updates #")
         .append(task.prNumber())
         .append(".\n\n");
-    sb.append("### Proposed change\n").append(subjectLine(response)).append("\n\n");
+    sb.append("### Proposed change\n")
+        .append(MarkdownSafe.inline(subjectLine(response)))
+        .append("\n\n");
     sb.append("**Files touched:**\n");
     changed
         .keySet()
         .forEach(path -> sb.append("- ").append(MarkdownSafe.codeSpan(path)).append('\n'));
     if (!isBlank(response.notes())) {
-      sb.append("\n### Notes from the model\n").append(response.notes().strip()).append('\n');
+      sb.append("\n### Notes from the model\n")
+          .append(MarkdownSafe.prose(response.notes().strip()))
+          .append('\n');
     }
     sb.append('\n').append(PR_DISCLAIMER);
     return sb.toString();
