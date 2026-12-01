@@ -281,25 +281,25 @@ class SupersededFindingsCarryoverTest {
   }
 
   /** A record of {@code finding} as verified on {@code head}, with the identity that gives. */
-  private static SupersededFindingsCarryover.Verified record(
+  private static SupersededFindingsCarryover.Verified verifiedRecord(
       ReviewResponse.Finding finding, String fileSha, String head) {
     return new SupersededFindingsCarryover.Verified(
         finding, fileSha, head, SupersededFindingsCarryover.idOf(finding));
   }
 
   private static SupersededFindingsCarryover.Placed unchanged(ReviewResponse.Finding finding) {
-    return placed(record(finding, "sha", "head-one"), true);
+    return placed(verifiedRecord(finding, "sha", "head-one"), true);
   }
 
   private static SupersededFindingsCarryover.Placed changed(ReviewResponse.Finding finding) {
-    return placed(record(finding, "sha", "head-one"), false);
+    return placed(verifiedRecord(finding, "sha", "head-one"), false);
   }
 
-  /** {@code record} as a review places it: its finding under the record's identity. */
+  /** {@code verified} as a review places it: its finding under the record's identity. */
   private static SupersededFindingsCarryover.Placed placed(
-      SupersededFindingsCarryover.Verified record, boolean unchanged) {
+      SupersededFindingsCarryover.Verified verified, boolean unchanged) {
     return new SupersededFindingsCarryover.Placed(
-        record.finding().carriedAs(record.id()), unchanged, record);
+        verified.finding().carriedAs(verified.id()), unchanged, verified);
   }
 
   /** The last step of a review: the carried findings none of {@code calls} got join its own. */
@@ -503,16 +503,16 @@ class SupersededFindingsCarryoverTest {
   @Test
   void aRunThatIsSupersededHandsOnWhatItDidNotGetAsVerifiedAndTheRestAsItLeftIt() {
     var patch = lines("a();", "flagged();", "b();");
-    var first = record(at(A, 2, "flagged();"), "sha-a1", "head-one");
+    var first = verifiedRecord(at(A, 2, "flagged();"), "sha-a1", "head-one");
     var second =
-        record(
+        verifiedRecord(
             new ReviewResponse.Finding(
                 "high", "high", A, 30, "Quotes flagged();", "d", "flagged();\nmore();", "fix"),
             "sha-a1",
             "head-one");
     assertEquals(first.finding().title(), second.finding().title(), "one title, one file");
-    var screenedHere = record(at("src/D.java", 4, "d();"), "sha-d1", "head-one");
-    var rejectedHere = record(at("src/R.java", 4, "r();"), "sha-r1", "head-one");
+    var screenedHere = verifiedRecord(at("src/D.java", 4, "d();"), "sha-d1", "head-one");
+    var rejectedHere = verifiedRecord(at("src/R.java", 4, "r();"), "sha-r1", "head-one");
     var carriedIn =
         new SupersededFindingsCarryover.Carried(List.of(first, second, screenedHere, rejectedHere));
     // What this run posted of the two it did not get: one unable to block, one standing, moved.
@@ -556,12 +556,12 @@ class SupersededFindingsCarryoverTest {
         List.of(
             first,
             second,
-            record(loweredHere, "sha-d2", SUPERSEDED),
-            record(own, "sha-b2", SUPERSEDED),
+            verifiedRecord(loweredHere, "sha-d2", SUPERSEDED),
+            verifiedRecord(own, "sha-b2", SUPERSEDED),
             // The title and file of a record, but a finding of this run: this run's record.
-            record(ownOnTheFirstsFile, "sha-a2", SUPERSEDED),
+            verifiedRecord(ownOnTheFirstsFile, "sha-a2", SUPERSEDED),
             // Posted twice alike: the record goes once, the other is what this run left.
-            record(secondAsPosted, "sha-a2", SUPERSEDED)),
+            verifiedRecord(secondAsPosted, "sha-a2", SUPERSEDED)),
         carryover.take(SCOPE, "owner", "repo", 9, SUPERSEDING).verified());
     assertNotEquals(first.id(), second.id(), "told apart by line and quote");
   }
@@ -583,7 +583,7 @@ class SupersededFindingsCarryoverTest {
         SupersededFindingsCarryover.Carried.NONE);
 
     assertEquals(
-        List.of(record(finding, "", SUPERSEDED)),
+        List.of(verifiedRecord(finding, "", SUPERSEDED)),
         carryover.take(SCOPE, "owner", "repo", 9, SUPERSEDING).verified());
   }
 
@@ -604,7 +604,7 @@ class SupersededFindingsCarryoverTest {
         SupersededFindingsCarryover.Carried.NONE);
 
     assertEquals(
-        List.of(record(finding, "sha-a1", SUPERSEDED)),
+        List.of(verifiedRecord(finding, "sha-a1", SUPERSEDED)),
         carryover.take(SCOPE, "owner", "repo", 9, SUPERSEDING).verified());
   }
 
@@ -1023,9 +1023,9 @@ class SupersededFindingsCarryoverTest {
             notGot);
 
     assertEquals(3, joined.findings().size());
-    assertEquals(Optional.of(stands.record()), notGot.recordOf(joined.findings().get(0)));
+    assertEquals(Optional.of(stands.verified()), notGot.recordOf(joined.findings().get(0)));
     assertEquals("low", joined.findings().get(1).confidence());
-    assertEquals(Optional.of(demotedOne.record()), notGot.recordOf(joined.findings().get(1)));
+    assertEquals(Optional.of(demotedOne.verified()), notGot.recordOf(joined.findings().get(1)));
     assertEquals(Optional.empty(), notGot.recordOf(raisedHere), "this run's own");
     assertEquals(
         Optional.empty(),
@@ -1074,7 +1074,7 @@ class SupersededFindingsCarryoverTest {
 
   private static SupersededFindingsCarryover.Verified verifiedEarlier(
       ReviewResponse.Finding finding) {
-    return record(finding, "", "23e277100000000");
+    return verifiedRecord(finding, "", "23e277100000000");
   }
 
   private static final RepoScope SCOPE =
@@ -1299,7 +1299,8 @@ class SupersededFindingsCarryoverTest {
     var keptByTheSecond = allPlaced(second).getFirst().finding();
     assertEquals("1 " + PUT_THROUGH, became(second, List.of(keptByTheSecond)));
     stashedBy("newer000", List.of(keptByTheSecond), List.of(blob(A, patch, "sha-a2")), second);
-    assertEquals(List.of(record(lost, "sha-a2", "newer000")), takenFor("newest00").verified());
+    assertEquals(
+        List.of(verifiedRecord(lost, "sha-a2", "newer000")), takenFor("newest00").verified());
   }
 
   /**
@@ -1327,7 +1328,8 @@ class SupersededFindingsCarryoverTest {
         took);
 
     assertEquals(
-        List.of(record(kept, "sha-a1", SUPERSEDED), record(own, "sha-c2", SUPERSEDING)),
+        List.of(
+            verifiedRecord(kept, "sha-a1", SUPERSEDED), verifiedRecord(own, "sha-c2", SUPERSEDING)),
         takenFor("newer000").verified());
   }
 
@@ -1365,9 +1367,9 @@ class SupersededFindingsCarryoverTest {
     var three =
         new SupersededFindingsCarryover.Carried(
             List.of(
-                record(finding("Older"), "", "0a1b2c3d4e5f"),
-                record(finding("Lost"), "", SUPERSEDED),
-                record(finding("Also"), "", "0a1b2c3d4e5f")));
+                verifiedRecord(finding("Older"), "", "0a1b2c3d4e5f"),
+                verifiedRecord(finding("Lost"), "", SUPERSEDED),
+                verifiedRecord(finding("Also"), "", "0a1b2c3d4e5f")));
 
     assertEquals(
         "",
@@ -1469,12 +1471,12 @@ class SupersededFindingsCarryoverTest {
     stashedBy(SUPERSEDING, endedWith, List.of(), carried);
     assertEquals(
         List.of(
-            record(finding("Checked"), "", SUPERSEDING),
+            verifiedRecord(finding("Checked"), "", SUPERSEDING),
             records.get(1),
             records.get(2),
             records.get(3),
             records.get(4),
-            record(finding("Rejected"), "", SUPERSEDING)),
+            verifiedRecord(finding("Rejected"), "", SUPERSEDING)),
         takenFor("newer000").verified());
   }
 
@@ -1494,14 +1496,15 @@ class SupersededFindingsCarryoverTest {
         new ReviewResponse.Finding("high", "high", A, 7, "Race on counter", "d", "l8();", "x");
     var carried =
         new SupersededFindingsCarryover.Carried(
-            List.of(record(one, "sha", "head-one"), record(other, "sha", "head-one")));
+            List.of(
+                verifiedRecord(one, "sha", "head-one"), verifiedRecord(other, "sha", "head-one")));
     assertNotEquals(carried.verified().get(0).id(), carried.verified().get(1).id());
     endOfAReview(carried);
     var keptByItsCall = allPlaced(carried).get(1).finding();
 
     assertEquals("1 " + PUT_THROUGH + "; 1 " + LEFT_OUT, became(carried, List.of(keptByItsCall)));
     stashedBy(SUPERSEDING, List.of(keptByItsCall), List.of(), carried);
-    assertEquals(List.of(record(other, "", SUPERSEDING)), takenFor("newer000").verified());
+    assertEquals(List.of(verifiedRecord(other, "", SUPERSEDING)), takenFor("newer000").verified());
   }
 
   /** Two findings a run ended with that are one in file, line, title and quote are one record. */
@@ -1513,7 +1516,8 @@ class SupersededFindingsCarryoverTest {
         List.of(),
         SupersededFindingsCarryover.Carried.NONE);
 
-    assertEquals(List.of(record(finding("Lost"), "", SUPERSEDED)), takenFor("newer000").verified());
+    assertEquals(
+        List.of(verifiedRecord(finding("Lost"), "", SUPERSEDED)), takenFor("newer000").verified());
   }
 
   /**
@@ -1652,7 +1656,7 @@ class SupersededFindingsCarryoverTest {
             .findings();
     assertEquals(List.of("high", "low"), confidences(joined));
     assertNull(joined.get(1).suggestionNew());
-    assertEquals(onAChangedFile.record().id(), joined.get(1).carriedId());
+    assertEquals(onAChangedFile.verified().id(), joined.get(1).carriedId());
     // With no call answered, every one of them is a finding no call got.
     assertEquals(
         3,

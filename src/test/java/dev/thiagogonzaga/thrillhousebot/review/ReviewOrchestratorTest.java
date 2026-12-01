@@ -3541,22 +3541,20 @@ class ReviewOrchestratorTest {
                     List.of(),
                     null));
 
-        assertThrows(
-            StackOverflowError.class,
-            () ->
-                orchestrator.review(
-                    new ReviewOrchestrator.ReviewRequest(
-                        "owner",
-                        "repo",
-                        42,
-                        "abcdefgh",
-                        "Test PR",
-                        "",
-                        "base1234567",
-                        "main",
-                        123L,
-                        TestScopes.REPOSITORY_ID,
-                        false)));
+        var request =
+            new ReviewOrchestrator.ReviewRequest(
+                "owner",
+                "repo",
+                42,
+                "abcdefgh",
+                "Test PR",
+                "",
+                "base1234567",
+                "main",
+                123L,
+                TestScopes.REPOSITORY_ID,
+                false);
+        assertThrows(StackOverflowError.class, () -> orchestrator.review(request));
 
         // The summary was written and the review was not posted.
         verify(commentClient)

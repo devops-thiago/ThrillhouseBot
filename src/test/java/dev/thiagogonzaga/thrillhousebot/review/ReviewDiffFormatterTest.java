@@ -1442,8 +1442,15 @@ class ReviewDiffFormatterTest {
   class SentPatch {
 
     private static final String PATCH =
-        "@@ -1,3 +1,3 @@\n one();\n-two();\n+three();\n@@ -40,2 +40,3 @@\n forty();\n+tail();\n"
-            + " last();";
+        """
+        @@ -1,3 +1,3 @@
+         one();
+        -two();
+        +three();
+        @@ -40,2 +40,3 @@
+         forty();
+        +tail();
+         last();""";
 
     private final ReviewDiffFormatter formatter = new ReviewDiffFormatter(List.of(), 5000);
 
