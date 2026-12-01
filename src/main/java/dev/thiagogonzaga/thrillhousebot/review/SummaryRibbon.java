@@ -36,27 +36,60 @@ import java.util.regex.Pattern;
  * <p>{@code strictness} is the mode the verdict was computed under. The ribbon gives the number of
  * findings that block under it, the one the check run's title gives, and names the critical and
  * high findings that do not block, with the rule that leaves them out.
+ *
+ * <p>With {@code reviewTimeEnabled}, the chips line also includes a deterministic estimated review
+ * time pill ({@code <15 min}, {@code 15-30 min}, or {@code 30+ min}) (#1453).
  */
 record SummaryRibbon(
-    boolean enabled, boolean impactLine, boolean confidence, BlockingStrictness strictness) {
+    boolean enabled,
+    boolean impactLine,
+    boolean confidence,
+    BlockingStrictness strictness,
+    boolean reviewTimeEnabled) {
 
   SummaryRibbon(boolean enabled, boolean impactLine) {
-    this(enabled, impactLine, false);
+    this(enabled, impactLine, false, BALANCED, false);
   }
 
   SummaryRibbon(boolean enabled, boolean impactLine, boolean confidence) {
-    this(enabled, impactLine, confidence, BlockingStrictness.BALANCED);
+    this(enabled, impactLine, confidence, BALANCED, false);
+  }
+
+  SummaryRibbon(
+      boolean enabled,
+      boolean impactLine,
+      boolean confidence,
+      BlockingStrictness strictness) {
+    this(enabled, impactLine, confidence, strictness, false);
+  }
+
+  SummaryRibbon(
+      boolean enabled,
+      boolean impactLine,
+      boolean confidence,
+      boolean reviewTimeEnabled) {
+    this(enabled, impactLine, confidence, BALANCED, reviewTimeEnabled);
   }
 
   /** Closes the ribbon, so a section added under the title can be placed after it. */
   static final String END = "<!-- /thrillhousebot:ribbon -->";
 
   private static final int MAX_EXCERPT = 160;
+  private static final double BASE_MINUTES = 2.0;
+  private static final double MINUTES_PER_FILE = 1.0;
+  private static final double LINES_PER_MINUTE = 50.0;
+  private static final double MINUTES_PER_FINDING = 2.0;
+  private static final double FOLLOW_UP_FACTOR = 0.6;
+  private static final double SHORT_REVIEW_MAX_MINUTES = 15.0;
+  private static final double MEDIUM_REVIEW_MAX_MINUTES = 30.0;
 
   /** "etc." read just before a sentence end, which {@link SentenceBreaks} never ends one at. */
   private static final Pattern ETC = Pattern.compile("(?i)\\betc\\.\\z");
 
   private static final int ETC_CHARS = 4;
+
+  /** Changed-scope counts used by the review-time heuristic. */
+  record DiffSize(int filesChanged, int changedLines) {}
 
   /** What one summary's ribbon is built from. */
   record Facts(
@@ -65,7 +98,19 @@ record SummaryRibbon(
       int descriptionGaps,
       List<PrSummaryGenerator.ChangedFile> changedFiles,
       boolean large,
-      String purpose) {}
+      String purpose,
+      DiffSize diffSize) {
+
+    Facts(
+        ReviewResult round,
+        PrSummaryGenerator.CurrentState state,
+        int descriptionGaps,
+        List<PrSummaryGenerator.ChangedFile> changedFiles,
+        boolean large,
+        String purpose) {
+      this(round, state, descriptionGaps, changedFiles, large, purpose, new DiffSize(0, 0));
+    }
+  }
 
   String render(Facts facts) {
     var round = facts.round();
@@ -294,7 +339,7 @@ record SummaryRibbon(
     return line.toString();
   }
 
-  private static String chips(Facts facts) {
+  private String chips(Facts facts) {
     var chips = new ArrayList<String>();
     var tests =
         facts.changedFiles() != null
@@ -307,7 +352,49 @@ record SummaryRibbon(
     if (facts.large()) {
       chips.add("`Large PR`");
     }
+    if (reviewTimeEnabled) {
+      var open = facts.state().result();
+      var openFindings =
+          open.criticalCount() + open.highCount() + open.mediumCount() + open.lowCount();
+      var diffSize = facts.diffSize() == null ? new DiffSize(0, 0) : facts.diffSize();
+      chips.add(
+          "`🕐 "
+              + estimateReviewTime(
+                  diffSize.filesChanged(),
+                  diffSize.changedLines(),
+                  openFindings,
+                  facts.round().isFirstReview())
+              + "`");
+    }
     return String.join(" ", chips);
+  }
+
+  /**
+   * Estimates human review time from PR size, open findings, and whether this is a first or
+   * follow-up review (#1453). Zero model calls.
+   *
+   * <p>Formula: {@code rawMinutes = 2 + filesChanged + (changedLines / 50.0) + (openFindings * 2)};
+   * on a follow-up review, {@code rawMinutes * 0.6}. Mapped to {@code <15 min} (&lt; 15 min),
+   * {@code 15-30 min} ([15, 30) min), or {@code 30+ min} (&ge; 30 min).
+   */
+  static String estimateReviewTime(
+      int filesChanged, int changedLines, int openFindings, boolean firstReview) {
+    var files = Math.max(0, filesChanged);
+    var lines = Math.max(0, changedLines);
+    var findings = Math.max(0, openFindings);
+    var rawMinutes =
+        BASE_MINUTES
+            + (files * MINUTES_PER_FILE)
+            + (lines / LINES_PER_MINUTE)
+            + (findings * MINUTES_PER_FINDING);
+    var minutes = firstReview ? rawMinutes : rawMinutes * FOLLOW_UP_FACTOR;
+    if (minutes < SHORT_REVIEW_MAX_MINUTES) {
+      return "<15 min";
+    }
+    if (minutes < MEDIUM_REVIEW_MAX_MINUTES) {
+      return "15-30 min";
+    }
+    return "30+ min";
   }
 
   /** The highest severity still open, with how many findings carry it. */

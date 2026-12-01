@@ -108,6 +108,34 @@ class PrSummaryGeneratorTest {
   }
 
   @Test
+  void injectConstructorWiresReviewTimeEnabledFromConfig() {
+    var config = mock(ThrillhouseConfig.class);
+    var review = mock(ThrillhouseConfig.ReviewConfig.class);
+    var diagram = mock(ThrillhouseConfig.DiagramConfig.class);
+    var nudge = mock(ThrillhouseConfig.LargePrNudgeConfig.class);
+    var collapse = mock(ThrillhouseConfig.SummaryCollapseConfig.class);
+    var ribbon = mock(ThrillhouseConfig.SummaryRibbonConfig.class);
+    when(config.review()).thenReturn(review);
+    when(review.diagram()).thenReturn(diagram);
+    when(review.largePrNudge()).thenReturn(nudge);
+    when(review.summaryCollapse()).thenReturn(collapse);
+    when(review.summaryRibbon()).thenReturn(ribbon);
+    when(review.reviewConfidence())
+        .thenReturn(mock(ThrillhouseConfig.ReviewConfidenceConfig.class));
+    when(ribbon.enabled()).thenReturn(true);
+    when(ribbon.reviewTimeEnabled()).thenReturn(true);
+
+    var fromConfig = new PrSummaryGenerator(config);
+    var result =
+        new ReviewResult(
+            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+
+    var summary = fromConfig.generate(1, 5, 0, List.of(), null, result);
+
+    assertTrue(summary.contains("`🕐 <15 min`"), summary);
+  }
+
+  @Test
   void shouldGenerateSummaryWithFindings() {
     var findings =
         List.of(
