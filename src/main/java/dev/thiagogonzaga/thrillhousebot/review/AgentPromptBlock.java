@@ -57,15 +57,14 @@ final class AgentPromptBlock {
     if (file == null || file.isBlank()) {
       return "";
     }
-    var codeFile = MarkdownSafe.inlineCode(file);
     var line = finding.line();
     var title = MarkdownSafe.inline(finding.title());
     var problem = firstParagraph(finding.description());
     var recommended = recommendedFix(finding, includeSuggestion);
     return "<details><summary>Agent prompt</summary>\n\n"
-        + "Fix this review finding in `"
-        + codeFile
-        + "` (line "
+        + "Fix this review finding in "
+        + MarkdownSafe.codeSpan(file)
+        + " (line "
         + line
         + ").\n\n"
         + "Problem: "

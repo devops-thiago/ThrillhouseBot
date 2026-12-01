@@ -56,8 +56,22 @@ final class WithdrawalRetries {
   /** One withdrawal that waits: its event, the later runs already made, and when the next is. */
   private record Waiting(ApprovalOnPush.Push push, int laterRuns, long dueAt) {}
 
+  /** The repository a pull request belongs to, under which its withdrawals are counted. */
+  private record Repository(String owner, String repo) {
+
+    static Repository of(ReviewDispatcher.PrKey key) {
+      return new Repository(key.owner(), key.repo());
+    }
+  }
+
   private final LongSupplier clock;
   private final Map<ReviewDispatcher.PrKey, Waiting> waiting = new HashMap<>();
+
+  /**
+   * How many of {@link #waiting} each repository has, kept with it, so booking one counts its own
+   * repository without walking every repository's.
+   */
+  private final Map<Repository, Integer> waitingPerRepository = new HashMap<>();
 
   WithdrawalRetries(LongSupplier clock) {
     this.clock = clock;
@@ -89,27 +103,33 @@ final class WithdrawalRetries {
     var before = waiting.get(key);
     int laterRuns = before == null ? 0 : before.laterRuns();
     // One that waits already keeps its place: the limit is on taking a new one in.
-    if (before == null && waitingOf(key) >= MAX_PER_REPOSITORY) {
+    if (before == null
+        && waitingPerRepository.getOrDefault(Repository.of(key), 0) >= MAX_PER_REPOSITORY) {
       return "and gets no later run, because too many of the repository wait";
     }
     if (laterRuns == BACKOFF.size()) {
-      waiting.remove(key);
+      remove(key);
       return "after " + (laterRuns + 1) + " runs, and is given up";
     }
     var delay = BACKOFF.get(laterRuns);
-    waiting.put(key, new Waiting(push, laterRuns + 1, clock.getAsLong() + delay.toMillis()));
+    if (waiting.put(key, new Waiting(push, laterRuns + 1, clock.getAsLong() + delay.toMillis()))
+        == null) {
+      waitingPerRepository.merge(Repository.of(key), 1, Integer::sum);
+    }
     return "and is run again in " + delay.toMinutes() + " minute(s)";
-  }
-
-  private long waitingOf(ReviewDispatcher.PrKey key) {
-    return waiting.keySet().stream()
-        .filter(other -> other.owner().equals(key.owner()) && other.repo().equals(key.repo()))
-        .count();
   }
 
   /** Nothing waits for the pull request any more: its run concluded, or a newer push took over. */
   synchronized void settle(ReviewDispatcher.PrKey key) {
-    waiting.remove(key);
+    remove(key);
+  }
+
+  /** Takes what waits for {@code key} out, and its place in its repository's count. */
+  private void remove(ReviewDispatcher.PrKey key) {
+    if (waiting.remove(key) != null) {
+      waitingPerRepository.computeIfPresent(
+          Repository.of(key), (_, count) -> count == 1 ? null : count - 1);
+    }
   }
 
   /** The withdrawals that are due, each handed out once and marked as under way. */

@@ -162,15 +162,19 @@ class AgentPromptBlockTest {
     }
   }
 
-  // A path is written as a name both times. One holding a pipe is text with every punctuation
-  // character escaped where the line is also given, and a backtick is taken out of both.
+  // A path is written as a name both times. One holding a pipe is a code element with every
+  // punctuation character escaped, which shows the pipe without a backslash wherever the line is
+  // read, and a backtick is taken out of both.
   @Test
   void aPathHoldingAPipeOrABacktickIsWrittenAsAName() {
     var finding = new Finding(RiskLevel.HIGH, "src/a|b`c.java", 4, "T", "d", null, null);
 
     var block = AgentPromptBlock.render(finding, false);
 
-    assertTrue(block.contains("Fix this review finding in `src/a|bc.java` (line 4)."), block);
+    assertTrue(
+        block.contains(
+            "Fix this review finding in <code>src&#47;a&#124;bc&#46;java</code> (line 4)."),
+        block);
     assertTrue(block.contains("Scope: <code>src&#47;a&#124;bc&#46;java&#58;4</code>."), block);
     assertFalse(block.contains("`src/a\\|b"), block);
   }
