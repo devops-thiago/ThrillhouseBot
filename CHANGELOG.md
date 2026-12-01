@@ -17,6 +17,7 @@ cannot resolve its review threads.
 
 ### Added
 
+- **Agentic `/fix` command that opens a PR with the change** (opt-in, off by default): replying `/fix` on a review finding thread makes the bot draft the fix — across multiple files when the finding requires it — apply it as verbatim search/replace edits against the PR's current files, commit it to a bot-owned `thrillhousebot/fix-*` branch via the Git Data API, and open a clearly attributed PR targeting the reviewed PR's branch (merging the fix PR updates the original PR; a human always merges). Gated on `REVIEW_FIX_ENABLED=true`, the same write-access authorization as a manual `/review`, and the pause state; requires the GitHub App to hold `contents: write`. Fixes are all-or-nothing — an edit that no longer matches the files (e.g. after a new push) abandons the run with a thread reply instead of committing a partial change — capped at `REVIEW_FIX_MAX_EDITED_FILES` files (default 10), and unsupported on fork PRs. The fix PR and commit name the requesting user, link the finding thread, and carry an AI-generated disclaimer, keeping the project's "AI review is advisory" stance
 - **A review confidence score** (#1456): the summary shows a score from 1 to 5 with the reason that
   caps it, and carries it in a hidden `thrillhousebot:review-confidence` marker for coding agents.
   No model call, and neither the verdict nor the check run changes.

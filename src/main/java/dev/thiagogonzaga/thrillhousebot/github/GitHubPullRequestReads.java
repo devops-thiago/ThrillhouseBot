@@ -151,7 +151,10 @@ public class GitHubPullRequestReads implements GitHubPullRequestClient {
           return new TreeResponse(
               tree.getSha(),
               tree.getTree().stream()
-                  .map(entry -> new TreeEntry(entry.getPath(), entry.getType(), entry.getSize()))
+                  .map(
+                      entry ->
+                          new TreeEntry(
+                              entry.getPath(), entry.getType(), entry.getSize(), entry.getMode()))
                   .toList(),
               tree.isTruncated());
         });
@@ -166,7 +169,12 @@ public class GitHubPullRequestReads implements GitHubPullRequestClient {
   }
 
   private static Ref ref(GHCommitPointer pointer) {
-    return new Ref(pointer.getSha(), pointer.getRef());
+    // A head whose fork was deleted has no repository.
+    var repository = pointer.getRepository();
+    return new Ref(
+        pointer.getSha(),
+        pointer.getRef(),
+        repository == null ? null : new RefRepo(repository.getFullName()));
   }
 
   private static FileDiff file(GHCommit.File file) {
