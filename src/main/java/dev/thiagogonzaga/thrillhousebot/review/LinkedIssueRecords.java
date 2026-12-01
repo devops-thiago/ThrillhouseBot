@@ -61,26 +61,8 @@ final class LinkedIssueRecords {
     }
     var criteria = LinkedIssueCriteria.criteria(linkedIssues);
     var judged = new CriterionVerdict[criteria.size()];
-    var restated = new boolean[criteria.size()];
-    for (var verdict : verdicts) {
-      var at = CriterionText.ofVerdict(verdict.criterion(), criteria);
-      var said = at < 0 ? null : stored(verdict, criteria.get(at), issues.getFirst(), head);
-      if (said != null && (judged[at] == null || weight(said) > weight(judged[at]))) {
-        judged[at] = said;
-      }
-    }
-    // Then the verdicts that only restate a criterion, for the criteria no verdict judged: such
-    // a one can say unmet, never met, so a loose reading adds a line and cannot remove one.
-    for (var verdict : verdicts) {
-      var at = CriterionText.inOtherWords(verdict.criterion(), criteria);
-      var said = at < 0 ? null : stored(verdict, criteria.get(at), issues.getFirst(), head);
-      if (said != null
-          && LinkedIssueCriteria.VERDICT_UNMET.equals(said.status())
-          && (judged[at] == null || restated[at] && weight(said) > weight(judged[at]))) {
-        judged[at] = said;
-        restated[at] = true;
-      }
-    }
+    judgeNamed(judged, verdicts, criteria, issues.getFirst(), head);
+    judgeRestated(judged, verdicts, criteria, issues.getFirst(), head);
     var stored = new ArrayList<CriterionVerdict>();
     for (var verdict : judged) {
       if (verdict != null) {
@@ -88,6 +70,48 @@ final class LinkedIssueRecords {
       }
     }
     return stored;
+  }
+
+  /**
+   * Stores in {@code judged}, for each criterion a verdict names, the weightiest of those verdicts.
+   */
+  private static void judgeNamed(
+      CriterionVerdict[] judged,
+      List<CriterionVerdict> verdicts,
+      List<String> criteria,
+      String issue,
+      String head) {
+    for (var verdict : verdicts) {
+      var at = CriterionText.ofVerdict(verdict.criterion(), criteria);
+      var said = at < 0 ? null : stored(verdict, criteria.get(at), issue, head);
+      if (said != null && (judged[at] == null || weight(said) > weight(judged[at]))) {
+        judged[at] = said;
+      }
+    }
+  }
+
+  /**
+   * Stores in {@code judged} the verdicts that only restate a criterion, for the criteria no
+   * verdict named: such a one can say unmet, never met, so a loose reading adds a line and cannot
+   * remove one.
+   */
+  private static void judgeRestated(
+      CriterionVerdict[] judged,
+      List<CriterionVerdict> verdicts,
+      List<String> criteria,
+      String issue,
+      String head) {
+    var restated = new boolean[criteria.size()];
+    for (var verdict : verdicts) {
+      var at = CriterionText.inOtherWords(verdict.criterion(), criteria);
+      var said = at < 0 ? null : stored(verdict, criteria.get(at), issue, head);
+      if (said != null
+          && LinkedIssueCriteria.VERDICT_UNMET.equals(said.status())
+          && (judged[at] == null || restated[at] && weight(said) > weight(judged[at]))) {
+        judged[at] = said;
+        restated[at] = true;
+      }
+    }
   }
 
   /** {@code verdict} as it is stored for {@code criterion}; {@code null} when it judges nothing. */

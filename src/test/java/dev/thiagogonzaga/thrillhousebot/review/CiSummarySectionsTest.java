@@ -99,7 +99,7 @@ class CiSummarySectionsTest {
     assertFalse(released.contains("Pending"), released);
     assertTrue(released.contains("the held approval was posted"), released);
     assertTrue(released.contains("All required checks are green."), released);
-    assertTrue(released.contains("Reply with `/review` to re-run."), released);
+    assertTrue(released.contains("Reply with `/review` to re-run"), released);
     assertEquals(
         released,
         CiSummarySections.refresh(

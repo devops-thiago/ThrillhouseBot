@@ -135,8 +135,6 @@ class CriterionResolutionRoundsTest {
     assertEquals(List.of(LINE), counted(next(unlinked, ISSUE_7)));
   }
 
-  private static final String STALE = "Stale readings are dropped before smoothing";
-
   private static String line(int issue, String criterion, String evidence) {
     return "Linked issue #"
         + issue

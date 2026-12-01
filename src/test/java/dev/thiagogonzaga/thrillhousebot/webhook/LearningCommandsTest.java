@@ -21,8 +21,10 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
+import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.RepoScope;
 import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
+import dev.thiagogonzaga.thrillhousebot.review.BrandChrome;
 import dev.thiagogonzaga.thrillhousebot.review.ReviewLearning;
 import dev.thiagogonzaga.thrillhousebot.review.ReviewLearningService.LearningView;
 import dev.thiagogonzaga.thrillhousebot.review.ReviewLearningService.RecordOutcome;
@@ -38,8 +40,9 @@ class LearningCommandsTest {
   private static final RepoScope SCOPE = new RepoScope(1L, TestScopes.REPOSITORY_ID);
 
   private final ReviewLearnings learnings = mock(ReviewLearnings.class);
+  private final ThrillhouseConfig config = mock(ThrillhouseConfig.class);
   private final LearningCommands commands =
-      new LearningCommands(learnings, BotIdentity.of("thrillhousebot"));
+      new LearningCommands(learnings, BotIdentity.of("thrillhousebot"), config);
 
   private static CommentCommandService.CommandContext ctx(CommentCommand command, String body) {
     return new CommentCommandService.CommandContext(
@@ -108,7 +111,13 @@ class LearningCommandsTest {
 
     var reply = commands.reply(ctx(CommentCommand.LEARNINGS, "/learnings"));
 
-    assertTrue(reply.startsWith("## 🧠 ThrillhouseBot learnings for this repository"), reply);
+    assertTrue(
+        reply.startsWith(
+            "<h2><img src=\""
+                + BrandChrome.ICON_URL
+                + "\" width=\"24\" height=\"24\" align=\"absmiddle\" alt=\"\" />"
+                + " ThrillhouseBot learnings for this repository</h2>\n\n"),
+        reply);
     assertTrue(reply.contains("6 of at most 100 active."), reply);
     assertTrue(
         reply.contains(
@@ -123,6 +132,49 @@ class LearningCommandsTest {
         reply.contains("| 8 | declined finding | untitled finding in `src/B.java` |"), reply);
     assertTrue(reply.contains("| 9 | declined finding | untitled finding | `why` |"), reply);
     assertFalse(reply.contains("older learning"), reply);
+    assertTrue(
+        reply.endsWith(
+            "\n\n<sub><a href=\""
+                + BrandChrome.SITE_URL
+                + "\"><img src=\""
+                + BrandChrome.ICON_URL
+                + "\" width=\"14\" height=\"14\" align=\"absmiddle\" alt=\"\" />"
+                + " <b>ThrillhouseBot</b></a> · <a href=\""
+                + BrandChrome.COMMANDS_URL
+                + "\">Commands</a> · Retract one with <code>/forget &lt;id&gt;</code></sub>"),
+        reply);
+  }
+
+  @Test
+  void theListRespectsBrandingFlagsAndCustomBotIdentity() {
+    var reviewConfig = mock(ThrillhouseConfig.ReviewConfig.class);
+    var branding = mock(ThrillhouseConfig.BrandingConfig.class);
+    var customConfig = mock(ThrillhouseConfig.class);
+    when(customConfig.review()).thenReturn(reviewConfig);
+    when(reviewConfig.branding()).thenReturn(branding);
+    when(branding.iconEnabled()).thenReturn(false);
+    when(branding.siteLinksEnabled()).thenReturn(false);
+
+    var customCommands =
+        new LearningCommands(learnings, BotIdentity.of("acme-bot[bot]"), customConfig);
+
+    when(learnings.list(SCOPE)).thenReturn(List.of());
+    assertEquals(
+        "🧠 Acme-bot has no active learnings for this repository.",
+        customCommands.reply(ctx(CommentCommand.LEARNINGS, "/learnings")));
+
+    when(learnings.maxPerRepo()).thenReturn(50);
+    when(learnings.list(SCOPE))
+        .thenReturn(List.of(view(1, ReviewLearning.KIND_CONVENTION, null, null, "rule")));
+
+    var reply = customCommands.reply(ctx(CommentCommand.LEARNINGS, "/learnings"));
+    assertTrue(reply.startsWith("## 🤖 Acme-bot learnings for this repository\n\n"), reply);
+    assertFalse(reply.contains("<img"), reply);
+    assertFalse(reply.contains(BrandChrome.SITE_URL), reply);
+    assertTrue(
+        reply.endsWith(
+            "\n\n<sub><b>Acme-bot</b> · Retract one with <code>/forget &lt;id&gt;</code></sub>"),
+        reply);
   }
 
   @Test
@@ -138,10 +190,11 @@ class LearningCommandsTest {
     assertTrue(reply.contains("| 30 | convention"), reply);
     assertFalse(reply.contains("| 31 | convention"), reply);
     assertTrue(
-        reply.endsWith(
+        reply.contains(
             "2 older learning(s) not shown; the dashboard's `/api/dashboard/learnings` lists the"
-                + " newest 200."),
+                + " newest 200.\n\n<sub>"),
         reply);
+    assertTrue(reply.endsWith("Retract one with <code>/forget &lt;id&gt;</code></sub>"), reply);
   }
 
   @Test
