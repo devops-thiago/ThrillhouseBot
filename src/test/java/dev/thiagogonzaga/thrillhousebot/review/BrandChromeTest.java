@@ -120,6 +120,26 @@ class BrandChromeTest {
   }
 
   @Test
+  void botHeadingAndDisplayNameHandleDefaultCustomAndBlankSuffixes() {
+    assertEquals("ThrillhouseBot", BrandChrome.displayName(null));
+    assertEquals("ThrillhouseBot", BrandChrome.displayName(BotIdentity.of("thrillhousebot[bot]")));
+    assertEquals("ThrillhouseBot", BrandChrome.displayName(BotIdentity.of("thrillhouse-bot[bot]")));
+    assertEquals("Acme-bot", BrandChrome.displayName(BotIdentity.of("acme-bot[bot]")));
+
+    assertEquals(
+        "<h2><img src=\""
+            + BrandChrome.ICON_URL
+            + "\" width=\"24\" height=\"24\" align=\"absmiddle\" alt=\"\" /> Acme-bot commands</h2>",
+        BrandChrome.DEFAULT.botHeading(2, BotIdentity.of("acme-bot[bot]"), "  commands  "));
+    assertEquals(
+        "## 🤖 ThrillhouseBot",
+        BrandChrome.PLAIN.botHeading(2, BotIdentity.of("thrillhousebot[bot]"), null));
+    assertEquals(
+        "## 🤖 ThrillhouseBot",
+        BrandChrome.PLAIN.botHeading(2, BotIdentity.of("thrillhousebot[bot]"), "   "));
+  }
+
+  @Test
   void alertCardPrefixesEveryLineAndSupportsAllKinds() {
     assertEquals("> [!TIP]", BrandChrome.alertCard(BrandChrome.AlertKind.TIP, null));
     assertEquals("> [!NOTE]", BrandChrome.alertCard(BrandChrome.AlertKind.NOTE, List.of()));
