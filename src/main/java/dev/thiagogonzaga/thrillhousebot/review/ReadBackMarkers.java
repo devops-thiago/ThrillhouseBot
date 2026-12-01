@@ -53,6 +53,12 @@ final class ReadBackMarkers {
    */
   static final String GAP_CRITERION_RECORD = "<!-- thrillhousebot:gap=criterion-record v=1 -->";
 
+  /**
+   * The line above the summary's footer rule. The footer's own text depends on the branding
+   * settings, so a sentence placed above the footer is placed by this marker.
+   */
+  static final String FOOTER = "<!-- thrillhousebot:footer v=1 -->";
+
   private ReadBackMarkers() {}
 
   /**

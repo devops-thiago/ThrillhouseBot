@@ -100,6 +100,26 @@ final class FindingBasis implements FindingVerificationService.Outcomes {
     }
   }
 
+  /**
+   * The deterministic cue an inline comment carries in its {@code <sub>} footer (#1586), or {@code
+   * ""}: what {@link #render} does not state. The verifier's verdict, the failing check cited and
+   * the scoped rules are the Basis block's own lines, so the cue names only the scan as a finding's
+   * source and a linked issue the finding quotes or names a criterion of, when the issue holds it.
+   */
+  String provenance(Finding finding, String linkedIssues) {
+    if (finding == null) {
+      return "";
+    }
+    var parts = new ArrayList<String>();
+    if (SecurityScan.raisedByScan(finding.title(), finding.description())) {
+      parts.add("Source: deterministic security scan");
+    }
+    if (LinkedIssueCitations.citesLinkedIssue(finding, linkedIssues)) {
+      parts.add("Grounded in linked issue");
+    }
+    return String.join(" · ", parts);
+  }
+
   /** The block a finding's comment carries, or blank when the review established nothing for it. */
   String render(Finding finding, PathScopedInstructions rules, CiFailureCitations ci) {
     var lines = new ArrayList<String>();

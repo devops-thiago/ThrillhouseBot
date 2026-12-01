@@ -332,12 +332,23 @@ class SummaryBlockingCountTest {
   }
 
   private static String ribbon(String summary) {
-    var from = PrSummaryGenerator.SUMMARY_HEADING.length() + 2;
+    var heading =
+        PrSummaryGenerator.SUMMARY_HEADINGS.stream()
+            .filter(summary::contains)
+            .findFirst()
+            .orElseThrow();
+    var from = summary.indexOf(heading) + heading.length() + 2;
     return summary.substring(from, summary.indexOf(SummaryRibbon.END));
   }
 
+  /** A line of the ribbon, the verdict card read as the text it quotes. */
   private static String line(String ribbon, int index) {
-    return ribbon.lines().toList().get(index);
+    return ribbon
+        .lines()
+        .filter(line -> !line.startsWith("> [!"))
+        .map(line -> line.startsWith("> ") ? line.substring(2) : line)
+        .toList()
+        .get(index);
   }
 
   private static PrSummaryGenerator configured(BlockingStrictness mode) {
