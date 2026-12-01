@@ -3923,7 +3923,36 @@ public class FollowUpAnalyzer {
             Finding.fromAiResponse(finding), Finding.fromAiResponse(prior));
   }
 
-  /** The words of a title: its runs of letters and digits, lower-cased, in order. */
+  /**
+   * Whether {@code rejected}, a claim the verifier threw out on this head, is {@code finding}
+   * itself: a finding carried from an earlier run that no call of this review got. A model anchors
+   * one claim at another line from round to round, so the rejected copy can sit anywhere in the
+   * file, and the line settles nothing. What makes it the finding's own is that it says the same
+   * thing: the same title, or the same description, word for word once case and punctuation are set
+   * aside. A {@link #isRepeat repeat} is the finding too, as it is for every other drop.
+   *
+   * <p>A rejection of another finding does not qualify at a blocking grade, however near and
+   * however alike the two read, since its title and its description are its own. Two findings of
+   * one file under one title, or with one description, are one here: the rejection of either leaves
+   * the other out.
+   */
+  static boolean isOwnRejection(ReviewResponse.Finding finding, ReviewResponse.Finding rejected) {
+    if (isRepeat(finding, rejected)) {
+      return true;
+    }
+    return finding.file() != null
+        && FilePaths.same(finding.file(), rejected.file())
+        && (sameWords(finding.title(), rejected.title())
+            || sameWords(finding.description(), rejected.description()));
+  }
+
+  /** Whether two texts hold the same words in the same order, and hold any. */
+  private static boolean sameWords(String text, String other) {
+    var words = titleWords(text);
+    return !words.isEmpty() && words.equals(titleWords(other));
+  }
+
+  /** The words of a title or a text: its runs of letters and digits, lower-cased, in order. */
   private static List<String> titleWords(String title) {
     return title == null
         ? List.of()

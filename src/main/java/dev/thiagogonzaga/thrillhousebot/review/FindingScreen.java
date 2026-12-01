@@ -121,7 +121,7 @@ public class FindingScreen {
   /**
    * {@code response} without the claims the verifier rejected on the session's head in an earlier
    * round (#711), for the carried findings no call screens. Both lanes run that screen before the
-   * verifier; here nothing comes after it, so a blocking-grade finding is matched by identity
+   * verifier; here nothing comes after it, so a finding is left out only for its own rejection
    * ({@link VerifierRejectionMemory#withoutCarriedRejectedOnThisHead}).
    */
   ReviewResponse withoutCarriedRejectedOnThisHead(ReviewSession session, ReviewResponse response) {

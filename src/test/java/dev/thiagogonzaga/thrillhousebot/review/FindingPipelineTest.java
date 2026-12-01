@@ -79,6 +79,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
@@ -2477,8 +2478,8 @@ class FindingPipelineTest {
   }
 
   /**
-   * The other direction: the carried finding's own rejection leaves it out, whatever grade and line
-   * the rejected copy had, since it is that finding by its title.
+   * The other direction: the carried finding's own rejection leaves it out. Here the rejected copy
+   * has the finding's title, another grade and other words, two lines away.
    */
   @Test
   void aRejectionOfTheCarriedHighFindingItselfALineOffStillLeavesItOut() {
@@ -2500,16 +2501,7 @@ class FindingPipelineTest {
    */
   @Test
   void aRejectionOfACarriedMediumFindingInOtherWordsStillLeavesItOut() {
-    var carried =
-        new ReviewResponse.Finding(
-            "medium",
-            "high",
-            "b.java",
-            1,
-            "Refund amount is logged with the card number",
-            "The log line prints the full card number beside the refund amount.",
-            "",
-            "log.info(masked);");
+    var carried = CARRIED_CARD_NUMBER_IN_THE_LOG;
     rejectionMemory.remember(
         persistedSession(),
         List.of(
@@ -2524,6 +2516,84 @@ class FindingPipelineTest {
 
     assertEquals(List.of(), onB(result));
     assertTrue(noteOf(result).startsWith("1 left out, because"), noteOf(result));
+  }
+
+  private static final ReviewResponse.Finding CARRIED_CARD_NUMBER_IN_THE_LOG =
+      new ReviewResponse.Finding(
+          "medium",
+          "high",
+          "b.java",
+          1,
+          "Refund amount is logged with the card number",
+          "The log line prints the full card number beside the refund amount.",
+          "",
+          "log.info(masked);");
+
+  /**
+   * A model anchors one claim at another line from round to round, so the rejected copy of a
+   * carried HIGH finding can sit anywhere in the file: under the finding's own title it is that
+   * finding, however far away and whatever code its line holds, and the finding is left out.
+   */
+  @ParameterizedTest
+  @ValueSource(ints = {5, 10, 21, 80})
+  void aRejectionUnderTheCarriedHighFindingsTitleLeavesItOutWhereverItSat(int line) {
+    var own = CARRIED_REFUND_WITHOUT_AUTHORIZATION;
+    rejectionMemory.remember(
+        persistedSession(),
+        List.of(onB("high", line, own.title(), "Reworded: the owner is never compared.")),
+        List.of());
+
+    var result = onlyAJavaIsRead(own, "blob-b", "blob-b", "");
+
+    assertEquals(List.of(), onB(result));
+    assertTrue(noteOf(result).startsWith("1 left out, because"), noteOf(result));
+  }
+
+  /**
+   * The same for a carried MEDIUM finding whose rejected copy was titled in other words and says
+   * what the finding says: beyond the lines a reworded finding is looked for in, it is still that
+   * finding by its description.
+   */
+  @ParameterizedTest
+  @ValueSource(ints = {16, 25, 80})
+  void aRejectionInTheCarriedMediumFindingsOwnWordsLeavesItOutWhereverItSat(int line) {
+    var own = CARRIED_CARD_NUMBER_IN_THE_LOG;
+    rejectionMemory.remember(
+        persistedSession(),
+        List.of(onB("medium", line, "Card number written to the refund log", own.description())),
+        List.of());
+
+    var result = onlyAJavaIsRead(own, "blob-b", "blob-b", "");
+
+    assertEquals(List.of(), onB(result));
+    assertTrue(noteOf(result).startsWith("1 left out, because"), noteOf(result));
+  }
+
+  /**
+   * A rejection of another finding does not leave the carried one out, near or far, at either
+   * grade: the rejected claim has a title of its own and says something else, even where the two
+   * read alike to a text measure.
+   */
+  @ParameterizedTest
+  @CsvSource({"high, 2", "high, 30", "medium, 30", "medium, 80"})
+  void aRejectionOfAnotherFindingLeavesTheCarriedOneStandingNearOrFar(String risk, int line) {
+    var carried =
+        "high".equals(risk) ? CARRIED_REFUND_WITHOUT_AUTHORIZATION : CARRIED_CARD_NUMBER_IN_THE_LOG;
+    var other =
+        "high".equals(risk)
+            ? onB("high", line, "Missing idempotency check before issuing the refund", PAID_TWICE)
+            : onB(
+                "medium",
+                line,
+                "Refund amount is logged with the customer's email",
+                "The log line prints the customer's email address beside the refund amount.");
+    rejectionMemory.remember(persistedSession(), List.of(other), List.of());
+
+    var result = onlyAJavaIsRead(carried, "blob-b", "blob-b", "");
+
+    assertEquals(1, onB(result).size(), onB(result).toString());
+    assertTrue(onB(result).getFirst().startsWith(carried.title()), onB(result).toString());
+    assertTrue(noteOf(result).startsWith("1 posted as the earlier review"), noteOf(result));
   }
 
   /**

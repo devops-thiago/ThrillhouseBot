@@ -108,16 +108,22 @@ public class VerifierRejectionMemory {
    * {@code response}, the carried findings no call of this review got, without those whose own
    * claim was rejected on this head in an earlier round. Such a finding was verified by the run
    * that left it, and no call and no verifier of this review sees it: leaving it out is a drop that
-   * nothing on the pull request shows, so it is matched as every such drop is ({@link
-   * FollowUpAnalyzer#isRepeat}), by the grade it was verified with. A HIGH or CRITICAL one is left
-   * out only for a rejection of itself by identity: under the tolerant test above the rejection of
-   * another blocking defect a line away, whose title differs by one noun, took it out. A MEDIUM or
-   * LOW one is still recognised in other words nearby. The cost is the other direction: a carried
-   * blocking finding whose claim was rejected under another title is posted again.
+   * nothing on the pull request shows, so only the finding's own rejection does it ({@link
+   * FollowUpAnalyzer#isOwnRejection}). That is a rejected claim under the finding's title or with
+   * its description, wherever in the file the rejected copy sat, since a model anchors one claim at
+   * another line from round to round; or a repeat as every other drop reads one ({@link
+   * FollowUpAnalyzer#isRepeat}), which for a MEDIUM or LOW finding is other words nearby.
+   *
+   * <p>Under the tolerant test above, the rejection of another blocking defect a line away, whose
+   * title differs by one noun, took a carried HIGH finding out; matched by {@code isRepeat} alone,
+   * a finding's own rejection a few lines further on did not take it out. Two costs remain. A
+   * carried blocking finding whose claim was rejected under another title and in other words is
+   * posted again. And two findings of one file under one title, or with one description, are one
+   * here, so the rejection of either leaves the other out.
    */
   public ReviewResponse withoutCarriedRejectedOnThisHead(
       ReviewSession session, ReviewResponse response) {
-    return withoutRejections(session, response, FollowUpAnalyzer::isRepeat);
+    return withoutRejections(session, response, FollowUpAnalyzer::isOwnRejection);
   }
 
   private ReviewResponse withoutRejections(
