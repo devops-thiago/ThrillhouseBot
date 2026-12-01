@@ -16,12 +16,15 @@
 package dev.thiagogonzaga.thrillhousebot.review;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.review.ai.FixGeneratorPrompts;
+import dev.thiagogonzaga.thrillhousebot.review.ai.FixResponse;
 import dev.thiagogonzaga.thrillhousebot.review.ai.PrReviewPrompts;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ResponseRepairPrompts;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
@@ -357,5 +360,26 @@ class PromptContractValuesTest {
         .forEach(
             field ->
                 assertTrue(PrReviewPrompts.SUMMARY_SYSTEM.contains("\"" + field + "\""), field));
+  }
+
+  /**
+   * The {@code /fix} call's answer: the shape its prompt shows names the fields the answer record
+   * reads and no other, and the operations it describes are the two an edit is applied for.
+   */
+  @Test
+  void theFixPromptShowsTheFieldsAndOperationsTheFixAnswerReads() {
+    var shape = FixGeneratorPrompts.SYSTEM.substring(FixGeneratorPrompts.SYSTEM.indexOf("{\n"));
+    var keys = matches(JSON_KEY, shape);
+    var fields = new LinkedHashSet<>(jsonNames(FixResponse.class));
+    fields.addAll(jsonNames(FixResponse.FileEdit.class));
+    assertEquals(fields, keys);
+
+    var operations =
+        matches(Pattern.compile("- operation \"([a-z]+)\":"), FixGeneratorPrompts.SYSTEM);
+    assertEquals(Set.of("replace", "create"), operations);
+    for (var operation : operations) {
+      assertTrue(new FixResponse.FileEdit("a.txt", operation, "x", "y").isApplicable(), operation);
+    }
+    assertFalse(new FixResponse.FileEdit("a.txt", "delete", "x", "y").isApplicable());
   }
 }

@@ -46,6 +46,7 @@ class ModelRecordBoundTest {
           DocGenerationResponse.class,
           ImprovementResponse.class,
           UnitTestGenerationResponse.class,
+          FixResponse.class,
           SummaryVerificationService.Verdict.class);
 
   /**
@@ -63,6 +64,9 @@ class ModelRecordBoundTest {
           "ReviewResponse.Finding.suggestionNew",
           "ReviewResponse.FileSummary.path",
           "VerificationResponse.Verdict.suggestionNew",
+          "FixResponse.FileEdit.file",
+          "FixResponse.FileEdit.search",
+          "FixResponse.FileEdit.replace",
           "DocGenerationResponse.DocSuggestion.file",
           "DocGenerationResponse.DocSuggestion.suggestionOld",
           "DocGenerationResponse.DocSuggestion.suggestionNew",
@@ -153,6 +157,9 @@ class ModelRecordBoundTest {
                 "ReviewResponse.Finding.title",
                 "VerificationResponse.Verdict.reason",
                 "VerificationResponse.Verdict.cut",
+                "FixResponse.summary",
+                "FixResponse.notes",
+                "FixResponse.FileEdit.operation",
                 "SummaryVerificationService.Verdict.evidence")),
         "" + kept);
   }

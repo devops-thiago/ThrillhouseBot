@@ -428,6 +428,8 @@ final class RedactedAnchor {
       return new KeyMaterial(KEY_MATERIAL_MIN);
     }
     var prefix = marker.group(1);
+    // In code points, as the scrub states the length and as the value is read in the line; in
+    // units for a marker written while the scrub counted those.
     int shown = prefixInUnits ? prefix.length() : prefix.codePointCount(0, prefix.length());
     int rest = Integer.parseInt(length) - shown;
     return rest < 0 ? null : new Value(rest);

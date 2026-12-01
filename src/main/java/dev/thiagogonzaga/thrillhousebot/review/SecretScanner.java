@@ -758,8 +758,9 @@ final class SecretScanner {
    * says nothing about the credential. A generic value has no public prefix, so it shows at most
    * one character in four of its length — two of an eight-character password.
    *
-   * <p>Both numbers count characters (code points), not UTF-16 units, so the shown prefix never
-   * ends on half a character and the length is the count {@link RedactedAnchor} matches by (#1563).
+   * <p>Both numbers count characters (code points), not UTF-16 units, the unit {@link
+   * RedactedAnchor} matches the marker in (#1563): the shown prefix never ends on half a surrogate
+   * pair, and the stated length is the one the line is found by.
    */
   static String redact(Hit hit) {
     var literal = hit.literal();
