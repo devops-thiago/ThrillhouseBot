@@ -1123,6 +1123,11 @@ class SummaryAcrossRoundsTest {
    * findings the model reports with {@code statuses}, on a pull request whose inline comments were
    * read as {@code read}. The deployment posts no inline comment (a cap of 0).
    */
+  /**
+   * What the round of {@link #nothingNewOver} and {@link #surfacesOver} raises; nothing unless set.
+   */
+  private List<ReviewResponse.Finding> raisedOverRoundOne = List.of();
+
   private Summaries nothingNewOver(
       ReviewResponse roundOne, InlineComments read, String... statuses) {
     var threads = read.comments();
@@ -1141,7 +1146,7 @@ class SummaryAcrossRoundsTest {
             BOT,
             new PendingReviewGuard());
     var ctx = context(List.of(roundOne), List.of(), false, true, threads, PATCH);
-    var result = builder.build(ctx, response(List.of(), statuses), CI_CLEAR, plan);
+    var result = builder.build(ctx, response(raisedOverRoundOne, statuses), CI_CLEAR, plan);
     assertEquals(
         roundOne.findings().stream().map(ReviewResponse.Finding::title).toList(),
         openTitles(result));
@@ -1194,7 +1199,7 @@ class SummaryAcrossRoundsTest {
     Arrays.fill(statuses, "unresolved");
     var plain = nothingNewOver(roundOne, read, statuses);
     var ctx = context(List.of(roundOne), List.of(), false, true, read.comments(), PATCH);
-    var result = builder.build(ctx, response(List.of(), statuses), CI_CLEAR, plan);
+    var result = builder.build(ctx, response(raisedOverRoundOne, statuses), CI_CLEAR, plan);
 
     var config = configWithWriteBudget();
     when(config.review().maxReviewComments()).thenReturn(0);
@@ -1331,6 +1336,29 @@ class SummaryAcrossRoundsTest {
         1,
         occurrences(surfaces.summaryWithAgentSteps(), RESOLVED_COMMAND),
         surfaces.summaryWithAgentSteps());
+  }
+
+  /**
+   * A finding this review raises and opens no thread for (the comment cap is 0) is known to have
+   * none, on a round whose read of the inline comments failed too: its row in the verdict block
+   * says so and its manifest entry is a plain {@code false}, while the finding carried beside it,
+   * whose thread could not be looked for, is the one marked as unread.
+   */
+  @Test
+  void aFindingThisReviewRaisedPastTheCapIsKnownToHaveNoThreadOnARoundWhoseReadFailed() {
+    raisedOverRoundOne = List.of(CRITICAL);
+
+    var seen =
+        surfacesOver(
+            new ReviewResponse(List.of(DOUBLE_CHECK), List.of(), null), InlineComments.UNREAD);
+
+    assertTrue(
+        seen.reviewBody().contains(CRITICAL.title() + OpenFindingNames.NO_THREAD_MARK),
+        seen.reviewBody());
+    assertFalse(
+        seen.reviewBody().contains(OpenFindingNames.THREADS_UNREAD_MARK), seen.reviewBody());
+    assertEquals(1, occurrences(seen.summary(), "\"threadRead\":false"), seen.summary());
+    assertEquals(2, occurrences(seen.summary(), "\"thread\":false"), seen.summary());
   }
 
   /**

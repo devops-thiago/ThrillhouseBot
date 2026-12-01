@@ -1218,7 +1218,7 @@ class SupersededFindingsCarryoverTest {
       "posted as the earlier review left it, its file being unchanged since";
   private static final String UNCONFIRMED =
       "listed at low confidence and without a suggested fix: no review call read"
-          + " its code, and its file changed or a claim like it was rejected on this commit";
+          + " its code, and its file changed or a claim like it was rejected since it was verified";
   private static final String REGRADED =
       "posted with a grade a later step of this review set, no review call having read its code";
   private static final String LEFT_OUT =

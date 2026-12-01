@@ -1112,7 +1112,8 @@ becomes `COMMENT`). To close one, comment on the PR conversation:
 
 The bot gives this comment, and the `declined` one described below, wherever it
 lists an open finding that has no thread: at the end of the summary's "Things to
-double-check" list (or in the Agent next steps block when that is on), and once
+double-check" list when one of the listed findings has none (or in the Agent next
+steps block when that is on), and once
 in a review body that names a blocking finding with no thread, lists findings it
 could not post on the diff, or lists earlier findings still open of which one
 has no thread link. It gives it as well for an open finding whose thread it could

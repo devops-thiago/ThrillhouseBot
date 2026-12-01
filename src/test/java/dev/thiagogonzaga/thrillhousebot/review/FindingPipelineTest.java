@@ -2189,7 +2189,7 @@ class FindingPipelineTest {
       "1 posted as the earlier review left it, its file being unchanged since";
   private static final String NOT_CONFIRMED =
       "1 listed at low confidence and without a suggested fix: no review call read"
-          + " its code, and its file changed or a claim like it was rejected on this commit";
+          + " its code, and its file changed or a claim like it was rejected since it was verified";
 
   /** What the summary's scope note says became of the carried finding: its part after the colon. */
   private static String whatBecameOfTheCarried(
@@ -2450,9 +2450,10 @@ class FindingPipelineTest {
     assertEquals(
         List.of(own.title() + (doubted ? " low without" : " high with") + " its suggestion"),
         onB(result));
-    assertTrue(
-        noteOf(result)
-            .startsWith(doubted ? "1 listed at low confidence" : "1 posted as the earlier"),
+    assertEquals(
+        doubted
+            ? NOT_CONFIRMED
+            : "1 posted as the earlier review left it, its file being unchanged since",
         noteOf(result));
   }
 
@@ -3154,7 +3155,7 @@ class FindingPipelineTest {
         countOf(
             note,
             "listed at low confidence and without a suggested fix: no review call read"
-                + " its code, and its file changed or a claim like it was rejected on this commit");
+                + " its code, and its file changed or a claim like it was rejected since it was verified");
     var regraded =
         countOf(
             note,

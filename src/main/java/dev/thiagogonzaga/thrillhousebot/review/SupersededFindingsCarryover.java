@@ -216,8 +216,8 @@ public class SupersededFindingsCarryover {
     STANDS,
     /**
      * No call got its code, and it cannot stand as it was left: its file changed or is not known,
-     * or a claim with its title or its description was rejected on this commit. Posted at low
-     * confidence, without its suggestion.
+     * or a claim with its title or its description was rejected since it was verified, on this
+     * commit or on one a superseded run reviewed. Posted at low confidence, without its suggestion.
      */
     UNCONFIRMED,
     /** No call got its code, and a later step of the review gave it another risk or confidence. */
@@ -258,7 +258,8 @@ public class SupersededFindingsCarryover {
    * @param finding the finding, on the path the diff has its file at
    * @param unchanged whether the finding may stand as the run that verified it left it: its file is
    *     byte for byte the file that run reviewed, the same blob SHA ({@link Verified#fileSha}), and
-   *     no rejection on this commit casts a doubt on it ({@link #unconfirmedWhere})
+   *     no rejection since casts a doubt on it, on this commit ({@link #unconfirmedWhere}) or on an
+   *     earlier one, whose record then comes without a SHA ({@link Verified#doubted})
    * @param record the record it was carried as
    */
   record Placed(ReviewResponse.Finding finding, boolean unchanged, Verified record) {}
@@ -615,7 +616,7 @@ public class SupersededFindingsCarryover {
    * against an older head, so one is posted as it was left only while its file is byte for byte the
    * file that was reviewed then ({@link Placed#unchanged}). Any other is posted at low confidence
    * and without its suggestion ({@link #unverified}): the file changed, what it was is not known,
-   * or a claim with the finding's title or description was rejected on this commit ({@link
+   * or a claim with the finding's title or description was rejected since it was verified ({@link
    * #unconfirmedWhere}). A change in another file, a caller's say, does not show here: that is the
    * limit of a finding this run could not read.
    *
@@ -780,7 +781,7 @@ public class SupersededFindingsCarryover {
           "posted as the earlier review left it, its file being unchanged since",
           Outcome.UNCONFIRMED,
           "listed at low confidence and without a suggested fix: no review call read its code, and"
-              + " its file changed or a claim like it was rejected on this commit",
+              + " its file changed or a claim like it was rejected since it was verified",
           Outcome.REGRADED,
           "posted with a grade a later step of this review set, no review call having read its code",
           Outcome.LEFT_OUT,

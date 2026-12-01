@@ -485,7 +485,7 @@ block of code the summary quotes. An unchanged body is
 not rewritten. A new comment is posted when the old one was deleted or the edit failed, and when
 `/summary` asks for one. Under the marker, a hidden `<!-- thrillhousebot:findings v=1 head=<sha> [...] -->`
 line names the reviewed commit and lists the open findings the summary renders (key, file, line, risk, confidence, thread,
-suggestion, carried) for other tools to read; the bot never reads it back (`FindingsManifest`).
+suggestion, carried, and `threadRead` on an entry whose thread could not be looked for) for other tools to read; the bot never reads it back (`FindingsManifest`).
 On its own opt-in, the outcome webhook sends the same entries (`OpenFindings`).
 
 Because the edit replaces the whole body, each round renders the PR as it stands. The risk counts,

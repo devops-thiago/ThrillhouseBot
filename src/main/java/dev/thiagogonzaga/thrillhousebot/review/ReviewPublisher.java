@@ -1305,7 +1305,8 @@ public class ReviewPublisher {
     return new OpenFindingNames.Threads(
         post.inlineComments(),
         postedNow,
-        post.result().findings(),
+        // As they are posted, like the rows they are matched with.
+        PromptLabelScrubber.scrubFindings(post.result().findings()),
         botIdentity,
         GitHubUrls.pullRequest(post.owner(), post.repo(), post.prNumber()));
   }
