@@ -82,7 +82,7 @@ final class DirectiveFeedback {
   }
 
   private static String locator(FindingLedger.Subject subject) {
-    return FollowUpAnalyzer.locatorAsRead(subject.file(), subject.line());
+    return subject.file() + ":" + subject.line();
   }
 
   private static void list(StringBuilder ack, List<FindingLedger.Subject> subjects) {

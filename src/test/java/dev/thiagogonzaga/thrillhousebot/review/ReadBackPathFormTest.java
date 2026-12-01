@@ -136,28 +136,29 @@ class ReadBackPathFormTest {
   }
 
   /**
-   * A {@code path:line} looked for in a comment is built in one place. A new reader that joins a
-   * path and a line itself would look for the path as written, in a text that holds it cut.
+   * What this checks, and no more: a {@code path:line} is looked for in a comment's text only by
+   * two private methods of {@code FollowUpAnalyzer}, so only that source can hand them a locator,
+   * and every path and line it joins, other than for a log line, is joined by the read-back helper.
+   * A comparison of another kind, in another source, is not seen here; its case belongs in this
+   * class.
    */
   @Test
-  void everyLocatorLookedForInACommentIsBuiltInOnePlace() throws IOException {
-    var joined = Pattern.compile("\\+ \":\" \\+");
-    for (var source : List.of("FollowUpAnalyzer.java", "DirectiveFeedback.java")) {
-      var lines =
-          Files.readAllLines(
-                  Path.of("src/main/java/dev/thiagogonzaga/thrillhousebot/review", source))
-              .stream()
-              .filter(line -> joined.matcher(line).find())
-              .filter(line -> !line.contains("LogSafe.oneLine("))
-              .map(String::strip)
-              .toList();
-
-      assertEquals(
-          "FollowUpAnalyzer.java".equals(source)
-              ? List.of("return ReadBack.of(path + \":\" + line);")
-              : List.of(),
-          lines,
-          source);
+  void followUpAnalyzerJoinsEveryLocatorItLooksForThroughTheReadBackHelper() throws IOException {
+    var source =
+        Files.readString(
+            Path.of("src/main/java/dev/thiagogonzaga/thrillhousebot/review/FollowUpAnalyzer.java"));
+    for (var lookup : List.of("namesLocator(", "namesWholeLocator(")) {
+      assertTrue(source.contains("private static boolean " + lookup), lookup);
     }
+    var joined = Pattern.compile("\\+ \":\" \\+");
+
+    assertEquals(
+        List.of("return ReadBack.of(path + \":\" + line);"),
+        source
+            .lines()
+            .filter(line -> joined.matcher(line).find())
+            .filter(line -> !line.contains("LogSafe.oneLine("))
+            .map(String::strip)
+            .toList());
   }
 }

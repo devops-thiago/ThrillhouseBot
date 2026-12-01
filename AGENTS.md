@@ -1664,10 +1664,16 @@ live `fence(...)` (#604).
   the manifest line the bot wrote, is never equal to a new render, and written back names
   another file. `ReviewPublisher`'s three edits take it (`correctManifest`, the
   unchanged-body check in `upsertSummaryComment` and `refreshCiState`), and nothing matches
-  a pattern on it. These are the comparisons known today, not a closed list: a new reader
-  that looks for a held value in a text read back uses one of the two, and adds its case to
-  `ReadBackPathFormTest`, which also fails when `FollowUpAnalyzer` or `DirectiveFeedback`
-  joins a path and a line outside the helper (it reads those two sources, no others).
+  a pattern on it. The summary's own named findings (`PrSummaryGenerator.descriptionFindings` over
+  `DescriptionSources.previouslyNamed`, read back from the previous summary) are looked up
+  the same way. A locator that is a key between two held values (`DirectiveFeedback.locator`)
+  is not a read-back comparison and stays as written. These are the comparisons known today,
+  not a closed list: a new reader that looks for a held value in a text read back uses one
+  of the two and adds its case to `ReadBackPathFormTest`. That class's source check covers
+  one mechanism only: the two private lookups of a `path:line` in `FollowUpAnalyzer`, and
+  that every locator that file joins goes through the helper. The known cost: two paths that
+  differ only past the mark bound read as one in a clear or decline directive and in a
+  listing key, so a directive naming one names the other too.
   Four fields of a model's answer stay as written, because they are matched line by line against
   the diff or committed as code and cutting them would lose findings on a line that holds such a
   run: a finding's `file`, `suggestion_old` and `suggestion_new`, and a file summary's `path`. No

@@ -1167,7 +1167,9 @@ public class PrSummaryGenerator {
       List<Finding> collapsedOnto, List<Finding> findings, DescriptionSources sources) {
     var named = new LinkedHashSet<Finding>(collapsedOnto);
     findings.stream()
-        .filter(f -> sources.previouslyNamed().contains(findingReference(f)))
+        // What the previous summary named was read back from it, so a finding's reference is
+        // looked for in the form such a text has.
+        .filter(f -> sources.previouslyNamed().contains(ReadBack.of(findingReference(f))))
         .forEach(named::add);
     findings.stream().filter(PrSummaryGenerator::reportsDescriptionMismatch).forEach(named::add);
     return named.stream().filter(sources::echoedBy).toList();

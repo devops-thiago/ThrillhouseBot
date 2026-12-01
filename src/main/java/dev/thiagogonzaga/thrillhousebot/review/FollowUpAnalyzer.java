@@ -1900,9 +1900,15 @@ public class FollowUpAnalyzer {
   }
 
   /**
-   * A finding's {@code path:line} as a comment read from GitHub holds it ({@link ReadBack}). Every
-   * locator looked for in a comment's text is built here: a path is held as written, and the
-   * comment that names it came in with its runs of combining marks cut.
+   * A finding's {@code path:line} as a comment read from GitHub holds it ({@link ReadBack}): a path
+   * is held as written, and the comment that names it came in with its runs of combining marks cut.
+   * {@link #namesLocator} and {@link #namesWholeLocator}, the two lookups of a locator in a
+   * comment's text, are private to this class and take what this builds. A locator that is only
+   * compared with another held value (a key in a set) is not one of these and stays as written.
+   *
+   * <p>Two paths that differ only past the bound read as one here, so a directive naming one names
+   * the other as well; a file path with a run of more than {@code CombiningMarks.MAX_RUN} marks is
+   * the cost.
    */
   static String locatorAsRead(String path, int line) {
     return ReadBack.of(path + ":" + line);
