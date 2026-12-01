@@ -3315,4 +3315,18 @@ class SecurityScanTest {
         List.of("api_token"),
         SecretScanner.assignedCredentialKeys("ENV PORT=8080 API_TOKEN=${API_TOKEN}"));
   }
+
+  // A waived line's file is named by the pull request: the scope note posts it as a name.
+  @Test
+  void aWaivedLinesFileIsNamedAsAName() {
+    for (var name : PostedNames.HOSTILE_OR_INVISIBLE) {
+      var files =
+          List.of(added(name, "KEY=" + fake.googleApiKey() + " # thrillhousebot:allow-secret"));
+
+      var note = scan(true, false).formatWaivers(files);
+
+      assertTrue(note.endsWith(" by `thrillhousebot:allow-secret`)\n"), note);
+      PostedNames.assertInert(note.strip());
+    }
+  }
 }
