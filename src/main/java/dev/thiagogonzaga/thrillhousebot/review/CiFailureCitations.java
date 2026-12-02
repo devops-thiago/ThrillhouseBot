@@ -1032,8 +1032,8 @@ final class CiFailureCitations implements FindingVerificationService.FailingChec
   private static List<Citation> testCitations(Check check, Reading reading) {
     var cited = new ArrayList<Citation>();
     for (FailingTest test : check.tests()) {
-      if (reading.noFailureStated()
-          && states(normalized(test.without(reading.raw())), PASS_WORDS)) {
+      if ((reading.noFailureStated() && states(normalized(test.without(reading.raw())), PASS_WORDS))
+          || saidToPass(test, reading)) {
         continue;
       }
       if (test.namedIn(reading.raw(), reading.text())) {
@@ -1045,6 +1045,22 @@ final class CiFailureCitations implements FindingVerificationService.FailingChec
       }
     }
     return cited;
+  }
+
+  /**
+   * Whether the clauses that name {@code test} say it passes and none says it fails: "A passes as
+   * written; B fails" holds that A passes, whatever it says of B. A pass word in the test's own
+   * name says nothing ({@link FailingTest#without}), and a clause that says the test fails keeps it
+   * tied whatever else it says ("A fails: the loop passes len+1").
+   */
+  private static boolean saidToPass(FailingTest test, Reading reading) {
+    var naming =
+        reading.clauses().stream()
+            .filter(clause -> test.namedIn(clause, normalized(clause)))
+            .map(clause -> normalized(test.without(clause)))
+            .toList();
+    return naming.stream().noneMatch(clause -> states(clause, FAILURE_WORDS))
+        && naming.stream().anyMatch(clause -> states(clause, PASS_WORDS));
   }
 
   /**

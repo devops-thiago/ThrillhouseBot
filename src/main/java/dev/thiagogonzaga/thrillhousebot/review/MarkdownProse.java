@@ -259,16 +259,18 @@ final class MarkdownProse {
    * {@code text} with every indented code block rewritten as a fenced one, so it stays code
    * wherever it is nested and {@link #block} keeps it byte for byte.
    *
-   * <p>A block starts at the start of the text or after a blank line, outside a fence and a list,
-   * on a line indented by four columns, or by two when the line is not a list item, a quote or a
-   * table row: models quote code with two spaces too, which markdown alone would fold into running
-   * text. It runs while lines stay indented by two, and loses the indentation those lines share. A
-   * block quoted at only two columns therefore ends at a line that reads as a list item, a quote or
-   * a table row, such as a diff line starting with {@code -}; that is the price of keeping nested
-   * lists and quotes as markdown.
+   * <p>Line endings are read as {@link #block} reads them and written as line feeds. A block starts
+   * at the start of the text or after a blank line, outside a fence and a list, on a line indented
+   * by four columns, or by two when the line is not a list item, a quote or a table row: models
+   * quote code with two spaces too, which markdown alone would fold into running text. It runs
+   * while lines stay indented by two, and loses the indentation those lines share. A block quoted
+   * at only two columns therefore ends at a line that reads as a list item, a quote or a table row,
+   * such as a diff line starting with {@code -}; that is the price of keeping nested lists and
+   * quotes as markdown.
    */
   static String fenceIndentedCode(String text) {
-    var lines = text.split("\n", -1);
+    // A carriage return ends a line here as in block: a line it ends is not text before it.
+    var lines = CARRIAGE_RETURN.matcher(text).replaceAll("\n").split("\n", -1);
     var reader = new IndentedCode(new ArrayList<>(lines.length));
     int i = 0;
     while (i < lines.length) {

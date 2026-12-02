@@ -192,6 +192,31 @@ class LinkedIssueCriteriaTest {
         unmet(ISSUE_256, List.of(), overview, Map.of()).lines());
   }
 
+  // A record holds what a review call that read the diff judged, so its line, with that call's
+  // evidence, stands where the overview, written without the diff, reports the criterion unmet too.
+  // The other direction, a finding's line standing over a record's, is held elsewhere.
+  @Test
+  void aRecordsLineStandsWhereTheOverviewAlsoReportsItsCriterionUnmet() {
+    var criterion = "An applicant who declines two offers is moved to the back of the waitlist";
+    var overview =
+        "The issue's criterion is not met: an applicant who declines two offers stays in place"
+            + " instead of moving to the back of the waitlist.";
+    var verdicts = List.of(verdict(criterion, "unmet", "offers.py keeps the applicant in place"));
+    var records =
+        LinkedIssueRecords.standing(
+            LinkedIssueRecords.ofRound(verdicts, ISSUE_256, "h"), List.of(), ISSUE_256, "h");
+
+    var lines =
+        LinkedIssueCriteria.unmet(
+            ISSUE_256, List.of(), List.of(), overview, Map.of(), List.of(), records);
+
+    assertEquals(
+        List.of(
+            "Linked issue #256: " + criterion + " — unmet: offers.py keeps the applicant in place"),
+        lines.lines());
+    assertEquals(Set.copyOf(lines.lines()), lines.records());
+  }
+
   @Test
   void anOverviewSentenceThatDoesNotSayTheCriterionIsUnmetAddsNothing() {
     var met = "Implements the issue's 'next in-borough applicant' offer round.";

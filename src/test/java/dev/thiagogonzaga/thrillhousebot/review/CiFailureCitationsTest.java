@@ -1867,6 +1867,36 @@ class CiFailureCitationsTest {
     assertEquals(expected, citations.overviewSentences(List.of(sweep, exactFit)));
   }
 
+  /**
+   * A finding that says one failing test passes and another fails is tied to the one it says fails
+   * only: the clause that names a test decides for that test, whatever the finding says of another.
+   */
+  @Test
+  void aTestTheFindingSaysPassesIsNotTiedToItBesideAnotherTestsFailure() {
+    var citations = fromJobLog(TWO_FAILING_TESTS_LOG);
+    var both =
+        naming(
+            "Sweep keeps expired holds",
+            "TestAllocateExactFit passes as written; TestSweepExpiresHolds fails.");
+    var exactFit = naming("Exact fits are rejected", "CI will confirm with TestAllocateExactFit.");
+
+    assertEquals(
+        "CI on this commit fails the check \"test\" (failing tests \"TestAllocateExactFit\","
+            + " \"TestSweepExpiresHolds\"), which the findings \"Exact fits are rejected\" and"
+            + " \"Sweep keeps expired holds\" explain.",
+        citations.overviewSentences(List.of(both, exactFit)));
+    // A clause that says the test fails keeps it tied, a pass word beside it or not.
+    var fails =
+        naming(
+            "Exact fits are rejected",
+            "TestAllocateExactFit fails: the loop passes len+1; TestSweepExpiresHolds passes.");
+    assertEquals(
+        "CI on this commit fails the check \"test\" (failing tests \"TestAllocateExactFit\","
+            + " \"TestSweepExpiresHolds\"), which the finding \"Exact fits are rejected\""
+            + " explains.",
+        citations.overviewSentences(List.of(fails)));
+  }
+
   /** A test several findings name is tied to none of them; the other test keeps its finding. */
   @Test
   void aTestSeveralFindingsNameLeavesTheOtherTestsTied() {

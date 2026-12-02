@@ -81,7 +81,10 @@ class PromptVocabularyTest {
 
   /**
    * Every string a {@code *Prompts} class holds or builds, by {@code Class.MEMBER}, less the
-   * classes of {@link #NOT_POSTED}.
+   * classes of {@link #NOT_POSTED}: each static string field and each string method that takes no
+   * argument, private ones included, and each builder that takes one for the arguments given here.
+   * {@link #everyStringAPromptClassHoldsOrBuildsIsRead} fails for a string member none of these
+   * reads.
    */
   private static Map<String, String> promptTexts()
       throws ReflectiveOperationException, IOException {
@@ -92,14 +95,16 @@ class PromptVocabularyTest {
       }
       var type = Class.forName(PACKAGE + name);
       for (var field : type.getDeclaredFields()) {
-        if (field.getType() == String.class && !Modifier.isPrivate(field.getModifiers())) {
+        if (field.getType() == String.class && Modifier.isStatic(field.getModifiers())) {
+          field.setAccessible(true);
           texts.put(name + "." + field.getName(), (String) field.get(null));
         }
       }
       for (var method : type.getDeclaredMethods()) {
         if (method.getReturnType() == String.class
             && method.getParameterCount() == 0
-            && !Modifier.isPrivate(method.getModifiers())) {
+            && Modifier.isStatic(method.getModifiers())) {
+          method.setAccessible(true);
           texts.put(name + "." + method.getName() + "()", (String) method.invoke(null));
         }
       }
@@ -108,6 +113,11 @@ class PromptVocabularyTest {
       texts.put(
           "PrReviewPrompts.reviewSystemPrompt(" + routed.size() + ")",
           PrReviewPrompts.reviewSystemPrompt(routed));
+    }
+    for (var dimension : ReviewDimension.values()) {
+      texts.put(
+          "PrReviewPrompts.dimensionBlock(" + dimension + ")",
+          PrReviewPrompts.dimensionBlock(dimension));
     }
     return texts;
   }
@@ -149,6 +159,40 @@ class PromptVocabularyTest {
               texts.keySet().stream().noneMatch(source -> source.startsWith(exempt + ".")), exempt);
         });
     assertEquals(names.size() - NOT_POSTED.size(), classesRead(texts), texts.keySet().toString());
+  }
+
+  /**
+   * Every string a scanned class holds, at any visibility, and every string it builds is read. A
+   * builder that takes arguments is read for each argument {@link #promptTexts} gives it; one it
+   * does not know fails here until it is added there.
+   */
+  @Test
+  void everyStringAPromptClassHoldsOrBuildsIsRead() throws Exception {
+    var texts = promptTexts();
+    var unread = new ArrayList<String>();
+    for (var name : promptClassNames()) {
+      if (NOT_POSTED.containsKey(name)) {
+        continue;
+      }
+      var type = Class.forName(PACKAGE + name);
+      for (var field : type.getDeclaredFields()) {
+        var source = name + "." + field.getName();
+        if (field.getType() == String.class
+            && Modifier.isStatic(field.getModifiers())
+            && !texts.containsKey(source)) {
+          unread.add(source);
+        }
+      }
+      for (var method : type.getDeclaredMethods()) {
+        var source = name + "." + method.getName() + "(";
+        if (method.getReturnType() == String.class
+            && !method.isSynthetic()
+            && texts.keySet().stream().noneMatch(read -> read.startsWith(source))) {
+          unread.add(source + ")");
+        }
+      }
+    }
+    assertEquals(List.of(), unread);
   }
 
   private static long classesRead(Map<String, String> texts) {
