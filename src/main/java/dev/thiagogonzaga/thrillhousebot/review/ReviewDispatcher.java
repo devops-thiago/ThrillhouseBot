@@ -108,6 +108,18 @@ public final class ReviewDispatcher {
 
   private final ConcurrentHashMap<PrKey, PerPrState> states = new ConcurrentHashMap<>();
 
+  /**
+   * How long the worker waits before each further attempt of one run at a withdrawal: three
+   * attempts a run, 12 seconds of waiting at most. The wait is on the pull request's own worker, a
+   * virtual thread, and a withdrawal never runs while that worker holds a repository slot, so it
+   * delays that pull request's queued review and nothing else.
+   */
+  static final List<Duration> WITHDRAWAL_RETRY_DELAYS =
+      List.of(Duration.ofSeconds(2), Duration.ofSeconds(10));
+
+  private final WithdrawalTiming withdrawalTiming;
+  private final WithdrawalRetries withdrawalRetries;
+
   @Inject
   public ReviewDispatcher(
       @ReviewExecutor ExecutorService reviewExecutor,
@@ -119,7 +131,8 @@ public final class ReviewDispatcher {
       CiHoldRevisit ciHoldRevisit,
       ApprovalOnPush approvalOnPush,
       RunningReviewCoverage coverage,
-      OpenTelemetry openTelemetry) {
+      OpenTelemetry openTelemetry,
+      WithdrawalTiming withdrawalTiming) {
     this.reviewExecutor = reviewExecutor;
     this.orchestrator = orchestrator;
     this.autoReviewRateLimiter = autoReviewRateLimiter;
@@ -130,6 +143,8 @@ public final class ReviewDispatcher {
     this.approvalOnPush = approvalOnPush;
     this.coverage = coverage;
     this.tracer = openTelemetry.getTracer("thrillhousebot");
+    this.withdrawalTiming = withdrawalTiming;
+    this.withdrawalRetries = new WithdrawalRetries(withdrawalTiming::now);
   }
 
   /**
@@ -362,7 +377,9 @@ public final class ReviewDispatcher {
    * must see, and before the review the same push queues, which may approve the new head. It makes
    * no model call and takes no repository slot, and it runs whether or not a review follows: the
    * rate window, a full queue and the trigger filters hold back reviews, not this. Pushes that
-   * arrive while one waits collapse into the latest head.
+   * arrive while one waits collapse into the event that arrived last. That need not be the event
+   * for the newest head, and it does not have to be: the withdrawal reads the pull request's head
+   * itself and takes no head from the event, whose commit only names the push in what is logged.
    *
    * <p>It does not wait for a slot either. When the worker is waiting for one with an earlier
    * review of the pull request, it is woken, runs the withdrawal and goes back to waiting ({@link
@@ -374,6 +391,32 @@ public final class ReviewDispatcher {
    *     retry.
    */
   public boolean dispatchApprovalWithdrawal(ApprovalOnPush.Push task) {
+    // The run for this event takes over from one that waits to be made again for an earlier one.
+    withdrawalRetries.settle(new PrKey(task.owner(), task.repo(), task.prNumber()));
+    return queueWithdrawal(task);
+  }
+
+  /**
+   * Whether an approval withdrawal that did not conclude waits to be run again ({@link
+   * WithdrawalRetryTimer}).
+   */
+  public boolean hasWithdrawalsWaiting() {
+    return !withdrawalRetries.isEmpty();
+  }
+
+  /**
+   * Queues every approval withdrawal that is due to be run again ({@link WithdrawalRetries}). Time
+   * is the only thing that brings one back: no event on the pull request does. One the executor
+   * turns away counts as a run that did not conclude, as any withdrawal does whose worker is
+   * retired before it ran ({@link #retire}).
+   */
+  public void retryDueWithdrawals() {
+    // Each is handed over by itself: one the executor does not take goes back to waiting through
+    // the retiring of its worker ({@link #queueOnWorker}), and the rest are still handed over.
+    withdrawalRetries.takeDue().forEach(this::queueWithdrawal);
+  }
+
+  private boolean queueWithdrawal(ApprovalOnPush.Push task) {
     var key = new PrKey(task.owner(), task.repo(), task.prNumber());
     var trigger = Span.current().getSpanContext();
     // The pull request's worker may be waiting for a repository slot with an earlier review. The
@@ -421,9 +464,11 @@ public final class ReviewDispatcher {
       if (outcome == PerPrState.RecheckOutcome.STARTED) {
         try {
           reviewExecutor.execute(() -> runSerialized(key, state));
-        } catch (RejectedExecutionException e) {
+        } catch (RuntimeException e) {
+          // A rejection, or anything else that kept the executor from taking the task: no worker
+          // runs, so the state must not stay behind as one that does.
           log.warn(
-              "Failed to queue {} for {}/{} #{} — executor rejected task",
+              "Failed to queue {} for {}/{} #{} — the executor did not take the task",
               work,
               key.owner(),
               key.repo(),
@@ -461,13 +506,7 @@ public final class ReviewDispatcher {
     while (true) {
       var next = state.takeNext();
       if (next.withdrawal() != null) {
-        var push = next.withdrawal();
-        inRunSpan(
-            APPROVAL_WITHDRAWAL_SPAN,
-            key,
-            push.headSha(),
-            next.served(),
-            () -> withdrawApproval(push));
+        withdrawApproval(key, state, next);
       } else if (next.recheck() != null) {
         var task = next.recheck();
         inRunSpan(CI_RECHECK_SPAN, key, task.headSha(), next.served(), () -> recheckCi(task));
@@ -525,9 +564,25 @@ public final class ReviewDispatcher {
     // window closed (coalesce or recordCompletion gap).
     var req = batch.request();
     if (req.isManualTrigger()) {
+      withdrawWhatArrivedSince(state, req);
       reviewBatch(state, batch, served);
     } else if (!skippedAsThrottled(req)) {
+      withdrawWhatArrivedSince(state, req);
       reviewWithinRepositoryLimit(state, batch, served);
+    }
+  }
+
+  /**
+   * Runs an approval withdrawal that arrived after the worker took the review it is about to start.
+   * Here, before a repository slot is asked for, so no slot is ever held while a withdrawal waits
+   * between attempts or a dismissal waits out a throttle; it runs again after the review. One that
+   * arrives later still, while the slot is taken or the review runs, waits for the review like any
+   * withdrawal behind a review in flight.
+   */
+  private void withdrawWhatArrivedSince(PerPrState state, ReviewOrchestrator.ReviewRequest req) {
+    var due = state.withdrawalDueBeforeReview();
+    if (due != null) {
+      withdrawApproval(new PrKey(req.owner(), req.repo(), req.prNumber()), state, due);
     }
   }
 
@@ -576,9 +631,11 @@ public final class ReviewDispatcher {
    * pull request. A request that arrives for the pull request during the wait replaces this one:
    * the wait ends and the worker takes the newer request next, at once when it is a manual review.
    *
-   * <p>An approval withdrawal that arrives during the wait ends it too, without replacing the
+   * <p>An approval withdrawal that arrives during the wait interrupts it too, without replacing the
    * review: the slot can be minutes away, and until the withdrawal runs the approval of the old
-   * head counts. The worker runs it and asks for a slot again, at the back of the queue.
+   * head counts. The worker runs it and goes back to waiting. It keeps its place among the waiters
+   * meanwhile, so the queue limit cannot turn it away on the way back, but it waits behind the
+   * reviews that were waiting with it.
    */
   private void reviewWithinRepositoryLimit(
       PerPrState state, PerPrState.ReviewBatch batch, PerPrState.Served served) {
@@ -601,34 +658,51 @@ public final class ReviewDispatcher {
 
   /**
    * Asks for a repository slot for {@code req}, running each approval withdrawal that arrives while
-   * the worker waits and then asking again. The state knows the wait for as long as it lasts, so
-   * {@link #dispatchApprovalWithdrawal} can wake the worker.
+   * the worker waits and then going back to waiting. The worker keeps its place in the repository's
+   * queue while the withdrawal runs ({@link AutoReviewSlots.Outcome#STEPPED_OUT}), so a review that
+   * arrives meanwhile cannot fill the queue and have this one turned away when it comes back. The
+   * state knows the wait for as long as it lasts, so {@link #dispatchApprovalWithdrawal} can wake
+   * the worker.
    */
   private AutoReviewSlots.Outcome acquireSlot(
       PerPrState state, ReviewOrchestrator.ReviewRequest req) {
     var key = new PrKey(req.owner(), req.repo(), req.prNumber());
     state.beginSlotWait(req);
+    var steppedOut = false;
     try {
       while (true) {
-        var outcome =
-            autoReviewSlots.acquire(
-                req.installationId(), req.repositoryId(), state::slotWaitShouldEnd);
-        var due =
-            outcome == AutoReviewSlots.Outcome.SUPERSEDED ? state.withdrawalDueInSlotWait() : null;
-        if (due == null) {
+        var outcome = waitForSlot(state, req, steppedOut);
+        steppedOut = outcome == AutoReviewSlots.Outcome.STEPPED_OUT;
+        if (!steppedOut) {
           return outcome;
         }
-        var push = due.withdrawal();
-        inRunSpan(
-            APPROVAL_WITHDRAWAL_SPAN,
-            key,
-            push.headSha(),
-            due.served(),
-            () -> withdrawApproval(push));
+        var due = state.withdrawalDueInSlotWait();
+        if (due != null) {
+          withdrawApproval(key, state, due);
+        }
       }
     } finally {
+      if (steppedOut) {
+        // The withdrawal did not return: the place it left in the queue is given up.
+        autoReviewSlots.leave(req.installationId(), req.repositoryId());
+      }
       state.endSlotWait();
     }
+  }
+
+  private AutoReviewSlots.Outcome waitForSlot(
+      PerPrState state, ReviewOrchestrator.ReviewRequest req, boolean steppedOut) {
+    return steppedOut
+        ? autoReviewSlots.resume(
+            req.installationId(),
+            req.repositoryId(),
+            state::replacedInSlotWait,
+            state::withdrawalDueNow)
+        : autoReviewSlots.acquire(
+            req.installationId(),
+            req.repositoryId(),
+            state::replacedInSlotWait,
+            state::withdrawalDueNow);
   }
 
   /** Runs the review whose slot is held, unless the rate window now covers it, then frees it. */
@@ -654,20 +728,72 @@ public final class ReviewDispatcher {
     }
   }
 
-  /** A withdrawal that fails is logged and never costs the pull request its queued review. */
-  private void withdrawApproval(ApprovalOnPush.Push push) {
+  /**
+   * Makes one run at the approval withdrawal {@code next} holds: up to three attempts, with {@link
+   * #WITHDRAWAL_RETRY_DELAYS} between them. A run that concludes ends the matter ({@link
+   * ApprovalOnPush} says what concludes one; a dismissal GitHub refused for want of permission
+   * does). A run that does not conclude, because reads or dismissals failed, is handed to {@link
+   * WithdrawalRetries}, which has it made again later, a bounded number of times, and logs what
+   * becomes of it. It never costs the pull request its queued review.
+   *
+   * <p>Runs that fail in a row are therefore at most {@code 1 + WithdrawalRetries.BACKOFF.size()},
+   * five, of {@code 1 + WITHDRAWAL_RETRY_DELAYS.size()} attempts each: 15 attempts, each of them
+   * what {@link ApprovalOnPush} states, however many events arrive for the pull request meanwhile.
+   * Only a run that concludes ends the count. The run made before or in the middle of a review of
+   * the old head and the run made after that review are two runs of the same count: when the first
+   * fails, the second is its next one.
+   */
+  private void withdrawApproval(PrKey key, PerPrState state, PerPrState.Next next) {
+    var push = next.withdrawal();
+    var reported = false;
+    try {
+      var ended = new AtomicReference<Throwable>();
+      inRunSpan(
+          APPROVAL_WITHDRAWAL_SPAN,
+          key,
+          push.headSha(),
+          next.served(),
+          () -> ended.set(runWithdrawal(push)));
+      var failure = ended.get();
+      reported = true;
+      if (failure == null) {
+        withdrawalRetries.settle(key);
+      } else if (withdrawalRetries.failed(key, push, failure)) {
+        // No later run is made for the push, so the copy a review that waits kept for the run
+        // after it is not made either: that run would book the push afresh and start its count
+        // again after it was given up.
+        state.forgetWithdrawal(push);
+      }
+    } finally {
+      if (!reported) {
+        // An Error is on its way up and ends the worker. The withdrawal goes back to the state,
+        // so that retiring it reports the run once, whether or not it was still queued there.
+        state.putBack(push);
+      }
+    }
+  }
+
+  /** Makes the attempts of one run; {@code null} when one concluded, else the last failure. */
+  private Throwable runWithdrawal(ApprovalOnPush.Push push) {
+    var failure = attempt(push);
+    for (var delay : WITHDRAWAL_RETRY_DELAYS) {
+      // A failure the withdrawal did not expect is not one that a moment's wait clears.
+      if (!(failure instanceof ApprovalOnPush.NotConcluded) || !withdrawalTiming.pause(delay)) {
+        return failure;
+      }
+      failure = attempt(push);
+    }
+    return failure;
+  }
+
+  /** One attempt: {@code null} when it concluded the withdrawal, else what stopped it. */
+  private Throwable attempt(ApprovalOnPush.Push push) {
     try {
       approvalOnPush.withdraw(push);
+      return null;
     } catch (RuntimeException e) {
       recordFailure(e);
-      log.warn(
-          "Could not withdraw the bot's approval on {}/{} #{} after the push of {} — an approval it"
-              + " gave still counts until a later push or review withdraws it",
-          push.owner(),
-          push.repo(),
-          push.prNumber(),
-          abbreviateSha(push.headSha()),
-          e);
+      return e;
     }
   }
 
@@ -748,7 +874,12 @@ public final class ReviewDispatcher {
 
   /** Marks the state dead so a racing dispatch never revives it, then unmaps it. */
   private void retire(PrKey key, PerPrState state) {
-    state.markRetired();
+    var dropped = state.markRetired();
+    if (dropped != null) {
+      // A withdrawal that waited on this worker is not lost with it: it is run again later.
+      withdrawalRetries.failed(
+          key, dropped, new IllegalStateException("its worker stopped before it ran"));
+    }
     states.remove(key, state);
   }
 
@@ -778,7 +909,10 @@ public final class ReviewDispatcher {
     /** At most one CI re-evaluation waits per PR; it runs after every queued review (#825). */
     CiHoldRevisit.Recheck pendingRecheck;
 
-    /** At most one approval withdrawal waits per PR, for the latest push; it runs first. */
+    /**
+     * At most one approval withdrawal waits per PR, for the event that arrived last, which need not
+     * be the event for the newest head. The worker runs it before anything else that waits.
+     */
     ApprovalOnPush.Push pendingWithdrawal;
 
     /**
@@ -930,12 +1064,22 @@ public final class ReviewDispatcher {
     }
 
     /**
-     * Whether the wait for a repository slot should stop: a newer request replaces the review that
-     * waits, or an approval withdrawal arrived, which needs no slot and must not wait for one.
+     * Whether a newer request replaces the review that waits for a repository slot, which ends the
+     * wait and gives the place in the queue up.
      */
-    boolean slotWaitShouldEnd() {
+    boolean replacedInSlotWait() {
       synchronized (lock) {
-        return latestRequest != null || withdrawalDue;
+        return latestRequest != null;
+      }
+    }
+
+    /**
+     * Whether an approval withdrawal arrived that has not run yet. It needs no slot and must not
+     * wait for one, so the worker steps out of the wait to run it and keeps its place.
+     */
+    boolean withdrawalDueNow() {
+      synchronized (lock) {
+        return withdrawalDue;
       }
     }
 
@@ -949,6 +1093,22 @@ public final class ReviewDispatcher {
     Next withdrawalDueInSlotWait() {
       synchronized (lock) {
         if (latestRequest != null || !withdrawalDue) {
+          return null;
+        }
+        withdrawalDue = false;
+        return new Next(null, null, pendingWithdrawal, withdrawalTriggers.peek());
+      }
+    }
+
+    /**
+     * The approval withdrawal to run now, before the worker goes on with a review it took: one that
+     * arrived after the worker took that review. It stays pending, as in {@link
+     * #withdrawalDueInSlotWait}, and a newer request does not hold it back, since the review about
+     * to start runs either way.
+     */
+    Next withdrawalDueBeforeReview() {
+      synchronized (lock) {
+        if (!withdrawalDue) {
           return null;
         }
         withdrawalDue = false;
@@ -1068,10 +1228,41 @@ public final class ReviewDispatcher {
       }
     }
 
-    void markRetired() {
+    /**
+     * Forgets {@code push} when it is still the withdrawal that waits, kept for the run after a
+     * review ({@link #withdrawalDueInSlotWait}); a newer push that replaced it stays.
+     */
+    void forgetWithdrawal(ApprovalOnPush.Push push) {
+      synchronized (lock) {
+        if (pendingWithdrawal == push) {
+          pendingWithdrawal = null;
+          withdrawalDue = false;
+          withdrawalTriggers.drain();
+        }
+      }
+    }
+
+    /**
+     * Puts back a withdrawal whose run an Error ended, for {@link #markRetired} to hand over,
+     * unless a withdrawal waits already: that is the run's own push, kept for a run after a review,
+     * or a newer push that arrived while the run was under way, which takes its place.
+     */
+    void putBack(ApprovalOnPush.Push push) {
+      synchronized (lock) {
+        if (pendingWithdrawal == null) {
+          pendingWithdrawal = push;
+        }
+      }
+    }
+
+    /** Retires the state and hands over the approval withdrawal that waited on it, if any. */
+    ApprovalOnPush.Push markRetired() {
       synchronized (lock) {
         retired = true;
         running = false;
+        var dropped = pendingWithdrawal;
+        pendingWithdrawal = null;
+        return dropped;
       }
     }
   }

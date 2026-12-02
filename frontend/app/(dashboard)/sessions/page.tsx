@@ -343,7 +343,11 @@ export default function SessionsPage() {
                   </div>
                 ) : (
                   detail.aiResponseJson && (
-                    <p style={{ color: 'var(--text-muted)' }}>The model returned no findings.</p>
+                    <p style={{ color: 'var(--text-muted)' }}>
+                      {resultWasNotStored(detail.aiResponseJson)
+                        ? 'The result of this review could not be stored. The next review that finds nothing is held for it.'
+                        : 'The model returned no findings.'}
+                    </p>
                   )
                 )}
 
@@ -394,6 +398,12 @@ function findingTotalLabel(detail: SessionDetail, findings?: unknown[]) {
       ? detail.criticalFindings + detail.highFindings + detail.mediumFindings + detail.lowFindings
       : (findings?.length ?? 0);
   return `${total} ${total === 1 ? 'finding' : 'findings'}`;
+}
+
+// What the backend stores for a review whose result could not be written
+// (FindingPipeline.RESULT_NOT_STORED): valid JSON that holds no response.
+function resultWasNotStored(raw: string) {
+  return raw.trim() === 'null';
 }
 
 function parseAiResponse(raw?: string | null) {

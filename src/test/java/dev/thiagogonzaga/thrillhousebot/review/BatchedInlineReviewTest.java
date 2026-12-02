@@ -37,10 +37,12 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.CapturedLog;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.CommentBodyLimit;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
+import dev.thiagogonzaga.thrillhousebot.github.GitHubGraphQLClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubGraphQLException;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.github.ReviewThreadService;
@@ -48,11 +50,13 @@ import jakarta.ws.rs.WebApplicationException;
 import jakarta.ws.rs.core.Response;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.logging.Level;
 import java.util.stream.LongStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -708,6 +712,121 @@ class BatchedInlineReviewTest {
     verify(reviewClient).deletePendingReview(any(), any(), any(), any(), eq(7), eq(230L));
     verify(reviewClient, times(1))
         .deletePendingReview(any(), any(), any(), any(), anyInt(), anyLong());
+  }
+
+  /**
+   * A pull request with {@code others} reviews by someone else and one pending review of the bot's
+   * at {@code pendingId}, as the REST listing pages it (oldest first, 100 a page) and as GraphQL
+   * answers the bot's own reviews by state.
+   */
+  private ReviewListing listingOf(int others, long pendingId) throws Exception {
+    var bot = new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]");
+    var other = new GitHubReviewClient.ReviewResponse.User("someone");
+    var reviews =
+        new ArrayList<>(
+            LongStream.rangeClosed(1, others)
+                .mapToObj(
+                    i ->
+                        new GitHubReviewClient.ReviewResponse(
+                            i * 10, "", "COMMENTED", "sha", other))
+                .toList());
+    reviews.add(new GitHubReviewClient.ReviewResponse(pendingId, "", "PENDING", "sha", bot));
+    reviews.sort(Comparator.comparingLong(GitHubReviewClient.ReviewResponse::id));
+    int perPage = GitHubReviewClient.REVIEWS_PER_PAGE;
+    int last = (reviews.size() + perPage - 1) / perPage;
+    when(reviewClient.listReviews(any(), any(), any(), any(), anyInt())).thenCallRealMethod();
+    when(reviewClient.lastReviewPage(any(), any(), any(), any(), anyInt())).thenReturn(last);
+    when(reviewClient.listReviewsPage(any(), any(), any(), any(), eq(7), eq(perPage), anyInt()))
+        .thenAnswer(
+            call -> {
+              int page = call.getArgument(6);
+              int from = Math.min(reviews.size(), (page - 1) * perPage);
+              return List.copyOf(reviews.subList(from, Math.min(reviews.size(), from + perPage)));
+            });
+    var graphQL = mock(GitHubGraphQLClient.class);
+    when(graphQL.execute(any(), any()))
+        .thenReturn(
+            new ObjectMapper()
+                .readTree(
+                    """
+                    {"data":{"repository":{"pullRequest":{"reviews":{"nodes":[],"pageInfo":{"hasPreviousPage":false}},
+                      "dismissed":{"nodes":[]},"pending":{"nodes":[
+                        {"databaseId":%d,"fullDatabaseId":"%d","commit":{"oid":"sha"}}]}}}}}"""
+                        .formatted(pendingId, pendingId)));
+    return new ReviewListing(reviewClient, graphQL, BotIdentity.of("thrillhousebot[bot]"));
+  }
+
+  // #219 again: the pending review is found wherever it stands, however many reviews there are.
+  @Test
+  void aStrandedBotPendingReviewIsDeletedHoweverManyReviewsThePullRequestHas() throws Exception {
+    for (int others : new int[] {150, 999, 1_000, 1_130, 4_000}) {
+      // The oldest review, one in the middle, the newest.
+      for (long pendingId : new long[] {5L, others * 5L + 5, others * 10L + 5}) {
+        setUp();
+        var listed = listingOf(others, pendingId).list("Bearer tok", "owner", "repo", 7);
+
+        publisher.dismissPendingBotReviews("Bearer tok", "owner", "repo", 7, listed);
+
+        var where = others + " reviews, pending review " + pendingId;
+        verify(reviewClient, times(1).description(where))
+            .deletePendingReview(any(), any(), any(), any(), eq(7), eq(pendingId));
+        verify(reviewClient, times(1).description(where))
+            .deletePendingReview(any(), any(), any(), any(), anyInt(), anyLong());
+      }
+    }
+  }
+
+  private static GitHubReviewClient.ReviewResponse pendingBy(long id, String login) {
+    return new GitHubReviewClient.ReviewResponse(
+        id, "", "PENDING", "sha", new GitHubReviewClient.ReviewResponse.User(login));
+  }
+
+  @Test
+  void deletingAStrandedPendingReviewIsLoggedWhereAnOperatorSeesIt() {
+    try (var log = CapturedLog.of(ReviewPublisher.class)) {
+      publisher.dismissPendingBotReviews(
+          "Bearer tok", "owner", "repo", 7, List.of(pendingBy(88L, "thrillhousebot[bot]")));
+
+      var info = log.at(Level.INFO);
+      assertEquals(1, info.size(), info.toString());
+      assertTrue(info.getFirst().contains("88"), info.getFirst());
+      assertTrue(info.getFirst().contains("owner"), info.getFirst());
+      assertEquals(List.of(), log.at(Level.WARNING));
+    }
+  }
+
+  @Test
+  void aStrandedPendingReviewThatCannotBeDeletedIsAWarningThatNamesIt() {
+    doThrow(new WebApplicationException(502))
+        .when(reviewClient)
+        .deletePendingReview(any(), any(), any(), any(), anyInt(), anyLong());
+
+    try (var log = CapturedLog.of(ReviewPublisher.class)) {
+      publisher.dismissPendingBotReviews(
+          "Bearer tok", "owner", "repo", 7, List.of(pendingBy(88L, "thrillhousebot[bot]")));
+
+      var warnings = log.at(Level.WARNING);
+      assertEquals(1, warnings.size(), warnings.toString());
+      // Each of the two where the message puts it: the review, then the pull request.
+      assertTrue(warnings.getFirst().contains("pending review 88 "), warnings.getFirst());
+      assertTrue(warnings.getFirst().contains("on owner/repo #7 "), warnings.getFirst());
+    }
+  }
+
+  @Test
+  void aPendingReviewThatCannotBeDeletedDoesNotKeepTheNextOneFromBeingDeleted() {
+    doThrow(new WebApplicationException(502))
+        .when(reviewClient)
+        .deletePendingReview(any(), any(), any(), any(), anyInt(), eq(88L));
+
+    publisher.dismissPendingBotReviews(
+        "Bearer tok",
+        "owner",
+        "repo",
+        7,
+        List.of(pendingBy(88L, "thrillhousebot[bot]"), pendingBy(89L, "thrillhousebot[bot]")));
+
+    verify(reviewClient).deletePendingReview(any(), any(), any(), any(), eq(7), eq(89L));
   }
 
   @Test

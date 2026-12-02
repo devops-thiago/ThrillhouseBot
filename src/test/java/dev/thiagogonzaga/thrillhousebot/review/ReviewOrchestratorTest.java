@@ -7533,9 +7533,17 @@ class ReviewOrchestratorTest {
               mock(ModelRouter.class));
 
       var response = new ReviewResponse(List.of(), List.of(), null);
+      // An earlier step of the run stored what it had; the final result then cannot be stored.
+      session.setAiResponseJson("{\"findings\":[]}");
       failingPipeline.persistAiResponse(session, response);
 
-      assertNull(session.getAiResponseJson());
+      // The round is stored as one whose result was lost, never as absent or as the earlier
+      // draft: the next round reads it as a round it could not read, and holds for it.
+      var stored = session.getAiResponseJson();
+      assertNotNull(stored);
+      var read = new FollowUpAnalyzer(mapper).parsePreviousResponses(List.of(stored));
+      assertEquals(1, read.size());
+      assertFalse(FollowUpAnalyzer.isPersistedResponse(read.getFirst()), stored);
     }
   }
 

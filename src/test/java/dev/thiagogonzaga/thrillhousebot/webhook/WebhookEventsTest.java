@@ -47,6 +47,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.logging.Handler;
 import java.util.logging.LogRecord;
@@ -1513,6 +1514,62 @@ class WebhookEventsTest {
     assertEquals("wip", pr.labels().get(0).name());
     // Filter said review (default empty Optional), so dispatch still happens.
     verify(reviewDispatcher).dispatch(any(ReviewOrchestrator.ReviewRequest.class));
+  }
+
+  /** Every call the events made on the dispatcher that has to do with an approval withdrawal. */
+  private List<String> withdrawalCalls() {
+    // By name, so this reads the same whatever withdrawal entry points the dispatcher has.
+    return mockingDetails(reviewDispatcher).getInvocations().stream()
+        .map(call -> call.getMethod().getName())
+        .filter(name -> name.toLowerCase(Locale.ROOT).contains("withdrawal"))
+        .toList();
+  }
+
+  @Test
+  void commentsHoweverManyAndWhoeverWritesThemCauseNoApprovalWithdrawal() {
+    when(triggerDetector.isBotComment("octocat")).thenReturn(false);
+    when(triggerDetector.isBotComment("thrillhousebot[bot]")).thenReturn(true);
+    for (int event = 0; event < 200; event++) {
+      var author = event % 2 == 0 ? "octocat" : "thrillhousebot[bot]";
+      deliver(
+          "issue_comment",
+          event(
+              "issue_comment",
+              "00000000-0000-0000-0000-" + String.format("%012d", event),
+              buildIssueCommentPayload("created", 77, "owner/repo", author, "any comment " + event)
+                  .getBytes(StandardCharsets.UTF_8)));
+    }
+    for (int event = 0; event < 50; event++) {
+      deliver(
+          "pull_request_review_comment",
+          event(
+              "pull_request_review_comment",
+              "00000000-0000-0000-0001-" + String.format("%012d", event),
+              buildReviewCommentPayload(
+                      "created", 77, "owner/repo", "octocat", "a reply " + event, 1L, 500L + event)
+                  .getBytes(StandardCharsets.UTF_8)));
+    }
+    deliver("check_suite", buildCheckSuitePayload("completed", "owner/repo", "sha", 77));
+    deliver("status", buildStatusPayload("owner/repo", "sha", "success"));
+    deliver("pull_request", buildPullRequestPayload("closed", 42, "owner/repo", "sha", "main"));
+
+    assertEquals(List.of(), withdrawalCalls());
+  }
+
+  @Test
+  void onlyAnEventThatMovesTheHeadQueuesAnApprovalWithdrawal() {
+    deliver("pull_request", buildPullRequestPayload("opened", 42, "owner/repo", "sha", "main"));
+    assertEquals(List.of(), withdrawalCalls());
+
+    deliver(
+        "pull_request",
+        event(
+            "pull_request",
+            "00000000-0000-0000-0000-000000000002",
+            buildPullRequestPayload("synchronize", 42, "owner/repo", "sha2", "main")
+                .getBytes(StandardCharsets.UTF_8)));
+
+    assertEquals(List.of("dispatchApprovalWithdrawal"), withdrawalCalls());
   }
 
   @Test

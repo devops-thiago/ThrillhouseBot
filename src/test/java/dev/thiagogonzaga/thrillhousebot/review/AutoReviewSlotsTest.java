@@ -41,7 +41,9 @@ class AutoReviewSlotsTest {
       var thread =
           Thread.ofVirtual()
               .start(
-                  () -> outcome.complete(slots.acquire(INSTALLATION, repositoryId, () -> false)));
+                  () ->
+                      outcome.complete(
+                          slots.acquire(INSTALLATION, repositoryId, () -> false, () -> false)));
       return new Waiter(thread, outcome);
     }
 
@@ -67,10 +69,10 @@ class AutoReviewSlotsTest {
     when(review.autoReviewMaxQueuedPerRepo()).thenReturn(1);
     var slots = new AutoReviewSlots(config);
 
-    assertEquals(Outcome.ACQUIRED, slots.acquire(INSTALLATION, REPO, () -> false));
+    assertEquals(Outcome.ACQUIRED, slots.acquire(INSTALLATION, REPO, () -> false, () -> false));
     var waiter = Waiter.start(slots, REPO);
     awaitWaiting(slots, 1);
-    assertEquals(Outcome.QUEUE_FULL, slots.acquire(INSTALLATION, REPO, () -> false));
+    assertEquals(Outcome.QUEUE_FULL, slots.acquire(INSTALLATION, REPO, () -> false, () -> false));
 
     waiter.thread().interrupt();
   }
@@ -78,8 +80,8 @@ class AutoReviewSlotsTest {
   @Test
   void aReviewPastTheRunningLimitWaitsUntilOneFinishes() throws Exception {
     var slots = new AutoReviewSlots(2, 10);
-    assertEquals(Outcome.ACQUIRED, slots.acquire(INSTALLATION, REPO, () -> false));
-    assertEquals(Outcome.ACQUIRED, slots.acquire(INSTALLATION, REPO, () -> false));
+    assertEquals(Outcome.ACQUIRED, slots.acquire(INSTALLATION, REPO, () -> false, () -> false));
+    assertEquals(Outcome.ACQUIRED, slots.acquire(INSTALLATION, REPO, () -> false, () -> false));
 
     var third = Waiter.start(slots, REPO);
     awaitWaiting(slots, 1);
@@ -95,13 +97,13 @@ class AutoReviewSlotsTest {
   @Test
   void aReviewPastTheQueueLimitIsRefusedAtOnce() throws Exception {
     var slots = new AutoReviewSlots(1, 2);
-    slots.acquire(INSTALLATION, REPO, () -> false);
+    slots.acquire(INSTALLATION, REPO, () -> false, () -> false);
     var first = Waiter.start(slots, REPO);
     awaitWaiting(slots, 1);
     var second = Waiter.start(slots, REPO);
     awaitWaiting(slots, 2);
 
-    assertEquals(Outcome.QUEUE_FULL, slots.acquire(INSTALLATION, REPO, () -> false));
+    assertEquals(Outcome.QUEUE_FULL, slots.acquire(INSTALLATION, REPO, () -> false, () -> false));
     assertEquals(2, slots.waiting(INSTALLATION, REPO));
 
     // The refused review took nothing: both waiters still get their turn.
@@ -114,7 +116,7 @@ class AutoReviewSlotsTest {
   @Test
   void withTheQueueLimitOffAnyNumberWait() {
     var slots = new AutoReviewSlots(1, 0);
-    slots.acquire(INSTALLATION, REPO, () -> false);
+    slots.acquire(INSTALLATION, REPO, () -> false, () -> false);
 
     var waiters = new java.util.ArrayList<Waiter>();
     for (int i = 1; i <= 5; i++) {
@@ -129,16 +131,16 @@ class AutoReviewSlotsTest {
   void anotherRepositoryAndAnotherInstallationHaveTheirOwnSlots() {
     var slots = new AutoReviewSlots(1, 1);
 
-    assertEquals(Outcome.ACQUIRED, slots.acquire(INSTALLATION, REPO, () -> false));
-    assertEquals(Outcome.ACQUIRED, slots.acquire(INSTALLATION, REPO + 1, () -> false));
-    assertEquals(Outcome.ACQUIRED, slots.acquire(INSTALLATION + 1, REPO, () -> false));
+    assertEquals(Outcome.ACQUIRED, slots.acquire(INSTALLATION, REPO, () -> false, () -> false));
+    assertEquals(Outcome.ACQUIRED, slots.acquire(INSTALLATION, REPO + 1, () -> false, () -> false));
+    assertEquals(Outcome.ACQUIRED, slots.acquire(INSTALLATION + 1, REPO, () -> false, () -> false));
     assertEquals(3, slots.trackedRepositories());
   }
 
   @Test
   void aRepositoryIsForgottenOnceNothingOfItRunsOrWaits() throws Exception {
     var slots = new AutoReviewSlots(1, 5);
-    slots.acquire(INSTALLATION, REPO, () -> false);
+    slots.acquire(INSTALLATION, REPO, () -> false, () -> false);
     var waiter = Waiter.start(slots, REPO);
     awaitWaiting(slots, 1);
 
@@ -159,20 +161,20 @@ class AutoReviewSlotsTest {
     slots.release(INSTALLATION, REPO);
 
     assertEquals(0, slots.trackedRepositories());
-    assertEquals(Outcome.ACQUIRED, slots.acquire(INSTALLATION, REPO, () -> false));
+    assertEquals(Outcome.ACQUIRED, slots.acquire(INSTALLATION, REPO, () -> false, () -> false));
   }
 
   @Test
   void anInterruptedWaiterGivesUpAndTheNextOneStillGetsTheSlot() throws Exception {
     var slots = new AutoReviewSlots(1, 5);
-    slots.acquire(INSTALLATION, REPO, () -> false);
+    slots.acquire(INSTALLATION, REPO, () -> false, () -> false);
     var interruptFlagKept = new AtomicBoolean();
     var gaveUp = new CompletableFuture<Outcome>();
     var first =
         Thread.ofVirtual()
             .start(
                 () -> {
-                  var outcome = slots.acquire(INSTALLATION, REPO, () -> false);
+                  var outcome = slots.acquire(INSTALLATION, REPO, () -> false, () -> false);
                   interruptFlagKept.set(Thread.currentThread().isInterrupted());
                   gaveUp.complete(outcome);
                 });
@@ -194,10 +196,10 @@ class AutoReviewSlotsTest {
   @Test
   void anInterruptedLastWaiterOfAnIdleRepositoryLeavesNoEntry() throws Exception {
     var slots = new AutoReviewSlots(1, 5);
-    slots.acquire(INSTALLATION, REPO, () -> false);
+    slots.acquire(INSTALLATION, REPO, () -> false, () -> false);
     var waiter = Waiter.start(slots, REPO);
     awaitWaiting(slots, 1);
-    slots.acquire(INSTALLATION, REPO + 1, () -> false);
+    slots.acquire(INSTALLATION, REPO + 1, () -> false, () -> false);
 
     waiter.thread().interrupt();
     assertEquals(Outcome.INTERRUPTED, waiter.get());
@@ -210,11 +212,12 @@ class AutoReviewSlotsTest {
   @Test
   void aWaiterWhoseReviewWasReplacedGivesItsPlaceUpWhenAskedAgain() throws Exception {
     var slots = new AutoReviewSlots(1, 5);
-    slots.acquire(INSTALLATION, REPO, () -> false);
+    slots.acquire(INSTALLATION, REPO, () -> false, () -> false);
     var replaced = new AtomicBoolean();
     var outcome = new CompletableFuture<Outcome>();
     Thread.ofVirtual()
-        .start(() -> outcome.complete(slots.acquire(INSTALLATION, REPO, replaced::get)));
+        .start(
+            () -> outcome.complete(slots.acquire(INSTALLATION, REPO, replaced::get, () -> false)));
     awaitWaiting(slots, 1);
     var other = Waiter.start(slots, REPO);
     awaitWaiting(slots, 2);
@@ -238,7 +241,7 @@ class AutoReviewSlotsTest {
   @Test
   void aWaiterInterruptedAsTheSlotFreesDoesNotTakeIt() throws Exception {
     var slots = new AutoReviewSlots(1, 5);
-    slots.acquire(INSTALLATION, REPO, () -> false);
+    slots.acquire(INSTALLATION, REPO, () -> false, () -> false);
     var first = Waiter.start(slots, REPO);
     awaitWaiting(slots, 1);
 
@@ -259,7 +262,8 @@ class AutoReviewSlotsTest {
                             first.thread().interrupt();
                           }
                           return false;
-                        })));
+                        },
+                        () -> false)));
 
     assertEquals(Outcome.INTERRUPTED, first.get());
     // The slot it did not take goes to the next waiter.
@@ -271,9 +275,9 @@ class AutoReviewSlotsTest {
   @Test
   void aReviewAlreadyReplacedWhenItReachesTheQueueDoesNotWait() {
     var slots = new AutoReviewSlots(1, 5);
-    slots.acquire(INSTALLATION, REPO, () -> false);
+    slots.acquire(INSTALLATION, REPO, () -> false, () -> false);
 
-    assertEquals(Outcome.SUPERSEDED, slots.acquire(INSTALLATION, REPO, () -> true));
+    assertEquals(Outcome.SUPERSEDED, slots.acquire(INSTALLATION, REPO, () -> true, () -> false));
     assertEquals(0, slots.waiting(INSTALLATION, REPO));
     assertEquals(1, slots.running(INSTALLATION, REPO));
   }
@@ -283,7 +287,7 @@ class AutoReviewSlotsTest {
     var slots = new AutoReviewSlots(0, 1);
 
     for (int i = 0; i < 20; i++) {
-      assertEquals(Outcome.ACQUIRED, slots.acquire(INSTALLATION, REPO, () -> false));
+      assertEquals(Outcome.ACQUIRED, slots.acquire(INSTALLATION, REPO, () -> false, () -> false));
     }
     slots.release(INSTALLATION, REPO);
     slots.recheckWaiters(INSTALLATION, REPO);

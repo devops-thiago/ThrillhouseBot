@@ -1019,10 +1019,34 @@ class ReviewContextLoaderTest {
     }
 
     @Test
-    void aStoredRoundThatWasReadAndRaisedNothingIsNotUnreadable() {
+    void aRoundHeldForTheUnreadableOneBehindItEndsTheHold() {
+      stubLoad(List.of("{\"findings\":[],\"held_for_unreadable_round\":true}", "{not json"));
+
+      try (var log = CapturedLog.of(ReviewContextLoader.class)) {
+        assertFalse(load().priorRoundsUnreadable());
+        assertEquals(List.of(), log.at(Level.WARNING));
+      }
+    }
+
+    @Test
+    void aReadableRoundThatWasNotHeldLeavesTheUnreadableOneBehindItUnconfirmed() {
       stubLoad(List.of("{\"findings\":[]}", "{not json"));
 
-      assertFalse(load().priorRoundsUnreadable());
+      assertTrue(load().priorRoundsUnreadable());
+    }
+
+    @Test
+    void anUnreadableNewestRoundIsReportedEvenWhenAnOlderOneWasRead() {
+      stubLoad(List.of("{not json", "{\"findings\":[]}"));
+
+      try (var log = CapturedLog.of(ReviewContextLoader.class)) {
+        assertTrue(load().priorRoundsUnreadable());
+
+        var warnings = log.at(Level.WARNING);
+        assertEquals(1, warnings.size(), warnings.toString());
+        assertTrue(warnings.getFirst().contains("will not approve"), warnings.getFirst());
+        assertTrue(warnings.getFirst().contains("owner/repo #1"), warnings.getFirst());
+      }
     }
 
     @Test

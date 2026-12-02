@@ -40,7 +40,13 @@ public record ReviewResponse(
     // criterion as the issue listed it, set by ReviewOrchestrator (LinkedIssueRecords.ofRound)
     // and read back by later rounds.
     @JsonInclude(JsonInclude.Include.NON_EMPTY) @JsonProperty("linked_issue_criteria")
-        List<CriterionVerdict> linkedIssueCriteria) {
+        List<CriterionVerdict> linkedIssueCriteria,
+    // Whether this round found nothing, was held from approving because an earlier stored round
+    // could not be read, and said so. Each unreadable round is owed one such round; this records
+    // that it was given. Never written by the model: ReviewResponseParser drops the field from
+    // every answer, and the orchestrator sets it only after the verdict.
+    @JsonInclude(JsonInclude.Include.NON_DEFAULT) @JsonProperty("held_for_unreadable_round")
+        boolean heldForUnreadableRound) {
   public ReviewResponse {
     findings = List.copyOf(findings != null ? findings : List.of());
     previousFindingsStatus =
@@ -64,31 +70,58 @@ public record ReviewResponse(
     this(findings, previousFindingsStatus, summary, closedEarlierRound, List.of());
   }
 
+  /** A response of a round that was not held for an unreadable earlier round. */
+  public ReviewResponse(
+      List<Finding> findings,
+      List<PreviousFindingStatus> previousFindingsStatus,
+      Summary summary,
+      List<Finding> closedEarlierRound,
+      List<CriterionVerdict> linkedIssueCriteria) {
+    this(findings, previousFindingsStatus, summary, closedEarlierRound, linkedIssueCriteria, false);
+  }
+
   /** This response recording {@code closed} as the earlier rounds' findings it closed. */
   public ReviewResponse withClosedEarlierRound(List<Finding> closed) {
     return new ReviewResponse(
-        findings, previousFindingsStatus, summary, closed, linkedIssueCriteria);
+        findings,
+        previousFindingsStatus,
+        summary,
+        closed,
+        linkedIssueCriteria,
+        heldForUnreadableRound);
   }
 
   /**
-   * This response with {@code statuses} as its {@code previous_findings_status} and {@code closed}
-   * as the earlier rounds' findings it closed: the round as stored once its verdict is final
-   * (#1409).
+   * This response with {@code statuses} as its {@code previous_findings_status}, {@code closed} as
+   * the earlier rounds' findings it closed, and whether the round was held for an unreadable
+   * earlier round: the round as stored once its verdict is final (#1409).
    */
-  public ReviewResponse asRecorded(List<PreviousFindingStatus> statuses, List<Finding> closed) {
-    return new ReviewResponse(findings, statuses, summary, closed, linkedIssueCriteria);
+  public ReviewResponse asRecorded(
+      List<PreviousFindingStatus> statuses, List<Finding> closed, boolean heldForUnreadableRound) {
+    return new ReviewResponse(
+        findings, statuses, summary, closed, linkedIssueCriteria, heldForUnreadableRound);
   }
 
   /** This response with {@code replaced} as its findings; every other field is kept. */
   public ReviewResponse withFindings(List<Finding> replaced) {
     return new ReviewResponse(
-        replaced, previousFindingsStatus, summary, closedEarlierRound, linkedIssueCriteria);
+        replaced,
+        previousFindingsStatus,
+        summary,
+        closedEarlierRound,
+        linkedIssueCriteria,
+        heldForUnreadableRound);
   }
 
   /** This response carrying {@code verdicts} as its criterion verdicts. */
   public ReviewResponse withLinkedIssueCriteria(List<CriterionVerdict> verdicts) {
     return new ReviewResponse(
-        findings, previousFindingsStatus, summary, closedEarlierRound, verdicts);
+        findings,
+        previousFindingsStatus,
+        summary,
+        closedEarlierRound,
+        verdicts,
+        heldForUnreadableRound);
   }
 
   /**

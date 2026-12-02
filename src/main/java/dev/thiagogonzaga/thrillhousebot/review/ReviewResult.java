@@ -56,7 +56,8 @@ public record ReviewResult(
     // run and the inline comments.
     List<Finding> openPreviousFindings,
     // True when the only thing between this verdict and APPROVE, besides CI and diff coverage, is
-    // that earlier rounds are stored for the pull request and none could be read — see
+    // that earlier rounds are stored for the pull request and one could not be read that no round
+    // was held for — see
     // #PRIOR_ROUNDS_UNREADABLE_NOTICE.
     boolean priorRoundsUnreadable) {
 
@@ -652,9 +653,11 @@ public record ReviewResult(
    * decline re-check, maintainer clear and replacement passes, not the model's answer, and its
    * {@code closed_earlier_round} is {@link #earlierRoundClosedMembers}. Every later round replays
    * these statuses, so a finding the code closed here stays closed and is not closed, named or
-   * counted again; one the code reopened stays open. The backstop's own statuses are left out:
-   * their ids are relative to the rounds that raised them, and the closes among them are recorded
-   * as {@code closed_earlier_round}. A status keeps the key the model echoed under the same id.
+   * counted again; one the code reopened stays open. It also records whether this round was held
+   * for an unreadable earlier round ({@link #priorRoundsUnreadable}), which is what ends that hold.
+   * The backstop's own statuses are left out: their ids are relative to the rounds that raised
+   * them, and the closes among them are recorded as {@code closed_earlier_round}. A status keeps
+   * the key the model echoed under the same id.
    */
   public ReviewResponse recordedResponse(ReviewResponse response) {
     var echoedKeys =
@@ -673,7 +676,7 @@ public record ReviewResult(
                     new ReviewResponse.PreviousFindingStatus(
                         status.id(), status.status(), status.note(), echoedKeys.get(status.id())))
             .toList();
-    return response.asRecorded(finalStatuses, earlierRoundClosedMembers());
+    return response.asRecorded(finalStatuses, earlierRoundClosedMembers(), priorRoundsUnreadable);
   }
 
   /**
@@ -793,20 +796,20 @@ public record ReviewResult(
 
   /**
    * Banner of a round held from APPROVE because earlier rounds are stored for the pull request and
-   * none could be read. Nothing those rounds raised can be listed, reported on or replayed, so a
-   * clean round cannot show that what they raised is closed. Prepended to the summary and carried
-   * in the review body.
+   * one of them could not be read and has had no round held for it. Nothing such a round raised can
+   * be listed, reported on or replayed, so a clean round cannot show that what it raised is closed.
+   * Prepended to the summary and carried in the review body.
    */
   static final String PRIOR_ROUNDS_UNREADABLE_NOTICE =
       PRIOR_ROUNDS_UNREADABLE_LEAD_IN
-          + " The stored results of the earlier reviews of this pull request could not be read, so"
-          + " this review cannot confirm that what they raised is closed, and approval is held for"
-          + " this round. Check the earlier review threads before merging.\n\n";
+          + " The stored result of an earlier review of this pull request could not be"
+          + " read, so this review cannot confirm that what it raised is closed, and approval is"
+          + " held for this round. Check the earlier review threads before merging.\n\n";
 
   /** The one-sentence check-run form of {@link #PRIOR_ROUNDS_UNREADABLE_NOTICE}. */
   static final String PRIOR_ROUNDS_UNREADABLE_BRIEF =
-      "The earlier review rounds on this pull request could not be read — holding approval for"
-          + " this round.";
+      "An earlier review round on this pull request could not be read — holding approval"
+          + " for this round.";
 
   /** Lead-in of {@link #truncationNotice(int, TruncationDetail)}'s partial-review banner. */
   static final String TRUNCATION_NOTICE_LEAD_IN = "> ⚠️ **Large PR — partial review.**";

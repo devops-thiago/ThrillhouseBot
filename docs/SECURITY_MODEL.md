@@ -32,12 +32,14 @@ security limits. To report a vulnerability, see
 - Features that send more data to the model or to a third party are off by
   default (CI-failure context, linked-issue context, review learnings, outgoing
   notifications, the security scan).
-- When earlier reviews are stored for a pull request and none of them can be
-  read, a review that finds nothing does not approve. It ends as `COMMENT` and
-  says why, because the bot cannot confirm that what those reviews raised is
-  closed. This lasts one review: the held review is stored and can be read, so
-  the next one is judged against it and what the unreadable reviews raised is
-  no longer tracked.
+- When an earlier review stored for a pull request cannot be read, the next
+  review that finds nothing does not approve. It ends as `COMMENT` and says
+  why, because the bot cannot confirm that what that review raised is closed.
+  A review that does not approve for another reason does not count as that
+  one, so the hold waits for the first review that would otherwise approve.
+  One such review covers every unreadable review stored before it: after it,
+  what those raised is no longer tracked. A review whose result could not be stored
+  counts as unreadable; one that never reached a result does not.
 - The bot's approval is for one commit. When commits are pushed to a pull
   request the bot approved, it dismisses its approval at once, before any
   review of the new head and whether or not one will run, so an approval of an
@@ -58,30 +60,49 @@ security limits. To report a vulnerability, see
   reach the dashboard over HTTPS either way.
 - OAuth sessions and some review state live in memory in a single process (see
   Known limitations in the README). A restart signs dashboard users out.
-- The bot's approval of an earlier commit stays after a push only when the bot
-  cannot withdraw it: it did not receive the push event (the bot was down, or
-  the delivery failed and was not redelivered), it restarted or its review
-  executor turned the work away before the dismissal ran (the dismissal is
-  queued in memory), the repository's account was taken off
-  `GITHUB_ALLOWED_ACCOUNTS` after the approval (the bot then ignores every
-  event from it), it could not list the pull request's reviews, or GitHub
-  did not let it dismiss the review, which a branch protection rule that
-  restricts who may dismiss reviews does. An event that arrives late or is
-  redelivered and names a commit the bot approved dismisses nothing by itself;
-  the event for the newer head does. A pull request reopened with commits
-  added while it was closed is treated like a push. The bot
-  logs a warning when the reviews could not be listed, saying that earlier
-  approvals were not checked, and one for each approval it could not dismiss.
-  A refusal for want of permission (a 403 that is not a rate limit) ends that
-  attempt. Any other failure (a timeout, a server error, a rate limit, or a 404
-  or 422 for one review) leaves that approval in place and the bot goes on to
-  its older ones. A later push, or a later review that does not approve, tries
-  again. The bot reads at most 1,000 reviews per pull request, the newest
+- The bot's approval of an earlier commit can stay after a push. It stays
+  when the bot did not receive the push event (the bot was down, or the
+  delivery failed and was not redelivered); when the repository's account was
+  taken off `GITHUB_ALLOWED_ACCOUNTS` after the approval (the bot then ignores
+  every event from it); when GitHub refuses the dismissal for want of permission, which
+  a branch protection rule that restricts who may dismiss reviews does (the bot
+  logs one warning each time the dismissal runs, which is once for a push, or
+  twice when a review of the earlier commit was running, and does not try again
+  for that head; when it also could not read all of its approvals it retries as
+  below, with a warning for each of up to 15 attempts and one for each of up to
+  five tries); and in the three cases below.
+  An event that arrives late, out of order or again decides nothing by the
+  commit it names: the bot reads the pull request's head and keeps its approval
+  only when it is of that head. The bot trusts that read; GitHub documents no
+  bound on how stale it can be. A pull request reopened with commits added
+  while it was closed is treated like a push; an approval on a closed or
+  merged pull request is left alone.
+  - **Reads or dismissals that keep failing.** A dismissal counts as done only
+    when the approval was dismissed, when it is of the current head, or when a
+    complete read shows the bot has none. A failed read of the credential, the
+    reviews or the head is never taken for "nothing to dismiss", and no
+    approval is dismissed because a read failed. The bot tries three times
+    within about twelve seconds, then again after 1, 5, 15 and 30 minutes, and
+    then gives up with a warning that names the pull request: five tries in a row,
+    three attempts each. If every one of them fails, the approval stays on a
+    head nobody reviewed. Only time brings these retries: no comment, review or
+    CI event does.
+  - **A restart.** The dismissal and its retries are held in memory. A restart
+    before one ran loses it, and nothing works it out again at start-up.
+  - **More than 100 pull requests of one repository waiting for a retry.** One
+    more gets no retry, and a warning.
+  In each of these the approval is withdrawn by the next push to the pull
+  request and by the next review of it that does not approve; a manual
+  `/review` runs a review. A review that approves withdraws nothing: it posts
+  a newer approval, of the commit it reviewed. The bot reads at most 1,000 reviews per pull request, the newest
   ones. On a pull request with more, it asks GitHub separately for its own
   approvals, so one that older reviews or a flood of replies pushed out of
   that window is still found and dismissed. If that second request fails, an
-  approval older than the newest 1,000 reviews is not seen that time, and the
-  bot logs a warning. The dismissal waits for a review of the same pull request that is
+  approval older than the newest 1,000 reviews is not seen that time, the
+  bot logs a warning, and after a push the dismissal is retried as above. The
+  same request asks for a pending review the bot left behind; that GitHub
+  answers an App's own pending review there has not been confirmed on a live
+  pull request, and the bot logs the first one it finds that way. The dismissal waits for a review of the same pull request that is
   already running, so for that long the old approval still counts. It does
   not wait for a review that is itself waiting for one of the repository's
   review slots. If the

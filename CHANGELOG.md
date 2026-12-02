@@ -376,11 +376,14 @@ cannot resolve its review threads.
 - **A failed read of a pull request's reviews is logged as a warning**: it was a debug line that
   read as a normal first review. Reaching the limit of 1,000 reviews read per pull request is logged
   too.
-- **A review does not approve when no earlier review of the pull request can be read**: when the
-  stored results of every earlier review were missing or unreadable, a follow-up review had nothing
-  to check them against and approved if it found nothing new. It now ends as `COMMENT`, and the
-  summary, the review body and the check run say that the earlier reviews could not be read. A
-  first review, and a pull request with at least one readable earlier review, are unchanged.
+- **A review does not approve when an earlier review of the pull request cannot be read**: when
+  the stored result of an earlier review was unreadable, or could not be stored, a follow-up
+  review had nothing to check what it raised against and approved if it found nothing new. The
+  first review that would otherwise approve now ends as `COMMENT`, and the summary, the review
+  body and the check run say that an earlier review could not be read. One such round covers every
+  unreadable review stored before it, whether or not other reviews can be read. A first review, and a pull request whose
+  earlier reviews can all be read, are unchanged. **What you will notice:** a pull request that
+  already has an unreadable stored review gets one such `COMMENT` round after the upgrade.
 - **A re-raised finding that quotes unchanged code is a repeat, not a gap (#1397)**: a finding
   raised again after its fix was kept as "a gap the fix left" even when its quote sat only on lines
   the pull request did not change. It is now dropped as a repeat of the answered finding.
@@ -433,6 +436,17 @@ cannot resolve its review threads.
   the ones whose code its diff still holds, as its own findings. Before, they were never posted but
   were counted as "open since an earlier review", and some stayed open without appearing anywhere on
   the pull request.
+- **A pending review the bot could not delete is logged as a warning**: deleting a pending review
+  that an earlier round left behind, and a failure to delete it, were logged at debug only, so the
+  default log did not say why later rounds posted their inline comments one by one. The delete is
+  now logged at info and a failure at warn, both with the pull request and the review id, and a
+  failure no longer skips another pending review that waits to be deleted.
+- **A pending review the bot left behind is deleted on a pull request with more than 1,000
+  reviews**: a round that died between opening its pending review and submitting it leaves that
+  review behind, which the bot deletes before it opens the next one. The bot found it only among the
+  1,000 reviews it read, so one outside them stayed, and every later round posted its inline
+  comments one by one. At that limit the bot now asks GitHub for its own pending review too, in
+  the call that reads its approvals.
 
 ### Security
 
@@ -569,7 +583,12 @@ cannot resolve its review threads.
   still has before it posts, with a message naming the head it reviewed. Only the bot's own reviews
   are dismissed. A review that approves posts a new approval, so a pull request that stays clean
   shows a dismissal and a new approval for each push; a force-push back to the approved commit
-  dismisses nothing. Each push costs one request to list the pull request's reviews. The dismissal
+  dismisses nothing. Each push costs one request to list the pull request's reviews, and one to
+  read its head when the bot has an approval standing: the approval is kept only for the head
+  GitHub reports, whatever commit the event names. A dismissal that a failed read or a failed
+  call kept from finishing is tried three times, then again after 1, 5, 15 and 30 minutes, and
+  given up with a warning; a refusal for want of permission is final and logged once. No approval is
+  dismissed because a read failed, and one on a closed pull request is left alone. The dismissal
   uses the `Pull requests: Read & write` permission the App already has. On a protected branch
   GitHub may refuse it unless the App is allowed to dismiss reviews there (the rule's "Restrict who
   can dismiss pull request reviews" list): the bot then logs a warning, reviews as usual and the old
