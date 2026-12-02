@@ -267,6 +267,13 @@ public class SupersededFindingsCarryover {
           numbersOf(lines, PatchIndex.Line::onRight, PatchIndex.Line::rightLine),
           numbersOf(lines, PatchIndex.Line::deleted, PatchIndex.Line::leftLine));
     }
+
+    private static Set<Integer> numbersOf(
+        List<PatchIndex.Line> lines,
+        Predicate<PatchIndex.Line> side,
+        ToIntFunction<PatchIndex.Line> number) {
+      return lines.stream().filter(side).map(number::applyAsInt).collect(Collectors.toSet());
+    }
   }
 
   /**
@@ -524,13 +531,6 @@ public class SupersededFindingsCarryover {
           .allMatch(sent.removedLines()::contains);
     }
     return !quotesCode(finding) && sent.whole();
-  }
-
-  private static Set<Integer> numbersOf(
-      List<PatchIndex.Line> lines,
-      Predicate<PatchIndex.Line> side,
-      ToIntFunction<PatchIndex.Line> number) {
-    return lines.stream().filter(side).map(number::applyAsInt).collect(Collectors.toSet());
   }
 
   /**
