@@ -64,7 +64,6 @@ public class ReviewPublisher {
   private static final String EVENT_REQUEST_CHANGES = "REQUEST_CHANGES";
   private static final String EVENT_APPROVE = "APPROVE";
   private static final String EVENT_COMMENT = "COMMENT";
-  private static final String CI_PENDING = "pending";
   private static final String REVIEW_PENDING = "PENDING";
   private static final String REVIEW_APPROVED = "APPROVED";
   private static final String REVIEW_DISMISSED = "DISMISSED";
@@ -1060,7 +1059,7 @@ public class ReviewPublisher {
     }
 
     var bodyParts = new ArrayList<String>();
-    bodyParts.add(verdictOpening(result, post, inline.threaded()));
+    bodyParts.add(findingsOpening(result, post, inline.threaded()));
     addUnderClearingInstruction(bodyParts, skippedFindingsBodyParts(inline, result, post));
     appendPreviousOutcome(bodyParts, result, post);
     bodyParts.addAll(reopenedDeclineNotes(result));
@@ -1108,7 +1107,7 @@ public class ReviewPublisher {
       ReviewResult result,
       PostReviewRequest post) {
     var parts = new ArrayList<String>();
-    parts.add(verdictOpening(result, post, List.of()));
+    parts.add(findingsOpening(result, post, List.of()));
     var listings = new ArrayList<String>();
     if (!unpublished.isEmpty()) {
       listings.add(unpublishedFindingsBody(unpublished));
@@ -1307,6 +1306,24 @@ public class ReviewPublisher {
         PromptLabelScrubber.scrubFindings(
             WeighedFindings.of(result, blockingStrictness()).blocking());
     return VerdictDigest.changesRequested(blocking, threads(post, postedNow));
+  }
+
+  /**
+   * {@link #verdictOpening} for the body of a round with findings, with the checks that have not
+   * passed named inside the block. Such a body used to say nothing of CI, since only {@link
+   * #noIssuesBody} named the checks: a round that raised or promoted one finding lost the line a
+   * round that raised none kept.
+   */
+  private String findingsOpening(
+      ReviewResult result, PostReviewRequest post, List<Finding> postedNow) {
+    var ci =
+        ciSection(
+            result,
+            ReviewResult.CI_PENDING_ALSO_LEAD_IN,
+            result.offendingCiChecks().isEmpty()
+                ? ReviewResult.CI_UNREADABLE_BESIDE_FINDINGS
+                : ReviewResult.CI_REST_UNREADABLE_BESIDE_FINDINGS);
+    return VerdictDigest.with(verdictOpening(result, post, postedNow), ci);
   }
 
   private BlockingStrictness blockingStrictness() {
@@ -1640,25 +1657,40 @@ public class ReviewPublisher {
    * this PR" ones only when no earlier finding is open, the neutral ones otherwise (#933).
    */
   private static String ciHoldSection(ReviewResult result, boolean previousOpen) {
+    return ciSection(
+        result,
+        previousOpen
+            ? ReviewResult.CI_PENDING_ALSO_LEAD_IN
+            : ReviewResult.NO_ISSUES_CI_PENDING_LEAD_IN,
+        previousOpen
+            ? ReviewResult.CI_UNREADABLE_ALSO_LEAD_IN
+            : ReviewResult.NO_ISSUES_CI_UNREADABLE_LEAD_IN);
+  }
+
+  /**
+   * The checks that have not passed under {@code checksLeadIn}, each with what it did, then {@code
+   * unreadable} when the CI status could not be read; an empty string when CI has nothing to say.
+   * The checks are those of {@link ReviewResult#namedCiChecks()}, the rest counted, so the section
+   * stays a bounded part of the body whatever the commit's checks are called.
+   */
+  private static String ciSection(ReviewResult result, String checksLeadIn, String unreadable) {
     var sb = new StringBuilder();
     if (!result.offendingCiChecks().isEmpty()) {
-      sb.append(
-              previousOpen
-                  ? ReviewResult.CI_PENDING_ALSO_LEAD_IN
-                  : ReviewResult.NO_ISSUES_CI_PENDING_LEAD_IN)
-          .append("\n");
-      for (var check : result.offendingCiChecks()) {
-        String status = check.isFailing() ? "failed" : CI_PENDING;
-        // A check's name is whatever the workflow calls its job, so it is posted as untrusted text.
-        sb.append("- Check ").append(check.postedName()).append(" is ").append(status).append("\n");
+      sb.append(checksLeadIn).append("\n");
+      // A check's name is whatever the workflow calls its job, so it is posted as a name.
+      for (var check : result.namedCiChecks()) {
+        sb.append("- Check ")
+            .append(check.postedName())
+            .append(" ")
+            .append(check.outcome())
+            .append("\n");
+      }
+      if (result.ciChecksNotNamed() > 0) {
+        sb.append("- …and ").append(result.ciChecksNotNamed()).append(" more\n");
       }
     }
     if (result.ciUnreadable()) {
-      sb.append(
-              previousOpen
-                  ? ReviewResult.CI_UNREADABLE_ALSO_LEAD_IN
-                  : ReviewResult.NO_ISSUES_CI_UNREADABLE_LEAD_IN)
-          .append("\n");
+      sb.append(sb.isEmpty() ? "" : "\n").append(unreadable).append("\n");
     }
     return sb.toString();
   }

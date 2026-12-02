@@ -160,6 +160,49 @@ cannot resolve its review threads.
 
 ### Fixed
 
+- **A check that a newer check replaced is judged by that newer check** (#1575, #1578): when a
+  workflow ran twice on one commit, the review reported the first run's cancelled or failed
+  checks as failures and held approval, although the second run passed them. This happened with
+  `cancel-in-progress` and when a workflow started again on the same commit. Such a check is now
+  judged by the newest check of that name that ran after it, in another run of the same
+  workflow and event for the same head repository and branch. A failed check is replaced only
+  by a check that started after it: it is left out when that check succeeded or failed in its
+  place, counts as pending while that check runs, and still counts when that check was skipped
+  or cancelled, or when there is none. A cancelled check is left out once a check of that name
+  ran after it, which includes one that a later-started run ran itself, or once the runs that
+  started after its own run have no check of that name and the last of them ended in success
+  or failure. A job that "Re-run failed jobs" did not run again clears nothing. While a later
+  run is still going on without a check of that name, the older check counts as pending, also
+  when that run started at the same moment as the newest check of the name. These checks count
+  as before: one that nothing replaced, and one of a run that GitHub lists without its head
+  repository, head branch or start time, or whose event the GitHub client cannot name, such as
+  `pull_request_target`. The bot lists the commit's workflow runs, with the `Actions: Read`
+  permission it already has, only when a GitHub Actions check completed without passing. Only
+  the newest 100 of them are read, and a check replaced further back counts as before.
+- **A failing CI test is tied to the finding that explains it, whatever order the findings are
+  in** (#1194): the summary's sentence on a failing check named the first finding in the list
+  that mentioned the failing test, so a new finding that only mentioned it ("the CI-failing
+  off-by-one reported separately") took the sentence from the finding that explains the failure.
+  A finding that names the test to say the failure is another finding's no longer counts, for the
+  sentence or for the confidence floor. Each failing test is now tied to the one finding that
+  names it, and a test that more than one finding names is tied to none, so a check with two
+  failing tests can name two findings. A failing test whose function name holds a word such as
+  "pass" (`test_pass_through_quota`) can now be tied by that name; a Go subtest or a pytest
+  parameter that holds one still leaves the finding untied. A finding that says one failing test
+  passes and another fails ("A passes as written; B fails") is no longer tied to the test it
+  says passes: the clause that names a test decides for it.
+- **A round with findings still names the checks that have not passed**: the review body and the
+  check run summary of a round that raised a finding, or moved an earlier item to a thread, said
+  nothing about a failed or pending check, while those of a round without findings listed it.
+  The review body now lists each such check under its verdict, and the check run summary adds
+  the count after the findings, for example "26 open findings: 1 new (…), 25 still open from
+  earlier rounds. 1 required CI check(s) failed." Both also say when the CI status could not be
+  read. The body names at most 20 checks and counts the rest.
+- **A failed check is said to have failed**: the review body listed a failed check as "Check
+  **test** is failed", and the check run summary counted failed checks as "still pending or
+  failing". The body now reads "Check `test` failed" or "Check `test` is pending" (the name is
+  posted as a name, see below), and the check run summary gives each count, for example "1
+  required CI check(s) failed and 2 are still pending".
 - **A listed finding with no thread comes with the comment that clears it** (#548): the summary's
   "Things to double-check" list and a review's list of findings it could not post on the diff
   named findings that have no thread to reply on, and did not say how to clear one. Both now

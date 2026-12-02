@@ -1724,6 +1724,38 @@ class ReviewPublisherTest {
         true);
   }
 
+  /** A failed check is said to have failed, and a pending one to be pending. */
+  @Test
+  void theReviewBodySaysACheckFailedOrIsPending() {
+    var held =
+        new ReviewResult(
+            List.of(),
+            0,
+            0,
+            0,
+            0,
+            null,
+            ReviewState.COMMENT,
+            true,
+            "",
+            List.of(),
+            List.of(
+                new ReviewResult.CiCheck("test", "check-run", "failing", "failure"),
+                new ReviewResult.CiCheck("lint", "check-run", "pending", null)),
+            0);
+
+    post("sha2", held, List.of());
+
+    var posted = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
+    verify(reviewClient)
+        .createReview(anyString(), anyString(), eq("o"), eq("r"), eq(1), posted.capture());
+    var body = posted.getValue().body();
+    assertTrue(body.contains("\n- Check `test` failed\n"), body);
+    assertTrue(body.contains("\n- Check `lint` is pending"), body);
+    assertFalse(body.contains("is failed"), body);
+    assertTrue(FollowUpAnalyzer.isSelfAuthoredStatusBody(body), body);
+  }
+
   @Test
   void aRoundHeldOnUnreadableEarlierRoundsSaysSoInTheReviewBody() {
     post("sha2", heldOnUnreadableRounds(), List.of());

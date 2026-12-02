@@ -23,6 +23,7 @@ import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCheckRunClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubTokenReads;
+import java.time.Instant;
 import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
@@ -58,6 +59,8 @@ class CiStatusEvaluatorTest {
 
     private final GitHubTokenReads tokenReads = mock(GitHubTokenReads.class);
 
+    private static final long STARTED = Instant.parse("2026-11-29T10:00:00Z").toEpochMilli();
+
     private CiStatusEvaluator replacing;
 
     @BeforeEach
@@ -77,9 +80,11 @@ class CiStatusEvaluatorTest {
           name,
           "completed",
           conclusion,
+          new GitHubCheckRunClient.CheckRunsResponse.CheckRun.App(
+              15368L, "github-actions", "GitHub Actions"),
           null,
-          null,
-          new GitHubCheckRunClient.CheckRunsResponse.CheckRun.CheckSuite(suite));
+          new GitHubCheckRunClient.CheckRunsResponse.CheckRun.CheckSuite(suite),
+          "2026-11-29T10:" + suite + ":00Z");
     }
 
     private void givenCheckRuns(GitHubCheckRunClient.CheckRunsResponse.CheckRun... runs) {
@@ -91,8 +96,28 @@ class CiStatusEvaluatorTest {
       when(tokenReads.commitWorkflowRuns("auth", "owner", "repo", "sha"))
           .thenReturn(
               List.of(
-                  new GitHubTokenReads.CommitRun(1L, "PULL_REQUEST", 2, 20L, true, true),
-                  new GitHubTokenReads.CommitRun(1L, "PULL_REQUEST", 1, 10L, true, false)));
+                  new GitHubTokenReads.CommitRun(
+                      1L,
+                      "PULL_REQUEST",
+                      2,
+                      20L,
+                      true,
+                      true,
+                      "o/r",
+                      "feat/x",
+                      STARTED + 19 * 60_000,
+                      STARTED + 19 * 60_000),
+                  new GitHubTokenReads.CommitRun(
+                      1L,
+                      "PULL_REQUEST",
+                      1,
+                      10L,
+                      true,
+                      false,
+                      "o/r",
+                      "feat/x",
+                      STARTED + 9 * 60_000,
+                      STARTED + 9 * 60_000)));
     }
 
     @Test
@@ -117,13 +142,177 @@ class CiStatusEvaluatorTest {
       assertEquals(List.of(), failures.failed());
     }
 
+    /**
+     * #1578: a check judged by its newest run, whether the replaced one was cancelled or failed.
+     */
     @Test
-    void theWorkflowRunsAreNotListedWhenNothingWasCancelled() {
-      givenCheckRuns(check(1, "test", "failure", 10));
+    void aFailedCheckTheNewestRunPassesNeitherHoldsApprovalNorCountsAsAFailure() {
+      givenCheckRuns(check(1, "test", "failure", 10), check(2, "test", "success", 20));
+      givenReplacedRun();
+
+      var result = replacing.evaluateCiChecks("auth", "owner", "repo", "sha", null);
+
+      assertEquals(List.of(), result.offendingChecks());
+      assertEquals(List.of(), result.failures().failed());
+      assertEquals(
+          List.of(),
+          replacing.checkRunFailures("auth", "owner", "repo", "sha").orElseThrow().failed());
+    }
+
+    /**
+     * A workflow started again by another action of the event can skip the job: a skipped namesake
+     * did not run the check again, so the failure still holds approval.
+     */
+    @Test
+    void aFailedCheckTheNewestRunSkippedStillHoldsApproval() {
+      givenCheckRuns(check(1, "test", "failure", 10), check(2, "test", "skipped", 20));
+      givenReplacedRun();
+
+      var result = replacing.evaluateCiChecks("auth", "owner", "repo", "sha", null);
+
+      assertEquals(
+          List.of("test"),
+          result.offendingChecks().stream().map(ReviewResult.CiCheck::name).toList());
+      assertEquals(
+          List.of(1L),
+          result.failures().failed().stream()
+              .map(CiStatusEvaluator.FailedCheck::checkRunId)
+              .toList());
+    }
+
+    /** The opposite direction: the newest run's own failure is the one that counts. */
+    @Test
+    void aCheckTheNewestRunFailsStillHoldsApproval() {
+      givenCheckRuns(check(1, "test", "failure", 10), check(2, "test", "failure", 20));
+      givenReplacedRun();
+
+      var result = replacing.evaluateCiChecks("auth", "owner", "repo", "sha", null);
+
+      assertEquals(
+          List.of("test"),
+          result.offendingChecks().stream().map(ReviewResult.CiCheck::name).toList());
+      assertEquals(
+          List.of(2L),
+          result.failures().failed().stream()
+              .map(CiStatusEvaluator.FailedCheck::checkRunId)
+              .toList());
+    }
+
+    /**
+     * A failed check the newest run ended without ran and failed, and nothing ran it again: that
+     * run's success does not clear it.
+     */
+    @Test
+    void aFailedCheckTheNewestRunEndedWithoutStillHoldsApproval() {
+      givenCheckRuns(check(1, "deploy-gate", "failure", 10), check(2, "test", "success", 20));
+      givenReplacedRun();
+
+      var result = replacing.evaluateCiChecks("auth", "owner", "repo", "sha", null);
+
+      assertEquals(
+          List.of("deploy-gate"),
+          result.offendingChecks().stream().map(ReviewResult.CiCheck::name).toList());
+    }
+
+    /**
+     * A cancelled check the newest run succeeded without is left out (#1575: a job stopped before
+     * its matrix expanded has no namesake). When that check is required it is still awaited: a
+     * required check that never reported counts as pending.
+     */
+    @Test
+    void aCancelledRequiredCheckTheNewestRunEndedWithoutIsStillAwaited() {
+      givenCheckRuns(check(1, "deploy-gate", "cancelled", 10), check(2, "test", "success", 20));
+      givenReplacedRun();
+
+      var result =
+          replacing.evaluateCiChecks(
+              "auth", "owner", "repo", "sha", List.of("deploy-gate", "test"));
+
+      assertEquals(1, result.offendingChecks().size());
+      var awaited = result.offendingChecks().getFirst();
+      assertEquals("deploy-gate", awaited.name());
+      assertTrue(awaited.isPending());
+      assertEquals(
+          List.of(),
+          replacing.evaluateCiChecks("auth", "owner", "repo", "sha", null).offendingChecks(),
+          "with the required checks unknown, nothing else names it");
+    }
+
+    /** #1575's own case: the cancelled job's matrix expanded in the newest run. */
+    @Test
+    void aCancelledMatrixJobTheNewestRunExpandedDoesNotHoldApproval() {
+      givenCheckRuns(
+          check(1, "native-build", "cancelled", 10),
+          check(2, "native-build (ubuntu-latest, amd64)", "success", 20),
+          check(3, "native-build (ubuntu-24.04-arm, arm64)", "success", 20));
+      givenReplacedRun();
+
+      var result = replacing.evaluateCiChecks("auth", "owner", "repo", "sha", null);
+
+      assertEquals(List.of(), result.offendingChecks());
+    }
+
+    @Test
+    void theWorkflowRunsAreNotListedWhenEveryCheckPassedOrIsStillRunning() {
+      givenCheckRuns(
+          check(1, "test", "success", 10),
+          check(2, "docs", "skipped", 10),
+          new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
+              3L,
+              "lint",
+              "in_progress",
+              null,
+              null,
+              null,
+              new GitHubCheckRunClient.CheckRunsResponse.CheckRun.CheckSuite(10L)));
 
       replacing.evaluateCiChecks("auth", "owner", "repo", "sha", null);
 
       verifyNoInteractions(tokenReads);
+    }
+
+    /**
+     * Only a GitHub Actions check belongs to a workflow run. Another app's failed or cancelled
+     * check, or one with no app named, can never be replaced by one, so it costs no listing.
+     */
+    @Test
+    void aFailedCheckOfAnotherAppDoesNotCauseTheWorkflowRunsToBeListed() {
+      var suite = new GitHubCheckRunClient.CheckRunsResponse.CheckRun.CheckSuite(10L);
+      var sonar =
+          new GitHubCheckRunClient.CheckRunsResponse.CheckRun.App(
+              5L, "sonarqubecloud", "SonarQube Cloud");
+      givenCheckRuns(
+          new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
+              1L, "SonarCloud Code Analysis", "completed", "failure", sonar, null, suite),
+          new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
+              2L, "codecov/patch", "completed", "cancelled", sonar, null, suite),
+          new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
+              3L, "unnamed-app", "completed", "failure", null, null, suite),
+          new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
+              4L,
+              "no-slug",
+              "completed",
+              "failure",
+              new GitHubCheckRunClient.CheckRunsResponse.CheckRun.App(6L, null, "Other"),
+              null,
+              suite));
+
+      var result = replacing.evaluateCiChecks("auth", "owner", "repo", "sha", null);
+
+      verifyNoInteractions(tokenReads);
+      assertEquals(4, result.offendingChecks().size());
+    }
+
+    @Test
+    void theWorkflowRunsAreListedForAFailedCheckToo() {
+      givenCheckRuns(check(1, "test", "failure", 10));
+
+      var result = replacing.evaluateCiChecks("auth", "owner", "repo", "sha", null);
+
+      verify(tokenReads).commitWorkflowRuns("auth", "owner", "repo", "sha");
+      assertEquals(
+          List.of("test"),
+          result.offendingChecks().stream().map(ReviewResult.CiCheck::name).toList());
     }
 
     @Test

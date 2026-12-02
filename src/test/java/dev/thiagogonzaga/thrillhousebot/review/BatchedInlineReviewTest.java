@@ -39,6 +39,7 @@ import static org.mockito.Mockito.when;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
+import dev.thiagogonzaga.thrillhousebot.github.CommentBodyLimit;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubGraphQLException;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
@@ -46,6 +47,7 @@ import dev.thiagogonzaga.thrillhousebot.github.ReviewThreadService;
 import jakarta.ws.rs.WebApplicationException;
 import jakarta.ws.rs.core.Response;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -725,5 +727,257 @@ class BatchedInlineReviewTest {
     assertEquals(1, inline.posted());
     assertEquals("Bug", inline.threaded().get(0).title());
     assertNull(inline.threaded().get(0).suggestionOld());
+  }
+
+  private static final List<ReviewResult.CiCheck> TEST_FAILED_LINT_PENDING =
+      List.of(
+          new ReviewResult.CiCheck("test", "check-run", "failing", "failure"),
+          new ReviewResult.CiCheck("lint", "check-run", "pending", null));
+
+  /** A round with findings, held or not, read while {@code checks} had not passed. */
+  private static ReviewResult resultWithCi(
+      ReviewState state,
+      List<ReviewResult.CiCheck> checks,
+      boolean ciUnreadable,
+      Finding... findings) {
+    return new ReviewResult(
+        List.of(findings),
+        0,
+        findings.length,
+        0,
+        0,
+        RiskLevel.HIGH,
+        state,
+        true,
+        "",
+        List.of(),
+        checks,
+        0,
+        ciUnreadable);
+  }
+
+  private String submittedBody() {
+    var submit = ArgumentCaptor.forClass(GitHubReviewClient.SubmitReviewRequest.class);
+    verify(reviewClient).submitReview(any(), any(), any(), any(), eq(7), eq(99L), submit.capture());
+    return submit.getValue().body();
+  }
+
+  /**
+   * What every review body of a round with findings must hold while a check has not passed: each
+   * check and what it did, inside the verdict block, never under a lead-in that calls the pull
+   * request clean (#933), and out of what the next round reads back as earlier findings (#455).
+   */
+  private static void assertNamesTheChecks(String body) {
+    assertTrue(body.startsWith(VerdictDigest.START), body);
+    int end = body.indexOf(VerdictDigest.END);
+    int failed = body.indexOf("- Check `test` failed\n");
+    int pending = body.indexOf("- Check `lint` is pending\n");
+    assertTrue(failed > 0 && failed < pending && pending < end, body);
+    assertTrue(body.contains("\n\n" + ReviewResult.CI_PENDING_ALSO_LEAD_IN + "\n- Check"), body);
+    assertFalse(body.contains("found no issues"), body);
+    assertFalse(VerdictDigest.without(body).contains("- Check `"), body);
+    var readBack =
+        new FollowUpAnalyzer(new ObjectMapper())
+            .buildPreviousFindingsContext(
+                List.of(
+                    new GitHubReviewClient.ReviewResponse(
+                        1L,
+                        body,
+                        "COMMENTED",
+                        "sha",
+                        new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))),
+                BotIdentity.of("thrillhousebot[bot]"));
+    assertFalse(readBack.contains("- Check `"), readBack);
+    assertFalse(readBack.contains(ReviewResult.CI_PENDING_ALSO_LEAD_IN), readBack);
+  }
+
+  /** c ThrillhouseBot-test#302: a change request with a new thread, while `test` had failed. */
+  @Test
+  void aChangeRequestWithThreadsNamesTheChecksThatHaveNotPassed() {
+    post(
+        resultWithCi(
+            ReviewState.REQUEST_CHANGES, TEST_FAILED_LINT_PENDING, false, finding(1, "Bug")));
+
+    var body = submittedBody();
+    assertNamesTheChecks(body);
+    assertTrue(body.contains("**Changes requested: 1 finding blocks this merge.**"), body);
+  }
+
+  @Test
+  void aCommentRoundWithThreadsNamesTheChecksThatHaveNotPassed() {
+    post(resultWithCi(ReviewState.COMMENT, TEST_FAILED_LINT_PENDING, false, finding(1, "Bug")));
+
+    var body = submittedBody();
+    assertNamesTheChecks(body);
+    assertTrue(body.contains("**Nothing in this review blocks the merge.**"), body);
+  }
+
+  /** go ThrillhouseBot-test#304: nothing new inline, the round's finding is listed in the body. */
+  @Test
+  void aRoundWhoseFindingsAreOnlyListedNamesTheChecksThatHaveNotPassed() {
+    var elsewhere = new Finding(RiskLevel.HIGH, "src/Other.java", 1, "Bug", "desc", null, null);
+
+    post(resultWithCi(ReviewState.REQUEST_CHANGES, TEST_FAILED_LINT_PENDING, false, elsewhere));
+
+    verify(reviewClient, never()).createPendingReview(any(), any(), any(), any(), anyInt(), any());
+    assertNamesTheChecks(fallbackReviewBody());
+  }
+
+  @Test
+  void theListingPostedAfterARefusedSubmitNamesTheChecksThatHaveNotPassed() {
+    when(reviewClient.submitReview(any(), any(), any(), any(), anyInt(), anyLong(), any()))
+        .thenThrow(new WebApplicationException(Response.status(422).build()));
+
+    post(
+        resultWithCi(
+            ReviewState.REQUEST_CHANGES, TEST_FAILED_LINT_PENDING, false, finding(1, "Bug")));
+
+    var body = fallbackReviewBody();
+    assertNamesTheChecks(body);
+    assertTrue(body.contains("1 issue(s) whose inline threads were not published"), body);
+  }
+
+  @Test
+  void aChangeRequestPostedWithoutAPendingReviewNamesTheChecksThatHaveNotPassed() {
+    when(reviewConfig.batchedInlineReviewEnabled()).thenReturn(false);
+
+    post(
+        resultWithCi(
+            ReviewState.REQUEST_CHANGES, TEST_FAILED_LINT_PENDING, false, finding(1, "Bug")));
+
+    assertNamesTheChecks(fallbackReviewBody());
+  }
+
+  /** CI that could not be read is said too, without claiming it is what holds the verdict. */
+  @Test
+  void aRoundWithFindingsSaysWhenCiCouldNotBeRead() {
+    post(resultWithCi(ReviewState.REQUEST_CHANGES, List.of(), true, finding(1, "Bug")));
+
+    var body = submittedBody();
+    int at = body.indexOf("\nThe CI status could not be read.\n");
+    assertTrue(at > 0 && at < body.indexOf(VerdictDigest.END), body);
+    assertFalse(body.contains("approval is held"), body);
+    assertFalse(VerdictDigest.without(body).contains("CI status"), body);
+  }
+
+  /** Both: the checks that reported, then that the rest could not be read. */
+  @Test
+  void aRoundWithFindingsNamesTheChecksAndSaysTheRestCouldNotBeRead() {
+    post(
+        resultWithCi(
+            ReviewState.REQUEST_CHANGES, TEST_FAILED_LINT_PENDING, true, finding(1, "Bug")));
+
+    var body = submittedBody();
+    assertNamesTheChecks(body);
+    int at = body.indexOf("\n\nThe CI status of the other checks could not be read.\n");
+    assertTrue(at > body.indexOf("- Check `lint`") && at < body.indexOf(VerdictDigest.END), body);
+  }
+
+  /**
+   * A check's name is the workflow's own text, and a commit can carry any number of checks: the
+   * names are clipped and counted past a limit, so the block always closes inside the body.
+   */
+  @Test
+  void theChecksNamedInAReviewBodyAreBounded() {
+    var checks = new ArrayList<ReviewResult.CiCheck>();
+    for (int i = 0; i < 25; i++) {
+      checks.add(
+          new ReviewResult.CiCheck(
+              "job-" + i + "-" + "x".repeat(500), "check-run", "failing", "f"));
+    }
+
+    post(resultWithCi(ReviewState.REQUEST_CHANGES, checks, false, finding(1, "Bug")));
+
+    var body = submittedBody();
+    assertEquals(20, body.lines().filter(line -> line.startsWith("- Check `")).count(), body);
+    assertTrue(body.contains("\n- …and 5 more\n"), body);
+    assertTrue(body.lines().allMatch(line -> line.length() < 400), body);
+    assertTrue(body.strip().endsWith(VerdictDigest.END), body);
+  }
+
+  /**
+   * A check's name is text the pull request chooses, and in the verdict block of a round with
+   * findings it is posted as a name too: no link, image, mention, tag or reference in any bullet.
+   */
+  @Test
+  void theChecksNamedBesideFindingsLinkAndReferenceNothing() {
+    var checks =
+        PostedNames.HOSTILE.stream()
+            .map(name -> new ReviewResult.CiCheck(name, "check-run", "failing", "failure"))
+            .toList();
+
+    post(resultWithCi(ReviewState.REQUEST_CHANGES, checks, false, finding(1, "Bug")));
+
+    var body = submittedBody();
+    var bullets = body.lines().filter(line -> line.startsWith("- Check ")).toList();
+    assertEquals(PostedNames.HOSTILE.size(), bullets.size(), body);
+    bullets.forEach(PostedNames::assertInert);
+    bullets.forEach(bullet -> assertTrue(bullet.endsWith(" failed"), bullet));
+    assertTrue(body.strip().endsWith(VerdictDigest.END), body);
+  }
+
+  /**
+   * The longest a named check can be posted: a name of the clipped length in which every character
+   * is written as a reference (a pipe makes the name a code element, and an at sign is the longest
+   * of them). Twenty such bullets still leave the block closed inside GitHub's comment limit.
+   */
+  @Test
+  void theLongestPostedCheckNamesStillLeaveTheBlockClosed() {
+    var checks = new ArrayList<ReviewResult.CiCheck>();
+    for (int i = 0; i < 25; i++) {
+      checks.add(new ReviewResult.CiCheck("|" + "@".repeat(500), "check-run", "failing", "f"));
+    }
+
+    post(resultWithCi(ReviewState.REQUEST_CHANGES, checks, false, finding(1, "Bug")));
+
+    var body = submittedBody();
+    var bullets = body.lines().filter(line -> line.startsWith("- Check <code>")).toList();
+    assertEquals(20, bullets.size(), body);
+    bullets.forEach(PostedNames::assertInert);
+    assertTrue(bullets.stream().allMatch(bullet -> bullet.length() < 2400), bullets.get(0));
+    assertTrue(body.contains("\n- …and 5 more\n"), body);
+    assertTrue(body.strip().endsWith(VerdictDigest.END), body);
+    assertTrue(body.length() < CommentBodyLimit.MAX_LENGTH, "length " + body.length());
+  }
+
+  /** At the limit every check is named and nothing is counted as left out. */
+  @Test
+  void exactlyAsManyChecksAsTheLimitAreAllNamed() {
+    var checks = new ArrayList<ReviewResult.CiCheck>();
+    for (int i = 0; i < 20; i++) {
+      checks.add(new ReviewResult.CiCheck("job-" + i, "check-run", "failing", "failure"));
+    }
+
+    post(resultWithCi(ReviewState.REQUEST_CHANGES, checks, false, finding(1, "Bug")));
+
+    var body = submittedBody();
+    assertEquals(20, body.lines().filter(line -> line.startsWith("- Check `")).count(), body);
+    assertTrue(body.contains("- Check `job-19` failed\n"), body);
+    assertFalse(body.contains("more"), body);
+  }
+
+  /**
+   * The opposite direction: a comment round whose threads post one by one has no body to carry a
+   * verdict, and a failed check does not make it post one.
+   */
+  @Test
+  void aCommentRoundWithNoBodyStillPostsNoneWhenACheckFailed() {
+    when(reviewConfig.batchedInlineReviewEnabled()).thenReturn(false);
+
+    post(resultWithCi(ReviewState.COMMENT, TEST_FAILED_LINT_PENDING, false, finding(1, "Bug")));
+
+    verify(reviewClient).createPullRequestComment(any(), any(), any(), any(), eq(7), any());
+    verify(reviewClient, never()).createReview(any(), any(), any(), any(), anyInt(), any());
+  }
+
+  /** And a round whose checks all passed says nothing about CI. */
+  @Test
+  void aRoundWithFindingsAndGreenChecksSaysNothingAboutCi() {
+    post(resultWithCi(ReviewState.REQUEST_CHANGES, List.of(), false, finding(1, "Bug")));
+
+    var body = submittedBody();
+    assertFalse(body.contains("- Check `"), body);
+    assertFalse(body.contains("CI status"), body);
+    assertFalse(body.contains(ReviewResult.CI_PENDING_ALSO_LEAD_IN), body);
   }
 }

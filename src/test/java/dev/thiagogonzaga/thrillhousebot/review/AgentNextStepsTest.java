@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
+import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -116,6 +117,84 @@ class AgentNextStepsTest {
     assertTrue(section.contains("@acme-reviewer review"));
   }
 
+  /** The CI line says of each check what it did: a failed check is not "pending or failing". */
+  @Test
+  void theCiLineSaysWhichCheckFailedAndWhichIsPending() {
+    var held =
+        new ReviewResult(
+            List.of(),
+            0,
+            0,
+            0,
+            0,
+            null,
+            ReviewState.COMMENT,
+            true,
+            "summary",
+            List.of(),
+            List.of(
+                new ReviewResult.CiCheck("build", "check-run", "failing", "failure"),
+                new ReviewResult.CiCheck("lint", "check-run", "pending", null)),
+            0);
+
+    assertTrue(
+        AgentNextSteps.heldCiText(held)
+            .startsWith("**CI:** `build` failed, `lint` is pending.\n\n"),
+        AgentNextSteps.heldCiText(held));
+  }
+
+  /**
+   * A check's name is the workflow's own text and a commit can carry any number of checks, so the
+   * line names twenty, clips each name and counts the rest, as the review body does.
+   */
+  @Test
+  void theCiLineIsBounded() {
+    var checks = new ArrayList<ReviewResult.CiCheck>();
+    for (int i = 0; i < 25; i++) {
+      checks.add(
+          new ReviewResult.CiCheck(
+              "job-" + i + "-" + "x".repeat(500), "check-run", "failing", "f"));
+    }
+    var held =
+        new ReviewResult(
+            List.of(),
+            0,
+            0,
+            0,
+            0,
+            null,
+            ReviewState.COMMENT,
+            true,
+            "summary",
+            List.of(),
+            checks,
+            0);
+
+    var line = AgentNextSteps.heldCiText(held).lines().findFirst().orElseThrow();
+
+    assertEquals(20, line.split("` failed", -1).length - 1, line);
+    assertTrue(line.endsWith("` failed, and 5 more."), line);
+    assertTrue(line.length() < 20 * 140, line);
+    assertTrue(line.contains("`job-19-"), line);
+    assertFalse(line.contains("job-20-"), line);
+
+    var atTheLimit =
+        new ReviewResult(
+            List.of(),
+            0,
+            0,
+            0,
+            0,
+            null,
+            ReviewState.COMMENT,
+            true,
+            "summary",
+            List.of(),
+            checks.subList(0, 20),
+            0);
+    assertFalse(AgentNextSteps.heldCiText(atTheLimit).contains("more"));
+  }
+
   @Test
   void renderNamesFailingChecksAndDefersCommandsUntilCiIsGreen() {
     var checks = List.of(new ReviewResult.CiCheck("build", "check-run", "failing", "failure"));
@@ -139,8 +218,7 @@ class AgentNextStepsTest {
     var section =
         AgentNextSteps.render(round, SHA, null, state, FindingsManifest.render(state), BOT);
 
-    assertTrue(section.contains("pending or failing"));
-    assertTrue(section.contains("`build`"));
+    assertTrue(section.contains("**CI:** `build` failed."), section);
     assertTrue(section.contains("Fix failing CI"));
     assertFalse(section.contains("After addressing findings"));
     assertFalse(section.contains("@thrillhousebot resolved `src/B.java:9`"));

@@ -480,6 +480,54 @@ public record ReviewResult(
     return findings.stream().filter(f -> !f.postsInline()).toList();
   }
 
+  /**
+   * How many of the offending checks failed and how many are still pending, as the check-run
+   * summary counts them: "1 required CI check(s) failed and 2 are still pending". A check that
+   * failed is not pending, so the two are never given as one "pending or failing" count.
+   */
+  public String offendingCiChecksBrief() {
+    long failed = offendingCiChecks.stream().filter(CiCheck::isFailing).count();
+    long pending = offendingCiChecks.size() - failed;
+    String label = requiredContextsKnown ? " required CI check(s)" : " CI check(s)";
+    if (pending == 0) {
+      return failed + label + " failed";
+    }
+    if (failed == 0) {
+      return pending + label + " are still pending";
+    }
+    return failed + label + " failed and " + pending + " are still pending";
+  }
+
+  /** How many checks that have not passed a surface names before the rest are counted. */
+  static final int MAX_CI_CHECKS_NAMED = 20;
+
+  /** Characters of a check's name a surface repeats; the pull request's workflow writes names. */
+  static final int MAX_CI_CHECK_NAME_CHARS = 120;
+
+  /**
+   * The checks that have not passed as a surface names them: the first {@link
+   * #MAX_CI_CHECKS_NAMED}, each name on one line and clipped, so that what is posted stays bounded
+   * whatever the commit's checks are called. {@link #ciChecksNotNamed()} counts the rest.
+   */
+  public List<CiCheck> namedCiChecks() {
+    return offendingCiChecks.stream()
+        .limit(MAX_CI_CHECKS_NAMED)
+        .map(
+            check ->
+                new CiCheck(
+                    CiFailureContextResolver.clip(
+                        MarkdownSafe.oneLine(check.name()), MAX_CI_CHECK_NAME_CHARS),
+                    check.type(),
+                    check.status(),
+                    check.conclusion()))
+        .toList();
+  }
+
+  /** How many checks {@link #namedCiChecks()} leaves out. */
+  public int ciChecksNotNamed() {
+    return Math.max(0, offendingCiChecks.size() - MAX_CI_CHECKS_NAMED);
+  }
+
   /** True when CI holds approval back: a required check is offending, or CI could not be read. */
   public boolean ciHoldsApproval() {
     // Reflects the verdict after mode-aware gating: APPROVE means CI did not hold (strict), or the
@@ -721,6 +769,16 @@ public record ReviewResult(
    * while any finding is open (#933).
    */
   static final String CI_PENDING_ALSO_LEAD_IN = "Some checks are also still pending or failed:";
+
+  /**
+   * What a review body with findings says when the CI status could not be read at all. It claims no
+   * hold, since the findings decide such a verdict.
+   */
+  static final String CI_UNREADABLE_BESIDE_FINDINGS = "The CI status could not be read.";
+
+  /** {@link #CI_UNREADABLE_BESIDE_FINDINGS} under a list of the checks that could be read. */
+  static final String CI_REST_UNREADABLE_BESIDE_FINDINGS =
+      "The CI status of the other checks could not be read.";
 
   /** The unreadable-CI sibling of {@link #CI_PENDING_ALSO_LEAD_IN}. */
   static final String CI_UNREADABLE_ALSO_LEAD_IN =
@@ -1346,6 +1404,11 @@ public record ReviewResult(
 
     public boolean isFailing() {
       return "failing".equalsIgnoreCase(status);
+    }
+
+    /** What the check did, as it follows the check's name: "failed" or "is pending". */
+    public String outcome() {
+      return isFailing() ? "failed" : "is pending";
     }
 
     /**
