@@ -30,7 +30,6 @@ import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -578,6 +577,36 @@ class ApprovalWithdrawalRetriesTest {
     }
   }
 
+  // A closed pull request ends the matter whatever was read: also when the listing shows no
+  // approval and the bot's own approvals past it could not be read.
+  @Test
+  void closedPullRequestEndsTheMatterWhenTheListingShowsNoApprovalAndWasNotReadInFull() {
+    var closed = world();
+    closed.state = "closed";
+    closed.fail(Point.BY_AUTHOR, Integer.MAX_VALUE);
+
+    assertTrue(closed.dispatcher.dispatchApprovalWithdrawal(push("shaB")));
+    closed.awaitIdle();
+
+    assertFalse(closed.waiting());
+    assertTrue(closed.stands.get());
+    verify(closed.reviewClient, times(1)).listReviews("auth", ACCEPT, "o", "r", 1);
+  }
+
+  // While it is open, a listing with no approval that was not read in full still concludes
+  // nothing, and the pull request read costs no dismissal.
+  @Test
+  void openPullRequestWithNoApprovalListedAndAListingNotReadInFullIsTriedAgain() {
+    var open = world();
+    open.fail(Point.BY_AUTHOR, Integer.MAX_VALUE);
+
+    assertTrue(open.dispatcher.dispatchApprovalWithdrawal(push("shaB")));
+    open.awaitIdle();
+
+    assertTrue(open.waiting());
+    assertTrue(open.stands.get());
+  }
+
   @Test
   void closedPullRequestKeepsItsApprovalAndCancelsWhatWaits() {
     // Closed or merged when the event is handled: the approval gates nothing there.
@@ -714,7 +743,8 @@ class ApprovalWithdrawalRetriesTest {
     var nothingSeen = world();
     nothingSeen.fail(Point.BY_AUTHOR, Integer.MAX_VALUE);
     assertThrows(NotConcluded.class, () -> nothingSeen.approvalOnPush.withdraw(PUSH_TO_B));
-    verify(nothingSeen.prClient, never()).getPullRequest(any(), any(), any(), any(), anyInt());
+    // The pull request is read once, only to tell whether it is closed, which would end the matter.
+    verify(nothingSeen.prClient, times(1)).getPullRequest(any(), any(), any(), any(), anyInt());
 
     // An approval of the head is in the listing: it is kept, and still nothing says it is the
     // only one.
@@ -1053,6 +1083,68 @@ class ApprovalWithdrawalRetriesTest {
     awaitNoState(dispatcher.get());
     verify(approvalOnPush, times(2)).withdraw(push("shaB"));
     assertFalse(dispatcher.get().hasWithdrawalsWaiting());
+  }
+
+  /**
+   * A withdrawal run while a review waits for the repository slot stays queued for the run after
+   * that review. When its last run is given up in the wait, the run after the review is not made:
+   * the push is over, and it costs no more than its stated attempts, with one warning that it was
+   * given up.
+   */
+  @Test
+  void aWithdrawalGivenUpWhileAReviewWaitsForTheSlotIsNotRunAgainAfterTheReview() {
+    var approvalOnPush = mock(ApprovalOnPush.class);
+    doThrow(new NotConcluded("still failing", null)).when(approvalOnPush).withdraw(any());
+    var world = world();
+    var slots = new AutoReviewSlots(1, 5);
+    var dispatcher =
+        new ReviewDispatcher(
+            world.executor,
+            world.orchestrator,
+            world.limiter,
+            slots,
+            world.deferred,
+            world.skipEmitter,
+            world.ciHoldRevisit,
+            approvalOnPush,
+            mock(RunningReviewCoverage.class),
+            OpenTelemetry.noop(),
+            timing(delay -> true, world.now::get));
+    // The test holds the repository's one slot, so the review of the pull request waits for it.
+    assertEquals(
+        AutoReviewSlots.Outcome.ACQUIRED, slots.acquire(77L, 7L, () -> false, () -> false));
+
+    try (var log = CapturedLog.of(WithdrawalRetries.class)) {
+      assertTrue(dispatcher.dispatch(request("shaA")));
+      awaitSlotWaiters(slots, 1);
+      assertTrue(dispatcher.dispatchApprovalWithdrawal(push("shaB")));
+      verify(approvalOnPush, timeout(5000).times(ATTEMPTS_A_RUN)).withdraw(push("shaB"));
+      for (var run = 1; run < RUNS_A_PUSH; run++) {
+        world.now.addAndGet(WithdrawalRetries.BACKOFF.get(run - 1).toMillis());
+        dispatcher.retryDueWithdrawals();
+        verify(approvalOnPush, timeout(5000).times((run + 1) * ATTEMPTS_A_RUN))
+            .withdraw(push("shaB"));
+      }
+      assertFalse(dispatcher.hasWithdrawalsWaiting());
+
+      slots.release(77L, 7L);
+      awaitNoState(dispatcher);
+
+      verify(approvalOnPush, times(ATTEMPTS_A_PUSH)).withdraw(any());
+      assertFalse(dispatcher.hasWithdrawalsWaiting());
+      assertEquals(
+          1,
+          log.at(Level.WARNING).stream().filter(line -> line.contains("is given up")).count(),
+          log.at(Level.WARNING).toString());
+    }
+  }
+
+  private static void awaitSlotWaiters(AutoReviewSlots slots, int expected) {
+    var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+    while (slots.waiting(77L, 7L) != expected && System.nanoTime() < deadline) {
+      Thread.onSpinWait();
+    }
+    assertEquals(expected, slots.waiting(77L, 7L));
   }
 
   private static void awaitNoState(ReviewDispatcher dispatcher) {

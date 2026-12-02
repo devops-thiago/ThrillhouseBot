@@ -39,9 +39,11 @@ import java.util.stream.Collectors;
  * after any review in flight, so an approval that review is about to post is seen here. One attempt
  * costs one listing of the pull request's reviews ({@link ReviewListing}), and, when that listing
  * holds a standing approval of the bot's, one read of the pull request and one call per approval
- * dismissed. The head is the one that read gives, never the event's: a delivery can arrive late,
- * out of order or again after the head moved, and the worker keeps only the last of the events that
- * wait, so the approval to keep is the one for the head the pull request has now.
+ * dismissed. A listing with no approval that was not read in full also costs the read of the pull
+ * request, which tells whether it is closed. The head is the one that read gives, never the
+ * event's: a delivery can arrive late, out of order or again after the head moved, and the worker
+ * keeps only the last of the events that wait, so the approval to keep is the one for the head the
+ * pull request has now.
  *
  * <p>An attempt concludes the withdrawal when something was established: every standing approval
  * was dismissed; the bot has an approval of the head GitHub reports; a read known to be complete
@@ -124,15 +126,20 @@ public class ApprovalOnPush {
   @ActivateRequestContext
   public void withdraw(Push push) {
     var standing = standingApprovals(push);
-    if (standing.approvals().isEmpty()) {
-      concludeWhenComplete(push, standing);
+    if (standing.approvals().isEmpty() && standing.complete()) {
       return;
     }
+    // Read only when there is an approval to act on, or when the listing was not read in full:
+    // a closed pull request ends the matter whatever was read.
     var pullRequest = pullRequest(standing.auth(), push);
     if (CLOSED.equalsIgnoreCase(pullRequest.state())) {
       Log.infof(
           "Leaving the bot's approval on %s/%s #%d — the pull request is closed",
           push.owner(), push.repo(), push.prNumber());
+      return;
+    }
+    if (standing.approvals().isEmpty()) {
+      concludeWhenComplete(push, standing);
       return;
     }
     var head = headOf(pullRequest, push);
