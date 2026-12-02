@@ -219,11 +219,53 @@ public class SupersededFindingsCarryover {
 
   /**
    * What one review call got: the files it was given and the diff text written for them, which may
-   * hold a file in part or not at all.
+   * hold a file in part or not at all. The part of a file's patch the text carries is the same for
+   * every carried finding asked about the call, so it is read once a call ({@link #part}).
    */
-  record Sent(List<GitHubPullRequestClient.FileDiff> files, String text) {
-    Sent {
-      files = List.copyOf(files);
+  static final class Sent {
+
+    private final List<GitHubPullRequestClient.FileDiff> files;
+    private final String text;
+    private final Map<GitHubPullRequestClient.FileDiff, SentPart> parts = new ConcurrentHashMap<>();
+
+    Sent(List<GitHubPullRequestClient.FileDiff> files, String text) {
+      this.files = List.copyOf(files);
+      this.text = text;
+    }
+
+    List<GitHubPullRequestClient.FileDiff> files() {
+      return files;
+    }
+
+    String text() {
+      return text;
+    }
+
+    /**
+     * The part of {@code file}'s patch this call's text carries, read the first time it is asked.
+     */
+    SentPart part(GitHubPullRequestClient.FileDiff file) {
+      return parts.computeIfAbsent(file, one -> SentPart.of(one, text));
+    }
+  }
+
+  /**
+   * The part of a file's patch a call's text carries ({@link ReviewDiffFormatter#sentPatch}), as
+   * {@link #received} reads it.
+   *
+   * @param whole whether the call got the whole patch
+   * @param headLines the head-side line numbers of the lines it got
+   * @param removedLines the base-side line numbers of the removed lines it got
+   */
+  record SentPart(boolean whole, Set<Integer> headLines, Set<Integer> removedLines) {
+
+    static SentPart of(GitHubPullRequestClient.FileDiff file, String text) {
+      var sent = ReviewDiffFormatter.sentPatch(file, text);
+      var lines = PatchIndex.parse(sent).lines();
+      return new SentPart(
+          sent.equals(file.patch()),
+          numbersOf(lines, PatchIndex.Line::onRight, PatchIndex.Line::rightLine),
+          numbersOf(lines, PatchIndex.Line::deleted, PatchIndex.Line::leftLine));
     }
   }
 
@@ -465,30 +507,23 @@ public class SupersededFindingsCarryover {
       ReviewResponse.Finding finding, Sent call, DiffLineResolver lineResolver) {
     return call.files().stream()
         .filter(file -> Objects.equals(file.filename(), finding.file()))
-        .anyMatch(file -> received(finding, file, call.text(), lineResolver));
+        .anyMatch(file -> received(finding, call.part(file), lineResolver));
   }
 
   private static boolean received(
-      ReviewResponse.Finding finding,
-      GitHubPullRequestClient.FileDiff file,
-      String text,
-      DiffLineResolver lineResolver) {
-    var sent = ReviewDiffFormatter.sentPatch(file, text);
-    var lines = PatchIndex.parse(sent).lines();
+      ReviewResponse.Finding finding, SentPart sent, DiffLineResolver lineResolver) {
     var inHead = lineResolver.locateQuote(finding.file(), finding.suggestionOld(), finding.line());
     if (inHead.isPresent()) {
-      var numbers = numbersOf(lines, PatchIndex.Line::onRight, PatchIndex.Line::rightLine);
       return IntStream.rangeClosed(inHead.get().startLine(), inHead.get().endLine())
-          .allMatch(numbers::contains);
+          .allMatch(sent.headLines()::contains);
     }
     var removed =
         lineResolver.locateRemovedQuote(finding.file(), finding.suggestionOld(), finding.line());
     if (removed.isPresent()) {
-      var numbers = numbersOf(lines, PatchIndex.Line::deleted, PatchIndex.Line::leftLine);
       return IntStream.rangeClosed(removed.get().startLine(), removed.get().endLine())
-          .allMatch(numbers::contains);
+          .allMatch(sent.removedLines()::contains);
     }
-    return !quotesCode(finding) && sent.equals(file.patch());
+    return !quotesCode(finding) && sent.whole();
   }
 
   private static Set<Integer> numbersOf(
