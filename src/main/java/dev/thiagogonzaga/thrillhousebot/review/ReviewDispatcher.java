@@ -1034,7 +1034,8 @@ public final class ReviewDispatcher {
    * request made before. An automatic review opens the rate window, as before. The review a limit
    * held back for that head is dropped, whoever asked for the one that ran. A manual review names
    * its head only now, so two things an automatic one settles when it is dispatched are settled
-   * here: the request queued behind it for that head is dropped, and an open rate window takes the
+   * here: the request queued behind it for that head is dropped, a held review of that head that
+   * has not started is stopped under any name of the repository, and an open rate window takes the
    * head as the one covered, without being moved. The automatic review a manual one makes
    * unnecessary is counted as skipped once, whether it waited in {@link DeferredReviews}, in the
    * queue or in both.
@@ -1051,8 +1052,18 @@ public final class ReviewDispatcher {
     if (req.isManualTrigger()) {
       autoReviewRateLimiter.coverHead(req.owner(), req.repo(), req.prNumber(), head);
       var queuedDropped = state.dropQueuedFor(head);
+      // Every state is asked, as when an event rules the pull request out: a repository renamed
+      // while a held review of this head waited has it under the other name.
+      var heldStopped =
+          states.values().stream()
+              .map(other -> other.ruleOutHeld(req.scope(), req.prNumber(), head::equalsIgnoreCase))
+              .flatMap(Optional::stream)
+              .findAny()
+              .isPresent();
       // One an event had already ruled out is counted by that event, not again here.
-      if (heldDropped || queuedDropped.filter(dropped -> !dropped.ruledOut()).isPresent()) {
+      if (heldDropped
+          || heldStopped
+          || queuedDropped.filter(dropped -> !dropped.ruledOut()).isPresent()) {
         skipEmitter.recordSkip(
             ReviewSkipReason.ALREADY_REVIEWED,
             req.installationId(),
