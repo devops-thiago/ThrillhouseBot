@@ -123,7 +123,7 @@ final class MarkdownProse {
   static final Pattern CODE_ELEMENT =
       Pattern.compile(
           "<code>((?:&#64;<span></span>|&#(?:9|3[3-9]|4[0-7]|5[89]|6[0-3]|9[1-6]|12[3-6]);"
-              + "|[\\u200C\\u200D]|[^\\x00-\\x1F!-/:-@\\[-`{-\\x9F\\p{Cf}])++)</code>");
+              + "|[\\u200C\\u200D[^\\x00-\\x1F!-/:-@\\[-`{-\\x9F\\p{Cf}]])++)</code>");
 
   /** A character reference, or what {@link #codeElement} writes after an {@code @}. */
   private static final Pattern REFERENCE = Pattern.compile("&#(\\d{1,3});|<span></span>");
