@@ -18,10 +18,10 @@ package dev.thiagogonzaga.thrillhousebot.review;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
-import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mockingDetails;
+import static org.mockito.Mockito.spy;
 
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -242,35 +242,36 @@ class WeighedFindingsTest {
   }
 
   /**
-   * The fold and the question whether a listing blocks look each finding up among the others: the
-   * round's findings and the earlier open ones are the review's, so each lookup walking the whole
-   * other list made the time grow with the product of their sizes.
+   * The fold and the question whether a listing blocks look each finding up only among those with
+   * its line and title: a finding of the round is read as often next to fifty earlier open findings
+   * as next to one. Walking the whole other list for each finding read it once per finding there.
    */
   @Test
   void foldingAndAskingWhetherAListingBlocksReadEachFindingOnce() {
-    var raised = new ArrayList<Finding>();
+    assertEquals(lineReadsNextTo(1), lineReadsNextTo(50));
+  }
+
+  /** How often a blocking finding of the round has its line read, next to {@code others}. */
+  private static long lineReadsNextTo(int others) {
+    var raised =
+        spy(
+            new Finding(
+                RiskLevel.CRITICAL, Confidence.HIGH, "src/A.java", 7, "Overflow", "d", null, null));
     var earlier = new ArrayList<Finding>();
-    for (var i = 0; i < 40_000; i++) {
-      raised.add(
-          new Finding(
-              RiskLevel.LOW, Confidence.LOW, "src/A.java", i, "Raised " + i, "d", null, null));
+    for (var i = 0; i < others; i++) {
       earlier.add(
           new Finding(
-              RiskLevel.LOW, Confidence.LOW, "src/B.java", i, "Open " + i, "d", null, null));
+              RiskLevel.LOW, Confidence.LOW, "src/B.java", 100 + i, "Open " + i, "d", null, null));
     }
-    earlier.add(
-        new Finding(RiskLevel.LOW, Confidence.LOW, "src/A.java", 7, "raised 7 ", "d", null, null));
 
-    var section =
-        assertTimeoutPreemptively(
-            Duration.ofSeconds(5),
-            () -> {
-              var open = WeighedFindings.of(raised, earlier, BlockingStrictness.BALANCED);
-              assertEquals(80_000, open.listed().size());
-              return VerdictDigest.foldUnlessBlocking("- listed", open.listed(), open);
-            });
+    var open = WeighedFindings.of(List.of(raised), earlier, BlockingStrictness.BALANCED);
+    var section = VerdictDigest.foldUnlessBlocking("- listed", open.listed(), open);
 
-    assertTrue(section.startsWith("<details>"), section);
+    assertEquals("- listed", section);
+    assertSame(raised, open.listed().getFirst());
+    return mockingDetails(raised).getInvocations().stream()
+        .filter(call -> call.getMethod().getName().equals("line"))
+        .count();
   }
 
   // A copy is found by its line and its title read without case or the blanks around it, as
