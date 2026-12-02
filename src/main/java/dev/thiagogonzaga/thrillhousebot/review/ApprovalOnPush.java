@@ -139,8 +139,8 @@ public class ApprovalOnPush {
       return;
     }
     if (standing.approvals().isEmpty()) {
-      concludeWhenComplete(push, standing);
-      return;
+      // Open, with no approval listed and the listing not read in full: one may stand outside it.
+      throw approvalsNotAllRead(push);
     }
     var head = headOf(pullRequest, push);
     if (approves(standing.approvals(), head)) {
@@ -192,9 +192,13 @@ public class ApprovalOnPush {
   /** Ends an attempt that left no approval to act on: concluded only when every one was read. */
   private static void concludeWhenComplete(Push push, Standing standing) {
     if (!standing.complete()) {
-      throw notConcluded(
-          push, "the bot's own approvals outside the reviews listed could not all be read", null);
+      throw approvalsNotAllRead(push);
     }
+  }
+
+  private static NotConcluded approvalsNotAllRead(Push push) {
+    return notConcluded(
+        push, "the bot's own approvals outside the reviews listed could not all be read", null);
   }
 
   private static NotConcluded notConcluded(Push push, String what, Throwable cause) {
