@@ -20,10 +20,12 @@ import dev.thiagogonzaga.thrillhousebot.review.ai.FindingVerificationService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
@@ -871,18 +873,17 @@ final class CiFailureCitations implements FindingVerificationService.FailingChec
    */
   private static List<Finding> explaining(
       Check check, List<Finding> open, List<List<Citation>> citedBy) {
-    var byTest = new ArrayList<Finding>();
+    var byTest = new DistinctFindings();
     boolean aTestIsCited = false;
     for (FailingTest test : check.tests()) {
       var citing = citing(open, citedBy, citation -> citation.test() == test);
       aTestIsCited |= !citing.isEmpty();
-      if (citing.size() == 1
-          && byTest.stream().noneMatch(named -> sameFinding(named, citing.getFirst()))) {
+      if (citing.size() == 1) {
         byTest.add(citing.getFirst());
       }
     }
     if (aTestIsCited) {
-      return List.copyOf(byTest);
+      return List.copyOf(byTest.listed);
     }
     // Every citation of one of the check's tests was counted above, so what cites the check now
     // cites it by its name.
@@ -895,34 +896,59 @@ final class CiFailureCitations implements FindingVerificationService.FailingChec
    * first listed. {@code open} can hold one finding twice: an earlier round's entry is left out
    * only when it equals one of this round's in every field, so a finding raised again at another
    * line, confidence or severity, in the same words, is listed beside itself ({@link
-   * #sameFinding}).
+   * DistinctFindings}).
    */
   private static List<Finding> citing(
       List<Finding> open, List<List<Citation>> citedBy, Predicate<Citation> matching) {
-    var citing = new ArrayList<Finding>();
+    var citing = new DistinctFindings();
     for (int i = 0; i < open.size(); i++) {
-      var finding = open.get(i);
-      if (citedBy.get(i).stream().anyMatch(matching)
-          && citing.stream().noneMatch(listed -> sameFinding(listed, finding))) {
-        citing.add(finding);
+      if (citedBy.get(i).stream().anyMatch(matching)) {
+        citing.add(open.get(i));
       }
     }
-    return citing;
+    return citing.listed;
   }
 
   /**
-   * Whether two entries are one finding for the sentence: the same file, the same title and the
-   * same description, ignoring surrounding space and the title's case. A finding raised again at
-   * another line or grade keeps its words; two under one title that say different things are two.
+   * Findings told apart as the sentence counts them, each as first listed. Two entries are one
+   * finding when they have the same file, the same title and the same description, ignoring
+   * surrounding space and the title's case: a finding raised again at another line or grade keeps
+   * its words, and two under one title that say different things are two. The words are read once
+   * per entry and looked up, so an entry is compared by file only with the entries in its words; a
+   * path is matched by its trailing segments ({@link FilePaths#same}), which no lookup key holds.
    */
-  private static boolean sameFinding(Finding a, Finding b) {
-    return FilePaths.same(a.file(), b.file())
-        && words(a.title()).equalsIgnoreCase(words(b.title()))
-        && words(a.description()).equals(words(b.description()));
-  }
+  private static final class DistinctFindings {
+    private final List<Finding> listed = new ArrayList<>();
+    private final Map<String, List<String>> filesByWords = new HashMap<>();
 
-  private static String words(String text) {
-    return text == null ? "" : text.strip();
+    void add(Finding finding) {
+      var files =
+          filesByWords.computeIfAbsent(
+              folded(finding.title()) + '\n' + words(finding.description()),
+              key -> new ArrayList<>());
+      var file = finding.file();
+      if (files.stream().noneMatch(listedFile -> FilePaths.same(listedFile, file))) {
+        files.add(file);
+        listed.add(finding);
+      }
+    }
+
+    /**
+     * The title in one case, character by character as {@link String#equalsIgnoreCase} compares it,
+     * so two titles give one key exactly when that comparison holds.
+     */
+    private static String folded(String title) {
+      var folded = new StringBuilder();
+      words(title)
+          .codePoints()
+          .map(c -> Character.toLowerCase(Character.toUpperCase(c)))
+          .forEach(folded::appendCodePoint);
+      return folded.toString();
+    }
+
+    private static String words(String text) {
+      return text == null ? "" : text.strip();
+    }
   }
 
   /** How a sentence ends: with the findings that explain the failure, or with the failure alone. */
