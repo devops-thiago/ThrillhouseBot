@@ -451,6 +451,16 @@ also posts a finding through the publisher and finds its thread from the stored 
   everybody's reviews. Do not narrow the walk to the
   bot's latest review, and never dismiss a review the bot did not write. An approval the push
   already dismissed lists as `DISMISSED` and is skipped.
+- **One list of open findings decides what blocks.** `WeighedFindings` folds a round's findings
+  over the earlier open ones (a finding raised again is one entry, at the grade of one of its two
+  copies: the one that blocks under the configured mode, else one that posts inline, else the
+  more severe) and weighs them under that mode, which `currentState` takes for the same reason.
+  `VerdictBuilder` takes the review state and the confidence notice from it, and the check title,
+  `VerdictDigest`, the ribbon, its "Not blocking" line, the Key Findings notes and the confidence
+  line read the same fold (`PrSummaryGenerator.currentState` is its listing). The earlier open
+  entry it folds over is already the copy `FollowUpAnalyzer.listedAsEarlierCopy` keeps among the
+  stored rounds, so a grade that blocks reaches this fold from any earlier round. A new surface
+  reads it too and never filters findings by `BlockingStrictness` on its own.
 - **No "no issues" wording while anything is open** (#933). Every surface reads
   `ReviewResult.unresolvedPreviousCount()`; `ReviewPublisher.noIssuesBody` leads with the
   unresolved-previous message and `LargePrNudge` stays silent.
@@ -460,6 +470,38 @@ also posts a finding through the publisher and finds its thread from the stored 
   `CommentBodyLimit` cuts the list, and it says how many rows it left out.
   `FollowUpAnalyzer.withoutClosedFindingNames` removes the section by its lead-in, so the
   review-body fallback never reads the rows back as findings (#455).
+- **An open item listed without a thread comes with the comment that clears it** (#548).
+  `OpenFindingNames.clearingInstruction` is the one sentence, under `BotIdentity.primaryMention()`,
+  with both the `resolved` and the `declined` comment. A review body carries it once: in the
+  verdict opening when a blocking finding has no thread, else above the listings of this round's
+  unthreaded findings (`ReviewPublisher.addUnderClearingInstruction`), else at the end of the open
+  list, inside its markers, when a row has no thread link. It always stands above text of
+  unbounded length and the open list takes it whole or not at all, so GitHub's length cut never
+  leaves a part of it; `FollowUpAnalyzer.withoutClosedFindingNames` drops it on read-back only
+  whole. The summary's "Things to double-check" list ends with it unless the Agent next steps
+  block, which gives both comments, is in the comment; a summary with no such list that names a
+  key finding the round opens no thread for takes it above the footer
+  (`ReviewPublisher.instructingOnUnthreaded`, at publish and again when a refused thread corrects
+  the manifest). A check-run summary that says findings remain unresolved on a round with nothing
+  new ends with it, once and last, when one of them has no thread (a double-check item, a finding
+  whose thread never reached the pull request, or a status with no finding to list), and never
+  when all have one (`VerdictBuilder.checkSummary`). Whether a finding carried from an earlier
+  round has a thread is one lookup, `FollowUpAnalyzer.openFindingThread`: the bot's own root
+  comment for it among the inline comments the round loaded. The review body's open list
+  (`OpenFindingNames.threadReference`), the manifest's `thread` flag and the summary's sentence
+  (`ManifestThreads.onThePullRequest`, for an entry the round did not raise) and the check
+  summary all ask it, with the finding as it is posted (after `PromptLabelScrubber`). Never read
+  it from the grade: a critical, high or confident finding is rated for a thread
+  (`Finding.postsInline`) and has none when it was past the comment cap or GitHub refused it. The
+  lookup follows the read: when the inline comments could not be fetched the round has none, so
+  every carried finding reads as having no thread and the instruction is given. A summary
+  published with no diff (`lineResolver` null) still goes by the grade. One shape is left without
+  the sentence: an open list squeezed to within the sentence's own length of GitHub's limit drops
+  it whole. Every posted sentence
+  that names the bot takes the login from `BotIdentity` (`MaintainerReplyService`,
+  `RebuttalContradiction` and `FollowUpAnalyzer` have their own, about one thread or one reply);
+  none hard-codes it, and none says such a finding cannot be resolved. A new surface that lists
+  unthreaded findings adds the instruction too.
 - **A decline is weighed, on every round it applies to** (#169, #947). One write-access reply whose
   premise the reviewed code contradicts reopens the finding (`recheckDeclines`); a second reply
   always stands. A decline on an older round's finding goes through the same test in the backstop
@@ -760,7 +802,9 @@ also posts a finding through the publisher and finds its thread from the stored 
   finding of its own), whose findings-like rows are never prior findings;
   `PREVIOUS_START`/`PREVIOUS_END` bound the delta and closed or open finding names inside a body
   that also carries this round's findings; `GAPS` sits above the Description vs. Implementation
-  heading; `GAP_FINDING` and `GAP_CRITERION_FINDING` end a bullet that names a finding. A reader
+  heading; `GAP_FINDING` and `GAP_CRITERION_FINDING` end a bullet that names a finding; `FOOTER`
+sits above the summary's footer rule, whose text follows the branding settings, so the clearing
+sentence `ReviewPublisher` adds above the footer is placed by it. A reader
   takes a bullet marker only at the end, so a bullet quoting one in code is not mistaken for it
   (model text is escaped everywhere else and cannot spell one). Each marker carries `v=1`, and a
   section closes with its own name. Comments posted before the markers are still read by their
@@ -788,7 +832,8 @@ also posts a finding through the publisher and finds its thread from the stored 
   or suggestion enters it. `thread` comes from `ManifestThreads.announced`, which applies the
   rules `postInlineComments` posts by: a round finding that posts inline, on a path
   `DiffLineResolver.isChangedFile` accepts, within `maxReviewComments` in posting order, matched by
-  key; a carried finding keeps `Finding.postsInline`. The summary is written before the review, so
+  key; a carried finding has a thread when the pull request carries the bot's comment for it
+  (`ManifestThreads.onThePullRequest`). The summary is written before the review, so
   `announced` can only say which threads the round expects: it cannot know a post GitHub refuses,
   nor that `postInlineComments`, which counts the cap in landed threads, then gives the freed slot
   to a finding past the cap. `postReview` therefore returns the threads that landed
@@ -1213,11 +1258,13 @@ structured command replies, and generator output) must preserve these invariants
 - **GitHub Alert verdict mapping (`SummaryRibbon.alertKind` / `verdictCard`).** Wrap the summary
   verdict ribbon in a native GitHub Alert via `BrandChrome.alertCard(BrandChrome.AlertKind, List)`
   followed by a blank line so subsequent Markdown does not stay inside the blockquote:
-  - `REQUEST_CHANGES` → `[!CAUTION]` (`AlertKind.CAUTION`)
+  - `REQUEST_CHANGES`, or any verdict whose line counts a blocking finding (the count
+    `WeighedFindings.blocking` gives under the configured `BlockingStrictness`) → `[!CAUTION]`
+    (`AlertKind.CAUTION`); a `COMMENT` that says "2 blocking" is drawn as blocking
   - Failing or unreadable CI (`offendingCiChecks` with `isFailing`, `ciUnreadable`), truncated
     diff, or file gaps (`truncation.hasFileGaps()`) → `[!WARNING]` (`AlertKind.WARNING`)
   - Clean `APPROVE` with no open findings (`!round.hasIssues()`) → `[!TIP]` (`AlertKind.TIP`)
-  - `COMMENT`, pending CI hold, or any other non-blocking comment → `[!IMPORTANT]`
+  - `COMMENT` with nothing blocking, pending CI hold, or any other comment → `[!IMPORTANT]`
     (`AlertKind.IMPORTANT`, purple brand signature)
   - **`CiSummarySections.refresh` invariant:** on a CI-held round, `SummaryRibbon` wraps the
     alert card inside `CiSummarySections.VERDICT` (`<!-- thrillhousebot:ci-verdict -->` …
@@ -1255,7 +1302,12 @@ structured command replies, and generator output) must preserve these invariants
 - **Deterministic trust cues without extra model calls.** Inline provenance (`FindingBasis.provenance`
   via `SuggestionFormatter.withProvenance`) and the clean-pass `What was checked` block
   (`PrSummaryGenerator.CheckedScope`) are built solely from deterministic pipeline state and must
-  never trigger additional model calls (#1586).
+  never trigger additional model calls (#1586). The provenance cue is the Basis block's companion:
+  `ReviewOrchestrator` passes it only under `REVIEW_SHOW_EVIDENCE`, like the block, and it states
+  only what the block does not (the scan as the finding's source, a linked issue whose criterion
+  the finding cites and the issue holds, `LinkedIssueCitations.citesLinkedIssue` counting only a
+  `MATCHED` citation). The verifier's verdict, the cited check and the scoped rules are the
+  block's lines, with the outcome and names it gives them; a cue never repeats or rounds them up.
 - **i18n readiness.** Keep fixed UI labels (verdict labels, pill text, `<sub>` footers, provenance
   tags, `What was checked` labels) short, deterministic, and cleanly parameterized so they remain
   ready for future `MessageKey` / `BotMessages` localization (#1255–#1259); never couple machine

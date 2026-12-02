@@ -1145,7 +1145,8 @@ class LinkedIssueCitationsTest {
 
   @Test
   void citesLinkedIssueDetectsGroundedReferencesAndRejectsAbsentOrUnmatched() {
-    var grounded =
+    // Names the issue's requirement without its words: the issue cannot be held to it.
+    var unjudged =
         new Finding(
             RiskLevel.MEDIUM,
             "Billing.java",
@@ -1175,13 +1176,13 @@ class LinkedIssueCitationsTest {
             null);
     var plain = new Finding(RiskLevel.MEDIUM, "Billing.java", 5, null, "   ", null, null);
 
-    assertTrue(LinkedIssueCitations.citesLinkedIssue(grounded, TWO_ISSUES));
+    assertFalse(LinkedIssueCitations.citesLinkedIssue(unjudged, TWO_ISSUES));
     assertTrue(LinkedIssueCitations.citesLinkedIssue(inDescription, TWO_ISSUES));
     assertFalse(LinkedIssueCitations.citesLinkedIssue(unmatched, TWO_ISSUES));
     assertFalse(LinkedIssueCitations.citesLinkedIssue(plain, TWO_ISSUES));
     assertFalse(LinkedIssueCitations.citesLinkedIssue(null, TWO_ISSUES));
-    assertFalse(LinkedIssueCitations.citesLinkedIssue(grounded, null));
-    assertFalse(LinkedIssueCitations.citesLinkedIssue(grounded, " "));
-    assertFalse(LinkedIssueCitations.citesLinkedIssue(grounded, "no issue header here"));
+    assertFalse(LinkedIssueCitations.citesLinkedIssue(inDescription, null));
+    assertFalse(LinkedIssueCitations.citesLinkedIssue(inDescription, " "));
+    assertFalse(LinkedIssueCitations.citesLinkedIssue(inDescription, "no issue header here"));
   }
 }

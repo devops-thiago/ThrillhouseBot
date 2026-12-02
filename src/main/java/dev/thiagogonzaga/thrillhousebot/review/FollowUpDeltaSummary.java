@@ -107,7 +107,7 @@ final class FollowUpDeltaSummary {
       List<ReviewResponse.Finding> previousFindings,
       Predicate<Finding> setToPost,
       BrandChrome brand) {
-    var newFindings = PrSummaryGenerator.currentState(result).newFindings();
+    var newFindings = PrSummaryGenerator.newFindings(result);
     var resolved = result.resolvedPreviousCount();
     var superseded = result.supersededPreviousCount();
     var promoted = promotedThreads(result, previousFindings, setToPost);
@@ -276,6 +276,6 @@ final class FollowUpDeltaSummary {
    * (#1199).
    */
   static int newFindingCount(ReviewResult result) {
-    return PrSummaryGenerator.currentState(result).newFindings().size();
+    return PrSummaryGenerator.newFindings(result).size();
   }
 }

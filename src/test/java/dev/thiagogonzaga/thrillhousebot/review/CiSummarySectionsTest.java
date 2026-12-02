@@ -45,7 +45,7 @@ class CiSummarySectionsTest {
 
   private static String heldAgentSection() {
     var held = ci(ReviewState.COMMENT, List.of(PENDING));
-    var state = PrSummaryGenerator.currentState(held);
+    var state = PrSummaryGenerator.currentState(held, BlockingStrictness.BALANCED);
     return "intro\n"
         + AgentNextSteps.render(
             held,

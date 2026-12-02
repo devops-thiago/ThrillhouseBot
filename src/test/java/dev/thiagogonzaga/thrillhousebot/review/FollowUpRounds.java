@@ -74,8 +74,10 @@ final class FollowUpRounds {
   /** For each pushed file, how many rounds were stored when it was pushed. */
   private final Map<String, Integer> pushedAfter = new HashMap<>();
 
-  private final OpenSetInvariants.ClosedEntries closedEntries =
-      new OpenSetInvariants.ClosedEntries();
+  /** The blocking mode {@link #verdicts} builds under, which the open set is listed under. */
+  private final BlockingStrictness mode;
+
+  private final OpenSetInvariants.ClosedEntries closedEntries;
 
   /** The files a push took out of the diff. */
   private final Set<String> left = new HashSet<>();
@@ -85,11 +87,17 @@ final class FollowUpRounds {
 
   FollowUpRounds(BlockingStrictness mode) {
     this(
-        new VerdictBuilder(new PrSummaryGenerator(false), new FollowUpAnalyzer(MAPPER), BOT, mode));
+        new VerdictBuilder(new PrSummaryGenerator(false), new FollowUpAnalyzer(MAPPER), BOT, mode),
+        mode);
   }
 
-  FollowUpRounds(VerdictBuilder verdicts) {
+  /**
+   * @param mode the blocking mode {@code verdicts} builds under
+   */
+  FollowUpRounds(VerdictBuilder verdicts, BlockingStrictness mode) {
     this.verdicts = verdicts;
+    this.mode = mode;
+    this.closedEntries = new OpenSetInvariants.ClosedEntries(mode);
   }
 
   static ReviewResponse.Finding finding(
@@ -234,7 +242,7 @@ final class FollowUpRounds {
     var at = "round " + (results.size() + 1);
     if (!results.isEmpty()) {
       OpenSetInvariants.assertRoundFollows(
-          results.getLast(), result, ctx.previousFindingsList(), at);
+          results.getLast(), result, ctx.previousFindingsList(), mode, at);
     }
     closedEntries.check(
         results.isEmpty() ? null : results.getLast(),
@@ -322,6 +330,6 @@ final class FollowUpRounds {
 
   /** The findings the newest round lists as open. */
   List<Finding> open() {
-    return PrSummaryGenerator.currentState(results.getLast()).result().findings();
+    return PrSummaryGenerator.currentState(results.getLast(), mode).result().findings();
   }
 }

@@ -41,6 +41,7 @@ import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 @ApplicationScoped
@@ -473,7 +474,7 @@ public class ReviewOrchestrator {
 
       String conclusion = VerdictBuilder.conclusionForResult(result);
       String checkTitle = verdictBuilder.checkTitle(result);
-      String checkSummary = VerdictBuilder.checkSummaryForResult(result);
+      String checkSummary = verdictBuilder.checkSummary(result, inlineComments);
       // #704/#1021: the model call can run for minutes. A push landing in that window supersedes
       // this run (the dispatcher already queued a coalesced run for the new head), and a label
       // added meanwhile — Dependabot labels a pull request a second or two after opening it — can
@@ -501,6 +502,7 @@ public class ReviewOrchestrator {
           auth, req.owner(), req.repo(), req.prNumber(), priorReviews);
       // summaryPosted gates the redundant-review skips: a failed summary post leaves review
       // posting enabled.
+      var showEvidence = config.review().showEvidence();
       var postedThreads =
           reviewPublisher.postReview(
               new ReviewPublisher.PostReviewRequest(
@@ -515,16 +517,16 @@ public class ReviewOrchestrator {
                   previousFindings,
                   followUpDelta,
                   priorReviews,
-                  config.review().showEvidence()
+                  showEvidence
                       ? finding ->
                           evidence.basis().render(finding, ctx.pathInstructions(), ciCitations)
                       : finding -> "",
                   summary.listsDoubleCheck(),
                   inlineComments,
-                  finding ->
-                      evidence
-                          .basis()
-                          .provenance(finding, ctx.pathInstructions(), ciCitations, linkedIssues)));
+                  // The cue is the Basis block's companion: off with it, and only what it lacks.
+                  showEvidence
+                      ? finding -> evidence.basis().provenance(finding, linkedIssues)
+                      : finding -> ""));
 
       resultSurfaced = true;
       final var doneReq = req;
@@ -611,7 +613,12 @@ public class ReviewOrchestrator {
       // #73: the verdict is final for this run once it is on the pull request. A superseded run
       // returned above without reaching here, and a verdict held on CI is announced now, not again
       // when CiHoldRevisit posts the approval.
-      var openFindings = openFindingsOf(result, postedThreads);
+      var openFindings =
+          openFindingsOf(
+              result,
+              postedThreads,
+              blockingStrictness(),
+              verdictBuilder.carriedThread(inlineComments));
       runPostResultStep(
           doneReq,
           "send the outcome notification",
@@ -705,7 +712,7 @@ public class ReviewOrchestrator {
             sessionUrl(session),
             req.isManualTrigger(),
             ReviewConfidence.apartFromCi(
-                result, PrSummaryGenerator.currentState(result).result())));
+                result, PrSummaryGenerator.currentState(result, blockingStrictness()).result())));
     Log.infof(
         "Holding the approval of %s/%s #%d on CI for %s — re-evaluated when its checks complete",
         req.owner(), req.repo(), req.prNumber(), req.commitSha());
@@ -780,7 +787,7 @@ public class ReviewOrchestrator {
       String auth, ReviewRequest req, ReviewResult result, ReviewContextLoader.ReviewContext ctx) {
     try {
       return reviewPublisher.publishSummary(
-          auth, req, result, ctx.lineResolver(), ctx.previousFindingsList());
+          auth, req, result, ctx.lineResolver(), ctx.previousFindingsList(), ctx.inlineComments());
     } catch (RuntimeException e) {
       Log.warnf(
           e,
@@ -919,13 +926,22 @@ public class ReviewOrchestrator {
         evaluation.offendingChecks().stream().map(check -> LogSafe.oneLine(check.name())).toList());
   }
 
+  /** The mode the verdict was computed under, which the summary's listing follows. */
+  private BlockingStrictness blockingStrictness() {
+    return BlockingStrictness.fromString(config.review().blockingStrictness())
+        .orElse(BlockingStrictness.BALANCED);
+  }
+
   /**
    * The open findings, computed when asked. Static so the supplier holds only what it reads, not
    * the orchestrator and everything it references.
    */
   private static Supplier<OpenFindings> openFindingsOf(
-      ReviewResult result, ManifestThreads.PostedThreads posted) {
-    return () -> ManifestThreads.openFindings(result, posted);
+      ReviewResult result,
+      ManifestThreads.PostedThreads posted,
+      BlockingStrictness strictness,
+      Predicate<Finding> carriedThread) {
+    return () -> ManifestThreads.openFindings(result, posted, strictness, carriedThread);
   }
 
   /**

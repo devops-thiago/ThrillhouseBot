@@ -15,6 +15,8 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
+import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
+import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -35,12 +37,35 @@ final class ManifestThreads {
    * The open set the summary comment's manifest lists for {@code result} (#1433), over the same
    * scrubbed findings, so its keys match the comment's. {@code posted} is what {@link
    * ReviewPublisher#postReview} returned for the round, so {@code thread} says which threads the
-   * review opened.
+   * review opened, and {@code carriedThread} says it of an entry carried from an earlier round
+   * ({@link #onThePullRequest}). A finding raised again is graded as {@code strictness} shows it.
    */
-  static OpenFindings openFindings(ReviewResult result, PostedThreads posted) {
+  static OpenFindings openFindings(
+      ReviewResult result,
+      PostedThreads posted,
+      BlockingStrictness strictness,
+      Predicate<Finding> carriedThread) {
     var scrubbed = PromptLabelScrubber.scrub(result);
     return FindingsManifest.collect(
-        PrSummaryGenerator.currentState(scrubbed), posted(scrubbed, posted));
+        PrSummaryGenerator.currentState(scrubbed, strictness),
+        posted(scrubbed, posted, carriedThread));
+  }
+
+  /**
+   * Whether a finding carried from an earlier round has its thread on the pull request: the bot's
+   * own root comment for it is among {@code inlineComments} ({@link
+   * FollowUpAnalyzer#openFindingThread}). This is the one answer the manifest, the summary's
+   * sentence on clearing an item with no thread, the check-run summary and the review body's open
+   * list ({@link OpenFindingNames#threadReference}) give for such a finding. Its grade does not
+   * tell: a critical, high or confident finding is rated for a thread ({@link
+   * Finding#postsInline}), and has none when it was past the comment cap or GitHub refused it. Ask
+   * with the finding as it is posted (after {@link PromptLabelScrubber}), since a thread's marker
+   * is written from that text.
+   */
+  static Predicate<Finding> onThePullRequest(
+      List<GitHubReviewClient.PullRequestComment> inlineComments, BotIdentity botIdentity) {
+    return finding ->
+        FollowUpAnalyzer.openFindingThread(finding, inlineComments, botIdentity).isPresent();
   }
 
   /**
@@ -70,18 +95,23 @@ final class ManifestThreads {
    * same rules the publisher's inline posting applies. Entries are matched by {@link
    * SuggestionFormatter#findingKey}, so a re-raised finding the summary lists at an earlier
    * severity still matches. An entry carried from an earlier round, which this round does not post,
-   * keeps {@link Finding#postsInline}. The summary is written before the review, so this is what
-   * the round expects: it cannot know which posts GitHub will refuse, nor that a refusal frees a
-   * cap slot for a finding it put past the cap. The publisher rewrites the line from {@link
-   * #posted} once the review has posted and the two disagree. The cap is read only when there is a
-   * diff to place threads on.
+   * has a thread when {@code carriedThread} finds it ({@link #onThePullRequest}). The summary is
+   * written before the review, so this is what the round expects: it cannot know which posts GitHub
+   * will refuse, nor that a refusal frees a cap slot for a finding it put past the cap. The
+   * publisher rewrites the line from {@link #posted} once the review has posted and the two
+   * disagree. The cap is read only when there is a diff to place threads on; a summary published
+   * with no diff ({@code lineResolver} null) goes by {@link Finding#postsInline} for every entry.
    */
   static Predicate<Finding> announced(
-      ReviewResult round, DiffLineResolver lineResolver, IntSupplier maxReviewComments) {
+      ReviewResult round,
+      DiffLineResolver lineResolver,
+      IntSupplier maxReviewComments,
+      Predicate<Finding> carriedThread) {
     if (lineResolver == null) {
       return Finding::postsInline;
     }
-    return roundRule(round, setToPost(round.findings(), lineResolver, maxReviewComments));
+    return roundRule(
+        round, setToPost(round.findings(), lineResolver, maxReviewComments), carriedThread);
   }
 
   /**
@@ -105,18 +135,20 @@ final class ManifestThreads {
 
   /**
    * {@link #announced} after the review posted: a finding of the round has a thread when one landed
-   * for it. A carried entry still keeps {@link Finding#postsInline}.
+   * for it. A carried entry is still asked of {@code carriedThread}.
    */
-  static Predicate<Finding> posted(ReviewResult round, PostedThreads opened) {
-    return roundRule(round, opened.keys());
+  static Predicate<Finding> posted(
+      ReviewResult round, PostedThreads opened, Predicate<Finding> carriedThread) {
+    return roundRule(round, opened.keys(), carriedThread);
   }
 
-  private static Predicate<Finding> roundRule(ReviewResult round, Set<String> threadKeys) {
+  private static Predicate<Finding> roundRule(
+      ReviewResult round, Set<String> threadKeys, Predicate<Finding> carriedThread) {
     var roundKeys =
         round.findings().stream().map(ManifestThreads::manifestKey).collect(Collectors.toSet());
     return finding -> {
       var key = manifestKey(finding);
-      return roundKeys.contains(key) ? threadKeys.contains(key) : finding.postsInline();
+      return roundKeys.contains(key) ? threadKeys.contains(key) : carriedThread.test(finding);
     };
   }
 

@@ -18,6 +18,7 @@ package dev.thiagogonzaga.thrillhousebot.review;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
+import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.review.ai.FindingVerificationService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReasoningStepDown;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewDimension;
@@ -35,6 +36,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.IntSupplier;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 /**
@@ -694,13 +696,12 @@ public class VerdictBuilder {
    * that is still unresolved with no finding to list never leaves the title saying nothing is open.
    */
   static String checkTitleForResult(ReviewResult result, BlockingStrictness strictness) {
-    var listed = PrSummaryGenerator.currentState(result).result().findings();
+    var open = WeighedFindings.of(result, strictness);
     return switch (result.reviewState()) {
       case APPROVE -> "Approved ✅";
-      case REQUEST_CHANGES ->
-          changesRequestedTitle(listed.stream().filter(strictness::isBlocking).count());
+      case REQUEST_CHANGES -> changesRequestedTitle(open.blocking().size());
       case COMMENT ->
-          commentTitle(result, Math.max(listed.size(), result.unresolvedPreviousCount()));
+          commentTitle(result, Math.max(open.listed().size(), result.unresolvedPreviousCount()));
     };
   }
 
@@ -738,15 +739,51 @@ public class VerdictBuilder {
   }
 
   /**
-   * This round's findings and every earlier one still open. An open entry equal to one of the
-   * round's findings is that finding (a replaced item listed as its replacement, #969), so it is
-   * weighed once.
+   * Whether a finding carried from an earlier round has its thread among {@code inlineComments},
+   * the pull request's inline comments as the round loaded them, under the login this builder's
+   * deployment answers to ({@link ManifestThreads#onThePullRequest}).
    */
-  private static List<Finding> outstanding(List<Finding> raised, List<Finding> openPrevious) {
-    var outstanding = new ArrayList<>(raised);
-    var thisRound = new HashSet<>(raised);
-    openPrevious.stream().filter(open -> !thisRound.contains(open)).forEach(outstanding::add);
-    return outstanding;
+  Predicate<Finding> carriedThread(List<GitHubReviewClient.PullRequestComment> inlineComments) {
+    return ManifestThreads.onThePullRequest(inlineComments, botIdentity);
+  }
+
+  /**
+   * The check run's summary under the login this builder's deployment answers to, the threads of
+   * the findings still open looked for among {@code inlineComments}.
+   */
+  String checkSummary(
+      ReviewResult result, List<GitHubReviewClient.PullRequestComment> inlineComments) {
+    return checkSummaryForResult(result, botIdentity, carriedThread(inlineComments));
+  }
+
+  /**
+   * The check-run summary line, ending with the sentence on clearing a finding with no thread,
+   * under the login of {@code bot}, when the line says findings remain unresolved and one of them
+   * has none: the check run is read without the review body. The sentence is given once, last, and
+   * never when every open finding has a thread. {@code carriedThread} says which of them has one.
+   */
+  static String checkSummaryForResult(
+      ReviewResult result, BotIdentity bot, Predicate<Finding> carriedThread) {
+    var summary = summaryWithoutInstruction(result);
+    return leavesAnUnthreadedFindingOpen(result, carriedThread)
+        ? summary + " " + OpenFindingNames.clearingInstruction(bot)
+        : summary;
+  }
+
+  /**
+   * Whether a round with nothing new says findings remain unresolved of which one has no thread to
+   * reply on: one {@code carriedThread} finds no thread for (a double-check item, or a finding
+   * rated for a thread that never reached the pull request), or a status with no finding to list,
+   * where nothing tells. The findings are asked about as they are posted, as the review body's open
+   * list asks. A round that raised findings names what is open in its review body instead.
+   */
+  private static boolean leavesAnUnthreadedFindingOpen(
+      ReviewResult result, Predicate<Finding> carriedThread) {
+    if (result.hasIssues() || result.unresolvedPreviousCount() == 0) {
+      return false;
+    }
+    var open = PromptLabelScrubber.scrubFindings(result.openPreviousFindings());
+    return open.isEmpty() || !open.stream().allMatch(carriedThread);
   }
 
   /**
@@ -757,7 +794,7 @@ public class VerdictBuilder {
    * silent. Empty whenever confidence was not what decided the verdict, so no existing summary
    * changes.
    */
-  static String checkSummaryForResult(ReviewResult result) {
+  private static String summaryWithoutInstruction(ReviewResult result) {
     if (result.priorRoundsUnreadable()) {
       return unreadableRoundsSummaryFor(result);
     }
@@ -854,7 +891,7 @@ public class VerdictBuilder {
           + grades(
               result.criticalCount(), result.highCount(), result.mediumCount(), result.lowCount());
     }
-    var fresh = PrSummaryGenerator.currentState(result).newFindings();
+    var fresh = PrSummaryGenerator.newFindings(result);
     return String.format(
         "%d open findings: %d new (%s), %d still open from earlier rounds",
         fresh.size() + stillOpen,
@@ -1247,7 +1284,9 @@ public class VerdictBuilder {
     var tally = tallyFindings(aiResponse);
 
     // The set the summary lists (#948).
-    var outstanding = outstanding(tally.findings(), summaryInputs.openPrevious());
+    var open =
+        WeighedFindings.of(tally.findings(), summaryInputs.openPrevious(), blockingStrictness);
+    var outstanding = open.listed();
     ReviewState state = ReviewState.fromFindings(outstanding, blockingStrictness);
     // #645: count the outstanding findings whose severity cleared the mode's bar but whose
     // confidence did not, and only when the review is not requesting changes anyway — that is
@@ -1255,9 +1294,7 @@ public class VerdictBuilder {
     // at. On a review that already blocks the same hedge changed nothing, and a banner that
     // changes nothing is the noise a check run cannot afford.
     var withheldByConfidence =
-        state == ReviewState.REQUEST_CHANGES
-            ? 0
-            : (int) outstanding.stream().filter(blockingStrictness::withheldByConfidence).count();
+        state == ReviewState.REQUEST_CHANGES ? 0 : open.withheldByConfidence().size();
     // The backstop's findings are already in `outstanding` on the review path (#948): the caller
     // passes the whole still-open set the summary lists. Its statuses join the model's for the
     // counts and the gate below, which keys on the status value alone: its `unresolved` holds hold

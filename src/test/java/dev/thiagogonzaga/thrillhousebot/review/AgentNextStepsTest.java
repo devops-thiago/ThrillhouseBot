@@ -49,7 +49,7 @@ class AgentNextStepsTest {
             List.of(),
             List.of(),
             0);
-    var state = PrSummaryGenerator.currentState(round);
+    var state = PrSummaryGenerator.currentState(round, BlockingStrictness.BALANCED);
     var manifest = FindingsManifest.render(state);
     var section = AgentNextSteps.render(round, SHA, null, state, manifest, BOT);
 
@@ -78,7 +78,7 @@ class AgentNextStepsTest {
             List.of(),
             List.of(),
             0);
-    var state = PrSummaryGenerator.currentState(round);
+    var state = PrSummaryGenerator.currentState(round, BlockingStrictness.BALANCED);
     var section =
         AgentNextSteps.render(
             round, SHA, SHA, state, "<!-- thrillhousebot:findings v=1 [] -->", BOT);
@@ -108,7 +108,7 @@ class AgentNextStepsTest {
             List.of(),
             List.of(),
             0);
-    var state = PrSummaryGenerator.currentState(round);
+    var state = PrSummaryGenerator.currentState(round, BlockingStrictness.BALANCED);
     var section =
         AgentNextSteps.render(round, SHA, null, state, FindingsManifest.render(state), CUSTOM_BOT);
 
@@ -135,7 +135,7 @@ class AgentNextStepsTest {
             List.of(),
             checks,
             0);
-    var state = PrSummaryGenerator.currentState(round);
+    var state = PrSummaryGenerator.currentState(round, BlockingStrictness.BALANCED);
     var section =
         AgentNextSteps.render(round, SHA, null, state, FindingsManifest.render(state), BOT);
 
@@ -161,7 +161,7 @@ class AgentNextStepsTest {
     assertEquals("block", AgentNextSteps.embedAfterHeading("  ", "block"));
 
     var round = emptyRound(ReviewState.APPROVE);
-    var state = PrSummaryGenerator.currentState(round);
+    var state = PrSummaryGenerator.currentState(round, BlockingStrictness.BALANCED);
     var section =
         AgentNextSteps.render(round, "  ", null, state, FindingsManifest.render(state), BOT);
 
@@ -188,7 +188,7 @@ class AgentNextStepsTest {
             List.of(),
             List.of(),
             0);
-    var state = PrSummaryGenerator.currentState(round);
+    var state = PrSummaryGenerator.currentState(round, BlockingStrictness.BALANCED);
 
     for (var manifest : new String[] {null, ""}) {
       var rows =
@@ -220,7 +220,7 @@ class AgentNextStepsTest {
             List.of(),
             checks,
             0);
-    var state = PrSummaryGenerator.currentState(round);
+    var state = PrSummaryGenerator.currentState(round, BlockingStrictness.BALANCED);
     var section =
         AgentNextSteps.render(round, SHA, null, state, FindingsManifest.render(state), BOT);
 
@@ -230,7 +230,7 @@ class AgentNextStepsTest {
   @Test
   void appendHeadCoversUnknownShaNewHeadAndShortShas() {
     var round = emptyRound(ReviewState.APPROVE);
-    var state = PrSummaryGenerator.currentState(round);
+    var state = PrSummaryGenerator.currentState(round, BlockingStrictness.BALANCED);
     var unknown =
         AgentNextSteps.render(round, null, null, state, FindingsManifest.render(state), BOT);
     assertTrue(unknown.contains("**Head:** unknown"));
@@ -279,7 +279,7 @@ class AgentNextStepsTest {
             List.of(),
             List.of(),
             0);
-    var state = PrSummaryGenerator.currentState(round);
+    var state = PrSummaryGenerator.currentState(round, BlockingStrictness.BALANCED);
     var section =
         AgentNextSteps.render(
             round, SHA, null, state, "<!-- thrillhousebot:findings v=1 [] -->", BOT);
@@ -307,7 +307,7 @@ class AgentNextStepsTest {
             true,
             true,
             null);
-    var state = PrSummaryGenerator.currentState(round);
+    var state = PrSummaryGenerator.currentState(round, BlockingStrictness.BALANCED);
     var section =
         AgentNextSteps.render(round, SHA, null, state, FindingsManifest.render(state), BOT);
     assertTrue(section.contains("status could not be read"));
@@ -339,7 +339,7 @@ class AgentNextStepsTest {
             List.of(),
             List.of(),
             0);
-    var state = PrSummaryGenerator.currentState(round);
+    var state = PrSummaryGenerator.currentState(round, BlockingStrictness.BALANCED);
     var section =
         AgentNextSteps.render(round, SHA, null, state, FindingsManifest.render(state), BOT);
 
@@ -391,7 +391,7 @@ class AgentNextStepsTest {
             List.of(),
             List.of(),
             0);
-    var state = PrSummaryGenerator.currentState(round);
+    var state = PrSummaryGenerator.currentState(round, BlockingStrictness.BALANCED);
     var section =
         AgentNextSteps.render(round, SHA, null, state, FindingsManifest.render(state), BOT);
 

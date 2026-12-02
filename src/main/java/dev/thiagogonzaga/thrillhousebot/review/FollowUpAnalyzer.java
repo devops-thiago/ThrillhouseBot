@@ -5350,8 +5350,9 @@ public class FollowUpAnalyzer {
   }
 
   /**
-   * The body with closed names, still-open names ({@link OpenFindingNames}, #1436) and consolidated
-   * delta counts removed, wherever they sit.
+   * The body with closed names, still-open names ({@link OpenFindingNames}, #1436), consolidated
+   * delta counts and the bot's sentence on clearing an item with no thread removed, wherever they
+   * sit.
    *
    * <p>{@link #isSelfAuthoredStatusBody} only recognizes a body the section <em>leads</em>, which
    * is the no-new-findings shape. A body that also carries findings opens with those instead, so it
@@ -5367,7 +5368,7 @@ public class FollowUpAnalyzer {
    * when content follows, so removing the section cannot join two paragraphs that were separate.
    */
   static String withoutClosedFindingNames(String body) {
-    var lines = body.lines().toList();
+    var lines = withoutClearingInstruction(body.lines().toList());
     var out = new ArrayList<String>(lines.size());
     var index = 0;
     while (index < lines.size()) {
@@ -5400,6 +5401,24 @@ public class FollowUpAnalyzer {
       }
     }
     return String.join("\n", out).strip();
+  }
+
+  /**
+   * {@code lines} without the bot's sentence on clearing an item with no thread ({@link
+   * OpenFindingNames#clearingInstruction}) and the blank lines under it.
+   */
+  private static List<String> withoutClearingInstruction(List<String> lines) {
+    var kept = new ArrayList<String>(lines.size());
+    var index = 0;
+    while (index < lines.size()) {
+      if (OpenFindingNames.isClearingInstruction(lines.get(index).strip())) {
+        index = skipWhile(lines, index + 1, String::isBlank);
+      } else {
+        kept.add(lines.get(index));
+        index++;
+      }
+    }
+    return kept;
   }
 
   /** Whether {@code line} opens a section naming previous findings, closed or still open. */

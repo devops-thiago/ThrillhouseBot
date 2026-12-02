@@ -247,10 +247,10 @@ class OpenSetCorpusReplayTest {
     return new Replayed(
         result,
         verdict.previous(),
-        manifest(result),
+        manifest(result, mode),
         new PrSummaryGenerator(false).generate(1, 1, 0, List.of(), null, result),
         FollowUpDeltaSummary.render(result, verdict.previous(), Finding::postsInline).orElse(""),
-        VerdictBuilder.checkSummaryForResult(result));
+        CheckSummaries.of(result));
   }
 
   /** A round's verdict and the findings its status ids are positions in. */
@@ -295,9 +295,11 @@ class OpenSetCorpusReplayTest {
   }
 
   /** The entries of the summary's manifest line for {@code result}, as the publisher writes it. */
-  private static List<Entry> manifest(ReviewResult result) throws IOException {
+  private static List<Entry> manifest(ReviewResult result, BlockingStrictness mode)
+      throws IOException {
     var line =
-        FindingsManifest.render(PrSummaryGenerator.currentState(PromptLabelScrubber.scrub(result)));
+        FindingsManifest.render(
+            PrSummaryGenerator.currentState(PromptLabelScrubber.scrub(result), mode));
     var array = line.substring(line.indexOf('['), line.lastIndexOf(']') + 1);
     var entries = new ArrayList<Entry>();
     for (var node : MAPPER.readTree(array)) {
@@ -588,7 +590,7 @@ class OpenSetCorpusReplayTest {
         for (var mode : BlockingStrictness.values()) {
           var at = "#" + number + " round " + round + " " + mode;
           var verdict = verdict(pullRequest, kept, mode, true);
-          var open = OpenSetInvariants.openSet(verdict.result());
+          var open = OpenSetInvariants.openSet(verdict.result(), mode);
           for (var thread : pullRequest.threads()) {
             if (thread.round() < round) {
               assertTrue(open.containsKey(thread.key()), thread.path() + " " + thread.title() + at);
@@ -596,13 +598,13 @@ class OpenSetCorpusReplayTest {
           }
           assertEquals(
               open,
-              OpenSetInvariants.openSet(verdict(pullRequest, kept, mode, false).result()),
+              OpenSetInvariants.openSet(verdict(pullRequest, kept, mode, false).result(), mode),
               at + ": the open set does not depend on what the model reported");
           if (before.containsKey(mode)) {
             assertEquals(
                 0,
                 OpenSetInvariants.assertRoundFollows(
-                    before.get(mode), verdict.result(), verdict.previous(), at),
+                    before.get(mode), verdict.result(), verdict.previous(), mode, at),
                 at);
           }
           before.put(mode, verdict.result());

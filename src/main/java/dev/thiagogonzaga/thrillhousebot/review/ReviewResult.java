@@ -629,10 +629,10 @@ public record ReviewResult(
   }
 
   /**
-   * The "previous findings are still open" status line, which must state every way a maintainer can
-   * close one. A finding raised below the inline-posting bar has no review thread at all, so
-   * pointing only at threads left it uncloseable by any action (#548); the message now names the PR
-   * conversation directive that reaches it, instead of admitting the gap with a parenthetical.
+   * The "previous findings are still open" status line. A finding with no review thread is cleared
+   * from the pull request conversation (#548); the comment for that is given once per body by
+   * {@link OpenFindingNames#clearingInstruction}, under the login the deployment answers to, with
+   * the list of what is open, so this sentence no longer spells it out.
    */
   public static String unresolvedPreviousMessage(long unresolved) {
     return UNRESOLVED_PREVIOUS_PREFIX + unresolved + UNRESOLVED_PREVIOUS_SUFFIX;
@@ -641,6 +641,15 @@ public record ReviewResult(
   private static final String UNRESOLVED_PREVIOUS_PREFIX = "No new issues in this revision, but ";
 
   private static final String UNRESOLVED_PREVIOUS_SUFFIX =
+      " previous finding(s) remain unresolved — fix them, or reply on their review thread with why"
+          + " they are deferred.";
+
+  /**
+   * The wording up to v0.9.3 and the builds after it, which spelt the clearing comment out under
+   * the bot's default login. Kept verbatim for the same reason as {@link
+   * #UNRESOLVED_PREVIOUS_SUFFIX_LEGACY}.
+   */
+  private static final String UNRESOLVED_PREVIOUS_SUFFIX_DEFAULT_LOGIN =
       " previous finding(s) remain unresolved — fix them, or reply on their review thread with why"
           + " they are deferred. A finding listed only under \"Things to double-check\" has no"
           + " thread: clear it by commenting `@thrillhousebot resolved <path>:<line> — <the"
@@ -688,6 +697,7 @@ public record ReviewResult(
     var stripped = text.strip();
     return stripped.startsWith(UNRESOLVED_PREVIOUS_PREFIX)
         && (stripped.endsWith(UNRESOLVED_PREVIOUS_SUFFIX)
+            || stripped.endsWith(UNRESOLVED_PREVIOUS_SUFFIX_DEFAULT_LOGIN)
             || stripped.endsWith(UNRESOLVED_PREVIOUS_SUFFIX_EXAMPLE_PATH)
             || stripped.endsWith(UNRESOLVED_PREVIOUS_SUFFIX_LEGACY));
   }

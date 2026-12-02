@@ -396,14 +396,15 @@ class OpenSetRoundsTest {
     var copy =
         finding("low", "high", ITEM.file(), ITEM.line() + 1, ITEM.title(), ITEM.description());
     assertTrue(DefectIdentity.sameDefect(copy, ITEM));
-    var rounds = new FollowUpRounds(capped);
+    var rounds = new FollowUpRounds(capped, BlockingStrictness.BALANCED);
     rounds.round(List.of(ITEM));
     var raised = List.of(OTHER, copy);
     var ctx = rounds.context(raised);
 
     var result = rounds.round(raised);
 
-    var setToPost = ManifestThreads.announced(result, ctx.lineResolver(), () -> 1);
+    var setToPost =
+        ManifestThreads.announced(result, ctx.lineResolver(), () -> 1, Finding::postsInline);
     var delta =
         FollowUpDeltaSummary.render(result, ctx.previousFindingsList(), setToPost).orElseThrow();
     assertFalse(delta.contains("now posted as threads"), delta);

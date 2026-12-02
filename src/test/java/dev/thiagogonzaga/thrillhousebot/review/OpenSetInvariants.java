@@ -43,10 +43,13 @@ final class OpenSetInvariants {
     return SuggestionFormatter.findingKey(file, line, title);
   }
 
-  /** The open set a round lists, each entry's key mapped to its severity and confidence. */
-  static Map<String, String> openSet(ReviewResult result) {
+  /**
+   * The open set a round lists under {@code mode}, the blocking mode its verdict was built under,
+   * each entry's key mapped to its severity and confidence.
+   */
+  static Map<String, String> openSet(ReviewResult result, BlockingStrictness mode) {
     var open = new TreeMap<String, String>();
-    for (var finding : PrSummaryGenerator.currentState(result).result().findings()) {
+    for (var finding : PrSummaryGenerator.currentState(result, mode).result().findings()) {
       var previous =
           open.put(
               key(finding.file(), finding.line(), finding.title()),
@@ -93,11 +96,16 @@ final class OpenSetInvariants {
    * @param before the earlier round's result
    * @param now this round's result
    * @param previous the findings this round's status ids are positions in
+   * @param mode the blocking mode both verdicts were built under
    * @return how many entries this round closed
    */
   static int assertRoundFollows(
-      ReviewResult before, ReviewResult now, List<ReviewResponse.Finding> previous, String at) {
-    var carriedIn = openSet(before);
+      ReviewResult before,
+      ReviewResult now,
+      List<ReviewResponse.Finding> previous,
+      BlockingStrictness mode,
+      String at) {
+    var carriedIn = openSet(before, mode);
     var every =
         statusKeys(now, previous, Set.of("resolved", "justified", "superseded", "unresolved"));
     for (var key : carriedIn.keySet()) {
@@ -111,7 +119,7 @@ final class OpenSetInvariants {
               + now.previousStatuses());
     }
     var closed = statusKeys(now, previous, CLOSING).stream().filter(carriedIn::containsKey).count();
-    var open = openSet(now).size();
+    var open = openSet(now, mode).size();
     assertTrue(
         open >= carriedIn.size() - closed,
         at
@@ -157,6 +165,14 @@ final class OpenSetInvariants {
 
     private final Map<String, String> closedAt = new TreeMap<>();
     private final Map<String, Set<String>> raisedSince = new TreeMap<>();
+    private final BlockingStrictness mode;
+
+    /**
+     * @param mode the blocking mode the rounds' verdicts are built under
+     */
+    ClosedEntries(BlockingStrictness mode) {
+      this.mode = mode;
+    }
 
     /**
      * @param before the earlier round's result, or {@code null} for the first round
@@ -169,7 +185,7 @@ final class OpenSetInvariants {
         List<ReviewResponse.Finding> raised,
         String at) {
       if (before != null) {
-        var carriedIn = openSet(before);
+        var carriedIn = openSet(before, mode);
         for (var key : statusKeys(now, previous, CLOSING)) {
           if (carriedIn.containsKey(key)) {
             closedAt.put(key, carriedIn.get(key));
@@ -184,7 +200,7 @@ final class OpenSetInvariants {
           grades.add(graded.risk() + "/" + graded.confidence());
         }
       }
-      var open = openSet(now);
+      var open = openSet(now, mode);
       for (var closed : closedAt.entrySet()) {
         var grade = open.get(closed.getKey());
         assertTrue(

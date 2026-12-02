@@ -1544,7 +1544,7 @@ class ReviewOrchestratorTest {
           new ReviewResult(
               List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
 
-      String summary = VerdictBuilder.checkSummaryForResult(result);
+      String summary = CheckSummaries.of(result);
 
       assertTrue(summary.contains("Everything's coming up Thrillhouse"));
       assertTrue(summary.contains("No issues found"));
@@ -1556,7 +1556,7 @@ class ReviewOrchestratorTest {
           new ReviewResult(
               List.of(), 0, 0, 0, 0, null, ReviewState.COMMENT, true, "", List.of(), List.of(), 3);
 
-      String summary = VerdictBuilder.checkSummaryForResult(result);
+      String summary = CheckSummaries.of(result);
 
       assertFalse(summary.contains("Everything's coming up Thrillhouse"));
       assertTrue(summary.contains("partial review"));
@@ -1570,7 +1570,7 @@ class ReviewOrchestratorTest {
           new ReviewResult(
               List.of(), 0, 0, 0, 0, null, ReviewState.COMMENT, true, "", List.of(), checks, 2);
 
-      String summary = VerdictBuilder.checkSummaryForResult(result);
+      String summary = CheckSummaries.of(result);
 
       assertTrue(summary.contains("required CI check(s)"), summary);
       assertTrue(summary.contains("too large to review in full"), summary);
@@ -1596,7 +1596,7 @@ class ReviewOrchestratorTest {
               0,
               true);
 
-      String summary = VerdictBuilder.checkSummaryForResult(result);
+      String summary = CheckSummaries.of(result);
 
       assertTrue(summary.contains("required CI check(s)"), summary);
       assertTrue(summary.contains("could not be read"), summary);
@@ -1646,7 +1646,7 @@ class ReviewOrchestratorTest {
               4);
 
       for (var result : List.of(ciHeld, unreadable, truncated)) {
-        var summary = VerdictBuilder.checkSummaryForResult(result);
+        var summary = CheckSummaries.of(result);
         assertTrue(summary.contains(" 2 previous finding(s) remain unresolved."), summary);
         assertFalse(summary.contains("No issues found"), summary);
       }
@@ -1670,7 +1670,7 @@ class ReviewOrchestratorTest {
               checks,
               0);
 
-      var summary = VerdictBuilder.checkSummaryForResult(result);
+      var summary = CheckSummaries.of(result);
 
       assertEquals(
           "No new issues found, but 1 required CI check(s) are still pending or failing.", summary);
@@ -1693,7 +1693,7 @@ class ReviewOrchestratorTest {
               List.of(),
               0);
 
-      String summary = VerdictBuilder.checkSummaryForResult(result);
+      String summary = CheckSummaries.of(result);
 
       assertEquals("1 findings: 0 critical, 1 high, 0 medium, 0 low", summary);
     }
@@ -1715,7 +1715,7 @@ class ReviewOrchestratorTest {
               List.of(),
               5);
 
-      String summary = VerdictBuilder.checkSummaryForResult(result);
+      String summary = CheckSummaries.of(result);
 
       assertTrue(summary.contains("1 findings: 0 critical, 1 high, 0 medium, 0 low"), summary);
       assertTrue(summary.contains("5 file(s) omitted"), summary);
@@ -1762,8 +1762,7 @@ class ReviewOrchestratorTest {
       assertFalse(
           VerdictBuilder.checkTitleForResult(result, BlockingStrictness.BALANCED).contains("✅"));
       assertEquals("neutral", VerdictBuilder.conclusionForResult(result));
-      assertTrue(
-          VerdictBuilder.checkSummaryForResult(result).contains("CI status could not be read"));
+      assertTrue(CheckSummaries.of(result).contains("CI status could not be read"));
     }
 
     @Test
@@ -1775,7 +1774,7 @@ class ReviewOrchestratorTest {
 
       assertFalse(
           VerdictBuilder.checkTitleForResult(result, BlockingStrictness.BALANCED).contains("✅"));
-      String summary = VerdictBuilder.checkSummaryForResult(result);
+      String summary = CheckSummaries.of(result);
       assertFalse(summary.contains("Everything's coming up Thrillhouse"));
       assertTrue(summary.contains("required CI check(s) are still pending or failing"));
     }
@@ -1801,7 +1800,7 @@ class ReviewOrchestratorTest {
               false,
               ReviewResult.TruncationDetail.EMPTY);
 
-      String summary = VerdictBuilder.checkSummaryForResult(result);
+      String summary = CheckSummaries.of(result);
 
       assertTrue(summary.contains("1 CI check(s) are still pending or failing"), summary);
       assertFalse(summary.contains("required CI check(s)"), summary);
@@ -7602,9 +7601,7 @@ class ReviewOrchestratorTest {
       assertEquals(ReviewState.COMMENT, result.reviewState());
       assertFalse(
           VerdictBuilder.checkTitleForResult(result, BlockingStrictness.BALANCED).contains("✅"));
-      assertTrue(
-          VerdictBuilder.checkSummaryForResult(result)
-              .contains("1 previous finding(s) remain unresolved"));
+      assertTrue(CheckSummaries.of(result).contains("1 previous finding(s) remain unresolved"));
     }
 
     @Test
@@ -7668,7 +7665,7 @@ class ReviewOrchestratorTest {
       assertEquals(ReviewState.APPROVE, result.reviewState());
       assertTrue(
           VerdictBuilder.checkTitleForResult(result, BlockingStrictness.BALANCED).contains("✅"));
-      assertTrue(VerdictBuilder.checkSummaryForResult(result).contains("No issues found"));
+      assertTrue(CheckSummaries.of(result).contains("No issues found"));
     }
 
     @Test
@@ -8096,9 +8093,7 @@ class ReviewOrchestratorTest {
       assertEquals(ReviewState.COMMENT, result.reviewState());
       assertFalse(
           VerdictBuilder.checkTitleForResult(result, BlockingStrictness.BALANCED).contains("✅"));
-      assertTrue(
-          VerdictBuilder.checkSummaryForResult(result)
-              .contains("1 previous finding(s) remain unresolved"));
+      assertTrue(CheckSummaries.of(result).contains("1 previous finding(s) remain unresolved"));
     }
 
     @Test
@@ -8110,7 +8105,7 @@ class ReviewOrchestratorTest {
       assertEquals(ReviewState.APPROVE, result.reviewState());
       assertTrue(
           VerdictBuilder.checkTitleForResult(result, BlockingStrictness.BALANCED).contains("✅"));
-      assertTrue(VerdictBuilder.checkSummaryForResult(result).contains("No issues found"));
+      assertTrue(CheckSummaries.of(result).contains("No issues found"));
     }
 
     @Test
@@ -11064,8 +11059,12 @@ class ReviewOrchestratorTest {
     }
   }
 
-  @Test
-  void reviewWiresInlineProvenanceTagOntoPostedCommentWithRealFormatter() {
+  // The cue sits behind the Basis switch, and with it on the verifier's verdict is the Basis
+  // block's line, as the verifier gave it, not a tag claiming more.
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void reviewKeepsTheProvenanceCueBehindTheBasisSwitch(boolean showEvidence) {
+    when(reviewConfig.showEvidence()).thenReturn(showEvidence);
     try (var mockedStatic = mockStatic(ReviewSession.class)) {
       var session = mock(ReviewSession.class);
       session.id = 92L;
@@ -11147,11 +11146,10 @@ class ReviewOrchestratorTest {
           .createPullRequestComment(
               anyString(), anyString(), eq("owner"), eq("repo"), eq(42), postedComment.capture());
       var body = postedComment.getValue().body();
-      assertTrue(body.contains("<sub>Verified against diff</sub>"), body);
-      assertTrue(
-          body.indexOf("<sub>Verified against diff</sub>")
-              < body.lastIndexOf("<!-- thrillhousebot:finding=1 "),
-          body);
+      // The only <sub> line is the feedback cue: the verified finding gets no provenance cue.
+      assertEquals(1, body.split("<sub>", -1).length - 1, body);
+      assertFalse(body.contains("Verified against diff"), body);
+      assertEquals(showEvidence, body.contains("- Verified: kept by the second pass"), body);
     }
   }
 }

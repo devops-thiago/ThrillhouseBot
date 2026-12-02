@@ -18,10 +18,11 @@ cannot resolve its review threads.
 ### Added
 
 - **Inline finding provenance cue and clean-pass "What was checked" summary** (#1586): inline
-  review comments now render a concise deterministic `<sub>` provenance footer above the hidden
-  finding marker when known (deterministic security scan origin, verified against diff, grounded in
-  failing CI check or linked issue, or active path-scoped rule), omitted cleanly when adding it
-  would cross GitHub's comment-body limit; clean passes with zero open findings and no truncation,
+  review comments with `REVIEW_SHOW_EVIDENCE` on now render a concise deterministic `<sub>`
+  provenance footer above the hidden finding marker, stating what the Basis block does not: the
+  deterministic security scan as the finding's source, or a linked issue that holds the criterion
+  the finding quotes or names; it is omitted cleanly when adding it would cross GitHub's
+  comment-body limit; clean passes with zero open findings and no truncation,
   degradation, fail-open verification, or failing CI now include a collapsed
   `<details><summary>What was checked</summary>` summary populated strictly from deterministic
   pipeline state with zero extra model calls.
@@ -157,6 +158,14 @@ cannot resolve its review threads.
 
 ### Fixed
 
+- **A listed finding with no thread comes with the comment that clears it** (#548): the summary's
+  "Things to double-check" list and a review's list of findings it could not post on the diff
+  named findings that have no thread to reply on, and did not say how to clear one. Both now
+  come with the `resolved` and `declined` comments for such a finding, under the login the
+  deployment answers to. The sentence of a review with nothing new no longer spells the comment
+  out under the default login; the list of open findings under it gives it. The reply to a
+  `resolved` comment that names another finding's `path:line` told the reader to write
+  `@thrillhousebot resolved` whatever login the deployment answers to; it names that login now.
 - **Every open review thread is listed and counted, and nothing leaves the open set without a
   status** (#1319): a finding still open on its own thread could be missing from the summary's
   counts and lists, the review body's still-open list and the check run, with nothing resolved.
@@ -199,6 +208,11 @@ cannot resolve its review threads.
   anything else is `unresolved`. A round already stored with a `superseded` the model wrote no
   longer closes its finding: the finding is open again on the next review unless its code really
   left the diff.
+- **A close written with a capital letter is checked like any other**: on a pull request reviewed
+  in several calls, a call may close an earlier finding only when it saw the finding's whole file.
+  That check read the status case-sensitively while every later step reads it in any letter case,
+  so a `Resolved` from a call that never saw the file was kept and the finding was closed. The
+  status is now ranked in any letter case, there and where the calls' answers are merged.
 - **A finding raised again at a lower grade no longer loses the grade that blocks** (#1319): when
   a round raised an open finding again with the same file, line and title at a lower severity or
   confidence, later rounds saw only the lower copy, and the verdict could fall from changes

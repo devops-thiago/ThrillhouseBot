@@ -26,6 +26,7 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class SummaryRibbonTest {
 
@@ -41,7 +42,7 @@ class SummaryRibbonTest {
     assertTrue(
         summary.startsWith(
             PrSummaryGenerator.SUMMARY_HEADING
-                + "\n\n> [!CAUTION]\n> **Request changes** · 2 high\n\n"
+                + "\n\n> [!CAUTION]\n> **Request changes** · 2 blocking · 2 high\n\n"
                 + "🔴 Critical 0 · 🟠 High 2 · 🟡 Medium 0 · 🔵 Low 0\n"
                 + "`Tests touched` `Follow-up`\n\n"
                 + SummaryRibbon.END),
@@ -52,9 +53,9 @@ class SummaryRibbonTest {
   @ParameterizedTest
   @CsvSource({
     "APPROVE, , **Approve**",
-    "APPROVE, LOW, **Comment**",
-    "COMMENT, MEDIUM, **Comment**",
-    "REQUEST_CHANGES, CRITICAL, **Request changes** · 1 critical"
+    "APPROVE, LOW, **Comment** · none blocking",
+    "COMMENT, MEDIUM, **Comment** · none blocking",
+    "REQUEST_CHANGES, CRITICAL, **Request changes** · 1 blocking · 1 critical"
   })
   void statesWhatTheReviewPosts(ReviewState state, RiskLevel risk, String expected) {
     var round = risk == null ? round(state, true) : round(state, true, risk);
@@ -164,7 +165,7 @@ class SummaryRibbonTest {
             List.of(check),
             0);
 
-    assertEquals("**Comment**", SummaryRibbon.verdict(round, round, 0));
+    assertEquals("**Comment** · none blocking", SummaryRibbon.verdict(round, round, 0));
   }
 
   @Test
@@ -181,6 +182,45 @@ class SummaryRibbonTest {
     var summary = withPurpose(first + " Also drops a log.");
 
     assertTrue(summary.contains("> " + first + "\n"), summary);
+  }
+
+  // The excerpt reads sentence ends as the rest of the review does (SentenceBreaks).
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "Dr.", "Mr.", "Mrs.", "Ms.", "Prof.", "St.", "Jr.", "Sr.", "E.g.", "I.E.", "vs.", "Vs.",
+        "cf.", "Cf."
+      })
+  void doesNotEndTheFirstSentenceAtATitleOrACapitalisedAbbreviation(String abbreviation) {
+    var first = "Fixes the " + abbreviation + " Smith fixture and the retry.";
+
+    var summary = withPurpose(first + " Also drops a log.");
+
+    assertTrue(summary.contains("> " + first + "\n"), summary);
+  }
+
+  // The other direction: what ended the excerpt before still ends it.
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "Adds retries, logging, etc.",
+        "Adds retries, logging, Etc.",
+        "Waits 500 ms.",
+        "Narrows the range to a CIDR.",
+        "Is the cache warm?",
+        "Compares a != b and reads ?page=2 once."
+      })
+  void stillEndsTheFirstSentenceWhereItEnds(String first) {
+    var summary = withPurpose(first + " It also drops a flag.");
+
+    assertTrue(summary.contains("> " + first + "\n"), summary);
+  }
+
+  @Test
+  void guardAPathEndingInEtcStillEndsTheSentence() {
+    var summary = withPurpose("Moves the files to /etc. It also drops a flag.");
+
+    assertTrue(summary.contains("> Moves the files to /etc.\n"), summary);
   }
 
   @Test
@@ -286,7 +326,19 @@ class SummaryRibbonTest {
       ReviewState state, RiskLevel risk, BrandChrome.AlertKind expected) {
     var round = risk == null ? round(state, true) : round(state, true, risk);
 
-    assertEquals(expected, SummaryRibbon.alertKind(round));
+    assertEquals(expected, SummaryRibbon.alertKind(round, 0));
+  }
+
+  // The card's colour follows the blocking count the verdict line gives: a comment that counts
+  // blocking findings is not drawn in the colour of a review with nothing blocking.
+  @Test
+  void drawsACommentThatCountsBlockingFindingsInTheBlockingColour() {
+    var round = round(ReviewState.COMMENT, false, RiskLevel.HIGH, RiskLevel.HIGH);
+
+    var summary = generator.generate(1, 5, 0, List.of(), null, round);
+
+    assertTrue(summary.contains("> [!CAUTION]\n> **Comment** · 2 blocking · 2 high\n"), summary);
+    assertFalse(summary.contains("[!IMPORTANT]"), summary);
   }
 
   @Test
@@ -310,8 +362,8 @@ class SummaryRibbonTest {
         new ReviewResult(
             List.of(), 0, 0, 0, 0, null, ReviewState.COMMENT, true, "", List.of(), List.of(), 5);
 
-    assertEquals(BrandChrome.AlertKind.WARNING, SummaryRibbon.alertKind(withFailingCi));
-    assertEquals(BrandChrome.AlertKind.WARNING, SummaryRibbon.alertKind(partial));
+    assertEquals(BrandChrome.AlertKind.WARNING, SummaryRibbon.alertKind(withFailingCi, 0));
+    assertEquals(BrandChrome.AlertKind.WARNING, SummaryRibbon.alertKind(partial, 0));
   }
 
   @Test
