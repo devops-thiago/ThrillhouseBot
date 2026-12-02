@@ -323,7 +323,7 @@ Prices used for cost tracking, keyed by model name (the `AI_MODEL` value) like t
 
 | Variable | Description | Type | Default |
 |---|---|---|---|
-| `REVIEW_SUMMARY_DEEP_LINKS_ENABLED`<br>`thrillhousebot.review.summary.deep-links.enabled` | Include a dashboard session link and the reviewed commit SHA in the PR summary footer. Dashboard links may require operator login when authentication is configured (operator-only vs. public access), so enable this only when dashboard access matches the repository audience. | boolean | `false` |
+| `REVIEW_SUMMARY_DEEP_LINKS_ENABLED`<br>`thrillhousebot.review.summary.deep-links.enabled` | Include a dashboard session link and the reviewed commit SHA in the PR summary footer. On by default; dashboard links may require operator login when authentication is configured (operator-only vs. public access), so set to `false` if dashboard access does not match the repository audience. | boolean | `true` |
 
 ## `thrillhousebot.review.ticket-context`
 

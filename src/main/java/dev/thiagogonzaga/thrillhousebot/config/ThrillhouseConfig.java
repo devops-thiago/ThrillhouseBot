@@ -1244,19 +1244,19 @@ public interface ThrillhouseConfig {
   }
 
   /**
-   * Opt-in dashboard session deep link and reviewed commit SHA in the PR summary footer (#1452).
-   * Off by default so operators explicitly choose whether to surface dashboard links in public PR
-   * summaries; dashboard links may require operator login depending on the deployment's auth
-   * configuration.
+   * Dashboard session deep link and reviewed commit SHA in the PR summary footer (#1452). On by
+   * default; dashboard links may require operator login depending on the deployment's auth
+   * configuration, so set to {@code false} when dashboard links should not be surfaced in public PR
+   * summaries.
    */
   interface SummaryDeepLinksConfig {
     /**
-     * Include a dashboard session link and the reviewed commit SHA in the PR summary footer.
-     * Dashboard links may require operator login when authentication is configured (operator-only
-     * vs. public access), so enable this only when dashboard access matches the repository
-     * audience.
+     * Include a dashboard session link and the reviewed commit SHA in the PR summary footer. On by
+     * default; dashboard links may require operator login when authentication is configured
+     * (operator-only vs. public access), so set to {@code false} if dashboard access does not match
+     * the repository audience.
      */
-    @WithDefault("false")
+    @WithDefault("true")
     boolean enabled();
   }
 

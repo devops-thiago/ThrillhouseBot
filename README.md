@@ -979,6 +979,8 @@ it. A reason is shown only when it is one of the bot's fixed sentences (a mainta
 the suggested change landing, the code leaving the diff, the model reporting the finding fixed on a
 file that changed); the model's own wording is not repeated. The list covers the latest round only. `REVIEW_SUMMARY_CLOSED_LIST_ENABLED=false` leaves it out.
 
+The summary footer also includes a `[View session]` link to the dashboard session (when `DASHBOARD_URL` is configured; note that dashboard links may require operator login) and `Last reviewed commit: <sha>` for the reviewed head commit. `REVIEW_SUMMARY_DEEP_LINKS_ENABLED=false` omits both.
+
 Each PR has one summary comment. The first round posts it; every later round
 finds it by its `<!-- thrillhousebot:summary -->` marker (or, for a summary
 posted before 0.7.0, by its heading) and replaces its body, so it always
