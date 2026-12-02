@@ -632,18 +632,34 @@ public class CommentCommandService {
     if (!pauseIfPossible(ctx)) {
       return;
     }
-    // A review a limit held back and that has not started is not to run on a paused pull request.
-    reviewDispatcher.ruleOut(
-        ctx.scope(),
-        ctx.prNumber(),
-        ReviewSkipReason.PAUSED,
-        "PR was paused via /pause before the review a limit held back for it started");
+    ruleOutHeldReview(ctx);
     postComment(
         auth,
         ctx,
         OutdatedOutputHider.PAUSE_OPENING
             + "now paused on this PR — automatic and manual reviews are silenced. "
             + "Comment `/resume` to re-enable.");
+  }
+
+  /**
+   * Rules out the review a limit held back and that has not started: it is not to run on a paused
+   * pull request. Best-effort: the pull request is paused either way, and the next event for it
+   * rules the review out through the paused branch, so a failure here is logged and the pause is
+   * still confirmed.
+   */
+  private void ruleOutHeldReview(CommandContext ctx) {
+    try {
+      reviewDispatcher.ruleOut(
+          ctx.scope(),
+          ctx.prNumber(),
+          ReviewSkipReason.PAUSED,
+          "PR was paused via /pause before the review a limit held back for it started");
+    } catch (RuntimeException e) {
+      log.warn(
+          "Could not rule out the held review of PR #{} on /pause; the next event for it will",
+          num(ctx),
+          e);
+    }
   }
 
   /**

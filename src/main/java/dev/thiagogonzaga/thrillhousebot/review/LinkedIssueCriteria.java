@@ -388,23 +388,16 @@ final class LinkedIssueCriteria {
     var placed = new Placed(keys.getFirst(), criteria, kept);
     var met = met(verdicts, placed.criteria());
     placeFindings(placed, findings);
+    // After the findings, so a criterion a finding states keeps the finding's line: the stronger
+    // proof. A record's line gives way to nothing else: a record is what a review call that read
+    // the diff judged, which the overview and the walkthrough placed below are not; a gap that
+    // states its criterion has given way to it already, and whether any other gap means it is a
+    // judgement on words, so both are listed.
+    var own = placeRecords(placed, records);
     // The overview and the walkthrough are written without the diff; a call that read it and judged
     // the criterion met outweighs them. A finding does not: it quotes the changed line.
     placeOverview(placed, overview, met);
     placeWalkthrough(placed, fileSummaries, met);
-    // Last, so a criterion a finding states keeps the finding's line: the stronger proof. A
-    // record's line gives way to nothing else: a gap that states its criterion has given way to it
-    // already, and whether any other gap means it is a judgement on words, so both are listed.
-    var own = new LinkedHashSet<String>();
-    // The records come on the criteria's text as the section lists it.
-    var listed = placed.criteria().stream().map(MarkdownSafe::oneLine).toList();
-    for (var saved : records) {
-      var at = listed.indexOf(saved.criterion());
-      if (at >= 0
-          && placed.lines().putIfAbsent(at, placed.line(at, evidence(saved.note()))) == null) {
-        own.add(placed.lines().get(at));
-      }
-    }
     return new Lines(
         List.copyOf(new TreeMap<>(placed.lines()).values()), placed.pointed(), copies, own);
   }
@@ -435,6 +428,25 @@ final class LinkedIssueCriteria {
     return at >= 0
         && records.stream()
             .anyMatch(saved -> saved.criterion().equals(MarkdownSafe.oneLine(criteria.get(at))));
+  }
+
+  /**
+   * Places the line of each criterion one of {@code records} stands for that has none yet, with the
+   * record's evidence; the lines placed, in the records' order.
+   */
+  private static Set<String> placeRecords(
+      Placed placed, List<ReviewResponse.CriterionVerdict> records) {
+    var own = new LinkedHashSet<String>();
+    // The records come on the criteria's text as the section lists it.
+    var listed = placed.criteria().stream().map(MarkdownSafe::oneLine).toList();
+    for (var saved : records) {
+      var at = listed.indexOf(saved.criterion());
+      if (at >= 0
+          && placed.lines().putIfAbsent(at, placed.line(at, evidence(saved.note()))) == null) {
+        own.add(placed.lines().get(at));
+      }
+    }
+    return own;
   }
 
   /** The criteria a call of this round judged met ({@link CriterionText#ofVerdict}). */
