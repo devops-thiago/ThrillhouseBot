@@ -18,6 +18,7 @@ package dev.thiagogonzaga.thrillhousebot.review;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Set;
@@ -71,9 +72,14 @@ record WeighedFindings(List<Finding> listed, Set<Finding> carried, BlockingStric
       List<Finding> raised, List<Finding> openPrevious, BlockingStrictness strictness) {
     var findings = new ArrayList<>(raised);
     var absorbed = new boolean[raised.size()];
+    var byKey = new HashMap<Key, List<Integer>>();
+    for (var i = 0; i < raised.size(); i++) {
+      byKey.computeIfAbsent(Key.of(raised.get(i)), ignored -> new ArrayList<>()).add(i);
+    }
     Set<Finding> carried = Collections.newSetFromMap(new IdentityHashMap<>());
     for (var earlier : openPrevious) {
-      var at = raisedAgainAt(raised, absorbed, earlier);
+      var at =
+          raisedAgainAt(raised, byKey.getOrDefault(Key.of(earlier), List.of()), absorbed, earlier);
       if (at < 0) {
         findings.add(earlier);
         carried.add(earlier);
@@ -87,9 +93,14 @@ record WeighedFindings(List<Finding> listed, Set<Finding> carried, BlockingStric
     return new Folded(List.copyOf(findings), carried);
   }
 
-  /** Position of the first round finding not yet absorbed that is {@code earlier} again, or -1. */
-  private static int raisedAgainAt(List<Finding> raised, boolean[] absorbed, Finding earlier) {
-    for (var i = 0; i < raised.size(); i++) {
+  /**
+   * Position of the first round finding not yet absorbed that is {@code earlier} again, or -1,
+   * looked for among {@code candidates}, the positions in order of the round findings that share
+   * its {@link Key}.
+   */
+  private static int raisedAgainAt(
+      List<Finding> raised, List<Integer> candidates, boolean[] absorbed, Finding earlier) {
+    for (var i : candidates) {
       if (!absorbed[i] && sameFinding(raised.get(i), earlier)) {
         return i;
       }
@@ -99,6 +110,27 @@ record WeighedFindings(List<Finding> listed, Set<Finding> carried, BlockingStric
 
   private static boolean sameFinding(Finding one, Finding other) {
     return one.equals(other) || PrSummaryGenerator.reRaises(one, other);
+  }
+
+  /**
+   * What two findings share whenever they are the same finding ({@link #sameFinding}): the line,
+   * and the title without the blanks around it and with each character folded as {@link
+   * String#equalsIgnoreCase} compares it. Findings are looked up by it, so each is compared only
+   * with those that can be it, and {@code sameFinding} still decides.
+   */
+  private record Key(int line, String title) {
+
+    static Key of(Finding finding) {
+      var title = finding.title();
+      return new Key(finding.line(), title == null ? null : folded(title.strip()));
+    }
+
+    private static String folded(String text) {
+      var sb = new StringBuilder(text.length());
+      text.codePoints()
+          .forEach(c -> sb.appendCodePoint(Character.toLowerCase(Character.toUpperCase(c))));
+      return sb.toString();
+    }
   }
 
   /** {@code raised}, at the grade of {@code earlier} when that one is {@link #shownBefore} it. */
@@ -156,6 +188,21 @@ record WeighedFindings(List<Finding> listed, Set<Finding> carried, BlockingStric
    * earlier grade.
    */
   boolean blocks(Finding finding) {
-    return listed.stream().anyMatch(e -> strictness.isBlocking(e) && sameFinding(e, finding));
+    return blocksAny(List.of(finding));
+  }
+
+  /** Whether one of {@code findings} {@link #blocks}; each is compared only with its own key's. */
+  boolean blocksAny(List<Finding> findings) {
+    var blockingByKey = new HashMap<Key, List<Finding>>();
+    for (var entry : listed) {
+      if (strictness.isBlocking(entry)) {
+        blockingByKey.computeIfAbsent(Key.of(entry), ignored -> new ArrayList<>()).add(entry);
+      }
+    }
+    return findings.stream()
+        .anyMatch(
+            finding ->
+                blockingByKey.getOrDefault(Key.of(finding), List.of()).stream()
+                    .anyMatch(entry -> sameFinding(entry, finding)));
   }
 }

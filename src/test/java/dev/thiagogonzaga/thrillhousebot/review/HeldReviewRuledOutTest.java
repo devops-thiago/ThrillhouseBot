@@ -493,6 +493,44 @@ class HeldReviewRuledOutTest {
   }
 
   /**
+   * A manual review posted for the head the held review waits to review covers it, whichever name
+   * of a renamed repository each was asked under: the held review waiting under the old name does
+   * not run after the manual one posted that head under the new name, and is counted once.
+   */
+  @ParameterizedTest(name = "entry given up by the tick: {0}")
+  @MethodSource("withAndWithoutTheEntry")
+  void aManualReviewPostedUnderTheNewNameStopsTheHeldReviewOfItsHeadUnderTheOldName(
+      boolean entryGivenUp) throws Exception {
+    var finish = aReviewHoldsTheOnlySlot();
+    var held = aHeldReviewWaitsForTheSlot(entryGivenUp);
+    var manual =
+        new ReviewOrchestrator.ReviewRequest(
+            "owner",
+            "renamed",
+            2,
+            "",
+            "(manual review)",
+            "",
+            "",
+            "main",
+            1L,
+            TestScopes.REPOSITORY_ID,
+            true);
+    when(orchestrator.review(manual)).thenReturn(Optional.of("SHA2"));
+
+    dispatcher.dispatch(manual);
+    var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+    while (dispatcher.stateCount() > 2 && System.nanoTime() < deadline) {
+      Thread.onSpinWait();
+    }
+    finish.countDown();
+    awaitIdle();
+
+    verify(orchestrator, never()).review(held);
+    assertEquals(List.of(ReviewSkipReason.ALREADY_REVIEWED), skipsRecorded());
+  }
+
+  /**
    * A delivery can be late or out of order. One that names a head the window covers does not show
    * that the pull request left the head of the review that waits, so that review is not stopped: if
    * the pull request did leave it, the review finds out when it starts.

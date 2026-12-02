@@ -97,7 +97,7 @@ final class VerdictDigest {
    * blocks among {@code open}, and unchanged when one does.
    */
   static String foldUnlessBlocking(String section, List<Finding> listed, WeighedFindings open) {
-    if (listed.stream().anyMatch(open::blocks)) {
+    if (open.blocksAny(listed)) {
       return section;
     }
     return "<details>\n<summary>Not blocking: "
