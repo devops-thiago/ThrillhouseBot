@@ -168,8 +168,12 @@ final class CriterionText {
   }
 
   /**
-   * The numbers {@code text} holds, each once: thousands written with or without separators are one
-   * number ("2,000,000" is "2000000"); a decimal is read as written ("5.1" is not "1.5").
+   * The numbers {@code text} holds, each once. A point or a comma followed by exactly three digits
+   * separates thousands, whichever mark it is, so "2,000,000", "2.000.000" and "2000000" are one
+   * number, and a criterion's "1.500" is a verdict's "1,500". A decimal with three digits after the
+   * point is read the same way ("5.100" is "5100"): the notation cannot tell the two apart, and a
+   * model copying a criterion changes its separators far more often than a criterion turns on such
+   * a decimal. Any other decimal is read as written ("5.1" is not "1.5", nor "5.10").
    */
   static Set<String> numbers(String text) {
     var numbers = new TreeSet<String>();
