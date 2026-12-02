@@ -1148,6 +1148,37 @@ class ApprovalWithdrawalRetriesTest {
     assertEquals(expected, slots.waiting(77L, 7L));
   }
 
+  /**
+   * A push that arrives while the run for an earlier one is under way is the withdrawal that waits.
+   * When that run then ends in an Error, the newer push is the one the retired worker hands over to
+   * be run again, not the run that ended.
+   */
+  @Test
+  void aNewerPushThatArrivesWhileARunEndsInAnErrorIsTheOneHandedOver() {
+    var world = world();
+    var ended = new AtomicBoolean();
+    doAnswer(
+            call -> {
+              if (ended.compareAndSet(false, true)) {
+                assertTrue(world.dispatcher.dispatchApprovalWithdrawal(push("shaC")));
+                throw new StackOverflowError("simulated");
+              }
+              return List.of(review(1L, world.state(), BOT));
+            })
+        .when(world.reviewClient)
+        .listReviews("auth", ACCEPT, "o", "r", 1);
+
+    try (var log = CapturedLog.of(WithdrawalRetries.class)) {
+      assertTrue(world.dispatcher.dispatchApprovalWithdrawal(push("shaB")));
+      world.awaitIdle();
+
+      var warnings = log.at(Level.WARNING);
+      assertEquals(1, warnings.size(), warnings.toString());
+      assertTrue(warnings.getFirst().contains("after the event for shaC"), warnings.getFirst());
+    }
+    assertTrue(world.waiting());
+  }
+
   private static void awaitNoState(ReviewDispatcher dispatcher) {
     var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
     while (dispatcher.stateCount() > 0 && System.nanoTime() < deadline) {

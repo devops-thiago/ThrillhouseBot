@@ -100,6 +100,9 @@ final class MarkdownProse {
   /** U+00A0, the first character after the second block of control characters. */
   private static final char FIRST_PRINTABLE_AFTER_CONTROLS = 0xA0;
 
+  /** The zero-width joiner and non-joiner, which some scripts and emoji need between characters. */
+  private static final String JOINERS = "\u200C\u200D";
+
   private static final String CODE_OPEN = "<code>";
 
   private static final String CODE_CLOSE = "</code>";
@@ -113,13 +116,14 @@ final class MarkdownProse {
    * for a tab or an ASCII punctuation character (in its one spelling, no leading zero), or the
    * {@code @} reference followed by {@link #AFTER_AT}. An element a text brings along in any other
    * spelling is a tag like any other, since GitHub would read a link or a mention out of it. The
-   * one character class is every character but the controls, ASCII punctuation and U+007F to
-   * U+009F: a letter, a digit, a space or a character from U+00A0 on.
+   * one character class is every character but the controls, ASCII punctuation, U+007F to U+009F
+   * and the format characters: a letter, a digit, a space or a character from U+00A0 on that is no
+   * format character. Of those, only the joiners ({@link #JOINERS}) are taken.
    */
   static final Pattern CODE_ELEMENT =
       Pattern.compile(
           "<code>((?:&#64;<span></span>|&#(?:9|3[3-9]|4[0-7]|5[89]|6[0-3]|9[1-6]|12[3-6]);"
-              + "|[^\\x00-\\x1F!-/:-@\\[-`{-\\x9F])++)</code>");
+              + "|[\\u200C\\u200D]|[^\\x00-\\x1F!-/:-@\\[-`{-\\x9F\\p{Cf}])++)</code>");
 
   /** A character reference, or what {@link #codeElement} writes after an {@code @}. */
   private static final Pattern REFERENCE = Pattern.compile("&#(\\d{1,3});|<span></span>");
@@ -189,21 +193,29 @@ final class MarkdownProse {
   /**
    * {@code code} with every ASCII character that is no letter, digit or space written as a
    * character reference, and {@link #AFTER_AT} after each {@code @}. A control character other than
-   * a tab shows as nothing and is left out.
+   * a tab shows as nothing and is left out, and so is a format character other than a joiner
+   * ({@link #JOINERS}): a direction mark kept in the element would turn the text after it.
    */
   static String references(String code) {
     var sb = new StringBuilder(code.length() + 16);
-    for (int i = 0; i < code.length(); i++) {
-      char c = code.charAt(i);
+    for (int i = 0; i < code.length(); i += Character.charCount(code.codePointAt(i))) {
+      int c = code.codePointAt(i);
       if (c == '@') {
         sb.append("&#64;").append(AFTER_AT);
-      } else if (c == ' ' || c >= FIRST_PRINTABLE_AFTER_CONTROLS || asciiAlphanumeric(c)) {
-        sb.append(c);
+      } else if (c == ' '
+          || (c < FIRST_PRINTABLE_AFTER_CONTROLS && asciiAlphanumeric((char) c))
+          || (c >= FIRST_PRINTABLE_AFTER_CONTROLS && !hiddenFormat(c))) {
+        sb.appendCodePoint(c);
       } else if (c == '\t' || (c > ' ' && c < DELETE)) {
-        sb.append("&#").append((int) c).append(';');
+        sb.append("&#").append(c).append(';');
       }
     }
     return sb.toString();
+  }
+
+  /** Whether {@code c} is a format character other than a joiner ({@link #JOINERS}). */
+  private static boolean hiddenFormat(int c) {
+    return Character.getType(c) == Character.FORMAT && JOINERS.indexOf(c) < 0;
   }
 
   /**
