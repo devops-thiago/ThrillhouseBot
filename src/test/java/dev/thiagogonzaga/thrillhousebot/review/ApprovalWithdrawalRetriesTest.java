@@ -1108,6 +1108,7 @@ class ApprovalWithdrawalRetriesTest {
             world.ciHoldRevisit,
             approvalOnPush,
             mock(RunningReviewCoverage.class),
+            mock(HeldReviewDraftCheck.class),
             OpenTelemetry.noop(),
             timing(delay -> true, world.now::get));
     // The test holds the repository's one slot, so the review of the pull request waits for it.
