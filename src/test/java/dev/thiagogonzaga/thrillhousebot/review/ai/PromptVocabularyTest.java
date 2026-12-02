@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.lang.reflect.RecordComponent;
 import java.nio.file.Files;
@@ -30,7 +31,9 @@ import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -80,11 +83,11 @@ class PromptVocabularyTest {
       Pattern.compile(LABEL.pattern() + "|\\b(?:previous_findings_status|addressed_gaps)\\b");
 
   /**
-   * Every string a {@code *Prompts} class holds or builds, by {@code Class.MEMBER}, less the
-   * classes of {@link #NOT_POSTED}: each static string field and each string method that takes no
-   * argument, private ones included, and each builder that takes one for the arguments given here.
-   * {@link #everyStringAPromptClassHoldsOrBuildsIsRead} fails for a string member none of these
-   * reads.
+   * Every string a {@code *Prompts} class holds or builds, by {@code Class.FIELD} or {@link
+   * #member}, less the classes of {@link #NOT_POSTED}: each static string field and each string
+   * method that takes no argument, private ones included, and each builder that takes one for the
+   * arguments given here. {@link #everyStringAPromptClassHoldsOrBuildsIsRead} fails for a string
+   * member none of these reads.
    */
   private static Map<String, String> promptTexts()
       throws ReflectiveOperationException, IOException {
@@ -105,19 +108,19 @@ class PromptVocabularyTest {
             && method.getParameterCount() == 0
             && Modifier.isStatic(method.getModifiers())) {
           method.setAccessible(true);
-          texts.put(name + "." + method.getName() + "()", (String) method.invoke(null));
+          texts.put(member(method), (String) method.invoke(null));
         }
       }
     }
+    var routedPrompt = member(PrReviewPrompts.class.getMethod("reviewSystemPrompt", Set.class));
     for (var routed : List.of(EnumSet.allOf(ReviewDimension.class), noDimensions())) {
       texts.put(
-          "PrReviewPrompts.reviewSystemPrompt(" + routed.size() + ")",
-          PrReviewPrompts.reviewSystemPrompt(routed));
+          routedPrompt + "[" + routed.size() + "]", PrReviewPrompts.reviewSystemPrompt(routed));
     }
+    var dimensionBlock =
+        member(PrReviewPrompts.class.getMethod("dimensionBlock", ReviewDimension.class));
     for (var dimension : ReviewDimension.values()) {
-      texts.put(
-          "PrReviewPrompts.dimensionBlock(" + dimension + ")",
-          PrReviewPrompts.dimensionBlock(dimension));
+      texts.put(dimensionBlock + "[" + dimension + "]", PrReviewPrompts.dimensionBlock(dimension));
     }
     return texts;
   }
@@ -164,7 +167,7 @@ class PromptVocabularyTest {
   /**
    * Every string a scanned class holds, at any visibility, and every string it builds is read. A
    * builder that takes arguments is read for each argument {@link #promptTexts} gives it; one it
-   * does not know fails here until it is added there.
+   * does not know fails here until it is added there, whatever else of its name is read.
    */
   @Test
   void everyStringAPromptClassHoldsOrBuildsIsRead() throws Exception {
@@ -174,25 +177,79 @@ class PromptVocabularyTest {
       if (NOT_POSTED.containsKey(name)) {
         continue;
       }
-      var type = Class.forName(PACKAGE + name);
-      for (var field : type.getDeclaredFields()) {
-        var source = name + "." + field.getName();
-        if (field.getType() == String.class
-            && Modifier.isStatic(field.getModifiers())
-            && !texts.containsKey(source)) {
-          unread.add(source);
-        }
-      }
-      for (var method : type.getDeclaredMethods()) {
-        var source = name + "." + method.getName() + "(";
-        if (method.getReturnType() == String.class
-            && !method.isSynthetic()
-            && texts.keySet().stream().noneMatch(read -> read.startsWith(source))) {
-          unread.add(source + ")");
-        }
-      }
+      unread.addAll(unreadMembers(Class.forName(PACKAGE + name), texts.keySet()));
     }
     assertEquals(List.of(), unread);
+  }
+
+  /**
+   * A builder is told apart from another of its name by what it takes: one that takes an argument
+   * is unread beside a read one that takes none, and beside one read for another argument shape.
+   */
+  @Test
+  void aBuilderIsUnreadBesideAReadOneOfItsName() {
+    assertEquals(
+        List.of("ShadowedPrompts.guidance(String)"),
+        unreadMembers(ShadowedPrompts.class, Set.of("ShadowedPrompts.guidance()")));
+    assertEquals(
+        List.of("ShadowedPrompts.guidance()"),
+        unreadMembers(ShadowedPrompts.class, Set.of("ShadowedPrompts.guidance(String)[a]")));
+    assertEquals(
+        List.of(),
+        unreadMembers(
+            ShadowedPrompts.class,
+            Set.of("ShadowedPrompts.guidance()", "ShadowedPrompts.guidance(String)[a]")));
+  }
+
+  /** Two builders of one name, as a prompt class could hold them. */
+  private static final class ShadowedPrompts {
+    private ShadowedPrompts() {}
+
+    static String guidance() {
+      return "Review the change.";
+    }
+
+    static String guidance(String context) {
+      return "Review the change in " + context + ".";
+    }
+  }
+
+  /** The static string fields and string methods of {@code type} none of the {@code read} reach. */
+  private static List<String> unreadMembers(Class<?> type, Set<String> read) {
+    var name = type.getSimpleName();
+    var unread = new ArrayList<String>();
+    for (var field : type.getDeclaredFields()) {
+      var source = name + "." + field.getName();
+      if (field.getType() == String.class
+          && Modifier.isStatic(field.getModifiers())
+          && !read.contains(source)) {
+        unread.add(source);
+      }
+    }
+    for (var method : type.getDeclaredMethods()) {
+      var source = member(method);
+      if (method.getReturnType() == String.class
+          && !method.isSynthetic()
+          && !read.contains(source)
+          && read.stream().noneMatch(member -> member.startsWith(source + "["))) {
+        unread.add(source);
+      }
+    }
+    return unread;
+  }
+
+  /**
+   * A method by its class, name and parameter types, as {@link #promptTexts} keys what it reads: a
+   * builder that takes arguments is keyed {@code member[argument]} for each argument it is read
+   * for.
+   */
+  private static String member(Method method) {
+    return method.getDeclaringClass().getSimpleName()
+        + "."
+        + method.getName()
+        + Arrays.stream(method.getParameterTypes())
+            .map(Class::getSimpleName)
+            .collect(Collectors.joining(",", "(", ")"));
   }
 
   private static long classesRead(Map<String, String> texts) {
@@ -366,8 +423,8 @@ class PromptVocabularyTest {
         List.of(
             "PrReviewPrompts.SYSTEM",
             "PrReviewPrompts.SUMMARY_SYSTEM",
-            "PrReviewPrompts.reviewSystemPrompt(10)",
-            "PrReviewPrompts.reviewSystemPrompt(0)"),
+            "PrReviewPrompts.reviewSystemPrompt(Set)[10]",
+            "PrReviewPrompts.reviewSystemPrompt(Set)[0]"),
         carrying);
     carrying.forEach(
         call ->
