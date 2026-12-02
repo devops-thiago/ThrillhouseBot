@@ -486,7 +486,8 @@ class SuggestionFormatterTest {
         formatter.formatGeneratedTestFile(
             "t/FooTest.java`\n\n## Injected\n```", "java", null, "code");
 
-    // The path is posted as a name: on one line, without a backtick or a blank at either end.
+    // The path is posted as a name: on one line, without a backtick, and without the white space
+    // the removed line breaks and fence leave at its end (a no-break space at an end stays).
     assertTrue(block.startsWith("### `t/FooTest.java ## Injected`\n"), block);
     assertFalse(block.contains("\n## Injected"), block);
   }
