@@ -838,7 +838,10 @@ also posts a finding through the publisher and finds its thread from the stored 
     refund findings above). The costs that remain: a carried finding whose own claim was
     rejected under another title and in other words is posted again as verified; another
     finding that shares only a title or a description with a rejected one is listed at low
-    confidence, with no suggestion, for as long as the head stands; and what `isRepeat`
+    confidence, with no suggestion, for as long as the doubt is kept, which is by pull request
+    and record, not by head: through later heads, until a superseded run hands the record on as
+    a call of its got and screened it or does not hand it on, a review is posted, or the pull
+    request is closed; and what `isRepeat`
     itself takes for one is still dropped (two MEDIUM or LOW findings under one title, or two
     blocking ones under one title within three lines). `FindingPipelineTest`, the
     `aRejection…` cases, holds both directions.
