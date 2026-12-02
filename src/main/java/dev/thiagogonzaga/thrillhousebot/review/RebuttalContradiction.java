@@ -581,7 +581,7 @@ final class RebuttalContradiction {
   static String unconfirmedDeclineNote(ReviewResponse.Finding finding, BotIdentity botIdentity) {
     return UNCONFIRMED_LEAD_IN
         + " no reply on the thread of "
-        + MarkdownSafe.codeSpan(finding.file() + ":" + finding.line())
+        + ClosedFindingNames.locator(finding.file(), finding.line())
         + " comes from someone whose write access to this repository was confirmed. A reply there"
         + " from someone with write access keeps the decline, as does their `@"
         + botIdentity.primaryMention()
