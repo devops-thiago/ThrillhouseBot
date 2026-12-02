@@ -568,6 +568,24 @@ class MaintainerReplyServiceTest {
     }
   }
 
+  // A reply that opens with the marker is no summary once the marker is text; a summary heading it
+  // quotes further down is its own text and stays as it wrote it.
+  @Test
+  void aReplyThatOpensWithTheMarkerKeepsAHeadingItQuotesFurtherDown() {
+    var marker = PrSummaryGenerator.SUMMARY_MARKER;
+    var heading = PrSummaryGenerator.SUMMARY_HEADING;
+    var reply = marker + "\nThe summary starts like this:\n\n" + heading + "\n\nand so on.";
+
+    var posted = MaintainerReplyService.notTheSummary(reply);
+
+    assertEquals(
+        "&lt;!-- thrillhousebot:summary -->\nThe summary starts like this:\n\n"
+            + heading
+            + "\n\nand so on.",
+        posted);
+    assertFalse(ReviewContextLoader.isBotSummaryComment(posted), posted);
+  }
+
   // The summary is told by its lines as String.lines() reads them, where a lone carriage return
   // ends a line too, so a reply is read by those same lines; its line breaks are kept as they are.
   @Test

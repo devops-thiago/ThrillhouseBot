@@ -1404,4 +1404,17 @@ class MarkdownProseTest {
     var brought = MarkdownSafe.prose("x <code>a&#124;b\u202Epay</code> y");
     assertFalse(brought.contains("<code>"), brought);
   }
+
+  // A carriage return ends a line here as GitHub reads one, alone or before a line feed, so a
+  // description written with either has its indented code fenced as one written with line feeds.
+  @ParameterizedTest
+  @ValueSource(strings = {"\r\n", "\r"})
+  void indentedCodeIsFencedWhateverEndsItsLines(String lineEnd) {
+    var lines = "Para.\n\n    int x = 1;\n    x++;\n\nAfter.\n";
+
+    assertEquals(
+        MarkdownProse.fenceIndentedCode(lines),
+        MarkdownProse.fenceIndentedCode(lines.replace("\n", lineEnd)));
+    assertTrue(MarkdownProse.fenceIndentedCode(lines).contains("```"));
+  }
 }
