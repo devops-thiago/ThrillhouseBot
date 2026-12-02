@@ -15,6 +15,15 @@ Grant it under **Settings → Developer settings → GitHub Apps → your app �
 events**, then accept the change on each installation. Without it the bot keeps reviewing but
 cannot resolve its review threads.
 
+### Changed
+
+- **Enabled PR summary and GitHub UX features by default**: `REVIEW_SUMMARY_IMPACT_LINE_ENABLED`,
+  `REVIEW_AGENT_NEXT_STEPS_ENABLED`, `REVIEW_HIDE_OUTDATED_ENABLED`,
+  `REVIEW_FOLLOW_UP_SUMMARY_ENABLED`, `REVIEW_LARGE_PR_NUDGE_ENABLED`, `REVIEW_DIAGRAM_ENABLED`,
+  `REVIEW_SHOW_EVIDENCE`, `REVIEW_AGENT_PROMPT_ENABLED`, and
+  `REVIEW_BATCHED_INLINE_REVIEW_ENABLED` now default to `true` (set any of them to `false` to
+  restore the previous quieter behavior).
+
 ### Added
 
 - **Inline finding provenance cue and clean-pass "What was checked" summary** (#1586): inline

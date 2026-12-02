@@ -304,7 +304,7 @@ public interface ThrillhouseConfig {
      * Open one pending pull request review per round, attach each inline comment to it, then submit
      * it once (#1434). Off, each inline comment is posted on its own, as before.
      */
-    @WithDefault("false")
+    @WithDefault("true")
     @WithName("batched-inline-review-enabled")
     boolean batchedInlineReviewEnabled();
 
@@ -440,12 +440,12 @@ public interface ThrillhouseConfig {
 
     /**
      * Add a collapsed "Agent prompt" block to each inline finding, built from the title,
-     * description and suggestion already on the comment (#1432). Default off.
+     * description and suggestion already on the comment (#1432). Default on.
      *
      * <p>When adding the block would push the comment past GitHub's limit, the block is left out
      * and the comment posts without it, so a long comment never ends in an unclosed block.
      */
-    @WithDefault("false")
+    @WithDefault("true")
     @WithName("agent-prompt-enabled")
     boolean agentPromptEnabled();
 
@@ -453,9 +453,9 @@ public interface ThrillhouseConfig {
      * Print a "Basis" block on each finding posted as a review comment, inline or file-level: the
      * scoped rules covering the file, the failing check the finding cites, the second pass's
      * verdict and the learning that demoted it (#1435), and a line naming the deterministic scan as
-     * the finding's source or the linked issue whose criterion it quotes (#1586). Default off.
+     * the finding's source or the linked issue whose criterion it quotes (#1586). Default on.
      */
-    @WithDefault("false")
+    @WithDefault("true")
     @WithName("show-evidence")
     boolean showEvidence();
 
@@ -844,9 +844,7 @@ public interface ThrillhouseConfig {
    * opened an inline thread, the summary comment says so and points at {@code /review} and {@code
    * /improve}. Purely advisory: it spends no extra AI call and never changes the verdict.
    *
-   * <p>Off by default, like every other feature that adds content to the summary comment ({@link
-   * DiagramConfig}, {@link LabelsConfig}, {@link FollowUpSummaryConfig}) — the quiet summary is the
-   * released behaviour, and a heuristic that fires on the largest PRs is the operator's call.
+   * <p>On by default. Set {@code false} for a quieter summary on large clean PRs.
    */
   interface LargePrNudgeConfig {
     /**
@@ -854,7 +852,7 @@ public interface ThrillhouseConfig {
      * note to the summary pointing at {@code /review} and {@code /improve}. No extra AI call; the
      * verdict is unchanged.
      */
-    @WithDefault("false")
+    @WithDefault("true")
     boolean enabled();
 
     /**
@@ -1139,10 +1137,10 @@ public interface ThrillhouseConfig {
   }
 
   /**
-   * Opt-in delta counts in the follow-up review outcome. A pass that raises or closes findings
-   * includes new, resolved and still-open counts alongside the actual verdict, naming each closed
-   * finding once. No separate delta comment is posted. Off by default; first reviews, a successful
-   * explicit summary command and rounds without movement add no section.
+   * Delta counts in the follow-up review outcome. A pass that raises or closes findings includes
+   * new, resolved and still-open counts alongside the actual verdict, naming each closed finding
+   * once. No separate delta comment is posted. On by default; first reviews, a successful explicit
+   * summary command and rounds without movement add no section.
    */
   interface FollowUpSummaryConfig {
     /**
@@ -1150,7 +1148,7 @@ public interface ThrillhouseConfig {
      * findings once. No separate delta comment; nothing is added when no finding is raised or
      * closed.
      */
-    @WithDefault("false")
+    @WithDefault("true")
     boolean enabled();
   }
 
@@ -1162,7 +1160,7 @@ public interface ThrillhouseConfig {
 
     /** Add a line naming the highest severity still open. */
     @WithName("impact-line")
-    @WithDefault("false")
+    @WithDefault("true")
     boolean impactLine();
   }
 
@@ -1187,22 +1185,19 @@ public interface ThrillhouseConfig {
   }
 
   /**
-   * Opt-in tidying of a pull request after each review (#1441): the bot's superseded reviews,
-   * summaries and status notices are minimized as outdated. Nothing is deleted.
+   * Tidying of a pull request after each review (#1441): the bot's superseded reviews, summaries
+   * and status notices are minimized as outdated. Nothing is deleted. On by default.
    */
   interface HideOutdatedConfig {
     /** Minimize the bot's superseded comments and reviews after posting a review. */
-    @WithDefault("false")
+    @WithDefault("true")
     boolean enabled();
   }
 
-  /**
-   * Opt-in procedural block for agents at the top of the summary comment (#1442). Defaults off so
-   * existing summaries stay unchanged until an operator turns it on.
-   */
+  /** Procedural block for agents at the top of the summary comment (#1442). On by default. */
   interface AgentNextStepsConfig {
     /** Add the Agent next steps subsection under the summary heading. */
-    @WithDefault("false")
+    @WithDefault("true")
     boolean enabled();
   }
 
@@ -1237,14 +1232,14 @@ public interface ThrillhouseConfig {
   }
 
   /**
-   * Opt-in Mermaid control-flow diagram in the PR summary. When {@link #enabled()} the model is
-   * asked to emit a small Mermaid diagram of the affected control flow for non-trivial changes,
-   * which the summary comment renders as a collapsible block (GitHub renders Mermaid natively). It
-   * rides the existing review call, so it costs only a few extra output tokens.
+   * Mermaid control-flow diagram in the PR summary. When {@link #enabled()} the model is asked to
+   * emit a small Mermaid diagram of the affected control flow for non-trivial changes, which the
+   * summary comment renders as a collapsible block (GitHub renders Mermaid natively). It rides the
+   * existing review call, so it costs only a few extra output tokens. On by default.
    */
   interface DiagramConfig {
     /** Add a Mermaid control-flow diagram to the summary. */
-    @WithDefault("false")
+    @WithDefault("true")
     boolean enabled();
   }
 
