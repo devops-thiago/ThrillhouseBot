@@ -1242,10 +1242,16 @@ public final class ReviewDispatcher {
       }
     }
 
-    /** Puts back a withdrawal whose run an Error ended, for {@link #markRetired} to hand over. */
+    /**
+     * Puts back a withdrawal whose run an Error ended, for {@link #markRetired} to hand over,
+     * unless a withdrawal waits already: that is the run's own push, kept for a run after a review,
+     * or a newer push that arrived while the run was under way, which takes its place.
+     */
     void putBack(ApprovalOnPush.Push push) {
       synchronized (lock) {
-        pendingWithdrawal = push;
+        if (pendingWithdrawal == null) {
+          pendingWithdrawal = push;
+        }
       }
     }
 
