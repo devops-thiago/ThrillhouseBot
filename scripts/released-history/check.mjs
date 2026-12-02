@@ -90,8 +90,10 @@ const TAG = /<(?:[A-Za-z/!?]|[^\s<>]+>)/g;
 // What every link and footnote definition has after its name.
 const DEFINITION = /\]:/g;
 // A line that starts a block of its own, so no code span opened above it goes on into it: a
-// bullet with text, or a heading written with hashes.
-const BLOCK_START = /^ {0,3}(?:[-*+][ \t]+\S|#{1,6}(?:[ \t]|$))/;
+// bullet with text, an item numbered from 1 with text, or a heading written with hashes. A thematic
+// break ends the paragraph too ({@link isBreak}). A quote line does not count: under another quote
+// line it goes on with the same paragraph.
+const BLOCK_START = /^ {0,3}(?:[-*+][ \t]+\S|1[.)][ \t]+\S|#{1,6}(?:[ \t]|$))/;
 // The line under a table's row of headings: dashes, with colons, pipes and spaces. A line of
 // dashes alone reads as one here, which is the safe side.
 const TABLE_RULE = /^[ \t>|:]*-[|:\- \t]*$/;
@@ -599,7 +601,8 @@ function place(line, at) {
  * of each, for the first line that has it. Text in a code span counts for neither, where the
  * span is sure (see {@link codeSpans}) and no line above in the same paragraph left a run of
  * backticks without a match, for that run may be closed on this line and turn its spans inside
- * out. A blank line, a bullet with text and a heading start afresh. A table goes on to the next
+ * out. A blank line, a bullet with text, an item numbered from 1 with text, a heading and a
+ * thematic break start afresh. A table goes on to the next
  * blank line. A line with a backtick whose pairing is in doubt leaves the paragraph in doubt:
  * one that a link took may have left a span open.
  */
@@ -612,7 +615,7 @@ function inlineViolations(lines) {
   let table = false;
   for (const [index, line] of lines.entries()) {
     if (has(BLANK, line)) table = false;
-    if (has(BLANK, line) || has(BLOCK_START, line)) {
+    if (has(BLANK, line) || has(BLOCK_START, line) || isBreak(line)) {
       open = false;
       bracket = false;
     }
