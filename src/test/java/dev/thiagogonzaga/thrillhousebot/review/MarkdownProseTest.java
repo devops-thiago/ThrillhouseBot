@@ -1388,4 +1388,20 @@ class MarkdownProseTest {
         "- item\n\nA paragraph.\n\n```\ncall();\n```",
         MarkdownSafe.fenceIndentedCode("- item\n\nA paragraph.\n\n  call();"));
   }
+
+  // A direction mark or another format character in a span holding a pipe is not posted in the
+  // element written for it: GitHub keeps it, and it turns the text after the element. A joiner,
+  // which some scripts and emoji need between two characters, stays.
+  @Test
+  void anElementForASpanHoldingAPipeHoldsNoFormatCharacterButAJoiner() {
+    assertEquals(
+        "x <code>a&#124;bpaytag</code> y",
+        MarkdownSafe.prose("x `a|b\u202Epay\u200B\u2066tag\uDB40\uDC01` y"));
+    assertEquals(
+        "x <code>a&#124;\uD83D\uDC68\u200D\uD83D\uDC69</code> y",
+        MarkdownSafe.prose("x `a|\uD83D\uDC68\u200D\uD83D\uDC69` y"));
+    // An element brought in with a format character inside is not one the bot wrote.
+    var brought = MarkdownSafe.prose("x <code>a&#124;b\u202Epay</code> y");
+    assertFalse(brought.contains("<code>"), brought);
+  }
 }
