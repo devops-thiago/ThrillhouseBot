@@ -225,4 +225,27 @@ class CriterionTextTest {
             "Rejects batches larger than 500 readings with HTTP 400", CRITERIA));
     assertEquals(-1, CriterionText.inOtherWords("Exports a nightly CSV", CRITERIA));
   }
+
+  // A point or a comma before exactly three digits is a thousands separator, whichever mark it is,
+  // so a criterion's "1.500" and a verdict's "1,500" or "1500" are one number; a decimal with three
+  // digits after the point is read the same way. Any other decimal is read as written.
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      textBlock =
+          """
+          over 1.500 rows | 1500
+          over 1,500 rows | 1500
+          over 1500 rows | 1500
+          over 1.500.000 rows | 1500000
+          version 5.100 | 5100
+          version 5.1 | 5.1
+          version 5.10 | 5.10
+          version 5.1000 | 5.1000
+          2.5 seconds | 2.5
+          """)
+  void aSeparatorBeforeThreeDigitsReadsAsThousandsAndAnyOtherDecimalAsWritten(
+      String text, String number) {
+    assertEquals(Set.of(number), CriterionText.numbers(text));
+  }
 }
