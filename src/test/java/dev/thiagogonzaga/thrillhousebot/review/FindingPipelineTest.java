@@ -54,6 +54,7 @@ import dev.thiagogonzaga.thrillhousebot.review.ai.AiReviewTimeoutException;
 import dev.thiagogonzaga.thrillhousebot.review.ai.DeliberationFixture;
 import dev.thiagogonzaga.thrillhousebot.review.ai.FindingVerificationService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.PrReviewPrompts;
+import dev.thiagogonzaga.thrillhousebot.review.ai.PromptVocabulary;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReasoningStepDown;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewTokenLedger;
@@ -1897,6 +1898,8 @@ class FindingPipelineTest {
     assertTrue(diff.contains("## Changed files omitted from AI review"), diff);
     assertTrue(diff.contains("README.md → docs/JAVA.md (pure rename — no content change)"), diff);
     assertTrue(diff.contains("### src/App.java"), diff);
+    // The model copies the notice's wording into what it posts, so it is held to the prompts' list.
+    assertEquals(List.of(), PromptVocabulary.violations("review call notice", diff));
     // The notice rides inside the diff slot's untrusted fence, and quote validation still runs
     // against the batch's own text — the disclosure must never become quotable "diff" content.
     verify(quoteValidator).validate(any(), eq("### src/App.java\n"));
@@ -3776,8 +3779,11 @@ class FindingPipelineTest {
         ReviewEvidence.NONE);
 
     assertTrue(
-        captor.getValue().changedFiles().contains("overview withheld"),
+        captor.getValue().changedFiles().contains("list of changed files not included"),
         captor.getValue().changedFiles());
+    assertEquals(
+        List.of(),
+        PromptVocabulary.violations("summary overview", captor.getValue().changedFiles()));
   }
 
   @Test
@@ -4894,7 +4900,7 @@ class FindingPipelineTest {
         ReviewEvidence.NONE);
 
     var changedFiles = captor.getValue().changedFiles();
-    assertTrue(changedFiles.contains("overview withheld"), changedFiles);
+    assertTrue(changedFiles.contains("list of changed files not included"), changedFiles);
     // The PR has two changed files; the line-counting rollup claimed five.
     assertFalse(changedFiles.contains("more changed files"), changedFiles);
   }

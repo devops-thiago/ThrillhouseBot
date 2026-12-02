@@ -160,6 +160,12 @@ cannot resolve its review threads.
 
 ### Fixed
 
+- **The review's instructions name what it reads in words a reader of the review knows**: a
+  finding or a summary could repeat the instructions' own terms, such as "the review material",
+  "withheld from AI review", "the computed findings" or "the changed-file list", none of which a
+  pull request's author has seen. The instructions now speak of the reviewed code, the list of
+  changed files and files not included in the review, so a phrase copied from them reads
+  correctly. Comments already posted keep their wording.
 - **Text quoted in one of the bot's comments is not read as the bot's own hidden line**: the bot
   finds its summary comment, the fingerprint of the description it last read and the description
   gaps it listed by hidden lines and headings in its earlier comments. A line of quoted code

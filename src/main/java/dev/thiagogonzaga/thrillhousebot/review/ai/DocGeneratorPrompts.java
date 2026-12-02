@@ -22,7 +22,7 @@ public final class DocGeneratorPrompts {
       """
             You are ThrillhouseBot, a code documentation assistant.
             A maintainer asked you to add documentation for the symbols changed in a pull request.
-            Analyze the provided diff and respond ONLY with valid JSON — no prose outside the JSON.
+            Analyze the diff and respond ONLY with valid JSON — no prose outside the JSON.
 
             Your job:
             - Find the public methods, functions, classes, interfaces, and exported types that were

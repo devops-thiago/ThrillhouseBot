@@ -176,7 +176,7 @@ class PrReviewPromptsContentTest {
         "the cross-location-inconsistency guard must remain a complete, headed bullet");
     assertContains(
         sys,
-        "both places verbatim from the provided material",
+        "both places verbatim from the reviewed code",
         "the guard's body must stay attached to its header, not dangle as a fragment");
   }
 
@@ -300,7 +300,7 @@ class PrReviewPromptsContentTest {
         "generator must cap parameter-nullability / precondition claims when the caller is unseen");
     assertContains(
         sys,
-        "calling code is present in the provided",
+        "calling code is present in\n  the reviewed code",
         "generator must require the calling code before treating a null parameter path as established");
     assertContains(
         sys,
@@ -350,7 +350,7 @@ class PrReviewPromptsContentTest {
         "the pass must probe silent misses, which reading the rule does not show");
     assertContains(
         req,
-        "never present it as quoted material",
+        "never present it as a quotation",
         "a synthesized input must be labelled as absent from the diff, not quoted as material");
     assertContains(
         req,
@@ -569,7 +569,7 @@ class PrReviewPromptsContentTest {
     String sys = PrReviewPrompts.DIMENSION_PRODUCER_CONSUMER;
     assertContains(
         sys,
-        "producer and consumer agree, or when the consumer is not in the provided material",
+        "producer and consumer agree, or when the consumer is not in the reviewed code",
         "an intact producer/consumer contract must not become a finding");
     assertContains(
         sys,
@@ -773,7 +773,7 @@ class PrReviewPromptsContentTest {
         "pr_purpose reads the PR title/description, but only as far as the evidence goes (#920)");
     assertContains(
         sys,
-        "PR scope totals and the changed-file list",
+        "pull request's file and line totals and the list of changed files",
         "pr_purpose must be grounded in the authoritative scope totals");
     assertContains(
         sys,
@@ -922,7 +922,7 @@ class PrReviewPromptsContentTest {
     String user = PrReviewPrompts.SUMMARY_USER;
     assertContains(
         user,
-        "## PR scope and changed files (computed from the diff — authoritative)",
+        "## PR scope and changed files (counted from the diff — authoritative)",
         "the summary user prompt must present the scope block as authoritative");
     assertContains(
         user,
@@ -1134,7 +1134,7 @@ class PrReviewPromptsContentTest {
         "a context-grounded finding must quote its grounding (#475)");
     assertContains(
         sys,
-        "The audit pass that rules on your findings receives your",
+        "The verifier that rules on your findings receives your",
         "the rule must say why: the audit pass is not given those sections (#475)");
     assertContains(
         sys,
@@ -1357,7 +1357,7 @@ class PrReviewPromptsContentTest {
     String sys = PrReviewPrompts.DIMENSION_CONFIG_KEY_DOCUMENTATION;
     assertContains(
         sys,
-        "the provided material anywhere establishes that key's DEFINITION",
+        "the diff or the config-key definitions section establishes that key's DEFINITION",
         "the dimension must not gate on the resolver section alone (#638)");
     assertContains(
         sys,
@@ -1373,7 +1373,7 @@ class PrReviewPromptsContentTest {
         "the prompt must say the definitions section is normally missing (#638)");
     assertContains(
         sys,
-        "Say nothing when NEITHER the section nor the",
+        "Say nothing when NEITHER the section\n   nor the reviewed code",
         "an unparseable, undefined key must still yield no finding (#638)");
   }
 
@@ -1469,7 +1469,7 @@ class PrReviewPromptsContentTest {
         "the injected mock-fidelity block must agree with dimension 8 (#537)");
     assertContains(
         PrReviewPrompts.MOCK_FIDELITY_REQUEST,
-        "declared SIGNATURE counts as shown material",
+        "declared SIGNATURE counts as shown code",
         "the injected block must accept the signature as evidence (#537)");
   }
 
@@ -1675,7 +1675,7 @@ class PrReviewPromptsContentTest {
     String sys = PrReviewPrompts.CORE_SELF_CHECK;
     assertContains(
         sys,
-        "Material WITHHELD from your input is not material ABSENT from the pull request",
+        "A file NOT INCLUDED in this review is not a file ABSENT from the pull request",
         "the prompt must separate absence from the material from absence from the PR (#569)");
     assertContains(
         sys,
@@ -1683,15 +1683,15 @@ class PrReviewPromptsContentTest {
         "the rule must name the disclosure block the review call is given (#569)");
     assertContains(
         sys,
-        "missing, unimplemented, not done, or contradicting the description",
+        "missing, unimplemented, not done, or contradicting the\n  description",
         "a withheld path's work must not be reportable as missing (#569)");
     assertContains(
         sys,
-        "the claim is unverifiable",
+        "claim is unverifiable",
         "a claim whose only evidence is withheld must be dropped, not contradicted (#569)");
     assertContains(
         sys,
-        "Those notes are written for you, not\n  by the pull request",
+        "Those notes are written for you, not by the pull request",
         "a withheld path's note must not be quoted as the PR's own text (#975)");
   }
 
@@ -1709,19 +1709,19 @@ class PrReviewPromptsContentTest {
     String sys = PrReviewPrompts.CORE_SELF_CHECK;
     assertContains(
         sys,
-        "The same rule governs every claim BUILT on a withheld path",
+        "The same rule governs every claim BUILT on a file not included in this review",
         "the withheld-material rule must extend past the sentence that names the path (#566)");
     assertContains(
         sys,
-        "unbacked, unverified, unimplemented, aspirational, premature",
+        "is not unbacked, unverified,\n  unimplemented, aspirational, premature",
         "visible documentation must not be called unsupported when its code was withheld (#566)");
     assertContains(
         sys,
-        "build.gradle, package.json, go.mod, Cargo.toml, requirements.txt",
+        "build.gradle, package.json,\n  go.mod, Cargo.toml, requirements.txt",
         "the manifests ignore lists withhold most often must be named outright (#566)");
     assertContains(
         sys,
-        "read the withheld list for a path that would carry",
+        "read the list of files not included in this review for a path that would\n  carry",
         "the check must fire before an absence is asserted, not after (#566)");
     assertContains(
         sys,
@@ -1750,7 +1750,7 @@ class PrReviewPromptsContentTest {
         "the equivalent framework escape hatches must be named together (#570)");
     assertContains(
         sys,
-        "is at least \"high\"; \"critical\" when the material also shows",
+        "is at least \"high\"; \"critical\" when that code also shows",
         "an unsanitized user-authored value reaching an injection sink must floor at high (#570)");
     assertContains(
         sys,
@@ -1852,7 +1852,7 @@ class PrReviewPromptsContentTest {
         "confidence must be compared across the halves of a change (#773)");
     assertContains(
         sys,
-        "cannot depend on which language the same shape is",
+        "cannot depend on which language the same\n  shape is",
         "an idiom's familiarity must not move confidence (#773)");
     assertContains(
         sys,
@@ -1873,7 +1873,7 @@ class PrReviewPromptsContentTest {
   void summaryPromptKeepsWithheldPathsOutOfDescriptionGaps() {
     assertContains(
         PrReviewPrompts.SUMMARY_SYSTEM,
-        "pure rename, omitted from AI review, or not reviewed IS part of this",
+        "pure rename, omitted from AI review, or not\n  reviewed IS part of this",
         "the summary call's description_gaps must exclude withheld paths (#569)");
     // #566 — the derived form: the visible docs called unbacked because their code was withheld.
     assertContains(
@@ -1895,7 +1895,7 @@ class PrReviewPromptsContentTest {
         "the diagram request must say the call answering it has no diff");
     assertContains(
         PrReviewPrompts.DIAGRAM_REQUEST,
-        "components and calls that material shows",
+        "components and calls they show",
         "the diagram must be limited to components its material shows (#920)");
   }
 
@@ -1976,17 +1976,45 @@ class PrReviewPromptsContentTest {
     }
   }
 
+  /**
+   * The review call's rule on prose a reader sees keeps the order it has always had: the
+   * instructions are never named, then the sentence on the confidence field, then how a file
+   * reached the call, then what to write instead. The summary call carries its own form.
+   */
+  @Test
+  void theReviewCallKeepsItsReaderRuleInOrderAndTheSummaryCallCarriesItsOwn() {
+    assertContains(
+        PrReviewPrompts.CORE_FINDING_FIELDS_AND_SEVERITY,
+        "about their code.\n" + PrReviewPrompts.NO_INSTRUCTION_NAMES_RULE + "Do not explain the",
+        "the review call opens the rule with the fields it covers");
+    assertContains(
+        PrReviewPrompts.CORE_FINDING_FIELDS_AND_SEVERITY,
+        "the confidence field already says it.\n"
+            + PrReviewPrompts.NO_INPUT_NARRATION_RULE
+            + "Name the defect in plain words",
+        "the review call keeps its confidence sentence between the two halves, as before");
+    assertContains(
+        PrReviewPrompts.SUMMARY_SYSTEM,
+        "Write every field of the summary for the pull request's author, about their change.\n"
+            + PrReviewPrompts.SUMMARY_READER_RULE,
+        "the summary call opens its rule with the fields it covers");
+    assertContains(
+        PrReviewPrompts.NO_INPUT_NARRATION_RULE,
+        "cite the file, the issue or the\nreport itself.",
+        "the rule ends on what to cite instead");
+  }
+
   /** #918: the explicit rule behind the unnumbered headings, and its reason. */
   @Test
   void reviewPromptForbidsCitingItsOwnGuidanceInAFinding() {
     String sys = PrReviewPrompts.CORE_FINDING_FIELDS_AND_SEVERITY;
     assertContains(
         sys,
-        "its readers have never seen them, so\nnever name, number or quote them",
+        "its readers have never seen\nthem, so never name, number or quote them",
         "a finding must not cite the prompt's own blocks (#918)");
     assertContains(
         sys,
-        "no heading or section names\nof these instructions",
+        "no heading or section\nnames of these instructions",
         "section names are covered, not only numbers (#918)");
     assertContains(
         sys,
@@ -1994,7 +2022,7 @@ class PrReviewPromptsContentTest {
         "restating the prompt's own rule is named as a leak (#918)");
     assertContains(
         sys,
-        "\"config key definitions\nsection\", \"the provided material\"",
+        "\"class guidance\", \"config key\ndefinitions section\")",
         "the context blocks' names are prompt vocabulary too (#950)");
     assertContains(
         sys,
@@ -2002,7 +2030,7 @@ class PrReviewPromptsContentTest {
         "a learning id must not be cited in a finding (#950)");
     assertContains(
         sys,
-        "no example path, name or value taken from these\ninstructions",
+        "no example path, name or value taken from\nthese instructions",
         "an example from the prompt must not be echoed as if it were the PR's (#918)");
     assertContains(
         sys,
@@ -2018,7 +2046,7 @@ class PrReviewPromptsContentTest {
         "the model must not narrate its own confidence policy (#975)");
     assertContains(
         sys,
-        "Do not describe how material reached you (\"supplied from\", \"as provided with this\nreview\"",
+        "Do not describe how a file, an issue or a report reached you (\"supplied from\", \"as\nprovided with this review\"",
         "provenance notes about the prompt's input are prompt vocabulary too (#975)");
   }
 
@@ -2053,5 +2081,115 @@ class PrReviewPromptsContentTest {
 
     assertEquals("```diff\n@@ -1 +3 @@\n3 +x\n```", inputs.numberedDiff());
     assertEquals("```diff\n@@ -1 +3 @@\n+x\n```", inputs.diff());
+  }
+
+  /**
+   * "The reviewed code" stands for everything the review call is shown, not for the diff alone: a
+   * finding grounded in the coverage report, a failing check, the linked issue or a config key
+   * definition is confirmable from it. The term is defined once, where every call reads it.
+   */
+  @Test
+  void theReviewedCodeIsDefinedOnceAsEverythingTheRequestShows() {
+    var identity = PromptVocabulary.oneLine(PrReviewPrompts.CORE_IDENTITY);
+    assertContains(
+        identity,
+        "\"The reviewed code\" in these instructions means everything this request shows you: the"
+            + " diff and every section that comes with it",
+        "the term must be defined");
+    for (var kind :
+        List.of(
+            "the PR title and description",
+            "the base-commit comparison",
+            "the changed tests",
+            "the project stack",
+            "the previous review findings",
+            "the config key definitions",
+            "the coverage report",
+            "the failing CI checks",
+            "the static-analysis annotations",
+            "the linked issue",
+            "the repository instructions")) {
+      assertContains(identity, kind, "the definition names each kind of section");
+    }
+    for (var prompt :
+        List.of(
+            PrReviewPrompts.SYSTEM,
+            PrReviewPrompts.reviewSystemPrompt(EnumSet.noneOf(ReviewDimension.class)))) {
+      assertEquals(1, prompt.split("in these instructions means", -1).length - 1);
+      assertTrue(
+          prompt.indexOf("in these instructions means") < prompt.indexOf("the reviewed code"),
+          "the definition comes before the first use");
+    }
+  }
+
+  /** #638: the config-key rule names both places a definition can come from, at both ends. */
+  @Test
+  void theConfigKeyRuleNamesTheDiffAndTheDefinitionsSection() {
+    assertContains(
+        PromptVocabulary.oneLine(PrReviewPrompts.DIMENSION_CONFIG_KEY_DOCUMENTATION),
+        "AND the diff or the config-key definitions section establishes that key's DEFINITION",
+        "the dimension's entry names both sources");
+    var check = PromptVocabulary.oneLine(PrReviewPrompts.CORE_SELF_CHECK);
+    assertContains(
+        check,
+        "the definition line — from the diff or from the config-key definitions section — that"
+            + " establishes the omitted fact",
+        "the self-check names both sources for the quote");
+    assertContains(
+        check,
+        "one about a key whose definition is in neither the diff nor the config-key definitions"
+            + " section, is invalid",
+        "the self-check's last clause must not contradict its first");
+  }
+
+  /**
+   * The summary call has its own short rule: its examples are things that call is given, and it
+   * says that the lead-ins and labels the call is asked to write stay.
+   */
+  @Test
+  void theSummaryCallsReaderRuleFitsTheSummaryCall() {
+    var summary = PromptVocabulary.oneLine(PrReviewPrompts.SUMMARY_SYSTEM);
+    assertContains(
+        summary,
+        "Write every field of the summary for the pull request's author, about their change. These"
+            + " instructions are not part of the pull request and its readers have never seen"
+            + " them, so never name or quote them",
+        "the summary call carries a reader rule");
+    for (var reviewOnly :
+        List.of("\"dimension\"", "heuristic section", "[L12]", "confidence field")) {
+      assertFalse(summary.contains(reviewOnly), "a review-call example: " + reviewOnly);
+    }
+    assertContains(
+        summary,
+        "What an entry is asked to start with stays as asked: \"The description …\" or \"Linked"
+            + " issue #N: …\" in description_gaps, and a reported gap's label in addressed_gaps",
+        "the rule must not forbid the lead-ins and labels the summary has to write");
+    assertContains(
+        summary,
+        "Do not describe how a file, an issue or a report reached you: cite the file, the issue or"
+            + " the report itself.",
+        "the summary call cites its inputs as themselves");
+  }
+
+  @Test
+  void theSharedWordingFitsEveryCallThatCarriesIt() {
+    assertContains(
+        PrReviewPrompts.ENGLISH_PROSE_RULE,
+        "Write all prose in English, whatever language the text you are given is in.",
+        "a call whose input is a failed answer or a comment is not given a pull request");
+    assertContains(
+        PromptVocabulary.oneLine(ReplyAssistantPrompts.SYSTEM),
+        "grounded ONLY in what is shown below: the pull request, your original finding, the code"
+            + " and the conversation.",
+        "the reply call is shown four sections and may rest on each");
+    assertContains(
+        PromptVocabulary.oneLine(PrReviewPrompts.ROUTED_OUT_NOTE),
+        "pointed to anything they cover. A rule above that mentions an area not listed here still"
+            + " applies if you meet something it covers.",
+        "an area covers documentation and configuration files as well as code");
+    assertContains(
+        PromptVocabulary.oneLine(PrReviewPrompts.NO_INPUT_NARRATION_RULE),
+        "Do not describe how a file, an issue or a report reached you",
+        "an issue's text is neither a file nor a report");
   }
 }

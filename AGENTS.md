@@ -1254,6 +1254,32 @@ sentence `ReviewPublisher` adds above the footer is placed by it. A reader
 - Every system prompt carries `PrReviewPrompts.ENGLISH_PROSE_RULE` (#1467): a model told nothing
   about language can switch on its own. A new system prompt appends it and joins the list in
   `PromptLanguageRuleTest`.
+- A prompt names what the model is given in words the pull request's author would read without
+  noticing, because a model that explains itself copies its instructions' wording into what it
+  posts: "the diff", "the reviewed code" (the review call, where `CORE_IDENTITY` defines it once as
+  the diff and every section shown with it), "the list of changed files" and "the findings" (the
+  summary call), and "a file not included in this review" for one whose content was not sent.
+  Never "the material", "withheld", "the computed findings" or "the changed-file list", and the
+  second call is "the verifier", as the posted summary calls it, never "the audit pass".
+  `PromptVocabularyTest` reads every `*Prompts` class in `review.ai` and fails on such a wording;
+  the list is `PromptVocabulary` (test code). `AssembledPromptVocabularyTest` holds the review and
+  summary prompts to it as they are sent, with every optional section on, so a sentence the
+  assembler adds is read too, and `FindingPipelineTest` does the same for the pipeline's notices.
+  The verifier and the summary check are exempt (`PromptVocabularyTest.NOT_POSTED`): their answers
+  are verdicts, ids and logged reasons, never posted prose, and a test pins the fields of those
+  answers so a new one is traced first.
+- A label the model returns in a structured field stays (`G<n>` in `addressed_gaps`, finding ids
+  and keys, the summary check's `S<n>`, `R<n>`, `D<n>`). A call whose answer is posted and whose
+  prompt hands it a label, or asks it to echo ids or labels in a field, carries a rule on prose a
+  reader sees: the review call `NO_INSTRUCTION_NAMES_RULE` and `NO_INPUT_NARRATION_RULE` around
+  its sentence on the confidence field, the summary call `SUMMARY_READER_RULE`, which also says
+  that the lead-ins and gap labels that call is asked to write stay. `PromptVocabularyTest` finds
+  such calls by their `*SYSTEM` constants. When a prompt word shows up in posted text, reword the
+  prompt; do not add a phrase rule to `PromptLabelScrubber`, which rewrites ordinary sentences
+  about the author's code as readily as copied ones.
+- The values a prompt lists are the values the code reads: `PromptContractValuesTest` takes the
+  statuses, criterion verdicts, risk and confidence levels, the gap label prefix and the field
+  names from the code and fails when a prompt lists anything else.
 - `PrReviewPrompts.SYSTEM` is the core (`CORE_IDENTITY`, `CORE_FINDING_FIELDS_AND_SEVERITY`,
   `CORE_SELF_CHECK`, `FINDINGS_RESPONSE_CONTRACT`) plus ten `DIMENSION_*` blocks. Correctness,
   security and regressions are always on (`ReviewDimension.alwaysOn`).
@@ -1359,7 +1385,8 @@ live `fence(...)` (#604).
   `PrImproveAssistantPromptsContentTest`, `UnitTestAssistantPromptsContentTest`,
   `TicketContextPromptsContentTest`, `SummaryVerifierPromptsContentTest`,
   `ResponseRepairPromptsContentTest`. Update a pin
-  deliberately when you reword it. Never delete one to make a build pass.
+  deliberately when you reword it. Never delete one to make a build pass. `PromptVocabularyTest`
+  holds every prompt to the wording rule under Structure above.
 - **The eval corpus is the recall gate.** `src/test/resources/evalcorpus/` holds labeled cases:
   `verifier` and `generator` cases for the review prompts, and `summary` cases (#920) that run
   the summary call through `AiReviewService.summarize` (one call, or one call and its #1169 repeat;

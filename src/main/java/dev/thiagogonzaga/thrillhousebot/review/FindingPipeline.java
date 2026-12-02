@@ -1373,7 +1373,7 @@ public class FindingPipeline {
     var noteReserve = tokenCounter.estimateTokens(overviewRollupNote(rows.length));
     var headerTokens = tokenCounter.estimateTokens(header);
     if (overviewBudget - noteReserve < headerTokens) {
-      return "(changed-files overview withheld — summary input budget exhausted)\n";
+      return "(list of changed files not included — summary input budget exhausted)\n";
     }
     var sb = new StringBuilder(header);
     var used = headerTokens;
@@ -1576,8 +1576,8 @@ public class FindingPipeline {
         new StringBuilder(
             """
             ## Changed files omitted from AI review
-            Each path below IS changed by this pull request. Its content was withheld from \
-            the diff below, so nothing about it can appear in the material you were given.
+            Each path below IS changed by this pull request. Its content is not included in \
+            the diff below, so the diff shows nothing about it.
             """);
     for (var row : rows.subList(0, Math.min(rows.size(), MAX_WITHHELD_PATHS))) {
       sb.append("- ").append(row).append('\n');
