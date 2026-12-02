@@ -23,6 +23,7 @@ import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -34,6 +35,9 @@ import org.junit.jupiter.api.Test;
 class LinkedIssueEvidenceCutTest {
 
   private static final int LIMIT = LinkedIssueCriteria.MAX_EVIDENCE_CHARS;
+
+  /** The start of an entity left at the end of a cut, its closing semicolon cut off. */
+  private static final Pattern TORN_ENTITY = Pattern.compile("&#?+[A-Za-z0-9]*+…$");
 
   private static final String CRITERION =
       "A rider may hold at most 2 unexpired codes at once; further requests are refused";
@@ -179,6 +183,24 @@ class LinkedIssueEvidenceCutTest {
     }
   }
 
+  /**
+   * An HTML entity the cut would split is left out whole: the renderer passes {@code &} through, so
+   * "&am" or "&#82" would be shown as written. One escaped by a backslash, a {@code &} that starts
+   * no entity, and an entity that ends before the cut are text like any other.
+   */
+  @Test
+  void aCutNeverFallsInsideAnEntity() {
+    var x = "x".repeat(LIMIT);
+    var y = "y".repeat(100);
+
+    assertEquals(x.substring(4) + "…", evidence(x.substring(4) + "&amp;" + y));
+    assertEquals(x.substring(5) + "…", evidence(x.substring(5) + "&#8203;" + y));
+    assertEquals(x.substring(6) + "…", evidence(x.substring(6) + "&#x1F600;" + y));
+    assertEquals(x.substring(6) + "\\&amp…", evidence(x.substring(6) + "\\&amp;" + y));
+    assertEquals(x.substring(4) + "&ab…", evidence(x.substring(4) + "&ab" + y));
+    assertEquals(x.substring(10) + "&amp;yyyy…", evidence(x.substring(10) + "&amp;" + y));
+  }
+
   @Test
   void aSpanOpenedByARunLongerThanTheRoomIsKeptAsText() {
     var run = "`".repeat(LIMIT / 2);
@@ -235,6 +257,7 @@ class LinkedIssueEvidenceCutTest {
       assertTrue(MarkdownSafe.proseLine(shown + " `tail`").endsWith(" `tail`"), message);
       assertFalse(Character.isHighSurrogate(shown.charAt(shown.length() - 2)), message);
       assertFalse(shown.endsWith("\\…") && !shown.endsWith("\\\\…"), message);
+      assertFalse(TORN_ENTITY.matcher(shown).find(), message);
     }
   }
 }
