@@ -83,7 +83,7 @@ class AuthResourceStalledGitHubTest {
 
   @Test
   void signOutEndsTheSessionWhenTheRevocationAnswerNeverArrives() throws Exception {
-    // A 204 that announces a body it never sends.
+    // A 200 that announces a body it never sends.
     stub.on("DELETE /applications/test-client-id/token", stub.stalledBody());
     var session = context.sessionStore.createSession("octocat", "gho_x", null, "Octo Cat");
 
