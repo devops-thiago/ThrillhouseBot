@@ -1120,13 +1120,15 @@ class ApprovalWithdrawalRetriesTest {
       assertTrue(dispatcher.dispatch(request("shaA")));
       awaitSlotWaiters(slots, 1);
       assertTrue(dispatcher.dispatchApprovalWithdrawal(push("shaB")));
-      verify(approvalOnPush, timeout(5000).times(ATTEMPTS_A_RUN)).withdraw(push("shaB"));
+      // A run has ended once its fate is booked and logged; its last attempt being called is not
+      // enough, since the run is still under way while that attempt fails.
+      awaitWarnings(log, 1);
       for (var run = 1; run < RUNS_A_PUSH; run++) {
         world.now.addAndGet(WithdrawalRetries.BACKOFF.get(run - 1).toMillis());
         dispatcher.retryDueWithdrawals();
-        verify(approvalOnPush, timeout(5000).times((run + 1) * ATTEMPTS_A_RUN))
-            .withdraw(push("shaB"));
+        awaitWarnings(log, run + 1);
       }
+      verify(approvalOnPush, times(ATTEMPTS_A_PUSH)).withdraw(push("shaB"));
       assertFalse(dispatcher.hasWithdrawalsWaiting());
 
       slots.release(77L, 7L);
@@ -1139,6 +1141,15 @@ class ApprovalWithdrawalRetriesTest {
           log.at(Level.WARNING).stream().filter(line -> line.contains("is given up")).count(),
           log.at(Level.WARNING).toString());
     }
+  }
+
+  /** Waits until {@code count} warnings are written: each run that does not conclude writes one. */
+  private static void awaitWarnings(CapturedLog log, int count) {
+    var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+    while (log.at(Level.WARNING).size() < count && System.nanoTime() < deadline) {
+      Thread.onSpinWait();
+    }
+    assertEquals(count, log.at(Level.WARNING).size(), log.at(Level.WARNING).toString());
   }
 
   private static void awaitSlotWaiters(AutoReviewSlots slots, int expected) {
