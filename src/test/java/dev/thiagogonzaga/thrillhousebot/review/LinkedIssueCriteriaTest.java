@@ -19,15 +19,20 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.mockStatic;
 
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient.IssueComment;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.time.Duration;
+import java.util.AbstractList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -1306,33 +1311,80 @@ class LinkedIssueCriteriaTest {
   }
 
   /**
-   * The summary's gaps are the model's output. Every gap that states a recorded criterion gives way
-   * to the record's line, and each is told apart from the gaps kept once: the section was read
-   * again for every gap, and each gap was looked for in the list of those giving way, so the time
-   * grew with the square of the number of gaps.
+   * The summary's gaps are the model's output. Each is read once, in the one pass that sorts it to
+   * the gaps a record stands for or to the ones kept, which leaves no search of the first list for
+   * each gap, and the linked issues the section names are read once for all of them: fifty gaps
+   * read the section as often as one.
    */
   @Test
   void manyGapsStatingARecordedCriterionAreReadOnceEach() {
-    var criterion = "Stored once";
-    var issue = DescriptionSectionFixture.issue(9, "Uploads", criterion, "Read twice");
-    var gaps =
-        IntStream.range(0, 80_000)
-            .mapToObj(i -> "Linked issue #9: \"" + criterion + "\" " + i + ".")
-            .toList();
-    var verdicts = List.of(verdict(criterion, "unmet", "n"));
-    var records =
-        LinkedIssueRecords.standing(
-            LinkedIssueRecords.ofRound(verdicts, issue, "h"), List.of(), issue, "h");
+    var gaps = new CountedReads(statingARecord(50));
 
-    var lines =
-        assertTimeoutPreemptively(
-            Duration.ofSeconds(10),
-            () ->
-                LinkedIssueCriteria.unmet(
-                    issue, gaps, List.of(), null, Map.of(), List.of(), records));
+    var lines = unmetWithARecord(gaps);
+    var reads = gaps.reads;
 
+    assertEquals(50, reads);
     assertEquals(gaps, lines.replaced());
     assertEquals(1, lines.lines().size(), lines.lines().toString());
+    assertEquals(linkedKeysReadFor(1), linkedKeysReadFor(50));
+  }
+
+  private static final String STORED_ONCE = "Stored once";
+
+  private static final String UPLOADS =
+      DescriptionSectionFixture.issue(9, "Uploads", STORED_ONCE, "Read twice");
+
+  /** {@code count} gaps, each stating the criterion a record stands for. */
+  private static List<String> statingARecord(int count) {
+    return IntStream.range(0, count)
+        .mapToObj(i -> "Linked issue #9: \"" + STORED_ONCE + "\" " + i + ".")
+        .toList();
+  }
+
+  private static LinkedIssueCriteria.Lines unmetWithARecord(List<String> gaps) {
+    var verdicts = List.of(verdict(STORED_ONCE, "unmet", "n"));
+    var records =
+        LinkedIssueRecords.standing(
+            LinkedIssueRecords.ofRound(verdicts, UPLOADS, "h"), List.of(), UPLOADS, "h");
+    return LinkedIssueCriteria.unmet(UPLOADS, gaps, List.of(), null, Map.of(), List.of(), records);
+  }
+
+  /** How often the issues the section links are read while {@code count} gaps are sorted. */
+  private static int linkedKeysReadFor(int count) {
+    var reads = new AtomicInteger();
+    try (var resolver = mockStatic(TicketContextResolver.class, CALLS_REAL_METHODS)) {
+      resolver
+          .when(() -> TicketContextResolver.linkedKeys(anyString()))
+          .thenAnswer(
+              call -> {
+                reads.incrementAndGet();
+                return call.callRealMethod();
+              });
+      unmetWithARecord(statingARecord(count));
+    }
+    return reads.get();
+  }
+
+  /** A list that counts the reads of its items. */
+  private static final class CountedReads extends AbstractList<String> {
+
+    private final List<String> items;
+    private int reads;
+
+    CountedReads(List<String> items) {
+      this.items = items;
+    }
+
+    @Override
+    public String get(int index) {
+      reads++;
+      return items.get(index);
+    }
+
+    @Override
+    public int size() {
+      return items.size();
+    }
   }
 
   @Test
@@ -1762,6 +1814,6 @@ class LinkedIssueCriteriaTest {
 
     assertEquals(
         List.of(new QuotedPassages.Passage(390_001, 390_007)),
-        assertTimeoutPreemptively(Duration.ofSeconds(20), () -> LinkedIssueCriteria.quotes(text)));
+        assertTimeoutPreemptively(Duration.ofSeconds(10), () -> LinkedIssueCriteria.quotes(text)));
   }
 }
