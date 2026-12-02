@@ -81,8 +81,11 @@ final class WithdrawalRetries {
    * Records that the run for {@code push} did not conclude, and logs at warn, once, what becomes of
    * it: when it is made again, that it is given up, or that it gets no later run. The line is
    * written after the monitor is given up, which the timer's thread also takes.
+   *
+   * @return {@code true} when no later run is made for {@code push}: it is given up, or it gets no
+   *     later run because too many of the repository wait
    */
-  void failed(ReviewDispatcher.PrKey key, ApprovalOnPush.Push push, Throwable why) {
+  boolean failed(ReviewDispatcher.PrKey key, ApprovalOnPush.Push push, Throwable why) {
     var fate = fateOf(key, push);
     if (log.isWarnEnabled()) {
       log.warn(
@@ -93,30 +96,34 @@ final class WithdrawalRetries {
           key.repo(),
           key.prNumber(),
           push.headSha(),
-          fate,
+          fate.said(),
           LogSafe.oneLine(why + (why.getCause() == null ? "" : " (" + why.getCause() + ")")));
     }
+    return fate.over();
   }
 
+  /** What becomes of a run that did not conclude, as the warning says it, and whether it ends. */
+  private record Fate(String said, boolean over) {}
+
   /** Books the run that did not conclude and says what becomes of the withdrawal. */
-  private synchronized String fateOf(ReviewDispatcher.PrKey key, ApprovalOnPush.Push push) {
+  private synchronized Fate fateOf(ReviewDispatcher.PrKey key, ApprovalOnPush.Push push) {
     var before = waiting.get(key);
     int laterRuns = before == null ? 0 : before.laterRuns();
     // One that waits already keeps its place: the limit is on taking a new one in.
     if (before == null
         && waitingPerRepository.getOrDefault(Repository.of(key), 0) >= MAX_PER_REPOSITORY) {
-      return "and gets no later run, because too many of the repository wait";
+      return new Fate("and gets no later run, because too many of the repository wait", true);
     }
     if (laterRuns == BACKOFF.size()) {
       remove(key);
-      return "after " + (laterRuns + 1) + " runs, and is given up";
+      return new Fate("after " + (laterRuns + 1) + " runs, and is given up", true);
     }
     var delay = BACKOFF.get(laterRuns);
     if (waiting.put(key, new Waiting(push, laterRuns + 1, clock.getAsLong() + delay.toMillis()))
         == null) {
       waitingPerRepository.merge(Repository.of(key), 1, Integer::sum);
     }
-    return "and is run again in " + delay.toMinutes() + " minute(s)";
+    return new Fate("and is run again in " + delay.toMinutes() + " minute(s)", false);
   }
 
   /** Nothing waits for the pull request any more: its run concluded, or a newer push took over. */

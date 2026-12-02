@@ -758,8 +758,11 @@ public final class ReviewDispatcher {
       reported = true;
       if (failure == null) {
         withdrawalRetries.settle(key);
-      } else {
-        withdrawalRetries.failed(key, push, failure);
+      } else if (withdrawalRetries.failed(key, push, failure)) {
+        // No later run is made for the push, so the copy a review that waits kept for the run
+        // after it is not made either: that run would book the push afresh and start its count
+        // again after it was given up.
+        state.forgetWithdrawal(push);
       }
     } finally {
       if (!reported) {
@@ -1222,6 +1225,20 @@ public final class ReviewDispatcher {
         retired = true;
         running = false;
         return true;
+      }
+    }
+
+    /**
+     * Forgets {@code push} when it is still the withdrawal that waits, kept for the run after a
+     * review ({@link #withdrawalDueInSlotWait}); a newer push that replaced it stays.
+     */
+    void forgetWithdrawal(ApprovalOnPush.Push push) {
+      synchronized (lock) {
+        if (pendingWithdrawal == push) {
+          pendingWithdrawal = null;
+          withdrawalDue = false;
+          withdrawalTriggers.drain();
+        }
       }
     }
 
