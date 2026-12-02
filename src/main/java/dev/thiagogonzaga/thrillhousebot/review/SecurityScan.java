@@ -478,7 +478,7 @@ public class SecurityScan {
     for (int i = 0; i < named.size(); i++) {
       var waiver = named.get(i);
       sb.append(i == 0 ? "" : ", ")
-          .append(MarkdownSafe.codeSpan(waiver.file() + ":" + waiver.line()))
+          .append(ClosedFindingNames.locator(waiver.file(), waiver.line()))
           .append(" by `")
           .append(waiver.marker())
           .append('`');
