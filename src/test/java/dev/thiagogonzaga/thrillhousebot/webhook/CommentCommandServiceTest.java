@@ -636,6 +636,21 @@ class CommentCommandServiceTest {
             eq("PR was paused via /pause before the review a limit held back for it started"));
   }
 
+  // Dropping the review a limit held back is best-effort: the pull request is paused either way, so
+  // a failure there still leaves the pause confirmed.
+  @Test
+  void pauseStillConfirmsWhenTheHeldReviewCannotBeRuledOut() {
+    authorize(true);
+    doThrow(new IllegalStateException("simulated"))
+        .when(reviewDispatcher)
+        .ruleOut(any(), eq(7), eq(ReviewSkipReason.PAUSED), any());
+
+    service.handle(ctx(CommentCommand.PAUSE));
+
+    verify(prPauseService).pause(any(), eq("owner"), eq("repo"), eq(7));
+    assertTrue(postedBody().contains("paused"));
+  }
+
   @Test
   void pauseIgnoredWhenUnauthorized() {
     authorize(false);
