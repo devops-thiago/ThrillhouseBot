@@ -41,7 +41,7 @@ final class EvidenceText {
    * what is left of it as written.
    */
   private static final Pattern ENTITY =
-      Pattern.compile("&(?:[A-Za-z][A-Za-z0-9]{1,31}+|#[0-9]{1,7}+|#[xX][0-9A-Fa-f]{1,6}+);");
+      Pattern.compile("&(?:[A-Za-z][A-Za-z0-9]{1,31}+|#\\d{1,7}+|#[xX][0-9A-Fa-f]{1,6}+);");
 
   /** The length of the longest text {@link #ENTITY} matches. */
   private static final int LONGEST_ENTITY = 34;
