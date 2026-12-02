@@ -19,6 +19,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 /**
  * One line of model text written into a {@code Linked issue} line, made to stand on its own there:
@@ -33,6 +34,17 @@ final class EvidenceText {
 
   /** What a cut between two words leaves hanging at the end of what it keeps. */
   private static final String DANGLING = " ,:.([{—–-";
+
+  /**
+   * An HTML entity as CommonMark reads one: a name, or a decimal or hexadecimal number, between
+   * {@code &} and {@code ;}. The renderer passes {@code &} through, so a cut inside one would show
+   * what is left of it as written.
+   */
+  private static final Pattern ENTITY =
+      Pattern.compile("&(?:[A-Za-z][A-Za-z0-9]{1,31}+|#[0-9]{1,7}+|#[xX][0-9A-Fa-f]{1,6}+);");
+
+  /** The length of the longest text {@link #ENTITY} matches. */
+  private static final int LONGEST_ENTITY = 34;
 
   /**
    * A code span of a text.
@@ -153,13 +165,13 @@ final class EvidenceText {
    * start rather than "See…".
    *
    * <p>A cut never falls between the two {@code char}s of one character, inside a run of backticks,
-   * or between a backslash and the character it escapes. One inside a code span closes the span
-   * with the run that opened it, after a blank when the code kept ends in a backtick, so the code
-   * is still shown as code and the span cannot run on; one inside a span's opening run keeps
-   * nothing of the span. When that leaves nothing at all (the text opens with a run of backticks
-   * longer than the room), the backticks go, with the backslash before an escaped one, and the text
-   * is cut as text. A limit of one character gives the ellipsis alone, or nothing for a text of
-   * backticks only, and one with no room nothing.
+   * inside an HTML entity, or between a backslash and the character it escapes. One inside a code
+   * span closes the span with the run that opened it, after a blank when the code kept ends in a
+   * backtick, so the code is still shown as code and the span cannot run on; one inside a span's
+   * opening run keeps nothing of the span. When that leaves nothing at all (the text opens with a
+   * run of backticks longer than the room), the backticks go, with the backslash before an escaped
+   * one, and the text is cut as text. A limit of one character gives the ellipsis alone, or nothing
+   * for a text of backticks only, and one with no room nothing.
    */
   static String cut(String text, int limit) {
     if (text.length() <= limit) {
@@ -210,8 +222,8 @@ final class EvidenceText {
 
   /**
    * The last position at {@code at}, which is inside {@code text}, or before it that splits neither
-   * a character written as two {@code char}s, nor a run of backticks, nor a backslash from the
-   * character it escapes.
+   * a character written as two {@code char}s, nor a run of backticks, nor an HTML entity, nor a
+   * backslash from the character it escapes.
    */
   private static int whole(String text, int at) {
     var position = at;
@@ -221,7 +233,25 @@ final class EvidenceText {
             || escaped(text, position))) {
       position--;
     }
-    return position;
+    return outsideEntity(text, position);
+  }
+
+  /**
+   * {@code at}, or where the entity it falls inside starts. An entity has no blank, backtick,
+   * backslash or character written as two {@code char}s, so the position {@link #whole} steps back
+   * to is still whole. A {@code &} after a backslash that escapes it starts no entity.
+   */
+  private static int outsideEntity(String text, int at) {
+    var from = Math.max(0, at - LONGEST_ENTITY + 1);
+    var amp = at - 1;
+    while (amp >= from && text.charAt(amp) != '&') {
+      amp--;
+    }
+    if (amp < from || escaped(text, amp)) {
+      return at;
+    }
+    var entity = ENTITY.matcher(text).region(amp, text.length());
+    return entity.lookingAt() && entity.end() > at ? amp : at;
   }
 
   /** {@code text} without the blanks and the opening or joining punctuation it ends with. */
