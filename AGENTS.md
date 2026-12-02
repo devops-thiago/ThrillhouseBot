@@ -1186,8 +1186,9 @@ live `fence(...)` (#604).
   the empty `<span>`, never empty; `onlyWhatCodeElementWritesIsACodeElement` holds the two to
   each other), and `unguarded` reads only such an element back as the span, outside backtick
   spans. It reads a span padded with one blank at each end, or written under more backticks than
-  it needs, back in its shortest form, and a control character in a span holding a pipe is not
-  posted. A piped span on a line GitHub reads as indented code shows the element's source text;
+  it needs, back in its shortest form, and a control character, or a format character other than
+  a joiner (a direction mark, a zero-width space), in a span holding a pipe is not posted: GitHub
+  keeps a direction mark in the element, where it turns the text after it. A piped span on a line GitHub reads as indented code shows the element's source text;
   `prose` cannot know that reading, and no line of the 16 corpus pull requests has the shape.
   The same holds for fenced blocks: whether a block left inside a list item, under a marker or
   at some indentation is still a block depends on GitHub's reading of the lines around it (an
