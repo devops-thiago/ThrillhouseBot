@@ -1151,6 +1151,8 @@ class ApprovalWithdrawalRetriesTest {
               }
             }
           });
+      // Warnings are off, so the run is not spent writing them.
+      assertEquals(List.of(), log.at(Level.WARNING));
     }
 
     now.addAndGet(WithdrawalRetries.BACKOFF.getFirst().toMillis());
