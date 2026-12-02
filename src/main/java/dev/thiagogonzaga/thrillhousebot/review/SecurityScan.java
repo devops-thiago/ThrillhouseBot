@@ -395,6 +395,9 @@ public class SecurityScan {
    *     distinctive enough to stand for the secret in a model's text ({@link #identifierOf}), so a
    *     model finding about it away from its line collapses into this one (#1072); otherwise {@code
    *     null}
+   * @param earlierTitle the title the finding had while the redacted form in it counted UTF-16
+   *     units ({@link SecretScanner#redactInUnits}), which a finding posted then still carries; the
+   *     same as the finding's title for any value without a character of two units
    * @param aliases with an identifier, it and the environment key the patch ties to the secret
    *     ({@link #withAliases}), named on its use-site line or in the comment above it; empty
    *     without one
@@ -404,13 +407,14 @@ public class SecurityScan {
       ReviewResponse.Finding finding,
       String earlierFingerprint,
       String identifier,
-      Set<String> aliases) {
+      Set<String> aliases,
+      String earlierTitle) {
     Detection {
       aliases = Set.copyOf(aliases);
     }
 
     Detection(SecurityRule rule, ReviewResponse.Finding finding) {
-      this(rule, finding, null, null, Set.of());
+      this(rule, finding, null, null, Set.of(), finding.title());
     }
   }
 
@@ -596,7 +600,7 @@ public class SecurityScan {
             entry -> identityKey(entry.getValue()));
     var earlierByIdentity = byIdentity(earlierOpen);
     for (var detection : result.detections()) {
-      int priorId = priorIdOf(detection.finding(), priorsByIdentity, tracked.keySet());
+      int priorId = priorIdOf(detection, priorsByIdentity, tracked.keySet());
       boolean repeatsDecline = claimed.contains(detection.finding());
       if (priorId > 0) {
         tracked.put(priorId, detection);
@@ -605,7 +609,7 @@ public class SecurityScan {
         }
       } else if (repeatsDecline) {
         settled++;
-      } else if (repeatsEarlierRound(detection.finding(), earlierByIdentity)) {
+      } else if (repeatsEarlierRound(detection, earlierByIdentity)) {
         earlier++;
       } else {
         raised.add(detection.finding());
@@ -822,7 +826,8 @@ public class SecurityScan {
                 filename, lines.get(index).number(), hit, contentFingerprint(hit.rule(), flagged)),
             contentFingerprint(MAC_ALGORITHM, webhookKey(webhookSecret), hit.rule(), flagged),
             identifierOf(hit),
-            Set.of()));
+            Set.of(),
+            secretTitle(hit, SecretScanner.redactInUnits(hit))));
     if (hit.rule() == SecurityRule.PRIVATE_KEY) {
       addPemMaterial(lines, index, redactions);
     } else {
@@ -901,12 +906,19 @@ public class SecurityScan {
     return above.hunk() == line.hunk() && above.text().contains(marker);
   }
 
+  /** A secret finding's title: what was found, under which key, and its redacted form. */
+  private static String secretTitle(SecretScanner.Hit hit, String redacted) {
+    var rule = hit.rule();
+    var key = rule == SecurityRule.GENERIC_SECRET ? keyName(hit.keyName()) : null;
+    return rule.secretTitleHead() + (key == null ? "" : " in " + key) + " (" + redacted + ")";
+  }
+
   private static ReviewResponse.Finding secretFinding(
       String filename, int line, SecretScanner.Hit hit, String fingerprint) {
     var rule = hit.rule();
     var redacted = SecretScanner.redact(hit);
     var key = rule == SecurityRule.GENERIC_SECRET ? keyName(hit.keyName()) : null;
-    var title = rule.secretTitleHead() + (key == null ? "" : " in " + key) + " (" + redacted + ")";
+    var title = secretTitle(hit, redacted);
     var what =
         switch (rule) {
           case GENERIC_SECRET ->
@@ -994,20 +1006,38 @@ public class SecurityScan {
    * (#1031), in id order, so the nearest wins and a tie goes to the lowest id as before.
    */
   private static int priorIdOf(
-      ReviewResponse.Finding detection,
+      Detection detection,
       PathIndex<Map.Entry<Integer, ReviewResponse.Finding>> priorsByIdentity,
       Set<Integer> claimed) {
+    var finding = detection.finding();
     int best = 0;
     int bestDistance = Integer.MAX_VALUE;
-    for (var entry : priorsByIdentity.candidates(detection.file(), identityKey(detection))) {
-      IDENTITY_COMPARISONS.incrementAndGet();
-      int distance = Math.abs(entry.getValue().line() - detection.line());
-      if (!claimed.contains(entry.getKey()) && distance < bestDistance) {
-        best = entry.getKey();
-        bestDistance = distance;
+    for (var key : identityKeys(detection)) {
+      for (var entry : priorsByIdentity.candidates(finding.file(), key)) {
+        IDENTITY_COMPARISONS.incrementAndGet();
+        int distance = Math.abs(entry.getValue().line() - finding.line());
+        if (!claimed.contains(entry.getKey()) && distance < bestDistance) {
+          best = entry.getKey();
+          bestDistance = distance;
+        }
       }
     }
     return best;
+  }
+
+  /**
+   * The keys a detection is known again by: its own ({@link #identityKey}), and, when the title it
+   * would have had under the earlier redacted form differs ({@link Detection#earlierTitle}), that
+   * one too, so a finding posted before the form changed is the same finding and not a resolved one
+   * beside a new one.
+   */
+  private static List<String> identityKeys(Detection detection) {
+    var finding = detection.finding();
+    var own = identityKey(finding);
+    return finding.title().equals(detection.earlierTitle())
+        ? List.of(own)
+        : List.of(
+            own, keyPart(detection.earlierTitle()) + keyPart(stripped(finding.suggestionOld())));
   }
 
   /**
@@ -1016,9 +1046,10 @@ public class SecurityScan {
    * index.
    */
   private static boolean repeatsEarlierRound(
-      ReviewResponse.Finding detection, PathIndex<ReviewResponse.Finding> earlierByIdentity) {
+      Detection detection, PathIndex<ReviewResponse.Finding> earlierByIdentity) {
     IDENTITY_COMPARISONS.incrementAndGet();
-    return !earlierByIdentity.candidates(detection.file(), identityKey(detection)).isEmpty();
+    return identityKeys(detection).stream()
+        .anyMatch(key -> !earlierByIdentity.candidates(detection.finding().file(), key).isEmpty());
   }
 
   /**
@@ -1091,10 +1122,12 @@ public class SecurityScan {
     for (int d = 0; d < detections.size(); d++) {
       var detection = detections.get(d);
       var scanned = detection.finding();
-      for (int k : declinesByIdentity.candidates(scanned.file(), identityKey(scanned))) {
-        var declined = declines.get(k);
-        if (sameContent(declined, detection)) {
-          pairs.add(new Pair(d, k, Math.abs(declined.line() - scanned.line())));
+      for (var key : identityKeys(detection)) {
+        for (int k : declinesByIdentity.candidates(scanned.file(), key)) {
+          var declined = declines.get(k);
+          if (sameContent(declined, detection)) {
+            pairs.add(new Pair(d, k, Math.abs(declined.line() - scanned.line())));
+          }
         }
       }
     }
@@ -1576,7 +1609,8 @@ public class SecurityScan {
                         detection,
                         keysByIdentifier,
                         lines,
-                        indexByNumber.get(detection.finding().line()))));
+                        indexByNumber.get(detection.finding().line())),
+                    detection.earlierTitle()));
   }
 
   /**
@@ -1926,7 +1960,7 @@ public class SecurityScan {
 
   private static ReviewResponse.Finding scrub(ReviewResponse.Finding finding, Scrubber scrubber) {
     var scrubbed =
-        new ReviewResponse.Finding(
+        finding.with(
             finding.risk(),
             finding.confidence(),
             finding.file(),

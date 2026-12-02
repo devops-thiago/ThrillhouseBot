@@ -89,8 +89,9 @@ public class ReviewPublisher {
    * The summary comment the running round wrote, or found already holding its summary, by pull
    * request: the one comment {@link #correctManifest} may edit. {@link #publishSummary} drops the
    * entry before it writes and {@link #postReview} drops it once the review has posted, so a round
-   * whose summary was not written holds none. A pull request's reviews run one at a time, so an
-   * entry is always the running round's.
+   * whose summary was not written holds none. A round that ends between the two, whatever ended it,
+   * drops the entry through {@link #roundEnded}, so none outlives its round. A pull request's
+   * reviews run one at a time, so an entry is always the running round's.
    */
   private final Map<String, Long> summaryOfRound =
       Collections.synchronizedMap(new LinkedHashMap<>());
@@ -281,6 +282,16 @@ public class ReviewPublisher {
 
     /** No summary comment was written for the round. */
     static final SummaryOutcome NONE = new SummaryOutcome(false, false);
+  }
+
+  /**
+   * Forgets the summary comment kept for the pull request's round ({@link #summaryOfRound}). The
+   * orchestrator calls it however the part of a round between the summary and the review ends, an
+   * {@code Error} included: without it a round that wrote its summary and never reached {@link
+   * #postReview} left its entry behind for good.
+   */
+  void roundEnded(String owner, String repo, int prNumber) {
+    summaryOfRound.remove(summaryKey(owner, repo, prNumber));
   }
 
   /** See {@link #publishSummary(String, String, String, int, ReviewResult, boolean, String)}. */

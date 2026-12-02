@@ -104,7 +104,7 @@ same diff.
 | Dispatch, per-PR serialization, coalescing, the per-PR window and the per-repository slots for automatic reviews, and the reviews those limits hold back | `review/ReviewDispatcher` (with `AutoReviewRateLimiter`, `AutoReviewSlots`, `DeferredReviews`, `DeferredReviewRelease`) |
 | Top-level run: check run, context, plan, pipeline, verdict, publish | `review/ReviewOrchestrator` |
 | Opt-in tidying after a posted review: minimize the bot's superseded reviews, summaries, status notices and the roots of addressed threads GitHub would not resolve. Only the bot's own entries, never a delete; a new notice or acknowledgement is built from an opening constant there that `NOTICE_OPENINGS` lists, or is pinned in a test | `review/OutdatedOutputHider.hide`, the last write step in `ReviewOrchestrator` and after the held approval in `CiHoldRevisit`, over `github/CommentVisibilityService` |
-| Stand down before the first write: a chain of `review/PrePublishGuard`s run in order, first stand-down wins, shared consequences (skip counted, check run skipped) applied once. Order: head moved (#704, with the #806 carry-over), then a rejecting label gate (#1021). A new guard is added to the coordinator's list, not to the orchestrator. A head that moved while the context loaded (`ReviewContextLoader.StaleReviewException.headMoved`) gets the same consequences and is not a failure; it stashes nothing, and an entry it was due to take is pointed at the new head (`SupersededFindingsCarryover.retarget`, #1576): no failure notice, failed-outcome metric or failure notification (#1412); an unreadable head stays a failure | `review/ReviewStandDown.beforeFirstWrite` over `HeadMovedGuard` (with `SupersededFindingsCarryover`), `LabelGateGuard` (with `PullRequestLabelGate`); `ReviewStandDown.supersededWhileLoading` from `ReviewOrchestrator.closeSupersededWhileLoading` |
+| Stand down before the first write: a chain of `review/PrePublishGuard`s run in order, first stand-down wins, shared consequences (skip counted, check run skipped) applied once. Order: head moved (#704, with the #806 carry-over), then a rejecting label gate (#1021). A new guard is added to the coordinator's list, not to the orchestrator. A head that moved while the context loaded (`ReviewContextLoader.StaleReviewException.headMoved`) gets the same consequences and is not a failure; it stashes nothing, and an entry it was due to take stays for the next review of the pull request (#1576; `SupersededFindingsCarryover.take` hands the entry to a review of any head and does not use it up, `ReviewStandDown.published` does once a review is posted, so a run that fails, is label-gated or never starts loses nothing and changes nothing: only a run that stands down for a moved head replaces the entry, and a run that ends without posting for any other reason leaves it exactly as it found it; do not drop the entry for a head again, and do not write it back from a run that was not superseded. The entry is keyed by installation id, repository id and number, never by name, and goes on closure. No head is compared: what a carried finding may claim is decided for each finding against the code the review has, by the rule under "A run whose head moved stands down before its first write" below): no failure notice, failed-outcome metric or failure notification (#1412); an unreadable head stays a failure | `review/ReviewStandDown.beforeFirstWrite` over `HeadMovedGuard` (with `SupersededFindingsCarryover`), `LabelGateGuard` (with `PullRequestLabelGate`); `ReviewStandDown.supersededWhileLoading` from `ReviewOrchestrator.closeSupersededWhileLoading` |
 | Load diff, every earlier round (from the stored `ReviewSession.aiResponseJson`), threads and conversation, instructions, labels, project stack, config-key and patch-coverage context | `review/ReviewContextLoader` (with `PatchCoverageResolver`, `ConfigKeyContextResolver`, `BugFixContextResolver`, `SupersededFindingsCarryover`) |
 | Previous-findings prompt section: the numbered effective round, then the unnumbered "still open from earlier rounds" and "answered in earlier rounds" sections, then the older rounds' open findings a `resolved` could stand for (file changed, change unknown, or a named file changed), numbered on after the effective round's (#1319, #1316) | `review/FollowUpAnalyzer.buildPreviousFindingsContext` (with `effectivePreviousRoundIndex`, `openEarlierRoundFindings`), `FollowUpAnalyzer.priorListing` / `formatEarlierListed` (`review/PriorListing`), joined in `ReviewContextLoader.load` |
 | Early CI reading and the opt-in CI-failure section | `review/CiStatusEvaluator`, `review/CiFailureContextResolver`; a GitHub Actions check run that completed without passing is judged by the newest check run of its name that ran after it, among the other runs of the same workflow, event, head repository and head branch (`review/SupersededCheckRuns`, whose class comment states the rule and whose truth table `SupersededCheckRunsTest.theRuleForOneCheckAndOneLaterStartedRun` pins it, #1575, #1578). The unit that is newer or older is the check run (`started_at`), never the workflow run: after "Re-run failed jobs" a run starts last while the jobs it did not run again keep their first-attempt check runs, which started before the run's reset `run_started_at` and replace nothing. A failed check is replaced only by a namesake that started after it (left out when every such namesake in the deciding run succeeded or failed in its place, pending while one runs, standing when one was skipped, neutral or cancelled). A cancelled check is stamped when it was cancelled, so it is also replaced by a namesake that a later-started run ran in its own attempt (started at or after that run's start); with no namesake that counts it is left out only when no later-started run holds the name at all and those that started last ended in success or failure (a job cancelled before its matrix expanded has no namesake, #1575; do not match names by prefix; a required check dropped this way is re-added as pending by `addMissingRequiredChecks`). A later run still going on without the name, started at or after the newest namesake that counts, makes the check pending. Runs that started together are ordered by `created_at`; a missing or tied time that would decide replaces nothing; a check is never judged by another check of its own run. Accepted limits: a run listed without an event name hub4j knows (`pull_request_target` reads as `UNKNOWN`), a head repository (a fork deleted since), a head branch or a start time belongs to no group (`Trigger.known`), and the listing names no pull request a run was started for (`pull_requests` is empty for forks and lists matching, not triggering, pull requests), so two pull requests from one branch into two bases are one group; the commit's workflow runs are listed (`GitHubTokenReads.commitWorkflowRuns`) only when a GitHub Actions check run completed without passing, a failed listing leaving every check run as reported; TAP `TODO` and `SKIP` directives are expected outcomes, excluded both when collecting failed tests and when reading them back via `CiFailureCitations` (#1110). When the early reading counted a pending check or saw no check besides the bot's own (`CiFailures.reported`), the summary's citations are read from a section refreshed after the model call (`ReviewOrchestrator.refreshCiFailures` → `CiStatusEvaluator.checkRunFailures`, or the gate's own re-read, then `CiFailureContextResolver.refresh`, #1092), and `FindingVerificationService.floorCiCitedConfidence` lifts a low-confidence finding citing it, the round persisted again (`floorOnRefreshedCi`); the review and verifier calls keep the review-start section |
@@ -633,8 +633,8 @@ also posts a finding through the publisher and finds its thread from the stored 
   `MIN_FIX_LINE_CHARS`; lean to hold, a false close is worse than a missed one), `justified` for a
   conversation decline (re-checked like the effective round's), or the thread decline's outcome.
   A clear is checked before presence, so it is not swallowed by the supersede. Each backstop
-  status carries `ReviewResult.EarlierRound`; its id is relative to its own round, so
-  `HeadMovedGuard.findingsToCarry` skips it. A `resolved` or `superseded` entry
+  status carries `ReviewResult.EarlierRound`; its id is relative to its own round, and
+  `HeadMovedGuard` hands on findings, never statuses, so it is not carried. A `resolved` or `superseded` entry
   (`PreviousFindingStatus.closesEarlierRound`) also carries its own thread's root
   (`markerRootComment`: marker and own content, no reply required), so `resolveAddressedThreads`
   resolves it; it counts in `ReviewResult.resolvedPreviousCount` and `ClosedFindingNames` names it
@@ -659,7 +659,8 @@ also posts a finding through the publisher and finds its thread from the stored 
   round, so a stored `superseded` under any other note leaves the finding open and the backstop
   judges it by the code (`ModelGivenStatusTest`). Before #1409 a finding the code closed was
   replayed open and closed
-  again the next round. Folding carried findings into a round (`SupersededFindingsCarryover.merge`)
+  again the next round. Folding carried findings into a round
+  (`SupersededFindingsCarryover.joined`, `joinedUnscreened`)
   keeps that round's `closedEarlierRound`. `hasSupersededPrevious` still leaves earlier rounds out, so an older close
   never re-posts the summary. Holds and standing declines are recomputed every round. The
   summary's status table counts every status.
@@ -782,7 +783,12 @@ also posts a finding through the publisher and finds its thread from the stored 
     tolerant `isSameFinding`, at every grade. It answers another question, whether this claim
     was already rejected, and a rejected claim that comes back rated higher in other words is
     still that claim; matched by identity it reached the verifier again and was posted at a
-    blocking grade when that call failed open.
+    blocking grade when that call failed open. One caller is different: a carried finding no
+    call of the review got (`FindingPipeline.carriedNoCallGot`) was verified by the run that
+    left it and reaches no verifier after this check, so leaving it out is a drop nothing shows.
+    It is asked with `isRepeat` (`withoutCarriedRejectedOnThisHead`): at a blocking grade only
+    its own rejection, by identity, leaves it out. Under the tolerant test the rejection of
+    another blocking defect a line away took it out (the two refund findings above).
   - *Dropping a new double-check item that restates an open one* (`restatesListed`), *replacing
     a double-check item* (`replaces`) and *the "Same issue as" note* (`restatedBy`):
     `sameDefect`. These pair a listed item with one other finding and the item stays visible as
@@ -945,7 +951,73 @@ sentence `ReviewPublisher` adds above the footer is placed by it. A reader
   run by `ReviewStandDown` before `LabelGateGuard`; the orchestrator only closes out the session.
   The next run adds the carried findings whose code its diff still holds to its own findings,
   ahead of the screens, never to the previous ones: no reader has seen them, so they have no
-  thread, status or "still open" count (#1411).
+  thread, status or "still open" count (#1411). Who answers for a carried finding is asked of
+  the finding, not of its file (`SupersededFindingsCarryover.received`): the review call whose
+  text carries every line the finding quotes screens and verifies it like its own, and what
+  that call's screens or verifier turn down is not posted. The lines a call got of a file are
+  read from the section the formatter wrote for it, where its header opens a line, against the
+  file's own patch (`ReviewDiffFormatter.sentPatch`). A file name is the author's text. These
+  places write it on one line (`nameOnOneLine`): the diff sections, the not-included notice,
+  the summary overview and its directory breakdown, and what `CitedLocationResolver` tells the
+  verifier. A name that holds line breaks cannot write a header, a fence or a line of its own
+  there; use the same call when another place writes a file name into model text. A file whose name holds a line break is
+  written under a name another file can have, so nothing is read as sent of it. A finding
+  whose code no call got (the file was clipped to fit the budget, cut at the line cap, left
+  out past it, its call failed or no call was made) was verified against an older head, so it
+  stands as the earlier review left it only while its file has the blob SHA it had then
+  (`Verified.fileSha`, from the pull request's file listing, no extra call); any change to the
+  file, or an unknown SHA, posts it with low confidence and without its suggestion. Low
+  confidence cannot hold approval, except under strict mode, like any low-confidence
+  high-severity finding. A fix in another file (a caller) leaves it standing: the accepted
+  limit of a finding this run could not read. Both joins split on `received` alone, never on
+  what the screens left. No call screens a finding no call got, so the last step holds it to
+  what holds any finding (`FindingPipeline.carriedNoCallGot`): one the pull request already
+  answered is left out (the replied-duplicate, conversation-cleared and litigated-anchor
+  filters), and so is one whose claim the verifier rejected on this head in an earlier round
+  (`VerifierRejectionMemory`, #711; matched as a drop is, by `isRepeat`). Both are asked of the finding at the grade it was
+  verified with; one on a changed file is lowered only after them, when it joins. A finding of this run has passed this run's screens and
+  verifier and stays, with one exception: where it is the same defect on the lines of a
+  carried finding no call got, one of the two is posted, and it is the carried one only when
+  that one stands on an unchanged file and this run's is at low confidence.
+  A carried finding has its record's identity on it for the whole run
+  (`ReviewResponse.Finding.carriedId`, set when it is placed, never read from or written to
+  JSON, and no part of `equals`, `hashCode` or `toString`). **A step that changes a finding
+  builds the result with `Finding.with`, never with `new ReviewResponse.Finding(...)`**: the
+  constructor drops the identity, and the summary would then count a posted finding as left
+  out (`CarriedFindingIdentityTest` lists the three places that make a finding from nothing).
+  What became of each record is read at the end, off the findings the review ended with
+  (`NotGot.outcomeOf`), never from a finding's title, line or grade, which later steps
+  change. A run that is superseded hands each finding on as one record (`Verified`: the
+  finding, its file's SHA, the head it was verified on, and an identity kept for as long as
+  it is handed on). A carried finding it posted without a call that got its code (noted on
+  `NotGot`, kept on the `Carried` the run took, so one `Carried` instance serves one run and
+  `take` gives each run a copy with empty notes) is handed on as it was verified, whatever
+  this run posted it as, because that is what one round could show; every other finding is
+  handed on as this run left it, with this head; one its verifier turned down is not handed
+  on. The entry always replaces the pull request's earlier one, never adds to it, and a run
+  that stands down with no finding removes it. The entry stays until a review of the pull
+  request is posted (`ReviewStandDown.published`) or the pull request is closed, whichever
+  head the next review is of. Only a run that stands down for a moved head replaces the
+  entry (`stash`). A run that ends with no review posted for any other reason (a label gate,
+  a failure before or after its review calls) leaves the entry exactly as it found it, and
+  nothing writes back what that run's checks made of it: the findings it ended with do not
+  say which carried findings it dropped for good and which it raised again itself, and
+  those of its own are gone with it. Accepted for that reason: a carried finding such a
+  run's verifier rejected can still be posted by a later review no call of which gets its
+  code, when that review is of another head and the finding's file is byte for byte the file
+  it was verified on. Two verifier passes disagreed on identical code, and the review holds
+  rather than drops. On the same head the rejection is remembered and the finding is left
+  out (`VerifierRejectionMemory`, above). Of two findings a superseded run ended with that
+  are one in file, line, title and quote, the one of the higher risk is handed on, then of
+  the higher confidence, then the first. The summary's scope note names the head
+  each finding was verified on and puts each record in exactly one count (`Outcome`): put
+  through this review's own checks and posted, posted as the earlier review left it on an
+  unchanged file, listed at low confidence (said only of a finding whose final confidence is
+  low), posted with a grade a later step set (its risk or its confidence differs from what
+  it joined with; a reworded title or description does not count), left out (raised again
+  here, turned down by a check, or already answered), or dropped because the diff no longer
+  holds its code. The
+  note must never claim a check no call made.
 - **The label gates read the labels the pull request carries now, not only the payload's** (#1021).
   Dependabot labels a pull request a second or two after opening it, so `WebhookEvents` reads
   them from the API on `opened`, `reopened` and `ready_for_review` (payload fallback on a failed
@@ -978,7 +1050,12 @@ sentence `ReviewPublisher` adds above the footer is placed by it. A reader
   request per pull request (the latest wins), at most 10,000 and at most 1,000 of one repository
   (a full repository queue sends the rest of a burst here, so one repository could otherwise take
   every place), and gives up on a head that keeps
-  coming back for an hour. "Latest" is decided by where the request comes from: an event's request
+  coming back for an hour. An entry keeps what names the review and never the description
+  (`DeferredReviews.Held`: at most `MAX_HELD_CHARS`, 2,048 characters of text, so 4 MiB for one
+  repository's 1,000 entries; a request with more is refused like one with no place): the request
+  handed out carries a `null` description, and `ReviewContextLoader.resolveMissingPrDetails` reads
+  title, description and base when the review starts, keeping the head the request names. Do not
+  add a field to `Held` that `chars` does not count (`HeldReviewMemoryTest` walks the entry). "Latest" is decided by where the request comes from: an event's request
   goes in through `defer` and replaces the entry, while a request the dispatcher's worker puts
   back goes in through `requeue`, which leaves a different head an event
   deferred in place, because that request can be older than the push that arrived while it waited. `DeferredReviewRelease` runs one timer for all of them and hands a due
@@ -989,15 +1066,81 @@ sentence `ReviewPublisher` adds above the footer is placed by it. A reader
   otherwise leave the request superseded, with nothing put back, removed or counted. `handBack`
   calls `dispatchDeferred` inside the store's update of that entry, and `dispatch` forgets the
   entry before it queues, so a request handed back late cannot replace a newer push already queued
-  for the pull request's worker. An entry goes on close or merge, on a newer automatic dispatch, on
-  an event for the head already reviewed, on an event the
+  for the pull request's worker. **A head is reviewed once, whoever asked.** `ReviewOrchestrator.review`
+  returns the head it posted a review of, which for a manual `/review` is known only then (its
+  request names none). `ReviewDispatcher.afterPosted` drops the entry held for that head
+  (`DeferredReviews.reviewed`), and after a manual review also the request queued behind it for
+  that head (`PerPrState.dropQueuedFor`) and makes an open rate window cover the head
+  (`AutoReviewRateLimiter.coverHead`: the deadline does not move and no window is opened, so a
+  manual review still never delays an automatic one). The automatic review a manual one makes
+  unnecessary is counted once as `ALREADY_REVIEWED`, whether it waited in the store, in the
+  queue or in both; `dropQueuedFor` clears what was counted for the dropped request, and a
+  `/review` that had been replaced in the queue by that request is answered
+  (`RunningReviewCoverage.notifyPosted`). Every one of these compares commit ids;
+  a review of another head, one that was not posted and one that reports no head change nothing.
+  An entry goes on close or merge, on a newer automatic dispatch, on
+  an event for the head already reviewed, on a posted review of its head, on an event the
   pause or trigger filters reject, on `converted_to_draft` when drafts are skipped (a recorded skip when the review
-  still waited), on a hand-back
-  that finds the pull request paused, that finds it a draft while drafts are skipped
-  (`HeldReviewDraftCheck` reads the pull request for a head until one read answers, starting with the first hand-back that reaches the read, in case the
-  delivery was missed, and not on each retry of a full queue after that; a failed read hands the review back and does not count as the read, so the head is read again if it comes back) or that the executor refuses (all recorded skips), and at
+  had not started), on a hand-back
+  that finds the pull request paused or that the executor refuses (recorded skips), when the
+  review is about to start and the pull request is a draft while drafts are skipped (a recorded
+  skip), and at
   shutdown; a restart loses them all. Handing an entry out does not remove it: unless one of those
-  removes it, it stays, counted towards the 10,000, for an hour after its first hand-out. A new drop path for automatic reviews must defer the same way.
+  removes it, it stays, counted towards the 10,000, for an hour after its first hand-out.
+  **A held review that was handed back is still a held review until it starts.** It can wait
+  again, behind another review of its pull request or for a repository slot, so
+  `ReviewDispatcher` keeps it marked: `PerPrState.heldQueued` while it is queued (set by
+  `dispatchDeferred`, never on a state that was retired under the caller) and
+  `PerPrState.heldInHand` once the worker took it. They are two marks on purpose: a newer head
+  can be held back and handed back while the worker still has the older one in hand, and it
+  must not take over that one's mark.
+  **One method rules a pull request's unstarted held review out: `ReviewDispatcher.ruleOut`.**
+  Call it for every reason a pull request stops being one to review: closed or merged (the
+  dispatcher observes `PullRequestClosure`), converted to a draft that is skipped, paused by an
+  event or by the `/pause` command (`CommentCommandService.handlePause`), filtered out, back on
+  a head the window already covers (`holdForRateWindow`). It asks the store and the worker's
+  mark both, always, because the mark must not depend on the entry: the tick gives a
+  handed-out entry up after an hour and the review can wait longer. A review that still waits
+  in the store, or is on its way from it (`Pending.handedBack` is false until the dispatcher
+  took it), is dropped with its entry; one the dispatcher took is stopped on its worker
+  (`ruleOutHeld`, asked of every state: states are kept by name, and a repository renamed
+  mid-flight has two), by installation, repository and number. Do not remove an entry for such
+  a reason anywhere else, with two exceptions that act on one entry only and must stay that
+  way. `DeferredReviewRelease.handBack` drops and counts the entry it is handing back when it
+  finds the pull request paused (`dropHandedOut`: only that entry, so a head kept after a
+  `/resume` that raced the lookup is not lost with it). An event for the head the window covers
+  (`ruleOutForCoveredHead`) forgets the entry as before and stops a review the dispatcher took
+  only when it is of that same head: a delivery can be late or out of order, so it does not
+  prove the pull request left another head, and a review that starts on a head the pull
+  request has left stands down by itself. **A held review that ends without running is counted as skipped exactly
+  once**: by the event when it records a skip of its own (`ruleOut(scope, pr)`), by `ruleOut`
+  with the caller's reason when the event records none (draft conversion, closure as
+  `PULL_REQUEST_CLOSED`, `/pause`), by the worker for a draft found at the start, and by the
+  worker under the limit's reason when a limit turns it away and no review is left waiting.
+  Not counted, because not skipped: a review a newer request of its own pull request replaced
+  (`replacedByANewerRequest`, asked before a limit's skip is recorded), and a queued held
+  review an event had already ruled out when a manual review of its head is posted
+  (`DroppedQueued.ruledOut`).
+  The worker takes the review off the mark in one step with reading it
+  (`PerPrState.leaveHeld`: as it starts, when a limit turns it away, and in a `finally` for
+  every other end, an `Error` included), so an event either stops the review before that or
+  finds nothing and counts nothing. A handed-back review a limit turns away again goes back to
+  its own entry and to no other (`DeferredReviews.waitUntil` and `waitAgain`, not `requeue`,
+  which is for a request an event dispatched): `HandedOut.SUPERSEDED` means a newer head waits
+  in its place, `GONE` that the pull request has no entry, which for a review nobody ruled out
+  means it was given up, and is counted. The draft is read from GitHub in one place, `ReviewDispatcher.heldMayStart`: on
+  the pull request's own worker, once the review has its slot and the rate window let it pass,
+  once per held review that gets that far (`HeldReviewDraftCheck`: one credential and one read
+  of the pull request, repeated once by the client on a rejected credential; nothing when
+  drafts are reviewed). The repository slot is held during the read, so a slow read delays the
+  repository's other reviews by that one read and nothing more. A read that fails lets the
+  review start; an event that ruled the pull request out stops it whatever the read said. **`DeferredReviewRelease.release` makes no GitHub
+  call**: it is one loop over every due review of every repository, so a read there that is
+  slow or fails for one pull request would delay all the others. It reads the pause from the
+  database and queues the review; do not add a GitHub read to it. No event causes a read or
+  brings a held review back: only the tick does, every 5 seconds, and a head a full queue or
+  the window turns away comes back after 30 seconds or at the window's end, for an hour at most.
+  A new drop path for automatic reviews must defer the same way.
 - **Nothing is written for a commenter before the write-access check.** `WebhookEvents`
   authorizes a command (`ManualReviewAuthorizer`) before the 👀 reaction and before the paused or
   closed notice, and drops a refused command without calling `CommentCommandService`, whose
@@ -1372,7 +1515,32 @@ live `fence(...)` (#604).
   that holds such a run.
 - **An anchor or quote from the model is matched without backtracking into it.**
   `RedactedAnchor` matches piece by piece rather than with a compiled pattern, finds a text
-  piece's occurrences in one pass of the line, and reads a line of more than 64 pieces as text;
+  piece's occurrences in one pass, and has each piece read only the stretch of the line it can
+  start and end in. What the pieces read is counted (`LineMatcher.read` returns it) and a line
+  is given up past 64 readings of it and the piece then being read (`MAX_READINGS`; one piece
+  more when the anchor is read two ways, which share the cap), so the cost of one line never follows the anchor's size. That is
+  the bound for one anchor line on one line: a search tries the anchor's first line on every
+  line it reads (a patch's, and a head file's when the patch does not hold the anchor), and a
+  finding is searched for in several places, so the cost per finding is that bound times those.
+  Text and a redacted value end in one place, so a line of any number of redacted values is
+  read once (a cap on the pieces instead made a line of 22 or more values unmatchable, #932
+  again). Key material markers that share one base64 run can use the readings up, and the scrub
+  does write such a line: it replaces a private key's body line wherever it occurs, also inside
+  a longer run. So giving a line up is not an answer of "absent": `Read.gaveUp` says so,
+  `DiffLineResolver.isFindingPresent` holds a finding as present when a line was given up and
+  no line matched, and `locateQuote`, `locateRemovedQuote` and `resolveSuggestionRange` place
+  nothing when any line of the search was given up, also when another line matched: that line
+  is not known to be the only one. The consequence of holding: such a finding stays open after
+  its line is removed for as long as a line of the same costly shape remains in the file. It
+  is cleared the way any held finding is: a maintainer resolves or declines it, or the model
+  reports it resolved in a round where its file changed since the round that raised it. Do not count across
+  lines: a budget shared by the lines of a search made the answer depend on where the line
+  stood and read a present finding as gone. The tests assert these counts, not elapsed time.
+  A line equal to the anchor line matches before any marker is read (a diff can hold a marker
+  as text; a line that holds marker text beside a scrubbed value is still not matched), and a
+  marker's length counts characters (code points), as `SecretScanner.redact` writes it; an
+  anchor whose shown prefix holds a character of two UTF-16 units is also read the way v0.9.3
+  wrote it, in units, and a scan finding is known again under the title either form gives;
   `DescriptionGapScreen.needle` writes each stem ending so no letter is read twice. Both are held
   to the patterns they replaced by generated-input tests; keep those when changing either.
 - **A detected secret is never echoed.** Only `SecretScanner.redact` output (first characters and

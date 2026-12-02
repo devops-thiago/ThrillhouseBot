@@ -271,7 +271,7 @@ final class LinkedIssueCitations {
               + " confidence",
           LogSafe.oneLine(newTitle), LogSafe.oneLine(risk), LogSafe.oneLine(confidence));
     }
-    return new ReviewResponse.Finding(
+    return finding.with(
         risk,
         confidence,
         finding.file(),

@@ -529,7 +529,8 @@ public class VerdictBuilder {
             ReviewDiffFormatter.formatIgnoredFiles(ctx.files(), ctx.reviewableFiles()),
             ReviewDiffFormatter.formatUnmatchedIgnoreGlobs(ctx.unmatchedIgnoreGlobs()),
             PatchCoverageResolver.formatScopeNote(ctx.coverageArtifactRefusal()),
-            SupersededFindingsCarryover.formatScopeNote(ctx.carried()),
+            SupersededFindingsCarryover.formatScopeNote(
+                ctx.carried(), effectiveResponse.findings()),
             reasoningStepDownNote(plan.reasoningStepDown()),
             securityScan.formatWaivers(ctx.reviewableFiles()),
             openPrevious,

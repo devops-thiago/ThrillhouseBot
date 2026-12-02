@@ -705,7 +705,8 @@ public class ReviewContextLoader {
     // A run of this pull request that stood down for this head (#806) left its verified findings
     // behind; the pipeline adds them to this round's own (#1411). The superseded session itself is
     // FAILED and never enters the persisted history (#624), so this is the only way back in.
-    var carried = carryover.take(req.owner(), req.repo(), req.prNumber(), req.commitSha());
+    var carried =
+        carryover.take(req.scope(), req.owner(), req.repo(), req.prNumber(), req.commitSha());
     // #1319: which files changed since the head each earlier round reviewed: from the stored
     // finding rows' blob SHAs first, else compared on first use.
     var rounds = new RoundFileChanges.Rounds(priorCommitShas, priorAiResponseJsons.size());
@@ -917,12 +918,17 @@ public class ReviewContextLoader {
   }
 
   /**
-   * Manual /review triggers arrive from issue_comment webhooks, which carry no PR head/base or
-   * title — fetch them so the check run gets a valid head_sha (GitHub rejects blank with 422).
+   * Reads what the request does not carry of its pull request. A manual /review arrives from an
+   * issue_comment webhook, which carries no head, base or title: they are read so the check run
+   * gets a valid head_sha (GitHub rejects blank with 422). A review a limit held back names its
+   * head and carries no description ({@link DeferredReviews}): its title, description and base are
+   * read, and the head it names is kept, so it is still the review of that commit and stands down
+   * like any other when the head has moved.
    */
   ReviewOrchestrator.ReviewRequest resolveMissingPrDetails(
       String auth, ReviewOrchestrator.ReviewRequest req) {
-    if (req.commitSha() != null && !req.commitSha().isBlank()) {
+    var namesHead = req.commitSha() != null && !req.commitSha().isBlank();
+    if (namesHead && req.prDescription() != null) {
       return req;
     }
     var pr = prClient.getPullRequest(auth, ACCEPT, req.owner(), req.repo(), req.prNumber());
@@ -930,7 +936,7 @@ public class ReviewContextLoader {
         req.owner(),
         req.repo(),
         req.prNumber(),
-        pr.head() != null ? pr.head().sha() : "",
+        namesHead ? req.commitSha() : headOf(pr),
         pr.title() != null ? pr.title() : req.prTitle(),
         pr.body() != null ? pr.body() : "",
         pr.base() != null ? pr.base().sha() : "",
@@ -940,6 +946,10 @@ public class ReviewContextLoader {
         req.isManualTrigger(),
         pr.base() != null ? pr.base().ref() : "",
         req.forceSummary());
+  }
+
+  private static String headOf(GitHubPullRequestClient.PullRequestDetails pr) {
+    return pr.head() != null ? pr.head().sha() : "";
   }
 
   /**

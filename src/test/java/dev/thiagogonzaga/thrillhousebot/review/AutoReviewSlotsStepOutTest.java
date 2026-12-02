@@ -249,6 +249,7 @@ class AutoReviewSlotsStepOutTest {
             mock(CiHoldRevisit.class),
             approvalOnPush,
             mock(RunningReviewCoverage.class),
+            mock(HeldReviewDraftCheck.class),
             OpenTelemetry.noop(),
             new WithdrawalTiming()));
     try {

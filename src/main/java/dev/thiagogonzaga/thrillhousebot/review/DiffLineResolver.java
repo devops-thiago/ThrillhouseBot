@@ -271,13 +271,32 @@ public final class DiffLineResolver {
     if (file == null) {
       return false;
     }
-    List<Predicate<String>> anchorLines = normalizedAnchorLines(anchor);
+    var matchers = anchorMatchers(anchor);
+    List<Predicate<String>> anchorLines = List.copyOf(matchers);
     if (anchorLines.isEmpty()) {
       return presentInFileOrVariant(file, FileSide::hasLines, patch -> true);
     }
-    return side == Side.LEFT
-        ? isRemovalPresent(file, anchorLines)
-        : isRightSidePresent(file, anchorLines);
+    boolean found =
+        side == Side.LEFT
+            ? isRemovalPresent(file, anchorLines)
+            : isRightSidePresent(file, anchorLines);
+    return found || gaveUp(file, matchers);
+  }
+
+  /**
+   * Whether the search for a redacted anchor gave a line up before reading it to the end ({@link
+   * RedactedAnchor.LineMatcher#gaveUp}). No line was found, but one of those may be the anchor's,
+   * so the finding is not shown to be gone and reads as present: the holding direction.
+   */
+  private static boolean gaveUp(String file, List<RedactedAnchor.LineMatcher> anchorLines) {
+    boolean gaveUp = anchorLines.stream().anyMatch(RedactedAnchor.LineMatcher::gaveUp);
+    if (gaveUp) {
+      Log.infof(
+          "A finding's redacted anchor on %s could not be read against every line; it is held as"
+              + " still present",
+          LogSafe.oneLine(file));
+    }
+    return gaveUp;
   }
 
   private boolean isRightSidePresent(String file, List<Predicate<String>> anchorLines) {
@@ -540,7 +559,7 @@ public final class DiffLineResolver {
         LogSafe.oneLine(finding.title()),
         LogSafe.oneLine(finding.file()),
         LogSafe.oneLine(diffPath));
-    return new ReviewResponse.Finding(
+    return finding.with(
         finding.risk(),
         finding.confidence(),
         diffPath,
@@ -620,16 +639,28 @@ public final class DiffLineResolver {
   }
 
   /**
+   * {@code found}, unless the search gave a line up ({@link RedactedAnchor.LineMatcher#gaveUp}): a
+   * line that could not be read to the end may hold the quote too, so the one place found is not
+   * known to be the only one, and nothing is placed on it.
+   */
+  private static <T> Optional<T> placed(
+      List<RedactedAnchor.LineMatcher> matchers, Optional<T> found) {
+    return matchers.stream().anyMatch(RedactedAnchor.LineMatcher::gaveUp)
+        ? Optional.empty()
+        : found;
+  }
+
+  /**
    * Trimmed, non-blank lines of an anchor (a finding's {@code suggestion_old}), each as a matcher
    * for a trimmed diff line: plain equality, or — for a line the security scan redacted — the
    * redacted form ({@link RedactedAnchor}), so a finding that quoted a secret is still located
-   * (#932).
+   * (#932). A search can ask each whether it gave a line up.
    */
-  private static List<Predicate<String>> normalizedAnchorLines(String anchor) {
+  private static List<RedactedAnchor.LineMatcher> anchorMatchers(String anchor) {
     if (anchor == null || anchor.isBlank()) {
       return List.of();
     }
-    var lines = new ArrayList<Predicate<String>>();
+    var lines = new ArrayList<RedactedAnchor.LineMatcher>();
     for (String raw : anchor.split("\n", -1)) {
       String stripped = raw.strip();
       if (!stripped.isEmpty()) {
@@ -694,13 +725,14 @@ public final class DiffLineResolver {
     if (file == null) {
       return Optional.empty();
     }
-    List<Predicate<String>> anchorLines = normalizedAnchorLines(suggestionOld);
+    var matchers = anchorMatchers(suggestionOld);
+    List<Predicate<String>> anchorLines = List.copyOf(matchers);
     String key = resolveKey(file, FileSide::hasRightText);
     if (anchorLines.size() < 2 || key == null) {
       return Optional.empty();
     }
     List<LineRange> runs = byFile.get(key).rightRuns(anchorLines);
-    return runs.size() == 1 ? Optional.of(runs.getFirst()) : Optional.empty();
+    return placed(matchers, runs.size() == 1 ? Optional.of(runs.getFirst()) : Optional.empty());
   }
 
   /**
@@ -720,14 +752,15 @@ public final class DiffLineResolver {
     if (file == null) {
       return Optional.empty();
     }
-    List<Predicate<String>> quoteLines = normalizedAnchorLines(quote);
+    var matchers = anchorMatchers(quote);
+    List<Predicate<String>> quoteLines = List.copyOf(matchers);
     String key = resolveKey(file, FileSide::hasRightText);
     if (quoteLines.isEmpty() || key == null) {
       return Optional.empty();
     }
     List<LineRange> runs = byFile.get(key).rightRuns(quoteLines);
     List<LineRange> near = nearCitedLine(runs, LineRange::startLine, LineRange::endLine, citedLine);
-    return onlyOne(near.isEmpty() ? runs : near);
+    return placed(matchers, onlyOne(near.isEmpty() ? runs : near));
   }
 
   /**
@@ -748,7 +781,8 @@ public final class DiffLineResolver {
     if (file == null) {
       return Optional.empty();
     }
-    List<Predicate<String>> quoteLines = normalizedAnchorLines(quote);
+    var matchers = anchorMatchers(quote);
+    List<Predicate<String>> quoteLines = List.copyOf(matchers);
     String key = resolveKey(file, FileSide::hasLeftText);
     if (quoteLines.isEmpty() || key == null) {
       return Optional.empty();
@@ -758,8 +792,11 @@ public final class DiffLineResolver {
       return Optional.empty();
     }
     List<RemovedRange> runs = byFile.get(key).removedRuns(quoteLines);
-    return onlyOne(
-        nearCitedLine(runs, RemovedRange::rightStartLine, RemovedRange::rightEndLine, citedLine));
+    return placed(
+        matchers,
+        onlyOne(
+            nearCitedLine(
+                runs, RemovedRange::rightStartLine, RemovedRange::rightEndLine, citedLine)));
   }
 
   /**

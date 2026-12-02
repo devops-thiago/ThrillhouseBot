@@ -521,6 +521,35 @@ class FindingsManifestThreadTest {
 
   // The id is the running round's only: once its review has posted, a later review post that
   // wrote no summary of its own has nothing to edit.
+  // A round can end between its summary and its review. The summary it wrote is then no round's,
+  // and nothing is kept of it for a later post to act on.
+  @Test
+  void aRoundThatEndedBeforeItsReviewPostedLeavesNoSummaryForALaterPostToEdit() {
+    var resolver = new DiffLineResolver(Map.of("src/A.java", LONG_PATCH));
+    var result = threeOnTheChangedFile();
+    publishedSummary(result, resolver);
+    publisher.roundEnded("o", "r", 1);
+    refuseTheFindingOn(2);
+
+    post(result, resolver);
+
+    verify(commentClient, never()).updateComment(any(), any(), any(), any(), anyLong(), any());
+  }
+
+  @Test
+  void theEndOfAnotherPullRequestsRoundLeavesThisRoundsSummaryToBeCorrected() {
+    var resolver = new DiffLineResolver(Map.of("src/A.java", LONG_PATCH));
+    var result = threeOnTheChangedFile();
+    var summary = publishedSummary(result, resolver);
+    publisher.roundEnded("o", "r", 2);
+    publisher.roundEnded("o", "other", 1);
+    refuseTheFindingOn(2);
+
+    post(result, resolver);
+
+    assertNotEquals(summary, editedSummary());
+  }
+
   @Test
   void aReviewPostedWithoutItsOwnSummaryEditsNothing() {
     var resolver = new DiffLineResolver(Map.of("src/A.java", LONG_PATCH));

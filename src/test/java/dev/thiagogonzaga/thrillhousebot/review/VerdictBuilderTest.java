@@ -45,6 +45,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -2486,11 +2487,17 @@ class VerdictBuilderTest {
   void findingsCarriedFromASupersededRunAreDisclosedInTheReviewScopeNote() {
     var carried =
         new SupersededFindingsCarryover.Carried(
-            "23e277100000000",
-            "c957198",
-            List.of(
-                new ReviewResponse.Finding("high", "high", "a.java", 1, "t", "d", null, null),
-                new ReviewResponse.Finding("low", "low", "b.java", 2, "u", "d", null, null)));
+            Stream.of(
+                    new ReviewResponse.Finding("high", "high", "a.java", 1, "t", "d", null, null),
+                    new ReviewResponse.Finding("low", "low", "b.java", 2, "u", "d", null, null))
+                .map(VerdictBuilderTest::verifiedEarlier)
+                .toList());
+    // What the round did with them: a call got the first and its verifier turned it down; the
+    // diff no longer holds the code of the second. The response the round ended with is clean.
+    var first = carried.verified().getFirst();
+    carried
+        .notGot()
+        .placed(List.of(new SupersededFindingsCarryover.Placed(first.finding(), true, first)));
     var ctx = contextCarrying(List.of("payments/"), carried);
     var realSummaryBuilder =
         new VerdictBuilder(
@@ -2508,9 +2515,10 @@ class VerdictBuilderTest {
                     + "\n\n> **AI review scope:** 1 ignore glob declared in this repository's"
                     + " ThrillhouseBot config matched no file in this pull request (`payments/`)"
                     + "\n>\n> 2 findings from the review of superseded head `23e2771`, abandoned"
-                    + " when the pull request head moved, were carried into this review and"
-                    + " checked against the current head. What still holds is posted with this"
-                    + " review's findings\n\n"),
+                    + " when the pull request head moved, were carried into this review: 1 left"
+                    + " out, because this review raised the same defect itself, its checks"
+                    + " rejected it or it was already answered on the pull request; 1 dropped,"
+                    + " because the diff no longer holds the code it flagged\n\n"),
         result.summaryMarkdown());
   }
 
@@ -2619,9 +2627,9 @@ class VerdictBuilderTest {
   void everyScopeNoteSharesOneBlockquoteInAFixedOrder() {
     var carried =
         new SupersededFindingsCarryover.Carried(
-            "23e277100000000",
-            "c957198",
-            List.of(new ReviewResponse.Finding("high", "high", "a.java", 1, "t", "d", null, null)));
+            Stream.of(new ReviewResponse.Finding("high", "high", "a.java", 1, "t", "d", null, null))
+                .map(VerdictBuilderTest::verifiedEarlier)
+                .toList());
     var ctx = scopedContext(List.of("payments/"), carried, "it could not be read as a zip archive");
     var plan =
         new DiffBudgetPlanner.BudgetPlan(
@@ -2645,9 +2653,8 @@ class VerdictBuilderTest {
                     + "\n>\n> the configured coverage artifact was not read: it could not be read"
                     + " as a zip archive"
                     + "\n>\n> 1 finding from the review of superseded head `23e2771`, abandoned"
-                    + " when the pull request head moved, was carried into this review and"
-                    + " checked against the current head. What still holds is posted with this"
-                    + " review's findings"
+                    + " when the pull request head moved, was carried into this review: 1"
+                    + " dropped, because the diff no longer holds the code it flagged"
                     + "\n>\n> this review ran at a lower reasoning effort after the model spent its"
                     + " whole output allowance reasoning and produced no answer on its first"
                     + " attempt\n\n"),
@@ -3177,6 +3184,12 @@ class VerdictBuilderTest {
     assertEquals(
         new VerificationCoverage(1, 0),
         VerdictBuilder.postedCoverage(new VerificationCoverage(2, 1), List.of(lookalike)));
+  }
+
+  private static SupersededFindingsCarryover.Verified verifiedEarlier(
+      ReviewResponse.Finding finding) {
+    return new SupersededFindingsCarryover.Verified(
+        finding, "", "23e277100000000", SupersededFindingsCarryover.idOf(finding));
   }
 
   private static final BotIdentity ACME = BotIdentity.of("acme-reviewer[bot]");

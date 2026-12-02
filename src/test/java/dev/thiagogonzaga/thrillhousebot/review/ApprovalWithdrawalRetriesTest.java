@@ -227,7 +227,7 @@ class ApprovalWithdrawalRetriesTest {
                 dismissalReasons.add(call.getArgument(6));
                 return null;
               });
-      when(orchestrator.review(any())).thenReturn(true);
+      when(orchestrator.review(any())).thenAnswer(Reviews::posted);
       approvalOnPush =
           new ApprovalOnPush(
               authClient,
@@ -246,6 +246,7 @@ class ApprovalWithdrawalRetriesTest {
               ciHoldRevisit,
               approvalOnPush,
               mock(RunningReviewCoverage.class),
+              mock(HeldReviewDraftCheck.class),
               OpenTelemetry.noop(),
               timing(delay -> pause.test(delay), now::get));
     }
@@ -785,7 +786,7 @@ class ApprovalWithdrawalRetriesTest {
             call -> {
               reviewing.countDown();
               release.await(5, TimeUnit.SECONDS);
-              return false;
+              return Reviews.notPosted();
             });
     world.dispatcher.dispatch(
         new ReviewOrchestrator.ReviewRequest(
@@ -824,7 +825,7 @@ class ApprovalWithdrawalRetriesTest {
         .thenAnswer(
             call -> {
               dismissedBeforeTheReview.set(!world.stands.get());
-              return true;
+              return Reviews.posted(call);
             });
     dispatcher.set(
         new ReviewDispatcher(
@@ -837,6 +838,7 @@ class ApprovalWithdrawalRetriesTest {
             world.ciHoldRevisit,
             world.approvalOnPush,
             mock(RunningReviewCoverage.class),
+            mock(HeldReviewDraftCheck.class),
             OpenTelemetry.noop(),
             timing(
                 delay -> {
@@ -903,6 +905,7 @@ class ApprovalWithdrawalRetriesTest {
             world.ciHoldRevisit,
             approvalOnPush,
             mock(RunningReviewCoverage.class),
+            mock(HeldReviewDraftCheck.class),
             OpenTelemetry.noop(),
             timing(world.pauses::add, world.now::get));
     // Not a RuntimeException: nothing catches it, and it ends the pull request's worker.
@@ -935,6 +938,7 @@ class ApprovalWithdrawalRetriesTest {
             world.ciHoldRevisit,
             approvalOnPush,
             mock(RunningReviewCoverage.class),
+            mock(HeldReviewDraftCheck.class),
             OpenTelemetry.noop(),
             timing(world.pauses::add, world.now::get));
     doThrow(new IllegalStateException("a defect")).when(approvalOnPush).withdraw(any());
@@ -1002,6 +1006,7 @@ class ApprovalWithdrawalRetriesTest {
             world.ciHoldRevisit,
             approvalOnPush,
             mock(RunningReviewCoverage.class),
+            mock(HeldReviewDraftCheck.class),
             OpenTelemetry.noop(),
             timing(delay -> true, world.now::get));
     try {
@@ -1061,6 +1066,7 @@ class ApprovalWithdrawalRetriesTest {
             world.ciHoldRevisit,
             approvalOnPush,
             mock(RunningReviewCoverage.class),
+            mock(HeldReviewDraftCheck.class),
             OpenTelemetry.noop(),
             timing(world.pauses::add, world.now::get)));
 
@@ -1103,6 +1109,7 @@ class ApprovalWithdrawalRetriesTest {
             world.ciHoldRevisit,
             approvalOnPush,
             mock(RunningReviewCoverage.class),
+            mock(HeldReviewDraftCheck.class),
             OpenTelemetry.noop(),
             timing(delay -> true, world.now::get));
     // The test holds the repository's one slot, so the review of the pull request waits for it.

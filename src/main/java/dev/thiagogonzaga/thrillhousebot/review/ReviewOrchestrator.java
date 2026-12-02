@@ -140,7 +140,9 @@ public class ReviewOrchestrator {
    * @param prNumber pull request number
    * @param commitSha HEAD commit SHA
    * @param prTitle PR title
-   * @param prDescription PR body as written by the author (may be empty)
+   * @param prDescription PR body as written by the author (may be empty); {@code null} when the
+   *     request does not carry it, as for a review a limit held back ({@link DeferredReviews}), and
+   *     {@link ReviewContextLoader#resolveMissingPrDetails} then reads it
    * @param baseSha base branch SHA (for comparison)
    * @param defaultBranch repo default branch name
    * @param installationId GitHub App installation ID
@@ -330,12 +332,14 @@ public class ReviewOrchestrator {
    * Main entry point for reviewing a PR. Called from WebhookEvents for pull_request (opened,
    * synchronize) and /review triggers.
    *
-   * @return {@code true} when the review result was surfaced to GitHub (post-result steps may still
-   *     have failed); {@code false} when the review failed before posting, so callers must not
-   *     treat it as a completed review (e.g. for rate-limit accounting).
+   * @return the head the review was of, when its result was surfaced to GitHub (post-result steps
+   *     may still have failed): the commit the request named, or the one read for a request that
+   *     named none, such as a manual {@code /review}; blank if none was read. Empty when the review
+   *     failed or stood down before posting, so callers must not treat it as a completed review
+   *     (e.g. for rate-limit accounting).
    */
   @ActivateRequestContext
-  public boolean review(ReviewRequest request) {
+  public Optional<String> review(ReviewRequest request) {
     var startedAt = Instant.now();
     Log.infof(
         "Starting review for %s/%s #%d (sha: %s)",
@@ -493,7 +497,7 @@ public class ReviewOrchestrator {
                   auth, req, checkRunId, sessionUrl(session), ctx, aiResponse, result));
       if (stoodDown.isPresent()) {
         closeStoodDownSession(session, stoodDown.get());
-        return false;
+        return Optional.empty();
       }
 
       broadcastPhase(session, SessionEventBroadcaster.SessionEvent.Phase.PUBLISH);
@@ -501,42 +505,50 @@ public class ReviewOrchestrator {
       // summary nor the delta; the summary may still be edited in place, which notifies nobody.
       var findingRound = findingStates.prepare(req, ctx, result);
       var moved = findingRound.moved(result);
-      var summary = publishSummaryBestEffort(auth, req, result, ctx);
-      boolean summaryPosted = summaryStandsIn(summary, req, moved);
-      // The optional delta enriches the review, never a second notification beside it.
-      var followUpDelta = movedDelta(moved, result, summaryPosted, req, ctx);
-      reviewPublisher.dismissPendingBotReviews(
-          auth, req.owner(), req.repo(), req.prNumber(), priorReviews);
-      // summaryPosted gates the redundant-review skips: a failed summary post leaves review
-      // posting enabled.
-      var showEvidence = config.review().showEvidence();
-      var postedThreads =
-          reviewPublisher.postReview(
-              new ReviewPublisher.PostReviewRequest(
-                  auth,
-                  req.owner(),
-                  req.repo(),
-                  req.prNumber(),
-                  req.commitSha(),
-                  result,
-                  lineResolver,
-                  summaryPosted,
-                  previousFindings,
-                  followUpDelta,
-                  priorReviews,
-                  showEvidence
-                      ? finding ->
-                          evidence.basis().render(finding, ctx.pathInstructions(), ciCitations)
-                      : finding -> "",
-                  summary.listsDoubleCheck(),
-                  inlineComments,
-                  // The cue is the Basis block's companion: off with it, and only what it lacks.
-                  showEvidence
-                      ? finding -> evidence.basis().provenance(finding, linkedIssues)
-                      : finding -> ""));
+      ManifestThreads.PostedThreads postedThreads;
+      try {
+        var summary = publishSummaryBestEffort(auth, req, result, ctx);
+        boolean summaryPosted = summaryStandsIn(summary, req, moved);
+        // The optional delta enriches the review, never a second notification beside it.
+        var followUpDelta = movedDelta(moved, result, summaryPosted, req, ctx);
+        reviewPublisher.dismissPendingBotReviews(
+            auth, req.owner(), req.repo(), req.prNumber(), priorReviews);
+        // summaryPosted gates the redundant-review skips: a failed summary post leaves review
+        // posting enabled.
+        var showEvidence = config.review().showEvidence();
+        postedThreads =
+            reviewPublisher.postReview(
+                new ReviewPublisher.PostReviewRequest(
+                    auth,
+                    req.owner(),
+                    req.repo(),
+                    req.prNumber(),
+                    req.commitSha(),
+                    result,
+                    lineResolver,
+                    summaryPosted,
+                    previousFindings,
+                    followUpDelta,
+                    priorReviews,
+                    showEvidence
+                        ? finding ->
+                            evidence.basis().render(finding, ctx.pathInstructions(), ciCitations)
+                        : finding -> "",
+                    summary.listsDoubleCheck(),
+                    inlineComments,
+                    // The cue is the Basis block's companion: off with it, and only what it lacks.
+                    showEvidence
+                        ? finding -> evidence.basis().provenance(finding, linkedIssues)
+                        : finding -> ""));
+      } finally {
+        // The summary comment the publisher kept for this round is the round's own until the
+        // review has posted. However this part ends, an Error included, nothing keeps it after.
+        reviewPublisher.roundEnded(req.owner(), req.repo(), req.prNumber());
+      }
 
       resultSurfaced = true;
       final var doneReq = req;
+      standDown.published(doneReq);
       final var concludedCheckRunId = checkRunId;
       heldOnCi = holdVerdictOnCi(doneReq, session, concludedCheckRunId, result);
       runPostResultStep(
@@ -653,7 +665,15 @@ public class ReviewOrchestrator {
         ciHoldRegistry.release(req.owner(), req.repo(), req.prNumber());
       }
     }
-    return resultSurfaced;
+    return headReviewed(resultSurfaced, req);
+  }
+
+  /**
+   * The head a posted review was of. A request that names no head has had one read by the time its
+   * review is posted, blank at worst, so the head is never null.
+   */
+  private static Optional<String> headReviewed(boolean resultSurfaced, ReviewRequest req) {
+    return resultSurfaced ? Optional.of(req.commitSha()) : Optional.empty();
   }
 
   /** The failed checks of the early CI reading (#59); "" when CI was not read early. */

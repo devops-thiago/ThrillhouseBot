@@ -160,6 +160,20 @@ cannot resolve its review threads.
 
 ### Fixed
 
+- **A finding on a line that is only redaction-marker text is no longer read as gone**: a diff
+  line such as `key = [redacted private key material]` (test fixtures and documents hold them),
+  with no secret of its own, is stored unchanged as the finding's anchor, and the anchor's marker
+  was then read as standing for a secret, which the line does not hold. The finding read as gone on
+  the next round. A line equal to the anchor line is now found first. A line that holds marker text
+  and a real secret beside it is still not located.
+- **A secret that holds an emoji or another character outside the Basic Multilingual Plane is
+  located on its line** (#1563): the redaction marker stated its length in UTF-16 units and could
+  cut the shown prefix through such a character, while the match counted characters, so the
+  finding read as gone on the next round. The marker now counts characters and shows whole ones.
+  The title of a scan finding on such a secret states the new count; a finding posted under the
+  earlier count is still known as the same finding, unless the earlier form cut such a character
+  in two: that one may be closed and raised again under the new title. A model finding stored
+  before this with such a character after the shown prefix is still not located.
 - **An unmet linked-issue criterion stays listed when a commit is reviewed again** (#1200): the
   line of a criterion the review judged unmet read "the review of the diff found it unmet" and
   was carried as text. A later review of the same commit took those words, a hedge such as
@@ -313,11 +327,25 @@ cannot resolve its review threads.
   replaced counts as before. The bot lists the commit's workflow runs, with the `Actions: Read`
   permission it already has, only when a check was cancelled. Only the newest 100 of them are
   read, and a check replaced further back counts as before.
-- **Findings carried from a superseded review survive a replacement that is superseded while
-  loading** (#1576): a run whose head moved before its context loaded ended without taking the
-  findings an earlier superseded run had left for it, and the run for the newer head then dropped
-  them as meant for another commit. They are now pointed at the newer head, so that run receives
-  them and posts the ones whose code the diff still holds.
+- **Findings carried from a superseded review reach the next review, whichever commit it is of**
+  (#1576): the findings a review had verified when a push superseded it were handed to the review
+  of the commit that superseded it, and to no other. When that review never ran (the rate window,
+  a pause or a trigger filter skipped it, its head moved again while its context loaded, or it
+  failed before it took them), the next one dropped them as meant for another commit; when it
+  took them and then failed or was stopped by a label gate, they were lost with it. They are now
+  kept until a review of the pull request is posted, and the next review uses the ones whose code
+  its diff still holds, whichever commit it is of: one whose code a review call reads goes
+  through that review's checks, and one no call reads is posted as the earlier review left it
+  only while its file is unchanged, and at low confidence otherwise (which cannot hold approval,
+  except under strict mode, like any low-confidence high-severity finding). One the verifier
+  rejected on the same commit, or that the pull request already answered, is not posted again.
+  They are kept by repository id, not name, and dropped when the pull request is closed.
+- **A commit a manual `/review` just reviewed is not reviewed again by the automatic review that
+  waited behind it**: a push event that arrived while a `/review` of the same commit was running
+  was queued and ran a second full review of that commit when the first finished. It is now
+  dropped when the manual review is posted and counted as skipped (`reason=ALREADY_REVIEWED`),
+  and inside an open rate window that commit counts as the one already reviewed. A review of
+  another commit, and a manual review that failed or was not posted, change nothing.
 - **A finding cleared from the PR conversation is not raised again on an unchanged file**
   (#1430): a later round could report the same defect in other words and count it as new,
   because only a finding answered on its own review thread was dropped. A finding closed with
@@ -435,7 +463,11 @@ cannot resolve its review threads.
 - **Findings from a superseded review are now posted** (#1411): the review that replaces it posts
   the ones whose code its diff still holds, as its own findings. Before, they were never posted but
   were counted as "open since an earlier review", and some stayed open without appearing anywhere on
-  the pull request.
+  the pull request. The summary's review-scope note now counts each of them once, by what the
+  review ended with: put through its own checks and posted, posted as the earlier review left it
+  because the file is unchanged, listed at low confidence because it could not be confirmed,
+  posted with a grade a later step of the review set, left out, or dropped because the diff no
+  longer holds its code.
 - **A pending review the bot could not delete is logged as a warning**: deleting a pending review
   that an earlier round left behind, and a failure to delete it, were logged at debug only, so the
   default log did not say why later rounds posted their inline comments one by one. The delete is
@@ -450,6 +482,11 @@ cannot resolve its review threads.
 
 ### Security
 
+- **A file name is written into review prompts on one line**: a changed file's name was written as
+  it is into the text the reviewing and verifying models read: the diff's section headers, the
+  list of files left out of a call, the summary overview and the note that tells the verifier which
+  file a finding's code was read from. A name holding a line break therefore continued on a line of
+  its own in that text. These places now write the name with each line break replaced by a space.
 - **The listener serves HTTPS, and plain HTTP only when asked** (#1581): webhook deliveries, the
   dashboard and its session cookie arrived on a plain HTTP listener that no setting could turn
   off. The bot now serves HTTPS on `HTTPS_PORT` (8443) with `TLS_CERT_FILE` and `TLS_KEY_FILE`

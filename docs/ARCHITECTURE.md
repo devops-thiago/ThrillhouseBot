@@ -99,7 +99,10 @@ installation client is built on the ack path: the observers receive the raw even
 arrives while a review of the same PR runs replaces any request already waiting, so only the
 newest head is reviewed next. A manual `/review` first reads the head: if the running review
 already covers that commit, the command acknowledges it without queuing another run. A moved
-head or a failed head read queues a run. A CI-hold recheck runs once no review of that PR is queued.
+head or a failed head read queues a run. When a manual review is posted, the automatic request
+queued behind it for the same commit is dropped, and a command that request had replaced in the
+queue gets a reply: a `/review` that the review just posted covers it, a `/summary` that it was
+not run and can be asked for again (`RunningReviewCoverage.notifyPosted`). A CI-hold recheck runs once no review of that PR is queued.
 A `synchronize` or `reopened` event also queues the withdrawal of the bot's approval of an earlier head
 (`ApprovalOnPush`): the worker runs it after a review in flight and before the review the push
 queued, and it runs even when the pause, a trigger filter or the rate window stops that review.
@@ -134,10 +137,12 @@ queued, and it runs even when the pause, a trigger filter or the rate window sto
 7. Check that the round may still post (`ReviewStandDown.beforeFirstWrite`, which runs the
    `PrePublishGuard`s in order and stops at the first that stands the round down). Read the PR
    head again (`HeadMovedGuard`): if it moved during the round, mark the check run `skipped`, hand
-   the verified findings to the run queued for the new head (`SupersededFindingsCarryover`) and
-   stop. Then, for an automatic run with a label gate configured, read the PR's labels again
-   (`LabelGateGuard`): if a gate now rejects the PR, mark the check run `skipped` and stop. A
-   failed read of either lets the round post.
+   the verified findings to the next review of the pull request (`SupersededFindingsCarryover`,
+   which keeps them until a review is posted, whichever head it is of) and stop. Then, for an
+   automatic run with a label gate configured, read the PR's labels again (`LabelGateGuard`): if
+   a gate now rejects the PR, mark the check run `skipped` and stop. A failed read of either lets
+   the round post. A round that took findings from a superseded review and ends here, or
+   fails, leaves them for the next review as it found them.
 8. Publish the summary comment and the PR review with its optional delta section, then conclude the
    check run.
 9. Run the post-result steps. Each may fail without undoing the review: resolve the threads of

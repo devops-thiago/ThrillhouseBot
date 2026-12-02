@@ -246,7 +246,7 @@ class ApprovalOnPushTest {
   void headForcedBackToTheApprovedCommitInsideTheWindowIsReviewedWhenTheWindowCloses()
       throws InterruptedException {
     var orchestrator = mock(ReviewOrchestrator.class);
-    when(orchestrator.review(any())).thenReturn(true);
+    when(orchestrator.review(any())).thenAnswer(Reviews::posted);
     var deferred = new DeferredReviews(100, now::get);
     var executor = Executors.newSingleThreadExecutor();
     var dispatcher =
@@ -260,6 +260,7 @@ class ApprovalOnPushTest {
             mock(CiHoldRevisit.class),
             approvalOnPush,
             mock(RunningReviewCoverage.class),
+            mock(HeldReviewDraftCheck.class),
             OpenTelemetry.noop(),
             new WithdrawalTiming());
     try {
@@ -296,10 +297,14 @@ class ApprovalOnPushTest {
 
       now.addAndGet(WINDOW_MS + 1);
       var due = deferred.takeDue();
-      assertEquals(List.of(request("shaA")), due);
+      // The review handed out names the pull request and its head, and carries no description.
+      assertEquals(
+          List.of("shaA"), due.stream().map(ReviewOrchestrator.ReviewRequest::commitSha).toList());
       due.forEach(dispatcher::dispatchDeferred);
 
-      verify(orchestrator, timeout(5000).times(2)).review(request("shaA"));
+      // Once for the event that was dispatched, and once for the review handed out later.
+      verify(orchestrator, timeout(5000)).review(request("shaA"));
+      verify(orchestrator, timeout(5000)).review(due.getFirst());
       verify(orchestrator, never()).review(request("shaB"));
     } finally {
       executor.shutdownNow();
@@ -455,7 +460,7 @@ class ApprovalOnPushTest {
               call -> {
                 reviewing.countDown();
                 release.await(5, TimeUnit.SECONDS);
-                return true;
+                return Reviews.posted(call);
               });
       var executor = Executors.newSingleThreadExecutor();
       var dispatcher =
@@ -469,6 +474,7 @@ class ApprovalOnPushTest {
               mock(CiHoldRevisit.class),
               approvalOnPush,
               mock(RunningReviewCoverage.class),
+              mock(HeldReviewDraftCheck.class),
               OpenTelemetry.noop(),
               new WithdrawalTiming());
       try {

@@ -51,19 +51,27 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.ArgumentMatchers;
 import org.mockito.Mock;
+import org.mockito.Mockito;
 import org.mockito.MockitoAnnotations;
+import org.mockito.stubbing.Answer;
 
 /**
  * Unit tests for {@link ReviewOrchestrator}.
@@ -317,6 +325,18 @@ class ReviewOrchestratorTest {
     when(reviewClient.createPullRequestComment(
             anyString(), anyString(), anyString(), anyString(), anyInt(), any()))
         .thenReturn(new GitHubReviewClient.PullRequestCommentResponse(1L, "ok", "main.py", 10));
+  }
+
+  /**
+   * Releases every mock this test made. The inline mock maker keeps each mock's stubbings in a map
+   * whose keys are weak but whose values are not, so an answer that captures the test instance (a
+   * nested class's field, its {@code this}) keeps the mock, and through it the whole instance with
+   * its orchestrators and token counters, alive for the rest of the run. Without this the class
+   * holds one instance per such test and outgrows a 4 GB heap.
+   */
+  @AfterEach
+  void releaseMocks() {
+    Mockito.framework().clearInlineMocks();
   }
 
   /**
@@ -2883,19 +2903,21 @@ class ReviewOrchestratorTest {
         orchestrator = newOrchestrator();
 
         var surfaced =
-            orchestrator.review(
-                new ReviewOrchestrator.ReviewRequest(
-                    "owner",
-                    "repo",
-                    42,
-                    "abcdefgh",
-                    "Test PR",
-                    "",
-                    "base1234567",
-                    "main",
-                    123L,
-                    TestScopes.REPOSITORY_ID,
-                    false));
+            orchestrator
+                .review(
+                    new ReviewOrchestrator.ReviewRequest(
+                        "owner",
+                        "repo",
+                        42,
+                        "abcdefgh",
+                        "Test PR",
+                        "",
+                        "base1234567",
+                        "main",
+                        123L,
+                        TestScopes.REPOSITORY_ID,
+                        false))
+                .isPresent();
 
         assertTrue(surfaced);
         verify(session).setStatus(ReviewSession.STATUS_COMPLETED);
@@ -3454,6 +3476,94 @@ class ReviewOrchestratorTest {
                 .getValue()
                 .description()
                 .contains("**Basis**\n- Verified: not screened by the second pass"));
+      }
+    }
+
+    /**
+     * An {@code Error} ends a round between its summary and its review. The summary was written, so
+     * the publisher held its comment id for the review that was to follow; once the round has ended
+     * nothing may hold it. Nothing the publisher does shows what it holds, so the test reads its
+     * {@code summaryOfRound} map.
+     */
+    @Test
+    void nothingIsKeptOfARoundAnErrorEndsBetweenItsSummaryAndItsReview() throws Exception {
+      try (var mockedStatic = mockStatic(ReviewSession.class)) {
+        var session = mock(ReviewSession.class);
+        session.id = 1L;
+        when(session.getRepository()).thenReturn("owner/repo");
+        when(session.getPrNumber()).thenReturn(42);
+        when(session.getPrTitle()).thenReturn("Test PR");
+        when(session.getCommitSha()).thenReturn("abcdefgh");
+        when(session.getTimestamp()).thenReturn(Instant.parse("2025-06-01T12:00:00Z"));
+        mockedStatic
+            .when(
+                () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
+            .thenReturn(session);
+        when(authClient.getAuthHeader(123L, "repo")).thenReturn("Bearer test");
+        when(checkRunClient.createCheckRun(
+                anyString(), anyString(), anyString(), anyString(), any()))
+            .thenReturn(new GitHubCheckRunClient.CheckRunResponse(1L, "http://check"));
+        when(prClient.getPullRequestFiles(
+                anyString(), anyString(), anyString(), anyString(), anyInt()))
+            .thenReturn(List.of(fileDiffWithLine("src/Main.java", 10)));
+        when(prClient.compareCommits(
+                anyString(), anyString(), anyString(), anyString(), anyString(), anyString()))
+            .thenReturn(new GitHubPullRequestClient.CompareResponse(0, List.of()));
+        // A pending review an earlier round left: the round deletes it between its summary and
+        // its review, and that call is where the Error is thrown.
+        when(reviewClient.listReviews(anyString(), anyString(), anyString(), anyString(), anyInt()))
+            .thenReturn(
+                List.of(
+                    new GitHubReviewClient.ReviewResponse(
+                        99L,
+                        "",
+                        "PENDING",
+                        "sha",
+                        new GitHubReviewClient.ReviewResponse.User(BOT_LOGIN))));
+        doThrow(new StackOverflowError("simulated"))
+            .when(reviewClient)
+            .deletePendingReview(
+                anyString(), anyString(), anyString(), anyString(), anyInt(), anyLong());
+        when(instructionsResolver.resolve(anyString(), anyString(), anyString(), anyLong()))
+            .thenReturn(InstructionsResolver.ResolvedInstructions.EMPTY);
+        when(summaryGenerator.generate(eq(1), eq(1), eq(1), any(), any(), any(), any()))
+            .thenReturn("## ThrillhouseBot PR Summary");
+        when(suggestionFormatter.formatReviewComment(any())).thenReturn("**Medium** - fix this");
+        when(commentClient.createComment(
+                anyString(), anyString(), anyString(), anyString(), anyInt(), any()))
+            .thenReturn(new GitHubCommentClient.CommentResponse(77L, "http://comment"));
+        when(aiReviewService.review(any(ReviewSession.class), any()))
+            .thenReturn(
+                new ReviewResponse(
+                    List.of(
+                        new ReviewResponse.Finding(
+                            "medium", "src/Main.java", 10, "Style", "Improve naming", null, null)),
+                    List.of(),
+                    null));
+
+        var request =
+            new ReviewOrchestrator.ReviewRequest(
+                "owner",
+                "repo",
+                42,
+                "abcdefgh",
+                "Test PR",
+                "",
+                "base1234567",
+                "main",
+                123L,
+                TestScopes.REPOSITORY_ID,
+                false);
+        assertThrows(StackOverflowError.class, () -> orchestrator.review(request));
+
+        // The summary was written and the review was not posted.
+        verify(commentClient)
+            .createComment(anyString(), anyString(), eq("owner"), eq("repo"), eq(42), any());
+        verify(reviewClient, never())
+            .createReview(anyString(), anyString(), anyString(), anyString(), anyInt(), any());
+        var kept = ReviewPublisher.class.getDeclaredField("summaryOfRound");
+        kept.setAccessible(true);
+        assertEquals(Map.of(), kept.get(reviewPublisher));
       }
     }
 
@@ -4938,19 +5048,21 @@ class ReviewOrchestratorTest {
                     1));
 
         var surfaced =
-            orchestrator.review(
-                new ReviewOrchestrator.ReviewRequest(
-                    "owner",
-                    "repo",
-                    42,
-                    "abcdefgh",
-                    "Test PR",
-                    "",
-                    "base1234567",
-                    "main",
-                    123L,
-                    TestScopes.REPOSITORY_ID,
-                    false));
+            orchestrator
+                .review(
+                    new ReviewOrchestrator.ReviewRequest(
+                        "owner",
+                        "repo",
+                        42,
+                        "abcdefgh",
+                        "Test PR",
+                        "",
+                        "base1234567",
+                        "main",
+                        123L,
+                        TestScopes.REPOSITORY_ID,
+                        false))
+                .isPresent();
 
         assertFalse(surfaced);
         // Nothing lands on the PR: no review, no summary comment, no failure notice.
@@ -5027,7 +5139,7 @@ class ReviewOrchestratorTest {
         var session =
             stubLoadReadingHead(mockedStatic, new GitHubPullRequestClient.Ref("d4389d2aa"));
 
-        assertFalse(orchestrator.review(headRequest()));
+        assertFalse(orchestrator.review(headRequest()).isPresent());
 
         verify(aiReviewService, never()).review(any(ReviewSession.class), any());
         verify(commentClient, never())
@@ -5059,7 +5171,7 @@ class ReviewOrchestratorTest {
       try (var mockedStatic = mockStatic(ReviewSession.class)) {
         var session = stubLoadReadingHead(mockedStatic, new GitHubPullRequestClient.Ref(null));
 
-        assertFalse(orchestrator.review(headRequest()));
+        assertFalse(orchestrator.review(headRequest()).isPresent());
 
         verify(commentClient)
             .createComment(
@@ -8985,7 +9097,8 @@ class ReviewOrchestratorTest {
         when(prClient.getPullRequest(anyString(), anyString(), eq("owner"), eq("repo"), eq(7)))
             .thenThrow(new RuntimeException("PR was deleted"));
 
-        orchestrator.review(manualRequest(""));
+        // Nothing was posted, so no head is reported as reviewed.
+        assertEquals(Optional.empty(), orchestrator.review(manualRequest("")));
 
         verify(commentClient)
             .createComment(
@@ -9046,7 +9159,8 @@ class ReviewOrchestratorTest {
         when(aiReviewService.review(any(ReviewSession.class), any()))
             .thenReturn(new ReviewResponse(List.of(), List.of(), null));
 
-        orchestrator.review(manualRequest(""));
+        // The request named no head: the review reports the one it read and reviewed.
+        assertEquals(Optional.of("headsha1234"), orchestrator.review(manualRequest("")));
 
         verify(session).setPrTitle("add new API");
         verify(session).setCommitSha("headsha1234");
@@ -9853,7 +9967,7 @@ class ReviewOrchestratorTest {
         stubCommonReviewMocks(buildCheck("completed", "success"));
         excludeOnLabels(List.of("dependencies"));
 
-        assertFalse(orchestrator.review(request()));
+        assertFalse(orchestrator.review(request()).isPresent());
 
         verify(reviewClient, never())
             .createReview(anyString(), anyString(), anyString(), anyString(), anyInt(), any());
@@ -9884,20 +9998,22 @@ class ReviewOrchestratorTest {
         excludeOnLabels(List.of("dependencies"));
 
         assertTrue(
-            orchestrator.review(
-                new ReviewOrchestrator.ReviewRequest(
-                    "owner",
-                    "repo",
-                    42,
-                    "abcdefgh",
-                    "Test PR",
-                    "",
-                    "base1234567",
-                    "main",
-                    123L,
-                    TestScopes.REPOSITORY_ID,
-                    true,
-                    "main")));
+            orchestrator
+                .review(
+                    new ReviewOrchestrator.ReviewRequest(
+                        "owner",
+                        "repo",
+                        42,
+                        "abcdefgh",
+                        "Test PR",
+                        "",
+                        "base1234567",
+                        "main",
+                        123L,
+                        TestScopes.REPOSITORY_ID,
+                        true,
+                        "main"))
+                .isPresent());
 
         verify(labelGate, never()).currentLabels(anyString(), anyString(), anyString(), anyInt());
         verify(reviewClient)
@@ -9918,7 +10034,7 @@ class ReviewOrchestratorTest {
         when(labelGate.currentLabels("Bearer test", "owner", "repo", 42))
             .thenReturn(Optional.empty());
 
-        assertTrue(orchestrator.review(request()));
+        assertTrue(orchestrator.review(request()).isPresent());
 
         verify(reviewClient)
             .createReview(anyString(), anyString(), anyString(), anyString(), anyInt(), any());
@@ -10699,9 +10815,9 @@ class ReviewOrchestratorTest {
             .thenReturn(session);
         stubTwoRuns();
 
-        assertFalse(orchestrator.review(requestFor("abcdefgh")));
+        assertFalse(orchestrator.review(requestFor("abcdefgh")).isPresent());
         assertEquals(1L, skipEmitter.countsByReason(java.util.List.of(123L)).get("HEAD_MOVED"));
-        assertTrue(orchestrator.review(requestFor("d4389d2aa")));
+        assertTrue(orchestrator.review(requestFor("d4389d2aa")).isPresent());
 
         var prompts = ArgumentCaptor.forClass(AiReviewService.PromptInputs.class);
         verify(aiReviewService, times(2)).review(any(ReviewSession.class), prompts.capture());
@@ -10739,7 +10855,11 @@ class ReviewOrchestratorTest {
             rows.stream().filter(row -> FindingLedger.OPEN.equals(row.status().value())).count());
         assertEquals(1, rows.size());
         // Consumed by the replacement: a third run of the pull request starts clean.
-        assertTrue(carryover.take("owner", "repo", 42, "d4389d2aa").isEmpty());
+        assertTrue(
+            carryover
+                .take(
+                    new RepoScope(123L, TestScopes.REPOSITORY_ID), "owner", "repo", 42, "d4389d2aa")
+                .isEmpty());
       }
     }
 
@@ -10772,9 +10892,9 @@ class ReviewOrchestratorTest {
             .thenReturn(headAt("d4389d2aa"))
             .thenReturn(headAt("e5f60718b"));
 
-        assertFalse(orchestrator.review(requestFor("abcdefgh")));
-        assertFalse(orchestrator.review(requestFor("d4389d2aa")));
-        assertTrue(orchestrator.review(requestFor("e5f60718b")));
+        assertFalse(orchestrator.review(requestFor("abcdefgh")).isPresent());
+        assertFalse(orchestrator.review(requestFor("d4389d2aa")).isPresent());
+        assertTrue(orchestrator.review(requestFor("e5f60718b")).isPresent());
 
         assertEquals(2L, skipEmitter.countsByReason(java.util.List.of(123L)).get("HEAD_MOVED"));
         var comment =
@@ -10811,9 +10931,9 @@ class ReviewOrchestratorTest {
             .thenReturn(headAt("d4389d2aa"))
             .thenReturn(headAt("e5f60718b"));
 
-        assertFalse(orchestrator.review(requestFor("abcdefgh")));
-        assertFalse(orchestrator.review(requestFor("d4389d2aa")));
-        assertTrue(orchestrator.review(requestFor("e5f60718b")));
+        assertFalse(orchestrator.review(requestFor("abcdefgh")).isPresent());
+        assertFalse(orchestrator.review(requestFor("d4389d2aa")).isPresent());
+        assertTrue(orchestrator.review(requestFor("e5f60718b")).isPresent());
 
         assertEquals(2L, skipEmitter.countsByReason(java.util.List.of(123L)).get("HEAD_MOVED"));
         // Run 2 reviewed nothing: the model was called for run 1 and run 3 only.
@@ -10828,6 +10948,1223 @@ class ReviewOrchestratorTest {
             comment.getValue().body());
         assertEquals("REQUEST_CHANGES", reviewPostedByTheReplacement().event());
       }
+    }
+
+    private static final String TAIL_LINE = "    return cache.get(key).value();";
+
+    /** A file of {@code lines} added lines, with {@link #TAIL_LINE} at line {@code tailLine}. */
+    private static GitHubPullRequestClient.FileDiff largeFile(
+        String name, int lines, int tailLine) {
+      var patch = new StringBuilder("@@ -0,0 +1," + lines + " @@");
+      for (int line = 1; line <= lines; line++) {
+        patch.append("\n+").append(line == tailLine ? TAIL_LINE : "    step" + line + "(input);");
+      }
+      return new GitHubPullRequestClient.FileDiff(name, "added", lines, 0, lines, patch.toString());
+    }
+
+    /** What the superseded run verified on {@link #TAIL_LINE}, with the fix it proposed. */
+    private static ReviewResponse.Finding verifiedOnTheTail(String file, int line) {
+      return new ReviewResponse.Finding(
+          "high",
+          "high",
+          file,
+          line,
+          "Carried null dereference",
+          "the entry can be absent",
+          TAIL_LINE.strip(),
+          "return cache.getOrDefault(key, EMPTY).value();");
+    }
+
+    /** The files as GitHub lists them: each with the blob SHA of its content, here of its patch. */
+    private static List<GitHubPullRequestClient.FileDiff> withBlobs(
+        List<GitHubPullRequestClient.FileDiff> files) {
+      return files.stream()
+          .map(
+              file ->
+                  new GitHubPullRequestClient.FileDiff(
+                      file.filename(),
+                      file.status(),
+                      file.additions(),
+                      file.deletions(),
+                      file.changes(),
+                      file.patch(),
+                      file.previousFilename(),
+                      "blob" + Integer.toHexString(String.valueOf(file.patch()).hashCode())))
+          .toList();
+    }
+
+    /** The findings of the one review run, as it hands them to be stored and posted. */
+    private List<Finding> findingsOfTheReplacement() {
+      var result = ArgumentCaptor.forClass(ReviewResult.class);
+      verify(findingStates).prepare(any(), any(), result.capture());
+      return result.getValue().findings();
+    }
+
+    /**
+     * What the replacement's summary says became of the carried findings: the part of its scope
+     * note after "carried into this review: ".
+     */
+    private String carriedNoteOfTheReplacement() {
+      var result = ArgumentCaptor.forClass(ReviewResult.class);
+      verify(findingStates).prepare(any(), any(), result.capture());
+      var summary = result.getValue().summaryMarkdown();
+      var lead = "carried into this review: ";
+      var at = summary.indexOf(lead);
+      assertTrue(at >= 0, summary);
+      return summary.substring(at + lead.length()).lines().findFirst().orElse("");
+    }
+
+    /** The replacement run alone, taking {@code carried} from a run superseded on its head. */
+    private List<Finding> replacementFindings(
+        List<GitHubPullRequestClient.FileDiff> files, ReviewResponse.Finding carried) {
+      return replacementFindings(files, carried, List.of());
+    }
+
+    private List<Finding> replacementFindings(
+        List<GitHubPullRequestClient.FileDiff> files,
+        ReviewResponse.Finding carried,
+        List<ReviewResponse.Finding> ownFindings) {
+      return replacementFindings(files, files, carried, ownFindings);
+    }
+
+    /**
+     * @param reviewed the files as the superseded run reviewed them
+     * @param ownFindings what the replacement's review call on the file raises itself
+     */
+    private List<Finding> replacementFindings(
+        List<GitHubPullRequestClient.FileDiff> reviewed,
+        List<GitHubPullRequestClient.FileDiff> files,
+        ReviewResponse.Finding carried,
+        List<ReviewResponse.Finding> ownFindings) {
+      return replacementFindings(reviewed, files, List.of(carried), ownFindings);
+    }
+
+    /** The section header of the file whose review call fails, when one is to fail. */
+    private String failingCallOn;
+
+    private int failedCalls;
+
+    /** What each of the replacement's review calls answers, when not its fixed findings. */
+    private Answer<ReviewResponse> ownAnswer;
+
+    private List<Finding> replacementFindings(
+        List<GitHubPullRequestClient.FileDiff> reviewed,
+        List<GitHubPullRequestClient.FileDiff> files,
+        List<ReviewResponse.Finding> carried,
+        List<ReviewResponse.Finding> ownFindings) {
+      try (var mockedStatic = mockStatic(ReviewSession.class)) {
+        var session = stubbedSession();
+        mockedStatic
+            .when(
+                () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
+            .thenReturn(session);
+        stubTwoRuns();
+        when(prClient.getPullRequestFiles(
+                anyString(), anyString(), anyString(), anyString(), anyInt()))
+            .thenReturn(withBlobs(files));
+        when(prClient.getPullRequest(anyString(), anyString(), anyString(), anyString(), anyInt()))
+            .thenReturn(headAt("d4389d2aa"));
+        when(aiReviewService.review(any(ReviewSession.class), any()))
+            .thenAnswer(
+                invocation ->
+                    ownAnswer != null
+                        ? ownAnswer.answer(invocation)
+                        : new ReviewResponse(ownFindings, List.of(), null));
+        when(aiReviewService.reviewBatch(any(ReviewSession.class), any(), anyInt(), anyInt()))
+            .thenAnswer(
+                invocation -> {
+                  if (ownAnswer != null) {
+                    return ownAnswer.answer(invocation);
+                  }
+                  var diff = invocation.<AiReviewService.PromptInputs>getArgument(1).diff();
+                  if (failingCallOn != null && diff.contains(failingCallOn)) {
+                    failedCalls++;
+                    throw new IllegalStateException("the model did not answer");
+                  }
+                  return new ReviewResponse(List.of(), List.of(), null);
+                });
+        carryover.stash(
+            new RepoScope(123L, TestScopes.REPOSITORY_ID),
+            "owner",
+            "repo",
+            42,
+            "abcdefgh",
+            "d4389d2aa",
+            carried,
+            withBlobs(reviewed),
+            SupersededFindingsCarryover.Carried.NONE);
+
+        assertTrue(orchestrator.review(requestFor("d4389d2aa")).isPresent());
+        return findingsOfTheReplacement();
+      }
+    }
+
+    /** The diff text of each review call the model got. */
+    private List<String> diffsSentToTheModel() {
+      var prompts = ArgumentCaptor.forClass(AiReviewService.PromptInputs.class);
+      verify(aiReviewService, atLeast(0)).review(any(ReviewSession.class), prompts.capture());
+      verify(aiReviewService, atLeast(0))
+          .reviewBatch(any(ReviewSession.class), prompts.capture(), anyInt(), anyInt());
+      return prompts.getAllValues().stream().map(AiReviewService.PromptInputs::diff).toList();
+    }
+
+    private void budgetEachCallTo(int tokens) {
+      var ai = mock(ThrillhouseConfig.AiPricingConfig.class);
+      when(config.ai()).thenReturn(ai);
+      when(ai.models()).thenReturn(Map.of());
+      when(reviewConfig.maxInputTokens()).thenReturn(tokens);
+      when(reviewConfig.tokenSafetyMargin()).thenReturn(1.0);
+    }
+
+    private static void assertStandsAsVerified(List<Finding> findings, String shown) {
+      assertEquals(1, findings.size(), shown);
+      var finding = findings.get(0);
+      assertEquals("Carried null dereference", finding.title());
+      assertEquals("HIGH", String.valueOf(finding.confidence()), "still able to block: " + shown);
+      assertEquals(TAIL_LINE.strip(), finding.suggestionOld(), "its quote kept");
+      assertEquals(
+          "return cache.getOrDefault(key, EMPTY).value();",
+          finding.suggestionNew(),
+          "its fix kept");
+    }
+
+    /**
+     * #1411: the diff of a pull request over the line cap is sent cut, and the carried finding's
+     * code sits in the part the call never got. The call cannot screen what it did not see, so the
+     * finding stands as the superseded run verified it.
+     */
+    @Test
+    void aCarriedFindingPastTheLineCapOfTheDiffStandsAsTheSupersededRunVerifiedIt() {
+      var findings =
+          replacementFindings(
+              List.of(largeFile("src/Main.java", 6_000, 5_900)),
+              verifiedOnTheTail("src/Main.java", 5_900));
+
+      var sent = diffsSentToTheModel();
+      assertEquals(1, sent.size());
+      assertTrue(sent.get(0).contains("step1(input);"), "the head of the file was sent");
+      assertFalse(sent.get(0).contains(TAIL_LINE), "the line the finding quotes was not");
+      assertStandsAsVerified(findings, findings.toString());
+    }
+
+    /**
+     * The same on a budgeted review whose one call carries the file clipped to its leading hunks.
+     */
+    @Test
+    void aCarriedFindingInTheClippedPartOfAFileStandsAsTheSupersededRunVerifiedIt() {
+      budgetEachCallTo(20_000);
+      var findings =
+          replacementFindings(
+              List.of(largeFile("src/Main.java", 4_900, 4_800)),
+              verifiedOnTheTail("src/Main.java", 4_800));
+
+      var sent = diffsSentToTheModel();
+      assertEquals(1, sent.size());
+      assertTrue(sent.get(0).contains("step1(input);"), "the head of the file was sent");
+      assertFalse(sent.get(0).contains(TAIL_LINE), "the line the finding quotes was not");
+      assertStandsAsVerified(findings, findings.toString());
+    }
+
+    /** The same on a review of several calls: the clipped file fills one, the other file one. */
+    @Test
+    void aCarriedFindingInTheClippedPartOfAFileOfOneOfSeveralCallsStandsAsVerified() {
+      budgetEachCallTo(20_000);
+      var findings =
+          replacementFindings(
+              List.of(
+                  largeFile("src/Main.java", 4_900, 4_800), largeFile("src/Other.java", 1_500, 0)),
+              verifiedOnTheTail("src/Main.java", 4_800));
+
+      var sent = diffsSentToTheModel();
+      assertEquals(2, sent.size(), () -> sent.stream().map(String::length).toList().toString());
+      assertTrue(sent.stream().anyMatch(diff -> diff.contains("### src/Main.java")));
+      assertTrue(sent.stream().noneMatch(diff -> diff.contains(TAIL_LINE)));
+      assertStandsAsVerified(findings, findings.toString());
+    }
+
+    /**
+     * A file the line cap left out of the diff altogether is one no call saw either, though the
+     * review lists it among its files.
+     */
+    @Test
+    void aCarriedFindingOnAFileTheLineCapLeftOutStandsAsTheSupersededRunVerifiedIt() {
+      var findings =
+          replacementFindings(
+              List.of(largeFile("src/First.java", 5_500, 0), largeFile("src/Main.java", 40, 30)),
+              verifiedOnTheTail("src/Main.java", 30));
+
+      var sent = diffsSentToTheModel();
+      assertEquals(1, sent.size());
+      assertFalse(sent.get(0).contains(TAIL_LINE), "the line the finding quotes was not sent");
+      assertStandsAsVerified(findings, findings.toString());
+      assertEquals(
+          "1 posted as the earlier review left it, its file being unchanged since",
+          carriedNoteOfTheReplacement());
+    }
+
+    /** The carried findings the second-pass verifier was asked about. */
+    private List<String> carriedTitlesPutToTheVerifier() {
+      var verified = ArgumentCaptor.forClass(ReviewResponse.class);
+      verify(findingVerificationService, atLeast(0))
+          .verify(anyLong(), verified.capture(), any(), any(), any(), any(), any(), any());
+      return verified.getAllValues().stream()
+          .flatMap(response -> response.findings().stream())
+          .map(ReviewResponse.Finding::title)
+          .toList();
+    }
+
+    /**
+     * The other direction: a carried finding on a file the call got whole is still screened by that
+     * call, verifier included, and one in a clipped file is not put to a verifier that would be
+     * shown the file without its code.
+     */
+    @Test
+    void aCarriedFindingOnAFileSentWholeIsStillScreenedByTheCallThatSawIt() {
+      var findings =
+          replacementFindings(
+              List.of(largeFile("src/Main.java", 40, 30)), verifiedOnTheTail("src/Main.java", 30));
+
+      assertTrue(diffsSentToTheModel().get(0).contains(TAIL_LINE));
+      assertEquals(List.of("Carried null dereference"), carriedTitlesPutToTheVerifier());
+      assertStandsAsVerified(findings, findings.toString());
+    }
+
+    @Test
+    void aCarriedFindingOnAFileSentInPartIsNotPutToTheVerifier() {
+      budgetEachCallTo(20_000);
+      replacementFindings(
+          List.of(largeFile("src/Main.java", 4_900, 4_800)),
+          verifiedOnTheTail("src/Main.java", 4_800));
+
+      assertEquals(List.of(), carriedTitlesPutToTheVerifier());
+    }
+
+    /**
+     * A carried finding the call raises again from the part of a clipped file it did get is posted
+     * once, as the call wrote it against the current head.
+     */
+    @Test
+    void aCarriedFindingRaisedAgainFromTheSentPartOfAClippedFileIsPostedOnce() {
+      budgetEachCallTo(20_000);
+      var file = largeFile("src/Main.java", 4_900, 12);
+      var again =
+          new ReviewResponse.Finding(
+              "medium",
+              "high",
+              "src/Main.java",
+              12,
+              "Cache lookup result may be null",
+              "the lookup can return null",
+              TAIL_LINE.strip(),
+              "return cache.getOrDefault(key, EMPTY).value();");
+
+      var findings =
+          replacementFindings(
+              List.of(file), verifiedOnTheTail("src/Main.java", 12), List.of(again));
+
+      assertTrue(diffsSentToTheModel().get(0).contains(TAIL_LINE), "in the part that was sent");
+      assertEquals(
+          List.of("Cache lookup result may be null"),
+          findings.stream().map(Finding::title).toList());
+    }
+
+    /**
+     * A finding the call raises on other code in the part of a clipped file it got does not stand
+     * in for the carried one, whatever its title: the call never saw the carried finding's code.
+     */
+    @Test
+    void aFindingOfTheSameNameInTheSentPartDoesNotStandInForTheCarriedOneInTheClippedPart() {
+      budgetEachCallTo(20_000);
+      var elsewhere =
+          new ReviewResponse.Finding(
+              "high",
+              "high",
+              "src/Main.java",
+              12,
+              "Carried null dereference",
+              "step12 can return null",
+              "step12(input);",
+              "requireNonNull(step12(input));");
+
+      var findings =
+          replacementFindings(
+              List.of(largeFile("src/Main.java", 4_900, 4_800)),
+              verifiedOnTheTail("src/Main.java", 4_800),
+              List.of(elsewhere));
+
+      assertEquals(
+          List.of(4_800, 12), findings.stream().map(Finding::line).toList(), findings.toString());
+    }
+
+    /** A file as a pull request changes it: several hunks, removed lines, no final newline. */
+    private static GitHubPullRequestClient.FileDiff modifiedFile(String name) {
+      var patch =
+          String.join(
+              "\n",
+              "@@ -3,7 +3,6 @@ class Lookup {",
+              "   private final Map<String, Entry> cache;",
+              " ",
+              "-  // old comment",
+              "-  int unused;",
+              "+  int size;",
+              "   Lookup(Map<String, Entry> cache) {",
+              "     this.cache = cache;",
+              "   }",
+              "@@ -40,5 +39,6 @@ class Lookup {",
+              "   String value(String key) {",
+              "-    return cache.get(key).toString();",
+              "+    var fence = \"```\";",
+              "+" + TAIL_LINE,
+              "   }",
+              " ",
+              "@@ -90,3 +90,3 @@ class Lookup {",
+              "   }",
+              "-}",
+              "+} // end",
+              "\\ No newline at end of file");
+      return new GitHubPullRequestClient.FileDiff(name, "modified", 4, 4, 8, patch);
+    }
+
+    /**
+     * The other direction on a budgeted review: beside a clipped file, a file the same call got
+     * whole still has its carried finding screened by that call.
+     */
+    @Test
+    void aCarriedFindingOnAFileSentWholeBesideAClippedOneIsStillScreened() {
+      budgetEachCallTo(20_000);
+      var findings =
+          replacementFindings(
+              List.of(largeFile("src/Main.java", 4_900, 0), modifiedFile("src/Lookup.java")),
+              verifiedOnTheTail("src/Lookup.java", 41));
+
+      var sent = diffsSentToTheModel();
+      assertEquals(1, sent.size(), "one call carries both files");
+      assertFalse(sent.get(0).contains("step4900(input);"), "the large file is clipped");
+      assertEquals(List.of("Carried null dereference"), carriedTitlesPutToTheVerifier());
+      assertStandsAsVerified(findings, findings.toString());
+    }
+
+    /** And on a review of several calls: the call that got the file whole screens its finding. */
+    @Test
+    void aCarriedFindingOnAFileSentWholeInOneOfSeveralCallsIsStillScreened() {
+      budgetEachCallTo(20_000);
+      var findings =
+          replacementFindings(
+              List.of(
+                  largeFile("src/Main.java", 4_900, 0),
+                  largeFile("src/Other.java", 1_500, 0),
+                  modifiedFile("src/Lookup.java")),
+              verifiedOnTheTail("src/Lookup.java", 41));
+
+      assertEquals(2, diffsSentToTheModel().size());
+      assertEquals(List.of("Carried null dereference"), carriedTitlesPutToTheVerifier());
+      assertStandsAsVerified(findings, findings.toString());
+    }
+
+    /** A carried finding in the part of a clipped file the call did get stands too. */
+    @Test
+    void aCarriedFindingInTheSentPartOfAClippedFileIsPostedOnce() {
+      budgetEachCallTo(20_000);
+      var findings =
+          replacementFindings(
+              List.of(largeFile("src/Main.java", 4_900, 12)),
+              verifiedOnTheTail("src/Main.java", 12));
+
+      assertTrue(diffsSentToTheModel().get(0).contains(TAIL_LINE), "in the part that was sent");
+      assertStandsAsVerified(findings, findings.toString());
+    }
+
+    /** How the replacement's diff reaches the model. */
+    enum Lane {
+      /** No token budget: one call, its diff cut at the line cap. */
+      LINE_CAP(0, 5_900, false),
+      /** A token budget and one call, carrying the file clipped to its leading hunks. */
+      ONE_BUDGETED_CALL(20_000, 4_800, false),
+      /** A token budget and two calls, the clipped file in one and another file in the other. */
+      SEVERAL_CALLS(20_000, 4_800, true);
+
+      final int budget;
+      final int filler;
+      final boolean otherFile;
+
+      Lane(int budget, int filler, boolean otherFile) {
+        this.budget = budget;
+        this.filler = filler;
+        this.otherFile = otherFile;
+      }
+    }
+
+    private static final String CARRIED = "Carried null dereference";
+
+    /** The hundred lines the superseded run reviewed, {@link #TAIL_LINE} at the eightieth. */
+    private static List<String> reviewedLines() {
+      var lines = new ArrayList<String>();
+      for (int line = 1; line <= 100; line++) {
+        lines.add(line == 80 ? TAIL_LINE : "    reviewed" + line + "(input);");
+      }
+      return lines;
+    }
+
+    private static List<String> fillerLines(int count) {
+      var lines = new ArrayList<String>();
+      for (int line = 1; line <= count; line++) {
+        lines.add("    step" + line + "(input);");
+      }
+      return lines;
+    }
+
+    private static List<String> joinedLines(List<String> first, List<String> second) {
+      var lines = new ArrayList<>(first);
+      lines.addAll(second);
+      return lines;
+    }
+
+    private static GitHubPullRequestClient.FileDiff addedFile(String name, List<String> lines) {
+      return new GitHubPullRequestClient.FileDiff(
+          name,
+          "added",
+          lines.size(),
+          0,
+          lines.size(),
+          "@@ -0,0 +1," + lines.size() + " @@\n+" + String.join("\n+", lines));
+    }
+
+    /** Files the push adds, listed ahead of the others in the replacement's diff. */
+    private List<GitHubPullRequestClient.FileDiff> pushedAhead = List.of();
+
+    private static List<GitHubPullRequestClient.FileDiff> joinedFiles(
+        List<GitHubPullRequestClient.FileDiff> first,
+        List<GitHubPullRequestClient.FileDiff> second) {
+      var files = new ArrayList<>(first);
+      files.addAll(second);
+      return files;
+    }
+
+    /** The line the superseded run's finding cites: the eightieth of the lines it reviewed. */
+    private int citedBySupersededRun = 80;
+
+    private ReviewResponse.Finding verifiedByTheSupersededRun() {
+      return verifiedOnTheTail("src/Main.java", citedBySupersededRun);
+    }
+
+    private final List<String> rejectedByTheVerifier = new ArrayList<>();
+    private final List<String> putToTheReplacementsVerifier = new ArrayList<>();
+    private int run;
+
+    private List<GitHubPullRequestClient.FileDiff> filesOf(
+        Lane lane, GitHubPullRequestClient.FileDiff main) {
+      return lane.otherFile
+          ? List.of(main, addedFile("src/Other.java", fillerLines(1_500)))
+          : List.of(main);
+    }
+
+    /**
+     * A run of {@code before} that verifies {@link #verifiedByTheSupersededRun} and stands down for
+     * a push, then the run of {@code after} that replaces it, whose call on the file raises {@code
+     * own}. The verifier turns down the titles in {@link #rejectedByTheVerifier} in the replacement
+     * only.
+     *
+     * @return the replacement's findings, each as title, line, confidence and whether it holds a
+     *     suggestion
+     */
+    private List<String> replacementAfterASupersededRun(
+        Lane lane,
+        GitHubPullRequestClient.FileDiff before,
+        GitHubPullRequestClient.FileDiff after,
+        List<ReviewResponse.Finding> own) {
+      try (var mockedStatic = mockStatic(ReviewSession.class)) {
+        var session = stubbedSession();
+        mockedStatic
+            .when(
+                () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
+            .thenReturn(session);
+        stubTwoRuns();
+        if (lane.budget > 0) {
+          budgetEachCallTo(lane.budget);
+        }
+        when(prClient.getPullRequestFiles(
+                anyString(), anyString(), anyString(), anyString(), anyInt()))
+            .thenReturn(withBlobs(filesOf(lane, before)))
+            .thenReturn(withBlobs(joinedFiles(pushedAhead, filesOf(lane, after))));
+        Answer<ReviewResponse> call =
+            invocation -> {
+              var diff = invocation.<AiReviewService.PromptInputs>getArgument(1).diff();
+              var raised = run == 1 ? List.of(verifiedByTheSupersededRun()) : own;
+              return new ReviewResponse(
+                  diff.contains("### src/Main.java") ? raised : List.of(), List.of(), null);
+            };
+        when(aiReviewService.review(any(ReviewSession.class), any())).thenAnswer(call);
+        when(aiReviewService.reviewBatch(any(ReviewSession.class), any(), anyInt(), anyInt()))
+            .thenAnswer(call);
+        when(findingVerificationService.verify(
+                anyLong(), any(), any(), any(), any(), any(), any(), any()))
+            .thenAnswer(
+                invocation -> {
+                  ReviewResponse asked = invocation.getArgument(1);
+                  if (run == 1) {
+                    return asked;
+                  }
+                  asked.findings().forEach(f -> putToTheReplacementsVerifier.add(f.title()));
+                  return asked.withFindings(
+                      asked.findings().stream()
+                          .filter(f -> !rejectedByTheVerifier.contains(f.title()))
+                          .toList());
+                });
+
+        run = 1;
+        assertFalse(orchestrator.review(requestFor("abcdefgh")).isPresent());
+        run = 2;
+        assertTrue(orchestrator.review(requestFor("d4389d2aa")).isPresent());
+
+        return findingsOfTheReplacement().stream()
+            .map(
+                f ->
+                    f.title()
+                        + "@"
+                        + f.line()
+                        + " "
+                        + f.confidence()
+                        + (f.suggestionNew() == null ? " no suggestion" : " with its suggestion"))
+            .toList();
+      }
+    }
+
+    /**
+     * A file the pull request changes in one hunk at line 500, holding {@code body} with the
+     * flagged line and any guard added, and, when {@code fillerAbove} is positive, in a hunk of
+     * that many added lines at its top, which moves the other hunk down and leaves it as it was.
+     */
+    private static GitHubPullRequestClient.FileDiff inAHunkOfItsOwn(
+        int fillerAbove, List<String> body) {
+      var patch = new StringBuilder();
+      if (fillerAbove > 0) {
+        patch.append("@@ -1,1 +1,").append(fillerAbove + 1).append(" @@\n first();");
+        fillerLines(fillerAbove).forEach(line -> patch.append("\n+").append(line));
+        patch.append('\n');
+      }
+      long added = body.stream().filter(line -> !line.contains("reviewed")).count();
+      patch
+          .append("@@ -500,")
+          .append(body.size() - added)
+          .append(" +")
+          .append(500 + fillerAbove)
+          .append(',')
+          .append(body.size())
+          .append(" @@");
+      body.forEach(line -> patch.append(line.contains("reviewed") ? "\n " : "\n+").append(line));
+      return new GitHubPullRequestClient.FileDiff(
+          "src/Main.java",
+          "modified",
+          (int) added + fillerAbove,
+          0,
+          (int) added + fillerAbove,
+          patch.toString());
+    }
+
+    /** The reviewed lines first: the replacement's call gets them, clipped or not. */
+    private static GitHubPullRequestClient.FileDiff receivedByTheCall(Lane lane) {
+      return addedFile("src/Main.java", joinedLines(reviewedLines(), fillerLines(lane.filler)));
+    }
+
+    /** The reviewed lines last, past where the replacement's diff is cut. */
+    private static GitHubPullRequestClient.FileDiff notReceivedByTheCall(Lane lane) {
+      return addedFile("src/Main.java", joinedLines(fillerLines(lane.filler), reviewedLines()));
+    }
+
+    private static GitHubPullRequestClient.FileDiff reviewedBySupersededRun() {
+      return addedFile("src/Main.java", reviewedLines());
+    }
+
+    private static ReviewResponse.Finding raisedAgain(int line) {
+      return new ReviewResponse.Finding(
+          "medium",
+          "high",
+          "src/Main.java",
+          line,
+          "Cache lookup result may be null",
+          "the lookup can return null",
+          TAIL_LINE.strip(),
+          "return cache.getOrDefault(key, EMPTY).value();");
+    }
+
+    /** Row 1: the call got the finding's code and the verifier keeps it: posted as verified. */
+    @ParameterizedTest
+    @EnumSource(Lane.class)
+    void aCarriedFindingTheCallGotAndTheVerifierKeepsIsPosted(Lane lane) {
+      var findings =
+          replacementAfterASupersededRun(
+              lane, reviewedBySupersededRun(), receivedByTheCall(lane), List.of());
+
+      assertEquals(List.of(CARRIED + "@80 HIGH with its suggestion"), findings);
+      assertEquals(List.of(CARRIED), putToTheReplacementsVerifier, "screened by the call");
+      assertEquals(
+          "1 put through the checks this review makes of its own findings, and posted",
+          carriedNoteOfTheReplacement());
+    }
+
+    /**
+     * Row 2: the call got the finding's code, in a file it got only in part, and this run's
+     * verifier turns the finding down: it is not posted.
+     */
+    @ParameterizedTest
+    @EnumSource(Lane.class)
+    void aCarriedFindingTheCallGotAndTheVerifierRejectsIsNotPosted(Lane lane) {
+      rejectedByTheVerifier.add(CARRIED);
+
+      var findings =
+          replacementAfterASupersededRun(
+              lane, reviewedBySupersededRun(), receivedByTheCall(lane), List.of());
+
+      assertEquals(List.of(), findings);
+      assertEquals(List.of(CARRIED), putToTheReplacementsVerifier);
+      assertEquals(
+          "1 left out, because this review raised the same defect itself, its checks "
+              + "rejected it or it was already answered on the pull request",
+          carriedNoteOfTheReplacement());
+    }
+
+    /** Row 3: the call got the code and raised the finding again: the fresh one alone. */
+    @ParameterizedTest
+    @EnumSource(Lane.class)
+    void aCarriedFindingTheCallGotAndRaisedAgainGivesWayToTheFreshOne(Lane lane) {
+      var findings =
+          replacementAfterASupersededRun(
+              lane, reviewedBySupersededRun(), receivedByTheCall(lane), List.of(raisedAgain(80)));
+
+      assertEquals(
+          List.of("Cache lookup result may be null@80 HIGH with its suggestion"), findings);
+      assertEquals(
+          "1 left out, because this review raised the same defect itself, its checks "
+              + "rejected it or it was already answered on the pull request",
+          carriedNoteOfTheReplacement());
+    }
+
+    /**
+     * The call raised the carried finding again in the same words, on the same line. What is posted
+     * is the call's own finding, and the summary says the carried one was left out: the note is
+     * kept by the call that got the code, not read off the title that was posted.
+     */
+    @ParameterizedTest
+    @EnumSource(Lane.class)
+    void aCarriedFindingRaisedAgainWordForWordIsCountedAsLeftOut(Lane lane) {
+      var findings =
+          replacementAfterASupersededRun(
+              lane,
+              reviewedBySupersededRun(),
+              receivedByTheCall(lane),
+              List.of(verifiedByTheSupersededRun()));
+
+      assertEquals(List.of(CARRIED + "@80 HIGH with its suggestion"), findings);
+      assertEquals(
+          "1 left out, because this review raised the same defect itself, its checks "
+              + "rejected it or it was already answered on the pull request",
+          carriedNoteOfTheReplacement());
+    }
+
+    /** Row 4: raised again, and the verifier turns the fresh one down: nothing is posted. */
+    @ParameterizedTest
+    @EnumSource(Lane.class)
+    void aCarriedFindingRaisedAgainAndThenRejectedIsNotPostedInItsOldForm(Lane lane) {
+      rejectedByTheVerifier.add("Cache lookup result may be null");
+
+      var findings =
+          replacementAfterASupersededRun(
+              lane, reviewedBySupersededRun(), receivedByTheCall(lane), List.of(raisedAgain(80)));
+
+      assertEquals(List.of(), findings);
+    }
+
+    /**
+     * Row 5 through both runs: the push added another file and left the finding's file byte for
+     * byte as it was, but the new file fills the diff up to the line cap and the finding's file is
+     * left out of it. No call got the code; the file has the blob the superseded run reviewed, so
+     * the finding stands as that run verified it.
+     */
+    @Test
+    void aCarriedFindingOnAFileThePushLeftAloneStandsWhenAnotherFilePushedItOutOfTheDiff() {
+      pushedAhead = List.of(addedFile("src/Added.java", fillerLines(5_600)));
+
+      var findings =
+          replacementAfterASupersededRun(
+              Lane.LINE_CAP, reviewedBySupersededRun(), reviewedBySupersededRun(), List.of());
+
+      assertEquals(List.of(CARRIED + "@80 HIGH with its suggestion"), findings);
+      assertEquals(List.of(), putToTheReplacementsVerifier, "shown the diff without its file");
+    }
+
+    /**
+     * Row 6, elsewhere in the file: the call did not get the finding's code, and the push changed
+     * the file in another hunk, far from it. A fix can sit there (a guard, an early return), so the
+     * finding is not as it was verified: it is posted unable to block.
+     */
+    @ParameterizedTest
+    @EnumSource(Lane.class)
+    void aCarriedFindingTheCallDidNotGetIsDemotedWhenItsFileChangedInAnotherHunk(Lane lane) {
+      citedBySupersededRun = 579;
+
+      var findings =
+          replacementAfterASupersededRun(
+              lane,
+              inAHunkOfItsOwn(0, reviewedLines()),
+              inAHunkOfItsOwn(lane.filler, reviewedLines()),
+              List.of());
+
+      assertEquals(List.of(CARRIED + "@" + (lane.filler + 579) + " LOW no suggestion"), findings);
+      assertEquals(List.of(), putToTheReplacementsVerifier, "shown the file without its code");
+      assertEquals(
+          "1 listed at low confidence and without a suggested fix, because this "
+              + "review could not confirm it against the current code",
+          carriedNoteOfTheReplacement());
+    }
+
+    /**
+     * Row 6: the call did not get the code, and the push changed its file: a guard beside it, or a
+     * line at the far end of its hunk. The finding was verified against another file, so it is
+     * posted unable to block and without its suggestion.
+     */
+    @ParameterizedTest
+    @EnumSource(Lane.class)
+    void aCarriedFindingTheCallDidNotGetIsDemotedWhenItsFileChangedBesideIt(Lane lane) {
+      citedBySupersededRun = 579;
+      var guarded = reviewedLines();
+      guarded.add(79, "    if (!cache.containsKey(key)) return EMPTY_VALUE;");
+
+      var findings =
+          replacementAfterASupersededRun(
+              lane,
+              inAHunkOfItsOwn(0, reviewedLines()),
+              inAHunkOfItsOwn(lane.filler, guarded),
+              List.of());
+
+      assertEquals(List.of(CARRIED + "@" + (lane.filler + 580) + " LOW no suggestion"), findings);
+      assertEquals(List.of(), putToTheReplacementsVerifier);
+    }
+
+    @ParameterizedTest
+    @EnumSource(Lane.class)
+    void aCarriedFindingTheCallDidNotGetIsDemotedWhenItsFileChangedFarFromIt(Lane lane) {
+      citedBySupersededRun = 579;
+      var changedAtTheTop = reviewedLines();
+      changedAtTheTop.add(2, "    earlyReturn(input);");
+
+      var findings =
+          replacementAfterASupersededRun(
+              lane,
+              inAHunkOfItsOwn(0, reviewedLines()),
+              inAHunkOfItsOwn(lane.filler, changedAtTheTop),
+              List.of());
+
+      assertEquals(List.of(CARRIED + "@" + (lane.filler + 580) + " LOW no suggestion"), findings);
+    }
+
+    /** A file that held the reviewed lines before the pull request, which adds lines above. */
+    private static GitHubPullRequestClient.FileDiff modifiedFile(
+        int added, boolean flaggedLineRemoved) {
+      var patch = new StringBuilder("@@ -1,100 +1," + (added + (flaggedLineRemoved ? 99 : 100)));
+      patch.append(" @@");
+      fillerLines(added).forEach(line -> patch.append("\n+").append(line));
+      for (var line : reviewedLines()) {
+        patch.append(line.equals(TAIL_LINE) && flaggedLineRemoved ? "\n-" : "\n ").append(line);
+      }
+      return new GitHubPullRequestClient.FileDiff(
+          "src/Main.java", "modified", added, flaggedLineRemoved ? 1 : 0, added, patch.toString());
+    }
+
+    /**
+     * Row 7: the call did not get the code, and the push removed the flagged line: the finding is
+     * about code that is gone, so it is posted unable to block and without its suggestion.
+     */
+    @ParameterizedTest
+    @EnumSource(Lane.class)
+    void aCarriedFindingOnALineThePushRemovedOutOfTheCallsSightIsDemoted(Lane lane) {
+      if (lane.budget > 0) {
+        budgetEachCallTo(lane.budget);
+      }
+      var findings =
+          replacementFindings(
+              filesOf(lane, modifiedFile(lane.filler, false)),
+              filesOf(lane, modifiedFile(lane.filler, true)),
+              verifiedOnTheTail("src/Main.java", lane.filler + 80),
+              List.of());
+
+      assertEquals(1, findings.size(), findings.toString());
+      assertEquals(CARRIED, findings.get(0).title());
+      assertEquals("LOW", String.valueOf(findings.get(0).confidence()), findings.toString());
+      assertNull(findings.get(0).suggestionNew(), findings.toString());
+      assertEquals(List.of(), carriedTitlesPutToTheVerifier());
+    }
+
+    /**
+     * Row 7b: the flagged line was already among the removed ones when the superseded run reviewed
+     * it, the push left the file byte for byte as it was, and no call got the line. It is the
+     * finding that run verified, on the file it verified it on, so it stands.
+     */
+    @ParameterizedTest
+    @EnumSource(Lane.class)
+    void aCarriedFindingOnALineRemovedAllAlongStandsWhileItsFileIsAsItWas(Lane lane) {
+      if (lane.budget > 0) {
+        budgetEachCallTo(lane.budget);
+      }
+      var files = filesOf(lane, modifiedFile(lane.filler, true));
+
+      var findings =
+          replacementFindings(
+              files, files, verifiedOnTheTail("src/Main.java", lane.filler + 80), List.of());
+
+      assertEquals(1, findings.size(), findings.toString());
+      assertEquals("HIGH", String.valueOf(findings.get(0).confidence()), findings.toString());
+      assertEquals(List.of(), carriedTitlesPutToTheVerifier());
+    }
+
+    /**
+     * A demotion is what one round could show, not a fact about the finding. A finding verified
+     * able to block, then carried into a run that did not get its code on a changed file, is posted
+     * unable to block by that run; when that run is superseded too, the next one is handed the
+     * finding as it was verified, and posts it able to block once it gets the code and its verifier
+     * keeps it.
+     */
+    @Test
+    void aDemotionDoesNotOutliveTheRunThatMadeIt() {
+      budgetEachCallTo(20_000);
+      try (var mockedStatic = mockStatic(ReviewSession.class)) {
+        var session = stubbedSession();
+        mockedStatic
+            .when(
+                () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
+            .thenReturn(session);
+        stubTwoRuns();
+        when(prClient.getPullRequest(anyString(), anyString(), anyString(), anyString(), anyInt()))
+            .thenReturn(headAt("abcdefgh"))
+            .thenReturn(headAt("d4389d2aa"))
+            .thenReturn(headAt("d4389d2aa"))
+            .thenReturn(headAt("e5f60718b"));
+        when(prClient.getPullRequestFiles(
+                anyString(), anyString(), anyString(), anyString(), anyInt()))
+            .thenReturn(withBlobs(List.of(reviewedBySupersededRun())))
+            .thenReturn(withBlobs(List.of(notReceivedByTheCall(Lane.ONE_BUDGETED_CALL))))
+            .thenReturn(withBlobs(List.of(receivedByTheCall(Lane.ONE_BUDGETED_CALL))));
+        when(aiReviewService.review(any(ReviewSession.class), any()))
+            .thenReturn(new ReviewResponse(List.of(verifiedByTheSupersededRun()), List.of(), null))
+            .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        var asked = new ArrayList<List<String>>();
+        when(findingVerificationService.verify(
+                anyLong(), any(), any(), any(), any(), any(), any(), any()))
+            .thenAnswer(
+                invocation -> {
+                  ReviewResponse response = invocation.getArgument(1);
+                  asked.add(
+                      response.findings().stream()
+                          .map(f -> f.title() + " " + f.confidence())
+                          .toList());
+                  return response;
+                });
+
+        assertFalse(orchestrator.review(requestFor("abcdefgh")).isPresent());
+        assertFalse(orchestrator.review(requestFor("d4389d2aa")).isPresent());
+        assertTrue(orchestrator.review(requestFor("e5f60718b")).isPresent());
+
+        var findings = findingsOfTheReplacement();
+        assertEquals(1, findings.size(), findings.toString());
+        assertEquals(80, findings.get(0).line());
+        assertStandsAsVerified(findings, findings.toString());
+        assertEquals(
+            List.of(List.of(CARRIED + " high"), List.of(), List.of(CARRIED + " high")),
+            asked,
+            "the first run and the third put it to the verifier; the second had nothing to ask");
+      }
+    }
+
+    /**
+     * A carried finding no call got and a finding a call raised on the same lines under the same
+     * name are one finding, and the one posted is the carried one as it was verified: the call
+     * raised its own without the code, and the quote screen left it unable to block.
+     */
+    @Test
+    void aCarriedFindingNoCallGotIsPostedAsVerifiedWhenACallRaisedItBlind() {
+      budgetEachCallTo(20_000);
+      var raisedBlind =
+          new ReviewResponse.Finding(
+              "medium",
+              "high",
+              "src/Main.java",
+              4_800,
+              CARRIED,
+              "a much longer account of the same defect, written without the code in front of the"
+                  + " call that raised it, which the quote screen cannot place in what it got",
+              TAIL_LINE.strip(),
+              "return cache.getOrDefault(key, OTHER).value();");
+
+      var findings =
+          replacementFindings(
+              List.of(largeFile("src/Main.java", 4_900, 4_800)),
+              verifiedOnTheTail("src/Main.java", 4_800),
+              List.of(raisedBlind));
+
+      assertStandsAsVerified(findings, findings.toString());
+      assertEquals("the entry can be absent", findings.get(0).description());
+      assertEquals("HIGH", String.valueOf(findings.get(0).risk()));
+    }
+
+    /**
+     * With a budget the prompt alone uses up, no file fits a call and no review call is made at
+     * all. A carried finding is then one no call got, and stands while its file is as it was.
+     */
+    @Test
+    void aCarriedFindingStandsWhenNoReviewCallCanBeMade() {
+      budgetEachCallTo(100);
+      var files = List.of(largeFile("src/Main.java", 40, 30));
+
+      var findings = replacementFindings(files, verifiedOnTheTail("src/Main.java", 30));
+
+      verify(aiReviewService, never()).review(any(ReviewSession.class), any());
+      verify(aiReviewService, never())
+          .reviewBatch(any(ReviewSession.class), any(), anyInt(), anyInt());
+      assertStandsAsVerified(findings, findings.toString());
+      assertEquals(
+          "1 posted as the earlier review left it, its file being unchanged since",
+          carriedNoteOfTheReplacement());
+    }
+
+    /** With every review call failing, no call answered: the carried findings stand as above. */
+    @Test
+    void aCarriedFindingStandsWhenEveryReviewCallFailed() {
+      budgetEachCallTo(20_000);
+      var files =
+          List.of(
+              addedFile("src/Main.java", joinedLines(reviewedLines(), fillerLines(4_800))),
+              addedFile("src/Other.java", fillerLines(1_500)));
+      failingCallOn = "### ";
+
+      var findings = replacementFindings(files, verifiedOnTheTail("src/Main.java", 80), List.of());
+
+      assertTrue(failedCalls >= 2, "both calls failed: " + failedCalls);
+      assertStandsAsVerified(findings, findings.toString());
+      assertEquals(
+          "1 posted as the earlier review left it, its file being unchanged since",
+          carriedNoteOfTheReplacement());
+    }
+
+    /**
+     * A carried finding's quote is stored with its secret redacted, and the call that raises the
+     * finding again quotes the line as the diff has it. The two are the same defect on the same
+     * line, so one is posted: the fresh one.
+     */
+    @ParameterizedTest
+    @EnumSource(Lane.class)
+    void aCarriedFindingWithARedactedQuoteGivesWayToTheSameFindingQuotedRaw(Lane lane) {
+      if (lane.budget > 0) {
+        budgetEachCallTo(lane.budget);
+      }
+      var token = "ghp_" + "Zq8vK2mX7tR4nB6yH1cJ5fL3wD9gS0aEuT4p";
+      var secretLine = "    String apiToken = \"" + token + "\";";
+      var lines = fillerLines(lane.filler + 100);
+      lines.set(11, secretLine);
+      var files = filesOf(lane, addedFile("src/Main.java", lines));
+      var carried =
+          new ReviewResponse.Finding(
+              "critical",
+              "high",
+              "src/Main.java",
+              12,
+              "Hardcoded credential in apiToken",
+              "the token is committed",
+              "String apiToken = \"[redacted: ghp_\u2026, 40 chars]\";",
+              null);
+      var fresh =
+          new ReviewResponse.Finding(
+              "critical",
+              "high",
+              "src/Main.java",
+              12,
+              "Hardcoded secret assigned to apiToken",
+              "a credential is committed in source",
+              secretLine.strip(),
+              null);
+      Answer<ReviewResponse> raisesItAgain =
+          invocation ->
+              new ReviewResponse(
+                  invocation
+                          .<AiReviewService.PromptInputs>getArgument(1)
+                          .diff()
+                          .contains("### src/Main.java")
+                      ? List.of(fresh)
+                      : List.of(),
+                  List.of(),
+                  null);
+      ownAnswer = raisesItAgain;
+
+      var findings = replacementFindings(files, files, List.of(carried), List.of());
+
+      assertEquals(
+          List.of("Hardcoded secret assigned to apiToken"),
+          findings.stream().map(Finding::title).toList());
+    }
+
+    /**
+     * Row 8: the call that was given the file failed, so no call got the finding's code: it stands
+     * while its code is as the superseded run reviewed it, like any the calls did not get.
+     */
+    @Test
+    void aCarriedFindingOnAFileWhoseCallFailedStandsWhenItsCodeIsAsItWasReviewed() {
+      budgetEachCallTo(20_000);
+      var files =
+          List.of(
+              addedFile("src/Main.java", joinedLines(reviewedLines(), fillerLines(4_800))),
+              addedFile("src/Other.java", fillerLines(1_500)));
+      failingCallOn = "### src/Main.java";
+
+      var findings = replacementFindings(files, verifiedOnTheTail("src/Main.java", 80), List.of());
+
+      assertTrue(failedCalls > 0, "the call on the file failed");
+      assertStandsAsVerified(findings, findings.toString());
+      assertEquals(List.of(), carriedTitlesPutToTheVerifier());
+      assertEquals(
+          "1 posted as the earlier review left it, its file being unchanged since",
+          carriedNoteOfTheReplacement());
+    }
+
+    /**
+     * A carried finding the verifier turns down on a file a review of several calls got whole is
+     * not posted, and one in another call's file is: each call answers for its own.
+     */
+    @Test
+    void eachOfSeveralCallsAnswersForTheCarriedFindingsWhoseCodeItGot() {
+      budgetEachCallTo(20_000);
+      var files =
+          List.of(
+              addedFile("src/Main.java", joinedLines(reviewedLines(), fillerLines(4_800))),
+              addedFile("src/Other.java", joinedLines(reviewedLines(), fillerLines(1_400))));
+      var inOther =
+          new ReviewResponse.Finding(
+              "high",
+              "high",
+              "src/Other.java",
+              80,
+              "Rejected in the other file",
+              "the entry can be absent",
+              TAIL_LINE.strip(),
+              "return cache.getOrDefault(key, EMPTY).value();");
+      when(findingVerificationService.verify(
+              anyLong(), any(), any(), any(), any(), any(), any(), any()))
+          .thenAnswer(
+              invocation -> {
+                ReviewResponse asked = invocation.getArgument(1);
+                return asked.withFindings(
+                    asked.findings().stream()
+                        .filter(f -> !f.title().startsWith("Rejected"))
+                        .toList());
+              });
+
+      var findings =
+          replacementFindings(
+              files, files, List.of(verifiedOnTheTail("src/Main.java", 80), inOther), List.of());
+
+      assertEquals(2, diffsSentToTheModel().size());
+      assertEquals(List.of(CARRIED), findings.stream().map(Finding::title).toList());
+      assertEquals(
+          List.of(CARRIED, "Rejected in the other file"),
+          carriedTitlesPutToTheVerifier().stream().sorted().toList());
+    }
+
+    /** A file every lane sends whole, holding the same line twice, far from line 15 both times. */
+    private static GitHubPullRequestClient.FileDiff fileWithALineWrittenTwice(String lastLine) {
+      var lines = fillerLines(40);
+      lines.set(1, "    dup();");
+      lines.set(29, "    dup();");
+      lines.set(39, lastLine);
+      return addedFile("src/Main.java", lines);
+    }
+
+    /**
+     * This run's finding beside a carried finding no call got, on the same lines: the carried one
+     * quotes a line the file holds twice and cites neither, so no call answers for it, and this run
+     * raises and verifies the same defect two lines from where it cites.
+     *
+     * @param ownConfidence the confidence the run's own finding is raised and verified with
+     * @param fileChanged whether the push changed the file since the carried finding was verified
+     * @return the findings posted, each as its line and confidence
+     */
+    private List<String> thisRunsFindingBesideACarriedOne(
+        Lane lane, String ownConfidence, boolean fileChanged) {
+      if (lane.budget > 0) {
+        budgetEachCallTo(lane.budget);
+      }
+      var files = filesOf(lane, fileWithALineWrittenTwice("    last(input);"));
+      var reviewed =
+          fileChanged ? filesOf(lane, fileWithALineWrittenTwice("    before(input);")) : files;
+      var carried =
+          new ReviewResponse.Finding(
+              "high",
+              "high",
+              "src/Main.java",
+              15,
+              CARRIED,
+              "the entry can be absent",
+              "dup();",
+              "x();");
+      var own =
+          new ReviewResponse.Finding(
+              "high",
+              ownConfidence,
+              "src/Main.java",
+              17,
+              CARRIED,
+              "raised on this head",
+              "step17(input);",
+              "guarded(step17(input));");
+      ownAnswer =
+          invocation ->
+              new ReviewResponse(
+                  invocation
+                          .<AiReviewService.PromptInputs>getArgument(1)
+                          .diff()
+                          .contains("### src/Main.java")
+                      ? List.of(own)
+                      : List.of(),
+                  List.of(),
+                  null);
+
+      return replacementFindings(reviewed, files, List.of(carried), List.of()).stream()
+          .map(f -> f.line() + " " + f.confidence())
+          .toList();
+    }
+
+    /**
+     * A finding this run raised and verified with the code in hand stays, whatever a carried
+     * finding on its lines says: one that stands as verified, or one that could only be posted
+     * unable to block. One of the two is posted, never both.
+     */
+    @ParameterizedTest
+    @EnumSource(Lane.class)
+    void aFindingThisRunVerifiedStaysWhenACarriedOneNoCallGotIsOnItsLines(Lane lane) {
+      assertEquals(List.of("17 HIGH"), thisRunsFindingBesideACarriedOne(lane, "high", false));
+      assertEquals(
+          "1 left out, because this review raised the same defect itself, its checks "
+              + "rejected it or it was already answered on the pull request",
+          carriedNoteOfTheReplacement());
+    }
+
+    @ParameterizedTest
+    @EnumSource(Lane.class)
+    void aFindingThisRunVerifiedStaysWhenTheCarriedOneCouldOnlyBePostedDemoted(Lane lane) {
+      assertEquals(List.of("17 HIGH"), thisRunsFindingBesideACarriedOne(lane, "high", true));
+    }
+
+    /**
+     * The one exception: this run's finding cannot block and the carried one stands as verified.
+     * The carried one is the stronger statement of the defect, and is the one posted.
+     */
+    @ParameterizedTest
+    @EnumSource(Lane.class)
+    void aCarriedFindingThatStandsIsPostedOverThisRunsFindingThatCannotBlock(Lane lane) {
+      assertEquals(List.of("15 HIGH"), thisRunsFindingBesideACarriedOne(lane, "low", false));
+    }
+
+    /** A carried finding posted unable to block never takes the place of this run's own. */
+    @ParameterizedTest
+    @EnumSource(Lane.class)
+    void aFindingThisRunRaisedStaysOverACarriedOneThatCouldOnlyBePostedDemoted(Lane lane) {
+      assertEquals(List.of("17 LOW"), thisRunsFindingBesideACarriedOne(lane, "low", true));
     }
 
     /**
@@ -10851,8 +12188,8 @@ class ReviewOrchestratorTest {
                 List.of(
                     new GitHubPullRequestClient.FileDiff(
                         "src/Main.java", "modified", 1, 1, 2, "@@ -10,1 +10,1 @@\n-old\n+other")));
-        assertFalse(orchestrator.review(requestFor("abcdefgh")));
-        assertTrue(orchestrator.review(requestFor("d4389d2aa")));
+        assertFalse(orchestrator.review(requestFor("abcdefgh")).isPresent());
+        assertTrue(orchestrator.review(requestFor("d4389d2aa")).isPresent());
 
         var posted = reviewPostedByTheReplacement();
         assertEquals("APPROVE", posted.event());
@@ -10860,6 +12197,393 @@ class ReviewOrchestratorTest {
             .createPullRequestComment(
                 anyString(), anyString(), anyString(), anyString(), anyInt(), any());
       }
+      assertEquals(
+          "1 dropped, because the diff no longer holds the code it flagged",
+          carriedNoteOfTheReplacement());
+    }
+
+    private void assertTheCarriedFindingWasPostedOnce() {
+      var comment =
+          ArgumentCaptor.forClass(GitHubReviewClient.CreatePullRequestCommentRequest.class);
+      verify(reviewClient)
+          .createPullRequestComment(
+              anyString(), anyString(), eq("owner"), eq("repo"), eq(42), comment.capture());
+      assertTrue(
+          comment.getValue().body().contains("Carried null dereference"),
+          comment.getValue().body());
+      assertEquals("REQUEST_CHANGES", reviewPostedByTheReplacement().event());
+    }
+
+    /**
+     * The run queued for the superseding head never starts: a newer request replaced it while it
+     * waited for a repository slot, or a limit held it back. The review that does run is of a third
+     * commit, and it still posts what the superseded run verified.
+     */
+    @Test
+    void aReviewOfANewerHeadPostsTheCarriedFindingWhenTheReplacementNeverStarted() {
+      when(suggestionFormatter.formatReviewComment(any(), anyBoolean(), anyInt()))
+          .thenAnswer(invocation -> invocation.<Finding>getArgument(0).title());
+      try (var mockedStatic = mockStatic(ReviewSession.class)) {
+        var session = stubbedSession();
+        mockedStatic
+            .when(
+                () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
+            .thenReturn(session);
+        stubTwoRuns();
+        when(prClient.getPullRequest(anyString(), anyString(), anyString(), anyString(), anyInt()))
+            .thenReturn(headAt("abcdefgh"))
+            .thenReturn(headAt("d4389d2aa"))
+            .thenReturn(headAt("e5f60718b"));
+
+        assertFalse(orchestrator.review(requestFor("abcdefgh")).isPresent());
+        // No run for d4389d2aa: the next review of the pull request is of e5f60718b.
+        assertTrue(orchestrator.review(requestFor("e5f60718b")).isPresent());
+
+        assertTheCarriedFindingWasPostedOnce();
+        // Posted: a later run of the pull request starts clean.
+        assertTrue(
+            carryover
+                .take(
+                    new RepoScope(123L, TestScopes.REPOSITORY_ID), "owner", "repo", 42, "e5f60718b")
+                .isEmpty());
+      }
+    }
+
+    /**
+     * The replacement takes the carried finding and then fails before it posts. The finding is not
+     * lost with it: the next run of the pull request posts it.
+     */
+    @Test
+    void aReplacementThatFailsLeavesTheCarriedFindingForTheNextRun() {
+      when(suggestionFormatter.formatReviewComment(any(), anyBoolean(), anyInt()))
+          .thenAnswer(invocation -> invocation.<Finding>getArgument(0).title());
+      try (var mockedStatic = mockStatic(ReviewSession.class)) {
+        var session = stubbedSession();
+        mockedStatic
+            .when(
+                () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
+            .thenReturn(session);
+        stubTwoRuns();
+        when(aiReviewService.review(any(ReviewSession.class), any()))
+            .thenReturn(new ReviewResponse(List.of(VERIFIED_BY_SUPERSEDED_RUN), List.of(), null))
+            .thenThrow(new IllegalStateException("model unavailable"))
+            .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+
+        assertFalse(orchestrator.review(requestFor("abcdefgh")).isPresent());
+        assertFalse(orchestrator.review(requestFor("d4389d2aa")).isPresent());
+        assertTrue(orchestrator.review(requestFor("d4389d2aa")).isPresent());
+
+        assertTheCarriedFindingWasPostedOnce();
+      }
+    }
+
+    /**
+     * The replacement takes the carried finding and a label gate then stands it down. The finding
+     * stays for the next run of the pull request.
+     */
+    @Test
+    void aReplacementALabelGateStandsDownLeavesTheCarriedFindingForTheNextRun() {
+      when(suggestionFormatter.formatReviewComment(any(), anyBoolean(), anyInt()))
+          .thenAnswer(invocation -> invocation.<Finding>getArgument(0).title());
+      try (var mockedStatic = mockStatic(ReviewSession.class)) {
+        var session = stubbedSession();
+        mockedStatic
+            .when(
+                () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
+            .thenReturn(session);
+        stubTwoRuns();
+        // The gate is read by the second run only: the first stands down for its moved head.
+        var labels = List.of("skip-review");
+        when(labelGate.configured()).thenReturn(true);
+        when(labelGate.currentLabels("Bearer test", "owner", "repo", 42))
+            .thenReturn(Optional.of(labels))
+            .thenReturn(Optional.of(List.of()));
+        when(labelGate.skipFor(labels))
+            .thenReturn(
+                Optional.of(
+                    new ReviewTriggerFilter.Skip(
+                        ReviewSkipReason.EXCLUDED_LABEL, "label skip-review is excluded")));
+
+        assertFalse(orchestrator.review(requestFor("abcdefgh")).isPresent());
+        assertFalse(orchestrator.review(requestFor("d4389d2aa")).isPresent());
+        assertTrue(orchestrator.review(requestFor("d4389d2aa")).isPresent());
+
+        assertTheCarriedFindingWasPostedOnce();
+      }
+    }
+
+    /**
+     * The replacement takes the carried finding, raises one of its own and is superseded in turn:
+     * the head guard hands both on, and the review of the newest head posts both. Nothing is
+     * written back over what the guard handed on.
+     */
+    @Test
+    void aReplacementSupersededInTurnHandsOnTheCarriedFindingAndItsOwn() {
+      try (var mockedStatic = mockStatic(ReviewSession.class)) {
+        var session = stubbedSession();
+        mockedStatic
+            .when(
+                () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
+            .thenReturn(session);
+        stubTwoRuns();
+        var own =
+            new ReviewResponse.Finding(
+                "medium", "high", "src/Main.java", 10, "Unclosed stream", "leaks", "new", "x");
+        when(aiReviewService.review(any(ReviewSession.class), any()))
+            .thenReturn(new ReviewResponse(List.of(VERIFIED_BY_SUPERSEDED_RUN), List.of(), null))
+            .thenReturn(new ReviewResponse(List.of(own), List.of(), null))
+            .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        var reads = new AtomicInteger();
+        when(prClient.getPullRequest(anyString(), anyString(), anyString(), anyString(), anyInt()))
+            .thenAnswer(
+                invocation -> {
+                  var first = reads.getAndIncrement() == 0;
+                  if (run == 1) {
+                    return headAt(first ? "abcdefgh" : "d4389d2aa");
+                  }
+                  return headAt(run == 2 && first ? "d4389d2aa" : "e5f60718b");
+                });
+
+        run = 1;
+        assertFalse(orchestrator.review(requestFor("abcdefgh")).isPresent());
+        run = 2;
+        reads.set(0);
+        assertFalse(orchestrator.review(requestFor("d4389d2aa")).isPresent());
+        run = 3;
+        assertTrue(orchestrator.review(requestFor("e5f60718b")).isPresent());
+
+        assertEquals(
+            Set.of("Carried null dereference", "Unclosed stream"),
+            findingsOfTheReplacement().stream().map(Finding::title).collect(Collectors.toSet()));
+      }
+    }
+
+    /** How the second of three runs ends with no review posted, its checks made. */
+    enum EndsUnposted {
+      LABEL_GATE,
+      FAILS_ON_THE_WAY_TO_POSTING
+    }
+
+    /** What the second run makes of the carried finding, whose code its call gets. */
+    enum SecondRun {
+      /** Its verifier turns the carried finding down. */
+      REJECTS_IT,
+      /** Its verifier keeps the carried finding. */
+      KEEPS_IT,
+      /** Its call raises the same finding itself, so the carried copy gives way to that one. */
+      RAISES_IT_ITSELF
+    }
+
+    /** Whether the third run can read the file. */
+    enum ThirdRun {
+      /** The budget lets it make no review call. */
+      MAKES_NO_CALL,
+      /** Its call gets the code and raises nothing of its own. */
+      CALL_RAISES_NOTHING
+    }
+
+    private static final String POSTED_AS_LEFT =
+        "1 finding from the review of superseded head `abcdefg`, abandoned when the pull request"
+            + " head moved, was carried into this review: 1 posted as the earlier review left it,"
+            + " its file being unchanged since";
+    private static final String PUT_THROUGH_AND_POSTED =
+        "1 finding from the review of superseded head `abcdefg`, abandoned when the pull request"
+            + " head moved, was carried into this review: 1 put through the checks this review"
+            + " makes of its own findings, and posted";
+
+    /**
+     * Three runs of one pull request. The first verifies a finding and is superseded. A call of the
+     * second gets the finding's code and the run makes of it what {@code second} says; it then ends
+     * as {@code how} says, with no review posted and its head not moved. The third is of {@code
+     * thirdHead}, and the file is byte for byte the file the first run reviewed.
+     *
+     * @return what the third run posts
+     */
+    private ReviewResult thirdRunAfterAnUnpostedSecond(
+        EndsUnposted how, SecondRun second, String thirdHead, ThirdRun third) {
+      try (var mockedStatic = mockStatic(ReviewSession.class)) {
+        var session = stubbedSession();
+        var heads = List.of("abcdefgh", "d4389d2aa", thirdHead);
+        when(session.getCommitSha()).thenAnswer(invocation -> heads.get(run - 1));
+        mockedStatic
+            .when(
+                () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
+            .thenReturn(session);
+        stubTwoRuns();
+        when(prClient.getPullRequestFiles(
+                anyString(), anyString(), anyString(), anyString(), anyInt()))
+            .thenReturn(withBlobs(List.of(fileDiffWithLine("src/Main.java", 10))));
+        var readsOfTheFirstRun = new AtomicInteger();
+        when(prClient.getPullRequest(anyString(), anyString(), anyString(), anyString(), anyInt()))
+            .thenAnswer(
+                invocation -> {
+                  if (run == 1) {
+                    return headAt(
+                        readsOfTheFirstRun.getAndIncrement() == 0 ? "abcdefgh" : "d4389d2aa");
+                  }
+                  return headAt(heads.get(run - 1));
+                });
+        when(aiReviewService.review(any(ReviewSession.class), any()))
+            .thenAnswer(
+                invocation ->
+                    new ReviewResponse(
+                        run == 1 || run == 2 && second == SecondRun.RAISES_IT_ITSELF
+                            ? List.of(VERIFIED_BY_SUPERSEDED_RUN)
+                            : List.of(),
+                        List.of(),
+                        null));
+        var putToTheSecondRunsVerifier = new ArrayList<String>();
+        when(findingVerificationService.verify(
+                anyLong(), any(), any(), any(), any(), any(), any(), any()))
+            .thenAnswer(
+                invocation -> {
+                  ReviewResponse asked = invocation.getArgument(1);
+                  if (run != 2) {
+                    return asked;
+                  }
+                  asked.findings().forEach(f -> putToTheSecondRunsVerifier.add(f.title()));
+                  return second == SecondRun.REJECTS_IT ? asked.withFindings(List.of()) : asked;
+                });
+        if (how == EndsUnposted.LABEL_GATE) {
+          // The gate is read by the second run first: the first stands down for its moved head.
+          var labels = List.of("skip-review");
+          when(labelGate.configured()).thenReturn(true);
+          when(labelGate.currentLabels("Bearer test", "owner", "repo", 42))
+              .thenReturn(Optional.of(labels))
+              .thenReturn(Optional.of(List.of()));
+          when(labelGate.skipFor(labels))
+              .thenReturn(
+                  Optional.of(
+                      new ReviewTriggerFilter.Skip(
+                          ReviewSkipReason.EXCLUDED_LABEL, "label skip-review is excluded")));
+        } else {
+          when(findingStates.prepare(any(), any(), any()))
+              .thenThrow(new IllegalStateException("the finding store is unavailable"))
+              .thenReturn(
+                  new FindingStates.Pending(
+                      null, "o/r", 1, new FindingLedger.Update(Map.of(), false), false));
+        }
+
+        run = 1;
+        assertFalse(orchestrator.review(requestFor("abcdefgh")).isPresent());
+        run = 2;
+        assertFalse(orchestrator.review(requestFor("d4389d2aa")).isPresent());
+        assertEquals(List.of("Carried null dereference"), putToTheSecondRunsVerifier);
+        run = 3;
+        if (third == ThirdRun.MAKES_NO_CALL) {
+          budgetEachCallTo(100);
+        }
+        assertTrue(orchestrator.review(requestFor(thirdHead)).isPresent());
+
+        verify(aiReviewService, times(third == ThirdRun.MAKES_NO_CALL ? 2 : 3))
+            .review(any(ReviewSession.class), any());
+        var result = ArgumentCaptor.forClass(ReviewResult.class);
+        verify(findingStates, atLeastOnce()).prepare(any(), any(), result.capture());
+        return result.getValue();
+      }
+    }
+
+    private static List<String> titlesOf(ReviewResult posted) {
+      return posted.findings().stream().map(Finding::title).toList();
+    }
+
+    /**
+     * The second run's call raised the carried finding itself, so the carried copy gave way and the
+     * run ended with its own. It posted nothing, so its own finding is gone with it, and the entry
+     * is as the run found it: the third run posts the carried finding, with the note.
+     */
+    @ParameterizedTest
+    @CsvSource({
+      "LABEL_GATE, d4389d2aa, MAKES_NO_CALL",
+      "LABEL_GATE, e5f60718b, MAKES_NO_CALL",
+      "LABEL_GATE, d4389d2aa, CALL_RAISES_NOTHING",
+      "FAILS_ON_THE_WAY_TO_POSTING, d4389d2aa, MAKES_NO_CALL",
+      "FAILS_ON_THE_WAY_TO_POSTING, e5f60718b, MAKES_NO_CALL",
+      "FAILS_ON_THE_WAY_TO_POSTING, e5f60718b, CALL_RAISES_NOTHING"
+    })
+    void aFindingAnUnpostedRunRaisedItselfIsStillPostedByTheNextRun(
+        EndsUnposted how, String thirdHead, ThirdRun third) {
+      var posted = thirdRunAfterAnUnpostedSecond(how, SecondRun.RAISES_IT_ITSELF, thirdHead, third);
+
+      assertEquals(List.of("Carried null dereference"), titlesOf(posted));
+      assertTrue(
+          posted
+              .summaryMarkdown()
+              .contains(third == ThirdRun.MAKES_NO_CALL ? POSTED_AS_LEFT : PUT_THROUGH_AND_POSTED),
+          posted.summaryMarkdown());
+    }
+
+    /**
+     * A run that ends without posting and was not superseded leaves the entry as it found it, also
+     * when its verifier kept the carried finding: the next run posts it as the first run left it.
+     */
+    @ParameterizedTest
+    @CsvSource({
+      "LABEL_GATE, d4389d2aa",
+      "LABEL_GATE, e5f60718b",
+      "FAILS_ON_THE_WAY_TO_POSTING, d4389d2aa",
+      "FAILS_ON_THE_WAY_TO_POSTING, e5f60718b"
+    })
+    void aFindingAnUnpostedRunsVerifierKeptIsPostedByTheNextRunOnAnUnchangedFile(
+        EndsUnposted how, String thirdHead) {
+      var posted =
+          thirdRunAfterAnUnpostedSecond(how, SecondRun.KEEPS_IT, thirdHead, ThirdRun.MAKES_NO_CALL);
+
+      assertEquals(List.of("Carried null dereference"), titlesOf(posted));
+      assertTrue(posted.summaryMarkdown().contains(POSTED_AS_LEFT), posted.summaryMarkdown());
+    }
+
+    /**
+     * The second run's verifier turned the carried finding down and the run posted nothing. A third
+     * run of the same head that cannot read the file does not post it as verified: the verifier's
+     * rejection on this head is remembered (#711), and the summary counts the finding as left out.
+     */
+    @ParameterizedTest
+    @EnumSource(EndsUnposted.class)
+    void aFindingTheVerifierRejectedOnThisHeadIsLeftOutByTheNextRunOfThatHead(EndsUnposted how) {
+      var posted =
+          thirdRunAfterAnUnpostedSecond(
+              how, SecondRun.REJECTS_IT, "d4389d2aa", ThirdRun.MAKES_NO_CALL);
+
+      assertEquals(List.of(), titlesOf(posted));
+      assertTrue(
+          posted
+              .summaryMarkdown()
+              .contains(
+                  "was carried into this review: 1 left out, because this review raised the same"
+                      + " defect itself, its checks rejected it or it was already answered on the"
+                      + " pull request"),
+          posted.summaryMarkdown());
+    }
+
+    /**
+     * The accepted limit: the rejection was on another head, and a rejection is an answer about
+     * that head's code alone. The third run cannot read the file, which is byte for byte the file
+     * the first run verified the finding on, so the finding is posted as that run left it: two
+     * verifier passes disagreed on identical code, and the review holds rather than drops.
+     */
+    @ParameterizedTest
+    @EnumSource(EndsUnposted.class)
+    void aFindingTheVerifierRejectedOnAnotherHeadIsPostedWhileItsFileIsUnchanged(EndsUnposted how) {
+      var posted =
+          thirdRunAfterAnUnpostedSecond(
+              how, SecondRun.REJECTS_IT, "e5f60718b", ThirdRun.MAKES_NO_CALL);
+
+      assertEquals(List.of("Carried null dereference"), titlesOf(posted));
+      assertTrue(posted.summaryMarkdown().contains(POSTED_AS_LEFT), posted.summaryMarkdown());
+    }
+
+    /** A third run whose call gets the code screens the finding again, whatever the second did. */
+    @ParameterizedTest
+    @CsvSource({"LABEL_GATE, REJECTS_IT", "FAILS_ON_THE_WAY_TO_POSTING, KEEPS_IT"})
+    void aFindingAnUnpostedRunCheckedIsScreenedAgainByANextRunWhoseCallGetsItsCode(
+        EndsUnposted how, SecondRun second) {
+      var posted =
+          thirdRunAfterAnUnpostedSecond(how, second, "e5f60718b", ThirdRun.CALL_RAISES_NOTHING);
+
+      assertEquals(List.of("Carried null dereference"), titlesOf(posted));
+      assertTrue(
+          posted.summaryMarkdown().contains(PUT_THROUGH_AND_POSTED), posted.summaryMarkdown());
     }
   }
 

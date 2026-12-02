@@ -2068,6 +2068,68 @@ class SecurityScanTest {
     assertEquals("test value", merged.previousFindingsStatus().get(0).note());
   }
 
+  /**
+   * A secret finding posted while the redacted form in its title counted UTF-16 units is the same
+   * finding after the form counts characters: it stays open as a previous finding and is not raised
+   * a second time under the new title, on this round or as one an earlier round left open.
+   */
+  @Test
+  void aSecretFindingPostedUnderTheEarlierRedactedFormIsKnownAgain() {
+    // Written in pieces so that the line holds no literal the scan reads as a secret.
+    var secret = "p😀ss" + "w0rd-" + "Zq8vK2mX7tR4" + "nB6yH1cJ5fL3";
+    var files = List.of(added("config/app.py", "password = \"" + secret + "\""));
+    var s = scan(true, false);
+    var now = s.merge(response(), s.scan(files), List.of(), Set.of()).findings();
+    assertEquals(1, now.size());
+    var hit = new SecretScanner.Hit(SecurityRule.GENERIC_SECRET, secret, "password");
+    var newForm = SecretScanner.redact(hit);
+    var earlierForm = SecretScanner.redactInUnits(hit);
+    assertNotEquals(newForm, earlierForm);
+    assertTrue(now.get(0).title().contains("(" + newForm + ")"), now.get(0).title());
+    var posted = now.get(0);
+    // A secret finding quotes no line, now as in v0.9.3, so only its title held the earlier form:
+    // the anchor half of its key is the same under both forms.
+    assertNull(posted.suggestionOld());
+    var postedEarlier =
+        new ReviewResponse.Finding(
+            posted.risk(),
+            posted.confidence(),
+            posted.file(),
+            posted.line(),
+            posted.title().replace(newForm, earlierForm),
+            posted.description(),
+            posted.suggestionOld(),
+            posted.suggestionNew());
+
+    var asPrevious = s.merge(response(), s.scan(files), List.of(postedEarlier), Set.of());
+    assertTrue(asPrevious.findings().isEmpty(), asPrevious.findings().toString());
+    assertEquals(
+        List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", stillDetectedNote())),
+        asPrevious.previousFindingsStatus());
+
+    var fromAnEarlierRound =
+        s.merge(response(), s.scan(files), List.of(), Set.of(), List.of(postedEarlier));
+    assertTrue(fromAnEarlierRound.findings().isEmpty(), fromAnEarlierRound.findings().toString());
+
+    // A maintainer's decline of the finding as it was posted then still covers this value.
+    var afterDecline =
+        mergeAfterDecline(s, response(), files, List.of(), List.of(postedEarlier)).findings();
+    assertTrue(afterDecline.isEmpty(), afterDecline.toString());
+
+    // Another title is another finding, as before.
+    var other =
+        new ReviewResponse.Finding(
+            posted.risk(),
+            posted.confidence(),
+            posted.file(),
+            posted.line(),
+            posted.title().replace(newForm, "x…, 9 chars"),
+            posted.description(),
+            null,
+            null);
+    assertEquals(1, s.merge(response(), s.scan(files), List.of(other), Set.of()).findings().size());
+  }
+
   @Test
   void aSettledPriorIsNotTrackedSoAReAddedSecretIsRaised() {
     var files = List.of(added("app.env", "T=" + fake.githubToken()));
@@ -2718,7 +2780,8 @@ class SecurityScanTest {
       for (int i = 0; i < n; i++) {
         var found = modelFinding("src/config.env", i * 10 + 1, "scan identity " + i, "d");
         detections.add(
-            new SecurityScan.Detection(SecurityRule.GENERIC_SECRET, found, null, null, Set.of()));
+            new SecurityScan.Detection(
+                SecurityRule.GENERIC_SECRET, found, null, null, Set.of(), found.title()));
         models.add(modelFinding("src/config.env", 1000000 + i, "unrelated allocation " + i, "d"));
       }
       var result = new SecurityScan.Result(detections, List.of(), List.of("src/config.env"));
