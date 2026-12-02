@@ -187,7 +187,10 @@ class SummaryRibbonTest {
   // The excerpt reads sentence ends as the rest of the review does (SentenceBreaks).
   @ParameterizedTest
   @ValueSource(
-      strings = {"Dr.", "Mr.", "Mrs.", "Ms.", "Prof.", "St.", "Jr.", "Sr.", "E.g.", "I.E."})
+      strings = {
+        "Dr.", "Mr.", "Mrs.", "Ms.", "Prof.", "St.", "Jr.", "Sr.", "E.g.", "I.E.", "vs.", "Vs.",
+        "cf.", "Cf."
+      })
   void doesNotEndTheFirstSentenceAtATitleOrACapitalisedAbbreviation(String abbreviation) {
     var first = "Fixes the " + abbreviation + " Smith fixture and the retry.";
 

@@ -223,7 +223,9 @@ cannot resolve its review threads.
   names it, and a test that more than one finding names is tied to none, so a check with two
   failing tests can name two findings. A failing test whose function name holds a word such as
   "pass" (`test_pass_through_quota`) can now be tied by that name; a Go subtest or a pytest
-  parameter that holds one still leaves the finding untied.
+  parameter that holds one still leaves the finding untied. A finding that says one failing test
+  passes and another fails ("A passes as written; B fails") is no longer tied to the test it
+  says passes: the clause that names a test decides for it.
 - **A round with findings still names the checks that have not passed**: the review body and the
   check run summary of a round that raised a finding, or moved an earlier item to a thread, said
   nothing about a failed or pending check, while those of a round without findings listed it.
