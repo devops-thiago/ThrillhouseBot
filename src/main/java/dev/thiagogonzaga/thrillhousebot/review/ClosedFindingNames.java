@@ -18,6 +18,7 @@ package dev.thiagogonzaga.thrillhousebot.review;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * Names the previous findings a follow-up round closed, for every surface that reports the closure.
@@ -182,6 +183,15 @@ final class ClosedFindingNames {
    */
   private static String describe(ReviewResponse.Finding finding) {
     return describe(finding.file(), finding.line(), finding.title());
+  }
+
+  /**
+   * A finding's {@code path:line} posted as a name ({@link MarkdownSafe#codeSpan}). A finding with
+   * no file has only the colon and its line, as the review body's list writes it ({@code
+   * ReviewPublisher.location}).
+   */
+  static String locator(String file, int line) {
+    return MarkdownSafe.codeSpan(Objects.requireNonNullElse(file, "") + ":" + line);
   }
 
   /** The row naming one finding, shared with the still-open list ({@link OpenFindingNames}). */
