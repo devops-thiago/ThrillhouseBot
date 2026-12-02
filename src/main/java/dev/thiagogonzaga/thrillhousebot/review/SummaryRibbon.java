@@ -56,18 +56,12 @@ record SummaryRibbon(
   }
 
   SummaryRibbon(
-      boolean enabled,
-      boolean impactLine,
-      boolean confidence,
-      BlockingStrictness strictness) {
+      boolean enabled, boolean impactLine, boolean confidence, BlockingStrictness strictness) {
     this(enabled, impactLine, confidence, strictness, false);
   }
 
   SummaryRibbon(
-      boolean enabled,
-      boolean impactLine,
-      boolean confidence,
-      boolean reviewTimeEnabled) {
+      boolean enabled, boolean impactLine, boolean confidence, boolean reviewTimeEnabled) {
     this(enabled, impactLine, confidence, BALANCED, reviewTimeEnabled);
   }
 

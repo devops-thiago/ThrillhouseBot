@@ -1164,11 +1164,11 @@ public interface ThrillhouseConfig {
     boolean impactLine();
 
     /**
-     * Add a chip estimating human review time ({@code <15 min}, {@code 15-30 min}, or {@code 30+
+     * Show a chip estimating human review time ({@code <15 min}, {@code 15-30 min}, or {@code 30+
      * min}) from PR size, open findings, and review round.
      */
     @WithName("review-time-enabled")
-    @WithDefault("false")
+    @WithDefault("true")
     boolean reviewTimeEnabled();
   }
 

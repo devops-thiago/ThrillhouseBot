@@ -22,10 +22,10 @@ cannot resolve its review threads.
   values falling back to English with one warning), wiring a trusted language instruction into
   `ReviewPromptAssembler` while keeping JSON fields, enum values, code/suggestions, and English
   parser lead-ins unchanged.
-- **Opt-in estimated review-time chip in the PR summary ribbon** (#1453): when
-  `REVIEW_SUMMARY_REVIEW_TIME_ENABLED=true` (off by default), the summary ribbon adds a
-  deterministic `🕐 <15 min`, `🕐 15-30 min`, or `🕐 30+ min` pill computed from changed files,
-  added and removed lines, open findings, and first vs. follow-up review, with no extra model call.
+- **Estimated review-time chip in the PR summary ribbon** (#1453): the summary ribbon now
+  shows a deterministic `🕐 <15 min`, `🕐 15-30 min`, or `🕐 30+ min` pill computed from changed
+  files, added and removed lines, open findings, and first vs. follow-up review, with no extra
+  model call (`REVIEW_SUMMARY_REVIEW_TIME_ENABLED=false` leaves it out).
 - **Inline finding provenance cue and clean-pass "What was checked" summary** (#1586): inline
   review comments with `REVIEW_SHOW_EVIDENCE` on now render a concise deterministic `<sub>`
   provenance footer above the hidden finding marker, stating what the Basis block does not: the

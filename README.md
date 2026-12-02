@@ -925,11 +925,11 @@ It costs no model call. By default
 (`REVIEW_SUMMARY_IMPACT_LINE_ENABLED=true`), an **Impact** line names the
 highest severity still open (set `REVIEW_SUMMARY_IMPACT_LINE_ENABLED=false` to
 omit it); it is derived from the findings, not a model's confidence score.
-`REVIEW_SUMMARY_REVIEW_TIME_ENABLED=true` adds a
-heuristic review-time chip (`🕐 <15 min`, `🕐 15-30 min`, or `🕐 30+ min`)
-computed from `rawMinutes = 2 + filesChanged + (additions + deletions) / 50 + openFindings * 2`
-(multiplied by `0.6` on a follow-up review). `REVIEW_SUMMARY_RIBBON_ENABLED=false`
-leaves the ribbon out.
+The ribbon also includes a heuristic review-time chip
+(`🕐 <15 min`, `🕐 15-30 min`, or `🕐 30+ min`) computed from
+`rawMinutes = 2 + filesChanged + (additions + deletions) / 50 + openFindings * 2`
+(multiplied by `0.6` on a follow-up review); `REVIEW_SUMMARY_REVIEW_TIME_ENABLED=false`
+leaves it out. `REVIEW_SUMMARY_RIBBON_ENABLED=false` leaves the ribbon out.
 
 The ribbon also shows a **Review confidence** score from 1 to 5, with the one
 reason that caps it; `REVIEW_CONFIDENCE_ENABLED=false` leaves it out. It is
