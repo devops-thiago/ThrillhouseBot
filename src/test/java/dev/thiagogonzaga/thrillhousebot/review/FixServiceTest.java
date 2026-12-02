@@ -55,6 +55,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
@@ -1477,6 +1479,30 @@ class FixServiceTest {
         "🔧 ThrillhouseBot declined to draft a fix for this finding. A fix pull request targets"
             + " this pull request's head branch, which is the repository's default branch, and"
             + " `/fix` does not open one against the default branch.",
+        threadReply());
+  }
+
+  // With the repository's default branch unknown, nothing tells that the fix pull request's base is
+  // not it, so the command declines rather than open one.
+  @ParameterizedTest
+  @NullAndEmptySource
+  @ValueSource(strings = {"  "})
+  void declinesWhenTheRepositorysDefaultBranchIsNotKnown(String defaultBranch) {
+    findingThreadExists();
+    prWithHead(new Ref(HEAD_SHA, "feature"));
+    gitDataSucceeds();
+    modelEditsFoo();
+
+    service.execute(
+        new FixService.FixTask(
+            "owner", "repo", 7, defaultBranch, 12345L, "alice", ROOT_COMMENT_ID, "src/Foo.java"));
+
+    verifyNoGitWrites();
+    verify(fixGenerator, never()).generate(any(), any(), any(), any(), any(), any());
+    assertEquals(
+        "🔧 ThrillhouseBot declined to draft a fix for this finding. The repository's default"
+            + " branch is not known, and `/fix` does not open a pull request without knowing its"
+            + " base is not the default branch.",
         threadReply());
   }
 

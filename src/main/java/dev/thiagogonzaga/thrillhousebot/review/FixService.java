@@ -100,6 +100,10 @@ public class FixService {
           + " A fix pull request targets this pull request's head branch, which is the"
           + " repository's default branch, and `/fix` does not open one against the default"
           + " branch.";
+  static final String DEFAULT_BRANCH_UNKNOWN =
+      DECLINED
+          + " The repository's default branch is not known, and `/fix` does not open a pull request"
+          + " without knowing its base is not the default branch.";
   static final String FORK_UNSUPPORTED =
       "🔧 ThrillhouseBot cannot open fix PRs for pull requests from a fork — it can only push "
           + "branches to this repository.";
@@ -259,7 +263,12 @@ public class FixService {
         return;
       }
       // The fix pull request's body carries the model's text, and GitHub acts on the closing
-      // keywords in the body of a pull request whose base is the default branch.
+      // keywords in the body of a pull request whose base is the default branch. With the default
+      // branch unknown, nothing shows that the base is not it.
+      if (isBlank(task.defaultBranch())) {
+        reply(auth, task, DEFAULT_BRANCH_UNKNOWN);
+        return;
+      }
       if (pr.head().ref().equals(task.defaultBranch())) {
         reply(auth, task, DEFAULT_BRANCH_HEAD);
         return;
