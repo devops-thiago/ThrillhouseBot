@@ -17,6 +17,7 @@ package dev.thiagogonzaga.thrillhousebot.github;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import dev.thiagogonzaga.thrillhousebot.CombiningMarks;
 import jakarta.ws.rs.*;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
@@ -922,6 +923,11 @@ public interface GitHubReviewClient {
       // The commit the comment was posted on (#1319); null when GitHub gives none.
       @JsonProperty("original_commit_id") String originalCommitId) {
 
+    /** The text comes in with its runs of combining marks cut ({@link CombiningMarks}). */
+    public PullRequestComment {
+      body = CombiningMarks.bounded(body);
+    }
+
     /** A comment whose original commit is not known. */
     public PullRequestComment(
         long id,
@@ -969,6 +975,11 @@ public interface GitHubReviewClient {
       User user,
       @JsonProperty("node_id") String nodeId) {
     public record User(String login) {}
+
+    /** The text comes in with its runs of combining marks cut ({@link CombiningMarks}). */
+    public ReviewResponse {
+      body = CombiningMarks.bounded(body);
+    }
 
     /** A review whose node id is not known. */
     public ReviewResponse(long id, String body, String state, String commitId, User user) {

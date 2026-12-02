@@ -133,6 +133,43 @@ class ReviewContextLoaderTest {
   }
 
   @Nested
+  class RecognizingTheSummaryComment {
+
+    @Test
+    void aSummaryIsOneThatOpensWithTheMarkerOrTheHeadingOfEarlierVersions() {
+      var marker = PrSummaryGenerator.SUMMARY_MARKER;
+      var heading = PrSummaryGenerator.SUMMARY_HEADING;
+
+      assertTrue(ReviewContextLoader.isBotSummaryComment(marker + "\n" + heading + "\n\ntext"));
+      assertTrue(ReviewContextLoader.isBotSummaryComment("  " + marker + "  \r\ntext"));
+      // Before the marker existed: the heading, alone or under the notices of a partial review.
+      assertTrue(ReviewContextLoader.isBotSummaryComment(heading + "\n\ntext"));
+      assertTrue(
+          ReviewContextLoader.isBotSummaryComment(
+              ReviewResult.truncationNotice(3) + heading + "\n\ntext"));
+      assertTrue(ReviewContextLoader.isBotSummaryComment("\n> a notice\n>\n> more\n\n" + heading));
+    }
+
+    @Test
+    void aCommentThatQuotesTheMarkerOrTheHeadingFurtherDownIsNotTheSummary() {
+      var marker = PrSummaryGenerator.SUMMARY_MARKER;
+      var heading = PrSummaryGenerator.SUMMARY_HEADING;
+
+      assertFalse(ReviewContextLoader.isBotSummaryComment(null));
+      assertFalse(ReviewContextLoader.isBotSummaryComment(""));
+      assertFalse(ReviewContextLoader.isBotSummaryComment("> quoted only\n"));
+      assertFalse(
+          ReviewContextLoader.isBotSummaryComment("The file holds:\n```\n" + marker + "\n```\n"));
+      assertFalse(ReviewContextLoader.isBotSummaryComment("\n" + marker + "\n"));
+      assertFalse(
+          ReviewContextLoader.isBotSummaryComment("Here is the summary again:\n\n" + heading));
+      assertFalse(
+          ReviewContextLoader.isBotSummaryComment("> quoted\n\nA reply.\n" + heading + "\n"));
+      assertFalse(ReviewContextLoader.isBotSummaryComment(heading + " and more"));
+    }
+  }
+
+  @Nested
   class BuildDiffString {
 
     @Test

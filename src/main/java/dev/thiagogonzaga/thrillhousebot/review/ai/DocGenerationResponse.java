@@ -16,6 +16,7 @@
 package dev.thiagogonzaga.thrillhousebot.review.ai;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import dev.thiagogonzaga.thrillhousebot.CombiningMarks;
 import io.quarkus.runtime.annotations.RegisterForReflection;
 import java.util.List;
 import java.util.Objects;
@@ -41,6 +42,11 @@ public record DocGenerationResponse(List<DocSuggestion> docs) {
       String symbol,
       @JsonProperty("suggestion_old") String suggestionOld,
       @JsonProperty("suggestion_new") String suggestionNew) {
+
+    /** The symbol's name is cut (CombiningMarks); the file and the code stay as written. */
+    public DocSuggestion {
+      symbol = CombiningMarks.bounded(symbol);
+    }
 
     /**
      * Whether this suggestion carries the data needed to post a committable suggestion block: a

@@ -30,6 +30,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import dev.thiagogonzaga.thrillhousebot.CapturedLog;
+import dev.thiagogonzaga.thrillhousebot.CombiningMarks;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
@@ -123,6 +124,71 @@ class ReviewPublisherTest {
 
   private static ReviewResult approvedOnCi() {
     return followUpResult(List.of());
+  }
+
+  private static final String LONG_RUN_PATH =
+      "src/A" + "\u0301".repeat(CombiningMarks.MAX_RUN + 10) + ".java";
+
+  /**
+   * The summary on the pull request is edited from the text GitHub holds. A path it names can hold
+   * a longer run of combining marks than a comment keeps when it is read, and written back from the
+   * cut text the comment named another file.
+   */
+  @Test
+  void refreshingTheCiStateWritesTheRestOfTheSummaryBackAsItWasPosted() {
+    var bot = new GitHubReviewClient.ReviewResponse.User("thrillhousebot");
+    var marked =
+        PrSummaryGenerator.SUMMARY_HEADING
+            + "\n\n- `"
+            + LONG_RUN_PATH
+            + ":3`\n\n"
+            + CiSummarySections.wrap(CiSummarySections.HOLD, "cannot be approved");
+    when(commentClient.listComments(anyString(), anyString(), anyString(), anyString(), anyInt()))
+        .thenReturn(List.of(new GitHubCommentClient.IssueComment(77L, marked, bot)));
+
+    publisher.refreshCiState("auth", "o", "r", 1, approvedOnCi(), ReviewConfidenceTest.UNCAPPED);
+
+    var edited = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
+    verify(commentClient)
+        .updateComment(
+            anyString(), anyString(), anyString(), anyString(), eq(77L), edited.capture());
+    assertTrue(edited.getValue().body().contains("- `" + LONG_RUN_PATH + ":3`"));
+    assertFalse(edited.getValue().body().contains("cannot be approved"));
+  }
+
+  /** A round that renders the summary GitHub already holds spends no write, long run or not. */
+  @Test
+  void aSummaryHoldingALongRunOfMarksIsNotRewrittenWhenItIsUnchanged() {
+    reviewStubs();
+    var bot = new GitHubReviewClient.ReviewResponse.User("thrillhousebot");
+    var summary = PrSummaryGenerator.SUMMARY_HEADING + "\n\n- `" + LONG_RUN_PATH + ":3`\n";
+    var round =
+        new ReviewResult(
+            List.of(),
+            0,
+            0,
+            0,
+            0,
+            null,
+            ReviewState.APPROVE,
+            false,
+            summary,
+            List.of(),
+            List.of(),
+            0);
+    publisher.publishSummary("auth", "o", "r", 1, round, true);
+    var created = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
+    verify(commentClient)
+        .createComment(anyString(), anyString(), eq("o"), eq("r"), eq(1), created.capture());
+    assertTrue(created.getValue().body().contains(LONG_RUN_PATH));
+    when(commentClient.listComments(anyString(), anyString(), anyString(), anyString(), anyInt()))
+        .thenReturn(
+            List.of(new GitHubCommentClient.IssueComment(77L, created.getValue().body(), bot)));
+
+    publisher.publishSummary("auth", "o", "r", 1, round, false);
+
+    verify(commentClient, never())
+        .updateComment(anyString(), anyString(), anyString(), anyString(), anyLong(), any());
   }
 
   @Test
@@ -531,6 +597,49 @@ class ReviewPublisherTest {
         text);
     assertTrue(text.endsWith("Reply with `/review` to re-run</sub>"), text);
     assertTrue(text.contains("\n\n" + CLEARING_OPENING), text);
+  }
+
+  // The footer's marker is read on a line of its own outside fenced blocks only: a block in the
+  // summary can hold that line as text, and the sentence never goes inside it. A summary with no
+  // marker outside code gets the sentence at its end.
+  @Test
+  void theClearingInstructionIsNotPlacedByAFooterMarkerInsideAFencedBlock() {
+    when(reviewConfig.maxReviewComments()).thenReturn(0);
+    var capped = new Finding(RiskLevel.HIGH, "src/B.java", 9, "Unchecked cast", "d", null, null);
+    var fenced = "```text\n" + ReadBackMarkers.FOOTER + "\n```\n";
+    var round =
+        new ReviewResult(
+            List.of(capped),
+            0,
+            1,
+            0,
+            0,
+            null,
+            ReviewState.REQUEST_CHANGES,
+            true,
+            PrSummaryGenerator.SUMMARY_HEADING + "\n\nThe diagram:\n\n" + fenced,
+            List.of(),
+            List.of(),
+            0);
+
+    publisher.publishSummary(
+        new ReviewPublisher.SummaryRequest(
+            "auth",
+            "o",
+            "r",
+            1,
+            round,
+            false,
+            null,
+            new DiffLineResolver(Map.of("src/B.java", "@@ -9 +9 @@\n+x")),
+            "abcdef1234567890"));
+
+    var body = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
+    verify(commentClient)
+        .createComment(anyString(), anyString(), eq("o"), eq("r"), eq(1), body.capture());
+    var text = body.getValue().body();
+    assertTrue(text.contains(fenced + "\n" + CLEARING_OPENING), text);
+    assertTrue(text.endsWith("\n"), text);
   }
 
   // The other direction: every listed finding is set to get its thread, so nothing is added.

@@ -15,6 +15,7 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
+import dev.thiagogonzaga.thrillhousebot.CombiningMarks;
 import dev.thiagogonzaga.thrillhousebot.LogSafe;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
@@ -42,7 +43,9 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import org.eclipse.microprofile.rest.client.inject.RestClient;
 
 /**
@@ -555,6 +558,47 @@ public class MaintainerReplyService {
   }
 
   /**
+   * Where a line ends as {@link String#lines()} reads it: after a line feed, or after a carriage
+   * return that no line feed follows. A split here keeps each break with the line it ends.
+   */
+  private static final Pattern LINE_END = Pattern.compile("(?<=\\n)|(?<=\\r)(?!\\n)");
+
+  /**
+   * {@code reply} with the summary's heading, where it is the reply's first line of text, written
+   * as text and not as a heading, and with the summary marker, where it is the reply's first line,
+   * written as text and not as a hidden line. A comment of the bot's that opens with the marker is
+   * a summary, the branded one included, and one that opens with that heading is how a summary
+   * posted before 0.7.0 is recognized ({@link ReviewContextLoader#isBotSummaryComment}); a reply
+   * must never be taken for the summary.
+   */
+  static String notTheSummary(String reply) {
+    if (!ReviewContextLoader.isBotSummaryComment(reply)) {
+      return reply;
+    }
+    // The lines isBotSummaryComment reads, each with the break that ends it, which is kept.
+    var lines = LINE_END.split(reply, -1);
+    if (lines[0].strip().equals(PrSummaryGenerator.SUMMARY_MARKER)) {
+      // With the marker written as text, the reply's first line of text is that marker: no
+      // heading further down makes it the summary, and the reply keeps what it quotes.
+      lines[0] = lines[0].replace("<", "&lt;");
+      return String.join("", lines);
+    }
+    // Only the first line of text no quote marker opens, the one read for the heading: a heading
+    // further down is the reply's own.
+    IntStream.range(0, lines.length)
+        .filter(i -> !lines[i].isBlank() && !lines[i].strip().startsWith(">"))
+        .boxed()
+        .findFirst()
+        .filter(i -> lines[i].strip().equals(PrSummaryGenerator.SUMMARY_HEADING))
+        .ifPresent(
+            i -> {
+              var at = lines[i].indexOf('#');
+              lines[i] = lines[i].substring(0, at) + "\\" + lines[i].substring(at);
+            });
+    return String.join("", lines);
+  }
+
+  /**
    * Calls the assistant with already-raw inputs, escaping each for templating. Null on failure. A
    * call that spent its whole cap reasoning is repeated once at a lower effort, metered as its own
    * ledger run (#1175).
@@ -597,7 +641,9 @@ public class MaintainerReplyService {
       // The paths the reply can really be about are passed, so a file of this pull request that
       // happens to be named like the prompt's example locator is kept.
       // The reply is the model's markdown, posted as prose: it must not notify anyone it names.
-      return MarkdownSafe.prose(PromptLabelScrubber.scrub(reply.strip(), realPaths));
+      return notTheSummary(
+          MarkdownSafe.prose(
+              PromptLabelScrubber.scrub(CombiningMarks.bounded(reply.strip()), realPaths)));
     } catch (AiResponseTruncatedException e) {
       // Named separately from the generic failure: the cause is a cap the operator set, not a
       // provider error, and the message says which knob to raise.

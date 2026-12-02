@@ -34,6 +34,7 @@ import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.CombiningMarks;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
@@ -292,6 +293,37 @@ class FindingsManifestThreadTest {
     verify(commentClient)
         .updateComment(anyString(), anyString(), eq("o"), eq("r"), eq(SUMMARY_ID), edit.capture());
     return edit.getValue().body();
+  }
+
+  /**
+   * A changed file's path is posted as it is written, and a path can hold a run of combining marks
+   * longer than a comment's text keeps when it is read. The summary read back is compared with, and
+   * written back from, the text GitHub holds: read with its runs cut, the manifest line was not
+   * found in it and a refused thread was never corrected.
+   */
+  @Test
+  void aManifestNamingAFileWithALongRunOfMarksIsStillCorrected() throws Exception {
+    var file = "src/A" + "\u0301".repeat(CombiningMarks.MAX_RUN + 10) + ".java";
+    var resolver = new DiffLineResolver(Map.of(file, LONG_PATCH));
+    var result =
+        result(
+            List.of(
+                finding(RiskLevel.HIGH, Confidence.HIGH, file, 2),
+                finding(RiskLevel.HIGH, Confidence.HIGH, file, 4),
+                finding(RiskLevel.HIGH, Confidence.HIGH, file, 5)),
+            List.of());
+    var summary = publishedSummary(result, resolver);
+    assertTrue(summary.contains(file), summary);
+    refuseTheFindingOn(2);
+
+    post(result, resolver);
+
+    var edited = editedSummary();
+    assertEquals(Map.of(2, false, 4, true, 5, true), threadsIn(edited, true));
+    assertEquals(
+        LINE.matcher(summary).replaceAll(""),
+        LINE.matcher(edited).replaceAll(""),
+        "only the manifest line changes, and the path is written back as it was posted");
   }
 
   @Test

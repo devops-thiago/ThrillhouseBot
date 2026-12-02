@@ -160,6 +160,15 @@ cannot resolve its review threads.
 
 ### Fixed
 
+- **Text quoted in one of the bot's comments is not read as the bot's own hidden line**: the bot
+  finds its summary comment, the fingerprint of the description it last read and the description
+  gaps it listed by hidden lines and headings in its earlier comments. A line of quoted code
+  holding the same text was read as one. A comment of the bot's that quoted the summary's marker
+  or heading could be taken for the summary and rewritten, and lines quoted in the summary's
+  diagram could be carried into the next round as description gaps. The summary is now the comment
+  that opens with its marker (before 0.7.0, with its heading), its hidden lines are read from its
+  top, and a marker or heading inside a block of code is not read. **What you will notice:**
+  nothing on an ordinary pull request.
 - **A GitHub connection that stalls no longer holds a review or a dashboard request.** Several
   outbound calls had no time limit of their own, or one that stopped at the response headers, so a
   connection that accepted a request and then went silent kept the review, its worker and its
@@ -524,9 +533,15 @@ cannot resolve its review threads.
   description, the single-quoted passages of a linked issue's criteria, and every word-boundary
   pattern on a long run of combining marks. Text written for the purpose, in a diff, a description,
   an issue or a model's answer, could keep a review worker busy for minutes. Each of the first three
-  is now read in one pass, and a run of combining marks is cut to 30 where added lines, the pull
-  request's title and description, CI output and issue text enter the review. Ordinary text matches
-  as before.
+  is now read in one pass, and a run of combining marks is cut to 30 in text the bot did not write
+  before it reads the text: added lines, the pull request's title and description, CI output, issue
+  text, comments, replies and review bodies, and the prose of a model's answer, also one stored by
+  an earlier round. A finding's file path and suggested code are kept as written. Two more reads
+  of model text are fixed with them: a run of three or more tildes in a title or a purpose line is
+  now escaped, where it could open a block of code that hid the summary's later sections from the
+  next round, and a long chain of learning ids is read in one pass, where it could end the review
+  round with an error. Reading a long sentence of the summary could keep a review worker busy for
+  minutes; its clauses are now read once each. Ordinary text matches as before.
 - **The bot's approval is found on a pull request with more than 1,000 reviews**: reviews were read
   oldest first, up to 1,000, and every reply on a review thread counts as one. Past that point a
   later approval by the bot was not seen, so it was not dismissed when a round ended without

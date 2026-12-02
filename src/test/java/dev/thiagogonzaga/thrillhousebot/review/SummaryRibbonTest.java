@@ -440,6 +440,31 @@ class SummaryRibbonTest {
         summary);
   }
 
+  // A heading quoted in a fenced block is code, not the summary's heading, in either form.
+  @Test
+  void placesASectionUnderTheHeadingOutsideCodeOnly() {
+    var quotedIcon = "```\n" + PrSummaryGenerator.ICON_SUMMARY_HEADING + "\n\n```\n\n";
+    var quotedPlain = "~~~\n" + PrSummaryGenerator.SUMMARY_HEADING + "\n\n~~~\n\n";
+    var summary = quotedIcon + PrSummaryGenerator.SUMMARY_HEADING + "\n\nbody";
+    var branded = quotedPlain + PrSummaryGenerator.ICON_SUMMARY_HEADING + "\n\nbody";
+    var onlyQuoted = quotedIcon + "body";
+
+    assertEquals(
+        quotedIcon + PrSummaryGenerator.SUMMARY_HEADING + "\n\n### Added\n\nbody",
+        AgentNextSteps.embedAfterHeading(summary, "### Added"));
+    assertEquals(
+        quotedPlain + PrSummaryGenerator.ICON_SUMMARY_HEADING + "\n\n### Added\n\nbody",
+        AgentNextSteps.embedAfterHeading(branded, "### Added"));
+    assertEquals(
+        "### Added\n\n" + onlyQuoted,
+        AgentNextSteps.embedAfterHeading(
+            onlyQuoted,
+            "### Added")); // The heading is a line of its own with a blank line under it, as the
+    // generator writes it.
+    assertEquals(
+        -1, PrSummaryGenerator.headingEnd(PrSummaryGenerator.SUMMARY_HEADING + "\nbody\n"));
+  }
+
   @Test
   void findsTheHeadingInBothFormsToPlaceASectionUnderIt() {
     var plain = PrSummaryGenerator.SUMMARY_HEADING + "\n\nbody";
@@ -454,11 +479,22 @@ class SummaryRibbonTest {
     assertEquals(-1, PrSummaryGenerator.headingEnd("no heading here"));
   }
 
+  // The branded summary opens with the hidden marker like every summary since #868, so the mascot
+  // heading is no anchor of its own: a comment that carries it further down is not the summary.
   @Test
-  void recognizesASummaryWhoseOnlyAnchorIsTheMascotHeading() {
+  void recognizesTheBrandedSummaryByItsMarkerNotByTheMascotHeading() {
+    var branded =
+        new PrSummaryGenerator(
+                false, LargePrNudge.DISABLED, new SummaryRibbon(true, false), BrandChrome.DEFAULT)
+            .generate(1, 5, 0, List.of(), null, round(ReviewState.APPROVE, true));
+
     assertTrue(
         ReviewContextLoader.isBotSummaryComment(
+            PrSummaryGenerator.SUMMARY_MARKER + "\n" + branded));
+    assertFalse(
+        ReviewContextLoader.isBotSummaryComment(
             "intro\n" + PrSummaryGenerator.ICON_SUMMARY_HEADING + "\n\nbody"));
+    assertFalse(ReviewContextLoader.isBotSummaryComment(branded));
     assertFalse(
         ReviewContextLoader.isBotSummaryComment(
             "see " + PrSummaryGenerator.ICON_SUMMARY_HEADING + " for details"));

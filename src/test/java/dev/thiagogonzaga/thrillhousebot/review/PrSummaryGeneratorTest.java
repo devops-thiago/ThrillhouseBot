@@ -2797,6 +2797,51 @@ class PrSummaryGeneratorTest {
   }
 
   @Test
+  void aPurposeThatStartsWithTildesDoesNotHideTheSummarysSections() {
+    var gap = "The description says retries are capped, but the loop has no limit.";
+    var aiSummary =
+        new ReviewResponse.Summary(0, 0, 0, 0, 0, "ok", "~~~ adds retries", List.of(gap));
+    var held =
+        new ReviewResult(
+            List.of(),
+            0,
+            0,
+            0,
+            0,
+            null,
+            ReviewState.COMMENT,
+            true,
+            "",
+            List.of(),
+            List.of(new ReviewResult.CiCheck("build", "check-run", "pending", null)),
+            0,
+            false);
+    var summary = new PrSummaryGenerator(true).generate(1, 5, 0, List.of(), aiSummary, held);
+
+    assertEquals(List.of(gap), DescriptionGapCarryover.listedGaps(summary), summary);
+    var released =
+        CiSummarySections.refresh(
+            summary,
+            new ReviewResult(
+                List.of(),
+                0,
+                0,
+                0,
+                0,
+                null,
+                ReviewState.APPROVE,
+                true,
+                "",
+                List.of(),
+                List.of(),
+                0,
+                false),
+            ReviewConfidenceTest.UNCAPPED);
+    assertFalse(released.contains("cannot be approved"), released);
+    assertFalse(released.contains("CI hold"), released);
+  }
+
+  @Test
   void cleanPassRendersCollapsedWhatWasCheckedFromDeterministicFacts() {
     var clean =
         new ReviewResult(

@@ -33,6 +33,7 @@ import dev.thiagogonzaga.thrillhousebot.github.ReviewThreadService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.List;
 import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -103,6 +104,22 @@ class ClosedThisRoundTest {
     assertTrue(list.contains("- ~~Also fixed~~ (`b.java:4`) ✓ Resolved\n"), list);
     assertFalse(list.contains("Checked at"), list);
     assertFalse(list.contains("the model says so"), list);
+  }
+
+  @Test
+  void everyTildeOfATitleIsEscapedOnceHoweverManyStandTogether() {
+    for (var tildes : List.of("~", "~~", "~~~", "~~~~~")) {
+      var previous = List.of(finding("a.java", 3, "drop " + tildes + "this\\" + tildes + " now"));
+
+      var list = ClosedThisRound.render(round(status(1, "resolved", null)), previous, null, BOT);
+
+      var escaped = "\\~".repeat(tildes.length());
+      assertTrue(
+          list.contains("- ~~drop " + escaped + "this\\\\" + escaped + " now~~ (`a.java:3`)"),
+          list);
+    }
+    assertEquals("a\\~b", ClosedThisRound.tildesEscaped("a\\~b"));
+    assertEquals("a\\\\\\~b", ClosedThisRound.tildesEscaped("a\\\\~b"));
   }
 
   @Test
@@ -212,17 +229,15 @@ class ClosedThisRoundTest {
     assertFalse(open.contains(ClosedThisRound.ANCHOR), open);
   }
 
-  @ParameterizedTest
-  @ValueSource(strings = {"on", "off", "unset"})
-  void thePublisherPutsTheListInItsPlaceOrTakesThePlaceOut(String setting) {
-    var enabled = "on".equals(setting);
+  /** The summary comment posted for {@code summary} under the closed-list {@code setting}. */
+  private static String postedSummary(String setting, String summary) {
     var commentClient = mock(GitHubCommentClient.class);
     var config = mock(ThrillhouseConfig.class);
     var reviewConfig = mock(ThrillhouseConfig.ReviewConfig.class);
     when(config.review()).thenReturn(reviewConfig);
     if (!"unset".equals(setting)) {
       var closedList = mock(ThrillhouseConfig.SummaryClosedListConfig.class);
-      when(closedList.enabled()).thenReturn(enabled);
+      when(closedList.enabled()).thenReturn("on".equals(setting));
       when(reviewConfig.summaryClosedList()).thenReturn(closedList);
     }
     var publisher =
@@ -246,7 +261,7 @@ class ClosedThisRoundTest {
             null,
             null,
             false,
-            "before\n\n" + ClosedThisRound.ANCHOR + "after",
+            summary,
             List.of(status(1, "resolved", null)),
             List.of(),
             0,
@@ -269,11 +284,53 @@ class ClosedThisRoundTest {
     var body = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
     verify(commentClient)
         .createComment(anyString(), any(), eq("o"), eq("r"), eq(1), body.capture());
-    var posted = body.getValue().body();
+    return body.getValue().body();
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"on", "off", "unset"})
+  void thePublisherPutsTheListInItsPlaceOrTakesThePlaceOut(String setting) {
+    var enabled = "on".equals(setting);
+
+    var posted = postedSummary(setting, "before\n\n" + ClosedThisRound.ANCHOR + "after");
+
     assertFalse(posted.contains(ClosedThisRound.ANCHOR.strip()), posted);
     assertEquals(enabled, posted.contains("~~Fixed~~ (`a.java:3`)"), posted);
     assertEquals(enabled, posted.contains("Checked at " + SHA), posted);
     assertTrue(posted.contains("before\n\n"), posted);
     assertTrue(posted.endsWith("after"), posted);
+  }
+
+  /**
+   * The place is the line the summary wrote, outside any fenced block. A block of quoted code can
+   * hold the same line, before the place or after it: it is code, and stays as it was posted. Every
+   * such line used to be replaced, so the list, or nothing, stood inside the quoted code.
+   */
+  @ParameterizedTest
+  @ValueSource(strings = {"on", "off"})
+  void theListTakesThePlaceTheSummaryMarkedAndNoLineOfQuotedCode(String setting) {
+    var quoted = "```html\n" + ClosedThisRound.ANCHOR + "<p>template</p>\n```";
+    var summary =
+        "before\n\n" + quoted + "\n\n" + ClosedThisRound.ANCHOR + "after\n\n" + quoted + "\n";
+
+    var posted = postedSummary(setting, summary);
+
+    assertEquals(2, posted.split(Pattern.quote(quoted), -1).length - 1, posted);
+    var between = posted.substring(posted.indexOf(quoted) + quoted.length());
+    between = between.substring(0, between.indexOf(quoted));
+    assertFalse(between.contains(ClosedThisRound.ANCHOR.strip()), posted);
+    assertEquals("on".equals(setting), between.contains("~~Fixed~~ (`a.java:3`)"), posted);
+    assertEquals("on".equals(setting) ? 1 : 0, posted.split("~~Fixed~~", -1).length - 1, posted);
+  }
+
+  /** A summary whose only such line is quoted code has no place: nothing is put in or taken out. */
+  @Test
+  void aSummaryThatOnlyQuotesTheLineIsLeftAsItIs() {
+    var summary = "before\n\n```\n" + ClosedThisRound.ANCHOR + "code\n```\n\nafter";
+
+    var posted = postedSummary("on", summary);
+
+    assertTrue(posted.contains(summary), posted);
+    assertFalse(posted.contains("~~Fixed~~"), posted);
   }
 }

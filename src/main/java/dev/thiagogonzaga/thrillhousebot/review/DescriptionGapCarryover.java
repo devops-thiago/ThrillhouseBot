@@ -26,6 +26,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
@@ -437,10 +438,12 @@ final class DescriptionGapCarryover {
     }
   }
 
-  /** The fingerprint a summary comment's marker line holds; {@code null} without one. */
+  /**
+   * The fingerprint a summary comment's marker line holds; {@code null} without one. The line is
+   * one of those the comment opens with ({@link ReadBackMarkers#header}).
+   */
   static String markedFingerprint(String body) {
-    return body.lines()
-        .map(String::strip)
+    return ReadBackMarkers.header(body).stream()
         .filter(line -> line.startsWith(PR_TEXT_MARKER_PREFIX) && line.endsWith(MARKER_SUFFIX))
         .map(
             line ->
@@ -511,16 +514,18 @@ final class DescriptionGapCarryover {
   /**
    * The line holding the Description vs. Implementation heading, or -1 without one: the line under
    * its {@linkplain ReadBackMarkers#GAPS marker}, or the English heading of a summary posted before
-   * the marker existed.
+   * the marker existed. Neither counts inside a fenced block, where the summary quotes text.
    */
   private static int gapsHeadingLine(String[] lines) {
-    var marker = lineEqualTo(lines, ReadBackMarkers.GAPS);
-    return marker >= 0 ? marker + 1 : lineEqualTo(lines, PrSummaryGenerator.GAPS_HEADING);
+    var code = PostedFences.inCode(Arrays.asList(lines));
+    var marker = lineEqualTo(lines, code, ReadBackMarkers.GAPS);
+    return marker >= 0 ? marker + 1 : lineEqualTo(lines, code, PrSummaryGenerator.GAPS_HEADING);
   }
 
-  private static int lineEqualTo(String[] lines, String wanted) {
+  /** The first line outside a fenced block that is {@code wanted}, or -1. */
+  private static int lineEqualTo(String[] lines, BitSet code, String wanted) {
     return IntStream.range(0, lines.length)
-        .filter(i -> lines[i].strip().equals(wanted))
+        .filter(i -> !code.get(i) && lines[i].strip().equals(wanted))
         .findFirst()
         .orElse(-1);
   }

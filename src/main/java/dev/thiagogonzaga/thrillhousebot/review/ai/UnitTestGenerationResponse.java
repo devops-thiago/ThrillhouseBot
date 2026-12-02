@@ -15,6 +15,7 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review.ai;
 
+import dev.thiagogonzaga.thrillhousebot.CombiningMarks;
 import io.quarkus.runtime.annotations.RegisterForReflection;
 import java.util.List;
 import java.util.Objects;
@@ -31,7 +32,7 @@ public record UnitTestGenerationResponse(List<GeneratedTestFile> tests, String n
     // The model may emit null array elements; drop them before copying so a single bad entry never
     // fails the whole command.
     tests = List.copyOf(withoutNulls(tests));
-    notes = notes == null ? "" : notes;
+    notes = notes == null ? "" : CombiningMarks.bounded(notes);
   }
 
   private static List<GeneratedTestFile> withoutNulls(List<GeneratedTestFile> values) {
@@ -46,6 +47,12 @@ public record UnitTestGenerationResponse(List<GeneratedTestFile> tests, String n
   /** One proposed test file: where it belongs, what it covers, and its complete source. */
   @RegisterForReflection
   public record GeneratedTestFile(String path, String language, String covers, String code) {
+
+    /** What the file covers is cut (CombiningMarks); its path and code stay as written. */
+    public GeneratedTestFile {
+      language = CombiningMarks.bounded(language);
+      covers = CombiningMarks.bounded(covers);
+    }
 
     /**
      * Whether this proposal carries the data needed to render a copy-paste block: a target path and

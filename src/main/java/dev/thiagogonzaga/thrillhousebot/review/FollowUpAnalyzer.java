@@ -31,6 +31,7 @@ import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
@@ -5369,32 +5370,19 @@ public class FollowUpAnalyzer {
    */
   static String withoutClosedFindingNames(String body) {
     var lines = withoutClearingInstruction(body.lines().toList());
+    // A line in a fenced block is code a finding quotes, never a line of the bot's own.
+    var code = PostedFences.inCode(lines);
     var out = new ArrayList<String>(lines.size());
     var index = 0;
     while (index < lines.size()) {
-      var current = lines.get(index).strip();
-      var deltaEnd = FollowUpDeltaSummary.endOfSection(lines, index);
-      if (current.equals(ReadBackMarkers.PREVIOUS_START)) {
-        index = skipWhile(lines, index, at -> !at.strip().equals(ReadBackMarkers.PREVIOUS_END));
-        index = skipWhile(lines, Math.min(index + 1, lines.size()), String::isBlank);
+      var next = code.get(index) ? index : afterOwnSection(lines, code, index);
+      if (next > index) {
+        index = next;
         if (!out.isEmpty() && index < lines.size()) {
           out.add("");
         }
-      } else if (current.equals(ReadBackMarkers.STATUS)) {
+      } else if (!code.get(index) && lines.get(index).strip().equals(ReadBackMarkers.STATUS)) {
         index++;
-      } else if (deltaEnd > index) {
-        index = skipWhile(lines, deltaEnd, String::isBlank);
-        if (!out.isEmpty() && index < lines.size()) {
-          out.add("");
-        }
-      } else if (isNamedListLeadIn(current)) {
-        index++;
-        index = skipWhile(lines, index, String::isBlank);
-        index = skipWhile(lines, index, line -> line.strip().startsWith("- "));
-        index = skipWhile(lines, index, String::isBlank);
-        if (!out.isEmpty() && index < lines.size()) {
-          out.add("");
-        }
       } else {
         out.add(lines.get(index));
         index++;
@@ -5404,14 +5392,44 @@ public class FollowUpAnalyzer {
   }
 
   /**
+   * The first line after the section of the bot's own that opens at {@code index}, a line outside
+   * code, with the blank lines under the section; {@code index} when no section opens there. The
+   * marked section ends at its closing marker outside code: one quoted in a block inside the
+   * section is code.
+   */
+  private static int afterOwnSection(List<String> lines, BitSet code, int index) {
+    var current = lines.get(index).strip();
+    if (current.equals(ReadBackMarkers.PREVIOUS_START)) {
+      var end = index;
+      while (end < lines.size()
+          && (code.get(end) || !lines.get(end).strip().equals(ReadBackMarkers.PREVIOUS_END))) {
+        end++;
+      }
+      return skipWhile(lines, Math.min(end + 1, lines.size()), String::isBlank);
+    }
+    var deltaEnd = FollowUpDeltaSummary.endOfSection(lines, index);
+    if (deltaEnd > index) {
+      return skipWhile(lines, deltaEnd, String::isBlank);
+    }
+    if (isNamedListLeadIn(current)) {
+      var end = skipWhile(lines, index + 1, String::isBlank);
+      end = skipWhile(lines, end, line -> line.strip().startsWith("- "));
+      return skipWhile(lines, end, String::isBlank);
+    }
+    return index;
+  }
+
+  /**
    * {@code lines} without the bot's sentence on clearing an item with no thread ({@link
-   * OpenFindingNames#clearingInstruction}) and the blank lines under it.
+   * OpenFindingNames#clearingInstruction}) and the blank lines under it. The sentence in a fenced
+   * block is quoted code and stays.
    */
   private static List<String> withoutClearingInstruction(List<String> lines) {
+    var code = PostedFences.inCode(lines);
     var kept = new ArrayList<String>(lines.size());
     var index = 0;
     while (index < lines.size()) {
-      if (OpenFindingNames.isClearingInstruction(lines.get(index).strip())) {
+      if (!code.get(index) && OpenFindingNames.isClearingInstruction(lines.get(index).strip())) {
         index = skipWhile(lines, index + 1, String::isBlank);
       } else {
         kept.add(lines.get(index));

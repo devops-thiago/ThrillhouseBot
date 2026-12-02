@@ -18,6 +18,7 @@ package dev.thiagogonzaga.thrillhousebot.review;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.params.provider.Arguments.arguments;
 
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
@@ -618,6 +619,58 @@ class FindingQuoteValidatorTest {
     var response = response(describedFinding(MATCHED_OLD, description));
 
     assertSame(response, validator.validate(response, DESCRIPTION_DIFF));
+  }
+
+  /**
+   * A description comes in with its runs of combining marks cut, and the diff does not. A chain it
+   * cites from a line that holds a longer run is still found there, across a line break too, and a
+   * chain that differs only past the cut is still told apart by the rest of it.
+   */
+  @Test
+  void aCitedChainIsFoundOnADiffLineThatHoldsALongRunOfCombiningMarks() {
+    var marks = "\u0301".repeat(40);
+    var diff =
+        DESCRIPTION_DIFF.replace(
+            "equalsIgnoreCase(accountOwner)",
+            "equalsIgnoreCase(\"a" + marks + "\n+        " + marks + "\")");
+    assertTrue(diff.contains("equalsIgnoreCase(\"a" + marks + "\n+        " + marks + "\")"), diff);
+    var present =
+        response(
+            describedFinding(
+                null,
+                "The filter `r.owner().equalsIgnoreCase(\"a" + marks + marks + "\")` is wrong."));
+    var absent =
+        response(
+            describedFinding(
+                null, "The filter `r.owner().equalsIgnoreCase(\"b" + marks + "\")` is wrong."));
+
+    // Cited as the diff wraps it: the two runs are one once the whitespace is out.
+    var wrapped =
+        response(
+            describedFinding(
+                null,
+                "The filter `r.owner().equalsIgnoreCase(\"a"
+                    + marks
+                    + " "
+                    + marks
+                    + "\")` is wrong."));
+    // Absent from the diff, and the fix the finding proposes: its suggestion holds the run uncut.
+    var proposed =
+        response(
+            new ReviewResponse.Finding(
+                "medium",
+                "high",
+                "DashboardAccessChecker.java",
+                221,
+                "Title",
+                "Use `r.owner().matches(\"c" + marks + "\")` instead.",
+                null,
+                "return r.owner().matches(\"c" + marks + "\");"));
+
+    assertSame(present, validator.validate(present, diff));
+    assertSame(wrapped, validator.validate(wrapped, diff));
+    assertSame(proposed, validator.validate(proposed, diff));
+    assertEquals("low", validator.validate(absent, diff).findings().get(0).confidence());
   }
 
   /** A phantom citation demotes even a finding that carries no suggestion_old of its own. */

@@ -18,6 +18,7 @@ package dev.thiagogonzaga.thrillhousebot.review.ai;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import dev.thiagogonzaga.thrillhousebot.CombiningMarks;
 import io.quarkus.runtime.annotations.RegisterForReflection;
 import java.util.List;
 import java.util.Objects;
@@ -149,6 +150,13 @@ public record ReviewResponse(
       // a stored verdict speaks only for that commit.
       @JsonProperty("head") @JsonInclude(JsonInclude.Include.NON_NULL) String verdictHead) {
 
+    /** The prose is cut; the issue's key and the commit are the bot's own and stay as written. */
+    public CriterionVerdict {
+      status = CombiningMarks.bounded(status);
+      criterion = CombiningMarks.bounded(criterion);
+      note = CombiningMarks.bounded(note);
+    }
+
     /** A verdict as a review call gives it: on a criterion, with no issue or commit named. */
     public CriterionVerdict(String criterion, String status, String note) {
       this(criterion, status, note, null, null);
@@ -188,6 +196,19 @@ public record ReviewResponse(
         String suggestionOld,
         String suggestionNew) {
       this(risk, confidence, file, line, title, description, suggestionOld, suggestionNew, null);
+    }
+
+    /**
+     * The title and the description are prose that word-boundary patterns read, so their runs of
+     * combining marks are cut here ({@link CombiningMarks}), on every path that builds a finding: a
+     * parsed answer, one read back from an earlier round, a revised copy. The file and the two
+     * suggestion fields stay as written: they are compared with the diff and committed as code.
+     */
+    public Finding {
+      risk = CombiningMarks.bounded(risk);
+      confidence = CombiningMarks.bounded(confidence);
+      title = CombiningMarks.bounded(title);
+      description = CombiningMarks.bounded(description);
     }
 
     /** Convenience constructor for callers that predate the confidence field. */
@@ -295,6 +316,12 @@ public record ReviewResponse(
       String note,
       @JsonInclude(JsonInclude.Include.NON_NULL) String key) {
 
+    public PreviousFindingStatus {
+      status = CombiningMarks.bounded(status);
+      key = CombiningMarks.bounded(key);
+      note = CombiningMarks.bounded(note);
+    }
+
     /** A status with no echoed key: every status the code writes itself. */
     public PreviousFindingStatus(int id, String status, String note) {
       this(id, status, note, null);
@@ -303,7 +330,11 @@ public record ReviewResponse(
 
   /** One changed file the model summarized: its path and a one-line description of the change. */
   @RegisterForReflection
-  public record FileSummary(String path, String summary) {}
+  public record FileSummary(String path, String summary) {
+    public FileSummary {
+      summary = CombiningMarks.bounded(summary);
+    }
+  }
 
   @RegisterForReflection
   public record Summary(
@@ -329,10 +360,19 @@ public record ReviewResponse(
       // stays inline so SpotBugs sees the defensive copy (EI_EXPOSE_REP).
       // Every path that builds a summary — the parsed answer, the carried gaps, the scrubbers —
       // comes through here, so no carried-gap label the model echoed survives to a surface (#970).
-      descriptionGaps = List.copyOf(DescriptionGapLabels.stripAll(withoutNulls(descriptionGaps)));
-      suggestedLabels = List.copyOf(withoutNulls(suggestedLabels));
+      // The runs of combining marks are cut first (CombiningMarks): the label patterns below and
+      // every screen of the summary read these fields with word boundaries.
+      overallAssessment = CombiningMarks.bounded(overallAssessment);
+      prPurpose = CombiningMarks.bounded(prPurpose);
+      walkthroughDiagram = CombiningMarks.bounded(walkthroughDiagram);
+      descriptionGaps = List.copyOf(DescriptionGapLabels.stripAll(bounded(descriptionGaps)));
+      suggestedLabels = List.copyOf(bounded(suggestedLabels));
       fileSummaries = List.copyOf(withoutNulls(fileSummaries));
-      addressedGaps = List.copyOf(withoutNulls(addressedGaps));
+      addressedGaps = List.copyOf(bounded(addressedGaps));
+    }
+
+    private static List<String> bounded(List<String> values) {
+      return withoutNulls(values).stream().map(CombiningMarks::bounded).toList();
     }
 
     /** Convenience constructor for callers (and responses) that predate addressed gaps. */

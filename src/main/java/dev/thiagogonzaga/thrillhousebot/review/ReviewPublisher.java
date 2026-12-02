@@ -33,6 +33,7 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.WebApplicationException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -379,15 +380,39 @@ public class ReviewPublisher {
       return summary;
     }
     // Found by its marker: the footer's own text follows the branding settings.
-    var footer = summary.lastIndexOf(ReadBackMarkers.FOOTER);
+    var footer = footerLineAt(summary);
     var at = footer < 0 ? summary.length() : footer;
     var above = summary.substring(0, at).stripTrailing() + "\n\n" + instruction;
     return footer < 0 ? above + "\n" : above + "\n\n" + summary.substring(at);
   }
 
-  /** {@code prose} with the closed list in its place, or with the place taken out (#1449). */
+  /**
+   * Where the last line of {@code summary} that is the footer's {@linkplain ReadBackMarkers#FOOTER
+   * marker} starts, outside fenced blocks only ({@link PostedFences}): a block can hold the
+   * marker's line as text. -1 when there is none, and then the sentence ends the summary.
+   */
+  private static int footerLineAt(String summary) {
+    var lines = Arrays.asList(summary.split("\n", -1));
+    var code = PostedFences.inCode(lines);
+    var footer = -1;
+    var at = 0;
+    for (int i = 0; i < lines.size(); i++) {
+      if (!code.get(i) && lines.get(i).strip().equals(ReadBackMarkers.FOOTER)) {
+        footer = at;
+      }
+      at += lines.get(i).length() + 1;
+    }
+    return footer;
+  }
+
+  /**
+   * {@code prose} with the closed list in its place, or with the place taken out (#1449). The place
+   * is the one the summary marked ({@link #closedListPlace}); the same line in a block of quoted
+   * code stays as it was posted.
+   */
   private String withClosedList(String prose, SummaryRequest summary) {
-    if (!prose.contains(ClosedThisRound.ANCHOR)) {
+    int place = closedListPlace(prose);
+    if (place < 0) {
       return prose;
     }
     var list =
@@ -397,7 +422,30 @@ public class ReviewPublisher {
                     summary.result(), summary.previousFindings(), summary.commitSha(), botIdentity),
                 summary.result().findings())
             : "";
-    return prose.replace(ClosedThisRound.ANCHOR, list);
+    return prose.substring(0, place)
+        + list
+        + prose.substring(place + ClosedThisRound.ANCHOR.length());
+  }
+
+  /**
+   * Where {@link ClosedThisRound#ANCHOR} stands in {@code prose} as the summary wrote it: the first
+   * time it opens a line outside a fenced block ({@link PostedFences}), or -1 when it never does.
+   */
+  private static int closedListPlace(String prose) {
+    if (!prose.contains(ClosedThisRound.ANCHOR)) {
+      return -1;
+    }
+    // Split at line feeds alone, so that a line's number and its offset stay in step.
+    var lines = List.of(prose.split("\n", -1));
+    var code = PostedFences.inCode(lines);
+    int at = 0;
+    for (int i = 0; i < lines.size(); i++) {
+      if (!code.get(i) && prose.startsWith(ClosedThisRound.ANCHOR, at)) {
+        return at;
+      }
+      at += lines.get(i).length() + 1;
+    }
+    return -1;
   }
 
   /** Partial config mocks in unit tests leave the setting unset, which reads as off. */
@@ -481,7 +529,7 @@ public class ReviewPublisher {
     try {
       latestBotSummaryComment(post.auth(), post.owner(), post.repo(), post.prNumber())
           .filter(comment -> comment.id() == written)
-          .filter(comment -> comment.body().contains(announced))
+          .filter(comment -> comment.rawBody().contains(announced))
           .ifPresent(
               comment ->
                   commentClient.updateComment(
@@ -492,7 +540,7 @@ public class ReviewPublisher {
                       comment.id(),
                       new GitHubCommentClient.CreateCommentRequest(
                           instructingOnUnthreaded(
-                              comment.body().replace(announced, opened), state, landed))));
+                              comment.rawBody().replace(announced, opened), state, landed))));
     } catch (RuntimeException e) {
       Log.warnf(
           e,
@@ -557,7 +605,7 @@ public class ReviewPublisher {
     }
     var comment = existing.get();
     summaryOfRound.put(summaryKey(owner, repo, prNumber), comment.id());
-    if (request.body().equals(comment.body())) {
+    if (request.body().equals(comment.rawBody())) {
       Log.debugf(
           "Summary comment %d on %s/%s #%d is already current — not editing it",
           comment.id(), owner, repo, prNumber);
@@ -613,8 +661,9 @@ public class ReviewPublisher {
     latestBotSummaryComment(auth, owner, repo, prNumber)
         .ifPresent(
             comment -> {
-              var body = CiSummarySections.refresh(comment.body(), ci, apartFromCi);
-              if (!body.equals(comment.body())) {
+              // The text GitHub holds: what is written back is the comment but for its CI state.
+              var body = CiSummarySections.refresh(comment.rawBody(), ci, apartFromCi);
+              if (!body.equals(comment.rawBody())) {
                 commentClient.updateComment(
                     auth,
                     ACCEPT,

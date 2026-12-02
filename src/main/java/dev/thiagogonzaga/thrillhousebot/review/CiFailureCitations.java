@@ -259,7 +259,7 @@ final class CiFailureCitations implements FindingVerificationService.FailingChec
    * ("findByContainer", two blanks, "0.012s"); one blank is a name's own words ("waits 30s").
    */
   private static final Pattern TRAILING_DURATION =
-      Pattern.compile("\\s{2,}+\\d++(?:\\.\\d++)?+m?s$");
+      Pattern.compile("(?<!\\s)\\s{2,}+\\d++(?:\\.\\d++)?+m?s$");
 
   /**
    * A bare elapsed time after one blank in milliseconds or fractional seconds, as Vitest prints it
@@ -269,8 +269,13 @@ final class CiFailureCitations implements FindingVerificationService.FailingChec
   private static final Pattern TRAILING_FINE_DURATION =
       Pattern.compile("\\s(?:\\d++ms|\\d++\\.\\d++m?s)$");
 
-  /** The dot leader CTest prints between a test's name and its status: "booking_test ....". */
-  private static final Pattern TRAILING_DOTS = Pattern.compile("\\s++\\.{2,}+$");
+  /**
+   * The dot leader CTest prints between a test's name and its status: "booking_test ....". Like
+   * {@link #TRAILING_DURATION} it is tried only where a run of blanks starts. The run is taken
+   * whole wherever the try starts, so a try further into it reads the same text to the same end,
+   * and without that guard a line ending in a long run of blanks was read once per blank.
+   */
+  private static final Pattern TRAILING_DOTS = Pattern.compile("(?<!\\s)\\s++\\.{2,}+$");
 
   /**
    * What a runner prints after a failed test's name, cut at its first occurrence. Each is the

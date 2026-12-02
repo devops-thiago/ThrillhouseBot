@@ -21,6 +21,7 @@ import com.fasterxml.jackson.databind.DeserializationContext;
 import com.fasterxml.jackson.databind.JsonDeserializer;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
+import dev.thiagogonzaga.thrillhousebot.CombiningMarks;
 import io.quarkus.runtime.annotations.RegisterForReflection;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -64,8 +65,19 @@ public record VerificationResponse(List<Verdict> verdicts) {
       @JsonDeserialize(using = LenientTextList.class) List<String> cut) {
 
     public Verdict {
+      // Everything but the corrected code is cut (CombiningMarks); the code is posted as written.
+      key = CombiningMarks.bounded(key);
+      verdict = CombiningMarks.bounded(verdict);
+      risk = CombiningMarks.bounded(risk);
+      confidence = CombiningMarks.bounded(confidence);
+      reason = CombiningMarks.bounded(reason);
+      suggestion = CombiningMarks.bounded(suggestion);
       // The model may emit null elements; copyOf stays inline so SpotBugs sees the defensive copy.
-      cut = List.copyOf(cut == null ? List.of() : cut.stream().filter(Objects::nonNull).toList());
+      cut =
+          List.copyOf(
+              cut == null
+                  ? List.<String>of()
+                  : cut.stream().filter(Objects::nonNull).map(CombiningMarks::bounded).toList());
     }
 
     /** A verdict with no judgment of the suggestion and nothing to cut. */

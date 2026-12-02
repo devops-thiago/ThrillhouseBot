@@ -7422,6 +7422,78 @@ class FollowUpAnalyzerTest {
     assertEquals(statuses, rewritten);
   }
 
+  /**
+   * The lines a review body is read back by are the bot's only outside a fenced block: inside one a
+   * line is code a finding quotes, which can be any text, a hidden marker of the bot's own, the
+   * lead-in of its lists or its sentence on clearing an item included. Read as the bot's, a quoted
+   * marker took everything after it out of the body, to the body's end when nothing closed it.
+   */
+  @ParameterizedTest
+  @MethodSource("linesOfTheBotsOwn")
+  void aLineOfTheBotsOwnQuotedInAFencedBlockIsKeptWithWhatFollowsIt(String quoted) {
+    var body =
+        String.join(
+            "\n",
+            "**HIGH — The template writes the marker by hand**",
+            "",
+            "```java",
+            quoted,
+            "",
+            "- a line of the quoted code",
+            "```",
+            "",
+            "The text after the block is the finding's own.");
+
+    assertEquals(body, FollowUpAnalyzer.withoutClosedFindingNames(body));
+  }
+
+  /** The delta's headings are built from the branding, so they are no compile-time constants. */
+  static Stream<String> linesOfTheBotsOwn() {
+    return Stream.of(
+        ReadBackMarkers.PREVIOUS_START,
+        ReadBackMarkers.STATUS,
+        ClosedFindingNames.REVIEW_BODY_LEAD_IN + "1 finding(s):",
+        OpenFindingNames.REVIEW_BODY_LEAD_IN + "1 previous finding(s) as open:",
+        FollowUpDeltaSummary.DELTA_HEADING,
+        FollowUpDeltaSummary.BRANDED_DELTA_HEADING);
+  }
+
+  /** A quoted clearing sentence is code too, and the line under it stays. */
+  @Test
+  void theClearingSentenceQuotedInAFencedBlockIsKept() {
+    var instruction = OpenFindingNames.clearingInstruction(BotIdentity.of("thrillhousebot[bot]"));
+    var body = String.join("\n", "Finding text.", "", "```", instruction, "", "code", "```");
+
+    assertEquals(body, FollowUpAnalyzer.withoutClosedFindingNames(body));
+  }
+
+  /**
+   * The other direction: the bot's own section is still taken out, and its closing marker is the
+   * one outside code. A closing marker quoted in a block inside the section does not end it.
+   */
+  @Test
+  void theBotsOwnSectionIsStillRemovedAroundAQuotedMarker() {
+    var body =
+        String.join(
+            "\n",
+            "Before",
+            "",
+            ReadBackMarkers.PREVIOUS_START,
+            "ThrillhouseBot still lists 1 previous finding(s) as open:",
+            "",
+            "```",
+            ReadBackMarkers.PREVIOUS_END,
+            "```",
+            "- `a.java:3` — Still open",
+            ReadBackMarkers.PREVIOUS_END,
+            "",
+            "After");
+
+    var read = FollowUpAnalyzer.withoutClosedFindingNames(body);
+
+    assertEquals(List.of("Before", "After"), read.lines().filter(l -> !l.isBlank()).toList());
+  }
+
   @Test
   void brandedDeltaHeadingIsRecognizedAsSelfAuthoredAndStrippedFromFallbackContext() {
     var delta =

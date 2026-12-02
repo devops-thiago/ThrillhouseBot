@@ -525,8 +525,9 @@ also posts a finding through the publisher and finds its thread from the stored 
   `ReviewResult.namedCiChecks` (20 checks, names clipped to 120 characters, the rest counted).
   The review bodies write each name with `CiCheck.postedName` (a code span, or a `<code>`
   element of character references for a name holding a `|`, at most about 2,200 characters for
-  one name: `BatchedInlineReviewTest.theLongestPostedCheckNamesStillLeaveTheBlockClosed`); the
-  agent section still writes its own backtick span. The checks are counted by
+  one name: `BatchedInlineReviewTest.theLongestPostedCheckNamesStillLeaveTheBlockClosed`), and so does the
+  agent section, whose line also stops naming at `AgentNextSteps.MAX_CI_LINE_CHARS` and counts
+  the rest. The checks are counted by
   `offendingCiChecksBrief` in the check run summary; the summary comment's CI table has its own
   header and status column (`PrSummaryGenerator.appendOffendingCiChecks`). In a
   body with findings the list sits inside the verdict block because `VerdictDigest.without` drops
@@ -885,6 +886,26 @@ sentence `ReviewPublisher` adds above the footer is placed by it. A reader
   (model text is escaped everywhere else and cannot spell one). Each marker carries `v=1`, and a
   section closes with its own name. Comments posted before the markers are still read by their
   English wording: keep those paths, and give any new read-back a marker.
+  A reader takes a marker only where the bot writes it, because code is posted as it came and a
+  changed file can hold a marker line: the summary's diagram, a quoted block in a finding's
+  description and a suggestion are all fenced text the bot did not write. The readers of
+  a marker on a line of its own take it outside fenced blocks only, through `PostedFences.inCode`:
+  `CiSummarySections.replace`, `DescriptionGapCarryover.gapsHeadingLine`,
+  `ReviewPublisher.footerLineAt` (the footer the clearing sentence goes above; a summary with no
+  marker outside code takes the sentence at its end), `AgentNextSteps.embedAfterHeading` and `FollowUpAnalyzer.withoutClosedFindingNames` (its
+  markers, the closing one of the previous-findings section included, its list lead-ins, the
+  delta heading and the clearing sentence). A new reader of a marker line must. `PostedFences` does not work out how GitHub nests blocks: it
+  reads the one form the bot's writers post a block in (a run of three or more backticks and at
+  most a language tag, content with no run as long, the same run alone), and a tilde fence for
+  comments from before that form. `PostedFencesTest` drives the writers against it, so a writer
+  that posts fenced text another way fails there. Where the readings could differ a line counts
+  as code: the marker is not found and the reader does what it does without one. The lines a
+  summary opens with are read from its top and nowhere further down (`ReadBackMarkers.header`:
+  the summary marker, `pr-text`, `head`, the manifest), and a comment is the summary only when its
+  first line is the summary marker, or, before 0.7.0, when its first line of text under the
+  quoted notices is the heading (`ReviewContextLoader.isBotSummaryComment`). A model's reply is
+  posted so that it cannot be that comment: a heading that opens it is written as text
+  (`MaintainerReplyService.notTheSummary`).
   A few shapes are read as they are and must stay fixed, or gain a marker first: the inline
   comment header in both its forms (`" — " + title + "**"` and the branded `" · **" + title +
   "**"`, each read by `FollowUpAnalyzer.bodyCarriesOwnContent`), the printed
@@ -894,9 +915,13 @@ sentence `ReviewPublisher` adds above the footer is placed by it. A reader
   gap, which the prompts ask the model for, `LinkedIssueCriteria` writes and
   `DescriptionGapCarryover.linkedIssueGap` parses (the carry-over, `stillLinked`, `named`,
   `withoutMet`). The last two stay in English whatever language a review is written in.
-- **The summary comment is found by its marker every round** (`<!-- thrillhousebot:summary -->`,
-  or the heading for summaries from before #868), never by an id held in memory, so a restart
-  loses nothing. An unchanged body is not rewritten; a failed edit posts a new comment.
+- **The summary comment is found by its marker every round** (`<!-- thrillhousebot:summary -->`
+  on its first line, or the plain heading as the first line of text for summaries from before
+  #868), never by an id held in memory, so a restart loses nothing. The branded summary opens with
+  the marker too, so the mascot heading is no anchor of its own: a comment that carries either
+  heading further down is not the summary (`ReviewContextLoader.isBotSummaryComment`), and a
+  maintainer reply that opens with the marker or the heading is posted with it as text
+  (`MaintainerReplyService.notTheSummary`). An unchanged body is not rewritten; a failed edit posts a new comment.
 - **The summary carries a machine-readable manifest of the open findings** (#1433).
   `ReviewPublisher.publishSummary` writes one hidden line under the summary marker, after the
   `pr-text` fingerprint: `<!-- thrillhousebot:findings v=1 head=<sha> [...] -->`
@@ -937,8 +962,9 @@ sentence `ReviewPublisher` adds above the footer is placed by it. A reader
   closure note joins that set in `ClosedThisRound.render`.
 - **Opt-in Agent next steps** (#1442, `REVIEW_AGENT_NEXT_STEPS_ENABLED`): when on,
   `ReviewPublisher.publishSummary` writes a hidden `<!-- thrillhousebot:head=… -->` line after the
-  `pr-text` fingerprint, then embeds `AgentNextSteps.render` directly under
-  `PrSummaryGenerator.SUMMARY_HEADING` in the scrubbed markdown — head change vs the prior
+  `pr-text` fingerprint, then embeds `AgentNextSteps.render` directly under the summary heading
+  (after the ribbon when there is one) in the scrubbed markdown, the heading found as a whole line
+  in its plain or branded form outside every fenced block (`PrSummaryGenerator.headingEnd`) — head change vs the prior
   summary's marker, open count, offending required-check names, situation-specific hints and a fixed
   ThrillhouseBot command cheat sheet (self-sufficient without repo AGENTS.md); no model call and no
   second manifest. Banners prepended above the heading stay above it, and command placeholders such
@@ -1539,14 +1565,65 @@ live `fence(...)` (#604).
   marks); a new reader of added lines whose patterns use `\b` does the same. Bound the copy that is
   matched only: a scan hit, an anchor, a fingerprint and a redaction literal keep the line as the
   patch holds it. No line is skipped for its length by this, so a finding on a minified line stays.
-  Three texts are bounded where they enter instead, so their readers need no call of their own:
-  the pull request's title and description (`ReviewOrchestrator.ReviewRequest`'s constructor),
-  and CI output and linked-issue text (`CiFailureContextResolver.clean`). Those go to prompts,
-  notifications, the dashboard and the summary's CI lines, so a run over 30 marks is cut there too.
-  `BugFixContextResolver` and `FindingFeedbackCaptureService.isNotUsefulReply` bound their own
-  copy. Review comments elsewhere and the model's response are not bounded: a finding's anchor
-  and quotes must match the diff as it stands, so cutting them would lose findings on a line
-  that holds such a run.
+  Text that reaches many readers is bounded where it enters instead, so no reader needs a call of
+  its own: the pull request's title and description (`ReviewOrchestrator.ReviewRequest`'s
+  constructor, and `WebhookPayload.PullRequest`, `WebhookPayload.Issue` and
+  `GitHubPullRequestClient.PullRequestDetails` for the paths that read those instead),
+  CI output and linked-issue text (`CiFailureContextResolver.clean`), every comment and review body
+  (the constructors of `WebhookPayload.Comment`, `GitHubCommentClient.IssueComment`,
+  `GitHubReviewClient.PullRequestComment` and `ReviewResponse`), and the prose of a model's answer
+  (the constructors of the `ReviewResponse` records, after JSON decoding, so a run written as
+  `\u0301` escapes is cut too, and on an answer read back from an earlier round; a reply in
+  `MaintainerReplyService`). Those go to prompts, notifications, the dashboard and posted
+  comments, so a run over 30 marks is cut there too. A new record that carries such text bounds it
+  in its constructor, and `UntrustedTextBoundTest` walks a parsed answer for a string field that
+  does not.
+  One reader needs the text as GitHub holds it: the edit in place of the bot's own summary. A
+  path is posted as written, so the summary can hold a longer run than its cut copy, and the
+  copy does not contain the manifest line the bot wrote, is never equal to a new render, and
+  written back names another file. `GitHubCommentClient.IssueComment.rawBody` keeps that text
+  (never read from JSON), and only `ReviewPublisher`'s three edits take it: `correctManifest`,
+  the unchanged-body check in `upsertSummaryComment` and `refreshCiState`. Nothing matches a
+  pattern on it.
+  Four fields of a model's answer stay as written, because they are matched line by line against
+  the diff or committed as code and cutting them would lose findings on a line that holds such a
+  run: a finding's `file`, `suggestion_old` and `suggestion_new`, and a file summary's `path`. A
+  `/fix` answer's edits stay as written for the same reason (`FixResponse.FileEdit`'s `file`,
+  `search` and `replace`: matched against the file and committed), while its summary and notes
+  are cut. No
+  word-boundary pattern was found reading them as fields; a reader that needs one bounds its own
+  copy, as `LearningText.containsCredential` does for a learning's path. A description is cut and
+  is compared with the diff too: where code it cites is looked up in the patch, both sides are
+  compared cut (`FindingQuoteValidator.descriptionCitesAbsentCode`), and a new comparison of prose
+  with patch text does the same. `BugFixContextResolver`,
+  `FindingFeedbackCaptureService.isNotUsefulReply` and `RebuttalContradiction.heldPremiseNote`
+  (reviewed code) bound their own copy too.
+  The bound is a property of the text as it came in, and code that takes characters out from
+  between two runs joins them. Whatever shortens text and hands it to a pattern or to another
+  reader cuts the result again: `InventedArtifacts.plain` (code-span and emphasis marks),
+  `FindingVerificationService.withoutUnverifiedNote`, `PrSummaryGenerator.sanitizeDiagram`
+  (backticks). A step that replaces with a space or a word, removes only at the start or the end,
+  or removes once (`replaceFirst`) cannot build a run longer than two kept ones and needs nothing.
+  The other records that hold such text follow the same rule: `review/Finding`, the verifier's and
+  the command assistants' answers (`ModelRecordBoundTest` builds every record of a model's answer
+  and fails for a text field that is neither cut nor listed there as code),
+  `GitHubCommentClient.IssueDetails` and `CommentVisibilityService.Entry`.
+- **A clause that settles is read once.** `InventedArtifacts.invents` asks, for each artifact a
+  sentence introduces, which clause its lead ends in. `Clauses` reads on from the last settled
+  break (`Opening.SETTLED`), and a break's own segment is read only as far as its words reach
+  (`Words.of`), so a sentence of clauses that settle costs its length. A break settles when it
+  starts a clause (a hard break with a word after it; a comma, colon or dash whose segment holds a
+  negation, a subject or auxiliary word, or a verb) and the lead cannot still close a short
+  parenthetical: when the lead's last comma or dash is followed by nothing, or by one run of
+  letters, digits, apostrophes and full stops that reaches the artifact, a longer lead can take
+  that mark and the artifact out together, so such a lead settles nothing
+  (`endsInOpenParenthetical`). A sentence that is one long clause, with no settling break, is still
+  read again for each artifact: the cost grows with the square of its length and is bounded by the
+  summary's output limit, at single-digit seconds. `InventedArtifactsAnswersTest` holds the class
+  to answers recorded from the class as it was before clauses settled
+  (`invented-artifacts-answers.tsv`), and reads one long sentence of settling clauses under a
+  ceiling that fails when breaks stop settling. A change to how a clause is read changes the
+  recorded lines with it.
 - **An anchor or quote from the model is matched without backtracking into it.**
   `RedactedAnchor` matches piece by piece rather than with a compiled pattern, finds a text
   piece's occurrences in one pass, and has each piece read only the stretch of the line it can
@@ -1634,11 +1711,18 @@ structured command replies, and generator output) must preserve these invariants
   deployments (#1487).
 - **Strict separation of presentation from machine readers.** Internal readers
   (`ReviewContextLoader.isBotSummaryComment`, `FollowUpAnalyzer`, `CiSummarySections`,
-  `AgentNextSteps`) and external agent contracts (`FindingsManifest`, `AgentNextSteps`) must rely on
-  `<!-- thrillhousebot:... -->` HTML markers (#1260) and fixed identity shapes (such as
-  `PrSummaryGenerator.SUMMARY_HEADINGS` / `headingEnd`, `FollowUpDeltaSummary.isDeltaHeading`, and
-  `FollowUpAnalyzer.bodyCarriesOwnContent` accepting both `" — " + title + "**"` and
-  `" · **" + title + "**"`), never on decorative icons or HTML styling. Keep hidden markers at
+  `AgentNextSteps`) and external agent contracts (`FindingsManifest`, `AgentNextSteps`) rely on
+  `<!-- thrillhousebot:... -->` HTML markers (#1260). The summary is recognised only by
+  `SUMMARY_MARKER` on its first line (or, for a summary from before #868, the plain heading as its
+  first line of text), never by a heading on any other line, the mascot heading included. Where a
+  position is still read from a shape, the shape is fixed and matched in both its plain and its
+  branded form, the branded one with its `<img>` tag and `<h2>` element as `BrandChrome` writes
+  them: the summary heading a section is placed under (`PrSummaryGenerator.SUMMARY_HEADINGS` /
+  `headingEnd`, a whole line outside every fenced block), the delta heading
+  (`FollowUpDeltaSummary.isDeltaHeading`), and the inline comment header
+  (`FollowUpAnalyzer.bodyCarriesOwnContent`, both `" — " + title + "**"` and
+  `" · **" + title + "**"`). A new branded form of such a shape joins its reader in the same
+  change; a new read-back gets a marker instead. Keep hidden markers at
   their required positions (`SUMMARY_MARKER` at the top, `finding=` last after any
   `AgentPromptBlock` or `<sub>` provenance/feedback block). Route all untrusted or model-supplied
   text embedded in chrome through `MarkdownSafe` (`MarkdownSafe.inline` for headings, display names,

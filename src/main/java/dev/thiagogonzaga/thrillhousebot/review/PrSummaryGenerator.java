@@ -15,6 +15,7 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
+import dev.thiagogonzaga.thrillhousebot.CombiningMarks;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.review.ai.PrReviewPrompts;
@@ -24,6 +25,7 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.LinkedHashSet;
@@ -157,18 +159,22 @@ public class PrSummaryGenerator {
 
   /**
    * Where the heading of {@code summaryMarkdown} and the blank line after it end, or {@code -1}
-   * when it has no heading. The heading is not always the first line: banners may sit above it.
+   * when it has no heading. The heading is not always the first line: banners may sit above it. It
+   * is a whole line in either form, outside every fenced block ({@link PostedFences}): a heading a
+   * block quotes is code.
    */
   static int headingEnd(String summaryMarkdown) {
-    var end = -1;
-    for (var heading : SUMMARY_HEADINGS) {
-      var withBlank = heading + "\n\n";
-      var at = summaryMarkdown.indexOf(withBlank);
-      if (at >= 0 && (end < 0 || at + withBlank.length() < end)) {
-        end = at + withBlank.length();
+    var lines = Arrays.asList(summaryMarkdown.split("\n", -1));
+    var code = PostedFences.inCode(lines);
+    var at = 0;
+    for (int i = 0; i + 2 < lines.size(); i++) {
+      var line = lines.get(i);
+      if (!code.get(i) && SUMMARY_HEADINGS.contains(line) && lines.get(i + 1).isEmpty()) {
+        return at + line.length() + 2;
       }
+      at += line.length() + 1;
     }
-    return end;
+    return -1;
   }
 
   /**
@@ -1654,7 +1660,8 @@ public class PrSummaryGenerator {
     }
     // Mermaid source never contains a backtick; dropping them all unwraps an accidental
     // ```mermaid fence and keeps a stray ``` from closing our fence early.
-    String cleaned = raw.replace("`", "").strip();
+    // Taking them out can join two runs of combining marks that each came in cut.
+    String cleaned = CombiningMarks.bounded(raw.replace("`", "")).strip();
     // An unwrapped fence leaves a bare "mermaid" language tag as the first line; drop it.
     if (cleaned.regionMatches(true, 0, "mermaid", 0, "mermaid".length())) {
       int firstBreak = cleaned.indexOf('\n');

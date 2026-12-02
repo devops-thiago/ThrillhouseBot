@@ -23,6 +23,7 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import dev.thiagogonzaga.thrillhousebot.CombiningMarks;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubAuthClient;
@@ -505,6 +506,123 @@ class MaintainerReplyServiceTest {
 
     verifyNoInteractions(reviewClient, commentClient, replyAssistant);
     verify(authClient, never()).getAuthHeader(anyLong(), anyString());
+  }
+
+  @Test
+  void aModelReplyThatOpensWithTheSummaryHeadingIsPostedSoThatItIsNotTheSummary() {
+    authorize();
+    when(reviewClient.listPullRequestComments(
+            eq(AUTH), anyString(), eq("owner"), eq("repo"), eq(42)))
+        .thenReturn(List.of(comment(99L, null, BOT, "**CRITICAL — possible NPE** on user lookup")));
+    when(replyAssistant.reply(any(), any(), any(), any(), any()))
+        .thenReturn(aiOk(PrSummaryGenerator.SUMMARY_HEADING + "\n\nNothing else changed."));
+
+    service.handle(reviewThreadTask(false));
+
+    var reply = ArgumentCaptor.forClass(GitHubReviewClient.ReplyToReviewCommentRequest.class);
+    verify(reviewClient)
+        .replyToReviewComment(
+            eq(AUTH), anyString(), eq("owner"), eq("repo"), eq(42), eq(99L), reply.capture());
+    assertFalse(ReviewContextLoader.isBotSummaryComment(reply.getValue().body()));
+    assertEquals(
+        "\\" + PrSummaryGenerator.SUMMARY_HEADING + "\n\nNothing else changed.",
+        reply.getValue().body());
+  }
+
+  @Test
+  void aReplyThatOpensWithTheSummaryHeadingIsNotPostedAsOne() {
+    var heading = PrSummaryGenerator.SUMMARY_HEADING;
+
+    for (var reply :
+        List.of(
+            heading + "\n\nHere it is again.",
+            "\n  " + heading + "  \nmore",
+            "> you asked\n> " + heading + "\n\n" + heading + "\ntext",
+            heading + "\n" + heading + "\nonly the first line of text decides",
+            heading)) {
+      var posted = MaintainerReplyService.notTheSummary(reply);
+
+      assertFalse(ReviewContextLoader.isBotSummaryComment(posted), posted);
+      assertEquals(reply, posted.replaceFirst("\\\\#", "#"));
+    }
+    // Any other reply is posted as it is, the heading further down included.
+    for (var reply : List.of("Answer.", "It reads:\n\n" + heading, "> " + heading + "\nNo.")) {
+      assertSame(reply, MaintainerReplyService.notTheSummary(reply));
+    }
+  }
+
+  // Every summary opens with its hidden marker, the branded one included, so a reply that opens
+  // with the marker would be taken for the summary: the marker goes out as text.
+  @Test
+  void aReplyThatOpensWithTheSummaryMarkerIsNotPostedAsOne() {
+    var marker = PrSummaryGenerator.SUMMARY_MARKER;
+
+    for (var reply :
+        List.of(
+            marker + "\nThe answer, with no heading under it.",
+            marker + "\n" + PrSummaryGenerator.ICON_SUMMARY_HEADING + "\n\nbody")) {
+      var posted = MaintainerReplyService.notTheSummary(reply);
+
+      assertFalse(ReviewContextLoader.isBotSummaryComment(posted), posted);
+      assertTrue(posted.startsWith("&lt;!-- thrillhousebot:summary -->\n"), posted);
+    }
+  }
+
+  // A reply that opens with the marker is no summary once the marker is text; a summary heading it
+  // quotes further down is its own text and stays as it wrote it.
+  @Test
+  void aReplyThatOpensWithTheMarkerKeepsAHeadingItQuotesFurtherDown() {
+    var marker = PrSummaryGenerator.SUMMARY_MARKER;
+    var heading = PrSummaryGenerator.SUMMARY_HEADING;
+    var reply = marker + "\nThe summary starts like this:\n\n" + heading + "\n\nand so on.";
+
+    var posted = MaintainerReplyService.notTheSummary(reply);
+
+    assertEquals(
+        "&lt;!-- thrillhousebot:summary -->\nThe summary starts like this:\n\n"
+            + heading
+            + "\n\nand so on.",
+        posted);
+    assertFalse(ReviewContextLoader.isBotSummaryComment(posted), posted);
+  }
+
+  // The summary is told by its lines as String.lines() reads them, where a lone carriage return
+  // ends a line too, so a reply is read by those same lines; its line breaks are kept as they are.
+  @Test
+  void aReplyWhoseLinesEndInALoneCarriageReturnIsNotPostedAsTheSummary() {
+    var marker = PrSummaryGenerator.SUMMARY_MARKER;
+    var heading = PrSummaryGenerator.SUMMARY_HEADING;
+
+    for (var reply :
+        List.of(
+            marker + "\rThe answer, with no heading under it.",
+            "\r" + heading + "\rtext",
+            "> you asked\r\n" + heading + "\r\ntext")) {
+      var posted = MaintainerReplyService.notTheSummary(reply);
+
+      assertFalse(ReviewContextLoader.isBotSummaryComment(posted), posted);
+      assertEquals(reply, posted.replaceFirst("\\\\#", "#").replaceFirst("^&lt;", "<"));
+    }
+  }
+
+  @Test
+  void aReplyIsPostedWithItsRunsOfCombiningMarksCut() {
+    authorize();
+    when(reviewClient.listPullRequestComments(
+            eq(AUTH), anyString(), eq("owner"), eq("repo"), eq(42)))
+        .thenReturn(List.of(comment(99L, null, BOT, "**CRITICAL — possible NPE** on user lookup")));
+    when(replyAssistant.reply(any(), any(), any(), any(), any()))
+        .thenReturn(aiOk("Because a" + "\u0301".repeat(200) + " can be null."));
+
+    service.handle(reviewThreadTask(false));
+
+    var reply = ArgumentCaptor.forClass(GitHubReviewClient.ReplyToReviewCommentRequest.class);
+    verify(reviewClient)
+        .replyToReviewComment(
+            eq(AUTH), anyString(), eq("owner"), eq("repo"), eq(42), eq(99L), reply.capture());
+    assertEquals(
+        "Because a" + "\u0301".repeat(CombiningMarks.MAX_RUN) + " can be null.",
+        reply.getValue().body());
   }
 
   @Test
