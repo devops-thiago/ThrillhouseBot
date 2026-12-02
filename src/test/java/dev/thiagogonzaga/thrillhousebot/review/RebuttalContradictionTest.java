@@ -1720,4 +1720,17 @@ class RebuttalContradictionTest {
               finding, BotIdentity.of("thrillhousebot[bot]")));
     }
   }
+
+  // A finding with no file is named by its line alone, as the other lists name it, not as "null".
+  @Test
+  void theUnconfirmedDeclineNoteNamesAFindingWithNoFileByItsLine() {
+    var finding = new ReviewResponse.Finding("high", null, 4, "Race", "d", null, null);
+
+    var note =
+        RebuttalContradiction.unconfirmedDeclineNote(
+            finding, BotIdentity.of("thrillhousebot[bot]"));
+
+    assertTrue(note.contains("no reply on the thread of `:4` comes from"), note);
+    assertFalse(note.contains("null"), note);
+  }
 }
