@@ -125,7 +125,8 @@ class FollowUpReviewNoiseTest {
   private ReviewPublisher.PostReviewRequest request(
       ReviewResult result, boolean summaryCommandPosted) {
     var section =
-        publisher.followUpDeltaSection(result, summaryCommandPosted, List.of(CLOSED), null);
+        publisher.followUpDeltaSection(
+            result, summaryCommandPosted, List.of(CLOSED), new DiffLineResolver(Map.of()));
     return new ReviewPublisher.PostReviewRequest(
         "auth",
         "o",

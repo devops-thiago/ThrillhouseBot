@@ -34,6 +34,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.function.ToIntFunction;
 import java.util.stream.Collectors;
@@ -67,14 +68,18 @@ import java.util.stream.IntStream;
  * {@link #stillInDiff}, {@link #received} and the file's blob SHA ({@link Placed#unchanged}). A run
  * that takes the entry does not use it up, and gets a copy of its own ({@link #take}). The entry
  * stays until a review of the pull request has been posted ({@link #posted}). A run that stands
- * down for a moved head replaces it with what that run hands on ({@link #stash}). No other run
- * changes it: one that ends without posting and was not superseded, by a label gate or by a failure
- * whenever it comes, leaves the entry exactly as it found it. It goes when the pull request is
- * closed. The entry itself is capped in findings, and the store in pull requests, so a burst of
- * abandoned runs cannot grow it without bound: past the cap the pull request least recently stashed
- * loses its entry. State is per replica and lost on restart, which is the same bound the
- * dispatcher's own coalescing state has; the review of the new head reads the whole diff again
- * either way.
+ * down for a moved head replaces it with what that run hands on ({@link #stash}). Any other run
+ * that posts nothing changes it only by the doubts it casts: a doubt on a carried finding is
+ * written to the entry when it is cast ({@link NotGot#doubted}), and the record then loses the file
+ * SHA it was verified against and nothing else. So a run that ends without posting and was not
+ * superseded, by a label gate or by a failure whenever it comes, leaves the entry as it found it
+ * but for those doubts. A doubt is kept by pull request and record, not by head: it stays through a
+ * replaced head until a superseded run hands the record on as a call of its got and screened it, or
+ * does not hand it on, or a review is posted. The entry goes when the pull request is closed. The
+ * entry itself is capped in findings, and the store in pull requests, so a burst of abandoned runs
+ * cannot grow it without bound: past the cap the pull request least recently stashed loses its
+ * entry. State is per replica and lost on restart, which is the same bound the dispatcher's own
+ * coalescing state has; the review of the new head reads the whole diff again either way.
  */
 @ApplicationScoped
 public class SupersededFindingsCarryover {
@@ -99,7 +104,16 @@ public class SupersededFindingsCarryover {
    * @param id what tells this record from every other for as long as it is handed on: a digest of
    *     the file, line, title and quote the finding had when it was verified ({@link #idOf})
    */
-  public record Verified(ReviewResponse.Finding finding, String fileSha, String head, String id) {}
+  public record Verified(ReviewResponse.Finding finding, String fileSha, String head, String id) {
+
+    /**
+     * This record with no file SHA: what it was verified against no longer vouches for it, so no
+     * file reads as unchanged for it ({@link Placed#unchanged}).
+     */
+    Verified doubted() {
+      return new Verified(finding, "", head, id);
+    }
+  }
 
   /**
    * What one run did with the entry it took, by the identity of each record ({@link Verified#id}):
@@ -114,6 +128,31 @@ public class SupersededFindingsCarryover {
   public static final class NotGot {
     private final Set<String> placed = ConcurrentHashMap.newKeySet();
     private final Map<String, Unscreened> unscreened = new ConcurrentHashMap<>();
+
+    /**
+     * Where a doubt cast on records of this run is written to what is kept for the pull request.
+     */
+    private final Consumer<Set<String>> kept;
+
+    /** The notes of a run whose records are kept nowhere. */
+    public NotGot() {
+      this(ids -> {});
+    }
+
+    private NotGot(Consumer<Set<String>> kept) {
+      this.kept = kept;
+    }
+
+    /**
+     * Notes that the records {@code ids} were doubted by this run, on the entry they were taken
+     * from, at once: a run can end in ways that write nothing back (its post fails, a label gate
+     * stops it), and the doubt must not end with it.
+     */
+    void doubted(Set<String> ids) {
+      if (!ids.isEmpty()) {
+        kept.accept(ids);
+      }
+    }
 
     /** A record posted without a call that got its code, and the grade it was posted at. */
     private record Unscreened(
@@ -131,6 +170,41 @@ public class SupersededFindingsCarryover {
       unscreened.put(
           carried.verified().id(),
           new Unscreened(carried.verified(), carried.unchanged(), as.risk(), as.confidence()));
+    }
+
+    /**
+     * {@code response} with every finding this run listed as not confirmed still at low confidence.
+     * A later step that raises a finding's confidence for what it says (an unmet criterion of the
+     * linked issue) does so for a finding a call verified; one no call got and nothing confirmed is
+     * not confirmed by its own words.
+     */
+    ReviewResponse unconfirmedKeptLow(ReviewResponse response) {
+      if (response.findings().stream().noneMatch(this::liftedThoughUnconfirmed)) {
+        return response;
+      }
+      return response.withFindings(
+          response.findings().stream()
+              .map(
+                  finding ->
+                      liftedThoughUnconfirmed(finding)
+                          ? finding.with(
+                              finding.risk(),
+                              LOW_CONFIDENCE,
+                              finding.file(),
+                              finding.line(),
+                              finding.title(),
+                              finding.description(),
+                              finding.suggestionOld(),
+                              finding.suggestionNew())
+                          : finding)
+              .toList());
+    }
+
+    private boolean liftedThoughUnconfirmed(ReviewResponse.Finding finding) {
+      var posted = finding.carriedId() == null ? null : unscreened.get(finding.carriedId());
+      return posted != null
+          && !posted.unchanged()
+          && !LOW_CONFIDENCE.equalsIgnoreCase(finding.confidence());
     }
 
     /** The record {@code ended} is still the earlier run's finding of: one no call got. */
@@ -173,7 +247,13 @@ public class SupersededFindingsCarryover {
     CHECKED_AGAIN,
     /** No call got its code and its file is unchanged: posted as the earlier run left it. */
     STANDS,
-    /** No call got its code and its file changed or is not known: posted at low confidence. */
+    /**
+     * No call got its code, and it cannot stand as it was left, for one of three reasons: its file
+     * changed; its file could not be compared, because the SHA it was verified against or the one
+     * it has now is not known; or a claim with its title or its description was rejected since it
+     * was verified, on this commit or on one an earlier run reviewed. Posted at low confidence,
+     * without its suggestion.
+     */
     UNCONFIRMED,
     /** No call got its code, and a later step of the review gave it another risk or confidence. */
     REGRADED,
@@ -211,8 +291,10 @@ public class SupersededFindingsCarryover {
    * A carried finding on the current head.
    *
    * @param finding the finding, on the path the diff has its file at
-   * @param unchanged whether its file is byte for byte the file the run that verified it reviewed:
-   *     the same blob SHA ({@link Verified#fileSha})
+   * @param unchanged whether the finding may stand as the run that verified it left it: its file is
+   *     byte for byte the file that run reviewed, the same blob SHA ({@link Verified#fileSha}), and
+   *     no rejection since casts a doubt on it, on this commit ({@link #unconfirmedWhere}) or on an
+   *     earlier one, whose record then comes without a SHA ({@link Verified#doubted})
    * @param verified the record it was carried as
    */
   record Placed(ReviewResponse.Finding finding, boolean unchanged, Verified verified) {}
@@ -402,6 +484,25 @@ public class SupersededFindingsCarryover {
     }
   }
 
+  /**
+   * Marks the records {@code ids} of the pull request's entry as doubted ({@link Verified#doubted})
+   * and changes nothing else of it: no record is added, dropped or regraded, since the run that
+   * casts the doubt has posted nothing and what it ended with is not what is kept. An entry that is
+   * gone, or was replaced by one without those records, is left as it is.
+   */
+  private void doubt(PrKey key, Set<String> ids) {
+    synchronized (lock) {
+      // Replaced in place, so the entry keeps its turn for eviction.
+      entries.computeIfPresent(
+          key,
+          (unused, entry) ->
+              new Carried(
+                  entry.verified().stream()
+                      .map(one -> ids.contains(one.id()) ? one.doubted() : one)
+                      .toList()));
+    }
+  }
+
   /** A record's identity: a digest of the file, line, title and quote of the finding verified. */
   static String idOf(ReviewResponse.Finding finding) {
     return SuggestionFormatter.findingKey(
@@ -432,7 +533,8 @@ public class SupersededFindingsCarryover {
     if (kept == null) {
       return Carried.NONE;
     }
-    var carried = new Carried(kept.verified());
+    var key = PrKey.of(scope, prNumber);
+    var carried = new Carried(kept.verified(), new NotGot(ids -> doubt(key, ids)));
     Log.infof(
         "Carrying %d findings from the superseded review of %s/%s #%d on head %s into the review"
             + " of %s",
@@ -585,13 +687,41 @@ public class SupersededFindingsCarryover {
   }
 
   /**
+   * {@code candidates} with each one of {@code doubted} no longer standing as the earlier run left
+   * it, whatever its file: it is posted as a finding this review could not confirm ({@link
+   * Outcome#UNCONFIRMED}), at low confidence and without its suggestion. The doubt stays with the
+   * record: it loses the file SHA it was verified against ({@link Verified#doubted}), in this run's
+   * copy and, at once, in what is kept for the pull request ({@link NotGot#doubted}). So however
+   * this run ends (superseded, failed, stopped by a gate), no later head can take the record's file
+   * for unchanged and post it as verified. A later run screens it if a call gets its code, and
+   * lists it unconfirmed if none does.
+   */
+  static List<Placed> unconfirmedWhere(
+      List<Placed> candidates, List<ReviewResponse.Finding> doubted, NotGot notGot) {
+    var ids =
+        doubted.stream()
+            .map(ReviewResponse.Finding::carriedId)
+            .filter(Objects::nonNull)
+            .collect(Collectors.toSet());
+    notGot.doubted(ids);
+    return candidates.stream()
+        .map(
+            one ->
+                ids.contains(one.verified().id())
+                    ? new Placed(one.finding(), false, one.verified().doubted())
+                    : one)
+        .toList();
+  }
+
+  /**
    * {@code response} with the {@code unscreened} carried findings ahead of its own: the ones no
    * review call got ({@link #gotByNoCall}) that nothing else has ruled out. Each was verified
    * against an older head, so one is posted as it was left only while its file is byte for byte the
    * file that was reviewed then ({@link Placed#unchanged}). Any other is posted at low confidence
-   * and without its suggestion ({@link #unverified}): the file changed, or what it was is not
-   * known. A change in another file, a caller's say, does not show here: that is the limit of a
-   * finding this run could not read.
+   * and without its suggestion ({@link #unverified}): the file changed, what it was is not known,
+   * or a claim with the finding's title or description was rejected since it was verified ({@link
+   * #unconfirmedWhere}). A change in another file, a caller's say, does not show here: that is the
+   * limit of a finding this run could not read.
    *
    * <p>Every finding of {@code response} has passed this run's screens and verifier, so it always
    * stays, with one exception. Where one of them is the same defect on the same lines as a carried
@@ -753,8 +883,9 @@ public class SupersededFindingsCarryover {
           Outcome.STANDS,
           "posted as the earlier review left it, its file being unchanged since",
           Outcome.UNCONFIRMED,
-          "listed at low confidence and without a suggested fix, because this review could not"
-              + " confirm it against the current code",
+          "listed at low confidence and without a suggested fix: no review call read its code, and"
+              + " its file changed or could not be compared, or a claim like it was rejected since"
+              + " it was verified",
           Outcome.REGRADED,
           "posted with a grade a later step of this review set, no review call having read its code",
           Outcome.LEFT_OUT,

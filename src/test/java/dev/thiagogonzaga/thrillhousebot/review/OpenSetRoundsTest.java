@@ -404,9 +404,17 @@ class OpenSetRoundsTest {
     var result = rounds.round(raised);
 
     var setToPost =
-        ManifestThreads.announced(result, ctx.lineResolver(), () -> 1, Finding::postsInline);
+        ManifestThreads.announced(
+            result,
+            ctx.lineResolver(),
+            () -> 1,
+            finding -> ManifestThreads.Presence.of(finding.postsInline()));
     var delta =
-        FollowUpDeltaSummary.render(result, ctx.previousFindingsList(), setToPost).orElseThrow();
+        FollowUpDeltaSummary.render(
+                result,
+                ctx.previousFindingsList(),
+                finding -> setToPost.apply(finding) == ManifestThreads.Presence.PRESENT)
+            .orElseThrow();
     assertFalse(delta.contains("now posted as threads"), delta);
     assertTrue(
         rounds.open().stream()

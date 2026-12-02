@@ -198,7 +198,7 @@ public class CiHoldRevisit {
           task,
           verdict,
           stillHeld,
-          verdictBuilder.checkSummary(stillHeld, List.of()) + " " + REVISIT_NOTE);
+          verdictBuilder.checkSummary(stillHeld, InlineComments.NONE) + " " + REVISIT_NOTE);
       return;
     }
 
@@ -222,7 +222,11 @@ public class CiHoldRevisit {
     // it is for a review's own post-result steps.
     try {
       updateCheckRun(
-          auth, task, verdict, approved, verdictBuilder.checkSummary(approved, List.of()));
+          auth,
+          task,
+          verdict,
+          approved,
+          verdictBuilder.checkSummary(approved, InlineComments.NONE));
     } catch (RuntimeException e) {
       Log.warnf(
           e,

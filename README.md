@@ -196,12 +196,15 @@ change that resolves that finding — across multiple files when needed — comm
 bot-owned `thrillhousebot/fix-*` branch, and opens a pull request **targeting the reviewed
 PR's branch**, so merging the fix PR updates the original PR. The fix PR and its commit are
 clearly attributed to the bot, name the requesting user, link the finding thread, and carry
-an AI-generated disclaimer; nothing ever lands without a human merging it, keeping the
+an AI-generated disclaimer. Their title and commit subject are fixed text naming the original
+PR ("proposed fix for a review finding on pull request #N"); the model's summary of the change
+appears only in the fix PR's description. Nothing ever lands without a human merging it, keeping the
 [advisory stance](https://github.com/devops-thiago/ThrillhouseBot#responsible-use-and-security). Fixes are all-or-nothing (a fix whose
 edits no longer match the files — e.g. after a new push — is abandoned with a reply, never
 partially applied), capped at `REVIEW_FIX_MAX_EDITED_FILES` files, never written to `.github/` or a
 `CODEOWNERS` file, and unavailable on fork
-PRs (the bot can only push branches to the repository it is installed on). Enabling it
+PRs (the bot can only push branches to the repository it is installed on) and on a PR whose
+branch is the repository's default branch. Enabling it
 requires the GitHub App to hold the **contents: write** permission and
 `REVIEW_FIX_ENABLED=true`. Each run spends AI budget and is restricted to the same
 write-access holders as `/review`.
@@ -993,7 +996,14 @@ refused finding. The summary is written before the review posts, so the line
 first holds the threads the review expects, and the bot edits it once the review
 has posted if GitHub refused a thread or a refusal let a finding past the cap
 take the freed slot. For a finding carried from an earlier review it is `true`
-when the pull request carries the bot's thread for it. An empty list is `[]`.
+when the pull request carries the bot's thread for it. When the bot could not
+tell (it could not read the pull request's inline comments, or read the first
+1,000 of them without finding the thread), `thread` is `false` and the entry
+ends with one more member, `"threadRead":false`. No other entry has that member:
+`thread` is always `true` or `false`. A reader must pass over header attributes
+and entry members it does not know: adding one keeps `v=1`, and only removing
+one, renaming one or changing its type raises `v` (the rule is in
+`docs/VERSIONING.md`). An empty list is `[]`.
 The list stops at 100 entries or 16,000 characters, and `omitted=N` after `v=1`
 counts the entries left out. It contains no model-written text.
 
@@ -1125,10 +1135,14 @@ becomes `COMMENT`). To close one, comment on the PR conversation:
 
 The bot gives this comment, and the `declined` one described below, wherever it
 lists an open finding that has no thread: at the end of the summary's "Things to
-double-check" list (or in the Agent next steps block when that is on), and once
+double-check" list when one of the listed findings has none (or in the Agent next
+steps block when that is on), and once
 in a review body that names a blocking finding with no thread, lists findings it
 could not post on the diff, or lists earlier findings still open of which one
-has no thread link. It names the bot by the login the deployment answers to.
+has no thread link. It gives it as well for an open finding whose thread it could
+not look for (it could not read the pull request's inline comments, or there are
+more than 1,000 of them), without saying that the finding has none. It names the
+bot by the login the deployment answers to.
 
 Closing a finding by mistake is worse than leaving it open, so the match is
 strict, and an ambiguous comment leaves the finding held:
@@ -1716,7 +1730,9 @@ rounds, as the summary comment's findings manifest lists them.
 }
 ```
 
-The entry fields, order and limits are the manifest's; `omitted` gives how many
+The entry fields, order and limits are the manifest's, the optional
+`threadRead` member included (present, as `false`, only on an entry whose thread
+the bot could not look for); `omitted` gives how many
 findings the limits left out, and is absent when none were. The entries hold file
 paths and lines but no titles.
 

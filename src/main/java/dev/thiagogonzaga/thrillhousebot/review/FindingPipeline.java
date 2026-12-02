@@ -593,13 +593,14 @@ public class FindingPipeline {
    * lane (the model-less one too): the narrow Dockerfile decline-policy check over the exact
    * recalled learning selection (#1070), then the findings held to the linked issue they cite
    * (#1073: its number named, an acceptance criterion it does not hold taken out, an unmet one it
-   * does hold kept on a thread at medium or above), the drop of model secret findings on a line
-   * that assigns only an interpolation or a placeholder (#926), the deterministic scan's merge
-   * (#60), then the guard that drops a finding restating one still open on its own thread from any
-   * earlier round (#939). The guard runs here, on the one response every path converges on — a
-   * retried call, a salvaged cut, the batches, the scan — so no way of producing the findings can
-   * post a second thread for an open one, and the summary counts and the persisted round agree with
-   * what is posted.
+   * does hold raised to medium risk and medium confidence, except that a carried finding listed as
+   * not confirmed keeps its low confidence), the drop of model secret findings on a line that
+   * assigns only an interpolation or a placeholder (#926), the deterministic scan's merge (#60),
+   * then the guard that drops a finding restating one still open on its own thread from any earlier
+   * round (#939). The guard runs here, on the one response every path converges on — a retried
+   * call, a salvaged cut, the batches, the scan — so no way of producing the findings can post a
+   * second thread for an open one, and the summary counts and the persisted round agree with what
+   * is posted.
    */
   private ReviewResponse finish(
       ReviewResponse refined,
@@ -623,14 +624,17 @@ public class FindingPipeline {
             evidence.contextEvidence(),
             ctx.instructions().content(),
             evidence.basis());
+    // A carried finding listed as not confirmed stays at low confidence, whatever the linked
+    // issue's rule would give a finding a call verified.
+    var cited =
+        ctx.carried()
+            .notGot()
+            .unconfirmedKeptLow(LinkedIssueCitations.apply(refined, linkedIssues));
     // #1076: a path no file resolves leaves the description; the finding stays.
     return mentions.screen(
         FollowUpAnalyzer.withoutOpenThreadDuplicates(
             securityScan.merge(
-                securityScan.withoutStandInSecrets(
-                    LinkedIssueCitations.apply(refined, linkedIssues), lineResolver),
-                ctx,
-                botIdentity),
+                securityScan.withoutStandInSecrets(cited, lineResolver), ctx, botIdentity),
             ctx.priorAiResponses(),
             ctx.inlineComments(),
             lineResolver,
@@ -1896,8 +1900,9 @@ public class FindingPipeline {
    * The carried findings no review call got that may still be posted. No call screened them, so the
    * checks that hold whoever raised a finding are made of them here: one the pull request has
    * already answered is left out ({@link #withoutAnsweredOnThePullRequest}), and so is one whose
-   * claim the verifier rejected on this head in an earlier round (#711), which a file that is
-   * unchanged since would otherwise bring back as verified.
+   * claim the verifier rejected on this commit, in this review or an earlier one (#711), which a
+   * file that is unchanged since would otherwise bring back as verified. One that a rejection only
+   * may be the own copy of is kept and no longer stands as verified: it is listed as not confirmed.
    */
   private List<SupersededFindingsCarryover.Placed> carriedNoCallGot(
       SupersededFindingsCarryover.Carry carry,
@@ -1913,10 +1918,12 @@ public class FindingPipeline {
             noCallGot.stream().map(SupersededFindingsCarryover.Placed::finding).toList(),
             List.of(),
             null);
-    return SupersededFindingsCarryover.among(
-        noCallGot,
+    var kept =
         findingScreen.withoutCarriedRejectedOnThisHead(
-            carry.session(), withoutAnsweredOnThePullRequest(candidates, ctx, lineResolver)));
+            carry.session(), withoutAnsweredOnThePullRequest(candidates, ctx, lineResolver));
+    var doubted = findingScreen.carriedDoubtedOnThisHead(carry.session(), kept);
+    return SupersededFindingsCarryover.unconfirmedWhere(
+        SupersededFindingsCarryover.among(noCallGot, kept), doubted, ctx.carried().notGot());
   }
 
   /**

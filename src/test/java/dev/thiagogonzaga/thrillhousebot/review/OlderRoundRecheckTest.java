@@ -25,6 +25,7 @@ import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.github.InstructionsResolver;
+import dev.thiagogonzaga.thrillhousebot.github.IssueComments;
 import dev.thiagogonzaga.thrillhousebot.review.DiffLineResolver.FileChange;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.ArrayList;
@@ -309,7 +310,7 @@ class OlderRoundRecheckTest {
     }
 
     var directive =
-        new GitHubCommentClient.IssueComment(
+        IssueComments.of(
             900L,
             "@thrillhousebot resolved `" + OTHER + ":141` — " + DOUBLE_CHECK.title(),
             new GitHubReviewClient.ReviewResponse.User("maintainer"),

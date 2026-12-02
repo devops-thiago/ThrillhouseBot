@@ -124,12 +124,15 @@ class ReviewPublisherPromptLabelTest {
             + LEAKED.description()
             + "\n<!-- thrillhousebot:finding=1 -->";
 
-    publisher.publishSummary("auth", "o", "r", 1, result(true, leakedSummary), false);
+    publisher.publishSummary(
+        SummaryRequests.of("auth", "o", "r", 1, result(true, leakedSummary), false));
     var previous =
         List.of(
             new ReviewResponse.Finding(
                 "high", "rust/Dockerfile", 9, LEAKED.title(), LEAKED.description(), null, null));
-    var delta = publisher.followUpDeltaSection(result(false, leakedSummary), false, previous, null);
+    var delta =
+        publisher.followUpDeltaSection(
+            result(false, leakedSummary), false, previous, new DiffLineResolver(Map.of()));
     // Unanchored findings and the optional delta share the same scrubbed review outcome.
     publisher.postReview(
         new ReviewPublisher.PostReviewRequest(

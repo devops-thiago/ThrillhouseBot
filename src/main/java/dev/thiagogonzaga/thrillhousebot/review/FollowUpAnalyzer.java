@@ -1817,7 +1817,7 @@ public class FollowUpAnalyzer {
     if (anchor == null) {
       return false;
     }
-    String locator = finding.file() + ":" + finding.line();
+    var locator = Locator.of(finding.file(), finding.line());
     // The naming may sit in backticks (the shape the summary prints); only the directive token
     // may not — see isClearDirective.
     return conversationComments.stream()
@@ -1878,7 +1878,7 @@ public class FollowUpAnalyzer {
     if (anchor == null) {
       return List.of();
     }
-    String locator = finding.file() + ":" + finding.line();
+    var locator = Locator.of(finding.file(), finding.line());
     return directives.stream()
         .filter(decline -> namesFinding(decline.naming(), locator, anchor))
         .toList();
@@ -1902,10 +1902,40 @@ public class FollowUpAnalyzer {
   }
 
   /**
+   * A finding's {@code path:line} as a comment read from GitHub holds it ({@link ReadBack}): a path
+   * is held as written, and the comment that names it came in with its runs of combining marks cut.
+   * {@link #namesLocator} and {@link #namesWholeLocator}, the two lookups of a locator in a
+   * comment's text, take one of these and nothing else, and the only way to make one is {@link
+   * #of}, from the path and the line: no caller can hand them a locator it joined itself. A locator
+   * that is only compared with another held value (a key in a set) is not one of these and stays a
+   * plain string.
+   *
+   * <p>Two paths that differ only past the bound read as one here, so a directive naming one names
+   * the other as well; a file path with a run of more than {@code CombiningMarks.MAX_RUN} marks is
+   * the cost.
+   */
+  static final class Locator {
+
+    private final String asRead;
+
+    private Locator(String asRead) {
+      this.asRead = asRead;
+    }
+
+    static Locator of(String path, int line) {
+      return new Locator(ReadBack.of(path + ":" + line));
+    }
+
+    String asRead() {
+      return asRead;
+    }
+  }
+
+  /**
    * Whether {@code namingText} names the finding by both its whole locator and its own content —
    * the two-part naming both conversation directives require.
    */
-  private static boolean namesFinding(String namingText, String locator, String anchor) {
+  private static boolean namesFinding(String namingText, Locator locator, String anchor) {
     return printedForms(anchor)
         .anyMatch(form -> namesLocator(namingText, locator, form) && namingText.contains(form));
   }
@@ -1928,12 +1958,13 @@ public class FollowUpAnalyzer {
 
     /** Whether the comment names the finding as a clear or decline directive requires. */
     boolean names(String file, int line, String anchor) {
-      return namesFinding(text, file + ":" + line, anchor);
+      return namesFinding(text, Locator.of(file, line), anchor);
     }
 
     /** Whether the comment names the finding's {@code path:line}, whatever the title. */
     boolean namesPathAndLine(String file, int line, String anchor) {
-      return printedForms(anchor).anyMatch(form -> namesLocator(text, file + ":" + line, form));
+      return printedForms(anchor)
+          .anyMatch(form -> namesLocator(text, Locator.of(file, line), form));
     }
   }
 
@@ -1960,7 +1991,8 @@ public class FollowUpAnalyzer {
    * printed row itself — a range's end line is a number, not the finding's title — so the match
    * counts ({@link #separatorLeadsOwnContent}).
    */
-  private static boolean namesLocator(String body, String locator, String anchor) {
+  private static boolean namesLocator(String body, Locator named, String anchor) {
+    var locator = named.asRead();
     for (var at = body.indexOf(locator); at >= 0; at = body.indexOf(locator, at + 1)) {
       var after = at + locator.length();
       if (after >= body.length()) {
@@ -2137,7 +2169,7 @@ public class FollowUpAnalyzer {
     return path != null
         && lines.stream()
             .filter(Objects::nonNull)
-            .anyMatch(line -> namesWholeLocator(naming, path + ":" + line));
+            .anyMatch(line -> namesWholeLocator(naming, Locator.of(path, line)));
   }
 
   /**
@@ -2145,7 +2177,8 @@ public class FollowUpAnalyzer {
    * {@link #namesLocator} reads the end, with no spaced range) and not a longer path before it, so
    * {@code other/src/A.java:5} does not name {@code src/A.java:5}.
    */
-  private static boolean namesWholeLocator(String naming, String locator) {
+  private static boolean namesWholeLocator(String naming, Locator named) {
+    var locator = named.asRead();
     for (var at = naming.indexOf(locator); at >= 0; at = naming.indexOf(locator, at + 1)) {
       var after = at + locator.length();
       var whole =
@@ -3049,7 +3082,7 @@ public class FollowUpAnalyzer {
     if (conversationComments == null || finding.file() == null || anchor == null) {
       return List.of();
     }
-    String locator = finding.file() + ":" + finding.line();
+    var locator = Locator.of(finding.file(), finding.line());
     var sources = new ArrayList<DeclineSource>();
     for (var comment : conversationComments) {
       if (!isMaintainerConversationComment(comment, botIdentity, writers)) {
@@ -3925,7 +3958,46 @@ public class FollowUpAnalyzer {
             Finding.fromAiResponse(finding), Finding.fromAiResponse(prior));
   }
 
-  /** The words of a title: its runs of letters and digits, lower-cased, in order. */
+  /**
+   * Whether {@code rejected}, a claim the verifier threw out on this head, is {@code finding}
+   * itself: a finding carried from an earlier run that no call of this review got. A model anchors
+   * one claim at another line from round to round, so the rejected copy can sit anywhere in the
+   * file, and the line settles nothing. It is the finding itself when it is a {@link #isRepeat
+   * repeat} of it, as for every other drop, or when it has both the finding's title and its
+   * description, word for word once case and punctuation are set aside.
+   *
+   * <p>Either of the two alone is not enough to drop a finding nothing else will look at: see
+   * {@link #mayBeOwnRejection}.
+   */
+  static boolean isOwnRejection(ReviewResponse.Finding finding, ReviewResponse.Finding rejected) {
+    return isRepeat(finding, rejected)
+        || (FilePaths.same(finding.file(), rejected.file())
+            && sameWords(finding.title(), rejected.title())
+            && sameWords(finding.description(), rejected.description()));
+  }
+
+  /**
+   * Whether {@code rejected} may be {@code finding} itself without it being settled: it has the
+   * finding's title or its description, word for word, anywhere in the file. That is how a
+   * finding's own rejected copy reads when the model reworded the other half, and it is also how
+   * another finding reads that shares a generic title ("Missing null check" twice in one file) or a
+   * description. Nothing in the two texts tells these apart, so the match decides no drop: the
+   * caller stops treating the finding as verified and lists it as not confirmed.
+   */
+  static boolean mayBeOwnRejection(
+      ReviewResponse.Finding finding, ReviewResponse.Finding rejected) {
+    return FilePaths.same(finding.file(), rejected.file())
+        && (sameWords(finding.title(), rejected.title())
+            || sameWords(finding.description(), rejected.description()));
+  }
+
+  /** Whether two texts hold the same words in the same order, and hold any. */
+  private static boolean sameWords(String text, String other) {
+    var words = titleWords(text);
+    return !words.isEmpty() && words.equals(titleWords(other));
+  }
+
+  /** The words of a title or a text: its runs of letters and digits, lower-cased, in order. */
   private static List<String> titleWords(String title) {
     return title == null
         ? List.of()

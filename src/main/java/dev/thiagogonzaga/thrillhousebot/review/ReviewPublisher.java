@@ -41,7 +41,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
-import java.util.function.Predicate;
 import org.eclipse.microprofile.rest.client.inject.RestClient;
 
 /**
@@ -121,83 +120,14 @@ public class ReviewPublisher {
   }
 
   /**
-   * Keeps one summary comment per pull request, carrying the current round's summary (#868). The
-   * first user-visible review posts it, and so does the {@code /summary} command ({@code
-   * forceSummary}), which runs only after it found no summary on the pull request: both already
-   * know there is nothing to edit, so they post without listing the conversation, unless Agent next
-   * steps is on and reads the prior head from it (#1442). Every later round finds the bot's summary
-   * comment by its marker and edits it in place, posting a new one only when none is left (a
-   * maintainer deleted it) — see {@link #upsertSummaryComment}.
-   *
-   * <p>The edit replaces the whole body, so nothing from an earlier round survives it: the
-   * disclosures (coverage and scope note, degradation and truncation banners, confidence hold,
-   * walkthrough) are the ones this round's render produced, and a banner the current round no
-   * longer earns is gone rather than left stale. That is why the render itself carries the earlier
-   * rounds' findings still open, not only the round's own (#917): a render of the round alone would
-   * erase every open finding from the counts and lists. The comment keeps no history of its own:
-   * the round-to-round story lives in the per-round surfaces, which stay append-only — each round's
-   * review, including its inline findings and opt-in delta section — and GitHub keeps the edit
-   * history of the comment itself. Keeping none also keeps the comment inside the same size budget
-   * the summary was always bounded by.
-   *
-   * @return {@code true} when this round's summary comment stands in for the round's outcome: it
-   *     was created (first review, {@code /summary}), or it was regenerated because a prior finding
-   *     was superseded ({@link ReviewResult#hasSupersededPrevious}) — its targeted code left the
-   *     diff, which is the round the summary used to be re-rendered for. {@code false} when this
-   *     review has no summary to post, and for the in-place edit of an ordinary follow-up round: an
-   *     edit notifies nobody, so the review stays that round's visible outcome. {@code postReview}
-   *     suppresses a redundant no-issues review (summary-only re-run, or a first review held back
-   *     solely by pending/failed CI) only when this returned {@code true} — a failed or skipped
-   *     summary must leave the review as the run's visible outcome.
-   */
-  boolean publishSummary(
-      String auth,
-      String owner,
-      String repo,
-      int prNumber,
-      ReviewResult result,
-      boolean forceSummary) {
-    return publishSummary(auth, owner, repo, prNumber, result, forceSummary, null);
-  }
-
-  /**
-   * {@link #publishSummary(String, String, String, int, ReviewResult, boolean)}, with the PR text
-   * the round judged its description gaps against fingerprinted in a hidden line under the marker
-   * ({@link DescriptionGapCarryover#prTextMarker}), so the next round on the same head can tell an
-   * edited description from a re-read (#1064). A {@code null} {@code prText} adds no line.
-   */
-  boolean publishSummary(
-      String auth,
-      String owner,
-      String repo,
-      int prNumber,
-      ReviewResult result,
-      boolean forceSummary,
-      String prText) {
-    return publishSummary(
-            new SummaryRequest(
-                auth, owner, repo, prNumber, result, forceSummary, prText, null, null))
-        .standsIn();
-  }
-
-  /**
    * {@link #publishSummary(SummaryRequest)} for a review request and its diff. {@code lineResolver}
    * is the round's diff, from which the manifest decides which findings {@link #postReview} will
-   * open a thread for (#1433); {@code null} falls back to {@link Finding#postsInline}.
-   */
-  SummaryOutcome publishSummary(
-      String auth,
-      ReviewOrchestrator.ReviewRequest req,
-      ReviewResult result,
-      DiffLineResolver lineResolver) {
-    return publishSummary(auth, req, result, lineResolver, List.of(), List.of());
-  }
-
-  /**
-   * {@link #publishSummary(String, ReviewOrchestrator.ReviewRequest, ReviewResult,
-   * DiffLineResolver)}, with the previous round's findings the closed list names (#1449) and the
-   * pull request's inline comments as the round loaded them, where the thread of a finding carried
-   * from an earlier round is looked for ({@link ManifestThreads#onThePullRequest}).
+   * open a thread for (#1433). {@code previousFindings} are the previous round's findings the
+   * closed list names (#1449), and {@code inlineComments} the pull request's inline comments as the
+   * round read them, where the thread of a finding carried from an earlier round is looked for
+   * ({@link ManifestThreads#onThePullRequest}). The request's title and description are
+   * fingerprinted in a hidden line under the marker ({@link DescriptionGapCarryover#prTextMarker}),
+   * so the next round on the same head can tell an edited description from a re-read (#1064).
    */
   SummaryOutcome publishSummary(
       String auth,
@@ -205,7 +135,7 @@ public class ReviewPublisher {
       ReviewResult result,
       DiffLineResolver lineResolver,
       List<ReviewResponse.Finding> previousFindings,
-      List<GitHubReviewClient.PullRequestComment> inlineComments) {
+      InlineComments inlineComments) {
     return publishSummary(
         new SummaryRequest(
             auth,
@@ -224,8 +154,9 @@ public class ReviewPublisher {
   /**
    * One summary to publish. {@code commitSha} is the reviewed head, named in the findings manifest
    * and in the opt-in Agent next steps subsection (#1442). {@code inlineComments} are the pull
-   * request's inline comments as the round loaded them: a finding carried from an earlier round has
-   * a thread when the bot's comment for it is among them.
+   * request's inline comments as the round read them: a finding carried from an earlier round has a
+   * thread when the bot's comment for it is among them, and has none only when it is not among them
+   * and they were all read.
    */
   record SummaryRequest(
       String auth,
@@ -238,42 +169,12 @@ public class ReviewPublisher {
       DiffLineResolver lineResolver,
       String commitSha,
       List<ReviewResponse.Finding> previousFindings,
-      List<GitHubReviewClient.PullRequestComment> inlineComments) {
-
-    SummaryRequest {
-      inlineComments = List.copyOf(inlineComments);
-    }
-
-    SummaryRequest(
-        String auth,
-        String owner,
-        String repo,
-        int prNumber,
-        ReviewResult result,
-        boolean forceSummary,
-        String prText,
-        DiffLineResolver lineResolver,
-        String commitSha) {
-      this(
-          auth,
-          owner,
-          repo,
-          prNumber,
-          result,
-          forceSummary,
-          prText,
-          lineResolver,
-          commitSha,
-          List.of(),
-          List.of());
-    }
-  }
+      InlineComments inlineComments) {}
 
   /**
    * What a round's summary write left on the pull request.
    *
-   * @param standsIn whether the summary comment stands in for the round's outcome, the value the
-   *     {@code boolean} overloads of {@code publishSummary} return
+   * @param standsIn whether the summary comment stands in for the round's outcome
    * @param listsDoubleCheck whether the comment now carries this round's render with every finding
    *     of the round that is routed to "Things to double-check" listed there. An edit in place sets
    *     it too, although it does not stand in for the outcome. It is unset when an earlier finding
@@ -295,7 +196,37 @@ public class ReviewPublisher {
     summaryOfRound.remove(summaryKey(owner, repo, prNumber));
   }
 
-  /** See {@link #publishSummary(String, String, String, int, ReviewResult, boolean, String)}. */
+  /**
+   * Keeps one summary comment per pull request, carrying the current round's summary (#868). The
+   * first user-visible review posts it, and so does the {@code /summary} command ({@code
+   * forceSummary}), which runs only after it found no summary on the pull request: both already
+   * know there is nothing to edit, so they post without listing the conversation, unless Agent next
+   * steps is on and reads the prior head from it (#1442). Every later round finds the bot's summary
+   * comment by its marker and edits it in place, posting a new one only when none is left (a
+   * maintainer deleted it) — see {@link #upsertSummaryComment}.
+   *
+   * <p>The edit replaces the whole body, so nothing from an earlier round survives it: the
+   * disclosures (coverage and scope note, degradation and truncation banners, confidence hold,
+   * walkthrough) are the ones this round's render produced, and a banner the current round no
+   * longer earns is gone rather than left stale. That is why the render itself carries the earlier
+   * rounds' findings still open, not only the round's own (#917): a render of the round alone would
+   * erase every open finding from the counts and lists. The comment keeps no history of its own:
+   * the round-to-round story lives in the per-round surfaces, which stay append-only — each round's
+   * review, including its inline findings and opt-in delta section — and GitHub keeps the edit
+   * history of the comment itself. Keeping none also keeps the comment inside the same size budget
+   * the summary was always bounded by.
+   *
+   * @return what the write left on the pull request. {@link SummaryOutcome#standsIn} is {@code
+   *     true} when this round's summary comment stands in for the round's outcome: it was created
+   *     (first review, {@code /summary}), or it was regenerated because a prior finding was
+   *     superseded ({@link ReviewResult#hasSupersededPrevious}) — its targeted code left the diff,
+   *     which is the round the summary used to be re-rendered for. {@code false} when this review
+   *     has no summary to post, and for the in-place edit of an ordinary follow-up round: an edit
+   *     notifies nobody, so the review stays that round's visible outcome. {@code postReview}
+   *     suppresses a redundant no-issues review (summary-only re-run, or a first review held back
+   *     solely by pending/failed CI) only when this returned {@code true} — a failed or skipped
+   *     summary must leave the review as the run's visible outcome.
+   */
   SummaryOutcome publishSummary(SummaryRequest summary) {
     var auth = summary.auth();
     var owner = summary.owner();
@@ -325,7 +256,10 @@ public class ReviewPublisher {
     var priorHead = agentEnabled ? priorHeadSha(existing) : null;
     var prose =
         withClosedList(
-            summaryProse(result, state, manifestLine, commitSha, priorHead, agentEnabled), summary);
+            agentEnabled
+                ? withAgentNextSteps(result, state, manifestLine, commitSha, priorHead, announced)
+                : PromptLabelScrubber.scrubMarkdown(result.summaryMarkdown(), result.findings()),
+            summary);
     var request =
         new GitHubCommentClient.CreateCommentRequest(
             PrSummaryGenerator.SUMMARY_MARKER
@@ -345,22 +279,25 @@ public class ReviewPublisher {
     return new SummaryOutcome(result.hasSupersededPrevious(), listsDoubleCheck);
   }
 
-  private String summaryProse(
+  /**
+   * The summary's prose with the Agent next steps block under its heading. {@code thread} says
+   * which findings have a thread: the block lists the comment that clears each one that is not
+   * known to have one.
+   */
+  private String withAgentNextSteps(
       ReviewResult result,
       PrSummaryGenerator.CurrentState state,
       String manifestLine,
       String commitSha,
       String priorHead,
-      boolean agentEnabled) {
+      Function<Finding, ManifestThreads.Presence> thread) {
     var prose = PromptLabelScrubber.scrubMarkdown(result.summaryMarkdown(), result.findings());
-    if (!agentEnabled) {
-      return prose;
-    }
     // The block gives the resolved and declined comments, so the double-check list's sentence on
     // them would say it a second time in one comment.
     prose = prose.replace("\n" + OpenFindingNames.clearingInstruction(botIdentity) + "\n", "");
     var section =
-        AgentNextSteps.render(result, commitSha, priorHead, state, manifestLine, botIdentity);
+        AgentNextSteps.render(
+            result, commitSha, priorHead, state, manifestLine, botIdentity, thread);
     var scrubbedSection = PromptLabelScrubber.scrubMarkdown(section, result.findings());
     return AgentNextSteps.embedAfterHeading(prose, scrubbedSection);
   }
@@ -368,15 +305,23 @@ public class ReviewPublisher {
   /**
    * {@code summary} saying how to clear a finding with no thread when it lists one, by {@code
    * thread}, and does not say it yet: a key finding the round opens no thread for (past the comment
-   * cap, off the diff, refused by GitHub) in a summary with no double-check list. The Agent next
-   * steps block, when there, has said it. The sentence goes above the footer.
+   * cap, off the diff, refused by GitHub) in a summary with no double-check list. A finding whose
+   * thread could not be told gets the sentence as well: it is conditional, and says of no finding
+   * that it has no thread. The Agent next steps block, when there, has said it. The sentence goes
+   * above the footer.
    */
   private String instructingOnUnthreaded(
-      String summary, PrSummaryGenerator.CurrentState state, Predicate<Finding> thread) {
+      String summary,
+      PrSummaryGenerator.CurrentState state,
+      Function<Finding, ManifestThreads.Presence> thread) {
     var instruction = OpenFindingNames.clearingInstruction(botIdentity);
-    if (state.result().findings().stream().allMatch(thread)
-        || summary.contains(instruction)
-        || summary.contains(AgentNextSteps.SECTION_HEADING)) {
+    if (state.result().findings().stream()
+        .allMatch(finding -> thread.apply(finding) == ManifestThreads.Presence.PRESENT)) {
+      // Every listed finding has its thread, a double-check item with one included: the sentence
+      // its list ends with has no item to speak of.
+      return summary.replace("\n" + instruction + "\n", "");
+    }
+    if (summary.contains(instruction) || summary.contains(AgentNextSteps.SECTION_HEADING)) {
       return summary;
     }
     // Found by its marker: the footer's own text follows the branding settings.
@@ -488,15 +433,16 @@ public class ReviewPublisher {
   }
 
   /** {@link ManifestThreads#announced} under this deployment's inline comment cap. */
-  private Predicate<Finding> announcedThreads(
-      ReviewResult round, DiffLineResolver lineResolver, Predicate<Finding> carriedThread) {
+  private Function<Finding, ManifestThreads.Presence> announcedThreads(
+      ReviewResult round,
+      DiffLineResolver lineResolver,
+      Function<Finding, ManifestThreads.Presence> carriedThread) {
     return ManifestThreads.announced(
         round, lineResolver, () -> config.review().maxReviewComments(), carriedThread);
   }
 
   /** {@link ManifestThreads#onThePullRequest} for the bot this deployment answers as. */
-  private Predicate<Finding> carriedThread(
-      List<GitHubReviewClient.PullRequestComment> inlineComments) {
+  private Function<Finding, ManifestThreads.Presence> carriedThread(InlineComments inlineComments) {
     return ManifestThreads.onThePullRequest(inlineComments, botIdentity);
   }
 
@@ -565,11 +511,15 @@ public class ReviewPublisher {
         || summaryCommandPosted) {
       return "";
     }
-    // The delta asks only about the round's own findings, never about a carried one.
+    // The delta asks only about the round's own findings, never about a carried one: the ones the
+    // round is set to open a thread for.
+    var setToPost =
+        ManifestThreads.setToPost(
+            result.findings(), lineResolver, () -> config.review().maxReviewComments());
     return FollowUpDeltaSummary.render(
             result,
             previousFindings,
-            announcedThreads(result, lineResolver, Finding::postsInline),
+            finding -> setToPost.contains(ManifestThreads.manifestKey(finding)),
             BrandChrome.from(config))
         .map(body -> PromptLabelScrubber.scrubMarkdown(body, result.findings()))
         .orElse("");
@@ -796,8 +746,8 @@ public class ReviewPublisher {
    * @param summaryListsDoubleCheck {@link SummaryOutcome#listsDoubleCheck()} of this run's summary
    *     write; {@code false} when it failed or was skipped, so the review body does not send the
    *     reader to a summary that lacks the items
-   * @param inlineComments the PR's inline comments as this run's context load fetched them, which
-   *     the still-open list links its rows to (#1436)
+   * @param inlineComments the PR's inline comments as this run's context load read them, which the
+   *     still-open list links its rows to (#1436), and whether that read is complete
    */
   record PostReviewRequest(
       String auth,
@@ -813,12 +763,11 @@ public class ReviewPublisher {
       List<GitHubReviewClient.ReviewResponse> priorReviews,
       Function<Finding, String> basis,
       boolean summaryListsDoubleCheck,
-      List<GitHubReviewClient.PullRequestComment> inlineComments,
+      InlineComments inlineComments,
       Function<Finding, String> provenance) {
     PostReviewRequest {
       followUpDeltaSection = java.util.Objects.requireNonNullElse(followUpDeltaSection, "");
       priorReviews = List.copyOf(java.util.Objects.requireNonNullElse(priorReviews, List.of()));
-      inlineComments = List.copyOf(java.util.Objects.requireNonNullElse(inlineComments, List.of()));
       basis = java.util.Objects.requireNonNullElse(basis, NO_BASIS);
       provenance = java.util.Objects.requireNonNullElse(provenance, NO_PROVENANCE);
     }
@@ -837,7 +786,7 @@ public class ReviewPublisher {
         List<GitHubReviewClient.ReviewResponse> priorReviews,
         Function<Finding, String> basis,
         boolean summaryListsDoubleCheck,
-        List<GitHubReviewClient.PullRequestComment> inlineComments) {
+        InlineComments inlineComments) {
       this(
           auth,
           owner,
@@ -913,7 +862,7 @@ public class ReviewPublisher {
           priorReviews,
           basis,
           summaryListsDoubleCheck,
-          List.of());
+          InlineComments.NONE);
     }
 
     PostReviewRequest(
@@ -1417,6 +1366,8 @@ public class ReviewPublisher {
     return new OpenFindingNames.Threads(
         post.inlineComments(),
         postedNow,
+        // As they are posted, like the rows they are matched with.
+        PromptLabelScrubber.scrubFindings(post.result().findings()),
         botIdentity,
         GitHubUrls.pullRequest(post.owner(), post.repo(), post.prNumber()));
   }
@@ -1588,10 +1539,13 @@ public class ReviewPublisher {
 
   /**
    * The part of a listed bullet that names its finding whatever the line and risk are, which {@link
-   * OutdatedOutputHider} looks for before hiding a body (#1441).
+   * OutdatedOutputHider} looks for before hiding a body (#1441). It is looked for in a body read
+   * back, so it is in the form such a text has ({@link ReadBack}); the bullet itself is written
+   * with the path as it is.
    */
   static String listingKey(Finding f) {
-    return ":** " + MarkdownSafe.inline(f.title()) + " (" + MarkdownSafe.codeSpanStart(location(f));
+    return ReadBack.of(
+        ":** " + MarkdownSafe.inline(f.title()) + " (" + MarkdownSafe.codeSpanStart(location(f)));
   }
 
   /**
@@ -1600,7 +1554,8 @@ public class ReviewPublisher {
    */
   static List<String> listingKeys(Finding f) {
     var earlier =
-        ":** " + MarkdownSafe.inline(f.title()) + " (`" + MarkdownSafe.inlineCode(location(f));
+        ReadBack.of(
+            ":** " + MarkdownSafe.inline(f.title()) + " (`" + MarkdownSafe.inlineCode(location(f)));
     var key = listingKey(f);
     return key.equals(earlier) ? List.of(key) : List.of(key, earlier);
   }

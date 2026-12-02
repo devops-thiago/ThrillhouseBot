@@ -237,10 +237,11 @@ public interface GitHubCommentClient {
    * write access, so neither a drive-by commenter's comment nor a read-only member's counts.
    *
    * @param body the comment's text as every reader takes it, with its runs of combining marks cut
-   * @param rawBody the text as GitHub holds it. It is never read from JSON: it is kept from {@code
-   *     body} as that came in. Only what edits the bot's own comment in place takes it, to find in
-   *     the comment what it wrote there and to write the rest back unchanged: a path the bot posted
-   *     as written can hold a longer run than {@code body} keeps
+   * @param rawBody the text as GitHub holds it: always {@code body} as that came in, before its
+   *     runs were cut. A value passed here, by a caller or from JSON (which never sets it), is not
+   *     kept. Only what edits the bot's own comment in place takes it, to find in the comment what
+   *     it wrote there and to write the rest back unchanged: a path the bot posted as written can
+   *     hold a longer run than {@code body} keeps
    */
   record IssueComment(
       long id,
@@ -255,39 +256,6 @@ public interface GitHubCommentClient {
       // Whatever a caller or the JSON hands in, the kept text is the body as it came.
       rawBody = body;
       body = CombiningMarks.bounded(body);
-    }
-
-    /** A comment as it is read: its text is both what is kept as it came and what is cut. */
-    public IssueComment(
-        long id,
-        String body,
-        GitHubReviewClient.ReviewResponse.User user,
-        String authorAssociation,
-        String createdAt) {
-      this(id, body, user, authorAssociation, createdAt, null);
-    }
-
-    /** Back-compat convenience for callers/tests that carry no creation time. */
-    public IssueComment(
-        long id,
-        String body,
-        GitHubReviewClient.ReviewResponse.User user,
-        String authorAssociation) {
-      this(id, body, user, authorAssociation, null);
-    }
-
-    /**
-     * Back-compat convenience for callers/tests that carry no author association. Defaults it to
-     * {@code null}, which the analyzer treats as not write-capable — the safe direction, since a
-     * comment with an unknown association must not clear a hold.
-     */
-    public IssueComment(long id, String body, GitHubReviewClient.ReviewResponse.User user) {
-      this(id, body, user, null);
-    }
-
-    /** Convenience constructor for callers that never edit the comment. */
-    public IssueComment(String body, GitHubReviewClient.ReviewResponse.User user) {
-      this(0, body, user, null);
     }
   }
 }

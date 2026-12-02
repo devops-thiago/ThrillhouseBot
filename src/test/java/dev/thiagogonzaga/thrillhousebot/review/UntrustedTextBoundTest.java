@@ -27,6 +27,7 @@ import dev.thiagogonzaga.thrillhousebot.github.CommentVisibilityService;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
+import dev.thiagogonzaga.thrillhousebot.github.IssueComments;
 import dev.thiagogonzaga.thrillhousebot.review.ai.FindingVerificationService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponseParser;
@@ -230,7 +231,7 @@ class UntrustedTextBoundTest {
     assertEquals(CUT, details.title());
     assertEquals(CUT, details.body());
     assertNull(new GitHubPullRequestClient.PullRequestDetails(null, null, null, null).body());
-    assertNull(new GitHubCommentClient.IssueComment(null, null).body());
+    assertNull(IssueComments.of(null, null).body());
     assertNull(new GitHubReviewClient.PullRequestComment(1, null, "a", null, null).body());
     assertNull(new GitHubReviewClient.ReviewResponse(1, null, "COMMENTED", null, null).body());
   }

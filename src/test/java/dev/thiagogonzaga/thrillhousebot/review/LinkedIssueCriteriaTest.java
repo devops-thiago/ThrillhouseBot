@@ -24,8 +24,8 @@ import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mockStatic;
 
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
-import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient.IssueComment;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
+import dev.thiagogonzaga.thrillhousebot.github.IssueComments;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.time.Duration;
 import java.util.AbstractList;
@@ -801,7 +801,8 @@ class LinkedIssueCriteriaTest {
                 List.of(),
                 summary,
                 result,
-                new PrSummaryGenerator.DescriptionSources("", Set.of(), ISSUE_256));
+                new PrSummaryGenerator.DescriptionSources("", Set.of(), ISSUE_256),
+                "");
 
     assertFalse(rendered.contains("a review pass flags"), rendered);
     assertTrue(
@@ -1161,7 +1162,8 @@ class LinkedIssueCriteriaTest {
             List.of(),
             new ReviewResponse.Summary(1, 0, 1, 0, 0, "ok", "Adds a refill queue.", List.of()),
             result,
-            sources);
+            sources,
+            "");
 
     assertTrue(
         rendered.contains(
@@ -1192,7 +1194,7 @@ class LinkedIssueCriteriaTest {
     // it is fixed on a moved head the line goes with it.
     var conversation =
         List.of(
-            new IssueComment(
+            IssueComments.of(
                 PrSummaryGenerator.SUMMARY_MARKER + "\n" + rendered,
                 new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]")));
     var bot = BotIdentity.of("thrillhousebot[bot]");
@@ -1220,7 +1222,8 @@ class LinkedIssueCriteriaTest {
             DescriptionGapCarryover.of(conversation, bot, ISSUE_267)
                 .apply(new ReviewResponse.Summary(0, 0, 0, 0, 0, "ok", "Adds a queue.", List.of())),
             fixed,
-            sources);
+            sources,
+            "");
     assertFalse(round2.contains(PrSummaryGenerator.GAPS_HEADING), round2);
     var reworded = rendered.replace(LinkedIssueCriteria.FINDING_SEPARATOR, " (relatado: ");
     assertTrue(
@@ -1811,7 +1814,8 @@ class LinkedIssueCriteriaTest {
                             LinkedIssueRecords.ofRound(verdicts, ISSUE_281, "h"),
                             List.of(),
                             ISSUE_281,
-                            "h")));
+                            "h")),
+                "");
 
     assertTrue(
         rendered.contains(

@@ -16,6 +16,7 @@
 package dev.thiagogonzaga.thrillhousebot.review;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -39,6 +40,7 @@ import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
+import dev.thiagogonzaga.thrillhousebot.github.IssueComments;
 import dev.thiagogonzaga.thrillhousebot.github.ReviewThreadService;
 import jakarta.ws.rs.WebApplicationException;
 import java.time.Duration;
@@ -46,7 +48,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.function.Predicate;
+import java.util.function.Function;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -64,7 +66,8 @@ class FindingsManifestThreadTest {
   private static final long SUMMARY_ID = 77L;
 
   /** A pull request that carries no thread from an earlier round. */
-  private static final Predicate<Finding> NO_EARLIER_THREAD = finding -> false;
+  private static final Function<Finding, ManifestThreads.Presence> NO_EARLIER_THREAD =
+      finding -> ManifestThreads.Presence.ABSENT;
 
   private final GitHubCommentClient commentClient = mock(GitHubCommentClient.class);
   private final GitHubReviewClient reviewClient = mock(GitHubReviewClient.class);
@@ -143,7 +146,17 @@ class FindingsManifestThreadTest {
       throws Exception {
     publisher.publishSummary(
         new ReviewPublisher.SummaryRequest(
-            "auth", "o", "r", 1, result, false, null, resolver, null, List.of(), inlineComments));
+            "auth",
+            "o",
+            "r",
+            1,
+            result,
+            false,
+            null,
+            resolver,
+            null,
+            List.of(),
+            new InlineComments(inlineComments, true)));
     var body = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
     verify(commentClient)
         .createComment(anyString(), anyString(), eq("o"), eq("r"), eq(1), body.capture());
@@ -188,18 +201,76 @@ class FindingsManifestThreadTest {
             + " finding has one when the pull request carries its thread, whatever its grade");
   }
 
-  @Test
-  void withoutTheDiffEveryInlineFindingExpectsAThread() throws Exception {
-    var threads =
-        threads(
-            result(
-                List.of(
-                    finding(RiskLevel.HIGH, Confidence.HIGH, "src/Other.java", 1),
-                    finding(RiskLevel.MEDIUM, Confidence.LOW, "src/A.java", 3)),
-                List.of()),
-            null);
+  private static final Function<Finding, ManifestThreads.Presence> THREADS_UNREAD =
+      finding -> ManifestThreads.Presence.UNKNOWN;
 
-    assertEquals(Map.of(1, true, 3, false), threads);
+  /**
+   * The entries as tag v0.9.3 wrote them for these two findings, the first with a thread and the
+   * second without, in the summary the publisher posts: when every thread is known, the entries are
+   * the released ones byte for byte, so a reader written for them reads them unchanged. (The header
+   * is not compared: it may name the reviewed commit, which that release did not.)
+   */
+  @Test
+  void theEntriesOfAPostedManifestWhoseThreadsAreKnownAreTheReleasedEntriesByteForByte() {
+    var threaded = finding(RiskLevel.HIGH, Confidence.HIGH, "src/A.java", 2);
+    var listed = finding(RiskLevel.MEDIUM, Confidence.LOW, "src/A.java", 3);
+
+    publisher.publishSummary(
+        new ReviewPublisher.SummaryRequest(
+            "auth",
+            "o",
+            "r",
+            1,
+            result(List.of(threaded), List.of(listed)),
+            false,
+            null,
+            new DiffLineResolver(Map.of("src/A.java", PATCH)),
+            "0a1b2c3d",
+            List.of(),
+            InlineComments.NONE));
+
+    var body = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
+    verify(commentClient)
+        .createComment(anyString(), anyString(), eq("o"), eq("r"), eq(1), body.capture());
+    var posted =
+        Pattern.compile(
+                "^<!-- thrillhousebot:findings v=1 head=0a1b2c3d (.*) -->$", Pattern.MULTILINE)
+            .matcher(body.getValue().body());
+    assertTrue(posted.find(), body.getValue().body());
+    assertEquals(
+        "[{\"key\":\""
+            + ManifestThreads.manifestKey(threaded)
+            + "\",\"file\":\"src/A.java\",\"line\":2,\"risk\":\"high\",\"confidence\":\"high\","
+            + "\"status\":\"open\",\"thread\":true,\"hasSuggestion\":false,\"carried\":false},"
+            + "{\"key\":\""
+            + ManifestThreads.manifestKey(listed)
+            + "\",\"file\":\"src/A.java\",\"line\":3,\"risk\":\"medium\",\"confidence\":\"low\","
+            + "\"status\":\"open\",\"thread\":false,\"hasSuggestion\":false,\"carried\":true}]",
+        posted.group(1));
+  }
+
+  /**
+   * {@code thread} is a boolean in every entry, true only for a thread that was found. An entry
+   * whose thread could not be told says so in a member of its own, {@code threadRead}, written last
+   * and only then, which a reader of the released form passes over.
+   */
+  @Test
+  void anEntryWhoseThreadCouldNotBeToldKeepsABooleanThreadAndSaysTheReadWasNotComplete()
+      throws Exception {
+    var carried = finding(RiskLevel.HIGH, Confidence.HIGH, "src/A.java", 2);
+    var state =
+        PrSummaryGenerator.currentState(
+            result(List.of(), List.of(carried)), BlockingStrictness.BALANCED);
+
+    var known = FindingsManifest.collect(state, NO_EARLIER_THREAD).entries();
+    var unknown = FindingsManifest.collect(state, THREADS_UNREAD).entries();
+
+    assertFalse(known.contains("threadRead"), known);
+    assertEquals(known.replace("}]", ",\"threadRead\":false}]"), unknown);
+    var entry = new ObjectMapper().readTree(unknown).get(0);
+    assertTrue(entry.get("thread").isBoolean(), unknown);
+    assertFalse(entry.get("thread").asBoolean(), unknown);
+    assertFalse(entry.get("threadRead").asBoolean(), unknown);
   }
 
   private static Map<Integer, Boolean> threadsIn(String manifestOrBody, boolean wholeLine)
@@ -230,7 +301,17 @@ class FindingsManifestThreadTest {
   private String publishedSummary(ReviewResult result, DiffLineResolver resolver) {
     publisher.publishSummary(
         new ReviewPublisher.SummaryRequest(
-            "auth", "o", "r", 1, result, false, null, resolver, null));
+            "auth",
+            "o",
+            "r",
+            1,
+            result,
+            false,
+            null,
+            resolver,
+            null,
+            List.of(),
+            InlineComments.NONE));
     var body = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
     verify(commentClient)
         .createComment(anyString(), anyString(), eq("o"), eq("r"), eq(1), body.capture());
@@ -246,7 +327,7 @@ class FindingsManifestThreadTest {
     when(commentClient.listComments(anyString(), anyString(), eq("o"), eq("r"), eq(1)))
         .thenReturn(
             List.of(
-                new GitHubCommentClient.IssueComment(
+                IssueComments.of(
                     id, body, new GitHubReviewClient.ReviewResponse.User("thrillhousebot"))));
   }
 
@@ -257,7 +338,17 @@ class FindingsManifestThreadTest {
   private void publish(ReviewResult result, DiffLineResolver resolver) {
     publisher.publishSummary(
         new ReviewPublisher.SummaryRequest(
-            "auth", "o", "r", 1, result, false, null, resolver, null));
+            "auth",
+            "o",
+            "r",
+            1,
+            result,
+            false,
+            null,
+            resolver,
+            null,
+            List.of(),
+            InlineComments.NONE));
   }
 
   /** The bodies written to the comment {@code id}, oldest first. */
@@ -332,7 +423,17 @@ class FindingsManifestThreadTest {
     var result = threeOnTheChangedFile();
     publisher.publishSummary(
         new ReviewPublisher.SummaryRequest(
-            "auth", "o", "r", 1, result, false, null, resolver, "abc123"));
+            "auth",
+            "o",
+            "r",
+            1,
+            result,
+            false,
+            null,
+            resolver,
+            "abc123",
+            List.of(),
+            InlineComments.NONE));
     var body = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
     verify(commentClient)
         .createComment(anyString(), anyString(), eq("o"), eq("r"), eq(1), body.capture());
@@ -416,7 +517,9 @@ class FindingsManifestThreadTest {
   }
 
   private static List<String> manifestKeys(PrSummaryGenerator.CurrentState state) throws Exception {
-    return keysIn(FindingsManifest.render(state, Finding::postsInline));
+    return keysIn(
+        FindingsManifest.render(
+            state, finding -> ManifestThreads.Presence.of(finding.postsInline())));
   }
 
   private static List<String> keysIn(String body) throws Exception {

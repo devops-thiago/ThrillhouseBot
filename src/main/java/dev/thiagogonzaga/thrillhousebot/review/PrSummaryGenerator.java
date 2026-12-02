@@ -546,12 +546,16 @@ public class PrSummaryGenerator {
         changedFiles,
         aiSummary,
         round,
-        DescriptionSources.NONE);
+        DescriptionSources.NONE,
+        "");
   }
 
   /**
    * {@link #generate(int, int, int, List, ReviewResponse.Summary, ReviewResult)}, with the
-   * Description vs. Implementation section held to {@code sources} (#1074).
+   * Description vs. Implementation section held to {@code sources} (#1074) and the sentences on the
+   * failing CI checks, {@code ciSentences} ({@link CiFailureOverview.Overview}), written after the
+   * purpose paragraph as they are: they are the bot's own text, with every name in them already a
+   * posted name, and are empty when there are none.
    */
   public String generate(
       int filesChanged,
@@ -560,7 +564,8 @@ public class PrSummaryGenerator {
       List<ChangedFile> changedFiles,
       ReviewResponse.Summary aiSummary,
       ReviewResult round,
-      DescriptionSources sources) {
+      DescriptionSources sources,
+      String ciSentences) {
     // The nudge keys off this round (see LargePrNudge) and stays off while an earlier finding is
     // open (#933); every other section describes the pull request as it stands, earlier rounds'
     // open findings included (#917).
@@ -582,7 +587,7 @@ public class PrSummaryGenerator {
             result.findings(),
             sources::echoedBy);
 
-    appendPrPurpose(sb, aiSummary);
+    appendPrPurpose(sb, aiSummary, ciSentences);
     // #1093: every criterion of the one linked issue the round states unmet gets its own line; a
     // line pointing at a finding takes the place of that finding's bullet.
     // #1200: a criterion the review of the diff judged met leaves the list, carried or not.
@@ -1265,12 +1270,21 @@ public class PrSummaryGenerator {
         .noneMatch(s -> "unresolved".equalsIgnoreCase(s.status()));
   }
 
-  private static void appendPrPurpose(StringBuilder sb, ReviewResponse.Summary aiSummary) {
-    if (aiSummary == null || aiSummary.prPurpose() == null || aiSummary.prPurpose().isBlank()) {
+  /**
+   * The purpose paragraph: what the summary call wrote, escaped as prose, then {@code ciSentences}
+   * as they are. The two are told apart by where they come from, never by their words, since a
+   * purpose can hold the sentences' opening words itself. The ribbon's excerpt reads the call's
+   * purpose alone, so it never shows a computed sentence.
+   */
+  private static void appendPrPurpose(
+      StringBuilder sb, ReviewResponse.Summary aiSummary, String ciSentences) {
+    var purpose = aiSummary == null ? "" : MarkdownSafe.inline(aiSummary.prPurpose());
+    var paragraph = (purpose + " " + ciSentences).strip();
+    if (paragraph.isEmpty()) {
       return;
     }
     sb.append("### What this PR does\n");
-    sb.append(MarkdownSafe.inline(aiSummary.prPurpose())).append("\n\n");
+    sb.append(paragraph).append("\n\n");
   }
 
   /**
@@ -1448,7 +1462,9 @@ public class PrSummaryGenerator {
       List<Finding> collapsedOnto, List<Finding> findings, DescriptionSources sources) {
     var named = new LinkedHashSet<Finding>(collapsedOnto);
     findings.stream()
-        .filter(f -> sources.previouslyNamed().contains(findingReference(f)))
+        // What the previous summary named was read back from it, so a finding's reference is
+        // looked for in the form such a text has.
+        .filter(f -> sources.previouslyNamed().contains(ReadBack.of(findingReference(f))))
         .forEach(named::add);
     findings.stream().filter(PrSummaryGenerator::reportsDescriptionMismatch).forEach(named::add);
     return named.stream().filter(sources::echoedBy).toList();

@@ -25,6 +25,7 @@ import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
+import dev.thiagogonzaga.thrillhousebot.github.IssueComments;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -3170,7 +3171,7 @@ class FollowUpAnalyzerTest {
             justified(),
             forkReply,
             List.of(
-                new GitHubCommentClient.IssueComment(
+                IssueComments.of(
                     901L,
                     decline,
                     new GitHubReviewClient.ReviewResponse.User("read-only-member"),
@@ -3357,7 +3358,7 @@ class FollowUpAnalyzerTest {
   }
 
   private static GitHubCommentClient.IssueComment declines(long id, String body) {
-    return new GitHubCommentClient.IssueComment(
+    return IssueComments.of(
         id, body, new GitHubReviewClient.ReviewResponse.User("maintainer"), "MEMBER");
   }
 
@@ -3736,18 +3737,17 @@ class FollowUpAnalyzerTest {
     return Stream.of(
         arguments(
             "author without write access",
-            new GitHubCommentClient.IssueComment(
+            IssueComments.of(
                 901L, body, new GitHubReviewClient.ReviewResponse.User("drive-by"), "CONTRIBUTOR")),
         arguments(
             "author with no association",
-            new GitHubCommentClient.IssueComment(
-                901L, body, new GitHubReviewClient.ReviewResponse.User("anyone"))),
+            IssueComments.of(901L, body, new GitHubReviewClient.ReviewResponse.User("anyone"))),
         arguments(
             "the bot's own comment",
-            new GitHubCommentClient.IssueComment(
+            IssueComments.of(
                 901L, body, new GitHubReviewClient.ReviewResponse.User(BOT), "MEMBER")),
         arguments("no body", declines(901L, null)),
-        arguments("no author", new GitHubCommentClient.IssueComment(901L, body, null, "MEMBER")),
+        arguments("no author", IssueComments.of(901L, body, null, "MEMBER")),
         arguments("fenced directive", declines(901L, "```\n" + body + "\n```")),
         arguments(
             "blockquoted directive",
@@ -4035,7 +4035,7 @@ class FollowUpAnalyzerTest {
 
   private static GitHubCommentClient.IssueComment conversationComment(
       String body, String author, String association) {
-    return new GitHubCommentClient.IssueComment(
+    return IssueComments.of(
         900L, body, new GitHubReviewClient.ReviewResponse.User(author), association);
   }
 
@@ -4235,7 +4235,7 @@ class FollowUpAnalyzerTest {
             conversationComment(CLEARS_FINDING_ONE, BOT, "OWNER")),
         arguments(
             "comment with no author object",
-            new GitHubCommentClient.IssueComment(900L, CLEARS_FINDING_ONE, null, "OWNER")),
+            IssueComments.of(900L, CLEARS_FINDING_ONE, null, "OWNER")),
         arguments("comment with no body", conversationComment(null, "maintainer", "OWNER")));
   }
 
@@ -5066,7 +5066,7 @@ class FollowUpAnalyzerTest {
   }
 
   private static GitHubCommentClient.IssueComment clears(ReviewResponse.Finding finding, long id) {
-    return new GitHubCommentClient.IssueComment(
+    return IssueComments.of(
         id,
         "@thrillhousebot resolved `"
             + finding.file()
@@ -7415,7 +7415,7 @@ class FollowUpAnalyzerTest {
             List.of(prior),
             statuses,
             List.of(
-                new GitHubCommentClient.IssueComment(
+                IssueComments.of(
                     1L, body, new GitHubReviewClient.ReviewResponse.User(BOT), "OWNER")),
             BOT_ID,
             KnownWriters.ALL);

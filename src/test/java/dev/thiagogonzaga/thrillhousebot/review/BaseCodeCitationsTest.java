@@ -21,9 +21,9 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
-import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient.IssueComment;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
+import dev.thiagogonzaga.thrillhousebot.github.IssueComments;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -508,14 +508,15 @@ class BaseCodeCitationsTest {
             List.of(),
             new ReviewResponse.Summary(0, 0, 0, 0, 0, "ok", "Fixes #952.", gaps),
             empty,
-            sources);
+            sources,
+            "");
   }
 
   /** The gaps the next round carries from a summary comment holding {@code rendered}. */
   private static List<String> carried(String rendered) {
     var conversation =
         List.of(
-            new IssueComment(
+            IssueComments.of(
                 PrSummaryGenerator.SUMMARY_MARKER + "\n" + rendered,
                 new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]")));
     return DescriptionGapCarryover.previousGaps(

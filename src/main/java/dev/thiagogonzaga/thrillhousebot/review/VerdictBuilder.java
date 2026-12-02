@@ -18,7 +18,6 @@ package dev.thiagogonzaga.thrillhousebot.review;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
-import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.review.ai.FindingVerificationService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReasoningStepDown;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewDimension;
@@ -35,8 +34,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.function.IntSupplier;
-import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 /**
@@ -754,10 +753,10 @@ public class VerdictBuilder {
 
   /**
    * Whether a finding carried from an earlier round has its thread among {@code inlineComments},
-   * the pull request's inline comments as the round loaded them, under the login this builder's
+   * the pull request's inline comments as the round read them, under the login this builder's
    * deployment answers to ({@link ManifestThreads#onThePullRequest}).
    */
-  Predicate<Finding> carriedThread(List<GitHubReviewClient.PullRequestComment> inlineComments) {
+  Function<Finding, ManifestThreads.Presence> carriedThread(InlineComments inlineComments) {
     return ManifestThreads.onThePullRequest(inlineComments, botIdentity);
   }
 
@@ -765,8 +764,7 @@ public class VerdictBuilder {
    * The check run's summary under the login this builder's deployment answers to, the threads of
    * the findings still open looked for among {@code inlineComments}.
    */
-  String checkSummary(
-      ReviewResult result, List<GitHubReviewClient.PullRequestComment> inlineComments) {
+  String checkSummary(ReviewResult result, InlineComments inlineComments) {
     return checkSummaryForResult(result, botIdentity, carriedThread(inlineComments));
   }
 
@@ -777,7 +775,9 @@ public class VerdictBuilder {
    * never when every open finding has a thread. {@code carriedThread} says which of them has one.
    */
   static String checkSummaryForResult(
-      ReviewResult result, BotIdentity bot, Predicate<Finding> carriedThread) {
+      ReviewResult result,
+      BotIdentity bot,
+      Function<Finding, ManifestThreads.Presence> carriedThread) {
     var summary = summaryWithoutInstruction(result);
     return leavesAnUnthreadedFindingOpen(result, carriedThread)
         ? summary + " " + OpenFindingNames.clearingInstruction(bot)
@@ -789,15 +789,19 @@ public class VerdictBuilder {
    * reply on: one {@code carriedThread} finds no thread for (a double-check item, or a finding
    * rated for a thread that never reached the pull request), or a status with no finding to list,
    * where nothing tells. The findings are asked about as they are posted, as the review body's open
-   * list asks. A round that raised findings names what is open in its review body instead.
+   * list asks. A finding whose thread is not known ({@link ManifestThreads.Presence#UNKNOWN}) gets
+   * the sentence too: it says how to clear an item that has no thread, and states of no item that
+   * it has none. A round that raised findings names what is open in its review body instead.
    */
   private static boolean leavesAnUnthreadedFindingOpen(
-      ReviewResult result, Predicate<Finding> carriedThread) {
+      ReviewResult result, Function<Finding, ManifestThreads.Presence> carriedThread) {
     if (result.hasIssues() || result.unresolvedPreviousCount() == 0) {
       return false;
     }
     var open = PromptLabelScrubber.scrubFindings(result.openPreviousFindings());
-    return open.isEmpty() || !open.stream().allMatch(carriedThread);
+    return open.isEmpty()
+        || open.stream()
+            .anyMatch(finding -> carriedThread.apply(finding) != ManifestThreads.Presence.PRESENT);
   }
 
   /**
@@ -1036,7 +1040,8 @@ public class VerdictBuilder {
       // banner (and the approval hold that goes with file gaps) would overstate it — a dedicated
       // banner names the cut, the token spend ceiling (#518) or the failed summary call (#851),
       // without holding the verdict.
-      summaryMarkdown = summaryOnlyBanner(degradation, carriedOverview) + summaryMarkdown;
+      summaryMarkdown =
+          ReviewResult.summaryOnlyNotice(degradation, carriedOverview) + summaryMarkdown;
       // Verification-only degradation (#623): the findings post either way — the verifier fails
       // open by design — but a finding set no second stage screened must say so. When a
       // file-coverage gap exists the truncation banner above already folds this clause in.
@@ -1047,24 +1052,6 @@ public class VerdictBuilder {
       }
     }
     return summaryMarkdown;
-  }
-
-  /**
-   * The banner of a summary-only degradation: the carried-overview banner when the overview shown
-   * is the previous review's (#965), else the one naming the cut, the ceiling, the call cap or the
-   * failure; {@code ""} with no degradation.
-   */
-  private static String summaryOnlyBanner(SummaryDegradation degradation, boolean carried) {
-    if (carried) {
-      return ReviewResult.overviewCarriedNotice(degradation);
-    }
-    return switch (degradation) {
-      case RESPONSE_CUT -> ReviewResult.SUMMARY_CUT_NOTICE;
-      case SKIPPED_AT_CEILING -> ReviewResult.SUMMARY_SKIPPED_NOTICE;
-      case SKIPPED_AT_CALL_CAP -> ReviewResult.SUMMARY_CALL_CAP_NOTICE;
-      case SUMMARY_FAILED -> ReviewResult.SUMMARY_FAILED_NOTICE;
-      case NONE -> "";
-    };
   }
 
   record DiffStats(
@@ -1360,15 +1347,17 @@ public class VerdictBuilder {
       state = ReviewState.COMMENT;
     }
 
+    // The overview's sentence on each failing check is computed over every finding the summary
+    // lists, the earlier rounds' still open included (#1075).
+    var overview =
+        CiFailureOverview.apply(aiResponse.summary(), summaryInputs.ciCitations(), outstanding);
     var summaryMarkdown =
         summaryGenerator.generate(
             diffStats.filesChanged(),
             diffStats.additions(),
             diffStats.deletions(),
             changedFiles,
-            // The overview's sentence on each failing check is computed over every finding the
-            // summary lists, the earlier rounds' still open included (#1075).
-            CiFailureOverview.apply(aiResponse.summary(), summaryInputs.ciCitations(), outstanding),
+            overview.summary(),
             new ReviewResult(
                 tally.findings(),
                 tally.critical(),
@@ -1388,7 +1377,8 @@ public class VerdictBuilder {
                 withheldByConfidence,
                 summaryInputs.openPrevious(),
                 heldOnUnreadableRounds),
-            summaryInputs.descriptionSources());
+            summaryInputs.descriptionSources(),
+            overview.ciSentences());
     var scopeNote = reviewScopeNote(summaryInputs);
     if (!scopeNote.isEmpty()) {
       summaryMarkdown =

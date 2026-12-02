@@ -35,6 +35,7 @@ import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.github.InstructionsResolver;
+import dev.thiagogonzaga.thrillhousebot.github.IssueComments;
 import dev.thiagogonzaga.thrillhousebot.review.ai.AiReviewService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.FindingVerificationService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReasoningStepDown;
@@ -108,7 +109,9 @@ class VerdictBuilderTest {
               return statuses == null ? List.of() : statuses;
             });
     lenient()
-        .when(summaryGenerator.generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), any()))
+        .when(
+            summaryGenerator.generate(
+                anyInt(), anyInt(), anyInt(), any(), any(), any(), any(), any()))
         .thenReturn("");
   }
 
@@ -199,7 +202,7 @@ class VerdictBuilderTest {
 
     var sources = ArgumentCaptor.forClass(PrSummaryGenerator.DescriptionSources.class);
     verify(summaryGenerator)
-        .generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), sources.capture());
+        .generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), sources.capture(), any());
     assertEquals(List.of(thisRound, earlier), sources.getValue().records());
 
     // On another head the stored round does not speak; this round's verdict is its own.
@@ -212,7 +215,7 @@ class VerdictBuilderTest {
         CiFailureCitations.NONE,
         new VerdictBuilder.LinkedIssueContext(section, BaseCodeCitations.NONE, List.of(), "other"));
     verify(summaryGenerator, times(2))
-        .generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), sources.capture());
+        .generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), sources.capture(), any());
     assertEquals(List.of(thisRound), sources.getValue().records());
   }
 
@@ -230,7 +233,7 @@ class VerdictBuilderTest {
 
     var sources = ArgumentCaptor.forClass(PrSummaryGenerator.DescriptionSources.class);
     verify(summaryGenerator)
-        .generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), sources.capture());
+        .generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), sources.capture(), any());
     assertEquals(linked, sources.getValue().linkedIssues());
     assertEquals("claims", sources.getValue().claimText());
   }
@@ -687,7 +690,7 @@ class VerdictBuilderTest {
       String bullet, boolean headUnchanged) {
     var file = new FileDiff("a.java", "modified", 1, 0, 1, "");
     var summary =
-        new dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient.IssueComment(
+        IssueComments.of(
             PrSummaryGenerator.SUMMARY_MARKER
                 + "\n"
                 + PrSummaryGenerator.SUMMARY_HEADING
@@ -742,7 +745,7 @@ class VerdictBuilderTest {
     builder.build(contextAfterNaming(bullet, false), CLEAN_RESPONSE, CI_CLEAR, plan, "PR text");
 
     verify(summaryGenerator, times(2))
-        .generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), sources.capture());
+        .generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), sources.capture(), any());
     var unchanged = sources.getAllValues().get(0);
     var moved = sources.getAllValues().get(1);
     assertEquals("PR text", unchanged.claimText());
@@ -1213,7 +1216,7 @@ class VerdictBuilderTest {
     builder.build(ctx, CLEAN_RESPONSE, CI_CLEAR, plan);
 
     verify(summaryGenerator)
-        .generate(anyInt(), anyInt(), anyInt(), rowsCaptor.capture(), any(), any(), any());
+        .generate(anyInt(), anyInt(), anyInt(), rowsCaptor.capture(), any(), any(), any(), any());
     assertTrue(rowsCaptor.getValue().isEmpty(), rowsCaptor.getValue().toString());
   }
 
@@ -1238,7 +1241,7 @@ class VerdictBuilderTest {
     builder.build(ctx, CLEAN_RESPONSE, CI_CLEAR, plan);
 
     verify(summaryGenerator)
-        .generate(anyInt(), anyInt(), anyInt(), rowsCaptor.capture(), any(), any(), any());
+        .generate(anyInt(), anyInt(), anyInt(), rowsCaptor.capture(), any(), any(), any(), any());
     assertEquals(
         List.of(new PrSummaryGenerator.ChangedFile("reviewed.java", "modified")),
         rowsCaptor.getValue(),
@@ -1267,7 +1270,7 @@ class VerdictBuilderTest {
     builder.build(ctx, CLEAN_RESPONSE, CI_CLEAR, plan);
 
     verify(summaryGenerator)
-        .generate(anyInt(), anyInt(), anyInt(), rowsCaptor.capture(), any(), any(), any());
+        .generate(anyInt(), anyInt(), anyInt(), rowsCaptor.capture(), any(), any(), any(), any());
     assertEquals(
         List.of(new PrSummaryGenerator.ChangedFile(null, "modified")),
         rowsCaptor.getValue(),
@@ -3260,7 +3263,9 @@ class VerdictBuilderTest {
   private static String checkSummaryOver(
       ReviewResult result, GitHubReviewClient.PullRequestComment... threads) {
     return VerdictBuilder.checkSummaryForResult(
-        result, ACME, ManifestThreads.onThePullRequest(List.of(threads), ACME));
+        result,
+        ACME,
+        ManifestThreads.onThePullRequest(new InlineComments(List.of(threads), true), ACME));
   }
 
   // The check run is read without the review body. Whatever else holds the round, a summary that
@@ -3361,11 +3366,11 @@ class VerdictBuilderTest {
             List.of(doubleCheck),
             false);
 
-    assertEquals(0, instructionsIn(acmeBuilder.checkSummary(clean, List.of())));
+    assertEquals(0, instructionsIn(acmeBuilder.checkSummary(clean, InlineComments.NONE)));
     assertEquals(
         0,
-        instructionsIn(acmeBuilder.checkSummary(withNew, List.of())),
-        acmeBuilder.checkSummary(withNew, List.of()));
+        instructionsIn(acmeBuilder.checkSummary(withNew, InlineComments.NONE)),
+        acmeBuilder.checkSummary(withNew, InlineComments.NONE));
   }
 
   @Test
@@ -3439,7 +3444,8 @@ class VerdictBuilderTest {
         new VerdictBuilder.CheckedInputs(true, true, 3, true, true));
 
     verify(summaryGenerator)
-        .generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), summaryCapture.capture());
+        .generate(
+            anyInt(), anyInt(), anyInt(), any(), any(), any(), summaryCapture.capture(), any());
     var checked = summaryCapture.getValue().checked();
     assertEquals(1, checked.filesReviewed());
     assertEquals(1, checked.pureRenames());
@@ -3497,7 +3503,8 @@ class VerdictBuilderTest {
         new VerdictBuilder.CheckedInputs(true, false, 0, false, false));
 
     verify(summaryGenerator)
-        .generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), summaryCapture.capture());
+        .generate(
+            anyInt(), anyInt(), anyInt(), any(), any(), any(), summaryCapture.capture(), any());
     var checked = summaryCapture.getValue().checked();
     assertEquals(0, checked.filesReviewed());
     assertTrue(checked.dimensions().isEmpty());

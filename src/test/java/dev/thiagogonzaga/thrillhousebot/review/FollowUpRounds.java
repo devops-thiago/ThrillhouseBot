@@ -21,6 +21,7 @@ import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.github.InstructionsResolver;
+import dev.thiagogonzaga.thrillhousebot.github.IssueComments;
 import dev.thiagogonzaga.thrillhousebot.review.DiffLineResolver.FileChange;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.time.Instant;
@@ -310,7 +311,7 @@ final class FollowUpRounds {
   void say(String body) {
     // Written after the newest stored round started, as a comment on its review is.
     conversation.add(
-        new GitHubCommentClient.IssueComment(
+        IssueComments.of(
             nextId++,
             body,
             MAINTAINER,

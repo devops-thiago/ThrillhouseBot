@@ -23,6 +23,7 @@ import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Pattern;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -67,7 +68,10 @@ class OpenFindingNamesTest {
       List<Finding> postedNow,
       int maxLength) {
     return OpenFindingNames.section(
-        open, new OpenFindingNames.Threads(comments, postedNow, BOT_ID, PR_URL), maxLength);
+        open,
+        new OpenFindingNames.Threads(
+            new InlineComments(comments, true), postedNow, List.of(), BOT_ID, PR_URL),
+        maxLength);
   }
 
   private static List<String> rows(String section) {
@@ -120,6 +124,37 @@ class OpenFindingNamesTest {
     }
   }
 
+  /**
+   * A read of the inline comments that is not complete settles of no row that it has no thread,
+   * whatever the finding is rated for: the row says the threads were not all read. The section
+   * still says how to clear an item that has none, once. A thread found in such a read is linked.
+   */
+  @Test
+  void aReadThatIsNotCompleteSaysOfNoRowThatItHasNoThread() {
+    var critical = finding(RiskLevel.CRITICAL, Confidence.HIGH, 5, "Injection");
+    for (var read :
+        List.of(InlineComments.UNREAD, new InlineComments(List.of(root(11L, HIGH)), false))) {
+      var section =
+          OpenFindingNames.section(
+              List.of(DOUBLE_CHECK, HIGH, critical),
+              new OpenFindingNames.Threads(read, List.of(critical), List.of(), BOT_ID, PR_URL),
+              10_000);
+
+      assertFalse(section.contains(OpenFindingNames.NO_THREAD_MARK), section);
+      assertFalse(section.contains(OpenFindingNames.DOUBLE_CHECK_MARK), section);
+      assertEquals(1, section.split(Pattern.quote(CLEARING), -1).length - 1, section);
+      assertEquals(
+          List.of(
+              "- `src/A.java:5` — Injection" + OpenFindingNames.NEW_THREAD_MARK,
+              "- `src/A.java:10` — Overflow"
+                  + (read.comments().isEmpty()
+                      ? OpenFindingNames.THREADS_UNREAD_MARK
+                      : " ([thread](" + PR_URL + "#discussion_r11))"),
+              "- `src/A.java:30` — Possible null user" + OpenFindingNames.THREADS_UNREAD_MARK),
+          rows(section));
+    }
+  }
+
   @Test
   void aSectionWhoseRowsAllHaveAThreadAddsNoInstruction() {
     var linked = section(List.of(HIGH), List.of(root(11L, HIGH)), List.of(), 10_000);
@@ -137,7 +172,7 @@ class OpenFindingNamesTest {
     var section =
         OpenFindingNames.section(
             List.of(DOUBLE_CHECK),
-            new OpenFindingNames.Threads(List.of(), List.of(), acme, PR_URL),
+            new OpenFindingNames.Threads(InlineComments.NONE, List.of(), List.of(), acme, PR_URL),
             10_000);
 
     assertTrue(section.contains("`@acme-reviewer resolved <path>:<line> — <title>`"), section);
@@ -204,7 +239,11 @@ class OpenFindingNamesTest {
         OpenFindingNames.section(
             List.of(injection, table, image, docs),
             new OpenFindingNames.Threads(
-                List.of(root(4336432865L, injection)), List.of(), BOT_ID, url),
+                new InlineComments(List.of(root(4336432865L, injection)), true),
+                List.of(),
+                List.of(),
+                BOT_ID,
+                url),
             60_000);
 
     assertEquals(

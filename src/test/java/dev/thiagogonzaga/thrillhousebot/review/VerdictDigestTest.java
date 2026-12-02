@@ -29,6 +29,7 @@ class VerdictDigestTest {
 
   private static final OpenFindingNames.Threads NONE_POSTED =
       new OpenFindingNames.Threads(
+          InlineComments.NONE,
           List.of(),
           List.of(),
           new BotIdentity(Set.of("thrillhousebot[bot]")),
@@ -56,7 +57,11 @@ class VerdictDigestTest {
     var finding = finding(1, RiskLevel.HIGH, Confidence.HIGH);
     var posted =
         new OpenFindingNames.Threads(
-            List.of(), List.of(finding), NONE_POSTED.botIdentity(), NONE_POSTED.pullRequestUrl());
+            InlineComments.NONE,
+            List.of(finding),
+            List.of(),
+            NONE_POSTED.botIdentity(),
+            NONE_POSTED.pullRequestUrl());
 
     var body = VerdictDigest.changesRequested(List.of(finding), posted);
 
@@ -66,6 +71,51 @@ class VerdictDigestTest {
     assertTrue(body.contains(OpenFindingNames.NEW_THREAD_MARK), body);
     assertTrue(body.contains("reply on its thread"), body);
     assertFalse(body.contains("@thrillhousebot declined"), body);
+  }
+
+  /**
+   * A thread not found in a read that failed is not said to be missing, and the command that
+   * declines a finding without a thread is given all the same.
+   */
+  @Test
+  void aBlockingFindingWhoseThreadCouldNotBeToldIsNotSaidToHaveNoneAndGetsTheCommand() {
+    var finding = finding(1, RiskLevel.HIGH, Confidence.HIGH);
+    var unread =
+        new OpenFindingNames.Threads(
+            InlineComments.UNREAD,
+            List.of(),
+            List.of(),
+            NONE_POSTED.botIdentity(),
+            NONE_POSTED.pullRequestUrl());
+
+    var body = VerdictDigest.changesRequested(List.of(finding), unread);
+
+    assertTrue(body.contains("Title 1" + OpenFindingNames.THREADS_UNREAD_MARK), body);
+    assertFalse(body.contains(OpenFindingNames.NO_THREAD_MARK), body);
+    assertTrue(body.contains("@thrillhousebot declined"), body);
+  }
+
+  /**
+   * A finding this review raised and opened no thread for (past the comment cap, say) is known to
+   * have none, whatever was read of the inline comments: on a round whose read failed its row says
+   * so, as the manifest does, and not that the threads could not be read.
+   */
+  @Test
+  void aFindingOfThisRoundWithoutAThreadIsKnownToHaveNoneWhateverWasRead() {
+    var raised = finding(1, RiskLevel.HIGH, Confidence.HIGH);
+    var carried = finding(2, RiskLevel.HIGH, Confidence.HIGH);
+    var unread =
+        new OpenFindingNames.Threads(
+            InlineComments.UNREAD,
+            List.of(),
+            List.of(raised),
+            NONE_POSTED.botIdentity(),
+            NONE_POSTED.pullRequestUrl());
+
+    var body = VerdictDigest.changesRequested(List.of(raised, carried), unread);
+
+    assertTrue(body.contains("Title 1" + OpenFindingNames.NO_THREAD_MARK), body);
+    assertTrue(body.contains("Title 2" + OpenFindingNames.THREADS_UNREAD_MARK), body);
   }
 
   @Test
@@ -86,6 +136,7 @@ class VerdictDigestTest {
   void theDeclineCommandNamesTheConfiguredBot() {
     var custom =
         new OpenFindingNames.Threads(
+            InlineComments.NONE,
             List.of(),
             List.of(),
             new BotIdentity(Set.of("acme-reviewer[bot]")),

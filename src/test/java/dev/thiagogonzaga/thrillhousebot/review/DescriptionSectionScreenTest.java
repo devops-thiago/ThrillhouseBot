@@ -19,9 +19,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.thiagogonzaga.thrillhousebot.CombiningMarks;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient.IssueComment;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
+import dev.thiagogonzaga.thrillhousebot.github.IssueComments;
 import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
@@ -288,7 +290,7 @@ class DescriptionSectionScreenTest {
   // Rule 3: the previous round's named findings, read back from its summary.
 
   private static IssueComment summaryComment(String body) {
-    return new IssueComment(
+    return IssueComments.of(
         PrSummaryGenerator.SUMMARY_MARKER + "\n" + body,
         new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"));
   }
@@ -347,5 +349,37 @@ class DescriptionSectionScreenTest {
 
     assertEquals(List.of(), withoutCarry);
     assertEquals(List.of(refresh), carried);
+  }
+
+  /**
+   * The previous summary is read back with its runs of combining marks cut, and a finding's path is
+   * held as written: a finding on a path that holds a longer run is still the one that summary
+   * named.
+   */
+  @Test
+  void aFindingThePreviousRoundNamedOnAPathCutWhenReadStaysNamed() {
+    var path = "angular/src/app/cafe" + "\u0301".repeat(CombiningMarks.MAX_RUN + 10) + ".ts";
+    var refresh =
+        new Finding(
+            RiskLevel.HIGH,
+            path,
+            10,
+            "Board never refreshes",
+            "Nothing sets an interval, though the board 'refreshes itself every 60 seconds'.",
+            null,
+            null);
+    var previous =
+        summaryComment(
+            PrSummaryGenerator.GAPS_HEADING + "\n- " + PrSummaryGenerator.findingBullet(refresh));
+
+    var named =
+        PrSummaryGenerator.descriptionFindings(
+            List.of(),
+            List.of(refresh),
+            new PrSummaryGenerator.DescriptionSources(
+                ANGULAR_251,
+                DescriptionGapCarryover.previousFindingReferences(List.of(previous), BOT)));
+
+    assertEquals(List.of(refresh), named);
   }
 }

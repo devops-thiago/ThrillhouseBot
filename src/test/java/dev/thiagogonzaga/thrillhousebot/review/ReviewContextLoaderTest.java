@@ -27,6 +27,7 @@ import dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSession;
 import dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSessionPersistence;
 import dev.thiagogonzaga.thrillhousebot.github.*;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubGraphQLClient;
+import dev.thiagogonzaga.thrillhousebot.github.IssueComments;
 import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import io.quarkiverse.githubapp.GitHubClientProvider;
@@ -1530,12 +1531,15 @@ class ReviewContextLoaderTest {
   class FetchPullRequestComments {
 
     @Test
-    void shouldReturnEmptyListWhenClientThrows() {
+    void aFailedReadIsHandedBackAsAReadThatFailed() {
       when(reviewClient.listPullRequestComments(
               anyString(), anyString(), anyString(), anyString(), anyInt()))
           .thenThrow(new RuntimeException("boom"));
 
-      assertTrue(loader.fetchPullRequestComments("auth", "owner", "repo", 1).isEmpty());
+      var read = loader.fetchPullRequestComments("auth", "owner", "repo", 1);
+
+      assertEquals(InlineComments.UNREAD, read);
+      assertFalse(read.complete(), "a failed read is never a pull request with no comments");
     }
 
     @Test
@@ -1547,7 +1551,29 @@ class ReviewContextLoaderTest {
               anyString(), anyString(), anyString(), anyString(), anyInt()))
           .thenReturn(List.of(comment));
 
-      assertEquals(List.of(comment), loader.fetchPullRequestComments("auth", "owner", "repo", 1));
+      assertEquals(
+          new InlineComments(List.of(comment), true),
+          loader.fetchPullRequestComments("auth", "owner", "repo", 1));
+    }
+
+    /** As many comments as the client walks at most may not be all of them. */
+    @Test
+    void aReadThatReachedTheClientsLimitIsNotComplete() {
+      var comment =
+          new GitHubReviewClient.PullRequestComment(
+              1L, null, "f", "body", new GitHubReviewClient.ReviewResponse.User("u"));
+      var atTheLimit = Collections.nCopies(ReviewContextLoader.MAX_INLINE_COMMENTS, comment);
+      var below = Collections.nCopies(ReviewContextLoader.MAX_INLINE_COMMENTS - 1, comment);
+      when(reviewClient.listPullRequestComments(
+              anyString(), anyString(), anyString(), anyString(), anyInt()))
+          .thenReturn(atTheLimit, below);
+
+      assertEquals(
+          new InlineComments(atTheLimit, false),
+          loader.fetchPullRequestComments("auth", "owner", "repo", 1));
+      assertEquals(
+          new InlineComments(below, true),
+          loader.fetchPullRequestComments("auth", "owner", "repo", 1));
     }
   }
 
@@ -1555,7 +1581,7 @@ class ReviewContextLoaderTest {
   class BotSummaryCommentDetection {
 
     private GitHubCommentClient.IssueComment comment(String body, String login) {
-      return new GitHubCommentClient.IssueComment(
+      return IssueComments.of(
           body, login == null ? null : new GitHubReviewClient.ReviewResponse.User(login));
     }
 
@@ -1670,7 +1696,7 @@ class ReviewContextLoaderTest {
       var all = new ArrayList<GitHubCommentClient.IssueComment>(count);
       for (var i = 0; i < count; i++) {
         all.add(
-            new GitHubCommentClient.IssueComment(
+            IssueComments.of(
                 "comment " + i, new GitHubReviewClient.ReviewResponse.User("maintainer")));
       }
       return all;
@@ -2150,7 +2176,7 @@ class ReviewContextLoaderTest {
       when(commentClient.listComments(any(), any(), eq("owner"), eq("repo"), eq(1)))
           .thenReturn(
               List.of(
-                  new GitHubCommentClient.IssueComment(
+                  IssueComments.of(
                       900L,
                       "looks fine",
                       new GitHubReviewClient.ReviewResponse.User("drive-by"),

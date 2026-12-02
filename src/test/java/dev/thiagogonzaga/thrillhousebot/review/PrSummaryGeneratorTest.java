@@ -2868,7 +2868,7 @@ class PrSummaryGeneratorTest {
             true);
     var sources = NO_SOURCES.withChecked(checked);
 
-    var summary = generator.generate(6, 40, 10, List.of(), null, clean, sources);
+    var summary = generator.generate(6, 40, 10, List.of(), null, clean, sources, "");
 
     assertTrue(summary.contains("<details>\n<summary>What was checked</summary>"), summary);
     assertTrue(
@@ -2924,7 +2924,7 @@ class PrSummaryGeneratorTest {
             false);
 
     var summary =
-        generator.generate(1, 5, 0, List.of(), null, clean, NO_SOURCES.withChecked(checked));
+        generator.generate(1, 5, 0, List.of(), null, clean, NO_SOURCES.withChecked(checked), "");
 
     assertTrue(
         summary.contains("repository instructions (" + MarkdownSafe.codeSpan(source) + ")"),
@@ -2960,7 +2960,8 @@ class PrSummaryGeneratorTest {
             false);
     var open = new PrSummaryGenerator(false, LargePrNudge.DISABLED, false);
 
-    var summary = open.generate(4, 10, 0, List.of(), null, clean, NO_SOURCES.withChecked(checked));
+    var summary =
+        open.generate(4, 10, 0, List.of(), null, clean, NO_SOURCES.withChecked(checked), "");
 
     assertFalse(summary.contains("<details>"), summary);
     assertTrue(summary.contains("### What was checked\n"), summary);
@@ -3131,7 +3132,7 @@ class PrSummaryGeneratorTest {
             failingCiUnderWarn,
             unreadablePrior,
             withFindings(RiskLevel.LOW))) {
-      var summary = generator.generate(2, 10, 0, List.of(), null, result, sources);
+      var summary = generator.generate(2, 10, 0, List.of(), null, result, sources, "");
       assertFalse(summary.contains("What was checked"), summary);
     }
   }

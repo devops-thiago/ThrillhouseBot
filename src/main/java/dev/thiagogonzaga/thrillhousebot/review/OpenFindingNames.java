@@ -16,7 +16,6 @@
 package dev.thiagogonzaga.thrillhousebot.review;
 
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
-import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -49,6 +48,14 @@ final class OpenFindingNames {
 
   static final String NO_THREAD_MARK = " _(no review thread found)_";
 
+  /**
+   * What a row says when the finding's thread was looked for and not found among inline comments
+   * that were not all read ({@link InlineComments}): whether it has one is not known, so the row
+   * does not say it has none. The sentence on clearing an item that has no thread is still given:
+   * it is conditional, and the reader has nowhere else to learn it.
+   */
+  static final String THREADS_UNREAD_MARK = " _(review threads could not all be read)_";
+
   static final String NEW_THREAD_MARK = " _(thread posted with this review)_";
 
   private static final String CLEARING_OPENING =
@@ -71,14 +78,18 @@ final class OpenFindingNames {
   /**
    * What the rows are linked from.
    *
-   * @param inlineComments the pull request's inline comments as the round loaded them
+   * @param inlineComments the pull request's inline comments as the round read them, and whether
+   *     that read is complete
    * @param postedNow the findings this review opened a thread for, which {@code inlineComments}
    *     predates
+   * @param raisedNow the findings this review raised. One of them that is not in {@code postedNow}
+   *     got no thread from this review, and that is known whatever was read of the inline comments
    * @param pullRequestUrl the pull request's page, which a thread anchor is appended to
    */
   record Threads(
-      List<GitHubReviewClient.PullRequestComment> inlineComments,
+      InlineComments inlineComments,
       List<Finding> postedNow,
+      List<Finding> raisedNow,
       BotIdentity botIdentity,
       String pullRequestUrl) {}
 
@@ -114,7 +125,7 @@ final class OpenFindingNames {
    * The section listing {@code open}, at most {@code maxLength} characters when that leaves room
    * for its first line, or an empty string when nothing is open. It ends with {@link
    * #clearingInstruction} when a row has no thread, listed or left out by the length cut, and the
-   * whole instruction fits.
+   * whole instruction fits. A row whose thread could not be told counts as one with no thread link.
    */
   static String section(List<Finding> open, Threads threads, int maxLength) {
     return section(open, threads, maxLength, true);
@@ -145,7 +156,7 @@ final class OpenFindingNames {
             .map(finding -> Map.entry(finding, threadReference(finding, threads)))
             .toList();
     var rows = references.stream().map(row -> row(row.getKey(), row.getValue())).toList();
-    var threadless = references.stream().anyMatch(row -> !hasThread(row.getValue()));
+    var threadless = references.stream().anyMatch(row -> !pointsAtAThread(row.getValue()));
     var instruction =
         instruct && threadless ? "\n" + clearingInstruction(threads.botIdentity()) + "\n" : "";
     var all = leadIn + String.join("", rows) + instruction + ReadBackMarkers.PREVIOUS_END;
@@ -181,22 +192,41 @@ final class OpenFindingNames {
         + "\n";
   }
 
-  /** Whether {@code reference}, as {@link #threadReference} gives it, points at a thread. */
-  private static boolean hasThread(String reference) {
-    return !reference.equals(NO_THREAD_MARK) && !reference.equals(DOUBLE_CHECK_MARK);
+  /**
+   * Whether {@code reference}, as {@link #threadReference} gives it, points at a thread. A row
+   * whose thread could not be told ({@link #THREADS_UNREAD_MARK}) does not, like one known to have
+   * none: either way nothing on the row says where to reply.
+   */
+  static boolean pointsAtAThread(String reference) {
+    return !reference.equals(NO_THREAD_MARK)
+        && !reference.equals(DOUBLE_CHECK_MARK)
+        && !reference.equals(THREADS_UNREAD_MARK);
   }
 
-  /** Where the thread of {@code finding} is, or the mark saying why there is none. */
+  /**
+   * Where the thread of {@code finding} is, or the mark saying why there is none. A thread that was
+   * not found is said to be missing only when the inline comments were all read; otherwise the mark
+   * says they were not ({@link #THREADS_UNREAD_MARK}), whatever the finding is rated for, since a
+   * double-check item can have had a thread posted for it in a later round. A finding this review
+   * raised is the exception: it has the thread this review opened for it or none, and that is known
+   * whatever was read.
+   */
   static String threadReference(Finding finding, Threads threads) {
     var root =
         FollowUpAnalyzer.openFindingThread(
-            finding, threads.inlineComments(), threads.botIdentity());
+            finding, threads.inlineComments().comments(), threads.botIdentity());
     if (root.isPresent()) {
       return " ([thread](" + threads.pullRequestUrl() + "#discussion_r" + root.get() + "))";
     }
     if (threads.postedNow().stream()
         .anyMatch(posted -> PrSummaryGenerator.reRaises(posted, finding))) {
       return NEW_THREAD_MARK;
+    }
+    var raisedNow =
+        threads.raisedNow().stream()
+            .anyMatch(raised -> PrSummaryGenerator.reRaises(raised, finding));
+    if (!raisedNow && !threads.inlineComments().complete()) {
+      return THREADS_UNREAD_MARK;
     }
     return finding.postsInline() ? NO_THREAD_MARK : DOUBLE_CHECK_MARK;
   }

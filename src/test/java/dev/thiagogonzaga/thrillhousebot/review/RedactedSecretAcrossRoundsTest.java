@@ -20,8 +20,10 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
@@ -249,6 +251,8 @@ class RedactedSecretAcrossRoundsTest {
 
   private String summary(ReviewResult result) {
     var commentClient = mock(GitHubCommentClient.class);
+    var config = mock(ThrillhouseConfig.class, RETURNS_DEEP_STUBS);
+    when(config.review().maxReviewComments()).thenReturn(10);
     var publisher =
         new ReviewPublisher(
             mock(GitHubReviewClient.class),
@@ -257,10 +261,11 @@ class RedactedSecretAcrossRoundsTest {
             mock(SuggestionFormatter.class),
             mock(FollowUpAnalyzer.class),
             mock(PrLabeler.class),
-            mock(ThrillhouseConfig.class),
+            config,
             BOT,
             new PendingReviewGuard());
-    assertTrue(publisher.publishSummary("auth", "o", "r", 1, result, true));
+    assertTrue(
+        publisher.publishSummary(SummaryRequests.of("auth", "o", "r", 1, result, true)).standsIn());
     var captor = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
     verify(commentClient)
         .createComment(anyString(), anyString(), eq("o"), eq("r"), eq(1), captor.capture());

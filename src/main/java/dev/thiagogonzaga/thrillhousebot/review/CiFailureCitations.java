@@ -744,11 +744,11 @@ final class CiFailureCitations implements FindingVerificationService.FailingChec
         .map(
             citation ->
                 citation.test() == null
-                    ? "failing check " + span(citation.check().name())
+                    ? "failing check " + posted(citation.check().name())
                     : "failing test "
-                        + span(citation.test().name())
+                        + posted(citation.test().name())
                         + " of check "
-                        + span(citation.check().name()))
+                        + posted(citation.check().name()))
         .distinct()
         .toList();
   }
@@ -769,7 +769,7 @@ final class CiFailureCitations implements FindingVerificationService.FailingChec
         .filter(location -> !location.isEmpty())
         .distinct()
         .limit(MAX_ANNOTATION_LOCATIONS)
-        .map(CiFailureCitations::span)
+        .map(CiFailureCitations::posted)
         .toList();
   }
 
@@ -789,10 +789,6 @@ final class CiFailureCitations implements FindingVerificationService.FailingChec
     return end == annotation.length() || annotation.charAt(end) == ' '
         ? annotation.substring(0, end)
         : "";
-  }
-
-  private static String span(String name) {
-    return "`" + MarkdownSafe.inlineCode(CiFailureContextResolver.clip(name, MAX_NAME_CHARS)) + "`";
   }
 
   /**
@@ -862,7 +858,7 @@ final class CiFailureCitations implements FindingVerificationService.FailingChec
     for (Check check : checks) {
       sentences.add(
           SENTENCE_OPENING
-              + quoted(check.name())
+              + posted(check.name())
               + testsNamed(check.tests())
               + explainedBy(explaining(check, open, citedBy)));
     }
@@ -986,7 +982,7 @@ final class CiFailureCitations implements FindingVerificationService.FailingChec
     if (tests.isEmpty()) {
       return "";
     }
-    var named = tests.stream().limit(MAX_TESTS_NAMED).map(t -> quoted(t.name())).toList();
+    var named = tests.stream().limit(MAX_TESTS_NAMED).map(t -> posted(t.name())).toList();
     var more = tests.size() - named.size();
     return (tests.size() == 1 ? " (failing test " : " (failing tests ")
         + String.join(", ", named)
@@ -994,15 +990,29 @@ final class CiFailureCitations implements FindingVerificationService.FailingChec
         + ")";
   }
 
-  /** A finding as the sentence names it: its title, or where it is when it has none. */
+  /**
+   * A finding as the sentence names it: its title, which is prose a model wrote, escaped as {@link
+   * MarkdownSafe#inline} escapes it and quoted; or where it is when it has none, which is a name.
+   */
   private static String label(Finding finding) {
     String title = finding.title();
     return title == null || title.isBlank()
-        ? "at " + finding.file() + ":" + finding.line()
-        : quoted(title);
+        ? "at " + posted(finding.file() + ":" + finding.line())
+        : "\"" + MarkdownSafe.inline(CiFailureContextResolver.clip(title, MAX_NAME_CHARS)) + "\"";
   }
 
-  /** A name the pull request or the model controls, quoted and clipped to a bounded length. */
+  /**
+   * A name the pull request chooses (a check, a failing test, a file's path), clipped to a bounded
+   * length and written as a posted comment shows a name ({@link MarkdownSafe#codeSpan}, the writer
+   * behind {@code CiCheck.postedName}). The summary's sentence it is written into is the bot's own
+   * and is posted as it is, never escaped again; a finding's basis line is posted with the
+   * description, through {@link MarkdownSafe#prose}, which keeps a name written this way.
+   */
+  private static String posted(String name) {
+    return MarkdownSafe.codeSpan(CiFailureContextResolver.clip(name, MAX_NAME_CHARS));
+  }
+
+  /** A name as a note to a model's prompt repeats it: quoted and clipped to a bounded length. */
   private static String quoted(String name) {
     return "\"" + CiFailureContextResolver.clip(name, MAX_NAME_CHARS) + "\"";
   }

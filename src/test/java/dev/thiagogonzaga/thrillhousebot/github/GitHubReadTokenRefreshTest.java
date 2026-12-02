@@ -252,7 +252,7 @@ class GitHubReadTokenRefreshTest {
         .when(client)
         .listCommentsPage(
             anyString(), anyString(), anyString(), anyString(), anyInt(), anyInt(), anyInt());
-    var comments = List.of(new GitHubCommentClient.IssueComment(1L, "hi", null, null));
+    var comments = List.of(IssueComments.of(1L, "hi", null, null));
     when(client.listCommentsPageOnce(DEAD, "json", "o", "r", 7, 100, 1))
         .thenThrow(badCredentials());
     when(client.listCommentsPageOnce(FRESH, "json", "o", "r", 7, 100, 1)).thenReturn(comments);

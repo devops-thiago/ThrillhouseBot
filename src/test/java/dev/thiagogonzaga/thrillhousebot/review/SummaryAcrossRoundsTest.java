@@ -35,11 +35,13 @@ import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.github.InstructionsResolver;
+import dev.thiagogonzaga.thrillhousebot.github.IssueComments;
 import dev.thiagogonzaga.thrillhousebot.github.ReviewThreadService;
 import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -762,7 +764,7 @@ class SummaryAcrossRoundsTest {
       }
       for (var verb : List.of("resolved", "declined")) {
         var comment =
-            new GitHubCommentClient.IssueComment(
+            IssueComments.of(
                 900L,
                 "@thrillhousebot %s `%s:%d` — %s".formatted(verb, FILE, HIGH.line(), HIGH.title())
                     + "\n\nThe cart is capped upstream.",
@@ -905,7 +907,7 @@ class SummaryAcrossRoundsTest {
             List.of(),
             finding -> "",
             false,
-            inline));
+            new InlineComments(inline, true)));
     var captor = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
     verify(reviews, atLeastOnce())
         .createReview(anyString(), anyString(), eq("o"), eq("r"), eq(1), captor.capture());
@@ -1125,6 +1127,23 @@ class SummaryAcrossRoundsTest {
    */
   private Summaries nothingNewOverTheHighFinding(
       List<GitHubReviewClient.PullRequestComment> threads) {
+    var roundOne = new ReviewResponse(List.of(HIGH), List.of(), null);
+    return nothingNewOver(roundOne, new InlineComments(threads, true), "unresolved");
+  }
+
+  /**
+   * What the round of {@link #nothingNewOver} and {@link #surfacesOver} raises; nothing unless set.
+   */
+  private List<ReviewResponse.Finding> raisedOverRoundOne = List.of();
+
+  /**
+   * The summary and the check-run summary of a round with nothing new over {@code roundOne}, whose
+   * findings the model reports with {@code statuses}, on a pull request whose inline comments were
+   * read as {@code read}. The deployment posts no inline comment (a cap of 0).
+   */
+  private Summaries nothingNewOver(
+      ReviewResponse roundOne, InlineComments read, String... statuses) {
+    var threads = read.comments();
     var config = configWithWriteBudget();
     when(config.review().maxReviewComments()).thenReturn(0);
     var comments = mock(GitHubCommentClient.class);
@@ -1139,11 +1158,11 @@ class SummaryAcrossRoundsTest {
             config,
             BOT,
             new PendingReviewGuard());
-    var roundOne = new ReviewResponse(List.of(HIGH), List.of(), null);
     var ctx = context(List.of(roundOne), List.of(), false, true, threads, PATCH);
-    var result = builder.build(ctx, response(List.of(), "unresolved"), CI_CLEAR, plan);
-    assertEquals(List.of(HIGH.title()), openTitles(result));
-    assertTrue(result.openPreviousFindings().get(0).postsInline());
+    var result = builder.build(ctx, response(raisedOverRoundOne, statuses), CI_CLEAR, plan);
+    assertEquals(
+        roundOne.findings().stream().map(ReviewResponse.Finding::title).toList(),
+        openTitles(result));
 
     posting.publishSummary(
         new ReviewPublisher.SummaryRequest(
@@ -1157,12 +1176,224 @@ class SummaryAcrossRoundsTest {
             ctx.lineResolver(),
             "sha",
             ctx.previousFindingsList(),
-            ctx.inlineComments()));
+            read));
     var captor = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
     verify(comments)
         .createComment(anyString(), anyString(), eq("o"), eq("r"), eq(1), captor.capture());
-    return new Summaries(
-        captor.getValue().body(), builder.checkSummary(result, ctx.inlineComments()));
+    return new Summaries(captor.getValue().body(), builder.checkSummary(result, read));
+  }
+
+  /** What one round with nothing new left on each surface that speaks of a finding's thread. */
+  private record ThreadSurfaces(
+      String summary, String summaryWithAgentSteps, String checkRun, String reviewBody) {
+
+    List<String> all() {
+      return List.of(summary, summaryWithAgentSteps, checkRun, reviewBody);
+    }
+  }
+
+  private static final String RESOLVED_COMMAND = " resolved `" + FILE + ":";
+
+  /** The Agent next steps line that says how to clear a finding when it lists none to clear. */
+  private static final String GENERIC_CLEARING_HINT = "- To clear a finding:";
+
+  /** The line of the block's fixed reference on the same command, which is always there. */
+  private static final String CHEATSHEET_RESOLVED =
+      " resolved <path>:<line> — <title>` — mark a finding settled when it has no inline thread";
+
+  /**
+   * Every surface of a round with nothing new over {@code roundOne}, all its findings reported
+   * unresolved, on a pull request whose inline comments were read as {@code read}: the summary
+   * comment without and with the Agent next steps block, the check-run summary and the review body.
+   * The deployment posts no inline comment (a cap of 0).
+   */
+  private ThreadSurfaces surfacesOver(ReviewResponse roundOne, InlineComments read) {
+    var statuses = new String[roundOne.findings().size()];
+    Arrays.fill(statuses, "unresolved");
+    var plain = nothingNewOver(roundOne, read, statuses);
+    var ctx = context(List.of(roundOne), List.of(), false, true, read.comments(), PATCH);
+    var result = builder.build(ctx, response(raisedOverRoundOne, statuses), CI_CLEAR, plan);
+
+    var config = configWithWriteBudget();
+    when(config.review().maxReviewComments()).thenReturn(0);
+    var agentSteps = mock(ThrillhouseConfig.AgentNextStepsConfig.class);
+    when(agentSteps.enabled()).thenReturn(true);
+    when(config.review().agentNextSteps()).thenReturn(agentSteps);
+    var comments = mock(GitHubCommentClient.class);
+    var reviews = mock(GitHubReviewClient.class);
+    var posting =
+        new ReviewPublisher(
+            reviews,
+            comments,
+            mock(ReviewThreadService.class),
+            mock(SuggestionFormatter.class),
+            mock(FollowUpAnalyzer.class),
+            mock(PrLabeler.class),
+            config,
+            BOT,
+            new PendingReviewGuard());
+    posting.publishSummary(
+        new ReviewPublisher.SummaryRequest(
+            "auth",
+            "o",
+            "r",
+            1,
+            result,
+            true,
+            null,
+            ctx.lineResolver(),
+            "sha",
+            ctx.previousFindingsList(),
+            read));
+    var summary = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
+    verify(comments)
+        .createComment(anyString(), anyString(), eq("o"), eq("r"), eq(1), summary.capture());
+    posting.postReview(
+        new ReviewPublisher.PostReviewRequest(
+            "auth",
+            "o",
+            "r",
+            1,
+            "sha",
+            result,
+            ctx.lineResolver(),
+            false,
+            ctx.previousFindingsList(),
+            "",
+            List.of(),
+            finding -> "",
+            false,
+            read));
+    var body = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
+    verify(reviews).createReview(anyString(), anyString(), eq("o"), eq("r"), eq(1), body.capture());
+    return new ThreadSurfaces(
+        plain.comment(), summary.getValue().body(), plain.checkRun(), body.getValue().body());
+  }
+
+  /**
+   * One rule on every surface, for a finding rated for a thread and carried into a round with
+   * nothing new. Its thread found: every surface links or counts it and none says how to clear an
+   * item without one. Not found in a complete read: the body says it has none, the manifest says
+   * {@code false}, and every surface says how to clear it, once. Not known, the read having failed
+   * or stopped at its limit: no surface says the finding has no thread, the manifest marks the
+   * entry, and every surface still says how to clear an item that has none, since that sentence is
+   * conditional and nothing else on the pull request would say it.
+   */
+  @Test
+  void everySurfaceGivesOneAnswerForAThreadFoundNotFoundAndNotKnown() {
+    var roundOne = new ReviewResponse(List.of(HIGH), List.of(), null);
+    var atTheLimit = new ArrayList<GitHubReviewClient.PullRequestComment>();
+    for (long id = 1; id <= ReviewContextLoader.MAX_INLINE_COMMENTS; id++) {
+      atTheLimit.add(maintainerReply(5_000 + id, 4_000L, "a reply on another thread"));
+    }
+
+    var found =
+        surfacesOver(roundOne, new InlineComments(List.of(rootComment(101L, HIGH, 1)), true));
+    for (var surface : found.all()) {
+      assertEquals(0, occurrences(surface, CLEARING), surface);
+      assertFalse(surface.contains(OpenFindingNames.NO_THREAD_MARK), surface);
+      assertFalse(surface.contains(OpenFindingNames.THREADS_UNREAD_MARK), surface);
+    }
+    assertTrue(found.summary().contains("\"thread\":true"), found.summary());
+    assertTrue(found.reviewBody().contains("#discussion_r101"), found.reviewBody());
+    assertFalse(
+        found.summaryWithAgentSteps().contains(RESOLVED_COMMAND), found.summaryWithAgentSteps());
+    assertFalse(
+        found.summaryWithAgentSteps().contains(GENERIC_CLEARING_HINT),
+        found.summaryWithAgentSteps());
+    assertTrue(
+        found.summaryWithAgentSteps().contains(CHEATSHEET_RESOLVED),
+        "the fixed reference lists every command, whatever is open");
+
+    // A double-check item is no exception: with its thread found too, its list gives no sentence.
+    var bothFound =
+        surfacesOver(
+            new ReviewResponse(List.of(HIGH, DOUBLE_CHECK), List.of(), null),
+            new InlineComments(
+                List.of(rootComment(101L, HIGH, 1), rootComment(102L, DOUBLE_CHECK, 2)), true));
+    assertTrue(bothFound.summary().contains("### Things to double-check"), bothFound.summary());
+    for (var surface : bothFound.all()) {
+      assertEquals(0, occurrences(surface, CLEARING), surface);
+    }
+    assertFalse(
+        bothFound.summaryWithAgentSteps().contains(GENERIC_CLEARING_HINT),
+        bothFound.summaryWithAgentSteps());
+
+    var notFound = surfacesOver(roundOne, InlineComments.NONE);
+    assertTrue(
+        notFound.reviewBody().contains(OpenFindingNames.NO_THREAD_MARK), notFound.reviewBody());
+    assertTrue(notFound.summary().contains("\"thread\":false"), notFound.summary());
+    assertFalse(notFound.summary().contains("threadRead"), notFound.summary());
+    assertSaysHowToClear(notFound);
+
+    for (var read : List.of(InlineComments.UNREAD, new InlineComments(atTheLimit, false))) {
+      var notKnown = surfacesOver(roundOne, read);
+      for (var surface : notKnown.all()) {
+        assertFalse(surface.contains(OpenFindingNames.NO_THREAD_MARK), surface);
+      }
+      assertTrue(
+          notKnown.reviewBody().contains(OpenFindingNames.THREADS_UNREAD_MARK),
+          notKnown.reviewBody());
+      assertTrue(notKnown.summary().contains("\"thread\":false,"), notKnown.summary());
+      assertTrue(notKnown.summary().contains("\"threadRead\":false"), notKnown.summary());
+      assertSaysHowToClear(notKnown);
+    }
+  }
+
+  /** The sentence once on each surface; the Agent next steps block gives the command instead. */
+  private static void assertSaysHowToClear(ThreadSurfaces surfaces) {
+    assertEquals(1, occurrences(surfaces.summary(), CLEARING), surfaces.summary());
+    assertEquals(1, occurrences(surfaces.checkRun(), CLEARING), surfaces.checkRun());
+    assertEquals(1, occurrences(surfaces.reviewBody(), CLEARING), surfaces.reviewBody());
+    assertEquals(
+        1,
+        occurrences(surfaces.summaryWithAgentSteps(), RESOLVED_COMMAND),
+        surfaces.summaryWithAgentSteps());
+  }
+
+  /**
+   * A finding this review raises and opens no thread for (the comment cap is 0) is known to have
+   * none, on a round whose read of the inline comments failed too: its row in the verdict block
+   * says so and its manifest entry is a plain {@code false}, while the finding carried beside it,
+   * whose thread could not be looked for, is the one marked as unread.
+   */
+  @Test
+  void aFindingThisReviewRaisedPastTheCapIsKnownToHaveNoThreadOnARoundWhoseReadFailed() {
+    raisedOverRoundOne = List.of(CRITICAL);
+
+    var seen =
+        surfacesOver(
+            new ReviewResponse(List.of(DOUBLE_CHECK), List.of(), null), InlineComments.UNREAD);
+
+    assertTrue(
+        seen.reviewBody().contains(CRITICAL.title() + OpenFindingNames.NO_THREAD_MARK),
+        seen.reviewBody());
+    assertFalse(
+        seen.reviewBody().contains(OpenFindingNames.THREADS_UNREAD_MARK), seen.reviewBody());
+    assertEquals(1, occurrences(seen.summary(), "\"threadRead\":false"), seen.summary());
+    assertEquals(2, occurrences(seen.summary(), "\"thread\":false"), seen.summary());
+  }
+
+  /**
+   * A double-check item carried beside it follows the same rule: with the read failed, its row says
+   * the threads could not be read, and the summary's double-check list keeps its sentence.
+   */
+  @Test
+  void aCarriedDoubleCheckItemWhoseThreadIsNotKnownKeepsTheClearingSentence() {
+    var roundOne = new ReviewResponse(List.of(HIGH, DOUBLE_CHECK), List.of(), null);
+
+    var notKnown = surfacesOver(roundOne, InlineComments.UNREAD);
+
+    assertTrue(notKnown.summary().contains("### Things to double-check"), notKnown.summary());
+    assertEquals(2, occurrences(notKnown.summary(), "\"threadRead\":false"), notKnown.summary());
+    assertTrue(
+        notKnown.reviewBody().contains(DOUBLE_CHECK.title() + OpenFindingNames.THREADS_UNREAD_MARK),
+        notKnown.reviewBody());
+    assertFalse(
+        notKnown.reviewBody().contains(OpenFindingNames.DOUBLE_CHECK_MARK), notKnown.reviewBody());
+    assertEquals(1, occurrences(notKnown.summary(), CLEARING), notKnown.summary());
+    assertEquals(1, occurrences(notKnown.checkRun(), CLEARING), notKnown.checkRun());
+    assertEquals(1, occurrences(notKnown.reviewBody(), CLEARING), notKnown.reviewBody());
   }
 
   /**
@@ -1448,7 +1679,7 @@ class SummaryAcrossRoundsTest {
             List.of(),
             finding -> "",
             false,
-            inlineComments));
+            new InlineComments(inlineComments, true)));
     var captor = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
     verify(reviewClient, atLeastOnce())
         .createReview(anyString(), anyString(), eq("o"), eq("r"), eq(1), captor.capture());
@@ -1514,8 +1745,8 @@ class SummaryAcrossRoundsTest {
     var purpose = section(result.summaryMarkdown(), "### What this PR does");
     assertTrue(
         purpose.contains(
-            "Adds order totals. CI on this commit fails the check \"test\" (failing test \"order"
-                + " total survives a large cart\"), which the finding \"Integer overflow on order"
+            "Adds order totals. CI on this commit fails the check `test` (failing test `order"
+                + " total survives a large cart`), which the finding \"Integer overflow on order"
                 + " total\" explains."),
         purpose);
     assertFalse(purpose.contains("no finding"), purpose);
@@ -1583,7 +1814,7 @@ class SummaryAcrossRoundsTest {
     assertRisk(thirdBody, 1, 1, 1, 0);
 
     var clear =
-        new GitHubCommentClient.IssueComment(
+        IssueComments.of(
             900L,
             "@thrillhousebot resolved `"
                 + FILE
@@ -2052,7 +2283,8 @@ class SummaryAcrossRoundsTest {
             .contains(CRITICAL.title()));
     // An older round's close is not a reason to re-post the summary (#470).
     assertFalse(third.hasSupersededPrevious());
-    assertFalse(publisher.publishSummary("auth", "o", "r", 1, third, false));
+    assertFalse(
+        publisher.publishSummary(SummaryRequests.of("auth", "o", "r", 1, third, false)).standsIn());
 
     // Round four reads round three as stored, with the close it recorded.
     var storedThird = QUIET_ROUND_THREE.withClosedEarlierRound(third.earlierRoundCloses());
@@ -2083,7 +2315,7 @@ class SummaryAcrossRoundsTest {
   @Test
   void aConversationClearOnAnEarlierRoundFindingWhoseCodeLeftTheDiffResolvesItsThread() {
     var clear =
-        new GitHubCommentClient.IssueComment(
+        IssueComments.of(
             900L,
             "@thrillhousebot resolved `" + FILE + ":10` — " + CRITICAL.title(),
             new GitHubReviewClient.ReviewResponse.User("maintainer"),
@@ -2122,7 +2354,7 @@ class SummaryAcrossRoundsTest {
   void anEarlierRoundFindingClearedFromTheConversationIsNamedOnceAndNotAgain() {
     var first = publishFirstRound(ROUND_ONE_WITH_RACE);
     var clear =
-        new GitHubCommentClient.IssueComment(
+        IssueComments.of(
             900L,
             "@thrillhousebot resolved `" + FILE + ":20` — " + HIGH.title(),
             new GitHubReviewClient.ReviewResponse.User("maintainer"),
@@ -2852,7 +3084,10 @@ class SummaryAcrossRoundsTest {
   private String publishFirstRound(ReviewResponse findings) {
     var ctx = context(List.of(), List.of(), true, false);
     var result = builder.build(ctx, findings, CI_CLEAR, plan);
-    assertTrue(publisher.publishSummary("auth", "o", "r", 1, result, false));
+    assertTrue(
+        publisher
+            .publishSummary(SummaryRequests.of("auth", "o", "r", 1, result, false))
+            .standsIn());
     var captor = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
     verify(commentClient)
         .createComment(anyString(), anyString(), eq("o"), eq("r"), eq(1), captor.capture());
@@ -2864,10 +3099,10 @@ class SummaryAcrossRoundsTest {
    * edit in place rather than post again. Returns the edited body.
    */
   private String publishFollowUp(ReviewResult result, String current) {
-    var existing = new GitHubCommentClient.IssueComment(55L, current, BOT_USER);
+    var existing = IssueComments.of(55L, current, BOT_USER);
     when(commentClient.listComments(anyString(), anyString(), eq("o"), eq("r"), eq(1)))
         .thenReturn(List.of(existing));
-    publisher.publishSummary("auth", "o", "r", 1, result, false);
+    publisher.publishSummary(SummaryRequests.of("auth", "o", "r", 1, result, false));
     var captor = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
     verify(commentClient, atLeastOnce())
         .updateComment(anyString(), anyString(), eq("o"), eq("r"), eq(55L), captor.capture());
@@ -3386,7 +3621,7 @@ class SummaryAcrossRoundsTest {
             new GitHubReviewClient.ReviewResponse.User("maintainer"),
             "OWNER");
     var clear =
-        new GitHubCommentClient.IssueComment(
+        IssueComments.of(
             900L,
             "@thrillhousebot resolved `" + SERVER + ":32` — " + NULL_BODY.title(),
             new GitHubReviewClient.ReviewResponse.User("maintainer"),

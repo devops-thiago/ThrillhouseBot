@@ -18,7 +18,7 @@ package dev.thiagogonzaga.thrillhousebot.review;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Locale;
-import java.util.function.Predicate;
+import java.util.function.Function;
 import java.util.regex.Pattern;
 
 /**
@@ -45,7 +45,13 @@ import java.util.regex.Pattern;
  * instead, or a refusal lets a finding past the cap take the freed slot, {@code ReviewPublisher}
  * rewrites the line from the threads that landed. {@code false} means no thread: listed under
  * "Things to double-check", on a file outside the pull request, past the comment cap or refused by
- * GitHub; such a finding is cleared through {@code @thrillhousebot resolved}.
+ * GitHub; such a finding is cleared through {@code @thrillhousebot resolved}. An entry whose thread
+ * could not be told also reads {@code false}, and ends with one more member, {@code
+ * "threadRead":false}: the finding is carried from an earlier round, and the pull request's inline
+ * comments could not be read, or the read stopped at its limit without finding the thread ({@code
+ * ManifestThreads.Presence.UNKNOWN}). The member is absent from every other entry, so the entries
+ * are the released {@code v=1} entries unless a read was incomplete, and a reader of that form,
+ * which takes {@code thread} for a boolean, still gets one.
  *
  * <p>The array is bounded twice, so a pathological pull request cannot push the comment over
  * GitHub's size limit: at {@value #MAX_ENTRIES} entries, and at {@value #MAX_ARRAY_CHARS} rendered
@@ -88,23 +94,26 @@ final class FindingsManifest {
    * can tell "nothing open" from "a comment posted before the manifest existed".
    */
   static String render(PrSummaryGenerator.CurrentState state) {
-    return render(state, Finding::postsInline);
+    return render(state, finding -> ManifestThreads.Presence.of(finding.postsInline()));
   }
 
   /**
    * {@link #render(PrSummaryGenerator.CurrentState)}, with {@code thread} decided by {@code
    * thread}.
    */
-  static String render(PrSummaryGenerator.CurrentState state, Predicate<Finding> thread) {
+  static String render(
+      PrSummaryGenerator.CurrentState state, Function<Finding, ManifestThreads.Presence> thread) {
     return render(state, thread, null);
   }
 
   /**
-   * {@link #render(PrSummaryGenerator.CurrentState, Predicate)}, naming {@code commitSha}, the head
+   * {@link #render(PrSummaryGenerator.CurrentState, Function)}, naming {@code commitSha}, the head
    * the round reviewed, in the header.
    */
   static String render(
-      PrSummaryGenerator.CurrentState state, Predicate<Finding> thread, String commitSha) {
+      PrSummaryGenerator.CurrentState state,
+      Function<Finding, ManifestThreads.Presence> thread,
+      String commitSha) {
     return line(collect(state, thread), commitSha);
   }
 
@@ -124,13 +133,14 @@ final class FindingsManifest {
   }
 
   /** The entries the manifest lists for {@code state}, within its two limits. */
-  static OpenFindings collect(PrSummaryGenerator.CurrentState state, Predicate<Finding> thread) {
+  static OpenFindings collect(
+      PrSummaryGenerator.CurrentState state, Function<Finding, ManifestThreads.Presence> thread) {
     var carried = state.carried();
     var ordered = state.result().findings().stream().sorted(MOST_SEVERE_FIRST).toList();
     var kept = new ArrayList<String>();
     int chars = 2;
     for (Finding finding : ordered) {
-      var rendered = entry(finding, carried.contains(finding), thread.test(finding));
+      var rendered = entry(finding, carried.contains(finding), thread.apply(finding));
       int cost = rendered.length() + 1;
       if (kept.size() == MAX_ENTRIES || chars + cost > MAX_ARRAY_CHARS) {
         break;
@@ -141,7 +151,13 @@ final class FindingsManifest {
     return new OpenFindings("[" + String.join(",", kept) + "]", ordered.size() - kept.size());
   }
 
-  private static String entry(Finding finding, boolean carried, boolean thread) {
+  /**
+   * The member an entry ends with when its thread could not be told. It is added after the members
+   * of the released entry and only then, so every other entry is the released one byte for byte.
+   */
+  private static final String THREAD_NOT_READ = ",\"threadRead\":false";
+
+  private static String entry(Finding finding, boolean carried, ManifestThreads.Presence thread) {
     return "{\"key\":\""
         + SuggestionFormatter.findingKey(finding.file(), finding.line(), finding.title())
         + "\",\"file\":\""
@@ -153,11 +169,12 @@ final class FindingsManifest {
         + "\",\"confidence\":\""
         + finding.confidence().name().toLowerCase(Locale.ROOT)
         + "\",\"status\":\"open\",\"thread\":"
-        + thread
+        + (thread == ManifestThreads.Presence.PRESENT)
         + ",\"hasSuggestion\":"
         + finding.hasSuggestion()
         + ",\"carried\":"
         + carried
+        + (thread == ManifestThreads.Presence.UNKNOWN ? THREAD_NOT_READ : "")
         + "}";
   }
 

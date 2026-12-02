@@ -24,6 +24,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
+import dev.thiagogonzaga.thrillhousebot.github.IssueComments;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.List;
 import java.util.Map;
@@ -87,8 +88,7 @@ class WriteAccessGatesTest {
 
   private static List<GitHubCommentClient.IssueComment> memberSays(String body) {
     return List.of(
-        new GitHubCommentClient.IssueComment(
-            900L, body, new GitHubReviewClient.ReviewResponse.User(MEMBER), "MEMBER"));
+        IssueComments.of(900L, body, new GitHubReviewClient.ReviewResponse.User(MEMBER), "MEMBER"));
   }
 
   private static List<ReviewResponse.PreviousFindingStatus> unresolved() {

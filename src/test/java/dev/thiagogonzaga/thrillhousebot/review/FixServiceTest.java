@@ -16,6 +16,8 @@
 package dev.thiagogonzaga.thrillhousebot.review;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Named.named;
+import static org.junit.jupiter.params.provider.Arguments.arguments;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
@@ -47,8 +49,14 @@ import java.util.Base64;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
@@ -252,8 +260,7 @@ class FixServiceTest {
     var commit = ArgumentCaptor.forClass(GitHubGitDataClient.CreateCommitRequest.class);
     verify(gitDataClient).createCommit(any(), any(), eq("owner"), eq("repo"), commit.capture());
     assertEquals(List.of(HEAD_SHA), commit.getValue().parents());
-    assertTrue(commit.getValue().message().startsWith("Set x to 2"));
-    assertTrue(commit.getValue().message().contains("@alice"));
+    assertEquals(FIXED_COMMIT_MESSAGE, commit.getValue().message());
 
     var ref = ArgumentCaptor.forClass(GitHubGitDataClient.CreateRefRequest.class);
     verify(gitDataClient).createRef(any(), any(), eq("owner"), eq("repo"), ref.capture());
@@ -264,7 +271,8 @@ class FixServiceTest {
     verify(gitDataClient).createPullRequest(any(), any(), eq("owner"), eq("repo"), pr.capture());
     assertEquals("feature-branch", pr.getValue().base());
     assertTrue(pr.getValue().head().startsWith(FixService.BRANCH_PREFIX));
-    assertTrue(pr.getValue().title().contains("Set x to 2"));
+    assertEquals(FIXED_TITLE, pr.getValue().title());
+    assertTrue(pr.getValue().body().contains("### Proposed change\nSet x to 2\n"));
     assertTrue(pr.getValue().body().contains("@alice"));
     assertTrue(pr.getValue().body().contains("#7"));
     assertTrue(pr.getValue().body().contains("discussion_r" + ROOT_COMMENT_ID));
@@ -1342,7 +1350,20 @@ class FixServiceTest {
     assertEquals("🔧 ThrillhouseBot declined to draft a fix for this finding.", threadReply());
   }
 
-  private String fixPrTitleFor(String summaryJson) {
+  /** The fix pull request's title for any answer: fixed text naming the original pull request. */
+  private static final String FIXED_TITLE =
+      "🤖 Fix: proposed fix for a review finding on pull request #7";
+
+  /** The fix commit's message for any answer: the same fixed subject over the attribution. */
+  private static final String FIXED_COMMIT_MESSAGE =
+      """
+      proposed fix for a review finding on pull request #7
+
+      Proposed by ThrillhouseBot in response to a /fix request by @alice on owner/repo#7. \
+      AI-generated — review before merging.""";
+
+  /** Opens the fix pull request for an answer with {@code summary} and returns it. */
+  private GitHubGitDataClient.CreatePullRequestRequest fixPrFor(String summary) throws Exception {
     findingThreadExists();
     prWithFooFile();
     gitDataSucceeds();
@@ -1353,26 +1374,136 @@ class FixServiceTest {
            "search": "int x = 1;", "replace": "int x = 2;"}
         ], "notes": ""}
         """
-            .formatted(summaryJson));
+            .formatted(new ObjectMapper().writeValueAsString(summary)));
 
     service.execute(task());
 
     var pr = ArgumentCaptor.forClass(GitHubGitDataClient.CreatePullRequestRequest.class);
     verify(gitDataClient).createPullRequest(any(), any(), eq("owner"), eq("repo"), pr.capture());
-    return pr.getValue().title();
+    return pr.getValue();
+  }
+
+  private String fixCommitMessage() {
+    var commit = ArgumentCaptor.forClass(GitHubGitDataClient.CreateCommitRequest.class);
+    verify(gitDataClient).createCommit(any(), any(), eq("owner"), eq("repo"), commit.capture());
+    return commit.getValue().message();
+  }
+
+  /**
+   * Summaries a model could write, one per class of text that a plain-text title or commit subject
+   * would carry on: GitHub's references and closing keywords, mentions, CI skip tokens, autosquash
+   * prefixes, control, direction and zero-width characters, and a long line whose cut falls inside
+   * a surrogate pair. Named by class, so a report never shows the text itself.
+   */
+  private static Stream<Arguments> summariesOfEveryClass() {
+    var cases = new ArrayList<Arguments>();
+    for (int i = 0; i < PostedNames.HOSTILE.size(); i++) {
+      cases.add(arguments(named("hostile name " + i, PostedNames.HOSTILE.get(i))));
+    }
+    cases.add(arguments(named("empty", "")));
+    cases.add(arguments(named("blank", " \t ")));
+    cases.add(arguments(named("plain", "Set x to 2")));
+    cases.add(arguments(named("closing keyword", "Fixes #12")));
+    cases.add(arguments(named("closing keyword with colon", "Closes: #12")));
+    cases.add(
+        arguments(named("cross-repository closing keyword", "resolves some-org/some-repo#3")));
+    cases.add(
+        arguments(named("closing keyword with address", "fix https://github.com/o/r/issues/4")));
+    cases.add(arguments(named("prefixed reference", "see GH-5")));
+    cases.add(arguments(named("mention", "thanks @octocat and @some-org/team")));
+    cases.add(arguments(named("ci skip", "[skip ci] tidy")));
+    cases.add(arguments(named("ci skip reversed", "tidy [ci skip]")));
+    cases.add(arguments(named("actions skip", "[skip actions] tidy")));
+    cases.add(arguments(named("no ci", "***NO_CI*** tidy")));
+    cases.add(arguments(named("autosquash fixup", "fixup! Set x to 2")));
+    cases.add(arguments(named("autosquash squash", "squash! Set x to 2")));
+    cases.add(arguments(named("autosquash amend", "amend! Set x to 2")));
+    cases.add(arguments(named("control characters", "Set\u0000 x\u0007 to\u001b[31m 2\u007f")));
+    cases.add(arguments(named("c1 control", "Set x\u0085 to 2\u009b")));
+    cases.add(arguments(named("direction override", "Set x to \u202e2 ot x teS\u202c")));
+    cases.add(arguments(named("direction isolate", "Set \u2066x\u2069 to \u200f2")));
+    cases.add(arguments(named("zero-width", "Fix\u200bes #\u200d12 \u2060\ufeff")));
+    cases.add(arguments(named("surrogate pair at the cut", "a".repeat(68) + "😀 tail")));
+    cases.add(arguments(named("long line", "word ".repeat(30))));
+    return cases.stream();
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("summariesOfEveryClass")
+  void titlesAndCommitsTheFixPrWithFixedTextWhateverTheSummary(String summary) throws Exception {
+    var pr = fixPrFor(summary);
+
+    assertEquals(FIXED_TITLE, pr.title());
+    assertEquals(FIXED_COMMIT_MESSAGE, fixCommitMessage());
   }
 
   @Test
-  void titlesTheFixPrGenericallyWhenTheModelGivesNoSummary() {
-    assertEquals("🤖 Fix: proposed fix for a review finding", fixPrTitleFor("\"\""));
+  void keepsTheModelsSummaryInTheFixPrBodyOnly() throws Exception {
+    var pr = fixPrFor("Set x to 2 | see `Foo`");
+
+    assertTrue(
+        pr.body().contains("### Proposed change\n" + MarkdownSafe.inline("Set x to 2 | see `Foo`")),
+        pr.body());
+    assertFalse(pr.title().contains("Set x"), pr.title());
+    assertFalse(fixCommitMessage().contains("Set x"));
   }
 
   @Test
-  void cutsALongSummaryToOneBoundedTitleLine() {
-    var title = fixPrTitleFor("\"" + "word ".repeat(30) + "\"");
+  void keepsALongSummaryWholeInTheFixPrBody() throws Exception {
+    var summary = "a".repeat(68) + "😀 tail";
 
-    assertTrue(title.endsWith("…"), title);
-    assertEquals("🤖 Fix: ".length() + 70, title.length());
+    var body = fixPrFor(summary).body();
+
+    assertTrue(body.contains("### Proposed change\n" + summary + "\n"), body);
+  }
+
+  @Test
+  void describesTheChangeGenericallyInTheBodyWhenTheModelGivesNoSummary() throws Exception {
+    var body = fixPrFor(" ").body();
+
+    assertTrue(body.contains("### Proposed change\nproposed fix for a review finding\n"), body);
+  }
+
+  @Test
+  void declinesWhenThePullRequestsHeadIsTheDefaultBranch() {
+    findingThreadExists();
+    prWithHead(new Ref(HEAD_SHA, "main"));
+    gitDataSucceeds();
+    modelEditsFoo();
+
+    service.execute(task());
+
+    verifyNoGitWrites();
+    verify(fixGenerator, never()).generate(any(), any(), any(), any(), any(), any());
+    assertEquals(
+        "🔧 ThrillhouseBot declined to draft a fix for this finding. A fix pull request targets"
+            + " this pull request's head branch, which is the repository's default branch, and"
+            + " `/fix` does not open one against the default branch.",
+        threadReply());
+  }
+
+  // With the repository's default branch unknown, nothing tells that the fix pull request's base is
+  // not it, so the command declines rather than open one.
+  @ParameterizedTest
+  @NullAndEmptySource
+  @ValueSource(strings = {"  "})
+  void declinesWhenTheRepositorysDefaultBranchIsNotKnown(String defaultBranch) {
+    findingThreadExists();
+    prWithHead(new Ref(HEAD_SHA, "feature"));
+    gitDataSucceeds();
+    modelEditsFoo();
+
+    service.execute(
+        new FixService.FixTask(
+            "owner", "repo", 7, defaultBranch, 12345L, "alice", ROOT_COMMENT_ID, "src/Foo.java"));
+
+    verifyNoGitWrites();
+    verify(fixGenerator, never()).generate(any(), any(), any(), any(), any(), any());
+    assertEquals(
+        "🔧 ThrillhouseBot declined to draft a fix for this finding. The repository's default"
+            + " branch is not known, and `/fix` does not open a pull request without knowing its"
+            + " base is not the default branch.",
+        threadReply());
   }
 
   @Test

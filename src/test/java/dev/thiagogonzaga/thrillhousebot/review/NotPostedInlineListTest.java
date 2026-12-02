@@ -32,6 +32,7 @@ import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
+import dev.thiagogonzaga.thrillhousebot.github.IssueComments;
 import dev.thiagogonzaga.thrillhousebot.github.ReviewThreadService;
 import java.io.IOException;
 import java.time.Duration;
@@ -497,7 +498,8 @@ class NotPostedInlineListTest {
 
   private ReviewPublisher.SummaryOutcome publishSummary(ReviewResult result) {
     return publisher.publishSummary(
-        new ReviewPublisher.SummaryRequest("auth", "o", "r", 1, result, false, null, null, null));
+        new ReviewPublisher.SummaryRequest(
+            "auth", "o", "r", 1, result, false, null, null, null, List.of(), InlineComments.NONE));
   }
 
   @Test
@@ -510,7 +512,7 @@ class NotPostedInlineListTest {
   @Test
   void aSummaryEditedInPlaceListsThemThoughItDoesNotStandIn() {
     var existing =
-        new GitHubCommentClient.IssueComment(
+        IssueComments.of(
             9L,
             PrSummaryGenerator.SUMMARY_MARKER + "\nold",
             new GitHubReviewClient.ReviewResponse.User("thrillhousebot"));

@@ -61,6 +61,7 @@ import java.util.stream.LongStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.opentest4j.AssertionFailedError;
 
 /** #1434: inline threads attach to one pending review and submit once. */
 class BatchedInlineReviewTest {
@@ -884,7 +885,9 @@ class BatchedInlineReviewTest {
   /**
    * What every review body of a round with findings must hold while a check has not passed: each
    * check and what it did, inside the verdict block, never under a lead-in that calls the pull
-   * request clean (#933), and out of what the next round reads back as earlier findings (#455).
+   * request clean (#933), and out of what the next round reads back as earlier findings (#455). A
+   * check's bullet is looked for outside the block by its opening words, so one is caught whether
+   * its name is a code span or the code element a name holding a pipe is posted as.
    */
   private static void assertNamesTheChecks(String body) {
     assertTrue(body.startsWith(VerdictDigest.START), body);
@@ -894,7 +897,7 @@ class BatchedInlineReviewTest {
     assertTrue(failed > 0 && failed < pending && pending < end, body);
     assertTrue(body.contains("\n\n" + ReviewResult.CI_PENDING_ALSO_LEAD_IN + "\n- Check"), body);
     assertFalse(body.contains("found no issues"), body);
-    assertFalse(VerdictDigest.without(body).contains("- Check `"), body);
+    assertFalse(VerdictDigest.without(body).contains("- Check "), body);
     var readBack =
         new FollowUpAnalyzer(new ObjectMapper())
             .buildPreviousFindingsContext(
@@ -906,8 +909,25 @@ class BatchedInlineReviewTest {
                         "sha",
                         new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))),
                 BotIdentity.of("thrillhousebot[bot]"));
-    assertFalse(readBack.contains("- Check `"), readBack);
+    assertFalse(readBack.contains("- Check "), readBack);
     assertFalse(readBack.contains(ReviewResult.CI_PENDING_ALSO_LEAD_IN), readBack);
+  }
+
+  /** The check above fails on a check's bullet left outside the verdict block, in either form. */
+  @Test
+  void aCheckBulletOutsideTheVerdictBlockIsCaughtInEitherForm() {
+    post(
+        resultWithCi(
+            ReviewState.REQUEST_CHANGES, TEST_FAILED_LINT_PENDING, false, finding(1, "Bug")));
+    var body = submittedBody();
+    assertNamesTheChecks(body);
+
+    for (var name : List.of("build", "a|b")) {
+      var posted = new ReviewResult.CiCheck(name, "check-run", "failing", "failure").postedName();
+      var stray = body + "\n\n- Check " + posted + " failed\n";
+
+      assertThrows(AssertionFailedError.class, () -> assertNamesTheChecks(stray), stray);
+    }
   }
 
   /** c ThrillhouseBot-test#302: a change request with a new thread, while `test` had failed. */

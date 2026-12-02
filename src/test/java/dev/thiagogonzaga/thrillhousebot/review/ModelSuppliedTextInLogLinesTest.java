@@ -30,6 +30,7 @@ import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
+import dev.thiagogonzaga.thrillhousebot.github.IssueComments;
 import dev.thiagogonzaga.thrillhousebot.github.ReviewThreadService;
 import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
 import dev.thiagogonzaga.thrillhousebot.review.ai.AiReviewService;
@@ -471,7 +472,7 @@ class ModelSuppliedTextInLogLinesTest {
         new ReviewResponse.Finding(
             "medium", "low", FORGED_PATH, 7, "Unbounded retry loop", "description", null, null);
     var clearing =
-        new GitHubCommentClient.IssueComment(
+        IssueComments.of(
             901L,
             "@thrillhousebot resolved `" + FORGED_PATH + ":7` — Unbounded retry loop",
             new GitHubReviewClient.ReviewResponse.User("maintainer"),

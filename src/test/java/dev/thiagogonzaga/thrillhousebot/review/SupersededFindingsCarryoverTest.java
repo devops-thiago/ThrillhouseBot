@@ -1219,8 +1219,8 @@ class SupersededFindingsCarryoverTest {
   private static final String STANDS =
       "posted as the earlier review left it, its file being unchanged since";
   private static final String UNCONFIRMED =
-      "listed at low confidence and without a suggested fix, because this review could not"
-          + " confirm it against the current code";
+      "listed at low confidence and without a suggested fix: no review call read"
+          + " its code, and its file changed or could not be compared, or a claim like it was rejected since it was verified";
   private static final String REGRADED =
       "posted with a grade a later step of this review set, no review call having read its code";
   private static final String LEFT_OUT =
@@ -1237,6 +1237,67 @@ class SupersededFindingsCarryoverTest {
       SupersededFindingsCarryover.Carried carried, List<ReviewResponse.Finding> endedWith) {
     var note = SupersededFindingsCarryover.formatScopeNote(carried, endedWith);
     return note.substring(note.indexOf(": ") + 2);
+  }
+
+  /**
+   * A doubt cast by a run is written to what is kept for the pull request at once, and nothing else
+   * of the run is: the doubted record loses its file SHA, every other record stays as it was, and
+   * none is added or dropped. A run whose entry is gone by then writes nothing.
+   */
+  @Test
+  void aDoubtIsWrittenToTheKeptEntryAtOnceAndNothingElseOfTheRunIs() {
+    var doubted = finding("Doubted");
+    var other = finding("Other");
+    stashedBy(
+        SUPERSEDED,
+        List.of(doubted, other),
+        List.of(
+            new GitHubPullRequestClient.FileDiff(
+                "src/Main.java", "modified", 1, 0, 1, "", null, "blob")),
+        SupersededFindingsCarryover.Carried.NONE);
+    var took = takenFor(SUPERSEDING);
+    var placed = allPlaced(took);
+    var doubtedPlaced = placed.getFirst();
+
+    var after =
+        SupersededFindingsCarryover.unconfirmedWhere(
+            placed, List.of(doubtedPlaced.finding()), took.notGot());
+
+    assertFalse(after.getFirst().unchanged());
+    assertTrue(after.getLast().unchanged());
+    var kept = takenFor("head-c").verified();
+    assertEquals(2, kept.size());
+    assertEquals("", kept.getFirst().fileSha());
+    assertEquals(doubtedPlaced.verified().id(), kept.getFirst().id());
+    assertEquals(took.verified().getLast(), kept.getLast());
+
+    // Nothing doubted writes nothing; an entry that is gone stays gone.
+    SupersededFindingsCarryover.unconfirmedWhere(placed, List.of(), took.notGot());
+    assertEquals(kept, takenFor("head-c").verified());
+    carryover.posted(SCOPE, 9);
+    SupersededFindingsCarryover.unconfirmedWhere(
+        placed, List.of(placed.getLast().finding()), took.notGot());
+    assertTrue(takenFor("head-d").isEmpty());
+  }
+
+  /**
+   * Records built by hand, with no entry behind them, keep their notes nowhere: a doubt cast on
+   * them still marks the findings, and nothing is written for the pull request or fails.
+   */
+  @Test
+  void aRunWhoseRecordsAreKeptNowhereCanDoubtThemWithNothingWritten() {
+    var doubted = verifiedRecord(finding("Doubted"), "sha", "head-one");
+    var carried = new SupersededFindingsCarryover.Carried(List.of(doubted));
+    var placed = List.of(placed(doubted, true));
+
+    var after =
+        SupersededFindingsCarryover.unconfirmedWhere(
+            placed, List.of(placed.getFirst().finding()), carried.notGot());
+
+    assertFalse(after.getFirst().unchanged());
+    assertEquals("", after.getFirst().verified().fileSha());
+    assertEquals(List.of(doubted), carried.verified());
+    assertTrue(takenFor(SUPERSEDING).isEmpty());
   }
 
   private SupersededFindingsCarryover.Carried takenFor(String head) {

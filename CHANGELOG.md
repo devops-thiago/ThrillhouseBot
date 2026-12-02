@@ -94,7 +94,8 @@ cannot resolve its review threads.
   `<!-- thrillhousebot:findings v=1 ... -->` line in the summary comment now carries
   `head=<sha>`, so an agent or script can tell whether the list covers the latest push. The
   entries and `v=1` are unchanged; a consumer that expects `[` right after `v=1` has to allow
-  the new header attribute.
+  the new header attribute. A reader passes over attributes and members it does not know
+  (docs/VERSIONING.md).
 
 ### Changed
 
@@ -376,8 +377,9 @@ cannot resolve its review threads.
   its diff still holds, whichever commit it is of: one whose code a review call reads goes
   through that review's checks, and one no call reads is posted as the earlier review left it
   only while its file is unchanged, and at low confidence otherwise (which cannot hold approval,
-  except under strict mode, like any low-confidence high-severity finding). One the verifier
-  rejected on the same commit, or that the pull request already answered, is not posted again.
+  except under strict mode, like any low-confidence high-severity finding). One the pull request already answered is not posted
+  again, and neither is one the verifier rejected on the same commit. When a claim rejected on
+  that commit only shares its title or its description, it is listed at low confidence instead.
   They are kept by repository id, not name, and dropped when the pull request is closed.
 - **A commit a manual `/review` just reviewed is not reviewed again by the automatic review that
   waited behind it**: a push event that arrived while a `/review` of the same commit was running
@@ -464,6 +466,14 @@ cannot resolve its review threads.
 - **An environment read named in a docstring is not a read (#1473)**: a read named inside a
   multi-line docstring or block comment counted as one when the bot chose which changed files to
   fetch for configuration-key context.
+- **The findings manifest says when it could not look for a thread**: an entry for a finding
+  carried from an earlier review read `"thread":true` or `false` from the finding's grade, whether
+  or not the pull request had the bot's thread for it. `thread` is now `true` only when the thread
+  is on the pull request. When the bot could not read the pull request's inline comments, or read
+  the first 1,000 without finding the thread, the entry reads `"thread":false` and ends with a new
+  optional member, `"threadRead":false`. The member is absent from every other entry, `thread`
+  stays a boolean and `v` stays `1`; `review.open_findings` in the webhook carries the same entries.
+  A reader passes over attributes and members it does not know (docs/VERSIONING.md).
 - **The findings manifest's `thread` value follows the threads that were opened (#1465)**: when
   GitHub refused a thread, or a refusal let a finding past the comment cap take the freed slot, the
   summary's manifest still carried the value announced before the review posted. The bot now
@@ -574,9 +584,11 @@ cannot resolve its review threads.
   no control or format character and no mark that turns the direction of text, except a
   zero-width joiner or non-joiner between two visible characters, which some scripts need in a
   path; a name with nothing a reader can see reads `(unnamed)`. The path in the bullet of a
-  finding that got no thread is written the same way. A check's or a failing test's name quoted in
-  the overview's CI sentence
-  is handled in a separate change.
+  finding that got no thread is written the same way. So are the names in the sentence the
+  summary writes on each failing check under "What this PR does": the check and the failing tests
+  the job log names are code spans (`test`, where it was "test"), and a finding without a title
+  is named there by its path and line as a code span too. The sentence is written after the
+  paragraph the model wrote and is no longer escaped with it as prose.
 - **Text a model wrote can no longer notify people, post raw HTML or offer its own suggestion**:
   a finding's title and description, a status note, a file summary, a description gap, a reply and
   the `/describe` and `/changelog` drafts were posted as the model wrote them, so text steered by a

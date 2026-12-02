@@ -44,6 +44,7 @@ import dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSession;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
 import dev.thiagogonzaga.thrillhousebot.github.InstructionsResolver;
+import dev.thiagogonzaga.thrillhousebot.github.IssueComments;
 import dev.thiagogonzaga.thrillhousebot.github.RepoScope;
 import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
 import dev.thiagogonzaga.thrillhousebot.review.ai.AiApiKeyRejectedException;
@@ -79,7 +80,10 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
@@ -499,7 +503,7 @@ class FindingPipelineTest {
   /** A write-capable maintainer's "@thrillhousebot resolved" comment on the PR conversation. */
   private static dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient.IssueComment
       maintainerClears(long id, String locator, String title) {
-    return new dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient.IssueComment(
+    return IssueComments.of(
         id,
         "@thrillhousebot resolved `" + locator + "` — " + title,
         new dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.ReviewResponse.User(
@@ -2184,8 +2188,8 @@ class FindingPipelineTest {
   private static final String STANDS_UNCHANGED =
       "1 posted as the earlier review left it, its file being unchanged since";
   private static final String NOT_CONFIRMED =
-      "1 listed at low confidence and without a suggested fix, because this review could not"
-          + " confirm it against the current code";
+      "1 listed at low confidence and without a suggested fix: no review call read"
+          + " its code, and its file changed or could not be compared, or a claim like it was rejected since it was verified";
 
   /** What the summary's scope note says became of the carried finding: its part after the colon. */
   private static String whatBecameOfTheCarried(
@@ -2364,6 +2368,7 @@ class FindingPipelineTest {
       List<dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient.IssueComment> conversation) {
     var scope = new RepoScope(TestScopes.INSTALLATION_ID, TestScopes.REPOSITORY_ID);
     var store = new SupersededFindingsCarryover();
+    lastStore = store;
     store.stash(
         scope,
         "owner",
@@ -2381,9 +2386,15 @@ class FindingPipelineTest {
             store.take(scope, "owner", "repo", 1, "sha"),
             priorRounds,
             conversation);
-    var session = persistedSession();
-    when(aiReviewService.review(eq(session), any()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+    return theOnlyCallReadsAJava(persistedSession(), linkedIssues);
+  }
+
+  /** What the one review call of {@link #theOnlyCallReadsAJava} answers; nothing by default. */
+  private ReviewResponse theCallAnswers = new ReviewResponse(List.of(), List.of(), null);
+
+  /** Runs the review of {@link #lastContext} for {@code session}: one call, which reads a.java. */
+  private ReviewResponse theOnlyCallReadsAJava(ReviewSession session, String linkedIssues) {
+    when(aiReviewService.review(eq(session), any())).thenReturn(theCallAnswers);
     return pipeline.run(
         session,
         new AiReviewService.PromptInputs(
@@ -2394,8 +2405,137 @@ class FindingPipelineTest {
         ReviewEvidence.NONE);
   }
 
+  /**
+   * Three heads. A run on head A left the finding verified, with its suggestion. On head B a claim
+   * under its title, in other words, was rejected, so the run on B lists the finding as not
+   * confirmed; a push supersedes that run before it posts, and it hands on what it ended with. On
+   * head C b.java is still the blob it was on A and nothing is on record against the finding. A
+   * finding that was doubted on the way does not stand as verified there: it is still listed at low
+   * confidence, without its suggestion. One that was never doubted stands as it was left.
+   */
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void aCarriedFindingDoubtedOnOneHeadDoesNotStandAsVerifiedOnTheNext(boolean doubted) {
+    var own = CARRIED_REFUND_WITHOUT_AUTHORIZATION;
+    if (doubted) {
+      rejectionMemory.remember(
+          persistedSession(),
+          List.of(onB("high", 30, own.title(), "Reworded: the owner is never compared.")),
+          List.of());
+    }
+    var onHeadB = onlyAJavaIsRead(own, "blob-b", "blob-b", "");
+    assertEquals(
+        List.of(own.title() + (doubted ? " low without" : " high with") + " its suggestion"),
+        onB(onHeadB));
+
+    var scope = new RepoScope(TestScopes.INSTALLATION_ID, TestScopes.REPOSITORY_ID);
+    var store = new SupersededFindingsCarryover();
+    store.stash(
+        scope,
+        "owner",
+        "repo",
+        1,
+        "sha",
+        "head-c",
+        onHeadB.findings(),
+        filesWithBOf("blob-b"),
+        lastContext.carried());
+    lastContext =
+        contextOf(filesWithBOf("blob-b"), "raw", store.take(scope, "owner", "repo", 1, "head-c"));
+    var onHeadC =
+        ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "Big PR", "head-c");
+    onHeadC.id = 43L;
+
+    var result = theOnlyCallReadsAJava(onHeadC, "");
+
+    assertEquals(
+        List.of(own.title() + (doubted ? " low without" : " high with") + " its suggestion"),
+        onB(result));
+    assertEquals(
+        doubted
+            ? NOT_CONFIRMED
+            : "1 posted as the earlier review left it, its file being unchanged since",
+        noteOf(result));
+  }
+
+  /**
+   * Three heads again, and the run on head B ends without posting and without being superseded: its
+   * post failed, or it stood down for a label gate. Neither writes to what is kept for the pull
+   * request, so the next review takes the same entry. The doubt cast on B is on that entry already:
+   * on head C, with the file unchanged and nothing on record against the finding, it is still
+   * listed at low confidence and without its suggestion. One never doubted stands.
+   */
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void aDoubtOutlivesARunThatEndsWithoutPostingOrBeingSuperseded(boolean doubted) {
+    var own = CARRIED_REFUND_WITHOUT_AUTHORIZATION;
+    if (doubted) {
+      rejectionMemory.remember(
+          persistedSession(),
+          List.of(onB("high", 30, own.title(), "Reworded: the owner is never compared.")),
+          List.of());
+    }
+    var onHeadB = onlyAJavaIsRead(own, "blob-b", "blob-b", "");
+    assertEquals(
+        List.of(own.title() + (doubted ? " low without" : " high with") + " its suggestion"),
+        onB(onHeadB));
+
+    // The run on B ends here. Nothing is stashed and nothing is posted.
+    var scope = new RepoScope(TestScopes.INSTALLATION_ID, TestScopes.REPOSITORY_ID);
+    lastContext =
+        contextOf(
+            filesWithBOf("blob-b"), "raw", lastStore.take(scope, "owner", "repo", 1, "head-c"));
+    var onHeadC =
+        ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "Big PR", "head-c");
+    onHeadC.id = 43L;
+
+    var result = theOnlyCallReadsAJava(onHeadC, "");
+
+    assertEquals(
+        List.of(own.title() + (doubted ? " low without" : " high with") + " its suggestion"),
+        onB(result));
+    assertEquals(
+        doubted
+            ? NOT_CONFIRMED
+            : "1 posted as the earlier review left it, its file being unchanged since",
+        noteOf(result));
+  }
+
+  /**
+   * The rejection that casts the doubt can be this review's own: a call of this round raised a
+   * claim under the carried finding's title and the verifier turned it down before the carried
+   * findings are weighed. It is the same commit, so it counts as one from an earlier review of it.
+   */
+  @Test
+  void aRejectionOfThisSameReviewCastsTheDoubtToo() {
+    var own = CARRIED_REFUND_WITHOUT_AUTHORIZATION;
+    theCallAnswers =
+        new ReviewResponse(
+            List.of(onB("high", 30, own.title(), "Reworded: the owner is never compared.")),
+            List.of(),
+            null);
+    when(findingVerificationService.verify(
+            anyLong(), any(), any(), any(), any(), any(), any(), any()))
+        .thenAnswer(
+            invocation -> {
+              ReviewResponse asked = invocation.getArgument(1);
+              return asked.withFindings(
+                  asked.findings().stream()
+                      .filter(finding -> !finding.description().startsWith("Reworded"))
+                      .toList());
+            });
+
+    var result = onlyAJavaIsRead(own, "blob-b", "blob-b", "");
+
+    assertEquals(List.of(own.title() + " low without its suggestion"), onB(result));
+    assertTrue(noteOf(result).startsWith("1 listed at low confidence"), noteOf(result));
+  }
+
   /** The context of the last {@link #onlyAJavaIsRead}, whose notes the summary reads. */
   private ReviewContextLoader.ReviewContext lastContext;
+
+  /** The store the last {@link #onlyAJavaIsRead} took its carried finding from. */
+  private SupersededFindingsCarryover lastStore;
 
   private String noteOf(ReviewResponse result) {
     var note =
@@ -2477,8 +2617,8 @@ class FindingPipelineTest {
   }
 
   /**
-   * The other direction: the carried finding's own rejection leaves it out, whatever grade and line
-   * the rejected copy had, since it is that finding by its title.
+   * The other direction: the carried finding's own rejection leaves it out. Here the rejected copy
+   * has the finding's title, another grade and other words, two lines away.
    */
   @Test
   void aRejectionOfTheCarriedHighFindingItselfALineOffStillLeavesItOut() {
@@ -2500,16 +2640,7 @@ class FindingPipelineTest {
    */
   @Test
   void aRejectionOfACarriedMediumFindingInOtherWordsStillLeavesItOut() {
-    var carried =
-        new ReviewResponse.Finding(
-            "medium",
-            "high",
-            "b.java",
-            1,
-            "Refund amount is logged with the card number",
-            "The log line prints the full card number beside the refund amount.",
-            "",
-            "log.info(masked);");
+    var carried = CARRIED_CARD_NUMBER_IN_THE_LOG;
     rejectionMemory.remember(
         persistedSession(),
         List.of(
@@ -2524,6 +2655,197 @@ class FindingPipelineTest {
 
     assertEquals(List.of(), onB(result));
     assertTrue(noteOf(result).startsWith("1 left out, because"), noteOf(result));
+  }
+
+  private static final ReviewResponse.Finding CARRIED_CARD_NUMBER_IN_THE_LOG =
+      new ReviewResponse.Finding(
+          "medium",
+          "high",
+          "b.java",
+          1,
+          "Refund amount is logged with the card number",
+          "The log line prints the full card number beside the refund amount.",
+          "",
+          "log.info(masked);");
+
+  /**
+   * A rejection on this head under the carried HIGH finding's title, in other words and anywhere in
+   * the file, may be the finding's own copy or another finding that shares the title: nothing read
+   * here tells. So the finding does not come back as verified, and is not dropped either: it is
+   * listed at low confidence and without its suggestion.
+   */
+  @ParameterizedTest
+  @ValueSource(ints = {5, 10, 21, 80})
+  void aRejectionUnderTheCarriedHighFindingsTitleAloneListsItUnconfirmed(int line) {
+    var own = CARRIED_REFUND_WITHOUT_AUTHORIZATION;
+    rejectionMemory.remember(
+        persistedSession(),
+        List.of(onB("high", line, own.title(), "Reworded: the owner is never compared.")),
+        List.of());
+
+    var result = onlyAJavaIsRead(own, "blob-b", "blob-b", "");
+
+    assertEquals(List.of(own.title() + " low without its suggestion"), onB(result));
+    assertTrue(noteOf(result).startsWith(NOT_CONFIRMED), noteOf(result));
+  }
+
+  /** The same for a carried MEDIUM finding rejected under another title with its description. */
+  @ParameterizedTest
+  @ValueSource(ints = {16, 25, 80})
+  void aRejectionWithTheCarriedMediumFindingsDescriptionAloneListsItUnconfirmed(int line) {
+    var own = CARRIED_CARD_NUMBER_IN_THE_LOG;
+    rejectionMemory.remember(
+        persistedSession(),
+        List.of(onB("medium", line, "Card number written to the refund log", own.description())),
+        List.of());
+
+    var result = onlyAJavaIsRead(own, "blob-b", "blob-b", "");
+
+    assertEquals(List.of(own.title() + " low without its suggestion"), onB(result));
+    assertTrue(noteOf(result).startsWith(NOT_CONFIRMED), noteOf(result));
+  }
+
+  /**
+   * The title and the description together, word for word, are the finding itself wherever the
+   * rejected copy sat and whatever grade it had: it is left out.
+   */
+  @ParameterizedTest
+  @CsvSource({"high, 30", "high, 300", "medium, 30", "medium, 300"})
+  void aRejectionInTheCarriedFindingsOwnTitleAndDescriptionLeavesItOut(String risk, int line) {
+    var own =
+        "high".equals(risk) ? CARRIED_REFUND_WITHOUT_AUTHORIZATION : CARRIED_CARD_NUMBER_IN_THE_LOG;
+    rejectionMemory.remember(
+        persistedSession(),
+        List.of(onB("critical", line, own.title(), own.description())),
+        List.of());
+
+    var result = onlyAJavaIsRead(own, "blob-b", "blob-b", "");
+
+    assertEquals(List.of(), onB(result));
+    assertTrue(noteOf(result).startsWith("1 left out, because"), noteOf(result));
+  }
+
+  /** A carried finding as the earlier run left it: it quotes no line, and suggests a fix. */
+  private static ReviewResponse.Finding carriedOnB(
+      String risk, int line, String title, String description) {
+    return new ReviewResponse.Finding(
+        risk, "high", "b.java", line, title, description, "", "fix();");
+  }
+
+  private static final String MAY_BE_NULL =
+      "The value is dereferenced without a check and can be null here.";
+
+  /**
+   * Two findings of one file that share a title, or a description, are not one finding: the
+   * rejection of one must not take the other out, since no call or verifier of this review sees the
+   * carried one and the drop would show nowhere. Each row is a carried finding and the rejection of
+   * another finding: a generic title used twice, one title under two descriptions (the row with two
+   * lines that read the same is in {@code OwnRejectionTest}: a carried finding here quotes no
+   * line), other titles with one short or one long description, and one title over descriptions
+   * that differ by a configuration key. The carried finding is listed, at low confidence. The rows
+   * are at HIGH: a MEDIUM or LOW finding under a title used twice is a repeat already by the
+   * tolerant rule every drop of that grade goes by ({@code FollowUpAnalyzer.isRepeat}).
+   */
+  static Stream<Arguments> anotherFindingsRejections() {
+    return Stream.of(
+        Arguments.of(
+            carriedOnB(
+                "high",
+                40,
+                "Missing null check",
+                "`user` can be null here when the session has expired, and it is dereferenced."),
+            new ReviewResponse.Finding(
+                "high",
+                "high",
+                "b.java",
+                200,
+                "Missing null check",
+                "`config.get(key)` returns null for an unknown key and the result is dereferenced.",
+                "var limit = config.get(key).intValue();",
+                null)),
+        Arguments.of(
+            carriedOnB(
+                "high", 40, "Exception swallowed", "loadConfig hides a failed read of the file."),
+            new ReviewResponse.Finding(
+                "high",
+                "high",
+                "b.java",
+                120,
+                "Exception swallowed",
+                "saveConfig reports success after a failed write.",
+                "} catch (IOException e) {",
+                null)),
+        Arguments.of(
+            carriedOnB("high", 40, "User may be absent", "This value can be null."),
+            onB("high", 200, "Config key may be absent", "This value can be null.")),
+        Arguments.of(
+            carriedOnB("high", 40, "User may be absent", MAY_BE_NULL),
+            onB("high", 200, "Config key may be absent", MAY_BE_NULL)),
+        Arguments.of(
+            carriedOnB(
+                "high",
+                40,
+                "Retry limit is never validated",
+                "The key `payments.retry.max` is read as an int and never checked against zero."),
+            new ReviewResponse.Finding(
+                "high",
+                "high",
+                "b.java",
+                90,
+                "Retry limit is never validated",
+                "The key `refunds.retry.max` is read as an int and never checked against zero.",
+                "int max = cfg.getInt(\"refunds.retry.max\");",
+                null)));
+  }
+
+  @ParameterizedTest
+  @MethodSource("anotherFindingsRejections")
+  void aRejectionOfAnotherFindingThatSharesATitleOrADescriptionDoesNotTakeTheCarriedOneOut(
+      ReviewResponse.Finding carried, ReviewResponse.Finding rejected) {
+    rejectionMemory.remember(persistedSession(), List.of(rejected), List.of());
+
+    var result = onlyAJavaIsRead(carried, "blob-b", "blob-b", "");
+
+    assertEquals(List.of(carried.title() + " low without its suggestion"), onB(result));
+    assertTrue(noteOf(result).startsWith(NOT_CONFIRMED), noteOf(result));
+  }
+
+  /** The other direction of each row: with no rejection on record, the finding stands as it was. */
+  @ParameterizedTest
+  @MethodSource("anotherFindingsRejections")
+  void withNoRejectionOnRecordTheCarriedFindingStands(
+      ReviewResponse.Finding carried, ReviewResponse.Finding rejected) {
+    var result = onlyAJavaIsRead(carried, "blob-b", "blob-b", "");
+
+    assertEquals(List.of(carried.title() + " high with its suggestion"), onB(result));
+    assertTrue(noteOf(result).startsWith("1 posted as the earlier review"), noteOf(result));
+  }
+
+  /**
+   * A rejection of another finding does not leave the carried one out, near or far, at either
+   * grade: the rejected claim has a title of its own and says something else, even where the two
+   * read alike to a text measure.
+   */
+  @ParameterizedTest
+  @CsvSource({"high, 2", "high, 30", "medium, 30", "medium, 80"})
+  void aRejectionOfAnotherFindingLeavesTheCarriedOneStandingNearOrFar(String risk, int line) {
+    var carried =
+        "high".equals(risk) ? CARRIED_REFUND_WITHOUT_AUTHORIZATION : CARRIED_CARD_NUMBER_IN_THE_LOG;
+    var other =
+        "high".equals(risk)
+            ? onB("high", line, "Missing idempotency check before issuing the refund", PAID_TWICE)
+            : onB(
+                "medium",
+                line,
+                "Refund amount is logged with the customer's email",
+                "The log line prints the customer's email address beside the refund amount.");
+    rejectionMemory.remember(persistedSession(), List.of(other), List.of());
+
+    var result = onlyAJavaIsRead(carried, "blob-b", "blob-b", "");
+
+    assertEquals(1, onB(result).size(), onB(result).toString());
+    assertTrue(onB(result).getFirst().startsWith(carried.title()), onB(result).toString());
+    assertTrue(noteOf(result).startsWith("1 posted as the earlier review"), noteOf(result));
   }
 
   /**
@@ -2587,31 +2909,89 @@ class FindingPipelineTest {
     assertTrue(noteOf(result).startsWith("1 posted as the earlier review"), noteOf(result));
   }
 
+  private static final ReviewResponse.Finding CARRIED_UNMET_CRITERION =
+      new ReviewResponse.Finding(
+          "high",
+          "high",
+          "b.java",
+          0,
+          "Charges outside the renewal month",
+          "The acceptance criterion for annual-plan subscribers charged only in their renewal"
+              + " month is unmet.",
+          "",
+          "fix();");
+
   /**
    * A carried finding no call got, on a changed file, reports an unmet criterion of the linked
-   * issue, and a later step lifts it to medium confidence for that. The summary does not say it is
-   * listed at low confidence.
+   * issue. A finding a call verified is raised to medium confidence for that; this one was listed
+   * at low confidence because nothing of this review confirmed it, and a later step's rule about
+   * what a finding says does not confirm it either. It stays at low confidence, and the summary
+   * says so.
    */
   @Test
-  void aCarriedFindingALaterStepLiftsIsNotSaidToBeAtLowConfidence() {
-    var carried =
-        new ReviewResponse.Finding(
-            "high",
-            "high",
-            "b.java",
-            0,
-            "Charges outside the renewal month",
-            "The acceptance criterion for annual-plan subscribers charged only in their renewal"
-                + " month is unmet.",
-            "",
-            "fix();");
-
-    var result = onlyAJavaIsRead(carried, "blob-b", "blob-b2", LINKED_228);
+  void aCarriedFindingThisReviewCouldNotConfirmStaysAtLowConfidenceWhateverItReports() {
+    var result = onlyAJavaIsRead(CARRIED_UNMET_CRITERION, "blob-b", "blob-b2", LINKED_228);
 
     assertEquals(
-        List.of("Charges outside the renewal month medium without its suggestion"), onB(result));
-    assertFalse(noteOf(result).contains("low confidence"), noteOf(result));
-    assertTrue(noteOf(result).startsWith("1 posted with a grade a later step"), noteOf(result));
+        List.of("Charges outside the renewal month low without its suggestion"), onB(result));
+    assertTrue(noteOf(result).startsWith(NOT_CONFIRMED), noteOf(result));
+  }
+
+  /**
+   * The step that keeps the confidence low still raises the risk of such a finding from low to
+   * medium, as it does for any finding that reports an unmet criterion. The finding is then posted
+   * at medium risk and low confidence, and counted as posted with a grade a later step set, no
+   * review call having read its code: both halves of that sentence hold.
+   */
+  @Test
+  void aLowRiskCarriedFindingThisReviewCouldNotConfirmIsRaisedInRiskOnlyAndCountedAsRegraded() {
+    var c = CARRIED_UNMET_CRITERION;
+    var lowRisk =
+        new ReviewResponse.Finding(
+            "low",
+            "high",
+            c.file(),
+            c.line(),
+            c.title(),
+            c.description(),
+            c.suggestionOld(),
+            c.suggestionNew());
+
+    var result = onlyAJavaIsRead(lowRisk, "blob-b", "blob-b2", LINKED_228);
+
+    var ended =
+        result.findings().stream().filter(f -> "b.java".equals(f.file())).findFirst().orElseThrow();
+    assertEquals("medium", ended.risk());
+    assertEquals("low", ended.confidence());
+    assertNull(ended.suggestionNew());
+    assertEquals(
+        "1 posted with a grade a later step of this review set, no review call having read its"
+            + " code",
+        noteOf(result));
+  }
+
+  /** The same for one listed at low confidence because a claim like it was rejected. */
+  @Test
+  void aDoubtedCarriedFindingStaysAtLowConfidenceWhateverItReports() {
+    rejectionMemory.remember(
+        persistedSession(),
+        List.of(onB("high", 40, CARRIED_UNMET_CRITERION.title(), "Reworded: charged every month.")),
+        List.of());
+
+    var result = onlyAJavaIsRead(CARRIED_UNMET_CRITERION, "blob-b", "blob-b", LINKED_228);
+
+    assertEquals(
+        List.of("Charges outside the renewal month low without its suggestion"), onB(result));
+    assertTrue(noteOf(result).startsWith(NOT_CONFIRMED), noteOf(result));
+  }
+
+  /** The other direction: on an unchanged file with nothing against it, it stands as it was. */
+  @Test
+  void aCarriedFindingThatStandsKeepsTheConfidenceItWasLeftWith() {
+    var result = onlyAJavaIsRead(CARRIED_UNMET_CRITERION, "blob-b", "blob-b", LINKED_228);
+
+    assertEquals(
+        List.of("Charges outside the renewal month high with its suggestion"), onB(result));
   }
 
   /**
@@ -2854,8 +3234,8 @@ class FindingPipelineTest {
     var low =
         countOf(
             note,
-            "listed at low confidence and without a suggested fix, because this review could not"
-                + " confirm it against the current code");
+            "listed at low confidence and without a suggested fix: no review call read"
+                + " its code, and its file changed or could not be compared, or a claim like it was rejected since it was verified");
     var regraded =
         countOf(
             note,
@@ -2867,9 +3247,12 @@ class FindingPipelineTest {
             "left out, because this review raised the same defect itself, its checks rejected it"
                 + " or it was already answered on the pull request");
     var dropped = countOf(note, "dropped, because the diff no longer holds the code it flagged");
-    // The later steps were at work: a title holds the issue's number, a confidence was lifted.
+    // The later steps were at work: a title holds the issue's number, and the confidence of the
+    // finding that reports an unmet criterion was lifted where a call verified it. Where no call
+    // got it and its file changed, it is listed as not confirmed and stays at low confidence.
     assertTrue(ended.stream().anyMatch(f -> f.title().contains("#228")), ended.toString());
-    assertTrue(
+    assertEquals(
+        lane.got,
         ended.stream()
             .anyMatch(
                 f -> f.title().startsWith("Charges outside") && !"low".equals(f.confidence())),
@@ -2885,14 +3268,14 @@ class FindingPipelineTest {
       assertEquals(ended.stream().filter(f -> "b.java".equals(f.file())).count(), stands, note);
       assertEquals(3, stands, note);
       assertEquals(ended.stream().filter(f -> "low".equals(f.confidence())).count(), low, note);
-      assertEquals(1, low, note);
+      assertEquals(2, low, note);
       assertEquals(
           ended.stream()
               .filter(f -> "c.java".equals(f.file()) && !"low".equals(f.confidence()))
               .count(),
           regraded,
           note);
-      assertEquals(1, regraded, note);
+      assertEquals(0, regraded, note);
     }
 
     // Superseded now: each record goes on as it was verified exactly when no call got its code.
@@ -4185,7 +4568,7 @@ class FindingPipelineTest {
    */
   private VerdictBuilder verdictSeam() {
     var summaryGenerator = mock(PrSummaryGenerator.class);
-    when(summaryGenerator.generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), any()))
+    when(summaryGenerator.generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), any(), any()))
         .thenReturn("");
     return new VerdictBuilder(
         summaryGenerator,
@@ -5208,7 +5591,7 @@ class FindingPipelineTest {
   /** The previous round's summary comment, as the bot posted it, listing {@link #CARRIED_GAP}. */
   private static ReviewContextLoader.ReviewContext contextAfterASummaryListing(String gap) {
     var posted =
-        new dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient.IssueComment(
+        IssueComments.of(
             1L,
             PrSummaryGenerator.SUMMARY_MARKER
                 + "\n"

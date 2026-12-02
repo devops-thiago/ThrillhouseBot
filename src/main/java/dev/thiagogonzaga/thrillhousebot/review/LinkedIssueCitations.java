@@ -52,9 +52,12 @@ import java.util.regex.Pattern;
  *       is shortened by design, so its criterion is matched on content words instead.
  *   <li><b>A finding reporting an unmet criterion is a threaded finding.</b> One that cites a
  *       criterion the issue holds, other than to say the code matches it, is raised to at least
- *       medium risk and medium confidence, so it is never only a "Things to double-check" item. The
- *       verifier is not given the issue, so a criterion it could not see is established evidence
- *       here, as a failing CI check is for {@code floorEstablishedConfidence} (#926).
+ *       medium risk and medium confidence, so it is not only a "Things to double-check" item. One
+ *       finding is the exception: a carried finding no review call read, listed as not confirmed,
+ *       has its risk raised here and keeps its low confidence ({@code
+ *       SupersededFindingsCarryover.NotGot.unconfirmedKeptLow}), since its own words do not confirm
+ *       it. The verifier is not given the issue, so a criterion it could not see is established
+ *       evidence here, as a failing CI check is for {@code floorEstablishedConfidence} (#926).
  * </ul>
  *
  * <p>The patterns are one per shape, each well under the regex complexity bound.

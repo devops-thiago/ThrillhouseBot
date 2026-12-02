@@ -19,6 +19,7 @@ import dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSession;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
+import java.util.List;
 
 /**
  * Drops a claim the audit already rejected on this head before the verification call, rather than
@@ -47,5 +48,11 @@ class RejectionScreenStage implements FindingStage {
   /** The screen of findings no call of the review got, which no verifier sees after it. */
   ReviewResponse withoutCarriedRejectedOnThisHead(ReviewSession session, ReviewResponse response) {
     return rejectionMemory.withoutCarriedRejectedOnThisHead(session, response);
+  }
+
+  /** The findings no call got that a rejection on this head may be the own copy of. */
+  List<ReviewResponse.Finding> carriedDoubtedOnThisHead(
+      ReviewSession session, ReviewResponse response) {
+    return rejectionMemory.doubtedOnThisHead(session, response);
   }
 }

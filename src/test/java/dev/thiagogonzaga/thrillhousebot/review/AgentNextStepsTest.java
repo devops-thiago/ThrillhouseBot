@@ -22,9 +22,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Function;
 import org.junit.jupiter.api.Test;
 
 class AgentNextStepsTest {
+
+  /** A thread for every finding rated for one: a round whose threads all landed. */
+  private static final Function<Finding, ManifestThreads.Presence> THREADS_BY_GRADE =
+      finding -> ManifestThreads.Presence.of(finding.postsInline());
 
   private static final String SHA = "abcdef1234567890abcdef1234567890abcdef12";
 
@@ -52,7 +57,7 @@ class AgentNextStepsTest {
             0);
     var state = PrSummaryGenerator.currentState(round, BlockingStrictness.BALANCED);
     var manifest = FindingsManifest.render(state);
-    var section = AgentNextSteps.render(round, SHA, null, state, manifest, BOT);
+    var section = AgentNextSteps.render(round, SHA, null, state, manifest, BOT, THREADS_BY_GRADE);
 
     assertTrue(section.contains(AgentNextSteps.SECTION_HEADING));
     assertTrue(section.contains("(no prior head fingerprint on this pull request)"));
@@ -82,7 +87,13 @@ class AgentNextStepsTest {
     var state = PrSummaryGenerator.currentState(round, BlockingStrictness.BALANCED);
     var section =
         AgentNextSteps.render(
-            round, SHA, SHA, state, "<!-- thrillhousebot:findings v=1 [] -->", BOT);
+            round,
+            SHA,
+            SHA,
+            state,
+            "<!-- thrillhousebot:findings v=1 [] -->",
+            BOT,
+            THREADS_BY_GRADE);
 
     assertTrue(section.contains("unchanged since last summary"));
     assertTrue(section.contains("src/B.java:9"));
@@ -111,7 +122,8 @@ class AgentNextStepsTest {
             0);
     var state = PrSummaryGenerator.currentState(round, BlockingStrictness.BALANCED);
     var section =
-        AgentNextSteps.render(round, SHA, null, state, FindingsManifest.render(state), CUSTOM_BOT);
+        AgentNextSteps.render(
+            round, SHA, null, state, FindingsManifest.render(state), CUSTOM_BOT, THREADS_BY_GRADE);
 
     assertTrue(section.contains("**Acme-reviewer on this pull request**"));
     assertTrue(section.contains("@acme-reviewer review"));
@@ -314,7 +326,8 @@ class AgentNextStepsTest {
             0);
     var state = PrSummaryGenerator.currentState(round, BlockingStrictness.BALANCED);
     var section =
-        AgentNextSteps.render(round, SHA, null, state, FindingsManifest.render(state), BOT);
+        AgentNextSteps.render(
+            round, SHA, null, state, FindingsManifest.render(state), BOT, THREADS_BY_GRADE);
 
     assertTrue(section.contains("**CI:** `build` failed."), section);
     assertTrue(section.contains("Fix failing CI"));
@@ -339,7 +352,8 @@ class AgentNextStepsTest {
     var round = emptyRound(ReviewState.APPROVE);
     var state = PrSummaryGenerator.currentState(round, BlockingStrictness.BALANCED);
     var section =
-        AgentNextSteps.render(round, "  ", null, state, FindingsManifest.render(state), BOT);
+        AgentNextSteps.render(
+            round, "  ", null, state, FindingsManifest.render(state), BOT, THREADS_BY_GRADE);
 
     assertTrue(section.contains("**Head:** unknown"));
   }
@@ -368,7 +382,7 @@ class AgentNextStepsTest {
 
     for (var manifest : new String[] {null, ""}) {
       var rows =
-          AgentNextSteps.render(round, SHA, null, state, manifest, BOT)
+          AgentNextSteps.render(round, SHA, null, state, manifest, BOT, THREADS_BY_GRADE)
               .lines()
               .filter(line -> line.startsWith("- `src/"))
               .toList();
@@ -398,7 +412,8 @@ class AgentNextStepsTest {
             0);
     var state = PrSummaryGenerator.currentState(round, BlockingStrictness.BALANCED);
     var section =
-        AgentNextSteps.render(round, SHA, null, state, FindingsManifest.render(state), BOT);
+        AgentNextSteps.render(
+            round, SHA, null, state, FindingsManifest.render(state), BOT, THREADS_BY_GRADE);
 
     assertTrue(section.contains("**Suggested commands:**\n- Fix failing CI, then `/review`."));
   }
@@ -408,7 +423,8 @@ class AgentNextStepsTest {
     var round = emptyRound(ReviewState.APPROVE);
     var state = PrSummaryGenerator.currentState(round, BlockingStrictness.BALANCED);
     var unknown =
-        AgentNextSteps.render(round, null, null, state, FindingsManifest.render(state), BOT);
+        AgentNextSteps.render(
+            round, null, null, state, FindingsManifest.render(state), BOT, THREADS_BY_GRADE);
     assertTrue(unknown.contains("**Head:** unknown"));
 
     var newHead =
@@ -418,11 +434,13 @@ class AgentNextStepsTest {
             "0000000000000000000000000000000000000000",
             state,
             FindingsManifest.render(state),
-            BOT);
+            BOT,
+            THREADS_BY_GRADE);
     assertTrue(newHead.contains("new since last summary"));
 
     var shortSha =
-        AgentNextSteps.render(round, "abc123", null, state, FindingsManifest.render(state), BOT);
+        AgentNextSteps.render(
+            round, "abc123", null, state, FindingsManifest.render(state), BOT, THREADS_BY_GRADE);
     assertTrue(shortSha.contains("`abc123`"));
   }
 
@@ -458,7 +476,13 @@ class AgentNextStepsTest {
     var state = PrSummaryGenerator.currentState(round, BlockingStrictness.BALANCED);
     var section =
         AgentNextSteps.render(
-            round, SHA, null, state, "<!-- thrillhousebot:findings v=1 [] -->", BOT);
+            round,
+            SHA,
+            null,
+            state,
+            "<!-- thrillhousebot:findings v=1 [] -->",
+            BOT,
+            THREADS_BY_GRADE);
     assertTrue(section.contains("… and 3 more"));
   }
 
@@ -485,7 +509,8 @@ class AgentNextStepsTest {
             null);
     var state = PrSummaryGenerator.currentState(round, BlockingStrictness.BALANCED);
     var section =
-        AgentNextSteps.render(round, SHA, null, state, FindingsManifest.render(state), BOT);
+        AgentNextSteps.render(
+            round, SHA, null, state, FindingsManifest.render(state), BOT, THREADS_BY_GRADE);
     assertTrue(section.contains("status could not be read"));
     assertTrue(section.contains("Fix failing CI"));
     assertFalse(section.contains("@thrillhousebot resolved `"));
@@ -517,7 +542,8 @@ class AgentNextStepsTest {
             0);
     var state = PrSummaryGenerator.currentState(round, BlockingStrictness.BALANCED);
     var section =
-        AgentNextSteps.render(round, SHA, null, state, FindingsManifest.render(state), BOT);
+        AgentNextSteps.render(
+            round, SHA, null, state, FindingsManifest.render(state), BOT, THREADS_BY_GRADE);
 
     assertTrue(section.contains("**Thrillhousebot on this pull request**"));
     assertTrue(section.contains("/help"));
@@ -569,11 +595,13 @@ class AgentNextStepsTest {
             0);
     var state = PrSummaryGenerator.currentState(round, BlockingStrictness.BALANCED);
     var section =
-        AgentNextSteps.render(round, SHA, null, state, FindingsManifest.render(state), BOT);
+        AgentNextSteps.render(
+            round, SHA, null, state, FindingsManifest.render(state), BOT, THREADS_BY_GRADE);
 
-    assertTrue(
-        section.contains(
-            "- To clear a finding: `@thrillhousebot resolved <path>:<line> — <title>`"));
+    // Every open finding has its thread, so no line says how to clear one without; the fixed
+    // reference still lists both commands.
+    assertFalse(section.contains("To clear a finding"), section);
+    assertTrue(section.contains("- `@thrillhousebot resolved <path>:<line> — <title>` — "));
     assertTrue(section.contains("- `@thrillhousebot declined <path>:<line> — <title>` plus"));
     var outsideCodeSpans = section.replaceAll("`[^`\n]*`", "");
     assertFalse(outsideCodeSpans.contains("<path>"), outsideCodeSpans);

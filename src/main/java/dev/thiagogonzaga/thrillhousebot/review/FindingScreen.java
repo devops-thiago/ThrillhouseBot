@@ -119,13 +119,23 @@ public class FindingScreen {
   }
 
   /**
-   * {@code response} without the claims the verifier rejected on the session's head in an earlier
-   * round (#711), for the carried findings no call screens. Both lanes run that screen before the
-   * verifier; here nothing comes after it, so a blocking-grade finding is matched by identity
-   * ({@link VerifierRejectionMemory#withoutCarriedRejectedOnThisHead}).
+   * {@code response} without the claims the verifier rejected on the session's commit, in this
+   * review or an earlier one (#711), for the carried findings no call screens. Both lanes run that
+   * screen before the verifier; here nothing comes after it, so a finding is left out only for its
+   * own rejection ({@link VerifierRejectionMemory#withoutCarriedRejectedOnThisHead}).
    */
   ReviewResponse withoutCarriedRejectedOnThisHead(ReviewSession session, ReviewResponse response) {
     return rejectionScreen.withoutCarriedRejectedOnThisHead(session, response);
+  }
+
+  /**
+   * The findings of {@code response} that a rejection on the session's head may be the own copy of,
+   * without that being settled ({@link VerifierRejectionMemory#doubtedOnThisHead}): they are kept,
+   * and no longer stand as verified.
+   */
+  List<ReviewResponse.Finding> carriedDoubtedOnThisHead(
+      ReviewSession session, ReviewResponse response) {
+    return rejectionScreen.carriedDoubtedOnThisHead(session, response);
   }
 
   /** The single-call lane's stages, in the order they run. */

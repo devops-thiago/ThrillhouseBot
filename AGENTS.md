@@ -104,7 +104,7 @@ same diff.
 | Dispatch, per-PR serialization, coalescing, the per-PR window and the per-repository slots for automatic reviews, and the reviews those limits hold back | `review/ReviewDispatcher` (with `AutoReviewRateLimiter`, `AutoReviewSlots`, `DeferredReviews`, `DeferredReviewRelease`) |
 | Top-level run: check run, context, plan, pipeline, verdict, publish | `review/ReviewOrchestrator` |
 | Opt-in tidying after a posted review: minimize the bot's superseded reviews, summaries, status notices and the roots of addressed threads GitHub would not resolve. Only the bot's own entries, never a delete; a new notice or acknowledgement is built from an opening constant there that `NOTICE_OPENINGS` lists, or is pinned in a test | `review/OutdatedOutputHider.hide`, the last write step in `ReviewOrchestrator` and after the held approval in `CiHoldRevisit`, over `github/CommentVisibilityService` |
-| Stand down before the first write: a chain of `review/PrePublishGuard`s run in order, first stand-down wins, shared consequences (skip counted, check run skipped) applied once. Order: head moved (#704, with the #806 carry-over), then a rejecting label gate (#1021). A new guard is added to the coordinator's list, not to the orchestrator. A head that moved while the context loaded (`ReviewContextLoader.StaleReviewException.headMoved`) gets the same consequences and is not a failure; it stashes nothing, and an entry it was due to take stays for the next review of the pull request (#1576; `SupersededFindingsCarryover.take` hands the entry to a review of any head and does not use it up, `ReviewStandDown.published` does once a review is posted, so a run that fails, is label-gated or never starts loses nothing and changes nothing: only a run that stands down for a moved head replaces the entry, and a run that ends without posting for any other reason leaves it exactly as it found it; do not drop the entry for a head again, and do not write it back from a run that was not superseded. The entry is keyed by installation id, repository id and number, never by name, and goes on closure. No head is compared: what a carried finding may claim is decided for each finding against the code the review has, by the rule under "A run whose head moved stands down before its first write" below): no failure notice, failed-outcome metric or failure notification (#1412); an unreadable head stays a failure | `review/ReviewStandDown.beforeFirstWrite` over `HeadMovedGuard` (with `SupersededFindingsCarryover`), `LabelGateGuard` (with `PullRequestLabelGate`); `ReviewStandDown.supersededWhileLoading` from `ReviewOrchestrator.closeSupersededWhileLoading` |
+| Stand down before the first write: a chain of `review/PrePublishGuard`s run in order, first stand-down wins, shared consequences (skip counted, check run skipped) applied once. Order: head moved (#704, with the #806 carry-over), then a rejecting label gate (#1021). A new guard is added to the coordinator's list, not to the orchestrator. A head that moved while the context loaded (`ReviewContextLoader.StaleReviewException.headMoved`) gets the same consequences and is not a failure; it stashes nothing, and an entry it was due to take stays for the next review of the pull request (#1576; `SupersededFindingsCarryover.take` hands the entry to a review of any head and does not use it up, `ReviewStandDown.published` does once a review is posted, so a run that fails, is label-gated or never starts loses nothing: only a run that stands down for a moved head replaces the entry, and a run that ends without posting for any other reason leaves it as it found it but for the doubts it cast on carried findings, which are written to the entry when cast (`NotGot.doubted`, under "A run whose head moved stands down before its first write" below); do not drop the entry for a head again, and do not write it back from a run that was not superseded. The entry is keyed by installation id, repository id and number, never by name, and goes on closure. No head is compared: what a carried finding may claim is decided for each finding against the code the review has, by the rule under "A run whose head moved stands down before its first write" below): no failure notice, failed-outcome metric or failure notification (#1412); an unreadable head stays a failure | `review/ReviewStandDown.beforeFirstWrite` over `HeadMovedGuard` (with `SupersededFindingsCarryover`), `LabelGateGuard` (with `PullRequestLabelGate`); `ReviewStandDown.supersededWhileLoading` from `ReviewOrchestrator.closeSupersededWhileLoading` |
 | Load diff, every earlier round (from the stored `ReviewSession.aiResponseJson`), threads and conversation, instructions, labels, project stack, config-key and patch-coverage context | `review/ReviewContextLoader` (with `PatchCoverageResolver`, `ConfigKeyContextResolver`, `BugFixContextResolver`, `SupersededFindingsCarryover`) |
 | Previous-findings prompt section: the numbered effective round, then the unnumbered "still open from earlier rounds" and "answered in earlier rounds" sections, then the older rounds' open findings a `resolved` could stand for (file changed, change unknown, or a named file changed), numbered on after the effective round's (#1319, #1316) | `review/FollowUpAnalyzer.buildPreviousFindingsContext` (with `effectivePreviousRoundIndex`, `openEarlierRoundFindings`), `FollowUpAnalyzer.priorListing` / `formatEarlierListed` (`review/PriorListing`), joined in `ReviewContextLoader.load` |
 | Early CI reading and the opt-in CI-failure section | `review/CiStatusEvaluator`, `review/CiFailureContextResolver`; a GitHub Actions check run that completed without passing is judged by the newest check run of its name that ran after it, among the other runs of the same workflow, event, head repository and head branch (`review/SupersededCheckRuns`, whose class comment states the rule and whose truth table `SupersededCheckRunsTest.theRuleForOneCheckAndOneLaterStartedRun` pins it, #1575, #1578). The unit that is newer or older is the check run (`started_at`), never the workflow run: after "Re-run failed jobs" a run starts last while the jobs it did not run again keep their first-attempt check runs, which started before the run's reset `run_started_at` and replace nothing. A failed check is replaced only by a namesake that started after it (left out when every such namesake in the deciding run succeeded or failed in its place, pending while one runs, standing when one was skipped, neutral or cancelled). A cancelled check is stamped when it was cancelled, so it is also replaced by a namesake that a later-started run ran in its own attempt (started at or after that run's start); with no namesake that counts it is left out only when no later-started run holds the name at all and those that started last ended in success or failure (a job cancelled before its matrix expanded has no namesake, #1575; do not match names by prefix; a required check dropped this way is re-added as pending by `addMissingRequiredChecks`). A later run still going on without the name, started at or after the newest namesake that counts, makes the check pending. Runs that started together are ordered by `created_at`; a missing or tied time that would decide replaces nothing; a check is never judged by another check of its own run. Accepted limits: a run listed without an event name hub4j knows (`pull_request_target` reads as `UNKNOWN`), a head repository (a fork deleted since), a head branch or a start time belongs to no group (`Trigger.known`), and the listing names no pull request a run was started for (`pull_requests` is empty for forks and lists matching, not triggering, pull requests), so two pull requests from one branch into two bases are one group; the commit's workflow runs are listed (`GitHubTokenReads.commitWorkflowRuns`) only when a GitHub Actions check run completed without passing, a failed listing leaving every check run as reported; TAP `TODO` and `SKIP` directives are expected outcomes, excluded both when collecting failed tests and when reading them back via `CiFailureCitations` (#1110). When the early reading counted a pending check or saw no check besides the bot's own (`CiFailures.reported`), the summary's citations are read from a section refreshed after the model call (`ReviewOrchestrator.refreshCiFailures` → `CiStatusEvaluator.checkRunFailures`, or the gate's own re-read, then `CiFailureContextResolver.refresh`, #1092), and `FindingVerificationService.floorCiCitedConfidence` lifts a low-confidence finding citing it, the round persisted again (`floorOnRefreshedCi`); the review and verifier calls keep the review-start section |
@@ -133,7 +133,7 @@ same diff.
 | `/learnings`, `/remember`, `/forget` | `webhook/LearningCommands` (routed by `CommentCommandService`; list headings and footers use `BrandChrome`) |
 | Maintainer replies and mentions. A clear directive replied on a finding's thread is applied, never answered by the model: the thread is resolved and a fixed acknowledgement posted (`clearFromThread`, #1066). GitHub refuses `resolveReviewThread` without the App's `Contents: Read & write`, in the `errors` of an HTTP 200: `ReviewThreadService.resolve` raises them as `GitHubGraphQLException`, and a missing permission is named to the maintainer here and on `/resolve` (#1471). `threadsByRootComment` raises the same exception for `errors` with no thread list, so a failed read is never taken for a pull request without threads: `/resolve` then says the threads could not be read, and it counts the threads it tried and GitHub left open instead of answering that there was nothing to resolve. That permission serves nothing else; the bot writes no repository content. The reply and the review accept the same lines for it (`FollowUpAnalyzer.threadLines`): the thread's line and original line, and, on a thread posted on removed lines, the finding's head-side line its marker carries (`line=`, `SuggestionFormatter.withMarkedLine`, #1360) | `review/MaintainerReplyService`, `review/MaintainerReplyDispatcher` |
 | On-request commands (`/describe`, `/changelog`, `/add-docs`, `/improve`, `/generate-tests`) | `review/AbstractPrSuggestionGenerator` and its subclasses (headings and footers use `BrandChrome`) |
-| Opt-in `/fix` on a finding thread (#57): routed by `WebhookEvents.handleFixCommand` (switch, pause, write access, then the 👀 ack), drafted by `review/ai/FixGenerator`, applied all-or-nothing and pushed to a `thrillhousebot/fix-*` branch through `github/GitHubGitDataClient`, the only client that writes repository content | `review/FixService` |
+| Opt-in `/fix` on a finding thread (#57): routed by `WebhookEvents.handleFixCommand` (switch, pause, write access, then the 👀 ack), drafted by `review/ai/FixGenerator`, applied all-or-nothing and pushed to a `thrillhousebot/fix-*` branch through `github/GitHubGitDataClient`, the only client that writes repository content. The fix commit's subject and the fix pull request's title are fixed text the bot writes (`FixService.subjectLine`: the generic wording and the original pull request's number); the model's summary goes only into the body, through `MarkdownSafe.inline`. Do not put model text, or a name a pull request's author chose, into either: they are plain text that GitHub and Git read as written. A pull request whose head is the repository's default branch is declined before the model call, since the fix pull request would target that branch and GitHub acts on the closing keywords in its body; so is a command whose task does not name the default branch (the payload's `repository.default_branch`), since nothing then shows the base is not it | `review/FixService` |
 
 ## Model-call invariants
 
@@ -563,10 +563,39 @@ also posts a finding through the publisher and finds its thread from the stored 
   (`ManifestThreads.onThePullRequest`, for an entry the round did not raise) and the check
   summary all ask it, with the finding as it is posted (after `PromptLabelScrubber`). Never read
   it from the grade: a critical, high or confident finding is rated for a thread
-  (`Finding.postsInline`) and has none when it was past the comment cap or GitHub refused it. The
-  lookup follows the read: when the inline comments could not be fetched the round has none, so
-  every carried finding reads as having no thread and the instruction is given. A summary
-  published with no diff (`lineResolver` null) still goes by the grade. One shape is left without
+  (`Finding.postsInline`) and has none when it was past the comment cap or GitHub refused it. **A
+  read that failed is never "no thread".** `ReviewContextLoader.fetchPullRequestComments` hands
+  back the read with whether it is known to be complete (`InlineComments`, as
+  `ReviewListing.Listed` does for reviews): a failed read is `UNREAD`, and one that returned as
+  many comments as the client walks (`MAX_INLINE_COMMENTS`) is not complete either. A thread
+  that is found is a thread whatever the read left out; one that is not found is missing only
+  in a complete read, and otherwise unknown (`ManifestThreads.Presence.UNKNOWN`). Unknown is
+  never said to be missing: the manifest keeps `thread` a boolean (`false`) and ends that entry
+  with `"threadRead":false`, and the open list's row says the threads could not all be read
+  (`OpenFindingNames.THREADS_UNREAD_MARK`, for a double-check item too, which can have had a
+  thread posted later). The instruction is given for it all the same, on every surface that
+  gives it for a finding known to have no thread: the sentence is conditional ("To clear an
+  item that has no review thread…"), it states of no finding that it has none, and on a pull
+  request past the comment ceiling nothing else would ever say it. So each surface asks one
+  question, whether the thread is `PRESENT`: the summary (`instructingOnUnthreaded`), the
+  check summary (`leavesAnUnthreadedFindingOpen`), the body's open list and verdict block
+  (`OpenFindingNames.pointsAtAThread`) and the Agent next steps block, which lists the
+  `resolved` comment of each finding not known to have a thread (`AgentNextSteps.render`
+  takes the same answer, never the grade). With a thread found for every listed finding no
+  surface instructs: the summary drops the sentence its double-check list ends with, and the
+  Agent block gives no command. Two things are left alone because they are always right:
+  the block's fixed reference, which lists every command whatever is open (its `resolved`
+  line says "when it has no inline thread"), and README's command table. A finding this
+  review raised is never unknown: it has the thread this review opened or none
+  (`OpenFindingNames.Threads.raisedNow`), so a finding past the comment cap reads "no thread"
+  in the verdict block as it does in the manifest, whatever was read of the inline comments.
+  `SummaryAcrossRoundsTest.everySurfaceGivesOneAnswerForAThreadFoundNotFoundAndNotKnown`
+  walks them. A caller that knows there is nothing to look for (a first review,
+  `CiHoldRevisit`) passes `InlineComments.NONE`; never pass an empty list for a read that
+  failed. The rest of the round still reads `ReviewContext.inlineComments()` as a plain list
+  and goes on without thread context after a failed read. Every summary and review is published
+  with the round's diff (`ManifestThreads.announced` takes no null `lineResolver`), so a round's
+  own finding is never read from the grade either. One shape is left without
   the sentence: an open list squeezed to within the sentence's own length of GitHub's limit drops
   it whole. Every posted sentence
   that names the bot takes the login from `BotIdentity` (`MaintainerReplyService`,
@@ -787,9 +816,35 @@ also posts a finding through the publisher and finds its thread from the stored 
     blocking grade when that call failed open. One caller is different: a carried finding no
     call of the review got (`FindingPipeline.carriedNoCallGot`) was verified by the run that
     left it and reaches no verifier after this check, so leaving it out is a drop nothing shows.
-    It is asked with `isRepeat` (`withoutCarriedRejectedOnThisHead`): at a blocking grade only
-    its own rejection, by identity, leaves it out. Under the tolerant test the rejection of
-    another blocking defect a line away took it out (the two refund findings above).
+    Two answers are asked of it, and only one drops. `FollowUpAnalyzer.isOwnRejection`
+    (`withoutCarriedRejectedOnThisHead`) leaves it out: the rejected claim is a repeat as
+    `isRepeat` reads one, or has the finding's title and its description, word for word,
+    wherever in the file the rejected copy sat (a model anchors one claim at another line from
+    round to round). `FollowUpAnalyzer.mayBeOwnRejection` (`doubtedOnThisHead`) does not: a
+    rejected claim with the title alone or the description alone is how a reworded own copy
+    reads, and also how another finding reads that shares a generic title or a description,
+    and no text measure separates the two. Such a finding is kept and no longer stands as
+    verified: it is listed as `SupersededFindingsCarryover.Outcome.UNCONFIRMED`, at low
+    confidence and without its suggestion (`unconfirmedWhere`), so another finding is never dropped unseen, and a finding that was doubted does not
+    return as verified: not on this commit, and not on a later one however the run ends,
+    since its record loses the file SHA it was verified against (`Verified.doubted`) and no
+    file then reads as unchanged for it. The doubt is written to the entry kept for the pull
+    request the moment it is cast (`NotGot.doubted`), and only the doubt: a run can end with
+    no write at all (its post fails, a label gate stops it), and what an unposted run ended
+    with is never written back. The rejection that casts
+    the doubt can be this review's own: the memory already holds what this round's verifier
+    turned down when the carried findings are weighed. Under the tolerant test
+    the rejection of another blocking defect a line away took the carried one out (the two
+    refund findings above). The costs that remain: a carried finding whose own claim was
+    rejected under another title and in other words is posted again as verified; another
+    finding that shares only a title or a description with a rejected one is listed at low
+    confidence, with no suggestion, for as long as the doubt is kept, which is by pull request
+    and record, not by head: through later heads, until a superseded run hands the record on as
+    a call of its got and screened it or does not hand it on, a review is posted, or the pull
+    request is closed; and what `isRepeat`
+    itself takes for one is still dropped (two MEDIUM or LOW findings under one title, or two
+    blocking ones under one title within three lines). `FindingPipelineTest`, the
+    `aRejection…` cases, holds both directions.
   - *Dropping a new double-check item that restates an open one* (`restatesListed`), *replacing
     a double-check item* (`replaces`) and *the "Same issue as" note* (`restatedBy`):
     `sameDefect`. These pair a listed item with one other finding and the item stays visible as
@@ -925,12 +980,21 @@ sentence `ReviewPublisher` adds above the footer is placed by it. A reader
 - **The summary carries a machine-readable manifest of the open findings** (#1433).
   `ReviewPublisher.publishSummary` writes one hidden line under the summary marker, after the
   `pr-text` fingerprint: `<!-- thrillhousebot:findings v=1 head=<sha> [...] -->`
-  (`FindingsManifest.render`, over `PrSummaryGenerator.currentState(PromptLabelScrubber.scrub(result))`,
+  (`FindingsManifest.render`, over
+  `PrSummaryGenerator.currentState(PromptLabelScrubber.scrub(result), strictness)`,
   so it lists exactly the set the summary renders and its `key` equals the inline marker's, which is
   computed over the scrubbed title). It is a view, never a source of truth: nothing reads it back.
   Entries hold identifiers and enums only (`key`, `file`, `line`, `risk`, `confidence`, `status`
   always `open`, `thread`, `hasSuggestion`, `carried`), most severe first; no title, description
-  or suggestion enters it. `thread` comes from `ManifestThreads.announced`, which applies the
+  or suggestion enters it. The line is a published contract, and `docs/VERSIONING.md` holds its one
+  rule: a reader passes over header attributes and entry members it does not know, so adding
+  one is compatible and keeps `v`; removing one, renaming one or changing its type raises
+  `v`. `head=<sha>` in the header and `threadRead` in an entry were added under that rule.
+  `thread` stays a boolean, true only for a thread that was found; `"threadRead":false` ends
+  an entry whose thread could not be told and is absent otherwise, so the entries of a
+  manifest with complete reads are the released ones byte for byte
+  (`FindingsManifestThreadTest.theEntriesOfAPostedManifestWhoseThreadsAreKnownAreTheReleasedEntriesByteForByte`).
+  `thread` comes from `ManifestThreads.announced`, which applies the
   rules `postInlineComments` posts by: a round finding that posts inline, on a path
   `DiffLineResolver.isChangedFile` accepts, within `maxReviewComments` in posting order, matched by
   key; a carried finding has a thread when the pull request carries the bot's comment for it
@@ -999,8 +1063,9 @@ sentence `ReviewPublisher` adds above the footer is placed by it. A reader
   what the screens left. No call screens a finding no call got, so the last step holds it to
   what holds any finding (`FindingPipeline.carriedNoCallGot`): one the pull request already
   answered is left out (the replied-duplicate, conversation-cleared and litigated-anchor
-  filters), and so is one whose claim the verifier rejected on this head in an earlier round
-  (`VerifierRejectionMemory`, #711; matched as a drop is, by `isRepeat`). Both are asked of the finding at the grade it was
+  filters), and so is one whose claim the verifier rejected on this commit, in this review or an earlier one
+  (`VerifierRejectionMemory`, #711; matched as its own rejection, `isOwnRejection`), while
+  one a rejection only may be the own copy of is listed as not confirmed (`mayBeOwnRejection`). Both are asked of the finding at the grade it was
   verified with; one on a changed file is lowered only after them, when it joins. A finding of this run has passed this run's screens and
   verifier and stays, with one exception: where it is the same defect on the lines of a
   carried finding no call got, one of the two is posted, and it is the carried one only when
@@ -1025,10 +1090,16 @@ sentence `ReviewPublisher` adds above the footer is placed by it. A reader
   request is posted (`ReviewStandDown.published`) or the pull request is closed, whichever
   head the next review is of. Only a run that stands down for a moved head replaces the
   entry (`stash`). A run that ends with no review posted for any other reason (a label gate,
-  a failure before or after its review calls) leaves the entry exactly as it found it, and
-  nothing writes back what that run's checks made of it: the findings it ended with do not
-  say which carried findings it dropped for good and which it raised again itself, and
-  those of its own are gone with it. Accepted for that reason: a carried finding such a
+  a failure before or after its review calls) leaves the entry as it found it but for the
+  doubts it cast on carried findings: each is written to the entry when it is cast
+  (`NotGot.doubted`), and the doubted record loses its file SHA and nothing else. A doubt is
+  kept by pull request and record, not by head, so it outlives a replaced head: every later
+  review lists the finding unconfirmed unless one of its calls reads the finding's code, and
+  the doubt goes only when a superseded run hands the record on as a call of its read and
+  screened it, or does not hand it on, or with the entry (a posted review, a closed pull
+  request). Nothing else writes back what that run's checks made of it: the findings it
+  ended with do not say which carried findings it dropped for good and which it raised again
+  itself, and those of its own are gone with it. Accepted for that reason: a carried finding such a
   run's verifier rejected can still be posted by a later review no call of which gets its
   code, when that review is of another head and the finding's file is byte for byte the file
   it was verified on. Two verifier passes disagreed on identical code, and the review holds
@@ -1042,7 +1113,12 @@ sentence `ReviewPublisher` adds above the footer is placed by it. A reader
   low), posted with a grade a later step set (its risk or its confidence differs from what
   it joined with; a reworded title or description does not count), left out (raised again
   here, turned down by a check, or already answered), or dropped because the diff no longer
-  holds its code. The
+  holds its code. A finding listed as not confirmed keeps its low confidence through the
+  linked-issue step (`NotGot.unconfirmedKeptLow`): `LinkedIssueCitations` raises a finding
+  that reports an unmet criterion to medium for a finding a call verified, and what a
+  finding says does not confirm one no call read. That step may still change its risk, and
+  the CI-cited floor applied after the model call (`floorOnRefreshedCi`) still lifts one
+  that cites a check that failed on this commit, which is CI's measurement, not its words. The
   note must never claim a check no call made.
 - **The label gates read the labels the pull request carries now, not only the payload's** (#1021).
   Dependabot labels a pull request a second or two after opening it, so `WebhookEvents` reads
@@ -1549,11 +1625,20 @@ live `fence(...)` (#604).
   of that name (`codeSpanStart`), and `listingKeys` adds the key a path holding a `|` had
   between backticks, which `OutdatedOutputHider` still accepts. `inline`, `proseLine` and
   `proseCell` are for prose: a link, an image, a web address and an issue reference stay
-  markdown in them, so a name posted on its own does not go through them. One place still does: the
-  overview's CI sentence
-  (`CiFailureCitations.overviewSentences`) quotes a check's and a failing test's name inside the
-  purpose paragraph, which is posted through `inline`. The bot's own text, the
-  `@thrillhousebot` hints included, is never passed through these. Text read back from a posted
+  markdown in them, so a name posted on its own does not go through them. The summary's sentence
+  on each failing check (`CiFailureCitations.overviewSentences`) is the bot's own text: a
+  check's name, a failing test's name and an untitled finding's `file:line` are code spans in
+  it and a finding's title goes through `inline` inside its quotes. `CiFailureOverview.apply`
+  hands the sentences back beside the summary call's purpose (`Overview`), never inside it, and
+  `PrSummaryGenerator.appendPrPurpose` writes `inline(purpose)` and then the sentences as they
+  are. Do not join them earlier, and do not tell them apart at render by the sentence's
+  opening words, which a purpose can hold itself. The ribbon's excerpt
+  (`SummaryRibbon.excerpt`) reads the call's purpose alone, so it shows nothing when the
+  purpose held only the call's own remark on CI (`OverviewCiNamesTest`). The basis block of a
+  finding that cites a failing check (`CiFailureCitations.citedNames`, `annotatedLocations`)
+  writes its names with the same writer; the block is posted under the description through
+  `prose`, which keeps a name written that way. The bot's own text,
+  the `@thrillhousebot` hints included, is never passed through these. Text read back from a posted
   comment and compared with a model's (`DescriptionGapCarryover.listedGaps`,
   `FollowUpAnalyzer.namingText` and its title scans) accepts the posted form.
 - **Installation tokens are minted for one repository.** `GitHubAuthClient.getAuthHeader(id,
@@ -1605,13 +1690,32 @@ live `fence(...)` (#604).
   comments, so a run over 30 marks is cut there too. A new record that carries such text bounds it
   in its constructor, and `UntrustedTextBoundTest` walks a parsed answer for a string field that
   does not.
-  One reader needs the text as GitHub holds it: the edit in place of the bot's own summary. A
-  path is posted as written, so the summary can hold a longer run than its cut copy, and the
-  copy does not contain the manifest line the bot wrote, is never equal to a new render, and
-  written back names another file. `GitHubCommentClient.IssueComment.rawBody` keeps that text
-  (never read from JSON), and only `ReviewPublisher`'s three edits take it: `correctManifest`,
-  the unchanged-body check in `upsertSummaryComment` and `refreshCiState`. Nothing matches a
-  pattern on it.
+  **A text read back is cut, and a path is held as written, so the two are compared in one
+  form.** A path names a file to GitHub and is never cut; a comment, a review body or a
+  directive that holds it comes in with a run of combining marks longer than
+  `CombiningMarks.MAX_RUN` cut short. There are two ways to bring the sides together, and
+  each comparison takes one. What is looked for in a text read back goes through
+  `ReadBack.of` as its last step, after any rendering: every `path:line` looked for in a
+  comment is a `FollowUpAnalyzer.Locator`, made only from a path and a line (the conversation's clear and decline
+  directives, a directive on a finding's own thread, `DirectiveFeedback`), and the key of a
+  listed bullet by `ReviewPublisher.listingKey` (`OutdatedOutputHider`). Or the reader takes
+  the text as GitHub holds it: `GitHubCommentClient.IssueComment.rawBody` (never read from
+  JSON) is for the edit in place of the bot's own summary, whose cut copy does not contain
+  the manifest line the bot wrote, is never equal to a new render, and written back names
+  another file. `ReviewPublisher`'s three edits take it (`correctManifest`, the
+  unchanged-body check in `upsertSummaryComment` and `refreshCiState`), and nothing matches
+  a pattern on it. The summary's own named findings (`PrSummaryGenerator.descriptionFindings` over
+  `DescriptionSources.previouslyNamed`, read back from the previous summary) are looked up
+  the same way. A locator that is a key between two held values (`DirectiveFeedback.locator`)
+  is not a read-back comparison and stays as written. These are the comparisons known today,
+  not a closed list: a new reader that looks for a held value in a text read back uses one
+  of the two and adds its case to `ReadBackPathFormTest` (the previously-named lookup's case
+  sits with that section's tests, in `DescriptionSectionScreenTest`). That class also holds the structure in place: the two lookups of a
+  `path:line` in a comment and the naming test built on them take a `Locator` and no
+  string, and a `Locator` has one private constructor and one factory, so no caller can
+  look for a path it joined itself. The known cost: two paths that
+  differ only past the mark bound read as one in a clear or decline directive and in a
+  listing key, so a directive naming one names the other too.
   Four fields of a model's answer stay as written, because they are matched line by line against
   the diff or committed as code and cutting them would lose findings on a line that holds such a
   run: a finding's `file`, `suggestion_old` and `suggestion_new`, and a file summary's `path`. A
