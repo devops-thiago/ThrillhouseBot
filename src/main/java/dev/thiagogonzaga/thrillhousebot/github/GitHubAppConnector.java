@@ -146,8 +146,8 @@ final class GitHubAppConnector implements GitHubConnector {
     }
   }
 
-  private static HttpRequest httpRequest(GitHubConnectorRequest request, URI target)
-      throws IOException {
+  /** {@code request} as the JDK client sends it, to {@code target}. */
+  static HttpRequest httpRequest(GitHubConnectorRequest request, URI target) throws IOException {
     var builder = HttpRequest.newBuilder(target);
     request.allHeaders().forEach((name, values) -> builder.header(name, String.join(",", values)));
     try (var content = request.body()) {
@@ -219,7 +219,7 @@ final class GitHubAppConnector implements GitHubConnector {
   }
 
   /** A response whose body has already been read, decompressed by hub4j when it is read back. */
-  private static final class BufferedResponse extends GitHubConnectorResponse.ByteArrayResponse {
+  static final class BufferedResponse extends GitHubConnectorResponse.ByteArrayResponse {
 
     private final byte[] body;
 

@@ -1175,6 +1175,40 @@ sentence `ReviewPublisher` adds above the footer is placed by it. A reader
   builds hub4j with the caller's `Authorization` header, never an installation client from
   `GitHubClientProvider`, which reaches the whole installation. It uses `GitHubAppConnector`, and
   its listings keep the page bounds the REST clients had.
+- **Every outbound call ends within a time limit, the response body included.** A JDK
+  `HttpRequest.timeout` and a REST client's read timeout both stop at the response headers, and the
+  extension's hub4j connector and GraphQL client set none. What bounds what:
+  - The shared `HttpClient` bean is a `config/BoundedHttpClient`: `send` ends within the request's
+    own timeout, or `HTTP_REQUEST_TIMEOUT`, to the last byte. Dashboard sign-in and sign-out use it
+    with `HTTP_REQUEST_TIMEOUT`; `WebhookDelivery` with `NOTIFICATIONS_WEBHOOK_TIMEOUT` per attempt,
+    so a receiver that sends 2xx headers and then stalls is a timeout and is retried with the same
+    delivery id.
+  - `FailFastGitHubCustomizer` puts `BoundedGitHubConnector` (`HTTP_REQUEST_TIMEOUT` per request)
+    on every client the extension builds, the ones that mint installation tokens included.
+  - The GitHub REST clients get `GitHubRestClientOptions`: a connection with no byte in either
+    direction for the global `quarkus.rest-client.read-timeout` is closed. Each REST client
+    interface carries `@RegisterProvider(GitHubRestClientOptions.class)`, which the build reads,
+    so nothing is looked up by name in the native binary; a new client needs the same line, and
+    `GitHubRestClientOptionsTest.everyGitHubRestClientCarriesTheOptions` fails without it. Never
+    make it a global `@Provider`, the model's client streams.
+  - A blocking call with no limit of its own runs inside `config/BoundedCall.within`, and the
+    caller closes what the call reads: the body of an `ArtifactZipFetcher` download (two minutes),
+    and the extension's GraphQL client in `GitHubIssuesProvider` (one `HTTP_REQUEST_TIMEOUT` for
+    the token, the extension's check of it and the query). A stall inside the extension's check
+    ends the wait at the limit, but the client the extension was building is out of reach and
+    its connection stays open until the peer closes it.
+  - `config/OutboundTimeouts` refuses a start with `HTTP_CONNECT_TIMEOUT`, `HTTP_REQUEST_TIMEOUT`
+    or `quarkus.rest-client.read-timeout` at zero or below.
+
+  `StalledGitHubWiringTest` and `GitHubStub.silent()`/`stalledBody()` are the pattern for the test:
+  a stub that never answers, and one that stalls after the headers.
+- **A write whose answer is lost may be posted again (known limit, not fixed).** A timeout, a
+  reset or a 5xx after GitHub applied the write looks like a write that never happened. The
+  publisher's fallbacks then post again without looking for the first: a failed summary edit posts
+  a new summary (`ReviewPublisher` 502-515), and a failed inline comment is posted again without
+  its suggestion and then as a file-level thread (`ReviewPublisher` 1902-1932, 2199). A check run
+  whose creation answer is lost is never concluded (`ReviewOrchestrator` 379-381, 986). The review
+  submit is the exception: it reads the review's state back.
 - **Where hub4j has no method, `GitHubAppConnector` covers it** and its Javadoc links the upstream
   issue: the redirect of an artifact or job-log download is handed back, never followed
   (hub4j/github-api#2351), and a user token's installation repository listing is sent to the user

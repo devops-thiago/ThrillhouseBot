@@ -28,6 +28,7 @@ import java.net.ProxySelector;
 import java.net.ServerSocket;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.concurrent.CopyOnWriteArrayList;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Nested;
@@ -44,6 +45,8 @@ import org.junit.jupiter.api.Test;
  * fetch}, which is the only entry point production uses.
  */
 class ArtifactZipFetcherTest {
+
+  private static final Duration SHORT = Duration.ofMillis(300);
 
   private final ArtifactZipFetcher fetcher = new ArtifactZipFetcher();
   private HttpServer server;
@@ -280,6 +283,64 @@ class ArtifactZipFetcherTest {
 
       assertThrows(IOException.class, () -> ArtifactZipFetcher.readBounded(failing));
       assertEquals(0, fetcher.transfer(URI.create(uri + "/missing")).length);
+    }
+  }
+
+  /**
+   * A blob host that sends the headers and then stalls: the request timeout has already been met,
+   * so only the limit on the body ends the download.
+   */
+  @Nested
+  class StalledBody {
+
+    private final ArtifactZipFetcher impatient =
+        new ArtifactZipFetcher(Duration.ofSeconds(StalledCalls.PATIENCE_SECONDS), SHORT);
+
+    @AfterEach
+    void stopFetcher() {
+      impatient.shutdown();
+    }
+
+    /** Announces more bytes than it sends and leaves the exchange open. */
+    private URI stalledAfter(byte[] sent) throws IOException {
+      return serve(
+          exchange -> {
+            exchange.sendResponseHeaders(200, sent.length + 100L);
+            exchange.getResponseBody().write(sent);
+            exchange.getResponseBody().flush();
+          });
+    }
+
+    @Test
+    void anArtifactWhoseBodyNeverArrivesIsNoBytes() throws Exception {
+      var uri = stalledAfter(new byte[] {1, 2, 3});
+
+      var outcome = StalledCalls.outcomeOf(() -> impatient.transfer(uri));
+
+      assertEquals(0, ((byte[]) outcome.value()).length);
+    }
+
+    @Test
+    void aJobLogWhoseBodyNeverArrivesIsNoBytes() throws Exception {
+      var uri = stalledAfter("half a log".getBytes(StandardCharsets.UTF_8));
+
+      var outcome = StalledCalls.outcomeOf(() -> impatient.transferTail(uri, 4));
+
+      assertEquals(0, ((byte[]) outcome.value()).length);
+    }
+
+    @Test
+    void aDownloadWhoseHeadersNeverArriveEndsAtTheRequestTimeout() throws Exception {
+      var hurried =
+          new ArtifactZipFetcher(SHORT, Duration.ofSeconds(StalledCalls.PATIENCE_SECONDS));
+      var uri = serve(exchange -> exchange.getRequestBody().readAllBytes());
+      try {
+        var outcome = StalledCalls.outcomeOf(() -> hurried.transfer(uri));
+
+        assertEquals(0, ((byte[]) outcome.value()).length);
+      } finally {
+        hurried.shutdown();
+      }
     }
   }
 

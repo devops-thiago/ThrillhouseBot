@@ -51,11 +51,11 @@ class GitHubAppApiTest {
   private final GitHubStub stub = GitHubStub.start();
   private final HttpClient httpClient = HttpClient.newHttpClient();
   private final GitHubClientProvider clientProvider = mock(GitHubClientProvider.class);
+  private final ThrillhouseConfig config = mock(ThrillhouseConfig.class);
   private GitHubAppApi appApi;
 
   @BeforeEach
   void setUp() {
-    var config = mock(ThrillhouseConfig.class);
     when(config.httpRequestTimeout()).thenReturn(Duration.ofSeconds(10));
     when(clientProvider.getApplicationClient()).thenAnswer(_ -> applicationClient());
     appApi = new GitHubAppApi(clientProvider, httpClient, config);
@@ -71,7 +71,7 @@ class GitHubAppApiTest {
   /** What the extension does for an application client, as far as these calls can see. */
   private GitHub applicationClient() {
     var builder = new GitHubBuilder().withEndpoint(stub.url()).withJwtToken("app-jwt");
-    new FailFastGitHubCustomizer().customizeApplicationClient(builder);
+    new FailFastGitHubCustomizer(() -> httpClient, config).customizeApplicationClient(builder);
     try {
       return builder.build();
     } catch (IOException e) {

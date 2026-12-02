@@ -43,7 +43,15 @@ public interface ThrillhouseConfig {
   @WithName("http-connect-timeout")
   Duration httpConnectTimeout();
 
-  /** Outbound HTTP request timeout (GitHub API, OAuth). */
+  /**
+   * Outbound HTTP request timeout (GitHub API, OAuth), from sending a request to the last byte of
+   * its answer.
+   *
+   * <p>It bounds the calls made through the shared {@link java.net.http.HttpClient} and through
+   * hub4j: the GitHub App's own calls, the installation clients' reads and the tokens behind them,
+   * the linked-issues query and dashboard sign-in. The REST clients follow {@code
+   * quarkus.rest-client.read-timeout} instead.
+   */
   @WithDefault("10s")
   @WithName("http-request-timeout")
   Duration httpRequestTimeout();

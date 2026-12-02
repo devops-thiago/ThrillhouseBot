@@ -103,6 +103,42 @@ when 10,000 pull requests, or 1,000 of that repository, already have a review ke
 repository slot. Setting any of these to `0` turns that limit off; then the
 model provider is what limits how many reviews run at once.
 
+## Outbound time limits
+
+Every call the bot makes ends within a time limit, the response body included,
+so a connection that accepts a request and then goes silent fails that call
+instead of holding a review.
+
+| Calls | Limit |
+|---|---|
+| GitHub App and installation reads through hub4j (repository settings, instructions file, project stack, linked issues, dashboard membership), the installation token request, dashboard sign-in and sign-out | `HTTP_REQUEST_TIMEOUT` (default `10s`) for each request, from connecting to the last byte of the answer. The GitHub App calls ThrillhouseBot makes with its own client and dashboard sign-in and sign-out also stop connecting after `HTTP_CONNECT_TIMEOUT` (default `10s`); the clients the GitHub App extension builds for hub4j set no connect limit of their own |
+| The linked-issues GraphQL query | one `HTTP_REQUEST_TIMEOUT` for the token, the check of it and the query together |
+| GitHub REST calls (pull request files, reviews, comments, check runs, labels, reactions, thread resolution) | `quarkus.rest-client.read-timeout` to the response headers, and the same time without a byte in either direction afterwards |
+| A coverage artifact or job log download | 30 seconds to the response headers, then two minutes for the body |
+| A notification to your webhook receiver | `NOTIFICATIONS_WEBHOOK_TIMEOUT` for each attempt, from sending it to the last byte of the answer |
+| A model call | `AI_TIMEOUT` |
+
+`quarkus.rest-client.read-timeout` is a Quarkus setting, in milliseconds, with a
+default of `30000`; set it as the environment variable
+`QUARKUS_REST_CLIENT_READ_TIMEOUT`. The bot reads the global value only: a read
+timeout set for one REST client alone still bounds the wait for that client's
+response headers, but a silent connection is closed after the global time, so a
+per-client value longer than the global one is cut at the global one.
+
+`HTTP_CONNECT_TIMEOUT` and `HTTP_REQUEST_TIMEOUT` must be above zero, and
+`quarkus.rest-client.read-timeout` a whole number of milliseconds from 1 to
+2147483647. The bot does not start otherwise, and its log names the setting.
+
+A notification receiver that answers with a 2xx status and then never finishes
+the response counts as a timeout. It is sent again, up to
+`NOTIFICATIONS_WEBHOOK_MAX_ATTEMPTS`, with the same delivery id in each attempt,
+so a receiver can drop the repeat.
+
+Known limit: when GitHub applies a write and its answer is lost (a timeout, a
+connection reset, a 5xx), the bot cannot tell that from a write that never
+happened. A finding comment or the summary can then be posted a second time,
+and a check run whose creation answer is lost stays in progress.
+
 ## Health endpoints
 
 The bot serves the SmallRye Health endpoints on its listener: the plain HTTP
