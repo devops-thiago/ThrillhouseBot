@@ -918,20 +918,30 @@ final class CiFailureCitations implements FindingVerificationService.FailingChec
    * Findings told apart as the sentence counts them, each as first listed. Two entries are one
    * finding when they have the same file, the same title and the same description, ignoring
    * surrounding space and the title's case: a finding raised again at another line or grade keeps
-   * its words, and two under one title that say different things are two. The words are read once
-   * per entry and looked up, so an entry is compared by file only with the entries in its words; a
-   * path is matched by its trailing segments ({@link FilePaths#same}), which no lookup key holds.
+   * its words, and two under one title that say different things are two. Each entry is read once
+   * and looked up by its {@link Key}, so it is compared by path only with the entries that have its
+   * key; a path is matched by its trailing segments ({@link FilePaths#same}), which a key cannot
+   * hold.
    */
   private static final class DistinctFindings {
     private final List<Finding> listed = new ArrayList<>();
-    private final Map<String, List<String>> filesByWords = new HashMap<>();
+    private final Map<Key, List<String>> filesByKey = new HashMap<>();
+
+    /**
+     * What two entries that are one finding share: the file's name, the last segment of its path,
+     * which {@link FilePaths#same} matches only between paths that end in it; the title in one
+     * case; and the description.
+     */
+    private record Key(String lastSegment, String title, String description) {}
 
     void add(Finding finding) {
-      var files =
-          filesByWords.computeIfAbsent(
-              folded(finding.title()) + '\n' + words(finding.description()),
-              key -> new ArrayList<>());
       var file = finding.file();
+      var key =
+          new Key(
+              file == null ? null : file.substring(file.lastIndexOf('/') + 1),
+              folded(finding.title()),
+              words(finding.description()));
+      var files = filesByKey.computeIfAbsent(key, k -> new ArrayList<>());
       if (files.stream().noneMatch(listedFile -> FilePaths.same(listedFile, file))) {
         files.add(file);
         listed.add(finding);
