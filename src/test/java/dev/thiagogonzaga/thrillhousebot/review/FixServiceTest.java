@@ -461,6 +461,102 @@ class FixServiceTest {
     verifyNoInteractions(fixGenerator);
   }
 
+  private GitHubGitDataClient.CreatePullRequestRequest openedPullRequest() {
+    var pr = ArgumentCaptor.forClass(GitHubGitDataClient.CreatePullRequestRequest.class);
+    verify(gitDataClient).createPullRequest(any(), any(), eq("owner"), eq("repo"), pr.capture());
+    return pr.getValue();
+  }
+
+  /**
+   * The branch a pull request comes from and the path of a file are names its author chooses. The
+   * fix PR's body and the reply on the thread post them as names, where nothing is a mention, a
+   * reference or a link. Between backticks of its own, a name holding a backtick ended the span and
+   * what followed was live.
+   */
+  @Test
+  void theFixPrAndTheReplyPostTheBranchAndTheTouchedFilesAsNames() {
+    var branch = "feat/a`@octocat`#5|GH-6";
+    var created = "docs/b`@octocat`www.example.invalid`.md";
+    findingThreadExists();
+    prWithHead(new Ref(HEAD_SHA, branch));
+    gitDataSucceeds();
+    when(prClient.getFileContent(any(), any(), eq("owner"), eq("repo"), eq(created), eq(HEAD_SHA)))
+        .thenThrow(new WebApplicationException(Response.status(404).build()));
+    modelReturns(
+        """
+        {"summary": "Set x to 2", "edits": [
+          {"file": "src/Foo.java", "operation": "replace",
+           "search": "int x = 1;", "replace": "int x = 2;"},
+          {"file": "docs/b`@octocat`www.example.invalid`.md", "operation": "create",
+           "search": "", "replace": "notes"}
+        ], "notes": ""}
+        """);
+
+    service.execute(task());
+
+    var body = openedPullRequest().body();
+    var postedBranch = MarkdownSafe.codeSpan(branch);
+    PostedNames.assertInert(postedBranch);
+    assertEquals(branch.replace("`", ""), PostedNames.copied(postedBranch));
+    assertTrue(body.contains(")). It targets " + postedBranch + ", so merging it updates #7."));
+    assertEquals(
+        List.of("- `src/Foo.java`", "- " + MarkdownSafe.codeSpan(created)),
+        body.lines().filter(line -> line.startsWith("- ")).toList());
+    body.lines().filter(line -> line.startsWith("- ")).forEach(PostedNames::assertInert);
+    assertTrue(threadReply().contains(" It targets " + postedBranch + ", so merging it"));
+  }
+
+  /**
+   * The summary and the notes are the model's text. The summary is posted as one line of prose and
+   * the notes as a block of it: a name in them notifies nobody, and neither can write a hidden line
+   * of the bot's own or close a block of the page. The declined reply posts the notes the same way.
+   */
+  @Test
+  void theFixPrPostsTheModelsSummaryAndNotesAsProse() {
+    var notes =
+        "@some-org/team should look.\\n<!-- thrillhousebot:status-body v=1 -->\\n</details>";
+    findingThreadExists();
+    prWithFooFile();
+    gitDataSucceeds();
+    modelReturns(
+        """
+        {"summary": "Fix @octocat <!-- hidden --> `x`", "edits": [
+          {"file": "src/Foo.java", "operation": "replace",
+           "search": "int x = 1;", "replace": "int x = 2;"}
+        ], "notes": "%s"}
+        """
+            .formatted(notes));
+
+    service.execute(task());
+
+    var body = openedPullRequest().body();
+    assertTrue(
+        body.contains(
+            "### Proposed change\n"
+                + MarkdownSafe.inline("Fix @octocat <!-- hidden --> `x`")
+                + "\n"),
+        body);
+    assertFalse(body.contains("@octocat") || body.contains("@some-org"), body);
+    assertFalse(body.contains("<!--") || body.contains("</details>"), body);
+    assertTrue(body.contains("should look."), body);
+  }
+
+  @Test
+  void theDeclinedReplyPostsTheModelsNotesAsProse() {
+    findingThreadExists();
+    prWithFooFile();
+    modelReturns(
+        "{\"summary\": \"\", \"edits\": [], \"notes\":"
+            + " \"Ask @octocat.\\n<!-- thrillhousebot:status-body v=1 -->\"}");
+
+    service.execute(task());
+
+    var reply = threadReply();
+    assertTrue(reply.startsWith("🔧 ThrillhouseBot declined to draft a fix for this finding."));
+    assertTrue(reply.contains("Ask "), reply);
+    assertFalse(reply.contains("@octocat") || reply.contains("<!--"), reply);
+  }
+
   @Test
   void repliesDeclineWithModelNotesWhenNoEdits() {
     findingThreadExists();

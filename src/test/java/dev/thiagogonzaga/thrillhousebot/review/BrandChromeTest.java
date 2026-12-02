@@ -168,7 +168,8 @@ class BrandChromeTest {
     assertEquals("", BrandChrome.pill("   "));
     assertEquals("`Tests touched`", BrandChrome.pill("Tests touched"));
     assertEquals("`no backticks`", BrandChrome.pill("no `backticks`"));
-    assertEquals("a\\|b", BrandChrome.pill("a|b"));
+    // A name holding a pipe is a code element, which a table cell does not end at the pipe.
+    assertEquals("<code>a&#124;b</code>", BrandChrome.pill("a|b"));
 
     assertEquals("`🔴 CRITICAL`", BrandChrome.severityPill(RiskLevel.CRITICAL));
     assertEquals("`🟠 HIGH`", BrandChrome.severityPill(RiskLevel.HIGH));

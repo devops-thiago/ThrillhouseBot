@@ -93,10 +93,9 @@ public final class MarkdownSafe {
    *
    * <p>Code is left as written, in spans that close on their own line and in fenced blocks, but for
    * its line endings: a carriage return ends a line as a line feed does and is posted as one. A
-   * span holding a {@code |} is the exception: GitHub reads it as text in a table row, so it is
-   * posted as text, and the backticks after it on its line pair anew from its closing run on, as
-   * GitHub pairs them. See {@link MarkdownProse} for why the text is rewritten rather than only
-   * screened.
+   * span holding a {@code |} is posted as a {@code <code>} element that shows the same code, since
+   * GitHub reads a backtick span holding a pipe as text in a table row. See {@link MarkdownProse}
+   * for why the text is rewritten rather than only screened.
    */
   public static String prose(String value) {
     return value == null ? "" : MarkdownProse.block(value);
@@ -120,12 +119,15 @@ public final class MarkdownSafe {
    * One line of {@code text} as it read before {@link #proseLine} guarded and escaped it, for text
    * the bot reads back from its own comments and compares with what a model wrote: the mention
    * guard, the escaped {@code <} and backtick, and the escaped run of three or more tildes are
-   * undone. It is not the reverse of {@link #prose} for a block, whose fences are rewritten, nor of
-   * {@link #inline}, whose escaped {@code |} stays.
+   * undone, and a code element written for a span holding a {@code |} is the span again. A text
+   * posted before that element was used reads back as before. It is not the reverse of {@link
+   * #prose} for a block, whose fences are rewritten, nor of {@link #inline}, whose escaped {@code
+   * |} stays.
    */
   public static String unguarded(String text) {
     var unescaped =
-        text.replace("@" + MarkdownProse.MENTION_GUARD, "@")
+        MarkdownProse.withCodeSpans(text)
+            .replace("@" + MarkdownProse.MENTION_GUARD, "@")
             .replace("@\u200B", "@")
             .replace("&lt;", "<")
             .replace("&#96;", "`");
@@ -148,37 +150,98 @@ public final class MarkdownSafe {
     return oneLine(value).replace("`", "");
   }
 
+  /** What stands for a name with nothing in it, which a code span cannot show. */
+  static final String UNNAMED = "(unnamed)";
+
   /**
-   * A name the bot did not write (a changed file's path, say), written so that nothing in it is
-   * read as a mention, a tag, a link or any other markdown: as a code span of its own, {@link
-   * #inlineCode} between backticks.
+   * A name the bot did not write (a changed file's path, a CI check's name), written so that
+   * nothing in it is read as a mention, a tag, a link, a reference or any other markdown: as a code
+   * span of its own, {@link #inlineCode} between backticks, without the characters that show as
+   * nothing or change how the rest shows ({@link #name}). A name with nothing to show, blanks of
+   * any kind included, reads {@value #UNNAMED}, since GitHub shows an empty span as two backticks.
    *
-   * <p>A name holding a {@code |} gets no span. In a table row GitHub ends the cell at the pipe
-   * before it reads the span, which would leave the rest of the name as prose, and a pipe escaped
-   * inside a span shows its backslash anywhere else. Such a name is written as text that reads the
-   * same in a paragraph and in a cell: a backslash before each punctuation character, the pipe
-   * included, {@code &lt;} for a {@code <}, and each {@code @} guarded.
+   * <p>A name holding a {@code |} gets no backticks. In a table row GitHub ends the cell at the
+   * pipe before it reads the span, which would leave the rest of the name as prose. Such a name is
+   * a {@code <code>} element with every ASCII character that is no letter, digit or space written
+   * as a character reference ({@link MarkdownProse#references}): GitHub reads no markdown, mention,
+   * issue or commit reference and no address in it, in a paragraph and in a cell, and shows the
+   * name as it is. An {@code @} is followed by an empty element, without which an address around it
+   * is linked as an email. The name holds no invisible character, so one copied from the comment is
+   * the name.
    */
   public static String codeSpan(String value) {
-    var code = inlineCode(value);
-    return code.indexOf('|') < 0 ? "`" + code + "`" : escapedText(code);
+    var code = name(value);
+    if (code.isEmpty()) {
+      return UNNAMED;
+    }
+    return codeSpanStart(code) + (code.indexOf('|') < 0 ? "`" : "</code>");
   }
 
-  /** The ASCII punctuation a backslash escapes, less the backtick and the {@code <}. */
-  private static final String ESCAPABLE = "\\|!\"#$%&'()*+,-./:;=>?@[]^_{}~";
+  /**
+   * What {@link #codeSpan} writes for a name that starts with {@code value}, up to the end of
+   * {@code value}: the part of a posted name that stays the same whatever follows it.
+   */
+  static String codeSpanStart(String value) {
+    var code = name(value);
+    return code.indexOf('|') < 0 ? "`" + code : "<code>" + MarkdownProse.references(code);
+  }
 
-  /** {@code code}, which holds no backtick, as text with no markdown reading at all. */
-  private static String escapedText(String code) {
-    var sb = new StringBuilder(code.length() * 2);
-    for (int i = 0; i < code.length(); i++) {
-      char c = code.charAt(i);
-      if (c == '<') {
-        sb.append("&lt;");
-      } else {
-        sb.append(ESCAPABLE.indexOf(c) >= 0 ? "\\" : "").append(c);
+  /** A zero-width joiner or non-joiner, which some scripts need between two letters. */
+  private static final String JOINERS = "\u200C\u200D";
+
+  /** Letters that show as a blank: the Hangul fillers and the empty braille pattern. */
+  private static final String BLANK_LETTERS = "\u115F\u1160\u3164\u2800";
+
+  /**
+   * {@code value} as a name shows: on one line, with no backtick, and without what a reader cannot
+   * see or what shows the rest as another name: control and format characters (a zero-width space,
+   * a soft hyphen, a byte order mark, the marks that turn the direction of the text), the tag
+   * characters U+E0000 to U+E007F, and a combining mark with no character before it to combine
+   * with. A joiner between two characters a reader sees stays, since a path in a script that needs
+   * one is another path without it; at an end of the name or beside a blank of any kind it joins
+   * nothing and goes. A name left with nothing a reader sees, blanks and {@link #BLANK_LETTERS}
+   * included, is empty.
+   */
+  private static String name(String value) {
+    var shown = new StringBuilder();
+    var joiners = new StringBuilder();
+    boolean base = false;
+    boolean visible = false;
+    var code = inlineCode(value);
+    for (int i = 0; i < code.length(); i += Character.charCount(code.codePointAt(i))) {
+      int c = code.codePointAt(i);
+      if (JOINERS.indexOf(c) >= 0) {
+        // Held back until a visible character follows the visible one before it.
+        joiners.append(base ? Character.toString(c) : "");
+      } else if (!unshown(c) && (base || !combines(c))) {
+        boolean blank = blank(c);
+        if (!blank) {
+          shown.append(joiners);
+        }
+        shown.appendCodePoint(c);
+        joiners.setLength(0);
+        base = !blank;
+        visible |= !blank;
       }
     }
-    return MarkdownProse.mentions(sb.toString());
+    return visible ? shown.toString() : "";
+  }
+
+  /** Whether {@code c} shows as a blank: a space of any kind, or one of {@link #BLANK_LETTERS}. */
+  private static boolean blank(int c) {
+    return Character.isWhitespace(c) || Character.isSpaceChar(c) || BLANK_LETTERS.indexOf(c) >= 0;
+  }
+
+  private static boolean unshown(int c) {
+    int type = Character.getType(c);
+    return type == Character.CONTROL || type == Character.FORMAT || (c >= 0xE0000 && c <= 0xE007F);
+  }
+
+  private static boolean combines(int c) {
+    int type = Character.getType(c);
+    return type == Character.NON_SPACING_MARK
+        || type == Character.COMBINING_SPACING_MARK
+        || type == Character.ENCLOSING_MARK;
   }
 
   /**
@@ -203,7 +266,7 @@ public final class MarkdownSafe {
     if (value == null) {
       return "-";
     }
-    return MarkdownProse.cell(value.replaceAll("[\r\n]+", " "))
+    return MarkdownProse.line(value.replaceAll("[\r\n]+", " "))
         .replace("\\", "\\\\")
         .replace("|", "\\|");
   }

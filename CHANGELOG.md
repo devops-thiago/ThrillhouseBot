@@ -98,6 +98,8 @@ cannot resolve its review threads.
 
 ### Changed
 
+- **A changed-files row without a summary reads "Not summarized"**: it read "Not summarized — no
+  model summary for this file", which named a part of the bot its reader does not see.
 - **The follow-up delta names the new findings it counts**: with
   `REVIEW_FOLLOW_UP_SUMMARY_ENABLED` on, "New findings this round: N" stood alone while resolved,
   superseded and promoted findings were named under their counts, so a round that posted several
@@ -385,10 +387,22 @@ cannot resolve its review threads.
   written with, and the unkeyed one is no longer accepted. **A decline recorded on v0.7.0 lapses
   once**: the finding is raised again and can be declined again. Declines recorded on v0.7.1 to
   v0.9.3 keep matching.
-- **A CI check's name is escaped in the review body**: the list of failing or pending checks under a
-  held approval printed each check's name as GitHub returned it. A workflow job's name is chosen by
-  the pull request's author, so a name could `@`-mention users and teams, or open an HTML comment
-  that hid the rest of the review. The name now gets the same escaping there as in the summary.
+- **A CI check's name and a file's path are posted as names, not as markdown**: a workflow job's
+  name and a changed file's path are chosen by the pull request's author. The list of failing or
+  pending checks under a held approval printed each check's name as GitHub returned it, the
+  summary's CI table escaped only a `|` and a backslash in it, and the "Scope" line of a finding's
+  agent prompt escaped only `<`, a backtick and `|` in the path. So a name could `@`-mention users
+  and teams, and was read as a link, an image, a web address or a reference to an issue or a
+  commit; in the review body it could also open an HTML comment that hid the rest of the review.
+  In all three places the name is now a code span (`build`, where it was **build**), in which
+  GitHub reads no markdown. A name holding a `|` is a `<code>` element with its punctuation
+  written as character references, which reads the same way in a table cell. A posted name holds
+  no control or format character and no mark that turns the direction of text, except a
+  zero-width joiner or non-joiner between two visible characters, which some scripts need in a
+  path; a name with nothing a reader can see reads `(unnamed)`. The path in the bullet of a
+  finding that got no thread is written the same way. A check's or a failing test's name quoted in
+  the overview's CI sentence
+  is handled in a separate change.
 - **Text a model wrote can no longer notify people, post raw HTML or offer its own suggestion**:
   a finding's title and description, a status note, a file summary, a description gap, a reply and
   the `/describe` and `/changelog` drafts were posted as the model wrote them, so text steered by a
@@ -399,8 +413,13 @@ cannot resolve its review threads.
   is unchanged, and so is one after a `/` in the path of an `http(s)://` address (bare, as a
   markdown link's destination, or in `<…>`), where GitHub reads no mention. In descriptions, notes and replies a `<` that could open a tag or comment is
   escaped, a fenced block marked `suggestion` becomes a plain code block, and an unclosed fence is
-  closed. Code spans and fenced code keep their content byte for byte; a fenced block nested in a
-  list or quote is moved to the top level. A title copied from the rendered summary into an
+  closed. Code spans and fenced code show the code they were written with; a fenced block nested
+  in a list or quote is moved to the top level, and a code span holding a `|` is posted as a
+  `<code>` element, which GitHub shows as the same code in a paragraph and in a table cell (in a
+  cell it reads a backtick span holding a pipe as text). The bullet of a finding that got
+  no thread is followed by a blank line, so nothing in its description (a line of `---` or `===`,
+  a table's delimiter row) turns the bullet into a heading or a table header.
+  A title copied from the rendered summary into an
   `@thrillhousebot resolved` or `declined` comment still names its finding.
 - **The skip counter on `/metrics` no longer names repositories**: `thrillhouse.review.skips`
   carried a `repository` label (`owner/repo`), and the Prometheus endpoint is unauthenticated, so

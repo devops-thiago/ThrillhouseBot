@@ -1489,13 +1489,21 @@ public class ReviewPublisher {
    */
   private static void appendFindingList(StringBuilder sb, List<Finding> findings) {
     for (Finding f : findings) {
-      sb.append("- **").append(f.risk().name()).append(listingKey(f)).append(f.line()).append("`)");
+      sb.append("- **")
+          .append(f.risk().name())
+          .append(":** ")
+          .append(MarkdownSafe.inline(f.title()))
+          .append(" (")
+          .append(MarkdownSafe.codeSpan(location(f) + f.line()))
+          .append(')');
       var disclaimer = SuggestionFormatter.confidenceDisclaimer(f.confidence());
       if (!disclaimer.isEmpty()) {
         sb.append(' ').append(disclaimer);
       }
       if (f.description() != null && !f.description().isBlank()) {
-        sb.append("\n  ").append(listItemDescription(f));
+        // A blank line first: the description is the item's own blocks, never a line that goes on
+        // with the bullet's paragraph and makes it a heading or a table's header.
+        sb.append("\n\n  ").append(listItemDescription(f));
       }
       sb.append("\n");
     }
@@ -1506,11 +1514,23 @@ public class ReviewPublisher {
    * OutdatedOutputHider} looks for before hiding a body (#1441).
    */
   static String listingKey(Finding f) {
-    return ":** "
-        + MarkdownSafe.inline(f.title())
-        + " (`"
-        + MarkdownSafe.inlineCode(f.file())
-        + ":";
+    return ":** " + MarkdownSafe.inline(f.title()) + " (" + MarkdownSafe.codeSpanStart(location(f));
+  }
+
+  /**
+   * {@link #listingKey} and, for a path holding a {@code |}, the key such a bullet had while its
+   * path was written between backticks: a body posted then is still the finding's.
+   */
+  static List<String> listingKeys(Finding f) {
+    var earlier =
+        ":** " + MarkdownSafe.inline(f.title()) + " (`" + MarkdownSafe.inlineCode(location(f));
+    var key = listingKey(f);
+    return key.equals(earlier) ? List.of(key) : List.of(key, earlier);
+  }
+
+  /** The finding's file and the colon its line follows; a finding without a file has the colon. */
+  private static String location(Finding f) {
+    return (f.file() == null ? "" : f.file()) + ":";
   }
 
   /**
@@ -1630,11 +1650,7 @@ public class ReviewPublisher {
       for (var check : result.offendingCiChecks()) {
         String status = check.isFailing() ? "failed" : CI_PENDING;
         // A check's name is whatever the workflow calls its job, so it is posted as untrusted text.
-        sb.append("- Check **")
-            .append(MarkdownSafe.inline(check.name()))
-            .append("** is ")
-            .append(status)
-            .append("\n");
+        sb.append("- Check ").append(check.postedName()).append(" is ").append(status).append("\n");
       }
     }
     if (result.ciUnreadable()) {

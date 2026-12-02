@@ -832,8 +832,8 @@ class PrSummaryGeneratorTest {
     assertTrue(summary.contains("Required CI Checks Status"));
     assertTrue(summary.contains("❌ Failed"));
     assertTrue(summary.contains("⏳ Pending"));
-    assertTrue(summary.contains("**build**"));
-    assertTrue(summary.contains("**test**"));
+    assertTrue(summary.contains("| `build` |"));
+    assertTrue(summary.contains("| `test` |"));
   }
 
   @Test
@@ -911,7 +911,7 @@ class PrSummaryGeneratorTest {
     assertTrue(summary.contains("Key Findings"));
     assertTrue(summary.contains("Required CI Checks Status"));
     assertTrue(summary.contains("❌ Failed"));
-    assertTrue(summary.contains("**lint**"));
+    assertTrue(summary.contains("| `lint` |"));
   }
 
   @Test
@@ -924,8 +924,38 @@ class PrSummaryGeneratorTest {
 
     var summary = generator.generate(1, 10, 2, List.of(), null, result);
 
-    assertTrue(summary.contains("build \\| strict"));
+    assertTrue(summary.contains("| <code>build &#124; strict</code> | check-run |"), summary);
     assertFalse(summary.contains("build | strict"));
+  }
+
+  // A reader of the summary knows no "model": a row without a summary says only that.
+  @Test
+  void aRowWithoutASummarySaysSoInTheReadersWords() {
+    assertEquals("Not summarized", PrSummaryGenerator.NO_MODEL_SUMMARY);
+  }
+
+  // A check is named by the workflow, which a fork's pull request writes.
+  @Test
+  void aCheckNameInTheCiTableLinksAndReferencesNothing() {
+    for (var name : PostedNames.HOSTILE) {
+      var checks = List.of(new ReviewResult.CiCheck(name, "check-run", "failing", "failure"));
+      var result =
+          new ReviewResult(
+              List.of(), 0, 0, 0, 0, null, ReviewState.COMMENT, true, "", List.of(), checks, 0);
+
+      var summary = generator.generate(1, 10, 2, List.of(), null, result);
+
+      var row =
+          summary
+              .lines()
+              .filter(line -> line.endsWith("| check-run | ❌ Failed | failure |"))
+              .toList();
+      assertEquals(1, row.size(), summary);
+      var cells = row.get(0).split("(?<!\\\\)\\|", -1);
+      // The name fills the one cell before the type: the row has its four cells and no more.
+      assertEquals(6, cells.length, row.get(0));
+      PostedNames.assertInert(cells[1]);
+    }
   }
 
   @Test
@@ -938,7 +968,7 @@ class PrSummaryGeneratorTest {
     var summary = generator.generate(1, 10, 2, List.of(), null, result);
 
     assertTrue(summary.contains("Required CI Checks Status"));
-    assertTrue(summary.contains("⏳ Pending"));
+    assertTrue(summary.contains("| (unnamed) | missing | ⏳ Pending | - |"), summary);
   }
 
   @Test
@@ -1265,7 +1295,8 @@ class PrSummaryGeneratorTest {
 
     var summary = generator.generate(1, 1, 0, changedFiles, aiSummary, result);
 
-    assertTrue(summary.contains("src/a\\|b.java"));
+    // A path holding a pipe is posted as a name: a code element no cell is cut at.
+    assertTrue(summary.contains("| <code>src&#47;a&#124;b&#46;java</code> | Modified |"), summary);
     assertTrue(summary.contains("handles a \\| b case"));
   }
 
@@ -2669,7 +2700,7 @@ class PrSummaryGeneratorTest {
 
     var checks = red.substring(red.indexOf("CI Checks Status"));
     assertFalse(checks.contains("<details>"), red);
-    assertTrue(checks.contains("| **build** |"), red);
+    assertTrue(checks.contains("| `build` |"), red);
     assertFalse(green.contains("CI Checks Status"), green);
   }
 
@@ -2816,6 +2847,45 @@ class PrSummaryGeneratorTest {
                 + " documentation cross-check"),
         summary);
     assertTrue(summary.contains("\n</details>\n"), summary);
+  }
+
+  // The instructions file is a path the bot did not write: it is posted as a name, so a pipe in
+  // it cannot end a table cell and a character a reader cannot see does not go into the comment.
+  @Test
+  void whatWasCheckedWritesTheInstructionsPathAsAName() {
+    var clean =
+        new ReviewResult(
+            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+    var source = "docs/re\u200Bview|rules.md";
+    var checked =
+        new PrSummaryGenerator.CheckedScope(
+            1,
+            0,
+            0,
+            List.of("security"),
+            true,
+            false,
+            0,
+            false,
+            false,
+            "",
+            false,
+            false,
+            0,
+            false,
+            0,
+            0,
+            source,
+            false);
+
+    var summary =
+        generator.generate(1, 5, 0, List.of(), null, clean, NO_SOURCES.withChecked(checked));
+
+    assertTrue(
+        summary.contains("repository instructions (" + MarkdownSafe.codeSpan(source) + ")"),
+        summary);
+    assertTrue(summary.contains("routed (" + MarkdownSafe.codeSpan("security") + ")"), summary);
+    assertFalse(summary.contains("\u200B"), summary);
   }
 
   @Test
@@ -3019,5 +3089,83 @@ class PrSummaryGeneratorTest {
       var summary = generator.generate(2, 10, 0, List.of(), null, result, sources);
       assertFalse(summary.contains("What was checked"), summary);
     }
+  }
+
+  // A changed file's path is the pull request's: its row, the line above the folded table, and the
+  // locator of a finding on it post it as a name.
+  @Test
+  void aChangedFilesPathIsPostedAsANameInEveryPlaceTheSummaryShowsIt() {
+    for (var name : PostedNames.HOSTILE_OR_INVISIBLE) {
+      var high = new Finding(RiskLevel.HIGH, name, 4, "Null user logged", "d", null, null);
+      var unsure =
+          new Finding(
+              RiskLevel.MEDIUM, Confidence.LOW, name, 9, "Cache may be stale", "d", null, null);
+      var result =
+          new ReviewResult(
+              List.of(high, unsure),
+              0,
+              1,
+              1,
+              0,
+              RiskLevel.HIGH,
+              ReviewState.COMMENT,
+              true,
+              "",
+              List.of(),
+              List.of(),
+              0);
+
+      var summary =
+          generator.generate(
+              1,
+              10,
+              1,
+              List.of(new PrSummaryGenerator.ChangedFile(name, "modified")),
+              null,
+              result);
+
+      var named =
+          summary
+              .lines()
+              .filter(
+                  line ->
+                      line.startsWith("Includes ")
+                          || line.contains("| Modified |")
+                          || line.contains("Null user logged")
+                          || line.contains("Cache may be stale"))
+              .toList();
+      assertEquals(4, named.size(), summary);
+      named.forEach(PostedNames::assertInert);
+    }
+  }
+
+  // A finding with no file has only the colon and its line, as v0.9.3 posted it and as the review
+  // body's list writes it, never the word null.
+  @Test
+  void aFindingWithNoFileIsLocatedByItsLineAlone() {
+    var high = new Finding(RiskLevel.HIGH, null, 4, "Null user logged", "d", null, null);
+    var unsure =
+        new Finding(
+            RiskLevel.MEDIUM, Confidence.LOW, null, 9, "Cache may be stale", "d", null, null);
+    var result =
+        new ReviewResult(
+            List.of(high, unsure),
+            0,
+            1,
+            1,
+            0,
+            RiskLevel.HIGH,
+            ReviewState.COMMENT,
+            true,
+            "",
+            List.of(),
+            List.of(),
+            0);
+
+    var summary = generator.generate(1, 10, 1, List.of(), null, result);
+
+    assertTrue(summary.contains("Null user logged (`:4`)"), summary);
+    assertTrue(summary.contains("Cache may be stale (`:9`)"), summary);
+    assertFalse(summary.contains("null:"), summary);
   }
 }

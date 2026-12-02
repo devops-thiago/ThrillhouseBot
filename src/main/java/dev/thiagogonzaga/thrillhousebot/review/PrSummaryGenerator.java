@@ -201,11 +201,13 @@ public class PrSummaryGenerator {
   /**
    * Summary cell for a reviewed row the model returned no per-file note for. The bare "-" it
    * replaces was indistinguishable from a rendering bug: it stated nothing about why the cell was
-   * empty, on exactly the rows a large PR leaves unsummarized (#547). Says the reason instead, for
-   * the same reason {@link #PURE_RENAME_SUMMARY} does — the two cover the whole unsummarized set,
-   * one row per cause.
+   * empty, on exactly the rows a large PR leaves unsummarized (#547). Says so instead, for the same
+   * reason {@link #PURE_RENAME_SUMMARY} does — the two cover the whole unsummarized set, one row
+   * per cause. It used to go on "— no model summary for this file", which named a part of the bot a
+   * reader of the summary never sees. The row is written anew each time the summary is rendered, so
+   * no posted copy is carried.
    */
-  static final String NO_MODEL_SUMMARY = "Not summarized — no model summary for this file";
+  static final String NO_MODEL_SUMMARY = "Not summarized";
 
   /** Heading of the Description vs. Implementation section when a mismatch exists. */
   static final String GAPS_HEADING = "### ⚠️ Description vs. Implementation";
@@ -949,7 +951,7 @@ public class PrSummaryGenerator {
           .append(" routed (")
           .append(
               checked.dimensions().stream()
-                  .map(d -> "`" + MarkdownSafe.inlineCode(d) + "`")
+                  .map(MarkdownSafe::codeSpan)
                   .collect(Collectors.joining(", ")))
           .append(')');
     } else {
@@ -1008,10 +1010,9 @@ public class PrSummaryGenerator {
               + ")");
     }
     if (!checked.instructionsSource().isBlank()) {
+      // A path the bot did not write, posted as a name.
       sources.add(
-          "repository instructions (`"
-              + MarkdownSafe.inlineCode(checked.instructionsSource())
-              + "`)");
+          "repository instructions (" + MarkdownSafe.codeSpan(checked.instructionsSource()) + ")");
     }
     if (checked.configKeyContextUsed()) {
       sources.add("config-key documentation cross-check");
@@ -1041,11 +1042,9 @@ public class PrSummaryGenerator {
           .append(f.risk().name())
           .append(":** ")
           .append(MarkdownSafe.inline(f.title()))
-          .append(" (`")
-          .append(MarkdownSafe.inlineCode(f.file()))
-          .append(":")
-          .append(f.line())
-          .append("`)")
+          .append(" (")
+          .append(ClosedFindingNames.locator(f.file(), f.line()))
+          .append(")")
           .append(SummaryRibbon.notBlockingNote(f, open));
       if (carried.contains(f)) {
         sb.append(" ").append(CARRIED_NOTE);
@@ -1095,11 +1094,9 @@ public class PrSummaryGenerator {
           .append(f.risk().name())
           .append(":** ")
           .append(MarkdownSafe.inline(f.title()))
-          .append(" (`")
-          .append(MarkdownSafe.inlineCode(f.file()))
-          .append(":")
-          .append(f.line())
-          .append("`) ")
+          .append(" (")
+          .append(ClosedFindingNames.locator(f.file(), f.line()))
+          .append(") ")
           .append(SuggestionFormatter.confidenceDisclaimer(Confidence.LOW));
       if (carried.contains(f)) {
         sb.append(" ").append(CARRIED_NOTE);
@@ -1121,11 +1118,8 @@ public class PrSummaryGenerator {
    */
   private static String sameIssueNote(Finding published) {
     return SAME_ISSUE_PREFIX
-        + "`"
-        + MarkdownSafe.inlineCode(published.file())
-        + ":"
-        + published.line()
-        + "`._";
+        + ClosedFindingNames.locator(published.file(), published.line())
+        + "._";
   }
 
   /**
@@ -1198,9 +1192,9 @@ public class PrSummaryGenerator {
     for (var check : result.offendingCiChecks()) {
       String statusEmoji = check.isFailing() ? "❌ Failed" : "⏳ Pending";
       String detail = check.conclusion() != null ? check.conclusion() : "-";
-      sb.append("| **")
-          .append(MarkdownSafe.proseCell(check.name()))
-          .append("** | ")
+      sb.append("| ")
+          .append(check.postedName())
+          .append(" | ")
           .append(MarkdownSafe.proseCell(check.type()))
           .append(" | ")
           .append(statusEmoji)
@@ -1492,9 +1486,9 @@ public class PrSummaryGenerator {
     sb.append("|------|--------|---------|\n");
     for (ChangedFile file : rows) {
       String summary = summaryByPath.getOrDefault(file.path(), "");
-      sb.append("| `")
-          .append(MarkdownSafe.tableCell(MarkdownSafe.inlineCode(file.path())))
-          .append("` | ")
+      sb.append("| ")
+          .append(MarkdownSafe.codeSpan(file.path()))
+          .append(" | ")
           .append(changeTypeLabel(file.changeType()))
           .append(" | ")
           .append(summaryCell(file, summary))
@@ -1517,7 +1511,7 @@ public class PrSummaryGenerator {
   private static String walkthroughTeaser(List<ChangedFile> rows) {
     return rows.stream()
         .limit(TEASER_FILES)
-        .map(file -> "`" + MarkdownSafe.inlineCode(file.path()) + "`")
+        .map(file -> MarkdownSafe.codeSpan(file.path()))
         .collect(Collectors.joining(", ", "Includes ", ".\n\n"));
   }
 

@@ -6284,7 +6284,7 @@ class ReviewOrchestratorTest {
                       req.body().contains("Possible NPE, ask @&#8203;octocat (`src/Main.java:10`)")
                           && req.body()
                               .contains(
-                                  "\n  cc @&#8203;acme/security\n  ```\n  evil();\n  ```\n  &lt;img src=x>")
+                                  "\n\n  cc @&#8203;acme/security\n  \n  ```\n  evil();\n  ```\n  \n  &lt;img src=x>")
                           && !req.body().contains("suggestion")
                           && !req.body().contains("@octocat")
                           && !req.body().contains("@acme")));
@@ -7839,7 +7839,7 @@ class ReviewOrchestratorTest {
       verify(reviewClient)
           .createReview(eq("auth"), anyString(), eq("owner"), eq("repo"), eq(5), captor.capture());
       assertEquals("COMMENT", captor.getValue().event());
-      assertTrue(captor.getValue().body().contains("**build**"));
+      assertTrue(captor.getValue().body().contains("Check `build` is "));
     }
 
     @Test
@@ -7865,7 +7865,7 @@ class ReviewOrchestratorTest {
       verify(reviewClient)
           .createReview(eq("auth"), anyString(), eq("owner"), eq("repo"), eq(5), captor.capture());
       assertEquals("COMMENT", captor.getValue().event());
-      assertTrue(captor.getValue().body().contains("**build**"));
+      assertTrue(captor.getValue().body().contains("Check `build` is "));
     }
 
     private static GitHubReviewClient.ReviewResponse priorReview(
@@ -7994,7 +7994,7 @@ class ReviewOrchestratorTest {
 
       var posted = postedReview();
       assertEquals("COMMENT", posted.event());
-      assertTrue(posted.body().contains("**build**"), posted.body());
+      assertTrue(posted.body().contains("Check `build` is "), posted.body());
     }
 
     @Test
@@ -10079,14 +10079,38 @@ class ReviewOrchestratorTest {
       var body = posted.replace(ReadBackMarkers.STATUS + "\n", "");
       assertFalse(body.contains("@octocat"), body);
       assertFalse(body.contains("<!--"), body);
-      assertFalse(body.contains("`"), body);
+      assertFalse(body.contains("`passed`"), body);
       assertFalse(body.contains(" | "), body);
       // The name stays on its own bullet: one line per check, and none the name wrote.
-      assertEquals(2, body.lines().filter(line -> line.startsWith("- Check **")).count(), body);
-      assertTrue(body.contains("- Check **build @"), body);
-      assertTrue(body.contains("** is failed\n"), body);
-      // A name with nothing to escape is posted as it is.
-      assertTrue(body.contains("- Check **unit tests (jdk 25)** is pending"), body);
+      var bullets = body.lines().filter(line -> line.startsWith("- Check ")).toList();
+      assertEquals(2, bullets.size(), body);
+      assertTrue(bullets.get(0).startsWith("- Check <code>build "), body);
+      assertTrue(bullets.get(0).endsWith(" is failed"), body);
+      bullets.forEach(PostedNames::assertInert);
+      // A name is posted in a code span, where nothing is markup.
+      assertEquals("- Check `unit tests (jdk 25)` is pending", bullets.get(1));
+    }
+
+    // Nor does the name link anywhere, show an image or refer to an issue of another repository.
+    @Test
+    void shouldPostAnOffendingCheckNameThatLinksAndReferencesNothing() {
+      var offending =
+          PostedNames.HOSTILE.stream()
+              .map(name -> new ReviewResult.CiCheck(name, "check-run", "failing", "failure"))
+              .toList();
+      var result =
+          new ReviewResult(
+              List.of(), 0, 0, 0, 0, null, ReviewState.COMMENT, false, "", List.of(), offending, 0);
+
+      reviewPublisher.postReview("auth", "owner", "repo", 5, "sha", result, resolverFor());
+
+      var captor = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
+      verify(reviewClient)
+          .createReview(eq("auth"), anyString(), eq("owner"), eq("repo"), eq(5), captor.capture());
+      var bullets =
+          captor.getValue().body().lines().filter(line -> line.startsWith("- Check ")).toList();
+      assertEquals(PostedNames.HOSTILE.size(), bullets.size(), captor.getValue().body());
+      bullets.forEach(PostedNames::assertInert);
     }
 
     @Test
@@ -10126,8 +10150,8 @@ class ReviewOrchestratorTest {
                   + "No new issues in this revision, but 1 previous finding(s) remain unresolved"),
           body);
       assertTrue(body.contains("\n\n" + ReviewResult.CI_PENDING_ALSO_LEAD_IN + "\n"), body);
-      assertTrue(body.contains("- Check **build** is failed"));
-      assertTrue(body.contains("- Check **lint** is pending"));
+      assertTrue(body.contains("- Check `build` is failed"));
+      assertTrue(body.contains("- Check `lint` is pending"));
       assertFalse(body.contains("found no issues"), body);
       assertFalse(body.contains("Additionally,"), body);
       // The first line stays the bot's own status sentence, so a later round's previous-findings
@@ -10258,7 +10282,7 @@ class ReviewOrchestratorTest {
           .createReview(eq("auth"), anyString(), eq("owner"), eq("repo"), eq(5), captor.capture());
       var body = captor.getValue().body();
       assertTrue(body.contains("some checks are still pending or failed:"));
-      assertTrue(body.contains("- Check **build** is failed"));
+      assertTrue(body.contains("- Check `build` is failed"));
       assertTrue(body.contains("CI status could not be read"));
     }
   }

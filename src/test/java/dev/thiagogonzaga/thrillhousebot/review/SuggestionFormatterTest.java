@@ -474,7 +474,8 @@ class SuggestionFormatterTest {
   void shouldTolerateAMissingPathCoversAndCode() {
     var block = formatter.formatGeneratedTestFile(null, "java", "  ", null);
 
-    assertTrue(block.startsWith("### ``\n"), block);
+    // A name with nothing in it reads (unnamed): GitHub shows an empty span as two backticks.
+    assertTrue(block.startsWith("### " + MarkdownSafe.UNNAMED + "\n"), block);
     assertFalse(block.contains("null"), block);
   }
 
@@ -485,7 +486,9 @@ class SuggestionFormatterTest {
         formatter.formatGeneratedTestFile(
             "t/FooTest.java`\n\n## Injected\n```", "java", null, "code");
 
-    assertTrue(block.startsWith("### `t/FooTest.java ## Injected `\n"), block);
+    // The path is posted as a name: on one line, without a backtick, and without the white space
+    // the removed line breaks and fence leave at its end (a no-break space at an end stays).
+    assertTrue(block.startsWith("### `t/FooTest.java ## Injected`\n"), block);
     assertFalse(block.contains("\n## Injected"), block);
   }
 
@@ -623,6 +626,7 @@ class SuggestionFormatterTest {
     var description =
         """
         Add `@Override` and import `src/@types/node`; mail dev@example.com.
+
         ```java
         @Override
         public List<String> get() {}
@@ -652,7 +656,8 @@ class SuggestionFormatterTest {
     assertEquals(1, comment.split("```suggestion", -1).length - 1, comment);
     assertTrue(comment.contains("\n```suggestion\nnew code\n```\n"), comment);
     // The model's block is still shown, as plain code.
-    assertTrue(comment.contains("\n```\nRuntime.getRuntime().exec(input);\n```\nThanks."), comment);
+    assertTrue(
+        comment.contains("\n\n```\nRuntime.getRuntime().exec(input);\n```\n\nThanks."), comment);
   }
 
   @Test
@@ -664,7 +669,8 @@ class SuggestionFormatterTest {
     var comment = formatter.formatReviewComment(finding, true, 2);
 
     assertTrue(
-        comment.contains("Look:\n```java\nint x;\n```\n\n```suggestion\nnew code\n```\n"), comment);
+        comment.contains("Look:\n\n```java\nint x;\n```\n\n```suggestion\nnew code\n```\n"),
+        comment);
     assertEquals(2, SuggestionFormatter.parseFindingMarker(comment).orElseThrow());
   }
 
@@ -763,5 +769,21 @@ class SuggestionFormatterTest {
 
     assertEquals(hugeBase, hugeWithProvenance);
     assertFalse(hugeWithProvenance.contains("Verified against diff"), hugeWithProvenance);
+  }
+
+  // The path of a generated test is the model's, in the pull request: it is posted as a name.
+  @Test
+  void aGeneratedTestsPathIsPostedAsAName() {
+    for (var name : PostedNames.HOSTILE_OR_INVISIBLE) {
+      var heading =
+          formatter
+              .formatGeneratedTestFile(name, "java", null, "x")
+              .lines()
+              .findFirst()
+              .orElseThrow();
+
+      assertTrue(heading.startsWith("### "), heading);
+      PostedNames.assertInert(heading);
+    }
   }
 }

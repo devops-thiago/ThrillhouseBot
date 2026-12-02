@@ -18,6 +18,7 @@ package dev.thiagogonzaga.thrillhousebot.review;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.params.provider.Arguments.arguments;
 
+import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.List;
 import java.util.Optional;
@@ -1706,5 +1707,30 @@ class RebuttalContradictionTest {
   @MethodSource("commentMarkers")
   void aWholeLineCommentMarkerEndsAfterItsRun(String line, int end) {
     assertEquals(end, RebuttalContradiction.commentMarkerEnd(line));
+  }
+
+  // The note names the finding's path, which the pull request chose, as a name.
+  @Test
+  void theUnconfirmedDeclineNoteNamesThePathAsAName() {
+    for (var name : PostedNames.HOSTILE_OR_INVISIBLE) {
+      var finding = new ReviewResponse.Finding("high", name, 4, "Race", "d", null, null);
+
+      PostedNames.assertInert(
+          RebuttalContradiction.unconfirmedDeclineNote(
+              finding, BotIdentity.of("thrillhousebot[bot]")));
+    }
+  }
+
+  // A finding with no file is named by its line alone, as the other lists name it, not as "null".
+  @Test
+  void theUnconfirmedDeclineNoteNamesAFindingWithNoFileByItsLine() {
+    var finding = new ReviewResponse.Finding("high", null, 4, "Race", "d", null, null);
+
+    var note =
+        RebuttalContradiction.unconfirmedDeclineNote(
+            finding, BotIdentity.of("thrillhousebot[bot]"));
+
+    assertTrue(note.contains("no reply on the thread of `:4` comes from"), note);
+    assertFalse(note.contains("null"), note);
   }
 }
