@@ -2163,6 +2163,29 @@ class CiFailureCitationsTest {
   }
 
   /**
+   * A title and a description are told apart as two fields: a finding whose title runs onto a
+   * second line is not the one whose description opens with that line, though the words read the
+   * same end to end. Two entries with no file are two findings, however alike their words.
+   */
+  @Test
+  void aTitleLineIsNotReadAsTheStartOfAnotherFindingsDescription() {
+    var citations = fromJobLog(GO_EXACT_FIT_LOG);
+    var twoLineTitle = naming("exact\nfits", "rejected by TestAllocateExactFit.");
+    var twoLineDescription = naming("exact", "fits\nrejected by TestAllocateExactFit.");
+
+    assertFalse(
+        citations
+            .overviewSentences(List.of(twoLineTitle, twoLineDescription))
+            .contains("explains"));
+
+    var noFile =
+        new Finding(
+            RiskLevel.HIGH, null, 0, "exact", "rejected by TestAllocateExactFit.", null, null);
+    assertFalse(citations.overviewSentences(List.of(noFile, noFile)).contains("explains"));
+    assertTrue(citations.overviewSentences(List.of(noFile)).contains("explains"));
+  }
+
+  /**
    * Telling the findings apart costs each one a fixed number of reads, however many there are:
    * fifty findings that all name the one failing test, or fifty that each name a failing test of
    * their own (the section keeps the job log's first few), read no more per finding than one
