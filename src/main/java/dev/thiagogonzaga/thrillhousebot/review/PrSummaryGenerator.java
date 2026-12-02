@@ -1068,7 +1068,7 @@ public class PrSummaryGenerator {
           .append(":** ")
           .append(MarkdownSafe.inline(f.title()))
           .append(" (")
-          .append(MarkdownSafe.codeSpan(f.file() + ":" + f.line()))
+          .append(ClosedFindingNames.locator(f.file(), f.line()))
           .append(")")
           .append(SummaryRibbon.notBlockingNote(f, open));
       if (carried.contains(f)) {
@@ -1120,7 +1120,7 @@ public class PrSummaryGenerator {
           .append(":** ")
           .append(MarkdownSafe.inline(f.title()))
           .append(" (")
-          .append(MarkdownSafe.codeSpan(f.file() + ":" + f.line()))
+          .append(ClosedFindingNames.locator(f.file(), f.line()))
           .append(") ")
           .append(SuggestionFormatter.confidenceDisclaimer(Confidence.LOW));
       if (carried.contains(f)) {
@@ -1143,7 +1143,7 @@ public class PrSummaryGenerator {
    */
   private static String sameIssueNote(Finding published) {
     return SAME_ISSUE_PREFIX
-        + MarkdownSafe.codeSpan(published.file() + ":" + published.line())
+        + ClosedFindingNames.locator(published.file(), published.line())
         + "._";
   }
 
