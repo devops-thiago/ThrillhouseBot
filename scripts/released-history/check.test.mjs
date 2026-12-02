@@ -756,6 +756,29 @@ test('a line with a link definition is refused, and `]:` in a code span is not o
   }
 });
 
+test('a paragraph a thematic break or an item numbered 1 ends leaves no backtick or bracket open after it', () => {
+  // The reader ends the paragraph there (endsParagraph), so a run of backticks or a bracket that
+  // opened above it cannot reach the next line.
+  for (const text of [
+    ['- text with ` a', '1. restarted', '`<s>`'],
+    ['text with ` a', '1) restarted', '`<s>`'],
+    ['text with ` a', '***', '`<s>`'],
+    ['text with ` a', '---', '`<s>`'],
+    ['[Note]', '***', '`a]: b`'],
+    ['[Note]', '1. an item', '`a]: b`'],
+  ]) {
+    assert.deepEqual(changelogViolations(CHANGELOG, unreleasedWith(...text), RELEASED), [], text.join('\\n'));
+  }
+  // An item numbered otherwise, and a quote line under a quote line, go on with the paragraph.
+  for (const text of [
+    ['text with ` a', '2. more', '`<s>`'],
+    ['[Note]', '2. more', '`a]: b`'],
+    ['> text with ` a', '> more', '> `<s>`'],
+  ]) {
+    assert.equal(changelogViolations(CHANGELOG, unreleasedWith(...text), RELEASED).length, 1, text.join('\\n'));
+  }
+});
+
 test('a line that reads as the heading of a released version is refused', () => {
   const headings = [
     ['## \\[1.0.0\\] - 2026-01-01'], ['## \\[1.0.0] x'], ['## [1.0.0\\] x'], ['## &#91;1.0.0] x'], ['## [1.0.0&#93; x'], ['## &#x5B;1.0.0&#X5d;'],
