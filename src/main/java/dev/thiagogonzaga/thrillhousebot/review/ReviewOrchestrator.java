@@ -321,10 +321,8 @@ public class ReviewOrchestrator {
       ReviewResult result,
       boolean summaryPosted,
       ReviewRequest req,
-      List<ReviewResponse.Finding> previousFindings) {
-    return moved
-        ? followUpDeltaBestEffort(result, summaryPosted && req.forceSummary(), previousFindings)
-        : "";
+      ReviewContextLoader.ReviewContext ctx) {
+    return moved ? followUpDeltaBestEffort(result, summaryPosted && req.forceSummary(), ctx) : "";
   }
 
   /**
@@ -498,7 +496,7 @@ public class ReviewOrchestrator {
       var summary = publishSummaryBestEffort(auth, req, result, ctx);
       boolean summaryPosted = summaryStandsIn(summary, req, moved);
       // The optional delta enriches the review, never a second notification beside it.
-      var followUpDelta = movedDelta(moved, result, summaryPosted, req, previousFindings);
+      var followUpDelta = movedDelta(moved, result, summaryPosted, req, ctx);
       reviewPublisher.dismissPendingBotReviews(
           auth, req.owner(), req.repo(), req.prNumber(), priorReviews);
       // summaryPosted gates the redundant-review skips: a failed summary post leaves review
@@ -796,11 +794,10 @@ public class ReviewOrchestrator {
 
   /** Optional delta rendering cannot suppress the review if enrichment fails. */
   private String followUpDeltaBestEffort(
-      ReviewResult result,
-      boolean summaryCommandPosted,
-      List<ReviewResponse.Finding> previousFindings) {
+      ReviewResult result, boolean summaryCommandPosted, ReviewContextLoader.ReviewContext ctx) {
     try {
-      return reviewPublisher.followUpDeltaSection(result, summaryCommandPosted, previousFindings);
+      return reviewPublisher.followUpDeltaSection(
+          result, summaryCommandPosted, ctx.previousFindingsList(), ctx.lineResolver());
     } catch (RuntimeException e) {
       Log.warn("Failed to render the follow-up delta — continuing with the review outcome", e);
       return "";

@@ -27,6 +27,7 @@ import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -39,6 +40,19 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class FollowUpAnalyzerTest {
+
+  /** Replacement by a finding of the round being built that is set to post when rated for it. */
+  private static boolean replacesWhenRatedForAThread(
+      ReviewResponse.Finding finding, ReviewResponse.Finding prior) {
+    return FollowUpAnalyzer.replaces(
+        finding, prior, () -> Finding.fromAiResponse(finding).postsInline());
+  }
+
+  /**
+   * No thread is read: a finding of the round being built counts as threaded when rated for one.
+   */
+  private static final FollowUpAnalyzer.Threads RATED =
+      new FollowUpAnalyzer.Threads(null, null, f -> Finding.fromAiResponse(f).postsInline());
 
   private final FollowUpAnalyzer analyzer = new FollowUpAnalyzer(new ObjectMapper());
 
@@ -594,37 +608,35 @@ class FollowUpAnalyzerTest {
             new DiffLineResolver(Map.of())));
   }
 
+  /**
+   * A declined MEDIUM raised again as HIGH is dropped under its own title. In other words it is
+   * posted: a finding that can block is a repeat only by identity, since a title one word longer
+   * can as well be another defect on the line ("on input", "on output"). This test pinned the
+   * reworded copy as dropped while the rule went by title similarity at every grade.
+   */
   @Test
-  void dropRepliedDuplicatesShouldDropEscalatedReRaiseWithSimilarTitle() {
+  void dropRepliedDuplicatesShouldDropEscalatedReRaiseUnderTheSameTitleOnly() {
     var comments =
         List.of(
             comment(100L, null, "src/B.java", "**MEDIUM — Missing null check**", BOT),
             comment(101L, 100L, "src/B.java", "Intentional; declining.", "maintainer"));
-    var escalated =
-        new ReviewResponse(
-            List.of(
-                new ReviewResponse.Finding(
-                    "high",
-                    "high",
-                    "src/B.java",
-                    5,
-                    "Missing null check on input",
-                    "d",
-                    null,
-                    null)),
-            List.of(),
-            null);
+    var sameTitle =
+        new ReviewResponse.Finding(
+            "high", "high", "src/B.java", 5, "Missing null check", "d", null, null);
+    var reworded =
+        new ReviewResponse.Finding(
+            "high", "high", "src/B.java", 5, "Missing null check on input", "d", null, null);
 
     var result =
         analyzer.dropRepliedDuplicates(
-            escalated,
+            new ReviewResponse(List.of(sameTitle, reworded), List.of(), null),
             List.of(PREVIOUS_JSON),
             comments,
             BOT_ID,
             KnownWriters.ALL,
             new DiffLineResolver(Map.of()));
 
-    assertTrue(result.findings().isEmpty());
+    assertEquals(List.of(reworded), result.findings());
   }
 
   @Test
@@ -2646,7 +2658,9 @@ class FollowUpAnalyzerTest {
   }
 
   @Test
-  void unreportedUnresolvedShouldDeduplicateDriftedReRaisedFindingAcrossRounds() {
+  void unreportedUnresolvedShouldHoldEachStoredCopyOfADriftedReRaise() {
+    // Each stored copy was posted in its own round and is open on its own: two entries. They used
+    // to be held as one, the open set then depending on which copy a round reported on.
     var round1 =
         """
         {"findings": [
@@ -2673,12 +2687,14 @@ class FollowUpAnalyzerTest {
         analyzer.unreportedUnresolvedStatuses(
             List.of(round2, round1), List.of(), List.of(), resolver, BOT_ID, KnownWriters.ALL);
 
-    assertEquals(1, held.size());
-    assertEquals("unresolved", held.get(0).status());
+    assertEquals(2, held.size());
+    assertTrue(held.stream().allMatch(status -> "unresolved".equals(status.status())));
   }
 
   @Test
-  void unreportedUnresolvedShouldExcludeDriftedReRaisedFindingIfAnyMemberHasReply() {
+  void aReplyOnOneCopysThreadLeavesTheOtherCopyHeld() {
+    // The reply settles the thread it was written on. The copy a later round raised has no reply,
+    // so it stays held; held as one, a reply on either thread cleared both.
     var round1 =
         """
         {"findings": [
@@ -2710,7 +2726,9 @@ class FollowUpAnalyzerTest {
         analyzer.unreportedUnresolvedStatuses(
             List.of(round2, round1), List.of(), comments, resolver, BOT_ID, KnownWriters.ALL);
 
-    assertTrue(held.isEmpty());
+    assertEquals(1, held.size());
+    assertEquals("unresolved", held.get(0).status());
+    assertEquals("SQL injection in database query", held.get(0).earlierRound().finding().title());
   }
 
   // --- recheckDeclines: a maintainer's decline is a claim to verify, not ground truth (#169) ---
@@ -6081,18 +6099,19 @@ class FollowUpAnalyzerTest {
   /**
    * The key is computed from the persisted finding on both sides: the round that raised it posted
    * the marker from those fields, and every later lookup reads the same persisted finding. When a
-   * later round raises the defect again moved and reworded, its thread is still found from the
-   * earlier persisted copy, so the re-raise is dropped beside it and a maintainer's reply on it
-   * still settles it.
+   * later round raises the defect again a line down, in other letter case, its thread is still
+   * found from the earlier persisted copy, so the re-raise is dropped beside it and a maintainer's
+   * reply on it still settles it. (The copy used to add a word to the title; a blocking finding is
+   * now a repeat only under the same words, and the thread lookup is what this test is about.)
    */
   @Test
-  void aPersistedFindingKeepsItsThreadWhenALaterRoundMovesAndRewordsTheDefect() {
+  void aPersistedFindingKeepsItsThreadWhenALaterRoundMovesTheDefect() {
     var raised =
         new ReviewResponse.Finding(
             "high", "high", "src/A.java", 10, "Race on shared counter", "d", null, null);
-    var movedAndReworded =
+    var moved =
         new ReviewResponse.Finding(
-            "high", "high", "src/A.java", 11, "Race on the shared counter", "d", null, null);
+            "high", "high", "src/A.java", 11, "race on shared counter", "d", null, null);
     var other =
         new ReviewResponse.Finding(
             "medium", "high", "src/B.java", 5, "Missing null check", "d", null, null);
@@ -6105,7 +6124,7 @@ class FollowUpAnalyzerTest {
 
     var guarded =
         FollowUpAnalyzer.withoutOpenThreadDuplicates(
-            new ReviewResponse(List.of(movedAndReworded), List.of(), null),
+            new ReviewResponse(List.of(moved), List.of(), null),
             List.of(roundTwo, roundOne),
             threads,
             resolver,
@@ -6283,11 +6302,12 @@ class FollowUpAnalyzerTest {
   }
 
   /**
-   * One defect raised in two rounds: the most severe member has no thread of its own, so the root
-   * is the other member's thread.
+   * One defect raised in two rounds, both gone from the diff: each copy is superseded on its own,
+   * and only the copy that has a thread carries a thread's root. Closed as one entry, the more
+   * severe copy took the other copy's thread.
    */
   @Test
-  void aSupersededClusterCarriesTheRootOfAnyMembersOwnThread() {
+  void eachSupersededCopyCarriesOnlyItsOwnThreadsRoot() {
     var roundOne =
         """
         {"findings": [
@@ -6323,10 +6343,13 @@ class FollowUpAnalyzerTest {
             Map.of(),
             () -> "+unrelated();");
 
-    var gone = entryFor(entries, "SQL injection");
-    assertEquals("superseded", gone.status().status());
-    assertEquals("critical", gone.finding().risk());
-    assertEquals(300L, gone.status().earlierRound().threadRootId());
+    var gone = entries.stream().filter(e -> "SQL injection".equals(e.finding().title())).toList();
+    assertEquals(2, gone.size());
+    assertTrue(gone.stream().allMatch(e -> "superseded".equals(e.status().status())));
+    var threaded = gone.stream().filter(e -> "low".equals(e.finding().risk())).findFirst();
+    var unthreaded = gone.stream().filter(e -> "critical".equals(e.finding().risk())).findFirst();
+    assertEquals(300L, threaded.orElseThrow().status().earlierRound().threadRootId());
+    assertNull(unthreaded.orElseThrow().status().earlierRound().threadRootId());
   }
 
   /** A round that recorded an earlier round's close takes the finding out of every later replay. */
@@ -6523,7 +6546,7 @@ class FollowUpAnalyzerTest {
 
   @Test
   void threadDirectiveNamesItsFindingOnlyByItsOwnWholeLocator() {
-    var lines = java.util.Arrays.asList(10, null);
+    var lines = Arrays.asList(10, null);
     assertTrue(
         FollowUpAnalyzer.threadDirectiveNamesItsFinding(
             "@thrillhousebot resolved", "src/A.java", lines));
@@ -6919,15 +6942,45 @@ class FollowUpAnalyzerTest {
             "high", "high", "src/A.java", 10, "Possible null user before logging", "d", null, null);
     var roundOne = new ReviewResponse(List.of(item), List.of(), null);
 
-    assertTrue(FollowUpAnalyzer.replacedThisRound(null, List.of(inline)).isEmpty());
+    assertTrue(FollowUpAnalyzer.replacedThisRound(null, List.of(inline), RATED).isEmpty());
     var now =
-        FollowUpAnalyzer.replacedThisRound(
-            java.util.Arrays.asList(null, roundOne), List.of(inline));
+        FollowUpAnalyzer.replacedThisRound(Arrays.asList(null, roundOne), List.of(inline), RATED);
     assertSame(inline, now.get(item));
     var roundTwo = new ReviewResponse(List.of(inline), List.of(), null);
     assertTrue(
-        FollowUpAnalyzer.replacedThisRound(List.of(roundTwo, roundOne), List.of(inline)).isEmpty(),
+        FollowUpAnalyzer.replacedThisRound(List.of(roundTwo, roundOne), List.of(inline), RATED)
+            .isEmpty(),
         "round two replaced it already, so it is not this round's replacement");
+  }
+
+  @Test
+  void aLaterReplacementIsWorkedOutForTheRoundItIsAskedAbout() {
+    var item =
+        new ReviewResponse.Finding(
+            "medium",
+            "low",
+            "src/A.java",
+            10,
+            "Possible null user before logging",
+            "d",
+            null,
+            null);
+    var inline =
+        new ReviewResponse.Finding(
+            "high", "high", "src/A.java", 10, "Possible null user before logging", "d", null, null);
+    // One finding object stored in two rounds: round two replaced the first copy, and nothing after
+    // round three replaced the second, so this round's finding replaces that one.
+    var roundOne = new ReviewResponse(List.of(item), List.of(), null);
+    var roundTwo = new ReviewResponse(List.of(inline), List.of(), null);
+    var roundThree = new ReviewResponse(List.of(item), List.of(), null);
+    var threads =
+        new FollowUpAnalyzer.Threads(null, null, f -> Finding.fromAiResponse(f).postsInline());
+
+    var now =
+        FollowUpAnalyzer.replacedThisRound(
+            List.of(roundThree, roundTwo, roundOne), List.of(inline), threads);
+
+    assertSame(inline, now.get(item));
   }
 
   @Test
@@ -6968,6 +7021,45 @@ class FollowUpAnalyzerTest {
       new ReviewResponse.Finding(
           "high", "high", "src/A.java", 10, "Possible null user before logging", "d", null, null);
 
+  /**
+   * Replacement by the surface the later copy has. One that posts a thread replaces the item at any
+   * rating: the item got its thread. One that is itself only listed replaces it at no lower rating,
+   * since the guard drops a listed repeat that says less.
+   */
+  @Test
+  void aThreadReplacesAListedItemAtAnyRatingAndAListedRepeatOnlyAtNoLowerOne() {
+    var lowerThread =
+        new ReviewResponse.Finding(
+            "low", "high", "src/A.java", 10, "Possible null user before logging", "d", null, null);
+    var lowerItem =
+        new ReviewResponse.Finding(
+            "low", "low", "src/A.java", 10, "Possible null user before logging", "d", null, null);
+    var anotherKey =
+        new ReviewResponse.Finding(
+            "low", "high", "src/A.java", 10, "`MAX_USERS` is read before logging", "d", null, null);
+    var item =
+        new ReviewResponse.Finding(
+            "medium",
+            "low",
+            "src/A.java",
+            10,
+            "`MAX_ROWS` is read before logging",
+            "d",
+            null,
+            null);
+
+    assertTrue(replacesWhenRatedForAThread(lowerThread, LISTED));
+    assertFalse(replacesWhenRatedForAThread(lowerItem, LISTED));
+    assertTrue(replacesWhenRatedForAThread(LISTED_INLINE, LISTED));
+    assertFalse(
+        replacesWhenRatedForAThread(anotherKey, item),
+        "a thread about another key is another defect at any rating");
+    var roundOne = new ReviewResponse(List.of(LISTED), List.of(), null);
+    assertEquals(
+        Map.of(LISTED, lowerThread),
+        FollowUpAnalyzer.replacedThisRound(List.of(roundOne), List.of(lowerThread), RATED));
+  }
+
   @Test
   void replacedPriorsNamesOnlyListedItemsALaterFindingRestates() {
     var inline =
@@ -6978,13 +7070,13 @@ class FollowUpAnalyzerTest {
         new ReviewResponse.Finding(
             "low", "low", "src/A.java", 10, "Possible null user before logging", "d", null, null);
 
-    assertTrue(FollowUpAnalyzer.replacedPriors(null, List.of(LISTED_INLINE)).isEmpty());
+    assertTrue(FollowUpAnalyzer.replacedPriors(null, List.of(LISTED_INLINE), RATED).isEmpty());
     assertTrue(
-        FollowUpAnalyzer.replacedPriors(List.of(roundOne), List.of(lessSevere)).isEmpty(),
+        FollowUpAnalyzer.replacedPriors(List.of(roundOne), List.of(lessSevere), RATED).isEmpty(),
         "a less severe restatement says less and replaces nothing");
     var replaced =
         FollowUpAnalyzer.replacedPriors(
-            java.util.Arrays.asList(null, roundOne), List.of(LISTED_INLINE, inline));
+            Arrays.asList(null, roundOne), List.of(LISTED_INLINE, inline), RATED);
     assertEquals(1, replaced.size());
     assertTrue(replaced.contains(LISTED), "the inline finding restated exactly is never replaced");
   }
@@ -7121,9 +7213,12 @@ class FollowUpAnalyzerTest {
         "the same guard added elsewhere in the file");
   }
 
-  /** One defect raised twice: a fix that landed for one present copy only leaves it open. */
+  /**
+   * One defect raised twice with two suggested fixes: the copy whose fix landed is resolved, and
+   * the copy whose fix did not stays held. Each copy is judged by its own suggestion.
+   */
   @Test
-  void aClusterStaysHeldUnlessEveryPresentMembersFixLanded() {
+  void aCopyStaysHeldUntilItsOwnSuggestedFixLands() {
     var roundOne =
         new ReviewResponse(
             List.of(
@@ -7168,7 +7263,11 @@ class FollowUpAnalyzerTest {
             Map.of(),
             () -> "+unrelated();");
 
-    assertTrue(entryFor(entries, "SQL injection").holdsOpen());
+    var copies = entries.stream().filter(e -> "SQL injection".equals(e.finding().title())).toList();
+    assertEquals(2, copies.size());
+    assertEquals(
+        List.of("resolved", "unresolved"), copies.stream().map(e -> e.status().status()).toList());
+    assertEquals("critical", copies.get(1).finding().risk());
   }
 
   /** A reply from a deleted account carries no author, so it clears nothing. */

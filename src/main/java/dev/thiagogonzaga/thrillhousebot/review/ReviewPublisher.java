@@ -455,13 +455,18 @@ public class ReviewPublisher {
   String followUpDeltaSection(
       ReviewResult result,
       boolean summaryCommandPosted,
-      List<ReviewResponse.Finding> previousFindings) {
+      List<ReviewResponse.Finding> previousFindings,
+      DiffLineResolver lineResolver) {
     if (!config.review().followUpSummary().enabled()
         || result.isFirstReview()
         || summaryCommandPosted) {
       return "";
     }
-    return FollowUpDeltaSummary.render(result, previousFindings, BrandChrome.from(config))
+    return FollowUpDeltaSummary.render(
+            result,
+            previousFindings,
+            announcedThreads(result, lineResolver),
+            BrandChrome.from(config))
         .map(body -> PromptLabelScrubber.scrubMarkdown(body, result.findings()))
         .orElse("");
   }
@@ -1377,7 +1382,11 @@ public class ReviewPublisher {
 
   /**
    * The findings routed away from inline threads. The header sends the reader to the PR summary
-   * only when this round's summary comment lists them; otherwise this list is their record.
+   * only when this round's summary comment lists them; otherwise this list is their record. The
+   * count is of the list under the header, the round's own items, and the header says so: the
+   * summary's section also lists every item still open from an earlier round, so a bare count
+   * beside its name read as that section's total and disagreed with it (ThrillhouseBot-test#298: 1
+   * here, 3 there).
    */
   private static String confidenceSkippedFindingsBody(
       List<Finding> findings, boolean summaryListsThem) {
@@ -1387,7 +1396,8 @@ public class ReviewPublisher {
         .append(" lower-confidence item(s)")
         .append(
             summaryListsThem
-                ? " under **Things to double-check** in the PR summary (not posted as inline threads)"
+                ? " in this round, listed under **Things to double-check** in the PR summary (not"
+                    + " posted as inline threads)"
                 : ", listed here and not posted as inline threads")
         .append(":\n\n");
     appendFindingList(sb, findings);

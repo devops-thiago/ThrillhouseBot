@@ -936,7 +936,8 @@ new findings and every earlier finding still open, each listed once and marked
 "open since an earlier review". Key Findings ranks both together by severity. A
 finding leaves the summary once it is resolved, declined, cleared with
 `@thrillhousebot resolved`, or its code leaves the diff. A later finding replaces
-an open double-check item only when it is the same defect. A finding about one
+an open double-check item only when it is the same defect, and a thread posted
+for the item replaces it whatever the two severities. A finding about one
 config key does not replace an item about the key on the next row, but the same
 key restated on its paired doc or code file does. The same test decides when a
 double-check item is marked "Same issue as" an inline finding; location or a

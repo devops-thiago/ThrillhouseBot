@@ -53,12 +53,9 @@ class ClosedThisRoundTest {
   }
 
   private static ReviewResult.PreviousFindingStatus earlier(
-      ReviewResponse.Finding finding, String status, boolean namedByTheRound) {
+      ReviewResponse.Finding finding, String status) {
     return new ReviewResult.PreviousFindingStatus(
-        0,
-        status,
-        FollowUpAnalyzer.FIX_LANDED_NOTE,
-        new ReviewResult.EarlierRound(finding, null, List.of(finding), namedByTheRound));
+        0, status, FollowUpAnalyzer.FIX_LANDED_NOTE, new ReviewResult.EarlierRound(finding, null));
   }
 
   private static ReviewResult round(ReviewResult.PreviousFindingStatus... statuses) {
@@ -119,19 +116,23 @@ class ClosedThisRoundTest {
     assertTrue(list.contains("- `b.java:4` ✓ Resolved"), list);
   }
 
+  /**
+   * Every earlier round's finding the round closed is counted and named: the count is the number of
+   * statuses. One of two used to be left out when the round's own status closed a finding that read
+   * like it, so two findings left the open set with one counted.
+   */
   @Test
-  void anEarlierRoundsFindingIsNamedOnce() {
-    var named = finding("old.java", 9, "Older");
+  void everyEarlierRoundsFindingTheRoundClosedIsNamed() {
     var result =
         round(
-            earlier(named, "resolved", false),
-            earlier(finding("x.java", 1, "Counted already"), "resolved", true));
+            earlier(finding("old.java", 9, "Older"), "resolved"),
+            earlier(finding("x.java", 1, "Older copy of a finding the round closed"), "resolved"));
 
     var list = ClosedThisRound.render(result, null, SHA, BOT);
 
-    assertTrue(list.contains("Closed this round: 1</summary>"), list);
+    assertTrue(list.contains("Closed this round: 2</summary>"), list);
     assertTrue(list.contains("~~Older~~ (`old.java:9`)"), list);
-    assertFalse(list.contains("Counted already"), list);
+    assertTrue(list.contains("Older copy of a finding the round closed"), list);
   }
 
   @Test
@@ -142,7 +143,7 @@ class ClosedThisRoundTest {
             status(1, "unresolved", null),
             status(0, "resolved", null),
             status(5, "resolved", null),
-            earlier(finding("b.java", 1, "Held"), "unresolved", false));
+            earlier(finding("b.java", 1, "Held"), "unresolved"));
 
     assertFalse(ClosedThisRound.any(result, previous));
     assertEquals("", ClosedThisRound.render(result, previous, SHA, BOT));

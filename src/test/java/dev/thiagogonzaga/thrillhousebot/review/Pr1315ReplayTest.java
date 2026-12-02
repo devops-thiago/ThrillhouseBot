@@ -322,7 +322,7 @@ class Pr1315ReplayTest {
         stored,
         previous,
         new PrSummaryGenerator(false).generate(1, 1, 0, List.of(), null, result),
-        FollowUpDeltaSummary.render(result, previous).orElse(""),
+        FollowUpDeltaSummary.render(result, previous, Finding::postsInline).orElse(""),
         VerdictBuilder.checkSummaryForResult(result));
   }
 
