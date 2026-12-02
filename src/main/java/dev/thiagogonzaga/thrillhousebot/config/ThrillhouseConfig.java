@@ -1219,15 +1219,15 @@ public interface ThrillhouseConfig {
     boolean enabled();
   }
 
-  /** Opt-in additions to the PR summary comment (#1451). */
+  /** Additions to the PR summary comment (#1451). */
   interface SummaryConfig {
     /**
      * Add a collapsed "Context sources" footer to the PR summary comment listing deterministic
      * review settings, linked issues, learnings count, CI gating outcome, truncation notices and
-     * dashboard session link. No extra model call.
+     * dashboard session link. Enabled by default; set to false to omit. No extra model call.
      */
     @WithName("context-sources-enabled")
-    @WithDefault("false")
+    @WithDefault("true")
     boolean contextSourcesEnabled();
   }
 

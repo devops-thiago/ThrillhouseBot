@@ -303,7 +303,7 @@ Prices used for cost tracking, keyed by model name (the `AI_MODEL` value) like t
 
 | Variable | Description | Type | Default |
 |---|---|---|---|
-| `REVIEW_SUMMARY_CONTEXT_SOURCES_ENABLED`<br>`thrillhousebot.review.summary.context-sources-enabled` | Add a collapsed "Context sources" footer to the PR summary comment listing deterministic review settings, linked issues, learnings count, CI gating outcome, truncation notices and dashboard session link. No extra model call. | boolean | `false` |
+| `REVIEW_SUMMARY_CONTEXT_SOURCES_ENABLED`<br>`thrillhousebot.review.summary.context-sources-enabled` | Add a collapsed "Context sources" footer to the PR summary comment listing deterministic review settings, linked issues, learnings count, CI gating outcome, truncation notices and dashboard session link. Enabled by default; set to false to omit. No extra model call. | boolean | `true` |
 
 ## `thrillhousebot.review.summary-closed-list`
 

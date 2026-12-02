@@ -979,11 +979,11 @@ it. A reason is shown only when it is one of the bot's fixed sentences (a mainta
 the suggested change landing, the code leaving the diff, the model reporting the finding fixed on a
 file that changed); the model's own wording is not repeated. The list covers the latest round only. `REVIEW_SUMMARY_CLOSED_LIST_ENABLED=false` leaves it out.
 
-Set `REVIEW_SUMMARY_CONTEXT_SOURCES_ENABLED=true` to append a collapsed **Context sources** footer
-to the summary comment showing deterministic pipeline metadata for the round: review mode and
+By default, the summary comment also appends a collapsed **Context sources** footer
+showing deterministic pipeline metadata for the round: review mode and
 dimension routing, active model lane and batch count, linked issues read, learnings replayed count,
 CI gating mode and outcome, truncation or cap notices, and the dashboard session link when
-configured. It costs no extra model call and adds nothing when left off.
+configured. It costs no extra model call; `REVIEW_SUMMARY_CONTEXT_SOURCES_ENABLED=false` leaves it out.
 
 Each PR has one summary comment. The first round posts it; every later round
 finds it by its `<!-- thrillhousebot:summary -->` marker (or, for a summary

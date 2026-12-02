@@ -13482,5 +13482,75 @@ class ReviewOrchestratorTest {
       when(reviewConfig.ciGating()).thenReturn("warn");
       assertEquals(CiGatingMode.WARN, orchestrator.resolveCiGatingMode());
     }
+
+    @Test
+    void recordsStaticAnalysisIncludedInCheckedInputsWhenNonBlank() {
+      var mockStaticAnalysis = mock(StaticAnalysisContextResolver.class);
+      when(mockStaticAnalysis.enabled()).thenReturn(true);
+      when(mockStaticAnalysis.resolve(any(), any(), any(), any(), any()))
+          .thenReturn("CodeQL: potential null dereference");
+      staticAnalysis = mockStaticAnalysis;
+
+      var mockVerdictBuilder = mock(VerdictBuilder.class);
+      var cleanResult =
+          new ReviewResult(
+              List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+      when(mockVerdictBuilder.build(
+              any(), any(), any(), any(), any(VerdictBuilder.BuildInputs.class)))
+          .thenReturn(cleanResult);
+      when(mockVerdictBuilder.checkTitle(any())).thenReturn("Looks good");
+      verdictBuilder = mockVerdictBuilder;
+
+      var summaryConfig = mock(ThrillhouseConfig.SummaryConfig.class);
+      when(reviewConfig.summary()).thenReturn(summaryConfig);
+      when(summaryConfig.contextSourcesEnabled()).thenReturn(true);
+      orchestrator = newOrchestrator();
+
+      when(authClient.getAuthHeader(anyLong(), anyString())).thenReturn("Bearer test");
+      var checkRunResponse = new GitHubCheckRunClient.CheckRunResponse(1L, "http://check");
+      when(checkRunClient.createCheckRun(any(), any(), any(), any(), any()))
+          .thenReturn(checkRunResponse);
+      var commentResponse = new GitHubCommentClient.CommentResponse(1L, "");
+      when(commentClient.createComment(any(), any(), any(), any(), anyInt(), any()))
+          .thenReturn(commentResponse);
+      var resolvedInstructions =
+          new InstructionsResolver.ResolvedInstructions(
+              "Focus on security", ".github/thrillhousebot.md");
+      when(instructionsResolver.resolve(anyString(), anyString(), anyString(), anyLong()))
+          .thenReturn(resolvedInstructions);
+      var compareResponse = new GitHubPullRequestClient.CompareResponse(0, List.of());
+      when(prClient.compareCommits(
+              anyString(), anyString(), anyString(), anyString(), anyString(), anyString()))
+          .thenReturn(compareResponse);
+      when(reviewClient.listReviews(anyString(), anyString(), anyString(), anyString(), anyInt()))
+          .thenReturn(List.of());
+      var file =
+          new GitHubPullRequestClient.FileDiff(
+              "src/main/java/A.java", "modified", 1, 0, 1, "@@ -1 +1 @@\n+int a = 1;");
+      when(prClient.getPullRequestFiles(any(), any(), any(), any(), anyInt()))
+          .thenReturn(List.of(file));
+      var aiResponse = new ReviewResponse(List.of(), List.of(), null);
+      when(aiReviewService.review(any(ReviewSession.class), any())).thenReturn(aiResponse);
+
+      var req =
+          new ReviewOrchestrator.ReviewRequest(
+              "owner",
+              "repo",
+              42,
+              "abcdefgh",
+              "Title",
+              "",
+              "base-sha",
+              "main",
+              123L,
+              TestScopes.REPOSITORY_ID,
+              true,
+              "main");
+      orchestrator.review(req);
+
+      var inputsCaptor = ArgumentCaptor.forClass(VerdictBuilder.BuildInputs.class);
+      verify(mockVerdictBuilder).build(any(), any(), any(), any(), inputsCaptor.capture());
+      assertTrue(inputsCaptor.getValue().checkedInputs().staticAnalysisUsed());
+    }
   }
 }
