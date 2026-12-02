@@ -17,6 +17,11 @@ cannot resolve its review threads.
 
 ### Added
 
+- **Per-repository `review.language` setting in `.github/thrillhousebot.yml`** (#1255): adds
+  `review.language` (`en`/`en-*` -> default English, `pt`/`pt-BR` -> `pt-BR`, unknown or malformed
+  values falling back to English with one warning), wiring a trusted language instruction into
+  `ReviewPromptAssembler` while keeping JSON fields, enum values, code/suggestions, and English
+  parser lead-ins unchanged.
 - **Inline finding provenance cue and clean-pass "What was checked" summary** (#1586): inline
   review comments with `REVIEW_SHOW_EVIDENCE` on now render a concise deterministic `<sub>`
   provenance footer above the hidden finding marker, stating what the Basis block does not: the

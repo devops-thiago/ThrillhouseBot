@@ -36,17 +36,29 @@ import java.util.List;
  *     coverage report, or {@code ""} when it publishes none. The bot never guesses this: without it
  *     no coverage is looked up and the review carries no patch-coverage context
  * @param source the repo-relative path the settings were read from, or {@code "none"}
+ * @param language canonical BCP 47 tag for non-default review prose (such as {@code "pt-BR"}), or
+ *     {@code ""} for default English
  */
 public record RepoSettings(
     List<String> ignoredFiles,
     List<PathInstructions> pathInstructions,
     String coverageArtifact,
-    String source) {
+    String source,
+    String language) {
 
   /** Convenience for the callers and tests that predate the coverage artifact name. */
   public RepoSettings(
       List<String> ignoredFiles, List<PathInstructions> pathInstructions, String source) {
-    this(ignoredFiles, pathInstructions, "", source);
+    this(ignoredFiles, pathInstructions, "", source, "");
+  }
+
+  /** Convenience for the callers and tests that predate the review language setting. */
+  public RepoSettings(
+      List<String> ignoredFiles,
+      List<PathInstructions> pathInstructions,
+      String coverageArtifact,
+      String source) {
+    this(ignoredFiles, pathInstructions, coverageArtifact, source, "");
   }
 
   /**
@@ -63,11 +75,12 @@ public record RepoSettings(
   public record PathInstructions(String path, String instructions) {}
 
   /** No per-repo settings — the deployment defaults apply unchanged. */
-  public static final RepoSettings EMPTY = new RepoSettings(List.of(), List.of(), "", "none");
+  public static final RepoSettings EMPTY = new RepoSettings(List.of(), List.of(), "", "none", "");
 
   public RepoSettings {
     ignoredFiles = List.copyOf(ignoredFiles);
     pathInstructions = List.copyOf(pathInstructions);
     coverageArtifact = coverageArtifact == null ? "" : coverageArtifact;
+    language = language == null ? "" : language;
   }
 }

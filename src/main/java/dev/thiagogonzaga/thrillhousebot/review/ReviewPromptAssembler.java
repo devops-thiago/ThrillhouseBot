@@ -137,6 +137,7 @@ public class ReviewPromptAssembler {
         config.review().diagram().enabled() ? PrReviewPrompts.DIAGRAM_REQUEST : "";
     String globalInstructions =
         PromptSections.instructionsSection(ctx.instructions(), INSTRUCTIONS_GUIDANCE);
+    String languageGuidance = languageSection(ctx.reviewLanguage());
     // Include pure-renamed test files so mock-fidelity / related-tests guidance still sees moves
     // even though empty rename hunks are excluded from the reviewable diff (#386).
     String relatedTests =
@@ -146,42 +147,46 @@ public class ReviewPromptAssembler {
         combineSections(
             combineSections(
                 combineSections(
-                    mockFidelitySection(relatedTests),
-                    bugFixEfficacySection(
-                        req.prDescription(), hasLinkedIssues ? "" : ctx.linkedIssuesContext())),
-                combineSections(
-                    configKeyContextSection(ctx.configKeyContext()),
                     combineSections(
-                        heuristicFailureModesSection(ctx.diff()),
+                        mockFidelitySection(relatedTests),
+                        bugFixEfficacySection(
+                            req.prDescription(), hasLinkedIssues ? "" : ctx.linkedIssuesContext())),
+                    combineSections(
+                        configKeyContextSection(ctx.configKeyContext()),
                         combineSections(
-                            patchCoverageSection(ctx.patchCoverage()),
+                            heuristicFailureModesSection(ctx.diff()),
                             combineSections(
+                                patchCoverageSection(ctx.patchCoverage()),
                                 combineSections(
-                                    ciFailuresSection(ciFailures),
-                                    staticAnalysisSection(extra.staticAnalysis())),
-                                combineSections(
-                                    linkedIssuesSection(
-                                        TicketContextPrompts.REVIEW_REQUEST, linkedIssues),
-                                    learningsSection(extra.learnings()))))))),
-            // Global instructions first, then the scopes that matched a file in this PR — the
-            // scoped blocks read as refinements of the project-wide rules, not replacements.
-            combineSections(
-                globalInstructions,
-                PromptSections.pathInstructionsSection(
-                    ctx.pathInstructions(), PATH_INSTRUCTIONS_GUIDANCE)));
+                                    combineSections(
+                                        ciFailuresSection(ciFailures),
+                                        staticAnalysisSection(extra.staticAnalysis())),
+                                    combineSections(
+                                        linkedIssuesSection(
+                                            TicketContextPrompts.REVIEW_REQUEST, linkedIssues),
+                                        learningsSection(extra.learnings()))))))),
+                // Global instructions first, then the scopes that matched a file in this PR — the
+                // scoped blocks read as refinements of the project-wide rules, not replacements.
+                combineSections(
+                    globalInstructions,
+                    PromptSections.pathInstructionsSection(
+                        ctx.pathInstructions(), PATH_INSTRUCTIONS_GUIDANCE))),
+            languageGuidance);
     // The summary call gets the project-wide instructions (they may shape how the change is
     // described) but not the path-scoped blocks: those are per-file review rules whose findings
     // must quote them, and the summary call reviews no file and raises no finding.
     String summaryGuidance =
         combineSections(
             combineSections(
-                labelGuidance.isBlank() ? "" : PromptTemplateEscaper.escape(labelGuidance),
-                diagramGuidance),
-            combineSections(
-                globalInstructions,
                 combineSections(
-                    linkedIssuesSection(TicketContextPrompts.SUMMARY_REQUEST, linkedIssues),
-                    ciFailuresSummarySection(ciFailures))));
+                    labelGuidance.isBlank() ? "" : PromptTemplateEscaper.escape(labelGuidance),
+                    diagramGuidance),
+                combineSections(
+                    globalInstructions,
+                    combineSections(
+                        linkedIssuesSection(TicketContextPrompts.SUMMARY_REQUEST, linkedIssues),
+                        ciFailuresSummarySection(ciFailures)))),
+            languageGuidance);
     return new AiReviewService.PromptInputs(
         fencedDiff,
         PromptTemplateEscaper.fence(PromptSections.prContext(req.prTitle(), req.prDescription())),
@@ -334,6 +339,26 @@ public class ReviewPromptAssembler {
       return "";
     }
     return request + "\n\n" + PromptTemplateEscaper.fence(linkedIssues);
+  }
+
+  /**
+   * Trusted review-language instruction (#1255) — empty when the repository uses the default
+   * English output so prompts stay byte-for-byte unchanged. When set, instructs the model to write
+   * review prose in {@code language} while keeping JSON keys, enum values, code/suggestions, and
+   * the literal English lead-ins that downstream parsers read in English.
+   */
+  static String languageSection(String language) {
+    if (language == null || language.isBlank()) {
+      return "";
+    }
+    return "## Review Language\n\n"
+        + "Override the default English prose rule: write all review prose (finding titles,\n"
+        + "descriptions, overview, gap explanations, and file summaries) in "
+        + language
+        + ".\n"
+        + "Keep all JSON field names, enum values, code snippets, suggestions, identifiers,\n"
+        + "file paths, and the literal English parser lead-ins (\"The description \",\n"
+        + "\"Linked issue #<N>: \", \"confidence\") in English.";
   }
 
   /** Joins two optional prompt sections with a blank line, dropping any that are blank. */

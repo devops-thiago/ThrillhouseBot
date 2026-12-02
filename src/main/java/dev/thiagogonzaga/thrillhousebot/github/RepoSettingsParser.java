@@ -18,6 +18,7 @@ package dev.thiagogonzaga.thrillhousebot.github;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import dev.thiagogonzaga.thrillhousebot.LogSafe;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.BitSet;
@@ -153,9 +154,13 @@ final class RepoSettingsParser {
       var ignoredFiles = readPatterns(review.path("ignored-files"), source);
       var pathInstructions = readPathInstructions(review.path("path-instructions"), source);
       var coverageArtifact = readCoverageArtifact(review.path("coverage-artifact"), source);
-      return ignoredFiles.isEmpty() && pathInstructions.isEmpty() && coverageArtifact.isEmpty()
+      var language = readLanguage(review.path("language"), source);
+      return ignoredFiles.isEmpty()
+              && pathInstructions.isEmpty()
+              && coverageArtifact.isEmpty()
+              && language.isEmpty()
           ? RepoSettings.EMPTY
-          : new RepoSettings(ignoredFiles, pathInstructions, coverageArtifact, source);
+          : new RepoSettings(ignoredFiles, pathInstructions, coverageArtifact, source, language);
     } catch (RuntimeException e) {
       log.warn(
           "Could not parse repository config {}; continuing with the global settings only",
@@ -350,6 +355,31 @@ final class RepoSettingsParser {
       return "";
     }
     return name;
+  }
+
+  /**
+   * Reads {@code review.language} — a BCP 47 tag selecting the review prose language. Missing,
+   * blank, or English values yield {@code ""} silently; any non-scalar, unknown, or malformed tag
+   * falls back to {@code ""} and logs once.
+   */
+  private static String readLanguage(JsonNode node, String source) {
+    if (node.isMissingNode() || node.isNull()) {
+      return "";
+    }
+    if (!node.isValueNode()) {
+      log.warn(
+          "Repository config {}: review.language is not a language tag; using English", source);
+      return "";
+    }
+    var raw = node.asText();
+    var normalized = ReviewLanguage.normalize(raw);
+    if (normalized.isEmpty()) {
+      var safeRaw = LogSafe.oneLine(raw);
+      log.warn(
+          "Repository config {}: unsupported review.language '{}'; using English", source, safeRaw);
+      return "";
+    }
+    return normalized.get();
   }
 
   /**

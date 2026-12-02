@@ -1936,6 +1936,9 @@ review:
   # Name of the workflow artifact holding this repository's JaCoCo XML coverage report.
   # Only read when the deployment sets REVIEW_PATCH_COVERAGE_ENABLED=true.
   coverage-artifact: "coverage-report"
+
+  # Language for review prose (default: English). Supported: en (or en-*), pt / pt-BR.
+  language: "pt-BR"
 ```
 
 **Ignore list: deployment list plus repository list.** A file is skipped if it
@@ -2000,6 +2003,13 @@ are never reported. Uploading the whole `target/site/jacoco/` tree is fine: only
 `.xml` entries count toward the 512-entry limit. An artifact the bot found but
 refused (more `.xml` entries than that, or more than 128 MB unpacked) is named
 in the summary's scope note.
+
+**Review language (`review.language`).** Set `language` to a supported BCP 47 tag
+(currently `pt-BR` or `pt` for Brazilian Portuguese, or `en` / `en-*` for the
+default English) to ask the model to write its review prose in that language
+while keeping JSON fields, code, and internal parser markers in English.
+Blank, missing, or English values leave prompts unchanged; an unknown or
+malformed tag falls back to English with a single warning.
 
 **Loading and limits.** The file is read from the default branch and cached for
 five minutes. YAML anchors, aliases and merge keys are resolved; an oversized or
