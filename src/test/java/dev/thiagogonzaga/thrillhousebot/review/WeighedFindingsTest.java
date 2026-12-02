@@ -18,8 +18,10 @@ package dev.thiagogonzaga.thrillhousebot.review;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -237,5 +239,63 @@ class WeighedFindingsTest {
     var open = WeighedFindings.of(List.of(high), List.of(critical), BlockingStrictness.BALANCED);
 
     assertEquals(List.of(critical, high), open.blocking());
+  }
+
+  /**
+   * The fold and the question whether a listing blocks look each finding up among the others: the
+   * round's findings and the earlier open ones are the review's, so each lookup walking the whole
+   * other list made the time grow with the product of their sizes.
+   */
+  @Test
+  void foldingAndAskingWhetherAListingBlocksReadEachFindingOnce() {
+    var raised = new ArrayList<Finding>();
+    var earlier = new ArrayList<Finding>();
+    for (var i = 0; i < 40_000; i++) {
+      raised.add(
+          new Finding(
+              RiskLevel.LOW, Confidence.LOW, "src/A.java", i, "Raised " + i, "d", null, null));
+      earlier.add(
+          new Finding(
+              RiskLevel.LOW, Confidence.LOW, "src/B.java", i, "Open " + i, "d", null, null));
+    }
+    earlier.add(
+        new Finding(RiskLevel.LOW, Confidence.LOW, "src/A.java", 7, "raised 7 ", "d", null, null));
+
+    var section =
+        assertTimeoutPreemptively(
+            Duration.ofSeconds(5),
+            () -> {
+              var open = WeighedFindings.of(raised, earlier, BlockingStrictness.BALANCED);
+              assertEquals(80_000, open.listed().size());
+              return VerdictDigest.foldUnlessBlocking("- listed", open.listed(), open);
+            });
+
+    assertTrue(section.startsWith("<details>"), section);
+  }
+
+  // A copy is found by its line and its title read without case or the blanks around it, as
+  // before; a title that only differs past that, or another line, is another finding.
+  @Test
+  void aListingBlocksWhenOneOfItsFindingsIsAnEntryThatBlocks() {
+    var blocking =
+        new Finding(
+            RiskLevel.CRITICAL, Confidence.HIGH, "src/A.java", 7, "Ünder Flow", "d", null, null);
+    var open = WeighedFindings.of(List.of(blocking), List.of(), BlockingStrictness.BALANCED);
+    var copy =
+        new Finding(
+            RiskLevel.LOW, Confidence.LOW, "src/A.java", 7, " üNDER fLOW ", "d", null, null);
+    var otherLine =
+        new Finding(RiskLevel.LOW, Confidence.LOW, "src/A.java", 8, "Ünder Flow", "d", null, null);
+    var otherTitle =
+        new Finding(RiskLevel.LOW, Confidence.LOW, "src/A.java", 7, "Under Flow", "d", null, null);
+    var untitled =
+        new Finding(RiskLevel.LOW, Confidence.LOW, "src/A.java", 7, null, "d", null, null);
+
+    assertEquals("- x", VerdictDigest.foldUnlessBlocking("- x", List.of(otherLine, copy), open));
+    assertTrue(
+        VerdictDigest.foldUnlessBlocking("- x", List.of(otherLine, otherTitle, untitled), open)
+            .startsWith("<details>"));
+    assertTrue(open.blocks(copy));
+    assertFalse(open.blocks(untitled));
   }
 }
