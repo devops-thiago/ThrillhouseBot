@@ -111,7 +111,7 @@ instead of holding a review.
 
 | Calls | Limit |
 |---|---|
-| GitHub App and installation reads through hub4j (repository settings, instructions file, project stack, linked issues, dashboard membership), the installation token request, dashboard sign-in and sign-out | `HTTP_REQUEST_TIMEOUT` (default `10s`) for each request, from sending it to the last byte of the answer; `HTTP_CONNECT_TIMEOUT` (default `10s`) to connect |
+| GitHub App and installation reads through hub4j (repository settings, instructions file, project stack, linked issues, dashboard membership), the installation token request, dashboard sign-in and sign-out | `HTTP_REQUEST_TIMEOUT` (default `10s`) for each request, from connecting to the last byte of the answer. The GitHub App calls ThrillhouseBot makes with its own client and dashboard sign-in and sign-out also stop connecting after `HTTP_CONNECT_TIMEOUT` (default `10s`); the clients the GitHub App extension builds for hub4j set no connect limit of their own |
 | The linked-issues GraphQL query | one `HTTP_REQUEST_TIMEOUT` for the token, the check of it and the query together |
 | GitHub REST calls (pull request files, reviews, comments, check runs, labels, reactions, thread resolution) | `quarkus.rest-client.read-timeout` to the response headers, and the same time without a byte in either direction afterwards |
 | A coverage artifact or job log download | 30 seconds to the response headers, then two minutes for the body |
