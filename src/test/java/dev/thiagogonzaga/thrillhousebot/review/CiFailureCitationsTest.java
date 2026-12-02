@@ -1881,8 +1881,8 @@ class CiFailureCitationsTest {
     var exactFit = naming("Exact fits are rejected", "CI will confirm with TestAllocateExactFit.");
 
     assertEquals(
-        "CI on this commit fails the check \"test\" (failing tests \"TestAllocateExactFit\","
-            + " \"TestSweepExpiresHolds\"), which the findings \"Exact fits are rejected\" and"
+        "CI on this commit fails the check `test` (failing tests `TestAllocateExactFit`,"
+            + " `TestSweepExpiresHolds`), which the findings \"Exact fits are rejected\" and"
             + " \"Sweep keeps expired holds\" explain.",
         citations.overviewSentences(List.of(both, exactFit)));
     // A clause that says the test fails keeps it tied, a pass word beside it or not.
@@ -1891,8 +1891,8 @@ class CiFailureCitationsTest {
             "Exact fits are rejected",
             "TestAllocateExactFit fails: the loop passes len+1; TestSweepExpiresHolds passes.");
     assertEquals(
-        "CI on this commit fails the check \"test\" (failing tests \"TestAllocateExactFit\","
-            + " \"TestSweepExpiresHolds\"), which the finding \"Exact fits are rejected\""
+        "CI on this commit fails the check `test` (failing tests `TestAllocateExactFit`,"
+            + " `TestSweepExpiresHolds`), which the finding \"Exact fits are rejected\""
             + " explains.",
         citations.overviewSentences(List.of(fails)));
   }
