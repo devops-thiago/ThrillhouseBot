@@ -30,7 +30,6 @@ import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -577,6 +576,36 @@ class ApprovalWithdrawalRetriesTest {
     }
   }
 
+  // A closed pull request ends the matter whatever was read: also when the listing shows no
+  // approval and the bot's own approvals past it could not be read.
+  @Test
+  void closedPullRequestEndsTheMatterWhenTheListingShowsNoApprovalAndWasNotReadInFull() {
+    var closed = world();
+    closed.state = "closed";
+    closed.fail(Point.BY_AUTHOR, Integer.MAX_VALUE);
+
+    assertTrue(closed.dispatcher.dispatchApprovalWithdrawal(push("shaB")));
+    closed.awaitIdle();
+
+    assertFalse(closed.waiting());
+    assertTrue(closed.stands.get());
+    verify(closed.reviewClient, times(1)).listReviews("auth", ACCEPT, "o", "r", 1);
+  }
+
+  // While it is open, a listing with no approval that was not read in full still concludes
+  // nothing, and the pull request read costs no dismissal.
+  @Test
+  void openPullRequestWithNoApprovalListedAndAListingNotReadInFullIsTriedAgain() {
+    var open = world();
+    open.fail(Point.BY_AUTHOR, Integer.MAX_VALUE);
+
+    assertTrue(open.dispatcher.dispatchApprovalWithdrawal(push("shaB")));
+    open.awaitIdle();
+
+    assertTrue(open.waiting());
+    assertTrue(open.stands.get());
+  }
+
   @Test
   void closedPullRequestKeepsItsApprovalAndCancelsWhatWaits() {
     // Closed or merged when the event is handled: the approval gates nothing there.
@@ -713,7 +742,8 @@ class ApprovalWithdrawalRetriesTest {
     var nothingSeen = world();
     nothingSeen.fail(Point.BY_AUTHOR, Integer.MAX_VALUE);
     assertThrows(NotConcluded.class, () -> nothingSeen.approvalOnPush.withdraw(PUSH_TO_B));
-    verify(nothingSeen.prClient, never()).getPullRequest(any(), any(), any(), any(), anyInt());
+    // The pull request is read once, only to tell whether it is closed, which would end the matter.
+    verify(nothingSeen.prClient, times(1)).getPullRequest(any(), any(), any(), any(), anyInt());
 
     // An approval of the head is in the listing: it is kept, and still nothing says it is the
     // only one.

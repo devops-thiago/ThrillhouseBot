@@ -834,8 +834,9 @@ rate limit, a review GitHub no longer has) is logged with a warning that says
 so, and the bot goes on to its older approvals.
 
 Each push costs one request that lists the pull request's reviews, one more
-that reads its head when the bot has an approval to withdraw, and one per
-approval dismissed. The dismissal runs after a review of the same pull request
+that reads the pull request when the bot has an approval to withdraw or its
+own approvals could not all be read (a closed pull request ends the matter
+either way), and one per approval dismissed. The dismissal runs after a review of the same pull request
 that is already in progress. The approval stays only when the bot cannot
 withdraw it: it never received the push event, it restarted before the queued
 dismissal ran, the repository's account was removed from
