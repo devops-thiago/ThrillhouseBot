@@ -100,6 +100,9 @@ const TABLE_RULE = /^[ \t>|:]*-[|:\- \t]*$/;
 // A released version in brackets at the start of a heading's text, as a reader takes it.
 // The brackets may be doubled, as around a link, left open, or missing.
 const VERSION_NAME = /^\[{0,2}\s*v?(\d+\.\d+\.\d+)(?![\w.-])/;
+// Digits as a version has them, read as written: a cheap first test of a line, before it is read
+// as a reader takes it. A version written with character references for its digits is not seen.
+const VERSION_DIGITS = /\d\.\d+\.\d/;
 // Images at the start of a heading's text, which show nothing when they are empty.
 const IMAGES = /^(?:!\[[^\]]*\]\([^)]*\)\s*){1,8}/;
 // A character written as a reference: by number, or by one of the names that matter here.
@@ -479,8 +482,9 @@ export function changelogViolations(base, head, released) {
   const violations = [...repeated].map((name) => `CHANGELOG.md: the released section [${name}] appears more than once`);
   violations.push(...aboveViolations(above, first.name), ...lookalike(above, released, repeated));
   // The next pull request is checked against this file, so its lock must start at the same
-  // heading, or above it at a released section this pull request brings in.
-  const next = lockStart(after, released);
+  // heading, or above it at a released section this pull request brings in. A lock that starts
+  // at a heading the section reader takes as written must start at one again.
+  const next = lockStart(after, released, !plainStart(before, first));
   if (violations.length === 0 && !(next?.line <= above.length - 1)) {
     violations.push(`CHANGELOG.md: the released section [${first.name}] is not read as a section where it starts`);
   }
@@ -491,14 +495,65 @@ export function changelogViolations(base, head, released) {
  * The heading of {@code file} the lock starts at, or undefined: the first one for a released
  * version that starts its line with no indentation and no block quote or list marker, and comes
  * after the `[Unreleased]` heading when the file has one written that way. A heading in a quote
- * or a list item, or above `[Unreleased]`, is therefore never the start: it would lock the
- * unreleased text under it for good once its version is tagged.
+ * or a list item, or above `[Unreleased]`, is not the start when its version has such a heading
+ * further down: it is a copy, which would lock the unreleased text under it for good once its
+ * version is tagged, and it is refused until a pull request takes it out.
+ *
+ * A released version that has no such heading under `[Unreleased]` starts the lock at its first
+ * level-two heading in any form a reader takes for one ({@link levelTwoVersionHeadings}): its
+ * section was given in another form before the version had its tag, and its text is as locked as
+ * that of any other released version.
  */
-function lockStart(file, released) {
+function lockStart(file, released, anyForm = true) {
   const read = unmarked(file.lines);
   const plain = ({ line }) => !has(/^[ \t]/, read[line]) && withoutContainers(read[line]) === read[line];
   const unreleased = released.has('Unreleased') ? undefined : file.headings.find((heading) => heading.name === 'Unreleased' && plain(heading));
-  return file.headings.find((heading) => released.has(heading.name) && heading.line > (unreleased?.line ?? -1) && plain(heading));
+  const under = (heading) => released.has(heading.name) && heading.line > (unreleased?.line ?? -1);
+  const plainHeadings = file.headings.filter((heading) => under(heading) && plain(heading));
+  const lockedPlain = new Set(plainHeadings.map(({ name }) => name));
+  const otherwise = anyForm
+    ? [...file.headings, ...levelTwoVersionHeadings(read)].filter((heading) => under(heading) && !lockedPlain.has(heading.name))
+    : [];
+  return [...plainHeadings, ...otherwise].sort((one, other) => one.line - other.line)[0];
+}
+
+/** Whether {@code heading} of {@code file} is one the section reader takes, written plain. */
+function plainStart(file, heading) {
+  const read = unmarked(file.lines);
+  return file.headings.some(({ name, line }) => line === heading.line && name === heading.name)
+    && !has(/^[ \t]/, read[heading.line]) && withoutContainers(read[heading.line]) === read[heading.line];
+}
+
+/**
+ * Each line of {@code lines} outside a fenced code block that a reader of the page takes for a
+ * level-two heading of a version, with the version: written with `##`, or as text with a line of
+ * dashes under it, in a block quote or a list item or indented, the version read as {@link
+ * lookalike} reads it.
+ */
+function levelTwoVersionHeadings(lines) {
+  const headings = [];
+  const fences = fenceReader();
+  let underlined = null;
+  for (const [index, line] of lines.entries()) {
+    if (fences.inFence(line) || has(BLANK, line)) {
+      underlined = null;
+      continue;
+    }
+    if (underlined !== null && has(/^[ \t>]*-+[ \t]*$/, line)) {
+      headings.push(underlined);
+      underlined = null;
+      continue;
+    }
+    // Only a line that holds a version can name one, whatever is written around it.
+    if (!VERSION_DIGITS.test(line)) continue;
+    const text = withoutContainers(line).trimStart();
+    const hashes = on(/^#{1,6}(?:[ \t]+|$)/, text)?.[0] ?? '';
+    const name = on(VERSION_NAME, plain(text.slice(hashes.length)))?.[1];
+    if (name === undefined) continue;
+    if (hashes === '') underlined ??= { name, line: index };
+    else if (hashes.trimEnd() === '##') headings.push({ name, line: index });
+  }
+  return headings;
 }
 
 /** The released sections of {@code before} that {@code after} removed, changed or repeated, by name. */

@@ -193,7 +193,10 @@ Before tagging, check that the file has one heading for the version being
 released and that it sits where the release section belongs: once the tag
 exists, the first `## [X.Y.Z]` heading of a tagged version under
 `## [Unreleased]` is where the locked part starts, so a stray heading for that
-version higher up would lock the text under it.
+version higher up would lock the text under it. A tagged version with no such
+heading, whose only level-two heading is written another way (indented, in a
+quote or a list item, with emphasis, a link or no brackets), starts the locked
+part at that heading instead, so its section cannot be removed either.
 
 What the check guarantees is the lock: the released text cannot be changed,
 removed, reordered or added to by a pull request. Its rules for the text above
