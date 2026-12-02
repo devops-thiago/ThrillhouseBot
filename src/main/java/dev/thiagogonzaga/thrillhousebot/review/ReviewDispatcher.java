@@ -484,7 +484,7 @@ public final class ReviewDispatcher {
    * rate window, a full queue and the trigger filters hold back reviews, not this. Pushes that
    * arrive while one waits collapse into the event that arrived last. That need not be the event
    * for the newest head, and it does not have to be: the withdrawal reads the pull request's head
-   * itself and takes nothing but a fallback from the event.
+   * itself and takes no head from the event, whose commit only names the push in what is logged.
    *
    * <p>It does not wait for a slot either. When the worker is waiting for one with an earlier
    * review of the pull request, it is woken, runs the withdrawal and goes back to waiting ({@link
