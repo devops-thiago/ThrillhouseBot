@@ -18,7 +18,6 @@ package dev.thiagogonzaga.thrillhousebot.review;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -30,6 +29,8 @@ import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockingDetails;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -1283,32 +1284,33 @@ class ApprovalWithdrawalRetriesTest {
     }
   }
 
-  // A booking counts only its own repository's withdrawals. Across many repositories each new one
-  // was counted by walking every withdrawal that waits, so booking them took the square of their
-  // number.
+  // A booking counts only its own repository's withdrawals: one that waits is not read again
+  // however many are booked for other repositories after it. Counting by walking every withdrawal
+  // that waits read it once a booking.
   @Test
   void bookingAWithdrawalCountsOnlyItsOwnRepository() {
-    var now = new AtomicLong(1_000);
-    var retries = new WithdrawalRetries(now::get);
+    assertEquals(ownerReadsOfOneThatWaitsAfter(1), ownerReadsOfOneThatWaitsAfter(50));
+  }
+
+  /** How often a waiting withdrawal's repository is read while {@code bookings} others are made. */
+  private static long ownerReadsOfOneThatWaitsAfter(int bookings) {
+    var retries = new WithdrawalRetries(new AtomicLong(1_000)::get);
     var why = new IllegalStateException("502");
+    var waits = spy(new ReviewDispatcher.PrKey("o", "r", 1));
 
     try (var log = CapturedLog.of(WithdrawalRetries.class)) {
       Logger.getLogger(WithdrawalRetries.class.getName()).setLevel(Level.OFF);
-      assertTimeoutPreemptively(
-          Duration.ofSeconds(10),
-          () -> {
-            for (int repo = 0; repo < 1_000; repo++) {
-              for (int pr = 0; pr <= WithdrawalRetries.MAX_PER_REPOSITORY; pr++) {
-                retries.failed(new ReviewDispatcher.PrKey("o", "r" + repo, pr), push("sha"), why);
-              }
-            }
-          });
-      // Warnings are off, so the run is not spent writing them.
+      retries.failed(waits, push("sha"), why);
+      for (int other = 0; other < bookings; other++) {
+        retries.failed(new ReviewDispatcher.PrKey("o", "other" + other, 1), push("sha"), why);
+      }
+      // Warnings are off, so the bookings are not spent writing them.
       assertEquals(List.of(), log.at(Level.WARNING));
     }
 
-    now.addAndGet(WithdrawalRetries.BACKOFF.getFirst().toMillis());
-    assertEquals(1_000 * WithdrawalRetries.MAX_PER_REPOSITORY, retries.takeDue().size());
+    return mockingDetails(waits).getInvocations().stream()
+        .filter(call -> call.getMethod().getName().equals("owner"))
+        .count();
   }
 
   // A repository has room again for each one that leaves: settled, or given up after its last run.
