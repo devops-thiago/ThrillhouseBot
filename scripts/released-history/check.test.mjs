@@ -848,6 +848,33 @@ test('the lock starts at a heading on a line of its own under [Unreleased]', () 
   assert.deepEqual(changelogViolations(CHANGELOG, swapped('# Changelog\n', '# Changelog\n\nAll notable changes.\n'), RELEASED), []);
 });
 
+test('a released section whose only heading is not written plain is locked all the same', () => {
+  // The version was given its section in another form before it had its tag. Once tagged, its
+  // text is as locked as any: it can be neither changed nor taken out.
+  const forms = [
+    '  ## [1.1.0] - 2026-02-01', '> ## [1.1.0] - 2026-02-01', '- ## [1.1.0] - 2026-02-01',
+    '## *[1.1.0]* - 2026-02-01', '## **[1.1.0]** - 2026-02-01', '## [[1.1.0]](https://example.com/1.1.0) - 2026-02-01',
+    '## \\[1.1.0] - 2026-02-01', '## 1.1.0 - 2026-02-01', '## v1.1.0 - 2026-02-01', '## [ 1.1.0 ] - 2026-02-01',
+    '*[1.1.0]* - 2026-02-01\n---',
+    // Forms the section reader takes as written, which were locked already.
+    '## [1.1.0] - 2026-02-01 ##', '##   [1.1.0] - 2026-02-01', '[1.1.0] - 2026-02-01\n---',
+  ];
+  for (const heading of forms) {
+    const base = CHANGELOG.replace('## [1.1.0] - 2026-02-01', heading);
+    const removed = base.replace(`${heading}\n\n- Added b.\n\n`, '');
+    assert.notEqual(removed, base, heading);
+    assert.ok(changelogViolations(base, removed, RELEASED).length > 0, `removed: ${heading}`);
+    assert.ok(changelogViolations(base, base.replace('- Added b.', '- Rewritten.'), RELEASED).length > 0, `changed: ${heading}`);
+    assert.deepEqual(changelogViolations(base, base.replace('## [Unreleased]\n', '## [Unreleased]\n\n- Fixed c.\n'), RELEASED), [], `entry: ${heading}`);
+  }
+  // A heading of another level that names a released version does not start the lock: unreleased
+  // text under it stays free, and the line is refused until it is taken out.
+  const level3 = CHANGELOG.replace('## [1.1.0] - 2026-02-01\n\n- Added b.\n\n', '### 1.1.0 notes\n\n- Planted.\n\n');
+  assert.deepEqual(changelogViolations(level3, level3.replace('### 1.1.0 notes\n\n- Planted.\n\n', ''), RELEASED), []);
+  // A heading written in HTML cannot be brought in above the released sections at all.
+  assert.match(changelogViolations(CHANGELOG, unreleasedWith('<h2>[1.2.0] - 2026-03-01</h2>'), RELEASED)[0], /has `<` before a letter/);
+});
+
 test('the first released heading stays a heading where the base file writes it with dashes', () => {
   // Such a heading is text of the paragraph above it when no blank line is between them.
   const base = '# Changelog\n\n## [Unreleased]\n\n[1.0.0] - 2026-01-01\n---\n\n- Added a.\n';
