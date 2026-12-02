@@ -45,6 +45,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import org.eclipse.microprofile.rest.client.inject.RestClient;
 
 /**
@@ -576,16 +577,24 @@ public class MaintainerReplyService {
     }
     // The lines isBotSummaryComment reads, each with the break that ends it, which is kept.
     var lines = LINE_END.split(reply, -1);
-    for (int i = 0; i < lines.length; i++) {
-      if (lines[i].strip().equals(PrSummaryGenerator.SUMMARY_HEADING)) {
-        var at = lines[i].indexOf('#');
-        lines[i] = lines[i].substring(0, at) + "\\" + lines[i].substring(at);
-        break;
-      }
-    }
     if (lines[0].strip().equals(PrSummaryGenerator.SUMMARY_MARKER)) {
+      // With the marker written as text, the reply's first line of text is that marker: no
+      // heading further down makes it the summary, and the reply keeps what it quotes.
       lines[0] = lines[0].replace("<", "&lt;");
+      return String.join("", lines);
     }
+    // Only the first line of text no quote marker opens, the one read for the heading: a heading
+    // further down is the reply's own.
+    IntStream.range(0, lines.length)
+        .filter(i -> !lines[i].isBlank() && !lines[i].strip().startsWith(">"))
+        .findFirst()
+        .ifPresent(
+            i -> {
+              if (lines[i].strip().equals(PrSummaryGenerator.SUMMARY_HEADING)) {
+                var at = lines[i].indexOf('#');
+                lines[i] = lines[i].substring(0, at) + "\\" + lines[i].substring(at);
+              }
+            });
     return String.join("", lines);
   }
 
