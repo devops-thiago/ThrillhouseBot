@@ -34,6 +34,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -419,13 +420,16 @@ class PromptVocabularyTest {
           }
         });
     assertEquals(List.of(), lacking, "a prompt with labels and no reader rule");
+    // Sorted on both sides: a class's fields come in no order the platform promises.
     assertEquals(
-        List.of(
-            "PrReviewPrompts.SYSTEM",
-            "PrReviewPrompts.SUMMARY_SYSTEM",
-            "PrReviewPrompts.reviewSystemPrompt(Set)[10]",
-            "PrReviewPrompts.reviewSystemPrompt(Set)[0]"),
-        carrying);
+        Stream.of(
+                "PrReviewPrompts.SYSTEM",
+                "PrReviewPrompts.SUMMARY_SYSTEM",
+                "PrReviewPrompts.reviewSystemPrompt(Set)[10]",
+                "PrReviewPrompts.reviewSystemPrompt(Set)[0]")
+            .sorted()
+            .toList(),
+        carrying.stream().sorted().toList());
     carrying.forEach(
         call ->
             assertTrue(
