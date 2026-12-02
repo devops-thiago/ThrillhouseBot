@@ -927,7 +927,7 @@ final class CiFailureCitations implements FindingVerificationService.FailingChec
      * which {@link FilePaths#same} matches only between paths that end in it; the title in one
      * case; and the description.
      */
-    private record Key(String fileName, String title, String description) {}
+    private record Key(String lastSegment, String title, String description) {}
 
     void add(Finding finding) {
       var file = finding.file();
