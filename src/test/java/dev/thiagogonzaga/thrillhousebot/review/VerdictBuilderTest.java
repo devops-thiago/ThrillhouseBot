@@ -168,6 +168,54 @@ class VerdictBuilderTest {
       new CiStatusEvaluator.CiEvaluation(List.of(), false);
 
   @Test
+  void theSummaryGetsTheCriteriaTheStoredRoundsAndThisOneLeaveUnmet() {
+    var small = "Batches larger than 500 rows are rejected with HTTP 413";
+    var large = "Batches larger than 5000 rows are rejected with HTTP 400";
+    var section =
+        "Issues this pull request is linked to: #12\n\n### Issue #12: Batch import\nLinked by: a"
+            + " closing keyword in the PR body\nAcceptance criteria (from the issue):\n- [ ] "
+            + small
+            + "\n- [ ] "
+            + large
+            + "\n";
+    var earlier = new ReviewResponse.CriterionVerdict(large, "unmet", "no cap at all", "#12", "h");
+    var thisRound = new ReviewResponse.CriterionVerdict(small, "unmet", "no row check", "#12", "h");
+    var ctx = contextAfterAnOverviewOnTheSameHead(true, List.of(earlier));
+    var plan =
+        new DiffBudgetPlanner.BudgetPlan(
+            List.of(), List.of(), List.of(), true, null, null, null, null);
+
+    // The response carries this round's verdicts as the orchestrator stores them, and the
+    // context names the head under review, which is the head both were given on.
+    builder.build(
+        ctx,
+        CLEAN_RESPONSE.withLinkedIssueCriteria(List.of(thisRound)),
+        CI_CLEAR,
+        plan,
+        "claims",
+        CiFailureCitations.NONE,
+        new VerdictBuilder.LinkedIssueContext(section, BaseCodeCitations.NONE, List.of(), "H"));
+
+    var sources = ArgumentCaptor.forClass(PrSummaryGenerator.DescriptionSources.class);
+    verify(summaryGenerator)
+        .generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), sources.capture());
+    assertEquals(List.of(thisRound, earlier), sources.getValue().records());
+
+    // On another head the stored round does not speak; this round's verdict is its own.
+    builder.build(
+        ctx,
+        CLEAN_RESPONSE.withLinkedIssueCriteria(List.of(thisRound)),
+        CI_CLEAR,
+        plan,
+        "claims",
+        CiFailureCitations.NONE,
+        new VerdictBuilder.LinkedIssueContext(section, BaseCodeCitations.NONE, List.of(), "other"));
+    verify(summaryGenerator, times(2))
+        .generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), sources.capture());
+    assertEquals(List.of(thisRound), sources.getValue().records());
+  }
+
+  @Test
   void theLinkedIssueSectionReachesTheSummaryOnItsOwn() {
     // #1093: the section's criteria are read from the linked-issue text alone, never from the
     // claim text, which the PR body is part of.
@@ -574,24 +622,31 @@ class VerdictBuilderTest {
   /** #965: the previous round, on the head this one reviews, whose overview is carried. */
   private static ReviewContextLoader.ReviewContext contextAfterAnOverviewOnTheSameHead(
       boolean headUnchanged) {
+    return contextAfterAnOverviewOnTheSameHead(headUnchanged, List.of());
+  }
+
+  /** The same, the previous round stored with {@code verdicts} on the linked issue's criteria. */
+  private static ReviewContextLoader.ReviewContext contextAfterAnOverviewOnTheSameHead(
+      boolean headUnchanged, List<ReviewResponse.CriterionVerdict> verdicts) {
     var file = new FileDiff("a.java", "modified", 1, 0, 1, "");
     var prior =
         new ReviewResponse(
-            List.of(),
-            List.of(),
-            new ReviewResponse.Summary(
-                0,
-                0,
-                0,
-                0,
-                0,
-                null,
-                "Adds a cache layer.",
                 List.of(),
                 List.of(),
-                List.of(new ReviewResponse.FileSummary("a.java", "adds the cache")),
-                null,
-                List.of()));
+                new ReviewResponse.Summary(
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    null,
+                    "Adds a cache layer.",
+                    List.of(),
+                    List.of(),
+                    List.of(new ReviewResponse.FileSummary("a.java", "adds the cache")),
+                    null,
+                    List.of()))
+            .withLinkedIssueCriteria(verdicts);
     return new ReviewContextLoader.ReviewContext(
         List.of(file),
         "diff",

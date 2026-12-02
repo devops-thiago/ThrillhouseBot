@@ -1588,4 +1588,21 @@ class ReviewResponseParserTest {
     assertTrue(parsed.linkedIssueCriteria().isEmpty());
     assertEquals("p", parsed.summary().prPurpose());
   }
+
+  @Test
+  void aVerdictOfAnAnswerNeverNamesAnIssue() throws Exception {
+    // The issue's key marks a stored record and is filled in by the bot alone.
+    var answer =
+        new ObjectMapper()
+            .readTree(
+                "[{\"criterion\":\"Rejects big uploads\",\"status\":\"unmet\","
+                    + "\"evidence\":\"x\",\"issue\":\"#9\"}]");
+
+    var verdicts = ReviewResponseParser.criterionVerdicts(answer);
+
+    assertEquals(
+        List.of(
+            new ReviewResponse.CriterionVerdict("Rejects big uploads", "unmet", "x", null, null)),
+        verdicts);
+  }
 }

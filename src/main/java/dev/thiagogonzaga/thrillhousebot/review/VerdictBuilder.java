@@ -248,9 +248,14 @@ public class VerdictBuilder {
    *     branch is listed as met by existing code, not as unmet
    * @param verdicts the review calls' verdicts on the issue's criteria (#1200); a criterion they
    *     judge unmet gets its line even when nothing else the round wrote names it
+   * @param head the head commit under review, {@code ""} when not known; a stored verdict gives its
+   *     criterion's line only on the commit it was given on ({@link LinkedIssueRecords})
    */
   record LinkedIssueContext(
-      String section, BaseCodeCitations baseCode, List<ReviewResponse.CriterionVerdict> verdicts) {
+      String section,
+      BaseCodeCitations baseCode,
+      List<ReviewResponse.CriterionVerdict> verdicts,
+      String head) {
 
     LinkedIssueContext {
       verdicts = List.copyOf(Objects.requireNonNullElse(verdicts, List.of()));
@@ -258,7 +263,7 @@ public class VerdictBuilder {
 
     /** The context of a review whose calls judged no criterion. */
     LinkedIssueContext(String section, BaseCodeCitations baseCode) {
-      this(section, baseCode, List.of());
+      this(section, baseCode, List.of(), "");
     }
   }
 
@@ -543,6 +548,14 @@ public class VerdictBuilder {
                     linked.baseCode(),
                     linked.verdicts())
                 .withRound(ctx.previousFindingsList(), addedCode(ctx.files()))
+                // The criteria the rounds on this head leave unmet, as data: never read back from
+                // the posted comment. The response carries this round's own verdicts.
+                .withRecords(
+                    LinkedIssueRecords.standing(
+                        aiResponse.linkedIssueCriteria(),
+                        ctx.priorAiResponses(),
+                        linked.section(),
+                        linked.head()))
                 .withChecked(
                     checkedScope(
                         ctx, omitted, verificationCoverage, ciEvaluation, linked, checkedInputs))),

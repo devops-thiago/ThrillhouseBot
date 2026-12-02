@@ -445,9 +445,15 @@ public class ReviewOrchestrator {
       var earlyCi = ciFuture.join();
       CiStatusEvaluator.CiEvaluation ciEvaluation = rereadCiIfHeld(auth, ciReq, earlyCi);
       var renderedCiFailures = refreshCiFailures(auth, ciReq, ciFailures, earlyCi, ciEvaluation);
+      // The round is stored with what its calls judged of each criterion of the one linked issue,
+      // under the issue's key, the criterion's text as the issue lists it now and this head: the
+      // record the rounds on this head build the criteria lines from (LinkedIssueRecords).
       var aiResponse =
           floorOnRefreshedCi(
-              session, reviewed, ciFailures, renderedCiFailures, ctx.reviewableFiles());
+                  session, reviewed, ciFailures, renderedCiFailures, ctx.reviewableFiles())
+              .withLinkedIssueCriteria(
+                  LinkedIssueRecords.ofRound(
+                      evidence.criterionVerdicts().all(), linkedIssues, req.commitSha()));
 
       var ciCitations = CiFailureCitations.parse(renderedCiFailures, ctx.reviewableFiles());
       // #1074: the description findings the summary names must quote or paraphrase this text.
@@ -464,7 +470,8 @@ public class ReviewOrchestrator {
                   linkedIssues,
                   BaseCodeCitations.of(req.prDescription(), ctx.files(), evidence.citedLocations()),
                   // #1200: the calls are done, so every batch's verdicts are in.
-                  evidence.criterionVerdicts().all()),
+                  evidence.criterionVerdicts().all(),
+                  req.commitSha()),
               new VerdictBuilder.CheckedInputs(
                   config.review().verifierEnabled(),
                   config.review().dimensionRoutingEnabled(),
