@@ -899,10 +899,10 @@ the line you click, and so does **Risk Assessment** when there is no critical or
 high finding. A line above the folded file table names its first files. The key
 findings and the checks that are not green are never folded, and a green CI adds
 no section. Set `REVIEW_SUMMARY_COLLAPSE_ENABLED=false` to keep every section
-open. Set `REVIEW_SUMMARY_NESTED_FINDING_DETAILS_ENABLED=true` to fold each
-finding's description behind a per-finding `<details>` block in non-inline lists
-(**Things to double-check** and review-body fallback lists) while keeping
-**Key Findings** one-line.
+open. Each finding's description in non-inline lists (**Things to double-check**
+and review-body fallback lists) is folded behind a per-finding `<details>` block
+while keeping **Key Findings** one-line; set
+`REVIEW_SUMMARY_NESTED_FINDING_DETAILS_ENABLED=false` to keep flat bullets.
 
 A ribbon under the title answers the first questions without scrolling: what the
 review posts (**Approve**, **Comment** or **Request changes**), how many open

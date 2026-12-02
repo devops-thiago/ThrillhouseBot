@@ -310,7 +310,7 @@ Prices used for cost tracking, keyed by model name (the `AI_MODEL` value) like t
 | Variable | Description | Type | Default |
 |---|---|---|---|
 | `REVIEW_SUMMARY_COLLAPSE_ENABLED`<br>`thrillhousebot.review.summary-collapse.enabled` | Fold the change totals, the changed-files table and the previous-findings counts, and the risk table when there is no critical or high finding. | boolean | `true` |
-| `REVIEW_SUMMARY_NESTED_FINDING_DETAILS_ENABLED`<br>`thrillhousebot.review.summary-collapse.nested-finding-details-enabled` | Fold each finding's description behind a per-finding `<details>` block in non-inline lists (Things to double-check in the summary and unanchored or fallback lists in the review body). Defaults off so existing summaries and review bodies stay unchanged. | boolean | `false` |
+| `REVIEW_SUMMARY_NESTED_FINDING_DETAILS_ENABLED`<br>`thrillhousebot.review.summary-collapse.nested-finding-details-enabled` | Fold each finding's description behind a per-finding `<details>` block in non-inline lists (Things to double-check in the summary and unanchored or fallback lists in the review body). Enabled by default; set to `false` to keep flat one-line bullets. | boolean | `true` |
 
 ## `thrillhousebot.review.summary-ribbon`
 
