@@ -126,8 +126,8 @@ response headers, but a silent connection is closed after the global time, so a
 per-client value longer than the global one is cut at the global one.
 
 `HTTP_CONNECT_TIMEOUT` and `HTTP_REQUEST_TIMEOUT` must be above zero, and
-`quarkus.rest-client.read-timeout` a whole number of milliseconds above zero.
-The bot does not start otherwise, and its log names the setting.
+`quarkus.rest-client.read-timeout` a whole number of milliseconds from 1 to
+2147483647. The bot does not start otherwise, and its log names the setting.
 
 A notification receiver that answers with a 2xx status and then never finishes
 the response counts as a timeout. It is sent again, up to
