@@ -587,13 +587,13 @@ public class MaintainerReplyService {
     // further down is the reply's own.
     IntStream.range(0, lines.length)
         .filter(i -> !lines[i].isBlank() && !lines[i].strip().startsWith(">"))
+        .boxed()
         .findFirst()
+        .filter(i -> lines[i].strip().equals(PrSummaryGenerator.SUMMARY_HEADING))
         .ifPresent(
             i -> {
-              if (lines[i].strip().equals(PrSummaryGenerator.SUMMARY_HEADING)) {
-                var at = lines[i].indexOf('#');
-                lines[i] = lines[i].substring(0, at) + "\\" + lines[i].substring(at);
-              }
+              var at = lines[i].indexOf('#');
+              lines[i] = lines[i].substring(0, at) + "\\" + lines[i].substring(at);
             });
     return String.join("", lines);
   }
