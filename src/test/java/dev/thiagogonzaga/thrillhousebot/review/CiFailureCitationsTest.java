@@ -21,12 +21,15 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mockingDetails;
+import static org.mockito.Mockito.spy;
 
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
 import dev.thiagogonzaga.thrillhousebot.review.ai.FindingVerificationService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import org.junit.jupiter.api.Test;
@@ -2156,6 +2159,55 @@ class CiFailureCitationsTest {
             RiskLevel.HIGH, "go/allocator.go", 27, null, "See TestAllocateExactFit.", null, null);
     assertFalse(
         citations.overviewSentences(List.of(untitled, untitledOtherWords)).contains("explains"));
+  }
+
+  /**
+   * Telling the findings apart costs each one a fixed number of reads, however many there are:
+   * fifty findings that all name the one failing test, or fifty that each name a failing test of
+   * their own (the section keeps the job log's first few), read no more per finding than one
+   * finding naming one test does. A pass that compared each finding with every one already listed
+   * would read each of them once more for every finding after it.
+   */
+  @Test
+  void tellingTheFindingsApartCostsEachOfThemTheSameWhateverTheirNumber() {
+    int perFinding = readsPerFinding(1, true);
+
+    for (boolean oneTest : new boolean[] {true, false}) {
+      int many = readsPerFinding(50, oneTest);
+      assertTrue(
+          many <= perFinding,
+          (oneTest ? "one test" : "one test each")
+              + ": "
+              + many
+              + " reads per finding, one alone "
+              + perFinding);
+    }
+  }
+
+  /**
+   * The reads of each finding's fields the sentence makes, divided by the number of findings: each
+   * finding names its own failing test, or all of them name the first one, and each says it in its
+   * own words.
+   */
+  private static int readsPerFinding(int count, boolean oneTest) {
+    var log = new StringBuilder();
+    var open = new ArrayList<Finding>();
+    for (int i = 0; i < count; i++) {
+      var test = String.format(Locale.ROOT, "TestAllocateExactFit%02d", oneTest ? 0 : i);
+      if (!oneTest || i == 0) {
+        log.append("--- FAIL: ").append(test).append(" (0.00s)\n");
+      }
+      open.add(
+          spy(
+              naming(
+                  "Exact fits " + i, "Case " + i + " fails; CI will confirm with " + test + ".")));
+    }
+    var sentence = fromJobLog(log.append("FAIL\n").toString()).overviewSentences(open);
+
+    assertTrue(sentence.contains("TestAllocateExactFit00"), sentence);
+    long reads =
+        open.stream().mapToLong(finding -> mockingDetails(finding).getInvocations().size()).sum();
+    return Math.toIntExact(reads / count);
   }
 
   /** One finding that names both tests is named once; past two findings the rest are counted. */
