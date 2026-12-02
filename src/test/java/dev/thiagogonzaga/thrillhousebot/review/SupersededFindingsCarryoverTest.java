@@ -21,15 +21,15 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
-import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mockingDetails;
+import static org.mockito.Mockito.spy;
 
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
 import dev.thiagogonzaga.thrillhousebot.github.PullRequestClosure;
 import dev.thiagogonzaga.thrillhousebot.github.RepoScope;
 import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -1687,28 +1687,35 @@ class SupersededFindingsCarryoverTest {
   /**
    * Which carried findings a call got is read from the part of each file's patch the call was sent.
    * That part is the same for every finding of the call, so it is read once a call, not once a
-   * finding: with a large file and many carried findings, reading it again for each one made the
-   * time grow with the product of the two.
+   * finding: the file's patch is read as often for fifty carried findings as for one.
    */
   @Test
   void whatACallWasSentIsReadOnceForAllTheCarriedFindings() {
-    var patch = new StringBuilder("@@ -0,0 +1,20000 @@");
-    for (var line = 1; line <= 20_000; line++) {
+    assertEquals(patchReadsFor(1), patchReadsFor(50));
+  }
+
+  /** How often one call's file has its patch read while {@code findings} carried ones are asked. */
+  private static long patchReadsFor(int findings) {
+    var patch = new StringBuilder("@@ -0,0 +1,200 @@");
+    for (var line = 1; line <= 200; line++) {
       patch.append("\n+call").append(line).append("();");
     }
-    var file = diff(A, patch.toString());
-    var resolver = new DiffLineResolver(Map.of(A, patch.toString()));
-    var calls = List.of(sent(whole(file), file));
+    var real = diff(A, patch.toString());
+    // The file as the call got it, with each read of its patch recorded.
+    var file = spy(real);
+    var calls = List.of(sent(whole(real), file));
     var carried = new ArrayList<SupersededFindingsCarryover.Placed>();
-    for (var line = 1; line <= 5_000; line++) {
+    for (var line = 1; line <= findings; line++) {
       carried.add(unchanged(at(A, line * 4, "call" + line * 4 + "();")));
     }
 
     var noCallGot =
-        assertTimeoutPreemptively(
-            Duration.ofSeconds(3),
-            () -> SupersededFindingsCarryover.gotByNoCall(carried, calls, resolver));
+        SupersededFindingsCarryover.gotByNoCall(
+            carried, calls, new DiffLineResolver(Map.of(A, real.patch())));
 
     assertEquals(List.of(), noCallGot);
+    return mockingDetails(file).getInvocations().stream()
+        .filter(call -> call.getMethod().getName().equals("patch"))
+        .count();
   }
 }
