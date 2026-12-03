@@ -1441,16 +1441,13 @@ class DiffBudgetPlannerTest {
     assertSame(once, planner.boundPreviousFindings(once));
   }
 
-  /** A planner whose counter charges {@code extra} tokens for a whole condensed, fenced block. */
+  /** A planner whose counter charges {@code extra} tokens for a whole condensed block. */
   private DiffBudgetPlanner plannerChargingTheWholeBlock(int extra) {
     var counter =
         new TokenCounter() {
           @Override
           public int estimateTokens(String text) {
-            var whole =
-                text != null
-                    && text.startsWith(PromptTemplateEscaper.fencePrefix())
-                    && text.contains("condensed to id, location and title");
+            var whole = text != null && text.contains("condensed to id, location and title");
             return super.estimateTokens(text) + (whole ? extra : 0);
           }
         };
@@ -1487,6 +1484,10 @@ class DiffBudgetPlannerTest {
 
     assertTrue(bounded.startsWith(fence + "\n\n" + fence + "\n"), bounded);
     assertTrue(bounded.contains("further previous finding(s) did not fit"));
+    // An unfenced block gives way the same, with no fence to keep.
+    var unfenced =
+        charged.boundPreviousFindings(inputsWith(previousFindingsBlock(40, 6))).previousFindings();
+    assertTrue(unfenced.startsWith("\n(The previous findings above were condensed"), unfenced);
   }
 
   @Test
