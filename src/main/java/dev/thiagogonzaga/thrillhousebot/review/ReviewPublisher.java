@@ -1245,7 +1245,7 @@ public class ReviewPublisher {
             : "";
     // A round held because an earlier stored round could not be read has nothing else to say why
     // it did not approve, and a follow-up posts no new summary comment to carry the banner.
-    return ReadBackMarkers.status(
+    return ReadBackMarkers.markedAsStatus(
         result.priorRoundsUnreadable()
             ? truncation + ReviewResult.PRIOR_ROUNDS_UNREADABLE_NOTICE
             : truncation);
@@ -1595,7 +1595,7 @@ public class ReviewPublisher {
       // finding most often lands on — it has to name what it closed (#737).
       var approveParts = new ArrayList<String>();
       if (!result.isFirstReview()) {
-        approveParts.add(ReadBackMarkers.status(PrSummaryGenerator.ZERO_ISSUES_MESSAGE));
+        approveParts.add(ReadBackMarkers.markedAsStatus(PrSummaryGenerator.ZERO_ISSUES_MESSAGE));
       }
       appendPreviousOutcome(approveParts, result, post);
       appendReviewNotice(approveParts, result, post);
@@ -1662,7 +1662,7 @@ public class ReviewPublisher {
     }
     appendSection(sb, rest.toString());
     var body = new StringBuilder(opening);
-    appendSection(body, ReadBackMarkers.status(sb.toString()));
+    appendSection(body, ReadBackMarkers.markedAsStatus(sb.toString()));
     return body.toString();
   }
 

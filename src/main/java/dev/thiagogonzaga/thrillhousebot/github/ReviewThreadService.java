@@ -123,16 +123,11 @@ public class ReviewThreadService {
     String after = null;
     int page = 0;
     do {
-      var variables = new HashMap<String, Object>();
-      variables.put("owner", owner);
-      variables.put("name", repo);
-      variables.put("number", prNumber);
-      if (after != null) {
-        variables.put("after", after);
-      }
       var response =
           graphQLClient.execute(
-              auth, new GitHubGraphQLClient.GraphQLRequest(THREADS_QUERY, variables));
+              auth,
+              new GitHubGraphQLClient.GraphQLRequest(
+                  THREADS_QUERY, pageVariables(owner, repo, prNumber, after)));
       var reviewThreads =
           response.path("data").path("repository").path("pullRequest").path("reviewThreads");
       var errors = response.path(ERRORS);
@@ -140,26 +135,47 @@ public class ReviewThreadService {
         throw GitHubGraphQLException.from(errors);
       }
       for (JsonNode node : reviewThreads.path("nodes")) {
-        var firstComment = node.path("comments").path("nodes").path(0);
-        if (firstComment.path("databaseId").isNumber() && node.path("id").isTextual()) {
-          var visibleRootId =
-              firstComment.path("isMinimized").asBoolean()
-                  ? null
-                  : firstComment.path("id").asText(null);
-          threads.put(
-              firstComment.path("databaseId").asLong(),
-              new ThreadRef(
-                  node.path("id").asText(), node.path("isResolved").asBoolean(), visibleRootId));
-        }
+        putThread(threads, node);
       }
-      var pageInfo = reviewThreads.path("pageInfo");
-      after =
-          pageInfo.path("hasNextPage").asBoolean(false)
-              ? pageInfo.path("endCursor").asText(null)
-              : null;
+      after = nextCursor(reviewThreads.path("pageInfo"));
       page++;
     } while (after != null && page < MAX_THREAD_PAGES);
     return threads;
+  }
+
+  /** The variables of one page of the thread query; {@code after} is null on the first page. */
+  private static Map<String, Object> pageVariables(
+      String owner, String repo, int prNumber, String after) {
+    var variables = new HashMap<String, Object>();
+    variables.put("owner", owner);
+    variables.put("name", repo);
+    variables.put("number", prNumber);
+    if (after != null) {
+      variables.put("after", after);
+    }
+    return variables;
+  }
+
+  /** Adds {@code node}'s thread under its root comment's id, when it names both. */
+  private static void putThread(Map<Long, ThreadRef> threads, JsonNode node) {
+    var firstComment = node.path("comments").path("nodes").path(0);
+    if (firstComment.path("databaseId").isNumber() && node.path("id").isTextual()) {
+      var visibleRootId =
+          firstComment.path("isMinimized").asBoolean()
+              ? null
+              : firstComment.path("id").asText(null);
+      threads.put(
+          firstComment.path("databaseId").asLong(),
+          new ThreadRef(
+              node.path("id").asText(), node.path("isResolved").asBoolean(), visibleRootId));
+    }
+  }
+
+  /** The cursor of the next page, or null when this page is the last. */
+  private static String nextCursor(JsonNode pageInfo) {
+    return pageInfo.path("hasNextPage").asBoolean(false)
+        ? pageInfo.path("endCursor").asText(null)
+        : null;
   }
 
   /**
