@@ -17,6 +17,8 @@ package dev.thiagogonzaga.thrillhousebot.review;
 
 import java.security.SecureRandom;
 import java.util.HexFormat;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /** Escapes user-provided prompt fragments before they are bound into a LangChain4j prompt. */
 public final class PromptTemplateEscaper {
@@ -78,6 +80,27 @@ public final class PromptTemplateEscaper {
    */
   public static String fenceForBudgeting() {
     return fenceWith(WIDEST_FENCE_HEX, " ");
+  }
+
+  /** A fence line {@link #fence} emits, its random token in the group. */
+  private static final Pattern FENCE_LINE =
+      Pattern.compile(Pattern.quote(FENCE_PREFIX) + "[0-9a-f]{32}" + Pattern.quote(FENCE_SUFFIX));
+
+  /**
+   * {@code text} as a token budget sizes it: every fence line {@link #fence} drew in it, whole
+   * block or embedded section, carries {@link #WIDEST_FENCE_HEX} instead of its random token, as
+   * {@link #fenceForBudgeting} does. Text already fenced arrives with a fresh draw on every review,
+   * and sized as drawn it made what fits one call vary between two reviews of the same input
+   * (#1627, as #604 for the diff's own fence). {@code null} reads as {@code ""}. The result never
+   * reaches a model.
+   */
+  public static String forBudgeting(String text) {
+    if (text == null || text.isEmpty()) {
+      return "";
+    }
+    return FENCE_LINE
+        .matcher(text)
+        .replaceAll(Matcher.quoteReplacement(FENCE_PREFIX + WIDEST_FENCE_HEX + FENCE_SUFFIX));
   }
 
   /**

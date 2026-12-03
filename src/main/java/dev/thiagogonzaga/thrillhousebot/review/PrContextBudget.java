@@ -79,7 +79,10 @@ final class PrContextBudget {
    */
   static String bound(String prContext, int perCallInputBudget, TokenCounter tokenCounter) {
     var cap = Math.max(0, (int) (perCallInputBudget * BUDGET_SHARE));
-    var before = tokenCounter.estimateTokens(prContext);
+    // The block arrives fenced with a fresh draw each review; sized at the fence's fixed width,
+    // what
+    // survives the bound does not depend on the draw (#1627).
+    var before = tokenCounter.estimateTokens(PromptTemplateEscaper.forBudgeting(prContext));
     if (before <= cap) {
       return prContext;
     }
@@ -109,8 +112,8 @@ final class PrContextBudget {
     // separated by the surviving prose: measuring them joined would undercount by whatever the
     // tokenizer merges across a seam the result does not have.
     var reserve =
-        tokenCounter.estimateTokens(open)
-            + tokenCounter.estimateTokens(close)
+        tokenCounter.estimateTokens(PromptTemplateEscaper.forBudgeting(open))
+            + tokenCounter.estimateTokens(PromptTemplateEscaper.forBudgeting(close))
             + tokenCounter.estimateTokens("\n" + TRUNCATION_NOTICE);
     return open
         + longestPrefixWithin(body, capTokens - reserve, tokenCounter)

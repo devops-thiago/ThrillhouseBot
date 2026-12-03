@@ -163,4 +163,26 @@ class PromptTemplateEscaperTest {
       assertTrue(real <= widest, "a live fence of " + real + " tokens outran the stand-in");
     }
   }
+
+  @Test
+  void forBudgetingGivesEveryFenceTheFixedWidthAndLeavesTheRestAlone() {
+    // #1627 review: a fenced section, whole or embedded, is sized the same under every draw.
+    var counter = new TokenCounter();
+    var section = "## Linked issues\n" + PromptTemplateEscaper.fence("Issue #7: a criterion");
+    var sized = PromptTemplateEscaper.forBudgeting(section);
+
+    assertEquals(
+        "## Linked issues\n"
+            + PromptTemplateEscaper.fenceForBudgeting()
+                .replace("\n \n", "\nIssue #7: a criterion\n"),
+        sized);
+    for (int i = 0; i < 200; i++) {
+      var drawn = "## Linked issues\n" + PromptTemplateEscaper.fence("Issue #7: a criterion");
+      assertEquals(sized, PromptTemplateEscaper.forBudgeting(drawn));
+      assertTrue(counter.estimateTokens(drawn) <= counter.estimateTokens(sized));
+    }
+    assertEquals("no fence here", PromptTemplateEscaper.forBudgeting("no fence here"));
+    assertEquals("", PromptTemplateEscaper.forBudgeting(""));
+    assertEquals("", PromptTemplateEscaper.forBudgeting(null));
+  }
 }

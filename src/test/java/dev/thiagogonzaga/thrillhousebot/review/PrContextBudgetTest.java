@@ -51,6 +51,25 @@ class PrContextBudgetTest {
   }
 
   @Test
+  void theSameDescriptionKeepsTheSameTextUnderEveryFence() {
+    // #1627 review: the block arrives fenced with a fresh draw each review; with the fences sized
+    // at
+    // their fixed width, how much of the description survives does not depend on the draw.
+    var kept = new java.util.HashSet<String>();
+    for (int i = 0; i < 100; i++) {
+      var block = PromptTemplateEscaper.fence(PromptSections.prContext("T", maximumDescription()));
+      var bounded = PrContextBudget.bound(block, SHIPPED_BUDGET, counter);
+      assertTrue(counter.estimateTokens(bounded) <= SHIPPED_BUDGET / 10);
+      var fenced =
+          bounded.substring(
+              0, bounded.length() - ("\n" + PrContextBudget.TRUNCATION_NOTICE).length());
+      kept.add(PromptTemplateEscaper.unfence(fenced));
+    }
+
+    assertEquals(1, kept.size(), kept.size() + " different cuts");
+  }
+
+  @Test
   void boundsAnUnfencedBlockWithoutInventingAFence() {
     var block = PromptSections.prContext("T", maximumDescription());
 

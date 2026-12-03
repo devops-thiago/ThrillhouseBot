@@ -609,7 +609,7 @@ public class DiffBudgetPlanner {
       return inputs;
     }
     var cap = Math.max(1, (int) (perCallInputBudget() * PREVIOUS_FINDINGS_BUDGET_SHARE));
-    var before = tokenCounter.estimateTokens(previousFindings);
+    var before = tokenCounter.estimateTokens(PromptTemplateEscaper.forBudgeting(previousFindings));
     if (before <= cap) {
       return inputs;
     }
@@ -656,7 +656,7 @@ public class DiffBudgetPlanner {
     // off the top rather than being what gets dropped.
     var reserve = tokenCounter.estimateTokens(elisionNotice(condensed.entries()));
     if (fenced) {
-      reserve += 2 * tokenCounter.estimateTokens(all[0]);
+      reserve += 2 * tokenCounter.estimateTokens(PromptTemplateEscaper.forBudgeting(all[0]));
     }
     var capped = longestPrefixWithin(condensed.lines(), capTokens, reserve);
 
@@ -809,7 +809,10 @@ public class DiffBudgetPlanner {
       String sharedPromptOverhead,
       int inputBudgetTokens,
       int maxBatches) {
-    var overheadTokens = tokenCounter.estimateTokens(sharedPromptOverhead);
+    // The sections arrive fenced with a fresh draw each review; sized at the fence's fixed width, a
+    // plan is a function of its input (#604 for the diff's fence, #1627 for the sections').
+    var overheadTokens =
+        tokenCounter.estimateTokens(PromptTemplateEscaper.forBudgeting(sharedPromptOverhead));
     var diffBudget = inputBudgetTokens - overheadTokens;
     if (diffBudget <= 0) {
       Log.warnf(

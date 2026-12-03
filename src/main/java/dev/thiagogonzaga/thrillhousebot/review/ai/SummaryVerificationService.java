@@ -344,7 +344,9 @@ public class SummaryVerificationService {
    * The diff slot: the diff parts that fit what the budget leaves once the rest of the prompt is
    * counted, fenced, with what they leave; {@code ""} when none fits or there is none; {@code null}
    * when the rest of the prompt alone does not fit. {@code statements} arrive unfenced, and each of
-   * the two fences is counted as {@link PromptTemplateEscaper#fenceForBudgeting}.
+   * the two fences is counted as {@link PromptTemplateEscaper#fenceForBudgeting}; the PR text and
+   * the project stack, fenced afresh on every review, are sized with their fences at that width
+   * ({@link PromptTemplateEscaper#forBudgeting}).
    */
   private Packed packedDiff(Material material, String statements, String findingsSlot) {
     long fence = tokenCounter.estimateTokens(PromptTemplateEscaper.fenceForBudgeting());
@@ -353,8 +355,9 @@ public class SummaryVerificationService {
             + tokenCounter.estimateTokens(statements)
             + fence
             + tokenCounter.estimateTokens(findingsSlot)
-            + tokenCounter.estimateTokens(material.prContext())
-            + tokenCounter.estimateTokens(material.projectStack())
+            + tokenCounter.estimateTokens(PromptTemplateEscaper.forBudgeting(material.prContext()))
+            + tokenCounter.estimateTokens(
+                PromptTemplateEscaper.forBudgeting(material.projectStack()))
             + fence;
     long left = (long) material.inputBudget() - overhead;
     if (left < 0) {

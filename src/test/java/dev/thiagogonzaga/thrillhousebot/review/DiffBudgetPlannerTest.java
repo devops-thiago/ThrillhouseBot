@@ -999,10 +999,13 @@ class DiffBudgetPlannerTest {
                 + "base"
                 + "s"
                 + "t");
+    // Each section is fenced; the planner sizes its fence at the fixed budgeting width (#1627).
     var eachAlone =
         Math.max(
-            tokenCounter.estimateTokens(ci),
-            Math.max(tokenCounter.estimateTokens(issues), tokenCounter.estimateTokens(learned)));
+            tokenCounter.estimateTokens(PromptTemplateEscaper.forBudgeting(ci)),
+            Math.max(
+                tokenCounter.estimateTokens(PromptTemplateEscaper.forBudgeting(issues)),
+                tokenCounter.estimateTokens(PromptTemplateEscaper.forBudgeting(learned))));
     budget(overhead + sectionTokens(f1) + sectionTokens(f2) + eachAlone + 30);
     var all =
         ReviewPromptAssembler.combineSections(
@@ -1176,6 +1179,43 @@ class DiffBudgetPlannerTest {
 
     assertEquals(1, shapes.size(), "one input, one plan: " + shapes);
     assertEquals(Set.of("2 batch(es), covered [dir/f1.java, dir/f2.java], clipped []"), shapes);
+  }
+
+  /** {@code content} fenced as the assembler fences it, with the fixed budgeting width. */
+  private static String widestFenced(String content) {
+    return PromptTemplateEscaper.fenceForBudgeting().replace("\n \n", "\n" + content + "\n");
+  }
+
+  @Test
+  void planningTheSameInputUnderFreshFencesGivesTheSameBatches() {
+    // #1627 review: the assembler fences the PR text, base comparison, stack, related tests and
+    // previous findings with a fresh draw on every review, and the planner sized them as drawn, so
+    // two reviews of one head could batch differently. Each fence is sized at its fixed width now.
+    var f1 = file("dir/f1.java", 5, patch(5));
+    var f2 = file("dir/f2.java", 5, patch(5));
+    var sections = List.of("Title: t\n\nbody", "base", "stack", "tests", "findings");
+    var overhead =
+        tokenCounter.estimateTokens(
+            PrReviewPrompts.SYSTEM
+                + PrReviewPrompts.USER
+                + PromptTemplateEscaper.fenceForBudgeting()
+                + String.join(
+                    "", sections.stream().map(DiffBudgetPlannerTest::widestFenced).toList()));
+    // Room for both sections less 30 tokens: sized from five live draws, the overhead came out
+    // short of that by more than 30 tokens, and the plan put both files in one call.
+    budget(overhead + sectionTokens(f1) + sectionTokens(f2) - 30);
+
+    var shapes = new HashSet<String>();
+    for (var i = 0; i < 200; i++) {
+      var fenced = sections.stream().map(PromptTemplateEscaper::fence).toList();
+      var inputs =
+          new AiReviewService.PromptInputs(
+              "d", fenced.get(0), fenced.get(1), fenced.get(2), fenced.get(3), fenced.get(4), "");
+      var plan = planner.plan(List.of(f1, f2), inputs);
+      shapes.add(plan.batches().size() + " batch(es), covered " + coveredFilenames(plan));
+    }
+
+    assertEquals(Set.of("2 batch(es), covered [dir/f1.java, dir/f2.java]"), shapes);
   }
 
   @Test

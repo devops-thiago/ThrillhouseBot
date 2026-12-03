@@ -300,22 +300,83 @@ class SummaryVerificationServiceTest {
       counts.add(service.verify(SESSION, SUMMARY_252, earlier, material).earlierJudged().size());
     }
 
-    assertEquals(1, counts.size(), counts.toString());
-    var slots = new ArrayList<List<String>>();
-    org.mockito.Mockito.mockingDetails(verifier).getInvocations().stream()
-        .filter(i -> i.getMethod().getName().equals("verify"))
-        .forEach(
-            i ->
-                slots.add(
-                    java.util.Arrays.stream(i.getArguments()).map(String.class::cast).toList()));
-    assertEquals(40, slots.size());
-    for (var slot : slots) {
-      long sent = counter.estimateTokens(SummaryVerifierPrompts.templates());
-      for (var part : slot) {
-        sent += counter.estimateTokens(part);
+    // The count is the one the documented sizing gives: the own statements unfenced, each of the
+    // two fences as the budgeting fence, the diff part with its one token, then each earlier row's
+    // line with its one token until one does not fit.
+    var findingsSlot = ArgumentCaptor.forClass(String.class);
+    verify(verifier, org.mockito.Mockito.atLeastOnce())
+        .verify(anyString(), findingsSlot.capture(), anyString(), anyString(), anyString());
+    long fence = counter.estimateTokens(PromptTemplateEscaper.fenceForBudgeting());
+    long left =
+        budget
+            - counter.estimateTokens(SummaryVerifierPrompts.templates())
+            - counter.estimateTokens(SummaryStatements.of(SUMMARY_252, true).render())
+            - fence
+            - counter.estimateTokens(findingsSlot.getValue())
+            - fence
+            - (counter.estimateTokens(DIFF) + 1L);
+    int expected = 0;
+    for (int i = 0; i < earlier.size(); i++) {
+      long size =
+          counter.estimateTokens("[R" + (3 + i) + "] src/F" + i + ".kt: reads " + i + "\n") + 1L;
+      if (size > left) {
+        break;
       }
-      assertTrue(sent <= budget, sent + " > " + budget);
+      left -= size;
+      expected++;
     }
+    assertTrue(
+        expected > 0 && expected < earlier.size(), "budget should cut the rows: " + expected);
+    // Every run carries exactly that many: no more than the sizing allows, and the same each time.
+    assertEquals(java.util.Set.of(expected), counts);
+  }
+
+  /** ThrillhouseBot-test#300's PR text, the kind every review fences afresh. */
+  private static final String PR_TEXT_300 =
+      "Title: Food bank pickup slot board\n\nAdds a React food bank pickup slot board: it loads"
+          + " slots from the slots API, builds a zone-oriented board with remaining places and"
+          + " rendered slot notes, and can send SMS reminders through a gateway.";
+
+  /** The same text fenced as the review assembler fences it, with its fixed budgeting width. */
+  private static String widestFenced(String content) {
+    return PromptTemplateEscaper.fenceForBudgeting().replace("\n \n", "\n" + content + "\n");
+  }
+
+  /**
+   * #1627 review: the PR text and the project stack arrive fenced afresh on every review, so they
+   * are sized by the budgeting fence too, and two reviews of one head carry the same earlier rows.
+   */
+  @Test
+  void theEarlierRowsThatFitDoNotDependOnTheFencesTheReviewDrew() {
+    answer("{\"contradicted\": []}");
+    var counter = new TokenCounter();
+    var earlier = new ArrayList<ReviewResponse.FileSummary>();
+    for (int i = 0; i < 60; i++) {
+      earlier.add(new ReviewResponse.FileSummary("src/F" + i + ".kt", "reads " + i));
+    }
+    var stack = "### build.sbt\nscalaVersion := \"3.3.1\"";
+    int budget =
+        budgetOverhead(counter)
+            + counter.estimateTokens(DIFF)
+            + 1
+            + 120
+            + counter.estimateTokens(widestFenced(PR_TEXT_300))
+            + counter.estimateTokens(widestFenced(stack));
+
+    var counts = new java.util.TreeSet<Integer>();
+    for (int run = 0; run < 40; run++) {
+      var material =
+          new SummaryVerificationService.Material(
+              PromptTemplateEscaper.fence(PR_TEXT_300),
+              List.of(DIFF),
+              PromptTemplateEscaper.fence(stack),
+              List.of(FINDING),
+              budget);
+      counts.add(service.verify(SESSION, SUMMARY_252, earlier, material).earlierJudged().size());
+    }
+
+    assertEquals(1, counts.size(), counts.toString());
+    assertTrue(counts.first() > 0 && counts.first() < earlier.size(), counts.toString());
   }
 
   /** #1627: whenever the check does not run, nothing earlier is judged or contradicted. */
