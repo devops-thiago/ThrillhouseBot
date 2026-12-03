@@ -1441,6 +1441,54 @@ class DiffBudgetPlannerTest {
     assertSame(once, planner.boundPreviousFindings(once));
   }
 
+  /** A planner whose counter charges {@code extra} tokens for a whole condensed, fenced block. */
+  private DiffBudgetPlanner plannerChargingTheWholeBlock(int extra) {
+    var counter =
+        new TokenCounter() {
+          @Override
+          public int estimateTokens(String text) {
+            var whole =
+                text != null
+                    && text.startsWith(PromptTemplateEscaper.fencePrefix())
+                    && text.contains("condensed to id, location and title");
+            return super.estimateTokens(text) + (whole ? extra : 0);
+          }
+        };
+    return new DiffBudgetPlanner(
+        formatter, counter, config, new ActiveModelSettings(config, MODEL));
+  }
+
+  @Test
+  void whereTheWholeBlockCostsMoreThanItsLinesTheTailGivesWayUntilItFits() {
+    // #1627 review: the kept lines are measured one at a time; the assembled block is sized whole,
+    // and where it costs more, tail entries are dropped and counted until it fits.
+    budget(20_000);
+    var charged = plannerChargingTheWholeBlock(200);
+    var inputs = inputsWith(PromptTemplateEscaper.fence(previousFindingsBlock(400, 1)));
+
+    var once = charged.boundPreviousFindings(inputs);
+
+    var plain = planner.boundPreviousFindings(inputs).previousFindings();
+    assertTrue(once.previousFindings().length() < plain.length());
+    assertTrue(once.previousFindings().contains("further previous finding(s) did not fit"));
+    assertSame(once, charged.boundPreviousFindings(once));
+  }
+
+  @Test
+  void aBlockNoLineOfWhichFitsKeepsOnlyItsFencesAndTheDisclosure() {
+    // The tail gives way to the very first line, a preamble line included, and the fence stays
+    // balanced around nothing.
+    budget(20_000);
+    var charged = plannerChargingTheWholeBlock(20_000);
+    var fenced = PromptTemplateEscaper.fence("Previous findings:\n" + previousFindingsBlock(40, 6));
+    var fence = fenced.substring(0, fenced.indexOf('\n'));
+
+    var bounded = charged.boundPreviousFindings(inputsWith(fenced)).previousFindings();
+
+    assertTrue(bounded.startsWith(fence + "\n\n" + fence + "\n"), bounded);
+    assertTrue(bounded.contains("further previous finding(s) did not fit"));
+  }
+
   @Test
   void entriesThatStillDoNotFitAreDroppedFromTheTailAndDisclosed() {
     // Real forgetting, so it degrades the safe way: the numbered ids previous_findings_status is

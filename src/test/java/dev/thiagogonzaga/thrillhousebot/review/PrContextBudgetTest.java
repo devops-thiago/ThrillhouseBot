@@ -17,6 +17,7 @@ package dev.thiagogonzaga.thrillhousebot.review;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -128,6 +129,49 @@ class PrContextBudgetTest {
     assertTrue(sized <= SHIPPED_BUDGET / 10, sized + " over the cap");
     assertTrue(sized >= SHIPPED_BUDGET / 10 - 60, sized + " left most of the cap unused");
     assertSame(bounded, PrContextBudget.bound(bounded, SHIPPED_BUDGET, counter));
+  }
+
+  /** A counter that charges {@code extra} tokens for the closing fence joined to the notice. */
+  private static TokenCounter chargingTheSeam(int extra) {
+    return new TokenCounter() {
+      @Override
+      public int estimateTokens(String text) {
+        var seam = text != null && text.contains("]]\n" + PrContextBudget.TRUNCATION_NOTICE);
+        return super.estimateTokens(text) + (seam ? extra : 0);
+      }
+    };
+  }
+
+  @Test
+  void aCutWhoseSeamCostsMoreThanItsPartsGivesUpBodyUntilTheWholeFits() {
+    // #1627 review: the notice is measured apart from the fenced body, and the whole is checked.
+    // Where joining them costs more, that excess comes off the body.
+    var seamed = chargingTheSeam(40);
+    var block = PromptTemplateEscaper.fence(PromptSections.prContext("T", maximumDescription()));
+
+    var bounded = PrContextBudget.bound(block, SHIPPED_BUDGET, seamed);
+
+    assertTrue(
+        seamed.estimateTokens(PromptTemplateEscaper.forBudgeting(bounded)) <= SHIPPED_BUDGET / 10);
+    assertTrue(PrContextBudget.bound(block, SHIPPED_BUDGET, counter).length() > bounded.length());
+    assertSame(bounded, PrContextBudget.bound(bounded, SHIPPED_BUDGET, seamed));
+  }
+
+  @Test
+  void onlyTheFloorOfACutIsLeftAsItIsOverTheCap() {
+    var unfencedFloor = "\n" + PrContextBudget.TRUNCATION_NOTICE;
+    assertSame(unfencedFloor, PrContextBudget.bound(unfencedFloor, 100, counter));
+    // Text that only ends in the notice, or a cut with a body, is cut again under a smaller cap.
+    var authored = "Title: T " + "word ".repeat(200) + "\n" + PrContextBudget.TRUNCATION_NOTICE;
+    assertNotSame(authored, PrContextBudget.bound(authored, 1_000, counter));
+    var cut =
+        PrContextBudget.bound(
+            PromptTemplateEscaper.fence(PromptSections.prContext("T", maximumDescription())),
+            SHIPPED_BUDGET,
+            counter);
+    var smaller = PrContextBudget.bound(cut, 10_000, counter);
+    assertTrue(smaller.length() < cut.length());
+    assertTrue(counter.estimateTokens(PromptTemplateEscaper.forBudgeting(smaller)) <= 1_000);
   }
 
   @Test
