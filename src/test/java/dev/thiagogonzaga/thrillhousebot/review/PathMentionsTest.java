@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertTimeout;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.thiagogonzaga.thrillhousebot.CapturedLog;
 import dev.thiagogonzaga.thrillhousebot.CombiningMarks;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
@@ -216,6 +217,7 @@ class PathMentionsTest {
         "Lives in c/src/dock.{c,h} here.",
         "*Lives in c/src/dock.*",
         "Lives in C/src/Dock.* here.",
+        "c/src/dock.* holds it.",
       })
   void aGlobOverTheStemOfAChangedFileIsKept(String sentence) {
     var mentions =
@@ -243,6 +245,16 @@ class PathMentionsTest {
     assertEquals(
         "It edits the file badly.",
         mentions.withoutUnresolvedMentions("It edits the file c/src/nothing.* badly."));
+    // A stem with no list after its brace, or two dots before its star, is no glob.
+    assertEquals(
+        "Kept.", mentions.withoutUnresolvedSentences("Kept. Lives in c/src/nothing.{ here."));
+    assertEquals(
+        "Kept.", mentions.withoutUnresolvedSentences("Kept. Lives in c/src/nothing..* here."));
+    // The tail of a longer glob, and a stem in emphasis, are left as written, as before.
+    var tail = "It globs lib*c/src/nothing.* too.";
+    assertEquals(tail, mentions.withoutUnresolvedSentences(tail));
+    var emphasized = "It moves **c/src/nothing.**";
+    assertEquals(emphasized, mentions.withoutUnresolvedSentences(emphasized));
     // The stem alone is a path of its own, judged apart from the glob over it.
     assertEquals(
         "It edits c/src/dock.* now.",
@@ -307,6 +319,52 @@ class PathMentionsTest {
             files);
 
     assertEquals(purpose, screened.prPurpose());
+  }
+
+  /**
+   * #1626: each purpose sentence the screen cuts is logged with the screen's name and its place,
+   * never its text; a cut elsewhere in the summary is not a purpose cut.
+   */
+  @Test
+  void eachPurposeCutIsLoggedWithoutItsText() {
+    var mentions = mentions(REACT, "", REACT_TREE);
+    var summary =
+        new ReviewResponse.Summary(
+            0,
+            0,
+            0,
+            0,
+            0,
+            "Fine. It edits docs/GONE.md.",
+            "It pages loans. It edits docs/NOPE.md.",
+            List.of());
+
+    try (var log = CapturedLog.of(PathMentions.class)) {
+      mentions.screen(summary);
+
+      var lines = log.at(java.util.logging.Level.INFO);
+      assertEquals(1, lines.size(), lines::toString);
+      assertTrue(
+          lines.getFirst().endsWith("cut purpose sentence 2 of 2: PathMentions"), lines::toString);
+      assertFalse(lines.getFirst().contains("NOPE"), lines::toString);
+    }
+    // Screened only to be judged, a lead it cuts is recorded and not logged.
+    var quiet = PurposeCuts.quiet();
+    var lead = new ReviewResponse.Summary(0, 0, 0, 0, 0, null, "It edits docs/NOPE.md.", List.of());
+    try (var log = CapturedLog.of(PathMentions.class)) {
+      assertEquals("", mentions.screen(lead, quiet).prPurpose());
+      assertTrue(quiet.leadCut());
+      assertTrue(log.at(java.util.logging.Level.INFO).isEmpty());
+    }
+  }
+
+  /** #1626: a glob in a code span that quotes a changed line is what that line writes. */
+  @Test
+  void aGlobQuotedFromAChangedLineIsKept() {
+    var files = List.of(new FileDiff("c/Makefile", "added", 1, 0, 1, "+SRC = c/src/gone.* \\"));
+    var text = "The rule `SRC = c/src/gone.*` lists no file.";
+
+    assertEquals(text, mentions(files, "", Set.of("c/Makefile")).withoutUnresolvedSentences(text));
   }
 
   /** What is not a path is never judged, even against a repository that holds none of it. */

@@ -169,7 +169,7 @@ class CountStatementsTest {
             "flowchart TD",
             List.of("G1: done"));
 
-    var screened = CountStatements.screen(summary);
+    var screened = CountStatements.screen(summary, PurposeCuts.logged());
 
     assertEquals("Looks solid.", screened.overallAssessment());
     assertEquals("Adds a cache layer.", screened.prPurpose());
@@ -188,8 +188,8 @@ class CountStatementsTest {
     var summary =
         new ReviewResponse.Summary(0, 0, 0, 0, 0, "Looks solid.", "Adds a cache.", List.of());
 
-    assertSame(summary, CountStatements.screen(summary));
-    assertNull(CountStatements.screen(null));
+    assertSame(summary, CountStatements.screen(summary, PurposeCuts.logged()));
+    assertNull(CountStatements.screen(null, PurposeCuts.logged()));
   }
 
   @Test
@@ -198,7 +198,7 @@ class CountStatementsTest {
         new ReviewResponse.Summary(
             0, 0, 0, 0, 0, "Two findings remain.", "Adds a cache.", List.of());
 
-    var screened = CountStatements.screen(summary);
+    var screened = CountStatements.screen(summary, PurposeCuts.logged());
 
     assertEquals("", screened.overallAssessment());
     assertEquals("Adds a cache.", screened.prPurpose());

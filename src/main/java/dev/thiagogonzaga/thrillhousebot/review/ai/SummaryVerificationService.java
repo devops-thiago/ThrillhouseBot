@@ -32,6 +32,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * The opt-in summary verification step (#1078, {@code REVIEW_SUMMARY_VERIFICATION_ENABLED}, off by
@@ -149,19 +150,41 @@ public class SummaryVerificationService {
    */
   public ReviewResponse.Summary verify(
       long ledgerSessionId, ReviewResponse.Summary summary, Material material) {
+    return check(ledgerSessionId, summary, null, material).summary();
+  }
+
+  /**
+   * What one check of a summary did (#1626).
+   *
+   * @param summary the summary less what the check removed; the one it was given when it removed
+   *     nothing or failed open
+   * @param leadCut whether the check cut the purpose's first sentence
+   * @param earlierLeadKept whether the earlier lead it was given was judged in the same call and
+   *     not contradicted; {@code false} when there was none or the check failed open
+   */
+  public record Checked(ReviewResponse.Summary summary, boolean leadCut, boolean earlierLeadKept) {}
+
+  /**
+   * {@link #verify} with {@code earlierLead}, the previous round's first purpose sentence or {@code
+   * null}, judged in the same call as one more statement, so the purpose can open with it when its
+   * own lead is cut without a sentence the check never saw (#1626).
+   */
+  public Checked check(
+      long ledgerSessionId, ReviewResponse.Summary summary, String earlierLead, Material material) {
+    var unchanged = new Checked(summary, false, false);
     if (!enabled() || summary == null) {
-      return summary;
+      return unchanged;
     }
-    var statements = SummaryStatements.of(summary, diagramEnabled);
+    var statements = SummaryStatements.of(summary, diagramEnabled, earlierLead);
     if (statements.isEmpty() || (material.diffParts().isEmpty() && material.findings().isEmpty())) {
-      return summary;
+      return unchanged;
     }
     if (tokenLedger.ceilingReached(ledgerSessionId)) {
       Log.warnf(
           "Summary verification for review session %d skipped at the review's token spend ceiling"
               + " (REVIEW_MAX_TOKENS_PER_REVIEW); keeping the summary as written",
           ledgerSessionId);
-      return summary;
+      return unchanged;
     }
     try {
       var statementsSlot = PromptTemplateEscaper.fence(statements.render());
@@ -172,10 +195,10 @@ public class SummaryVerificationService {
             "Summary verification for review session %d skipped: its statements and findings"
                 + " alone exceed the per-call input budget; keeping the summary as written",
             ledgerSessionId);
-        return summary;
+        return unchanged;
       }
       if (diffSlot.isEmpty() && material.findings().isEmpty()) {
-        return summary;
+        return unchanged;
       }
       // Each call's usage is recorded before the answer is read: a cut response was still billed.
       // A call whose reasoning spent the whole cap is repeated once at a lower effort (#1169).
@@ -202,7 +225,7 @@ public class SummaryVerificationService {
             "Summary verification for review session %d returned no response body; keeping the"
                 + " summary as written",
             ledgerSessionId);
-        return summary;
+        return unchanged;
       }
       return applied(ledgerSessionId, statements, raw);
     } catch (IOException | RuntimeException e) {
@@ -210,7 +233,7 @@ public class SummaryVerificationService {
       Log.warnf(
           "Summary verification for review session %d failed (%s); keeping the summary as written",
           ledgerSessionId, e.getClass().getSimpleName());
-      return summary;
+      return unchanged;
     }
   }
 
@@ -218,8 +241,8 @@ public class SummaryVerificationService {
    * The summary with the statements the answer {@code raw} contradicts removed, as far as {@link
    * SummaryStatements#cuttable} lets them go, each named statement logged as cut or kept.
    */
-  private ReviewResponse.Summary applied(
-      long ledgerSessionId, SummaryStatements statements, String raw) throws IOException {
+  private Checked applied(long ledgerSessionId, SummaryStatements statements, String raw)
+      throws IOException {
     var contradicted = contradicted(raw);
     var sources = new LinkedHashMap<String, SummaryStatements.Source>();
     contradicted.forEach((id, verdict) -> sources.put(id, verdict.source()));
@@ -242,7 +265,7 @@ public class SummaryVerificationService {
     // statement and evidence are model text, flattened to one line.
     for (var statement : named) {
       var verdict = contradicted.get(statement.id());
-      var outcome = allowed.contains(statement.id()) ? "cut" : "kept";
+      var outcome = outcome(statement, allowed);
       var kind = verdict.source() == SummaryStatements.Source.DIFF ? "diff" : "finding";
       Log.infof(
           "Summary verification for review session %d %s %s \"%s\"; %s evidence: \"%s\"",
@@ -253,7 +276,18 @@ public class SummaryVerificationService {
           kind,
           LogSafe.oneLine(clipped(verdict.evidence())));
     }
-    return statements.without(allowed);
+    return new Checked(
+        statements.without(allowed),
+        statements.cutsLead(allowed),
+        statements.keepsEarlierLead(contradicted.keySet()));
+  }
+
+  /** What became of a statement the answer named: cut, kept, or, an earlier lead, refused. */
+  private static String outcome(SummaryStatements.Statement statement, Set<String> allowed) {
+    if (statement.kind() == SummaryStatements.Kind.EARLIER_LEAD) {
+      return "refused the earlier lead";
+    }
+    return allowed.contains(statement.id()) ? "cut" : "kept";
   }
 
   /**

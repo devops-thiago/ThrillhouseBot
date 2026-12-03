@@ -37,6 +37,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.langchain4j.model.output.FinishReason;
 import dev.langchain4j.model.output.TokenUsage;
 import dev.langchain4j.service.Result;
+import dev.thiagogonzaga.thrillhousebot.CapturedLog;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.review.PromptTemplateEscaper;
 import java.io.IOException;
@@ -44,6 +45,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.logging.Handler;
+import java.util.logging.Level;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 import org.junit.jupiter.api.BeforeEach;
@@ -149,6 +151,62 @@ class SummaryVerificationServiceTest {
         List.of(new ReviewResponse.FileSummary("src/BillingJob.kt", "Totals usage per tenant")),
         verified.fileSummaries());
     assertNull(verified.walkthroughDiagram());
+  }
+
+  /**
+   * #1626: an earlier lead rides the same call as the sentence after the purpose's last; the check
+   * says whether it cut the purpose's lead and whether it left the earlier one standing.
+   */
+  @Test
+  void anEarlierLeadIsJudgedInTheSameCall() {
+    answer(
+        """
+        {"contradicted": [{"id": "S1", "source": "diff", "evidence": "no tenant total is kept"}]}
+        """);
+
+    var checked = service.check(SESSION, SUMMARY_252, "Adds a billing job.", material());
+
+    assertEquals(
+        "It writes a billing_runs summary row for every run.", checked.summary().prPurpose());
+    assertTrue(checked.leadCut());
+    assertTrue(checked.earlierLeadKept());
+    var statements = ArgumentCaptor.forClass(String.class);
+    verify(verifier)
+        .verify(statements.capture(), anyString(), anyString(), anyString(), anyString());
+    assertTrue(statements.getValue().contains("[S3] Adds a billing job."), statements.getValue());
+  }
+
+  /** #1626: an earlier lead the answer names, on any source, is refused, and logged so. */
+  @Test
+  void anEarlierLeadTheAnswerNamesIsRefused() {
+    answer(
+        """
+        {"contradicted": [{"id": "S3", "source": "finding", "evidence": "the job keeps no total"}]}
+        """);
+
+    try (var log = CapturedLog.of(SummaryVerificationService.class)) {
+      var checked = service.check(SESSION, SUMMARY_252, "Adds a billing job.", material());
+
+      assertSame(SUMMARY_252.prPurpose(), checked.summary().prPurpose());
+      assertFalse(checked.leadCut());
+      assertFalse(checked.earlierLeadKept());
+      assertTrue(
+          log.at(Level.INFO).stream().anyMatch(l -> l.contains("refused the earlier lead S3")),
+          () -> log.at(Level.INFO).toString());
+    }
+  }
+
+  /** #1626: a check that fails open judged nothing, the earlier lead included. */
+  @Test
+  void aCheckThatFailsOpenKeepsNoEarlierLead() {
+    when(verifier.verify(anyString(), anyString(), anyString(), anyString(), anyString()))
+        .thenThrow(new IllegalStateException("down"));
+
+    var checked = service.check(SESSION, SUMMARY_252, "Adds a billing job.", material());
+
+    assertSame(SUMMARY_252, checked.summary());
+    assertFalse(checked.leadCut());
+    assertFalse(checked.earlierLeadKept());
   }
 
   @Test

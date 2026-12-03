@@ -6308,7 +6308,8 @@ class FindingPipelineTest {
     var summaryVerification = mock(SummaryVerificationService.class);
     when(summaryVerification.enabled()).thenReturn(true);
     var verified = summaryWithPurpose("totals usage");
-    when(summaryVerification.verify(anyLong(), any(), any())).thenReturn(verified);
+    when(summaryVerification.check(anyLong(), any(), any(), any()))
+        .thenReturn(new SummaryVerificationService.Checked(verified, false, false));
     var session = persistedSession();
     when(aiReviewService.reviewBatch(eq(session), any(), anyInt(), anyInt()))
         .thenReturn(new ReviewResponse(List.of(finding("a.java", "A")), List.of(), null));
@@ -6329,7 +6330,7 @@ class FindingPipelineTest {
 
     var checked = ArgumentCaptor.forClass(ReviewResponse.Summary.class);
     var material = ArgumentCaptor.forClass(SummaryVerificationService.Material.class);
-    verify(summaryVerification).verify(eq(42L), checked.capture(), material.capture());
+    verify(summaryVerification).check(eq(42L), checked.capture(), any(), material.capture());
     assertEquals("totals usage. writes a billing_runs row", checked.getValue().prPurpose());
     // The PR's scope comes ahead of the batches, as the whole diff's header would (#1206).
     assertEquals(
@@ -6355,7 +6356,9 @@ class FindingPipelineTest {
   void anUnbudgetedReviewIsCheckedAgainstTheWholeDiff() {
     var summaryVerification = mock(SummaryVerificationService.class);
     when(summaryVerification.enabled()).thenReturn(true);
-    when(summaryVerification.verify(anyLong(), any(), any())).thenAnswer(inv -> inv.getArgument(1));
+    when(summaryVerification.check(anyLong(), any(), any(), any()))
+        .thenAnswer(
+            inv -> new SummaryVerificationService.Checked(inv.getArgument(1), false, false));
     var session = persistedSession();
     when(aiReviewService.review(eq(session), any()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), null));
@@ -6373,7 +6376,7 @@ class FindingPipelineTest {
             ReviewEvidence.NONE);
 
     var material = ArgumentCaptor.forClass(SummaryVerificationService.Material.class);
-    verify(summaryVerification).verify(anyLong(), any(), material.capture());
+    verify(summaryVerification).check(anyLong(), any(), any(), material.capture());
     assertEquals(List.of("raw legacy diff"), material.getValue().diffParts());
   }
 
@@ -6386,7 +6389,9 @@ class FindingPipelineTest {
   void aBudgetedReviewIsCheckedWithThePrScopeAndTheWithheldRename() {
     var summaryVerification = mock(SummaryVerificationService.class);
     when(summaryVerification.enabled()).thenReturn(true);
-    when(summaryVerification.verify(anyLong(), any(), any())).thenAnswer(inv -> inv.getArgument(1));
+    when(summaryVerification.check(anyLong(), any(), any(), any()))
+        .thenAnswer(
+            inv -> new SummaryVerificationService.Checked(inv.getArgument(1), false, false));
     var session = persistedSession();
     when(aiReviewService.review(eq(session), any()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), null));
@@ -6409,7 +6414,7 @@ class FindingPipelineTest {
             ReviewEvidence.NONE);
 
     var material = ArgumentCaptor.forClass(SummaryVerificationService.Material.class);
-    verify(summaryVerification).verify(anyLong(), any(), material.capture());
+    verify(summaryVerification).check(anyLong(), any(), any(), material.capture());
     var parts = material.getValue().diffParts();
     assertEquals(2, parts.size());
     var scope = parts.getFirst();
@@ -6438,7 +6443,7 @@ class FindingPipelineTest {
                 new DiffLineResolver(Map.of()),
                 ReviewEvidence.NONE);
 
-    verify(summaryVerification, never()).verify(anyLong(), any(), any());
+    verify(summaryVerification, never()).check(anyLong(), any(), any(), any());
     assertEquals("as written", result.summary().prPurpose());
   }
 
@@ -6462,7 +6467,7 @@ class FindingPipelineTest {
             new DiffLineResolver(Map.of()),
             ReviewEvidence.NONE);
 
-    verify(summaryVerification, never()).verify(anyLong(), any(), any());
+    verify(summaryVerification, never()).check(anyLong(), any(), any(), any());
   }
 
   /**
@@ -6488,23 +6493,26 @@ class FindingPipelineTest {
             "flowchart TD\n  A --> B",
             List.of());
     var checkedSummary = ArgumentCaptor.forClass(ReviewResponse.Summary.class);
-    when(summaryVerification.verify(anyLong(), checkedSummary.capture(), any()))
+    when(summaryVerification.check(anyLong(), checkedSummary.capture(), any(), any()))
         .thenAnswer(
             inv -> {
               ReviewResponse.Summary s = inv.getArgument(1);
-              return new ReviewResponse.Summary(
-                  s.totalFindings(),
-                  s.critical(),
-                  s.high(),
-                  s.medium(),
-                  s.low(),
-                  s.overallAssessment(),
-                  s.prPurpose(),
-                  s.descriptionGaps(),
-                  s.suggestedLabels(),
-                  List.of(),
-                  null,
-                  s.addressedGaps());
+              return new SummaryVerificationService.Checked(
+                  new ReviewResponse.Summary(
+                      s.totalFindings(),
+                      s.critical(),
+                      s.high(),
+                      s.medium(),
+                      s.low(),
+                      s.overallAssessment(),
+                      s.prPurpose(),
+                      s.descriptionGaps(),
+                      s.suggestedLabels(),
+                      List.of(),
+                      null,
+                      s.addressedGaps()),
+                  false,
+                  false);
             });
     var session =
         ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "Same head", "sha");

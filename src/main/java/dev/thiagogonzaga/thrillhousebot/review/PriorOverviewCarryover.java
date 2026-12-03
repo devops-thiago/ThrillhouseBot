@@ -405,10 +405,15 @@ final class PriorOverviewCarryover {
    * The previous round's summary ({@link #previousRoundSummary}) as this round may carry it: its
    * purpose and assessment without the sentences that state a count or a size ({@link
    * CountStatements}, #1323). A round stored before that screen ran wrote such sentences, and they
-   * would be posted again on the head that round reviewed.
+   * would be posted again on the head that round reviewed. A purpose whose first sentence goes
+   * opens with a lead computed from the changed files ({@link PurposeLead}, #1626), so what is left
+   * does not open mid-thought.
    */
   private static ReviewResponse.Summary previousOverview(ReviewContextLoader.ReviewContext ctx) {
-    return CountStatements.screen(previousRoundSummary(ctx.priorAiResponses()));
+    var cuts = PurposeCuts.quiet();
+    var screened = CountStatements.screen(previousRoundSummary(ctx.priorAiResponses()), cuts);
+    // #1626: a lead the screen cut gives way to one computed from the changed files.
+    return PurposeLead.opened(screened, cuts.leadCut(), null, ctx.files());
   }
 
   /**

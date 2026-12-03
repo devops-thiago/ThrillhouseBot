@@ -748,40 +748,81 @@ public class FindingPipeline {
       // for, so the review keeps their findings under the counts-only summary instead of failing.
       return failedSummary(session, refined, plan, ctx, e, carry);
     }
+    var known =
+        Objects.requireNonNullElse(inputs.prContext(), "")
+            + "\n"
+            + Objects.requireNonNullElse(inputs.linkedIssues(), "")
+            + "\n"
+            + findingsText(refined);
     // #964: file summaries mapped onto the changed files and checked against them first, so an
     // answer the screen empties still takes the previous round's overview below.
     // #1076: then every sentence naming a path no file resolves is cut.
     // #1090: and every sentence introducing an artifact the change does not hold.
-    var screened =
-        InventedArtifacts.screen(
-            mentions.screen(
-                OverviewScreen.screen(
-                    summaryResponse.summary(),
-                    ctx.files(),
-                    Objects.requireNonNullElse(inputs.prContext(), "")
-                        + "\n"
-                        + Objects.requireNonNullElse(inputs.linkedIssues(), "")
-                        + "\n"
-                        + findingsText(refined))),
-            ctx.files());
+    PurposeLead.Screens screens =
+        (summary, cuts) ->
+            InventedArtifacts.screen(
+                mentions.screen(OverviewScreen.screen(summary, ctx.files(), known, cuts), cuts),
+                ctx.files(),
+                cuts);
+    var cuts = PurposeCuts.logged();
+    var screened = screens.screen(summaryResponse.summary(), cuts);
+    // #1626: the lead the previous round wrote on this head, if this round's screens keep it.
+    var earlier = PurposeLead.previous(ctx, screens, screened);
     // #944: an answer with no overview on the head the previous round reviewed keeps that round's.
     // #1078 (opt-in): the statements of this answer that the diff or an open finding contradicts
     // leave it. Only the text this summary call wrote is checked; what the carryover below brings
     // in from the previous round was written, and checked, on that round.
     if (!summaryVerification.enabled()) {
       return persistWithSummary(
-          session, refined, PriorOverviewCarryover.fill(screened, ctx), carry);
+          session,
+          refined,
+          PriorOverviewCarryover.fill(
+              withStandingLead(session, screened, cuts.leadCut(), earlier, ctx), ctx),
+          carry);
     }
-    var verified =
-        summaryVerification.verify(
+    // #1626: the earlier lead rides the same call, so it is only used when the check judged it.
+    var checked =
+        summaryVerification.check(
             ledgerSessionId(session),
             screened,
+            earlier,
             summaryVerificationMaterial(refined, inputs, ctx, plan));
+    var verified =
+        withStandingLead(
+            session,
+            checked.summary(),
+            cuts.leadCut() || checked.leadCut(),
+            checked.earlierLeadKept() ? earlier : null,
+            ctx);
     return persistWithSummary(
         session,
         refined,
         withoutRefilled(screened, verified, PriorOverviewCarryover.fill(verified, ctx)),
         carry);
+  }
+
+  /**
+   * {@code summary} opened by a lead that stands alone when a screen cut the one the summary call
+   * wrote (#1626): {@code earlier}, the previous round's, when it may be used, else one computed
+   * from the changed files ({@link PurposeLead}).
+   */
+  private static ReviewResponse.Summary withStandingLead(
+      ReviewSession session,
+      ReviewResponse.Summary summary,
+      boolean leadCut,
+      String earlier,
+      ReviewContextLoader.ReviewContext ctx) {
+    var opened = PurposeLead.opened(summary, leadCut, earlier, ctx.files());
+    if (opened != summary) {
+      Log.infof(
+          "Summary for session %d lost its purpose's first sentence to a screen; the paragraph"
+              + " opens with %s",
+          ledgerSessionId(session),
+          earlier != null
+              ? "the previous round's first sentence"
+              : "a lead computed from the changed files");
+    }
+    return opened;
   }
 
   /**
@@ -955,10 +996,15 @@ public class FindingPipeline {
               + " closed before the cut and was salvaged — keeping the %d paid findings",
           ledgerSessionId(session), refined.findings().size());
       // #1323: the salvaged prose skipped the overview screen, so its counts and sizes go here.
+      // #1626: and a lead that stands alone takes the place of a lead they cut.
+      var cuts = PurposeCuts.logged();
+      var screened = CountStatements.screen(salvagedSummary, cuts);
+      var earlier = PurposeLead.previous(ctx, CountStatements::screen, screened);
       return persistWithSummary(
           session,
           refined,
-          PriorOverviewCarryover.fill(CountStatements.screen(salvagedSummary), ctx),
+          PriorOverviewCarryover.fill(
+              withStandingLead(session, screened, cuts.leadCut(), earlier, ctx), ctx),
           carry);
     }
     Log.warnf(

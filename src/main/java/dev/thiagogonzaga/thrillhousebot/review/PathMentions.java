@@ -89,8 +89,8 @@ import java.util.regex.Pattern;
  * directory of a changed or repository file (#1204). Fenced code blocks are left as written.
  *
  * <p>A glob over one file stem ({@code c/src/dock.*}, {@code c/src/dock.{c,h}}) is judged as the
- * files it covers (#1626): a changed file, a file the PR text or a patch names, or a repository file
- * it covers resolves it, and with none it is invented like any path.
+ * files it covers (#1626): a changed file, a file the PR text or a patch names, or a repository
+ * file it covers resolves it, and with none it is invented like any path.
  */
 final class PathMentions {
 
@@ -509,11 +509,26 @@ final class PathMentions {
    * goes. The same instance when nothing changed; {@code null} stays {@code null}.
    */
   ReviewResponse.Summary screen(ReviewResponse.Summary summary) {
+    return screen(summary, PurposeCuts.logged());
+  }
+
+  /**
+   * {@link #screen(ReviewResponse.Summary)} with each purpose sentence it cuts recorded on {@code
+   * cuts}, and logged by its place when {@code cuts} logs (#1626).
+   */
+  ReviewResponse.Summary screen(ReviewResponse.Summary summary, PurposeCuts cuts) {
     if (summary == null) {
       return null;
     }
     var assessment = withoutUnresolvedSentences(summary.overallAssessment());
-    var purpose = withoutUnresolvedSentences(summary.prPurpose());
+    var purpose =
+        withoutUnresolvedSentences(
+            summary.prPurpose(),
+            (at, of) -> {
+              if (cuts.cut(at)) {
+                Log.infof("Path screen cut purpose sentence %d of %d: PathMentions", at + 1, of);
+              }
+            });
     var gaps =
         summary.descriptionGaps().stream()
             .map(this::withoutUnresolvedSentences)
@@ -581,6 +596,14 @@ final class PathMentions {
 
   /** {@code text} without its sentences naming a path nothing resolves, mapped paths replaced. */
   String withoutUnresolvedSentences(String text) {
+    return withoutUnresolvedSentences(text, PurposeCuts.Sink.NONE);
+  }
+
+  /**
+   * {@link #withoutUnresolvedSentences(String)}, telling {@code onCut} the place of each sentence
+   * it cuts. A text holding a fence loses mentions, not sentences, so it reports none.
+   */
+  String withoutUnresolvedSentences(String text, PurposeCuts.Sink onCut) {
     if (text == null || text.isBlank()) {
       return text;
     }
@@ -594,10 +617,13 @@ final class PathMentions {
       return withoutUnresolvedMentions(text);
     }
     var kept = new ArrayList<String>();
-    for (String sentence : OverviewScreen.sentences(text)) {
-      var rewritten = rewrite(sentence);
+    var sentences = OverviewScreen.sentences(text);
+    for (int at = 0; at < sentences.size(); at++) {
+      var rewritten = rewrite(sentences.get(at));
       if (rewritten.unresolved().isEmpty()) {
         kept.add(rewritten.text());
+      } else {
+        onCut.cut(at, sentences.size());
       }
     }
     return String.join(" ", kept);
@@ -846,7 +872,8 @@ final class PathMentions {
       }
       out.append(text, at, start);
       if (glob) {
-        if (!quotes.covers(start) && !coversGlob(token)) {
+        // A glob a quoted changed line holds is in the patch text, which resolves it.
+        if (!coversGlob(token)) {
           unresolved.add(new int[] {out.length(), out.length() + (fullEnd - start)});
         }
         out.append(text, start, fullEnd);

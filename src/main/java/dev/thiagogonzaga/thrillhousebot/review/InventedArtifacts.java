@@ -19,6 +19,7 @@ import dev.thiagogonzaga.thrillhousebot.CombiningMarks;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import dev.thiagogonzaga.thrillhousebot.review.ai.SentenceBreaks;
+import io.quarkus.logging.Log;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
@@ -390,11 +391,31 @@ final class InventedArtifacts {
    */
   static ReviewResponse.Summary screen(
       ReviewResponse.Summary summary, List<GitHubPullRequestClient.FileDiff> files) {
+    return screen(summary, files, PurposeCuts.logged());
+  }
+
+  /**
+   * {@link #screen(ReviewResponse.Summary, List)} with each purpose sentence it cuts recorded on
+   * {@code cuts}, and logged by its place when {@code cuts} logs (#1626).
+   */
+  static ReviewResponse.Summary screen(
+      ReviewResponse.Summary summary,
+      List<GitHubPullRequestClient.FileDiff> files,
+      PurposeCuts cuts) {
     if (summary == null || files.isEmpty()) {
       return summary;
     }
     var change = Change.of(files);
-    var purpose = withoutInvented(summary.prPurpose(), change);
+    var purpose =
+        withoutInvented(
+            summary.prPurpose(),
+            change,
+            (at, of) -> {
+              if (cuts.cut(at)) {
+                Log.infof(
+                    "Artifact screen cut purpose sentence %d of %d: InventedArtifacts", at + 1, of);
+              }
+            });
     var assessment = withoutInvented(summary.overallAssessment(), change);
     if (Objects.equals(purpose, summary.prPurpose())
         && Objects.equals(assessment, summary.overallAssessment())) {
@@ -417,9 +438,18 @@ final class InventedArtifacts {
 
   /** {@code text} without its sentences introducing an artifact {@code change} does not back. */
   static String withoutInvented(String text, Change change) {
+    return withoutInvented(text, change, PurposeCuts.Sink.NONE);
+  }
+
+  /**
+   * {@link #withoutInvented(String, Change)}, telling {@code onCut} the place of each sentence it
+   * cuts, counted over the prose of every paragraph in turn.
+   */
+  static String withoutInvented(String text, Change change, PurposeCuts.Sink onCut) {
     if (text == null || text.isBlank()) {
       return text;
     }
+    var places = new Places();
     // A fenced block is kept as it is; only the prose around it is screened.
     var out = new StringBuilder();
     var fence = FENCE_LINE.matcher(text);
@@ -432,7 +462,7 @@ final class InventedArtifacts {
       lineEnd = lineEnd < 0 ? text.length() : lineEnd;
       if (fence.region(lineStart, lineEnd).lookingAt()) {
         if (marker == null) {
-          out.append(withoutInventedProse(text.substring(from, lineStart), change));
+          out.append(withoutInventedProse(text.substring(from, lineStart), change, places));
           open = lineStart;
           marker = fence.group(1);
         } else if (closes(fence.group(1), fence.group(2), marker)) {
@@ -444,10 +474,11 @@ final class InventedArtifacts {
       lineStart = lineEnd + 1;
     }
     if (marker == null) {
-      out.append(withoutInventedProse(text.substring(from), change));
+      out.append(withoutInventedProse(text.substring(from), change, places));
     } else {
       out.append(text, open, text.length());
     }
+    places.cut.forEach(at -> onCut.cut(at, places.read));
     var result = out.toString();
     return result.equals(text) ? text : result;
   }
@@ -457,29 +488,43 @@ final class InventedArtifacts {
     return run.charAt(0) == marker.charAt(0) && run.length() >= marker.length() && rest.isBlank();
   }
 
+  /** The sentences one text's screen has read, and the places of those it cut. */
+  private static final class Places {
+    private int read;
+    private final List<Integer> cut = new ArrayList<>();
+  }
+
   /** {@code prose}, holding no fence, without its sentences that invent an artifact. */
-  private static String withoutInventedProse(String prose, Change change) {
+  private static String withoutInventedProse(String prose, Change change, Places places) {
     // Each paragraph is screened on its own, so a cut never joins two of them.
     var out = new StringBuilder();
     var breaks = PARAGRAPH_BREAK.matcher(prose);
     var from = 0;
     while (breaks.find()) {
-      out.append(withoutInventedParagraph(prose.substring(from, breaks.start()), change))
+      out.append(withoutInventedParagraph(prose.substring(from, breaks.start()), change, places))
           .append(breaks.group());
       from = breaks.end();
     }
-    out.append(withoutInventedParagraph(prose.substring(from), change));
+    out.append(withoutInventedParagraph(prose.substring(from), change, places));
     return out.toString();
   }
 
   /** {@code paragraph} without its sentences that invent an artifact. */
-  private static String withoutInventedParagraph(String paragraph, Change change) {
+  private static String withoutInventedParagraph(String paragraph, Change change, Places places) {
     var prose = paragraph;
     if (prose.isBlank()) {
       return prose;
     }
     var sentences = OverviewScreen.sentences(prose);
-    var kept = sentences.stream().filter(sentence -> !invents(sentence, change)).toList();
+    var kept = new ArrayList<String>(sentences.size());
+    for (var sentence : sentences) {
+      if (invents(sentence, change)) {
+        places.cut.add(places.read);
+      } else {
+        kept.add(sentence);
+      }
+      places.read++;
+    }
     if (kept.size() == sentences.size()) {
       return prose;
     }

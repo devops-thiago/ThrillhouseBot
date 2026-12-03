@@ -22,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.thiagogonzaga.thrillhousebot.CapturedLog;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.time.Duration;
@@ -495,6 +496,37 @@ class OverviewScreenTest {
     assertEquals(
         "Known.",
         OverviewScreen.withoutInventedTickets("Known. Fixes JIRA-7 and ABCD-9.", "JIRA-7"));
+  }
+
+  /**
+   * #1626: each purpose sentence the screen cuts, for an invented ticket key or for a count, is
+   * logged with the screen that cut it and its place, never its text; the assessment's are not.
+   */
+  @Test
+  void eachPurposeCutIsLoggedWithoutItsText() {
+    var answer =
+        new ReviewResponse.Summary(
+            0,
+            0,
+            0,
+            0,
+            0,
+            "Fine. One medium finding remains.",
+            "Closes ABCD-77. Adds a dashboard. It touches 6 files.",
+            List.of());
+
+    try (var log = CapturedLog.of(OverviewScreen.class)) {
+      assertEquals("Adds a dashboard.", OverviewScreen.screen(answer, FILES, "").prPurpose());
+
+      var lines = log.at(Level.INFO);
+      assertEquals(2, lines.size(), lines::toString);
+      assertTrue(
+          lines.get(0).endsWith("cut purpose sentence 1 of 3: invented ticket key"),
+          lines::toString);
+      assertTrue(
+          lines.get(1).endsWith("cut purpose sentence 2 of 2: CountStatements"), lines::toString);
+      assertFalse(String.join(" ", lines).contains("ABCD"), lines::toString);
+    }
   }
 
   @Test

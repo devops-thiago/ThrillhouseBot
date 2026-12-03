@@ -92,6 +92,36 @@ class PriorOverviewCarryoverTest {
     return new ReviewResponse(List.of(finding()), List.of(), summary);
   }
 
+  /**
+   * #1626: a carried purpose whose lead the count screen cuts opens with a lead computed from the
+   * changed files, and the banner still reads it as carried.
+   */
+  @Test
+  void aCarriedPurposeWhoseLeadIsCutOpensWithAComputedLead() {
+    var sized =
+        new ReviewResponse.Summary(
+            1,
+            0,
+            1,
+            0,
+            0,
+            "ok",
+            "It touches 6 files across the tree. It also adds a cache layer.",
+            List.of(),
+            List.of(),
+            FILES,
+            null,
+            List.of());
+    var ctx = context(List.of(round(sized)), true);
+
+    var kept = PriorOverviewCarryover.fill(null, ctx);
+
+    assertEquals(
+        "This pull request changes files under src/. It also adds a cache layer.",
+        kept.prPurpose());
+    assertTrue(PriorOverviewCarryover.carried(kept, ctx));
+  }
+
   @Test
   void aRoundWithNoSummaryOnAnUnchangedHeadKeepsThePreviousOverview() {
     var kept = PriorOverviewCarryover.fill(null, context(List.of(round(PRIOR)), true));
