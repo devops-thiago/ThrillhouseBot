@@ -3412,6 +3412,10 @@ class PrSummaryGeneratorTest {
     when(collapse.walkthroughMaxFiles()).thenReturn(1);
     when(review.summaryRibbon()).thenReturn(ribbon);
     when(review.reviewConfidence()).thenReturn(confidence);
+    when(review.blockingStrictness()).thenReturn("balanced");
+    var github = mock(ThrillhouseConfig.GitHubConfig.class);
+    when(config.github()).thenReturn(github);
+    when(github.botLogins()).thenReturn(List.of("thrillhousebot[bot]"));
 
     var fromConfig = new PrSummaryGenerator(config);
     var files =
