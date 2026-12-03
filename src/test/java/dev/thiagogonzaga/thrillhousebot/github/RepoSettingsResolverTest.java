@@ -644,6 +644,105 @@ class RepoSettingsResolverTest {
     }
   }
 
+  /**
+   * The review prose language (#1255): normalized with {@code Locale.forLanguageTag}, accepting
+   * English (collapsed to {@code ""}) and supported message bundles ({@code pt} / {@code pt-BR} ->
+   * {@code "pt-BR"}). Anything unknown or malformed falls back to English with a single warning.
+   */
+  @Nested
+  class LanguageParsing {
+
+    @Test
+    void readsSupportedPortugueseTagAndNormalizesCase() {
+      assertEquals(
+          "pt-BR",
+          RepoSettingsParser.parse("review:\n  language: pt-BR\n", YML).language(),
+          "canonical tag");
+      assertEquals(
+          "pt-BR",
+          RepoSettingsParser.parse("review:\n  language: \"  pt-br  \"\n", YML).language(),
+          "lowercase with surrounding whitespace");
+      assertEquals(
+          "pt-BR",
+          RepoSettingsParser.parse("review:\n  language: PT-BR\n", YML).language(),
+          "uppercase");
+      assertEquals(
+          "pt-BR",
+          RepoSettingsParser.parse("review:\n  language: pt\n", YML).language(),
+          "bare pt maps to pt-BR");
+      assertEquals(
+          "pt-BR",
+          RepoSettingsParser.parse("review:\n  language: PT\n", YML).language(),
+          "uppercase bare pt maps to pt-BR");
+    }
+
+    @Test
+    void mapsEnglishAndBlankOrMissingValuesToEmptyWithoutWarning() {
+      try (var log = CapturedLog.of(RepoSettingsParser.class)) {
+        assertEquals("", RepoSettings.EMPTY.language());
+        assertEquals(
+            RepoSettings.EMPTY,
+            RepoSettingsParser.parse("review:\n  language: en\n", YML),
+            "en alone collapses to EMPTY");
+        assertEquals(
+            "",
+            RepoSettingsParser.parse("review:\n  language: en-US\n", YML).language(),
+            "en-US collapses to empty");
+        assertEquals(
+            "",
+            RepoSettingsParser.parse("review:\n  language: EN-gb\n", YML).language(),
+            "EN-gb collapses to empty");
+        assertEquals(
+            "", RepoSettingsParser.parse("review:\n  language: \"   \"\n", YML).language());
+        assertEquals("", RepoSettingsParser.parse("review:\n  language:\n", YML).language());
+        assertEquals("", RepoSettingsParser.parse("review:\n  language: ~\n", YML).language());
+        assertTrue(log.at(Level.WARNING).isEmpty(), "no warning for English or blank");
+      }
+    }
+
+    @Test
+    void fallsBackToEnglishAndLogsOnceForUnsupportedOrMalformedValues() {
+      for (var yaml :
+          List.of(
+              "review:\n  language: es\n",
+              "review:\n  language: pt-PT\n",
+              "review:\n  language: \"not a tag\"\n",
+              "review:\n  language: \"pt_BR\"\n",
+              "review:\n  language: \"pt-BR extra\"\n",
+              "review:\n  language:\n    - pt-BR\n")) {
+        try (var log = CapturedLog.of(RepoSettingsParser.class)) {
+          var settings = RepoSettingsParser.parse(yaml, YML);
+          assertEquals("", settings.language(), yaml);
+          assertEquals(1, log.at(Level.WARNING).size(), yaml);
+        }
+      }
+    }
+
+    @Test
+    void logsOneLineSafeRawValueForUnsupportedLanguage() {
+      try (var log = CapturedLog.of(RepoSettingsParser.class)) {
+        var settings = RepoSettingsParser.parse("review:\n  language: \"fr\\nforged\"\n", YML);
+        assertEquals("", settings.language());
+        var warnings = log.at(Level.WARNING);
+        assertEquals(1, warnings.size());
+        assertTrue(warnings.getFirst().contains("fr forged"), warnings.getFirst());
+      }
+    }
+
+    @Test
+    void convenienceConstructorsAndNullLanguageDefaultToEmpty() {
+      var threeArg = new RepoSettings(List.of("a/**"), List.of(), YML);
+      var fourArg = new RepoSettings(List.of("a/**"), List.of(), "cov", YML);
+      var nullLang = new RepoSettings(List.of("a/**"), List.of(), "cov", YML, null);
+      assertEquals("", threeArg.language());
+      assertEquals("", fourArg.language());
+      assertEquals("", nullLang.language());
+      assertEquals(java.util.Optional.of(""), ReviewLanguage.normalize(null));
+      assertEquals(java.util.Optional.of(""), ReviewLanguage.normalize("  "));
+      assertEquals(java.util.Set.of("pt-BR"), ReviewLanguage.SUPPORTED_TAGS);
+    }
+  }
+
   @Nested
   class FailSoft {
 

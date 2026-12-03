@@ -1191,4 +1191,104 @@ class ReviewPromptAssemblerTest {
       assertFalse(none.hasLinkedIssues());
     }
   }
+
+  @Nested
+  class ReviewLanguageInstruction {
+
+    @Test
+    void emitsTrustedLanguageInstructionInBothCallsWhenSet() {
+      var assembler = assembler();
+      var ctx = baseContext().withReviewLanguage("pt-BR");
+      var req = request();
+
+      var inputs = assembler.assemble(ctx, req);
+
+      for (var slot : List.of(inputs.repoInstructions(), inputs.summaryInstructions())) {
+        assertTrue(slot.contains("## Review Language"), slot);
+        assertTrue(slot.contains("pt-BR"), slot);
+        assertTrue(slot.contains("\"The description \""), slot);
+        assertTrue(slot.contains("\"Linked issue #<N>: \""), slot);
+        assertTrue(
+            slot.contains("\"I am rating this claim at the required confidence\""),
+            "the confidence narration is pinned as the whole clause PromptLabelScrubber reads");
+        assertFalse(
+            slot.contains(", \"confidence\")"),
+            "the bare token kept in English is not enough for the scrubber to recognize the clause");
+        assertFalse(slot.contains(PromptTemplateEscaper.fencePrefix()), slot);
+      }
+    }
+
+    @Test
+    void leavesPromptsByteForByteUnchangedWhenLanguageIsEmptyOrNull() {
+      var assembler = assembler();
+      var baseCtx = baseContext();
+      var req = request();
+
+      var baseline = assembler.assemble(baseCtx, req);
+      var withEmpty = assembler.assemble(baseCtx.withReviewLanguage(""), req);
+      var withNull = assembler.assemble(baseCtx.withReviewLanguage(null), req);
+
+      assertEquals(baseline.repoInstructions(), withEmpty.repoInstructions());
+      assertEquals(baseline.summaryInstructions(), withEmpty.summaryInstructions());
+      assertEquals(baseline.repoInstructions(), withNull.repoInstructions());
+      assertEquals(baseline.summaryInstructions(), withNull.summaryInstructions());
+      assertEquals("", ReviewPromptAssembler.languageSection(null));
+      assertEquals("", ReviewPromptAssembler.languageSection("   "));
+    }
+
+    private static ReviewPromptAssembler assembler() {
+      var config = mock(ThrillhouseConfig.class, RETURNS_DEEP_STUBS);
+      when(config.review().diagram().enabled()).thenReturn(false);
+      var labeler = mock(PrLabeler.class);
+      when(labeler.allowNewLabels()).thenReturn(false);
+      return new ReviewPromptAssembler(
+          config,
+          labeler,
+          new ReviewDiffFormatter(List.of(), 5000),
+          ReviewDimensionRouter.disabled());
+    }
+
+    private static ReviewContextLoader.ReviewContext baseContext() {
+      return new ReviewContextLoader.ReviewContext(
+          List.of(),
+          "diff",
+          "",
+          0,
+          List.of(),
+          List.of(),
+          List.of(),
+          true,
+          false,
+          null,
+          List.of(),
+          "",
+          InstructionsResolver.ResolvedInstructions.EMPTY,
+          PathScopedInstructions.NONE,
+          List.of(),
+          "",
+          "",
+          "",
+          "",
+          List.of(),
+          () -> new DiffLineResolver(Map.of()),
+          null);
+    }
+
+    private static ReviewOrchestrator.ReviewRequest request() {
+      return new ReviewOrchestrator.ReviewRequest(
+          "o",
+          "r",
+          1,
+          "headsha",
+          "title",
+          "body",
+          "basesha",
+          "main",
+          1L,
+          TestScopes.REPOSITORY_ID,
+          false,
+          "main",
+          false);
+    }
+  }
 }
