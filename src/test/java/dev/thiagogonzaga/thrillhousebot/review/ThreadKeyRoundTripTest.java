@@ -122,7 +122,7 @@ class ThreadKeyRoundTripTest {
                 List.of(),
                 0));
     publisher.postInlineComments(
-        new ReviewPublisher.CommentTarget(
+        new InlineFindingThreads.CommentTarget(
             "Bearer tok", "owner", "repo", 8, "sha", Optional.empty(), posted -> ""),
         result,
         new DiffLineResolver(Map.of(FILE, PATCH)));

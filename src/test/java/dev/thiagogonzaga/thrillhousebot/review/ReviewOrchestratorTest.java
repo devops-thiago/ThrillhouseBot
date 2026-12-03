@@ -6153,7 +6153,7 @@ class ReviewOrchestratorTest {
               anyInt(),
               argThat(req -> req.subjectType() == null));
 
-      var julLogger = java.util.logging.Logger.getLogger(ReviewPublisher.class.getName());
+      var julLogger = java.util.logging.Logger.getLogger(InlineFindingThreads.class.getName());
       var logged = new java.util.concurrent.CopyOnWriteArrayList<java.util.logging.LogRecord>();
       var capture =
           new java.util.logging.Handler() {
@@ -6231,7 +6231,7 @@ class ReviewOrchestratorTest {
               anyInt(),
               argThat(req -> req.subjectType() == null));
 
-      var julLogger = java.util.logging.Logger.getLogger(ReviewPublisher.class.getName());
+      var julLogger = java.util.logging.Logger.getLogger(InlineFindingThreads.class.getName());
       var logged = new java.util.concurrent.CopyOnWriteArrayList<java.util.logging.LogRecord>();
       var capture =
           new java.util.logging.Handler() {
