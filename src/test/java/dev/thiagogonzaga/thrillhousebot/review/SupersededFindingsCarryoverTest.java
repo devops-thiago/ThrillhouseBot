@@ -113,12 +113,8 @@ class SupersededFindingsCarryoverTest {
         capturing(
             () ->
                 carryover.stash(
-                    SCOPE,
-                    "owner",
-                    "repo",
-                    18,
-                    SUPERSEDED,
-                    SUPERSEDING,
+                    new SupersededFindingsCarryover.Supersession(
+                        SCOPE, "owner", "repo", 18, SUPERSEDED, SUPERSEDING),
                     List.of(),
                     List.of(),
                     SupersededFindingsCarryover.Carried.NONE));
@@ -130,22 +126,14 @@ class SupersededFindingsCarryoverTest {
   @Test
   void aLaterAbandonOfTheSamePullRequestReplacesTheEntry() {
     carryover.stash(
-        SCOPE,
-        "owner",
-        "repo",
-        18,
-        SUPERSEDED,
-        SUPERSEDING,
+        new SupersededFindingsCarryover.Supersession(
+            SCOPE, "owner", "repo", 18, SUPERSEDED, SUPERSEDING),
         List.of(finding("First")),
         List.of(),
         SupersededFindingsCarryover.Carried.NONE);
     carryover.stash(
-        SCOPE,
-        "owner",
-        "repo",
-        18,
-        SUPERSEDING,
-        "69d7bd6",
+        new SupersededFindingsCarryover.Supersession(
+            SCOPE, "owner", "repo", 18, SUPERSEDING, "69d7bd6"),
         List.of(finding("Second")),
         List.of(),
         SupersededFindingsCarryover.Carried.NONE);
@@ -162,12 +150,8 @@ class SupersededFindingsCarryoverTest {
         capturing(
             () ->
                 carryover.stash(
-                    SCOPE,
-                    "owner",
-                    "repo",
-                    18,
-                    SUPERSEDED,
-                    SUPERSEDING,
+                    new SupersededFindingsCarryover.Supersession(
+                        SCOPE, "owner", "repo", 18, SUPERSEDED, SUPERSEDING),
                     List.of(finding("Lost <script>"), finding("Also lost")),
                     List.of(),
                     SupersededFindingsCarryover.Carried.NONE));
@@ -191,12 +175,8 @@ class SupersededFindingsCarryoverTest {
         capturing(
             () ->
                 carryover.stash(
-                    SCOPE,
-                    "owner",
-                    "repo",
-                    18,
-                    SUPERSEDED,
-                    SUPERSEDING,
+                    new SupersededFindingsCarryover.Supersession(
+                        SCOPE, "owner", "repo", 18, SUPERSEDED, SUPERSEDING),
                     over,
                     List.of(),
                     SupersededFindingsCarryover.Carried.NONE));
@@ -213,12 +193,8 @@ class SupersededFindingsCarryoverTest {
     var cap = SupersededFindingsCarryover.MAX_PULL_REQUESTS;
     for (var pr = 1; pr <= cap + 1; pr++) {
       carryover.stash(
-          SCOPE,
-          "owner",
-          "repo",
-          pr,
-          SUPERSEDED,
-          SUPERSEDING,
+          new SupersededFindingsCarryover.Supersession(
+              SCOPE, "owner", "repo", pr, SUPERSEDED, SUPERSEDING),
           List.of(finding("Lost")),
           List.of(),
           SupersededFindingsCarryover.Carried.NONE);
@@ -395,12 +371,8 @@ class SupersededFindingsCarryoverTest {
       List<GitHubPullRequestClient.FileDiff> now,
       Map<String, String> renames) {
     carryover.stash(
-        SCOPE,
-        "owner",
-        "repo",
-        9,
-        SUPERSEDED,
-        SUPERSEDING,
+        new SupersededFindingsCarryover.Supersession(
+            SCOPE, "owner", "repo", 9, SUPERSEDED, SUPERSEDING),
         List.of(finding),
         then,
         SupersededFindingsCarryover.Carried.NONE);
@@ -539,12 +511,8 @@ class SupersededFindingsCarryoverTest {
     var ownOnTheFirstsFile = at(A, 60, "flagged();");
 
     carryover.stash(
-        SCOPE,
-        "owner",
-        "repo",
-        9,
-        SUPERSEDED,
-        SUPERSEDING,
+        new SupersededFindingsCarryover.Supersession(
+            SCOPE, "owner", "repo", 9, SUPERSEDED, SUPERSEDING),
         List.of(
             firstAsPosted, secondAsPosted, loweredHere, own, ownOnTheFirstsFile, secondAsPosted),
         List.of(
@@ -574,12 +542,8 @@ class SupersededFindingsCarryoverTest {
     var finding = at("src/C.java", 2, "flagged();");
 
     carryover.stash(
-        SCOPE,
-        "owner",
-        "repo",
-        9,
-        SUPERSEDED,
-        SUPERSEDING,
+        new SupersededFindingsCarryover.Supersession(
+            SCOPE, "owner", "repo", 9, SUPERSEDED, SUPERSEDING),
         List.of(finding),
         List.of(blob("src/C.java", lines("flagged();"), null)),
         SupersededFindingsCarryover.Carried.NONE);
@@ -595,12 +559,8 @@ class SupersededFindingsCarryoverTest {
     var finding = at(A, 2, "flagged();");
     var files = List.of(blob(A, patch, "sha-a1"));
     carryover.stash(
-        SCOPE,
-        "owner",
-        "repo",
-        9,
-        SUPERSEDED,
-        "stopped0",
+        new SupersededFindingsCarryover.Supersession(
+            SCOPE, "owner", "repo", 9, SUPERSEDED, "stopped0"),
         List.of(finding),
         files,
         SupersededFindingsCarryover.Carried.NONE);
@@ -1089,12 +1049,8 @@ class SupersededFindingsCarryoverTest {
   @Test
   void whatTheSupersededRunLeftStaysUntilAReviewOfThePullRequestIsPosted() {
     carryover.stash(
-        SCOPE,
-        "owner",
-        "repo",
-        18,
-        SUPERSEDED,
-        SUPERSEDING,
+        new SupersededFindingsCarryover.Supersession(
+            SCOPE, "owner", "repo", 18, SUPERSEDED, SUPERSEDING),
         List.of(finding("Lost")),
         List.of(),
         SupersededFindingsCarryover.Carried.NONE);
@@ -1116,12 +1072,8 @@ class SupersededFindingsCarryoverTest {
   @Test
   void aPostedReviewUsesUpOnlyItsOwnPullRequestsEntry() {
     carryover.stash(
-        SCOPE,
-        "owner",
-        "repo",
-        18,
-        SUPERSEDED,
-        SUPERSEDING,
+        new SupersededFindingsCarryover.Supersession(
+            SCOPE, "owner", "repo", 18, SUPERSEDED, SUPERSEDING),
         List.of(finding("Lost")),
         List.of(),
         SupersededFindingsCarryover.Carried.NONE);
@@ -1136,12 +1088,8 @@ class SupersededFindingsCarryoverTest {
   @Test
   void nothingIsCarriedAcrossPullRequestsRepositoriesOrInstallations() {
     carryover.stash(
-        SCOPE,
-        "owner",
-        "repo",
-        18,
-        SUPERSEDED,
-        SUPERSEDING,
+        new SupersededFindingsCarryover.Supersession(
+            SCOPE, "owner", "repo", 18, SUPERSEDED, SUPERSEDING),
         List.of(finding("Lost")),
         List.of(),
         SupersededFindingsCarryover.Carried.NONE);
@@ -1157,12 +1105,8 @@ class SupersededFindingsCarryoverTest {
   @Test
   void aRenamedRepositoryKeepsItsEntry() {
     carryover.stash(
-        SCOPE,
-        "owner",
-        "repo",
-        18,
-        SUPERSEDED,
-        SUPERSEDING,
+        new SupersededFindingsCarryover.Supersession(
+            SCOPE, "owner", "repo", 18, SUPERSEDED, SUPERSEDING),
         List.of(finding("Lost")),
         List.of(),
         SupersededFindingsCarryover.Carried.NONE);
@@ -1176,12 +1120,8 @@ class SupersededFindingsCarryoverTest {
   @Test
   void aRepositoryMadeLaterUnderTheOldNameGetsNothingOfTheOldOne() {
     carryover.stash(
-        SCOPE,
-        "owner",
-        "repo",
-        18,
-        SUPERSEDED,
-        SUPERSEDING,
+        new SupersededFindingsCarryover.Supersession(
+            SCOPE, "owner", "repo", 18, SUPERSEDED, SUPERSEDING),
         List.of(finding("Lost")),
         List.of(),
         SupersededFindingsCarryover.Carried.NONE);
@@ -1193,12 +1133,8 @@ class SupersededFindingsCarryoverTest {
   @Test
   void closingThePullRequestDropsItsEntryAndReopeningItDoesNot() {
     carryover.stash(
-        SCOPE,
-        "owner",
-        "repo",
-        18,
-        SUPERSEDED,
-        SUPERSEDING,
+        new SupersededFindingsCarryover.Supersession(
+            SCOPE, "owner", "repo", 18, SUPERSEDED, SUPERSEDING),
         List.of(finding("Lost")),
         List.of(),
         SupersededFindingsCarryover.Carried.NONE);
@@ -1309,7 +1245,11 @@ class SupersededFindingsCarryoverTest {
       List<ReviewResponse.Finding> findings,
       List<GitHubPullRequestClient.FileDiff> files,
       SupersededFindingsCarryover.Carried took) {
-    carryover.stash(SCOPE, "owner", "repo", 9, head, "next0000", findings, files, took);
+    carryover.stash(
+        new SupersededFindingsCarryover.Supersession(SCOPE, "owner", "repo", 9, head, "next0000"),
+        findings,
+        files,
+        took);
   }
 
   /** Every record of {@code took}, placed on a diff that still holds its code, file unchanged. */

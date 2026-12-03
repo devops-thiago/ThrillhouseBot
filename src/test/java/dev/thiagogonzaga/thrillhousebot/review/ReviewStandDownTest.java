@@ -170,12 +170,13 @@ class ReviewStandDownTest {
         new ReviewResponse.Finding(
             "high", "high", "src/Main.java", 10, "Lost", "d", "guard(x)", "guard(x, y)");
     carryover.stash(
-        PrePublishGuardFixtures.request(false).scope(),
-        "owner",
-        "repo",
-        42,
-        "oldhead1",
-        "abcdefgh",
+        new SupersededFindingsCarryover.Supersession(
+            PrePublishGuardFixtures.request(false).scope(),
+            "owner",
+            "repo",
+            42,
+            "oldhead1",
+            "abcdefgh"),
         List.of(finding),
         List.of(),
         SupersededFindingsCarryover.Carried.NONE);
@@ -201,12 +202,13 @@ class ReviewStandDownTest {
             "high", "high", "src/Main.java", 10, "Lost", "d", "guard(x)", "guard(x, y)");
     var req = PrePublishGuardFixtures.request(false);
     carryover.stash(
-        PrePublishGuardFixtures.request(false).scope(),
-        req.owner(),
-        req.repo(),
-        req.prNumber(),
-        "oldhead1",
-        "abcdefgh",
+        new SupersededFindingsCarryover.Supersession(
+            PrePublishGuardFixtures.request(false).scope(),
+            req.owner(),
+            req.repo(),
+            req.prNumber(),
+            "oldhead1",
+            "abcdefgh"),
         List.of(finding),
         List.of(),
         SupersededFindingsCarryover.Carried.NONE);

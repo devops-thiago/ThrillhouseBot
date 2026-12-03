@@ -506,10 +506,10 @@ class BaseCodeCitationsTest {
             374,
             31,
             List.of(),
-            new ReviewResponse.Summary(0, 0, 0, 0, 0, "ok", "Fixes #952.", gaps),
+            new CiFailureOverview.Overview(
+                new ReviewResponse.Summary(0, 0, 0, 0, 0, "ok", "Fixes #952.", gaps), ""),
             empty,
-            sources,
-            "");
+            sources);
   }
 
   /** The gaps the next round carries from a summary comment holding {@code rendered}. */

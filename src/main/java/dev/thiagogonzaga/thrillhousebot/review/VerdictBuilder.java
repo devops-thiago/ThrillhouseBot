@@ -293,18 +293,34 @@ public class VerdictBuilder {
       CiFailureCitations ciCitations,
       LinkedIssueContext linked) {
     return build(
-        ctx, aiResponse, ciEvaluation, plan, claimText, ciCitations, linked, CheckedInputs.EMPTY);
+        ctx,
+        aiResponse,
+        ciEvaluation,
+        plan,
+        new RoundSources(claimText, ciCitations, linked, CheckedInputs.EMPTY));
   }
+
+  /**
+   * What the summary is held to and reports beside the response: the claim text the Description vs.
+   * Implementation section is held to, the CI-failure section read back, the linked-issue context
+   * and the pipeline's checked inputs.
+   */
+  record RoundSources(
+      String claimText,
+      CiFailureCitations ciCitations,
+      LinkedIssueContext linked,
+      CheckedInputs checkedInputs) {}
 
   ReviewResult build(
       ReviewContextLoader.ReviewContext ctx,
       ReviewResponse aiResponse,
       CiStatusEvaluator.CiEvaluation ciEvaluation,
       DiffBudgetPlanner.BudgetPlan plan,
-      String claimText,
-      CiFailureCitations ciCitations,
-      LinkedIssueContext linked,
-      CheckedInputs checkedInputs) {
+      RoundSources inputs) {
+    var claimText = inputs.claimText();
+    var ciCitations = inputs.ciCitations();
+    var linked = inputs.linked();
+    var checkedInputs = inputs.checkedInputs();
     // Budgeted: plan omitted + clipped files, with any file a failed batch left uncovered folded
     // into the omitted set (effective*); legacy: line-cap count — never sum both. Patchless files
     // are the one class both lanes carry (#785): the line cap counts sections it dropped, and a
@@ -1256,9 +1272,9 @@ public class VerdictBuilder {
    * earlier rounds that cannot be read ({@link
    * ReviewContextLoader.ReviewContext#priorRoundsUnreadable()}) never applies here. A review that
    * posts goes through {@link #build(ReviewContextLoader.ReviewContext, ReviewResponse,
-   * CiStatusEvaluator.CiEvaluation, DiffBudgetPlanner.BudgetPlan, String, CiFailureCitations,
-   * LinkedIssueContext)}, which passes that state on; {@code VerdictBuilderEntryPointInvariantTest}
-   * fails when production code calls this one.
+   * CiStatusEvaluator.CiEvaluation, DiffBudgetPlanner.BudgetPlan, RoundSources)}, which passes that
+   * state on; {@code VerdictBuilderEntryPointInvariantTest} fails when production code calls this
+   * one.
    */
   ReviewResult buildResult(
       ReviewResponse aiResponse,
@@ -1357,7 +1373,7 @@ public class VerdictBuilder {
             diffStats.additions(),
             diffStats.deletions(),
             changedFiles,
-            overview.summary(),
+            overview,
             new ReviewResult(
                 tally.findings(),
                 tally.critical(),
@@ -1377,8 +1393,7 @@ public class VerdictBuilder {
                 withheldByConfidence,
                 summaryInputs.openPrevious(),
                 heldOnUnreadableRounds),
-            summaryInputs.descriptionSources(),
-            overview.ciSentences());
+            summaryInputs.descriptionSources());
     var scopeNote = reviewScopeNote(summaryInputs);
     if (!scopeNote.isEmpty()) {
       summaryMarkdown =

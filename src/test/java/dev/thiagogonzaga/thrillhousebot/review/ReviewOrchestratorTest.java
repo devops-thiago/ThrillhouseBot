@@ -295,7 +295,7 @@ class ReviewOrchestratorTest {
     when(dashboardConfig.url()).thenReturn("https://bot.example");
     doNothing().when(sessionPersistence).update(anyLong(), any());
     when(projectStackResolver.resolve(any(), any(), any(), anyLong())).thenReturn("");
-    when(summaryGenerator.generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), any(), any()))
+    when(summaryGenerator.generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), any()))
         .thenReturn("");
     when(findingVerificationService.verify(
             anyLong(), any(), any(), any(), any(), any(), any(), any()))
@@ -1483,7 +1483,7 @@ class ReviewOrchestratorTest {
 
     @Test
     void shouldGenerateSummaryForFirstReviewWithFindings() {
-      when(summaryGenerator.generate(eq(4), eq(120), eq(45), any(), any(), any(), any(), any()))
+      when(summaryGenerator.generate(eq(4), eq(120), eq(45), any(), any(), any(), any()))
           .thenReturn("## Summary\n\nTest summary content");
 
       var aiResponse =
@@ -1505,14 +1505,13 @@ class ReviewOrchestratorTest {
               List.of());
 
       assertTrue(result.summaryMarkdown().contains("Test summary content"));
-      verify(summaryGenerator).generate(eq(4), eq(120), eq(45), any(), any(), any(), any(), any());
+      verify(summaryGenerator).generate(eq(4), eq(120), eq(45), any(), any(), any(), any());
     }
 
     @Test
     void shouldGenerateSummaryEvenWhenNoFindings() {
       var aiResponse = new ReviewResponse(List.of(), List.of(), null);
-      when(summaryGenerator.generate(
-              anyInt(), anyInt(), anyInt(), any(), any(), any(), any(), any()))
+      when(summaryGenerator.generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), any()))
           .thenReturn("Clean summary with celebration");
 
       var result =
@@ -1526,7 +1525,7 @@ class ReviewOrchestratorTest {
               List.of());
 
       assertEquals("Clean summary with celebration", result.summaryMarkdown());
-      verify(summaryGenerator).generate(eq(0), eq(0), eq(0), any(), any(), any(), any(), any());
+      verify(summaryGenerator).generate(eq(0), eq(0), eq(0), any(), any(), any(), any());
     }
 
     @Test
@@ -2695,8 +2694,7 @@ class ReviewOrchestratorTest {
             .thenReturn(InstructionsResolver.ResolvedInstructions.EMPTY);
         when(aiReviewService.review(any(ReviewSession.class), any()))
             .thenReturn(new ReviewResponse(List.of(), List.of(), null));
-        when(summaryGenerator.generate(
-                anyInt(), anyInt(), anyInt(), any(), any(), any(), any(), any()))
+        when(summaryGenerator.generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), any()))
             .thenReturn("## PR summary");
         doThrow(new RuntimeException("comment 500"))
             .when(commentClient)
@@ -3022,8 +3020,7 @@ class ReviewOrchestratorTest {
             .thenReturn(InstructionsResolver.ResolvedInstructions.EMPTY);
         when(aiReviewService.review(any(ReviewSession.class), any()))
             .thenReturn(new ReviewResponse(List.of(), List.of(), null));
-        when(summaryGenerator.generate(
-                anyInt(), anyInt(), anyInt(), any(), any(), any(), any(), any()))
+        when(summaryGenerator.generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), any()))
             .thenReturn("## Summary\nEverything's coming up Thrillhouse! 🎉");
 
         orchestrator.review(
@@ -3532,7 +3529,7 @@ class ReviewOrchestratorTest {
                 anyString(), anyString(), anyString(), anyString(), anyInt(), anyLong());
         when(instructionsResolver.resolve(anyString(), anyString(), anyString(), anyLong()))
             .thenReturn(InstructionsResolver.ResolvedInstructions.EMPTY);
-        when(summaryGenerator.generate(eq(1), eq(1), eq(1), any(), any(), any(), any(), any()))
+        when(summaryGenerator.generate(eq(1), eq(1), eq(1), any(), any(), any(), any()))
             .thenReturn("## ThrillhouseBot PR Summary");
         when(suggestionFormatter.formatReviewComment(any())).thenReturn("**Medium** - fix this");
         when(commentClient.createComment(
@@ -3605,7 +3602,7 @@ class ReviewOrchestratorTest {
             .thenReturn(List.of());
         when(instructionsResolver.resolve(anyString(), anyString(), anyString(), anyLong()))
             .thenReturn(InstructionsResolver.ResolvedInstructions.EMPTY);
-        when(summaryGenerator.generate(eq(1), eq(1), eq(1), any(), any(), any(), any(), any()))
+        when(summaryGenerator.generate(eq(1), eq(1), eq(1), any(), any(), any(), any()))
             .thenReturn("## 🤖 ThrillhouseBot PR Summary");
         when(suggestionFormatter.formatReviewComment(any())).thenReturn("**Medium** — fix this");
         when(aiReviewService.review(any(ReviewSession.class), any()))
@@ -4109,8 +4106,7 @@ class ReviewOrchestratorTest {
         boolean failRendering,
         List<ReviewResponse.Finding> raised) {
       when(followUpSummaryConfig.enabled()).thenReturn(true);
-      when(summaryGenerator.generate(
-              anyInt(), anyInt(), anyInt(), any(), any(), any(), any(), any()))
+      when(summaryGenerator.generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), any()))
           .thenReturn(summaryProse);
       var session = mock(ReviewSession.class);
       session.id = 1L;
@@ -4245,8 +4241,7 @@ class ReviewOrchestratorTest {
     private ReviewSession reviewCleanFollowUpCommand(
         org.mockito.MockedStatic<ReviewSession> mockedStatic,
         GitHubReviewClient.ReviewResponse priorBotReview) {
-      when(summaryGenerator.generate(
-              anyInt(), anyInt(), anyInt(), any(), any(), any(), any(), any()))
+      when(summaryGenerator.generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), any()))
           .thenReturn(PrSummaryGenerator.SUMMARY_HEADING);
       var session = mock(ReviewSession.class);
       session.id = 1L;
@@ -4432,8 +4427,7 @@ class ReviewOrchestratorTest {
                         new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))));
         when(instructionsResolver.resolve(anyString(), anyString(), anyString(), anyLong()))
             .thenReturn(InstructionsResolver.ResolvedInstructions.EMPTY);
-        when(summaryGenerator.generate(
-                anyInt(), anyInt(), anyInt(), any(), any(), any(), any(), any()))
+        when(summaryGenerator.generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), any()))
             .thenReturn(PrSummaryGenerator.SUMMARY_HEADING);
         when(aiReviewService.review(any(ReviewSession.class), any()))
             .thenReturn(new ReviewResponse(List.of(), List.of(), null));
@@ -4517,8 +4511,7 @@ class ReviewOrchestratorTest {
                         new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))));
         when(instructionsResolver.resolve(anyString(), anyString(), anyString(), anyLong()))
             .thenReturn(InstructionsResolver.ResolvedInstructions.EMPTY);
-        when(summaryGenerator.generate(
-                anyInt(), anyInt(), anyInt(), any(), any(), any(), any(), any()))
+        when(summaryGenerator.generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), any()))
             .thenReturn(PrSummaryGenerator.SUMMARY_HEADING);
         when(aiReviewService.review(any(ReviewSession.class), any()))
             .thenReturn(new ReviewResponse(List.of(), List.of(), null));
@@ -4594,8 +4587,7 @@ class ReviewOrchestratorTest {
                         new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))));
         when(instructionsResolver.resolve(anyString(), anyString(), anyString(), anyLong()))
             .thenReturn(InstructionsResolver.ResolvedInstructions.EMPTY);
-        when(summaryGenerator.generate(
-                anyInt(), anyInt(), anyInt(), any(), any(), any(), any(), any()))
+        when(summaryGenerator.generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), any()))
             .thenReturn(PrSummaryGenerator.SUMMARY_HEADING);
         when(aiReviewService.review(any(ReviewSession.class), any()))
             .thenReturn(
@@ -4684,7 +4676,7 @@ class ReviewOrchestratorTest {
                         new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))));
         when(instructionsResolver.resolve(anyString(), anyString(), anyString(), anyLong()))
             .thenReturn(InstructionsResolver.ResolvedInstructions.EMPTY);
-        when(summaryGenerator.generate(eq(1), eq(1), eq(1), any(), any(), any(), any(), any()))
+        when(summaryGenerator.generate(eq(1), eq(1), eq(1), any(), any(), any(), any()))
             .thenReturn(PrSummaryGenerator.SUMMARY_HEADING);
         when(suggestionFormatter.formatReviewComment(any())).thenReturn("**Medium** — fix this");
         when(aiReviewService.review(any(ReviewSession.class), any()))
@@ -8645,8 +8637,7 @@ class ReviewOrchestratorTest {
             .thenReturn("previous context");
         when(aiReviewService.review(any(ReviewSession.class), any()))
             .thenReturn(new ReviewResponse(List.of(), List.of(), null));
-        when(summaryGenerator.generate(
-                anyInt(), anyInt(), anyInt(), any(), any(), any(), any(), any()))
+        when(summaryGenerator.generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), any()))
             .thenReturn("ThrillhouseBot PR Summary\n\nAll clear!");
 
         orchestrator.review(followUpRequest());
@@ -8727,8 +8718,7 @@ class ReviewOrchestratorTest {
 
         var resultCaptor = ArgumentCaptor.forClass(ReviewResult.class);
         verify(summaryGenerator)
-            .generate(
-                anyInt(), anyInt(), anyInt(), any(), any(), resultCaptor.capture(), any(), any());
+            .generate(anyInt(), anyInt(), anyInt(), any(), any(), resultCaptor.capture(), any());
         var previousStatuses = resultCaptor.getValue().previousStatuses();
         assertEquals(1, previousStatuses.size());
         assertEquals(1, previousStatuses.get(0).id());
@@ -8826,8 +8816,7 @@ class ReviewOrchestratorTest {
             .thenReturn("1. [MEDIUM] src/Main.java:10 — Dropped finding");
         when(aiReviewService.review(any(ReviewSession.class), any()))
             .thenReturn(new ReviewResponse(List.of(), List.of(), null));
-        when(summaryGenerator.generate(
-                anyInt(), anyInt(), anyInt(), any(), any(), any(), any(), any()))
+        when(summaryGenerator.generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), any()))
             .thenReturn(PrSummaryGenerator.SUMMARY_HEADING + "\n\nNothing new.\n");
 
         orchestrator.review(followUpRequest());
@@ -9703,10 +9692,10 @@ class ReviewOrchestratorTest {
 
         orchestrator.review(request());
       }
-      var captor = ArgumentCaptor.forClass(String.class);
+      var captor = ArgumentCaptor.forClass(CiFailureOverview.Overview.class);
       verify(summaryGenerator)
-          .generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), any(), captor.capture());
-      return captor.getValue();
+          .generate(anyInt(), anyInt(), anyInt(), any(), captor.capture(), any(), any());
+      return captor.getValue().ciSentences();
     }
 
     @Test
@@ -9837,7 +9826,7 @@ class ReviewOrchestratorTest {
       }
       var result = ArgumentCaptor.forClass(ReviewResult.class);
       verify(summaryGenerator)
-          .generate(anyInt(), anyInt(), anyInt(), any(), any(), result.capture(), any(), any());
+          .generate(anyInt(), anyInt(), anyInt(), any(), any(), result.capture(), any());
       assertEquals(Confidence.MEDIUM, result.getValue().findings().getFirst().confidence());
     }
 
@@ -9916,7 +9905,7 @@ class ReviewOrchestratorTest {
       }
       var result = ArgumentCaptor.forClass(ReviewResult.class);
       verify(summaryGenerator)
-          .generate(anyInt(), anyInt(), anyInt(), any(), any(), result.capture(), any(), any());
+          .generate(anyInt(), anyInt(), anyInt(), any(), any(), result.capture(), any());
       assertEquals(Confidence.MEDIUM, result.getValue().findings().getFirst().confidence());
     }
 
@@ -9973,7 +9962,7 @@ class ReviewOrchestratorTest {
       }
       var sources = ArgumentCaptor.forClass(PrSummaryGenerator.DescriptionSources.class);
       verify(summaryGenerator)
-          .generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), sources.capture(), any());
+          .generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), sources.capture());
       var gap =
           "Linked issue #952: The check-run title reports the open total (new + still open), with"
               + " the new count separate — no changed file touches it.";
@@ -10341,8 +10330,7 @@ class ReviewOrchestratorTest {
                 List.of(
                     new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
                         1L, "build", "completed", "failure", null))));
-        when(summaryGenerator.generate(
-                anyInt(), anyInt(), anyInt(), any(), any(), any(), any(), any()))
+        when(summaryGenerator.generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), any()))
             .thenReturn("## Summary\nNo new issues, but required check **build** failed.");
 
         orchestrator.review(request());
@@ -10518,8 +10506,7 @@ class ReviewOrchestratorTest {
         when(checkRunClient.getBranchRules(
                 anyString(), anyString(), eq("owner"), eq("repo"), eq("main")))
             .thenReturn(requiredStatusCheckRuleset("integration"));
-        when(summaryGenerator.generate(
-                anyInt(), anyInt(), anyInt(), any(), any(), any(), any(), any()))
+        when(summaryGenerator.generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), any()))
             .thenReturn("## Summary\nRequired check **integration** has not reported yet.");
 
         orchestrator.review(request());
@@ -11248,12 +11235,13 @@ class ReviewOrchestratorTest {
                   return new ReviewResponse(List.of(), List.of(), null);
                 });
         carryover.stash(
-            new RepoScope(123L, TestScopes.REPOSITORY_ID),
-            "owner",
-            "repo",
-            42,
-            "abcdefgh",
-            "d4389d2aa",
+            new SupersededFindingsCarryover.Supersession(
+                new RepoScope(123L, TestScopes.REPOSITORY_ID),
+                "owner",
+                "repo",
+                42,
+                "abcdefgh",
+                "d4389d2aa"),
             carried,
             withBlobs(reviewed),
             SupersededFindingsCarryover.Carried.NONE);
