@@ -35,7 +35,7 @@ final class ContextSourcesFooter {
 
   private static final Pattern USERINFO_IN_URL = Pattern.compile("://[^/?#@\\s]*+@");
   private static final Pattern SECRET_QUERY_PARAM =
-      Pattern.compile("(?i)[?&](?:api[_-]?key|token|secret|password|auth|access_token)=");
+      Pattern.compile("(?i)[?&][^=&]*(?:api[_-]?key|token|secret|password|auth|access[_-]?token)=");
 
   private ContextSourcesFooter() {}
 
