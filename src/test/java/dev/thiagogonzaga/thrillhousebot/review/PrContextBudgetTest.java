@@ -52,9 +52,8 @@ class PrContextBudgetTest {
 
   @Test
   void theSameDescriptionKeepsTheSameTextUnderEveryFence() {
-    // #1627 review: the block arrives fenced with a fresh draw each review; with the fences sized
-    // at
-    // their fixed width, how much of the description survives does not depend on the draw.
+    // #1627 review: the block arrives fenced afresh on each review. With its fences sized at the
+    // fixed width, how much of the description survives does not depend on the draw.
     var kept = new java.util.HashSet<String>();
     for (int i = 0; i < 100; i++) {
       var block = PromptTemplateEscaper.fence(PromptSections.prContext("T", maximumDescription()));
@@ -67,6 +66,36 @@ class PrContextBudgetTest {
     }
 
     assertEquals(1, kept.size(), kept.size() + " different cuts");
+  }
+
+  /** A line shaped as a fence line, with a token no draw made: text a pull request can write. */
+  private static final String FENCE_LOOKALIKE =
+      PromptTemplateEscaper.fencePrefix() + "ffffffffffffffffffffffffffffffff]]";
+
+  @Test
+  void aDescriptionOfFenceLookalikesThatFitsIsNotCut() {
+    // #1627 review: the bound triggered on a measure that rewrote the lookalikes as real fences and
+    // cut on the live one, so a description that fits got the truncation notice with nothing cut.
+    var block =
+        PromptTemplateEscaper.fence(
+            PromptSections.prContext("T", (FENCE_LOOKALIKE + "\n").repeat(100)));
+
+    assertSame(block, PrContextBudget.bound(block, SHIPPED_BUDGET, counter));
+  }
+
+  @Test
+  void aCutDescriptionFitsTheCapAsItIsSized() {
+    // #1627 review: the trigger and the cut use one measure, so what is sent is within the cap.
+    var block =
+        PromptTemplateEscaper.fence(
+            PromptSections.prContext(
+                "T", (FENCE_LOOKALIKE + "\nThe author's stated intent.\n").repeat(400)));
+
+    var bounded = PrContextBudget.bound(block, SHIPPED_BUDGET, counter);
+
+    assertTrue(bounded.endsWith(PrContextBudget.TRUNCATION_NOTICE));
+    assertTrue(
+        counter.estimateTokens(PromptTemplateEscaper.forBudgeting(bounded)) <= SHIPPED_BUDGET / 10);
   }
 
   @Test

@@ -540,16 +540,18 @@ public class DiffBudgetPlanner {
     // configuration, test or API code gets that much more diff per call. Sizing each batch from its
     // own prompt would make the packing circular (the prompt depends on the files, the files on
     // the budget) for a saving that only exists on pull requests whose batches differ in kind.
+    // The sections arrive fenced with a fresh draw each review; each is sized on its own with its
+    // fences at the fixed width, so a plan is a function of its input (#1627).
     var sharedOverhead =
         bounded.reviewSystemPrompt()
             + PrReviewPrompts.USER
             + PromptTemplateEscaper.fenceForBudgeting()
-            + bounded.prContext()
-            + bounded.baseComparison()
-            + bounded.projectStack()
-            + bounded.relatedTests()
-            + bounded.previousFindings()
-            + bounded.repoInstructions();
+            + PromptTemplateEscaper.forBudgeting(bounded.prContext())
+            + PromptTemplateEscaper.forBudgeting(bounded.baseComparison())
+            + PromptTemplateEscaper.forBudgeting(bounded.projectStack())
+            + PromptTemplateEscaper.forBudgeting(bounded.relatedTests())
+            + PromptTemplateEscaper.forBudgeting(bounded.previousFindings())
+            + PromptTemplateEscaper.forBudgeting(bounded.repoInstructions());
     return plan(
         reviewable, sharedOverhead, perCallInputBudget(), Math.max(1, review.maxAiCalls() - 1));
   }
@@ -656,7 +658,9 @@ public class DiffBudgetPlanner {
     // off the top rather than being what gets dropped.
     var reserve = tokenCounter.estimateTokens(elisionNotice(condensed.entries()));
     if (fenced) {
-      reserve += 2 * tokenCounter.estimateTokens(PromptTemplateEscaper.forBudgeting(all[0]));
+      // Both fence lines at the fixed width, as the block is sized before and after the cut.
+      reserve +=
+          tokenCounter.estimateTokens(PromptTemplateEscaper.forBudgeting(all[0] + "\n" + all[0]));
     }
     var capped = longestPrefixWithin(condensed.lines(), capTokens, reserve);
 
@@ -722,7 +726,7 @@ public class DiffBudgetPlanner {
     var cutting = false;
     for (var line : lines) {
       if (!cutting) {
-        var cost = tokenCounter.estimateTokens(line);
+        var cost = tokenCounter.estimateTokens(PromptTemplateEscaper.forBudgeting(line));
         if (used + cost <= capTokens) {
           kept.add(line);
           used += cost;
@@ -809,10 +813,8 @@ public class DiffBudgetPlanner {
       String sharedPromptOverhead,
       int inputBudgetTokens,
       int maxBatches) {
-    // The sections arrive fenced with a fresh draw each review; sized at the fence's fixed width, a
-    // plan is a function of its input (#604 for the diff's fence, #1627 for the sections').
-    var overheadTokens =
-        tokenCounter.estimateTokens(PromptTemplateEscaper.forBudgeting(sharedPromptOverhead));
+    // The caller sizes each fenced section at the fence's fixed width (#604, #1627).
+    var overheadTokens = tokenCounter.estimateTokens(sharedPromptOverhead);
     var diffBudget = inputBudgetTokens - overheadTokens;
     if (diffBudget <= 0) {
       Log.warnf(

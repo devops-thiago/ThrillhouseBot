@@ -185,4 +185,29 @@ class PromptTemplateEscaperTest {
     assertEquals("", PromptTemplateEscaper.forBudgeting(""));
     assertEquals("", PromptTemplateEscaper.forBudgeting(null));
   }
+
+  @Test
+  void forBudgetingRewritesOnlyTheFencesTheEscaperDrew() {
+    // #1627 review: a pull request can write lines shaped as fence lines. Only a drawn fence, a
+    // line of its own closed by the same line, is sized at the fixed width; a lookalike inside it,
+    // inline, or left unclosed is measured as written, so it cannot inflate a budget.
+    var lookalike = PromptTemplateEscaper.fencePrefix() + "ffffffffffffffffffffffffffffffff]]";
+    var content = "a\n" + lookalike + "\nb " + lookalike + "\n" + lookalike;
+    var fenced = PromptTemplateEscaper.fence(content);
+
+    assertEquals(
+        PromptTemplateEscaper.fenceForBudgeting().replace("\n \n", "\n" + content + "\n"),
+        PromptTemplateEscaper.forBudgeting(fenced));
+    assertEquals(lookalike, PromptTemplateEscaper.forBudgeting(lookalike));
+    var opening = fenced.substring(0, fenced.indexOf('\n'));
+    assertEquals(
+        "x " + opening + "\n" + opening,
+        PromptTemplateEscaper.forBudgeting("x " + opening + "\n" + opening));
+    // Two drawn fences one after another are each sized at the fixed width.
+    var widest = PromptTemplateEscaper.forBudgeting(PromptTemplateEscaper.fence("p"));
+    assertEquals(
+        widest + "\n\n" + widest,
+        PromptTemplateEscaper.forBudgeting(
+            PromptTemplateEscaper.fence("p") + "\n\n" + PromptTemplateEscaper.fence("p")));
+  }
 }

@@ -767,9 +767,8 @@ public class FindingPipeline {
             ctx.files());
     // #944: an answer with no overview on the head the previous round reviewed keeps that round's.
     // #1078 (opt-in): the statements of this answer that the diff or an open finding contradicts
-    // leave it. #1627: the previous round's file summaries the carryover can bring in are judged in
-    // the same call; one the call contradicts, or one it did not read for a row it cut, is not
-    // carried.
+    // leave it. #1627: the previous round's file summaries the carryover can bring in are judged
+    // in the same call. One the call contradicts, or one it left unread for a cut row, is dropped.
     if (!summaryVerification.enabled()) {
       return persistWithSummary(
           session, refined, PriorOverviewCarryover.fill(screened, ctx), carry);
@@ -1393,13 +1392,13 @@ public class FindingPipeline {
     var inherited =
         PrReviewPrompts.SUMMARY_SYSTEM
             + PrReviewPrompts.SUMMARY_USER
-            + promptInputs.prContext()
-            + promptInputs.previousFindings()
-            + promptInputs.summaryInstructions();
-    // The PR text and previous findings arrive fenced with a fresh draw each review; sized at the
-    // fence's fixed width, one input clamps the same way every time (#1627).
-    var overviewBudget =
-        (budget - tokenCounter.estimateTokens(PromptTemplateEscaper.forBudgeting(inherited))) / 2;
+            + PromptTemplateEscaper.forBudgeting(promptInputs.prContext())
+            + PromptTemplateEscaper.forBudgeting(promptInputs.previousFindings())
+            + PromptTemplateEscaper.forBudgeting(promptInputs.summaryInstructions());
+    // The PR text and previous findings arrive fenced with a fresh draw each review; each section
+    // is sized on its own with its fences at the fixed width, so one input clamps the same way
+    // every time (#1627).
+    var overviewBudget = (budget - tokenCounter.estimateTokens(inherited)) / 2;
     // The per-file rows as lines, empty when there are none — never a single blank row.
     var rows = fileRows.isEmpty() ? new String[0] : fileRows.split("\n");
     // Rollup-note tokens are reserved up front so post-truncation append cannot exceed the share.
@@ -1451,20 +1450,17 @@ public class FindingPipeline {
     var fixedSections =
         PrReviewPrompts.SUMMARY_SYSTEM
             + PrReviewPrompts.SUMMARY_USER
-            + promptInputs.prContext()
+            + PromptTemplateEscaper.forBudgeting(promptInputs.prContext())
             + changedFilesOverview
-            + promptInputs.previousFindings()
-            + promptInputs.summaryInstructions();
+            + PromptTemplateEscaper.forBudgeting(promptInputs.previousFindings())
+            + PromptTemplateEscaper.forBudgeting(promptInputs.summaryInstructions());
     // trueTotalsNote tokens are reserved up front so post-clamp append cannot exceed the budget.
     var noteReserve =
         findings.isEmpty()
             ? 0
             : tokenCounter.estimateTokens("\n" + trueTotalsNote(findings, findings.size()));
     // Fenced sections are sized at the fence's fixed width, as in clampOverview (#1627).
-    var available =
-        budget
-            - tokenCounter.estimateTokens(PromptTemplateEscaper.forBudgeting(fixedSections))
-            - noteReserve;
+    var available = budget - tokenCounter.estimateTokens(fixedSections) - noteReserve;
     var kept = new ArrayList<>(findings);
     kept.sort(Comparator.comparingInt(f -> -statusRankForSeverity(f.risk())));
     var json = findingsJson(kept);

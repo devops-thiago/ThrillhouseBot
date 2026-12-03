@@ -79,9 +79,8 @@ final class PrContextBudget {
    */
   static String bound(String prContext, int perCallInputBudget, TokenCounter tokenCounter) {
     var cap = Math.max(0, (int) (perCallInputBudget * BUDGET_SHARE));
-    // The block arrives fenced with a fresh draw each review; sized at the fence's fixed width,
-    // what
-    // survives the bound does not depend on the draw (#1627).
+    // The block arrives fenced with a fresh draw each review. The trigger and the cut both size it
+    // with its fences at the fixed width, so what survives does not depend on the draw (#1627).
     var before = tokenCounter.estimateTokens(PromptTemplateEscaper.forBudgeting(prContext));
     if (before <= cap) {
       return prContext;
@@ -112,8 +111,7 @@ final class PrContextBudget {
     // separated by the surviving prose: measuring them joined would undercount by whatever the
     // tokenizer merges across a seam the result does not have.
     var reserve =
-        tokenCounter.estimateTokens(PromptTemplateEscaper.forBudgeting(open))
-            + tokenCounter.estimateTokens(PromptTemplateEscaper.forBudgeting(close))
+        tokenCounter.estimateTokens(PromptTemplateEscaper.forBudgeting(open + close))
             + tokenCounter.estimateTokens("\n" + TRUNCATION_NOTICE);
     return open
         + longestPrefixWithin(body, capTokens - reserve, tokenCounter)
@@ -133,7 +131,8 @@ final class PrContextBudget {
     var high = text.codePointCount(0, text.length());
     while (low < high) {
       var mid = (low + high + 1) >>> 1;
-      if (tokenCounter.estimateTokens(prefix(text, mid)) <= capTokens) {
+      if (tokenCounter.estimateTokens(PromptTemplateEscaper.forBudgeting(prefix(text, mid)))
+          <= capTokens) {
         low = mid;
       } else {
         high = mid - 1;

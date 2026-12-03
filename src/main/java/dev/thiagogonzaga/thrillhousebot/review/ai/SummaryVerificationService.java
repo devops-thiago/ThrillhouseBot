@@ -204,8 +204,7 @@ public class SummaryVerificationService {
       var findingsSlot = PromptTemplateEscaper.escape(findingsJson(material.findings()));
       // This summary's own statements are sized with the diff; the earlier rows get only what the
       // diff leaves, so they never cost the own statements their evidence or their check (#1627).
-      // The statements are sized under the fixed budgeting fence, not a live draw, so the same
-      // input
+      // The statements are sized under the fixed budgeting fence, not a live draw, so one input
       // carries the same earlier rows on every run (#586, #604).
       var packed = packedDiff(material, offered.withEarlier(0).render(), findingsSlot);
       if (packed == null) {

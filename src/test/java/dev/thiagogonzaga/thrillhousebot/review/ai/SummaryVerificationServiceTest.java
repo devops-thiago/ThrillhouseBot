@@ -329,6 +329,26 @@ class SummaryVerificationServiceTest {
         expected > 0 && expected < earlier.size(), "budget should cut the rows: " + expected);
     // Every run carries exactly that many: no more than the sizing allows, and the same each time.
     assertEquals(java.util.Set.of(expected), counts);
+    assertEverySentPromptFits(counter, budget, 40);
+  }
+
+  /** Every verifier call made carried a prompt, templates and all five slots, within the budget. */
+  private void assertEverySentPromptFits(TokenCounter counter, int budget, int calls) {
+    var slots = new ArrayList<List<String>>();
+    org.mockito.Mockito.mockingDetails(verifier).getInvocations().stream()
+        .filter(i -> i.getMethod().getName().equals("verify"))
+        .forEach(
+            i ->
+                slots.add(
+                    java.util.Arrays.stream(i.getArguments()).map(String.class::cast).toList()));
+    assertEquals(calls, slots.size());
+    for (var slot : slots) {
+      long sent = counter.estimateTokens(SummaryVerifierPrompts.templates());
+      for (var part : slot) {
+        sent += counter.estimateTokens(part);
+      }
+      assertTrue(sent <= budget, sent + " > " + budget);
+    }
   }
 
   /** ThrillhouseBot-test#300's PR text, the kind every review fences afresh. */
@@ -377,6 +397,7 @@ class SummaryVerificationServiceTest {
 
     assertEquals(1, counts.size(), counts.toString());
     assertTrue(counts.first() > 0 && counts.first() < earlier.size(), counts.toString());
+    assertEverySentPromptFits(counter, budget, 40);
   }
 
   /** #1627: whenever the check does not run, nothing earlier is judged or contradicted. */
