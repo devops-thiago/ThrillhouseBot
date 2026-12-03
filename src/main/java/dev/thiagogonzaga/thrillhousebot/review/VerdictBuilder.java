@@ -584,7 +584,8 @@ public class VerdictBuilder {
                         linked.baseCode(),
                         linked.verdicts())
                     .withRound(ctx.previousFindingsList(), addedCode(ctx.files()))
-                    // The criteria the rounds on this head leave unmet, as data: never read back from
+                    // The criteria the rounds on this head leave unmet, as data: never read back
+                    // from
                     // the posted comment. The response carries this round's own verdicts.
                     .withRecords(
                         LinkedIssueRecords.standing(
