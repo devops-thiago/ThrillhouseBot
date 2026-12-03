@@ -140,6 +140,7 @@ public class PrSummaryGenerator {
         diagramEnabled,
         largePrNudge,
         collapseSections,
+        nestedFindingDetails,
         ribbon,
         BotIdentity.from(BotIdentity.DEFAULT_LOGINS),
         brand);
@@ -149,6 +150,7 @@ public class PrSummaryGenerator {
       boolean diagramEnabled,
       LargePrNudge largePrNudge,
       boolean collapseSections,
+      boolean nestedFindingDetails,
       SummaryRibbon ribbon,
       BotIdentity botIdentity,
       BrandChrome brand) {
