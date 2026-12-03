@@ -18,6 +18,7 @@ package dev.thiagogonzaga.thrillhousebot;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 import dev.thiagogonzaga.thrillhousebot.review.ReviewOrchestrator;
@@ -49,6 +50,15 @@ class CombiningMarksTest {
         CombiningMarks.bounded(
             "a" + LONGEST.repeat(3) + " acl = b" + MARK + " c" + LONGEST + MARK + "̀d"));
     assertEquals(LONGEST, CombiningMarks.bounded(MARK.repeat(1_000)));
+  }
+
+  @Test
+  void textThatIsThereIsBoundedAlikeAndNoTextIsRefused() {
+    var line = "e" + LONGEST + MARK + " acl";
+    assertEquals(CombiningMarks.bounded(line), CombiningMarks.boundedText(line));
+    assertSame("acl", CombiningMarks.boundedText("acl"));
+    assertNull(CombiningMarks.bounded(null));
+    assertThrows(NullPointerException.class, () -> CombiningMarks.boundedText(null));
   }
 
   @Test

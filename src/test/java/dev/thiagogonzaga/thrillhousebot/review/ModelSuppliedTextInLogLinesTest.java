@@ -236,7 +236,7 @@ class ModelSuppliedTextInLogLinesTest {
 
     var captured =
         logsOf(
-            ReviewPublisher.class,
+            InlineFindingThreads.class,
             () -> publisher.postInlineComments("auth", "o", "r", 1, "sha", result, resolver));
 
     assertRecordCannotBeForged(captured, "app.js");

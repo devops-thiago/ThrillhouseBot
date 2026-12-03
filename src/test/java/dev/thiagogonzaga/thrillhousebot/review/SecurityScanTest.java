@@ -1938,8 +1938,11 @@ class SecurityScanTest {
             "Dockerfile",
             2,
             "Security scan: final image stage runs as root",
-            "Earlier wording.\n\n_Raised by the deterministic security scan: a pattern match on the"
-                + " added lines, not model output, so it is not put to the second-pass verifier._",
+            """
+            Earlier wording.
+
+            _Raised by the deterministic security scan: a pattern match on the added lines, not \
+            model output, so it is not put to the second-pass verifier._""",
             "USER root",
             null);
     var files = List.of(added("Dockerfile", "FROM rust:1.80", "USER root"));

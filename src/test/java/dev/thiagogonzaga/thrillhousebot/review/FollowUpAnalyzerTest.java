@@ -5015,7 +5015,7 @@ class FollowUpAnalyzerTest {
         "Before\nVerdict",
         FollowUpAnalyzer.withoutClosedFindingNames(
             "Before\n" + ReadBackMarkers.STATUS + "\nVerdict"));
-    assertEquals("", ReadBackMarkers.status(""));
+    assertEquals("", ReadBackMarkers.markedAsStatus(""));
   }
 
   /** A control: a body carrying no such section is returned unchanged. */

@@ -16,8 +16,6 @@
 package dev.thiagogonzaga.thrillhousebot.review;
 
 import dev.thiagogonzaga.thrillhousebot.CombiningMarks;
-import dev.thiagogonzaga.thrillhousebot.LogSafe;
-import dev.thiagogonzaga.thrillhousebot.config.ReviewExecutor;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSession;
 import dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSessionPersistence;
@@ -30,7 +28,6 @@ import dev.thiagogonzaga.thrillhousebot.review.ai.AiContextWindowExceededExcepti
 import dev.thiagogonzaga.thrillhousebot.review.ai.AiResponseTruncatedException;
 import dev.thiagogonzaga.thrillhousebot.review.ai.FindingVerificationService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
-import dev.thiagogonzaga.thrillhousebot.review.ai.TruncationReport;
 import io.quarkus.logging.Log;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.context.control.ActivateRequestContext;
@@ -39,11 +36,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutorService;
 import java.util.function.Consumer;
-import java.util.function.Function;
-import java.util.function.Supplier;
 
 @ApplicationScoped
 public class ReviewOrchestrator {
@@ -52,44 +45,6 @@ public class ReviewOrchestrator {
 
   private static final String CONCLUSION_FAILURE = "failure";
 
-  /**
-   * FAILED check-run title when the failure was a length stop (#500). Not "its cap": the provider
-   * can stop a call short of the cap the request licensed (#895).
-   */
-  static final String TRUNCATION_CHECK_TITLE = "Review failed: the AI response was cut short";
-
-  /**
-   * FAILED check-run summary for a truncation, matching the PR notice instead of the bare
-   * conclusion-only update a generic failure gets: the licensed cap and the setting that supplied
-   * it, the billed usage, and the setting to raise only when the stop reached the cap (#895).
-   */
-  static String truncationCheckSummary(TruncationReport report) {
-    return "The model's response was cut on a length limit (finish_reason=length), so the review"
-        + " output was incomplete. "
-        + report.describe(TruncationReport.PLAIN)
-        + (report.advisesASettingChange()
-            ? " Retrying without that change would be cut the same way; make it, then run /review"
-                + " again."
-            : "");
-  }
-
-  /** FAILED check-run title when the provider rejected the request as over the window (#622). */
-  static final String CONTEXT_WINDOW_CHECK_TITLE =
-      "Review failed: the request exceeded the model's context window";
-
-  /**
-   * FAILED check-run summary for a context-window rejection: names the deterministic cause and the
-   * knob that shrinks the request, matching the PR notice, instead of the bare conclusion-only
-   * update a generic failure gets.
-   */
-  static String contextWindowCheckSummary() {
-    return "The provider rejected the review request because it exceeds the model's context"
-        + " window — the diff and its context are too large for the model. Retrying the identical"
-        + " request would be rejected identically — lower REVIEW_MAX_INPUT_TOKENS so the planned"
-        + " material fits the window (token budgeting then batches or clips the diff), then run"
-        + " /review again.";
-  }
-
   private final ThrillhouseConfig config;
   private final GitHubAuthClient authClient;
 
@@ -97,9 +52,7 @@ public class ReviewOrchestrator {
 
   private final ReviewSessionPersistence sessionPersistence;
 
-  private final CiStatusEvaluator ciStatusEvaluator;
-  private final CiFailureContextResolver ciFailureContext;
-  private final StaticAnalysisContextResolver staticAnalysis;
+  private final ReviewCiReadings ciReadings;
   private final TicketContextResolver ticketContext;
   private final ReviewLearnings learnings;
 
@@ -125,8 +78,6 @@ public class ReviewOrchestrator {
   private final ReviewStandDown standDown;
 
   private final CiHoldRegistry ciHoldRegistry;
-
-  private final ExecutorService reviewExecutor;
 
   private final ReviewNotifier notifier;
 
@@ -262,7 +213,7 @@ public class ReviewOrchestrator {
       GitHubAuthClient authClient,
       SessionEventBroadcaster broadcaster,
       ReviewSessionPersistence sessionPersistence,
-      CiStatusEvaluator ciStatusEvaluator,
+      ReviewCiReadings ciReadings,
       CheckRunManager checkRunManager,
       ReviewContextLoader contextLoader,
       ReviewPromptAssembler promptAssembler,
@@ -275,10 +226,7 @@ public class ReviewOrchestrator {
       FindingFeedbackCaptureService findingFeedbackCapture,
       ReviewStandDown standDown,
       CiHoldRegistry ciHoldRegistry,
-      @ReviewExecutor ExecutorService reviewExecutor,
       ReviewNotifier notifier,
-      CiFailureContextResolver ciFailureContext,
-      StaticAnalysisContextResolver staticAnalysis,
       TicketContextResolver ticketContext,
       ReviewLearnings learnings,
       FindingStates findingStates,
@@ -288,9 +236,7 @@ public class ReviewOrchestrator {
     this.authClient = authClient;
     this.broadcaster = broadcaster;
     this.sessionPersistence = sessionPersistence;
-    this.ciStatusEvaluator = ciStatusEvaluator;
-    this.ciFailureContext = ciFailureContext;
-    this.staticAnalysis = staticAnalysis;
+    this.ciReadings = ciReadings;
     this.ticketContext = ticketContext;
     this.learnings = learnings;
     this.checkRunManager = checkRunManager;
@@ -305,7 +251,6 @@ public class ReviewOrchestrator {
     this.findingFeedbackCapture = findingFeedbackCapture;
     this.standDown = standDown;
     this.ciHoldRegistry = ciHoldRegistry;
-    this.reviewExecutor = reviewExecutor;
     this.notifier = notifier;
     this.findingStates = findingStates;
   }
@@ -389,10 +334,7 @@ public class ReviewOrchestrator {
       // prompt is assembled; its checks are the ones the gate reads, not a second fetch. With both
       // off, the reading keeps its place beside the model call, so the gate reads CI as late as it
       // did before.
-      var ciFuture =
-          ciFailureContext.enabled() || staticAnalysis.enabled()
-              ? startCiEvaluation(auth, ciReq)
-              : null;
+      var ciFuture = ciReadings.readsEarly() ? ciReadings.start(auth, ciReq) : null;
       broadcastPhase(session, SessionEventBroadcaster.SessionEvent.Phase.CONTEXT);
       var ctx = contextLoader.load(auth, req, session);
       var priorReviews = ctx.priorReviews();
@@ -401,8 +343,8 @@ public class ReviewOrchestrator {
       var inlineCommentsRead = ctx.inlineCommentsRead();
       var lineResolver = ctx.lineResolver();
       var earlyReading = ciFuture == null ? null : ciFuture.join();
-      var ciFailures = ciFailuresIn(auth, req, earlyReading);
-      var staticFindings = staticFindingsIn(auth, req, earlyReading, ctx);
+      var ciFailures = ciReadings.failuresIn(auth, req, earlyReading);
+      var staticFindings = ciReadings.staticFindingsIn(auth, req, earlyReading, ctx);
       // #58: the linked issues' text, read-only and best-effort; "" when the feature is off.
       var linkedIssues =
           ticketContext.resolve(
@@ -428,7 +370,7 @@ public class ReviewOrchestrator {
       var plan = budgetPlanner.plan(ctx.reviewableFiles(), promptInputs);
 
       if (ciFuture == null) {
-        ciFuture = startCiEvaluation(auth, ciReq);
+        ciFuture = ciReadings.start(auth, ciReq);
       }
 
       // #650/#475: one evidence round for the whole review, so the batches share its fetch budget,
@@ -449,8 +391,9 @@ public class ReviewOrchestrator {
       var reviewed = findingPipeline.run(session, promptInputs, ctx, plan, lineResolver, evidence);
 
       var earlyCi = ciFuture.join();
-      CiStatusEvaluator.CiEvaluation ciEvaluation = rereadCiIfHeld(auth, ciReq, earlyCi);
-      var renderedCiFailures = refreshCiFailures(auth, ciReq, ciFailures, earlyCi, ciEvaluation);
+      CiStatusEvaluator.CiEvaluation ciEvaluation = ciReadings.rereadIfHeld(auth, ciReq, earlyCi);
+      var renderedCiFailures =
+          ciReadings.refreshFailures(auth, ciReq, ciFailures, earlyCi, ciEvaluation);
       // The round is stored with what its calls judged of each criterion of the one linked issue,
       // under the issue's key, the criterion's text as the issue lists it now and this head: the
       // record the rounds on this head build the criteria lines from (LinkedIssueRecords).
@@ -469,21 +412,25 @@ public class ReviewOrchestrator {
               aiResponse,
               ciEvaluation,
               plan,
-              PromptSections.prContext(req.prTitle(), req.prDescription()) + "\n" + linkedIssues,
-              ciCitations,
-              // #1148: the description alone, never the issue text, is read for citations.
-              new VerdictBuilder.LinkedIssueContext(
-                  linkedIssues,
-                  BaseCodeCitations.of(req.prDescription(), ctx.files(), evidence.citedLocations()),
-                  // #1200: the calls are done, so every batch's verdicts are in.
-                  evidence.criterionVerdicts().all(),
-                  req.commitSha()),
-              new VerdictBuilder.CheckedInputs(
-                  config.review().verifierEnabled(),
-                  config.review().dimensionRoutingEnabled(),
-                  learned.selected().size(),
-                  !staticFindings.isBlank(),
-                  !ciFailures.isBlank()));
+              new VerdictBuilder.RoundSources(
+                  PromptSections.prContext(req.prTitle(), req.prDescription())
+                      + "\n"
+                      + linkedIssues,
+                  ciCitations,
+                  // #1148: the description alone, never the issue text, is read for citations.
+                  new VerdictBuilder.LinkedIssueContext(
+                      linkedIssues,
+                      BaseCodeCitations.of(
+                          req.prDescription(), ctx.files(), evidence.citedLocations()),
+                      // #1200: the calls are done, so every batch's verdicts are in.
+                      evidence.criterionVerdicts().all(),
+                      req.commitSha()),
+                  new VerdictBuilder.CheckedInputs(
+                      config.review().verifierEnabled(),
+                      config.review().dimensionRoutingEnabled(),
+                      learned.selected().size(),
+                      !staticFindings.isBlank(),
+                      !ciFailures.isBlank())));
 
       String conclusion = VerdictBuilder.conclusionForResult(result);
       String checkTitle = verdictBuilder.checkTitle(result);
@@ -635,10 +582,10 @@ public class ReviewOrchestrator {
       // returned above without reaching here, and a verdict held on CI is announced now, not again
       // when CiHoldRevisit posts the approval.
       var openFindings =
-          openFindingsOf(
+          ManifestThreads.openFindingsWhenAsked(
               result,
               postedThreads,
-              blockingStrictness(),
+              BlockingStrictness.orBalanced(config.review().blockingStrictness()),
               verdictBuilder.carriedThread(inlineCommentsRead));
       runPostResultStep(
           doneReq,
@@ -676,29 +623,6 @@ public class ReviewOrchestrator {
    */
   private static Optional<String> headReviewed(boolean resultSurfaced, ReviewRequest req) {
     return resultSurfaced ? Optional.of(req.commitSha()) : Optional.empty();
-  }
-
-  /** The failed checks of the early CI reading (#59); "" when CI was not read early. */
-  private String ciFailuresIn(
-      String auth, ReviewRequest req, CiStatusEvaluator.CiEvaluation earlyReading) {
-    return earlyReading == null
-        ? ""
-        : ciFailureContext.resolve(auth, req.owner(), req.repo(), earlyReading);
-  }
-
-  /**
-   * The annotations completed checks attached to the changed files (#34); "" when CI was not read
-   * early, the feature is off or there are none.
-   */
-  private String staticFindingsIn(
-      String auth,
-      ReviewRequest req,
-      CiStatusEvaluator.CiEvaluation earlyReading,
-      ReviewContextLoader.ReviewContext ctx) {
-    return earlyReading == null
-        ? ""
-        : staticAnalysis.resolve(
-            auth, req.owner(), req.repo(), earlyReading, ctx.reviewableFiles());
   }
 
   /** Tells the dashboard's live activity page which step the review is on (#66). */
@@ -741,7 +665,10 @@ public class ReviewOrchestrator {
             sessionUrl(session),
             req.isManualTrigger(),
             ReviewConfidence.apartFromCi(
-                result, PrSummaryGenerator.currentState(result, blockingStrictness()).result())));
+                result,
+                PrSummaryGenerator.currentState(
+                        result, BlockingStrictness.orBalanced(config.review().blockingStrictness()))
+                    .result())));
     Log.infof(
         "Holding the approval of %s/%s #%d on CI for %s — re-evaluated when its checks complete",
         req.owner(), req.repo(), req.prNumber(), req.commitSha());
@@ -846,84 +773,6 @@ public class ReviewOrchestrator {
   }
 
   /**
-   * Resolves the CI evaluation for a request: the required-context lookup unioned across rulesets
-   * and classic protection, then the per-check evaluation on the head commit. Runs off the review
-   * executor concurrently with the blocking AI call — it depends only on the commit and base branch
-   * carried on the request, not the model response — and again after the call when that early
-   * reading held approval ({@link #rereadCiIfHeld}).
-   */
-  private CompletableFuture<CiStatusEvaluator.CiEvaluation> startCiEvaluation(
-      String auth, ReviewRequest req) {
-    return CompletableFuture.supplyAsync(() -> resolveCiEvaluation(auth, req), reviewExecutor);
-  }
-
-  private CiStatusEvaluator.CiEvaluation resolveCiEvaluation(String auth, ReviewRequest req) {
-    return ciStatusEvaluator.evaluate(
-        auth, req.owner(), req.repo(), req.commitSha(), req.baseRef());
-  }
-
-  /**
-   * The CI reading the verdict is built from (#853). The early reading is taken concurrently with a
-   * model call that routinely runs for minutes, so a required check that was pending, failing or
-   * unreadable then may well have finished green by the time the verdict is built. When the early
-   * reading holds approval under the configured gating — the same decision the verdict makes — CI
-   * is read once more and the fresh reading wins; otherwise the early reading stands and nothing
-   * else is fetched. A fresh reading that still holds leads to the CI hold (#825) exactly as the
-   * early one did, and one that no longer holds lets the verdict approve without placing a hold.
-   */
-  private CiStatusEvaluator.CiEvaluation rereadCiIfHeld(
-      String auth, ReviewRequest req, CiStatusEvaluator.CiEvaluation early) {
-    if (!verdictBuilder.ciHoldsApproval(early)) {
-      return early;
-    }
-    var fresh = resolveCiEvaluation(auth, req);
-    if (!verdictBuilder.ciHoldsApproval(fresh)) {
-      Log.infof(
-          "CI for %s/%s #%d no longer holds approval after the model call — building the verdict"
-              + " from the re-read (held earlier by: %s)",
-          req.owner(), req.repo(), req.prNumber(), heldByNames(early));
-    }
-    return fresh;
-  }
-
-  /**
-   * The CI-failure section the summary is rendered with (#1092). The section the review call read
-   * was built from the review-start reading, and a check still running then often fails before the
-   * review posts. The re-read {@link #rereadCiIfHeld} took is used when there is one (a required
-   * check not yet reported at review start holds approval without counting as pending); otherwise,
-   * when the early reading counted a pending check or saw no check at all, the check runs are read
-   * with one call: GitHub often creates a pull request's check suites a minute after the event that
-   * started the review, and on all 12 round-19 corpus PRs the review-start reading saw none.
-   * Nothing is read when every check it saw had finished, and a failed read keeps the review-start
-   * section.
-   */
-  private String refreshCiFailures(
-      String auth,
-      ReviewRequest req,
-      String section,
-      CiStatusEvaluator.CiEvaluation early,
-      CiStatusEvaluator.CiEvaluation verdictReading) {
-    if (!ciFailureContext.enabled() || (verdictReading == early && settled(early.failures()))) {
-      return section;
-    }
-    var fresh =
-        verdictReading == early
-            ? ciStatusEvaluator.checkRunFailures(auth, req.owner(), req.repo(), req.commitSha())
-            : Optional.of(verdictReading.failures());
-    return fresh
-        .map(
-            failures ->
-                ciFailureContext.refresh(
-                    auth, req.owner(), req.repo(), section, early.failures(), failures))
-        .orElse(section);
-  }
-
-  /** Whether a CI reading saw checks and none of them was still running. */
-  private static boolean settled(CiStatusEvaluator.CiFailures failures) {
-    return failures.pending() == 0 && failures.reported() > 0;
-  }
-
-  /**
    * {@code reviewed} with the established-evidence confidence floor applied once more, over the CI
    * section refreshed after the model call (#1092, #952). The verifier floored the findings that
    * cite a check the review-start reading saw failing; a finding citing a check that failed while
@@ -948,34 +797,6 @@ public class ReviewOrchestrator {
       findingPipeline.persistAiResponse(session, floored);
     }
     return floored;
-  }
-
-  /** The check names an early CI reading held approval on, flattened for one log line. */
-  private static String heldByNames(CiStatusEvaluator.CiEvaluation evaluation) {
-    if (evaluation.offendingChecks().isEmpty()) {
-      return "an unreadable CI source";
-    }
-    return String.join(
-        ", ",
-        evaluation.offendingChecks().stream().map(check -> LogSafe.oneLine(check.name())).toList());
-  }
-
-  /** The mode the verdict was computed under, which the summary's listing follows. */
-  private BlockingStrictness blockingStrictness() {
-    return BlockingStrictness.fromString(config.review().blockingStrictness())
-        .orElse(BlockingStrictness.BALANCED);
-  }
-
-  /**
-   * The open findings, computed when asked. Static so the supplier holds only what it reads, not
-   * the orchestrator and everything it references.
-   */
-  private static Supplier<OpenFindings> openFindingsOf(
-      ReviewResult result,
-      ManifestThreads.PostedThreads posted,
-      BlockingStrictness strictness,
-      Function<Finding, ManifestThreads.Presence> carriedThread) {
-    return () -> ManifestThreads.openFindings(result, posted, strictness, carriedThread);
   }
 
   /**
@@ -1033,11 +854,11 @@ public class ReviewOrchestrator {
     String checkTitle = null;
     String checkSummary = null;
     if (truncation.isPresent()) {
-      checkTitle = TRUNCATION_CHECK_TITLE;
-      checkSummary = truncationCheckSummary(truncation.get().report());
+      checkTitle = CheckRunManager.TRUNCATION_CHECK_TITLE;
+      checkSummary = CheckRunManager.truncationCheckSummary(truncation.get().report());
     } else if (contextWindow.isPresent()) {
-      checkTitle = CONTEXT_WINDOW_CHECK_TITLE;
-      checkSummary = contextWindowCheckSummary();
+      checkTitle = CheckRunManager.CONTEXT_WINDOW_CHECK_TITLE;
+      checkSummary = CheckRunManager.contextWindowCheckSummary();
     }
 
     if (checkRunId > 0) {

@@ -194,7 +194,7 @@ class RescuedFindingLostWriteTest {
     return new Finding(RiskLevel.HIGH, "src/Main.java", 10, "Bug", "desc", "new", "newer");
   }
 
-  private ReviewPublisher.InlineCommentResult postFinding(Finding finding) {
+  private InlineFindingThreads.InlineCommentResult postFinding(Finding finding) {
     var result =
         new ReviewResult(
             List.of(finding),

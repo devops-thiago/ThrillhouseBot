@@ -419,7 +419,9 @@ class DescriptionGapCollapseTest {
             0);
     var sources = new PrSummaryGenerator.DescriptionSources(prText + "\n" + issue, Set.of(), issue);
     var rendered =
-        new PrSummaryGenerator(false).generate(1, 10, 0, List.of(), summary, round, sources, "");
+        new PrSummaryGenerator(false)
+            .generate(
+                1, 10, 0, List.of(), new CiFailureOverview.Overview(summary, ""), round, sources);
     var start = rendered.indexOf(PrSummaryGenerator.GAPS_HEADING);
     return start < 0 ? "" : rendered.substring(start, rendered.indexOf("\n### ", start));
   }

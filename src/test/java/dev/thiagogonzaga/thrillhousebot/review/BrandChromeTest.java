@@ -159,7 +159,8 @@ class BrandChromeTest {
         BrandChrome.alertCard(
             BrandChrome.AlertKind.TIP,
             List.of("**Approve** · `0 open`", "Safe <img src=\"x\"> @octocat")));
-    assertThrows(NullPointerException.class, () -> BrandChrome.alertCard(null, List.of("x")));
+    var lines = List.of("x");
+    assertThrows(NullPointerException.class, () -> BrandChrome.alertCard(null, lines));
   }
 
   @Test

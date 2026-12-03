@@ -109,9 +109,7 @@ class VerdictBuilderTest {
               return statuses == null ? List.of() : statuses;
             });
     lenient()
-        .when(
-            summaryGenerator.generate(
-                anyInt(), anyInt(), anyInt(), any(), any(), any(), any(), any()))
+        .when(summaryGenerator.generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), any()))
         .thenReturn("");
   }
 
@@ -202,7 +200,7 @@ class VerdictBuilderTest {
 
     var sources = ArgumentCaptor.forClass(PrSummaryGenerator.DescriptionSources.class);
     verify(summaryGenerator)
-        .generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), sources.capture(), any());
+        .generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), sources.capture());
     assertEquals(List.of(thisRound, earlier), sources.getValue().records());
 
     // On another head the stored round does not speak; this round's verdict is its own.
@@ -215,7 +213,7 @@ class VerdictBuilderTest {
         CiFailureCitations.NONE,
         new VerdictBuilder.LinkedIssueContext(section, BaseCodeCitations.NONE, List.of(), "other"));
     verify(summaryGenerator, times(2))
-        .generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), sources.capture(), any());
+        .generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), sources.capture());
     assertEquals(List.of(thisRound), sources.getValue().records());
   }
 
@@ -233,7 +231,7 @@ class VerdictBuilderTest {
 
     var sources = ArgumentCaptor.forClass(PrSummaryGenerator.DescriptionSources.class);
     verify(summaryGenerator)
-        .generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), sources.capture(), any());
+        .generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), sources.capture());
     assertEquals(linked, sources.getValue().linkedIssues());
     assertEquals("claims", sources.getValue().claimText());
   }
@@ -745,7 +743,7 @@ class VerdictBuilderTest {
     builder.build(contextAfterNaming(bullet, false), CLEAN_RESPONSE, CI_CLEAR, plan, "PR text");
 
     verify(summaryGenerator, times(2))
-        .generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), sources.capture(), any());
+        .generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), sources.capture());
     var unchanged = sources.getAllValues().get(0);
     var moved = sources.getAllValues().get(1);
     assertEquals("PR text", unchanged.claimText());
@@ -1216,7 +1214,7 @@ class VerdictBuilderTest {
     builder.build(ctx, CLEAN_RESPONSE, CI_CLEAR, plan);
 
     verify(summaryGenerator)
-        .generate(anyInt(), anyInt(), anyInt(), rowsCaptor.capture(), any(), any(), any(), any());
+        .generate(anyInt(), anyInt(), anyInt(), rowsCaptor.capture(), any(), any(), any());
     assertTrue(rowsCaptor.getValue().isEmpty(), rowsCaptor.getValue().toString());
   }
 
@@ -1241,7 +1239,7 @@ class VerdictBuilderTest {
     builder.build(ctx, CLEAN_RESPONSE, CI_CLEAR, plan);
 
     verify(summaryGenerator)
-        .generate(anyInt(), anyInt(), anyInt(), rowsCaptor.capture(), any(), any(), any(), any());
+        .generate(anyInt(), anyInt(), anyInt(), rowsCaptor.capture(), any(), any(), any());
     assertEquals(
         List.of(new PrSummaryGenerator.ChangedFile("reviewed.java", "modified")),
         rowsCaptor.getValue(),
@@ -1270,7 +1268,7 @@ class VerdictBuilderTest {
     builder.build(ctx, CLEAN_RESPONSE, CI_CLEAR, plan);
 
     verify(summaryGenerator)
-        .generate(anyInt(), anyInt(), anyInt(), rowsCaptor.capture(), any(), any(), any(), any());
+        .generate(anyInt(), anyInt(), anyInt(), rowsCaptor.capture(), any(), any(), any());
     assertEquals(
         List.of(new PrSummaryGenerator.ChangedFile(null, "modified")),
         rowsCaptor.getValue(),
@@ -2618,11 +2616,11 @@ class VerdictBuilderTest {
         result.summaryMarkdown());
 
     assertEquals(
-        VerdictBuilder.REASONING_STEP_DOWN_NOTE
+        ReasoningStepDown.REASONING_STEP_DOWN_NOTE
             + "\n>\n> "
-            + VerdictBuilder.REASONING_REPEAT_STOPPED_NOTE,
-        VerdictBuilder.reasoningStepDownNote(new ReasoningStepDown(true, true)));
-    assertEquals("", VerdictBuilder.reasoningStepDownNote(ReasoningStepDown.NONE));
+            + ReasoningStepDown.REASONING_REPEAT_STOPPED_NOTE,
+        new ReasoningStepDown(true, true).scopeNote());
+    assertEquals("", ReasoningStepDown.NONE.scopeNote());
   }
 
   /** The config-shaped notes are separate paragraphs of one blockquote, in a fixed order. */
@@ -3436,16 +3434,16 @@ class VerdictBuilderTest {
         CLEAN_RESPONSE,
         CI_CLEAR,
         plan,
-        "",
-        CiFailureCitations.NONE,
-        new VerdictBuilder.LinkedIssueContext(
-            "Issues this pull request is linked to: #42\n\n### Issue #42: Limit",
-            BaseCodeCitations.NONE),
-        new VerdictBuilder.CheckedInputs(true, true, 3, true, true));
+        new VerdictBuilder.RoundSources(
+            "",
+            CiFailureCitations.NONE,
+            new VerdictBuilder.LinkedIssueContext(
+                "Issues this pull request is linked to: #42\n\n### Issue #42: Limit",
+                BaseCodeCitations.NONE),
+            new VerdictBuilder.CheckedInputs(true, true, 3, true, true)));
 
     verify(summaryGenerator)
-        .generate(
-            anyInt(), anyInt(), anyInt(), any(), any(), any(), summaryCapture.capture(), any());
+        .generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), summaryCapture.capture());
     var checked = summaryCapture.getValue().checked();
     assertEquals(1, checked.filesReviewed());
     assertEquals(1, checked.pureRenames());
@@ -3497,14 +3495,14 @@ class VerdictBuilderTest {
         CLEAN_RESPONSE,
         CI_UNREADABLE,
         plan,
-        "",
-        CiFailureCitations.NONE,
-        new VerdictBuilder.LinkedIssueContext("", BaseCodeCitations.NONE),
-        new VerdictBuilder.CheckedInputs(true, false, 0, false, false));
+        new VerdictBuilder.RoundSources(
+            "",
+            CiFailureCitations.NONE,
+            new VerdictBuilder.LinkedIssueContext("", BaseCodeCitations.NONE),
+            new VerdictBuilder.CheckedInputs(true, false, 0, false, false)));
 
     verify(summaryGenerator)
-        .generate(
-            anyInt(), anyInt(), anyInt(), any(), any(), any(), summaryCapture.capture(), any());
+        .generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), summaryCapture.capture());
     var checked = summaryCapture.getValue().checked();
     assertEquals(0, checked.filesReviewed());
     assertTrue(checked.dimensions().isEmpty());

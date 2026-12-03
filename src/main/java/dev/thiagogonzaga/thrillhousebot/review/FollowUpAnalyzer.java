@@ -1044,7 +1044,7 @@ public class FollowUpAnalyzer {
     }
     try {
       return Instant.parse(comment.createdAt()).isAfter(start);
-    } catch (DateTimeParseException e) {
+    } catch (DateTimeParseException _) {
       Log.debugf("Comment %d has an unreadable creation time", comment.id());
       return false;
     }

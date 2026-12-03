@@ -78,6 +78,9 @@ public class CommentVisibilityService {
 
   private static final String BOT_LOGIN_SUFFIX = "[bot]";
 
+  /** The GraphQL response member that carries a refusal. */
+  private static final String ERRORS = "errors";
+
   /**
    * A conversation comment or a review. {@code login} is spelled as the REST API spells it, and
    * {@code state} is empty for a comment.
@@ -131,8 +134,9 @@ public class CommentVisibilityService {
       var response =
           graphQLClient.execute(auth, new GitHubGraphQLClient.GraphQLRequest(query, variables));
       var connection = response.path("data").path("repository").path("pullRequest").path(field);
-      if (connection.isMissingNode() && !response.path("errors").isEmpty()) {
-        throw GitHubGraphQLException.from(response.path("errors"));
+      var errors = response.path(ERRORS);
+      if (connection.isMissingNode() && !errors.isEmpty()) {
+        throw GitHubGraphQLException.from(errors);
       }
       connection.path("nodes").forEach(node -> entries.add(entry(node)));
       var pageInfo = connection.path("pageInfo");
@@ -192,7 +196,7 @@ public class CommentVisibilityService {
     if (minimized.asBoolean(false)) {
       return true;
     }
-    var refusal = GitHubGraphQLException.from(response.path("errors"));
+    var refusal = GitHubGraphQLException.from(response.path(ERRORS));
     throw refusal.isThrottled() ? refusal.asHttpThrottle() : refusal;
   }
 }
