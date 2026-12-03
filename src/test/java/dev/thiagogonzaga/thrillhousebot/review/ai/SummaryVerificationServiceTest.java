@@ -365,9 +365,12 @@ class SummaryVerificationServiceTest {
 
   /** ThrillhouseBot-test#300's PR text, the kind every review fences afresh. */
   private static final String PR_TEXT_300 =
-      "Title: Food bank pickup slot board\n\nAdds a React food bank pickup slot board: it loads"
-          + " slots from the slots API, builds a zone-oriented board with remaining places and"
-          + " rendered slot notes, and can send SMS reminders through a gateway.";
+      """
+      Title: Food bank pickup slot board
+
+      Adds a React food bank pickup slot board: it loads slots from the slots API, builds a \
+      zone-oriented board with remaining places and rendered slot notes, and can send SMS \
+      reminders through a gateway.""";
 
   /** The same text fenced as the review assembler fences it, with its fixed budgeting width. */
   private static String widestFenced(String content) {

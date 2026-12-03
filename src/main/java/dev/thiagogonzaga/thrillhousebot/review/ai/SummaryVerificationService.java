@@ -349,16 +349,16 @@ public class SummaryVerificationService {
    */
   private Packed packedDiff(Material material, String statements, String findingsSlot) {
     long fence = tokenCounter.estimateTokens(PromptTemplateEscaper.fenceForBudgeting());
-    var overhead =
-        tokenCounter.estimateTokens(SummaryVerifierPrompts.templates())
+    // The two fences lead, so every later term is added as a long and the sum cannot overflow.
+    long overhead =
+        2 * fence
+            + tokenCounter.estimateTokens(SummaryVerifierPrompts.templates())
             + tokenCounter.estimateTokens(statements)
-            + fence
             + tokenCounter.estimateTokens(findingsSlot)
             + tokenCounter.estimateTokens(PromptTemplateEscaper.forBudgeting(material.prContext()))
             + tokenCounter.estimateTokens(
-                PromptTemplateEscaper.forBudgeting(material.projectStack()))
-            + fence;
-    long left = (long) material.inputBudget() - overhead;
+                PromptTemplateEscaper.forBudgeting(material.projectStack()));
+    long left = material.inputBudget() - overhead;
     if (left < 0) {
       return null;
     }
