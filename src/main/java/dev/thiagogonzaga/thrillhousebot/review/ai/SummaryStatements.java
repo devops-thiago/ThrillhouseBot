@@ -16,7 +16,7 @@
 package dev.thiagogonzaga.thrillhousebot.review.ai;
 
 import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.EnumMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -40,11 +40,7 @@ import java.util.stream.Collectors;
  *       claims to.
  * </ul>
  *
- * An earlier round's lead may ride the same call (#1626): it is numbered as one more sentence after
- * the purpose's, is never cut from anything, and is only reported as contradicted or not, so the
- * purpose can open with it when its own lead is cut.
- *
- * <p>The call only names ids; which text an id covers, and what happens to it, is decided here.
+ * The call only names ids; which text an id covers, and what happens to it, is decided here.
  */
 final class SummaryStatements {
 
@@ -87,11 +83,9 @@ final class SummaryStatements {
   /** One statement: its id, what kind of text it is, and where that text sits. */
   record Statement(String id, Kind kind, int index, int start, int end, String text) {}
 
-  /** The kinds of summary text the call judges. */
+  /** The three kinds of summary text the call judges. */
   enum Kind {
     SENTENCE("S"),
-    /** An earlier round's lead, judged as a sentence but part of no text here (#1626). */
-    EARLIER_LEAD("S"),
     ROW("R"),
     DIAGRAM("D");
 
@@ -122,23 +116,11 @@ final class SummaryStatements {
    * {@link #MAX_STATEMENTS}, sentences first, then rows, then diagram lines.
    */
   static SummaryStatements of(ReviewResponse.Summary summary, boolean withDiagram) {
-    return of(summary, withDiagram, null);
-  }
-
-  /**
-   * {@link #of(ReviewResponse.Summary, boolean)} with {@code earlierLead}, when not blank, judged
-   * right after the purpose's sentences, numbered as the next of them.
-   */
-  static SummaryStatements of(
-      ReviewResponse.Summary summary, boolean withDiagram, String earlierLead) {
     var found = new ArrayList<Statement>();
     if (summary == null) {
       return new SummaryStatements(null, found);
     }
     addSentences(found, summary.prPurpose());
-    if (earlierLead != null && !earlierLead.isBlank()) {
-      add(found, Kind.EARLIER_LEAD, 0, 0, 0, earlierLead.strip());
-    }
     var files = summary.fileSummaries();
     for (int i = 0; i < files.size(); i++) {
       var entry = files.get(i);
@@ -207,15 +189,12 @@ final class SummaryStatements {
     found.add(new Statement(null, kind, index, start, end, shown));
   }
 
-  /**
-   * {@code found} with each statement's id: its kind's prefix and its place among the statements
-   * with that prefix, so an earlier lead is the sentence after the purpose's last.
-   */
+  /** {@code found} with each statement's id: its kind's prefix and its place among that kind. */
   private static List<Statement> numbered(List<Statement> found) {
-    var counts = new HashMap<String, Integer>();
+    var counts = new EnumMap<Kind, Integer>(Kind.class);
     var numbered = new ArrayList<Statement>(found.size());
     for (var s : found) {
-      int n = counts.merge(s.kind().prefix, 1, Integer::sum);
+      int n = counts.merge(s.kind(), 1, Integer::sum);
       numbered.add(
           new Statement(s.kind().prefix + n, s.kind(), s.index(), s.start(), s.end(), s.text()));
     }
@@ -271,7 +250,7 @@ final class SummaryStatements {
     var sentencesCut = new HashSet<String>();
     for (var statement : statements) {
       var source = contradicted.get(statement.id());
-      if (source == null || statement.kind() == Kind.EARLIER_LEAD) {
+      if (source == null) {
         continue;
       }
       if (statement.kind() != Kind.SENTENCE) {
@@ -284,24 +263,6 @@ final class SummaryStatements {
       allowed.addAll(sentencesCut);
     }
     return allowed;
-  }
-
-  /**
-   * Whether {@code cut}, the ids {@link #cuttable} let go, takes the purpose's first sentence: the
-   * one the paragraph opens with (#1626).
-   */
-  boolean cutsLead(Set<String> cut) {
-    return !sentences.isEmpty() && cut.contains(sentences.getFirst().id());
-  }
-
-  /**
-   * Whether the earlier lead was judged and not named in {@code contradicted}, whatever its source:
-   * it is only put in the purpose when nothing the call read refutes it (#1626). One past the
-   * statement cap was not judged.
-   */
-  boolean keepsEarlierLead(Set<String> contradicted) {
-    return statements.stream()
-        .anyMatch(s -> s.kind() == Kind.EARLIER_LEAD && !contradicted.contains(s.id()));
   }
 
   /**

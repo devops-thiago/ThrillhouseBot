@@ -29,24 +29,19 @@ import java.util.regex.Pattern;
  * (#1626). The call writes its second sentence to follow its first ("The change set also includes
  * …", "Supporting work spans …"), so the rest of the paragraph, and the ribbon's excerpt of its
  * first sentence, opened mid-thought on round 20 after {@link CountStatements}, {@link
- * PathMentions} and the summary check each cut a lead. The cut stays; a lead that stands alone is
- * put in front of what is left, in this order:
- *
- * <ol>
- *   <li>the first sentence the previous round wrote, on the head that round reviewed, when this
- *       round's screens keep it whole ({@link #previous}) and, with the summary check on, the check
- *       judged it in the same call and did not contradict it. A sentence the check never saw is not
- *       used: it may make the very claim the check cut;
- *   <li>otherwise a lead computed from the changed files ({@link #computed}), naming the main areas
- *       the change touches and stating no count (#1323).
- * </ol>
- *
- * The ribbon reads the purpose the round stores, so it follows the same lead.
+ * PathMentions} and the summary check each cut a lead. The cut stays, and a lead computed from the
+ * changed files ({@link #computed}) is put in front of what is left: it names the main areas the
+ * change touches and states no count (#1323). A sentence an earlier round wrote is never reused:
+ * this round's screens and check did not see it, and it may make the very claim that was cut. The
+ * ribbon reads the purpose the round stores, so it follows the same lead.
  */
 final class PurposeLead {
 
   /** The most areas a computed lead names; the rest are "other places". */
   static final int MAX_AREAS = 3;
+
+  /** The longest area a computed lead names, slashes included; a longer one is "other places". */
+  static final int MAX_AREA_CHARS = 80;
 
   /** What a computed lead opens with. */
   private static final String OPENING = "This pull request changes files under ";
@@ -57,8 +52,11 @@ final class PurposeLead {
   /** The area of a file at the top of the repository. */
   private static final String ROOT = "the repository root";
 
-  /** Path segments of letters, digits, dots, hyphens and underscores, each ending in a slash. */
-  private static final Pattern PLAIN_PATH = Pattern.compile("(?:[A-Za-z0-9._-]++/)++");
+  /**
+   * Path segments of letters, digits, dots, hyphens and underscores, each ending in a slash; a
+   * segment neither starts nor ends with an underscore, which GitHub could read as emphasis.
+   */
+  private static final Pattern PLAIN_PATH = Pattern.compile("(?:(?!_)[A-Za-z0-9._-]++(?<!_)/)++");
 
   /** A web address or an issue reference GitHub would link. */
   private static final Pattern LINKED = Pattern.compile("(?i)www\\.|\\bgh-\\d");
@@ -68,69 +66,46 @@ final class PurposeLead {
       Pattern.compile("(?<![0-9A-Za-z])[0-9a-f]{7,40}(?![0-9A-Za-z])");
 
   /**
-   * How a sentence telling what the change "also" does opens: it follows another and leads nothing.
-   * An earlier round stored before #1626 may open with one after its own lead was cut.
+   * The first place a purpose sentence can end under any reading of one: a full stop, question or
+   * exclamation mark (and a closing quote or bracket) before a blank, or a line break.
    */
-  private static final Pattern ALSO_OPENING =
-      Pattern.compile("(?i)^\\P{L}*+(?:\\p{L}[\\p{L}'-]*+\\s++){0,3}also\\b");
+  private static final Pattern FIRST_BREAK = Pattern.compile("[.!?][\"'”’)\\]]?\\s|\\R");
 
   private PurposeLead() {}
 
-  /** The screens a lead must pass: the ones this round's purpose passed, run without logging. */
-  @FunctionalInterface
-  interface Screens {
-    ReviewResponse.Summary screen(ReviewResponse.Summary summary, PurposeCuts cuts);
-  }
-
   /**
-   * The first sentence of the previous round's purpose as {@code screens} leave it, on the head
-   * that round reviewed; {@code null} when the head moved, nothing of {@code current}'s purpose is
-   * left to lead, that round wrote no purpose, its first sentence tells what the change "also" does
-   * ({@link #ALSO_OPENING}), a screen cut the sentence, or {@code current}, the purpose this round
-   * keeps, already holds it.
+   * Whether {@code after}, the summary check's answer to {@code before}, lost the purpose's first
+   * sentence. The check only takes whole sentences out and keeps the rest as written, so the lead
+   * stands when {@code after}'s purpose still opens with the text up to the first place a sentence
+   * of {@code before}'s can end; nothing of the purpose left is no lead to replace.
    */
-  static String previous(
-      ReviewContextLoader.ReviewContext ctx, Screens screens, ReviewResponse.Summary current) {
-    var kept = current == null ? null : current.prPurpose();
-    // With nothing of the purpose left there is nothing to lead, and no statement to send.
-    if (!ctx.previousRoundHeadUnchanged() || isBlank(kept)) {
-      return null;
+  static boolean cutLead(ReviewResponse.Summary before, ReviewResponse.Summary after) {
+    if (before == after || before == null || after == null) {
+      return false;
     }
-    var prior = PriorOverviewCarryover.previousRoundSummary(ctx.priorAiResponses());
-    var stated = prior == null ? null : CiFailureOverview.withoutCiVerdicts(prior.prPurpose());
-    if (isBlank(stated)) {
-      return null;
+    var was = before.prPurpose();
+    var is = after.prPurpose();
+    if (isBlank(was) || isBlank(is)) {
+      return false;
     }
-    var first = OverviewScreen.sentences(stated).getFirst();
-    if (ALSO_OPENING.matcher(first).find()) {
-      return null;
-    }
-    // The sentence alone is screened: the rest of that round's summary is not this lead's.
-    var screened =
-        screens.screen(
-            new ReviewResponse.Summary(0, 0, 0, 0, 0, null, first, List.of()), PurposeCuts.quiet());
-    var lead = screened == null ? null : screened.prPurpose();
-    if (isBlank(lead)) {
-      return null;
-    }
-    return OverviewScreen.sentences(kept).contains(lead.strip()) ? null : lead.strip();
+    var stripped = was.strip();
+    var end = FIRST_BREAK.matcher(stripped);
+    var opening = stripped.substring(0, end.find() ? end.start() : stripped.length());
+    return !opening.isEmpty() && !is.strip().startsWith(opening);
   }
 
   /**
-   * {@code summary} with its purpose opened by {@code earlier}, or by the lead {@link #computed}
-   * from {@code files} when that is {@code null}, when {@code leadCut}; {@code summary} itself when
-   * the lead stands or nothing of the purpose is left.
+   * {@code summary} with its purpose opened by the lead {@link #computed} from {@code files} when
+   * {@code leadCut}; {@code summary} itself when the lead stands or nothing of the purpose is left.
    */
   static ReviewResponse.Summary opened(
       ReviewResponse.Summary summary,
       boolean leadCut,
-      String earlier,
       List<GitHubPullRequestClient.FileDiff> files) {
     if (!leadCut || summary == null || isBlank(summary.prPurpose())) {
       return summary;
     }
-    var lead = earlier != null ? earlier : computed(files);
-    return withPurpose(summary, lead + " " + summary.prPurpose().strip());
+    return withPurpose(summary, computed(files) + " " + summary.prPurpose().strip());
   }
 
   /**
@@ -180,13 +155,14 @@ final class PurposeLead {
   }
 
   /**
-   * Whether an area reads as a plain name wherever GitHub renders it: the repository root, or path
-   * segments of letters, digits, dots, hyphens and underscores that hold no web address ({@code
-   * www.}), no issue reference ({@code GH-1}) and no run that could be a commit id.
+   * Whether an area reads as a plain name wherever GitHub renders it: the repository root, or at
+   * most {@link #MAX_AREA_CHARS} characters of path segments ({@link #PLAIN_PATH}) that hold no web
+   * address ({@code www.}), no issue reference ({@code GH-1}) and no run that could be a commit id.
    */
   private static boolean plain(String area) {
     return area.equals(ROOT)
-        || (PLAIN_PATH.matcher(area).matches()
+        || (area.length() <= MAX_AREA_CHARS
+            && PLAIN_PATH.matcher(area).matches()
             && !LINKED.matcher(area).find()
             && !COMMIT_LIKE.matcher(area).find());
   }

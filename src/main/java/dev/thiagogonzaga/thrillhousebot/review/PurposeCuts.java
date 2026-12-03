@@ -23,8 +23,8 @@ package dev.thiagogonzaga.thrillhousebot.review;
  *
  * <p>The summary call's answer is screened with a {@link #logged()} instance: every cut it makes is
  * logged by the screen that made it, with the place and never the text. A text screened only to be
- * judged, an earlier round's lead or its carried purpose, is screened with a {@link #quiet()} one.
- * One instance serves one screening, on one thread.
+ * judged, the purpose an earlier round wrote and this one carries, is screened with a {@link
+ * #quiet()} one. One instance serves one screening, on one thread.
  */
 final class PurposeCuts {
 

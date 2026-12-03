@@ -413,7 +413,7 @@ final class PriorOverviewCarryover {
     var cuts = PurposeCuts.quiet();
     var screened = CountStatements.screen(previousRoundSummary(ctx.priorAiResponses()), cuts);
     // #1626: a lead the screen cut gives way to one computed from the changed files.
-    return PurposeLead.opened(screened, cuts.leadCut(), null, ctx.files());
+    return PurposeLead.opened(screened, cuts.leadCut(), ctx.files());
   }
 
   /**

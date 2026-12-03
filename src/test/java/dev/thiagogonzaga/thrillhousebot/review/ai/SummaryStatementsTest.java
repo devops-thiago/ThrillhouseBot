@@ -16,7 +16,6 @@
 package dev.thiagogonzaga.thrillhousebot.review.ai;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
@@ -70,43 +69,6 @@ class SummaryStatementsTest {
             new ReviewResponse.FileSummary("src/BillingRepo.kt", "Writes the billing_runs row"),
             new ReviewResponse.FileSummary("README.md", " ")),
         DIAGRAM_252);
-  }
-
-  /**
-   * #1626: an earlier lead is the sentence after the purpose's last, is never cut from anything,
-   * and is reported kept unless the answer names it.
-   */
-  @Test
-  void anEarlierLeadIsJudgedAsTheNextSentenceAndNeverCut() {
-    var statements = SummaryStatements.of(summary252(), true, " Adds a billing job. ");
-
-    assertTrue(statements.render().contains("[S3] Failed tenants are retried once.\n"));
-    assertTrue(statements.render().contains("[S4] Adds a billing job.\n[R1] "));
-    var cut =
-        statements.cuttable(
-            Map.of("S1", SummaryStatements.Source.DIFF, "S4", SummaryStatements.Source.DIFF));
-    assertEquals(Set.of("S1"), cut);
-    assertTrue(statements.cutsLead(cut));
-    assertFalse(statements.cutsLead(Set.of("S2")));
-    assertTrue(statements.keepsEarlierLead(Set.of("S1")));
-    assertFalse(statements.keepsEarlierLead(Set.of("S1", "S4")));
-    assertEquals(
-        "It writes a billing_runs summary row for every run. Failed tenants are retried once.",
-        statements.without(Set.of("S1", "S4")).prPurpose());
-  }
-
-  /** #1626: no earlier lead, a blank one or one past the statement cap is never kept. */
-  @Test
-  void anEarlierLeadThatWasNotJudgedIsNotKept() {
-    var many = "Adds it. ".repeat(SummaryStatements.MAX_STATEMENTS);
-
-    assertFalse(SummaryStatements.of(summary252(), true).keepsEarlierLead(Set.of()));
-    assertFalse(SummaryStatements.of(summary252(), true, "  ").keepsEarlierLead(Set.of()));
-    assertFalse(
-        SummaryStatements.of(summary(many, List.of(), null), false, "Adds a job.")
-            .keepsEarlierLead(Set.of()));
-    assertFalse(
-        SummaryStatements.of(summary(null, List.of(), null), false, null).cutsLead(Set.of("S1")));
   }
 
   @Test

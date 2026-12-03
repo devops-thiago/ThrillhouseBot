@@ -188,74 +188,35 @@ class PurposeLeadTest {
   }
 
   /**
-   * #293 on the head the previous round reviewed: the lead that round wrote passes this round's
-   * screens, so it opens the paragraph and the ribbon.
+   * #293 on the head the previous round reviewed: the lead is still computed from the changed
+   * files. A sentence an earlier round wrote is never reused, so nothing this round's screens and
+   * check did not see reaches the paragraph.
    */
   @Test
-  void aCutLeadIsReplacedByThePreviousRoundsOnTheSameHead() {
+  void aCutLeadIsComputedEvenOnTheSameHead() {
     var prior = answer(PRIOR_LEAD_293 + " Reviewers should note the open findings.");
 
-    var summary =
+    var same =
         summaryAfter(answer(PURPOSE_293), context(JAVA_293, List.of(round(prior)), true), false);
-
-    assertEquals(PRIOR_LEAD_293 + " " + REST_293, summary.prPurpose());
-    var rendered = rendered(summary);
-    assertTrue(purposeParagraph(rendered).startsWith("Introduces freature work"), rendered);
-    assertEquals(1, ribbonExcerpts(rendered).size(), rendered);
-    assertTrue(ribbonExcerpts(rendered).getFirst().startsWith("> Introduces"), rendered);
-  }
-
-  /** An earlier lead this round's screens would cut, or one from another head, is not used. */
-  @Test
-  void aPreviousLeadThatAScreenCutsOrThatDescribesAnotherHeadIsNotUsed() {
-    var sized = answer("It touches 6 files across the java tree. It also ships a Dockerfile.");
-
-    var cut =
-        summaryAfter(answer(PURPOSE_293), context(JAVA_293, List.of(round(sized)), true), false);
     var moved =
-        summaryAfter(
-            answer(PURPOSE_293),
-            context(JAVA_293, List.of(round(answer(PRIOR_LEAD_293))), false),
-            false);
+        summaryAfter(answer(PURPOSE_293), context(JAVA_293, List.of(round(prior)), false), false);
 
     var computed = "This pull request changes files under java/, docs/ and .github/. " + REST_293;
-    assertEquals(computed, cut.prPurpose());
+    assertEquals(computed, same.prPurpose());
     assertEquals(computed, moved.prPurpose());
+    var rendered = rendered(same);
+    assertEquals(computed, purposeParagraph(rendered));
+    assertEquals(
+        List.of("> This pull request changes files under java/, docs/ and .github/."),
+        ribbonExcerpts(rendered));
   }
 
   /**
-   * #303: the check cut the lead on diff evidence. The previous round's lead rode the same call and
-   * makes the very claim it cut, so it is cut too, and a computed lead opens the paragraph.
+   * #303: the check cut the lead on diff evidence. Even with an earlier round's lead on the same
+   * head, a lead computed from the changed files opens the paragraph and the ribbon.
    */
   @Test
-  void aLeadTheCheckCutIsReplacedByAComputedOneWhenTheEarlierLeadIsContradictedToo() {
-    when(verifier.verify(anyString(), anyString(), anyString(), anyString(), anyString()))
-        .thenAnswer(
-            inv -> {
-              String statements = inv.getArgument(0);
-              var priorId =
-                  statements.contains("[S3] Implements issue #286")
-                      ? ", {\"id\": \"S3\", \"source\": \"diff\", \"evidence\": \"never archives\"}"
-                      : "";
-              return aiOk(CUT_S1.replace("}]}", "}" + priorId + "]}"));
-            });
-
-    var summary =
-        summaryAfter(
-            answer(PURPOSE_303),
-            context(ZIG_303, List.of(round(answer(PRIOR_LEAD_303))), true),
-            true);
-
-    var lead = "This pull request changes files under zig/, docs/ and .github/.";
-    assertEquals(lead + " " + REST_303, summary.prPurpose());
-    var rendered = rendered(summary);
-    assertEquals(lead + " " + REST_303, purposeParagraph(rendered));
-    assertEquals(List.of("> " + lead), ribbonExcerpts(rendered));
-  }
-
-  /** #303 with an earlier lead the check judged and did not contradict: that lead opens it. */
-  @Test
-  void aLeadTheCheckCutIsReplacedByAnEarlierLeadTheCheckKept() {
+  void aLeadTheCheckCutIsReplacedByAComputedOne() {
     when(verifier.verify(anyString(), anyString(), anyString(), anyString(), anyString()))
         .thenReturn(aiOk(CUT_S1));
     var earlier = "Implements issue #286: a Zig service that folds hive samples into buckets.";
@@ -264,23 +225,41 @@ class PurposeLeadTest {
         summaryAfter(
             answer(PURPOSE_303), context(ZIG_303, List.of(round(answer(earlier))), true), true);
 
-    assertEquals(earlier + " " + REST_303, summary.prPurpose());
+    var lead = "This pull request changes files under zig/, docs/ and .github/.";
+    assertEquals(lead + " " + REST_303, summary.prPurpose());
+    var rendered = rendered(summary);
+    assertEquals(lead + " " + REST_303, purposeParagraph(rendered));
+    assertEquals(List.of("> " + lead), ribbonExcerpts(rendered));
   }
 
   /**
-   * A lead a screen cut while the check failed open: the earlier lead was never judged by this
-   * round's check, so the computed lead is used.
+   * The check takes whole sentences out and keeps the rest as written, so its lead is cut exactly
+   * when the purpose no longer opens with its first sentence, however a line or a sentence ends.
    */
   @Test
-  void anEarlierLeadTheCheckNeverJudgedIsNotUsed() {
-    when(verifier.verify(anyString(), anyString(), anyString(), anyString(), anyString()))
-        .thenThrow(new IllegalStateException("provider down"));
+  void theCheckCutTheLeadOnlyWhenThePurposeNoLongerOpensWithIt() {
+    var before = answer("Adds a job. It writes rows.\nIt retries.");
 
-    var summary =
-        summaryAfter(
-            answer(PURPOSE_293),
-            context(JAVA_293, List.of(round(answer(PRIOR_LEAD_293))), true),
-            true);
+    assertFalse(PurposeLead.cutLead(before, before));
+    assertFalse(PurposeLead.cutLead(null, before));
+    assertFalse(PurposeLead.cutLead(before, null));
+    assertFalse(PurposeLead.cutLead(before, answer("Adds a job.\nIt retries.")));
+    assertTrue(PurposeLead.cutLead(before, answer("It writes rows.\nIt retries.")));
+    assertFalse(PurposeLead.cutLead(before, answer(" ")));
+    assertFalse(PurposeLead.cutLead(answer(" "), before));
+    assertFalse(PurposeLead.cutLead(answer(". Odd."), answer("Odd.")));
+    assertTrue(PurposeLead.cutLead(answer("Line one\nLine two."), answer("Line two.")));
+    assertTrue(PurposeLead.cutLead(answer("No end"), answer("Another")));
+    assertFalse(PurposeLead.cutLead(answer(null), before));
+  }
+
+  /** With the check on and nothing contradicted, a lead a screen cut is still replaced. */
+  @Test
+  void aLeadAScreenCutIsReplacedWhenTheCheckCutsNothing() {
+    when(verifier.verify(anyString(), anyString(), anyString(), anyString(), anyString()))
+        .thenReturn(aiOk("{\"contradicted\": []}"));
+
+    var summary = summaryAfter(answer(PURPOSE_293), context(JAVA_293, List.of(), false), true);
 
     assertEquals(
         "This pull request changes files under java/, docs/ and .github/. " + REST_293,
@@ -347,8 +326,12 @@ class PurposeLeadTest {
   }
 
   static Stream<String> hostileNames() {
-    return PostedNames.HOSTILE.stream();
+    return Stream.concat(PostedNames.HOSTILE.stream(), Stream.of("__tests__", "_build", "dist_"));
   }
+
+  /** An underscore GitHub could read as emphasis: one not inside a word. */
+  private static final java.util.regex.Pattern EMPHASIS =
+      java.util.regex.Pattern.compile("(?<![A-Za-z0-9])_|_(?![A-Za-z0-9])");
 
   /**
    * A directory name is the pull request's own, so a computed lead names only one that reads as a
@@ -358,11 +341,13 @@ class PurposeLeadTest {
   @MethodSource("hostileNames")
   void aComputedLeadPostsNoMarkupFromADirectoryName(String name) {
     var answer = answer("It also adds a cache.");
-    var opened = PurposeLead.opened(answer, true, null, files(name + "/a.c", name + "/b.c", "x/y"));
+    var opened = PurposeLead.opened(answer, true, files(name + "/a.c", name + "/b.c", "x/y"));
 
     var rendered = rendered(opened);
     PostedNames.assertInert(purposeParagraph(rendered));
     ribbonExcerpts(rendered).forEach(PostedNames::assertInert);
+    assertFalse(EMPHASIS.matcher(purposeParagraph(rendered)).find(), rendered);
+    ribbonExcerpts(rendered).forEach(line -> assertFalse(EMPHASIS.matcher(line).find(), rendered));
   }
 
   /** A lead with no plain area to name, or one its names would make state a count, is generic. */
@@ -370,52 +355,21 @@ class PurposeLeadTest {
   void aComputedLeadThatWouldStateACountOrSplitIsTheGenericOne() {
     assertEquals(PurposeLead.GENERIC, PurposeLead.computed(List.of()));
     assertEquals(PurposeLead.GENERIC, PurposeLead.computed(files(" ")));
-    assertNull(PurposeLead.opened(null, true, null, JAVA_293));
+    assertNull(PurposeLead.opened(null, true, JAVA_293));
     assertEquals(PurposeLead.GENERIC, PurposeLead.computed(files("6-files/a.c")));
     assertEquals(PurposeLead.GENERIC, PurposeLead.computed(files("v1. Then/a.c")));
     assertEquals(
         "This pull request changes files under src/ and other places.",
         PurposeLead.computed(
             files("www.example.invalid/a", "gh-4/b", "deadbeef1/c", "src/d", "@x/e")));
-  }
-
-  /**
-   * A round stored before #1626 kept a purpose whose lead a screen had cut, so it opens with the
-   * sentence written to follow it (#293's round 20 paragraph). Such a sentence tells what the
-   * change "also" does and leads nothing, so a computed lead is used.
-   */
-  @Test
-  void anEarlierPurposeThatOpensWithAnAlsoSentenceGivesNoLead() {
-    var posted = answer(REST_293);
-    var reworded =
-        answer(
-            "Adds a blood bank tracker spanning ten source files. It also wires an HTTP entry"
-                + " point.");
-
-    var summary = summaryAfter(reworded, context(JAVA_293, List.of(round(posted)), true), false);
-
+    // A name GitHub would set in emphasis, or one too long to read, is no plain name either.
     assertEquals(
-        "This pull request changes files under java/, docs/ and .github/. It also wires an HTTP"
-            + " entry point.",
-        summary.prPurpose());
-  }
-
-  /** An earlier lead this answer already holds would be posted twice, so it is not offered. */
-  @Test
-  void anEarlierLeadTheAnswerAlreadyHoldsIsNotOffered() {
-    var ctx = context(JAVA_293, List.of(round(answer(PRIOR_LEAD_293))), true);
-    PurposeLead.Screens none = (summary, cuts) -> summary;
-
-    var rest = answer(REST_293);
-    assertEquals(PRIOR_LEAD_293, PurposeLead.previous(ctx, none, rest));
-    assertNull(PurposeLead.previous(ctx, none, answer(REST_293 + " " + PRIOR_LEAD_293)));
-    assertNull(PurposeLead.previous(ctx, (summary, cuts) -> null, rest));
-    // Nothing of the purpose is left to lead.
-    assertNull(PurposeLead.previous(ctx, none, null));
-    assertNull(PurposeLead.previous(ctx, none, answer(" ")));
-    assertNull(
-        PurposeLead.previous(context(JAVA_293, List.of(round(answer(" "))), true), none, rest));
-    assertNull(PurposeLead.previous(context(JAVA_293, List.of(), true), none, rest));
+        "This pull request changes files under lib/ and other places.",
+        PurposeLead.computed(files("__tests__/a.js", "__tests__/b.js", "lib/c.js")));
+    var longName = "a".repeat(4000);
+    var lead =
+        PurposeLead.computed(files(longName + "1/a", longName + "2/a", longName + "3/a", "src/b"));
+    assertEquals("This pull request changes files under src/ and other places.", lead);
   }
 
   private ReviewResponse.Summary summaryAfter(
