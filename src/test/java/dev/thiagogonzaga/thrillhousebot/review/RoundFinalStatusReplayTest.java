@@ -125,7 +125,6 @@ class RoundFinalStatusReplayTest {
   private record Head(String patch, List<GitHubCommentClient.IssueComment> conversation) {}
 
   private static final Head CLEARED = new Head(PATCH, List.of(CLEAR));
-  private static final Head QUIET = new Head(PATCH, List.of());
   private static final Head DELETED = new Head(PATCH_WITHOUT_CREDIT, List.of());
 
   private static String keyOf(ReviewResponse.Finding finding) {

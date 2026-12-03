@@ -165,13 +165,13 @@ Prices used for cost tracking, keyed by model name (the `AI_MODEL` value) like t
 |---|---|---|---|
 | `ACK_REACTION_TIMEOUT`<br>`thrillhousebot.review.ack-reaction-timeout` | Time limit on posting the 👀 reaction to a command; the reaction may land late. | duration | `3s` |
 | `REVIEW_ADD_DOCS_ENABLED`<br>`thrillhousebot.review.add-docs-enabled` | Allow `/add-docs`, which posts generated docs for the changed symbols as committable suggestions. | boolean | `true` |
-| `REVIEW_AGENT_PROMPT_ENABLED`<br>`thrillhousebot.review.agent-prompt-enabled` | Add a collapsed "Agent prompt" block to each inline finding, built from the title, description and suggestion already on the comment (#1432). Default off. | boolean | `false` |
+| `REVIEW_AGENT_PROMPT_ENABLED`<br>`thrillhousebot.review.agent-prompt-enabled` | Add a collapsed "Agent prompt" block to each inline finding, built from the title, description and suggestion already on the comment (#1432). Default on. | boolean | `true` |
 | `THRILLHOUSEBOT_REVIEW_AI_RETRY_BASE_DELAY_MS`<br>`thrillhousebot.review.ai-retry-base-delay-ms` | Base delay of the exponential retry backoff, in milliseconds. | integer | `2000` |
 | `THRILLHOUSEBOT_REVIEW_AI_TIMEOUT_SECONDS`<br>`thrillhousebot.review.ai-timeout-seconds` | Client-side wait per streaming attempt, in seconds. Keep it at or above `AI_TIMEOUT` so a timed-out attempt does not leave a stream open at the provider. A second timeout fails the call. | integer | `300` |
 | `AUTO_REVIEW_MAX_CONCURRENT_PER_REPO`<br>`thrillhousebot.review.auto-review-max-concurrent-per-repo` | Most automatic reviews of one repository running at once. A review past it waits for one to finish. `/review` and `/summary` never wait and are not counted. `0` means no limit. | integer | `4` |
 | `AUTO_REVIEW_MAX_QUEUED_PER_REPO`<br>`thrillhousebot.review.auto-review-max-queued-per-repo` | Most automatic reviews of one repository waiting for a slot under `AUTO_REVIEW_MAX_CONCURRENT_PER_REPO`, one per pull request. A review past it is kept and asks again every 30 seconds, for up to an hour; one that cannot be kept is skipped and counted as `REPOSITORY_QUEUE_FULL`. `0` means no limit. | integer | `50` |
 | `AUTO_REVIEW_MIN_INTERVAL`<br>`thrillhousebot.review.auto-review-min-interval` | Minimum time between automatic reviews of one PR. A push inside the window is kept, the latest head only, and reviewed when the window closes, unless the bot restarts first or cannot keep it; a reopen or a repeated ready-for-review of the head already reviewed is skipped (in memory, per replica). `/review` always runs. `0` reviews every event. | duration | `1m` |
-| `REVIEW_BATCHED_INLINE_REVIEW_ENABLED`<br>`thrillhousebot.review.batched-inline-review-enabled` | Open one pending pull request review per round, attach each inline comment to it, then submit it once (#1434). Off, each inline comment is posted on its own, as before. | boolean | `false` |
+| `REVIEW_BATCHED_INLINE_REVIEW_ENABLED`<br>`thrillhousebot.review.batched-inline-review-enabled` | Open one pending pull request review per round, attach each inline comment to it, then submit it once (#1434). Off, each inline comment is posted on its own, as before. | boolean | `true` |
 | `REVIEW_BLOCKING_STRICTNESS`<br>`thrillhousebot.review.blocking-strictness` | Which findings request changes: `balanced`, `strict` or `lenient`. See [Blocking strictness](https://github.com/devops-thiago/ThrillhouseBot#blocking-strictness). | string | `balanced` |
 | `REVIEW_CI_GATING`<br>`thrillhousebot.review.ci-gating` | How CI affects approval: `strict` holds approval while required CI is pending, failing or unreadable; `warn` approves and notes the CI state; `off` ignores CI. See [CI gating](https://github.com/devops-thiago/ThrillhouseBot#ci-gating). | string | `strict` |
 | `REVIEW_CONVERSATIONAL_REPLIES_ENABLED`<br>`thrillhousebot.review.conversational-replies-enabled` | Answer `@thrillhousebot` mentions in PR threads and replies to findings. | boolean | `true` |
@@ -192,7 +192,7 @@ Prices used for cost tracking, keyed by model name (the `AI_MODEL` value) like t
 | `REVIEW_OUTPUT_BUFFER_TOKENS`<br>`thrillhousebot.review.output-buffer-tokens` | Tokens reserved from the input budget for the response. A model with `separate-output-budget` set reserves nothing. | integer | `8192` |
 | `THRILLHOUSEBOT_REVIEW_REPO_CONFIG_ENABLED`<br>`thrillhousebot.review.repo-config-enabled` | Read `.github/thrillhousebot.yml` from each repository (extra ignore globs, path-scoped rules, coverage artifact). See [Repository configuration](https://github.com/devops-thiago/ThrillhouseBot#repository-configuration). | boolean | `true` |
 | `REVIEW_RESPONSE_REPAIR_ENABLED`<br>`thrillhousebot.review.response-repair-enabled` | When a review or summary answer is not valid review JSON, send only that answer and the parser's error in one small call and ask for the same content in the required shape, before resending the whole prompt. Also asks again for the walkthrough's file summaries when the summary answer wrote them as a string. See [AI call budget](https://github.com/devops-thiago/ThrillhouseBot#ai-call-budget). | boolean | `true` |
-| `REVIEW_SHOW_EVIDENCE`<br>`thrillhousebot.review.show-evidence` | Print a "Basis" block on each finding posted as a review comment, inline or file-level: the scoped rules covering the file, the failing check the finding cites, the second pass's verdict and the learning that demoted it (#1435), and a line naming the deterministic scan as the finding's source or the linked issue whose criterion it quotes (#1586). Default off. | boolean | `false` |
+| `REVIEW_SHOW_EVIDENCE`<br>`thrillhousebot.review.show-evidence` | Print a "Basis" block on each finding posted as a review comment, inline or file-level: the scoped rules covering the file, the failing check the finding cites, the second pass's verdict and the learning that demoted it (#1435), and a line naming the deterministic scan as the finding's source or the linked issue whose criterion it quotes (#1586). Default on. | boolean | `true` |
 | `REVIEW_SUMMARY_VERIFICATION_ENABLED`<br>`thrillhousebot.review.summary-verification-enabled` | Check the summary's sentences, walkthrough rows and diagram against the diff and the findings, and remove what they contradict. One more call per review. See [AI call budget](https://github.com/devops-thiago/ThrillhouseBot#ai-call-budget). | boolean | `false` |
 | `REVIEW_TOKEN_SAFETY_MARGIN`<br>`thrillhousebot.review.token-safety-margin` | Fraction of the input budget actually used, to absorb token-estimate error. | number | `0.9` |
 | `REVIEW_TRIAGE_ENABLED`<br>`thrillhousebot.review.triage-enabled` | Pack a large pull request's files into batches by review priority (#666): build manifests, then files matching `AI_ROUTING_HIGH_RISK_PATHS`, then the rest, then files matching `AI_ROUTING_LOW_RISK_PATHS`, the larger change first within each. When the call cap leaves files out, the low-risk ones go first. Off, the order is build manifests then size. | boolean | `false` |
@@ -202,7 +202,7 @@ Prices used for cost tracking, keyed by model name (the `AI_MODEL` value) like t
 
 | Variable | Description | Type | Default |
 |---|---|---|---|
-| `REVIEW_AGENT_NEXT_STEPS_ENABLED`<br>`thrillhousebot.review.agent-next-steps.enabled` | Add the Agent next steps subsection under the summary heading. | boolean | `false` |
+| `REVIEW_AGENT_NEXT_STEPS_ENABLED`<br>`thrillhousebot.review.agent-next-steps.enabled` | Add the Agent next steps subsection under the summary heading. | boolean | `true` |
 
 ## `thrillhousebot.review.branding`
 
@@ -223,7 +223,7 @@ Prices used for cost tracking, keyed by model name (the `AI_MODEL` value) like t
 
 | Variable | Description | Type | Default |
 |---|---|---|---|
-| `REVIEW_DIAGRAM_ENABLED`<br>`thrillhousebot.review.diagram.enabled` | Add a Mermaid control-flow diagram to the summary. | boolean | `false` |
+| `REVIEW_DIAGRAM_ENABLED`<br>`thrillhousebot.review.diagram.enabled` | Add a Mermaid control-flow diagram to the summary. | boolean | `true` |
 
 ## `thrillhousebot.review.fix`
 
@@ -236,13 +236,13 @@ Prices used for cost tracking, keyed by model name (the `AI_MODEL` value) like t
 
 | Variable | Description | Type | Default |
 |---|---|---|---|
-| `REVIEW_FOLLOW_UP_SUMMARY_ENABLED`<br>`thrillhousebot.review.follow-up-summary.enabled` | Include new, resolved and still-open counts in the follow-up review outcome, naming closed findings once. No separate delta comment; nothing is added when no finding is raised or closed. | boolean | `false` |
+| `REVIEW_FOLLOW_UP_SUMMARY_ENABLED`<br>`thrillhousebot.review.follow-up-summary.enabled` | Include new, resolved and still-open counts in the follow-up review outcome, naming closed findings once. No separate delta comment; nothing is added when no finding is raised or closed. | boolean | `true` |
 
 ## `thrillhousebot.review.hide-outdated`
 
 | Variable | Description | Type | Default |
 |---|---|---|---|
-| `REVIEW_HIDE_OUTDATED_ENABLED`<br>`thrillhousebot.review.hide-outdated.enabled` | Minimize the bot's superseded comments and reviews after posting a review. | boolean | `false` |
+| `REVIEW_HIDE_OUTDATED_ENABLED`<br>`thrillhousebot.review.hide-outdated.enabled` | Minimize the bot's superseded comments and reviews after posting a review. | boolean | `true` |
 
 ## `thrillhousebot.review.labels`
 
@@ -258,7 +258,7 @@ Prices used for cost tracking, keyed by model name (the `AI_MODEL` value) like t
 
 | Variable | Description | Type | Default |
 |---|---|---|---|
-| `REVIEW_LARGE_PR_NUDGE_ENABLED`<br>`thrillhousebot.review.large-pr-nudge.enabled` | On a large PR whose review opened no inline finding and left no earlier finding open, add a note to the summary pointing at `/review` and `/improve`. No extra AI call; the verdict is unchanged. | boolean | `false` |
+| `REVIEW_LARGE_PR_NUDGE_ENABLED`<br>`thrillhousebot.review.large-pr-nudge.enabled` | On a large PR whose review opened no inline finding and left no earlier finding open, add a note to the summary pointing at `/review` and `/improve`. No extra AI call; the verdict is unchanged. | boolean | `true` |
 | `REVIEW_LARGE_PR_NUDGE_MIN_CHANGED_LINES`<br>`thrillhousebot.review.large-pr-nudge.min-changed-lines` | Added plus deleted lines at which a PR counts as large; either test is enough. `0` turns this test off. | integer | `1000` |
 | `REVIEW_LARGE_PR_NUDGE_MIN_FILES`<br>`thrillhousebot.review.large-pr-nudge.min-files` | Changed files (ignored files included) at which a PR counts as large. `0` turns this test off. | integer | `20` |
 
@@ -316,7 +316,7 @@ Prices used for cost tracking, keyed by model name (the `AI_MODEL` value) like t
 | Variable | Description | Type | Default |
 |---|---|---|---|
 | `REVIEW_SUMMARY_RIBBON_ENABLED`<br>`thrillhousebot.review.summary-ribbon.enabled` | Show the verdict, the severity counts, the change facts and a one-sentence purpose. | boolean | `true` |
-| `REVIEW_SUMMARY_IMPACT_LINE_ENABLED`<br>`thrillhousebot.review.summary-ribbon.impact-line` | Add a line naming the highest severity still open. | boolean | `false` |
+| `REVIEW_SUMMARY_IMPACT_LINE_ENABLED`<br>`thrillhousebot.review.summary-ribbon.impact-line` | Add a line naming the highest severity still open. | boolean | `true` |
 
 ## `thrillhousebot.review.ticket-context`
 

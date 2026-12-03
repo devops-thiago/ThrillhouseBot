@@ -15,6 +15,8 @@
  */
 package dev.thiagogonzaga.thrillhousebot;
 
+import java.util.Objects;
+
 /**
  * Bounds the runs of combining marks in text the bot did not write, before a pattern with a word
  * boundary reads it: a line a pull request adds, a comment, a model's answer.
@@ -44,9 +46,17 @@ public final class CombiningMarks {
    * text ({@code null}) stays none.
    */
   public static String bounded(String line) {
-    if (line == null) {
-      return null;
-    }
+    return line == null ? null : boundedText(line);
+  }
+
+  /**
+   * {@link #bounded} for text that is there: {@code line} is never {@code null}, and neither is
+   * what comes back, so a caller holding text keeps holding text.
+   *
+   * @throws NullPointerException when {@code line} is {@code null}
+   */
+  public static String boundedText(String line) {
+    Objects.requireNonNull(line, "no text to bound");
     int run = 0;
     for (int at = 0; at < line.length(); at++) {
       run = isMark(line.charAt(at)) ? run + 1 : 0;

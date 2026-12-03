@@ -544,28 +544,28 @@ public class PrSummaryGenerator {
         additions,
         deletions,
         changedFiles,
-        aiSummary,
+        new CiFailureOverview.Overview(aiSummary, ""),
         round,
-        DescriptionSources.NONE,
-        "");
+        DescriptionSources.NONE);
   }
 
   /**
    * {@link #generate(int, int, int, List, ReviewResponse.Summary, ReviewResult)}, with the
-   * Description vs. Implementation section held to {@code sources} (#1074) and the sentences on the
-   * failing CI checks, {@code ciSentences} ({@link CiFailureOverview.Overview}), written after the
-   * purpose paragraph as they are: they are the bot's own text, with every name in them already a
-   * posted name, and are empty when there are none.
+   * Description vs. Implementation section held to {@code sources} (#1074) and the summary taken
+   * from {@code overview}: its sentences on the failing CI checks are written after the purpose
+   * paragraph as they are: they are the bot's own text, with every name in them already a posted
+   * name, and are empty when there are none.
    */
   public String generate(
       int filesChanged,
       int additions,
       int deletions,
       List<ChangedFile> changedFiles,
-      ReviewResponse.Summary aiSummary,
+      CiFailureOverview.Overview overview,
       ReviewResult round,
-      DescriptionSources sources,
-      String ciSentences) {
+      DescriptionSources sources) {
+    var aiSummary = overview.summary();
+    var ciSentences = overview.ciSentences();
     // The nudge keys off this round (see LargePrNudge) and stays off while an earlier finding is
     // open (#933); every other section describes the pull request as it stands, earlier rounds'
     // open findings included (#917).

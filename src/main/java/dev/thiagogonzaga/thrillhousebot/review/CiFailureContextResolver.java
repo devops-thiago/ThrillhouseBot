@@ -755,7 +755,7 @@ public class CiFailureContextResolver {
                 sb.appendCodePoint(cp);
               }
             });
-    return CombiningMarks.bounded(sb.toString());
+    return CombiningMarks.boundedText(sb.toString());
   }
 
   /** {@link #clean} folded onto one line and clipped to {@link #MAX_LINE_CHARS}. */

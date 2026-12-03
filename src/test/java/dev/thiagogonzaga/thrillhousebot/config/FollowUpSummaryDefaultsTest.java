@@ -15,25 +15,24 @@
  */
 package dev.thiagogonzaga.thrillhousebot.config;
 
-import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.Test;
 
 /**
- * Default profile: the follow-up delta summary is off, so an untouched deployment keeps the quiet
- * follow-up review it has today and never gains a per-push comment. Asserted through the resolved
+ * Default profile: the follow-up delta summary is on by default. Asserted through the resolved
  * configuration, not the {@code @WithDefault} annotation, so the {@code
  * thrillhousebot.review.follow-up-summary.enabled} property wiring is covered too.
  */
 @QuarkusTest
-class FollowUpSummaryDefaultOffTest {
+class FollowUpSummaryDefaultsTest {
 
   @Inject ThrillhouseConfig config;
 
   @Test
-  void followUpSummaryIsOffByDefault() {
-    assertFalse(config.review().followUpSummary().enabled());
+  void followUpSummaryIsOnByDefault() {
+    assertTrue(config.review().followUpSummary().enabled());
   }
 }

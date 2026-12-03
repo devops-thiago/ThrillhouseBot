@@ -16,6 +16,7 @@
 package dev.thiagogonzaga.thrillhousebot.review;
 
 import dev.thiagogonzaga.thrillhousebot.github.GitHubAuthClient;
+import dev.thiagogonzaga.thrillhousebot.github.GitHubLabelClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubTokenReads;
 import dev.thiagogonzaga.thrillhousebot.webhook.ReviewTriggerFilter;
 import io.quarkus.logging.Log;
@@ -163,7 +164,7 @@ public class PullRequestLabelGate {
     try {
       return Optional.of(
           reads.issueLabels(auth, owner, repo, prNumber).stream()
-              .map(label -> label.name())
+              .map(GitHubLabelClient.Label::name)
               .toList());
     } catch (RuntimeException e) {
       Log.warnf(e, "Could not read the labels on %s/%s #%d", owner, repo, prNumber);

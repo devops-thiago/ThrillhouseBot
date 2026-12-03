@@ -899,6 +899,12 @@ final class InventedArtifacts {
           ? Opening.SETTLED
           : Opening.NONE;
     }
+
+    /** Whether {@code verb} is a bare form opening {@code segment}, after a list of verbs. */
+    private static boolean continuesVerbList(Verb verb, String segment) {
+      return (REMOVAL_BARE.contains(verb.word()) || ADDITION_BARE.contains(verb.word()))
+          && segment.substring(0, verb.start()).isBlank();
+    }
   }
 
   /** Whether a break starts a clause, and whether it does so whatever text follows the lead. */
@@ -906,12 +912,6 @@ final class InventedArtifacts {
     NONE,
     HERE,
     SETTLED
-  }
-
-  /** Whether {@code verb} is a bare form opening {@code segment}, after a list of verbs. */
-  private static boolean continuesVerbList(Verb verb, String segment) {
-    return (REMOVAL_BARE.contains(verb.word()) || ADDITION_BARE.contains(verb.word()))
-        && segment.substring(0, verb.start()).isBlank();
   }
 
   /**

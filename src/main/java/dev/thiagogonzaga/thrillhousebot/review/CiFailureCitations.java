@@ -504,15 +504,15 @@ final class CiFailureCitations implements FindingVerificationService.FailingChec
     }
 
     private void listItem(String item) {
-      if (listing == Listing.NAMED_ONLY) {
-        names.add(item);
-        testLines.add(List.of());
-        annotationLines.add(List.of());
-        lastIsDetailed = false;
-      } else if (listing == Listing.ANNOTATIONS) {
-        annotationLines.getLast().add(item);
-      } else {
-        testLines.getLast().add(item);
+      switch (listing) {
+        case NAMED_ONLY -> {
+          names.add(item);
+          testLines.add(List.of());
+          annotationLines.add(List.of());
+          lastIsDetailed = false;
+        }
+        case ANNOTATIONS -> annotationLines.getLast().add(item);
+        default -> testLines.getLast().add(item);
       }
     }
   }

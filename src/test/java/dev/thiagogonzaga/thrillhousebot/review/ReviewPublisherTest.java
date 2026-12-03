@@ -1977,7 +1977,8 @@ class ReviewPublisherTest {
         .createReview(anyString(), anyString(), eq("o"), eq("r"), eq(1), posted.capture());
     assertEquals("COMMENT", posted.getValue().event());
     var body = posted.getValue().body();
-    assertEquals(ReadBackMarkers.status(ReviewResult.PRIOR_ROUNDS_UNREADABLE_NOTICE.strip()), body);
+    assertEquals(
+        ReadBackMarkers.markedAsStatus(ReviewResult.PRIOR_ROUNDS_UNREADABLE_NOTICE.strip()), body);
     // The bot's own sentence about its verdict is never offered back to the model as a finding.
     assertTrue(FollowUpAnalyzer.isSelfAuthoredStatusBody(body), body);
   }

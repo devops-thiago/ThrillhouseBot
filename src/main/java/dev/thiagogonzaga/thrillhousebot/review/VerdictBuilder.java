@@ -19,7 +19,6 @@ import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
 import dev.thiagogonzaga.thrillhousebot.review.ai.FindingVerificationService;
-import dev.thiagogonzaga.thrillhousebot.review.ai.ReasoningStepDown;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewDimension;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -293,18 +292,34 @@ public class VerdictBuilder {
       CiFailureCitations ciCitations,
       LinkedIssueContext linked) {
     return build(
-        ctx, aiResponse, ciEvaluation, plan, claimText, ciCitations, linked, CheckedInputs.EMPTY);
+        ctx,
+        aiResponse,
+        ciEvaluation,
+        plan,
+        new RoundSources(claimText, ciCitations, linked, CheckedInputs.EMPTY));
   }
+
+  /**
+   * What the summary is held to and reports beside the response: the claim text the Description vs.
+   * Implementation section is held to, the CI-failure section read back, the linked-issue context
+   * and the pipeline's checked inputs.
+   */
+  record RoundSources(
+      String claimText,
+      CiFailureCitations ciCitations,
+      LinkedIssueContext linked,
+      CheckedInputs checkedInputs) {}
 
   ReviewResult build(
       ReviewContextLoader.ReviewContext ctx,
       ReviewResponse aiResponse,
       CiStatusEvaluator.CiEvaluation ciEvaluation,
       DiffBudgetPlanner.BudgetPlan plan,
-      String claimText,
-      CiFailureCitations ciCitations,
-      LinkedIssueContext linked,
-      CheckedInputs checkedInputs) {
+      RoundSources inputs) {
+    var claimText = inputs.claimText();
+    var ciCitations = inputs.ciCitations();
+    var linked = inputs.linked();
+    var checkedInputs = inputs.checkedInputs();
     // Budgeted: plan omitted + clipped files, with any file a failed batch left uncovered folded
     // into the omitted set (effective*); legacy: line-cap count — never sum both. Patchless files
     // are the one class both lanes carry (#785): the line cap counts sections it dropped, and a
@@ -530,7 +545,7 @@ public class VerdictBuilder {
             PatchCoverageResolver.formatScopeNote(ctx.coverageArtifactRefusal()),
             SupersededFindingsCarryover.formatScopeNote(
                 ctx.carried(), effectiveResponse.findings()),
-            reasoningStepDownNote(plan.reasoningStepDown()),
+            plan.reasoningStepDown().scopeNote(),
             securityScan.formatWaivers(ctx.reviewableFiles()),
             openPrevious,
             PriorOverviewCarryover.carried(effectiveResponse.summary(), ctx),
@@ -1189,46 +1204,6 @@ public class VerdictBuilder {
   }
 
   /**
-   * The summary's review-scope note for a review whose model call had to be repeated at a lower
-   * reasoning effort (#839, #1169), in the voice of the other scope notes: a length stop with no
-   * content is the reasoning tail spending the whole output allowance, and the repeat that produced
-   * the review reasoned less than the first call was set to, which a maintainer weighing the
-   * review's findings should know.
-   */
-  static final String REASONING_STEP_DOWN_NOTE =
-      "this review ran at a lower reasoning effort after the model spent its whole output"
-          + " allowance reasoning and produced no answer on its first attempt";
-
-  /**
-   * The review-scope note for a step-down repeat that was stopped (#893): the model wrote its
-   * deliberation into the response once reasoning was disabled, so the repeat was ended with no
-   * answer begun rather than billed the cap a second time, and the call it repeated delivered
-   * nothing. What that call would have covered is disclosed by the batch or summary disclosure the
-   * failed call already produces; this note says why the step-down did not recover it.
-   */
-  static final String REASONING_REPEAT_STOPPED_NOTE =
-      "a model call spent its whole output allowance reasoning and produced no answer, and its"
-          + " repeat with reasoning disabled was stopped because the model wrote its deliberation"
-          + " into the response instead; that call delivered nothing, and it was not billed the"
-          + " output cap a second time";
-
-  /**
-   * The step-down's review-scope note: the repeat that ran, the repeat that was stopped, or both as
-   * separate paragraphs when the review's calls went both ways (a batch and the summary run on
-   * different models). Empty when no call stepped down.
-   */
-  static String reasoningStepDownNote(ReasoningStepDown stepDown) {
-    var notes = new ArrayList<String>(2);
-    if (stepDown.ranWithReasoningDisabled()) {
-      notes.add(REASONING_STEP_DOWN_NOTE);
-    }
-    if (stepDown.repeatStopped()) {
-      notes.add(REASONING_REPEAT_STOPPED_NOTE);
-    }
-    return String.join("\n>\n> ", notes);
-  }
-
-  /**
    * Inputs that only shape the summary: the file rows, the pure-rename rollup, the
    * unmatched-ignore-glob note, the refused-coverage-artifact note, the superseded-run carry-over
    * note, the reasoning step-down note, the note listing lines an allow marker exempted from the
@@ -1256,9 +1231,9 @@ public class VerdictBuilder {
    * earlier rounds that cannot be read ({@link
    * ReviewContextLoader.ReviewContext#priorRoundsUnreadable()}) never applies here. A review that
    * posts goes through {@link #build(ReviewContextLoader.ReviewContext, ReviewResponse,
-   * CiStatusEvaluator.CiEvaluation, DiffBudgetPlanner.BudgetPlan, String, CiFailureCitations,
-   * LinkedIssueContext)}, which passes that state on; {@code VerdictBuilderEntryPointInvariantTest}
-   * fails when production code calls this one.
+   * CiStatusEvaluator.CiEvaluation, DiffBudgetPlanner.BudgetPlan, RoundSources)}, which passes that
+   * state on; {@code VerdictBuilderEntryPointInvariantTest} fails when production code calls this
+   * one.
    */
   ReviewResult buildResult(
       ReviewResponse aiResponse,
@@ -1357,7 +1332,7 @@ public class VerdictBuilder {
             diffStats.additions(),
             diffStats.deletions(),
             changedFiles,
-            overview.summary(),
+            overview,
             new ReviewResult(
                 tally.findings(),
                 tally.critical(),
@@ -1377,8 +1352,7 @@ public class VerdictBuilder {
                 withheldByConfidence,
                 summaryInputs.openPrevious(),
                 heldOnUnreadableRounds),
-            summaryInputs.descriptionSources(),
-            overview.ciSentences());
+            summaryInputs.descriptionSources());
     var scopeNote = reviewScopeNote(summaryInputs);
     if (!scopeNote.isEmpty()) {
       summaryMarkdown =

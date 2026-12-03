@@ -83,16 +83,17 @@ public class FixService {
    */
   private static final String GENERIC_CHANGE = "proposed fix for a review finding";
 
+  /** How every reply to a failure a second attempt may get past ends. */
+  private static final String TRY_AGAIN = "Please try `/fix` again.";
+
   static final String NO_THREAD =
-      "🔧 ThrillhouseBot could not load this finding thread to draft a fix. "
-          + "Please try `/fix` again.";
+      "🔧 ThrillhouseBot could not load this finding thread to draft a fix. " + TRY_AGAIN;
   static final String NOT_A_FINDING =
       "🔧 `/fix` works on a specific finding: reply `/fix` on a ThrillhouseBot finding thread (an"
           + " inline review comment the bot opened). This thread was not opened by ThrillhouseBot,"
           + " so there is no finding to fix here.";
   static final String NO_PR_DETAILS =
-      "🔧 ThrillhouseBot could not load this pull request to draft a fix. "
-          + "Please try `/fix` again.";
+      "🔧 ThrillhouseBot could not load this pull request to draft a fix. " + TRY_AGAIN;
   private static final String DECLINED =
       "🔧 ThrillhouseBot declined to draft a fix for this finding.";
   static final String DEFAULT_BRANCH_HEAD =
@@ -108,13 +109,13 @@ public class FixService {
       "🔧 ThrillhouseBot cannot open fix PRs for pull requests from a fork — it can only push "
           + "branches to this repository.";
   static final String NO_FILE_CONTEXT =
-      "🔧 ThrillhouseBot could not load the affected file contents to draft a fix. "
-          + "Please try `/fix` again.";
+      "🔧 ThrillhouseBot could not load the affected file contents to draft a fix. " + TRY_AGAIN;
   static final String GENERATION_FAILED =
-      "🔧 ThrillhouseBot could not draft a fix for this finding. Please try `/fix` again.";
+      "🔧 ThrillhouseBot could not draft a fix for this finding. " + TRY_AGAIN;
   static final String EDIT_MISMATCH =
       "🔧 ThrillhouseBot drafted a fix, but it no longer matches the current files — this usually "
-          + "happens after a new push to the PR. Please try `/fix` again.";
+          + "happens after a new push to the PR. "
+          + TRY_AGAIN;
   static final String PROTECTED_PATH =
       "🔧 ThrillhouseBot drafted a fix that touches repository automation or ownership files "
           + "(anything under `.github/`, or a `CODEOWNERS` file). `/fix` never writes those, so "
@@ -124,10 +125,12 @@ public class FixService {
           + "with `thrillhousebot.review.fix.enabled=true`.";
   static final String PATH_CHECK_FAILED =
       "🔧 ThrillhouseBot drafted a fix that adds a file, but could not confirm with GitHub that "
-          + "the path is free, so nothing was committed. Please try `/fix` again.";
+          + "the path is free, so nothing was committed. "
+          + TRY_AGAIN;
   static final String MODE_CHECK_FAILED =
       "🔧 ThrillhouseBot drafted a fix, but could not confirm with GitHub that every edited file "
-          + "is a regular or executable file, so nothing was committed. Please try `/fix` again.";
+          + "is a regular or executable file, so nothing was committed. "
+          + TRY_AGAIN;
   static final String PUSH_FAILED =
       "🔧 ThrillhouseBot drafted the fix but could not push the branch or open the PR. Check that "
           + "the GitHub App has the **contents: write** permission, then try `/fix` again.";
@@ -311,25 +314,37 @@ public class FixService {
         return;
       }
 
-      Map<String, String> changed;
-      Map<String, String> modes;
-      try {
-        changed = applyEdits(auth, task, pr.head().sha(), contents, response.edits());
-        modes = fileModes(auth, task, pr.head().sha(), contents, changed);
-      } catch (EditApplicationException e) {
-        Log.infof(
-            "/fix edits did not apply on %s/%s #%d: %s",
-            task.owner(), task.repo(), task.prNumber(), LogSafe.oneLine(e.getMessage()));
-        reply(auth, task, e.userMessage);
-        return;
-      }
-
-      openFixPr(auth, task, pr, response, changed, modes);
+      applyAndOpenFixPr(auth, task, pr, response, contents);
     } catch (RuntimeException e) {
       Log.warnf(
           e, "Failed to handle /fix on %s/%s #%d", task.owner(), task.repo(), task.prNumber());
       tryReply(task, GENERATION_FAILED);
     }
+  }
+
+  /**
+   * Applies the drafted edits to the files the model saw and opens the fix pull request; replies
+   * with the reason instead when the edits do not apply.
+   */
+  private void applyAndOpenFixPr(
+      String auth,
+      FixTask task,
+      GitHubPullRequestClient.PullRequestDetails pr,
+      FixResponse response,
+      Map<String, String> contents) {
+    Map<String, String> changed;
+    Map<String, String> modes;
+    try {
+      changed = applyEdits(auth, task, pr.head().sha(), contents, response.edits());
+      modes = fileModes(auth, task, pr.head().sha(), contents, changed);
+    } catch (EditApplicationException e) {
+      Log.infof(
+          "/fix edits did not apply on %s/%s #%d: %s",
+          task.owner(), task.repo(), task.prNumber(), LogSafe.oneLine(e.getMessage()));
+      reply(auth, task, e.userMessage);
+      return;
+    }
+    openFixPr(auth, task, pr, response, changed, modes);
   }
 
   /** The finding thread's root comment, or {@code null} when it cannot be read or is empty. */
@@ -353,7 +368,7 @@ public class FixService {
 
   /** The finding as the prompt carries it: the file it sits on, then the root comment's body. */
   private static String findingBody(GitHubReviewClient.PullRequestComment root, FixTask task) {
-    var file = !isBlank(root.path()) ? root.path() : task.path();
+    var file = isBlank(root.path()) ? task.path() : root.path();
     return "File: " + (file == null ? "(unknown)" : file) + "\n\n" + root.body();
   }
 
@@ -398,11 +413,10 @@ public class FixService {
         break;
       }
       var text = loadFileContent(auth, task, path, headSha);
-      if (text == null || text.length() > MAX_FILE_CHARS) {
-        continue;
+      if (text != null && text.length() <= MAX_FILE_CHARS) {
+        contents.put(path, text);
+        totalChars += text.length();
       }
-      contents.put(path, text);
-      totalChars += text.length();
     }
     return contents;
   }
