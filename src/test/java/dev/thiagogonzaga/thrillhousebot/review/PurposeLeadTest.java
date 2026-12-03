@@ -55,11 +55,10 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
 /**
- * The first sentence of "What this PR does" after a screen cut the one the summary call wrote
- * (#1626): the paragraph and the ribbon's excerpt open with a sentence that stands alone, the
- * previous round's lead on the same head when this round's screens and check keep it, else one
- * computed from the changed files. The answers are the round 20 corpus's (ThrillhouseBot-test#293
- * and #303).
+ * The first sentence of "What this PR does" after a screen or the summary check cut the one the
+ * summary call wrote (#1626): the paragraph and the ribbon's excerpt open with a lead computed from
+ * the changed files, on the same head as on a new one. The previous round's lead is never reused.
+ * The answers are the round 20 corpus's (ThrillhouseBot-test#293 and #303).
  */
 class PurposeLeadTest {
 
