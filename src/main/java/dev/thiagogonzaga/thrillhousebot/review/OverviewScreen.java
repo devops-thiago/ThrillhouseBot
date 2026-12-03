@@ -277,15 +277,7 @@ final class OverviewScreen {
    * @param files the pull request's changed files, with their patches
    * @param known the text the call read that may name settings and keys: the PR title and
    *     description, the linked issues, and the findings
-   */
-  static ReviewResponse.Summary screen(
-      ReviewResponse.Summary summary, List<GitHubPullRequestClient.FileDiff> files, String known) {
-    return screen(summary, files, known, PurposeCuts.logged());
-  }
-
-  /**
-   * {@link #screen(ReviewResponse.Summary, List, String)} with each purpose sentence it cuts
-   * recorded on {@code cuts}, and logged when {@code cuts} logs (#1626).
+   * @param cuts where each purpose sentence it cuts is recorded, and logged when it logs (#1626)
    */
   static ReviewResponse.Summary screen(
       ReviewResponse.Summary summary,
@@ -1006,15 +998,8 @@ final class OverviewScreen {
    * whose prefix is in capitals ({@code ABCD-12}) is always one; one written any other way ({@code
    * Proj-7}, {@code abcd-12}) only when a tracker word sits right before it ({@link
    * #TRACKER_CUES}), a {@code #} leads it, or the paragraph writes its prefix in capitals
-   * elsewhere, since "python-3", "phase-2" and "stage-1" are ordinary words.
-   */
-  static String withoutInventedTickets(String purpose, String known) {
-    return withoutInventedTickets(purpose, known, PurposeCuts.Sink.NONE);
-  }
-
-  /**
-   * {@link #withoutInventedTickets(String, String)}, telling {@code onCut} the place of each
-   * sentence it cuts.
+   * elsewhere, since "python-3", "phase-2" and "stage-1" are ordinary words. {@code onCut} is told
+   * the place of each sentence it cuts.
    */
   static String withoutInventedTickets(String purpose, String known, PurposeCuts.Sink onCut) {
     if (purpose == null || !TICKET_KEY.matcher(purpose).find()) {

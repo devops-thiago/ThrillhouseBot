@@ -101,7 +101,9 @@ class PathMentionsTest {
             + " README to docs/REACT-VIV.md as a pure rename withheld from review. The change spans"
             + " the dashboard front end.";
 
-    var screened = mentions(REACT, "", REACT_TREE).screen(summary(purpose, List.of(), List.of()));
+    var screened =
+        mentions(REACT, "", REACT_TREE)
+            .screen(summary(purpose, List.of(), List.of()), PurposeCuts.logged());
 
     assertEquals(
         "Adds a React dashboard under react/ showing open loans. The change spans the dashboard"
@@ -169,7 +171,7 @@ class PathMentionsTest {
     var tree = Set.of("docs/CONFIG-ZIG.md", "docs/ZIG-V17.md", "zig/src/barcode.zig");
     var input = summary(purpose, List.of(), List.of());
 
-    assertSame(input, mentions(ZIG, "", tree).screen(input));
+    assertSame(input, mentions(ZIG, "", tree).screen(input, PurposeCuts.logged()));
   }
 
   /**
@@ -215,6 +217,7 @@ class PathMentionsTest {
         "Lives in c/src/dock.*, here.",
         "Lives in c/src/dock.*.",
         "Lives in c/src/dock.{c,h} here.",
+        "Lives in c/src/dock.{rs,c} here.",
         "*Lives in c/src/dock.*",
         "Lives in C/src/Dock.* here.",
         "c/src/dock.* holds it.",
@@ -242,6 +245,9 @@ class PathMentionsTest {
     assertEquals("Kept.", mentions.withoutUnresolvedSentences("Kept. Lives in c/src/nothing.*."));
     assertEquals(
         "Kept.", mentions.withoutUnresolvedSentences("Kept. Lives in c/src/nothing.{c,h} here."));
+    // A brace list names its files: neither c/src/dock.rs nor c/src/dock.go exists.
+    assertEquals(
+        "Kept.", mentions.withoutUnresolvedSentences("Kept. Lives in c/src/dock.{rs,go} here."));
     assertEquals(
         "It edits the file badly.",
         mentions.withoutUnresolvedMentions("It edits the file c/src/nothing.* badly."));
@@ -277,6 +283,15 @@ class PathMentionsTest {
         mentions(C_302, "Moves c/src/legacy.* away", C_302_TREE).withoutUnresolvedSentences(text));
     assertEquals(
         text, PathMentions.of(C_302, "", Optional::empty).withoutUnresolvedSentences(text));
+    var braces = "It reads c/src/legacy.{c,rs} first.";
+    assertEquals(braces, mentions(C_302, "", tree).withoutUnresolvedSentences(braces));
+    assertEquals(
+        braces,
+        mentions(C_302, "Moves c/src/legacy.rs away", C_302_TREE)
+            .withoutUnresolvedSentences(braces));
+    assertEquals("", mentions(C_302, "", C_302_TREE).withoutUnresolvedSentences(braces));
+    assertEquals(
+        braces, PathMentions.of(C_302, "", Optional::empty).withoutUnresolvedSentences(braces));
   }
 
   /**
@@ -315,8 +330,12 @@ class PathMentionsTest {
     var screened =
         InventedArtifacts.screen(
             mentions(files, "Title: Bike dock unlock codes", C_302_TREE)
-                .screen(OverviewScreen.screen(summary, files, "Title: Bike dock unlock codes")),
-            files);
+                .screen(
+                    OverviewScreen.screen(
+                        summary, files, "Title: Bike dock unlock codes", PurposeCuts.logged()),
+                    PurposeCuts.logged()),
+            files,
+            PurposeCuts.logged());
 
     assertEquals(purpose, screened.prPurpose());
   }
@@ -340,7 +359,7 @@ class PathMentionsTest {
             List.of());
 
     try (var log = CapturedLog.of(PathMentions.class)) {
-      mentions.screen(summary);
+      mentions.screen(summary, PurposeCuts.logged());
 
       var lines = log.at(java.util.logging.Level.INFO);
       assertEquals(1, lines.size(), lines::toString);
@@ -446,7 +465,8 @@ class PathMentionsTest {
             summary(
                 "Adds a board.",
                 List.of(),
-                List.of(new ReviewResponse.FileSummary("react/src/loans/paging.ts", sentence))));
+                List.of(new ReviewResponse.FileSummary("react/src/loans/paging.ts", sentence))),
+            PurposeCuts.logged());
     assertEquals(sentence, screened.fileSummaries().getFirst().summary());
   }
 
@@ -536,7 +556,9 @@ class PathMentionsTest {
     var gap = "The description promises docs/FAQ.md, which no changed file adds.";
     var copy = finding("COPY names nginx/nginx.conf, which is not in the build context.");
 
-    var screened = mentions.screen(summary("Adds a container.", List.of(gap), List.of()));
+    var screened =
+        mentions.screen(
+            summary("Adds a container.", List.of(gap), List.of()), PurposeCuts.logged());
     var response = mentions.screen(new ReviewResponse(List.of(copy), List.of(), null));
 
     assertEquals(List.of(gap), screened.descriptionGaps());
@@ -663,16 +685,16 @@ class PathMentionsTest {
             null,
             List.of());
 
-    var screened = mentions.screen(input);
+    var screened = mentions.screen(input, PurposeCuts.logged());
 
     assertEquals("Comment.", screened.overallAssessment());
     assertNull(screened.prPurpose());
     assertEquals(List.of("The issue asks for paging."), screened.descriptionGaps());
     assertEquals("Pages rows.", screened.fileSummaries().get(0).summary());
     assertSame(input.fileSummaries().get(1), screened.fileSummaries().get(1));
-    assertNull(mentions.screen((ReviewResponse.Summary) null));
+    assertNull(mentions.screen((ReviewResponse.Summary) null, PurposeCuts.logged()));
     var clean = summary("Adds paging.", List.of(), List.of());
-    assertSame(clean, mentions.screen(clean));
+    assertSame(clean, mentions.screen(clean, PurposeCuts.logged()));
   }
 
   /** A colon that ends a clause after a path does not hide it; a blank text is returned as is. */
@@ -758,8 +780,9 @@ class PathMentionsTest {
             List.of(
                 new ReviewResponse.FileSummary("react/src/loans/paging.ts", "See docs/NOPE.md.")));
 
-    assertEquals(List.of(), mentions.screen(gapOnly).descriptionGaps());
-    assertEquals("", mentions.screen(fileOnly).fileSummaries().getFirst().summary());
+    assertEquals(List.of(), mentions.screen(gapOnly, PurposeCuts.logged()).descriptionGaps());
+    assertEquals(
+        "", mentions.screen(fileOnly, PurposeCuts.logged()).fileSummaries().getFirst().summary());
   }
 
   /**
@@ -802,7 +825,7 @@ class PathMentionsTest {
 
     assertEquals(
         "flowchart TD\n  A[\"README to \"] --> B[\"react/src/loans/paging.ts rows\"]",
-        mentions.screen(input).walkthroughDiagram());
+        mentions.screen(input, PurposeCuts.logged()).walkthroughDiagram());
     assertEquals("  ", mentions.withoutUnresolvedPaths("  "));
     var clean = "flowchart TD\n  A --> B";
     assertSame(clean, mentions.withoutUnresolvedPaths(clean));

@@ -387,16 +387,8 @@ final class InventedArtifacts {
   /**
    * {@code summary} with every sentence of its purpose and assessment that introduces an artifact
    * {@code files} do not back cut; the same instance when nothing is cut, {@code null} stays {@code
-   * null}.
-   */
-  static ReviewResponse.Summary screen(
-      ReviewResponse.Summary summary, List<GitHubPullRequestClient.FileDiff> files) {
-    return screen(summary, files, PurposeCuts.logged());
-  }
-
-  /**
-   * {@link #screen(ReviewResponse.Summary, List)} with each purpose sentence it cuts recorded on
-   * {@code cuts}, and logged by its place when {@code cuts} logs (#1626).
+   * null}. Each purpose sentence it cuts is recorded on {@code cuts}, and logged by its place when
+   * {@code cuts} logs (#1626).
    */
   static ReviewResponse.Summary screen(
       ReviewResponse.Summary summary,

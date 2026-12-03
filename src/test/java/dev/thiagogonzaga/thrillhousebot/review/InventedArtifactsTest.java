@@ -69,14 +69,17 @@ class InventedArtifactsTest {
 
   @Test
   void theSettingsPageOf250IsRemoved() {
-    var screened = InventedArtifacts.screen(summary(FIRST + " " + INVENTED, "ok"), ZIG_250);
+    var screened =
+        InventedArtifacts.screen(
+            summary(FIRST + " " + INVENTED, "ok"), ZIG_250, PurposeCuts.logged());
 
     assertEquals(FIRST, screened.prPurpose());
     assertEquals("ok", screened.overallAssessment());
     // The assessment is screened the same way.
     assertEquals(
         "Fine.",
-        InventedArtifacts.screen(summary(FIRST, "Fine. It adds a settings page."), ZIG_250)
+        InventedArtifacts.screen(
+                summary(FIRST, "Fine. It adds a settings page."), ZIG_250, PurposeCuts.logged())
             .overallAssessment());
   }
 
@@ -88,7 +91,9 @@ class InventedArtifactsTest {
   void eachPurposeCutIsLoggedWithoutItsText() {
     try (var log = CapturedLog.of(InventedArtifacts.class)) {
       InventedArtifacts.screen(
-          summary(FIRST + " " + INVENTED, "Fine. It adds a settings page."), ZIG_250);
+          summary(FIRST + " " + INVENTED, "Fine. It adds a settings page."),
+          ZIG_250,
+          PurposeCuts.logged());
 
       var lines = log.at(Level.INFO);
       assertEquals(1, lines.size(), lines::toString);
@@ -124,7 +129,7 @@ class InventedArtifactsTest {
   void aSentenceTheChangeBacksIsKept(String sentence) {
     var original = summary(sentence, sentence);
 
-    assertSame(original, InventedArtifacts.screen(original, ZIG_250));
+    assertSame(original, InventedArtifacts.screen(original, ZIG_250, PurposeCuts.logged()));
   }
 
   @Test
@@ -708,9 +713,9 @@ class InventedArtifactsTest {
     var fenced = "Adds the queue.\n```\na settings page\n```";
     var original = summary(fenced, null);
 
-    assertNull(InventedArtifacts.screen(null, ZIG_250));
-    assertSame(original, InventedArtifacts.screen(original, List.of()));
-    assertSame(original, InventedArtifacts.screen(original, ZIG_250));
+    assertNull(InventedArtifacts.screen(null, ZIG_250, PurposeCuts.logged()));
+    assertSame(original, InventedArtifacts.screen(original, List.of(), PurposeCuts.logged()));
+    assertSame(original, InventedArtifacts.screen(original, ZIG_250, PurposeCuts.logged()));
     assertEquals("", InventedArtifacts.withoutInvented("", InventedArtifacts.Change.of(ZIG_250)));
   }
 

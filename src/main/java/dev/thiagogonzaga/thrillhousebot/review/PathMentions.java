@@ -21,6 +21,7 @@ import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import io.quarkus.logging.Log;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -507,15 +508,9 @@ final class PathMentions {
   /**
    * {@code summary} with every sentence naming a path nothing resolves cut from its assessment,
    * purpose, description gaps and file summaries, and its mistyped paths mapped; a gap left empty
-   * goes. The same instance when nothing changed; {@code null} stays {@code null}.
-   */
-  ReviewResponse.Summary screen(ReviewResponse.Summary summary) {
-    return screen(summary, PurposeCuts.logged());
-  }
-
-  /**
-   * {@link #screen(ReviewResponse.Summary)} with each purpose sentence it cuts recorded on {@code
-   * cuts}, and logged by its place when {@code cuts} logs (#1626).
+   * goes. The same instance when nothing changed; {@code null} stays {@code null}. Each purpose
+   * sentence it cuts is recorded on {@code cuts}, and logged by its place when {@code cuts} logs
+   * (#1626).
    */
   ReviewResponse.Summary screen(ReviewResponse.Summary summary, PurposeCuts cuts) {
     if (summary == null) {
@@ -906,6 +901,37 @@ final class PathMentions {
           ? startsWithStar(text, start)
           : PathMentions.partOfSomethingElse(text, start, fullEnd);
     }
+
+    /**
+     * Where the glob over the stem {@code token} that starts at {@code start} ends, or -1 when
+     * there is none: {@code raw}, the token as matched, ends in one dot that a star ({@code
+     * c/src/dock.*}) or a brace list of names ({@code c/src/dock.{c,h}}) follows. A token that
+     * already ends in a file name is no stem, and stars closing emphasis around it ({@code
+     * **c/src/dock.**}) are no glob.
+     */
+    private static int stemGlobEnd(String text, int start, String raw, String token) {
+      int rawEnd = start + raw.length();
+      if (raw.length() != token.length() + 1
+          || rawEnd >= text.length()
+          || endsWithFileName(token)
+          || emphasized(text, start, rawEnd)) {
+        return -1;
+      }
+      if (text.charAt(rawEnd) == '*') {
+        int end = rawEnd;
+        while (end < text.length() && text.charAt(end) == '*') {
+          end++;
+        }
+        return end;
+      }
+      var braces = BRACE_LIST.matcher(text).region(rawEnd, text.length());
+      return braces.lookingAt() ? braces.end() : -1;
+    }
+
+    /** Whether a glob star stands right before {@code start}: the token is the tail of a glob. */
+    private static boolean startsWithStar(String text, int start) {
+      return start > 0 && text.charAt(start - 1) == '*';
+    }
   }
 
   /**
@@ -916,9 +942,8 @@ final class PathMentions {
   private String resolution(String text, Mention mention, Set<String> written, SpanCursor quotes) {
     if (mention.glob()) {
       // A glob a quoted changed line holds is in the patch text, which resolves it.
-      return coversGlob(mention.token())
-          ? text.substring(mention.start(), mention.fullEnd())
-          : null;
+      var glob = text.substring(mention.start(), mention.fullEnd());
+      return coversGlob(mention.token(), glob) ? glob : null;
     }
     var token = mention.token();
     var resolved =
@@ -989,25 +1014,46 @@ final class PathMentions {
   }
 
   /**
-   * Whether a glob over {@code stem} ({@code stem.*} or {@code stem.{c,h}}) names files that exist
-   * (#1626): a changed file it covers, the PR text or a patch naming a file it covers, or a
-   * repository file it covers; with no listing it is left as written, as any path is. A glob is
+   * Whether {@code glob}, written over {@code stem}, names files that exist (#1626). A star ({@code
+   * stem.*}) is judged by its stem: a changed file it covers, the PR text or a patch naming a file
+   * it covers, or a repository file it covers. A brace list ({@code stem.{c,h}}) names its files,
+   * so one of them must be a changed file, be named by the PR text or a patch, or be a repository
+   * file, in #1076's order. With no listing a glob is left as written, as any path is, and it is
    * never mapped onto a near miss.
    */
-  private boolean coversGlob(String stem) {
+  private boolean coversGlob(String stem, String glob) {
+    var braces = glob.endsWith("}");
     return resolutions
         .computeIfAbsent(
-            stem + ".*",
-            glob -> {
-              if (changed.coversStem(stem) || verbatim.contains(stem + ".")) {
-                return Optional.of(glob);
-              }
-              var index = repository.get();
-              return index.isEmpty() || index.get().coversStem(stem)
-                  ? Optional.of(glob)
-                  : Optional.empty();
-            })
+            braces ? glob : stem + ".*",
+            key ->
+                Optional.of(key)
+                    .filter(k -> braces ? anyExists(listedFiles(stem, glob)) : stemExists(stem)))
         .isPresent();
+  }
+
+  /** Whether a changed file, the PR or patch text, or a repository file is under {@code stem}. */
+  private boolean stemExists(String stem) {
+    if (changed.coversStem(stem) || verbatim.contains(stem + ".")) {
+      return true;
+    }
+    var index = repository.get();
+    return index.isEmpty() || index.get().coversStem(stem);
+  }
+
+  /** Whether one of {@code files} is a changed file, named by the PR or patch text, or listed. */
+  private boolean anyExists(List<String> files) {
+    if (files.stream().anyMatch(f -> changed.names(f) || verbatim.contains(f))) {
+      return true;
+    }
+    var index = repository.get();
+    return index.isEmpty() || files.stream().anyMatch(index.get()::names);
+  }
+
+  /** The files a brace list over {@code stem} names: {@code stem.c} and {@code stem.h}. */
+  private static List<String> listedFiles(String stem, String glob) {
+    var list = glob.substring(glob.lastIndexOf('{') + 1, glob.length() - 1);
+    return Arrays.stream(list.split(",")).map(extension -> stem + "." + extension).toList();
   }
 
   /**
@@ -1337,37 +1383,6 @@ final class PathMentions {
 
   private static String fileName(String path) {
     return path.substring(path.lastIndexOf('/') + 1);
-  }
-
-  /**
-   * Where the glob over the stem {@code token} that starts at {@code start} ends, or -1 when there
-   * is none: {@code raw}, the token as matched, ends in one dot that a star ({@code c/src/dock.*})
-   * or a brace list of names ({@code c/src/dock.{c,h}}) follows. A token that already ends in a
-   * file name is no stem, and stars closing emphasis around it ({@code **c/src/dock.**}) are no
-   * glob.
-   */
-  private static int stemGlobEnd(String text, int start, String raw, String token) {
-    int rawEnd = start + raw.length();
-    if (raw.length() != token.length() + 1
-        || rawEnd >= text.length()
-        || endsWithFileName(token)
-        || emphasized(text, start, rawEnd)) {
-      return -1;
-    }
-    if (text.charAt(rawEnd) == '*') {
-      int end = rawEnd;
-      while (end < text.length() && text.charAt(end) == '*') {
-        end++;
-      }
-      return end;
-    }
-    var braces = BRACE_LIST.matcher(text).region(rawEnd, text.length());
-    return braces.lookingAt() ? braces.end() : -1;
-  }
-
-  /** Whether a glob star stands right before {@code start}: the token is the tail of a glob. */
-  private static boolean startsWithStar(String text, int start) {
-    return start > 0 && text.charAt(start - 1) == '*';
   }
 
   private static String stripTrailingDots(String token) {
