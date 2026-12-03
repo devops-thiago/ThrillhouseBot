@@ -161,6 +161,14 @@ cannot resolve its review threads.
 
 ### Fixed
 
+- **"What this PR does" no longer opens mid-sentence after its first sentence is cut**: when the
+  check on counts and sizes, the check on file paths or the summary check took out the
+  paragraph's first sentence, the paragraph opened with the sentence written to follow it, such
+  as "The change set also includes …". The paragraph now opens with a sentence naming the main
+  areas the change touches, worked out from the changed files. A glob over one file name such as
+  `c/src/dock.*` now counts as naming the files it covers, so a sentence naming one is no longer
+  cut as if it named a file that does not exist, and each sentence a check cuts from the
+  paragraph is logged (#1626).
 - **The review's instructions name what it reads in words a reader of the review knows**: a
   finding or a summary could repeat the instructions' own terms, such as "the review material",
   "withheld from AI review", "the computed findings" or "the changed-file list", none of which a
