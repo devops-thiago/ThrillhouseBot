@@ -358,6 +358,27 @@ class PathMentionsTest {
     }
   }
 
+  /**
+   * #1626: a suggestion naming a glob over a stem keeps its new code: only a path ending in a file
+   * name is held to the files that exist there, and a stem is none.
+   */
+  @Test
+  void aSuggestionNamingAStemGlobKeepsItsNewCode() {
+    var finding =
+        new ReviewResponse.Finding(
+            "medium",
+            "high",
+            "c/Makefile",
+            3,
+            "Sources are listed by hand",
+            "List them by stem.",
+            "SRC = c/src/main.c",
+            "SRC = $(wildcard c/src/dock.* c/src/nothing.*)");
+    var response = new ReviewResponse(List.of(finding), List.of(), null);
+
+    assertSame(response, mentions(C_302, "", C_302_TREE).screen(response));
+  }
+
   /** #1626: a glob in a code span that quotes a changed line is what that line writes. */
   @Test
   void aGlobQuotedFromAChangedLineIsKept() {

@@ -51,6 +51,8 @@ import java.util.logging.Level;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 
 /**
  * The first sentence of "What this PR does" after a screen cut the one the summary call wrote
@@ -344,12 +346,58 @@ class PurposeLeadTest {
         "This pull request changes files under c/src/.", PurposeLead.computed(files("c/src/a.c")));
   }
 
-  /** A lead the area names would make state a count, or split, is the generic one. */
+  static Stream<String> hostileNames() {
+    return PostedNames.HOSTILE.stream();
+  }
+
+  /**
+   * A directory name is the pull request's own, so a computed lead names only one that reads as a
+   * plain name: no link, address, reference, mention, commit id or markup is posted from it.
+   */
+  @ParameterizedTest
+  @MethodSource("hostileNames")
+  void aComputedLeadPostsNoMarkupFromADirectoryName(String name) {
+    var answer = answer("It also adds a cache.");
+    var opened = PurposeLead.opened(answer, true, null, files(name + "/a.c", name + "/b.c", "x/y"));
+
+    var rendered = rendered(opened);
+    PostedNames.assertInert(purposeParagraph(rendered));
+    ribbonExcerpts(rendered).forEach(PostedNames::assertInert);
+  }
+
+  /** A lead with no plain area to name, or one its names would make state a count, is generic. */
   @Test
   void aComputedLeadThatWouldStateACountOrSplitIsTheGenericOne() {
     assertEquals(PurposeLead.GENERIC, PurposeLead.computed(List.of()));
-    assertEquals(PurposeLead.GENERIC, PurposeLead.computed(files("6 files across/a.c")));
+    assertEquals(PurposeLead.GENERIC, PurposeLead.computed(files(" ")));
+    assertNull(PurposeLead.opened(null, true, null, JAVA_293));
+    assertEquals(PurposeLead.GENERIC, PurposeLead.computed(files("6-files/a.c")));
     assertEquals(PurposeLead.GENERIC, PurposeLead.computed(files("v1. Then/a.c")));
+    assertEquals(
+        "This pull request changes files under src/ and other places.",
+        PurposeLead.computed(
+            files("www.example.invalid/a", "gh-4/b", "deadbeef1/c", "src/d", "@x/e")));
+  }
+
+  /**
+   * A round stored before #1626 kept a purpose whose lead a screen had cut, so it opens with the
+   * sentence written to follow it (#293's round 20 paragraph). Such a sentence tells what the
+   * change "also" does and leads nothing, so a computed lead is used.
+   */
+  @Test
+  void anEarlierPurposeThatOpensWithAnAlsoSentenceGivesNoLead() {
+    var posted = answer(REST_293);
+    var reworded =
+        answer(
+            "Adds a blood bank tracker spanning ten source files. It also wires an HTTP entry"
+                + " point.");
+
+    var summary = summaryAfter(reworded, context(JAVA_293, List.of(round(posted)), true), false);
+
+    assertEquals(
+        "This pull request changes files under java/, docs/ and .github/. It also wires an HTTP"
+            + " entry point.",
+        summary.prPurpose());
   }
 
   /** An earlier lead this answer already holds would be posted twice, so it is not offered. */
@@ -358,13 +406,16 @@ class PurposeLeadTest {
     var ctx = context(JAVA_293, List.of(round(answer(PRIOR_LEAD_293))), true);
     PurposeLead.Screens none = (summary, cuts) -> summary;
 
-    assertEquals(PRIOR_LEAD_293, PurposeLead.previous(ctx, none, null));
-    assertEquals(PRIOR_LEAD_293, PurposeLead.previous(ctx, none, answer(" ")));
+    var rest = answer(REST_293);
+    assertEquals(PRIOR_LEAD_293, PurposeLead.previous(ctx, none, rest));
     assertNull(PurposeLead.previous(ctx, none, answer(REST_293 + " " + PRIOR_LEAD_293)));
-    assertNull(PurposeLead.previous(ctx, (summary, cuts) -> null, null));
+    assertNull(PurposeLead.previous(ctx, (summary, cuts) -> null, rest));
+    // Nothing of the purpose is left to lead.
+    assertNull(PurposeLead.previous(ctx, none, null));
+    assertNull(PurposeLead.previous(ctx, none, answer(" ")));
     assertNull(
-        PurposeLead.previous(context(JAVA_293, List.of(round(answer(" "))), true), none, null));
-    assertNull(PurposeLead.previous(context(JAVA_293, List.of(), true), none, null));
+        PurposeLead.previous(context(JAVA_293, List.of(round(answer(" "))), true), none, rest));
+    assertNull(PurposeLead.previous(context(JAVA_293, List.of(), true), none, rest));
   }
 
   private ReviewResponse.Summary summaryAfter(

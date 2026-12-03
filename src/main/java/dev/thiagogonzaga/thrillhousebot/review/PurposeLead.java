@@ -22,6 +22,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 /**
  * The sentence "What this PR does" opens with once a screen cut the one the summary call wrote
@@ -56,6 +57,23 @@ final class PurposeLead {
   /** The area of a file at the top of the repository. */
   private static final String ROOT = "the repository root";
 
+  /** Path segments of letters, digits, dots, hyphens and underscores, each ending in a slash. */
+  private static final Pattern PLAIN_PATH = Pattern.compile("(?:[A-Za-z0-9._-]++/)++");
+
+  /** A web address or an issue reference GitHub would link. */
+  private static final Pattern LINKED = Pattern.compile("(?i)www\\.|\\bgh-\\d");
+
+  /** A run of hexadecimal digits GitHub could link as a commit. */
+  private static final Pattern COMMIT_LIKE =
+      Pattern.compile("(?<![0-9A-Za-z])[0-9a-f]{7,40}(?![0-9A-Za-z])");
+
+  /**
+   * How a sentence telling what the change "also" does opens: it follows another and leads nothing.
+   * An earlier round stored before #1626 may open with one after its own lead was cut.
+   */
+  private static final Pattern ALSO_OPENING =
+      Pattern.compile("(?i)^\\P{L}*+(?:\\p{L}[\\p{L}'-]*+\\s++){0,3}also\\b");
+
   private PurposeLead() {}
 
   /** The screens a lead must pass: the ones this round's purpose passed, run without logging. */
@@ -66,12 +84,16 @@ final class PurposeLead {
 
   /**
    * The first sentence of the previous round's purpose as {@code screens} leave it, on the head
-   * that round reviewed; {@code null} when the head moved, that round wrote no purpose, a screen
-   * cut the sentence, or {@code current}, the purpose this round keeps, already holds it.
+   * that round reviewed; {@code null} when the head moved, nothing of {@code current}'s purpose is
+   * left to lead, that round wrote no purpose, its first sentence tells what the change "also" does
+   * ({@link #ALSO_OPENING}), a screen cut the sentence, or {@code current}, the purpose this round
+   * keeps, already holds it.
    */
   static String previous(
       ReviewContextLoader.ReviewContext ctx, Screens screens, ReviewResponse.Summary current) {
-    if (!ctx.previousRoundHeadUnchanged()) {
+    var kept = current == null ? null : current.prPurpose();
+    // With nothing of the purpose left there is nothing to lead, and no statement to send.
+    if (!ctx.previousRoundHeadUnchanged() || isBlank(kept)) {
       return null;
     }
     var prior = PriorOverviewCarryover.previousRoundSummary(ctx.priorAiResponses());
@@ -80,6 +102,9 @@ final class PurposeLead {
       return null;
     }
     var first = OverviewScreen.sentences(stated).getFirst();
+    if (ALSO_OPENING.matcher(first).find()) {
+      return null;
+    }
     // The sentence alone is screened: the rest of that round's summary is not this lead's.
     var screened =
         screens.screen(
@@ -88,10 +113,7 @@ final class PurposeLead {
     if (isBlank(lead)) {
       return null;
     }
-    var kept = current == null ? null : current.prPurpose();
-    return !isBlank(kept) && OverviewScreen.sentences(kept).contains(lead.strip())
-        ? null
-        : lead.strip();
+    return OverviewScreen.sentences(kept).contains(lead.strip()) ? null : lead.strip();
   }
 
   /**
@@ -113,9 +135,10 @@ final class PurposeLead {
 
   /**
    * A lead naming the main areas {@code files} change: the directories under the one they all
-   * share, the most files first, at most {@link #MAX_AREAS}. It states no count, and when the names
-   * would make it read as one ({@link CountStatements}) or as more than one sentence, it is {@link
-   * #GENERIC}.
+   * share, the most files first, at most {@link #MAX_AREAS}. A directory's name is the pull
+   * request's own, so only one that reads as a plain name ({@link #plain}) is named; the rest are
+   * "other places". It states no count: when no area can be named, or the names would make it read
+   * as a count ({@link CountStatements}), it is {@link #GENERIC}.
    */
   static String computed(List<GitHubPullRequestClient.FileDiff> files) {
     var paths =
@@ -140,8 +163,12 @@ final class PurposeLead {
             .sorted(Map.Entry.<String, Integer>comparingByValue(Comparator.reverseOrder()))
             .map(Map.Entry::getKey)
             .toList();
-    var named = new ArrayList<>(areas.subList(0, Math.min(MAX_AREAS, areas.size())));
-    if (areas.size() > MAX_AREAS) {
+    var named =
+        new ArrayList<>(areas.stream().filter(PurposeLead::plain).limit(MAX_AREAS).toList());
+    if (named.isEmpty()) {
+      return GENERIC;
+    }
+    if (named.size() < areas.size()) {
       named.add("other places");
     }
     var list =
@@ -149,9 +176,19 @@ final class PurposeLead {
             ? named.getFirst()
             : String.join(", ", named.subList(0, named.size() - 1)) + " and " + named.getLast();
     var lead = OPENING + list + ".";
-    return CountStatements.statesCount(lead) || OverviewScreen.sentences(lead).size() != 1
-        ? GENERIC
-        : lead;
+    return CountStatements.statesCount(lead) ? GENERIC : lead;
+  }
+
+  /**
+   * Whether an area reads as a plain name wherever GitHub renders it: the repository root, or path
+   * segments of letters, digits, dots, hyphens and underscores that hold no web address ({@code
+   * www.}), no issue reference ({@code GH-1}) and no run that could be a commit id.
+   */
+  private static boolean plain(String area) {
+    return area.equals(ROOT)
+        || (PLAIN_PATH.matcher(area).matches()
+            && !LINKED.matcher(area).find()
+            && !COMMIT_LIKE.matcher(area).find());
   }
 
   /** The directory, ending in a slash, that holds every one of {@code paths}; "" for none. */

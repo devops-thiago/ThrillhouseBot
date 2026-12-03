@@ -33,6 +33,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -855,42 +856,74 @@ final class PathMentions {
     var matcher = TOKEN.matcher(text);
     int at = 0;
     while (matcher.find()) {
-      String raw = matcher.group(1);
-      String token = stripTrailingDots(raw);
-      int start = matcher.start(1);
-      int end = start + token.length();
-      // #1626: read before the trailing dot goes, or c/src/dock.* is judged as c/src/dock.
-      int globEnd = matcher.group(2) == null ? stemGlobEnd(text, start, raw, token) : -1;
-      boolean glob = globEnd >= 0;
-      int fullEnd = glob ? globEnd : (matcher.group(2) == null ? end : matcher.end(2));
+      var mention = Mention.of(text, matcher);
+      int start = mention.start();
       if (start < at
           || urls.covers(start)
           || fences.covers(start)
-          || !(pathShaped(token) || underAChangedDirectory(token))
-          || (glob ? startsWithStar(text, start) : partOfSomethingElse(text, start, fullEnd))) {
+          || !(pathShaped(mention.token()) || underAChangedDirectory(mention.token()))
+          || mention.partOfSomethingElse(text)) {
         continue;
       }
+      var resolution = resolution(text, mention, written, quotes);
       out.append(text, at, start);
-      if (glob) {
-        // A glob a quoted changed line holds is in the patch text, which resolves it.
-        if (!coversGlob(token)) {
-          unresolved.add(new int[] {out.length(), out.length() + (fullEnd - start)});
-        }
-        out.append(text, start, fullEnd);
+      if (resolution == null) {
+        unresolved.add(new int[] {out.length(), out.length() + (mention.fullEnd() - start)});
+        out.append(text, start, mention.fullEnd());
       } else {
-        var resolution = written.contains(token) || quotes.covers(start) ? token : resolve(token);
-        if (resolution == null) {
-          unresolved.add(new int[] {out.length(), out.length() + (fullEnd - start)});
-          out.append(text, start, fullEnd);
-        } else {
-          out.append(resolution).append(text, end, fullEnd);
-        }
+        out.append(resolution);
       }
-      at = fullEnd;
+      at = mention.fullEnd();
     }
     out.append(text, at, text.length());
     String rewritten = out.toString();
     return new Rewrite(rewritten.equals(text) ? text : rewritten, unresolved);
+  }
+
+  /**
+   * A path-shaped candidate as matched: its token without trailing dots, where the token starts and
+   * ends, where the whole mention ends (past a {@code :line} or a glob), and whether it is a glob
+   * over a file stem ({@code c/src/dock.*}, #1626).
+   */
+  private record Mention(String token, int start, int end, int fullEnd, boolean glob) {
+
+    static Mention of(String text, Matcher matcher) {
+      String raw = matcher.group(1);
+      String token = stripTrailingDots(raw);
+      int start = matcher.start(1);
+      int end = start + token.length();
+      if (matcher.group(2) != null) {
+        return new Mention(token, start, end, matcher.end(2), false);
+      }
+      // #1626: read before the trailing dot goes, or c/src/dock.* is judged as c/src/dock.
+      int globEnd = stemGlobEnd(text, start, raw, token);
+      return new Mention(token, start, end, Math.max(globEnd, end), globEnd >= 0);
+    }
+
+    /** Whether what surrounds the mention in {@code text} makes it part of something else. */
+    boolean partOfSomethingElse(String text) {
+      return glob
+          ? startsWithStar(text, start)
+          : PathMentions.partOfSomethingElse(text, start, fullEnd);
+    }
+  }
+
+  /**
+   * What {@code mention} is written as when something resolves it: a glob as it stands, or the
+   * token resolved with what followed it; {@code null} when nothing does. A token {@code written}
+   * holds, or a code span quoting a changed line ({@code quotes}) holds, stands as it is.
+   */
+  private String resolution(String text, Mention mention, Set<String> written, SpanCursor quotes) {
+    if (mention.glob()) {
+      // A glob a quoted changed line holds is in the patch text, which resolves it.
+      return coversGlob(mention.token())
+          ? text.substring(mention.start(), mention.fullEnd())
+          : null;
+    }
+    var token = mention.token();
+    var resolved =
+        written.contains(token) || quotes.covers(mention.start()) ? token : resolve(token);
+    return resolved == null ? null : resolved + text.substring(mention.end(), mention.fullEnd());
   }
 
   /**
