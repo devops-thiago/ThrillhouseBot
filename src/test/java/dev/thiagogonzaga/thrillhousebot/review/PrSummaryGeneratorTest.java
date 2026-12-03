@@ -123,7 +123,12 @@ class PrSummaryGeneratorTest {
     when(review.summaryRibbon()).thenReturn(ribbon);
     when(review.reviewConfidence()).thenReturn(confidence);
     when(ribbon.enabled()).thenReturn(true);
+    when(ribbon.impactLine()).thenReturn(false);
     when(ribbon.reviewTimeEnabled()).thenReturn(true);
+    var github = mock(ThrillhouseConfig.GitHubConfig.class);
+    when(config.github()).thenReturn(github);
+    when(github.botLogins()).thenReturn(List.of("thrillhousebot[bot]"));
+    when(review.blockingStrictness()).thenReturn("balanced");
 
     var fromConfig = new PrSummaryGenerator(config);
     var result =
