@@ -42,7 +42,7 @@ import java.util.stream.Collectors;
  *
  * The call only names ids; which text an id covers, and what happens to it, is decided here.
  */
-final class SummaryStatements {
+public final class SummaryStatements {
 
   /** The most statements one call judges; the rest are kept as they are. */
   static final int MAX_STATEMENTS = 150;
@@ -133,6 +133,16 @@ final class SummaryStatements {
       addDiagramLines(found, summary.walkthroughDiagram());
     }
     return new SummaryStatements(summary, found);
+  }
+
+  /**
+   * The first sentence of {@code purpose} as the call reads it, cut to {@link #MAX_STATEMENT_CHARS}
+   * as it is sent; {@code null} when the purpose holds none (#1626).
+   */
+  public static String firstSentence(String purpose) {
+    var found = new ArrayList<Statement>();
+    addSentences(found, purpose);
+    return found.isEmpty() ? null : found.getFirst().text();
   }
 
   private static void addSentences(List<Statement> found, String purpose) {

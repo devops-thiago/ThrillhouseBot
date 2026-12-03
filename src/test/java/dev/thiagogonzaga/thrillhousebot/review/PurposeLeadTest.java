@@ -170,6 +170,7 @@ class PurposeLeadTest {
     when(findingVerification.verify(anyLong(), any(), any(), any(), any(), any(), any(), any()))
         .thenAnswer(inv -> inv.getArgument(1));
     when(budgetPlanner.perCallInputBudget()).thenReturn(Integer.MAX_VALUE);
+    pipelineLog = CapturedLog.of(FindingPipeline.class);
   }
 
   /**
@@ -180,6 +181,10 @@ class PurposeLeadTest {
   void aCutLeadIsReplacedByOneNamingTheChangedAreas() {
     var summary = summaryAfter(answer(PURPOSE_293), context(JAVA_293, List.of(), false), false);
 
+    assertTrue(
+        pipelineLog.at(Level.INFO).stream()
+            .anyMatch(l -> l.contains("first sentence to a screen;")),
+        () -> pipelineLog.at(Level.INFO).toString());
     var lead = "This pull request changes files under java/, docs/ and .github/.";
     assertEquals(lead + " " + REST_293, summary.prPurpose());
     var rendered = rendered(summary);
@@ -227,6 +232,10 @@ class PurposeLeadTest {
 
     var lead = "This pull request changes files under zig/, docs/ and .github/.";
     assertEquals(lead + " " + REST_303, summary.prPurpose());
+    assertTrue(
+        pipelineLog.at(Level.INFO).stream()
+            .anyMatch(l -> l.contains("first sentence to the summary check;")),
+        () -> pipelineLog.at(Level.INFO).toString());
     var rendered = rendered(summary);
     assertEquals(lead + " " + REST_303, purposeParagraph(rendered));
     assertEquals(List.of("> " + lead), ribbonExcerpts(rendered));
@@ -247,10 +256,16 @@ class PurposeLeadTest {
     assertTrue(PurposeLead.cutLead(before, answer("It writes rows.\nIt retries.")));
     assertFalse(PurposeLead.cutLead(before, answer(" ")));
     assertFalse(PurposeLead.cutLead(answer(" "), before));
-    assertFalse(PurposeLead.cutLead(answer(". Odd."), answer("Odd.")));
     assertTrue(PurposeLead.cutLead(answer("Line one\nLine two."), answer("Line two.")));
     assertTrue(PurposeLead.cutLead(answer("No end"), answer("Another")));
     assertFalse(PurposeLead.cutLead(answer(null), before));
+    // A first sentence the check reads past an abbreviation: "v. 2" and "e.g. caching" end none.
+    var versioned = answer("Adds v. 2 caching for tokens. Adds validation for keys.");
+    assertTrue(PurposeLead.cutLead(versioned, answer("Adds validation for keys.")));
+    assertFalse(PurposeLead.cutLead(versioned, answer("Adds v. 2 caching for tokens.")));
+    var example = answer("Uses e.g. caching for tokens. Adds validation for keys.");
+    assertTrue(PurposeLead.cutLead(example, answer("Adds validation for keys.")));
+    assertFalse(PurposeLead.cutLead(example, answer("Uses e.g. caching for tokens.")));
   }
 
   /** With the check on and nothing contradicted, a lead a screen cut is still replaced. */
@@ -326,7 +341,9 @@ class PurposeLeadTest {
   }
 
   static Stream<String> hostileNames() {
-    return Stream.concat(PostedNames.HOSTILE.stream(), Stream.of("__tests__", "_build", "dist_"));
+    return Stream.concat(
+        PostedNames.HOSTILE.stream(),
+        Stream.of("__tests__", "_build", "dist_", "x-_a", "b_-c", "x._a", "b_.c", "a-_b_-c"));
   }
 
   /** An underscore GitHub could read as emphasis: one not inside a word. */
@@ -370,6 +387,14 @@ class PurposeLeadTest {
     var lead =
         PurposeLead.computed(files(longName + "1/a", longName + "2/a", longName + "3/a", "src/b"));
     assertEquals("This pull request changes files under src/ and other places.", lead);
+  }
+
+  /** The lines {@link FindingPipeline} logs during a test. */
+  private CapturedLog pipelineLog;
+
+  @org.junit.jupiter.api.AfterEach
+  void closeLog() {
+    pipelineLog.close();
   }
 
   private ReviewResponse.Summary summaryAfter(

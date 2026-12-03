@@ -17,6 +17,7 @@ package dev.thiagogonzaga.thrillhousebot.review;
 
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
+import dev.thiagogonzaga.thrillhousebot.review.ai.SummaryStatements;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -53,10 +54,12 @@ final class PurposeLead {
   private static final String ROOT = "the repository root";
 
   /**
-   * Path segments of letters, digits, dots, hyphens and underscores, each ending in a slash; a
-   * segment neither starts nor ends with an underscore, which GitHub could read as emphasis.
+   * Path segments, each ending in a slash, of letters and digits joined by dots and hyphens, or by
+   * single underscores; a segment may open with one dot ({@code .github}). An underscore stands
+   * only between two letters or digits, where GitHub never reads it as emphasis.
    */
-  private static final Pattern PLAIN_PATH = Pattern.compile("(?:(?!_)[A-Za-z0-9._-]++(?<!_)/)++");
+  private static final Pattern PLAIN_PATH =
+      Pattern.compile("(?:\\.?+[A-Za-z0-9]++(?:(?:[.-]++|_)[A-Za-z0-9]++)*+/)++");
 
   /** A web address or an issue reference GitHub would link. */
   private static final Pattern LINKED = Pattern.compile("(?i)www\\.|\\bgh-\\d");
@@ -65,19 +68,14 @@ final class PurposeLead {
   private static final Pattern COMMIT_LIKE =
       Pattern.compile("(?<![0-9A-Za-z])[0-9a-f]{7,40}(?![0-9A-Za-z])");
 
-  /**
-   * The first place a purpose sentence can end under any reading of one: a full stop, question or
-   * exclamation mark (and a closing quote or bracket) before a blank, or a line break.
-   */
-  private static final Pattern FIRST_BREAK = Pattern.compile("[.!?][\"'”’)\\]]?\\s|\\R");
-
   private PurposeLead() {}
 
   /**
    * Whether {@code after}, the summary check's answer to {@code before}, lost the purpose's first
    * sentence. The check only takes whole sentences out and keeps the rest as written, so the lead
-   * stands when {@code after}'s purpose still opens with the text up to the first place a sentence
-   * of {@code before}'s can end; nothing of the purpose left is no lead to replace.
+   * stands exactly when {@code before}'s purpose opens with the first sentence of {@code after}'s,
+   * read as the check reads it ({@link SummaryStatements#firstSentence}); after a cut that sentence
+   * is a later one. Nothing of the purpose left is no lead to replace.
    */
   static boolean cutLead(ReviewResponse.Summary before, ReviewResponse.Summary after) {
     if (before == after || before == null || after == null) {
@@ -88,10 +86,7 @@ final class PurposeLead {
     if (isBlank(was) || isBlank(is)) {
       return false;
     }
-    var stripped = was.strip();
-    var end = FIRST_BREAK.matcher(stripped);
-    var opening = stripped.substring(0, end.find() ? end.start() : stripped.length());
-    return !opening.isEmpty() && !is.strip().startsWith(opening);
+    return !was.strip().startsWith(SummaryStatements.firstSentence(is));
   }
 
   /**

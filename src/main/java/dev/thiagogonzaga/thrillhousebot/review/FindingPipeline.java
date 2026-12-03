@@ -774,7 +774,7 @@ public class FindingPipeline {
           session,
           refined,
           PriorOverviewCarryover.fill(
-              withStandingLead(session, screened, cuts.leadCut(), ctx), ctx),
+              withStandingLead(session, screened, cutByScreen(cuts), ctx), ctx),
           carry);
     }
     var checked =
@@ -783,9 +783,11 @@ public class FindingPipeline {
             screened,
             summaryVerificationMaterial(refined, inputs, ctx, plan));
     // #1626: a lead the check cut is replaced like one a screen cut.
-    var verified =
-        withStandingLead(
-            session, checked, cuts.leadCut() || PurposeLead.cutLead(screened, checked), ctx);
+    var cutBy = cutByScreen(cuts);
+    if (cutBy == null && PurposeLead.cutLead(screened, checked)) {
+      cutBy = "the summary check";
+    }
+    var verified = withStandingLead(session, checked, cutBy, ctx);
     return persistWithSummary(
         session,
         refined,
@@ -795,21 +797,27 @@ public class FindingPipeline {
 
   /**
    * {@code summary} opened by a lead computed from the changed files when a screen or the summary
-   * check cut the one the summary call wrote (#1626, {@link PurposeLead}).
+   * check cut the one the summary call wrote (#1626, {@link PurposeLead}); {@code cutBy} names
+   * which, and is {@code null} when the lead stands.
    */
   private static ReviewResponse.Summary withStandingLead(
       ReviewSession session,
       ReviewResponse.Summary summary,
-      boolean leadCut,
+      String cutBy,
       ReviewContextLoader.ReviewContext ctx) {
-    var opened = PurposeLead.opened(summary, leadCut, ctx.files());
+    var opened = PurposeLead.opened(summary, cutBy != null, ctx.files());
     if (opened != summary) {
       Log.infof(
-          "Summary for session %d lost its purpose's first sentence to a screen; the paragraph"
-              + " opens with a lead computed from the changed files",
-          ledgerSessionId(session));
+          "Summary for session %d lost its purpose's first sentence to %s; the paragraph opens"
+              + " with a lead computed from the changed files",
+          ledgerSessionId(session), cutBy);
     }
     return opened;
+  }
+
+  /** "a screen" when one of {@code cuts}' screens cut the purpose's lead, else {@code null}. */
+  private static String cutByScreen(PurposeCuts cuts) {
+    return cuts.leadCut() ? "a screen" : null;
   }
 
   /**
@@ -990,7 +998,7 @@ public class FindingPipeline {
           session,
           refined,
           PriorOverviewCarryover.fill(
-              withStandingLead(session, screened, cuts.leadCut(), ctx), ctx),
+              withStandingLead(session, screened, cutByScreen(cuts), ctx), ctx),
           carry);
     }
     Log.warnf(

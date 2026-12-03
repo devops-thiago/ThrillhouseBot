@@ -38,11 +38,11 @@ final class PurposeCuts {
     void cut(int at, int of);
   }
 
-  private final boolean logged;
+  private final boolean logs;
   private boolean leadCut;
 
-  private PurposeCuts(boolean logged) {
-    this.logged = logged;
+  private PurposeCuts(boolean logs) {
+    this.logs = logs;
   }
 
   /** Cuts that are logged by the screen that makes them: the summary call's own answer. */
@@ -63,7 +63,7 @@ final class PurposeCuts {
     if (at == 0) {
       leadCut = true;
     }
-    return logged;
+    return logs;
   }
 
   /** Whether a screen cut the sentence the paragraph opened with when that screen read it. */

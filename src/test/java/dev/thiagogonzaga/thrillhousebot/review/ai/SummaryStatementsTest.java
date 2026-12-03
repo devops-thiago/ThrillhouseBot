@@ -71,6 +71,19 @@ class SummaryStatementsTest {
         DIAGRAM_252);
   }
 
+  /** #1626: the first sentence is the one the call reads as S1, past "v. 2" and "e.g. a". */
+  @Test
+  void theFirstSentenceIsReadAsTheCallReadsS1() {
+    assertEquals(
+        "Adds v. 2 caching for tokens.",
+        SummaryStatements.firstSentence("\n Adds v. 2 caching for tokens. Adds validation."));
+    assertEquals(
+        SummaryStatements.of(summary252(), false).statements().getFirst().text(),
+        SummaryStatements.firstSentence(PURPOSE_252));
+    assertNull(SummaryStatements.firstSentence(" "));
+    assertNull(SummaryStatements.firstSentence(null));
+  }
+
   @Test
   void everyStatementGetsAnIdByKind() {
     var statements = SummaryStatements.of(summary252(), true);
