@@ -99,7 +99,7 @@ class GitHubPullRequestReadsTest {
 
   private static String array(int count, String element) {
     return IntStream.range(0, count)
-        .mapToObj(i -> element.formatted(i))
+        .mapToObj(element::formatted)
         .collect(Collectors.joining(",", "[", "]"));
   }
 

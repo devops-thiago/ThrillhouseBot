@@ -57,8 +57,8 @@ class PrSummaryGeneratorTest {
 
     var ribbon = mock(ThrillhouseConfig.SummaryRibbonConfig.class);
     when(review.summaryRibbon()).thenReturn(ribbon);
-    when(review.reviewConfidence())
-        .thenReturn(mock(ThrillhouseConfig.ReviewConfidenceConfig.class));
+    var reviewConfidence = mock(ThrillhouseConfig.ReviewConfidenceConfig.class);
+    when(review.reviewConfidence()).thenReturn(reviewConfidence);
     when(ribbon.enabled()).thenReturn(true);
     when(ribbon.impactLine()).thenReturn(true);
     var github = mock(ThrillhouseConfig.GitHubConfig.class);
@@ -2645,9 +2645,14 @@ class PrSummaryGeneratorTest {
 
     assertTrue(
         two.contains(
-            "### Changed Files\nIncludes `src/A.java`, `src/B.java`.\n\n"
-                + "<details>\n<summary>2 files: show walkthrough</summary>\n\n"
-                + "| File | Change | Summary |"),
+            """
+            ### Changed Files
+            Includes `src/A.java`, `src/B.java`.
+
+            <details>
+            <summary>2 files: show walkthrough</summary>
+
+            | File | Change | Summary |"""),
         two);
     assertTrue(two.contains("|\n\n</details>\n\n### Risk Assessment"), two);
     assertTrue(one.contains("<summary>1 file: show walkthrough</summary>"), one);
@@ -2671,8 +2676,13 @@ class PrSummaryGeneratorTest {
 
     assertTrue(
         summary.contains(
-            "### Changes Overview\n<details>\n<summary>3 files, +120 / 0 lines</summary>\n\n"
-                + "- **Files changed:** 3\n"),
+            """
+            ### Changes Overview
+            <details>
+            <summary>3 files, +120 / 0 lines</summary>
+
+            - **Files changed:** 3
+            """),
         summary);
     assertTrue(summary.contains("- **Lines removed:** 0\n\n</details>\n\n"), summary);
   }
@@ -2717,8 +2727,12 @@ class PrSummaryGeneratorTest {
 
     assertTrue(
         summary.contains(
-            "### Risk Assessment\n<details>\n"
-                + "<summary>0 critical, 0 high, 2 medium, 1 low</summary>\n\n| Risk | Count |"),
+            """
+            ### Risk Assessment
+            <details>
+            <summary>0 critical, 0 high, 2 medium, 1 low</summary>
+
+            | Risk | Count |"""),
         summary);
     assertTrue(summary.contains("| 🔵 Low | 1 |\n\n</details>\n\n"), summary);
   }
@@ -2747,10 +2761,13 @@ class PrSummaryGeneratorTest {
 
     assertTrue(
         all.contains(
-            "### Previous Findings Status\n<details>\n"
-                + "<summary>Earlier rounds: 1 resolved · 1 open · 1 justified · 1 superseded"
-                + "</summary>\n\n"
-                + "| Status | Count |"),
+            """
+            ### Previous Findings Status
+            <details>
+            <summary>Earlier rounds: 1 resolved · 1 open · 1 justified · 1 superseded\
+            </summary>
+
+            | Status | Count |"""),
         all);
     assertTrue(two.contains("<summary>Earlier rounds: 1 resolved · 1 open</summary>"), two);
   }

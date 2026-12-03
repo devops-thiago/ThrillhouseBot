@@ -191,8 +191,11 @@ class LearningCommandsTest {
     assertFalse(reply.contains("| 31 | convention"), reply);
     assertTrue(
         reply.contains(
-            "2 older learning(s) not shown; the dashboard's `/api/dashboard/learnings` lists the"
-                + " newest 200.\n\n<sub>"),
+            """
+            2 older learning(s) not shown; the dashboard's `/api/dashboard/learnings` lists the \
+            newest 200.
+
+            <sub>"""),
         reply);
     assertTrue(reply.endsWith("Retract one with <code>/forget &lt;id&gt;</code></sub>"), reply);
   }

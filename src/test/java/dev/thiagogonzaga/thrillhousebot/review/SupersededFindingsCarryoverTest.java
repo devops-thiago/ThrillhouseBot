@@ -209,10 +209,6 @@ class SupersededFindingsCarryoverTest {
     return new ReviewResponse.Finding("high", "high", file, 2, "Quotes " + quote, "d", quote, "");
   }
 
-  private static GitHubPullRequestClient.FileDiff file(String name) {
-    return new GitHubPullRequestClient.FileDiff(name, "modified", 1, 1, 2, "@@ -1 +1 @@\n-a\n+b");
-  }
-
   private static final String A = "src/A.java";
 
   /** Two hunks: the first holds the flagged line and a removed one, the second another of each. */
