@@ -2616,11 +2616,11 @@ class VerdictBuilderTest {
         result.summaryMarkdown());
 
     assertEquals(
-        VerdictBuilder.REASONING_STEP_DOWN_NOTE
+        ReasoningStepDown.REASONING_STEP_DOWN_NOTE
             + "\n>\n> "
-            + VerdictBuilder.REASONING_REPEAT_STOPPED_NOTE,
-        VerdictBuilder.reasoningStepDownNote(new ReasoningStepDown(true, true)));
-    assertEquals("", VerdictBuilder.reasoningStepDownNote(ReasoningStepDown.NONE));
+            + ReasoningStepDown.REASONING_REPEAT_STOPPED_NOTE,
+        new ReasoningStepDown(true, true).scopeNote());
+    assertEquals("", ReasoningStepDown.NONE.scopeNote());
   }
 
   /** The config-shaped notes are separate paragraphs of one blockquote, in a fixed order. */

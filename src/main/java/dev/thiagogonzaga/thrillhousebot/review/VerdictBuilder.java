@@ -19,7 +19,6 @@ import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
 import dev.thiagogonzaga.thrillhousebot.review.ai.FindingVerificationService;
-import dev.thiagogonzaga.thrillhousebot.review.ai.ReasoningStepDown;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewDimension;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -546,7 +545,7 @@ public class VerdictBuilder {
             PatchCoverageResolver.formatScopeNote(ctx.coverageArtifactRefusal()),
             SupersededFindingsCarryover.formatScopeNote(
                 ctx.carried(), effectiveResponse.findings()),
-            reasoningStepDownNote(plan.reasoningStepDown()),
+            plan.reasoningStepDown().scopeNote(),
             securityScan.formatWaivers(ctx.reviewableFiles()),
             openPrevious,
             PriorOverviewCarryover.carried(effectiveResponse.summary(), ctx),
@@ -1202,46 +1201,6 @@ public class VerdictBuilder {
                 new PrSummaryGenerator.ChangedFile(
                     f.filename(), f.status(), ReviewDiffFormatter.isPureRename(f)))
         .toList();
-  }
-
-  /**
-   * The summary's review-scope note for a review whose model call had to be repeated at a lower
-   * reasoning effort (#839, #1169), in the voice of the other scope notes: a length stop with no
-   * content is the reasoning tail spending the whole output allowance, and the repeat that produced
-   * the review reasoned less than the first call was set to, which a maintainer weighing the
-   * review's findings should know.
-   */
-  static final String REASONING_STEP_DOWN_NOTE =
-      "this review ran at a lower reasoning effort after the model spent its whole output"
-          + " allowance reasoning and produced no answer on its first attempt";
-
-  /**
-   * The review-scope note for a step-down repeat that was stopped (#893): the model wrote its
-   * deliberation into the response once reasoning was disabled, so the repeat was ended with no
-   * answer begun rather than billed the cap a second time, and the call it repeated delivered
-   * nothing. What that call would have covered is disclosed by the batch or summary disclosure the
-   * failed call already produces; this note says why the step-down did not recover it.
-   */
-  static final String REASONING_REPEAT_STOPPED_NOTE =
-      "a model call spent its whole output allowance reasoning and produced no answer, and its"
-          + " repeat with reasoning disabled was stopped because the model wrote its deliberation"
-          + " into the response instead; that call delivered nothing, and it was not billed the"
-          + " output cap a second time";
-
-  /**
-   * The step-down's review-scope note: the repeat that ran, the repeat that was stopped, or both as
-   * separate paragraphs when the review's calls went both ways (a batch and the summary run on
-   * different models). Empty when no call stepped down.
-   */
-  static String reasoningStepDownNote(ReasoningStepDown stepDown) {
-    var notes = new ArrayList<String>(2);
-    if (stepDown.ranWithReasoningDisabled()) {
-      notes.add(REASONING_STEP_DOWN_NOTE);
-    }
-    if (stepDown.repeatStopped()) {
-      notes.add(REASONING_REPEAT_STOPPED_NOTE);
-    }
-    return String.join("\n>\n> ", notes);
   }
 
   /**
