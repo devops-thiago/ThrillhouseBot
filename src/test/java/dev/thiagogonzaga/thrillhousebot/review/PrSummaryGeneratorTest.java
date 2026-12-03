@@ -2855,6 +2855,12 @@ class PrSummaryGeneratorTest {
     when(review.reviewConfidence()).thenReturn(confidenceConfig);
     when(review.summary()).thenReturn(summaryConfig);
     when(summaryConfig.contextSourcesEnabled()).thenReturn(false);
+    when(ribbon.enabled()).thenReturn(true);
+    when(ribbon.impactLine()).thenReturn(false);
+    var github = mock(ThrillhouseConfig.GitHubConfig.class);
+    when(config.github()).thenReturn(github);
+    when(github.botLogins()).thenReturn(List.of("thrillhousebot[bot]"));
+    when(review.blockingStrictness()).thenReturn("balanced");
 
     var stats = new PrSummaryGenerator.SummaryStats(1, 5, 0);
     var disabledGenerator = new PrSummaryGenerator(config);
