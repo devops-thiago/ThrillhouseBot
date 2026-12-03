@@ -300,9 +300,23 @@ class SummaryVerificationServiceTest {
       counts.add(service.verify(SESSION, SUMMARY_252, earlier, material).earlierJudged().size());
     }
 
-    // The count is the one the documented sizing gives: the own statements unfenced, each of the
-    // two fences as the budgeting fence, the diff part with its one token, then each earlier row's
-    // line with its one token until one does not fit.
+    int expected = expectedEarlierRows(counter, budget, "", "", earlier.size());
+    assertTrue(
+        expected > 0 && expected < earlier.size(), "budget should cut the rows: " + expected);
+    // Every run carries exactly that many: no more than the sizing allows, and the same each time.
+    assertEquals(java.util.Set.of(expected), counts);
+    assertEverySentPromptFits(counter, budget, 40);
+  }
+
+  /**
+   * How many of the 60 earlier rows {@code src/F<i>.kt: reads <i>} the documented sizing carries:
+   * the own statements of {@link #SUMMARY_252} unfenced, each of their two fences as the budgeting
+   * fence, the findings slot as sent, the PR text and the stack with their fences at the fixed
+   * width, the diff part with its one token, then each earlier row's line with its one token until
+   * one does not fit.
+   */
+  private int expectedEarlierRows(
+      TokenCounter counter, int budget, String prContext, String stack, int rows) {
     var findingsSlot = ArgumentCaptor.forClass(String.class);
     verify(verifier, org.mockito.Mockito.atLeastOnce())
         .verify(anyString(), findingsSlot.capture(), anyString(), anyString(), anyString());
@@ -313,10 +327,12 @@ class SummaryVerificationServiceTest {
             - counter.estimateTokens(SummaryStatements.of(SUMMARY_252, true).render())
             - fence
             - counter.estimateTokens(findingsSlot.getValue())
+            - counter.estimateTokens(PromptTemplateEscaper.forBudgeting(prContext))
+            - counter.estimateTokens(PromptTemplateEscaper.forBudgeting(stack))
             - fence
             - (counter.estimateTokens(DIFF) + 1L);
     int expected = 0;
-    for (int i = 0; i < earlier.size(); i++) {
+    for (int i = 0; i < rows; i++) {
       long size =
           counter.estimateTokens("[R" + (3 + i) + "] src/F" + i + ".kt: reads " + i + "\n") + 1L;
       if (size > left) {
@@ -325,11 +341,7 @@ class SummaryVerificationServiceTest {
       left -= size;
       expected++;
     }
-    assertTrue(
-        expected > 0 && expected < earlier.size(), "budget should cut the rows: " + expected);
-    // Every run carries exactly that many: no more than the sizing allows, and the same each time.
-    assertEquals(java.util.Set.of(expected), counts);
-    assertEverySentPromptFits(counter, budget, 40);
+    return expected;
   }
 
   /** Every verifier call made carried a prompt, templates and all five slots, within the budget. */
@@ -395,8 +407,17 @@ class SummaryVerificationServiceTest {
       counts.add(service.verify(SESSION, SUMMARY_252, earlier, material).earlierJudged().size());
     }
 
-    assertEquals(1, counts.size(), counts.toString());
-    assertTrue(counts.first() > 0 && counts.first() < earlier.size(), counts.toString());
+    // Exactly what the documented sizing carries, the fenced PR text and stack at the fixed width.
+    int expected =
+        expectedEarlierRows(
+            counter,
+            budget,
+            PromptTemplateEscaper.fence(PR_TEXT_300),
+            PromptTemplateEscaper.fence(stack),
+            earlier.size());
+    assertTrue(
+        expected > 0 && expected < earlier.size(), "budget should cut the rows: " + expected);
+    assertEquals(java.util.Set.of(expected), counts);
     assertEverySentPromptFits(counter, budget, 40);
   }
 

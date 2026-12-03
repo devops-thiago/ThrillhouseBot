@@ -294,7 +294,9 @@ public abstract class AbstractPrSuggestionGenerator {
    * path's overhead: both prompt templates, the per-call fence scaffolding, and each non-diff
    * section — omitting any of them would let "in-budget" batches overshoot the model's real input
    * limit. The scaffolding is the fixed-width stand-in, not a live fence, so the estimate — and the
-   * plan built on it — is the same for the same inputs (#604).
+   * plan built on it — is the same for the same inputs (#604); the repository instructions arrive
+   * fenced afresh on every command, so their fence is sized at that width too, one slot at a time
+   * (#1627).
    */
   protected String sharedPromptOverhead(String systemPrompt, String userPrompt, Inputs inputs) {
     return systemPrompt
@@ -302,7 +304,7 @@ public abstract class AbstractPrSuggestionGenerator {
         + PromptTemplateEscaper.fenceForBudgeting()
         + PromptTemplateEscaper.escape(inputs.title())
         + PromptTemplateEscaper.escape(inputs.body())
-        + PromptTemplateEscaper.escape(inputs.instructions());
+        + PromptTemplateEscaper.forBudgeting(PromptTemplateEscaper.escape(inputs.instructions()));
   }
 
   /**

@@ -1417,6 +1417,31 @@ class DiffBudgetPlannerTest {
   }
 
   @Test
+  void aBoundedBlockOfOrdinaryTitlesFitsItsShareAndIsLeftAsItIsWhenBoundedAgain() {
+    // #1627 review: the kept lines were summed one by one without the line breaks that join them,
+    // so a block of titles ending in a word came out over its share and was cut again.
+    budget(20_000);
+    var block = new StringBuilder();
+    for (var i = 1; i <= 400; i++) {
+      block
+          .append(i)
+          .append(". [HIGH] src/File")
+          .append(i)
+          .append(".java:3 — Unchecked handle in the loader\n   The call site never checks the")
+          .append(" returned handle, line ")
+          .append(i)
+          .append(".\n");
+    }
+    var once =
+        planner.boundPreviousFindings(inputsWith(PromptTemplateEscaper.fence(block.toString())));
+
+    assertTrue(
+        tokenCounter.estimateTokens(PromptTemplateEscaper.forBudgeting(once.previousFindings()))
+            <= 20_000 / 4);
+    assertSame(once, planner.boundPreviousFindings(once));
+  }
+
+  @Test
   void entriesThatStillDoNotFitAreDroppedFromTheTailAndDisclosed() {
     // Real forgetting, so it degrades the safe way: the numbered ids previous_findings_status is
     // keyed to outlive the advisory answered-earlier list, and the model is told never to call a

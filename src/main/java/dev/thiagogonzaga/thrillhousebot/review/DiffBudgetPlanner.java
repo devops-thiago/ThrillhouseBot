@@ -663,18 +663,35 @@ public class DiffBudgetPlanner {
           tokenCounter.estimateTokens(PromptTemplateEscaper.forBudgeting(all[0] + "\n" + all[0]));
     }
     var capped = longestPrefixWithin(condensed.lines(), capTokens, reserve);
+    var kept = new ArrayList<>(capped.lines());
+    var dropped = capped.dropped();
+    var text = assembled(fenced ? all[0] : null, kept, dropped);
+    // The lines were measured one at a time; the block is sized whole, as the next bound sizes it,
+    // and the tail gives way until it fits, so bounding it again leaves it as it is.
+    while (!kept.isEmpty()
+        && tokenCounter.estimateTokens(PromptTemplateEscaper.forBudgeting(text)) > capTokens) {
+      if (startsEntry(kept.removeLast())) {
+        dropped++;
+      }
+      text = assembled(fenced ? all[0] : null, kept, dropped);
+    }
+    return new BoundedFindings(text, condensed.entries() - dropped, dropped);
+  }
 
+  /**
+   * The bounded block: {@code lines} inside the fence line {@code fence} (none when {@code null}),
+   * then the disclosure for {@code dropped} entries outside it.
+   */
+  private static String assembled(String fence, List<String> lines, int dropped) {
     var text = new StringBuilder();
-    if (fenced) {
-      text.append(all[0]).append('\n');
+    if (fence != null) {
+      text.append(fence).append('\n');
     }
-    text.append(String.join("\n", capped.lines()));
-    if (fenced) {
-      text.append('\n').append(all[0]);
+    text.append(String.join("\n", lines));
+    if (fence != null) {
+      text.append('\n').append(fence);
     }
-    text.append('\n').append(elisionNotice(capped.dropped()));
-    return new BoundedFindings(
-        text.toString(), condensed.entries() - capped.dropped(), capped.dropped());
+    return text.append('\n').append(elisionNotice(dropped)).toString();
   }
 
   /**
@@ -726,7 +743,8 @@ public class DiffBudgetPlanner {
     var cutting = false;
     for (var line : lines) {
       if (!cutting) {
-        var cost = tokenCounter.estimateTokens(PromptTemplateEscaper.forBudgeting(line));
+        // With the line break that joins it to the next: a line alone holds no fence pair.
+        var cost = tokenCounter.estimateTokens(line + "\n");
         if (used + cost <= capTokens) {
           kept.add(line);
           used += cost;

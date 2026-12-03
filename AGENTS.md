@@ -1450,11 +1450,16 @@ live `fence(...)` (#604), and text that arrives already fenced with
 `PromptTemplateEscaper.forBudgeting(text)`, one slot at a time: it gives every fence the escaper
 drew in it (a line of its own closed later by the same line), whole block or embedded section,
 the same fixed width, and leaves the text between as written, so a fence-shaped line a pull
-request writes inside a fence cannot inflate a budget (#1627). A bound sizes its trigger and its
-cut with the same measure, so a bounded block bounded again is returned as it is. `DiffBudgetPlanner` (the shared overhead and the
-previous-findings bound), `PrContextBudget.bound`, the summary call's clamps
+request writes inside a fence cannot inflate a budget (#1627). `DiffBudgetPlanner` (the shared overhead and the previous-findings bound), the
+commands' shared overhead (`AbstractPrSuggestionGenerator.sharedPromptOverhead`, the
+instructions slot), `PrContextBudget.bound`, the summary call's clamps
 (`FindingPipeline.clampOverview`, `budgetedFindingsJson`) and the summary check size that way, so
-what fits one call does not depend on the draw.
+what fits one call does not depend on the draw. A bound decides and cuts on that same measure and checks the
+result whole: `DiffBudgetPlanner` counts each kept previous-findings line with the line break that
+joins it, then sizes the assembled block and drops tail lines until it fits; `PrContextBudget.bound`
+sizes each candidate inside its fence, checks the block with its notice, and under a cap too small
+for the fences and notice keeps them around an empty body as a documented floor. Either way a
+bounded block bounded again is returned as it is.
 
 ### Guards
 

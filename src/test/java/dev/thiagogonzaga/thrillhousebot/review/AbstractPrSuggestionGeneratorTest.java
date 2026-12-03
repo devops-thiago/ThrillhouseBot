@@ -47,4 +47,27 @@ class AbstractPrSuggestionGeneratorTest {
         generator.sharedPromptOverhead("system", "user", inputs),
         generator.sharedPromptOverhead("system", "user", inputs));
   }
+
+  @Test
+  void sharedPromptOverheadDoesNotDependOnTheInstructionsFence() {
+    // #1627 review: the repository instructions arrive fenced with a fresh draw on every command
+    // (PromptSections.instructionsSection), so the overhead sizes that fence at its fixed width.
+    var generator = new ProxyShape();
+    var instructions =
+        new dev.thiagogonzaga.thrillhousebot.github.InstructionsResolver.ResolvedInstructions(
+            "Prefer small functions.", ".github/thrillhousebot.md");
+    var overheads = new java.util.HashSet<String>();
+    for (var i = 0; i < 20; i++) {
+      var inputs =
+          new AbstractPrSuggestionGenerator.Inputs(
+              "Title",
+              "Body",
+              PromptSections.instructionsSection(instructions, "Follow these.\n"),
+              "sha",
+              List.of());
+      overheads.add(generator.sharedPromptOverhead("system", "user", inputs));
+    }
+
+    assertEquals(1, overheads.size());
+  }
 }

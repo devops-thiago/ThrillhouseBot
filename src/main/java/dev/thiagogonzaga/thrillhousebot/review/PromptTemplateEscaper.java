@@ -110,8 +110,10 @@ public final class PromptTemplateEscaper {
    * fence is measured as written and cannot inflate a budget; so is one inline, or one never closed
    * by the same line. Fence-shaped lines a pull request writes in unfenced text that spans lines
    * can pair with each other and be measured at the fixed width: at most the difference per pair,
-   * never less than as written. Callers size each slot on its own, since joining two slots puts
-   * one's closing line and the next one's opening line on one line. Linear in the text's length.
+   * never less than as written; a pair that straddles a drawn fence's line cannot occur while every
+   * slot sized is wholly fenced or holds no fence, which is how every caller sizes them. Callers
+   * size each slot on its own, since joining two slots puts one's closing line and the next one's
+   * opening line on one line. Linear in the text's length.
    */
   public static String forBudgeting(String text) {
     if (text == null || text.isEmpty()) {

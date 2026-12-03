@@ -99,6 +99,38 @@ class PrContextBudgetTest {
   }
 
   @Test
+  void aCapBelowTheFencesAndNoticeLeavesTheEmptyFenceAndNoticeAndBoundsNoFurther() {
+    // #1627 review: the fences and the notice are the floor of a cut. Below it the bound keeps that
+    // floor, documented as over the cap, and bounding it again leaves it as it is.
+    var block = PromptTemplateEscaper.fence(PromptSections.prContext("T", maximumDescription()));
+    var fence = block.substring(0, block.indexOf('\n'));
+
+    var floor = PrContextBudget.bound(block, 1_000, counter);
+
+    assertEquals(fence + "\n\n" + fence + "\n" + PrContextBudget.TRUNCATION_NOTICE, floor);
+    assertSame(floor, PrContextBudget.bound(floor, 1_000, counter));
+  }
+
+  @Test
+  void repeatedLookalikesInTheDescriptionDoNotShrinkTheCut() {
+    // #1627 review: the cut sized the body outside its fence, where repeated lookalike lines pair
+    // up and size at the fixed width, while the trigger sized them as written inside the fence. It
+    // cut to about half the cap. Sized inside its fence, the cut fills the cap as the trigger
+    // measures it.
+    var block =
+        PromptTemplateEscaper.fence(
+            PromptSections.prContext(
+                "T", (FENCE_LOOKALIKE + "\nThe author's stated intent.\n").repeat(400)));
+
+    var bounded = PrContextBudget.bound(block, SHIPPED_BUDGET, counter);
+
+    var sized = counter.estimateTokens(PromptTemplateEscaper.forBudgeting(bounded));
+    assertTrue(sized <= SHIPPED_BUDGET / 10, sized + " over the cap");
+    assertTrue(sized >= SHIPPED_BUDGET / 10 - 60, sized + " left most of the cap unused");
+    assertSame(bounded, PrContextBudget.bound(bounded, SHIPPED_BUDGET, counter));
+  }
+
+  @Test
   void boundsAnUnfencedBlockWithoutInventingAFence() {
     var block = PromptSections.prContext("T", maximumDescription());
 
