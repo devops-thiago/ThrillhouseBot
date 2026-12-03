@@ -22,11 +22,13 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
@@ -310,6 +312,28 @@ public class ReviewDiffFormatter {
     if (declared == null || declared.isEmpty() || filenames == null || filenames.isEmpty()) {
       return List.of();
     }
+    return filterUnmatched(declared, filenames);
+  }
+
+  /**
+   * Filters {@code candidates} — globs that matched nothing in the pull request — against the full
+   * repository tree (#1580). Returns an empty list when the repository tree is absent or truncated,
+   * so working globs are never falsely reported as dead when the repository could not be inspected
+   * in full. An uncompilable glob still matches nothing and stays reported when a complete listing
+   * is available.
+   */
+  static List<String> unmatchedInRepository(
+      List<String> candidates, Optional<CitedLocationResolver.RepositoryPaths> repository) {
+    if (candidates == null
+        || candidates.isEmpty()
+        || repository.isEmpty()
+        || repository.get().truncated()) {
+      return List.of();
+    }
+    return filterUnmatched(candidates, repository.get().paths());
+  }
+
+  private static List<String> filterUnmatched(List<String> declared, Collection<String> filenames) {
     var unmatched = new ArrayList<String>();
     for (String raw : declared) {
       if (raw == null || raw.isBlank()) {
@@ -347,7 +371,7 @@ public class ReviewDiffFormatter {
             .append(unmatched.size())
             .append(unmatched.size() == 1 ? " ignore glob" : " ignore globs")
             .append(" declared in this repository's ThrillhouseBot config matched no file in this")
-            .append(" pull request (")
+            .append(" repository (")
             .append(String.join(", ", samples));
     return sb.append(andMore(unmatched.size() - samples.size())).append(')').toString();
   }

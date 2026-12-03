@@ -645,6 +645,8 @@ class CitedLocationResolverTest {
     assertTrue(round(changed(PATH)).repositoryPaths().isEmpty());
 
     assertTrue(CitedLocationResolver.disabled().repositoryPaths().isEmpty());
+    assertTrue(CitedLocationResolver.listRepository(prClient, "token", "o", "r", null).isEmpty());
+    assertTrue(CitedLocationResolver.listRepository(prClient, "token", "o", "r", "  ").isEmpty());
   }
 
   /**
