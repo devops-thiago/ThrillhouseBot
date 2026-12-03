@@ -56,12 +56,8 @@ class CarriedFindingsReachTheNextReviewTest {
   @Test
   void aReviewOfANewerHeadGetsThemWhenTheRunForTheSupersedingHeadNeverStarted() {
     carryover.stash(
-        SCOPE,
-        "owner",
-        "repo",
-        18,
-        REVIEWED,
-        SUPERSEDING,
+        new SupersededFindingsCarryover.Supersession(
+            SCOPE, "owner", "repo", 18, REVIEWED, SUPERSEDING),
         List.of(finding("Lost")),
         List.of(),
         SupersededFindingsCarryover.Carried.NONE);
@@ -72,12 +68,8 @@ class CarriedFindingsReachTheNextReviewTest {
   @Test
   void aReviewWhoseHeadIsNotKnownGetsThem() {
     carryover.stash(
-        SCOPE,
-        "owner",
-        "repo",
-        18,
-        REVIEWED,
-        SUPERSEDING,
+        new SupersededFindingsCarryover.Supersession(
+            SCOPE, "owner", "repo", 18, REVIEWED, SUPERSEDING),
         List.of(finding("Lost")),
         List.of(),
         SupersededFindingsCarryover.Carried.NONE);
@@ -88,12 +80,8 @@ class CarriedFindingsReachTheNextReviewTest {
   @Test
   void aReviewOfTheSupersededHeadItselfGetsThemWhenTheBranchWentBackToIt() {
     carryover.stash(
-        SCOPE,
-        "owner",
-        "repo",
-        18,
-        REVIEWED,
-        SUPERSEDING,
+        new SupersededFindingsCarryover.Supersession(
+            SCOPE, "owner", "repo", 18, REVIEWED, SUPERSEDING),
         List.of(finding("Lost")),
         List.of(),
         SupersededFindingsCarryover.Carried.NONE);
@@ -104,12 +92,8 @@ class CarriedFindingsReachTheNextReviewTest {
   @Test
   void aRunThatTookThemAndEndedWithoutPostingLeavesThemForTheNextRun() {
     carryover.stash(
-        SCOPE,
-        "owner",
-        "repo",
-        18,
-        REVIEWED,
-        SUPERSEDING,
+        new SupersededFindingsCarryover.Supersession(
+            SCOPE, "owner", "repo", 18, REVIEWED, SUPERSEDING),
         List.of(finding("Lost")),
         List.of(),
         SupersededFindingsCarryover.Carried.NONE);
@@ -123,12 +107,8 @@ class CarriedFindingsReachTheNextReviewTest {
   @Test
   void aRunThatTookThemAndStoodDownHandsOnWhatItVerifiedOnce() {
     carryover.stash(
-        SCOPE,
-        "owner",
-        "repo",
-        18,
-        REVIEWED,
-        SUPERSEDING,
+        new SupersededFindingsCarryover.Supersession(
+            SCOPE, "owner", "repo", 18, REVIEWED, SUPERSEDING),
         List.of(finding("Lost")),
         List.of(),
         SupersededFindingsCarryover.Carried.NONE);
@@ -136,12 +116,8 @@ class CarriedFindingsReachTheNextReviewTest {
 
     // Its findings hold the carried one it kept beside its own; one copy of each goes on.
     carryover.stash(
-        SCOPE,
-        "owner",
-        "repo",
-        18,
-        SUPERSEDING,
-        NEWER,
+        new SupersededFindingsCarryover.Supersession(
+            SCOPE, "owner", "repo", 18, SUPERSEDING, NEWER),
         List.of(finding("Lost"), finding("Own")),
         List.of(),
         SupersededFindingsCarryover.Carried.NONE);
@@ -152,24 +128,16 @@ class CarriedFindingsReachTheNextReviewTest {
   @Test
   void aRunThatTookThemKeptNoneAndStoodDownHandsOnNothing() {
     carryover.stash(
-        SCOPE,
-        "owner",
-        "repo",
-        18,
-        REVIEWED,
-        SUPERSEDING,
+        new SupersededFindingsCarryover.Supersession(
+            SCOPE, "owner", "repo", 18, REVIEWED, SUPERSEDING),
         List.of(finding("Lost")),
         List.of(),
         SupersededFindingsCarryover.Carried.NONE);
     takenFor(SUPERSEDING);
 
     carryover.stash(
-        SCOPE,
-        "owner",
-        "repo",
-        18,
-        SUPERSEDING,
-        NEWER,
+        new SupersededFindingsCarryover.Supersession(
+            SCOPE, "owner", "repo", 18, SUPERSEDING, NEWER),
         List.of(),
         List.of(),
         SupersededFindingsCarryover.Carried.NONE);

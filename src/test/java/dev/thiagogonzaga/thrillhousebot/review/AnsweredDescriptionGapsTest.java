@@ -281,11 +281,12 @@ class AnsweredDescriptionGapsTest {
             1,
             0,
             List.of(),
-            summary,
+            new CiFailureOverview.Overview(summary, ""),
             round,
-            new PrSummaryGenerator.DescriptionSources("", Set.of()),
-            "");
-    var rendered = generator.generate(1, 1, 0, List.of(), summary, round, sources, "");
+            new PrSummaryGenerator.DescriptionSources("", Set.of()));
+    var rendered =
+        generator.generate(
+            1, 1, 0, List.of(), new CiFailureOverview.Overview(summary, ""), round, sources);
 
     // Without the round's findings and added lines every bullet renders.
     assertTrue(before.contains("member-call collection"), before);

@@ -1032,12 +1032,8 @@ class ReviewContextLoaderTest {
     void carriedFindingsAreNeverPreviousFindingsOfAFirstReview() {
       stubLoad(List.of());
       carryover.stash(
-          request().scope(),
-          "owner",
-          "repo",
-          1,
-          "oldsha1",
-          "headsha1",
+          new SupersededFindingsCarryover.Supersession(
+              request().scope(), "owner", "repo", 1, "oldsha1", "headsha1"),
           List.of(CARRIED),
           List.of(),
           SupersededFindingsCarryover.Carried.NONE);
@@ -1109,12 +1105,8 @@ class ReviewContextLoaderTest {
     void carriedFindingsLeaveThePostedRoundAsItWas() {
       stubLoad(List.of(POSTED_ROUND_JSON));
       carryover.stash(
-          request().scope(),
-          "owner",
-          "repo",
-          1,
-          "oldsha1",
-          "headsha1",
+          new SupersededFindingsCarryover.Supersession(
+              request().scope(), "owner", "repo", 1, "oldsha1", "headsha1"),
           List.of(CARRIED),
           List.of(),
           SupersededFindingsCarryover.Carried.NONE);
@@ -1133,12 +1125,8 @@ class ReviewContextLoaderTest {
       // The run queued for someothersha never started; this is the next review of the pull request.
       stubLoad(List.of());
       carryover.stash(
-          request().scope(),
-          "owner",
-          "repo",
-          1,
-          "oldsha1",
-          "someothersha",
+          new SupersededFindingsCarryover.Supersession(
+              request().scope(), "owner", "repo", 1, "oldsha1", "someothersha"),
           List.of(CARRIED),
           List.of(),
           SupersededFindingsCarryover.Carried.NONE);

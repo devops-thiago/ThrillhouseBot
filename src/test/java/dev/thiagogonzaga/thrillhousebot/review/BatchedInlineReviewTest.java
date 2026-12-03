@@ -189,7 +189,7 @@ class BatchedInlineReviewTest {
   @Test
   void withoutAPendingReviewInlineCommentsGoOverRest() {
     publisher.postInlineComments(
-        new ReviewPublisher.CommentTarget(
+        new InlineFindingThreads.CommentTarget(
             "Bearer tok", "owner", "repo", 7, "sha", Optional.empty()),
         result(ReviewState.REQUEST_CHANGES, finding(1, "Bug")),
         new DiffLineResolver(Map.of(FILE, PATCH)));
@@ -834,13 +834,13 @@ class BatchedInlineReviewTest {
   void theInlineResultCountsTheThreadedFindings() {
     var inline =
         publisher.postInlineComments(
-            new ReviewPublisher.CommentTarget(
+            new InlineFindingThreads.CommentTarget(
                 "Bearer tok",
                 "owner",
                 "repo",
                 7,
                 "sha",
-                Optional.of(new ReviewPublisher.PendingReview(99L, NODE_ID))),
+                Optional.of(new InlineFindingThreads.PendingReview(99L, NODE_ID))),
             result(ReviewState.REQUEST_CHANGES, finding(1, "Bug")),
             new DiffLineResolver(Map.of(FILE, PATCH)));
 

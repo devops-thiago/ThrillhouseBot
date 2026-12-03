@@ -16,6 +16,7 @@
 package dev.thiagogonzaga.thrillhousebot.review;
 
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCheckRunClient;
+import dev.thiagogonzaga.thrillhousebot.review.ai.TruncationReport;
 import io.quarkus.logging.Log;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -37,6 +38,44 @@ public class CheckRunManager {
   static final String CHECK_NAME = "ThrillhouseBot Review";
   private static final String CHECK_STATUS_IN_PROGRESS = "in_progress";
   private static final String CHECK_STATUS_COMPLETED = "completed";
+
+  /**
+   * FAILED check-run title when the failure was a length stop (#500). Not "its cap": the provider
+   * can stop a call short of the cap the request licensed (#895).
+   */
+  static final String TRUNCATION_CHECK_TITLE = "Review failed: the AI response was cut short";
+
+  /**
+   * FAILED check-run summary for a truncation, matching the PR notice instead of the bare
+   * conclusion-only update a generic failure gets: the licensed cap and the setting that supplied
+   * it, the billed usage, and the setting to raise only when the stop reached the cap (#895).
+   */
+  static String truncationCheckSummary(TruncationReport report) {
+    return "The model's response was cut on a length limit (finish_reason=length), so the review"
+        + " output was incomplete. "
+        + report.describe(TruncationReport.PLAIN)
+        + (report.advisesASettingChange()
+            ? " Retrying without that change would be cut the same way; make it, then run /review"
+                + " again."
+            : "");
+  }
+
+  /** FAILED check-run title when the provider rejected the request as over the window (#622). */
+  static final String CONTEXT_WINDOW_CHECK_TITLE =
+      "Review failed: the request exceeded the model's context window";
+
+  /**
+   * FAILED check-run summary for a context-window rejection: names the deterministic cause and the
+   * knob that shrinks the request, matching the PR notice, instead of the bare conclusion-only
+   * update a generic failure gets.
+   */
+  static String contextWindowCheckSummary() {
+    return "The provider rejected the review request because it exceeds the model's context"
+        + " window — the diff and its context are too large for the model. Retrying the identical"
+        + " request would be rejected identically — lower REVIEW_MAX_INPUT_TOKENS so the planned"
+        + " material fits the window (token budgeting then batches or clips the diff), then run"
+        + " /review again.";
+  }
 
   private final GitHubCheckRunClient checkRunClient;
 

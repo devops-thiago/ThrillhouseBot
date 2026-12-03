@@ -461,7 +461,7 @@ class ThrottledInlineCommentTest {
         Map.of("src/Main.java", "@@ -10,1 +10,1 @@\n-old\n+new"), List.of("src/Other.java"));
   }
 
-  private ReviewPublisher.InlineCommentResult postFinding() {
+  private InlineFindingThreads.InlineCommentResult postFinding() {
     return publisher.postInlineComments(
         "Bearer tok", "owner", "repo", prNumber, "sha", result(), resolver());
   }
@@ -479,10 +479,16 @@ class ThrottledInlineCommentTest {
     return new WebApplicationException(Response.status(422).entity(UNRESOLVABLE_PATH_BODY).build());
   }
 
-  /** The messages {@link ReviewPublisher} logged while {@code work} ran. */
+  /**
+   * The messages {@link ReviewPublisher} and the {@link InlineFindingThreads} it posts through
+   * logged while {@code work} ran.
+   */
   private static List<String> publisherLogs(Runnable work) {
     var messages = new CopyOnWriteArrayList<String>();
-    var logger = Logger.getLogger(ReviewPublisher.class.getName());
+    var loggers =
+        List.of(
+            Logger.getLogger(ReviewPublisher.class.getName()),
+            Logger.getLogger(InlineFindingThreads.class.getName()));
     var capture =
         new Handler() {
           @Override
@@ -500,11 +506,11 @@ class ThrottledInlineCommentTest {
             // Nothing to release.
           }
         };
-    logger.addHandler(capture);
+    loggers.forEach(logger -> logger.addHandler(capture));
     try {
       work.run();
     } finally {
-      logger.removeHandler(capture);
+      loggers.forEach(logger -> logger.removeHandler(capture));
     }
     return messages;
   }

@@ -497,7 +497,7 @@ final class IacScanner {
    * the line as the patch holds it.
    */
   private static PatchLines.Line read(PatchLines.Line line) {
-    var text = CombiningMarks.bounded(line.text());
+    var text = CombiningMarks.boundedText(line.text());
     return text.equals(line.text())
         ? line
         : new PatchLines.Line(line.number(), line.added(), text, line.hunk());
