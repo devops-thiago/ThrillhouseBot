@@ -279,6 +279,45 @@ class SummaryVerificationServiceTest {
     assertEquals(List.of(), verified.earlierContradicted());
   }
 
+  /**
+   * #1627 review: the statements are sized with the fixed budgeting fence, not a live random draw,
+   * so the same input carries the same earlier rows every time, and what is sent fits the budget.
+   */
+  @Test
+  void theEarlierRowsThatFitAreTheSameOnEveryRunAndTheSentPromptFits() {
+    answer("{\"contradicted\": []}");
+    var counter = new TokenCounter();
+    var earlier = new ArrayList<ReviewResponse.FileSummary>();
+    for (int i = 0; i < 60; i++) {
+      earlier.add(new ReviewResponse.FileSummary("src/F" + i + ".kt", "reads " + i));
+    }
+    int budget = budgetOverhead(counter) + counter.estimateTokens(DIFF) + 1 + 120;
+    var material =
+        new SummaryVerificationService.Material("", List.of(DIFF), "", List.of(FINDING), budget);
+
+    var counts = new java.util.TreeSet<Integer>();
+    for (int run = 0; run < 40; run++) {
+      counts.add(service.verify(SESSION, SUMMARY_252, earlier, material).earlierJudged().size());
+    }
+
+    assertEquals(1, counts.size(), counts.toString());
+    var slots = new ArrayList<List<String>>();
+    org.mockito.Mockito.mockingDetails(verifier).getInvocations().stream()
+        .filter(i -> i.getMethod().getName().equals("verify"))
+        .forEach(
+            i ->
+                slots.add(
+                    java.util.Arrays.stream(i.getArguments()).map(String.class::cast).toList()));
+    assertEquals(40, slots.size());
+    for (var slot : slots) {
+      long sent = counter.estimateTokens(SummaryVerifierPrompts.templates());
+      for (var part : slot) {
+        sent += counter.estimateTokens(part);
+      }
+      assertTrue(sent <= budget, sent + " > " + budget);
+    }
+  }
+
   /** #1627: whenever the check does not run, nothing earlier is judged or contradicted. */
   @Test
   void anUncheckedSummaryJudgesNoEarlierRow() {

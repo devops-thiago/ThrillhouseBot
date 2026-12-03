@@ -204,9 +204,10 @@ public class SummaryVerificationService {
       var findingsSlot = PromptTemplateEscaper.escape(findingsJson(material.findings()));
       // This summary's own statements are sized with the diff; the earlier rows get only what the
       // diff leaves, so they never cost the own statements their evidence or their check (#1627).
-      var packed =
-          packedDiff(
-              material, PromptTemplateEscaper.fence(offered.withEarlier(0).render()), findingsSlot);
+      // The statements are sized under the fixed budgeting fence, not a live draw, so the same
+      // input
+      // carries the same earlier rows on every run (#586, #604).
+      var packed = packedDiff(material, offered.withEarlier(0).render(), findingsSlot);
       if (packed == null) {
         Log.warnf(
             "Summary verification for review session %d skipped: its statements and findings"
@@ -342,16 +343,19 @@ public class SummaryVerificationService {
   /**
    * The diff slot: the diff parts that fit what the budget leaves once the rest of the prompt is
    * counted, fenced, with what they leave; {@code ""} when none fits or there is none; {@code null}
-   * when the rest of the prompt alone does not fit.
+   * when the rest of the prompt alone does not fit. {@code statements} arrive unfenced, and each of
+   * the two fences is counted as {@link PromptTemplateEscaper#fenceForBudgeting}.
    */
-  private Packed packedDiff(Material material, String statementsSlot, String findingsSlot) {
+  private Packed packedDiff(Material material, String statements, String findingsSlot) {
+    long fence = tokenCounter.estimateTokens(PromptTemplateEscaper.fenceForBudgeting());
     var overhead =
         tokenCounter.estimateTokens(SummaryVerifierPrompts.templates())
-            + tokenCounter.estimateTokens(statementsSlot)
+            + tokenCounter.estimateTokens(statements)
+            + fence
             + tokenCounter.estimateTokens(findingsSlot)
             + tokenCounter.estimateTokens(material.prContext())
             + tokenCounter.estimateTokens(material.projectStack())
-            + tokenCounter.estimateTokens(PromptTemplateEscaper.fenceForBudgeting());
+            + fence;
     long left = (long) material.inputBudget() - overhead;
     if (left < 0) {
       return null;
