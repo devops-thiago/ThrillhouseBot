@@ -66,6 +66,11 @@ public enum BlockingStrictness {
     };
   }
 
+  /** The mode {@code value} names, or {@link #BALANCED} when it names none. */
+  public static BlockingStrictness orBalanced(String value) {
+    return fromString(value).orElse(BALANCED);
+  }
+
   /**
    * Whether this finding alone is enough to escalate the review to {@code REQUEST_CHANGES}. Two
    * independent gates, kept separate on purpose (#645): {@link #severityQualifies(RiskLevel)} asks
