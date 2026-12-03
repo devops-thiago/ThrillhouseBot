@@ -1024,7 +1024,7 @@ sentence `ReviewPublisher` adds above the footer is placed by it. A reader
   reviewed head, replaces it with the list or removes it. It names what `ClosedFindingNames` names,
   and shows a status note only when it is one of the bot's fixed sentences: a new deterministic
   closure note joins that set in `ClosedThisRound.render`.
-- **Opt-in Agent next steps** (#1442, `REVIEW_AGENT_NEXT_STEPS_ENABLED`): when on,
+- **Agent next steps** (#1442, `REVIEW_AGENT_NEXT_STEPS_ENABLED`, on by default): when on,
   `ReviewPublisher.publishSummary` writes a hidden `<!-- thrillhousebot:head=… -->` line after the
   `pr-text` fingerprint, then embeds `AgentNextSteps.render` directly under the summary heading
   (after the ribbon when there is one) in the scrubbed markdown, the heading found as a whole line
