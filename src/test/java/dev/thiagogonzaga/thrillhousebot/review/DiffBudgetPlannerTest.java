@@ -1447,7 +1447,11 @@ class DiffBudgetPlannerTest {
         new TokenCounter() {
           @Override
           public int estimateTokens(String text) {
-            var whole = text != null && text.contains("condensed to id, location and title");
+            // A whole block: the disclosure and at least one kept line, not the disclosure alone.
+            var whole =
+                text != null
+                    && text.contains("condensed to id, location and title")
+                    && (text.contains("[HIGH]") || text.contains("Previous findings:"));
             return super.estimateTokens(text) + (whole ? extra : 0);
           }
         };
