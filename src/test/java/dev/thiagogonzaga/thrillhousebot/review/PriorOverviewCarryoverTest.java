@@ -386,6 +386,50 @@ class PriorOverviewCarryoverTest {
     assertSame(current, kept);
   }
 
+  /**
+   * #1627: the earlier file summaries the summary check offers to judge are the ones the carryover
+   * can take, on the head the previous round reviewed only; and a summary the caller turns down is
+   * not taken, in the whole overview as row by row.
+   */
+  @Test
+  void onlyTheEarlierFileSummariesTheCallerAcceptsAreTaken() {
+    var blank = new ReviewResponse.FileSummary("src/blank.rs", " ");
+    var withBlank =
+        new ReviewResponse.Summary(
+            1,
+            0,
+            1,
+            0,
+            0,
+            "ok",
+            PRIOR.prPurpose(),
+            List.of(),
+            List.of(),
+            List.of(FILES.getFirst(), blank),
+            null,
+            List.of());
+    var ctx = context(List.of(round(withBlank)), true);
+
+    assertEquals(FILES, PriorOverviewCarryover.earlierFileSummaries(ctx));
+    assertEquals(
+        List.of(),
+        PriorOverviewCarryover.earlierFileSummaries(context(List.of(round(PRIOR)), false)));
+    assertEquals(
+        List.of(),
+        PriorOverviewCarryover.earlierFileSummaries(
+            context(
+                List.of(round(new ReviewResponse.Summary(0, 0, 0, 0, 0, null, null, List.of()))),
+                true)));
+
+    var whole = PriorOverviewCarryover.fill(null, ctx, f -> !f.equals(FILES.getFirst()));
+    assertEquals(List.of(blank), whole.fileSummaries());
+    var current =
+        new ReviewResponse.Summary(
+            1, 0, 1, 0, 0, "ok", "Adds a cache.", List.of(), List.of(), List.of(), null, List.of());
+    assertSame(current, PriorOverviewCarryover.fill(current, ctx, f -> false));
+    assertEquals(FILES, PriorOverviewCarryover.fill(current, ctx, f -> true).fileSummaries());
+  }
+
   @Test
   void aMovedHeadKeepsTheDegradedShape() {
     assertNull(PriorOverviewCarryover.fill(null, context(List.of(round(PRIOR)), false)));

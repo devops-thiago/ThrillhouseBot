@@ -438,9 +438,12 @@ diagram lines with the diff and the findings, and names the statements they
 contradict. A named sentence is cut, a named row shows "Not summarized", and a
 named diagram line drops the diagram. A "What this PR does" sentence is cut only
 on evidence from the diff, rather than a finding alone. If the check would
-remove every purpose sentence, all of them stay. It checks only text written
-in that round; it does not check text carried from the previous round on the
-same head or restore a removed statement from it. Each removal is logged at
+remove every purpose sentence, all of them stay. On the head the previous round
+reviewed, that round's walkthrough rows go into the same call: a row the call
+names is not carried, and a removed row takes the previous round's row for its
+file only when the call read that row and did not name it, else the file shows
+"Not summarized". A removed sentence or diagram is not restored from the
+previous round. Each removal is logged at
 INFO with the statement and the evidence. Findings are never changed. It fails
 open: an error, a cut answer or the spend ceiling leaves the summary as written.
 

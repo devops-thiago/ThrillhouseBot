@@ -48,6 +48,7 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutorService;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -766,8 +767,9 @@ public class FindingPipeline {
             ctx.files());
     // #944: an answer with no overview on the head the previous round reviewed keeps that round's.
     // #1078 (opt-in): the statements of this answer that the diff or an open finding contradicts
-    // leave it. Only the text this summary call wrote is checked; what the carryover below brings
-    // in from the previous round was written, and checked, on that round.
+    // leave it. #1627: the previous round's file summaries the carryover can bring in are judged in
+    // the same call; one the call contradicts, or one it did not read for a row it cut, is not
+    // carried.
     if (!summaryVerification.enabled()) {
       return persistWithSummary(
           session, refined, PriorOverviewCarryover.fill(screened, ctx), carry);
@@ -776,19 +778,52 @@ public class FindingPipeline {
         summaryVerification.verify(
             ledgerSessionId(session),
             screened,
+            PriorOverviewCarryover.earlierFileSummaries(ctx),
             summaryVerificationMaterial(refined, inputs, ctx, plan));
+    var filled =
+        PriorOverviewCarryover.fill(
+            verified.summary(), ctx, standingEarlierRows(screened, verified));
     return persistWithSummary(
-        session,
-        refined,
-        withoutRefilled(screened, verified, PriorOverviewCarryover.fill(verified, ctx)),
-        carry);
+        session, refined, withoutRefilled(screened, verified.summary(), filled), carry);
+  }
+
+  /**
+   * Which of the previous round's file summaries may fill a row after the summary check (#1627):
+   * not one the check contradicts on this head, whichever row it would fill; and, for a file whose
+   * row the check cut from {@code checked}, only one the check read. Any other earlier summary is
+   * taken as the carryover takes it with the check off. ThrillhouseBot-test#297 lost a true earlier
+   * row ("Detects excursions: rollingAverage, detect and severity classification over readings.")
+   * when every earlier row on a cut file was dropped; on #305 the earlier row repeated the cut
+   * claim, and the check names it.
+   */
+  static Predicate<ReviewResponse.FileSummary> standingEarlierRows(
+      ReviewResponse.Summary checked, SummaryVerificationService.Verified verified) {
+    var kept =
+        verified.summary() == null
+            ? Set.<String>of()
+            : verified.summary().fileSummaries().stream()
+                .map(ReviewResponse.FileSummary::path)
+                .collect(Collectors.toSet());
+    var cutPaths =
+        checked == null
+            ? List.<String>of()
+            : checked.fileSummaries().stream()
+                .map(ReviewResponse.FileSummary::path)
+                .filter(path -> !kept.contains(path))
+                .toList();
+    var judged = Set.copyOf(verified.earlierJudged());
+    var contradicted = Set.copyOf(verified.earlierContradicted());
+    return earlier ->
+        !contradicted.contains(earlier)
+            && (judged.contains(earlier)
+                || cutPaths.stream().noneMatch(path -> FilePaths.same(path, earlier.path())));
   }
 
   /**
    * {@code filled} less what the summary check removed from {@code checked} and the carryover put
-   * back (#1078): the previous round's purpose where every sentence of this one was cut, its file
-   * summary for a row that was cut, and its diagram where this one was dropped. A statement the
-   * diff contradicts on this head is not shown again because an earlier round wrote it too.
+   * back (#1078): the previous round's purpose where every sentence of this one was cut, and its
+   * diagram where this one was dropped. Earlier file summaries are screened before the carryover
+   * takes them ({@link #standingEarlierRows}).
    */
   static ReviewResponse.Summary withoutRefilled(
       ReviewResponse.Summary checked,
@@ -797,15 +832,6 @@ public class FindingPipeline {
     if (checked == null || verified == null || filled == null || checked == verified) {
       return filled;
     }
-    var keptPaths =
-        verified.fileSummaries().stream()
-            .map(ReviewResponse.FileSummary::path)
-            .collect(Collectors.toSet());
-    var cutPaths =
-        checked.fileSummaries().stream()
-            .map(ReviewResponse.FileSummary::path)
-            .filter(path -> !keptPaths.contains(path))
-            .collect(Collectors.toSet());
     boolean purposeCut = !isBlank(checked.prPurpose()) && isBlank(verified.prPurpose());
     boolean diagramCut =
         !isBlank(checked.walkthroughDiagram()) && isBlank(verified.walkthroughDiagram());
@@ -819,7 +845,7 @@ public class FindingPipeline {
         purposeCut ? null : filled.prPurpose(),
         filled.descriptionGaps(),
         filled.suggestedLabels(),
-        filled.fileSummaries().stream().filter(f -> !cutPaths.contains(f.path())).toList(),
+        filled.fileSummaries(),
         diagramCut ? null : filled.walkthroughDiagram(),
         filled.addressedGaps());
   }

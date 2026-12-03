@@ -151,6 +151,69 @@ class SummaryVerificationServiceTest {
     assertNull(verified.walkthroughDiagram());
   }
 
+  /** The previous round's rows for the ThrillhouseBot-test#252 files, sent along (#1627). */
+  private static final List<ReviewResponse.FileSummary> EARLIER_252 =
+      List.of(
+          new ReviewResponse.FileSummary("src/BillingRepo.kt", "Reads the usage rows"),
+          new ReviewResponse.FileSummary("src/BillingRepo.kt", "Writes a billing_runs row"));
+
+  /**
+   * #1627: the earlier rows are judged in the same call, numbered after the summary's own rows; the
+   * answer says which it read and which it contradicts, and naming one changes nothing here.
+   */
+  @Test
+  void earlierRowsAreJudgedInTheSameCallAndReportedApart() {
+    answer(
+        """
+        {"contradicted": [
+          {"id": "R2", "source": "diff", "evidence": "no added line writes billing_runs"},
+          {"id": "R4", "source": "diff", "evidence": "no added line writes billing_runs"}
+        ]}
+        """);
+
+    var verified = service.verify(SESSION, SUMMARY_252, EARLIER_252, material());
+
+    var statements = ArgumentCaptor.forClass(String.class);
+    verify(verifier)
+        .verify(statements.capture(), anyString(), anyString(), anyString(), anyString());
+    var sent = PromptTemplateEscaper.unfence(statements.getValue());
+    assertTrue(
+        sent.endsWith(
+            """
+        [R3] src/BillingRepo.kt: Reads the usage rows
+        [R4] src/BillingRepo.kt: Writes a billing_runs row
+        """),
+        sent);
+    assertEquals(
+        List.of(new ReviewResponse.FileSummary("src/BillingJob.kt", "Totals usage per tenant")),
+        verified.summary().fileSummaries());
+    assertEquals(EARLIER_252, verified.earlierJudged());
+    assertEquals(List.of(EARLIER_252.get(1)), verified.earlierContradicted());
+  }
+
+  /** #1627: whenever the check does not run, nothing earlier is judged or contradicted. */
+  @Test
+  void anUncheckedSummaryJudgesNoEarlierRow() {
+    var bare =
+        new ReviewResponse.Summary(
+            0, 0, 0, 0, 0, "ok", null, List.of(), List.of(), List.of(), null, List.of());
+
+    var alone = service.verify(SESSION, bare, EARLIER_252, material());
+    var off =
+        SummaryVerificationService.disabled().verify(SESSION, SUMMARY_252, EARLIER_252, material());
+
+    verifyNoInteractions(verifier);
+    assertSame(bare, alone.summary());
+    assertEquals(List.of(), alone.earlierJudged());
+    assertSame(SUMMARY_252, off.summary());
+    assertEquals(List.of(), off.earlierContradicted());
+    when(verifier.verify(anyString(), anyString(), anyString(), anyString(), anyString()))
+        .thenThrow(new IllegalStateException("boom"));
+    var failed = service.verify(SESSION, SUMMARY_252, EARLIER_252, material());
+    assertSame(SUMMARY_252, failed.summary());
+    assertEquals(List.of(), failed.earlierJudged());
+  }
+
   @Test
   void anEmptyListKeepsTheSummary() {
     answer("{\"contradicted\": []}");

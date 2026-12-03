@@ -16,6 +16,7 @@
 package dev.thiagogonzaga.thrillhousebot.review.ai;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
@@ -385,5 +386,85 @@ class SummaryStatementsTest {
     assertEquals(SummaryStatements.Source.FINDING, SummaryStatements.Source.of("finding"));
     assertEquals(SummaryStatements.Source.FINDING, SummaryStatements.Source.of(null));
     assertEquals(SummaryStatements.Source.FINDING, SummaryStatements.Source.of("the diff"));
+  }
+
+  /**
+   * #1627: the previous round's rows ride along after the diagram, numbered after this summary's
+   * own rows; one this summary repeats word for word, or one that says nothing, is not sent again.
+   */
+  @Test
+  void earlierRowsAreNumberedAfterTheOwnRowsAndSentLast() {
+    var earlier =
+        List.of(
+            new ReviewResponse.FileSummary(
+                "src/BillingRepo.kt", "Totals the runs without writing a row"),
+            new ReviewResponse.FileSummary("src/BillingJob.kt", " Totals usage per tenant"),
+            new ReviewResponse.FileSummary("README.md", ""),
+            new ReviewResponse.FileSummary(null, "Documents the job"));
+    var own = summary252();
+    var statements = SummaryStatements.of(own, true, earlier);
+
+    assertEquals(
+        """
+        [S1] Adds a nightly billing job that totals each tenant's usage.
+        [S2] It writes a billing_runs summary row for every run.
+        [S3] Failed tenants are retried once.
+        [R1] src/BillingJob.kt: Totals usage per tenant
+        [R2] src/BillingRepo.kt: Writes the billing_runs row
+        [D1] A[Nightly trigger] --> B[Total tenant usage]
+        [D2] B --> C[Record billing_runs summary]
+        [D3] C --> D[Retry failed tenants once]
+        [R3] src/BillingRepo.kt: Totals the runs without writing a row
+        [R4] : Documents the job
+        """,
+        statements.render());
+    assertEquals(List.of(earlier.get(0), earlier.get(3)), statements.earlierJudged());
+    assertEquals(List.of(earlier.get(0)), statements.earlierNamed(Set.of("R3", "R1")));
+    // Naming an earlier row removes nothing from this summary.
+    assertSame(own, statements.without(Set.of("R3")));
+    var both = statements.without(Set.of("R2", "R3"));
+    assertEquals(List.of("src/BillingJob.kt", "README.md"), paths(both));
+    // An earlier row goes on either source, as a row does.
+    assertEquals(Set.of("R3"), statements.cuttable(Map.of("R3", SummaryStatements.Source.FINDING)));
+  }
+
+  private static List<String> paths(ReviewResponse.Summary summary) {
+    return summary.fileSummaries().stream().map(ReviewResponse.FileSummary::path).toList();
+  }
+
+  /** #1627: earlier rows alone are nothing to check, so they never cause a call. */
+  @Test
+  void earlierRowsAloneAreNothingToCheck() {
+    var earlier = List.of(new ReviewResponse.FileSummary("a.kt", "reads rows"));
+
+    assertTrue(SummaryStatements.of(summary(null, List.of(), null), true, earlier).isEmpty());
+    assertTrue(SummaryStatements.of(null, true, earlier).isEmpty());
+    assertTrue(SummaryStatements.of(null, true, null).earlierJudged().isEmpty());
+    assertFalse(SummaryStatements.of(summary("Reads.", List.of(), null), true, earlier).isEmpty());
+  }
+
+  /**
+   * #1627: the cap counts this summary's statements first, so the earlier rows are the ones it
+   * leaves out, and one left out is not judged.
+   */
+  @Test
+  void theCapLeavesOutEarlierRowsFirst() {
+    var files = new ArrayList<ReviewResponse.FileSummary>();
+    for (int i = 0; i < SummaryStatements.MAX_STATEMENTS - 1; i++) {
+      files.add(new ReviewResponse.FileSummary("f" + i, "reads " + i));
+    }
+    var earlier =
+        List.of(
+            new ReviewResponse.FileSummary("f0", "writes 0"),
+            new ReviewResponse.FileSummary("f1", "writes 1"));
+    var statements = SummaryStatements.of(summary(null, files, null), false, earlier);
+
+    assertEquals(SummaryStatements.MAX_STATEMENTS, statements.statements().size());
+    var last = statements.statements().getLast();
+    assertEquals("R" + SummaryStatements.MAX_STATEMENTS, last.id());
+    assertEquals("f0: writes 0", last.text());
+    assertEquals(List.of(earlier.getFirst()), statements.earlierJudged());
+    assertEquals(
+        List.of(), statements.earlierNamed(Set.of("R" + (SummaryStatements.MAX_STATEMENTS + 1))));
   }
 }
