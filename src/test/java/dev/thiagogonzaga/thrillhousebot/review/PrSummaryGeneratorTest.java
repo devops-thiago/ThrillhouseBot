@@ -2878,6 +2878,9 @@ class PrSummaryGeneratorTest {
         doubleCheck.contains("Guard `input` before calling `trim()`.\n&lt;/details> @&#8203;bob"),
         doubleCheck);
     assertTrue(doubleCheck.contains("_(low confidence — verify before acting)_"), doubleCheck);
+    // The nested disclosure changes the markup only: the item still has no thread, so the reader
+    // is still told how to clear it.
+    assertTrue(doubleCheck.contains("To clear an item that has no review thread"), doubleCheck);
     assertEquals(
         countOccurrences(doubleCheck, "<details>"),
         countOccurrences(doubleCheck, "</details>"),

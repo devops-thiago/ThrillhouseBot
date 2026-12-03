@@ -1157,7 +1157,8 @@ public class PrSummaryGenerator {
         .append("</summary>\n\n");
     if (nestedDetails) {
       NestedFindingDetails.appendAll(sb, findings, f -> doubleCheckNotes(f, carried, inline));
-      sb.append("</details>\n\n");
+      sb.append('\n').append(OpenFindingNames.clearingInstruction(botIdentity)).append('\n');
+      sb.append("\n</details>\n\n");
       return;
     }
     for (Finding f : findings) {
