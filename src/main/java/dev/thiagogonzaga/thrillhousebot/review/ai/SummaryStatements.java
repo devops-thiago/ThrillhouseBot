@@ -80,6 +80,9 @@ public final class SummaryStatements {
 
   private static final Pattern WHITESPACE = Pattern.compile("\\s+");
 
+  /** One line break of any kind, a CRLF counted once. */
+  private static final Pattern LINE_BREAK = Pattern.compile("\\R");
+
   /** One statement: its id, what kind of text it is, and where that text sits. */
   record Statement(String id, Kind kind, int index, int start, int end, String text) {}
 
@@ -366,7 +369,8 @@ public final class SummaryStatements {
     return widest;
   }
 
+  /** The line breaks of {@code text}, read as {@link #SENTENCE_BREAK} reads them (#1626). */
   private static long lineBreaks(String text) {
-    return text.chars().filter(c -> c == '\n').count();
+    return LINE_BREAK.matcher(text).results().count();
   }
 }

@@ -175,6 +175,11 @@ cannot resolve its review threads.
   `c/src/dock.*` now counts as naming the files it covers, so a sentence naming one is no longer
   cut as if it named a file that does not exist, and each sentence a check cuts from the
   paragraph is logged (#1626).
+- **The opt-in summary check no longer runs two sentences together when it cuts one between
+  them**: with `REVIEW_SUMMARY_VERIFICATION_ENABLED` on, a sentence it cut from "What this PR
+  does" was rejoined by the widest break around it, but only a `\n` counted as a line break. A
+  carriage return or a Unicode line separator was read as a blank, so the sentences on either side
+  were joined into one line the model never wrote. Every kind of line break now counts (#1626).
 - **The review's instructions name what it reads in words a reader of the review knows**: a
   finding or a summary could repeat the instructions' own terms, such as "the review material",
   "withheld from AI review", "the computed findings" or "the changed-file list", none of which a

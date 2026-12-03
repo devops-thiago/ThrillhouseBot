@@ -23,6 +23,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.regex.Pattern;
 
 /**
@@ -72,10 +73,10 @@ final class PurposeLead {
 
   /**
    * Whether {@code after}, the summary check's answer to {@code before}, lost the purpose's first
-   * sentence. The check only takes whole sentences out and keeps the rest as written, so the lead
-   * stands exactly when {@code before}'s purpose opens with the first sentence of {@code after}'s,
-   * read as the check reads it ({@link SummaryStatements#firstSentence}); after a cut that sentence
-   * is a later one. Nothing of the purpose left is no lead to replace.
+   * sentence: the two purposes open with different sentences, each read as the check reads it
+   * ({@link SummaryStatements#firstSentence}). The check only takes whole sentences out and keeps
+   * the rest and the breaks between them as written, so a kept lead reads the same. Nothing of the
+   * purpose left is no lead to replace.
    */
   static boolean cutLead(ReviewResponse.Summary before, ReviewResponse.Summary after) {
     if (before == after || before == null || after == null) {
@@ -86,7 +87,8 @@ final class PurposeLead {
     if (isBlank(was) || isBlank(is)) {
       return false;
     }
-    return !was.strip().startsWith(SummaryStatements.firstSentence(is));
+    return !Objects.equals(
+        SummaryStatements.firstSentence(was), SummaryStatements.firstSentence(is));
   }
 
   /**

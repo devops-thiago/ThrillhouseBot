@@ -263,6 +263,12 @@ class PurposeLeadTest {
     var versioned = answer("Adds v. 2 caching for tokens. Adds validation for keys.");
     assertTrue(PurposeLead.cutLead(versioned, answer("Adds validation for keys.")));
     assertFalse(PurposeLead.cutLead(versioned, answer("Adds v. 2 caching for tokens.")));
+    // The check's own cut of the first sentence, whatever the rest opens with.
+    var bullets = answer("- Fixes the cache eviction\n- Fixes the cache");
+    assertTrue(PurposeLead.cutLead(bullets, answer("- Fixes the cache")));
+    assertTrue(PurposeLead.cutLead(answer("Fix it. Fix"), answer("Fix")));
+    assertFalse(
+        PurposeLead.cutLead(answer("Line one\rLine two. Three."), answer("Line one\rThree.")));
     var example = answer("Uses e.g. caching for tokens. Adds validation for keys.");
     assertTrue(PurposeLead.cutLead(example, answer("Adds validation for keys.")));
     assertFalse(PurposeLead.cutLead(example, answer("Uses e.g. caching for tokens.")));
