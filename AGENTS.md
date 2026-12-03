@@ -1449,9 +1449,9 @@ text on that call (#736). Size fences with `PromptTemplateEscaper.fenceForBudget
 live `fence(...)` (#604), and text that arrives already fenced with
 `PromptTemplateEscaper.forBudgeting(text)`, which gives every fence line in it, whole block or
 embedded section, the same fixed width (#1627). `DiffBudgetPlanner` (the shared overhead and the
-previous-findings bound), `PrContextBudget.bound` and the summary check size that way, so what
-fits one call does not depend on the draw. `FindingPipeline.clampOverview` and
-`budgetedFindingsJson` still measure the fenced PR text and previous findings as drawn.
+previous-findings bound), `PrContextBudget.bound`, the summary call's clamps
+(`FindingPipeline.clampOverview`, `budgetedFindingsJson`) and the summary check size that way, so
+what fits one call does not depend on the draw.
 
 ### Guards
 

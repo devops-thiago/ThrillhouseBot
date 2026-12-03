@@ -4144,6 +4144,71 @@ class FindingPipelineTest {
     assertTrue(rows >= PrSummaryGenerator.MAX_FILE_ROWS, "rendered rows must all be grounded");
   }
 
+  /**
+   * #1627 review: the PR text and the previous findings reach the summary call fenced afresh on
+   * every review. Sized at the fence's fixed width, one input clamps the overview and the findings
+   * the same way under every draw.
+   */
+  @ParameterizedTest
+  @ValueSource(ints = {7_500, 8_000})
+  void theSummaryCallsClampsDoNotDependOnTheFencesTheReviewDrew(int budget) {
+    var files = new ArrayList<FileDiff>();
+    for (var i = 0; i < 170; i++) {
+      files.add(
+          new FileDiff(
+              String.format("src/main/java/app/Component%03d.java", i),
+              "modified",
+              123,
+              45,
+              168,
+              ""));
+    }
+    var raised = new ArrayList<ReviewResponse.Finding>();
+    for (var i = 0; i < 100; i++) {
+      raised.add(finding("a.java", "Unchecked input reaches the store in handler " + i));
+    }
+    var ctx = reviewContext(List.of(), files, null);
+    when(budgetPlanner.perCallInputBudget()).thenReturn(budget);
+    when(aiReviewService.reviewBatch(any(), any(), anyInt(), anyInt()))
+        .thenReturn(new ReviewResponse(raised, List.of(), null));
+    var captor = ArgumentCaptor.forClass(AiReviewService.SummaryInputs.class);
+    when(aiReviewService.summarize(any(), captor.capture()))
+        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+
+    for (var run = 0; run < 30; run++) {
+      var session =
+          ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "Big PR", "sha");
+      var template =
+          new AiReviewService.PromptInputs(
+              "d",
+              PromptTemplateEscaper.fence("Title: Big PR\n\nAdds the component layer."),
+              "",
+              "",
+              "",
+              PromptTemplateEscaper.fence("1. [F1] high a.java:3 Old finding"),
+              "");
+      pipeline.run(
+          session,
+          template,
+          ctx,
+          multiBatchPlan(),
+          new DiffLineResolver(Map.of()),
+          ReviewEvidence.NONE);
+    }
+
+    var overviews =
+        captor.getAllValues().stream().map(AiReviewService.SummaryInputs::changedFiles).toList();
+    var findingLists =
+        captor.getAllValues().stream().map(AiReviewService.SummaryInputs::findings).toList();
+    // 7,500 clamps the overview near a row and 8,000 the findings near a finding: where a live
+    // draw moved the cut.
+    assertTrue(
+        findingLists.getFirst().contains("more findings not shown"), findingLists.getFirst());
+    assertEquals(budget == 7_500, overviews.getFirst().contains("more changed files"));
+    assertEquals(1, Set.copyOf(overviews).size(), "overview clamps differed between draws");
+    assertEquals(1, Set.copyOf(findingLists).size(), "findings selections differed between draws");
+  }
+
   @Test
   void overviewIsWithheldWhenTheInheritedSectionsExhaustTheBudget() {
     var session =

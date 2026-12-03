@@ -1396,7 +1396,10 @@ public class FindingPipeline {
             + promptInputs.prContext()
             + promptInputs.previousFindings()
             + promptInputs.summaryInstructions();
-    var overviewBudget = (budget - tokenCounter.estimateTokens(inherited)) / 2;
+    // The PR text and previous findings arrive fenced with a fresh draw each review; sized at the
+    // fence's fixed width, one input clamps the same way every time (#1627).
+    var overviewBudget =
+        (budget - tokenCounter.estimateTokens(PromptTemplateEscaper.forBudgeting(inherited))) / 2;
     // The per-file rows as lines, empty when there are none — never a single blank row.
     var rows = fileRows.isEmpty() ? new String[0] : fileRows.split("\n");
     // Rollup-note tokens are reserved up front so post-truncation append cannot exceed the share.
@@ -1457,7 +1460,11 @@ public class FindingPipeline {
         findings.isEmpty()
             ? 0
             : tokenCounter.estimateTokens("\n" + trueTotalsNote(findings, findings.size()));
-    var available = budget - tokenCounter.estimateTokens(fixedSections) - noteReserve;
+    // Fenced sections are sized at the fence's fixed width, as in clampOverview (#1627).
+    var available =
+        budget
+            - tokenCounter.estimateTokens(PromptTemplateEscaper.forBudgeting(fixedSections))
+            - noteReserve;
     var kept = new ArrayList<>(findings);
     kept.sort(Comparator.comparingInt(f -> -statusRankForSeverity(f.risk())));
     var json = findingsJson(kept);
