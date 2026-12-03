@@ -9701,6 +9701,55 @@ class ReviewOrchestratorTest {
     }
 
     @Test
+    void aReviewThatReadStaticAnalysisSaysSoInTheCheckedScope() {
+      stubCommonReviewMocks(buildCheck("completed", "success"));
+      staticAnalysis = new StaticAnalysisContextResolver(checkRunClient, true, false, 3000);
+      orchestrator = newOrchestrator();
+      when(prClient.getPullRequestFiles(
+              anyString(), anyString(), anyString(), anyString(), anyInt()))
+          .thenReturn(
+              List.of(
+                  new GitHubPullRequestClient.FileDiff(
+                      "src/main/java/Foo.java", "modified", 1, 0, 1, "@@\n+class Foo {}\n")));
+      when(checkRunClient.getAllCheckRuns(any(), any(), any(), any(), any()))
+          .thenReturn(
+              List.of(
+                  new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
+                      88L,
+                      "CodeQL",
+                      "completed",
+                      "success",
+                      new GitHubCheckRunClient.CheckRunsResponse.CheckRun.App(
+                          2L, "github-advanced-security", "GitHub Advanced Security"),
+                      new GitHubCheckRunClient.CheckRunsResponse.CheckRun.CheckRunOutput(
+                          "1 new alert", "", 1))));
+      when(checkRunClient.listAnnotations(any(), any(), any(), any(), eq(88L), anyInt()))
+          .thenReturn(
+              List.of(
+                  new GitHubCheckRunClient.Annotation(
+                      "src/main/java/Foo.java",
+                      3,
+                      "failure",
+                      "SQL injection",
+                      "This query depends on a user-provided value.")));
+      try (var mockedStatic = mockStatic(ReviewSession.class)) {
+        var session = sessionWithPublicId();
+        mockedStatic
+            .when(
+                () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
+            .thenReturn(session);
+
+        orchestrator.review(request());
+      }
+
+      var sources = ArgumentCaptor.forClass(PrSummaryGenerator.DescriptionSources.class);
+      verify(summaryGenerator)
+          .generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), sources.capture());
+      assertTrue(sources.getValue().checked().staticAnalysisUsed());
+      assertFalse(sources.getValue().checked().ciFailureContextUsed());
+    }
+
+    @Test
     void aCheckThatFailsWhileTheReviewRunsIsInThatReviewsCiSentence() {
       stubCommonReviewMocks(buildCheck("completed", "success"));
       // The early read sees "test" running; it has failed by the time the model answers.
