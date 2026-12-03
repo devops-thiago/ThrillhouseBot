@@ -2858,12 +2858,14 @@ class PrSummaryGeneratorTest {
 
     var stats = new PrSummaryGenerator.SummaryStats(1, 5, 0);
     var disabledGenerator = new PrSummaryGenerator(config);
-    var baseline = disabledGenerator.generate(stats, List.of(), null, round, NO_SOURCES, sources);
+    var baseline =
+        disabledGenerator.generate(stats, List.of(), null, round, NO_SOURCES, "", sources);
     assertFalse(baseline.contains("Context sources"), baseline);
 
     when(summaryConfig.contextSourcesEnabled()).thenReturn(true);
     var enabledGenerator = new PrSummaryGenerator(config);
-    var withFooter = enabledGenerator.generate(stats, List.of(), null, round, NO_SOURCES, sources);
+    var withFooter =
+        enabledGenerator.generate(stats, List.of(), null, round, NO_SOURCES, "", sources);
     assertTrue(withFooter.startsWith(baseline), withFooter);
     assertTrue(
         withFooter.contains("<details>\n<summary><strong>Context sources</strong></summary>"),

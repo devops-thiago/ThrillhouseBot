@@ -3522,7 +3522,13 @@ class VerdictBuilderTest {
     var enabledSummary = mock(PrSummaryGenerator.class);
     when(enabledSummary.contextSourcesEnabled()).thenReturn(true);
     when(enabledSummary.generate(
-            any(PrSummaryGenerator.SummaryStats.class), any(), any(), any(), any(), any()))
+            any(PrSummaryGenerator.SummaryStats.class),
+            any(),
+            any(),
+            any(),
+            any(),
+            any(),
+            any()))
         .thenReturn("summary-with-footer");
     var enabledBuilder =
         new VerdictBuilder(
@@ -3563,6 +3569,7 @@ class VerdictBuilderTest {
     verify(enabledSummary)
         .generate(
             any(PrSummaryGenerator.SummaryStats.class),
+            any(),
             any(),
             any(),
             any(),
