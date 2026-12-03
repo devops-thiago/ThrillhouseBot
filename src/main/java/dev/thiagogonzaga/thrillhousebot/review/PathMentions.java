@@ -87,6 +87,10 @@ import java.util.regex.Pattern;
  * names ({@code Node.js}), and a list of words joined by slashes ({@code
  * isFull/buildBoard/boardMessage}) that ends with no file name and whose first word is no top-level
  * directory of a changed or repository file (#1204). Fenced code blocks are left as written.
+ *
+ * <p>A glob over one file stem ({@code c/src/dock.*}, {@code c/src/dock.{c,h}}) is judged as the
+ * files it covers (#1626): a changed file, a file the PR text or a patch names, or a repository file
+ * it covers resolves it, and with none it is invented like any path.
  */
 final class PathMentions {
 
@@ -310,6 +314,9 @@ final class PathMentions {
 
   private static final Pattern BLANK_RUN = Pattern.compile(" {2,}");
 
+  /** A brace list of extensions after a stem's dot: {@code {c,h}}. */
+  private static final Pattern BRACE_LIST = Pattern.compile("\\{[\\w+-]++(?:,[\\w+-]++)*+}");
+
   private static final Pattern BLANK_BEFORE_PUNCTUATION = Pattern.compile(" ([.,;:!?])");
 
   private final PathIndex changed;
@@ -338,15 +345,18 @@ final class PathMentions {
   private final Map<String, Set<String>> writtenByFile = new ConcurrentHashMap<>();
 
   /**
-   * Paths indexed once, in lower case: whole, by file name, and by every directory holding one, so
-   * a token is judged by lookups rather than a walk over a repository-sized listing.
+   * Paths indexed once, in lower case: whole, by file name, by every directory holding one, and by
+   * every stem a glob such as {@code c/src/dock.*} covers them by (the path up to each dot of its
+   * file name), so a token is judged by lookups rather than a walk over a repository-sized listing.
    */
-  private record PathIndex(Set<String> paths, Set<String> names, Set<String> directories) {
+  private record PathIndex(
+      Set<String> paths, Set<String> names, Set<String> directories, Set<String> stems) {
 
     static PathIndex of(Collection<String> paths) {
       var all = new HashSet<String>();
       var names = new HashSet<String>();
       var directories = new HashSet<String>();
+      var stems = new HashSet<String>();
       for (String path : paths) {
         String lower = path.toLowerCase(Locale.ROOT);
         all.add(lower);
@@ -354,8 +364,23 @@ final class PathMentions {
         for (int slash = lower.indexOf('/'); slash > 0; slash = lower.indexOf('/', slash + 1)) {
           directories.add(lower.substring(0, slash + 1));
         }
+        int nameStart = lower.lastIndexOf('/') + 1;
+        for (int dot = lower.indexOf('.', nameStart + 1);
+            dot > 0;
+            dot = lower.indexOf('.', dot + 1)) {
+          stems.add(lower.substring(0, dot));
+        }
       }
-      return new PathIndex(Set.copyOf(all), Set.copyOf(names), Set.copyOf(directories));
+      return new PathIndex(
+          Set.copyOf(all), Set.copyOf(names), Set.copyOf(directories), Set.copyOf(stems));
+    }
+
+    /**
+     * Whether a glob over {@code stem} ({@code stem.*}, {@code stem.{c,h}}) covers one of the
+     * paths, in any letter case: c/src/dock.c is covered by c/src/dock.
+     */
+    boolean coversStem(String stem) {
+      return stems.contains(stem.toLowerCase(Locale.ROOT));
     }
 
     /**
@@ -804,23 +829,35 @@ final class PathMentions {
     var matcher = TOKEN.matcher(text);
     int at = 0;
     while (matcher.find()) {
-      String token = stripTrailingDots(matcher.group(1));
+      String raw = matcher.group(1);
+      String token = stripTrailingDots(raw);
       int start = matcher.start(1);
       int end = start + token.length();
-      int fullEnd = matcher.group(2) == null ? end : matcher.end(2);
-      if (urls.covers(start)
+      // #1626: read before the trailing dot goes, or c/src/dock.* is judged as c/src/dock.
+      int globEnd = matcher.group(2) == null ? stemGlobEnd(text, start, raw, token) : -1;
+      boolean glob = globEnd >= 0;
+      int fullEnd = glob ? globEnd : (matcher.group(2) == null ? end : matcher.end(2));
+      if (start < at
+          || urls.covers(start)
           || fences.covers(start)
           || !(pathShaped(token) || underAChangedDirectory(token))
-          || partOfSomethingElse(text, start, fullEnd)) {
+          || (glob ? startsWithStar(text, start) : partOfSomethingElse(text, start, fullEnd))) {
         continue;
       }
-      var resolution = written.contains(token) || quotes.covers(start) ? token : resolve(token);
       out.append(text, at, start);
-      if (resolution == null) {
-        unresolved.add(new int[] {out.length(), out.length() + (fullEnd - start)});
+      if (glob) {
+        if (!quotes.covers(start) && !coversGlob(token)) {
+          unresolved.add(new int[] {out.length(), out.length() + (fullEnd - start)});
+        }
         out.append(text, start, fullEnd);
       } else {
-        out.append(resolution).append(text, end, fullEnd);
+        var resolution = written.contains(token) || quotes.covers(start) ? token : resolve(token);
+        if (resolution == null) {
+          unresolved.add(new int[] {out.length(), out.length() + (fullEnd - start)});
+          out.append(text, start, fullEnd);
+        } else {
+          out.append(resolution).append(text, end, fullEnd);
+        }
       }
       at = fullEnd;
     }
@@ -889,6 +926,28 @@ final class PathMentions {
     }
     var index = repository.get();
     return index.isEmpty() || index.get().names(token) ? token : null;
+  }
+
+  /**
+   * Whether a glob over {@code stem} ({@code stem.*} or {@code stem.{c,h}}) names files that exist
+   * (#1626): a changed file it covers, the PR text or a patch naming a file it covers, or a
+   * repository file it covers; with no listing it is left as written, as any path is. A glob is
+   * never mapped onto a near miss.
+   */
+  private boolean coversGlob(String stem) {
+    return resolutions
+        .computeIfAbsent(
+            stem + ".*",
+            glob -> {
+              if (changed.coversStem(stem) || verbatim.contains(stem + ".")) {
+                return Optional.of(glob);
+              }
+              var index = repository.get();
+              return index.isEmpty() || index.get().coversStem(stem)
+                  ? Optional.of(glob)
+                  : Optional.empty();
+            })
+        .isPresent();
   }
 
   /**
@@ -1218,6 +1277,37 @@ final class PathMentions {
 
   private static String fileName(String path) {
     return path.substring(path.lastIndexOf('/') + 1);
+  }
+
+  /**
+   * Where the glob over the stem {@code token} that starts at {@code start} ends, or -1 when there
+   * is none: {@code raw}, the token as matched, ends in one dot that a star ({@code c/src/dock.*})
+   * or a brace list of names ({@code c/src/dock.{c,h}}) follows. A token that already ends in a
+   * file name is no stem, and stars closing emphasis around it ({@code **c/src/dock.**}) are no
+   * glob.
+   */
+  private static int stemGlobEnd(String text, int start, String raw, String token) {
+    int rawEnd = start + raw.length();
+    if (raw.length() != token.length() + 1
+        || rawEnd >= text.length()
+        || endsWithFileName(token)
+        || emphasized(text, start, rawEnd)) {
+      return -1;
+    }
+    if (text.charAt(rawEnd) == '*') {
+      int end = rawEnd;
+      while (end < text.length() && text.charAt(end) == '*') {
+        end++;
+      }
+      return end;
+    }
+    var braces = BRACE_LIST.matcher(text).region(rawEnd, text.length());
+    return braces.lookingAt() ? braces.end() : -1;
+  }
+
+  /** Whether a glob star stands right before {@code start}: the token is the tail of a glob. */
+  private static boolean startsWithStar(String text, int start) {
+    return start > 0 && text.charAt(start - 1) == '*';
   }
 
   private static String stripTrailingDots(String token) {

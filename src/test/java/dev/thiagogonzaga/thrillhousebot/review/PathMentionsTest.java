@@ -171,6 +171,144 @@ class PathMentionsTest {
     assertSame(input, mentions(ZIG, "", tree).screen(input));
   }
 
+  /**
+   * The C pull request of round 20 (ThrillhouseBot-test#302): sources and headers under c/src,
+   * where the summary named each pair through a glob over its stem.
+   */
+  private static final List<FileDiff> C_302 =
+      Stream.of(
+              ".github/workflows/c-ci.yml",
+              "c/.gitignore",
+              "c/Dockerfile",
+              "c/Makefile",
+              "c/src/audit.c",
+              "c/src/audit.h",
+              "c/src/config.c",
+              "c/src/config.h",
+              "c/src/dock.c",
+              "c/src/dock.h",
+              "c/src/fleet_client.c",
+              "c/src/fleet_client.h",
+              "c/src/main.c",
+              "c/src/notify.c",
+              "c/src/notify.h",
+              "c/tests/test_dispenser.c")
+          .map(path -> new FileDiff(path, "added", 10, 0, 10, "+int x;"))
+          .toList();
+
+  private static final Set<String> C_302_TREE =
+      Set.copyOf(
+          Stream.concat(
+                  C_302.stream().map(FileDiff::filename),
+                  Stream.of("docs/CONFIG-C.md", "docs/C-V19.md"))
+              .toList());
+
+  /**
+   * #1626: a glob over one file stem ({@code c/src/dock.*}) names the changed files it covers. The
+   * trailing dot was stripped before the star was looked for, so the sentence was read as naming
+   * the invented path c/src/dock and cut (ThrillhouseBot-test#302).
+   */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "Lives in c/src/dock.*, here.",
+        "Lives in c/src/dock.*.",
+        "Lives in c/src/dock.{c,h} here.",
+        "*Lives in c/src/dock.*",
+        "Lives in C/src/Dock.* here.",
+      })
+  void aGlobOverTheStemOfAChangedFileIsKept(String sentence) {
+    var mentions =
+        mentions(
+            List.of(
+                new FileDiff("c/src/dock.c", "added", 10, 0, 10, "+int x;"),
+                new FileDiff("c/src/dock.h", "added", 10, 0, 10, "+int x;")),
+            "",
+            Set.of("c/src/dock.c", "c/src/dock.h", "c/Makefile"));
+
+    assertEquals(sentence, mentions.withoutUnresolvedSentences(sentence));
+  }
+
+  /**
+   * #1626: a glob over a stem no changed file, repository file or PR text holds still names
+   * nothing, and its sentence goes (#1076); in a finding the whole glob goes, star and all.
+   */
+  @Test
+  void aGlobOverAStemNothingHoldsIsStillCut() {
+    var mentions = mentions(C_302, "", C_302_TREE);
+
+    assertEquals("Kept.", mentions.withoutUnresolvedSentences("Kept. Lives in c/src/nothing.*."));
+    assertEquals(
+        "Kept.", mentions.withoutUnresolvedSentences("Kept. Lives in c/src/nothing.{c,h} here."));
+    assertEquals(
+        "It edits the file badly.",
+        mentions.withoutUnresolvedMentions("It edits the file c/src/nothing.* badly."));
+    // The stem alone is a path of its own, judged apart from the glob over it.
+    assertEquals(
+        "It edits c/src/dock.* now.",
+        mentions.withoutUnresolvedSentences(
+            "It edits c/src/dock.* now. It reads c/src/dock first."));
+  }
+
+  /**
+   * #1626: a glob nothing changed covers is not invented when the repository holds a file it
+   * covers, or the PR text writes it, as for any path; with no listing it is left as written.
+   */
+  @Test
+  void aGlobOverAStemTheRepositoryOrThePrTextHoldsIsKept() {
+    var text = "It reads c/src/legacy.* first.";
+    var tree = Set.of("c/src/legacy.c", "c/src/dock.c");
+
+    assertEquals(text, mentions(C_302, "", tree).withoutUnresolvedSentences(text));
+    assertEquals(
+        text,
+        mentions(C_302, "Moves c/src/legacy.* away", C_302_TREE).withoutUnresolvedSentences(text));
+    assertEquals(
+        text, PathMentions.of(C_302, "", Optional::empty).withoutUnresolvedSentences(text));
+  }
+
+  /**
+   * #1626: stars closing emphasis after a file name's sentence period make no glob, so the name is
+   * judged as written.
+   */
+  @Test
+  void emphasisClosingAfterAPeriodMakesNoGlob() {
+    var mentions = mentions(C_302, "", C_302_TREE);
+    var kept = "**It moves c/src/dock.c.** Then it builds.";
+
+    assertEquals(kept, mentions.withoutUnresolvedSentences(kept));
+    assertEquals("Kept.", mentions.withoutUnresolvedSentences("Kept. **It moves c/src/gone.c.**"));
+  }
+
+  /**
+   * #1626, the lead the summary call wrote on ThrillhouseBot-test#302 in round 20: every glob in it
+   * names a changed pair of files, so the screens keep it whole.
+   */
+  @Test
+  void theRound20CLeadKeepsItsFirstSentence() {
+    var purpose =
+        "The change introduces a small C service that issues one-time numeric unlock codes for"
+            + " bike-share docks: dock state and code issuing plus expiry sweeping live in"
+            + " c/src/dock.*, configuration parsing in c/src/config.*, inventory loading in"
+            + " c/src/fleet_client.*, SMS notification in c/src/notify.c, audit history and"
+            + " duplicate-log scanning in c/src/audit.*, and a command interface in c/src/main.c."
+            + " Supporting work spans a Makefile and Dockerfile under c/, a new unit-test suite in"
+            + " c/tests, a CI workflow under .github/workflows, and configuration documentation in"
+            + " docs. A README move into docs is a pure rename carried alongside.";
+    var files = new ArrayList<>(C_302);
+    files.add(new FileDiff("docs/CONFIG-C.md", "added", 9, 0, 9, "+| `DOCK_PORT` | Port. |"));
+    files.add(new FileDiff("docs/C-V19.md", "renamed", 0, 0, 0, null, "README.md"));
+    var summary = new ReviewResponse.Summary(0, 0, 0, 0, 0, null, purpose, List.of());
+
+    var screened =
+        InventedArtifacts.screen(
+            mentions(files, "Title: Bike dock unlock codes", C_302_TREE)
+                .screen(OverviewScreen.screen(summary, files, "Title: Bike dock unlock codes")),
+            files);
+
+    assertEquals(purpose, screened.prPurpose());
+  }
+
   /** What is not a path is never judged, even against a repository that holds none of it. */
   @ParameterizedTest
   @ValueSource(
