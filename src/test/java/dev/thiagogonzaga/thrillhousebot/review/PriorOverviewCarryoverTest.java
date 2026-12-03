@@ -21,11 +21,13 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.thiagogonzaga.thrillhousebot.CapturedLog;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
 import dev.thiagogonzaga.thrillhousebot.github.InstructionsResolver;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.List;
 import java.util.Map;
+import java.util.logging.Level;
 import org.junit.jupiter.api.Test;
 
 /** #944: a follow-up round on an unchanged head keeps the previous round's overview. */
@@ -114,12 +116,33 @@ class PriorOverviewCarryoverTest {
             List.of());
     var ctx = context(List.of(round(sized)), true);
 
-    var kept = PriorOverviewCarryover.fill(null, ctx);
+    try (var log = CapturedLog.of(PriorOverviewCarryover.class)) {
+      var kept = PriorOverviewCarryover.fill(null, ctx);
 
-    assertEquals(
-        "This pull request changes files under src/. It also adds a cache layer.",
-        kept.prPurpose());
-    assertTrue(PriorOverviewCarryover.carried(kept, ctx));
+      assertEquals(
+          "This pull request changes files under src/. It also adds a cache layer.",
+          kept.prPurpose());
+      assertTrue(PriorOverviewCarryover.carried(kept, ctx));
+      // The replaced lead is logged once, by where it happened and never by its text; judging
+      // whether the overview is carried logs nothing.
+      var lines = log.at(Level.INFO);
+      assertEquals(
+          1,
+          lines.stream().filter(line -> line.contains("lost its first sentence")).count(),
+          lines::toString);
+      assertTrue(lines.stream().noneMatch(line -> line.contains("6 files")), lines::toString);
+    }
+  }
+
+  /** A carried purpose whose lead stands logs no replaced lead. */
+  @Test
+  void aCarriedPurposeWhoseLeadStandsLogsNoReplacedLead() {
+    try (var log = CapturedLog.of(PriorOverviewCarryover.class)) {
+      PriorOverviewCarryover.fill(null, context(List.of(round(PRIOR)), true));
+
+      assertTrue(
+          log.at(Level.INFO).stream().noneMatch(line -> line.contains("lost its first sentence")));
+    }
   }
 
   @Test

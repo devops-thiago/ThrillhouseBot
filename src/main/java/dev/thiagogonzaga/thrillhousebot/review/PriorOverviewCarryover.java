@@ -190,13 +190,29 @@ final class PriorOverviewCarryover {
     if (!ctx.previousRoundHeadUnchanged()) {
       return current;
     }
-    var prior = previousOverview(ctx);
+    var cuts = PurposeCuts.quiet();
+    var prior = previousOverview(ctx, cuts);
     if (!hasOverview(prior)) {
       return current;
     }
-    if (hasOverview(current)) {
-      return supplemented(current, prior, carried);
+    var filled =
+        hasOverview(current)
+            ? supplemented(current, prior, carried)
+            : whole(current, prior, carried);
+    if (cuts.leadCut() && Objects.equals(filled.prPurpose(), prior.prPurpose())) {
+      // #1626: logged here, where the carried purpose is posted, by place and never by its text.
+      Log.info(
+          "Carried purpose lost its first sentence to the count screen; the paragraph opens with a"
+              + " lead computed from the changed files");
     }
+    return filled;
+  }
+
+  /** {@code current}, which has no overview, with the whole of {@code prior}'s. */
+  private static ReviewResponse.Summary whole(
+      ReviewResponse.Summary current,
+      ReviewResponse.Summary prior,
+      Predicate<ReviewResponse.FileSummary> carried) {
     var priorFiles = prior.fileSummaries().stream().filter(carried).toList();
     Log.infof(
         "Summary has no overview on the head the previous round reviewed; kept that round's"
@@ -444,7 +460,15 @@ final class PriorOverviewCarryover {
    * does not open mid-thought.
    */
   private static ReviewResponse.Summary previousOverview(ReviewContextLoader.ReviewContext ctx) {
-    var cuts = PurposeCuts.quiet();
+    return previousOverview(ctx, PurposeCuts.quiet());
+  }
+
+  /**
+   * As {@link #previousOverview(ReviewContextLoader.ReviewContext)}, recording in {@code cuts}
+   * whether the screen cut the purpose's first sentence.
+   */
+  private static ReviewResponse.Summary previousOverview(
+      ReviewContextLoader.ReviewContext ctx, PurposeCuts cuts) {
     var screened = CountStatements.screen(previousRoundSummary(ctx.priorAiResponses()), cuts);
     // #1626: a lead the screen cut gives way to one computed from the changed files.
     return PurposeLead.opened(screened, cuts.leadCut(), ctx.files());

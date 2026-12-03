@@ -53,6 +53,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * The first sentence of "What this PR does" after a screen or the summary check cut the one the
@@ -366,6 +367,38 @@ class PurposeLeadTest {
     ribbonExcerpts(rendered).forEach(line -> assertFalse(EMPHASIS.matcher(line).find(), rendered));
   }
 
+  /**
+   * What is left of the purpose may open with a block: a fence, a list, a heading, a quote or a
+   * table. The lead is its own paragraph then, so the block still opens a line.
+   */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "```java\nint a;\n```\nIt also adds a cache.",
+        "~~~\nint a;\n~~~",
+        "- It adds a cache.\n- It drops a flag.",
+        "1. It adds a cache.",
+        "## Cache\nIt adds a cache.",
+        "> It adds a cache.",
+        "| a | b |\n| - | - |"
+      })
+  void aLeadBeforeABlockIsItsOwnParagraph(String rest) {
+    var opened = PurposeLead.opened(answer(rest), true, files("src/a.c"));
+
+    assertEquals("This pull request changes files under src/.\n\n" + rest, opened.prPurpose());
+  }
+
+  /** A purpose left opening with a sentence takes the lead on the same line. */
+  @Test
+  void aLeadBeforeASentenceSharesItsLine() {
+    var opened =
+        PurposeLead.opened(answer("It adds a cache. #1 is fixed."), true, files("src/a.c"));
+
+    assertEquals(
+        "This pull request changes files under src/. It adds a cache. #1 is fixed.",
+        opened.prPurpose());
+  }
+
   /** A lead with no plain area to name, or one its names would make state a count, is generic. */
   @Test
   void aComputedLeadThatWouldStateACountOrSplitIsTheGenericOne() {
@@ -378,6 +411,10 @@ class PurposeLeadTest {
         "This pull request changes files under src/ and other places.",
         PurposeLead.computed(
             files("www.example.invalid/a", "gh-4/b", "deadbeef1/c", "src/d", "@x/e")));
+    // A commit-like run is skipped in either case.
+    assertEquals(
+        "This pull request changes files under src/ and other places.",
+        PurposeLead.computed(files("DEADBEEF1/c", "src/d")));
     // A name GitHub would set in emphasis, or one too long to read, is no plain name either.
     assertEquals(
         "This pull request changes files under lib/ and other places.",

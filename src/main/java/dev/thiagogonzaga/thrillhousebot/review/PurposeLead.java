@@ -71,9 +71,16 @@ final class PurposeLead {
   /** A web address or an issue reference GitHub would link. */
   private static final Pattern LINKED = Pattern.compile("(?i)www\\.|\\bgh-\\d");
 
-  /** A run of hexadecimal digits GitHub could link as a commit. */
+  /** A run of hexadecimal digits, in either case, GitHub could link as a commit. */
   private static final Pattern COMMIT_LIKE =
-      Pattern.compile("(?<![0-9A-Za-z])[0-9a-f]{7,40}(?![0-9A-Za-z])");
+      Pattern.compile("(?<![0-9A-Za-z])[0-9a-fA-F]{7,40}(?![0-9A-Za-z])");
+
+  /**
+   * A line Markdown reads as the start of a block only at a line's start: a fence, a list item, a
+   * heading, a quote or a table row.
+   */
+  private static final Pattern BLOCK_START =
+      Pattern.compile("(?:```|~~~|[-*+] |\\d{1,9}[.)] |#{1,6} |>|\\|)");
 
   private PurposeLead() {}
 
@@ -162,6 +169,7 @@ final class PurposeLead {
   /**
    * {@code summary} with its purpose opened by the lead {@link #computed} from {@code files} when
    * {@code leadCut}; {@code summary} itself when the lead stands or nothing of the purpose is left.
+   * The lead is a paragraph of its own when what is left opens with a block ({@link #BLOCK_START}).
    */
   static ReviewResponse.Summary opened(
       ReviewResponse.Summary summary,
@@ -170,7 +178,10 @@ final class PurposeLead {
     if (!leadCut || summary == null || isBlank(summary.prPurpose())) {
       return summary;
     }
-    return withPurpose(summary, computed(files) + " " + summary.prPurpose().strip());
+    var rest = summary.prPurpose().strip();
+    // A block that opened the paragraph must still open a line, or it renders as text.
+    var gap = BLOCK_START.matcher(rest).lookingAt() ? "\n\n" : " ";
+    return withPurpose(summary, computed(files) + gap + rest);
   }
 
   /**
