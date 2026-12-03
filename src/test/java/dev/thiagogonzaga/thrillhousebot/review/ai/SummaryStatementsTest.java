@@ -467,4 +467,22 @@ class SummaryStatementsTest {
     assertEquals(
         List.of(), statements.earlierNamed(Set.of("R" + (SummaryStatements.MAX_STATEMENTS + 1))));
   }
+
+  /** #1627 review: earlier rows the budget leaves out go unsent; every id stays as it was. */
+  @Test
+  void withEarlierKeepsTheOwnStatementsAndTheFirstEarlierRowsUnderTheirIds() {
+    var earlier =
+        List.of(
+            new ReviewResponse.FileSummary("src/A.kt", "reads"),
+            new ReviewResponse.FileSummary("src/B.kt", "writes"));
+    var all = SummaryStatements.of(summary("Reads.", List.of(), null), true, earlier);
+
+    var one = all.withEarlier(1);
+
+    assertEquals("[S1] Reads.\n[R1] src/A.kt: reads\n", one.render());
+    assertEquals(List.of(earlier.getFirst()), one.earlierJudged());
+    assertEquals("[S1] Reads.\n", all.withEarlier(0).render());
+    assertEquals(2, all.earlierStatements().size());
+    assertEquals("[R2] src/B.kt: writes\n", SummaryStatements.line(all.earlierStatements().get(1)));
+  }
 }

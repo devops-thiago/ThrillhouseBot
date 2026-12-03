@@ -125,6 +125,14 @@ final class SummaryStatements {
     this.sentences = found.stream().filter(s -> s.kind() == Kind.SENTENCE).toList();
   }
 
+  /** A copy of {@code from} judging only {@code statements}, already numbered and capped. */
+  private SummaryStatements(SummaryStatements from, List<Statement> statements) {
+    this.summary = from.summary;
+    this.earlier = from.earlier;
+    this.statements = List.copyOf(statements);
+    this.sentences = from.sentences;
+  }
+
   /**
    * The statements of {@code summary}: every sentence of its purpose paragraph, every non-blank
    * file summary, and, when {@code withDiagram}, every diagram line that draws something. At most
@@ -288,13 +296,37 @@ final class SummaryStatements {
   String render() {
     var sb = new StringBuilder();
     for (var statement : statements) {
-      sb.append('[')
-          .append(statement.id())
-          .append("] ")
-          .append(statement.text().replace('\n', ' '))
-          .append('\n');
+      sb.append(line(statement));
     }
     return sb.toString();
+  }
+
+  /** One statement as the call reads it: {@code [id] text} and a line break. */
+  static String line(Statement statement) {
+    return "[" + statement.id() + "] " + statement.text().replace('\n', ' ') + "\n";
+  }
+
+  /** The earlier rows among the statements, in the order they are sent. */
+  List<Statement> earlierStatements() {
+    return statements.stream().filter(s -> s.kind() == Kind.EARLIER_ROW).toList();
+  }
+
+  /**
+   * These statements with only the first {@code count} earlier rows, the others left unsent and so
+   * unjudged; this summary's own statements and every id stay as they are.
+   */
+  SummaryStatements withEarlier(int count) {
+    var kept = new ArrayList<Statement>(statements.size());
+    int earlierKept = 0;
+    for (var statement : statements) {
+      if (statement.kind() != Kind.EARLIER_ROW) {
+        kept.add(statement);
+      } else if (earlierKept < count) {
+        kept.add(statement);
+        earlierKept++;
+      }
+    }
+    return new SummaryStatements(this, kept);
   }
 
   /** Where the call says the evidence against a statement comes from. */

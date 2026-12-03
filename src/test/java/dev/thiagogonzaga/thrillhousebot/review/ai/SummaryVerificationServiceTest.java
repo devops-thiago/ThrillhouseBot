@@ -191,6 +191,94 @@ class SummaryVerificationServiceTest {
     assertEquals(List.of(EARLIER_252.get(1)), verified.earlierContradicted());
   }
 
+  /**
+   * #1627 review: naming an earlier row removes nothing from this summary, so the log says it is
+   * not carried, apart from the statements the check cut.
+   */
+  @Test
+  void anEarlierRowTheCheckNamesIsLoggedAsNotCarriedNotAsCut() {
+    answer(
+        """
+        {"contradicted": [
+          {"id": "R2", "source": "diff", "evidence": "no added line writes billing_runs"},
+          {"id": "R4", "source": "diff", "evidence": "no added line writes billing_runs"}
+        ]}
+        """);
+
+    var log = logsOf(() -> service.verify(SESSION, SUMMARY_252, EARLIER_252, material()));
+
+    assertTrue(
+        log.contains(
+            "Summary verification for review session 42 checked 8 statement(s); contradicted: R2;"
+                + " earlier row(s) not carried: R4"),
+        log.toString());
+    assertTrue(
+        log.contains(
+            "Summary verification for review session 42 did not carry the earlier round's row R4"
+                + " \"src/BillingRepo.kt: Writes a billing_runs row\"; diff evidence: \"no added"
+                + " line writes billing_runs\""),
+        log.toString());
+    assertTrue(log.stream().noneMatch(l -> l.contains("cut R4")), log.toString());
+  }
+
+  /** Earlier rows that cost many tokens each: none fits in what a budget's slack leaves. */
+  private static List<ReviewResponse.FileSummary> heavyEarlierRows() {
+    var rows = new ArrayList<ReviewResponse.FileSummary>();
+    for (int i = 0; i < 20; i++) {
+      rows.add(new ReviewResponse.FileSummary("src/F" + i + ".kt", "鬱".repeat(590)));
+    }
+    return rows;
+  }
+
+  /**
+   * #1627 review: the earlier rows are sized after the diff, so a diff part this summary's own
+   * statements would have been checked against is never pushed out by them.
+   */
+  @Test
+  void earlierRowsNeverPushOutADiffPartTheOwnStatementsFit() {
+    answer("{\"contradicted\": []}");
+    var counter = new TokenCounter();
+    var material =
+        new SummaryVerificationService.Material(
+            "",
+            List.of(DIFF),
+            "",
+            List.of(FINDING),
+            budgetOverhead(counter) + counter.estimateTokens(DIFF) + 1);
+
+    var verified = service.verify(SESSION, SUMMARY_252, heavyEarlierRows(), material);
+
+    var statements = ArgumentCaptor.forClass(String.class);
+    var diff = ArgumentCaptor.forClass(String.class);
+    verify(verifier)
+        .verify(statements.capture(), anyString(), anyString(), diff.capture(), anyString());
+    assertEquals(DIFF, PromptTemplateEscaper.unfence(diff.getValue()));
+    assertEquals(List.of(), verified.earlierJudged());
+    assertFalse(PromptTemplateEscaper.unfence(statements.getValue()).contains("[R3]"));
+  }
+
+  /**
+   * #1627 review: with no room left, the earlier rows are not sent and so not judged, and this
+   * summary is still checked: they never make the check fail open.
+   */
+  @Test
+  void earlierRowsWithNoRoomLeftAreNotSentAndTheSummaryIsStillChecked() {
+    answer("{\"contradicted\": [{\"id\": \"R2\", \"source\": \"finding\", \"evidence\": \"f\"}]}");
+    var material =
+        new SummaryVerificationService.Material(
+            "",
+            List.of("+ line\n".repeat(4000)),
+            "",
+            List.of(FINDING),
+            budgetOverhead(new TokenCounter()));
+
+    var verified = service.verify(SESSION, SUMMARY_252, heavyEarlierRows(), material);
+
+    assertEquals(1, verified.summary().fileSummaries().size());
+    assertEquals(List.of(), verified.earlierJudged());
+    assertEquals(List.of(), verified.earlierContradicted());
+  }
+
   /** #1627: whenever the check does not run, nothing earlier is judged or contradicted. */
   @Test
   void anUncheckedSummaryJudgesNoEarlierRow() {
