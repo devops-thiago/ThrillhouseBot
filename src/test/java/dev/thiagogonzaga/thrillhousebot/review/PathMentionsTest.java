@@ -218,6 +218,8 @@ class PathMentionsTest {
         "Lives in c/src/dock.*.",
         "Lives in c/src/dock.{c,h} here.",
         "Lives in c/src/dock.{rs,c} here.",
+        "Lives in c/src/dock.{c, h} here.",
+        "Lives in c/src/dock.{ c ,h } here.",
         "*Lives in c/src/dock.*",
         "Lives in C/src/Dock.* here.",
         "c/src/dock.* holds it.",
@@ -248,6 +250,8 @@ class PathMentionsTest {
     // A brace list names its files: neither c/src/dock.rs nor c/src/dock.go exists.
     assertEquals(
         "Kept.", mentions.withoutUnresolvedSentences("Kept. Lives in c/src/dock.{rs,go} here."));
+    assertEquals(
+        "Kept.", mentions.withoutUnresolvedSentences("Kept. Lives in c/src/dock.{rs, go} here."));
     assertEquals(
         "It edits the file badly.",
         mentions.withoutUnresolvedMentions("It edits the file c/src/nothing.* badly."));

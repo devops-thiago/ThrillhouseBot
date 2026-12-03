@@ -316,8 +316,12 @@ final class PathMentions {
 
   private static final Pattern BLANK_RUN = Pattern.compile(" {2,}");
 
-  /** A brace list of extensions after a stem's dot: {@code {c,h}}. */
-  private static final Pattern BRACE_LIST = Pattern.compile("\\{[\\w+-]++(?:,[\\w+-]++)*+}");
+  /**
+   * A brace list of extensions after a stem's dot: {@code {c,h}}, with blanks around an entry
+   * allowed ({@code {c, h}}).
+   */
+  private static final Pattern BRACE_LIST =
+      Pattern.compile("\\{[ \\t]*+[\\w+-]++(?:[ \\t]*+,[ \\t]*+[\\w+-]++)*+[ \\t]*+}");
 
   private static final Pattern BLANK_BEFORE_PUNCTUATION = Pattern.compile(" ([.,;:!?])");
 
@@ -1053,7 +1057,7 @@ final class PathMentions {
   /** The files a brace list over {@code stem} names: {@code stem.c} and {@code stem.h}. */
   private static List<String> listedFiles(String stem, String glob) {
     var list = glob.substring(glob.lastIndexOf('{') + 1, glob.length() - 1);
-    return Arrays.stream(list.split(",")).map(extension -> stem + "." + extension).toList();
+    return Arrays.stream(list.split(",")).map(extension -> stem + "." + extension.strip()).toList();
   }
 
   /**
