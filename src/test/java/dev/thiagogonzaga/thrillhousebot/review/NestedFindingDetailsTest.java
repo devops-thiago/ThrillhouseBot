@@ -153,6 +153,38 @@ class NestedFindingDetailsTest {
   }
 
   @Test
+  void keepsTheMarkerWhenItLeavesNoRoomForTheBody() {
+    var marker =
+        "\n\n<!-- thrillhousebot:scan-content=sha256:"
+            + "0".repeat(NestedFindingDetails.MAX_DESCRIPTION_CHARS)
+            + " -->";
+    var body =
+        "AWS access key ID found in config. "
+            + SecurityScan.PROVENANCE
+            + "\n\n"
+            + "x".repeat(NestedFindingDetails.MAX_DESCRIPTION_CHARS)
+            + marker;
+    var finding =
+        new Finding(
+            RiskLevel.CRITICAL,
+            Confidence.HIGH,
+            "config.yml",
+            3,
+            SecurityRule.AWS_ACCESS_KEY.secretTitleHead() + " in config.yml",
+            body,
+            null,
+            null);
+
+    var rendered = NestedFindingDetails.renderFinding(finding, "");
+
+    assertTrue(rendered.contains("…"), rendered);
+    // The body budget collapses to nothing once the marker is longer than the cap, so the render
+    // keeps the ellipsis and the marker instead of indexing past the body.
+    assertTrue(rendered.contains("thrillhousebot:scan-content=sha256:"), rendered);
+    assertBalancedDetails(rendered);
+  }
+
+  @Test
   void appendAllStopsBeforeBudgetAndLeavesDetailsBalanced() {
     var first =
         new Finding(

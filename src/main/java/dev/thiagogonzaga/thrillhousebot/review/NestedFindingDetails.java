@@ -130,7 +130,10 @@ final class NestedFindingDetails {
   }
 
   private static String truncateWithEllipsis(String text, int maxChars) {
-    int keep = maxChars - TRUNCATION_SUFFIX.length();
+    int keep = Math.min(text.length(), maxChars - TRUNCATION_SUFFIX.length());
+    if (keep <= 0) {
+      return TRUNCATION_SUFFIX;
+    }
     if (Character.isHighSurrogate(text.charAt(keep - 1))) {
       keep--;
     }
