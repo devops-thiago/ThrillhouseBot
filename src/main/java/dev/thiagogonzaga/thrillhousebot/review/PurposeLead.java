@@ -18,12 +18,15 @@ package dev.thiagogonzaga.thrillhousebot.review;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import dev.thiagogonzaga.thrillhousebot.review.ai.SummaryStatements;
+import io.quarkus.logging.Log;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.BinaryOperator;
+import java.util.function.UnaryOperator;
 import java.util.regex.Pattern;
 
 /**
@@ -51,6 +54,9 @@ final class PurposeLead {
   /** The lead for a change whose areas cannot be named in a sentence of their own. */
   static final String GENERIC = "This pull request changes the files listed below.";
 
+  /** Who cut a lead, when a screen did. */
+  private static final String BY_A_SCREEN = "a screen";
+
   /** The area of a file at the top of the repository. */
   private static final String ROOT = "the repository root";
 
@@ -70,6 +76,68 @@ final class PurposeLead {
       Pattern.compile("(?<![0-9A-Za-z])[0-9a-f]{7,40}(?![0-9A-Za-z])");
 
   private PurposeLead() {}
+
+  /**
+   * The summary call's {@code answer} screened ({@link OverviewScreen}, {@link PathMentions},
+   * {@link InventedArtifacts}), checked by {@code check}, opened by a lead computed from the
+   * changed files when a screen or the check cut its first sentence, and handed to {@code finish}
+   * with what the screens left (#1626). Each purpose cut is logged by its screen, and a replaced
+   * lead here.
+   *
+   * @param session the review's ledger key, for the log
+   * @param known the text that may name settings and keys ({@link OverviewScreen})
+   * @param check the summary check, or the identity when it is off
+   * @param finish what comes after: given the screened summary and the opened one
+   */
+  static ReviewResponse.Summary screenedAndOpened(
+      long session,
+      ReviewResponse.Summary answer,
+      ReviewContextLoader.ReviewContext ctx,
+      String known,
+      PathMentions mentions,
+      UnaryOperator<ReviewResponse.Summary> check,
+      BinaryOperator<ReviewResponse.Summary> finish) {
+    var cuts = PurposeCuts.logged();
+    var files = ctx.files();
+    var screened =
+        InventedArtifacts.screen(
+            mentions.screen(OverviewScreen.screen(answer, files, known, cuts), cuts), files, cuts);
+    var checked = check.apply(screened);
+    String cutBy = null;
+    if (cuts.leadCut()) {
+      cutBy = BY_A_SCREEN;
+    } else if (cutLead(screened, checked)) {
+      cutBy = "the summary check";
+    }
+    return finish.apply(screened, openedAfter(session, checked, cutBy, files));
+  }
+
+  /**
+   * A salvaged summary with its counts and sizes cut ({@link CountStatements}, #1323), opened by a
+   * lead computed from {@code files} when the cut took its first sentence (#1626).
+   */
+  static ReviewResponse.Summary salvagedAndOpened(
+      long session, ReviewResponse.Summary salvaged, List<GitHubPullRequestClient.FileDiff> files) {
+    var cuts = PurposeCuts.logged();
+    var screened = CountStatements.screen(salvaged, cuts);
+    return openedAfter(session, screened, cuts.leadCut() ? BY_A_SCREEN : null, files);
+  }
+
+  /** {@code summary} {@link #opened} when {@code cutBy}, which cut its lead, is set; logged. */
+  private static ReviewResponse.Summary openedAfter(
+      long session,
+      ReviewResponse.Summary summary,
+      String cutBy,
+      List<GitHubPullRequestClient.FileDiff> files) {
+    var opened = opened(summary, cutBy != null, files);
+    if (opened != summary) {
+      Log.infof(
+          "Summary for session %d lost its purpose's first sentence to %s; the paragraph opens"
+              + " with a lead computed from the changed files",
+          session, cutBy);
+    }
+    return opened;
+  }
 
   /**
    * Whether {@code after}, the summary check's answer to {@code before}, lost the purpose's first

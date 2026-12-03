@@ -138,12 +138,6 @@ class PurposeLeadTest {
           + " environment-variable documentation in docs/CONFIG-ZIG.md, and a zig-ci CI workflow,"
           + " and renames README.md to docs/ZIG-V19.md.";
 
-  /** The previous round's lead on #303's head, which makes the very claim the check cut. */
-  private static final String PRIOR_LEAD_303 =
-      "Implements issue #286: a Zig service that reads beehive scale samples from stdin, folds"
-          + " them into hourly per-hive buckets (min, max, mean, count), archives each bucket, and"
-          + " stores buckets in SQLite, skipping malformed lines.";
-
   private static final String CUT_S1 =
       "{\"contradicted\": [{\"id\": \"S1\", \"source\": \"diff\", \"evidence\": \"main.zig only"
           + " calls c.compact() and store.saveBucket(…); it never calls archive.put\"}]}";
@@ -170,7 +164,7 @@ class PurposeLeadTest {
     when(findingVerification.verify(anyLong(), any(), any(), any(), any(), any(), any(), any()))
         .thenAnswer(inv -> inv.getArgument(1));
     when(budgetPlanner.perCallInputBudget()).thenReturn(Integer.MAX_VALUE);
-    pipelineLog = CapturedLog.of(FindingPipeline.class);
+    pipelineLog = CapturedLog.of(PurposeLead.class);
   }
 
   /**
@@ -395,7 +389,7 @@ class PurposeLeadTest {
     assertEquals("This pull request changes files under src/ and other places.", lead);
   }
 
-  /** The lines {@link FindingPipeline} logs during a test. */
+  /** The lines {@link PurposeLead} logs during a test. */
   private CapturedLog pipelineLog;
 
   @org.junit.jupiter.api.AfterEach

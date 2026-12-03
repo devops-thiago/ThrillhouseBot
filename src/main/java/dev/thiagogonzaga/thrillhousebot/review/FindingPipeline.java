@@ -48,6 +48,7 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutorService;
+import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -758,66 +759,31 @@ public class FindingPipeline {
     // answer the screen empties still takes the previous round's overview below.
     // #1076: then every sentence naming a path no file resolves is cut.
     // #1090: and every sentence introducing an artifact the change does not hold.
-    var cuts = PurposeCuts.logged();
-    var screened =
-        InventedArtifacts.screen(
-            mentions.screen(
-                OverviewScreen.screen(summaryResponse.summary(), ctx.files(), known, cuts), cuts),
-            ctx.files(),
-            cuts);
     // #944: an answer with no overview on the head the previous round reviewed keeps that round's.
     // #1078 (opt-in): the statements of this answer that the diff or an open finding contradicts
     // leave it. Only the text this summary call wrote is checked; what the carryover below brings
     // in from the previous round was written, and checked, on that round.
-    if (!summaryVerification.enabled()) {
-      return persistWithSummary(
-          session,
-          refined,
-          PriorOverviewCarryover.fill(
-              withStandingLead(session, screened, cutByScreen(cuts), ctx), ctx),
-          carry);
-    }
-    var checked =
-        summaryVerification.verify(
-            ledgerSessionId(session),
-            screened,
-            summaryVerificationMaterial(refined, inputs, ctx, plan));
-    // #1626: a lead the check cut is replaced like one a screen cut.
-    var cutBy = cutByScreen(cuts);
-    if (cutBy == null && PurposeLead.cutLead(screened, checked)) {
-      cutBy = "the summary check";
-    }
-    var verified = withStandingLead(session, checked, cutBy, ctx);
+    // #1626: a lead a screen or the check cut gives way to one computed from the changed files.
+    var id = ledgerSessionId(session);
+    UnaryOperator<ReviewResponse.Summary> check =
+        summaryVerification.enabled()
+            ? screened ->
+                summaryVerification.verify(
+                    id, screened, summaryVerificationMaterial(refined, inputs, ctx, plan))
+            : UnaryOperator.identity();
     return persistWithSummary(
         session,
         refined,
-        withoutRefilled(screened, verified, PriorOverviewCarryover.fill(verified, ctx)),
+        PurposeLead.screenedAndOpened(
+            id,
+            summaryResponse.summary(),
+            ctx,
+            known,
+            mentions,
+            check,
+            (screened, opened) ->
+                withoutRefilled(screened, opened, PriorOverviewCarryover.fill(opened, ctx))),
         carry);
-  }
-
-  /**
-   * {@code summary} opened by a lead computed from the changed files when a screen or the summary
-   * check cut the one the summary call wrote (#1626, {@link PurposeLead}); {@code cutBy} names
-   * which, and is {@code null} when the lead stands.
-   */
-  private static ReviewResponse.Summary withStandingLead(
-      ReviewSession session,
-      ReviewResponse.Summary summary,
-      String cutBy,
-      ReviewContextLoader.ReviewContext ctx) {
-    var opened = PurposeLead.opened(summary, cutBy != null, ctx.files());
-    if (opened != summary) {
-      Log.infof(
-          "Summary for session %d lost its purpose's first sentence to %s; the paragraph opens"
-              + " with a lead computed from the changed files",
-          ledgerSessionId(session), cutBy);
-    }
-    return opened;
-  }
-
-  /** "a screen" when one of {@code cuts}' screens cut the purpose's lead, else {@code null}. */
-  private static String cutByScreen(PurposeCuts cuts) {
-    return cuts.leadCut() ? "a screen" : null;
   }
 
   /**
@@ -992,13 +958,12 @@ public class FindingPipeline {
           ledgerSessionId(session), refined.findings().size());
       // #1323: the salvaged prose skipped the overview screen, so its counts and sizes go here.
       // #1626: and a lead that stands alone takes the place of a lead they cut.
-      var cuts = PurposeCuts.logged();
-      var screened = CountStatements.screen(salvagedSummary, cuts);
       return persistWithSummary(
           session,
           refined,
           PriorOverviewCarryover.fill(
-              withStandingLead(session, screened, cutByScreen(cuts), ctx), ctx),
+              PurposeLead.salvagedAndOpened(ledgerSessionId(session), salvagedSummary, ctx.files()),
+              ctx),
           carry);
     }
     Log.warnf(
