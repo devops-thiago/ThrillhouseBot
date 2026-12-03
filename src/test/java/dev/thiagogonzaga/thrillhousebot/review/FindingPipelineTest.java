@@ -4200,13 +4200,13 @@ class FindingPipelineTest {
         captor.getAllValues().stream().map(AiReviewService.SummaryInputs::changedFiles).toList();
     var findingLists =
         captor.getAllValues().stream().map(AiReviewService.SummaryInputs::findings).toList();
-    // 7,500 clamps the overview near a row and 8,000 the findings near a finding: where a live
-    // draw moved the cut.
-    assertTrue(
-        findingLists.getFirst().contains("more findings not shown"), findingLists.getFirst());
-    assertEquals(budget == 7_500, overviews.getFirst().contains("more changed files"));
     assertEquals(1, Set.copyOf(overviews).size(), "overview clamps differed between draws");
     assertEquals(1, Set.copyOf(findingLists).size(), "findings selections differed between draws");
+    // Both budgets clamp the overview and the findings, near where a live draw used to move the
+    // cut: the overview's at 7,500, the findings' at 8,000.
+    assertTrue(
+        findingLists.getFirst().contains("more findings not shown"), findingLists.getFirst());
+    assertTrue(overviews.getFirst().contains("more changed files"), overviews.getFirst());
   }
 
   @Test
