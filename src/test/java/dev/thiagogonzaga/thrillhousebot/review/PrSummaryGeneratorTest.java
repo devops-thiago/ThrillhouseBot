@@ -2901,6 +2901,9 @@ class PrSummaryGeneratorTest {
     var confidence = mock(ThrillhouseConfig.ReviewConfidenceConfig.class);
     when(review.summaryRibbon()).thenReturn(ribbon);
     when(review.reviewConfidence()).thenReturn(confidence);
+    var github = mock(ThrillhouseConfig.GitHubConfig.class);
+    when(config.github()).thenReturn(github);
+    when(github.botLogins()).thenReturn(List.of("thrillhousebot[bot]"));
 
     var fromConfig = new PrSummaryGenerator(config);
     var lowConfidence =
