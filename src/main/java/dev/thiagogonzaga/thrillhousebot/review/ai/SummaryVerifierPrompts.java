@@ -34,7 +34,8 @@ public final class SummaryVerifierPrompts {
 
             Each statement has an id: S<n> for a sentence of the summary's purpose paragraph, R<n>
             for the summary of one changed file (the line starts with its path), D<n> for one line
-            of the control-flow diagram (a node or an edge).
+            of the control-flow diagram (a node or an edge). Some R<n> rows are an earlier review's
+            summary of a file, so two R<n> rows can name the same file: judge each row on its own.
 
             A statement is contradicted when the material shows it is false:
             - It says the change does something the diff shows it does not do: a row it writes, a
