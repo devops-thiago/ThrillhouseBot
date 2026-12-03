@@ -3814,6 +3814,7 @@ class VerdictBuilderTest {
         false,
         KnownWriters.ALL,
         List.of(),
-        repoCheckFailOn);
+        repoCheckFailOn,
+        true);
   }
 }
