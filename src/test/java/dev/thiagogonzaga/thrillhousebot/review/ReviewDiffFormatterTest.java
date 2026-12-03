@@ -26,6 +26,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -1199,7 +1200,7 @@ class ReviewDiffFormatterTest {
               List.of("a/**", "b/**", "c/**", "d/**", "e/**", "f/**", "g/**"));
 
       assertTrue(note.startsWith("7 ignore globs declared"), note);
-      assertTrue(note.contains("matched no file in this pull request"), note);
+      assertTrue(note.contains("matched no file in this repository"), note);
       assertTrue(note.contains("`a/**`"), note);
       assertTrue(note.contains("and 2 more"), note);
       assertFalse(note.contains("`g/**`"), note);
@@ -1221,6 +1222,57 @@ class ReviewDiffFormatterTest {
 
       assertFalse(note.contains("`**`"), note);
       assertFalse(note.contains("\n"), note);
+    }
+
+    @Test
+    void filtersLeftoverGlobsAgainstCompleteRepositoryPathsAndKeepsUncompilableGlobs() {
+      var repository =
+          Optional.of(
+              new CitedLocationResolver.RepositoryPaths(
+                  Set.of("src/Main.java", "website/src/content/docs/1.0.0/guide.md"), false));
+
+      var unmatched =
+          ReviewDiffFormatter.unmatchedInRepository(
+              List.of(
+                  "website/src/content/docs/[0-9]*.[0-9]*.[0-9]*/**", "paymnets/**", "[unclosed"),
+              repository);
+
+      assertEquals(List.of("paymnets/**", "[unclosed"), unmatched);
+    }
+
+    @Test
+    void omitsRemainingGlobsWhenRepositoryTreeIsMissingOrTruncated() {
+      assertEquals(
+          List.of(),
+          ReviewDiffFormatter.unmatchedInRepository(List.of("paymnets/**"), Optional.empty()));
+      assertEquals(
+          List.of(),
+          ReviewDiffFormatter.unmatchedInRepository(
+              List.of("paymnets/**"),
+              Optional.of(
+                  new CitedLocationResolver.RepositoryPaths(Set.of("src/Main.java"), true))));
+      assertEquals(
+          List.of(),
+          ReviewDiffFormatter.unmatchedInRepository(
+              List.of(),
+              Optional.of(
+                  new CitedLocationResolver.RepositoryPaths(Set.of("src/Main.java"), false))));
+      assertEquals(
+          List.of(),
+          ReviewDiffFormatter.unmatchedInRepository(
+              null,
+              Optional.of(
+                  new CitedLocationResolver.RepositoryPaths(Set.of("src/Main.java"), false))));
+    }
+
+    @Test
+    void reportsUnmatchedGlobsWhenCompleteRepositoryTreeIsEmpty() {
+      var emptyRepo = Optional.of(new CitedLocationResolver.RepositoryPaths(Set.of(), false));
+
+      assertEquals(
+          List.of("paymnets/**", "[unclosed"),
+          ReviewDiffFormatter.unmatchedInRepository(
+              List.of("paymnets/**", "[unclosed"), emptyRepo));
     }
   }
 

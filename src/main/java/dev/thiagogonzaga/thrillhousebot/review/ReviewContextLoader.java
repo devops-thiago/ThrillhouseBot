@@ -660,14 +660,14 @@ public class ReviewContextLoader {
     // time per review; a repo that declares nothing resolves straight back to the global set.
     var ignoreGlobs = diffFormatter.ignoreGlobs(repoSettings.ignoredFiles());
     var reviewableFiles = diffFormatter.reviewableFiles(files, ignoreGlobs);
-    // Which of the repository's own globs excluded nothing here — a declaration that quietly does
-    // nothing is disclosed in the summary rather than left to be discovered by a review that
-    // should not have seen the file (#481). Computed against the whole file list, before the
-    // filter, and only when the repository declared something of its own.
+    // Every changed path too, patch or not: used both for unmatched-glob pre-filtering and as the
+    // only paths GitHub opens a thread on (#945, #925).
+    var changedPaths = files.stream().map(GitHubPullRequestClient.FileDiff::filename).toList();
+    // Which of the repository's own globs excluded nothing in this repository (#481, #1580).
+    // Checked against the PR's changed files first so reviews where every glob already matched
+    // make no repository-tree call; only leftovers read the repository tree at the head commit.
     var unmatchedIgnoreGlobs =
-        ReviewDiffFormatter.unmatchedPatterns(
-            repoSettings.ignoredFiles(),
-            files.stream().map(GitHubPullRequestClient.FileDiff::filename).toList());
+        unmatchedIgnoreGlobs(auth, req, repoSettings.ignoredFiles(), changedPaths);
     // Which declared scopes govern which files, resolved once against the post-ignore-filter list:
     // rules never apply to a file the ignore set already took out of review scope, and no later
     // stage re-walks a glob per finding.
@@ -689,9 +689,7 @@ public class ReviewContextLoader {
     // One DiffLineResolver per review, shared by the finding pipeline / backstop / postReview.
     // Memoized so a no-context path that never touches it (e.g. VerdictBuilder when hasContext is
     // false) does not pay for a full patch parse.
-    // Every changed path too, patch or not: the only paths GitHub opens a thread on (#945, #925).
     var patchesByFile = diffFormatter.patchesByReviewableFiles(reviewableFiles);
-    var changedPaths = files.stream().map(GitHubPullRequestClient.FileDiff::filename).toList();
     // #1321: presence reads a changed file at the head when an anchor runs past its patch.
     var headFiles = new HeadFileLines(prClient, auth, req.owner(), req.repo(), req.commitSha());
 
@@ -868,6 +866,34 @@ public class ReviewContextLoader {
             verifiedWriters,
             priorRoundStarts,
             inlineCommentsRead.complete()));
+  }
+
+  /**
+   * Which of the repository's own ignore globs matched no file in this repository (#481, #1580).
+   * Compares against the pull request's files first so reviews where every declared glob already
+   * matched a changed file make no repository-tree request. Remaining globs are checked against the
+   * repository tree at the PR head commit; when the tree cannot be read or GitHub truncated it, the
+   * note is omitted rather than falsely flagging working globs as dead.
+   */
+  private List<String> unmatchedIgnoreGlobs(
+      String auth,
+      ReviewOrchestrator.ReviewRequest req,
+      List<String> declaredGlobs,
+      List<String> changedPaths) {
+    var unmatchedInPr = ReviewDiffFormatter.unmatchedPatterns(declaredGlobs, changedPaths);
+    if (unmatchedInPr.isEmpty()) {
+      return List.of();
+    }
+    var repository =
+        CitedLocationResolver.listRepository(
+            prClient, auth, req.owner(), req.repo(), req.commitSha());
+    if (repository.isPresent() && repository.get().truncated()) {
+      Log.infof(
+          "Tree listing for %s/%s at %s was truncated by GitHub; omitting unmatched ignore-glob"
+              + " note",
+          req.owner(), req.repo(), req.commitSha());
+    }
+    return ReviewDiffFormatter.unmatchedInRepository(unmatchedInPr, repository);
   }
 
   /**
