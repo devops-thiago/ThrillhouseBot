@@ -2407,4 +2407,78 @@ class ReviewContextLoaderTest {
       SupersededFindingsCarryover.Carried carried) {
     return carried.verified().stream().map(SupersededFindingsCarryover.Verified::finding).toList();
   }
+
+  /**
+   * #1540 / #1255 back-compat: {@code repoCheckFailOn} and {@code inlineCommentsComplete} defaults.
+   */
+  @Test
+  void backCompatConstructorsDefaultRepoCheckFailOnAndInlineThreadReadCompleteness() {
+    var priorStart = java.time.Instant.parse("2026-01-01T00:00:00Z");
+    var withStarts =
+        new ReviewContextLoader.ReviewContext(
+            List.of(),
+            "",
+            "",
+            0,
+            List.of(),
+            List.of(),
+            List.of(),
+            true,
+            false,
+            null,
+            List.of(),
+            "",
+            new InstructionsResolver.ResolvedInstructions("", ""),
+            PathScopedInstructions.NONE,
+            List.of(),
+            "",
+            "",
+            "",
+            "",
+            List.of(),
+            () -> new DiffLineResolver(Map.of()),
+            null,
+            List.of(),
+            List.of(),
+            SupersededFindingsCarryover.Carried.NONE,
+            "",
+            false,
+            VerifiedWriters.none(),
+            List.of(priorStart));
+    assertNull(withStarts.repoCheckFailOn());
+    assertTrue(withStarts.inlineCommentsComplete());
+
+    var withoutCheckFailOn =
+        new ReviewContextLoader.ReviewContext(
+            List.of(),
+            "",
+            "",
+            0,
+            List.of(),
+            List.of(),
+            List.of(),
+            true,
+            false,
+            null,
+            List.of(),
+            "",
+            new InstructionsResolver.ResolvedInstructions("", ""),
+            PathScopedInstructions.NONE,
+            List.of(),
+            "",
+            "",
+            "",
+            "",
+            List.of(),
+            () -> new DiffLineResolver(Map.of()),
+            null,
+            List.of(),
+            List.of(),
+            SupersededFindingsCarryover.Carried.NONE,
+            "",
+            false,
+            VerifiedWriters.none());
+    assertNull(withoutCheckFailOn.repoCheckFailOn());
+    assertTrue(withoutCheckFailOn.inlineCommentsComplete());
+  }
 }

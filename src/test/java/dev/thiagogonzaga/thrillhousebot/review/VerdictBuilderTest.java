@@ -3817,4 +3817,49 @@ class VerdictBuilderTest {
         repoCheckFailOn,
         true);
   }
+
+  @Test
+  void delegatingConstructorsDefaultCheckFailOnToBlocking() {
+    var bot = BotIdentity.from(List.of("thrillhousebot[bot]"));
+    var plan =
+        new DiffBudgetPlanner.BudgetPlan(
+            List.of(), List.of(), List.of(), false, null, null, null, null);
+    var low =
+        new ReviewResponse(
+            List.of(new ReviewResponse.Finding("low", "high", "a.java", 1, "Low", "d", null, null)),
+            List.of(),
+            null);
+
+    var warnStrict =
+        new VerdictBuilder(
+            summaryGenerator, followUpAnalyzer, bot, CiGatingMode.WARN, BlockingStrictness.STRICT);
+    new VerdictBuilder(
+        summaryGenerator,
+        followUpAnalyzer,
+        bot,
+        CiGatingMode.WARN,
+        BlockingStrictness.STRICT,
+        SecurityScan.disabled());
+    new VerdictBuilder(
+        summaryGenerator,
+        followUpAnalyzer,
+        bot,
+        CiGatingMode.WARN,
+        BlockingStrictness.STRICT,
+        SecurityScan.disabled(),
+        () -> 3);
+    new VerdictBuilder(
+        summaryGenerator,
+        followUpAnalyzer,
+        bot,
+        CiGatingMode.WARN,
+        BlockingStrictness.STRICT,
+        CheckFailOn.ANY,
+        SecurityScan.disabled());
+
+    var res = warnStrict.build(contextWithLineCapOmissions(0), low, CI_CLEAR, plan);
+    assertEquals("neutral", VerdictBuilder.conclusionForResult(res));
+    assertEquals("neutral", VerdictBuilder.conclusionForResult(res, CheckFailOn.BLOCKING));
+    assertEquals(res.checkRunConclusion(), VerdictBuilder.conclusionForResult(res));
+  }
 }
