@@ -16,7 +16,7 @@
 package dev.thiagogonzaga.thrillhousebot.review.ai;
 
 import java.util.ArrayList;
-import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -40,7 +40,13 @@ import java.util.stream.Collectors;
  *       claims to.
  * </ul>
  *
- * The call only names ids; which text an id covers, and what happens to it, is decided here.
+ * <p>On the head the previous round reviewed, that round's file summaries ride along as further
+ * {@code R<n>} rows, numbered after this summary's own and sent after its diagram lines, so the cap
+ * takes them first (#1627). They are judged in the same call, and only so: naming one removes
+ * nothing from this summary, and the caller carries only the earlier rows the call read and did not
+ * name ({@link #earlierJudged}, {@link #earlierNamed}).
+ *
+ * <p>The call only names ids; which text an id covers, and what happens to it, is decided here.
  */
 final class SummaryStatements {
 
@@ -87,7 +93,9 @@ final class SummaryStatements {
   enum Kind {
     SENTENCE("S"),
     ROW("R"),
-    DIAGRAM("D");
+    DIAGRAM("D"),
+    /** A file summary of the previous round, numbered among the rows. */
+    EARLIER_ROW("R");
 
     private final String prefix;
 
@@ -99,15 +107,30 @@ final class SummaryStatements {
   private final ReviewResponse.Summary summary;
   private final List<Statement> statements;
 
+  /** The previous round's file summaries the earlier rows are taken from, by index. */
+  private final List<ReviewResponse.FileSummary> earlier;
+
   /** Every sentence of the purpose paragraph, judged or past the cap, to rebuild it from. */
   private final List<Statement> sentences;
 
-  private SummaryStatements(ReviewResponse.Summary summary, List<Statement> unnumbered) {
+  private SummaryStatements(
+      ReviewResponse.Summary summary,
+      List<ReviewResponse.FileSummary> earlier,
+      List<Statement> unnumbered) {
     this.summary = summary;
+    this.earlier = earlier;
     var found = numbered(unnumbered);
     this.statements =
         List.copyOf(found.size() > MAX_STATEMENTS ? found.subList(0, MAX_STATEMENTS) : found);
     this.sentences = found.stream().filter(s -> s.kind() == Kind.SENTENCE).toList();
+  }
+
+  /** A copy of {@code from} judging only {@code statements}, already numbered and capped. */
+  private SummaryStatements(SummaryStatements from, List<Statement> statements) {
+    this.summary = from.summary;
+    this.earlier = from.earlier;
+    this.statements = List.copyOf(statements);
+    this.sentences = from.sentences;
   }
 
   /**
@@ -116,23 +139,55 @@ final class SummaryStatements {
    * {@link #MAX_STATEMENTS}, sentences first, then rows, then diagram lines.
    */
   static SummaryStatements of(ReviewResponse.Summary summary, boolean withDiagram) {
+    return of(summary, withDiagram, List.of());
+  }
+
+  /**
+   * The statements of {@code summary} as {@link #of(ReviewResponse.Summary, boolean)} lists them,
+   * then a row for each of {@code earlier}, the previous round's file summaries, that says
+   * something and is not one of {@code summary}'s own rows word for word (that row's verdict is its
+   * verdict). The cap counts this summary's statements first.
+   */
+  static SummaryStatements of(
+      ReviewResponse.Summary summary,
+      boolean withDiagram,
+      List<ReviewResponse.FileSummary> earlier) {
     var found = new ArrayList<Statement>();
+    var earlierRows =
+        earlier == null ? List.<ReviewResponse.FileSummary>of() : List.copyOf(earlier);
     if (summary == null) {
-      return new SummaryStatements(null, found);
+      return new SummaryStatements(null, earlierRows, found);
     }
     addSentences(found, summary.prPurpose());
+    var own = new HashSet<String>();
     var files = summary.fileSummaries();
     for (int i = 0; i < files.size(); i++) {
-      var entry = files.get(i);
-      if (entry.summary() != null && !entry.summary().isBlank()) {
-        var path = entry.path() == null ? "" : entry.path().strip();
-        add(found, Kind.ROW, i, 0, 0, path + ": " + entry.summary().strip());
+      var text = rowText(files.get(i));
+      if (text != null) {
+        own.add(text);
+        add(found, Kind.ROW, i, 0, 0, text);
       }
     }
     if (withDiagram) {
       addDiagramLines(found, summary.walkthroughDiagram());
     }
-    return new SummaryStatements(summary, found);
+    for (int i = 0; i < earlierRows.size(); i++) {
+      var entry = earlierRows.get(i);
+      var text = rowText(entry);
+      if (text != null && !own.contains(text)) {
+        add(found, Kind.EARLIER_ROW, i, 0, 0, text);
+      }
+    }
+    return new SummaryStatements(summary, earlierRows, found);
+  }
+
+  /** A file summary as a row reads it, {@code path: summary}; {@code null} when it says nothing. */
+  private static String rowText(ReviewResponse.FileSummary entry) {
+    if (entry.summary() == null || entry.summary().isBlank()) {
+      return null;
+    }
+    var path = entry.path() == null ? "" : entry.path().strip();
+    return path + ": " + entry.summary().strip();
   }
 
   private static void addSentences(List<Statement> found, String purpose) {
@@ -189,12 +244,15 @@ final class SummaryStatements {
     found.add(new Statement(null, kind, index, start, end, shown));
   }
 
-  /** {@code found} with each statement's id: its kind's prefix and its place among that kind. */
+  /**
+   * {@code found} with each statement's id: its kind's prefix and its place among the statements of
+   * that prefix, so an earlier row is numbered after this summary's own rows.
+   */
   private static List<Statement> numbered(List<Statement> found) {
-    var counts = new EnumMap<Kind, Integer>(Kind.class);
+    var counts = new HashMap<String, Integer>();
     var numbered = new ArrayList<Statement>(found.size());
     for (var s : found) {
-      int n = counts.merge(s.kind(), 1, Integer::sum);
+      int n = counts.merge(s.kind().prefix, 1, Integer::sum);
       numbered.add(
           new Statement(s.kind().prefix + n, s.kind(), s.index(), s.start(), s.end(), s.text()));
     }
@@ -206,21 +264,69 @@ final class SummaryStatements {
     return statements;
   }
 
+  /**
+   * Whether the summary itself has nothing to check. Earlier rows alone are no reason for a call:
+   * they ride along on a call this summary's own statements make.
+   */
   boolean isEmpty() {
-    return statements.isEmpty();
+    return statements.stream().allMatch(s -> s.kind() == Kind.EARLIER_ROW);
+  }
+
+  /** The earlier file summaries the call is sent, each once, in the order given. */
+  List<ReviewResponse.FileSummary> earlierJudged() {
+    return earlierOf(statements);
+  }
+
+  /** The earlier file summaries among {@code contradicted}, the ids {@link #cuttable} allows. */
+  List<ReviewResponse.FileSummary> earlierNamed(Set<String> contradicted) {
+    return earlierOf(
+        statements.stream()
+            .filter(s -> contradicted.contains(s.id().toUpperCase(Locale.ROOT)))
+            .toList());
+  }
+
+  private List<ReviewResponse.FileSummary> earlierOf(List<Statement> of) {
+    return of.stream()
+        .filter(s -> s.kind() == Kind.EARLIER_ROW)
+        .map(s -> earlier.get(s.index()))
+        .toList();
   }
 
   /** The statements as the call reads them: one {@code [id] text} line each. */
   String render() {
     var sb = new StringBuilder();
     for (var statement : statements) {
-      sb.append('[')
-          .append(statement.id())
-          .append("] ")
-          .append(statement.text().replace('\n', ' '))
-          .append('\n');
+      sb.append(line(statement));
     }
     return sb.toString();
+  }
+
+  /** One statement as the call reads it: {@code [id] text} and a line break. */
+  static String line(Statement statement) {
+    return "[" + statement.id() + "] " + statement.text().replace('\n', ' ') + "\n";
+  }
+
+  /** The earlier rows among the statements, in the order they are sent. */
+  List<Statement> earlierStatements() {
+    return statements.stream().filter(s -> s.kind() == Kind.EARLIER_ROW).toList();
+  }
+
+  /**
+   * These statements with only the first {@code count} earlier rows, the others left unsent and so
+   * unjudged; this summary's own statements and every id stay as they are.
+   */
+  SummaryStatements withEarlier(int count) {
+    var kept = new ArrayList<Statement>(statements.size());
+    int earlierKept = 0;
+    for (var statement : statements) {
+      if (statement.kind() != Kind.EARLIER_ROW) {
+        kept.add(statement);
+      } else if (earlierKept < count) {
+        kept.add(statement);
+        earlierKept++;
+      }
+    }
+    return new SummaryStatements(this, kept);
   }
 
   /** Where the call says the evidence against a statement comes from. */
@@ -275,8 +381,10 @@ final class SummaryStatements {
     if (summary == null || contradicted.isEmpty()) {
       return summary;
     }
+    // An earlier row is not part of this summary: naming it removes nothing here.
     var named =
         statements.stream()
+            .filter(s -> s.kind() != Kind.EARLIER_ROW)
             .filter(s -> contradicted.contains(s.id().toUpperCase(Locale.ROOT)))
             .toList();
     if (named.isEmpty()) {

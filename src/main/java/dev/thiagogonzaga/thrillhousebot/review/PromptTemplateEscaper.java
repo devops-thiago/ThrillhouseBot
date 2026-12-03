@@ -16,7 +16,11 @@
 package dev.thiagogonzaga.thrillhousebot.review;
 
 import java.security.SecureRandom;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HexFormat;
+import java.util.regex.Pattern;
 
 /** Escapes user-provided prompt fragments before they are bound into a LangChain4j prompt. */
 public final class PromptTemplateEscaper {
@@ -78,6 +82,79 @@ public final class PromptTemplateEscaper {
    */
   public static String fenceForBudgeting() {
     return fenceWith(WIDEST_FENCE_HEX, " ");
+  }
+
+  /**
+   * A line that is only a fence line: the fixed prefix, 32 lower-case hex characters and the
+   * suffix. Only line feeds end a line, as {@link #fence} writes them.
+   */
+  private static final Pattern FENCE_LINE =
+      Pattern.compile(
+          "(?md)^"
+              + Pattern.quote(FENCE_PREFIX)
+              + "[0-9a-f]{32}"
+              + Pattern.quote(FENCE_SUFFIX)
+              + "$");
+
+  /**
+   * {@code text} as a token budget sizes it: every fence {@link #fence} drew in it, whole block or
+   * embedded section, carries {@link #WIDEST_FENCE_HEX} on both its lines instead of its random
+   * token, as {@link #fenceForBudgeting} does. Text already fenced arrives with a fresh draw on
+   * every review, and sized as drawn it made what fits one call vary between two reviews of the
+   * same input (#1627, as #604 for the diff's own fence). {@code null} reads as {@code ""}. The
+   * result never reaches a model.
+   *
+   * <p>A drawn fence is a line of its own followed, later, by the same line: every caller of {@link
+   * #fence} puts it at the start of a line or of its slot and ends the slot or the line after it.
+   * The text between is left as written, so a fence-shaped line a pull request writes inside a
+   * fence is measured as written and cannot inflate a budget; so is one inline, or one never closed
+   * by the same line. Fence-shaped lines a pull request writes in unfenced text that spans lines
+   * can pair with each other and be measured at the fixed width: at most the difference per pair,
+   * never less than as written; a pair that straddles a drawn fence's line cannot occur while every
+   * slot sized is wholly fenced or holds no fence, which is how every caller sizes them. Callers
+   * size each slot on its own, since joining two slots puts one's closing line and the next one's
+   * opening line on one line. Linear in the text's length.
+   */
+  public static String forBudgeting(String text) {
+    if (text == null || text.isEmpty()) {
+      return "";
+    }
+    var starts = new ArrayList<Integer>();
+    var lines = new ArrayList<String>();
+    var later = new HashMap<String, ArrayDeque<Integer>>();
+    var matcher = FENCE_LINE.matcher(text);
+    while (matcher.find()) {
+      later.computeIfAbsent(matcher.group(), k -> new ArrayDeque<>()).add(starts.size());
+      starts.add(matcher.start());
+      lines.add(matcher.group());
+    }
+    if (starts.isEmpty()) {
+      return text;
+    }
+    var widest = FENCE_PREFIX + WIDEST_FENCE_HEX + FENCE_SUFFIX;
+    var sized = new StringBuilder(text.length());
+    int copied = 0;
+    int i = 0;
+    while (i < starts.size()) {
+      var line = lines.get(i);
+      var same = later.get(line);
+      while (!same.isEmpty() && same.peek() <= i) {
+        same.poll();
+      }
+      var close = same.peek();
+      if (close == null) {
+        i++;
+        continue;
+      }
+      sized
+          .append(text, copied, starts.get(i))
+          .append(widest)
+          .append(text, starts.get(i) + line.length(), starts.get(close))
+          .append(widest);
+      copied = starts.get(close) + line.length();
+      i = close + 1;
+    }
+    return sized.append(text, copied, text.length()).toString();
   }
 
   /**

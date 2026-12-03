@@ -151,6 +151,302 @@ class SummaryVerificationServiceTest {
     assertNull(verified.walkthroughDiagram());
   }
 
+  /** The previous round's rows for the ThrillhouseBot-test#252 files, sent along (#1627). */
+  private static final List<ReviewResponse.FileSummary> EARLIER_252 =
+      List.of(
+          new ReviewResponse.FileSummary("src/BillingRepo.kt", "Reads the usage rows"),
+          new ReviewResponse.FileSummary("src/BillingRepo.kt", "Writes a billing_runs row"));
+
+  /**
+   * #1627: the earlier rows are judged in the same call, numbered after the summary's own rows; the
+   * answer says which it read and which it contradicts, and naming one changes nothing here.
+   */
+  @Test
+  void earlierRowsAreJudgedInTheSameCallAndReportedApart() {
+    answer(
+        """
+        {"contradicted": [
+          {"id": "R2", "source": "diff", "evidence": "no added line writes billing_runs"},
+          {"id": "R4", "source": "diff", "evidence": "no added line writes billing_runs"}
+        ]}
+        """);
+
+    var verified = service.verify(SESSION, SUMMARY_252, EARLIER_252, material());
+
+    var statements = ArgumentCaptor.forClass(String.class);
+    verify(verifier)
+        .verify(statements.capture(), anyString(), anyString(), anyString(), anyString());
+    var sent = PromptTemplateEscaper.unfence(statements.getValue());
+    assertTrue(
+        sent.endsWith(
+            """
+        [R3] src/BillingRepo.kt: Reads the usage rows
+        [R4] src/BillingRepo.kt: Writes a billing_runs row
+        """),
+        sent);
+    assertEquals(
+        List.of(new ReviewResponse.FileSummary("src/BillingJob.kt", "Totals usage per tenant")),
+        verified.summary().fileSummaries());
+    assertEquals(EARLIER_252, verified.earlierJudged());
+    assertEquals(List.of(EARLIER_252.get(1)), verified.earlierContradicted());
+  }
+
+  /**
+   * #1627 review: naming an earlier row removes nothing from this summary, so the log says it is
+   * not carried, apart from the statements the check cut.
+   */
+  @Test
+  void anEarlierRowTheCheckNamesIsLoggedAsNotCarriedNotAsCut() {
+    answer(
+        """
+        {"contradicted": [
+          {"id": "R2", "source": "diff", "evidence": "no added line writes billing_runs"},
+          {"id": "R4", "source": "diff", "evidence": "no added line writes billing_runs"}
+        ]}
+        """);
+
+    var log = logsOf(() -> service.verify(SESSION, SUMMARY_252, EARLIER_252, material()));
+
+    assertTrue(
+        log.contains(
+            "Summary verification for review session 42 checked 8 statement(s); contradicted: R2;"
+                + " earlier row(s) not carried: R4"),
+        log.toString());
+    assertTrue(
+        log.contains(
+            "Summary verification for review session 42 did not carry the earlier round's row R4"
+                + " \"src/BillingRepo.kt: Writes a billing_runs row\"; diff evidence: \"no added"
+                + " line writes billing_runs\""),
+        log.toString());
+    assertTrue(log.stream().noneMatch(l -> l.contains("cut R4")), log.toString());
+  }
+
+  /** Earlier rows that cost many tokens each: none fits in what a budget's slack leaves. */
+  private static List<ReviewResponse.FileSummary> heavyEarlierRows() {
+    var rows = new ArrayList<ReviewResponse.FileSummary>();
+    for (int i = 0; i < 20; i++) {
+      rows.add(new ReviewResponse.FileSummary("src/F" + i + ".kt", "鬱".repeat(590)));
+    }
+    return rows;
+  }
+
+  /**
+   * #1627 review: the earlier rows are sized after the diff, so a diff part this summary's own
+   * statements would have been checked against is never pushed out by them.
+   */
+  @Test
+  void earlierRowsNeverPushOutADiffPartTheOwnStatementsFit() {
+    answer("{\"contradicted\": []}");
+    var counter = new TokenCounter();
+    var material =
+        new SummaryVerificationService.Material(
+            "",
+            List.of(DIFF),
+            "",
+            List.of(FINDING),
+            budgetOverhead(counter) + counter.estimateTokens(DIFF) + 1);
+
+    var verified = service.verify(SESSION, SUMMARY_252, heavyEarlierRows(), material);
+
+    var statements = ArgumentCaptor.forClass(String.class);
+    var diff = ArgumentCaptor.forClass(String.class);
+    verify(verifier)
+        .verify(statements.capture(), anyString(), anyString(), diff.capture(), anyString());
+    assertEquals(DIFF, PromptTemplateEscaper.unfence(diff.getValue()));
+    assertEquals(List.of(), verified.earlierJudged());
+    assertFalse(PromptTemplateEscaper.unfence(statements.getValue()).contains("[R3]"));
+  }
+
+  /**
+   * #1627 review: with no room left, the earlier rows are not sent and so not judged, and this
+   * summary is still checked: they never make the check fail open.
+   */
+  @Test
+  void earlierRowsWithNoRoomLeftAreNotSentAndTheSummaryIsStillChecked() {
+    answer("{\"contradicted\": [{\"id\": \"R2\", \"source\": \"finding\", \"evidence\": \"f\"}]}");
+    var material =
+        new SummaryVerificationService.Material(
+            "",
+            List.of("+ line\n".repeat(4000)),
+            "",
+            List.of(FINDING),
+            budgetOverhead(new TokenCounter()));
+
+    var verified = service.verify(SESSION, SUMMARY_252, heavyEarlierRows(), material);
+
+    assertEquals(1, verified.summary().fileSummaries().size());
+    assertEquals(List.of(), verified.earlierJudged());
+    assertEquals(List.of(), verified.earlierContradicted());
+  }
+
+  /**
+   * #1627 review: the statements are sized with the fixed budgeting fence, not a live random draw,
+   * so the same input carries the same earlier rows every time, and what is sent fits the budget.
+   */
+  @Test
+  void theEarlierRowsThatFitAreTheSameOnEveryRunAndTheSentPromptFits() {
+    answer("{\"contradicted\": []}");
+    var counter = new TokenCounter();
+    var earlier = new ArrayList<ReviewResponse.FileSummary>();
+    for (int i = 0; i < 60; i++) {
+      earlier.add(new ReviewResponse.FileSummary("src/F" + i + ".kt", "reads " + i));
+    }
+    int budget = budgetOverhead(counter) + counter.estimateTokens(DIFF) + 1 + 120;
+    var material =
+        new SummaryVerificationService.Material("", List.of(DIFF), "", List.of(FINDING), budget);
+
+    var counts = new java.util.TreeSet<Integer>();
+    for (int run = 0; run < 40; run++) {
+      counts.add(service.verify(SESSION, SUMMARY_252, earlier, material).earlierJudged().size());
+    }
+
+    int expected = expectedEarlierRows(counter, budget, "", "", earlier.size());
+    assertTrue(
+        expected > 0 && expected < earlier.size(), "budget should cut the rows: " + expected);
+    // Every run carries exactly that many: no more than the sizing allows, and the same each time.
+    assertEquals(java.util.Set.of(expected), counts);
+    assertEverySentPromptFits(counter, budget, 40);
+  }
+
+  /**
+   * How many of the 60 earlier rows {@code src/F<i>.kt: reads <i>} the documented sizing carries:
+   * the own statements of {@link #SUMMARY_252} unfenced, each of their two fences as the budgeting
+   * fence, the findings slot as sent, the PR text and the stack with their fences at the fixed
+   * width, the diff part with its one token, then each earlier row's line with its one token until
+   * one does not fit.
+   */
+  private int expectedEarlierRows(
+      TokenCounter counter, int budget, String prContext, String stack, int rows) {
+    var findingsSlot = ArgumentCaptor.forClass(String.class);
+    verify(verifier, org.mockito.Mockito.atLeastOnce())
+        .verify(anyString(), findingsSlot.capture(), anyString(), anyString(), anyString());
+    long fence = counter.estimateTokens(PromptTemplateEscaper.fenceForBudgeting());
+    long left =
+        budget
+            - counter.estimateTokens(SummaryVerifierPrompts.templates())
+            - counter.estimateTokens(SummaryStatements.of(SUMMARY_252, true).render())
+            - fence
+            - counter.estimateTokens(findingsSlot.getValue())
+            - counter.estimateTokens(PromptTemplateEscaper.forBudgeting(prContext))
+            - counter.estimateTokens(PromptTemplateEscaper.forBudgeting(stack))
+            - fence
+            - (counter.estimateTokens(DIFF) + 1L);
+    int expected = 0;
+    for (int i = 0; i < rows; i++) {
+      long size =
+          counter.estimateTokens("[R" + (3 + i) + "] src/F" + i + ".kt: reads " + i + "\n") + 1L;
+      if (size > left) {
+        break;
+      }
+      left -= size;
+      expected++;
+    }
+    return expected;
+  }
+
+  /** Every verifier call made carried a prompt, templates and all five slots, within the budget. */
+  private void assertEverySentPromptFits(TokenCounter counter, int budget, int calls) {
+    var slots = new ArrayList<List<String>>();
+    org.mockito.Mockito.mockingDetails(verifier).getInvocations().stream()
+        .filter(i -> i.getMethod().getName().equals("verify"))
+        .forEach(
+            i ->
+                slots.add(
+                    java.util.Arrays.stream(i.getArguments()).map(String.class::cast).toList()));
+    assertEquals(calls, slots.size());
+    for (var slot : slots) {
+      long sent = counter.estimateTokens(SummaryVerifierPrompts.templates());
+      for (var part : slot) {
+        sent += counter.estimateTokens(part);
+      }
+      assertTrue(sent <= budget, sent + " > " + budget);
+    }
+  }
+
+  /** ThrillhouseBot-test#300's PR text, the kind every review fences afresh. */
+  private static final String PR_TEXT_300 =
+      """
+      Title: Food bank pickup slot board
+
+      Adds a React food bank pickup slot board: it loads slots from the slots API, builds a \
+      zone-oriented board with remaining places and rendered slot notes, and can send SMS \
+      reminders through a gateway.""";
+
+  /** The same text fenced as the review assembler fences it, with its fixed budgeting width. */
+  private static String widestFenced(String content) {
+    return PromptTemplateEscaper.fenceForBudgeting().replace("\n \n", "\n" + content + "\n");
+  }
+
+  /**
+   * #1627 review: the PR text and the project stack arrive fenced afresh on every review, so they
+   * are sized by the budgeting fence too, and two reviews of one head carry the same earlier rows.
+   */
+  @Test
+  void theEarlierRowsThatFitDoNotDependOnTheFencesTheReviewDrew() {
+    answer("{\"contradicted\": []}");
+    var counter = new TokenCounter();
+    var earlier = new ArrayList<ReviewResponse.FileSummary>();
+    for (int i = 0; i < 60; i++) {
+      earlier.add(new ReviewResponse.FileSummary("src/F" + i + ".kt", "reads " + i));
+    }
+    var stack = "### build.sbt\nscalaVersion := \"3.3.1\"";
+    int budget =
+        budgetOverhead(counter)
+            + counter.estimateTokens(DIFF)
+            + 1
+            + 120
+            + counter.estimateTokens(widestFenced(PR_TEXT_300))
+            + counter.estimateTokens(widestFenced(stack));
+
+    var counts = new java.util.TreeSet<Integer>();
+    for (int run = 0; run < 40; run++) {
+      var material =
+          new SummaryVerificationService.Material(
+              PromptTemplateEscaper.fence(PR_TEXT_300),
+              List.of(DIFF),
+              PromptTemplateEscaper.fence(stack),
+              List.of(FINDING),
+              budget);
+      counts.add(service.verify(SESSION, SUMMARY_252, earlier, material).earlierJudged().size());
+    }
+
+    // Exactly what the documented sizing carries, the fenced PR text and stack at the fixed width.
+    int expected =
+        expectedEarlierRows(
+            counter,
+            budget,
+            PromptTemplateEscaper.fence(PR_TEXT_300),
+            PromptTemplateEscaper.fence(stack),
+            earlier.size());
+    assertTrue(
+        expected > 0 && expected < earlier.size(), "budget should cut the rows: " + expected);
+    assertEquals(java.util.Set.of(expected), counts);
+    assertEverySentPromptFits(counter, budget, 40);
+  }
+
+  /** #1627: whenever the check does not run, nothing earlier is judged or contradicted. */
+  @Test
+  void anUncheckedSummaryJudgesNoEarlierRow() {
+    var bare =
+        new ReviewResponse.Summary(
+            0, 0, 0, 0, 0, "ok", null, List.of(), List.of(), List.of(), null, List.of());
+
+    var alone = service.verify(SESSION, bare, EARLIER_252, material());
+    var off =
+        SummaryVerificationService.disabled().verify(SESSION, SUMMARY_252, EARLIER_252, material());
+
+    verifyNoInteractions(verifier);
+    assertSame(bare, alone.summary());
+    assertEquals(List.of(), alone.earlierJudged());
+    assertSame(SUMMARY_252, off.summary());
+    assertEquals(List.of(), off.earlierContradicted());
+    when(verifier.verify(anyString(), anyString(), anyString(), anyString(), anyString()))
+        .thenThrow(new IllegalStateException("boom"));
+    var failed = service.verify(SESSION, SUMMARY_252, EARLIER_252, material());
+    assertSame(SUMMARY_252, failed.summary());
+    assertEquals(List.of(), failed.earlierJudged());
+  }
+
   @Test
   void anEmptyListKeepsTheSummary() {
     answer("{\"contradicted\": []}");

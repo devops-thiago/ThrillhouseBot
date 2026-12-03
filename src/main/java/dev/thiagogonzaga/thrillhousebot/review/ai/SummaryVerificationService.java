@@ -143,40 +143,83 @@ public class SummaryVerificationService {
   }
 
   /**
+   * What one check decided (#1627).
+   *
+   * @param summary the summary with every statement of its own the call contradicts removed
+   * @param earlierJudged the earlier file summaries the call was sent and so judged on this head
+   * @param earlierContradicted those of them the call contradicts
+   */
+  public record Verified(
+      ReviewResponse.Summary summary,
+      List<ReviewResponse.FileSummary> earlierJudged,
+      List<ReviewResponse.FileSummary> earlierContradicted) {
+    public Verified {
+      earlierJudged = List.copyOf(earlierJudged);
+      earlierContradicted = List.copyOf(earlierContradicted);
+    }
+
+    /** {@code summary} as it was, nothing judged: the step off, nothing to check, or a failure. */
+    static Verified unchecked(ReviewResponse.Summary summary) {
+      return new Verified(summary, List.of(), List.of());
+    }
+  }
+
+  /**
    * {@code summary} with every statement the call reports contradicted removed, or {@code summary}
    * itself whenever the step is off, has nothing to check or fails. {@code ledgerSessionId} is the
    * review's {@link ReviewTokenLedger#keyFor ledger key}.
    */
   public ReviewResponse.Summary verify(
       long ledgerSessionId, ReviewResponse.Summary summary, Material material) {
+    return verify(ledgerSessionId, summary, List.of(), material).summary();
+  }
+
+  /**
+   * As {@link #verify(long, ReviewResponse.Summary, Material)}, with {@code earlier}, the previous
+   * round's file summaries on the head that round reviewed, judged in the same call after the
+   * summary's own statements (#1627): no call is made for them alone, and those past the statement
+   * cap are not judged. The answer says which of them the call read and which it contradicts; the
+   * summary is never changed by them.
+   */
+  public Verified verify(
+      long ledgerSessionId,
+      ReviewResponse.Summary summary,
+      List<ReviewResponse.FileSummary> earlier,
+      Material material) {
     if (!enabled() || summary == null) {
-      return summary;
+      return Verified.unchecked(summary);
     }
-    var statements = SummaryStatements.of(summary, diagramEnabled);
-    if (statements.isEmpty() || (material.diffParts().isEmpty() && material.findings().isEmpty())) {
-      return summary;
+    var offered = SummaryStatements.of(summary, diagramEnabled, earlier);
+    if (offered.isEmpty() || (material.diffParts().isEmpty() && material.findings().isEmpty())) {
+      return Verified.unchecked(summary);
     }
     if (tokenLedger.ceilingReached(ledgerSessionId)) {
       Log.warnf(
           "Summary verification for review session %d skipped at the review's token spend ceiling"
               + " (REVIEW_MAX_TOKENS_PER_REVIEW); keeping the summary as written",
           ledgerSessionId);
-      return summary;
+      return Verified.unchecked(summary);
     }
     try {
-      var statementsSlot = PromptTemplateEscaper.fence(statements.render());
       var findingsSlot = PromptTemplateEscaper.escape(findingsJson(material.findings()));
-      var diffSlot = packedDiff(material, statementsSlot, findingsSlot);
-      if (diffSlot == null) {
+      // This summary's own statements are sized with the diff; the earlier rows get only what the
+      // diff leaves, so they never cost the own statements their evidence or their check (#1627).
+      // The statements are sized under the fixed budgeting fence, not a live draw, so one input
+      // carries the same earlier rows on every run (#586, #604).
+      var packed = packedDiff(material, offered.withEarlier(0).render(), findingsSlot);
+      if (packed == null) {
         Log.warnf(
             "Summary verification for review session %d skipped: its statements and findings"
                 + " alone exceed the per-call input budget; keeping the summary as written",
             ledgerSessionId);
-        return summary;
+        return Verified.unchecked(summary);
       }
+      var diffSlot = packed.diff();
       if (diffSlot.isEmpty() && material.findings().isEmpty()) {
-        return summary;
+        return Verified.unchecked(summary);
       }
+      var statements = offered.withEarlier(earlierThatFit(offered, packed.left()));
+      var statementsSlot = PromptTemplateEscaper.fence(statements.render());
       // Each call's usage is recorded before the answer is read: a cut response was still billed.
       // A call whose reasoning spent the whole cap is repeated once at a lower effort (#1169).
       var result =
@@ -202,7 +245,7 @@ public class SummaryVerificationService {
             "Summary verification for review session %d returned no response body; keeping the"
                 + " summary as written",
             ledgerSessionId);
-        return summary;
+        return Verified.unchecked(summary);
       }
       return applied(ledgerSessionId, statements, raw);
     } catch (IOException | RuntimeException e) {
@@ -210,16 +253,17 @@ public class SummaryVerificationService {
       Log.warnf(
           "Summary verification for review session %d failed (%s); keeping the summary as written",
           ledgerSessionId, e.getClass().getSimpleName());
-      return summary;
+      return Verified.unchecked(summary);
     }
   }
 
   /**
    * The summary with the statements the answer {@code raw} contradicts removed, as far as {@link
-   * SummaryStatements#cuttable} lets them go, each named statement logged as cut or kept.
+   * SummaryStatements#cuttable} lets them go, each named statement logged as cut or kept, and the
+   * earlier rows the call judged and those it contradicts.
    */
-  private ReviewResponse.Summary applied(
-      long ledgerSessionId, SummaryStatements statements, String raw) throws IOException {
+  private Verified applied(long ledgerSessionId, SummaryStatements statements, String raw)
+      throws IOException {
     var contradicted = contradicted(raw);
     var sources = new LinkedHashMap<String, SummaryStatements.Source>();
     contradicted.forEach((id, verdict) -> sources.put(id, verdict.source()));
@@ -230,19 +274,29 @@ public class SummaryVerificationService {
             .toList();
     var cut = named.stream().filter(statement -> allowed.contains(statement.id())).toList();
     // Only the ids that name a statement are logged: those are this class's own labels, while
-    // anything else the answer put there is model text.
-    var cutIds = String.join(", ", cut.stream().map(SummaryStatements.Statement::id).toList());
+    // anything else the answer put there is model text. An earlier row named is not cut from this
+    // summary, only left uncarried (#1627), so it is listed apart.
+    var cutIds = ids(cut.stream().filter(s -> !isEarlier(s)).toList());
+    var uncarriedIds = ids(cut.stream().filter(SummaryVerificationService::isEarlier).toList());
     Log.infof(
-        "Summary verification for review session %d checked %d statement(s); contradicted: %s",
+        "Summary verification for review session %d checked %d statement(s); contradicted: %s%s",
         ledgerSessionId,
         statements.statements().size(),
-        cut.isEmpty() ? "none" : LogSafe.oneLine(cutIds));
+        cutIds.isEmpty() ? "none" : LogSafe.oneLine(cutIds),
+        uncarriedIds.isEmpty()
+            ? ""
+            : "; earlier row(s) not carried: " + LogSafe.oneLine(uncarriedIds));
     // One line per statement the answer named, cut or kept, with the statement, the source and
     // the evidence the answer gave, so whether a cut was right can be checked from the log; the
     // statement and evidence are model text, flattened to one line.
     for (var statement : named) {
       var verdict = contradicted.get(statement.id());
-      var outcome = allowed.contains(statement.id()) ? "cut" : "kept";
+      String outcome;
+      if (isEarlier(statement)) {
+        outcome = "did not carry the earlier round's row";
+      } else {
+        outcome = allowed.contains(statement.id()) ? "cut" : "kept";
+      }
       var kind = verdict.source() == SummaryStatements.Source.DIFF ? "diff" : "finding";
       Log.infof(
           "Summary verification for review session %d %s %s \"%s\"; %s evidence: \"%s\"",
@@ -253,23 +307,58 @@ public class SummaryVerificationService {
           kind,
           LogSafe.oneLine(clipped(verdict.evidence())));
     }
-    return statements.without(allowed);
+    return new Verified(
+        statements.without(allowed), statements.earlierJudged(), statements.earlierNamed(allowed));
+  }
+
+  private static boolean isEarlier(SummaryStatements.Statement statement) {
+    return statement.kind() == SummaryStatements.Kind.EARLIER_ROW;
+  }
+
+  private static String ids(List<SummaryStatements.Statement> statements) {
+    return String.join(", ", statements.stream().map(SummaryStatements.Statement::id).toList());
+  }
+
+  /** The diff slot and the tokens of the budget it leaves. */
+  private record Packed(String diff, long left) {}
+
+  /**
+   * How many of {@code statements}' earlier rows, in order, fit in {@code left} tokens; the first
+   * that does not fit ends them.
+   */
+  private int earlierThatFit(SummaryStatements statements, long left) {
+    int count = 0;
+    for (var statement : statements.earlierStatements()) {
+      long size = tokenCounter.estimateTokens(SummaryStatements.line(statement)) + 1L;
+      if (size > left) {
+        break;
+      }
+      left -= size;
+      count++;
+    }
+    return count;
   }
 
   /**
    * The diff slot: the diff parts that fit what the budget leaves once the rest of the prompt is
-   * counted, fenced; {@code ""} when none fits or there is none; {@code null} when the rest of the
-   * prompt alone does not fit.
+   * counted, fenced, with what they leave; {@code ""} when none fits or there is none; {@code null}
+   * when the rest of the prompt alone does not fit. {@code statements} arrive unfenced, and each of
+   * the two fences is counted as {@link PromptTemplateEscaper#fenceForBudgeting}; the PR text and
+   * the project stack, fenced afresh on every review, are sized with their fences at that width
+   * ({@link PromptTemplateEscaper#forBudgeting}).
    */
-  private String packedDiff(Material material, String statementsSlot, String findingsSlot) {
-    var overhead =
-        tokenCounter.estimateTokens(SummaryVerifierPrompts.templates())
-            + tokenCounter.estimateTokens(statementsSlot)
+  private Packed packedDiff(Material material, String statements, String findingsSlot) {
+    long fence = tokenCounter.estimateTokens(PromptTemplateEscaper.fenceForBudgeting());
+    // The two fences lead, so every later term is added as a long and the sum cannot overflow.
+    long overhead =
+        2 * fence
+            + tokenCounter.estimateTokens(SummaryVerifierPrompts.templates())
+            + tokenCounter.estimateTokens(statements)
             + tokenCounter.estimateTokens(findingsSlot)
-            + tokenCounter.estimateTokens(material.prContext())
-            + tokenCounter.estimateTokens(material.projectStack())
-            + tokenCounter.estimateTokens(PromptTemplateEscaper.fenceForBudgeting());
-    long left = (long) material.inputBudget() - overhead;
+            + tokenCounter.estimateTokens(PromptTemplateEscaper.forBudgeting(material.prContext()))
+            + tokenCounter.estimateTokens(
+                PromptTemplateEscaper.forBudgeting(material.projectStack()));
+    long left = material.inputBudget() - overhead;
     if (left < 0) {
       return null;
     }
@@ -281,7 +370,8 @@ public class SummaryVerificationService {
         left -= size;
       }
     }
-    return sent.isEmpty() ? "" : PromptTemplateEscaper.fence(String.join("\n", sent));
+    return new Packed(
+        sent.isEmpty() ? "" : PromptTemplateEscaper.fence(String.join("\n", sent)), left);
   }
 
   /** The findings as the call reads them: location, grade, title and description. */

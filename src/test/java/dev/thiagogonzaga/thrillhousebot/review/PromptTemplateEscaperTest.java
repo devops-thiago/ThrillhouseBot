@@ -163,4 +163,51 @@ class PromptTemplateEscaperTest {
       assertTrue(real <= widest, "a live fence of " + real + " tokens outran the stand-in");
     }
   }
+
+  @Test
+  void forBudgetingGivesEveryFenceTheFixedWidthAndLeavesTheRestAlone() {
+    // #1627 review: a fenced section, whole or embedded, is sized the same under every draw.
+    var counter = new TokenCounter();
+    var section = "## Linked issues\n" + PromptTemplateEscaper.fence("Issue #7: a criterion");
+    var sized = PromptTemplateEscaper.forBudgeting(section);
+
+    assertEquals(
+        "## Linked issues\n"
+            + PromptTemplateEscaper.fenceForBudgeting()
+                .replace("\n \n", "\nIssue #7: a criterion\n"),
+        sized);
+    for (int i = 0; i < 200; i++) {
+      var drawn = "## Linked issues\n" + PromptTemplateEscaper.fence("Issue #7: a criterion");
+      assertEquals(sized, PromptTemplateEscaper.forBudgeting(drawn));
+      assertTrue(counter.estimateTokens(drawn) <= counter.estimateTokens(sized));
+    }
+    assertEquals("no fence here", PromptTemplateEscaper.forBudgeting("no fence here"));
+    assertEquals("", PromptTemplateEscaper.forBudgeting(""));
+    assertEquals("", PromptTemplateEscaper.forBudgeting(null));
+  }
+
+  @Test
+  void forBudgetingRewritesOnlyTheFencesTheEscaperDrew() {
+    // #1627 review: a pull request can write lines shaped as fence lines. Only a drawn fence, a
+    // line of its own closed by the same line, is sized at the fixed width; a lookalike inside it,
+    // inline, or left unclosed is measured as written, so it cannot inflate a budget.
+    var lookalike = PromptTemplateEscaper.fencePrefix() + "ffffffffffffffffffffffffffffffff]]";
+    var content = "a\n" + lookalike + "\nb " + lookalike + "\n" + lookalike;
+    var fenced = PromptTemplateEscaper.fence(content);
+
+    assertEquals(
+        PromptTemplateEscaper.fenceForBudgeting().replace("\n \n", "\n" + content + "\n"),
+        PromptTemplateEscaper.forBudgeting(fenced));
+    assertEquals(lookalike, PromptTemplateEscaper.forBudgeting(lookalike));
+    var opening = fenced.substring(0, fenced.indexOf('\n'));
+    assertEquals(
+        "x " + opening + "\n" + opening,
+        PromptTemplateEscaper.forBudgeting("x " + opening + "\n" + opening));
+    // Two drawn fences one after another are each sized at the fixed width.
+    var widest = PromptTemplateEscaper.forBudgeting(PromptTemplateEscaper.fence("p"));
+    assertEquals(
+        widest + "\n\n" + widest,
+        PromptTemplateEscaper.forBudgeting(
+            PromptTemplateEscaper.fence("p") + "\n\n" + PromptTemplateEscaper.fence("p")));
+  }
 }

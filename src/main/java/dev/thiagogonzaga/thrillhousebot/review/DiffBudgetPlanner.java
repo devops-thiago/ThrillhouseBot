@@ -540,16 +540,18 @@ public class DiffBudgetPlanner {
     // configuration, test or API code gets that much more diff per call. Sizing each batch from its
     // own prompt would make the packing circular (the prompt depends on the files, the files on
     // the budget) for a saving that only exists on pull requests whose batches differ in kind.
+    // The sections arrive fenced with a fresh draw each review; each is sized on its own with its
+    // fences at the fixed width, so a plan is a function of its input (#1627).
     var sharedOverhead =
         bounded.reviewSystemPrompt()
             + PrReviewPrompts.USER
             + PromptTemplateEscaper.fenceForBudgeting()
-            + bounded.prContext()
-            + bounded.baseComparison()
-            + bounded.projectStack()
-            + bounded.relatedTests()
-            + bounded.previousFindings()
-            + bounded.repoInstructions();
+            + PromptTemplateEscaper.forBudgeting(bounded.prContext())
+            + PromptTemplateEscaper.forBudgeting(bounded.baseComparison())
+            + PromptTemplateEscaper.forBudgeting(bounded.projectStack())
+            + PromptTemplateEscaper.forBudgeting(bounded.relatedTests())
+            + PromptTemplateEscaper.forBudgeting(bounded.previousFindings())
+            + PromptTemplateEscaper.forBudgeting(bounded.repoInstructions());
     return plan(
         reviewable, sharedOverhead, perCallInputBudget(), Math.max(1, review.maxAiCalls() - 1));
   }
@@ -609,7 +611,7 @@ public class DiffBudgetPlanner {
       return inputs;
     }
     var cap = Math.max(1, (int) (perCallInputBudget() * PREVIOUS_FINDINGS_BUDGET_SHARE));
-    var before = tokenCounter.estimateTokens(previousFindings);
+    var before = tokenCounter.estimateTokens(PromptTemplateEscaper.forBudgeting(previousFindings));
     if (before <= cap) {
       return inputs;
     }
@@ -656,21 +658,40 @@ public class DiffBudgetPlanner {
     // off the top rather than being what gets dropped.
     var reserve = tokenCounter.estimateTokens(elisionNotice(condensed.entries()));
     if (fenced) {
-      reserve += 2 * tokenCounter.estimateTokens(all[0]);
+      // Both fence lines at the fixed width, as the block is sized before and after the cut.
+      reserve +=
+          tokenCounter.estimateTokens(PromptTemplateEscaper.forBudgeting(all[0] + "\n" + all[0]));
     }
     var capped = longestPrefixWithin(condensed.lines(), capTokens, reserve);
+    var kept = new ArrayList<>(capped.lines());
+    var dropped = capped.dropped();
+    var text = assembled(fenced ? all[0] : null, kept, dropped);
+    // The lines were measured one at a time; the block is sized whole, as the next bound sizes it,
+    // and the tail gives way until it fits, so bounding it again leaves it as it is.
+    while (!kept.isEmpty()
+        && tokenCounter.estimateTokens(PromptTemplateEscaper.forBudgeting(text)) > capTokens) {
+      if (startsEntry(kept.removeLast())) {
+        dropped++;
+      }
+      text = assembled(fenced ? all[0] : null, kept, dropped);
+    }
+    return new BoundedFindings(text, condensed.entries() - dropped, dropped);
+  }
 
+  /**
+   * The bounded block: {@code lines} inside the fence line {@code fence} (none when {@code null}),
+   * then the disclosure for {@code dropped} entries outside it.
+   */
+  private static String assembled(String fence, List<String> lines, int dropped) {
     var text = new StringBuilder();
-    if (fenced) {
-      text.append(all[0]).append('\n');
+    if (fence != null) {
+      text.append(fence).append('\n');
     }
-    text.append(String.join("\n", capped.lines()));
-    if (fenced) {
-      text.append('\n').append(all[0]);
+    text.append(String.join("\n", lines));
+    if (fence != null) {
+      text.append('\n').append(fence);
     }
-    text.append('\n').append(elisionNotice(capped.dropped()));
-    return new BoundedFindings(
-        text.toString(), condensed.entries() - capped.dropped(), capped.dropped());
+    return text.append('\n').append(elisionNotice(dropped)).toString();
   }
 
   /**
@@ -722,7 +743,8 @@ public class DiffBudgetPlanner {
     var cutting = false;
     for (var line : lines) {
       if (!cutting) {
-        var cost = tokenCounter.estimateTokens(line);
+        // With the line break that joins it to the next: a line alone holds no fence pair.
+        var cost = tokenCounter.estimateTokens(line + "\n");
         if (used + cost <= capTokens) {
           kept.add(line);
           used += cost;
@@ -809,6 +831,7 @@ public class DiffBudgetPlanner {
       String sharedPromptOverhead,
       int inputBudgetTokens,
       int maxBatches) {
+    // The caller sizes each fenced section at the fence's fixed width (#604, #1627).
     var overheadTokens = tokenCounter.estimateTokens(sharedPromptOverhead);
     var diffBudget = inputBudgetTokens - overheadTokens;
     if (diffBudget <= 0) {

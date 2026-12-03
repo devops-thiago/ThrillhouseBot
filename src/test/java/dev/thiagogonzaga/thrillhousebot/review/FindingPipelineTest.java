@@ -40,6 +40,7 @@ import static org.mockito.Mockito.when;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
+import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSession;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
@@ -49,6 +50,7 @@ import dev.thiagogonzaga.thrillhousebot.github.RepoScope;
 import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
 import dev.thiagogonzaga.thrillhousebot.review.ai.AiApiKeyRejectedException;
 import dev.thiagogonzaga.thrillhousebot.review.ai.AiResponseTruncatedException;
+import dev.thiagogonzaga.thrillhousebot.review.ai.AiResults;
 import dev.thiagogonzaga.thrillhousebot.review.ai.AiReviewException;
 import dev.thiagogonzaga.thrillhousebot.review.ai.AiReviewService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.AiReviewTimeoutException;
@@ -60,6 +62,8 @@ import dev.thiagogonzaga.thrillhousebot.review.ai.ReasoningStepDown;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewTokenLedger;
 import dev.thiagogonzaga.thrillhousebot.review.ai.SummaryVerificationService;
+import dev.thiagogonzaga.thrillhousebot.review.ai.SummaryVerifier;
+import dev.thiagogonzaga.thrillhousebot.review.ai.TestResponseCaps;
 import dev.thiagogonzaga.thrillhousebot.review.ai.TokenCounter;
 import dev.thiagogonzaga.thrillhousebot.review.ai.TokenSpendCeilingExceededException;
 import io.opentelemetry.api.trace.Span;
@@ -4125,6 +4129,71 @@ class FindingPipelineTest {
     assertTrue(rows >= PrSummaryGenerator.MAX_FILE_ROWS, "rendered rows must all be grounded");
   }
 
+  /**
+   * #1627 review: the PR text and the previous findings reach the summary call fenced afresh on
+   * every review. Sized at the fence's fixed width, one input clamps the overview and the findings
+   * the same way under every draw.
+   */
+  @ParameterizedTest
+  @ValueSource(ints = {7_500, 8_000})
+  void theSummaryCallsClampsDoNotDependOnTheFencesTheReviewDrew(int budget) {
+    var files = new ArrayList<FileDiff>();
+    for (var i = 0; i < 170; i++) {
+      files.add(
+          new FileDiff(
+              String.format("src/main/java/app/Component%03d.java", i),
+              "modified",
+              123,
+              45,
+              168,
+              ""));
+    }
+    var raised = new ArrayList<ReviewResponse.Finding>();
+    for (var i = 0; i < 100; i++) {
+      raised.add(finding("a.java", "Unchecked input reaches the store in handler " + i));
+    }
+    var ctx = reviewContext(List.of(), files, null);
+    when(budgetPlanner.perCallInputBudget()).thenReturn(budget);
+    when(aiReviewService.reviewBatch(any(), any(), anyInt(), anyInt()))
+        .thenReturn(new ReviewResponse(raised, List.of(), null));
+    var captor = ArgumentCaptor.forClass(AiReviewService.SummaryInputs.class);
+    when(aiReviewService.summarize(any(), captor.capture()))
+        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+
+    for (var run = 0; run < 30; run++) {
+      var session =
+          ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "Big PR", "sha");
+      var template =
+          new AiReviewService.PromptInputs(
+              "d",
+              PromptTemplateEscaper.fence("Title: Big PR\n\nAdds the component layer."),
+              "",
+              "",
+              "",
+              PromptTemplateEscaper.fence("1. [F1] high a.java:3 Old finding"),
+              "");
+      pipeline.run(
+          session,
+          template,
+          ctx,
+          multiBatchPlan(),
+          new DiffLineResolver(Map.of()),
+          ReviewEvidence.NONE);
+    }
+
+    var overviews =
+        captor.getAllValues().stream().map(AiReviewService.SummaryInputs::changedFiles).toList();
+    var findingLists =
+        captor.getAllValues().stream().map(AiReviewService.SummaryInputs::findings).toList();
+    assertEquals(1, Set.copyOf(overviews).size(), "overview clamps differed between draws");
+    assertEquals(1, Set.copyOf(findingLists).size(), "findings selections differed between draws");
+    // Both budgets clamp the overview and the findings, near where a live draw used to move the
+    // cut: the overview's at 7,500, the findings' at 8,000.
+    assertTrue(
+        findingLists.getFirst().contains("more findings not shown"), findingLists.getFirst());
+    assertTrue(overviews.getFirst().contains("more changed files"), overviews.getFirst());
+  }
+
   @Test
   void overviewIsWithheldWhenTheInheritedSectionsExhaustTheBudget() {
     var session =
@@ -6126,10 +6195,16 @@ class FindingPipelineTest {
 
   /** A context on the head the round carrying {@code prior} reviewed (#944, #964). */
   private static ReviewContextLoader.ReviewContext sameHeadContext(ReviewResponse.Summary prior) {
-    var files =
+    return sameHeadContext(
+        prior,
         List.of(
             new FileDiff("a.java", "modified", 3, 0, 3, "+x"),
-            new FileDiff("b.java", "modified", 2, 0, 2, "+y"));
+            new FileDiff("b.java", "modified", 2, 0, 2, "+y")));
+  }
+
+  /** {@link #sameHeadContext(ReviewResponse.Summary)} over the changed {@code files}. */
+  private static ReviewContextLoader.ReviewContext sameHeadContext(
+      ReviewResponse.Summary prior, List<FileDiff> files) {
     var priorRound = new ReviewResponse(List.of(finding("a.java", "Old")), List.of(), prior);
     return new ReviewContextLoader.ReviewContext(
         files,
@@ -6293,7 +6368,8 @@ class FindingPipelineTest {
     var summaryVerification = mock(SummaryVerificationService.class);
     when(summaryVerification.enabled()).thenReturn(true);
     var verified = summaryWithPurpose("totals usage");
-    when(summaryVerification.verify(anyLong(), any(), any())).thenReturn(verified);
+    when(summaryVerification.verify(anyLong(), any(), anyList(), any()))
+        .thenReturn(new SummaryVerificationService.Verified(verified, List.of(), List.of()));
     var session = persistedSession();
     when(aiReviewService.reviewBatch(eq(session), any(), anyInt(), anyInt()))
         .thenReturn(new ReviewResponse(List.of(finding("a.java", "A")), List.of(), null));
@@ -6314,7 +6390,7 @@ class FindingPipelineTest {
 
     var checked = ArgumentCaptor.forClass(ReviewResponse.Summary.class);
     var material = ArgumentCaptor.forClass(SummaryVerificationService.Material.class);
-    verify(summaryVerification).verify(eq(42L), checked.capture(), material.capture());
+    verify(summaryVerification).verify(eq(42L), checked.capture(), anyList(), material.capture());
     assertEquals("totals usage. writes a billing_runs row", checked.getValue().prPurpose());
     // The PR's scope comes ahead of the batches, as the whole diff's header would (#1206).
     assertEquals(
@@ -6340,7 +6416,10 @@ class FindingPipelineTest {
   void anUnbudgetedReviewIsCheckedAgainstTheWholeDiff() {
     var summaryVerification = mock(SummaryVerificationService.class);
     when(summaryVerification.enabled()).thenReturn(true);
-    when(summaryVerification.verify(anyLong(), any(), any())).thenAnswer(inv -> inv.getArgument(1));
+    when(summaryVerification.verify(anyLong(), any(), anyList(), any()))
+        .thenAnswer(
+            inv ->
+                new SummaryVerificationService.Verified(inv.getArgument(1), List.of(), List.of()));
     var session = persistedSession();
     when(aiReviewService.review(eq(session), any()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), null));
@@ -6358,7 +6437,7 @@ class FindingPipelineTest {
             ReviewEvidence.NONE);
 
     var material = ArgumentCaptor.forClass(SummaryVerificationService.Material.class);
-    verify(summaryVerification).verify(anyLong(), any(), material.capture());
+    verify(summaryVerification).verify(anyLong(), any(), anyList(), material.capture());
     assertEquals(List.of("raw legacy diff"), material.getValue().diffParts());
   }
 
@@ -6371,7 +6450,10 @@ class FindingPipelineTest {
   void aBudgetedReviewIsCheckedWithThePrScopeAndTheWithheldRename() {
     var summaryVerification = mock(SummaryVerificationService.class);
     when(summaryVerification.enabled()).thenReturn(true);
-    when(summaryVerification.verify(anyLong(), any(), any())).thenAnswer(inv -> inv.getArgument(1));
+    when(summaryVerification.verify(anyLong(), any(), anyList(), any()))
+        .thenAnswer(
+            inv ->
+                new SummaryVerificationService.Verified(inv.getArgument(1), List.of(), List.of()));
     var session = persistedSession();
     when(aiReviewService.review(eq(session), any()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), null));
@@ -6394,7 +6476,7 @@ class FindingPipelineTest {
             ReviewEvidence.NONE);
 
     var material = ArgumentCaptor.forClass(SummaryVerificationService.Material.class);
-    verify(summaryVerification).verify(anyLong(), any(), material.capture());
+    verify(summaryVerification).verify(anyLong(), any(), anyList(), material.capture());
     var parts = material.getValue().diffParts();
     assertEquals(2, parts.size());
     var scope = parts.getFirst();
@@ -6423,7 +6505,7 @@ class FindingPipelineTest {
                 new DiffLineResolver(Map.of()),
                 ReviewEvidence.NONE);
 
-    verify(summaryVerification, never()).verify(anyLong(), any(), any());
+    verify(summaryVerification, never()).verify(anyLong(), any(), anyList(), any());
     assertEquals("as written", result.summary().prPurpose());
   }
 
@@ -6447,15 +6529,16 @@ class FindingPipelineTest {
             new DiffLineResolver(Map.of()),
             ReviewEvidence.NONE);
 
-    verify(summaryVerification, never()).verify(anyLong(), any(), any());
+    verify(summaryVerification, never()).verify(anyLong(), any(), anyList(), any());
   }
 
   /**
-   * #1078: on the head the previous round reviewed, only the text this answer wrote is checked; the
-   * row the carryover brings in is not sent, and a row the check cut does not come back from it.
+   * #1078, #1627: on the head the previous round reviewed, the answer's own text is what the check
+   * edits, and the previous round's rows ride the same call; an earlier row the check contradicts
+   * does not come back for the row it cut, while one it left standing fills its file.
    */
   @Test
-  void onTheSameHeadOnlyTheAnswersOwnTextIsCheckedAndACutRowIsNotRefilled() {
+  void onTheSameHeadTheEarlierRowsRideTheCheckAndOnlyThoseItLeftStandingAreCarried() {
     var summaryVerification = mock(SummaryVerificationService.class);
     when(summaryVerification.enabled()).thenReturn(true);
     var answer =
@@ -6472,24 +6555,32 @@ class FindingPipelineTest {
             List.of(new ReviewResponse.FileSummary("a.java", "caches and sorts rows")),
             "flowchart TD\n  A --> B",
             List.of());
+    var cachesRows = new ReviewResponse.FileSummary("a.java", "caches rows");
+    var evicts = new ReviewResponse.FileSummary("b.java", "evicts stale rows");
     var checkedSummary = ArgumentCaptor.forClass(ReviewResponse.Summary.class);
-    when(summaryVerification.verify(anyLong(), checkedSummary.capture(), any()))
+    var earlier = new ArrayList<ReviewResponse.FileSummary>();
+    when(summaryVerification.verify(anyLong(), checkedSummary.capture(), anyList(), any()))
         .thenAnswer(
             inv -> {
               ReviewResponse.Summary s = inv.getArgument(1);
-              return new ReviewResponse.Summary(
-                  s.totalFindings(),
-                  s.critical(),
-                  s.high(),
-                  s.medium(),
-                  s.low(),
-                  s.overallAssessment(),
-                  s.prPurpose(),
-                  s.descriptionGaps(),
-                  s.suggestedLabels(),
-                  List.of(),
-                  null,
-                  s.addressedGaps());
+              List<ReviewResponse.FileSummary> sent = inv.getArgument(2);
+              earlier.addAll(sent);
+              return new SummaryVerificationService.Verified(
+                  new ReviewResponse.Summary(
+                      s.totalFindings(),
+                      s.critical(),
+                      s.high(),
+                      s.medium(),
+                      s.low(),
+                      s.overallAssessment(),
+                      s.prPurpose(),
+                      s.descriptionGaps(),
+                      s.suggestedLabels(),
+                      List.of(),
+                      null,
+                      s.addressedGaps()),
+                  List.of(cachesRows, evicts),
+                  List.of(cachesRows));
             });
     var session =
         ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "Same head", "sha");
@@ -6508,9 +6599,7 @@ class FindingPipelineTest {
             "Adds a row cache.",
             List.of(),
             List.of(),
-            List.of(
-                new ReviewResponse.FileSummary("a.java", "caches rows"),
-                new ReviewResponse.FileSummary("b.java", "evicts stale rows")),
+            List.of(cachesRows, evicts),
             "flowchart TD\n  P --> Q",
             List.of());
 
@@ -6529,11 +6618,253 @@ class FindingPipelineTest {
         checkedSummary.getValue().fileSummaries().stream()
             .map(ReviewResponse.FileSummary::path)
             .toList());
-    assertEquals(
-        List.of(new ReviewResponse.FileSummary("b.java", "evicts stale rows")),
-        result.summary().fileSummaries());
+    assertEquals(List.of(cachesRows, evicts), earlier);
+    assertEquals(List.of(evicts), result.summary().fileSummaries());
     assertNull(result.summary().walkthroughDiagram());
     assertEquals(answer.prPurpose(), result.summary().prPurpose());
+  }
+
+  /** The pipeline with the summary check on, the real service asking {@code verifier}. */
+  private FindingPipeline pipelineCheckingWith(SummaryVerifier verifier) {
+    var config = mock(ThrillhouseConfig.class);
+    var review = mock(ThrillhouseConfig.ReviewConfig.class);
+    var diagram = mock(ThrillhouseConfig.DiagramConfig.class);
+    when(config.review()).thenReturn(review);
+    when(review.diagram()).thenReturn(diagram);
+    when(review.summaryVerificationEnabled()).thenReturn(true);
+    return pipelineWith(
+        new SummaryVerificationService(
+            verifier,
+            config,
+            new ObjectMapper(),
+            tokenLedger,
+            TestResponseCaps.defaults(),
+            new TokenCounter()));
+  }
+
+  /** One walkthrough row the check cut this round, and the previous round's row for its file. */
+  private record RowCut(String path, String cut, String earlier, String evidence) {}
+
+  /** ThrillhouseBot-test#297 round 20: the earlier row does not make the claim that was cut. */
+  private static final RowCut ROW_CUT_297 =
+      new RowCut(
+          "scala/src/main/scala/coldchain/ExcursionDetector.scala",
+          "Detection logic declaring rollingAverage and detect, which flags shipments outside their"
+              + " allowed range.",
+          "Detects excursions: rollingAverage, detect and severity classification over readings.",
+          "ExcursionDetector.detect adds every reading unconditionally (`outOfRange += r`) and never"
+              + " compares r.celsius against shipment.minC or shipment.maxC, so it does not flag"
+              + " shipments outside their allowed range.");
+
+  /** ThrillhouseBot-test#300 round 20: the earlier row names no sorting test. */
+  private static final RowCut ROW_CUT_300 =
+      new RowCut(
+          "react/test/board.test.ts",
+          "Unit tests covering the board logic, including sorting/fullness and reminder behavior.",
+          "Unit tests covering the board logic, including a reminder test that mocks the SMS"
+              + " gateway.",
+          "react/test/board.test.ts contains no test of sortSlots or sorting; tests cover"
+              + " remaining, isFull, boardMessage, config, uniqueHouseholds, and sendReminder only");
+
+  /** ThrillhouseBot-test#305 round 20: the earlier row repeats the cut claim (search tests). */
+  private static final RowCut ROW_CUT_305 =
+      new RowCut(
+          "python/tests/test_waitlist.py",
+          "Unit tests covering join validation, position, promotion notification and search, using"
+              + " a FakeMailer and a make_service helper.",
+          "Unit tests covering join rejection, position, promotion notification and search, using a"
+              + " FakeMailer and make_service helper.",
+          "test_waitlist.py contains tests for join validation, position and promotion but no test"
+              + " for search; methods tested are join/position/promote_next/load_settings, with no"
+              + " search_waitlist test");
+
+  /** ThrillhouseBot-test#306 round 20: the previous round had no row for the file. */
+  private static final RowCut ROW_CUT_306 =
+      new RowCut(
+          "rust/src/store.rs",
+          "SQLite-backed Db and SensorHistory providing per-sensor history queries with"
+              + " parameterized execute helpers.",
+          null,
+          "rust/src/store.rs defines `pub trait Db: Send + Sync { fn query(&self, sql: &str)... }`"
+              + " with no SQLite code, and rust/Cargo.toml has no SQLite dependency");
+
+  private static final String ROW_CUT_PURPOSE = "Adds a service with its tests.";
+
+  /** What the check reads and what the round posts after {@code row} was cut. */
+  private record AfterRowCut(String statements, ReviewResponse.Summary posted, List<String> log) {}
+
+  /**
+   * A round on the head the previous round reviewed whose answer writes {@code row.cut()} for its
+   * file, the previous round having written {@code row.earlier()} (none when {@code null}); the
+   * check names {@code ids}, each with the row's evidence from the diff.
+   */
+  private AfterRowCut afterRowCut(RowCut row, String... ids) {
+    var verifier = mock(SummaryVerifier.class);
+    var contradicted =
+        Stream.of(ids)
+            .map(id -> Map.of("id", id, "source", "diff", "evidence", row.evidence()))
+            .toList();
+    String answerJson;
+    try {
+      answerJson = new ObjectMapper().writeValueAsString(Map.of("contradicted", contradicted));
+    } catch (JsonProcessingException e) {
+      throw new IllegalStateException(e);
+    }
+    when(verifier.verify(anyString(), anyString(), anyString(), anyString(), anyString()))
+        .thenReturn(AiResults.aiOk(answerJson));
+    var earlier =
+        row.earlier() == null
+            ? List.<ReviewResponse.FileSummary>of()
+            : List.of(new ReviewResponse.FileSummary(row.path(), row.earlier()));
+    var prior =
+        new ReviewResponse.Summary(
+            1, 0, 0, 1, 0, "ok", ROW_CUT_PURPOSE, List.of(), List.of(), earlier, null, List.of());
+    var answer =
+        new ReviewResponse.Summary(
+            1,
+            0,
+            0,
+            1,
+            0,
+            "ok",
+            ROW_CUT_PURPOSE,
+            List.of(),
+            List.of(),
+            List.of(new ReviewResponse.FileSummary(row.path(), row.cut())),
+            null,
+            List.of());
+    var session =
+        ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "Same head", "sha");
+    when(aiReviewService.review(eq(session), any()))
+        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+    when(aiReviewService.summarize(eq(session), any()))
+        .thenReturn(new ReviewResponse(List.of(), List.of(), answer));
+    when(budgetPlanner.perCallInputBudget()).thenReturn(90_000);
+    var file = new FileDiff(row.path(), "added", 20, 0, 20, "@@ -0,0 +1 @@\n+x\n");
+    var posted = new ArrayList<ReviewResponse.Summary>();
+    var log =
+        carryoverLog(
+            () ->
+                posted.add(
+                    pipelineCheckingWith(verifier)
+                        .run(
+                            session,
+                            new AiReviewService.PromptInputs(
+                                "d", "ctx", "base", "stack", "tests", "", ""),
+                            sameHeadContext(prior, List.of(file)),
+                            singleBatchPlan(batch(row.path()), List.of()),
+                            new DiffLineResolver(Map.of()),
+                            ReviewEvidence.NONE)
+                        .summary()));
+    var statements = ArgumentCaptor.forClass(String.class);
+    // One check call, whatever the previous round wrote.
+    verify(verifier, times(1))
+        .verify(statements.capture(), anyString(), anyString(), anyString(), anyString());
+    return new AfterRowCut(
+        PromptTemplateEscaper.unfence(statements.getValue()), posted.getFirst(), log);
+  }
+
+  /** The lines {@link PriorOverviewCarryover} logs while {@code body} runs. */
+  private static List<String> carryoverLog(Runnable body) {
+    var captured = new CopyOnWriteArrayList<String>();
+    var logger = java.util.logging.Logger.getLogger(PriorOverviewCarryover.class.getName());
+    var handler =
+        new java.util.logging.Handler() {
+          @Override
+          public void publish(java.util.logging.LogRecord entry) {
+            var params = entry.getParameters();
+            captured.add(
+                params == null ? entry.getMessage() : String.format(entry.getMessage(), params));
+          }
+
+          @Override
+          public void flush() {
+            // Nothing is buffered.
+          }
+
+          @Override
+          public void close() {
+            // Nothing to release.
+          }
+        };
+    logger.addHandler(handler);
+    try {
+      body.run();
+    } finally {
+      logger.removeHandler(handler);
+    }
+    return captured;
+  }
+
+  static Stream<RowCut> earlierRowsTheCheckDidNotName() {
+    return Stream.of(ROW_CUT_297, ROW_CUT_300);
+  }
+
+  /**
+   * #1627: the check cut this round's row, and the previous round's row for the same file, sent in
+   * the same call, was not named, so it is posted. Before, every earlier row on a cut path was
+   * dropped, and the file read "Not summarized" while the carryover logged it kept.
+   */
+  @ParameterizedTest
+  @MethodSource("earlierRowsTheCheckDidNotName")
+  void anEarlierRowTheCheckDidNotNameFillsTheRowItCut(RowCut row) {
+    var after = afterRowCut(row, "R1");
+
+    assertEquals(
+        List.of(new ReviewResponse.FileSummary(row.path(), row.earlier())),
+        after.posted().fileSummaries());
+    assertEquals(
+        "[S1] "
+            + ROW_CUT_PURPOSE
+            + "\n"
+            + "[R1] "
+            + row.path()
+            + ": "
+            + row.cut()
+            + "\n"
+            + "[R2] "
+            + row.path()
+            + ": "
+            + row.earlier()
+            + "\n",
+        after.statements());
+    assertTrue(
+        after.log().stream().anyMatch(l -> l.contains("kept 1 earlier file summary(ies)")),
+        after.log().toString());
+  }
+
+  /**
+   * #1627: an earlier row the check names on this head is not posted, so the file reads "Not
+   * summarized" (ThrillhouseBot-test#305), and the carryover does not log it kept.
+   */
+  @Test
+  void anEarlierRowTheCheckNamesIsNotPostedNorLoggedKept() {
+    var after = afterRowCut(ROW_CUT_305, "R1", "R2");
+
+    assertEquals(List.of(), after.posted().fileSummaries());
+    assertTrue(
+        after.statements().contains("[R2] " + ROW_CUT_305.path() + ": " + ROW_CUT_305.earlier()),
+        after.statements());
+    assertTrue(
+        after.log().stream().noneMatch(l -> l.contains("earlier file summary")),
+        after.log().toString());
+  }
+
+  /** #1627: a file with no earlier row still has none after a cut (ThrillhouseBot-test#306). */
+  @Test
+  void aCutRowWithNoEarlierRowStaysUnsummarized() {
+    var after = afterRowCut(ROW_CUT_306, "R1");
+
+    assertEquals(List.of(), after.posted().fileSummaries());
+    assertEquals(
+        "[S1] "
+            + ROW_CUT_PURPOSE
+            + "\n[R1] "
+            + ROW_CUT_306.path()
+            + ": "
+            + ROW_CUT_306.cut()
+            + "\n",
+        after.statements());
   }
 
   @Test
@@ -6590,9 +6921,8 @@ class FindingPipelineTest {
 
     assertNull(kept.prPurpose());
     assertNull(kept.walkthroughDiagram());
-    assertEquals(
-        List.of("c.java", "b.java"),
-        kept.fileSummaries().stream().map(ReviewResponse.FileSummary::path).toList());
+    // Rows are screened before the carryover takes them (standingEarlierRows), not here.
+    assertEquals(filled.fileSummaries(), kept.fileSummaries());
     assertEquals(List.of("gap"), kept.descriptionGaps());
     assertEquals(List.of("cache"), kept.suggestedLabels());
     assertEquals(List.of("G1"), kept.addressedGaps());
@@ -6632,5 +6962,41 @@ class FindingPipelineTest {
             filled);
     assertEquals("Adds a row cache.", none.prPurpose());
     assertEquals("flowchart TD\n  P --> Q", none.walkthroughDiagram());
+  }
+
+  private static ReviewResponse.Summary rowsOnly(ReviewResponse.FileSummary... rows) {
+    return new ReviewResponse.Summary(
+        1, 0, 0, 1, 0, "ok", "p", List.of(), List.of(), List.of(rows), null, List.of());
+  }
+
+  /**
+   * #1627: an earlier row the check contradicts never stands; one it read and left fills the row it
+   * cut; one it did not read (past the statement cap) does not fill a cut row, under any spelling
+   * of the path, but still fills a file the answer had no row for.
+   */
+  @Test
+  void anEarlierRowStandsUnlessTheCheckNamedItOrCutItsFileWithoutReadingIt() {
+    var cutRow = new ReviewResponse.FileSummary("src/a/Cut.java", "sorts rows");
+    var keptRow = new ReviewResponse.FileSummary("src/a/Kept.java", "reads rows");
+    var checked = rowsOnly(cutRow, keptRow);
+    var earlierJudged = new ReviewResponse.FileSummary("src/a/Cut.java", "caches rows");
+    var earlierUnread = new ReviewResponse.FileSummary("a/Cut.java", "caches rows, unread");
+    var earlierNamed = new ReviewResponse.FileSummary("src/a/Other.java", "writes a summary row");
+    var earlierElsewhere = new ReviewResponse.FileSummary("src/a/Other.java", "evicts rows");
+    var verified =
+        new SummaryVerificationService.Verified(
+            rowsOnly(keptRow), List.of(earlierJudged, earlierNamed), List.of(earlierNamed));
+
+    var standing = FindingPipeline.standingEarlierRows(checked, verified);
+
+    assertTrue(standing.test(earlierJudged));
+    assertFalse(standing.test(earlierUnread));
+    assertFalse(standing.test(earlierNamed));
+    assertTrue(standing.test(earlierElsewhere));
+    // Nothing checked or nothing left: only a named row is held back.
+    var nothing = new SummaryVerificationService.Verified(null, List.of(), List.of(earlierNamed));
+    assertTrue(FindingPipeline.standingEarlierRows(null, nothing).test(earlierUnread));
+    assertFalse(FindingPipeline.standingEarlierRows(null, nothing).test(earlierNamed));
+    assertFalse(FindingPipeline.standingEarlierRows(checked, nothing).test(earlierUnread));
   }
 }

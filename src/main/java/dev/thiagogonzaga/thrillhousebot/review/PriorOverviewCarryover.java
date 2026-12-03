@@ -22,6 +22,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
 /**
@@ -174,6 +175,18 @@ final class PriorOverviewCarryover {
    */
   static ReviewResponse.Summary fill(
       ReviewResponse.Summary current, ReviewContextLoader.ReviewContext ctx) {
+    return fill(current, ctx, earlier -> true);
+  }
+
+  /**
+   * As {@link #fill(ReviewResponse.Summary, ReviewContextLoader.ReviewContext)}, taking only the
+   * earlier file summaries {@code carried} accepts (#1627: those the summary check left standing on
+   * this head), so what the log reports kept is what is posted.
+   */
+  static ReviewResponse.Summary fill(
+      ReviewResponse.Summary current,
+      ReviewContextLoader.ReviewContext ctx,
+      Predicate<ReviewResponse.FileSummary> carried) {
     if (!ctx.previousRoundHeadUnchanged()) {
       return current;
     }
@@ -182,12 +195,13 @@ final class PriorOverviewCarryover {
       return current;
     }
     if (hasOverview(current)) {
-      return supplemented(current, prior);
+      return supplemented(current, prior, carried);
     }
+    var priorFiles = prior.fileSummaries().stream().filter(carried).toList();
     Log.infof(
         "Summary has no overview on the head the previous round reviewed; kept that round's"
             + " overview and %d file summary(ies)",
-        prior.fileSummaries().size());
+        priorFiles.size());
     if (current == null) {
       return new ReviewResponse.Summary(
           0,
@@ -199,12 +213,28 @@ final class PriorOverviewCarryover {
           prior.prPurpose(),
           List.of(),
           List.of(),
-          prior.fileSummaries(),
+          priorFiles,
           prior.walkthroughDiagram(),
           List.of());
     }
-    return withOverview(
-        current, prior.prPurpose(), prior.fileSummaries(), prior.walkthroughDiagram());
+    return withOverview(current, prior.prPurpose(), priorFiles, prior.walkthroughDiagram());
+  }
+
+  /**
+   * The previous round's file summaries this round may take, on the head that round reviewed: each
+   * that names a path and says something. Empty when the head moved or that round had no overview.
+   * The summary check judges them in its call before any of them fills a row (#1627).
+   */
+  static List<ReviewResponse.FileSummary> earlierFileSummaries(
+      ReviewContextLoader.ReviewContext ctx) {
+    if (!ctx.previousRoundHeadUnchanged()) {
+      return List.of();
+    }
+    var prior = previousOverview(ctx);
+    if (!hasOverview(prior)) {
+      return List.of();
+    }
+    return prior.fileSummaries().stream().filter(PriorOverviewCarryover::isUsable).toList();
   }
 
   /**
@@ -212,10 +242,12 @@ final class PriorOverviewCarryover {
    * non-blank summary for, the previous purpose paragraph when {@code current}'s is blank or says
    * only how big the change is (the {@link OverviewScreen} may have taken every other sentence out,
    * #1095), and the previous diagram when {@code current} has none; {@code current} itself when it
-   * lacks none of them.
+   * lacks none of them. Only the earlier file summaries {@code carried} accepts are taken.
    */
   private static ReviewResponse.Summary supplemented(
-      ReviewResponse.Summary current, ReviewResponse.Summary prior) {
+      ReviewResponse.Summary current,
+      ReviewResponse.Summary prior,
+      Predicate<ReviewResponse.FileSummary> carried) {
     // Only the current answer's real summaries stay; a blank one gives way to the earlier entry.
     var files =
         new ArrayList<>(
@@ -223,7 +255,9 @@ final class PriorOverviewCarryover {
     var covered = new CoveredPaths();
     files.forEach(f -> covered.add(f.path()));
     var earlier =
-        prior.fileSummaries().stream().filter(f -> isUsable(f) && covered.add(f.path())).toList();
+        prior.fileSummaries().stream()
+            .filter(f -> isUsable(f) && carried.test(f) && covered.add(f.path()))
+            .toList();
     files.addAll(earlier);
     var added = earlier.size();
     var keepDiagram = isBlank(current.walkthroughDiagram()) && !isBlank(prior.walkthroughDiagram());
