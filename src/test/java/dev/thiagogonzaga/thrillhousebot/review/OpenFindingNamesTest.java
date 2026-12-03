@@ -481,12 +481,8 @@ class OpenFindingNamesTest {
     var rows = rows(section);
     assertTrue(rows.getFirst().contains("Finding number 199"), section);
     var listed = rows.size() - 1;
-    assertTrue(
-        rows.getLast()
-            .equals(
-                "- …and "
-                    + (200 - listed)
-                    + " more that do not fit within GitHub's comment length limit"),
+    assertEquals(
+        "- …and " + (200 - listed) + " more that do not fit within GitHub's comment length limit",
         rows.getLast());
   }
 

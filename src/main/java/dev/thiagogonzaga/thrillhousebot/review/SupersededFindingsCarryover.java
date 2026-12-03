@@ -399,21 +399,17 @@ public class SupersededFindingsCarryover {
    * diff, is not among the findings and is not handed on. The entry replaces any other for the pull
    * request.
    *
+   * @param run the run that stood down and the head that displaced it
    * @param files the pull request's files at the head the run reviewed
    * @param previous what the run was itself carrying
    */
   public void stash(
-      RepoScope scope,
-      String owner,
-      String repo,
-      int prNumber,
-      String supersededSha,
-      String supersedingSha,
+      Supersession run,
       List<ReviewResponse.Finding> findings,
       List<GitHubPullRequestClient.FileDiff> files,
       Carried previous) {
-    var verified = handedOn(findings, files, supersededSha, previous);
-    replace(PrKey.of(scope, prNumber), verified);
+    var verified = handedOn(findings, files, run.supersededSha(), previous);
+    replace(PrKey.of(run.scope(), run.prNumber()), verified);
     if (verified.isEmpty()) {
       // The run took whatever was kept for the pull request and hands none of it on.
       return;
@@ -421,14 +417,26 @@ public class SupersededFindingsCarryover {
     Log.warnf(
         "Review of %s/%s #%d on head %s was superseded by %s — carrying %d of its %d verified"
             + " findings into the replacement run",
-        owner,
-        repo,
-        prNumber,
-        shortSha(supersededSha),
-        shortSha(supersedingSha),
+        run.owner(),
+        run.repo(),
+        run.prNumber(),
+        shortSha(run.supersededSha()),
+        shortSha(run.supersedingSha()),
         verified.size(),
         findings.size());
   }
+
+  /**
+   * A run that stood down: the pull request it reviewed, the head it reviewed ({@code
+   * supersededSha}) and the head that displaced it ({@code supersedingSha}).
+   */
+  public record Supersession(
+      RepoScope scope,
+      String owner,
+      String repo,
+      int prNumber,
+      String supersededSha,
+      String supersedingSha) {}
 
   /**
    * The records {@code findings}, what a run ended with on {@code head}, are handed on as: the

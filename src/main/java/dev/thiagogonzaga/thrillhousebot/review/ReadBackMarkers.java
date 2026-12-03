@@ -83,7 +83,7 @@ final class ReadBackMarkers {
    * {@code text} marked as the bot's own verdict prose, or {@code text} itself when it is blank or
    * already opens with the marker.
    */
-  static String status(String text) {
+  static String markedAsStatus(String text) {
     return text.isBlank() || text.startsWith(STATUS) ? text : STATUS + "\n" + text;
   }
 

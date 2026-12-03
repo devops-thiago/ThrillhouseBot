@@ -248,12 +248,13 @@ class NotPostedInlineListTest {
   @Test
   void codeQuotedInADescriptionRendersAsAFencedBlockInsideTheBullet() {
     var description =
-        "The test made the first lookup fail:\n"
-            + "\n"
-            + "  when(client.checkOrgMember(anyString()))\n"
-            + "      .thenThrow(new WebApplicationException(403))\n"
-            + "\n"
-            + "The replacement stub succeeds first.";
+        """
+        The test made the first lookup fail:
+
+          when(client.checkOrgMember(anyString()))
+              .thenThrow(new WebApplicationException(403))
+
+        The replacement stub succeeds first.""";
 
     var body = postedBody(false, "", doubleCheck(description));
 

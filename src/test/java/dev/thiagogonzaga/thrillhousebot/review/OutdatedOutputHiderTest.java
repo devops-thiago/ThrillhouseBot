@@ -82,7 +82,8 @@ class OutdatedOutputHiderTest {
     var unset = new OutdatedOutputHider(partial, visibility, BotIdentity.of(BOT));
 
     unset.hide("auth", request(), START, List.of("ROOT1"), List.of());
-    when(partial.review()).thenReturn(mock(ThrillhouseConfig.ReviewConfig.class));
+    var review = mock(ThrillhouseConfig.ReviewConfig.class);
+    when(partial.review()).thenReturn(review);
     unset.hide("auth", request(), START, List.of("ROOT1"), List.of());
 
     verifyNoInteractions(visibility);

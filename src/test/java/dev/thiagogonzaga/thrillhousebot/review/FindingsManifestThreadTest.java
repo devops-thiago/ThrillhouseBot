@@ -132,12 +132,6 @@ class FindingsManifestThreadTest {
         false);
   }
 
-  /** {@code thread} by entry line, on a pull request that carries no inline comment. */
-  private Map<Integer, Boolean> threads(ReviewResult result, DiffLineResolver resolver)
-      throws Exception {
-    return threads(result, resolver, List.of());
-  }
-
   /** {@code thread} by entry line, on a pull request that carries {@code inlineComments}. */
   private Map<Integer, Boolean> threads(
       ReviewResult result,

@@ -2128,12 +2128,8 @@ class FindingPipelineTest {
     var scope = new RepoScope(TestScopes.INSTALLATION_ID, TestScopes.REPOSITORY_ID);
     var store = new SupersededFindingsCarryover();
     store.stash(
-        scope,
-        "owner",
-        "repo",
-        1,
-        "oldhead",
-        "superseding",
+        new SupersededFindingsCarryover.Supersession(
+            scope, "owner", "repo", 1, "oldhead", "superseding"),
         List.of(CARRIED_ON_B),
         filesWithBOf(then),
         SupersededFindingsCarryover.Carried.NONE);
@@ -2374,12 +2370,7 @@ class FindingPipelineTest {
     var store = new SupersededFindingsCarryover();
     lastStore = store;
     store.stash(
-        scope,
-        "owner",
-        "repo",
-        1,
-        "oldhead",
-        "sha",
+        new SupersededFindingsCarryover.Supersession(scope, "owner", "repo", 1, "oldhead", "sha"),
         List.of(carried),
         filesWithBOf(then),
         SupersededFindingsCarryover.Carried.NONE);
@@ -2435,12 +2426,7 @@ class FindingPipelineTest {
     var scope = new RepoScope(TestScopes.INSTALLATION_ID, TestScopes.REPOSITORY_ID);
     var store = new SupersededFindingsCarryover();
     store.stash(
-        scope,
-        "owner",
-        "repo",
-        1,
-        "sha",
-        "head-c",
+        new SupersededFindingsCarryover.Supersession(scope, "owner", "repo", 1, "sha", "head-c"),
         onHeadB.findings(),
         filesWithBOf("blob-b"),
         lastContext.carried());
@@ -3181,12 +3167,7 @@ class FindingPipelineTest {
     var scope = new RepoScope(TestScopes.INSTALLATION_ID, TestScopes.REPOSITORY_ID);
     var store = new SupersededFindingsCarryover();
     store.stash(
-        scope,
-        "owner",
-        "repo",
-        1,
-        "oldhead",
-        "sha",
+        new SupersededFindingsCarryover.Supersession(scope, "owner", "repo", 1, "oldhead", "sha"),
         SIX_CARRIED,
         threeFiles(""),
         SupersededFindingsCarryover.Carried.NONE);
@@ -3283,7 +3264,11 @@ class FindingPipelineTest {
     }
 
     // Superseded now: each record goes on as it was verified exactly when no call got its code.
-    store.stash(scope, "owner", "repo", 1, "sha", "next", result.findings(), files, ctx.carried());
+    store.stash(
+        new SupersededFindingsCarryover.Supersession(scope, "owner", "repo", 1, "sha", "next"),
+        result.findings(),
+        files,
+        ctx.carried());
     var handedOn = store.take(scope, "owner", "repo", 1, "next").verified();
     assertEquals(ended.size(), handedOn.size());
     for (var finding : ended) {
@@ -4637,7 +4622,7 @@ class FindingPipelineTest {
    */
   private VerdictBuilder verdictSeam() {
     var summaryGenerator = mock(PrSummaryGenerator.class);
-    when(summaryGenerator.generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), any(), any()))
+    when(summaryGenerator.generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), any()))
         .thenReturn("");
     return new VerdictBuilder(
         summaryGenerator,

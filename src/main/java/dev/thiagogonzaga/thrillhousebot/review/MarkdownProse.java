@@ -320,29 +320,70 @@ final class MarkdownProse {
       out.add(line);
       return i + 1;
     }
-  }
 
-  private static boolean startsCode(String line) {
-    int columns = columns(line);
-    if (columns >= CODE_INDENT) {
-      return true;
-    }
-    var rest = line.substring(blanksEnd(line, 0));
-    return columns >= QUOTED_INDENT
-        && !LIST_ITEM.matcher(line).find()
-        && !rest.startsWith(">")
-        && !rest.startsWith("|");
-  }
-
-  /** The index after the last indented line of the block that starts at {@code from}. */
-  private static int codeEnd(String[] lines, int from) {
-    int end = from + 1;
-    for (int i = end; i < lines.length && (blank(lines[i]) || startsCode(lines[i])); i++) {
-      if (!blank(lines[i])) {
-        end = i + 1;
+    /** The index after the last indented line of the block that starts at {@code from}. */
+    private static int codeEnd(String[] lines, int from) {
+      int end = from + 1;
+      for (int i = end; i < lines.length && (blank(lines[i]) || startsCode(lines[i])); i++) {
+        if (!blank(lines[i])) {
+          end = i + 1;
+        }
       }
+      return end;
     }
-    return end;
+
+    private static void emitDedented(List<String> out, List<String> block) {
+      int shared =
+          block.stream()
+              .filter(line -> !blank(line))
+              .mapToInt(IndentedCode::columns)
+              .min()
+              .orElse(0);
+      var content = new ArrayList<String>(block.size());
+      for (var line : block) {
+        content.add(outdented(line, shared));
+      }
+      emit(out, content, new Fence('`', 3, 0, 0, ""));
+    }
+
+    private static boolean startsCode(String line) {
+      int columns = columns(line);
+      if (columns >= CODE_INDENT) {
+        return true;
+      }
+      var rest = line.substring(blanksEnd(line, 0));
+      return columns >= QUOTED_INDENT
+          && !LIST_ITEM.matcher(line).find()
+          && !rest.startsWith(">")
+          && !rest.startsWith("|");
+    }
+
+    /** The width of a line's indentation, a tab counting as four. */
+    private static int columns(String line) {
+      int columns = 0;
+      int end = blanksEnd(line, 0);
+      for (int i = 0; i < end; i++) {
+        columns += width(line.charAt(i));
+      }
+      return columns;
+    }
+
+    private static int width(char blank) {
+      return blank == '\t' ? CODE_INDENT : 1;
+    }
+
+    /**
+     * {@code line} without its first {@code columns} columns of indentation. A tab that reaches
+     * past them leaves the rest as spaces.
+     */
+    private static String outdented(String line, int columns) {
+      int removed = 0;
+      int i = 0;
+      for (int end = blanksEnd(line, 0); i < end && removed < columns; i++) {
+        removed += width(line.charAt(i));
+      }
+      return " ".repeat(Math.max(0, removed - columns)) + line.substring(i);
+    }
   }
 
   /**
@@ -351,47 +392,6 @@ final class MarkdownProse {
    */
   private static boolean blank(String line) {
     return blanksEnd(line, 0) == line.length();
-  }
-
-  /** The width of a line's indentation, a tab counting as four. */
-  private static int columns(String line) {
-    int columns = 0;
-    int end = blanksEnd(line, 0);
-    for (int i = 0; i < end; i++) {
-      columns += width(line.charAt(i));
-    }
-    return columns;
-  }
-
-  private static int width(char blank) {
-    return blank == '\t' ? CODE_INDENT : 1;
-  }
-
-  private static void emitDedented(List<String> out, List<String> block) {
-    int shared =
-        block.stream()
-            .filter(line -> !blank(line))
-            .mapToInt(MarkdownProse::columns)
-            .min()
-            .orElse(0);
-    var content = new ArrayList<String>(block.size());
-    for (var line : block) {
-      content.add(outdented(line, shared));
-    }
-    emit(out, content, new Fence('`', 3, 0, 0, ""));
-  }
-
-  /**
-   * {@code line} without its first {@code columns} columns of indentation. A tab that reaches past
-   * them leaves the rest as spaces.
-   */
-  private static String outdented(String line, int columns) {
-    int removed = 0;
-    int i = 0;
-    for (int end = blanksEnd(line, 0); i < end && removed < columns; i++) {
-      removed += width(line.charAt(i));
-    }
-    return " ".repeat(Math.max(0, removed - columns)) + line.substring(i);
   }
 
   /**

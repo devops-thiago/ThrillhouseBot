@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.function.IntSupplier;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 /**
@@ -48,6 +49,18 @@ final class ManifestThreads {
     static Presence of(boolean thread) {
       return thread ? PRESENT : ABSENT;
     }
+  }
+
+  /**
+   * {@link #openFindings}, computed when asked. Static so the supplier holds only what it reads,
+   * not the caller and everything it references.
+   */
+  static Supplier<OpenFindings> openFindingsWhenAsked(
+      ReviewResult result,
+      PostedThreads posted,
+      BlockingStrictness strictness,
+      Function<Finding, Presence> carriedThread) {
+    return () -> openFindings(result, posted, strictness, carriedThread);
   }
 
   /**

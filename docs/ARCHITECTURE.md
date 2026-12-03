@@ -504,7 +504,7 @@ longer linked are removed. When the summary call returns no overview on an uncha
 previous round's overview is reused (`PriorOverviewCarryover`).
 
 The comment keeps no history of its own. Each round's review and inline comments record that
-round. The optional delta section (`REVIEW_FOLLOW_UP_SUMMARY_ENABLED`, off by default) lists
+round. The delta section (`REVIEW_FOLLOW_UP_SUMMARY_ENABLED`, on by default) lists
 what changed since the last round inside that review, replacing its default closed-names section.
 A thread the round posted for a finding that was only a "Things to double-check" item before is
 counted under still open, as that item, and named on a line of its own; the new-findings count says
@@ -602,7 +602,7 @@ suggestion, then as a file-level comment. Low-confidence medium and low findings
 summary's "Things to double-check" list instead. The review body lists them too, and every other
 finding without a thread, with the confidence note and with indented code fenced inside its bullet;
 it names the summary only when this round's summary comment was written with those items. At most `thrillhousebot.review.max-review-comments` (default 50)
-findings are posted inline. With `REVIEW_BATCHED_INLINE_REVIEW_ENABLED` (off by default), the round
+findings are posted inline. With `REVIEW_BATCHED_INLINE_REVIEW_ENABLED` (on by default), the round
 opens one pending review, attaches every inline comment to it (GraphQL `addPullRequestReviewThread`)
 and submits it once with the verdict. When the submit is refused, or fails without an answer and
 the review is still pending, the pending review is deleted and a separate review lists every finding

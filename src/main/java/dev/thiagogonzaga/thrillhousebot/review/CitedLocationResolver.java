@@ -152,6 +152,33 @@ public class CitedLocationResolver {
     return new Round(null, null, null, null, null, List.of(), new EvidenceBudget());
   }
 
+  /**
+   * Lists every path in {@code owner}/{@code repo} at {@code ref}, or {@link Optional#empty()} when
+   * {@code prClient} is absent, {@code ref} is blank, or the listing fails, so callers leave text
+   * or ignore globs untouched rather than guessing against an unreadable repository (#1076, #1580).
+   */
+  static Optional<RepositoryPaths> listRepository(
+      GitHubPullRequestClient prClient, String auth, String owner, String repo, String ref) {
+    if (prClient == null || ref == null || ref.isBlank()) {
+      return Optional.empty();
+    }
+    try {
+      var tree = prClient.getTree(auth, ACCEPT, owner, repo, ref, RECURSIVE);
+      if (tree == null) {
+        return Optional.empty();
+      }
+      var paths = new HashSet<String>();
+      tree.tree().stream()
+          .map(GitHubPullRequestClient.TreeEntry::path)
+          .filter(Objects::nonNull)
+          .forEach(paths::add);
+      return Optional.of(new RepositoryPaths(paths, tree.truncated()));
+    } catch (RuntimeException e) {
+      Log.debugf(e, "Could not list %s/%s at %s", owner, repo, ref);
+      return Optional.empty();
+    }
+  }
+
   /** One review round's budget, cache and path index. */
   public static final class Round {
 
@@ -246,25 +273,7 @@ public class CitedLocationResolver {
     }
 
     private Optional<RepositoryPaths> listRepository() {
-      if (prClient == null) {
-        return Optional.empty();
-      }
-      try {
-        var tree = prClient.getTree(auth, ACCEPT, owner, repo, ref, RECURSIVE);
-        if (tree == null) {
-          return Optional.empty();
-        }
-        var paths = new HashSet<String>();
-        tree.tree().stream()
-            .map(GitHubPullRequestClient.TreeEntry::path)
-            .filter(Objects::nonNull)
-            .forEach(paths::add);
-        return Optional.of(new RepositoryPaths(paths, tree.truncated()));
-      } catch (RuntimeException e) {
-        Log.debugf(
-            e, "Could not list %s/%s at %s; path mentions are left as written", owner, repo, ref);
-        return Optional.empty();
-      }
+      return CitedLocationResolver.listRepository(prClient, auth, owner, repo, ref);
     }
 
     /**

@@ -216,7 +216,7 @@ class RemovedLineCommentTest {
     return new Finding(RiskLevel.HIGH, FILE, 12, "Bug", "desc", quote, suggestion);
   }
 
-  private ReviewPublisher.InlineCommentResult post(Finding finding) {
+  private InlineFindingThreads.InlineCommentResult post(Finding finding) {
     return publisher.postInlineComments(
         "Bearer tok",
         "owner",

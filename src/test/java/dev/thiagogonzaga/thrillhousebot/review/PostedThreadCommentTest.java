@@ -103,7 +103,7 @@ class PostedThreadCommentTest {
   /** The comments posted for {@code finding}, each attempt in order. */
   private List<CreatePullRequestCommentRequest> post(Finding finding, String basis) {
     publisher.postInlineComments(
-        new ReviewPublisher.CommentTarget(
+        new InlineFindingThreads.CommentTarget(
             "Bearer tok", "owner", "repo", 8, "sha", Optional.empty(), posted -> basis),
         resultOf(finding),
         new DiffLineResolver(Map.of(finding.file(), PATCH)));
@@ -275,7 +275,7 @@ class PostedThreadCommentTest {
     var finding = new Finding(RiskLevel.HIGH, "a.txt", 1, "Bug", "desc", "old", "new");
 
     publisher.postInlineComments(
-        new ReviewPublisher.CommentTarget(
+        new InlineFindingThreads.CommentTarget(
             "Bearer tok",
             "owner",
             "repo",
@@ -317,7 +317,7 @@ class PostedThreadCommentTest {
     var finding = new Finding(RiskLevel.HIGH, "a.txt", 1, "Bug", "desc", "old", "new");
 
     publisher.postInlineComments(
-        new ReviewPublisher.CommentTarget(
+        new InlineFindingThreads.CommentTarget(
             "Bearer tok",
             "owner",
             "repo",

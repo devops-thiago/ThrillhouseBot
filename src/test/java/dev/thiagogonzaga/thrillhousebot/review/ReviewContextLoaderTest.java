@@ -515,12 +515,12 @@ class ReviewContextLoaderTest {
     }
 
     /**
-     * #481 — the review records which of the repository's own globs excluded nothing here, so the
-     * summary can say so. Computed against the whole PR file list (a glob that matched is one that
-     * removed a file from the reviewable set) and empty when every declaration did something.
+     * #481, #1580 — a declared glob that matches nothing in the PR is checked against the
+     * repository tree at the PR head commit; only globs matching no file in the repository (and
+     * uncompilable globs) are kept.
      */
     @Test
-    void recordsWhichDeclaredIgnoreGlobsMatchedNoFileInThisPullRequest() {
+    void recordsOnlyDeclaredIgnoreGlobsThatMatchNothingInTheRepository() {
       var files =
           List.of(
               new GitHubPullRequestClient.FileDiff(
@@ -531,9 +531,23 @@ class ReviewContextLoaderTest {
       when(repoSettingsResolver.resolve("owner", "repo", "main", 99L))
           .thenReturn(
               new RepoSettings(
-                  List.of("docs/generated/**", "paymnets/**"),
+                  List.of(
+                      "docs/generated/**",
+                      "website/src/content/docs/[0-9]*.[0-9]*.[0-9]*/**",
+                      "paymnets/**",
+                      "[unclosed"),
                   List.of(),
                   ".github/thrillhousebot.yml"));
+      when(prClient.getTree(
+              "auth", "application/vnd.github+json", "owner", "repo", "headsha1", "1"))
+          .thenReturn(
+              new GitHubPullRequestClient.TreeResponse(
+                  "headsha1",
+                  List.of(
+                      new GitHubPullRequestClient.TreeEntry("src/App.java", "blob", 10),
+                      new GitHubPullRequestClient.TreeEntry(
+                          "website/src/content/docs/1.0.0/guide.md", "blob", 20)),
+                  false));
       var session =
           ReviewSession.create(
               TestScopes.scope("owner/repo"), "owner/repo", 1, "Title", "headsha1");
@@ -541,7 +555,99 @@ class ReviewContextLoaderTest {
 
       var ctx = loader.load("auth", request(), session);
 
-      assertEquals(List.of("paymnets/**"), ctx.unmatchedIgnoreGlobs());
+      assertEquals(List.of("paymnets/**", "[unclosed"), ctx.unmatchedIgnoreGlobs());
+      verify(prClient, times(1))
+          .getTree("auth", "application/vnd.github+json", "owner", "repo", "headsha1", "1");
+    }
+
+    @Test
+    void makesNoTreeCallWhenEveryDeclaredGlobMatchedInThePullRequest() {
+      var files =
+          List.of(
+              new GitHubPullRequestClient.FileDiff(
+                  "docs/generated/api.md", "modified", 90, 0, 90, "@@ -1 +1 @@\n+gen"));
+      stubCommonLoadDeps(files);
+      when(repoSettingsResolver.resolve("owner", "repo", "main", 99L))
+          .thenReturn(
+              new RepoSettings(
+                  List.of("docs/generated/**"), List.of(), ".github/thrillhousebot.yml"));
+      var session =
+          ReviewSession.create(
+              TestScopes.scope("owner/repo"), "owner/repo", 1, "Title", "headsha1");
+      session.id = 1L;
+
+      var ctx = loader.load("auth", request(), session);
+
+      assertEquals(List.of(), ctx.unmatchedIgnoreGlobs());
+      verify(prClient, never()).getTree(any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void omitsUnmatchedGlobsWhenLeftoverGlobMatchesInRepositoryTree() {
+      var files =
+          List.of(
+              new GitHubPullRequestClient.FileDiff(
+                  "src/App.java", "modified", 1, 0, 1, "@@ -1 +1 @@\n+a"));
+      stubCommonLoadDeps(files);
+      when(repoSettingsResolver.resolve("owner", "repo", "main", 99L))
+          .thenReturn(
+              new RepoSettings(
+                  List.of("website/src/content/docs/[0-9]*.[0-9]*.[0-9]*/**"),
+                  List.of(),
+                  ".github/thrillhousebot.yml"));
+      when(prClient.getTree(
+              "auth", "application/vnd.github+json", "owner", "repo", "headsha1", "1"))
+          .thenReturn(
+              new GitHubPullRequestClient.TreeResponse(
+                  "headsha1",
+                  List.of(
+                      new GitHubPullRequestClient.TreeEntry(
+                          "website/src/content/docs/1.2.3/page.md", "blob", 20)),
+                  false));
+      var session =
+          ReviewSession.create(
+              TestScopes.scope("owner/repo"), "owner/repo", 1, "Title", "headsha1");
+      session.id = 1L;
+
+      var ctx = loader.load("auth", request(), session);
+
+      assertEquals(List.of(), ctx.unmatchedIgnoreGlobs());
+    }
+
+    @Test
+    void omitsUnmatchedGlobsWhenRepositoryTreeCannotBeReadOrIsTruncated() {
+      var files =
+          List.of(
+              new GitHubPullRequestClient.FileDiff(
+                  "src/App.java", "modified", 1, 0, 1, "@@ -1 +1 @@\n+a"));
+      stubCommonLoadDeps(files);
+      when(repoSettingsResolver.resolve("owner", "repo", "main", 99L))
+          .thenReturn(
+              new RepoSettings(List.of("paymnets/**"), List.of(), ".github/thrillhousebot.yml"));
+      var session =
+          ReviewSession.create(
+              TestScopes.scope("owner/repo"), "owner/repo", 1, "Title", "headsha1");
+      session.id = 1L;
+
+      // Tree read throws
+      doThrow(new RuntimeException("502"))
+          .when(prClient)
+          .getTree(any(), any(), any(), any(), any(), any());
+      assertEquals(List.of(), loader.load("auth", request(), session).unmatchedIgnoreGlobs());
+
+      // Tree read returns null
+      doReturn(null).when(prClient).getTree(any(), any(), any(), any(), any(), any());
+      assertEquals(List.of(), loader.load("auth", request(), session).unmatchedIgnoreGlobs());
+
+      // Tree listing is truncated
+      doReturn(
+              new GitHubPullRequestClient.TreeResponse(
+                  "headsha1",
+                  List.of(new GitHubPullRequestClient.TreeEntry("src/App.java", "blob", 10)),
+                  true))
+          .when(prClient)
+          .getTree(any(), any(), any(), any(), any(), any());
+      assertEquals(List.of(), loader.load("auth", request(), session).unmatchedIgnoreGlobs());
     }
 
     @Test
@@ -561,6 +667,7 @@ class ReviewContextLoaderTest {
       var ctx = loader.load("auth", request(), session);
 
       assertEquals(List.of(), ctx.unmatchedIgnoreGlobs());
+      verify(prClient, never()).getTree(any(), any(), any(), any(), any(), any());
     }
 
     /**
@@ -1032,12 +1139,8 @@ class ReviewContextLoaderTest {
     void carriedFindingsAreNeverPreviousFindingsOfAFirstReview() {
       stubLoad(List.of());
       carryover.stash(
-          request().scope(),
-          "owner",
-          "repo",
-          1,
-          "oldsha1",
-          "headsha1",
+          new SupersededFindingsCarryover.Supersession(
+              request().scope(), "owner", "repo", 1, "oldsha1", "headsha1"),
           List.of(CARRIED),
           List.of(),
           SupersededFindingsCarryover.Carried.NONE);
@@ -1109,12 +1212,8 @@ class ReviewContextLoaderTest {
     void carriedFindingsLeaveThePostedRoundAsItWas() {
       stubLoad(List.of(POSTED_ROUND_JSON));
       carryover.stash(
-          request().scope(),
-          "owner",
-          "repo",
-          1,
-          "oldsha1",
-          "headsha1",
+          new SupersededFindingsCarryover.Supersession(
+              request().scope(), "owner", "repo", 1, "oldsha1", "headsha1"),
           List.of(CARRIED),
           List.of(),
           SupersededFindingsCarryover.Carried.NONE);
@@ -1133,12 +1232,8 @@ class ReviewContextLoaderTest {
       // The run queued for someothersha never started; this is the next review of the pull request.
       stubLoad(List.of());
       carryover.stash(
-          request().scope(),
-          "owner",
-          "repo",
-          1,
-          "oldsha1",
-          "someothersha",
+          new SupersededFindingsCarryover.Supersession(
+              request().scope(), "owner", "repo", 1, "oldsha1", "someothersha"),
           List.of(CARRIED),
           List.of(),
           SupersededFindingsCarryover.Carried.NONE);

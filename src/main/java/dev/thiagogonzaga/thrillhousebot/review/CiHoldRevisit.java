@@ -275,7 +275,7 @@ public class CiHoldRevisit {
    * was gated, matching the check-run copy.
    */
   static String approvalBody(String headSha, boolean requiredContextsKnown) {
-    return ReadBackMarkers.status(
+    return ReadBackMarkers.markedAsStatus(
         (requiredContextsKnown ? "Required CI" : "CI")
             + " is now green for "
             + headSha

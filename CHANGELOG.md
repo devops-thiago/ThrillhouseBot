@@ -106,6 +106,12 @@ cannot resolve its review threads.
   superseded and promoted findings were named under their counts, so a round that posted several
   threads did not say which one was new. Each new finding is now named under the count, by
   `path:line` and title, up to ten.
+- **Enabled PR summary and GitHub UX features by default**: `REVIEW_SUMMARY_IMPACT_LINE_ENABLED`,
+  `REVIEW_AGENT_NEXT_STEPS_ENABLED`, `REVIEW_HIDE_OUTDATED_ENABLED`,
+  `REVIEW_FOLLOW_UP_SUMMARY_ENABLED`, `REVIEW_LARGE_PR_NUDGE_ENABLED`, `REVIEW_DIAGRAM_ENABLED`,
+  `REVIEW_SHOW_EVIDENCE`, `REVIEW_AGENT_PROMPT_ENABLED`, and
+  `REVIEW_BATCHED_INLINE_REVIEW_ENABLED` now default to `true` (set any of them to `false` to
+  restore the previous quieter behavior).
 - **The check run title says the verdict** (#1541): `Changes requested: 2 blocking findings`,
   `3 findings, none blocking`, `Approved ✅`, or what held the approval, in place of a title that
   repeated the check's name. The name stays `ThrillhouseBot Review`, so branch protection is not
@@ -366,6 +372,13 @@ cannot resolve its review threads.
   "noted 1 lower-confidence item(s) under Things to double-check in the PR summary" while that
   section listed 3, the other two open since earlier rounds. The sentence now reads "noted 1
   lower-confidence item(s) in this round, listed under Things to double-check in the PR summary".
+- **Unmatched ignore globs are checked against the repository, not only the pull request** (#1580):
+  a `review.ignored-files` glob in `.github/thrillhousebot.yml` that matched nothing in the pull
+  request's changed files is now checked against the repository tree at the head commit, and only
+  globs that match no file in the repository (or fail to compile) are named in the summary's
+  `AI review scope` note (`"matched no file in this repository"`). When every declared glob already
+  matches a changed file in the pull request, no repository tree call is made; when the tree cannot
+  be read or GitHub returns it truncated, the note is omitted.
 - **A cancelled check that a newer run replaced no longer counts as failing** (#1575): when a
   workflow with `cancel-in-progress` ran twice on one commit, the review reported the first run's
   cancelled checks as failures and held approval, although the second run passed them. A cancelled

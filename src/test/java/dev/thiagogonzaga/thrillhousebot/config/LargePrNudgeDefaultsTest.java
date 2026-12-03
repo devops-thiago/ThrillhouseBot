@@ -16,19 +16,18 @@
 package dev.thiagogonzaga.thrillhousebot.config;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.Test;
 
 /**
- * Default profile: the large-PR nudge is off, so an untouched deployment renders exactly the
- * summary comment it renders today even on a huge finding-free PR. Its thresholds still resolve, so
- * an operator who flips the one switch gets the documented 20 files / 1000 changed lines without
- * setting anything else. Asserted through the resolved configuration rather than the
- * {@code @WithDefault} annotations, so the {@code thrillhousebot.review.large-pr-nudge.*} property
- * wiring in {@code application.properties} is covered too.
+ * Default profile: the large-PR nudge is on by default, and its thresholds resolve to the
+ * documented 20 files / 1000 changed lines without setting anything else. Asserted through the
+ * resolved configuration rather than the {@code @WithDefault} annotations, so the {@code
+ * thrillhousebot.review.large-pr-nudge.*} property wiring in {@code application.properties} is
+ * covered too.
  */
 @QuarkusTest
 class LargePrNudgeDefaultsTest {
@@ -36,8 +35,8 @@ class LargePrNudgeDefaultsTest {
   @Inject ThrillhouseConfig config;
 
   @Test
-  void largePrNudgeIsOffByDefault() {
-    assertFalse(config.review().largePrNudge().enabled());
+  void largePrNudgeIsOnByDefault() {
+    assertTrue(config.review().largePrNudge().enabled());
   }
 
   @Test

@@ -406,14 +406,16 @@ posted, each with its confidence capped at medium and a line saying it was not
 verified. Under `balanced` strictness such a finding cannot request changes on
 its own. The summary states how many findings went unverified.
 
-`REVIEW_AGENT_PROMPT_ENABLED=true` adds a collapsed **Agent prompt** block to each
-**inline** finding comment, built from the title, description and suggestion
-already there. It makes no model call. File-level threads do not get the block.
+By default (`REVIEW_AGENT_PROMPT_ENABLED=true`), each **inline** finding comment
+includes a collapsed **Agent prompt** block built from the title, description and
+suggestion already there (set `REVIEW_AGENT_PROMPT_ENABLED=false` to disable). It
+makes no model call. File-level threads do not get the block.
 The description is repeated up to 1,000 characters, and a comment the block
 would push past GitHub's size limit is posted without it.
 
-`REVIEW_SHOW_EVIDENCE=true` adds a **Basis** block under each finding's
-description on its inline or file-level comment: the path-scoped rules covering
+By default (`REVIEW_SHOW_EVIDENCE=true`), each finding's inline or file-level
+comment includes a **Basis** block under its description (set
+`REVIEW_SHOW_EVIDENCE=false` to disable): the path-scoped rules covering
 the file, each with the heading its `instructions` open with when they open with
 a Markdown `#` heading, the failing check the finding cites with up to three places where that
 check annotated the finding's file, what the second pass did with it, and the
@@ -424,12 +426,13 @@ also says what the block does not: that the deterministic scan raised the findin
 or that the finding quotes or names a criterion its linked issue holds. With it
 off, neither is printed.
 
-`REVIEW_BATCHED_INLINE_REVIEW_ENABLED=true` opens one pending pull request review
-per round, attaches each inline finding to it and submits it once, instead of
-posting each inline comment on its own. If GitHub does not take the submit, the
-pending review is deleted and a separate review lists its findings by file and
-line. A reply in a finding's thread waits until the pending review is submitted
-or deleted, for at most two minutes.
+By default (`REVIEW_BATCHED_INLINE_REVIEW_ENABLED=true`), the bot opens one
+pending pull request review per round, attaches each inline finding to it and
+submits it once, instead of posting each inline comment on its own (set
+`REVIEW_BATCHED_INLINE_REVIEW_ENABLED=false` to post each inline comment on its own).
+If GitHub does not take the submit, the pending review is deleted and a separate
+review lists its findings by file and line. A reply in a finding's thread waits
+until the pending review is submitted or deleted, for at most two minutes.
 
 `REVIEW_SUMMARY_VERIFICATION_ENABLED=true` adds one call after the summary call.
 The summary call does not see the diff, so it can describe something the change
@@ -869,9 +872,10 @@ happens to the bot.
 
 ### Hiding outdated output
 
-With `REVIEW_HIDE_OUTDATED_ENABLED` on, each posted review is followed by a
-tidy-up of what the bot wrote before. It minimizes these as outdated, and a
-reader can still expand every one of them:
+By default (`REVIEW_HIDE_OUTDATED_ENABLED=true`), each posted review is followed
+by a tidy-up of what the bot wrote before (set `REVIEW_HIDE_OUTDATED_ENABLED=false`
+to disable). It minimizes these as outdated, and a reader can still expand every
+one of them:
 
 - earlier reviews that have a body;
 - summary comments other than the newest;
@@ -917,10 +921,11 @@ medium or low one above low confidence), else the more severe. So a medium
 finding at low confidence that a later round raises again as low at higher
 confidence is listed as low, with its thread, where the earlier round counted a
 medium.
-It costs no model call. `REVIEW_SUMMARY_IMPACT_LINE_ENABLED=true` adds an **Impact** line
-naming the highest severity still open; it is derived from the findings, not a
-model's confidence score. `REVIEW_SUMMARY_RIBBON_ENABLED=false` leaves the
-ribbon out.
+It costs no model call. By default
+(`REVIEW_SUMMARY_IMPACT_LINE_ENABLED=true`), an **Impact** line names the
+highest severity still open (set `REVIEW_SUMMARY_IMPACT_LINE_ENABLED=false` to
+omit it); it is derived from the findings, not a model's confidence score.
+`REVIEW_SUMMARY_RIBBON_ENABLED=false` leaves the ribbon out.
 
 The ribbon also shows a **Review confidence** score from 1 to 5, with the one
 reason that caps it; `REVIEW_CONFIDENCE_ENABLED=false` leaves it out. It is
@@ -954,7 +959,7 @@ It is the first such marker in the comment, and the commit it covers is the `hea
 of the findings line described below. This score is not the `confidence` of a
 finding.
 
-With `REVIEW_AGENT_NEXT_STEPS_ENABLED` on, the summary also carries a short
+By default (`REVIEW_AGENT_NEXT_STEPS_ENABLED=true`), the summary also carries a short
 **Agent next steps** block at the top (under the heading, or under the ribbon when there is one,
 above the overview): head SHA and whether it changed since the last edit, how many findings are still open, names of required checks
 that are not green yet, situation-specific command hints, and a fixed **on this pull request** cheat
@@ -976,7 +981,7 @@ posted before 0.7.0, by its heading) and replaces its body, so it always
 describes the current head. A round that renders the same body makes no write.
 If the summary was deleted, the round posts a new one; if an edit fails, it
 posts a new one and logs a WARN. GitHub keeps the edit history. Inline
-findings and review bodies stay per round. With `REVIEW_FOLLOW_UP_SUMMARY_ENABLED`,
+findings and review bodies stay per round. By default (`REVIEW_FOLLOW_UP_SUMMARY_ENABLED=true`),
 the review body also carries new, resolved and still-open counts, naming each closed
 finding once instead of posting a second delta comment. It also names the threads a
 round posted for earlier "Things to double-check" items, and says how many new findings
@@ -1955,7 +1960,7 @@ here and in the deployment setting:
 `*` never crosses a `/`; use `**` to span directories. Negation (`!path`) is not
 supported and is dropped with a warning, since nothing may put back an excluded
 file. A glob longer than 500 characters is dropped with a warning too, like one
-that cannot be parsed. A glob that matched no file in the PR is named in the
+that cannot be parsed. A glob that matched no file in the repository is named in the
 review summary, so a declaration that does nothing is visible.
 
 **Review rules: global instructions plus every matching path scope.** The prose

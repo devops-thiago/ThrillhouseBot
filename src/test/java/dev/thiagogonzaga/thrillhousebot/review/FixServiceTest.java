@@ -579,17 +579,40 @@ class FixServiceTest {
     verifyNoGitWrites();
   }
 
-  @Test
-  void abortsWhenSearchSnippetIsMissing() {
+  /** Edits that cannot be applied to the files the model saw: none is committed. */
+  private static Stream<Arguments> editsThatDoNotApply() {
+    return Stream.of(
+        arguments(
+            named(
+                "search snippet missing",
+                """
+                {"file": "src/Foo.java", "operation": "replace",
+                 "search": "int y = 9;", "replace": "int y = 2;"}""")),
+        arguments(
+            named(
+                "edit targets a file not loaded",
+                """
+                {"file": "src/Elsewhere.java", "operation": "replace",
+                 "search": "a", "replace": "b"}""")),
+        arguments(
+            named(
+                "created path escapes the repo",
+                """
+                {"file": "../evil.sh", "operation": "create", "search": "", "replace": "x"}""")),
+        arguments(
+            named(
+                "created path climbs out midway",
+                """
+                {"file": "src/../../evil.sh", "operation": "create", "search": "", \
+                "replace": "x"}""")));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("editsThatDoNotApply")
+  void abortsWhenAnEditDoesNotApply(String edit) {
     findingThreadExists();
     prWithFooFile();
-    modelReturns(
-        """
-        {"summary": "s", "edits": [
-          {"file": "src/Foo.java", "operation": "replace",
-           "search": "int y = 9;", "replace": "int y = 2;"}
-        ], "notes": ""}
-        """);
+    modelReturns("{\"summary\": \"s\", \"edits\": [\n" + edit + "\n], \"notes\": \"\"}\n");
 
     service.execute(task());
 
@@ -607,58 +630,6 @@ class FixServiceTest {
         {"summary": "s", "edits": [
           {"file": "src/Foo.java", "operation": "replace",
            "search": "int x = 1;", "replace": "int x = 2;"}
-        ], "notes": ""}
-        """);
-
-    service.execute(task());
-
-    assertEquals(FixService.EDIT_MISMATCH, threadReply());
-    verifyNoGitWrites();
-  }
-
-  @Test
-  void abortsWhenEditTargetsUnloadedFile() {
-    findingThreadExists();
-    prWithFooFile();
-    modelReturns(
-        """
-        {"summary": "s", "edits": [
-          {"file": "src/Elsewhere.java", "operation": "replace",
-           "search": "a", "replace": "b"}
-        ], "notes": ""}
-        """);
-
-    service.execute(task());
-
-    assertEquals(FixService.EDIT_MISMATCH, threadReply());
-    verifyNoGitWrites();
-  }
-
-  @Test
-  void abortsWhenCreatedPathEscapesTheRepo() {
-    findingThreadExists();
-    prWithFooFile();
-    modelReturns(
-        """
-        {"summary": "s", "edits": [
-          {"file": "../evil.sh", "operation": "create", "search": "", "replace": "x"}
-        ], "notes": ""}
-        """);
-
-    service.execute(task());
-
-    assertEquals(FixService.EDIT_MISMATCH, threadReply());
-    verifyNoGitWrites();
-  }
-
-  @Test
-  void abortsWhenCreatedPathClimbsOutMidway() {
-    findingThreadExists();
-    prWithFooFile();
-    modelReturns(
-        """
-        {"summary": "s", "edits": [
-          {"file": "src/../../evil.sh", "operation": "create", "search": "", "replace": "x"}
         ], "notes": ""}
         """);
 
