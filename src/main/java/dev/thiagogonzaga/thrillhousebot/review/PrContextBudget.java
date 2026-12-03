@@ -76,11 +76,18 @@ final class PrContextBudget {
    * operator's explicit no-cap choice is honored by the arithmetic itself. The cap floors at zero
    * for the same reason — a budget too small to have a share leaves an absent or empty block
    * untouched instead of replacing it with a notice about nothing.
+   *
+   * <p>The fences and the notice are the floor of a cut: under a cap too small for them, the block
+   * becomes its fence lines around an empty body, then the notice, which is over the cap by at most
+   * their size. Dropping the notice too would let the call read an absent description as an empty
+   * one. Bounding the floor again returns it as it is.
    */
   static String bound(String prContext, int perCallInputBudget, TokenCounter tokenCounter) {
     var cap = Math.max(0, (int) (perCallInputBudget * BUDGET_SHARE));
-    var before = tokenCounter.estimateTokens(prContext);
-    if (before <= cap) {
+    // The block arrives fenced with a fresh draw each review. The trigger and the cut both size it
+    // with its fences at the fixed width, so what survives does not depend on the draw (#1627).
+    var before = tokenCounter.estimateTokens(PromptTemplateEscaper.forBudgeting(prContext));
+    if (before <= cap || isFloor(prContext)) {
       return prContext;
     }
     var bounded = clip(prContext, cap, tokenCounter);
@@ -104,33 +111,67 @@ final class PrContextBudget {
     var open = fenced ? lines[0] + "\n" : "";
     var close = fenced ? "\n" + lines[0] : "";
     var body = prContext.substring(open.length(), prContext.length() - close.length());
-    // The disclosure has to survive the cap that forced it, so its cost — and the fences' — comes
-    // off the top rather than being what gets dropped. Each part is measured as it will appear,
-    // separated by the surviving prose: measuring them joined would undercount by whatever the
-    // tokenizer merges across a seam the result does not have.
-    var reserve =
-        tokenCounter.estimateTokens(open)
-            + tokenCounter.estimateTokens(close)
-            + tokenCounter.estimateTokens("\n" + TRUNCATION_NOTICE);
-    return open
-        + longestPrefixWithin(body, capTokens - reserve, tokenCounter)
-        + close
-        + "\n"
-        + TRUNCATION_NOTICE;
+    // The disclosure has to survive the cap that forced it, so its cost comes off the top rather
+    // than being what gets dropped. Each candidate is sized inside its fence, as the trigger sized
+    // the whole block: a fence is two identical lines, so neither line alone, nor the body outside
+    // them, is sized as the fence it is, and fence-shaped lines the body holds, left as written
+    // inside the fence, would pair up outside it. The notice is measured apart, and the whole is
+    // checked after: the tokenizer can take the closing fence's brackets and the notice's line
+    // break as one chunk, so the parts need not add up to the whole, and any excess comes off the
+    // room for the body.
+    var room = capTokens - tokenCounter.estimateTokens("\n" + TRUNCATION_NOTICE);
+    while (true) {
+      if (tokenCounter.estimateTokens(PromptTemplateEscaper.forBudgeting(open + close)) > room) {
+        return open + close + "\n" + TRUNCATION_NOTICE;
+      }
+      var bounded =
+          open
+              + longestPrefixWithin(open, body, close, room, tokenCounter)
+              + close
+              + "\n"
+              + TRUNCATION_NOTICE;
+      var over =
+          tokenCounter.estimateTokens(PromptTemplateEscaper.forBudgeting(bounded)) - capTokens;
+      if (over <= 0) {
+        return bounded;
+      }
+      room -= over;
+    }
   }
 
   /**
-   * The longest prefix of {@code text} whose estimated cost stays within {@code capTokens}, found
-   * by bisection over code points so the cut can never split a surrogate pair. Every candidate the
-   * search accepts was measured, so the result is within the cap whatever the estimator does at the
-   * boundary; a cap of zero or less yields the empty prefix.
+   * Whether {@code prContext} is the floor of a cut: fence lines around an empty body, or no fence,
+   * then the notice.
    */
-  private static String longestPrefixWithin(String text, int capTokens, TokenCounter tokenCounter) {
+  private static boolean isFloor(String prContext) {
+    var suffix = "\n" + TRUNCATION_NOTICE;
+    if (!prContext.endsWith(suffix)) {
+      return false;
+    }
+    var fences = prContext.substring(0, prContext.length() - suffix.length());
+    if (fences.isEmpty()) {
+      return true;
+    }
+    var fence = fences.substring(0, Math.max(0, fences.indexOf('\n')));
+    return fence.startsWith(PromptTemplateEscaper.fencePrefix())
+        && fences.equals(fence + "\n\n" + fence);
+  }
+
+  /**
+   * The longest prefix of {@code text} that, between {@code open} and {@code close} and sized as
+   * {@link PromptTemplateEscaper#forBudgeting} sizes it, stays within {@code capTokens}, found by
+   * bisection over code points so the cut can never split a surrogate pair. Every candidate the
+   * search accepts was measured, so the result is within the cap whatever the estimator does at the
+   * boundary; a cap the fences alone fill yields the empty prefix.
+   */
+  private static String longestPrefixWithin(
+      String open, String text, String close, int capTokens, TokenCounter tokenCounter) {
     var low = 0;
     var high = text.codePointCount(0, text.length());
     while (low < high) {
       var mid = (low + high + 1) >>> 1;
-      if (tokenCounter.estimateTokens(prefix(text, mid)) <= capTokens) {
+      var candidate = open + prefix(text, mid) + close;
+      if (tokenCounter.estimateTokens(PromptTemplateEscaper.forBudgeting(candidate)) <= capTokens) {
         low = mid;
       } else {
         high = mid - 1;

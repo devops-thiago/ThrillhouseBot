@@ -999,10 +999,13 @@ class DiffBudgetPlannerTest {
                 + "base"
                 + "s"
                 + "t");
+    // Each section is fenced; the planner sizes its fence at the fixed budgeting width (#1627).
     var eachAlone =
         Math.max(
-            tokenCounter.estimateTokens(ci),
-            Math.max(tokenCounter.estimateTokens(issues), tokenCounter.estimateTokens(learned)));
+            tokenCounter.estimateTokens(PromptTemplateEscaper.forBudgeting(ci)),
+            Math.max(
+                tokenCounter.estimateTokens(PromptTemplateEscaper.forBudgeting(issues)),
+                tokenCounter.estimateTokens(PromptTemplateEscaper.forBudgeting(learned))));
     budget(overhead + sectionTokens(f1) + sectionTokens(f2) + eachAlone + 30);
     var all =
         ReviewPromptAssembler.combineSections(
@@ -1178,6 +1181,43 @@ class DiffBudgetPlannerTest {
     assertEquals(Set.of("2 batch(es), covered [dir/f1.java, dir/f2.java], clipped []"), shapes);
   }
 
+  /** {@code content} fenced as the assembler fences it, with the fixed budgeting width. */
+  private static String widestFenced(String content) {
+    return PromptTemplateEscaper.fenceForBudgeting().replace("\n \n", "\n" + content + "\n");
+  }
+
+  @Test
+  void planningTheSameInputUnderFreshFencesGivesTheSameBatches() {
+    // #1627 review: the assembler fences the PR text, base comparison, stack, related tests and
+    // previous findings with a fresh draw on every review, and the planner sized them as drawn, so
+    // two reviews of one head could batch differently. Each fence is sized at its fixed width now.
+    var f1 = file("dir/f1.java", 5, patch(5));
+    var f2 = file("dir/f2.java", 5, patch(5));
+    var sections = List.of("Title: t\n\nbody", "base", "stack", "tests", "findings");
+    var overhead =
+        tokenCounter.estimateTokens(
+            PrReviewPrompts.SYSTEM
+                + PrReviewPrompts.USER
+                + PromptTemplateEscaper.fenceForBudgeting()
+                + String.join(
+                    "", sections.stream().map(DiffBudgetPlannerTest::widestFenced).toList()));
+    // Room for both sections less 30 tokens: sized from five live draws, the overhead came out
+    // short of that by more than 30 tokens, and the plan put both files in one call.
+    budget(overhead + sectionTokens(f1) + sectionTokens(f2) - 30);
+
+    var shapes = new HashSet<String>();
+    for (var i = 0; i < 200; i++) {
+      var fenced = sections.stream().map(PromptTemplateEscaper::fence).toList();
+      var inputs =
+          new AiReviewService.PromptInputs(
+              "d", fenced.get(0), fenced.get(1), fenced.get(2), fenced.get(3), fenced.get(4), "");
+      var plan = planner.plan(List.of(f1, f2), inputs);
+      shapes.add(plan.batches().size() + " batch(es), covered " + coveredFilenames(plan));
+    }
+
+    assertEquals(Set.of("2 batch(es), covered [dir/f1.java, dir/f2.java]"), shapes);
+  }
+
   @Test
   void perCallInputBudgetIsCappedByTheDefaultModelInputCap() {
     when(reviewConfig.maxInputTokens()).thenReturn(500_000);
@@ -1343,6 +1383,115 @@ class DiffBudgetPlannerTest {
     assertTrue(
         bounded.indexOf("condensed to id, location and title") > bounded.lastIndexOf(fence),
         "the disclosure must sit outside the fence");
+  }
+
+  /** A line shaped as a fence line, with a token no draw made: text a pull request can write. */
+  private static final String FENCE_LOOKALIKE =
+      PromptTemplateEscaper.fencePrefix() + "ffffffffffffffffffffffffffffffff]]";
+
+  @Test
+  void aBoundedBlockCarryingFenceLookalikesIsLeftAsItIsWhenBoundedAgain() {
+    // #1627 review: plan() bounds the block a second time and documents that as a no-op. With
+    // lookalikes in finding titles, the bound decided on one measure and kept lines by another, so
+    // the second pass cut again, dropped the closing fence and warned twice.
+    budget(20_000);
+    var block = new StringBuilder();
+    for (var i = 1; i <= 400; i++) {
+      block
+          .append(i)
+          .append(". [HIGH] src/File")
+          .append(i)
+          .append(".java:3 — Title quoting ")
+          .append(FENCE_LOOKALIKE)
+          .append('\n');
+      block
+          .append("   The call site never checks the returned handle, line ")
+          .append(i)
+          .append(".\n");
+    }
+    var once =
+        planner.boundPreviousFindings(inputsWith(PromptTemplateEscaper.fence(block.toString())));
+
+    assertTrue(once.previousFindings().contains("condensed to id, location and title"));
+    assertSame(once, planner.boundPreviousFindings(once));
+  }
+
+  @Test
+  void aBoundedBlockOfOrdinaryTitlesFitsItsShareAndIsLeftAsItIsWhenBoundedAgain() {
+    // #1627 review: the kept lines were summed one by one without the line breaks that join them,
+    // so a block of titles ending in a word came out over its share and was cut again.
+    budget(20_000);
+    var block = new StringBuilder();
+    for (var i = 1; i <= 400; i++) {
+      block
+          .append(i)
+          .append(". [HIGH] src/File")
+          .append(i)
+          .append(".java:3 — Unchecked handle in the loader\n   The call site never checks the")
+          .append(" returned handle, line ")
+          .append(i)
+          .append(".\n");
+    }
+    var once =
+        planner.boundPreviousFindings(inputsWith(PromptTemplateEscaper.fence(block.toString())));
+
+    assertTrue(
+        tokenCounter.estimateTokens(PromptTemplateEscaper.forBudgeting(once.previousFindings()))
+            <= 20_000 / 4);
+    assertSame(once, planner.boundPreviousFindings(once));
+  }
+
+  /** A planner whose counter charges {@code extra} tokens for a whole condensed block. */
+  private DiffBudgetPlanner plannerChargingTheWholeBlock(int extra) {
+    var counter =
+        new TokenCounter() {
+          @Override
+          public int estimateTokens(String text) {
+            // A whole block: the disclosure and at least one kept line, not the disclosure alone.
+            var whole =
+                text != null
+                    && text.contains("condensed to id, location and title")
+                    && (text.contains("[HIGH]") || text.contains("Previous findings:"));
+            return super.estimateTokens(text) + (whole ? extra : 0);
+          }
+        };
+    return new DiffBudgetPlanner(
+        formatter, counter, config, new ActiveModelSettings(config, MODEL));
+  }
+
+  @Test
+  void whereTheWholeBlockCostsMoreThanItsLinesTheTailGivesWayUntilItFits() {
+    // #1627 review: the kept lines are measured one at a time; the assembled block is sized whole,
+    // and where it costs more, tail entries are dropped and counted until it fits.
+    budget(20_000);
+    var charged = plannerChargingTheWholeBlock(200);
+    var inputs = inputsWith(PromptTemplateEscaper.fence(previousFindingsBlock(400, 1)));
+
+    var once = charged.boundPreviousFindings(inputs);
+
+    var plain = planner.boundPreviousFindings(inputs).previousFindings();
+    assertTrue(once.previousFindings().length() < plain.length());
+    assertTrue(once.previousFindings().contains("further previous finding(s) did not fit"));
+    assertSame(once, charged.boundPreviousFindings(once));
+  }
+
+  @Test
+  void aBlockNoLineOfWhichFitsKeepsOnlyItsFencesAndTheDisclosure() {
+    // The tail gives way to the very first line, a preamble line included, and the fence stays
+    // balanced around nothing.
+    budget(20_000);
+    var charged = plannerChargingTheWholeBlock(20_000);
+    var fenced = PromptTemplateEscaper.fence("Previous findings:\n" + previousFindingsBlock(40, 6));
+    var fence = fenced.substring(0, fenced.indexOf('\n'));
+
+    var bounded = charged.boundPreviousFindings(inputsWith(fenced)).previousFindings();
+
+    assertTrue(bounded.startsWith(fence + "\n\n" + fence + "\n"), bounded);
+    assertTrue(bounded.contains("further previous finding(s) did not fit"));
+    // An unfenced block gives way the same, with no fence to keep.
+    var unfenced =
+        charged.boundPreviousFindings(inputsWith(previousFindingsBlock(40, 6))).previousFindings();
+    assertTrue(unfenced.startsWith("\n(The previous findings above were condensed"), unfenced);
   }
 
   @Test

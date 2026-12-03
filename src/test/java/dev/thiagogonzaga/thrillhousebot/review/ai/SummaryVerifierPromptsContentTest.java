@@ -49,6 +49,18 @@ class SummaryVerifierPromptsContentTest {
   }
 
   @Test
+  void anEarlierRoundsRowIsJudgedOnItsOwn() {
+    // #1627: the previous round's rows ride the call, so two R<n> rows can name one file.
+    assertTrue(
+        SummaryVerifierPrompts.SYSTEM
+            .replaceAll("\\s+", " ")
+            .contains(
+                "Some R<n> statements are an earlier review's summary of a file, so two R<n>"
+                    + " statements can name the same file: judge each one on its own."),
+        SummaryVerifierPrompts.SYSTEM);
+  }
+
+  @Test
   void codeTheMaterialDoesNotShowIsNotContradicted() {
     assertTrue(
         SummaryVerifierPrompts.SYSTEM.contains(

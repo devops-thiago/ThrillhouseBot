@@ -17,6 +17,7 @@ package dev.thiagogonzaga.thrillhousebot.review;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -48,6 +49,129 @@ class PrContextBudgetTest {
     assertTrue(bounded.endsWith(PrContextBudget.TRUNCATION_NOTICE));
     assertTrue(bounded.contains("\n" + fenceLine + "\n" + PrContextBudget.TRUNCATION_NOTICE));
     assertTrue(bounded.contains("Title: T\nDescription:\nThe author's stated intent"));
+  }
+
+  @Test
+  void theSameDescriptionKeepsTheSameTextUnderEveryFence() {
+    // #1627 review: the block arrives fenced afresh on each review. With its fences sized at the
+    // fixed width, how much of the description survives does not depend on the draw.
+    var kept = new java.util.HashSet<String>();
+    for (int i = 0; i < 100; i++) {
+      var block = PromptTemplateEscaper.fence(PromptSections.prContext("T", maximumDescription()));
+      var bounded = PrContextBudget.bound(block, SHIPPED_BUDGET, counter);
+      assertTrue(counter.estimateTokens(bounded) <= SHIPPED_BUDGET / 10);
+      var fenced =
+          bounded.substring(
+              0, bounded.length() - ("\n" + PrContextBudget.TRUNCATION_NOTICE).length());
+      kept.add(PromptTemplateEscaper.unfence(fenced));
+    }
+
+    assertEquals(1, kept.size(), kept.size() + " different cuts");
+  }
+
+  /** A line shaped as a fence line, with a token no draw made: text a pull request can write. */
+  private static final String FENCE_LOOKALIKE =
+      PromptTemplateEscaper.fencePrefix() + "ffffffffffffffffffffffffffffffff]]";
+
+  @Test
+  void aDescriptionOfFenceLookalikesThatFitsIsNotCut() {
+    // #1627 review: the bound triggered on a measure that rewrote the lookalikes as real fences and
+    // cut on the live one, so a description that fits got the truncation notice with nothing cut.
+    var block =
+        PromptTemplateEscaper.fence(
+            PromptSections.prContext("T", (FENCE_LOOKALIKE + "\n").repeat(100)));
+
+    assertSame(block, PrContextBudget.bound(block, SHIPPED_BUDGET, counter));
+  }
+
+  @Test
+  void aCutDescriptionFitsTheCapAsItIsSized() {
+    // #1627 review: the trigger and the cut use one measure, so what is sent is within the cap.
+    var block =
+        PromptTemplateEscaper.fence(
+            PromptSections.prContext(
+                "T", (FENCE_LOOKALIKE + "\nThe author's stated intent.\n").repeat(400)));
+
+    var bounded = PrContextBudget.bound(block, SHIPPED_BUDGET, counter);
+
+    assertTrue(bounded.endsWith(PrContextBudget.TRUNCATION_NOTICE));
+    assertTrue(
+        counter.estimateTokens(PromptTemplateEscaper.forBudgeting(bounded)) <= SHIPPED_BUDGET / 10);
+  }
+
+  @Test
+  void aCapBelowTheFencesAndNoticeLeavesTheEmptyFenceAndNoticeAndBoundsNoFurther() {
+    // #1627 review: the fences and the notice are the floor of a cut. Below it the bound keeps that
+    // floor, documented as over the cap, and bounding it again leaves it as it is.
+    var block = PromptTemplateEscaper.fence(PromptSections.prContext("T", maximumDescription()));
+    var fence = block.substring(0, block.indexOf('\n'));
+
+    var floor = PrContextBudget.bound(block, 1_000, counter);
+
+    assertEquals(fence + "\n\n" + fence + "\n" + PrContextBudget.TRUNCATION_NOTICE, floor);
+    assertSame(floor, PrContextBudget.bound(floor, 1_000, counter));
+  }
+
+  @Test
+  void repeatedLookalikesInTheDescriptionDoNotShrinkTheCut() {
+    // #1627 review: the cut sized the body outside its fence, where repeated lookalike lines pair
+    // up and size at the fixed width, while the trigger sized them as written inside the fence. It
+    // cut to about half the cap. Sized inside its fence, the cut fills the cap as the trigger
+    // measures it.
+    var block =
+        PromptTemplateEscaper.fence(
+            PromptSections.prContext(
+                "T", (FENCE_LOOKALIKE + "\nThe author's stated intent.\n").repeat(400)));
+
+    var bounded = PrContextBudget.bound(block, SHIPPED_BUDGET, counter);
+
+    var sized = counter.estimateTokens(PromptTemplateEscaper.forBudgeting(bounded));
+    assertTrue(sized <= SHIPPED_BUDGET / 10, sized + " over the cap");
+    assertTrue(sized >= SHIPPED_BUDGET / 10 - 60, sized + " left most of the cap unused");
+    assertSame(bounded, PrContextBudget.bound(bounded, SHIPPED_BUDGET, counter));
+  }
+
+  /** A counter that charges {@code extra} tokens for the closing fence joined to the notice. */
+  private static TokenCounter chargingTheSeam(int extra) {
+    return new TokenCounter() {
+      @Override
+      public int estimateTokens(String text) {
+        var seam = text != null && text.contains("]]\n" + PrContextBudget.TRUNCATION_NOTICE);
+        return super.estimateTokens(text) + (seam ? extra : 0);
+      }
+    };
+  }
+
+  @Test
+  void aCutWhoseSeamCostsMoreThanItsPartsGivesUpBodyUntilTheWholeFits() {
+    // #1627 review: the notice is measured apart from the fenced body, and the whole is checked.
+    // Where joining them costs more, that excess comes off the body.
+    var seamed = chargingTheSeam(40);
+    var block = PromptTemplateEscaper.fence(PromptSections.prContext("T", maximumDescription()));
+
+    var bounded = PrContextBudget.bound(block, SHIPPED_BUDGET, seamed);
+
+    assertTrue(
+        seamed.estimateTokens(PromptTemplateEscaper.forBudgeting(bounded)) <= SHIPPED_BUDGET / 10);
+    assertTrue(PrContextBudget.bound(block, SHIPPED_BUDGET, counter).length() > bounded.length());
+    assertSame(bounded, PrContextBudget.bound(bounded, SHIPPED_BUDGET, seamed));
+  }
+
+  @Test
+  void onlyTheFloorOfACutIsLeftAsItIsOverTheCap() {
+    var unfencedFloor = "\n" + PrContextBudget.TRUNCATION_NOTICE;
+    assertSame(unfencedFloor, PrContextBudget.bound(unfencedFloor, 100, counter));
+    // Text that only ends in the notice, or a cut with a body, is cut again under a smaller cap.
+    var authored = "Title: T " + "word ".repeat(200) + "\n" + PrContextBudget.TRUNCATION_NOTICE;
+    assertNotSame(authored, PrContextBudget.bound(authored, 1_000, counter));
+    var cut =
+        PrContextBudget.bound(
+            PromptTemplateEscaper.fence(PromptSections.prContext("T", maximumDescription())),
+            SHIPPED_BUDGET,
+            counter);
+    var smaller = PrContextBudget.bound(cut, 10_000, counter);
+    assertTrue(smaller.length() < cut.length());
+    assertTrue(counter.estimateTokens(PromptTemplateEscaper.forBudgeting(smaller)) <= 1_000);
   }
 
   @Test

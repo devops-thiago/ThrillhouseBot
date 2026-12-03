@@ -180,6 +180,13 @@ cannot resolve its review threads.
   does" was rejoined by the widest break around it, but only a `\n` counted as a line break. A
   carriage return or a Unicode line separator was read as a blank, so the sentences on either side
   were joined into one line the model never wrote. Every kind of line break now counts (#1626).
+- **A walkthrough row the summary check removes shows the previous round's row when that one
+  holds**: with `REVIEW_SUMMARY_VERIFICATION_ENABLED` on, a row the check removed on the head the
+  previous round reviewed lost that round's row for the same file too, whatever it said, and the
+  file read "Not summarized". The previous round's rows are now judged in the same call, with no
+  extra call: a removed row shows the earlier one when the check read it and did not contradict
+  it, and an earlier row the check contradicts is no longer carried for any file. A file with no
+  row left still reads "Not summarized". (#1627)
 - **The review's instructions name what it reads in words a reader of the review knows**: a
   finding or a summary could repeat the instructions' own terms, such as "the review material",
   "withheld from AI review", "the computed findings" or "the changed-file list", none of which a
