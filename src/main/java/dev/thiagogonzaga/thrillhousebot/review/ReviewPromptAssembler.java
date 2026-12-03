@@ -346,6 +346,11 @@ public class ReviewPromptAssembler {
    * English output so prompts stay byte-for-byte unchanged. When set, instructs the model to write
    * review prose in {@code language} while keeping JSON keys, enum values, code/suggestions, and
    * the literal English lead-ins that downstream parsers read in English.
+   *
+   * <p>The confidence narration the review prompt forbids is pinned as a whole clause, not as its
+   * last word: {@link PromptLabelScrubber} recognizes the English rating clause ("I am rating this
+   * claim at the required … confidence"), so a narration translated around the token "confidence"
+   * is no longer recognized and would reach the maintainer.
    */
   static String languageSection(String language) {
     if (language == null || language.isBlank()) {
@@ -358,7 +363,11 @@ public class ReviewPromptAssembler {
         + ".\n"
         + "Keep all JSON field names, enum values, code snippets, suggestions, identifiers,\n"
         + "file paths, and the literal English parser lead-ins (\"The description \",\n"
-        + "\"Linked issue #<N>: \", \"confidence\") in English.";
+        + "\"Linked issue #<N>: \") in English.\n"
+        + "Should you narrate the confidence rule anyway, write that whole clause in English,\n"
+        + "as the review prompt words it (\"I am rating this claim at the required confidence\"):\n"
+        + "only the English clause is recognized and removed before posting, so a translated one\n"
+        + "would reach the maintainer.";
   }
 
   /** Joins two optional prompt sections with a blank line, dropping any that are blank. */

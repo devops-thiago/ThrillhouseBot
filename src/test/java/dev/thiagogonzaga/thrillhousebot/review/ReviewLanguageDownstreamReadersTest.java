@@ -75,5 +75,14 @@ class ReviewLanguageDownstreamReadersTest {
             "O método não valida o teto; I am rating this claim at the required confidence.",
             Set.of("src/Service.java"));
     assertEquals("O método não valida o teto.", scrubbed);
+
+    // 5. The narration is recognized as a whole English clause, not by its last word: one
+    // translated around the token "confidence" survives the scrubber, which is why the language
+    // instruction pins the clause as the review prompt words it rather than the bare token.
+    var translatedNarration =
+        "O método não valida o teto; estou avaliando esta alegação no nível da required confidence.";
+    assertEquals(
+        translatedNarration,
+        PromptLabelScrubber.scrub(translatedNarration, Set.of("src/Service.java")));
   }
 }

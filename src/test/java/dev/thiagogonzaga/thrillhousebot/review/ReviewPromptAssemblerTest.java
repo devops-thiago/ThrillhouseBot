@@ -1208,7 +1208,12 @@ class ReviewPromptAssemblerTest {
         assertTrue(slot.contains("pt-BR"), slot);
         assertTrue(slot.contains("\"The description \""), slot);
         assertTrue(slot.contains("\"Linked issue #<N>: \""), slot);
-        assertTrue(slot.contains("\"confidence\""), slot);
+        assertTrue(
+            slot.contains("\"I am rating this claim at the required confidence\""),
+            "the confidence narration is pinned as the whole clause PromptLabelScrubber reads");
+        assertFalse(
+            slot.contains(", \"confidence\")"),
+            "the bare token kept in English is not enough for the scrubber to recognize the clause");
         assertFalse(slot.contains(PromptTemplateEscaper.fencePrefix()), slot);
       }
     }
