@@ -64,7 +64,7 @@
         <sonar.scm.provider>git</sonar.scm.provider>
         <jacoco.version>0.8.16</jacoco.version>
         <jazzer.version>0.30.0</jazzer.version>
-        <build-helper-plugin.version>3.8.0</build-helper-plugin.version>
+        <build-helper-plugin.version>3.9.0</build-helper-plugin.version>
     </properties>
 
     <dependencyManagement>
