@@ -56,7 +56,7 @@ public class VerdictBuilder {
   private final SecurityScan securityScan;
   private final IntSupplier maxReviewComments;
 
-  /** The cap of every constructor that does not take one: no finding is left without a thread. */
+  /** The cap the test convenience constructors fall back to when no explicit supplier is given. */
   private static final IntSupplier UNLIMITED_REVIEW_COMMENTS = () -> Integer.MAX_VALUE;
 
   @Inject
