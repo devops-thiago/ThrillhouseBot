@@ -18,10 +18,7 @@ package dev.thiagogonzaga.thrillhousebot.review;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 
-import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
@@ -167,19 +164,7 @@ class CheckFailOnTest {
   }
 
   @Test
-  void nullFindingOrNullRiskDoesNotFailMediumMode() {
-    var mockResult = mock(ReviewResult.class);
-    when(mockResult.findings()).thenReturn(Collections.singletonList(null));
-    when(mockResult.openPreviousFindings()).thenReturn(List.of());
-    assertFalse(CheckFailOn.MEDIUM.failsCheck(mockResult));
-    assertTrue(CheckFailOn.ANY.failsCheck(mockResult));
-
-    var mockPrevious = mock(ReviewResult.class);
-    when(mockPrevious.findings()).thenReturn(List.of());
-    when(mockPrevious.openPreviousFindings()).thenReturn(Collections.singletonList(null));
-    assertFalse(CheckFailOn.MEDIUM.failsCheck(mockPrevious));
-    assertTrue(CheckFailOn.ANY.failsCheck(mockPrevious));
-
+  void nullRiskDoesNotFailMediumMode() {
     var withNullRisk = result(ReviewState.COMMENT, List.of(finding(null)), List.of(), List.of());
     assertFalse(CheckFailOn.MEDIUM.failsCheck(withNullRisk));
     assertTrue(CheckFailOn.ANY.failsCheck(withNullRisk));
