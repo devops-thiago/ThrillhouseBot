@@ -90,7 +90,7 @@ public enum CheckFailOn {
   }
 
   private static boolean isMediumOrHigher(Finding finding) {
-    if (finding == null || finding.risk() == null) {
+    if (finding.risk() == null) {
       return false;
     }
     return finding.risk() == RiskLevel.CRITICAL
