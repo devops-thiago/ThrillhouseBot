@@ -428,9 +428,10 @@ record SummaryRibbon(
    * goes on after that span.
    */
   private static int firstSentenceEnd(String text) {
+    var spans = EvidenceText.spans(text);
     for (var end = 1; end < text.length(); end++) {
       if (text.charAt(end) == ' ' && endsSentence(text, end)) {
-        var outside = EvidenceText.spanEndAt(text, end);
+        var outside = EvidenceText.spanEndAt(end, spans);
         if (outside == end) {
           return end;
         }

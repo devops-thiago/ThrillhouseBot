@@ -111,13 +111,24 @@ class EvidenceTextTest {
   @Test
   void aPositionInsideACodeSpanMovesToTheEndOfThatSpan() {
     var text = "Adds a `POST /readings` path.";
+    var spans = EvidenceText.spans(text);
 
-    assertEquals(text.indexOf(" path."), EvidenceText.spanEndAt(text, text.indexOf("/readings")));
-    assertEquals(text.indexOf(" path."), EvidenceText.spanEndAt(text, text.indexOf("`POST") + 1));
-    assertEquals(6, EvidenceText.spanEndAt(text, 6));
-    assertEquals(text.length(), EvidenceText.spanEndAt(text, text.length()));
+    assertEquals(text.indexOf(" path."), EvidenceText.spanEndAt(text.indexOf("/readings"), spans));
+    assertEquals(text.indexOf(" path."), EvidenceText.spanEndAt(text.indexOf("`POST") + 1, spans));
+    assertEquals(6, EvidenceText.spanEndAt(6, spans));
+    assertEquals(text.length(), EvidenceText.spanEndAt(text.length(), spans));
     // A run no other run closes opens no span, so no position is inside one.
-    assertEquals(9, EvidenceText.spanEndAt("Adds a `POST path.", 9));
+    assertEquals(9, EvidenceText.spanEndAt(9, EvidenceText.spans("Adds a `POST path.")));
+  }
+
+  @Test
+  void oneResolvedSpanListAnswersForEverySpanOfTheText() {
+    var text = "Adds `etc. one` and `etc. two` handling.";
+    var spans = EvidenceText.spans(text);
+
+    assertEquals(2, spans.size());
+    assertEquals(text.indexOf(" and"), EvidenceText.spanEndAt(text.indexOf("one"), spans));
+    assertEquals(text.indexOf(" handling."), EvidenceText.spanEndAt(text.indexOf("two"), spans));
   }
 
   @Test

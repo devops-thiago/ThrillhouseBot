@@ -240,6 +240,14 @@ class SummaryRibbonTest {
   }
 
   @Test
+  void doesNotEndTheFirstSentenceInsideALaterCodeSpan() {
+    var summary = withPurpose("Adds `etc. one` and `etc. two` handling. It also drops a flag.");
+
+    assertTrue(summary.contains("> Adds `etc. one` and `etc. two` handling.\n"), summary);
+    assertFalse(summary.contains("&#96;"), summary);
+  }
+
+  @Test
   void cutsALongFirstSentenceWithoutLeavingASpanOpen() {
     var summary = withPurpose("Adds a `" + "x".repeat(200) + "` path.");
 
