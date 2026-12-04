@@ -260,6 +260,26 @@ class PurposeConformityTest {
         PurposeConformity.screen(answer(purpose), true, PATHS).prPurpose());
   }
 
+  /** An unclosed code span masks nothing, but the later dash still opens the claim's clause. */
+  @Test
+  void anUnclosedCodeSpanMasksNothing() {
+    var purpose = "It implements the fee `A,B — the features the PR description states.";
+
+    assertEquals(
+        "It implements the fee `A,B.",
+        PurposeConformity.screen(answer(purpose), true, PATHS).prPurpose());
+  }
+
+  /** A code span that closes on another line is masked too, so its comma is still code. */
+  @Test
+  void aCodeSpanThatClosesOnAnotherLineIsMasked() {
+    var purpose = "It implements the fee `A,\nB` — the features the PR description states.";
+
+    assertEquals(
+        "It implements the fee `A,\nB`.",
+        PurposeConformity.screen(answer(purpose), true, PATHS).prPurpose());
+  }
+
   /**
    * A claim the facts cannot be cut away from takes the sentence: when nothing opens its clause,
    * when the facts before it cannot stand, and when they hold a claim of their own.

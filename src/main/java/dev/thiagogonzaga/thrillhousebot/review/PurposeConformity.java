@@ -124,7 +124,7 @@ final class PurposeConformity {
    * or the "as" that leads into it.
    */
   private static final Pattern CLAUSE_BREAK =
-      Pattern.compile("\\s*+[—–]\\s*+|\\s++-\\s++|,\\s*+|;\\s*+|:\\s*+|\\(\\s*+|\\s++as\\s++");
+      Pattern.compile("[—–]\\s*+|(?<=\\s)-\\s++|,\\s*+|;\\s*+|:\\s*+|\\(\\s*+|(?<=\\s)as\\s++");
 
   /** What may follow a claim that closes its sentence: closing punctuation and markup only. */
   private static final Pattern CLOSING = Pattern.compile("[\\s\"'”’)\\]*_`.!?]*+");
@@ -266,8 +266,7 @@ final class PurposeConformity {
         continue;
       }
       var close = text.indexOf('`', i + 1);
-      var newline = text.indexOf('\n', i + 1);
-      if (close < 0 || (newline >= 0 && close > newline)) {
+      if (close < 0) {
         continue;
       }
       for (int j = i; j <= close; j++) {
@@ -311,9 +310,6 @@ final class PurposeConformity {
     var breaks = CLAUSE_BREAK.matcher(sentence).region(0, claim.end());
     while (breaks.find()) {
       at = breaks.start();
-      while (at < breaks.end() && Character.isWhitespace(sentence.charAt(at))) {
-        at++;
-      }
     }
     return at;
   }
