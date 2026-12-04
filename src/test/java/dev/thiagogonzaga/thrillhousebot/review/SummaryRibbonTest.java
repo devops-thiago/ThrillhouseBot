@@ -224,6 +224,53 @@ class SummaryRibbonTest {
   }
 
   @Test
+  void keepsACodeSpanInTheExcerpt() {
+    var summary = withPurpose("Adds a `POST /readings` path. It also drops a flag.");
+
+    assertTrue(summary.contains("> Adds a `POST /readings` path.\n"), summary);
+    assertFalse(summary.contains("&#96;"), summary);
+  }
+
+  @Test
+  void doesNotEndTheFirstSentenceInsideACodeSpan() {
+    var summary = withPurpose("Adds `etc. more` handling. It also drops a flag.");
+
+    assertTrue(summary.contains("> Adds `etc. more` handling.\n"), summary);
+    assertFalse(summary.contains("&#96;"), summary);
+  }
+
+  @Test
+  void doesNotEndTheFirstSentenceInsideALaterCodeSpan() {
+    var summary = withPurpose("Adds `etc. one` and `etc. two` handling. It also drops a flag.");
+
+    assertTrue(summary.contains("> Adds `etc. one` and `etc. two` handling.\n"), summary);
+    assertFalse(summary.contains("&#96;"), summary);
+  }
+
+  @Test
+  void cutsALongFirstSentenceWithoutLeavingASpanOpen() {
+    var summary = withPurpose("Adds a `" + "x".repeat(200) + "` path.");
+
+    var quote =
+        summary
+            .lines()
+            .filter(l -> l.startsWith("> ") && !l.startsWith("> [!") && !l.startsWith("> **"))
+            .findFirst()
+            .orElseThrow();
+    assertFalse(quote.contains("&#96;"), quote);
+    assertTrue(quote.endsWith("…"), quote);
+    assertTrue(quote.length() <= 163, quote);
+    // The cut lands inside the span, so it closes it with the run that opened it: every backtick
+    // of the quote has to sit inside a closed span, or the excerpt would show an open one.
+    var backticks = quote.chars().filter(c -> c == '`').count();
+    var inSpans =
+        EvidenceText.spans(quote).stream()
+            .mapToLong(span -> (span.content() - span.start()) + (span.end() - span.contentEnd()))
+            .sum();
+    assertEquals(backticks, inSpans, quote);
+  }
+
+  @Test
   void cutsALongFirstSentenceWithNoSpaceAtTheLimit() {
     var summary = withPurpose("a".repeat(200) + ".");
 
