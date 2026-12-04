@@ -2821,7 +2821,7 @@ class PrSummaryGeneratorTest {
   }
 
   @Test
-  void contextSourcesFooterIsOmittedByDefaultAndRenderedOnlyWhenOptedIn() {
+  void contextSourcesFooterIsOmittedWhenDisabledAndRenderedWhenEnabled() {
     var round =
         new ReviewResult(
             List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
