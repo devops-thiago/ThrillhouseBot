@@ -6,16 +6,35 @@ All notable changes to ThrillhouseBot.
 
 ## [0.10.0] - 2026-12-04
 
-**Action needed on an existing installation:** the bot no longer serves plain HTTP unless it
-is asked to. Behind a proxy that terminates TLS, set `ALLOW_PLAIN_HTTP=true` before you
-upgrade; the bundled `docker-compose.yml` now sets it, so pull that file too if you use it.
-Without a proxy, set `TLS_CERT_FILE` and `TLS_KEY_FILE` instead. With neither the bot does not
-start, and its log names both options.
+### Breaking changes
 
-**Action needed on an existing installation:** the App now asks for `Contents: Read & write`.
-Grant it under **Settings → Developer settings → GitHub Apps → your app → Permissions &
-events**, then accept the change on each installation. Without it the bot keeps reviewing but
-cannot resolve its review threads.
+Check these before you upgrade an existing installation:
+
+- **Plain HTTP is off by default** (#1581): the bot does not start unless it has a certificate
+  (`TLS_CERT_FILE` and `TLS_KEY_FILE`, served on `HTTPS_PORT`, 8443) or `ALLOW_PLAIN_HTTP=true`.
+  Behind a proxy that terminates TLS, set `ALLOW_PLAIN_HTTP=true` before you upgrade; the bundled
+  `docker-compose.yml` now sets it, so pull that file too if you use it. The log names both
+  options when neither is set.
+- **The App needs `Contents: Read & write`** (#1471): grant it under **Settings → Developer
+  settings → GitHub Apps → your app → Permissions & events**, then accept the change on each
+  installation. Without it the bot keeps reviewing but cannot resolve its review threads.
+- **The bot does not start with a GitHub address that is not `https`** (#1489), or one that
+  carries a user name or password. Of these addresses v0.9.3 reads only `GITHUB_OAUTH_URL`, so
+  check it if you set it.
+- **Automatic reviews are limited by default**: `AUTO_REVIEW_MIN_INTERVAL=1m`,
+  `REVIEW_MAX_TOKENS_PER_REVIEW=1000000`, `AI_MAX_CONCURRENT_CALLS=16`, at most four automatic
+  reviews of one repository at once (`AUTO_REVIEW_MAX_CONCURRENT_PER_REPO`) and fifty waiting
+  (`AUTO_REVIEW_MAX_QUEUED_PER_REPO`). Set any of them to `0` for the old unlimited behavior.
+- **Only people with write access can close or decline a finding**: replies, `resolved` and
+  `declined` directives from anyone else no longer clear a finding or let the bot approve.
+- **Nine summary and comment features are on by default** (#1623): the impact line, agent next
+  steps, hiding outdated bot output, the follow-up summary, the large-PR nudge, the diagram, the
+  "Basis" block, the agent prompt and the batched inline review. Set
+  `REVIEW_SUMMARY_IMPACT_LINE_ENABLED`, `REVIEW_AGENT_NEXT_STEPS_ENABLED`,
+  `REVIEW_HIDE_OUTDATED_ENABLED`, `REVIEW_FOLLOW_UP_SUMMARY_ENABLED`,
+  `REVIEW_LARGE_PR_NUDGE_ENABLED`, `REVIEW_DIAGRAM_ENABLED`, `REVIEW_SHOW_EVIDENCE`,
+  `REVIEW_AGENT_PROMPT_ENABLED` or `REVIEW_BATCHED_INLINE_REVIEW_ENABLED` to `false` for the
+  previous output.
 
 ### Added
 
