@@ -899,7 +899,12 @@ the line you click, and so does **Risk Assessment** when there is no critical or
 high finding. A line above the folded file table names its first files. The key
 findings and the checks that are not green are never folded, and a green CI adds
 no section. Set `REVIEW_SUMMARY_COLLAPSE_ENABLED=false` to keep every section
-open. Each finding's description in non-inline lists (**Things to double-check**
+open, `REVIEW_SUMMARY_OPEN_SECTIONS` to a comma-separated list of sections
+that should start expanded (`<details open>`: `changes-overview`,
+`changed-files`, `risk-assessment`, `previous-findings`, `double-check`,
+`what-checked`), or `REVIEW_SUMMARY_WALKTHROUGH_MAX_FILES` to omit the
+**Changed Files** table with a one-line note when changed files exceed that
+limit. Each finding's description in non-inline lists (**Things to double-check**
 and review-body fallback lists) is folded behind a per-finding `<details>` block
 while keeping **Key Findings** one-line; set
 `REVIEW_SUMMARY_NESTED_FINDING_DETAILS_ENABLED=false` to keep flat bullets.
