@@ -1073,7 +1073,8 @@ public class ReviewPublisher {
 
     var bodyParts = new ArrayList<String>();
     bodyParts.add(findingsOpening(result, post, inline.threaded()));
-    addUnderClearingInstruction(bodyParts, skippedFindingsBodyParts(inline, result, post));
+    addUnderClearingInstruction(
+        bodyParts, skippedFindingsBodyParts(inline, result, post, joined(bodyParts)));
     appendPreviousOutcome(bodyParts, result, post);
     bodyParts.addAll(reopenedDeclineNotes(result));
     appendReviewNotice(bodyParts, result, post);
@@ -1123,9 +1124,11 @@ public class ReviewPublisher {
     parts.add(findingsOpening(result, post, List.of()));
     var listings = new ArrayList<String>();
     if (!unpublished.isEmpty()) {
-      listings.add(unpublishedFindingsBody(unpublished, nestedFindingDetailsEnabled()));
+      listings.add(
+          unpublishedFindingsBody(unpublished, nestedFindingDetailsEnabled(), joined(parts)));
     }
-    listings.addAll(skippedFindingsBodyParts(inline, result, post));
+    listings.addAll(
+        skippedFindingsBodyParts(inline, result, post, joined(parts) + joined(listings)));
     addUnderClearingInstruction(parts, listings);
     appendPreviousOutcome(parts, result, post);
     parts.addAll(reopenedDeclineNotes(result));
@@ -1137,7 +1140,8 @@ public class ReviewPublisher {
   /**
    * Adds {@code listings}, the sections naming findings this review opened no thread for, under the
    * sentence on clearing such a finding (#548), unless the body's opening has given it. The
-   * sentence comes first, where GitHub's length limit cannot cut it: the listings have no bound.
+   * sentence comes first, where GitHub's length limit cannot cut it: each listing is sized against
+   * the room the body leaves it.
    */
   private void addUnderClearingInstruction(List<String> bodyParts, List<String> listings) {
     if (!listings.isEmpty() && !instructed(bodyParts)) {
@@ -1274,23 +1278,28 @@ public class ReviewPublisher {
 
   /**
    * Review-body sections for findings not posted inline — un-anchored, cap-skipped, and/or
-   * confidence-routed to the summary's "Things to double-check" section.
+   * confidence-routed to the summary's "Things to double-check" section. Each list is sized against
+   * the body assembled so far ({@code used}) plus the sections built before it, so the assembled
+   * review body stays under GitHub's comment cap instead of being cut inside an open tag.
    */
-  private List<String> skippedFindingsBodyParts(
+  List<String> skippedFindingsBodyParts(
       InlineFindingThreads.InlineCommentResult inline,
       ReviewResult result,
-      PostReviewRequest post) {
+      PostReviewRequest post,
+      int used) {
     var parts = new ArrayList<String>();
     var nestedDetails = nestedFindingDetailsEnabled();
     if (!inline.unanchored().isEmpty()) {
       parts.add(
           skippedSection(
-              unanchoredFindingsBody(inline, nestedDetails), inline.unanchored(), result));
+              unanchoredFindingsBody(inline, nestedDetails, used + joined(parts)),
+              inline.unanchored(),
+              result));
     }
     if (!inline.capSkipped().isEmpty()) {
       parts.add(
           skippedSection(
-              capSkippedFindingsBody(inline.capSkipped(), nestedDetails),
+              capSkippedFindingsBody(inline.capSkipped(), nestedDetails, used + joined(parts)),
               inline.capSkipped(),
               result));
     }
@@ -1298,7 +1307,10 @@ public class ReviewPublisher {
       parts.add(
           skippedSection(
               confidenceSkippedFindingsBody(
-                  inline.confidenceSkipped(), post.summaryListsDoubleCheck(), nestedDetails),
+                  inline.confidenceSkipped(),
+                  post.summaryListsDoubleCheck(),
+                  nestedDetails,
+                  used + joined(parts)),
               inline.confidenceSkipped(),
               result));
     }
@@ -1411,7 +1423,7 @@ public class ReviewPublisher {
    * could be mapped to, was never offered to GitHub, and the section says so (#925).
    */
   private static String unanchoredFindingsBody(
-      InlineFindingThreads.InlineCommentResult inline, boolean nestedDetails) {
+      InlineFindingThreads.InlineCommentResult inline, boolean nestedDetails, int used) {
     var findings = inline.unanchored();
     var throttled = inline.throttled();
     var sb = new StringBuilder();
@@ -1431,7 +1443,7 @@ public class ReviewPublisher {
                         "s write-retry budget waiting on GitHub's rate limit, and a finding refused"
                             + " after that was not retried, so re-running `/review` may post it"));
     sb.append(":\n\n");
-    appendFindingList(sb, findings, nestedDetails);
+    appendFindingList(sb, findings, nestedDetails, listBudget(used));
     if (throttled > 0) {
       sb.append("\n_")
           .append(throttled == findings.size() ? "All of these" : throttled + " of these")
@@ -1469,10 +1481,28 @@ public class ReviewPublisher {
   }
 
   /**
+   * The length a skipped-finding list may reach once the body already holds {@code used}
+   * characters. Each list is its own builder, so it is sized against the body assembled so far
+   * rather than against itself: two lists in one review then cannot stack past GitHub's cap and be
+   * cut inside an open {@code <details>} (#1455).
+   */
+  private static int listBudget(int used) {
+    return CommentBodyLimit.MAX_LENGTH - NestedFindingDetails.TRAILING_RESERVE - used;
+  }
+
+  /**
+   * What {@code parts} add to a body joined by a blank line, and the blank line the next part adds.
+   */
+  private static int joined(List<String> parts) {
+    return parts.isEmpty() ? 0 : String.join("\n\n", parts).length() + 2;
+  }
+
+  /**
    * The findings whose threads sat on a batched review GitHub did not submit (#1434): the pending
    * review was discarded with them, so they are listed here rather than lost.
    */
-  private static String unpublishedFindingsBody(List<Finding> findings, boolean nestedDetails) {
+  private static String unpublishedFindingsBody(
+      List<Finding> findings, boolean nestedDetails, int used) {
     var sb = new StringBuilder();
     sb.append(FOUND_PREFIX)
         .append(findings.size())
@@ -1482,11 +1512,12 @@ public class ReviewPublisher {
             the review that held them:
 
             """);
-    appendFindingList(sb, findings, nestedDetails);
+    appendFindingList(sb, findings, nestedDetails, listBudget(used));
     return sb.toString();
   }
 
-  private static String capSkippedFindingsBody(List<Finding> findings, boolean nestedDetails) {
+  private static String capSkippedFindingsBody(
+      List<Finding> findings, boolean nestedDetails, int used) {
     var sb = new StringBuilder();
     sb.append(FOUND_PREFIX)
         .append(findings.size())
@@ -1496,7 +1527,7 @@ public class ReviewPublisher {
             `/review` or raise the comment cap:
 
             """);
-    appendFindingList(sb, findings, nestedDetails);
+    appendFindingList(sb, findings, nestedDetails, listBudget(used));
     return sb.toString();
   }
 
@@ -1509,7 +1540,7 @@ public class ReviewPublisher {
    * here, 3 there).
    */
   private static String confidenceSkippedFindingsBody(
-      List<Finding> findings, boolean summaryListsThem, boolean nestedDetails) {
+      List<Finding> findings, boolean summaryListsThem, boolean nestedDetails, int used) {
     var sb = new StringBuilder();
     sb.append("ThrillhouseBot noted ")
         .append(findings.size())
@@ -1520,7 +1551,7 @@ public class ReviewPublisher {
                     + " posted as inline threads)"
                 : ", listed here and not posted as inline threads")
         .append(":\n\n");
-    appendFindingList(sb, findings, nestedDetails);
+    appendFindingList(sb, findings, nestedDetails, listBudget(used));
     return sb.toString();
   }
 
@@ -1528,12 +1559,18 @@ public class ReviewPublisher {
    * One bullet per finding (or a per-finding {@code <details>} block when {@code nestedDetails} is
    * enabled), with the title and path neutralised as the summary does them, the confidence
    * disclaimer, and the description nested under the item.
+   *
+   * @param maxTotalLength the length this list's own builder may reach before the nested blocks
+   *     stop and the count note takes over
    */
   private static void appendFindingList(
-      StringBuilder sb, List<Finding> findings, boolean nestedDetails) {
+      StringBuilder sb, List<Finding> findings, boolean nestedDetails, int maxTotalLength) {
     if (nestedDetails) {
       NestedFindingDetails.appendAll(
-          sb, findings, f -> SuggestionFormatter.confidenceDisclaimer(f.confidence()));
+          sb,
+          findings,
+          f -> SuggestionFormatter.confidenceDisclaimer(f.confidence()),
+          maxTotalLength);
       return;
     }
     for (Finding f : findings) {

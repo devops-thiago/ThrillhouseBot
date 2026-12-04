@@ -33,6 +33,7 @@ import dev.thiagogonzaga.thrillhousebot.CapturedLog;
 import dev.thiagogonzaga.thrillhousebot.CombiningMarks;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
+import dev.thiagogonzaga.thrillhousebot.github.CommentBodyLimit;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.github.IssueComments;
@@ -42,6 +43,7 @@ import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import jakarta.ws.rs.WebApplicationException;
 import jakarta.ws.rs.core.Response;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -2060,5 +2062,69 @@ class ReviewPublisherTest {
     assertTrue(nestedBody.contains("Check return value before dereferencing."), nestedBody);
     assertTrue(nestedBody.contains("_(medium confidence — verify before acting)_"), nestedBody);
     assertTrue(nestedBody.contains("\n</details>"), nestedBody);
+  }
+
+  @Test
+  void everySkippedListIsSizedAgainstTheBodyAlreadyAssembled() {
+    var collapse = mock(ThrillhouseConfig.SummaryCollapseConfig.class);
+    when(reviewConfig.summaryCollapse()).thenReturn(collapse);
+    when(collapse.nestedFindingDetailsEnabled()).thenReturn(true);
+
+    var inline =
+        new InlineFindingThreads.InlineCommentResult(
+            List.of(),
+            longFindings("Unanchored", 40),
+            longFindings("Cap skipped", 40),
+            List.of(),
+            0,
+            Map.of(),
+            0);
+    var result =
+        new ReviewResult(
+            List.of(),
+            0,
+            0,
+            0,
+            0,
+            null,
+            ReviewState.COMMENT,
+            false,
+            "summary",
+            List.of(),
+            List.of(),
+            0);
+    var post =
+        new ReviewPublisher.PostReviewRequest(
+            "auth", "o", "r", 1, "sha", result, new DiffLineResolver(Map.of()), false, List.of());
+
+    var used = 30_000;
+    var body = String.join("\n\n", publisher.skippedFindingsBodyParts(inline, result, post, used));
+
+    assertTrue(
+        body.length() <= CommentBodyLimit.MAX_LENGTH - NestedFindingDetails.TRAILING_RESERVE - used,
+        "body length: " + body.length());
+    assertEquals(occurrences(body, "<details>"), occurrences(body, "</details>"));
+    assertTrue(body.contains("omitted to fit GitHub's comment size limit"), body);
+  }
+
+  private static List<Finding> longFindings(String prefix, int count) {
+    var findings = new ArrayList<Finding>();
+    for (var i = 0; i < count; i++) {
+      findings.add(
+          new Finding(
+              RiskLevel.HIGH,
+              Confidence.MEDIUM,
+              "src/Service.java",
+              18 + i,
+              prefix + " " + i,
+              "x".repeat(1_500),
+              null,
+              null));
+    }
+    return findings;
+  }
+
+  private static long occurrences(String text, String needle) {
+    return Pattern.compile(Pattern.quote(needle)).matcher(text).results().count();
   }
 }
