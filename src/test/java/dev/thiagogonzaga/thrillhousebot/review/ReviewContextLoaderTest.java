@@ -888,6 +888,27 @@ class ReviewContextLoaderTest {
       assertEquals("", ctx.patchCoverage(), "a refused artifact adds nothing to the prompt");
       assertEquals("it holds more than 512 `.xml` entries", ctx.coverageArtifactRefusal());
     }
+
+    @Test
+    void carriesConfiguredReviewLanguageFromRepoSettings() throws Exception {
+      var files =
+          List.of(
+              new GitHubPullRequestClient.FileDiff(
+                  "payments/Charge.java", "modified", 1, 0, 1, "@@ -1 +1 @@\n+a"));
+      stubCommonLoadDeps(files);
+      var settings =
+          new RepoSettings(List.of(), List.of(), "", ".github/thrillhousebot.yml", "pt-BR");
+      when(repoSettingsResolver.resolve("owner", "repo", "main", 99L)).thenReturn(settings);
+      var session =
+          ReviewSession.create(
+              TestScopes.scope("owner/repo"), "owner/repo", 1, "Title", "headsha1");
+      session.id = 1L;
+
+      var ctx = loader.load("auth", request(), session);
+
+      assertEquals("pt-BR", ctx.reviewLanguage());
+      assertEquals("", ctx.withReviewLanguage(null).reviewLanguage());
+    }
   }
 
   @Nested

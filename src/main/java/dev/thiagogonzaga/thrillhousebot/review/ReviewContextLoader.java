@@ -167,7 +167,8 @@ public class ReviewContextLoader {
       boolean previousRoundHeadUnchanged,
       VerifiedWriters verifiedWriters,
       List<Instant> priorRoundStarts,
-      boolean inlineCommentsComplete) {
+      boolean inlineCommentsComplete,
+      String reviewLanguage) {
     public ReviewContext {
       files = List.copyOf(files);
       priorReviews = List.copyOf(priorReviews);
@@ -179,6 +180,7 @@ public class ReviewContextLoader {
       conversationComments = List.copyOf(conversationComments);
       unmatchedIgnoreGlobs = List.copyOf(unmatchedIgnoreGlobs);
       priorRoundStarts = Collections.unmodifiableList(new ArrayList<>(priorRoundStarts));
+      reviewLanguage = reviewLanguage == null ? "" : reviewLanguage;
     }
 
     /**
@@ -245,7 +247,8 @@ public class ReviewContextLoader {
           previousRoundHeadUnchanged,
           verifiedWriters,
           List.of(),
-          true);
+          true,
+          "");
     }
 
     /** This context with {@code writers} as the comment authors confirmed to hold write access. */
@@ -280,7 +283,8 @@ public class ReviewContextLoader {
           previousRoundHeadUnchanged,
           writers,
           priorRoundStarts,
-          inlineCommentsComplete);
+          inlineCommentsComplete,
+          reviewLanguage);
     }
 
     /**
@@ -290,6 +294,42 @@ public class ReviewContextLoader {
      */
     public InlineComments inlineCommentsRead() {
       return new InlineComments(inlineComments, inlineCommentsComplete);
+    }
+
+    /** This context with {@code language} as the configured review prose language (#1255). */
+    public ReviewContext withReviewLanguage(String language) {
+      return new ReviewContext(
+          files,
+          diff,
+          baseComparison,
+          omittedFiles,
+          priorReviews,
+          priorAiResponseJsons,
+          priorAiResponses,
+          isFirstVisibleReview,
+          hasContext,
+          previousAiResponseJson,
+          inlineComments,
+          previousFindings,
+          instructions,
+          pathInstructions,
+          repoLabels,
+          projectStack,
+          linkedIssuesContext,
+          configKeyContext,
+          patchCoverage,
+          reviewableFiles,
+          lineResolverSupplier,
+          prTotals,
+          conversationComments,
+          unmatchedIgnoreGlobs,
+          carried,
+          coverageArtifactRefusal,
+          previousRoundHeadUnchanged,
+          verifiedWriters,
+          priorRoundStarts,
+          inlineCommentsComplete,
+          language);
     }
 
     /**
@@ -865,7 +905,8 @@ public class ReviewContextLoader {
                 req.commitSha()),
             verifiedWriters,
             priorRoundStarts,
-            inlineCommentsRead.complete()));
+            inlineCommentsRead.complete(),
+            repoSettings.language()));
   }
 
   /**

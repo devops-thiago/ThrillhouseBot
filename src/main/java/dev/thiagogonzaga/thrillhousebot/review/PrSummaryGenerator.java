@@ -69,7 +69,8 @@ public class PrSummaryGenerator {
             config.review().summaryRibbon().impactLine(),
             config.review().reviewConfidence().enabled(),
             BlockingStrictness.fromString(config.review().blockingStrictness())
-                .orElse(BlockingStrictness.BALANCED)),
+                .orElse(BlockingStrictness.BALANCED),
+            config.review().summaryRibbon().reviewTimeEnabled()),
         BotIdentity.from(config.github().botLogins()),
         BrandChrome.from(config));
   }
@@ -625,7 +626,9 @@ public class PrSummaryGenerator {
                 split.unmet().size() + gapFindings.size(),
                 changedFiles,
                 largePrNudge.overThreshold(filesChanged, additions, deletions),
-                aiSummary == null ? null : aiSummary.prPurpose())));
+                aiSummary == null ? null : aiSummary.prPurpose(),
+                new SummaryRibbon.DiffSize(
+                    filesChanged, Math.max(0, additions) + Math.max(0, deletions)))));
     appendDescriptionGaps(sb, split.unmet(), gapFindings, criteria.records());
     appendMetByExistingCode(sb, split.met());
     appendWalkthroughDiagram(sb, aiSummary);

@@ -312,6 +312,7 @@ class SummaryRibbonTest {
 
     assertFalse(summary.contains(SummaryRibbon.END), summary);
     assertFalse(summary.contains("Impact:"), summary);
+    assertFalse(summary.contains("🕐"), summary);
     assertTrue(summary.startsWith(PrSummaryGenerator.SUMMARY_HEADING + "\n\n###"), summary);
   }
 
@@ -498,6 +499,68 @@ class SummaryRibbonTest {
     assertFalse(
         ReviewContextLoader.isBotSummaryComment(
             "see " + PrSummaryGenerator.ICON_SUMMARY_HEADING + " for details"));
+  }
+
+  @Test
+  void leavesOutReviewTimeChipByDefault() {
+    var summary =
+        generator.generate(15, 500, 300, List.of(), null, round(ReviewState.APPROVE, true));
+
+    assertFalse(summary.contains("🕐"), summary);
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "2, 40, 10, true, 0, <15 min",
+    "8, 200, 150, true, 2, 15-30 min",
+    "15, 500, 300, true, 3, 30+ min",
+    "8, 200, 150, false, 2, <15 min"
+  })
+  void showsEstimatedReviewTimeChipWhenEnabled(
+      int files,
+      int additions,
+      int deletions,
+      boolean first,
+      int findingCount,
+      String expectedBucket) {
+    var withTime =
+        new PrSummaryGenerator(
+            false, LargePrNudge.DISABLED, new SummaryRibbon(true, false, false, true));
+    var risks = new RiskLevel[findingCount];
+    Arrays.fill(risks, RiskLevel.MEDIUM);
+
+    var summary =
+        withTime.generate(
+            files, additions, deletions, List.of(), null, round(ReviewState.COMMENT, first, risks));
+
+    assertTrue(summary.contains("`🕐 " + expectedBucket + "`"), summary);
+  }
+
+  @Test
+  void estimateReviewTimeClampsNegativeInputsAndHandlesMissingDiffSize() {
+    assertEquals("<15 min", SummaryRibbon.estimateReviewTime(-3, -100, -1, true));
+
+    var ribbon = new SummaryRibbon(true, false, false, true);
+    var result = round(ReviewState.APPROVE, true);
+    var state = new PrSummaryGenerator.CurrentState(result, java.util.Set.of());
+    var renderedDefault =
+        ribbon.render(new SummaryRibbon.Facts(result, state, 0, List.of(), false, null));
+    var renderedNullDiffSize =
+        ribbon.render(new SummaryRibbon.Facts(result, state, 0, List.of(), false, null, null));
+
+    assertTrue(renderedDefault.contains("`🕐 <15 min`"), renderedDefault);
+    assertTrue(renderedNullDiffSize.contains("`🕐 <15 min`"), renderedNullDiffSize);
+  }
+
+  @Test
+  void leavesOutReviewTimeChipWhenRibbonIsDisabled() {
+    var off =
+        new PrSummaryGenerator(
+            false, LargePrNudge.DISABLED, new SummaryRibbon(false, false, false, true));
+
+    var summary = off.generate(10, 400, 200, List.of(), null, round(ReviewState.APPROVE, true));
+
+    assertFalse(summary.contains("🕐"), summary);
   }
 
   private String withPurpose(String purpose) {
