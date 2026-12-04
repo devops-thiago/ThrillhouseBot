@@ -249,7 +249,8 @@ public class ReviewContextLoader {
           verifiedWriters,
           priorRoundStarts,
           null,
-          true);
+          true,
+          "");
     }
 
     /**
@@ -399,6 +400,7 @@ public class ReviewContextLoader {
           previousRoundHeadUnchanged,
           verifiedWriters,
           priorRoundStarts,
+          repoCheckFailOn,
           inlineCommentsComplete,
           language);
     }

@@ -843,7 +843,8 @@ class ReviewContextLoaderTest {
               List.of(),
               "coverage-report",
               CheckFailOn.MEDIUM,
-              ".github/thrillhousebot.yml");
+              ".github/thrillhousebot.yml",
+              "");
       when(repoSettingsResolver.resolve("owner", "repo", "main", 99L)).thenReturn(settings);
       var session =
           ReviewSession.create(
@@ -901,7 +902,7 @@ class ReviewContextLoaderTest {
                   "payments/Charge.java", "modified", 1, 0, 1, "@@ -1 +1 @@\n+a"));
       stubCommonLoadDeps(files);
       var settings =
-          new RepoSettings(List.of(), List.of(), "", ".github/thrillhousebot.yml", "pt-BR");
+          new RepoSettings(List.of(), List.of(), "", null, ".github/thrillhousebot.yml", "pt-BR");
       when(repoSettingsResolver.resolve("owner", "repo", "main", 99L)).thenReturn(settings);
       var session =
           ReviewSession.create(

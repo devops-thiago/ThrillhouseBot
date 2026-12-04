@@ -13462,7 +13462,7 @@ class ReviewOrchestratorTest {
       when(repoSettingsResolver.resolve(anyString(), anyString(), anyString(), anyLong()))
           .thenReturn(
               new RepoSettings(
-                  List.of(), List.of(), "", CheckFailOn.MEDIUM, ".github/thrillhousebot.yml"));
+                  List.of(), List.of(), "", CheckFailOn.MEDIUM, ".github/thrillhousebot.yml", ""));
       var mediumFinding =
           new ReviewResponse.Finding(
               "medium",

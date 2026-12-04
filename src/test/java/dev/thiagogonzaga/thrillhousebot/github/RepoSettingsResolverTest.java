@@ -734,7 +734,7 @@ class RepoSettingsResolverTest {
     void convenienceConstructorsAndNullLanguageDefaultToEmpty() {
       var threeArg = new RepoSettings(List.of("a/**"), List.of(), YML);
       var fourArg = new RepoSettings(List.of("a/**"), List.of(), "cov", YML);
-      var nullLang = new RepoSettings(List.of("a/**"), List.of(), "cov", YML, null);
+      var nullLang = new RepoSettings(List.of("a/**"), List.of(), "cov", null, YML, null);
       assertEquals("", threeArg.language());
       assertEquals("", fourArg.language());
       assertEquals("", nullLang.language());
