@@ -142,7 +142,8 @@ public class DiffBudgetPlanner {
       java.util.concurrent.atomic.AtomicReference<SummaryDegradation> summaryDegradationRef,
       java.util.concurrent.atomic.AtomicReference<VerificationCoverage> verificationCoverageRef,
       java.util.concurrent.atomic.AtomicReference<ReasoningStepDown> reasoningStepDownRef,
-      Map<String, String> callFailureCauses) {
+      Map<String, String> callFailureCauses,
+      java.util.concurrent.atomic.AtomicReference<String> modelNameRef) {
     public BudgetPlan {
       batches = List.copyOf(batches);
       omittedFiles = List.copyOf(omittedFiles);
@@ -170,6 +171,42 @@ public class DiffBudgetPlanner {
               ? new java.util.concurrent.atomic.AtomicReference<>(ReasoningStepDown.NONE)
               : reasoningStepDownRef;
       callFailureCauses = callFailureCauses == null ? new ConcurrentHashMap<>() : callFailureCauses;
+      modelNameRef =
+          modelNameRef == null ? new java.util.concurrent.atomic.AtomicReference<>() : modelNameRef;
+    }
+
+    /**
+     * Convenience constructor for plans built before the active-model slot existed (the planner and
+     * tests): the slot starts empty until the review pass records the routed or default model.
+     */
+    @SuppressWarnings("java:S107")
+    public BudgetPlan(
+        List<DiffBatch> batches,
+        List<String> omittedFiles,
+        List<String> clippedFiles,
+        List<String> patchlessFiles,
+        boolean budgeted,
+        List<String> runtimeUncoveredFiles,
+        List<String> spendCeilingSkippedFiles,
+        List<String> responseCutFiles,
+        java.util.concurrent.atomic.AtomicReference<SummaryDegradation> summaryDegradationRef,
+        java.util.concurrent.atomic.AtomicReference<VerificationCoverage> verificationCoverageRef,
+        java.util.concurrent.atomic.AtomicReference<ReasoningStepDown> reasoningStepDownRef,
+        Map<String, String> callFailureCauses) {
+      this(
+          batches,
+          omittedFiles,
+          clippedFiles,
+          patchlessFiles,
+          budgeted,
+          runtimeUncoveredFiles,
+          spendCeilingSkippedFiles,
+          responseCutFiles,
+          summaryDegradationRef,
+          verificationCoverageRef,
+          reasoningStepDownRef,
+          callFailureCauses,
+          null);
     }
 
     /**
@@ -358,6 +395,26 @@ public class DiffBudgetPlanner {
     @Override
     public java.util.concurrent.atomic.AtomicReference<ReasoningStepDown> reasoningStepDownRef() {
       return new java.util.concurrent.atomic.AtomicReference<>(reasoningStepDownRef.get());
+    }
+
+    /** Records the active review model name (routed low-risk or default) for the summary footer. */
+    void recordModelName(String modelName) {
+      modelNameRef.set(modelName);
+    }
+
+    /** The active review model name recorded by the review pass, if any. */
+    public Optional<String> modelName() {
+      var name = modelNameRef.get();
+      return name == null || name.isBlank() ? Optional.empty() : Optional.of(name);
+    }
+
+    /**
+     * Defensive snapshot, like {@link #summaryDegradationRef()}: the live slot is only written
+     * through {@link #recordModelName} and read through {@link #modelName()}.
+     */
+    @Override
+    public java.util.concurrent.atomic.AtomicReference<String> modelNameRef() {
+      return new java.util.concurrent.atomic.AtomicReference<>(modelNameRef.get());
     }
 
     /** Defensive copy: the mutable runtime-gap backing must never escape the plan. */
@@ -565,6 +622,11 @@ public class DiffBudgetPlanner {
    */
   public boolean callCapLeavesNoSummaryCall() {
     return config.review().maxAiCalls() < 2;
+  }
+
+  /** The configured default review model name ({@code AI_MODEL}). */
+  public String activeModelName() {
+    return activeModel.modelName();
   }
 
   /**

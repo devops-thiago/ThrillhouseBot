@@ -33,6 +33,7 @@ cannot resolve its review threads.
   shows a deterministic `🕐 <15 min`, `🕐 15-30 min`, or `🕐 30+ min` pill computed from changed
   files, added and removed lines, open findings, and first vs. follow-up review, with no extra
   model call (`REVIEW_SUMMARY_REVIEW_TIME_ENABLED=false` leaves it out).
+- **Collapsible Context sources footer in the PR summary** (#1451): on by default (`REVIEW_SUMMARY_CONTEXT_SOURCES_ENABLED=false` leaves it out), the summary comment appends a collapsed `<details><summary><strong>Context sources</strong></summary>` footer reporting deterministic round metadata — review mode and dimension routing, active model name and batch count, linked issues read, learnings replayed count, CI gating mode and outcome, truncation or cap notices, and a link to the dashboard session when configured — with zero extra model calls and secret/Markdown sanitization.
 - **Inline finding provenance cue and clean-pass "What was checked" summary** (#1586): inline
   review comments with `REVIEW_SHOW_EVIDENCE` on now render a concise deterministic `<sub>`
   provenance footer above the hidden finding marker, stating what the Basis block does not: the

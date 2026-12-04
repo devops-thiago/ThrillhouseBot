@@ -1711,4 +1711,33 @@ class DiffBudgetPlannerTest {
             .contains(DiffBudgetPlanner.UNNAMED_FILE),
         "the coverage placeholder has no business in the previous-findings prompt text");
   }
+
+  @Test
+  void tracksActiveModelNameSafely() {
+    var existingRef = new java.util.concurrent.atomic.AtomicReference<>("   ");
+    var plan =
+        new DiffBudgetPlanner.BudgetPlan(
+            List.of(),
+            List.of(),
+            List.of(),
+            List.of(),
+            false,
+            List.of(),
+            List.of(),
+            List.of(),
+            null,
+            null,
+            null,
+            null,
+            existingRef);
+    assertTrue(plan.modelName().isEmpty());
+
+    plan.recordModelName(null);
+    assertTrue(plan.modelName().isEmpty());
+
+    plan.recordModelName("gpt-4o");
+    assertEquals(Optional.of("gpt-4o"), plan.modelName());
+    assertEquals("gpt-4o", plan.modelNameRef().get());
+    assertNotSame(existingRef, plan.modelNameRef());
+  }
 }

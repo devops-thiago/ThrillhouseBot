@@ -753,6 +753,9 @@ public interface ThrillhouseConfig {
     /** Visual branding of the bot's GitHub comments (#1582). */
     BrandingConfig branding();
 
+    /** Additions to the PR summary comment (#1451). */
+    SummaryConfig summary();
+
     @WithName("large-pr-nudge")
     LargePrNudgeConfig largePrNudge();
 
@@ -1231,6 +1234,18 @@ public interface ThrillhouseConfig {
     /** List the findings the round closed, folded, under the previous findings status. */
     @WithDefault("true")
     boolean enabled();
+  }
+
+  /** Additions to the PR summary comment (#1451). */
+  interface SummaryConfig {
+    /**
+     * Add a collapsed "Context sources" footer to the PR summary comment listing deterministic
+     * review settings, linked issues, learnings count, CI gating outcome, truncation notices and
+     * dashboard session link. Enabled by default; set to false to omit. No extra model call.
+     */
+    @WithName("context-sources-enabled")
+    @WithDefault("true")
+    boolean contextSourcesEnabled();
   }
 
   /**

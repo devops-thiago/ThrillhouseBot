@@ -58,6 +58,8 @@ public class PrSummaryGenerator {
 
   private final BrandChrome brand;
 
+  private final boolean contextSourcesEnabled;
+
   @Inject
   public PrSummaryGenerator(ThrillhouseConfig config) {
     this(
@@ -72,7 +74,8 @@ public class PrSummaryGenerator {
                 .orElse(BlockingStrictness.BALANCED),
             config.review().summaryRibbon().reviewTimeEnabled()),
         BotIdentity.from(config.github().botLogins()),
-        BrandChrome.from(config));
+        BrandChrome.from(config),
+        config.review().summary() != null && config.review().summary().contextSourcesEnabled());
   }
 
   /** Visible for tests; the large-PR nudge stays off, matching its shipped default. */
@@ -118,13 +121,24 @@ public class PrSummaryGenerator {
       SummaryLayout layout,
       SummaryRibbon ribbon,
       BrandChrome brand) {
+    this(diagramEnabled, largePrNudge, layout, ribbon, brand, false);
+  }
+
+  PrSummaryGenerator(
+      boolean diagramEnabled,
+      LargePrNudge largePrNudge,
+      SummaryLayout layout,
+      SummaryRibbon ribbon,
+      BrandChrome brand,
+      boolean contextSourcesEnabled) {
     this(
         diagramEnabled,
         largePrNudge,
         layout,
         ribbon,
         BotIdentity.from(BotIdentity.DEFAULT_LOGINS),
-        brand);
+        brand,
+        contextSourcesEnabled);
   }
 
   private PrSummaryGenerator(
@@ -133,13 +147,19 @@ public class PrSummaryGenerator {
       SummaryLayout layout,
       SummaryRibbon ribbon,
       BotIdentity botIdentity,
-      BrandChrome brand) {
+      BrandChrome brand,
+      boolean contextSourcesEnabled) {
     this.diagramEnabled = diagramEnabled;
     this.largePrNudge = largePrNudge;
     this.layout = layout;
     this.ribbon = ribbon;
     this.botIdentity = botIdentity;
     this.brand = brand;
+    this.contextSourcesEnabled = contextSourcesEnabled;
+  }
+
+  boolean contextSourcesEnabled() {
+    return contextSourcesEnabled;
   }
 
   private static final int TEASER_FILES = 3;
@@ -555,6 +575,9 @@ public class PrSummaryGenerator {
         DescriptionSources.NONE);
   }
 
+  /** File and line counts summarized in the PR summary overview. */
+  public record SummaryStats(int filesChanged, int additions, int deletions) {}
+
   /**
    * {@link #generate(int, int, int, List, ReviewResponse.Summary, ReviewResult)}, with the
    * Description vs. Implementation section held to {@code sources} (#1074) and the summary taken
@@ -570,8 +593,31 @@ public class PrSummaryGenerator {
       CiFailureOverview.Overview overview,
       ReviewResult round,
       DescriptionSources sources) {
-    var aiSummary = overview.summary();
-    var ciSentences = overview.ciSentences();
+    return generate(
+        new SummaryStats(filesChanged, additions, deletions),
+        changedFiles,
+        overview.summary(),
+        round,
+        sources,
+        overview.ciSentences(),
+        null);
+  }
+
+  /**
+   * {@link #generate(int, int, int, List, CiFailureOverview.Overview, ReviewResult,
+   * DescriptionSources)}, appending the collapsed Context sources footer when enabled (#1451).
+   */
+  public String generate(
+      SummaryStats stats,
+      List<ChangedFile> changedFiles,
+      ReviewResponse.Summary aiSummary,
+      ReviewResult round,
+      DescriptionSources sources,
+      String ciSentences,
+      ContextSourcesFooter.ContextSources contextSources) {
+    int filesChanged = stats.filesChanged();
+    int additions = stats.additions();
+    int deletions = stats.deletions();
     // The nudge keys off this round (see LargePrNudge) and stays off while an earlier finding is
     // open (#933); every other section describes the pull request as it stands, earlier rounds'
     // open findings included (#917).
@@ -696,6 +742,10 @@ public class PrSummaryGenerator {
     sb.append(ReadBackMarkers.FOOTER).append("\n---\n");
     sb.append(brand.summaryFooter((String) null, List.of("Reply with `/review` to re-run")))
         .append("\n");
+    if (contextSourcesEnabled && contextSources != null) {
+      ContextSourcesFooter.render(contextSources, round)
+          .ifPresent(footer -> sb.append('\n').append(footer));
+    }
 
     return sb.toString();
   }

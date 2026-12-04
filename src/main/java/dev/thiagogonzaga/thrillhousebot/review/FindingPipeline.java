@@ -278,9 +278,9 @@ public class FindingPipeline {
     tokenLedger.open(ledgerSessionId(session));
     try {
       // Decided once for the whole review (#43), so every batch goes to the same model.
-      modelRouter
-          .route(ctx.reviewableFiles())
-          .ifPresent(model -> tokenLedger.routeTo(ledgerSessionId(session), model));
+      var routedModel = modelRouter.route(ctx.reviewableFiles());
+      routedModel.ifPresent(model -> tokenLedger.routeTo(ledgerSessionId(session), model));
+      plan.recordModelName(routedModel.orElse(budgetPlanner.activeModelName()));
       var response = runWithLedger(session, promptInputs, ctx, plan, lineResolver, evidence);
       // A call that had to run with reasoning disabled (#839), or whose repeat was stopped because
       // the model wrote its deliberation into the response (#893), is noted on the ledger entry
