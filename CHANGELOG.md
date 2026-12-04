@@ -4,6 +4,8 @@ All notable changes to ThrillhouseBot.
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-04
+
 **Action needed on an existing installation:** the bot no longer serves plain HTTP unless it
 is asked to. Behind a proxy that terminates TLS, set `ALLOW_PLAIN_HTTP=true` before you
 upgrade; the bundled `docker-compose.yml` now sets it, so pull that file too if you use it.
@@ -17,95 +19,104 @@ cannot resolve its review threads.
 
 ### Added
 
-- **Operator preferences for summary layout** (#1454): adds `REVIEW_SUMMARY_OPEN_SECTIONS`
-  (`thrillhousebot.review.summary-collapse.open-sections`) to start selected folded sections
-  expanded (`<details open>`) even when `REVIEW_SUMMARY_COLLAPSE_ENABLED=true` (`changes-overview`,
-  `changed-files`, `risk-assessment`, `previous-findings`, `double-check`, `what-checked`), and
-  `REVIEW_SUMMARY_WALKTHROUGH_MAX_FILES`
-  (`thrillhousebot.review.summary-collapse.walkthrough-max-files`) to replace the Changed Files
-  walkthrough table with a concise one-line note when changed files exceed the configured limit.
-- **Per-repository `review.language` setting in `.github/thrillhousebot.yml`** (#1255): adds
-  `review.language` (`en`/`en-*` -> default English, `pt`/`pt-BR` -> `pt-BR`, unknown or malformed
-  values falling back to English with one warning), wiring a trusted language instruction into
-  `ReviewPromptAssembler` while keeping JSON fields, enum values, code/suggestions, and English
-  parser lead-ins unchanged.
-- **Estimated review-time chip in the PR summary ribbon** (#1453): the summary ribbon now
-  shows a deterministic `🕐 <15 min`, `🕐 15-30 min`, or `🕐 30+ min` pill computed from changed
-  files, added and removed lines, open findings, and first vs. follow-up review, with no extra
-  model call (`REVIEW_SUMMARY_REVIEW_TIME_ENABLED=false` leaves it out).
-- **Inline finding provenance cue and clean-pass "What was checked" summary** (#1586): inline
-  review comments with `REVIEW_SHOW_EVIDENCE` on now render a concise deterministic `<sub>`
-  provenance footer above the hidden finding marker, stating what the Basis block does not: the
-  deterministic security scan as the finding's source, or a linked issue that holds the criterion
-  the finding quotes or names; it is omitted cleanly when adding it would cross GitHub's
-  comment-body limit; clean passes with zero open findings and no truncation,
-  degradation, fail-open verification, or failing CI now include a collapsed
-  `<details><summary>What was checked</summary>` summary populated strictly from deterministic
-  pipeline state with zero extra model calls.
+- **Settings for the summary layout** (#1454): `REVIEW_SUMMARY_OPEN_SECTIONS`
+  (`thrillhousebot.review.summary-collapse.open-sections`) starts the listed folded sections
+  expanded (`<details open>`) even when `REVIEW_SUMMARY_COLLAPSE_ENABLED=true`. The section names
+  are `changes-overview`, `changed-files`, `risk-assessment`, `previous-findings`, `double-check`
+  and `what-checked`. `REVIEW_SUMMARY_WALKTHROUGH_MAX_FILES`
+  (`thrillhousebot.review.summary-collapse.walkthrough-max-files`) replaces the Changed Files
+  walkthrough table with a one-line note when more files changed than the limit.
+- **Per-repository `review.language` setting in `.github/thrillhousebot.yml`** (#1255):
+  `en`/`en-*` gives the default English and `pt`/`pt-BR` gives `pt-BR`; an unknown or malformed
+  value falls back to English with one warning. The review prompt gets a trusted instruction to
+  write in that language. JSON fields, enum values, code, suggestions and the English parser
+  lead-ins stay unchanged.
+- **Estimated review time in the PR summary ribbon** (#1453): the ribbon shows `🕐 <15 min`,
+  `🕐 15-30 min` or `🕐 30+ min`, worked out from the changed files, added and removed lines, open
+  findings and whether it is a first or follow-up review, with no extra model call.
+  `REVIEW_SUMMARY_REVIEW_TIME_ENABLED=false` leaves it out.
+- **Where an inline finding came from, and "What was checked" on a clean pass** (#1586): with
+  `REVIEW_SHOW_EVIDENCE` on, an inline finding comment gets a short `<sub>` footer above the
+  hidden finding marker that says what the Basis block does not: that the bot's security scan
+  raised the finding, or which linked issue holds the criterion the finding quotes or names. The
+  footer is left out when it would take the comment past GitHub's size limit. A clean pass (no
+  open findings, no truncation, degradation, fail-open verification or failing CI) now adds a
+  collapsed `<details><summary>What was checked</summary>` section, built only from the review's
+  own state with no extra model call.
 - **Branded headings and site links on command replies and suggestion generators** (#1585):
-  `/help`, `/learnings`, `/describe`, `/changelog`, and `/generate-tests` now render their
-  top-level heading and compact `<sub>` footer through `BrandChrome`, respecting
-  `REVIEW_BRANDING_ICON_ENABLED`, `REVIEW_BRANDING_SITE_LINKS_ENABLED`, and `BotIdentity`, while
-  keeping one-line status notices unadorned.
-- **Unified `BrandChrome` styling for inline findings, follow-up delta, and generator comments**
-  (#1584): inline finding comments now use `BrandChrome.severityPill` headers with a subtle `<sub>`
-  reaction feedback cue above the hidden finding marker (omitted near GitHub's body limit),
-  `FollowUpDeltaSummary` uses `BrandChrome` headings (respecting `REVIEW_BRANDING_ICON_ENABLED`),
-  and `/add-docs` and `/improve` inline/copy-paste comments use `BrandChrome.pill` headers.
-- **PR summary visual identity** (#1583): renders the PR summary heading with the mascot icon,
-  wraps the verdict ribbon in a native GitHub Alert card (`[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`,
-  `[!CAUTION]`) that updates on CI-hold release, and signs the footer with links to the
-  documentation site (controlled by `REVIEW_BRANDING_ICON_ENABLED` and
-  `REVIEW_BRANDING_SITE_LINKS_ENABLED`).
-- **Dashboard deep links and reviewed commit SHA in the PR summary footer** (#1452): enriches the
-  summary footer with `[View session](...)` (when a dashboard session URL is available) and
-  `Last reviewed commit: <shortSha>` alongside the `/review` re-run hint. Enabled by default;
-  `REVIEW_SUMMARY_DEEP_LINKS_ENABLED=false` omits both when dashboard links should not be surfaced.
-- **Visual branding configuration and `BrandChrome` helper** (#1582): adds
-  `REVIEW_BRANDING_ICON_ENABLED` and `REVIEW_BRANDING_SITE_LINKS_ENABLED` (both default `true`,
-  independently switchable for air-gapped GitHub Enterprise Server or white-label installs) and
-  the shared `BrandChrome` renderer for mascot headings, native GitHub Alert cards, severity/status
-  pills, and branded footers.
-- **Agentic `/fix` command that opens a PR with the change** (opt-in, off by default): replying `/fix` on a review finding thread makes the bot draft the fix — across multiple files when the finding requires it — apply it as verbatim search/replace edits against the PR's current files, commit it to a bot-owned `thrillhousebot/fix-*` branch via the Git Data API, and open a clearly attributed PR targeting the reviewed PR's branch (merging the fix PR updates the original PR; a human always merges). Gated on `REVIEW_FIX_ENABLED=true`, the same write-access authorization as a manual `/review`, and the pause state; requires the GitHub App to hold `contents: write`. Fixes are all-or-nothing — an edit that no longer matches the files (e.g. after a new push) abandons the run with a thread reply instead of committing a partial change — capped at `REVIEW_FIX_MAX_EDITED_FILES` files (default 10), and unsupported on fork PRs. The fix PR and commit name the requesting user, link the finding thread, and carry an AI-generated disclaimer, keeping the project's "AI review is advisory" stance
+  `/help`, `/learnings`, `/describe`, `/changelog` and `/generate-tests` now have the branded
+  top-level heading and short `<sub>` footer, following `REVIEW_BRANDING_ICON_ENABLED`,
+  `REVIEW_BRANDING_SITE_LINKS_ENABLED` and the bot's configured identity. One-line status notices
+  stay plain.
+- **One style for inline findings, the follow-up delta and generator comments** (#1584): inline
+  finding comments get a severity pill header and a small `<sub>` line asking for reaction
+  feedback above the hidden finding marker (left out near GitHub's size limit). The follow-up
+  delta uses the branded headings (following `REVIEW_BRANDING_ICON_ENABLED`), and the inline and
+  copy-paste comments of `/add-docs` and `/improve` use pill headers.
+- **A new look for the PR summary** (#1583): the heading carries the mascot icon, the verdict
+  ribbon sits in a GitHub Alert card (`[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, `[!CAUTION]`) that
+  updates when a CI hold is released, and the footer links to the documentation site. Controlled
+  by `REVIEW_BRANDING_ICON_ENABLED` and `REVIEW_BRANDING_SITE_LINKS_ENABLED`.
+- **Dashboard link and reviewed commit in the PR summary footer** (#1452): the footer adds
+  `[View session](...)` when a dashboard session URL is available, and
+  `Last reviewed commit: <shortSha>`, next to the `/review` re-run hint. On by default;
+  `REVIEW_SUMMARY_DEEP_LINKS_ENABLED=false` leaves both out.
+- **Branding settings** (#1582): `REVIEW_BRANDING_ICON_ENABLED` and
+  `REVIEW_BRANDING_SITE_LINKS_ENABLED` (both default `true`) can be switched off separately, for
+  example on an air-gapped GitHub Enterprise Server or a white-label install. One shared renderer
+  draws the mascot headings, GitHub Alert cards, severity and status pills and branded footers.
+- **`/fix` opens a pull request with the fix** (#57): off by default. With
+  `REVIEW_FIX_ENABLED=true`, replying `/fix` on a finding thread makes the bot write the fix (in
+  several files if needed), commit it to a bot-owned `thrillhousebot/fix-*` branch through the Git
+  Data API and open a PR, marked as the bot's, against the reviewed PR's branch. Merging that PR
+  updates the original one; a person always merges it. `/fix` needs the same write access as a
+  manual `/review`, does not run while the pull request is paused, and needs the App's
+  `contents: write` permission. A fix is all or nothing: if an edit no longer matches the files
+  (after a new push, for example), the run stops with a thread reply and commits nothing. A fix
+  edits at most `REVIEW_FIX_MAX_EDITED_FILES` files (default 10) and does not work on fork PRs.
+  The fix PR and commit name the user who asked, link the finding thread and carry an
+  AI-generated disclaimer, in line with the project's "AI review is advisory" stance.
 - **A review confidence score** (#1456): the summary shows a score from 1 to 5 with the reason that
   caps it, and carries it in a hidden `thrillhousebot:review-confidence` marker for coding agents.
   No model call, and neither the verdict nor the check run changes.
   `REVIEW_CONFIDENCE_ENABLED=false` leaves it out.
 - **A ribbon under the PR summary title** (#1446, #1450): the verdict, the open findings by
-  severity with the double-check, description-gap and security-scan counts, `Tests touched`, `First review` or
-  `Follow-up`, `Large PR`, and the first sentence of what the PR does, with no extra model call.
+  severity with the double-check, description-gap and security-scan counts, `Tests touched`,
+  `First review` or `Follow-up`, `Large PR`, and the first sentence of what the PR does, with no
+  extra model call.
   `REVIEW_SUMMARY_RIBBON_ENABLED=false` (new, default on) leaves it out;
-  `REVIEW_SUMMARY_IMPACT_LINE_ENABLED=true` (new, default off) adds the highest severity still open.
+  `REVIEW_SUMMARY_IMPACT_LINE_ENABLED` (new, default on) adds the highest severity still open.
 - **`GITHUB_URL` alone points the bot at another GitHub** (#1489): an unset or blank
   `GITHUB_API_URL` and `GITHUB_GRAPHQL_URL` are now derived from it, as
   `https://api.github.com` for `github.com`, `https://api.<subdomain>.ghe.com` for a `ghe.com`
   subdomain, and `<GITHUB_URL>/api/v3` and `<GITHUB_URL>/api/graphql` for any other host. Until now
   each of the three settings defaulted to `github.com` by itself, so one left out kept calling
   `github.com`. A value you set still wins, trailing slashes are dropped, and with nothing set every
-  address is unchanged. The installer pages show the `GITHUB_URL` line for a typed address. Nothing
-  has been tested on a real GitHub Enterprise instance.
+  address is unchanged. The installer pages show the `GITHUB_URL` line for a typed address, and
+  `scripts/GenEnv.java --github-url` writes it to `.env`. Nothing has been tested on a real GitHub
+  Enterprise instance.
 - **Static-analysis context** (`REVIEW_STATIC_ANALYSIS_ENABLED`, off by default): the review prompt
   gets the annotations that completed checks attached to the changed files, fenced as untrusted
   data. That covers Code Scanning alerts, which GitHub publishes as annotations of a check run
   named after the tool (such as "CodeQL") that passes unless an alert reaches its failure
   threshold, and linters that annotate. With `REVIEW_CI_CONTEXT_ENABLED` on, a failing check run
-  whose annotations the CI-failure section already reads is not repeated. The checks come from the CI gate's own read and one
-  annotations page per annotated check (at most five, other apps before GitHub Actions jobs), so
-  there is no new GitHub App permission.
+  whose annotations the CI-failure section already reads is not repeated. The checks come from
+  the CI gate's own read and one annotations page per annotated check (at most five, other apps
+  before GitHub Actions jobs), so there is no new GitHub App permission.
   `REVIEW_STATIC_ANALYSIS_MAX_CHARS` (default 3000) caps the section. (#34)
-- **Opt-in Agent next steps in the PR summary** (#1442): when `REVIEW_AGENT_NEXT_STEPS_ENABLED` is on,
-  the summary comment gains a deterministic subsection under its heading with the reviewed head,
-  open-finding count, names of pending or failing required checks and maintainer command hints, so
-  agents need not infer next work from several sections. A hidden `thrillhousebot:head` line
-  fingerprints the head between edits; a fixed command cheat sheet makes the summary
-  self-sufficient for agents without the repository's AGENTS.md. No extra model call.
-- **Hide the bot's outdated output** (#1441): with `REVIEW_HIDE_OUTDATED_ENABLED` on (off by
-  default), each posted review is followed by minimizing, as outdated, the bot's older reviews,
-  older summary comments, earlier status notices and command acknowledgements, and the root comment
-  of an addressed thread GitHub would not resolve. The newest summary and review, a standing request
+- **Agent next steps in the PR summary** (#1442): with `REVIEW_AGENT_NEXT_STEPS_ENABLED` on (the
+  default), the summary comment gains a fixed-format subsection under its heading with the
+  reviewed head, open-finding count, names of pending or failing required checks and maintainer
+  command hints, so
+  agents need not piece the next work together from several sections. A hidden
+  `thrillhousebot:head` line fingerprints the head between edits, and a fixed command cheat sheet
+  lets agents use the summary without the repository's AGENTS.md. No extra model call.
+- **Hide the bot's outdated output** (#1441): with `REVIEW_HIDE_OUTDATED_ENABLED` on (the
+  default), after each posted review the bot minimizes, as outdated, its older reviews, older
+  summary comments, earlier status notices and command acknowledgements, and the root comment of
+  an addressed thread GitHub would not resolve. The newest summary and review, a standing request
   for changes, the review body that alone describes a still-open finding, open threads, answers
-  someone asked for and other people's comments stay visible.
-  Nothing is deleted.
+  someone asked for and other people's comments stay visible. Nothing is deleted.
 - **The summary names the findings a round closed** (#1449): a folded **Closed this round** list
   with each title struck through, its file and line, whether it was resolved or superseded, the
   reviewed commit and, when it is one of the bot's fixed sentences, the reason. On by default;
@@ -126,12 +137,12 @@ cannot resolve its review threads.
   superseded and promoted findings were named under their counts, so a round that posted several
   threads did not say which one was new. Each new finding is now named under the count, by
   `path:line` and title, up to ten.
-- **Enabled PR summary and GitHub UX features by default**: `REVIEW_SUMMARY_IMPACT_LINE_ENABLED`,
-  `REVIEW_AGENT_NEXT_STEPS_ENABLED`, `REVIEW_HIDE_OUTDATED_ENABLED`,
-  `REVIEW_FOLLOW_UP_SUMMARY_ENABLED`, `REVIEW_LARGE_PR_NUDGE_ENABLED`, `REVIEW_DIAGRAM_ENABLED`,
-  `REVIEW_SHOW_EVIDENCE`, `REVIEW_AGENT_PROMPT_ENABLED`, and
-  `REVIEW_BATCHED_INLINE_REVIEW_ENABLED` now default to `true` (set any of them to `false` to
-  restore the previous quieter behavior).
+- **Enabled PR summary and GitHub UX features by default** (#1623):
+  `REVIEW_SUMMARY_IMPACT_LINE_ENABLED`, `REVIEW_AGENT_NEXT_STEPS_ENABLED`,
+  `REVIEW_HIDE_OUTDATED_ENABLED`, `REVIEW_FOLLOW_UP_SUMMARY_ENABLED`,
+  `REVIEW_LARGE_PR_NUDGE_ENABLED`, `REVIEW_DIAGRAM_ENABLED`, `REVIEW_SHOW_EVIDENCE`,
+  `REVIEW_AGENT_PROMPT_ENABLED` and `REVIEW_BATCHED_INLINE_REVIEW_ENABLED` now default to `true`
+  (set any of them to `false` to go back to the previous, quieter behavior).
 - **The check run title says the verdict** (#1541): `Changes requested: 2 blocking findings`,
   `3 findings, none blocking`, `Approved ✅`, or what held the approval, in place of a title that
   repeated the check's name. The name stays `ThrillhouseBot Review`, so branch protection is not
@@ -145,8 +156,9 @@ cannot resolve its review threads.
   installation tokens, the OAuth client secret and user tokens are sent to these addresses. This
   covers `GITHUB_URL`, `GITHUB_API_URL`, `GITHUB_GRAPHQL_URL`, `GITHUB_OAUTH_URL` and the same
   addresses set directly on the GitHub App extension or on the `github-api` and `github-graphql`
-  REST client keys. **What you will notice:** of these, v0.9.3 reads only `GITHUB_OAUTH_URL`, so
-  check it if you set it.
+  REST client keys. It also refuses an address that carries a user name or password, and its log
+  does not repeat the value. **What you will notice:** of these, v0.9.3 reads only
+  `GITHUB_OAUTH_URL`, so check it if you set it.
 - **A partial review says why the call failed and lists every file** (#1472): the notice names
   what ended a failed batch (a timeout, the model's context window, a response cut before any
   finding was complete, the provider's HTTP status or rate limit, or an unreadable answer). When
@@ -171,6 +183,10 @@ cannot resolve its review threads.
 - **The App asks for `Contents: Read & write`** (#1471): GitHub refuses to resolve a review
   thread without it, so an app registered from the manifest or installer never could. The bot
   writes no file, commit or branch.
+- **A pull request that changes released history fails a check** (#1479): the `released-history`
+  check fails a pull request that changes `CHANGELOG.md` from the first released version's heading
+  down, or a released version's archived docs. A correction goes into the next release as an
+  Errata entry. CONTRIBUTING.md, "Released history is read-only", has the rules.
 - **A GitHub Enterprise setup guide**: `docs/GITHUB_ENTERPRISE.md` and a docs-site page say which
   GitHub Enterprise products work and what to set up on GitHub for an organization (#1488).
 - **The bot finds its own earlier output by hidden marker, not by its English wording** (#1260):
@@ -188,12 +204,11 @@ cannot resolve its review threads.
 ### Fixed
 
 - **Code spans in "What this PR does" and in the ribbon's excerpt post as code spans** (#1628):
-  the purpose paragraph and the excerpt were escaped with `MarkdownSafe.inline`, which turns every
-  backtick into `&#96;`, so a span the summary call wrote showed as literal backticks instead of
-  code. Both now render through `MarkdownSafe.proseLine`, which keeps a one-line code span, still
-  escapes a `<` that could open a tag or a comment, still guards mentions and writes a span holding
-  a `|` as a code element. The excerpt is cut by `EvidenceText.cut`, which never leaves a span
-  open, and a sentence end inside a span no longer ends the excerpt.
+  the purpose paragraph and the excerpt were escaped so that every backtick became `&#96;`, and a
+  code span the summary call wrote showed as literal backticks. Both now keep a one-line code span,
+  still escape a `<` that could open a tag or a comment, still guard mentions, and write a span
+  holding a `|` as a code element. The excerpt is never cut inside a span, and a sentence end
+  inside a span no longer ends the excerpt.
 - **"What this PR does" no longer opens mid-sentence after its first sentence is cut**: when the
   check on counts and sizes, the check on file paths or the summary check took out the
   paragraph's first sentence, the paragraph opened with the sentence written to follow it, such
@@ -275,10 +290,10 @@ cannot resolve its review threads.
   issue, each round is now stored with what the review judged of the issue's criteria and the
   commit it judged them on, and every review of that commit rebuilds the line from the stored
   verdict, as long as the linked-issue section lists the criterion. A verdict that restates a
-  criterion without one of its numbers is stored the same way when it says unmet. After a push the line is
-  shown only when the review of the new commit judges the criterion, as before. A finding that
-  cites the issue for the criterion takes the line's place while it is open, and the summary's
-  own gap on the same criterion gives way to it. The line reads
+  criterion without one of its numbers is stored the same way when it says unmet. After a push the
+  line is shown only when the review of the new commit judges the criterion, as before. A finding
+  that cites the issue for the criterion takes the line's place while it is open, and the
+  summary's own gap on the same criterion gives way to it. The line reads
   `Linked issue #N: <criterion> — unmet: <evidence>`. With two or more issues linked no
   criterion line is added, as before. On a pull request reviewed before the upgrade no round
   has stored verdicts: a line already posted is dropped on the next round as before unless a
@@ -303,24 +318,23 @@ cannot resolve its review threads.
   blank, and the section is read with the same limits it is built with: 20 criteria of 300
   characters at most.
 - **A check that a newer check replaced is judged by that newer check** (#1575, #1578): when a
-  workflow ran twice on one commit, the review reported the first run's cancelled or failed
-  checks as failures and held approval, although the second run passed them. This happened with
-  `cancel-in-progress` and when a workflow started again on the same commit. Such a check is now
-  judged by the newest check of that name that ran after it, in another run of the same
-  workflow and event for the same head repository and branch. A failed check is replaced only
-  by a check that started after it: it is left out when that check succeeded or failed in its
-  place, counts as pending while that check runs, and still counts when that check was skipped
-  or cancelled, or when there is none. A cancelled check is left out once a check of that name
-  ran after it, which includes one that a later-started run ran itself, or once the runs that
-  started after its own run have no check of that name and the last of them ended in success
-  or failure. A job that "Re-run failed jobs" did not run again clears nothing. While a later
-  run is still going on without a check of that name, the older check counts as pending, also
-  when that run started at the same moment as the newest check of the name. These checks count
-  as before: one that nothing replaced, and one of a run that GitHub lists without its head
-  repository, head branch or start time, or whose event the GitHub client cannot name, such as
-  `pull_request_target`. The bot lists the commit's workflow runs, with the `Actions: Read`
-  permission it already has, only when a GitHub Actions check completed without passing. Only
-  the newest 100 of them are read, and a check replaced further back counts as before.
+  workflow ran twice on one commit (with `cancel-in-progress`, or when a workflow started again on
+  the same commit), the review reported the first run's cancelled or failed checks as failures and
+  held approval, although the second run passed them. Such a check is now judged by the newest
+  check of that name that ran after it, in another run of the same workflow and event for the
+  same head repository and branch. A failed check is replaced only by a check that started after
+  it: it is left out when that check succeeded or failed, counts as pending while that check
+  runs, and still counts when that check was skipped or cancelled, or when there is none. A
+  cancelled check is left out once a check of that name ran after it, or once the runs started
+  after its own have no check of that name and the last of them ended in success or failure. A
+  job that "Re-run failed jobs" did not run again clears nothing. While a later run is still going
+  without a check of that name, the older check counts as pending, even when that run started at
+  the same moment as the newest check of the name. A check counts as before when nothing replaced
+  it, or when GitHub lists its run without a head repository, head branch or start time, or with
+  an event the GitHub client cannot name, such as `pull_request_target`. The bot lists the
+  commit's workflow runs, with the `Actions: Read` permission it already has, only when a GitHub
+  Actions check completed without passing. Only the newest 100 runs are read, and a check replaced
+  further back counts as before.
 - **A failing CI test is tied to the finding that explains it, whatever order the findings are
   in** (#1194): the summary's sentence on a failing check named the first finding in the list
   that mentioned the failing test, so a new finding that only mentioned it ("the CI-failing
@@ -373,19 +387,19 @@ cannot resolve its review threads.
   descriptions alone, and two different defects in one file can share as much wording as two
   versions of one. A different defect rated no higher than the earlier one was dropped and posted
   nowhere, at any distance and at any severity; after a maintainer's reply, even a critical one.
-  A HIGH or CRITICAL finding is now dropped only by identity: the same title within three lines
-  in the same file, or a finding that reads like the earlier one within nine lines and also
-  quotes the same line of code. A quoted line alone is not enough, since two findings on one
-  line always quote the same code, and titles that differ by one word are two findings; the
-  one exception is such a pair a line or two apart that quotes the same line. A MEDIUM or LOW
-  one is still dropped on a similar title within three lines or shared wording within nine (the
-  nine lines are a judgement, not a measured value), and beyond that only with the stricter
-  test. The cost is threads: a blocking defect the model raises again in new words gets one
-  thread per wording (six wordings, six threads), where six wordings of a MEDIUM one end as two
-  or three. A duplicate thread can be seen and answered; a dropped blocking finding cannot. A
-  declined MEDIUM finding that comes back as HIGH under another title is likewise posted again.
-  The prompt's list of open threads not to raise again now names two open findings that share a
-  title on one file separately.
+  A HIGH or CRITICAL finding is now dropped only when it is the same finding: the same title
+  within three lines in the same file, or a finding that reads like the earlier one within nine
+  lines and also quotes the same line of code. A quoted line alone is not enough (two findings on
+  one line always quote the same code), and titles that differ by one word are two findings,
+  except for such a pair a line or two apart that quotes the same line. A MEDIUM or LOW one is
+  still dropped on a similar title within three lines or shared wording within nine (nine is a
+  judgement, not a measured value), and beyond that only by the stricter test. The cost is more
+  threads: a blocking defect the model raises again in new words gets one thread per wording (six
+  wordings, six threads), where six wordings of a MEDIUM one end as two or three. A duplicate
+  thread can be seen and answered; a dropped blocking finding cannot. A declined MEDIUM finding
+  that comes back as HIGH under another title is likewise posted again. The prompt's list of open
+  threads not to raise again now names separately two open findings that share a title in one
+  file.
 - **A status only the bot may write no longer closes a finding when the model writes it**: the
   status of a previous finding is free text in the model's answer. When the model answered
   `superseded` (the bot's own status for a finding whose code left the diff) for an open blocker
@@ -412,13 +426,13 @@ cannot resolve its review threads.
   "noted 1 lower-confidence item(s) under Things to double-check in the PR summary" while that
   section listed 3, the other two open since earlier rounds. The sentence now reads "noted 1
   lower-confidence item(s) in this round, listed under Things to double-check in the PR summary".
-- **Unmatched ignore globs are checked against the repository, not only the pull request** (#1580):
-  a `review.ignored-files` glob in `.github/thrillhousebot.yml` that matched nothing in the pull
-  request's changed files is now checked against the repository tree at the head commit, and only
-  globs that match no file in the repository (or fail to compile) are named in the summary's
-  `AI review scope` note (`"matched no file in this repository"`). When every declared glob already
-  matches a changed file in the pull request, no repository tree call is made; when the tree cannot
-  be read or GitHub returns it truncated, the note is omitted.
+- **An ignore glob that matches no changed file is checked against the whole repository** (#1580):
+  a `review.ignored-files` glob in `.github/thrillhousebot.yml` that matches none of the pull
+  request's changed files is now checked against the repository tree at the head commit. Only a
+  glob that matches no file in the repository (or does not compile) is named in the summary's
+  `AI review scope` note (`"matched no file in this repository"`). When every glob matches a
+  changed file, the tree is not read; when the tree cannot be read or GitHub returns it truncated,
+  the note is left out.
 - **A cancelled check that a newer run replaced no longer counts as failing** (#1575): when a
   workflow with `cancel-in-progress` ran twice on one commit, the review reported the first run's
   cancelled checks as failures and held approval, although the second run passed them. A cancelled
@@ -437,8 +451,9 @@ cannot resolve its review threads.
   its diff still holds, whichever commit it is of: one whose code a review call reads goes
   through that review's checks, and one no call reads is posted as the earlier review left it
   only while its file is unchanged, and at low confidence otherwise (which cannot hold approval,
-  except under strict mode, like any low-confidence high-severity finding). One the pull request already answered is not posted
-  again, and neither is one the verifier rejected on the same commit. When a claim rejected on
+  except under strict mode, like any low-confidence high-severity finding). One the pull request
+  already answered is not posted again, and neither is one the verifier rejected on the same
+  commit. When a claim rejected on
   that commit only shares its title or its description, it is listed at low confidence instead.
   They are kept by repository id, not name, and dropped when the pull request is closed.
 - **A commit a manual `/review` just reviewed is not reviewed again by the automatic review that
@@ -456,7 +471,8 @@ cannot resolve its review threads.
 - **A review no longer drifts into another language** (#1467): no prompt said which language to
   write in, so a model could answer an English pull request with a summary in another one. Every
   prompt now asks for English prose, with code, identifiers, paths and quotations left as they are.
-  That includes replies and the `/describe`, `/changelog`, `/add-docs`, `/improve` and `/generate-tests` commands.
+  That includes replies and the `/describe`, `/changelog`, `/add-docs`, `/improve` and
+  `/generate-tests` commands.
 - **A review that outlives its installation token switches to the new one** (#1431): the first
   call GitHub rejects still gets a replacement and is repeated, and every later call made with the
   old token now sends that replacement. Before, each of them drew its own `401 Bad credentials`
@@ -501,7 +517,9 @@ cannot resolve its review threads.
   previous commit could stay on code the bot had not read. The bot now keeps the latest pushed head
   and reviews it when the window closes. A reopen or a repeated ready-for-review of the commit
   just reviewed is still skipped. The waiting review is held in memory: a restart loses it, and a
-  push is still skipped when 10,000 pull requests already have a review waiting.
+  push is still skipped when 10,000 pull requests, or 1,000 of one repository, already have a
+  review waiting. A waiting review is dropped when the pull request is converted to a draft and
+  drafts are skipped.
 - **A failed read of a pull request's reviews is logged as a warning**: it was a debug line that
   read as a normal first review. Reaching the limit of 1,000 reviews read per pull request is logged
   too.
@@ -510,9 +528,10 @@ cannot resolve its review threads.
   review had nothing to check what it raised against and approved if it found nothing new. The
   first review that would otherwise approve now ends as `COMMENT`, and the summary, the review
   body and the check run say that an earlier review could not be read. One such round covers every
-  unreadable review stored before it, whether or not other reviews can be read. A first review, and a pull request whose
-  earlier reviews can all be read, are unchanged. **What you will notice:** a pull request that
-  already has an unreadable stored review gets one such `COMMENT` round after the upgrade.
+  unreadable review stored before it, whether or not other reviews can be read. A first review,
+  and a pull request whose earlier reviews can all be read, are unchanged. **What you will
+  notice:** a pull request that already has an unreadable stored review gets one such `COMMENT`
+  round after the upgrade.
 - **A re-raised finding that quotes unchanged code is a repeat, not a gap (#1397)**: a finding
   raised again after its fix was kept as "a gap the fix left" even when its quote sat only on lines
   the pull request did not change. It is now dropped as a repeat of the answered finding.
@@ -628,27 +647,27 @@ cannot resolve its review threads.
   unkeyed value that v0.7.0 wrote. Anyone can compute that value, so a pull request's author could
   look for another line that gives the same one and have the earlier decline cover it. A marker now
   names its scheme (`scan-content=v2:…`), a stored marker is compared only under the scheme it was
-  written with, and the unkeyed one is no longer accepted. **A decline recorded on v0.7.0 lapses
-  once**: the finding is raised again and can be declined again. Declines recorded on v0.7.1 to
-  v0.9.3 keep matching.
+  written with, and the unkeyed one is no longer accepted. **What you will notice:** a decline
+  recorded on v0.7.0 lapses once: the finding is raised again and can be declined again. Declines
+  recorded on v0.7.1 to v0.9.3 keep matching.
 - **A CI check's name and a file's path are posted as names, not as markdown**: a workflow job's
   name and a changed file's path are chosen by the pull request's author. The list of failing or
   pending checks under a held approval printed each check's name as GitHub returned it, the
   summary's CI table escaped only a `|` and a backslash in it, and the "Scope" line of a finding's
-  agent prompt escaped only `<`, a backtick and `|` in the path. So a name could `@`-mention users
-  and teams, and was read as a link, an image, a web address or a reference to an issue or a
-  commit; in the review body it could also open an HTML comment that hid the rest of the review.
+  agent prompt escaped only `<`, a backtick and `|` in the path. A name could therefore
+  `@`-mention users and teams, be read as a link, an image, a web address or a reference to an
+  issue or a commit, and in the review body open an HTML comment that hid the rest of the review.
   In all three places the name is now a code span (`build`, where it was **build**), in which
-  GitHub reads no markdown. A name holding a `|` is a `<code>` element with its punctuation
-  written as character references, which reads the same way in a table cell. A posted name holds
-  no control or format character and no mark that turns the direction of text, except a
-  zero-width joiner or non-joiner between two visible characters, which some scripts need in a
-  path; a name with nothing a reader can see reads `(unnamed)`. The path in the bullet of a
-  finding that got no thread is written the same way. So are the names in the sentence the
-  summary writes on each failing check under "What this PR does": the check and the failing tests
-  the job log names are code spans (`test`, where it was "test"), and a finding without a title
-  is named there by its path and line as a code span too. The sentence is written after the
-  paragraph the model wrote and is no longer escaped with it as prose.
+  GitHub reads no markdown; a name holding a `|` is a `<code>` element with its punctuation
+  written as character references, which reads the same in a table cell. A posted name holds no
+  control or format character and no mark that turns the direction of text, except a zero-width
+  joiner or non-joiner between two visible characters, which some scripts need in a path; a name
+  with nothing a reader can see reads `(unnamed)`. The same applies to the path in the bullet of
+  a finding that got no thread, and to the sentence the summary writes on each failing check under
+  "What this PR does": the check and the failing tests the job log names are code spans (`test`,
+  where it was "test"), and a finding without a title is named by its path and line as a code
+  span. That sentence is written after the model's paragraph and is no longer escaped with it as
+  prose.
 - **Text a model wrote can no longer notify people, post raw HTML or offer its own suggestion**:
   a finding's title and description, a status note, a file summary, a description gap, a reply and
   the `/describe` and `/changelog` drafts were posted as the model wrote them, so text steered by a
@@ -657,22 +676,22 @@ cannot resolve its review threads.
   that could start a mention is now followed by a zero-width space (`@&#8203;name`), which reads
   the same and notifies nobody; an `@` directly after a letter or digit, as in an email address,
   is unchanged, and so is one after a `/` in the path of an `http(s)://` address (bare, as a
-  markdown link's destination, or in `<…>`), where GitHub reads no mention. In descriptions, notes and replies a `<` that could open a tag or comment is
-  escaped, a fenced block marked `suggestion` becomes a plain code block, and an unclosed fence is
-  closed. Code spans and fenced code show the code they were written with; a fenced block nested
-  in a list or quote is moved to the top level, and a code span holding a `|` is posted as a
-  `<code>` element, which GitHub shows as the same code in a paragraph and in a table cell (in a
-  cell it reads a backtick span holding a pipe as text). The bullet of a finding that got
-  no thread is followed by a blank line, so nothing in its description (a line of `---` or `===`,
-  a table's delimiter row) turns the bullet into a heading or a table header.
-  A title copied from the rendered summary into an
+  markdown link's destination, or in `<…>`), where GitHub reads no mention. In descriptions, notes
+  and replies a `<` that could open a tag or comment is escaped, a fenced block marked
+  `suggestion` becomes a plain code block, and an unclosed fence is closed. Code spans and fenced
+  code show the code they were written with; a fenced block nested in a list or quote is moved to
+  the top level, and a code span holding a `|` is posted as a `<code>` element, which GitHub shows
+  as the same code in a paragraph and in a table cell (in a cell it reads a backtick span holding
+  a pipe as text). The bullet of a finding that got no thread is followed by a blank line, so
+  nothing in its description (a line of `---` or `===`, a table's delimiter row) turns the bullet
+  into a heading or a table header. A title copied from the rendered summary into an
   `@thrillhousebot resolved` or `declined` comment still names its finding.
 - **The skip counter on `/metrics` no longer names repositories**: `thrillhouse.review.skips`
   carried a `repository` label (`owner/repo`), and the Prometheus endpoint is unauthenticated, so
   anyone who could reach it could list private repository names. The counter keeps `reason` only,
-  over OTLP as well. **Dashboards or alerts that group or filter this metric by `repository` need
-  updating**; the repository and pull request of each skip are still in the
-  `Automatic review skipped` log line.
+  over OTLP as well. **What you will notice:** dashboards or alerts that group or filter this
+  metric by `repository` need updating; the repository and pull request of each skip are still in
+  the `Automatic review skipped` log line.
 - **Dashboard WebSocket access is re-checked with the keepalive off**: `WEBSOCKET_KEEPALIVE_MS=0`
   also stopped the periodic check of what each open connection may still read, so a login whose
   access was removed kept receiving events until it disconnected. The check now runs every 25
@@ -697,7 +716,7 @@ cannot resolve its review threads.
 - **A file read refuses a path that leaves the repository**: a path from model output or a
   repository file with a `..` segment or a leading `/` could address another endpoint of the
   GitHub API with the bot's token. Such a path is now treated as a missing file without a request.
-- **A "Basis" block on each finding** (#1435, off by default): `REVIEW_SHOW_EVIDENCE=true` prints
+- **A "Basis" block on each finding** (#1435, on by default): `REVIEW_SHOW_EVIDENCE` prints
   under the description what the review established for it: the path-scoped rules covering the
   file, the failing check the finding cites, the second pass's verdict, and the review learning
   that demoted it. Each line is a name, path, id or fixed phrase, and is left out when empty.
@@ -725,30 +744,29 @@ cannot resolve its review threads.
   a paged listing. These calls follow `HTTP_CONNECT_TIMEOUT` and `HTTP_REQUEST_TIMEOUT` rather
   than the REST client's settings.
 - **An approval is withdrawn when commits are pushed, and when a later review does not approve**:
-  the bot approved a pull request and more commits were pushed. The approval of the old head kept
-  satisfying a required-review rule for code the bot had not approved: until the new head was
-  reviewed, for good when it was not (a draft, a filtered or paused pull request, a failed run), and
-  even after a review that ended as `COMMENT` (findings, an earlier finding still open, a CI hold, a
-  partly reviewed diff), because GitHub goes on counting an approval after its author posts a
-  comment review. The bot now dismisses its approvals of earlier commits as soon as the push arrives
-  (or the pull request is reopened on another commit), without a model call and whether or not the
-  new head will be reviewed, with a message saying commits were pushed after the approval and naming
-  the new head. A review that does not end in an approval also dismisses every approval the bot
-  still has before it posts, with a message naming the head it reviewed. Only the bot's own reviews
-  are dismissed. A review that approves posts a new approval, so a pull request that stays clean
-  shows a dismissal and a new approval for each push; a force-push back to the approved commit
-  dismisses nothing. Each push costs one request to list the pull request's reviews, and one to
-  read its head when the bot has an approval standing: the approval is kept only for the head
-  GitHub reports, whatever commit the event names. A dismissal that a failed read or a failed
-  call kept from finishing is tried three times, then again after 1, 5, 15 and 30 minutes, and
-  given up with a warning; a refusal for want of permission is final and logged once. No approval is
-  dismissed because a read failed, and one on a closed pull request is left alone. The dismissal
-  uses the `Pull requests: Read & write` permission the App already has. On a protected branch
-  GitHub may refuse it unless the App is allowed to dismiss reviews there (the rule's "Restrict who
-  can dismiss pull request reviews" list): the bot then logs a warning, reviews as usual and the old
-  approval stays. Keep "Dismiss stale pull request approvals when new commits are pushed" on
-  wherever the bot's approval counts, for a push the bot never hears about or cannot act on. Affects
-  every release up to 0.9.3.
+  after the bot approved a pull request and more commits were pushed, the approval of the old head
+  kept satisfying a required-review rule for code the bot had not approved: until the new head was
+  reviewed, for good when it was not (a draft, a filtered or paused pull request, a failed run),
+  and even after a review that ended as `COMMENT` (findings, an earlier finding still open, a CI
+  hold, a partly reviewed diff), because GitHub goes on counting an approval after its author
+  posts a comment review. The bot now dismisses its approvals of earlier commits as soon as the
+  push arrives (or the pull request is reopened on another commit), with no model call and whether
+  or not the new head will be reviewed; the message says commits were pushed after the approval
+  and names the new head. A review that does not approve also dismisses every approval the bot
+  still has before it posts, naming the head it reviewed. Only the bot's own reviews are
+  dismissed. A pull request that stays clean shows a dismissal and a new approval for each push;
+  a force-push back to the approved commit dismisses nothing. Each push costs one request to list
+  the pull request's reviews, and one to read its head when the bot has an approval standing (the
+  approval is kept only for the head GitHub reports, whatever commit the event names). A dismissal
+  that a failed read or call kept from finishing is tried three times, then again after 1, 5, 15
+  and 30 minutes, then given up with a warning; a refusal for want of permission is final and
+  logged once. No approval is dismissed because a read failed, and one on a closed pull request is
+  left alone. The dismissal uses the `Pull requests: Read & write` permission the App already
+  has. On a protected branch GitHub may refuse it unless the App is allowed to dismiss reviews
+  there (the rule's "Restrict who can dismiss pull request reviews" list); the bot then logs a
+  warning, reviews as usual and the old approval stays. Keep "Dismiss stale pull request approvals
+  when new commits are pushed" on wherever the bot's approval counts, for a push the bot never
+  hears about or cannot act on. Affects every release up to 0.9.3.
 - **Only someone with write access can get a finding closed or declined.** A reply on a finding's
   thread was shown to the model whoever wrote it, and a finding the model then reported as
   declined (`justified`) no longer held the approval, so a reply from the pull request's author
@@ -791,7 +809,6 @@ cannot resolve its review threads.
   thousand directories overflowed the stack while its `file:line` mention was moved; such a path
   is now read without recursion. A model answer whose status map has a key of ten or more digits
   threw too, and now reads as naming no finding.
-
 - **The native image moves to the 2026-11-25 UBI9 micro base**, which ships `pcre2` 10.40-7.el9_8
   (RHSA-2026:81532) with the fixes for CVE-2026-89161, CVE-2026-86145 and CVE-2026-103111, so their
   `.trivyignore` entries are removed. CVE-2026-84782 (`libssl3`, DTLS only) stays ignored for the
