@@ -2942,7 +2942,13 @@ class PrSummaryGeneratorTest {
     var confidence =
         org.mockito.Mockito.mock(
             dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig.ReviewConfidenceConfig.class);
+    var github =
+        org.mockito.Mockito.mock(
+            dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig.GitHubConfig.class);
     org.mockito.Mockito.when(config.review()).thenReturn(review);
+    org.mockito.Mockito.when(config.github()).thenReturn(github);
+    org.mockito.Mockito.when(github.botLogins())
+        .thenReturn(java.util.List.of("thrillhousebot[bot]"));
     org.mockito.Mockito.when(review.diagram()).thenReturn(diagram);
     org.mockito.Mockito.when(review.largePrNudge()).thenReturn(nudge);
     org.mockito.Mockito.when(review.summaryCollapse()).thenReturn(collapse);
