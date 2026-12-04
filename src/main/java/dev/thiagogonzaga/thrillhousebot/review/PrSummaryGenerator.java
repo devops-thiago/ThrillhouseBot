@@ -121,13 +121,13 @@ public class PrSummaryGenerator {
       SummaryLayout layout,
       SummaryRibbon ribbon,
       BrandChrome brand) {
-    this(diagramEnabled, largePrNudge, collapseSections, ribbon, brand, false);
+    this(diagramEnabled, largePrNudge, layout, ribbon, brand, false);
   }
 
   PrSummaryGenerator(
       boolean diagramEnabled,
       LargePrNudge largePrNudge,
-      boolean collapseSections,
+      SummaryLayout layout,
       SummaryRibbon ribbon,
       BrandChrome brand,
       boolean contextSourcesEnabled) {
