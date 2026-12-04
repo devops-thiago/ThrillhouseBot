@@ -1363,17 +1363,23 @@ class VerdictBuilderTest {
 
   /** A follow-up context whose current diff contains only {@code file}. */
   private static ReviewContextLoader.ReviewContext followUpContext(String file) {
+    return followUpContext(file, PRIOR_JSON, PRIOR_RESPONSE);
+  }
+
+  /** The same context with a caller-supplied prior round. */
+  private static ReviewContextLoader.ReviewContext followUpContext(
+      String file, String priorJson, ReviewResponse priorResponse) {
     return new ReviewContextLoader.ReviewContext(
             List.of(),
             "diff",
             "",
             0,
             List.of(),
-            List.of(PRIOR_JSON),
-            List.of(PRIOR_RESPONSE),
+            List.of(priorJson),
+            List.of(priorResponse),
             false,
             true,
-            PRIOR_JSON,
+            priorJson,
             List.of(),
             "",
             new InstructionsResolver.ResolvedInstructions("", ""),
@@ -3772,6 +3778,39 @@ class VerdictBuilderTest {
     assertThrows(
         NullPointerException.class,
         () -> VerdictBuilder.conclusionForResult(null, CheckFailOn.BLOCKING));
+  }
+
+  @Test
+  void aCheckFailOnConstructorWithoutAnExplicitCapLeavesEveryInlineFindingThreaded() {
+    var priorJson =
+        """
+        {"findings": [{"risk": "medium", "confidence": "low", "file": "src/Gone.java", "line": 10,
+          "title": "Unsafe regex", "description": "d"}]}
+        """;
+    var prior =
+        new ReviewResponse(
+            List.of(
+                new ReviewResponse.Finding(
+                    "medium", "low", "src/Gone.java", 10, "Unsafe regex", "d", null, null)),
+            List.of(),
+            null);
+    var current =
+        new ReviewResponse(
+            List.of(
+                new ReviewResponse.Finding(
+                    "high", "high", "src/Gone.java", 10, "Unsafe regex", "d", null, null)),
+            List.of(),
+            null);
+    var plan =
+        new DiffBudgetPlanner.BudgetPlan(
+            List.of(), List.of(), List.of(), false, null, null, null, null);
+
+    var result =
+        builderForFailOn(CheckFailOn.ANY)
+            .build(followUpContext("src/Gone.java", priorJson, prior), current, CI_CLEAR, plan);
+
+    assertEquals(1, result.findings().size());
+    assertEquals(ReviewState.REQUEST_CHANGES, result.reviewState());
   }
 
   private VerdictBuilder builderForFailOn(CheckFailOn checkFailOn) {

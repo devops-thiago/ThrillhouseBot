@@ -56,6 +56,9 @@ public class VerdictBuilder {
   private final SecurityScan securityScan;
   private final IntSupplier maxReviewComments;
 
+  /** The cap of every constructor that does not take one: no finding is left without a thread. */
+  private static final IntSupplier UNLIMITED_REVIEW_COMMENTS = () -> Integer.MAX_VALUE;
+
   @Inject
   public VerdictBuilder(
       PrSummaryGenerator summaryGenerator,
@@ -131,8 +134,7 @@ public class VerdictBuilder {
         CiGatingMode.STRICT,
         BlockingStrictness.BALANCED,
         checkFailOn,
-        SecurityScan.disabled(),
-        () -> Integer.MAX_VALUE);
+        SecurityScan.disabled());
   }
 
   /** Visible for tests: pins both modes, with the security scan off. */
@@ -148,9 +150,7 @@ public class VerdictBuilder {
         botIdentity,
         ciGating,
         blockingStrictness,
-        CheckFailOn.BLOCKING,
-        SecurityScan.disabled(),
-        () -> Integer.MAX_VALUE);
+        SecurityScan.disabled());
   }
 
   VerdictBuilder(
@@ -210,7 +210,7 @@ public class VerdictBuilder {
         blockingStrictness,
         checkFailOn,
         securityScan,
-        () -> Integer.MAX_VALUE);
+        UNLIMITED_REVIEW_COMMENTS);
   }
 
   VerdictBuilder(
