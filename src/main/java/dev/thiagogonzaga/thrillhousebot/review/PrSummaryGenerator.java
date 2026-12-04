@@ -630,11 +630,6 @@ public class PrSummaryGenerator {
       ciSentences = Objects.requireNonNullElse(ciSentences, "");
     }
 
-    /** Inputs carrying only description sources, with no footer deep links. */
-    public SummaryInputs(DescriptionSources descriptionSources) {
-      this(descriptionSources, null, null, "");
-    }
-
     /** Inputs carrying only footer deep links, with no description sources. */
     public SummaryInputs(String sessionUrl, String commitSha) {
       this(DescriptionSources.NONE, sessionUrl, commitSha, "");
