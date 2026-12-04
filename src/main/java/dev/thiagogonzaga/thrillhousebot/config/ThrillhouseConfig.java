@@ -753,6 +753,10 @@ public interface ThrillhouseConfig {
     /** Visual branding of the bot's GitHub comments (#1582). */
     BrandingConfig branding();
 
+    /** Dashboard deep links and reviewed commit footer in the PR summary (#1452). */
+    @WithName("summary.deep-links")
+    SummaryDeepLinksConfig summaryDeepLinks();
+
     @WithName("large-pr-nudge")
     LargePrNudgeConfig largePrNudge();
 
@@ -1254,6 +1258,23 @@ public interface ThrillhouseConfig {
     @WithName("site-links-enabled")
     @WithDefault("true")
     boolean siteLinksEnabled();
+  }
+
+  /**
+   * Dashboard session deep link and reviewed commit SHA in the PR summary footer (#1452). On by
+   * default; dashboard links may require operator login depending on the deployment's auth
+   * configuration, so set to {@code false} when dashboard links should not be surfaced in public PR
+   * summaries.
+   */
+  interface SummaryDeepLinksConfig {
+    /**
+     * Include a dashboard session link and the reviewed commit SHA in the PR summary footer. On by
+     * default; dashboard links may require operator login when authentication is configured
+     * (operator-only vs. public access), so set to {@code false} if dashboard access does not match
+     * the repository audience.
+     */
+    @WithDefault("true")
+    boolean enabled();
   }
 
   /**

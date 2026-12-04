@@ -321,6 +321,12 @@ Prices used for cost tracking, keyed by model name (the `AI_MODEL` value) like t
 | `REVIEW_SUMMARY_IMPACT_LINE_ENABLED`<br>`thrillhousebot.review.summary-ribbon.impact-line` | Add a line naming the highest severity still open. | boolean | `true` |
 | `REVIEW_SUMMARY_REVIEW_TIME_ENABLED`<br>`thrillhousebot.review.summary-ribbon.review-time-enabled` | Show a chip estimating human review time (`<15 min`, `15-30 min`, or `30+ min`) from PR size, open findings, and review round. | boolean | `true` |
 
+## `thrillhousebot.review.summary.deep-links`
+
+| Variable | Description | Type | Default |
+|---|---|---|---|
+| `REVIEW_SUMMARY_DEEP_LINKS_ENABLED`<br>`thrillhousebot.review.summary.deep-links.enabled` | Include a dashboard session link and the reviewed commit SHA in the PR summary footer. On by default; dashboard links may require operator login when authentication is configured (operator-only vs. public access), so set to `false` if dashboard access does not match the repository audience. | boolean | `true` |
+
 ## `thrillhousebot.review.ticket-context`
 
 | Variable | Description | Type | Default |
