@@ -19,6 +19,7 @@ import static dev.thiagogonzaga.thrillhousebot.review.ai.AiResults.aiOk;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -423,6 +424,30 @@ class PurposeLeadTest {
     var lead =
         PurposeLead.computed(files(longName + "1/a", longName + "2/a", longName + "3/a", "src/b"));
     assertEquals("This pull request changes files under src/ and other places.", lead);
+  }
+
+  /**
+   * The renderer screens the purpose it renders and holds the changed files as paths, so the lead
+   * is computed from those (#1629).
+   */
+  @Test
+  void aLeadCanBeComputedFromTheChangedFilesPaths() {
+    var answer = answer("It adds a cache.");
+
+    assertEquals(
+        "This pull request changes files under src/. It adds a cache.",
+        PurposeLead.openedFromPaths(answer, true, List.of("src/a.c")).prPurpose());
+    assertEquals(
+        "This pull request changes files under src/.\n\n- It drops a flag.",
+        PurposeLead.openedFromPaths(answer("- It drops a flag."), true, List.of("src/a.c"))
+            .prPurpose());
+    assertEquals(
+        PurposeLead.GENERIC + " It adds a cache.",
+        PurposeLead.openedFromPaths(answer, true, List.of()).prPurpose());
+    assertSame(answer, PurposeLead.openedFromPaths(answer, false, List.of("src/a.c")));
+    assertNull(PurposeLead.openedFromPaths(null, true, List.of("src/a.c")));
+    var blank = answer(" ");
+    assertSame(blank, PurposeLead.openedFromPaths(blank, true, List.of("src/a.c")));
   }
 
   /** The lines {@link PurposeLead} logs during a test. */

@@ -176,6 +176,16 @@ cannot resolve its review threads.
 
 ### Fixed
 
+- **"What this PR does" no longer claims the change delivers what the description states while the
+  same summary lists the mismatch** (#1629): a purpose sentence such as "…, the features the PR
+  description states" or "…, as issue #N asks" was posted directly above a Description vs.
+  Implementation section saying the change does the opposite, with open threads reporting it. The
+  paragraph is now screened when the summary is rendered, with no extra model call: while the
+  section lists a gap or an unmet linked-issue line, such a claim is cut at clause level when the
+  facts before it stand on their own, and the sentence goes otherwise, with a lead computed from
+  the changed files in place of a first sentence. Only the claim is read, never the behaviour, so
+  a sentence saying what the change does is still never cut, and a purpose that names an issue as
+  its source ("from issue #N") stays.
 - **"What this PR does" no longer opens mid-sentence after its first sentence is cut**: when the
   check on counts and sizes, the check on file paths or the summary check took out the
   paragraph's first sentence, the paragraph opened with the sentence written to follow it, such
