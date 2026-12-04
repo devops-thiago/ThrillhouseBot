@@ -48,7 +48,9 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
+import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -749,41 +751,55 @@ public class FindingPipeline {
       // for, so the review keeps their findings under the counts-only summary instead of failing.
       return failedSummary(session, refined, plan, ctx, e, carry);
     }
+    var known =
+        Objects.requireNonNullElse(inputs.prContext(), "")
+            + "\n"
+            + Objects.requireNonNullElse(inputs.linkedIssues(), "")
+            + "\n"
+            + findingsText(refined);
     // #964: file summaries mapped onto the changed files and checked against them first, so an
     // answer the screen empties still takes the previous round's overview below.
     // #1076: then every sentence naming a path no file resolves is cut.
     // #1090: and every sentence introducing an artifact the change does not hold.
-    var screened =
-        InventedArtifacts.screen(
-            mentions.screen(
-                OverviewScreen.screen(
-                    summaryResponse.summary(),
-                    ctx.files(),
-                    Objects.requireNonNullElse(inputs.prContext(), "")
-                        + "\n"
-                        + Objects.requireNonNullElse(inputs.linkedIssues(), "")
-                        + "\n"
-                        + findingsText(refined))),
-            ctx.files());
     // #944: an answer with no overview on the head the previous round reviewed keeps that round's.
     // #1078 (opt-in): the statements of this answer that the diff or an open finding contradicts
     // leave it. #1627: the previous round's file summaries the carryover can bring in are judged
     // in the same call. One the call contradicts, or one it left unread for a cut row, is dropped.
-    if (!summaryVerification.enabled()) {
-      return persistWithSummary(
-          session, refined, PriorOverviewCarryover.fill(screened, ctx), carry);
-    }
-    var verified =
-        summaryVerification.verify(
-            ledgerSessionId(session),
-            screened,
-            PriorOverviewCarryover.earlierFileSummaries(ctx),
-            summaryVerificationMaterial(refined, inputs, ctx, plan));
-    var filled =
-        PriorOverviewCarryover.fill(
-            verified.summary(), ctx, standingEarlierRows(screened, verified));
+    // #1626: a lead a screen or the check cut gives way to one computed from the changed files.
+    var id = ledgerSessionId(session);
+    var verified = new AtomicReference<SummaryVerificationService.Verified>();
+    UnaryOperator<ReviewResponse.Summary> check =
+        summaryVerification.enabled()
+            ? screened -> {
+              var answer =
+                  summaryVerification.verify(
+                      id,
+                      screened,
+                      PriorOverviewCarryover.earlierFileSummaries(ctx),
+                      summaryVerificationMaterial(refined, inputs, ctx, plan));
+              verified.set(answer);
+              return answer.summary();
+            }
+            : UnaryOperator.identity();
     return persistWithSummary(
-        session, refined, withoutRefilled(screened, verified.summary(), filled), carry);
+        session,
+        refined,
+        PurposeLead.screenedAndOpened(
+            id,
+            summaryResponse.summary(),
+            ctx,
+            known,
+            mentions,
+            check,
+            (screened, opened) ->
+                withoutRefilled(
+                    screened,
+                    opened,
+                    verified.get() == null
+                        ? PriorOverviewCarryover.fill(opened, ctx)
+                        : PriorOverviewCarryover.fill(
+                            opened, ctx, standingEarlierRows(screened, verified.get())))),
+        carry);
   }
 
   /**
@@ -980,10 +996,13 @@ public class FindingPipeline {
               + " closed before the cut and was salvaged — keeping the %d paid findings",
           ledgerSessionId(session), refined.findings().size());
       // #1323: the salvaged prose skipped the overview screen, so its counts and sizes go here.
+      // #1626: and a lead that stands alone takes the place of a lead they cut.
       return persistWithSummary(
           session,
           refined,
-          PriorOverviewCarryover.fill(CountStatements.screen(salvagedSummary), ctx),
+          PriorOverviewCarryover.fill(
+              PurposeLead.salvagedAndOpened(ledgerSessionId(session), salvagedSummary, ctx.files()),
+              ctx),
           carry);
     }
     Log.warnf(

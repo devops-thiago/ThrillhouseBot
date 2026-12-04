@@ -176,6 +176,19 @@ cannot resolve its review threads.
 
 ### Fixed
 
+- **"What this PR does" no longer opens mid-sentence after its first sentence is cut**: when the
+  check on counts and sizes, the check on file paths or the summary check took out the
+  paragraph's first sentence, the paragraph opened with the sentence written to follow it, such
+  as "The change set also includes …". The paragraph now opens with a sentence naming the main
+  areas the change touches, worked out from the changed files. A glob over one file name such as
+  `c/src/dock.*` now counts as naming the files it covers, so a sentence naming one is no longer
+  cut as if it named a file that does not exist, and each sentence a check cuts from the
+  paragraph is logged (#1626).
+- **The opt-in summary check no longer runs two sentences together when it cuts one between
+  them**: with `REVIEW_SUMMARY_VERIFICATION_ENABLED` on, a sentence it cut from "What this PR
+  does" was rejoined by the widest break around it, but only a `\n` counted as a line break. A
+  carriage return or a Unicode line separator was read as a blank, so the sentences on either side
+  were joined into one line the model never wrote. Every kind of line break now counts (#1626).
 - **A walkthrough row the summary check removes shows the previous round's row when that one
   holds**: with `REVIEW_SUMMARY_VERIFICATION_ENABLED` on, a row the check removed on the head the
   previous round reviewed lost that round's row for the same file too, whatever it said, and the

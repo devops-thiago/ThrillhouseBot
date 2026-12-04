@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertTimeout;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.thiagogonzaga.thrillhousebot.CapturedLog;
 import dev.thiagogonzaga.thrillhousebot.CombiningMarks;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
@@ -100,7 +101,9 @@ class PathMentionsTest {
             + " README to docs/REACT-VIV.md as a pure rename withheld from review. The change spans"
             + " the dashboard front end.";
 
-    var screened = mentions(REACT, "", REACT_TREE).screen(summary(purpose, List.of(), List.of()));
+    var screened =
+        mentions(REACT, "", REACT_TREE)
+            .screen(summary(purpose, List.of(), List.of()), PurposeCuts.logged());
 
     assertEquals(
         "Adds a React dashboard under react/ showing open loans. The change spans the dashboard"
@@ -168,7 +171,244 @@ class PathMentionsTest {
     var tree = Set.of("docs/CONFIG-ZIG.md", "docs/ZIG-V17.md", "zig/src/barcode.zig");
     var input = summary(purpose, List.of(), List.of());
 
-    assertSame(input, mentions(ZIG, "", tree).screen(input));
+    assertSame(input, mentions(ZIG, "", tree).screen(input, PurposeCuts.logged()));
+  }
+
+  /**
+   * The C pull request of round 20 (ThrillhouseBot-test#302): sources and headers under c/src,
+   * where the summary named each pair through a glob over its stem.
+   */
+  private static final List<FileDiff> C_302 =
+      Stream.of(
+              ".github/workflows/c-ci.yml",
+              "c/.gitignore",
+              "c/Dockerfile",
+              "c/Makefile",
+              "c/src/audit.c",
+              "c/src/audit.h",
+              "c/src/config.c",
+              "c/src/config.h",
+              "c/src/dock.c",
+              "c/src/dock.h",
+              "c/src/fleet_client.c",
+              "c/src/fleet_client.h",
+              "c/src/main.c",
+              "c/src/notify.c",
+              "c/src/notify.h",
+              "c/tests/test_dispenser.c")
+          .map(path -> new FileDiff(path, "added", 10, 0, 10, "+int x;"))
+          .toList();
+
+  private static final Set<String> C_302_TREE =
+      Set.copyOf(
+          Stream.concat(
+                  C_302.stream().map(FileDiff::filename),
+                  Stream.of("docs/CONFIG-C.md", "docs/C-V19.md"))
+              .toList());
+
+  /**
+   * #1626: a glob over one file stem ({@code c/src/dock.*}) names the changed files it covers. The
+   * trailing dot was stripped before the star was looked for, so the sentence was read as naming
+   * the invented path c/src/dock and cut (ThrillhouseBot-test#302).
+   */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "Lives in c/src/dock.*, here.",
+        "Lives in c/src/dock.*.",
+        "Lives in c/src/dock.{c,h} here.",
+        "Lives in c/src/dock.{rs,c} here.",
+        "Lives in c/src/dock.{c, h} here.",
+        "Lives in c/src/dock.{ c ,h } here.",
+        "*Lives in c/src/dock.*",
+        "Lives in C/src/Dock.* here.",
+        "c/src/dock.* holds it.",
+      })
+  void aGlobOverTheStemOfAChangedFileIsKept(String sentence) {
+    var mentions =
+        mentions(
+            List.of(
+                new FileDiff("c/src/dock.c", "added", 10, 0, 10, "+int x;"),
+                new FileDiff("c/src/dock.h", "added", 10, 0, 10, "+int x;")),
+            "",
+            Set.of("c/src/dock.c", "c/src/dock.h", "c/Makefile"));
+
+    assertEquals(sentence, mentions.withoutUnresolvedSentences(sentence));
+  }
+
+  /**
+   * #1626: a glob over a stem no changed file, repository file or PR text holds still names
+   * nothing, and its sentence goes (#1076); in a finding the whole glob goes, star and all.
+   */
+  @Test
+  void aGlobOverAStemNothingHoldsIsStillCut() {
+    var mentions = mentions(C_302, "", C_302_TREE);
+
+    assertEquals("Kept.", mentions.withoutUnresolvedSentences("Kept. Lives in c/src/nothing.*."));
+    assertEquals(
+        "Kept.", mentions.withoutUnresolvedSentences("Kept. Lives in c/src/nothing.{c,h} here."));
+    // A brace list names its files: neither c/src/dock.rs nor c/src/dock.go exists.
+    assertEquals(
+        "Kept.", mentions.withoutUnresolvedSentences("Kept. Lives in c/src/dock.{rs,go} here."));
+    assertEquals(
+        "Kept.", mentions.withoutUnresolvedSentences("Kept. Lives in c/src/dock.{rs, go} here."));
+    assertEquals(
+        "It edits the file badly.",
+        mentions.withoutUnresolvedMentions("It edits the file c/src/nothing.* badly."));
+    // A stem with no list after its brace, or two dots before its star, is no glob.
+    assertEquals(
+        "Kept.", mentions.withoutUnresolvedSentences("Kept. Lives in c/src/nothing.{ here."));
+    assertEquals(
+        "Kept.", mentions.withoutUnresolvedSentences("Kept. Lives in c/src/nothing..* here."));
+    // The tail of a longer glob, and a stem in emphasis, are left as written, as before.
+    var tail = "It globs lib*c/src/nothing.* too.";
+    assertEquals(tail, mentions.withoutUnresolvedSentences(tail));
+    var emphasized = "It moves **c/src/nothing.**";
+    assertEquals(emphasized, mentions.withoutUnresolvedSentences(emphasized));
+    // The stem alone is a path of its own, judged apart from the glob over it.
+    assertEquals(
+        "It edits c/src/dock.* now.",
+        mentions.withoutUnresolvedSentences(
+            "It edits c/src/dock.* now. It reads c/src/dock first."));
+  }
+
+  /**
+   * #1626: a glob nothing changed covers is not invented when the repository holds a file it
+   * covers, or the PR text writes it, as for any path; with no listing it is left as written.
+   */
+  @Test
+  void aGlobOverAStemTheRepositoryOrThePrTextHoldsIsKept() {
+    var text = "It reads c/src/legacy.* first.";
+    var tree = Set.of("c/src/legacy.c", "c/src/dock.c");
+
+    assertEquals(text, mentions(C_302, "", tree).withoutUnresolvedSentences(text));
+    assertEquals(
+        text,
+        mentions(C_302, "Moves c/src/legacy.* away", C_302_TREE).withoutUnresolvedSentences(text));
+    assertEquals(
+        text, PathMentions.of(C_302, "", Optional::empty).withoutUnresolvedSentences(text));
+    var braces = "It reads c/src/legacy.{c,rs} first.";
+    assertEquals(braces, mentions(C_302, "", tree).withoutUnresolvedSentences(braces));
+    assertEquals(
+        braces,
+        mentions(C_302, "Moves c/src/legacy.rs away", C_302_TREE)
+            .withoutUnresolvedSentences(braces));
+    assertEquals("", mentions(C_302, "", C_302_TREE).withoutUnresolvedSentences(braces));
+    assertEquals(
+        braces, PathMentions.of(C_302, "", Optional::empty).withoutUnresolvedSentences(braces));
+  }
+
+  /**
+   * #1626: stars closing emphasis after a file name's sentence period make no glob, so the name is
+   * judged as written.
+   */
+  @Test
+  void emphasisClosingAfterAPeriodMakesNoGlob() {
+    var mentions = mentions(C_302, "", C_302_TREE);
+    var kept = "**It moves c/src/dock.c.** Then it builds.";
+
+    assertEquals(kept, mentions.withoutUnresolvedSentences(kept));
+    assertEquals("Kept.", mentions.withoutUnresolvedSentences("Kept. **It moves c/src/gone.c.**"));
+  }
+
+  /**
+   * #1626, the lead the summary call wrote on ThrillhouseBot-test#302 in round 20: every glob in it
+   * names a changed pair of files, so the screens keep it whole.
+   */
+  @Test
+  void theRound20CLeadKeepsItsFirstSentence() {
+    var purpose =
+        "The change introduces a small C service that issues one-time numeric unlock codes for"
+            + " bike-share docks: dock state and code issuing plus expiry sweeping live in"
+            + " c/src/dock.*, configuration parsing in c/src/config.*, inventory loading in"
+            + " c/src/fleet_client.*, SMS notification in c/src/notify.c, audit history and"
+            + " duplicate-log scanning in c/src/audit.*, and a command interface in c/src/main.c."
+            + " Supporting work spans a Makefile and Dockerfile under c/, a new unit-test suite in"
+            + " c/tests, a CI workflow under .github/workflows, and configuration documentation in"
+            + " docs. A README move into docs is a pure rename carried alongside.";
+    var files = new ArrayList<>(C_302);
+    files.add(new FileDiff("docs/CONFIG-C.md", "added", 9, 0, 9, "+| `DOCK_PORT` | Port. |"));
+    files.add(new FileDiff("docs/C-V19.md", "renamed", 0, 0, 0, null, "README.md"));
+    var summary = new ReviewResponse.Summary(0, 0, 0, 0, 0, null, purpose, List.of());
+
+    var screened =
+        InventedArtifacts.screen(
+            mentions(files, "Title: Bike dock unlock codes", C_302_TREE)
+                .screen(
+                    OverviewScreen.screen(
+                        summary, files, "Title: Bike dock unlock codes", PurposeCuts.logged()),
+                    PurposeCuts.logged()),
+            files,
+            PurposeCuts.logged());
+
+    assertEquals(purpose, screened.prPurpose());
+  }
+
+  /**
+   * #1626: each purpose sentence the screen cuts is logged with the screen's name and its place,
+   * never its text; a cut elsewhere in the summary is not a purpose cut.
+   */
+  @Test
+  void eachPurposeCutIsLoggedWithoutItsText() {
+    var mentions = mentions(REACT, "", REACT_TREE);
+    var summary =
+        new ReviewResponse.Summary(
+            0,
+            0,
+            0,
+            0,
+            0,
+            "Fine. It edits docs/GONE.md.",
+            "It pages loans. It edits docs/NOPE.md.",
+            List.of());
+
+    try (var log = CapturedLog.of(PathMentions.class)) {
+      mentions.screen(summary, PurposeCuts.logged());
+
+      var lines = log.at(java.util.logging.Level.INFO);
+      assertEquals(1, lines.size(), lines::toString);
+      assertTrue(
+          lines.getFirst().endsWith("cut purpose sentence 2 of 2: PathMentions"), lines::toString);
+      assertFalse(lines.getFirst().contains("NOPE"), lines::toString);
+    }
+    // Screened only to be judged, a lead it cuts is recorded and not logged.
+    var quiet = PurposeCuts.quiet();
+    var lead = new ReviewResponse.Summary(0, 0, 0, 0, 0, null, "It edits docs/NOPE.md.", List.of());
+    try (var log = CapturedLog.of(PathMentions.class)) {
+      assertEquals("", mentions.screen(lead, quiet).prPurpose());
+      assertTrue(quiet.leadCut());
+      assertTrue(log.at(java.util.logging.Level.INFO).isEmpty());
+    }
+  }
+
+  /**
+   * #1626: a suggestion naming a glob over a stem keeps its new code: only a path ending in a file
+   * name is held to the files that exist there, and a stem is none.
+   */
+  @Test
+  void aSuggestionNamingAStemGlobKeepsItsNewCode() {
+    var finding =
+        new ReviewResponse.Finding(
+            "medium",
+            "high",
+            "c/Makefile",
+            3,
+            "Sources are listed by hand",
+            "List them by stem.",
+            "SRC = c/src/main.c",
+            "SRC = $(wildcard c/src/dock.* c/src/nothing.*)");
+    var response = new ReviewResponse(List.of(finding), List.of(), null);
+
+    assertSame(response, mentions(C_302, "", C_302_TREE).screen(response));
+  }
+
+  /** #1626: a glob in a code span that quotes a changed line is what that line writes. */
+  @Test
+  void aGlobQuotedFromAChangedLineIsKept() {
+    var files = List.of(new FileDiff("c/Makefile", "added", 1, 0, 1, "+SRC = c/src/gone.* \\"));
+    var text = "The rule `SRC = c/src/gone.*` lists no file.";
+
+    assertEquals(text, mentions(files, "", Set.of("c/Makefile")).withoutUnresolvedSentences(text));
   }
 
   /** What is not a path is never judged, even against a repository that holds none of it. */
@@ -229,7 +469,8 @@ class PathMentionsTest {
             summary(
                 "Adds a board.",
                 List.of(),
-                List.of(new ReviewResponse.FileSummary("react/src/loans/paging.ts", sentence))));
+                List.of(new ReviewResponse.FileSummary("react/src/loans/paging.ts", sentence))),
+            PurposeCuts.logged());
     assertEquals(sentence, screened.fileSummaries().getFirst().summary());
   }
 
@@ -319,7 +560,9 @@ class PathMentionsTest {
     var gap = "The description promises docs/FAQ.md, which no changed file adds.";
     var copy = finding("COPY names nginx/nginx.conf, which is not in the build context.");
 
-    var screened = mentions.screen(summary("Adds a container.", List.of(gap), List.of()));
+    var screened =
+        mentions.screen(
+            summary("Adds a container.", List.of(gap), List.of()), PurposeCuts.logged());
     var response = mentions.screen(new ReviewResponse(List.of(copy), List.of(), null));
 
     assertEquals(List.of(gap), screened.descriptionGaps());
@@ -446,16 +689,16 @@ class PathMentionsTest {
             null,
             List.of());
 
-    var screened = mentions.screen(input);
+    var screened = mentions.screen(input, PurposeCuts.logged());
 
     assertEquals("Comment.", screened.overallAssessment());
     assertNull(screened.prPurpose());
     assertEquals(List.of("The issue asks for paging."), screened.descriptionGaps());
     assertEquals("Pages rows.", screened.fileSummaries().get(0).summary());
     assertSame(input.fileSummaries().get(1), screened.fileSummaries().get(1));
-    assertNull(mentions.screen((ReviewResponse.Summary) null));
+    assertNull(mentions.screen((ReviewResponse.Summary) null, PurposeCuts.logged()));
     var clean = summary("Adds paging.", List.of(), List.of());
-    assertSame(clean, mentions.screen(clean));
+    assertSame(clean, mentions.screen(clean, PurposeCuts.logged()));
   }
 
   /** A colon that ends a clause after a path does not hide it; a blank text is returned as is. */
@@ -541,8 +784,9 @@ class PathMentionsTest {
             List.of(
                 new ReviewResponse.FileSummary("react/src/loans/paging.ts", "See docs/NOPE.md.")));
 
-    assertEquals(List.of(), mentions.screen(gapOnly).descriptionGaps());
-    assertEquals("", mentions.screen(fileOnly).fileSummaries().getFirst().summary());
+    assertEquals(List.of(), mentions.screen(gapOnly, PurposeCuts.logged()).descriptionGaps());
+    assertEquals(
+        "", mentions.screen(fileOnly, PurposeCuts.logged()).fileSummaries().getFirst().summary());
   }
 
   /**
@@ -585,7 +829,7 @@ class PathMentionsTest {
 
     assertEquals(
         "flowchart TD\n  A[\"README to \"] --> B[\"react/src/loans/paging.ts rows\"]",
-        mentions.screen(input).walkthroughDiagram());
+        mentions.screen(input, PurposeCuts.logged()).walkthroughDiagram());
     assertEquals("  ", mentions.withoutUnresolvedPaths("  "));
     var clean = "flowchart TD\n  A --> B";
     assertSame(clean, mentions.withoutUnresolvedPaths(clean));

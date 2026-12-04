@@ -6367,13 +6367,13 @@ class FindingPipelineTest {
   void theVerifiedSummaryIsPersistedAndCheckedAgainstTheBatchesAndTheFindings() {
     var summaryVerification = mock(SummaryVerificationService.class);
     when(summaryVerification.enabled()).thenReturn(true);
-    var verified = summaryWithPurpose("totals usage");
+    var verified = summaryWithPurpose("Totals usage.");
     when(summaryVerification.verify(anyLong(), any(), anyList(), any()))
         .thenReturn(new SummaryVerificationService.Verified(verified, List.of(), List.of()));
     var session = persistedSession();
     when(aiReviewService.reviewBatch(eq(session), any(), anyInt(), anyInt()))
         .thenReturn(new ReviewResponse(List.of(finding("a.java", "A")), List.of(), null));
-    var written = summaryWithPurpose("totals usage. writes a billing_runs row");
+    var written = summaryWithPurpose("Totals usage. Writes a billing_runs row.");
     when(aiReviewService.summarize(eq(session), any()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), written));
     when(budgetPlanner.perCallInputBudget()).thenReturn(90_000);
@@ -6391,7 +6391,7 @@ class FindingPipelineTest {
     var checked = ArgumentCaptor.forClass(ReviewResponse.Summary.class);
     var material = ArgumentCaptor.forClass(SummaryVerificationService.Material.class);
     verify(summaryVerification).verify(eq(42L), checked.capture(), anyList(), material.capture());
-    assertEquals("totals usage. writes a billing_runs row", checked.getValue().prPurpose());
+    assertEquals("Totals usage. Writes a billing_runs row.", checked.getValue().prPurpose());
     // The PR's scope comes ahead of the batches, as the whole diff's header would (#1206).
     assertEquals(
         List.of(
@@ -6407,8 +6407,8 @@ class FindingPipelineTest {
     assertEquals("ctx", PromptTemplateEscaper.unfence(material.getValue().prContext()));
     assertEquals("stack", material.getValue().projectStack());
     assertEquals(90_000, material.getValue().inputBudget());
-    assertEquals("totals usage", result.summary().prPurpose());
-    assertTrue(session.getAiResponseJson().contains("\"pr_purpose\":\"totals usage\""));
+    assertEquals("Totals usage.", result.summary().prPurpose());
+    assertTrue(session.getAiResponseJson().contains("\"pr_purpose\":\"Totals usage.\""));
   }
 
   /** #1078: with budgeting off the single call read the whole diff, and so does the check. */

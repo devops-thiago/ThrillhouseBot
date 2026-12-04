@@ -21,6 +21,7 @@ import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import io.quarkus.logging.Log;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -33,6 +34,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -87,6 +89,10 @@ import java.util.regex.Pattern;
  * names ({@code Node.js}), and a list of words joined by slashes ({@code
  * isFull/buildBoard/boardMessage}) that ends with no file name and whose first word is no top-level
  * directory of a changed or repository file (#1204). Fenced code blocks are left as written.
+ *
+ * <p>A glob over one file stem ({@code c/src/dock.*}, {@code c/src/dock.{c,h}}) is judged as the
+ * files it covers (#1626): a changed file, a file the PR text or a patch names, or a repository
+ * file it covers resolves it, and with none it is invented like any path.
  */
 final class PathMentions {
 
@@ -310,6 +316,13 @@ final class PathMentions {
 
   private static final Pattern BLANK_RUN = Pattern.compile(" {2,}");
 
+  /**
+   * A brace list of extensions after a stem's dot: {@code {c,h}}, with blanks around an entry
+   * allowed ({@code {c, h}}).
+   */
+  private static final Pattern BRACE_LIST =
+      Pattern.compile("\\{[ \\t]*+[\\w+-]++(?:[ \\t]*+,[ \\t]*+[\\w+-]++)*+[ \\t]*+}");
+
   private static final Pattern BLANK_BEFORE_PUNCTUATION = Pattern.compile(" ([.,;:!?])");
 
   private final PathIndex changed;
@@ -338,15 +351,18 @@ final class PathMentions {
   private final Map<String, Set<String>> writtenByFile = new ConcurrentHashMap<>();
 
   /**
-   * Paths indexed once, in lower case: whole, by file name, and by every directory holding one, so
-   * a token is judged by lookups rather than a walk over a repository-sized listing.
+   * Paths indexed once, in lower case: whole, by file name, by every directory holding one, and by
+   * every stem a glob such as {@code c/src/dock.*} covers them by (the path up to each dot of its
+   * file name), so a token is judged by lookups rather than a walk over a repository-sized listing.
    */
-  private record PathIndex(Set<String> paths, Set<String> names, Set<String> directories) {
+  private record PathIndex(
+      Set<String> paths, Set<String> names, Set<String> directories, Set<String> stems) {
 
     static PathIndex of(Collection<String> paths) {
       var all = new HashSet<String>();
       var names = new HashSet<String>();
       var directories = new HashSet<String>();
+      var stems = new HashSet<String>();
       for (String path : paths) {
         String lower = path.toLowerCase(Locale.ROOT);
         all.add(lower);
@@ -354,8 +370,23 @@ final class PathMentions {
         for (int slash = lower.indexOf('/'); slash > 0; slash = lower.indexOf('/', slash + 1)) {
           directories.add(lower.substring(0, slash + 1));
         }
+        int nameStart = lower.lastIndexOf('/') + 1;
+        for (int dot = lower.indexOf('.', nameStart + 1);
+            dot > 0;
+            dot = lower.indexOf('.', dot + 1)) {
+          stems.add(lower.substring(0, dot));
+        }
       }
-      return new PathIndex(Set.copyOf(all), Set.copyOf(names), Set.copyOf(directories));
+      return new PathIndex(
+          Set.copyOf(all), Set.copyOf(names), Set.copyOf(directories), Set.copyOf(stems));
+    }
+
+    /**
+     * Whether a glob over {@code stem} ({@code stem.*}, {@code stem.{c,h}}) covers one of the
+     * paths, in any letter case: c/src/dock.c is covered by c/src/dock.
+     */
+    boolean coversStem(String stem) {
+      return stems.contains(stem.toLowerCase(Locale.ROOT));
     }
 
     /**
@@ -481,14 +512,23 @@ final class PathMentions {
   /**
    * {@code summary} with every sentence naming a path nothing resolves cut from its assessment,
    * purpose, description gaps and file summaries, and its mistyped paths mapped; a gap left empty
-   * goes. The same instance when nothing changed; {@code null} stays {@code null}.
+   * goes. The same instance when nothing changed; {@code null} stays {@code null}. Each purpose
+   * sentence it cuts is recorded on {@code cuts}, and logged by its place when {@code cuts} logs
+   * (#1626).
    */
-  ReviewResponse.Summary screen(ReviewResponse.Summary summary) {
+  ReviewResponse.Summary screen(ReviewResponse.Summary summary, PurposeCuts cuts) {
     if (summary == null) {
       return null;
     }
     var assessment = withoutUnresolvedSentences(summary.overallAssessment());
-    var purpose = withoutUnresolvedSentences(summary.prPurpose());
+    var purpose =
+        withoutUnresolvedSentences(
+            summary.prPurpose(),
+            (at, of) -> {
+              if (cuts.cut(at)) {
+                Log.infof("Path screen cut purpose sentence %d of %d: PathMentions", at + 1, of);
+              }
+            });
     var gaps =
         summary.descriptionGaps().stream()
             .map(this::withoutUnresolvedSentences)
@@ -556,6 +596,14 @@ final class PathMentions {
 
   /** {@code text} without its sentences naming a path nothing resolves, mapped paths replaced. */
   String withoutUnresolvedSentences(String text) {
+    return withoutUnresolvedSentences(text, PurposeCuts.Sink.NONE);
+  }
+
+  /**
+   * {@link #withoutUnresolvedSentences(String)}, telling {@code onCut} the place of each sentence
+   * it cuts. A text holding a fence loses mentions, not sentences, so it reports none.
+   */
+  String withoutUnresolvedSentences(String text, PurposeCuts.Sink onCut) {
     if (text == null || text.isBlank()) {
       return text;
     }
@@ -569,10 +617,13 @@ final class PathMentions {
       return withoutUnresolvedMentions(text);
     }
     var kept = new ArrayList<String>();
-    for (String sentence : OverviewScreen.sentences(text)) {
-      var rewritten = rewrite(sentence);
+    var sentences = OverviewScreen.sentences(text);
+    for (int at = 0; at < sentences.size(); at++) {
+      var rewritten = rewrite(sentences.get(at));
       if (rewritten.unresolved().isEmpty()) {
         kept.add(rewritten.text());
+      } else {
+        onCut.cut(at, sentences.size());
       }
     }
     return String.join(" ", kept);
@@ -804,29 +855,104 @@ final class PathMentions {
     var matcher = TOKEN.matcher(text);
     int at = 0;
     while (matcher.find()) {
-      String token = stripTrailingDots(matcher.group(1));
-      int start = matcher.start(1);
-      int end = start + token.length();
-      int fullEnd = matcher.group(2) == null ? end : matcher.end(2);
-      if (urls.covers(start)
+      var mention = Mention.of(text, matcher);
+      int start = mention.start();
+      if (start < at
+          || urls.covers(start)
           || fences.covers(start)
-          || !(pathShaped(token) || underAChangedDirectory(token))
-          || partOfSomethingElse(text, start, fullEnd)) {
+          || !(pathShaped(mention.token()) || underAChangedDirectory(mention.token()))
+          || mention.partOfSomethingElse(text)) {
         continue;
       }
-      var resolution = written.contains(token) || quotes.covers(start) ? token : resolve(token);
+      var resolution = resolution(text, mention, written, quotes);
       out.append(text, at, start);
       if (resolution == null) {
-        unresolved.add(new int[] {out.length(), out.length() + (fullEnd - start)});
-        out.append(text, start, fullEnd);
+        unresolved.add(new int[] {out.length(), out.length() + (mention.fullEnd() - start)});
+        out.append(text, start, mention.fullEnd());
       } else {
-        out.append(resolution).append(text, end, fullEnd);
+        out.append(resolution);
       }
-      at = fullEnd;
+      at = mention.fullEnd();
     }
     out.append(text, at, text.length());
     String rewritten = out.toString();
     return new Rewrite(rewritten.equals(text) ? text : rewritten, unresolved);
+  }
+
+  /**
+   * A path-shaped candidate as matched: its token without trailing dots, where the token starts and
+   * ends, where the whole mention ends (past a {@code :line} or a glob), and whether it is a glob
+   * over a file stem ({@code c/src/dock.*}, #1626).
+   */
+  private record Mention(String token, int start, int end, int fullEnd, boolean glob) {
+
+    static Mention of(String text, Matcher matcher) {
+      String raw = matcher.group(1);
+      String token = stripTrailingDots(raw);
+      int start = matcher.start(1);
+      int end = start + token.length();
+      if (matcher.group(2) != null) {
+        return new Mention(token, start, end, matcher.end(2), false);
+      }
+      // #1626: read before the trailing dot goes, or c/src/dock.* is judged as c/src/dock.
+      int globEnd = stemGlobEnd(text, start, raw, token);
+      return new Mention(token, start, end, Math.max(globEnd, end), globEnd >= 0);
+    }
+
+    /** Whether what surrounds the mention in {@code text} makes it part of something else. */
+    boolean partOfSomethingElse(String text) {
+      return glob
+          ? startsWithStar(text, start)
+          : PathMentions.partOfSomethingElse(text, start, fullEnd);
+    }
+
+    /**
+     * Where the glob over the stem {@code token} that starts at {@code start} ends, or -1 when
+     * there is none: {@code raw}, the token as matched, ends in one dot that a star ({@code
+     * c/src/dock.*}) or a brace list of names ({@code c/src/dock.{c,h}}) follows. A token that
+     * already ends in a file name is no stem, and stars closing emphasis around it ({@code
+     * **c/src/dock.**}) are no glob.
+     */
+    private static int stemGlobEnd(String text, int start, String raw, String token) {
+      int rawEnd = start + raw.length();
+      if (raw.length() != token.length() + 1
+          || rawEnd >= text.length()
+          || endsWithFileName(token)
+          || emphasized(text, start, rawEnd)) {
+        return -1;
+      }
+      if (text.charAt(rawEnd) == '*') {
+        int end = rawEnd;
+        while (end < text.length() && text.charAt(end) == '*') {
+          end++;
+        }
+        return end;
+      }
+      var braces = BRACE_LIST.matcher(text).region(rawEnd, text.length());
+      return braces.lookingAt() ? braces.end() : -1;
+    }
+
+    /** Whether a glob star stands right before {@code start}: the token is the tail of a glob. */
+    private static boolean startsWithStar(String text, int start) {
+      return start > 0 && text.charAt(start - 1) == '*';
+    }
+  }
+
+  /**
+   * What {@code mention} is written as when something resolves it: a glob as it stands, or the
+   * token resolved with what followed it; {@code null} when nothing does. A token {@code written}
+   * holds, or a code span quoting a changed line ({@code quotes}) holds, stands as it is.
+   */
+  private String resolution(String text, Mention mention, Set<String> written, SpanCursor quotes) {
+    if (mention.glob()) {
+      // A glob a quoted changed line holds is in the patch text, which resolves it.
+      var glob = text.substring(mention.start(), mention.fullEnd());
+      return coversGlob(mention.token(), glob) ? glob : null;
+    }
+    var token = mention.token();
+    var resolved =
+        written.contains(token) || quotes.covers(mention.start()) ? token : resolve(token);
+    return resolved == null ? null : resolved + text.substring(mention.end(), mention.fullEnd());
   }
 
   /**
@@ -889,6 +1015,49 @@ final class PathMentions {
     }
     var index = repository.get();
     return index.isEmpty() || index.get().names(token) ? token : null;
+  }
+
+  /**
+   * Whether {@code glob}, written over {@code stem}, names files that exist (#1626). A star ({@code
+   * stem.*}) is judged by its stem: a changed file it covers, the PR text or a patch naming a file
+   * it covers, or a repository file it covers. A brace list ({@code stem.{c,h}}) names its files,
+   * so one of them must be a changed file, be named by the PR text or a patch, or be a repository
+   * file, in #1076's order. With no listing a glob is left as written, as any path is, and it is
+   * never mapped onto a near miss.
+   */
+  private boolean coversGlob(String stem, String glob) {
+    var braces = glob.endsWith("}");
+    return resolutions
+        .computeIfAbsent(
+            braces ? glob : stem + ".*",
+            key ->
+                Optional.of(key)
+                    .filter(k -> braces ? anyExists(listedFiles(stem, glob)) : stemExists(stem)))
+        .isPresent();
+  }
+
+  /** Whether a changed file, the PR or patch text, or a repository file is under {@code stem}. */
+  private boolean stemExists(String stem) {
+    if (changed.coversStem(stem) || verbatim.contains(stem + ".")) {
+      return true;
+    }
+    var index = repository.get();
+    return index.isEmpty() || index.get().coversStem(stem);
+  }
+
+  /** Whether one of {@code files} is a changed file, named by the PR or patch text, or listed. */
+  private boolean anyExists(List<String> files) {
+    if (files.stream().anyMatch(f -> changed.names(f) || verbatim.contains(f))) {
+      return true;
+    }
+    var index = repository.get();
+    return index.isEmpty() || files.stream().anyMatch(index.get()::names);
+  }
+
+  /** The files a brace list over {@code stem} names: {@code stem.c} and {@code stem.h}. */
+  private static List<String> listedFiles(String stem, String glob) {
+    var list = glob.substring(glob.lastIndexOf('{') + 1, glob.length() - 1);
+    return Arrays.stream(list.split(",")).map(extension -> stem + "." + extension.strip()).toList();
   }
 
   /**

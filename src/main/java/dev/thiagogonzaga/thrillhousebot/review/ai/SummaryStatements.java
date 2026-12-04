@@ -48,7 +48,7 @@ import java.util.stream.Collectors;
  *
  * <p>The call only names ids; which text an id covers, and what happens to it, is decided here.
  */
-final class SummaryStatements {
+public final class SummaryStatements {
 
   /** The most statements one call judges; the rest are kept as they are. */
   static final int MAX_STATEMENTS = 150;
@@ -85,6 +85,9 @@ final class SummaryStatements {
   private static final Set<String> SCAFFOLD_LINES = Set.of("end", "mermaid");
 
   private static final Pattern WHITESPACE = Pattern.compile("\\s+");
+
+  /** One line break of any kind, a CRLF counted once. */
+  private static final Pattern LINE_BREAK = Pattern.compile("\\R");
 
   /** One statement: its id, what kind of text it is, and where that text sits. */
   record Statement(String id, Kind kind, int index, int start, int end, String text) {}
@@ -188,6 +191,16 @@ final class SummaryStatements {
     }
     var path = entry.path() == null ? "" : entry.path().strip();
     return path + ": " + entry.summary().strip();
+  }
+
+  /**
+   * The first sentence of {@code purpose} as the call reads it, cut to {@link #MAX_STATEMENT_CHARS}
+   * as it is sent; {@code null} when the purpose holds none (#1626).
+   */
+  public static String firstSentence(String purpose) {
+    var found = new ArrayList<Statement>();
+    addSentences(found, purpose);
+    return found.isEmpty() ? null : found.getFirst().text();
   }
 
   private static void addSentences(List<Statement> found, String purpose) {
@@ -464,7 +477,8 @@ final class SummaryStatements {
     return widest;
   }
 
+  /** The line breaks of {@code text}, read as {@link #SENTENCE_BREAK} reads them (#1626). */
   private static long lineBreaks(String text) {
-    return text.chars().filter(c -> c == '\n').count();
+    return LINE_BREAK.matcher(text).results().count();
   }
 }

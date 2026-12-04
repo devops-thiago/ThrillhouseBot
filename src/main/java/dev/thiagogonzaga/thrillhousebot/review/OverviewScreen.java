@@ -277,9 +277,13 @@ final class OverviewScreen {
    * @param files the pull request's changed files, with their patches
    * @param known the text the call read that may name settings and keys: the PR title and
    *     description, the linked issues, and the findings
+   * @param cuts where each purpose sentence it cuts is recorded, and logged when it logs (#1626)
    */
   static ReviewResponse.Summary screen(
-      ReviewResponse.Summary summary, List<GitHubPullRequestClient.FileDiff> files, String known) {
+      ReviewResponse.Summary summary,
+      List<GitHubPullRequestClient.FileDiff> files,
+      String known,
+      PurposeCuts cuts) {
     if (summary == null) {
       return null;
     }
@@ -289,7 +293,12 @@ final class OverviewScreen {
     var source = known == null ? "" : known;
     var fileSummaries = screenedFileSummaries(summary.fileSummaries(), resolver, patches, source);
     var purpose =
-        CountStatements.withoutCounts(withoutInventedTickets(summary.prPurpose(), source));
+        CountStatements.withoutCounts(
+            withoutInventedTickets(
+                summary.prPurpose(),
+                source,
+                (at, of) -> purposeCut(cuts, at, of, "invented ticket key")),
+            (at, of) -> purposeCut(cuts, at, of, "CountStatements"));
     var assessment = CountStatements.withoutCounts(summary.overallAssessment());
     if (fileSummaries.equals(summary.fileSummaries())
         && Objects.equals(purpose, summary.prPurpose())
@@ -309,6 +318,16 @@ final class OverviewScreen {
         fileSummaries,
         summary.walkthroughDiagram(),
         summary.addressedGaps());
+  }
+
+  /**
+   * Records the cut of purpose sentence {@code at} of {@code of} on {@code cuts}, and logs it with
+   * the screen that made it and its place: the sentence is model text, so it is not logged.
+   */
+  private static void purposeCut(PurposeCuts cuts, int at, int of, String screen) {
+    if (cuts.cut(at)) {
+      Log.infof("Overview screen cut purpose sentence %d of %d: %s", at + 1, of, screen);
+    }
   }
 
   private static List<ReviewResponse.FileSummary> screenedFileSummaries(
@@ -979,9 +998,10 @@ final class OverviewScreen {
    * whose prefix is in capitals ({@code ABCD-12}) is always one; one written any other way ({@code
    * Proj-7}, {@code abcd-12}) only when a tracker word sits right before it ({@link
    * #TRACKER_CUES}), a {@code #} leads it, or the paragraph writes its prefix in capitals
-   * elsewhere, since "python-3", "phase-2" and "stage-1" are ordinary words.
+   * elsewhere, since "python-3", "phase-2" and "stage-1" are ordinary words. {@code onCut} is told
+   * the place of each sentence it cuts.
    */
-  static String withoutInventedTickets(String purpose, String known) {
+  static String withoutInventedTickets(String purpose, String known, PurposeCuts.Sink onCut) {
     if (purpose == null || !TICKET_KEY.matcher(purpose).find()) {
       return purpose;
     }
@@ -990,21 +1010,29 @@ final class OverviewScreen {
     // together across two of its words ("ABCD" and "9") is not one it holds.
     // A set built from text holds its repeated words once; Set.of would refuse them.
     var tokens = Arrays.stream(NON_WORD.split(source)).collect(Collectors.toSet());
-    return sentences(purpose).stream()
-        .filter(
-            sentence ->
-                TICKET_KEY
-                    .matcher(sentence)
-                    .results()
-                    .filter(key -> isTicketKey(key, sentence, purpose))
-                    .map(MatchResult::group)
-                    // Compared in upper case, as the material is, whatever case the key was in.
-                    .map(key -> key.toUpperCase(Locale.ROOT))
-                    .allMatch(
-                        key ->
-                            source.contains(key)
-                                || isStandardCode(key)
-                                || tokens.contains(key.replace("-", ""))))
-        .collect(Collectors.joining(" "));
+    var sentences = sentences(purpose);
+    var kept = new ArrayList<String>(sentences.size());
+    for (var at = 0; at < sentences.size(); at++) {
+      var sentence = sentences.get(at);
+      var held =
+          TICKET_KEY
+              .matcher(sentence)
+              .results()
+              .filter(key -> isTicketKey(key, sentence, purpose))
+              .map(MatchResult::group)
+              // Compared in upper case, as the material is, whatever case the key was in.
+              .map(key -> key.toUpperCase(Locale.ROOT))
+              .allMatch(
+                  key ->
+                      source.contains(key)
+                          || isStandardCode(key)
+                          || tokens.contains(key.replace("-", "")));
+      if (held) {
+        kept.add(sentence);
+      } else {
+        onCut.cut(at, sentences.size());
+      }
+    }
+    return String.join(" ", kept);
   }
 }

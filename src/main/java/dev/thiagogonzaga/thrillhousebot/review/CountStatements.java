@@ -215,13 +215,22 @@ final class CountStatements {
   /**
    * {@code summary} with the sentences stating a count or a size cut from its purpose paragraph and
    * its overall assessment; the same instance when there was none, and {@code null} for {@code
-   * null}.
+   * null}. Each purpose sentence it cuts is recorded on {@code cuts}, and logged by its place when
+   * {@code cuts} logs (#1626).
    */
-  static ReviewResponse.Summary screen(ReviewResponse.Summary summary) {
+  static ReviewResponse.Summary screen(ReviewResponse.Summary summary, PurposeCuts cuts) {
     if (summary == null) {
       return null;
     }
-    var purpose = withoutCounts(summary.prPurpose());
+    var purpose =
+        withoutCounts(
+            summary.prPurpose(),
+            (at, of) -> {
+              if (cuts.cut(at)) {
+                Log.infof(
+                    "Count screen cut purpose sentence %d of %d: CountStatements", at + 1, of);
+              }
+            });
     var assessment = withoutCounts(summary.overallAssessment());
     if (Objects.equals(purpose, summary.prPurpose())
         && Objects.equals(assessment, summary.overallAssessment())) {
@@ -249,14 +258,24 @@ final class CountStatements {
    * CiFailureOverview}) is never cut.
    */
   static String withoutCounts(String text) {
+    return withoutCounts(text, PurposeCuts.Sink.NONE);
+  }
+
+  /** {@link #withoutCounts(String)}, telling {@code onCut} the place of each sentence it cuts. */
+  static String withoutCounts(String text, PurposeCuts.Sink onCut) {
     if (text == null || text.isBlank()) {
       return text;
     }
     var sentences = OverviewScreen.sentences(text);
-    var kept =
-        sentences.stream()
-            .filter(s -> s.startsWith(CiFailureCitations.SENTENCE_OPENING) || !statesCount(s))
-            .toList();
+    var kept = new ArrayList<String>(sentences.size());
+    for (var at = 0; at < sentences.size(); at++) {
+      var sentence = sentences.get(at);
+      if (sentence.startsWith(CiFailureCitations.SENTENCE_OPENING) || !statesCount(sentence)) {
+        kept.add(sentence);
+      } else {
+        onCut.cut(at, sentences.size());
+      }
+    }
     return kept.size() == sentences.size() ? text : String.join(" ", kept);
   }
 

@@ -28,6 +28,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class SummaryStatementsTest {
 
@@ -70,6 +72,34 @@ class SummaryStatementsTest {
             new ReviewResponse.FileSummary("src/BillingRepo.kt", "Writes the billing_runs row"),
             new ReviewResponse.FileSummary("README.md", " ")),
         DIAGRAM_252);
+  }
+
+  /**
+   * #1626: a cut keeps the widest break around it, counted the way sentences are split: a carriage
+   * return, CRLF or a Unicode line separator is a line break, so the sentences around it are not
+   * run together.
+   */
+  @ParameterizedTest
+  @ValueSource(strings = {"\r", "\r\n", "\u2028", "\u2029"})
+  void aCutKeepsALineBreakOfAnyKind(String lineBreak) {
+    var purpose = "Line one" + lineBreak + "Line two. Three.";
+
+    var cut = SummaryStatements.of(summary(purpose, List.of(), null), false).without(Set.of("S2"));
+
+    assertEquals("Line one" + lineBreak + "Three.", cut.prPurpose());
+  }
+
+  /** #1626: the first sentence is the one the call reads as S1, past "v. 2" and "e.g. a". */
+  @Test
+  void theFirstSentenceIsReadAsTheCallReadsS1() {
+    assertEquals(
+        "Adds v. 2 caching for tokens.",
+        SummaryStatements.firstSentence("\n Adds v. 2 caching for tokens. Adds validation."));
+    assertEquals(
+        SummaryStatements.of(summary252(), false).statements().getFirst().text(),
+        SummaryStatements.firstSentence(PURPOSE_252));
+    assertNull(SummaryStatements.firstSentence(" "));
+    assertNull(SummaryStatements.firstSentence(null));
   }
 
   @Test

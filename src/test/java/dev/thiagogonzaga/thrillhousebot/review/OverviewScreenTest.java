@@ -22,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.thiagogonzaga.thrillhousebot.CapturedLog;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.time.Duration;
@@ -76,7 +77,8 @@ class OverviewScreenTest {
                     row("src/Dashboard.tsx", "renders the dashboard"),
                     row("react/src/main.tsx", "placeholder"))),
             FILES,
-            "");
+            "",
+            PurposeCuts.logged());
 
     assertEquals(
         List.of(
@@ -95,7 +97,8 @@ class OverviewScreenTest {
                     row("src/Dashboard.tsx", "a near miss"),
                     row("  react/src/Dashboard.tsx ", "the exact one"))),
             FILES,
-            "");
+            "",
+            PurposeCuts.logged());
 
     assertEquals(
         List.of(row("react/src/Dashboard.tsx", "the exact one")), screened.fileSummaries());
@@ -111,7 +114,8 @@ class OverviewScreenTest {
                     row("src/Dashboard.tsx", "a near miss"),
                     row("react/src/Dashboard.tsx", "the exact one"))),
             FILES,
-            "");
+            "",
+            PurposeCuts.logged());
 
     assertEquals(
         List.of(row("react/src/Dashboard.tsx", "the exact one")), screened.fileSummaries());
@@ -222,7 +226,8 @@ class OverviewScreenTest {
                 "p",
                 List.of(row("react/src/main.tsx", "Renders it; hosts the two confirmed findings"))),
             FILES,
-            null);
+            null,
+            PurposeCuts.logged());
 
     assertEquals(List.of(row("react/src/main.tsx", "Renders it")), screened.fileSummaries());
   }
@@ -232,7 +237,7 @@ class OverviewScreenTest {
     var clean =
         summary("Adds it (THRILLHOUSEBOT-9). Done.", List.of(row("react/src/main.tsx", "renders")));
 
-    var screened = OverviewScreen.screen(clean, FILES, "");
+    var screened = OverviewScreen.screen(clean, FILES, "", PurposeCuts.logged());
 
     assertEquals("Done.", screened.prPurpose());
     assertEquals(clean.fileSummaries(), screened.fileSummaries());
@@ -245,7 +250,7 @@ class OverviewScreenTest {
             "Adds a retry to the uploader. One medium finding remains.",
             List.of(row("react/src/main.tsx", "renders")));
 
-    var screened = OverviewScreen.screen(answer, FILES, "");
+    var screened = OverviewScreen.screen(answer, FILES, "", PurposeCuts.logged());
 
     assertEquals("Adds a retry to the uploader.", screened.prPurpose());
     assertEquals("ok", screened.overallAssessment());
@@ -268,7 +273,7 @@ class OverviewScreenTest {
             null,
             List.of());
 
-    var screened = OverviewScreen.screen(answer, FILES, "");
+    var screened = OverviewScreen.screen(answer, FILES, "", PurposeCuts.logged());
 
     assertEquals("Solid.", screened.overallAssessment());
     assertEquals("Adds a retry.", screened.prPurpose());
@@ -313,11 +318,13 @@ class OverviewScreenTest {
 
     assertEquals(
         "Keeps the rest, i.e. the defaults.",
-        OverviewScreen.withoutInventedTickets(purpose, "Title: limits"));
+        OverviewScreen.withoutInventedTickets(purpose, "Title: limits", PurposeCuts.Sink.NONE));
     assertEquals(
         "Adjusts limits, E.G. ABCD-1, vs. EFGH-2. Ships it.",
         OverviewScreen.withoutInventedTickets(
-            "Adjusts limits, E.G. ABCD-1, vs. EFGH-2. Ships it.", "ABCD-1 EFGH-2"));
+            "Adjusts limits, E.G. ABCD-1, vs. EFGH-2. Ships it.",
+            "ABCD-1 EFGH-2",
+            PurposeCuts.Sink.NONE));
   }
 
   @Test
@@ -355,7 +362,9 @@ class OverviewScreenTest {
     assertEquals(
         "Runs the dev server via Vite.",
         OverviewScreen.withoutInventedTickets(
-            "Runs the dev server via Vite. Tracks ABCD-1.", "Title: dev server"));
+            "Runs the dev server via Vite. Tracks ABCD-1.",
+            "Title: dev server",
+            PurposeCuts.Sink.NONE));
   }
 
   @Test
@@ -378,12 +387,16 @@ class OverviewScreenTest {
     assertEquals(
         "Lists the parsers, codecs, etc.",
         OverviewScreen.withoutInventedTickets(
-            "Lists the parsers, codecs, etc. Adds ABCD-2 for the rotator.", "Title: parsers"));
+            "Lists the parsers, codecs, etc. Adds ABCD-2 for the rotator.",
+            "Title: parsers",
+            PurposeCuts.Sink.NONE));
     // Followed by lower case, "etc." stays inside its sentence.
     assertEquals(
         "",
         OverviewScreen.withoutInventedTickets(
-            "Lists parsers, etc. and adds ABCD-2 for the rotator.", "Title: parsers"));
+            "Lists parsers, etc. and adds ABCD-2 for the rotator.",
+            "Title: parsers",
+            PurposeCuts.Sink.NONE));
   }
 
   @Test
@@ -392,17 +405,20 @@ class OverviewScreenTest {
         "Hashes with BLAKE3-256 for the cache. Uses WHIRL-512.",
         OverviewScreen.withoutInventedTickets(
             "Hashes with BLAKE3-256 for the cache. Uses WHIRL-512. Fixes ABCD-9.",
-            "Title: cache\nWHIRL512 digests"));
+            "Title: cache\nWHIRL512 digests",
+            PurposeCuts.Sink.NONE));
     // Material that repeats its words, as every real PR text does, is read as well.
     assertEquals(
         "Uses WHIRL-512.",
         OverviewScreen.withoutInventedTickets(
             "Uses WHIRL-512.",
-            "Title: the cache\nThe cache keeps the WHIRL512 digests of the cache"));
+            "Title: the cache\nThe cache keeps the WHIRL512 digests of the cache",
+            PurposeCuts.Sink.NONE));
     // Pieced together across two words of the material, it is not held.
     assertEquals(
         "",
-        OverviewScreen.withoutInventedTickets("Fixes ABCD-9.", "Title: steps\nRun ABCD 9 times"));
+        OverviewScreen.withoutInventedTickets(
+            "Fixes ABCD-9.", "Title: steps\nRun ABCD 9 times", PurposeCuts.Sink.NONE));
   }
 
   @Test
@@ -416,12 +432,16 @@ class OverviewScreenTest {
     assertEquals(
         "Ships it.",
         OverviewScreen.withoutInventedTickets(
-            "Ships it. Fixes ticket abcd-12. Closes Proj-7.", material));
+            "Ships it. Fixes ticket abcd-12. Closes Proj-7.", material, PurposeCuts.Sink.NONE));
     // A closing verb elsewhere in the sentence does not make a compound a key.
     var compounds = "Fixes the phase-2 layout bug. Closes the stage-1 gap.";
-    assertEquals(compounds, OverviewScreen.withoutInventedTickets(compounds, material));
+    assertEquals(
+        compounds,
+        OverviewScreen.withoutInventedTickets(compounds, material, PurposeCuts.Sink.NONE));
     // A key the material holds in another case is kept, as are words without a tracker cue.
-    assertEquals(keptSentences, OverviewScreen.withoutInventedTickets(keptSentences, material));
+    assertEquals(
+        keptSentences,
+        OverviewScreen.withoutInventedTickets(keptSentences, material, PurposeCuts.Sink.NONE));
   }
 
   @Test
@@ -430,16 +450,18 @@ class OverviewScreenTest {
     var plain =
         "Adds python-3 support. Runs phase-2 of the migration. Speeds the stage-1 build."
             + " level-3 headings render too.";
-    assertEquals(plain, OverviewScreen.withoutInventedTickets(plain, "Title: build"));
+    assertEquals(
+        plain, OverviewScreen.withoutInventedTickets(plain, "Title: build", PurposeCuts.Sink.NONE));
     assertEquals(
         "abcd-12 builds first.",
-        OverviewScreen.withoutInventedTickets("abcd-12 builds first.", ""));
+        OverviewScreen.withoutInventedTickets("abcd-12 builds first.", "", PurposeCuts.Sink.NONE));
     // A tracker word, a leading #, or the prefix in capitals elsewhere makes one a key.
     assertEquals(
         "Ships it.",
         OverviewScreen.withoutInventedTickets(
             "Ships it. Fixes ticket abcd-12. Lands #wxyz-3. Also proj-9, as in PROJ-1.",
-            "Title: ship\nPROJ-1"));
+            "Title: ship\nPROJ-1",
+            PurposeCuts.Sink.NONE));
   }
 
   @Test
@@ -451,7 +473,7 @@ class OverviewScreenTest {
     assertEquals(
         "Follows ISO-8601 dates. Implements RFC-7231. Fixes CVE-2024-1234. Verifies payloads with"
             + " HMAC-256. Packs with ZSTD-1. Meets NIST-800 and OWASP-10.",
-        OverviewScreen.withoutInventedTickets(purpose, "Title: dates"));
+        OverviewScreen.withoutInventedTickets(purpose, "Title: dates", PurposeCuts.Sink.NONE));
   }
 
   @Test
@@ -459,11 +481,17 @@ class OverviewScreenTest {
     assertEquals(
         "Ships it. (abcd-12) lands too. — proj-7 lands too.",
         OverviewScreen.withoutInventedTickets(
-            "Ships it. (abcd-12) lands too. — proj-7 lands too.", "Title: ship"));
+            "Ships it. (abcd-12) lands too. — proj-7 lands too.",
+            "Title: ship",
+            PurposeCuts.Sink.NONE));
     assertEquals(
         "Ships it.",
-        OverviewScreen.withoutInventedTickets("Ships it. (ABCD-12) lands too.", "Title: ship"));
-    assertEquals("", OverviewScreen.withoutInventedTickets("ABCD-12 lands too.", "Title: ship"));
+        OverviewScreen.withoutInventedTickets(
+            "Ships it. (ABCD-12) lands too.", "Title: ship", PurposeCuts.Sink.NONE));
+    assertEquals(
+        "",
+        OverviewScreen.withoutInventedTickets(
+            "ABCD-12 lands too.", "Title: ship", PurposeCuts.Sink.NONE));
   }
 
   @Test
@@ -476,7 +504,8 @@ class OverviewScreenTest {
     assertEquals(
         "Returns HTTP-404 for unknown routes. Adds FIPS-140 validation. Speaks HTTP-2 and OAUTH-2."
             + " Adds SAML-2.0 and SAML-2 logins over SOAP-1.2. Hashes with SHAKE-256 and BASE-32.",
-        OverviewScreen.withoutInventedTickets(purpose, "Title: routes\nReturns 404"));
+        OverviewScreen.withoutInventedTickets(
+            purpose, "Title: routes\nReturns 404", PurposeCuts.Sink.NONE));
   }
 
   @Test
@@ -488,28 +517,73 @@ class OverviewScreenTest {
 
     assertEquals(
         "It ships a Makefile. Fixes JIRA-7 and uses SHA-256.",
-        OverviewScreen.withoutInventedTickets(purpose, "Title: rotator\nCloses jira-7"));
-    assertEquals("No key here.", OverviewScreen.withoutInventedTickets("No key here.", ""));
-    assertNull(OverviewScreen.withoutInventedTickets(null, ""));
+        OverviewScreen.withoutInventedTickets(
+            purpose, "Title: rotator\nCloses jira-7", PurposeCuts.Sink.NONE));
+    assertEquals(
+        "No key here.",
+        OverviewScreen.withoutInventedTickets("No key here.", "", PurposeCuts.Sink.NONE));
+    assertNull(OverviewScreen.withoutInventedTickets(null, "", PurposeCuts.Sink.NONE));
     // Every key of a sentence must be known; the first unknown one takes it out.
     assertEquals(
         "Known.",
-        OverviewScreen.withoutInventedTickets("Known. Fixes JIRA-7 and ABCD-9.", "JIRA-7"));
+        OverviewScreen.withoutInventedTickets(
+            "Known. Fixes JIRA-7 and ABCD-9.", "JIRA-7", PurposeCuts.Sink.NONE));
+  }
+
+  /**
+   * #1626: each purpose sentence the screen cuts, for an invented ticket key or for a count, is
+   * logged with the screen that cut it and its place, never its text; the assessment's are not.
+   */
+  @Test
+  void eachPurposeCutIsLoggedWithoutItsText() {
+    var answer =
+        new ReviewResponse.Summary(
+            0,
+            0,
+            0,
+            0,
+            0,
+            "Fine. One medium finding remains.",
+            "Closes ABCD-77. Adds a dashboard. It touches 6 files.",
+            List.of());
+
+    try (var log = CapturedLog.of(OverviewScreen.class)) {
+      assertEquals(
+          "Adds a dashboard.",
+          OverviewScreen.screen(answer, FILES, "", PurposeCuts.logged()).prPurpose());
+
+      var lines = log.at(Level.INFO);
+      assertEquals(2, lines.size(), lines::toString);
+      assertTrue(
+          lines.get(0).endsWith("cut purpose sentence 1 of 3: invented ticket key"),
+          lines::toString);
+      assertTrue(
+          lines.get(1).endsWith("cut purpose sentence 2 of 2: CountStatements"), lines::toString);
+      assertFalse(String.join(" ", lines).contains("ABCD"), lines::toString);
+    }
+    // The carried purpose is screened only to be judged: a lead cut there is recorded, not logged.
+    var quiet = PurposeCuts.quiet();
+    try (var log = CapturedLog.of(OverviewScreen.class)) {
+      OverviewScreen.screen(answer, FILES, "", quiet);
+
+      assertTrue(quiet.leadCut());
+      assertTrue(log.at(Level.INFO).isEmpty(), () -> log.at(Level.INFO).toString());
+    }
   }
 
   @Test
   void aSummaryThatPassesIsReturnedAsItIs() {
     var clean = summary("Adds a dashboard.", List.of(row("react/src/main.tsx", "renders it")));
 
-    assertSame(clean, OverviewScreen.screen(clean, FILES, ""));
-    assertNull(OverviewScreen.screen(null, FILES, ""));
+    assertSame(clean, OverviewScreen.screen(clean, FILES, "", PurposeCuts.logged()));
+    assertNull(OverviewScreen.screen(null, FILES, "", PurposeCuts.logged()));
   }
 
   @Test
   void aSummaryWhoseRowsNameNoChangedFileIsKeptForTheRendererToReport() {
     var stray = summary("p", List.of(row("elsewhere/Unknown.kt", "something")));
 
-    var screened = OverviewScreen.screen(stray, FILES, "");
+    var screened = OverviewScreen.screen(stray, FILES, "", PurposeCuts.logged());
 
     assertEquals(stray.fileSummaries(), screened.fileSummaries());
   }
@@ -521,7 +595,8 @@ class OverviewScreenTest {
             summary(
                 "p (THRILLHOUSEBOT-1).", List.of(row(null, "x"), row("react/src/main.tsx", null))),
             FILES,
-            "");
+            "",
+            PurposeCuts.logged());
 
     assertEquals(List.of(), screened.fileSummaries());
     assertEquals("", screened.prPurpose());
@@ -804,7 +879,7 @@ class OverviewScreenTest {
         };
     logger.addHandler(handler);
     try {
-      OverviewScreen.screen(summary, FILES, "");
+      OverviewScreen.screen(summary, FILES, "", PurposeCuts.logged());
     } finally {
       logger.removeHandler(handler);
     }
@@ -816,11 +891,13 @@ class OverviewScreenTest {
     assertEquals(
         "Ships.",
         OverviewScreen.withoutInventedTickets(
-            "Adds the fix, cf. THRILLHOUSEBOT-122 for details. Ships.", ""));
+            "Adds the fix, cf. THRILLHOUSEBOT-122 for details. Ships.", "", PurposeCuts.Sink.NONE));
     assertEquals(
         "Adds the fix, cf. THRILLHOUSEBOT-122 for details. Ships.",
         OverviewScreen.withoutInventedTickets(
-            "Adds the fix, cf. THRILLHOUSEBOT-122 for details. Ships.", "THRILLHOUSEBOT-122"));
+            "Adds the fix, cf. THRILLHOUSEBOT-122 for details. Ships.",
+            "THRILLHOUSEBOT-122",
+            PurposeCuts.Sink.NONE));
     assertEquals(
         List.of("Adds the fix, cf. THRILLHOUSEBOT-122 for details.", "Ships."),
         OverviewScreen.sentences("Adds the fix, cf. THRILLHOUSEBOT-122 for details. Ships."));
@@ -843,7 +920,10 @@ class OverviewScreenTest {
         OverviewScreen.screenedText("Renders the dashboard; " + clause, "+x", ""));
     var screened =
         OverviewScreen.screen(
-            summary("Purpose", List.of(row("react/src/main.tsx", clause))), FILES, "");
+            summary("Purpose", List.of(row("react/src/main.tsx", clause))),
+            FILES,
+            "",
+            PurposeCuts.logged());
     assertEquals(List.of(), screened.fileSummaries());
   }
 

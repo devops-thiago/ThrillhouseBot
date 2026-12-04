@@ -21,9 +21,11 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.thiagogonzaga.thrillhousebot.CapturedLog;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.List;
+import java.util.logging.Level;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -67,15 +69,47 @@ class InventedArtifactsTest {
 
   @Test
   void theSettingsPageOf250IsRemoved() {
-    var screened = InventedArtifacts.screen(summary(FIRST + " " + INVENTED, "ok"), ZIG_250);
+    var screened =
+        InventedArtifacts.screen(
+            summary(FIRST + " " + INVENTED, "ok"), ZIG_250, PurposeCuts.logged());
 
     assertEquals(FIRST, screened.prPurpose());
     assertEquals("ok", screened.overallAssessment());
     // The assessment is screened the same way.
     assertEquals(
         "Fine.",
-        InventedArtifacts.screen(summary(FIRST, "Fine. It adds a settings page."), ZIG_250)
+        InventedArtifacts.screen(
+                summary(FIRST, "Fine. It adds a settings page."), ZIG_250, PurposeCuts.logged())
             .overallAssessment());
+  }
+
+  /**
+   * #1626: each purpose sentence the screen cuts is logged with the screen's name and its place,
+   * never its text; the assessment's cuts are not purpose cuts.
+   */
+  @Test
+  void eachPurposeCutIsLoggedWithoutItsText() {
+    try (var log = CapturedLog.of(InventedArtifacts.class)) {
+      InventedArtifacts.screen(
+          summary(FIRST + " " + INVENTED, "Fine. It adds a settings page."),
+          ZIG_250,
+          PurposeCuts.logged());
+
+      var lines = log.at(Level.INFO);
+      assertEquals(1, lines.size(), lines::toString);
+      assertTrue(
+          lines.getFirst().endsWith("cut purpose sentence 2 of 2: InventedArtifacts"),
+          lines::toString);
+      assertFalse(lines.getFirst().contains("settings"), lines::toString);
+    }
+    // Screened only to be judged, a lead it cuts is recorded and not logged.
+    var quiet = PurposeCuts.quiet();
+    try (var log = CapturedLog.of(InventedArtifacts.class)) {
+      assertEquals(
+          "", InventedArtifacts.screen(summary(INVENTED, null), ZIG_250, quiet).prPurpose());
+      assertTrue(quiet.leadCut());
+      assertTrue(log.at(Level.INFO).isEmpty());
+    }
   }
 
   @ParameterizedTest
@@ -95,7 +129,7 @@ class InventedArtifactsTest {
   void aSentenceTheChangeBacksIsKept(String sentence) {
     var original = summary(sentence, sentence);
 
-    assertSame(original, InventedArtifacts.screen(original, ZIG_250));
+    assertSame(original, InventedArtifacts.screen(original, ZIG_250, PurposeCuts.logged()));
   }
 
   @Test
@@ -679,9 +713,9 @@ class InventedArtifactsTest {
     var fenced = "Adds the queue.\n```\na settings page\n```";
     var original = summary(fenced, null);
 
-    assertNull(InventedArtifacts.screen(null, ZIG_250));
-    assertSame(original, InventedArtifacts.screen(original, List.of()));
-    assertSame(original, InventedArtifacts.screen(original, ZIG_250));
+    assertNull(InventedArtifacts.screen(null, ZIG_250, PurposeCuts.logged()));
+    assertSame(original, InventedArtifacts.screen(original, List.of(), PurposeCuts.logged()));
+    assertSame(original, InventedArtifacts.screen(original, ZIG_250, PurposeCuts.logged()));
     assertEquals("", InventedArtifacts.withoutInvented("", InventedArtifacts.Change.of(ZIG_250)));
   }
 
