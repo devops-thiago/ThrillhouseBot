@@ -121,7 +121,7 @@ public class PrSummaryGenerator {
       SummaryLayout layout,
       SummaryRibbon ribbon,
       BrandChrome brand) {
-    this(diagramEnabled, largePrNudge, collapseSections, ribbon, brand, false);
+    this(diagramEnabled, largePrNudge, layout, ribbon, brand, false);
   }
 
   /**
@@ -137,7 +137,7 @@ public class PrSummaryGenerator {
     this(
         diagramEnabled,
         largePrNudge,
-        collapseSections,
+        new SummaryLayout(collapseSections, Set.of(), 0),
         ribbon,
         BrandChrome.PLAIN,
         deepLinksEnabled);
@@ -146,7 +146,7 @@ public class PrSummaryGenerator {
   private PrSummaryGenerator(
       boolean diagramEnabled,
       LargePrNudge largePrNudge,
-      boolean collapseSections,
+      SummaryLayout layout,
       SummaryRibbon ribbon,
       BrandChrome brand,
       boolean deepLinksEnabled) {
