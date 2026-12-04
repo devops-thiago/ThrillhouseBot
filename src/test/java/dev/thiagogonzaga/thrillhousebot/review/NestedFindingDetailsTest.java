@@ -229,6 +229,21 @@ class NestedFindingDetailsTest {
   }
 
   @Test
+  void noTrailingNoteWhenEvenTheNoteDoesNotFit() {
+    var first =
+        new Finding(
+            RiskLevel.HIGH, Confidence.LOW, "src/A.java", 1, "First", "First desc", null, null);
+    var second =
+        new Finding(
+            RiskLevel.MEDIUM, Confidence.LOW, "src/B.java", 2, "Second", "Second desc", null, null);
+    var sb = new StringBuilder();
+
+    NestedFindingDetails.appendAll(sb, List.of(first, second), _ -> "", 20);
+
+    assertEquals("", sb.toString());
+  }
+
+  @Test
   void trailingCountNoteIsCountedTowardTheBudget() {
     var first =
         new Finding(
