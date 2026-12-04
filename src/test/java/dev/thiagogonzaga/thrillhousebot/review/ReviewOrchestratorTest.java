@@ -13496,7 +13496,7 @@ class ReviewOrchestratorTest {
           new ReviewResult(
               List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
       when(mockVerdictBuilder.build(
-              any(), any(), any(), any(), any(VerdictBuilder.BuildInputs.class)))
+              any(), any(), any(), any(), any(VerdictBuilder.RoundSources.class)))
           .thenReturn(cleanResult);
       when(mockVerdictBuilder.checkTitle(any())).thenReturn("Looks good");
       verdictBuilder = mockVerdictBuilder;
@@ -13548,7 +13548,7 @@ class ReviewOrchestratorTest {
               "main");
       orchestrator.review(req);
 
-      var inputsCaptor = ArgumentCaptor.forClass(VerdictBuilder.BuildInputs.class);
+      var inputsCaptor = ArgumentCaptor.forClass(VerdictBuilder.RoundSources.class);
       verify(mockVerdictBuilder).build(any(), any(), any(), any(), inputsCaptor.capture());
       assertTrue(inputsCaptor.getValue().checkedInputs().staticAnalysisUsed());
     }
