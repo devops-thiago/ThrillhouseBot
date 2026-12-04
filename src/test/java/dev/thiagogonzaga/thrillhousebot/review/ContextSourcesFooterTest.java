@@ -130,6 +130,29 @@ class ContextSourcesFooterTest {
   }
 
   @Test
+  void namesTheLegacyOmittedCountWhenNamedGapsAndUnnamedOmissionsCoexist() {
+    var sources =
+        new ContextSourcesFooter.ContextSources(
+            false, false, 10, 10, "gpt-4o", 1, List.of(), 0, CiGatingMode.OFF, null);
+    var truncation =
+        new ReviewResult.TruncationDetail(
+            List.of("a.java", "b.java"),
+            List.of(),
+            List.of(),
+            List.of(),
+            List.of(),
+            List.of(),
+            SummaryDegradation.NONE,
+            VerificationCoverage.EMPTY);
+    var round = round(ReviewState.COMMENT, List.of(), false, 8, truncation);
+
+    var rendered = ContextSourcesFooter.render(sources, round).orElseThrow();
+
+    assertTrue(
+        rendered.contains("- **Truncation / caps:** 2 omitted, 6 omitted without names"), rendered);
+  }
+
+  @Test
   void omitsOptionalEmptyFieldsWhileKeepingPopulatedOnes() {
     var sources =
         new ContextSourcesFooter.ContextSources(

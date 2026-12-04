@@ -209,7 +209,7 @@ final class ContextSourcesFooter {
     addCount(parts, detail.responseCutFileNames().size(), "response cut");
     addCount(parts, detail.callFailedFileNames().size(), "call failed");
     var legacyOmitted = Math.max(0, round.omittedFiles() - detail.namedFileGaps());
-    addCount(parts, legacyOmitted, "omitted");
+    addCount(parts, legacyOmitted, "omitted without names");
     return String.join(", ", parts);
   }
 
