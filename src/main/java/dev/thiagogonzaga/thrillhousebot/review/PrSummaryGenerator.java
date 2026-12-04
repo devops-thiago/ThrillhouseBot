@@ -58,6 +58,8 @@ public class PrSummaryGenerator {
 
   private final BrandChrome brand;
 
+  private final boolean deepLinksEnabled;
+
   @Inject
   public PrSummaryGenerator(ThrillhouseConfig config) {
     this(
@@ -72,7 +74,8 @@ public class PrSummaryGenerator {
                 .orElse(BlockingStrictness.BALANCED),
             config.review().summaryRibbon().reviewTimeEnabled()),
         BotIdentity.from(config.github().botLogins()),
-        BrandChrome.from(config));
+        BrandChrome.from(config),
+        config.review().summaryDeepLinks() != null && config.review().summaryDeepLinks().enabled());
   }
 
   /** Visible for tests; the large-PR nudge stays off, matching its shipped default. */
@@ -118,13 +121,43 @@ public class PrSummaryGenerator {
       SummaryLayout layout,
       SummaryRibbon ribbon,
       BrandChrome brand) {
+    this(diagramEnabled, largePrNudge, layout, ribbon, brand, false);
+  }
+
+  /**
+   * Visible for tests: also pins whether dashboard deep links and the reviewed commit SHA are
+   * rendered in the summary footer (#1452).
+   */
+  PrSummaryGenerator(
+      boolean diagramEnabled,
+      LargePrNudge largePrNudge,
+      boolean collapseSections,
+      SummaryRibbon ribbon,
+      boolean deepLinksEnabled) {
+    this(
+        diagramEnabled,
+        largePrNudge,
+        new SummaryLayout(collapseSections, Set.of(), 0),
+        ribbon,
+        BrandChrome.PLAIN,
+        deepLinksEnabled);
+  }
+
+  private PrSummaryGenerator(
+      boolean diagramEnabled,
+      LargePrNudge largePrNudge,
+      SummaryLayout layout,
+      SummaryRibbon ribbon,
+      BrandChrome brand,
+      boolean deepLinksEnabled) {
     this(
         diagramEnabled,
         largePrNudge,
         layout,
         ribbon,
         BotIdentity.from(BotIdentity.DEFAULT_LOGINS),
-        brand);
+        brand,
+        deepLinksEnabled);
   }
 
   private PrSummaryGenerator(
@@ -133,13 +166,19 @@ public class PrSummaryGenerator {
       SummaryLayout layout,
       SummaryRibbon ribbon,
       BotIdentity botIdentity,
-      BrandChrome brand) {
+      BrandChrome brand,
+      boolean deepLinksEnabled) {
     this.diagramEnabled = diagramEnabled;
     this.largePrNudge = largePrNudge;
     this.layout = layout;
     this.ribbon = ribbon;
     this.botIdentity = botIdentity;
     this.brand = brand;
+    this.deepLinksEnabled = deepLinksEnabled;
+  }
+
+  boolean deepLinksEnabled() {
+    return deepLinksEnabled;
   }
 
   private static final int TEASER_FILES = 3;
@@ -556,6 +595,53 @@ public class PrSummaryGenerator {
   }
 
   /**
+   * Core summary inputs for {@link #generate(SummaryRequest, SummaryInputs)}, keeping the method
+   * within the 7-parameter limit.
+   */
+  public record SummaryRequest(
+      int filesChanged,
+      int additions,
+      int deletions,
+      List<ChangedFile> changedFiles,
+      ReviewResponse.Summary aiSummary,
+      ReviewResult round) {
+
+    public SummaryRequest {
+      changedFiles = changedFiles == null ? List.of() : List.copyOf(changedFiles);
+    }
+  }
+
+  /**
+   * Optional provenance and navigation inputs for the summary footer (#1452), paired with the
+   * description sources so {@link #generate(SummaryRequest, SummaryInputs)} stays within the
+   * 7-parameter limit.
+   *
+   * @param descriptionSources what the Description vs. Implementation section is held to
+   * @param sessionUrl public dashboard URL for the review session, or {@code null} / blank when
+   *     unavailable
+   * @param commitSha reviewed head commit SHA, or {@code null} / blank when unavailable
+   */
+  public record SummaryInputs(
+      DescriptionSources descriptionSources,
+      String sessionUrl,
+      String commitSha,
+      String ciSentences) {
+
+    public static final SummaryInputs NONE =
+        new SummaryInputs(DescriptionSources.NONE, null, null, "");
+
+    public SummaryInputs {
+      descriptionSources = Objects.requireNonNullElse(descriptionSources, DescriptionSources.NONE);
+      ciSentences = Objects.requireNonNullElse(ciSentences, "");
+    }
+
+    /** Inputs carrying only footer deep links, with no description sources. */
+    public SummaryInputs(String sessionUrl, String commitSha) {
+      this(DescriptionSources.NONE, sessionUrl, commitSha, "");
+    }
+  }
+
+  /**
    * {@link #generate(int, int, int, List, ReviewResponse.Summary, ReviewResult)}, with the
    * Description vs. Implementation section held to {@code sources} (#1074) and the summary taken
    * from {@code overview}: its sentences on the failing CI checks are written after the purpose
@@ -570,8 +656,26 @@ public class PrSummaryGenerator {
       CiFailureOverview.Overview overview,
       ReviewResult round,
       DescriptionSources sources) {
-    var aiSummary = overview.summary();
-    var ciSentences = overview.ciSentences();
+    return generate(
+        new SummaryRequest(
+            filesChanged, additions, deletions, changedFiles, overview.summary(), round),
+        new SummaryInputs(sources, null, null, overview.ciSentences()));
+  }
+
+  /**
+   * {@link #generate(int, int, int, List, ReviewResponse.Summary, ReviewResult)}, with description
+   * sources and optional dashboard deep-link / commit metadata (#1452).
+   */
+  public String generate(SummaryRequest request, SummaryInputs inputs) {
+    var filesChanged = request.filesChanged();
+    var additions = request.additions();
+    var deletions = request.deletions();
+    var changedFiles = request.changedFiles();
+    var aiSummary = request.aiSummary();
+    var round = request.round();
+    var effectiveInputs = inputs == null ? SummaryInputs.NONE : inputs;
+    var sources = effectiveInputs.descriptionSources();
+    var ciSentences = effectiveInputs.ciSentences();
     // The nudge keys off this round (see LargePrNudge) and stays off while an earlier finding is
     // open (#933); every other section describes the pull request as it stands, earlier rounds'
     // open findings included (#917).
@@ -697,12 +801,37 @@ public class PrSummaryGenerator {
     largePrNudge.render(filesChanged, additions, deletions, round).ifPresent(sb::append);
     appendMarkedWhenHeld(sb, result, CiSummarySections.CHECKS, ciChecksText(result));
 
-    // The footer's wording follows the branding settings; the marker above it does not.
-    sb.append(ReadBackMarkers.FOOTER).append("\n---\n");
-    sb.append(brand.summaryFooter((String) null, List.of("Reply with `/review` to re-run")))
-        .append("\n");
+    sb.append(ReadBackMarkers.FOOTER).append('\n');
+    appendFooter(sb, effectiveInputs);
 
     return sb.toString();
+  }
+
+  private void appendFooter(StringBuilder sb, SummaryInputs inputs) {
+    var segments = new ArrayList<String>();
+    segments.add("Reply with `/review` to re-run");
+    if (deepLinksEnabled) {
+      if (inputs.sessionUrl() != null && !inputs.sessionUrl().isBlank()) {
+        segments.add("[View session](" + inputs.sessionUrl().strip() + ")");
+      }
+      var shortSha = shortSha(inputs.commitSha());
+      if (shortSha != null) {
+        segments.add("Last reviewed commit: `" + shortSha + "`");
+      }
+    }
+    sb.append("---\n");
+    sb.append(brand.summaryFooter((String) null, segments)).append('\n');
+  }
+
+  private static String shortSha(String commitSha) {
+    if (commitSha == null) {
+      return null;
+    }
+    var trimmed = commitSha.strip();
+    if (trimmed.isEmpty()) {
+      return null;
+    }
+    return trimmed.length() > 7 ? trimmed.substring(0, 7) : trimmed;
   }
 
   /**

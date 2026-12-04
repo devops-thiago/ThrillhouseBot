@@ -280,6 +280,14 @@ class PurposeConformityTest {
         PurposeConformity.screen(answer(purpose), true, PATHS).prPurpose());
   }
 
+  /** A cut that would leave an open parenthesis in the facts takes the sentence instead. */
+  @Test
+  void aCutThatStrandsAnOpenParenthesisTakesTheSentence() {
+    var purpose = "It adds the waitlist (see issue #12 — the features the PR description states.)";
+
+    assertEquals("", PurposeConformity.screen(answer(purpose), true, PATHS).prPurpose());
+  }
+
   /**
    * A claim the facts cannot be cut away from takes the sentence: when nothing opens its clause,
    * when the facts before it cannot stand, and when they hold a claim of their own.

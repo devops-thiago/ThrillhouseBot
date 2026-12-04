@@ -57,6 +57,10 @@ cannot resolve its review threads.
   `[!CAUTION]`) that updates on CI-hold release, and signs the footer with links to the
   documentation site (controlled by `REVIEW_BRANDING_ICON_ENABLED` and
   `REVIEW_BRANDING_SITE_LINKS_ENABLED`).
+- **Dashboard deep links and reviewed commit SHA in the PR summary footer** (#1452): enriches the
+  summary footer with `[View session](...)` (when a dashboard session URL is available) and
+  `Last reviewed commit: <shortSha>` alongside the `/review` re-run hint. Enabled by default;
+  `REVIEW_SUMMARY_DEEP_LINKS_ENABLED=false` omits both when dashboard links should not be surfaced.
 - **Visual branding configuration and `BrandChrome` helper** (#1582): adds
   `REVIEW_BRANDING_ICON_ENABLED` and `REVIEW_BRANDING_SITE_LINKS_ENABLED` (both default `true`,
   independently switchable for air-gapped GitHub Enterprise Server or white-label installs) and
@@ -189,11 +193,11 @@ cannot resolve its review threads.
   Implementation section saying the change does the opposite, with open threads reporting it. The
   paragraph is now screened when the summary is rendered, with no extra model call: while the
   section lists a gap or an unmet linked-issue line, such a claim is cut at clause level when the
-  facts before it stand on their own, and the sentence goes otherwise, with a lead computed from
-  the changed files in place of a first sentence that had one after it. Only the claim is read,
-  never the behaviour, so
-  a sentence saying what the change does is still never cut, and a purpose that names an issue as
-  its source ("from issue #N") stays.
+  facts before it stand on their own (an unclosed parenthesis in them takes the sentence), and the
+  sentence goes otherwise, with a lead computed from the changed files in place of a first sentence
+  that had one after it. Only the claim is read, never the behaviour, so a sentence saying what the
+  change does is still never cut, and a purpose that names an issue as its source ("from issue #N")
+  stays.
 - **Code spans in "What this PR does" and in the ribbon's excerpt post as code spans** (#1628):
   the purpose paragraph and the excerpt were escaped with `MarkdownSafe.inline`, which turns every
   backtick into `&#96;`, so a span the summary call wrote showed as literal backticks instead of

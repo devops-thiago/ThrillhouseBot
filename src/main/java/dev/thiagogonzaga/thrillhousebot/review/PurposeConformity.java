@@ -65,10 +65,10 @@ import java.util.regex.Pattern;
  *
  * <p>A claim that closes its sentence is cut at clause level when the facts before the dash, comma,
  * semicolon, colon, parenthesis or "as" that opens its clause stand on their own: they are kept and
- * the sentence ends as it did. Otherwise the sentence goes, and when it was the first one with a
- * sentence after it the paragraph is opened by a lead computed from the changed files ({@link
- * PurposeLead}). Nothing else in the summary is touched: findings, gaps and file summaries are
- * carried through as they were.
+ * the sentence ends as it did. Facts holding an unclosed parenthesis do not stand on their own, so
+ * the sentence goes; when it was the first one with a sentence after it the paragraph is opened by
+ * a lead computed from the changed files ({@link PurposeLead}). Nothing else in the summary is
+ * touched: findings, gaps and file summaries are carried through as they were.
  */
 final class PurposeConformity {
 
@@ -316,7 +316,23 @@ final class PurposeConformity {
 
   /** Whether {@code facts} state something on their own, so the sentence can end with them. */
   private static boolean stands(String facts) {
-    return LETTER.matcher(facts).find() && !DANGLING.matcher(facts).find();
+    return LETTER.matcher(facts).find()
+        && !DANGLING.matcher(facts).find()
+        && balanced(withoutCodeSpans(facts));
+  }
+
+  /** Whether every parenthesis in {@code text} opens before it closes and none is left open. */
+  private static boolean balanced(String text) {
+    var depth = 0;
+    for (int i = 0; i < text.length(); i++) {
+      var c = text.charAt(i);
+      if (c == '(') {
+        depth++;
+      } else if (c == ')' && --depth < 0) {
+        return false;
+      }
+    }
+    return depth == 0;
   }
 
   /**
