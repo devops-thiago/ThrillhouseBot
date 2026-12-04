@@ -231,6 +231,36 @@ class PurposeConformityTest {
   }
 
   /**
+   * A relative clause that restricts a concrete noun states what the change does, not that it
+   * matches everything a source says, so it stays: "the endpoints the issue requires" names which
+   * endpoints, unlike "what the issue requires", which claims the whole of it.
+   */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "Adds the endpoints the issue requires.",
+        "Implements the retry the issue asks for.",
+        "Adds the header the PR description expects.",
+        "Adds the fields the description listed.",
+        "The change delivers the features the description promises."
+      })
+  void aSentenceFinalRelativeClauseIsKept(String purpose) {
+    var summary = answer(purpose);
+
+    assertSame(summary, PurposeConformity.screen(summary, true, PATHS));
+  }
+
+  /** Punctuation inside a code span is code, not the clause break that opens a claim. */
+  @Test
+  void aCommaInsideACodeSpanIsNotAClauseBreak() {
+    var purpose = "It implements the fee `A,B` — the features the PR description states.";
+
+    assertEquals(
+        "It implements the fee `A,B`.",
+        PurposeConformity.screen(answer(purpose), true, PATHS).prPurpose());
+  }
+
+  /**
    * A claim the facts cannot be cut away from takes the sentence: when nothing opens its clause,
    * when the facts before it cannot stand, and when they hold a claim of their own.
    */
@@ -238,7 +268,6 @@ class PurposeConformityTest {
   @ValueSource(
       strings = {
         "It implements what the PR description states.",
-        "The change delivers the features the description promises.",
         "It implements the fee and — the features the PR description states.",
         "It implements the fee to — the features the PR description states.",
         "42 — the features the PR description states.",

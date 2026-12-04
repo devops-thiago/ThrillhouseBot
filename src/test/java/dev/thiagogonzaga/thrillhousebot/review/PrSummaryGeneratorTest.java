@@ -3425,6 +3425,46 @@ class PrSummaryGeneratorTest {
     assertTrue(summary.contains("- " + criterion + "\n"), summary);
   }
 
+  /** A record-backed criterion line refutes the claim as a gap does (#1629). */
+  @Test
+  void aPurposeClaimingTheIssueIsMetIsCutWhileARecordListsItUnmet() {
+    var purpose = "It adds the waitlist and the lending flow, as issue #281 asks.";
+    var criterion = "Rejects manifest batches larger than 500 vehicles with HTTP 413";
+    var issue =
+        """
+        Issues this pull request is linked to: #281
+
+        ### Issue #281: Ferry terminal lane allocator
+        Linked by: a closing keyword in the PR body
+        Acceptance criteria (from the issue):
+        - [ ] Rejects manifest batches larger than 500 vehicles with HTTP 413
+        """;
+    var verdicts =
+        List.of(new ReviewResponse.CriterionVerdict(criterion, "unmet", "no size check"));
+    var sources =
+        new PrSummaryGenerator.DescriptionSources(
+                "", Set.of(), issue, BaseCodeCitations.NONE, verdicts)
+            .withRecords(
+                LinkedIssueRecords.standing(
+                    LinkedIssueRecords.ofRound(verdicts, issue, "h"), List.of(), issue, "h"));
+    var aiSummary = new ReviewResponse.Summary(0, 0, 0, 0, 0, "ok", purpose, List.of());
+
+    var summary =
+        generator.generate(
+            2,
+            40,
+            10,
+            FILES_307,
+            new CiFailureOverview.Overview(aiSummary, ""),
+            firstReview(),
+            sources);
+
+    assertTrue(
+        summary.contains("### What this PR does\nIt adds the waitlist and the lending flow.\n\n"),
+        summary);
+    assertTrue(summary.contains("Linked issue #281: " + criterion), summary);
+  }
+
   /** A first sentence that goes is replaced by a lead computed from the changed files (#1626). */
   @Test
   void aFirstSentenceThatGoesGetsALeadComputedFromTheChangedFiles() {

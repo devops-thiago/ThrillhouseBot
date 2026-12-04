@@ -54,15 +54,19 @@ import java.util.regex.Pattern;
  *       statement of what the change does (rc8).
  *   <li><b>Naming a source is not claiming it is met.</b> "Adds the waitlist from issue
  *       ThrillhouseBot-test#289" holds no verb of stating after the source, so it stays whatever
- *       the section lists.
+ *       the section lists. So does a relative clause that restricts a concrete noun ("Adds the
+ *       endpoints the issue requires"), which states what the change does; a free-relative object
+ *       ("It implements what the PR description states") is the claim instead and is cut.
  *   <li><b>A negated claim stays.</b> "It does not implement the features the PR description
  *       states" is true, and a negation anywhere before the claim leaves the sentence alone.
+ *   <li><b>Punctuation inside a code span is code.</b> A comma or dash in a span such as {@code
+ *       `A,B`} never opens the claim's clause.
  * </ul>
  *
  * <p>A claim that closes its sentence is cut at clause level when the facts before the dash, comma,
  * semicolon, colon, parenthesis or "as" that opens its clause stand on their own: they are kept and
- * the sentence ends as it did. Otherwise the sentence goes, and when it was the first one the
- * paragraph is opened by a lead computed from the changed files, as any other cut lead is ({@link
+ * the sentence ends as it did. Otherwise the sentence goes, and when it was the first one with a
+ * sentence after it the paragraph is opened by a lead computed from the changed files ({@link
  * PurposeLead}). Nothing else in the summary is touched: findings, gaps and file summaries are
  * carried through as they were.
  */
@@ -124,6 +128,13 @@ final class PurposeConformity {
 
   /** What may follow a claim that closes its sentence: closing punctuation and markup only. */
   private static final Pattern CLOSING = Pattern.compile("[\\s\"'”’)\\]*_`.!?]*+");
+
+  /**
+   * A free-relative object the claim completes: "what the description states" is a claim about the
+   * whole of what the source says, so the sentence goes when its facts cannot be cut away from it.
+   */
+  private static final Pattern FREE_RELATIVE =
+      Pattern.compile("(?i)\\b(?:what|whatever|whichever|everything|who|whoever)\\s*+\\z");
 
   /** Punctuation the facts before a claim may end with, which the cut leaves out. */
   private static final Pattern TRAILING_BREAK = Pattern.compile("[,;:—–\\s-]++\\z");
@@ -226,19 +237,45 @@ final class PurposeConformity {
    * the sentence has to go; {@code sentence} itself when it holds no claim that closes it.
    */
   private static String screened(String sentence) {
-    var claim = closingClaim(sentence);
-    if (claim == null || NEGATION.matcher(sentence.substring(0, claim.start())).find()) {
+    var masked = withoutCodeSpans(sentence);
+    var claim = closingClaim(masked);
+    if (claim == null || NEGATION.matcher(masked.substring(0, claim.start())).find()) {
       return sentence;
     }
-    var clauseStart = clauseStart(sentence, claim);
+    var clauseStart = clauseStart(masked, claim);
     if (clauseStart < 0) {
-      return null;
+      return FREE_RELATIVE.matcher(masked.substring(0, claim.start())).find() ? null : sentence;
     }
-    var facts = TRAILING_BREAK.matcher(sentence.substring(0, clauseStart)).replaceFirst("");
-    if (!stands(facts) || !claims(facts).isEmpty()) {
+    var factsEnd =
+        TRAILING_BREAK.matcher(sentence.substring(0, clauseStart)).replaceFirst("").length();
+    var facts = sentence.substring(0, factsEnd);
+    if (!stands(facts) || !claims(masked.substring(0, factsEnd)).isEmpty()) {
       return null;
     }
     return facts + terminal(sentence.substring(claim.end()), facts);
+  }
+
+  /**
+   * {@code text} with one-line code spans blanked out, every index kept: punctuation inside a code
+   * span is code, never the dash or comma that opens a claim's clause.
+   */
+  private static String withoutCodeSpans(String text) {
+    var masked = text.toCharArray();
+    for (int i = 0; i < masked.length; i++) {
+      if (masked[i] != '`') {
+        continue;
+      }
+      var close = text.indexOf('`', i + 1);
+      var newline = text.indexOf('\n', i + 1);
+      if (close < 0 || (newline >= 0 && close > newline)) {
+        continue;
+      }
+      for (int j = i; j <= close; j++) {
+        masked[j] = ' ';
+      }
+      i = close;
+    }
+    return new String(masked);
   }
 
   /** The claim that closes {@code sentence}, or {@code null} when none does. */
@@ -274,6 +311,9 @@ final class PurposeConformity {
     var breaks = CLAUSE_BREAK.matcher(sentence).region(0, claim.end());
     while (breaks.find()) {
       at = breaks.start();
+      while (at < breaks.end() && Character.isWhitespace(sentence.charAt(at))) {
+        at++;
+      }
     }
     return at;
   }
