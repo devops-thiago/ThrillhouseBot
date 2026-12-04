@@ -415,19 +415,27 @@ record SummaryRibbon(
     var text = purpose.strip().replaceAll("\\s+", " ");
     var first = text.substring(0, firstSentenceEnd(text));
     if (first.length() > MAX_EXCERPT) {
-      var cut = first.lastIndexOf(' ', MAX_EXCERPT);
-      first = first.substring(0, cut > 0 ? cut : MAX_EXCERPT) + "…";
+      first = EvidenceText.cut(first, MAX_EXCERPT + 1);
     } else if (first.equals(text)) {
       return Optional.empty();
     }
-    return Optional.of(MarkdownSafe.inline(first));
+    return Optional.of(MarkdownSafe.proseLine(first));
   }
 
-  /** Where the first sentence of {@code text} ends, or its length when no sentence ends in it. */
+  /**
+   * Where the first sentence of {@code text} ends, or its length when no sentence ends in it. A
+   * sentence end inside a code span does not end it: the span would be left open, so the search
+   * goes on after that span.
+   */
   private static int firstSentenceEnd(String text) {
+    var spans = EvidenceText.spans(text);
     for (var end = 1; end < text.length(); end++) {
       if (text.charAt(end) == ' ' && endsSentence(text, end)) {
-        return end;
+        var outside = EvidenceText.spanEndAt(end, spans);
+        if (outside == end) {
+          return end;
+        }
+        end = outside;
       }
     }
     return text.length();

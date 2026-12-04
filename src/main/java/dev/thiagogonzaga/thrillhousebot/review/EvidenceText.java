@@ -54,7 +54,7 @@ final class EvidenceText {
    * @param contentEnd where its closing run starts
    * @param end where its closing run ends
    */
-  private record Span(int start, int content, int contentEnd, int end) {}
+  record Span(int start, int content, int contentEnd, int end) {}
 
   /**
    * {@code text} with a backslash before each backtick that no run of the same length closes. Such
@@ -91,11 +91,27 @@ final class EvidenceText {
   }
 
   /**
+   * {@code at}, or where the code span it falls inside ends, so a text cut at the position this
+   * returns keeps that span whole. A position outside every span, or at the end of one, is itself.
+   *
+   * @param spans the code spans of the text {@code at} indexes, resolved once by a caller that asks
+   *     about many positions of the same text
+   */
+  static int spanEndAt(int at, List<Span> spans) {
+    for (var span : spans) {
+      if (span.start() < at && at < span.end()) {
+        return span.end();
+      }
+    }
+    return at;
+  }
+
+  /**
    * The code spans of {@code text}, in order, read in one pass: the runs of backticks are found
    * once, and each run that may open a span looks its closing run up among the later runs of its
    * length.
    */
-  private static List<Span> spans(String text) {
+  static List<Span> spans(String text) {
     var starts = new ArrayList<Integer>();
     var byLength = new HashMap<Integer, List<Integer>>();
     var i = 0;

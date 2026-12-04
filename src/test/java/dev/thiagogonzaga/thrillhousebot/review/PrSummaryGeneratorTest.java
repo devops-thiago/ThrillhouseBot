@@ -592,12 +592,32 @@ class PrSummaryGeneratorTest {
     var summary = generator.generate(1, 5, 0, List.of(), aiSummary, result);
 
     // The purpose paragraph routes through the same helper as every other model field: it is
-    // flattened and neutralized, so no heading, </details>, fence, or pipe escapes the section.
-    assertTrue(summary.contains(MarkdownSafe.inline(hostilePurpose)), summary);
+    // flattened and neutralized, so no heading, </details> or fence escapes the section.
+    assertTrue(summary.contains(MarkdownSafe.proseLine(hostilePurpose)), summary);
     assertFalse(summary.contains("\n### Injected"), summary);
     assertEquals(
         countOccurrences(summary, "<details>"), countOccurrences(summary, "</details>"), summary);
     assertFalse(summary.contains("```"), summary);
+  }
+
+  @Test
+  void keepsACodeSpanInThePurposeParagraph() {
+    var aiSummary =
+        new ReviewResponse.Summary(0, 0, 0, 0, 0, "ok", "Adds a `POST /readings` path.", List.of());
+    var result =
+        new ReviewResult(
+            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+
+    var summary = generator.generate(1, 5, 0, List.of(), aiSummary, result);
+
+    var paragraph =
+        summary
+            .lines()
+            .dropWhile(line -> !line.equals("### What this PR does"))
+            .skip(1)
+            .findFirst()
+            .orElseThrow();
+    assertEquals("Adds a `POST /readings` path.", paragraph);
   }
 
   @Test
