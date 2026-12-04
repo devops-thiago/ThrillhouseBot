@@ -24,7 +24,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
- * Opt-in collapsed "Context sources" footer appended to the PR summary comment (#1451).
+ * Collapsed "Context sources" footer appended to the PR summary comment (#1451).
  *
  * <p>Rendered strictly from deterministic pipeline facts (zero extra model calls) and sanitized so
  * no secret, credential-bearing URL, or Markdown/HTML break-out can reach the comment.
@@ -33,7 +33,13 @@ final class ContextSourcesFooter {
 
   static final String SUMMARY_HEADER = "<summary><strong>Context sources</strong></summary>";
 
-  private static final Pattern USERINFO_IN_URL = Pattern.compile("://[^/?#@\\s]*+@");
+  /**
+   * The userinfo of an authority, up to the last {@code @} before the path, query or fragment: an
+   * unencoded {@code @} inside the password would leave the tail of the credential in the link if
+   * only the first one were stripped.
+   */
+  private static final Pattern USERINFO_IN_URL = Pattern.compile("://[^/?#\\s]*@");
+
   private static final Pattern SECRET_QUERY_PARAM =
       Pattern.compile("(?i)[?&][^=&]*(?:api[_-]?key|token|secret|password|auth|access[_-]?token)=");
 

@@ -600,8 +600,7 @@ public class PrSummaryGenerator {
 
   /**
    * {@link #generate(int, int, int, List, CiFailureOverview.Overview, ReviewResult,
-   * DescriptionSources)}, appending the opt-in collapsed Context sources footer when enabled
-   * (#1451).
+   * DescriptionSources)}, appending the collapsed Context sources footer when enabled (#1451).
    */
   public String generate(
       SummaryStats stats,

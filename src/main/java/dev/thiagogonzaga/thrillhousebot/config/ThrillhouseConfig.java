@@ -753,7 +753,7 @@ public interface ThrillhouseConfig {
     /** Visual branding of the bot's GitHub comments (#1582). */
     BrandingConfig branding();
 
-    /** Opt-in additions to the PR summary comment (#1451). */
+    /** Additions to the PR summary comment (#1451). */
     SummaryConfig summary();
 
     @WithName("large-pr-nudge")

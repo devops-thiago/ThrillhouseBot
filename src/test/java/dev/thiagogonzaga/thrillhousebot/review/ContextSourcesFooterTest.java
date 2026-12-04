@@ -26,6 +26,13 @@ import org.junit.jupiter.api.Test;
 /** Unit tests for {@link ContextSourcesFooter}. */
 class ContextSourcesFooterTest {
 
+  private static final FakeCredentials FAKE = new FakeCredentials(1451);
+
+  /** A credential-shaped model name, built at run time so no literal of that shape is written. */
+  private static String credentialShapedModel() {
+    return "sk" + "-proj-" + FAKE.alnum(20);
+  }
+
   private static ReviewResult round(
       ReviewState state,
       List<ReviewResult.CiCheck> offendingChecks,
@@ -234,7 +241,7 @@ class ContextSourcesFooterTest {
 
   @Test
   void redactsSecretsAndEscapesMarkdownBreakouts() {
-    var secretModel = "sk-proj-1234567890abcdefghij";
+    var secretModel = credentialShapedModel();
     assertEquals("[redacted]", ContextSourcesFooter.safeModelIdentifier(secretModel));
     assertEquals(
         "[redacted]",
@@ -256,7 +263,7 @@ class ContextSourcesFooterTest {
 
     var rendered = ContextSourcesFooter.render(hostileSources, cleanRound()).orElseThrow();
 
-    assertFalse(rendered.contains("sk-proj-"), rendered);
+    assertFalse(rendered.contains(secretModel), rendered);
     assertFalse(rendered.contains("user:secret"), rendered);
     assertFalse(rendered.contains("<script>"), rendered);
     assertFalse(rendered.contains("@team"), rendered);
@@ -281,8 +288,25 @@ class ContextSourcesFooterTest {
     assertEquals(
         "",
         ContextSourcesFooter.safeSessionUrl(
-            "https://bot.example/session/sk-proj-1234567890abcdef"));
+            "https://bot.example/session/" + credentialShapedModel()));
     assertEquals("", ContextSourcesFooter.safeSessionUrl("https://bot.example/session/1?token=1"));
+    assertEquals(
+        "", ContextSourcesFooter.safeSessionUrl("https://bot.example/session/1?oauth_token=1"));
+    assertEquals(
+        "", ContextSourcesFooter.safeSessionUrl("https://bot.example/session/1?client_secret=1"));
+    assertEquals(
+        "", ContextSourcesFooter.safeSessionUrl("https://bot.example/session/1?auth-token=1"));
+    // The userinfo runs to the last '@' of the authority, so an unencoded '@' inside the password
+    // leaves none of it in the link.
+    assertEquals(
+        "https://bot.example/session/abc-123",
+        ContextSourcesFooter.safeSessionUrl("https://user:se@cret@bot.example/session/abc-123"));
+    assertEquals(
+        "https://bot.example/session/abc-123",
+        ContextSourcesFooter.safeSessionUrl("https://user:secret@bot.example/session/abc-123"));
+    assertEquals(
+        "https://bot.example/session/a@b",
+        ContextSourcesFooter.safeSessionUrl("https://bot.example/session/a@b"));
     assertEquals(
         "", ContextSourcesFooter.safeSessionUrl("https://bot.example/session/1) [evil](https://x"));
     assertEquals(
