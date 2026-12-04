@@ -69,17 +69,24 @@ final class NestedFindingDetails {
       int maxTotalLength) {
     for (int i = 0; i < findings.size(); i++) {
       var block = renderFinding(findings.get(i), notesFor.apply(findings.get(i)));
-      if (sb.length() + block.length() > maxTotalLength) {
-        int remaining = findings.size() - i;
-        sb.append("- _…and ")
-            .append(remaining)
-            .append(" more finding")
-            .append(remaining == 1 ? "" : "s")
-            .append(" (omitted to fit GitHub's comment size limit)._\n");
+      var nextNote = i + 1 < findings.size() ? trailingCountNote(findings.size() - i - 1) : "";
+      if (sb.length() + block.length() + nextNote.length() > maxTotalLength) {
+        var note = trailingCountNote(findings.size() - i);
+        if (sb.length() + note.length() <= maxTotalLength) {
+          sb.append(note);
+        }
         return;
       }
       sb.append(block);
     }
+  }
+
+  private static String trailingCountNote(int remaining) {
+    return "- _…and "
+        + remaining
+        + " more finding"
+        + (remaining == 1 ? "" : "s")
+        + " (omitted to fit GitHub's comment size limit)._\n";
   }
 
   static String renderFinding(Finding finding, String trailingNotes) {

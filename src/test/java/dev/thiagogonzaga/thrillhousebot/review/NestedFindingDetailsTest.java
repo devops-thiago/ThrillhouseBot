@@ -199,7 +199,7 @@ class NestedFindingDetailsTest {
     var firstBlock = NestedFindingDetails.renderFinding(first, "note");
 
     NestedFindingDetails.appendAll(
-        sb, List.of(first, second, third), _ -> "note", firstBlock.length() + 10);
+        sb, List.of(first, second, third), _ -> "note", firstBlock.length() + 120);
 
     var out = sb.toString();
     assertTrue(out.contains("First"), out);
@@ -220,11 +220,33 @@ class NestedFindingDetailsTest {
     var sb = new StringBuilder();
     var firstBlock = NestedFindingDetails.renderFinding(first, "");
 
-    NestedFindingDetails.appendAll(sb, List.of(first, second), _ -> "", firstBlock.length() + 5);
+    NestedFindingDetails.appendAll(sb, List.of(first, second), _ -> "", firstBlock.length() + 80);
 
     var out = sb.toString();
     assertTrue(
         out.contains("…and 1 more finding (omitted to fit GitHub's comment size limit)."), out);
+    assertBalancedDetails(out);
+  }
+
+  @Test
+  void trailingCountNoteIsCountedTowardTheBudget() {
+    var first =
+        new Finding(
+            RiskLevel.HIGH, Confidence.LOW, "src/A.java", 1, "First", "First desc", null, null);
+    var second =
+        new Finding(
+            RiskLevel.MEDIUM, Confidence.LOW, "src/B.java", 2, "Second", "Second desc", null, null);
+    var third =
+        new Finding(
+            RiskLevel.LOW, Confidence.LOW, "src/C.java", 3, "Third", "Third desc", null, null);
+    var sb = new StringBuilder();
+    var budget = NestedFindingDetails.renderFinding(first, "").length() + 20;
+
+    NestedFindingDetails.appendAll(sb, List.of(first, second, third), _ -> "", budget);
+
+    var out = sb.toString();
+    assertTrue(out.length() <= budget, out);
+    assertTrue(out.contains("…and 3 more findings"), out);
     assertBalancedDetails(out);
   }
 
