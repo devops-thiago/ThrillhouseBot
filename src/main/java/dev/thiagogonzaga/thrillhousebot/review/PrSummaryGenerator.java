@@ -1286,7 +1286,7 @@ public class PrSummaryGenerator {
    */
   private static void appendPrPurpose(
       StringBuilder sb, ReviewResponse.Summary aiSummary, String ciSentences) {
-    var purpose = aiSummary == null ? "" : MarkdownSafe.inline(aiSummary.prPurpose());
+    var purpose = aiSummary == null ? "" : MarkdownSafe.proseLine(aiSummary.prPurpose());
     var paragraph = (purpose + " " + ciSentences).strip();
     if (paragraph.isEmpty()) {
       return;
