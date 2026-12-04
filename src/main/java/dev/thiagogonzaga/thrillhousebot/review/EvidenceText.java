@@ -91,6 +91,19 @@ final class EvidenceText {
   }
 
   /**
+   * {@code at}, or where the code span it falls inside ends, so a text cut at the position this
+   * returns keeps that span whole. A position outside every span, or at the end of one, is itself.
+   */
+  static int spanEndAt(String text, int at) {
+    for (var span : spans(text)) {
+      if (span.start() < at && at < span.end()) {
+        return span.end();
+      }
+    }
+    return at;
+  }
+
+  /**
    * The code spans of {@code text}, in order, read in one pass: the runs of backticks are found
    * once, and each run that may open a span looks its closing run up among the later runs of its
    * length.

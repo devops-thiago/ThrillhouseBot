@@ -176,6 +176,13 @@ cannot resolve its review threads.
 
 ### Fixed
 
+- **Code spans in "What this PR does" and in the ribbon's excerpt post as code spans** (#1628):
+  the purpose paragraph and the excerpt were escaped with `MarkdownSafe.inline`, which turns every
+  backtick into `&#96;`, so a span the summary call wrote showed as literal backticks instead of
+  code. Both now render through `MarkdownSafe.proseLine`, which keeps a one-line code span, still
+  escapes a `<` that could open a tag or a comment, still guards mentions and writes a span holding
+  a `|` as a code element. The excerpt is cut by `EvidenceText.cut`, which never leaves a span
+  open, and a sentence end inside a span no longer ends the excerpt.
 - **"What this PR does" no longer opens mid-sentence after its first sentence is cut**: when the
   check on counts and sizes, the check on file paths or the summary check took out the
   paragraph's first sentence, the paragraph opened with the sentence written to follow it, such

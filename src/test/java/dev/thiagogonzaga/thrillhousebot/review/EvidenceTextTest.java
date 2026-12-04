@@ -109,6 +109,18 @@ class EvidenceTextTest {
   }
 
   @Test
+  void aPositionInsideACodeSpanMovesToTheEndOfThatSpan() {
+    var text = "Adds a `POST /readings` path.";
+
+    assertEquals(text.indexOf(" path."), EvidenceText.spanEndAt(text, text.indexOf("/readings")));
+    assertEquals(text.indexOf(" path."), EvidenceText.spanEndAt(text, text.indexOf("`POST") + 1));
+    assertEquals(6, EvidenceText.spanEndAt(text, 6));
+    assertEquals(text.length(), EvidenceText.spanEndAt(text, text.length()));
+    // A run no other run closes opens no span, so no position is inside one.
+    assertEquals(9, EvidenceText.spanEndAt("Adds a `POST path.", 9));
+  }
+
+  @Test
   void aCutNeverFallsBetweenABackslashAndWhatItEscapes() {
     // The room ends right after the backslash; a lone one would escape the ellipsis.
     assertEquals("aaaaaaaaa…", EvidenceText.cut("a".repeat(9) + "\\`" + "b".repeat(20), 11));
