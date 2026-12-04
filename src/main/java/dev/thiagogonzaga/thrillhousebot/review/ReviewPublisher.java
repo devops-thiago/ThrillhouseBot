@@ -1140,8 +1140,8 @@ public class ReviewPublisher {
   /**
    * Adds {@code listings}, the sections naming findings this review opened no thread for, under the
    * sentence on clearing such a finding (#548), unless the body's opening has given it. The
-   * sentence comes first, where GitHub's length limit cannot cut it: each listing is sized against
-   * the room the body leaves it.
+   * sentence comes first, where GitHub's length limit cannot cut it. With nested finding details
+   * on, each listing is sized against the room the body leaves it; the flat listing is not bounded.
    */
   private void addUnderClearingInstruction(List<String> bodyParts, List<String> listings) {
     if (!listings.isEmpty() && !instructed(bodyParts)) {
