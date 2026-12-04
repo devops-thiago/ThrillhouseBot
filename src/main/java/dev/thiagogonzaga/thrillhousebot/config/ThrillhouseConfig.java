@@ -1190,6 +1190,23 @@ public interface ThrillhouseConfig {
      */
     @WithDefault("true")
     boolean enabled();
+
+    /**
+     * Comma-separated section keys that start expanded ({@code <details open>}) even when {@code
+     * summary-collapse.enabled=true}. Supported keys: {@code changes-overview}, {@code
+     * changed-files}, {@code risk-assessment}, {@code previous-findings}, {@code double-check}, and
+     * {@code what-checked}. Parsed case-insensitively with whitespace trimmed; unknown or blank
+     * entries are ignored.
+     */
+    Optional<List<String>> openSections();
+
+    /**
+     * Maximum number of changed files for which the Changed Files walkthrough table is rendered.
+     * When greater than {@code 0} and the changed-file count exceeds this limit, the table is
+     * omitted and replaced with a one-line note. {@code 0} (the default) disables the cap.
+     */
+    @WithDefault("0")
+    int walkthroughMaxFiles();
   }
 
   /**

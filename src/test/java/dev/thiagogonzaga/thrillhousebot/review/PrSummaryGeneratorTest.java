@@ -25,6 +25,8 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -3455,5 +3457,152 @@ class PrSummaryGeneratorTest {
                 + PurposeLead.GENERIC
                 + " The change set also includes tests.\n\n"),
         summary);
+  }
+
+  @Test
+  void openSectionsRendersDetailsOpenForConfiguredSections() {
+    var openAll =
+        new SummaryLayout(
+            true,
+            Set.of(
+                SummaryLayout.Section.CHANGES_OVERVIEW,
+                SummaryLayout.Section.CHANGED_FILES,
+                SummaryLayout.Section.RISK_ASSESSMENT,
+                SummaryLayout.Section.PREVIOUS_FINDINGS,
+                SummaryLayout.Section.DOUBLE_CHECK,
+                SummaryLayout.Section.WHAT_CHECKED),
+            0);
+    var gen = new PrSummaryGenerator(false, LargePrNudge.DISABLED, openAll);
+    var files = List.of(new PrSummaryGenerator.ChangedFile("src/A.java", "modified"));
+    var doubleCheck =
+        new Finding(
+            RiskLevel.LOW, Confidence.LOW, "src/A.java", 5, "Double check me", "desc", null, null);
+    var withPreviousAndDoubleCheck =
+        new ReviewResult(
+            List.of(doubleCheck),
+            0,
+            0,
+            0,
+            1,
+            RiskLevel.LOW,
+            ReviewState.COMMENT,
+            false,
+            "",
+            List.of(new ReviewResult.PreviousFindingStatus(1, "resolved", "Fixed")),
+            List.of(),
+            0);
+
+    var summary = gen.generate(1, 5, 2, files, null, withPreviousAndDoubleCheck);
+
+    assertTrue(
+        summary.contains(
+            "### Changes Overview\n<details open>\n<summary>1 file, +5 / -2 lines</summary>"),
+        summary);
+    assertTrue(
+        summary.contains("<details open>\n<summary>1 file: show walkthrough</summary>"), summary);
+    assertTrue(
+        summary.contains(
+            "### Risk Assessment\n<details open>\n<summary>0 critical, 0 high, 0 medium, 1 low</summary>"),
+        summary);
+    assertTrue(
+        summary.contains(
+            "### Previous Findings Status\n<details open>\n<summary>Earlier rounds: 1 resolved · 0 open</summary>"),
+        summary);
+    assertTrue(
+        summary.contains(
+            "### Things to double-check\n<details open>\n<summary>1 lower-confidence finding</summary>"),
+        summary);
+
+    var clean =
+        new ReviewResult(
+            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+    var cleanSummary = gen.generate(1, 5, 2, files, null, clean);
+    assertTrue(
+        cleanSummary.contains("<details open>\n<summary>What was checked</summary>"), cleanSummary);
+  }
+
+  @Test
+  void walkthroughMaxFilesOmitsTableOnlyWhenExceeded() {
+    var files =
+        List.of(
+            new PrSummaryGenerator.ChangedFile("src/A.java", "modified"),
+            new PrSummaryGenerator.ChangedFile("src/B.java", "modified"),
+            new PrSummaryGenerator.ChangedFile("src/C.java", "modified"));
+    var clean =
+        new ReviewResult(
+            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+
+    var atLimit =
+        new PrSummaryGenerator(false, LargePrNudge.DISABLED, new SummaryLayout(true, Set.of(), 3));
+    var atLimitSummary = atLimit.generate(3, 10, 0, files, null, clean);
+    assertTrue(atLimitSummary.contains("| File | Change | Summary |"), atLimitSummary);
+
+    var overLimit =
+        new PrSummaryGenerator(false, LargePrNudge.DISABLED, new SummaryLayout(true, Set.of(), 2));
+    var overLimitSummary = overLimit.generate(3, 10, 0, files, null, clean);
+    assertFalse(overLimitSummary.contains("| File | Change | Summary |"), overLimitSummary);
+    assertTrue(
+        overLimitSummary.contains(
+            "### Changed Files\nChanged Files table omitted (3 files exceeds limit of 2).\n"),
+        overLimitSummary);
+  }
+
+  @Test
+  void defaultSummaryLayoutMatchesLegacyBooleanConstructor() {
+    var legacy = new PrSummaryGenerator(false, LargePrNudge.DISABLED, true);
+    var withDefaultLayout =
+        new PrSummaryGenerator(false, LargePrNudge.DISABLED, SummaryLayout.DEFAULT);
+    var withRibbon =
+        new PrSummaryGenerator(false, LargePrNudge.DISABLED, new SummaryRibbon(true, false));
+    var withBrand =
+        new PrSummaryGenerator(
+            false, LargePrNudge.DISABLED, new SummaryRibbon(true, false), BrandChrome.PLAIN);
+    var files = List.of(new PrSummaryGenerator.ChangedFile("src/A.java", "modified"));
+    var clean =
+        new ReviewResult(
+            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+
+    var expected = legacy.generate(1, 5, 2, files, null, clean);
+    assertEquals(expected, withDefaultLayout.generate(1, 5, 2, files, null, clean));
+    assertEquals(expected, withRibbon.generate(1, 5, 2, files, null, clean));
+    assertEquals(expected, withBrand.generate(1, 5, 2, files, null, clean));
+  }
+
+  @Test
+  void injectConstructorWiresOpenSectionsAndWalkthroughMaxFiles() {
+    var config = mock(ThrillhouseConfig.class);
+    var review = mock(ThrillhouseConfig.ReviewConfig.class);
+    var diagram = mock(ThrillhouseConfig.DiagramConfig.class);
+    var nudge = mock(ThrillhouseConfig.LargePrNudgeConfig.class);
+    var collapse = mock(ThrillhouseConfig.SummaryCollapseConfig.class);
+    var ribbon = mock(ThrillhouseConfig.SummaryRibbonConfig.class);
+    var confidence = mock(ThrillhouseConfig.ReviewConfidenceConfig.class);
+    when(config.review()).thenReturn(review);
+    when(review.diagram()).thenReturn(diagram);
+    when(review.largePrNudge()).thenReturn(nudge);
+    when(review.summaryCollapse()).thenReturn(collapse);
+    when(collapse.enabled()).thenReturn(true);
+    when(collapse.openSections()).thenReturn(Optional.of(List.of("risk-assessment")));
+    when(collapse.walkthroughMaxFiles()).thenReturn(1);
+    when(review.summaryRibbon()).thenReturn(ribbon);
+    when(review.reviewConfidence()).thenReturn(confidence);
+    when(review.blockingStrictness()).thenReturn("balanced");
+    var github = mock(ThrillhouseConfig.GitHubConfig.class);
+    when(config.github()).thenReturn(github);
+    when(github.botLogins()).thenReturn(List.of("thrillhousebot[bot]"));
+
+    var fromConfig = new PrSummaryGenerator(config);
+    var files =
+        List.of(
+            new PrSummaryGenerator.ChangedFile("src/A.java", "modified"),
+            new PrSummaryGenerator.ChangedFile("src/B.java", "modified"));
+    var clean =
+        new ReviewResult(
+            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+
+    var summary = fromConfig.generate(2, 5, 0, files, null, clean);
+    assertTrue(summary.contains("### Risk Assessment\n<details open>"), summary);
+    assertTrue(
+        summary.contains("Changed Files table omitted (2 files exceeds limit of 1)."), summary);
   }
 }
