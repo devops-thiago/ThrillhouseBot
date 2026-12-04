@@ -310,6 +310,8 @@ Prices used for cost tracking, keyed by model name (the `AI_MODEL` value) like t
 | Variable | Description | Type | Default |
 |---|---|---|---|
 | `REVIEW_SUMMARY_COLLAPSE_ENABLED`<br>`thrillhousebot.review.summary-collapse.enabled` | Fold the change totals, the changed-files table and the previous-findings counts, and the risk table when there is no critical or high finding. | boolean | `true` |
+| `REVIEW_SUMMARY_OPEN_SECTIONS`<br>`thrillhousebot.review.summary-collapse.open-sections` | Comma-separated section keys that start expanded (`<details open>`) even when `summary-collapse.enabled=true`. Supported keys: `changes-overview`, `changed-files`, `risk-assessment`, `previous-findings`, `double-check`, and `what-checked`. Parsed case-insensitively with whitespace trimmed; unknown or blank entries are ignored. | list | _(none)_ |
+| `REVIEW_SUMMARY_WALKTHROUGH_MAX_FILES`<br>`thrillhousebot.review.summary-collapse.walkthrough-max-files` | Maximum number of changed files for which the Changed Files walkthrough table is rendered. When greater than `0` and the changed-file count exceeds this limit, the table is omitted and replaced with a one-line note. `0` (the default) disables the cap. | integer | `0` |
 
 ## `thrillhousebot.review.summary-ribbon`
 

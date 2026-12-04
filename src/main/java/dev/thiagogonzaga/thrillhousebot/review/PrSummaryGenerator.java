@@ -49,7 +49,7 @@ public class PrSummaryGenerator {
   // Opt-in "large PR, nothing inline" note; carries its own thresholds and off switch.
   private final LargePrNudge largePrNudge;
 
-  private final boolean collapseSections;
+  private final SummaryLayout layout;
 
   private final SummaryRibbon ribbon;
 
@@ -65,7 +65,7 @@ public class PrSummaryGenerator {
     this(
         config.review().diagram().enabled(),
         LargePrNudge.from(config.review().largePrNudge()),
-        config.review().summaryCollapse().enabled(),
+        SummaryLayout.from(config.review().summaryCollapse()),
         new SummaryRibbon(
             config.review().summaryRibbon().enabled(),
             config.review().summaryRibbon().impactLine(),
@@ -93,27 +93,32 @@ public class PrSummaryGenerator {
     this(
         diagramEnabled,
         largePrNudge,
-        collapseSections,
+        new SummaryLayout(collapseSections, Set.of(), 0),
         new SummaryRibbon(true, false),
         BrandChrome.PLAIN);
   }
 
+  /** Visible for tests: pins custom {@link SummaryLayout} preferences. */
+  PrSummaryGenerator(boolean diagramEnabled, LargePrNudge largePrNudge, SummaryLayout layout) {
+    this(diagramEnabled, largePrNudge, layout, new SummaryRibbon(true, false), BrandChrome.PLAIN);
+  }
+
   /** Visible for tests: also pins the ribbon, on without the impact line by default. */
   PrSummaryGenerator(boolean diagramEnabled, LargePrNudge largePrNudge, SummaryRibbon ribbon) {
-    this(diagramEnabled, largePrNudge, true, ribbon, BrandChrome.PLAIN);
+    this(diagramEnabled, largePrNudge, SummaryLayout.DEFAULT, ribbon, BrandChrome.PLAIN);
   }
 
   /** Visible for tests: also pins the branding, plain by default in the other test constructors. */
   PrSummaryGenerator(
       boolean diagramEnabled, LargePrNudge largePrNudge, SummaryRibbon ribbon, BrandChrome brand) {
-    this(diagramEnabled, largePrNudge, true, ribbon, brand);
+    this(diagramEnabled, largePrNudge, SummaryLayout.DEFAULT, ribbon, brand);
   }
 
   /** The bot's built-in logins stand in where a test pins everything else. */
   private PrSummaryGenerator(
       boolean diagramEnabled,
       LargePrNudge largePrNudge,
-      boolean collapseSections,
+      SummaryLayout layout,
       SummaryRibbon ribbon,
       BrandChrome brand) {
     this(diagramEnabled, largePrNudge, collapseSections, ribbon, brand, false);
@@ -148,7 +153,7 @@ public class PrSummaryGenerator {
     this(
         diagramEnabled,
         largePrNudge,
-        collapseSections,
+        layout,
         ribbon,
         BotIdentity.from(BotIdentity.DEFAULT_LOGINS),
         brand,
@@ -158,14 +163,14 @@ public class PrSummaryGenerator {
   private PrSummaryGenerator(
       boolean diagramEnabled,
       LargePrNudge largePrNudge,
-      boolean collapseSections,
+      SummaryLayout layout,
       SummaryRibbon ribbon,
       BotIdentity botIdentity,
       BrandChrome brand,
       boolean deepLinksEnabled) {
     this.diagramEnabled = diagramEnabled;
     this.largePrNudge = largePrNudge;
-    this.collapseSections = collapseSections;
+    this.layout = layout;
     this.ribbon = ribbon;
     this.botIdentity = botIdentity;
     this.brand = brand;
@@ -740,7 +745,8 @@ public class PrSummaryGenerator {
     sb.append("### Changes Overview\n");
     openFold(
         sb,
-        collapseSections,
+        layout.collapseSections(),
+        SummaryLayout.Section.CHANGES_OVERVIEW,
         fileCount(filesChanged)
             + ", "
             + signed('+', additions)
@@ -750,16 +756,17 @@ public class PrSummaryGenerator {
     sb.append("- **Files changed:** ").append(filesChanged).append("\n");
     sb.append("- **Lines added:** ").append(signed('+', additions)).append("\n");
     sb.append("- **Lines removed:** ").append(signed('-', deletions)).append("\n");
-    closeFold(sb, collapseSections);
+    closeFold(sb, layout.collapseSections());
     sb.append("\n");
 
     appendChangedFiles(sb, filesChanged, changedFiles, surfaces.fileSummaries());
 
-    var foldRisk = collapseSections && result.criticalCount() + result.highCount() == 0;
+    var foldRisk = layout.collapseSections() && result.criticalCount() + result.highCount() == 0;
     sb.append("### Risk Assessment\n");
     openFold(
         sb,
         foldRisk,
+        SummaryLayout.Section.RISK_ASSESSMENT,
         "%d critical, %d high, %d medium, %d low"
             .formatted(
                 result.criticalCount(),
@@ -962,7 +969,8 @@ public class PrSummaryGenerator {
     if (superseded > 0) {
       counts.append(" · ").append(superseded).append(" superseded");
     }
-    openFold(sb, collapseSections, counts.toString());
+    openFold(
+        sb, layout.collapseSections(), SummaryLayout.Section.PREVIOUS_FINDINGS, counts.toString());
     sb.append("| Status | Count |\n");
     sb.append("|--------|-------|\n");
     sb.append("| ✅ Resolved | ").append(resolved).append(" |\n");
@@ -973,7 +981,7 @@ public class PrSummaryGenerator {
           .append(superseded)
           .append(" |\n");
     }
-    closeFold(sb, collapseSections);
+    closeFold(sb, layout.collapseSections());
     sb.append("\n");
   }
 
@@ -981,9 +989,12 @@ public class PrSummaryGenerator {
    * Folds what follows behind {@code label}, up to {@link #closeFold}. The blank line lets GitHub
    * render the markdown inside the block.
    */
-  private static void openFold(StringBuilder sb, boolean fold, String label) {
+  private void openFold(
+      StringBuilder sb, boolean fold, SummaryLayout.Section section, String label) {
     if (fold) {
-      sb.append("<details>\n<summary>").append(label).append("</summary>\n\n");
+      sb.append(layout.isOpen(section) ? "<details open>\n<summary>" : "<details>\n<summary>")
+          .append(label)
+          .append("</summary>\n\n");
     }
   }
 
@@ -1036,8 +1047,8 @@ public class PrSummaryGenerator {
     if (checked.isEmpty()) {
       return;
     }
-    if (collapseSections) {
-      sb.append("<details>\n<summary>What was checked</summary>\n\n");
+    if (layout.collapseSections()) {
+      openFold(sb, true, SummaryLayout.Section.WHAT_CHECKED, "What was checked");
     } else {
       sb.append("### What was checked\n");
     }
@@ -1045,7 +1056,7 @@ public class PrSummaryGenerator {
     appendCheckedDimensionsLine(sb, checked);
     appendCheckedPassesLine(sb, checked);
     appendCheckedContextLine(sb, checked);
-    if (collapseSections) {
+    if (layout.collapseSections()) {
       sb.append("\n</details>\n\n");
     } else {
       sb.append('\n');
@@ -1240,7 +1251,7 @@ public class PrSummaryGenerator {
    * needs to clear it from the PR conversation is printed (#548). The list ends with the comment
    * that clears one, since none of its items has a thread to reply on.
    */
-  private static void appendDoubleCheckFindings(
+  private void appendDoubleCheckFindings(
       StringBuilder sb, ReviewResult result, Set<Finding> carried, BotIdentity botIdentity) {
     var findings = result.doubleCheckFindings();
     if (findings.isEmpty()) {
@@ -1248,7 +1259,8 @@ public class PrSummaryGenerator {
     }
     var inline = result.findings().stream().filter(Finding::postsInline).toList();
     sb.append("### Things to double-check\n");
-    sb.append("<details>\n");
+    sb.append(
+        layout.isOpen(SummaryLayout.Section.DOUBLE_CHECK) ? "<details open>\n" : "<details>\n");
     sb.append("<summary>")
         .append(findings.size())
         .append(" lower-confidence finding")
@@ -1658,12 +1670,24 @@ public class PrSummaryGenerator {
     if (changedFiles == null || changedFiles.isEmpty()) {
       return;
     }
-    var rows = walkthroughRows(changedFiles, summaryByPath);
     sb.append("### Changed Files\n");
-    if (collapseSections) {
+    if (layout.exceedsWalkthroughMaxFiles(changedFiles.size())) {
+      sb.append("Changed Files table omitted (")
+          .append(changedFiles.size())
+          .append(" files exceeds limit of ")
+          .append(layout.walkthroughMaxFiles())
+          .append(").\n\n");
+      return;
+    }
+    var rows = walkthroughRows(changedFiles, summaryByPath);
+    if (layout.collapseSections()) {
       sb.append(walkthroughTeaser(rows));
     }
-    openFold(sb, collapseSections, fileCount(totalFilesChanged) + ": show walkthrough");
+    openFold(
+        sb,
+        layout.collapseSections(),
+        SummaryLayout.Section.CHANGED_FILES,
+        fileCount(totalFilesChanged) + ": show walkthrough");
     sb.append("| File | Change | Summary |\n");
     sb.append("|------|--------|---------|\n");
     for (ChangedFile file : rows) {
@@ -1681,7 +1705,7 @@ public class PrSummaryGenerator {
     if (overflow > 0) {
       sb.append("\n_…and ").append(overflow).append(" more file(s)._\n");
     }
-    closeFold(sb, collapseSections);
+    closeFold(sb, layout.collapseSections());
     sb.append("\n");
   }
 

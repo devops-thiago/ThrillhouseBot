@@ -17,6 +17,13 @@ cannot resolve its review threads.
 
 ### Added
 
+- **Operator preferences for summary layout** (#1454): adds `REVIEW_SUMMARY_OPEN_SECTIONS`
+  (`thrillhousebot.review.summary-collapse.open-sections`) to start selected folded sections
+  expanded (`<details open>`) even when `REVIEW_SUMMARY_COLLAPSE_ENABLED=true` (`changes-overview`,
+  `changed-files`, `risk-assessment`, `previous-findings`, `double-check`, `what-checked`), and
+  `REVIEW_SUMMARY_WALKTHROUGH_MAX_FILES`
+  (`thrillhousebot.review.summary-collapse.walkthrough-max-files`) to replace the Changed Files
+  walkthrough table with a concise one-line note when changed files exceed the configured limit.
 - **Per-repository `review.language` setting in `.github/thrillhousebot.yml`** (#1255): adds
   `review.language` (`en`/`en-*` -> default English, `pt`/`pt-BR` -> `pt-BR`, unknown or malformed
   values falling back to English with one warning), wiring a trusted language instruction into
