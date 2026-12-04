@@ -277,6 +277,25 @@ class ContextSourcesFooterTest {
   }
 
   @Test
+  void rejectsQueryParamNamesCarryingASecretKeywordAnywhere() {
+    assertEquals(
+        "", ContextSourcesFooter.safeSessionUrl("https://bot.example/session/1?private_key=1"));
+    assertEquals(
+        "", ContextSourcesFooter.safeSessionUrl("https://bot.example/session/1?secretkey=1"));
+    assertEquals(
+        "", ContextSourcesFooter.safeSessionUrl("https://bot.example/session/1?privateKey=1"));
+    assertEquals(
+        "", ContextSourcesFooter.safeSessionUrl("https://bot.example/session/1?auth_code=1"));
+    assertEquals(
+        "", ContextSourcesFooter.safeSessionUrl("https://bot.example/session/1?api_key_v2=1"));
+    assertEquals(
+        "", ContextSourcesFooter.safeSessionUrl("https://bot.example/session/1?page=2&token_id=1"));
+    assertEquals(
+        "https://bot.example/session/1?page=2",
+        ContextSourcesFooter.safeSessionUrl("https://bot.example/session/1?page=2"));
+  }
+
+  @Test
   void rejectsUnsafeOrMalformedDashboardUrls() {
     assertEquals("", ContextSourcesFooter.safeSessionUrl(null));
     assertEquals("", ContextSourcesFooter.safeSessionUrl("   "));

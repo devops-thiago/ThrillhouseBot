@@ -40,8 +40,15 @@ final class ContextSourcesFooter {
    */
   private static final Pattern USERINFO_IN_URL = Pattern.compile("://[^/?#\\s]*@");
 
+  /**
+   * A query parameter whose name carries a credential keyword anywhere in it, not only immediately
+   * before the {@code =}: {@code private_key}, {@code secretkey} and {@code auth_code} name a
+   * secret as surely as {@code token} does. A name that merely contains a keyword ({@code author},
+   * {@code monkey}) is read as secret-bearing too, because the deep link is the bot's own session
+   * URL: losing it costs the footer one row, while leaking a credential costs the session.
+   */
   private static final Pattern SECRET_QUERY_PARAM =
-      Pattern.compile("(?i)[?&][^=&]*(?:api[_-]?key|token|secret|password|auth|access[_-]?token)=");
+      Pattern.compile("(?i)[?&][^=&]*(?:key|token|secret|password|auth)[^=&]*=");
 
   private ContextSourcesFooter() {}
 
