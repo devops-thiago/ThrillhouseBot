@@ -1655,9 +1655,9 @@ bounded block bounded again is returned as it is.
   between backticks, which `OutdatedOutputHider` still accepts. The Agent next steps block
   (`AgentNextSteps`) posts each finding's `path:line`, in its row and its `resolved` command, the
   Basis block (`FindingBasis`) a rule's glob and the rules source, and the merge risk section
-  (`MergeRiskSection`) each area name the same way (#1665). A `resolved` command copied from the
-  block's source for a path holding a `|` or an invisible character does not name its finding,
-  which holds it. `inline`, `proseLine` and
+  (`MergeRiskSection`) each area name the same way (#1665). A `resolved` command does not name its finding
+  when copied from the block's source for a path holding a `|`, or copied either way for a path
+  holding an invisible character; the finding stays held. `inline`, `proseLine` and
   `proseCell` are for prose: a link, an image, a web address and an issue reference stay
   markdown in them, so a name posted on its own does not go through them. The summary's sentence
   on each failing check (`CiFailureCitations.overviewSentences`) is the bot's own text: a
