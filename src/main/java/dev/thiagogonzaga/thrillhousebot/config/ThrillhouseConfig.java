@@ -616,8 +616,8 @@ public interface ThrillhouseConfig {
 
     /**
      * Comma-separated logins allowed to run slash commands without write access. Does not apply to
-     * the {@code resolved} and {@code declined} directives. Unset means only users with write
-     * access.
+     * {@code /fix} or to the {@code resolved} and {@code declined} directives. Unset means only
+     * users with write access.
      */
     @WithName("manual-trigger-allowed-logins")
     Optional<List<String>> manualTriggerAllowedLogins();

@@ -128,10 +128,10 @@ command word gets a written answer instead.
 **Access.** Every slash command except `/help` needs write access to the
 repository, or a login listed in
 `THRILLHOUSEBOT_REVIEW_MANUAL_TRIGGER_ALLOWED_LOGINS`, because the commands spend
-the operator's AI budget. The `resolved` and `declined` directives always need
-write access, confirmed with GitHub's collaborator-permission answer for the
-comment's author (write, maintain or admin); the allowlist does not extend to
-them. The comment's `author_association` is only a first check: an organization
+the operator's AI budget. `/fix` and the `resolved` and `declined` directives
+always need write access, confirmed with GitHub's collaborator-permission answer
+for the comment's author (write, maintain or admin); the allowlist does not
+extend to them. The comment's `author_association` is only a first check: an organization
 `MEMBER` or an invited `COLLABORATOR` who has read or triage access cannot close
 or decline a finding. `/help` is open to anyone, but for a commenter without
 write access the bot answers it once per pull request per hour and ignores the
@@ -206,8 +206,10 @@ partially applied), capped at `REVIEW_FIX_MAX_EDITED_FILES` files, never written
 PRs (the bot can only push branches to the repository it is installed on) and on a PR whose
 branch is the repository's default branch. Enabling it
 requires the GitHub App to hold the **contents: write** permission and
-`REVIEW_FIX_ENABLED=true`. Each run spends AI budget and is restricted to the same
-write-access holders as `/review`.
+`REVIEW_FIX_ENABLED=true`. Each run spends AI budget and pushes a branch, so it is
+restricted to commenters with write access; the manual-trigger allowlist does not
+admit it. Only the slash form runs it on a thread: `@thrillhousebot fix …` there is
+answered as a conversational reply.
 <!-- docs:commands:end -->
 
 ## Quick start
