@@ -256,8 +256,9 @@ final class PurposeConformity {
   }
 
   /**
-   * {@code text} with one-line code spans blanked out, every index kept: punctuation inside a code
-   * span is code, never the dash or comma that opens a claim's clause.
+   * {@code text} with code spans blanked out, even a span that closes on a later line, every index
+   * kept: punctuation inside a code span is code, never the dash or comma that opens a claim's
+   * clause.
    */
   private static String withoutCodeSpans(String text) {
     var masked = text.toCharArray();
