@@ -17,10 +17,10 @@ package dev.thiagogonzaga.thrillhousebot.review;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
@@ -109,7 +109,7 @@ class VerdictBuilderTest {
               return statuses == null ? List.of() : statuses;
             });
     lenient()
-        .when(summaryGenerator.generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), any()))
+        .when(summaryGenerator.generate(any(PrSummaryGenerator.SummaryRequest.class), any()))
         .thenReturn("");
   }
 
@@ -198,10 +198,10 @@ class VerdictBuilderTest {
         CiFailureCitations.NONE,
         new VerdictBuilder.LinkedIssueContext(section, BaseCodeCitations.NONE, List.of(), "H"));
 
-    var sources = ArgumentCaptor.forClass(PrSummaryGenerator.DescriptionSources.class);
+    var sources = ArgumentCaptor.forClass(PrSummaryGenerator.SummaryInputs.class);
     verify(summaryGenerator)
-        .generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), sources.capture());
-    assertEquals(List.of(thisRound, earlier), sources.getValue().records());
+        .generate(any(PrSummaryGenerator.SummaryRequest.class), sources.capture());
+    assertEquals(List.of(thisRound, earlier), sources.getValue().descriptionSources().records());
 
     // On another head the stored round does not speak; this round's verdict is its own.
     builder.build(
@@ -213,8 +213,8 @@ class VerdictBuilderTest {
         CiFailureCitations.NONE,
         new VerdictBuilder.LinkedIssueContext(section, BaseCodeCitations.NONE, List.of(), "other"));
     verify(summaryGenerator, times(2))
-        .generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), sources.capture());
-    assertEquals(List.of(thisRound), sources.getValue().records());
+        .generate(any(PrSummaryGenerator.SummaryRequest.class), sources.capture());
+    assertEquals(List.of(thisRound), sources.getValue().descriptionSources().records());
   }
 
   @Test
@@ -229,11 +229,11 @@ class VerdictBuilderTest {
 
     builder.build(ctx, CLEAN_RESPONSE, CI_CLEAR, plan, "claims", CiFailureCitations.NONE, linked);
 
-    var sources = ArgumentCaptor.forClass(PrSummaryGenerator.DescriptionSources.class);
+    var sources = ArgumentCaptor.forClass(PrSummaryGenerator.SummaryInputs.class);
     verify(summaryGenerator)
-        .generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), sources.capture());
-    assertEquals(linked, sources.getValue().linkedIssues());
-    assertEquals("claims", sources.getValue().claimText());
+        .generate(any(PrSummaryGenerator.SummaryRequest.class), sources.capture());
+    assertEquals(linked, sources.getValue().descriptionSources().linkedIssues());
+    assertEquals("claims", sources.getValue().descriptionSources().claimText());
   }
 
   @Test
@@ -737,15 +737,15 @@ class VerdictBuilderTest {
     var plan =
         new DiffBudgetPlanner.BudgetPlan(
             List.of(), List.of(), List.of(), true, null, null, null, null);
-    var sources = ArgumentCaptor.forClass(PrSummaryGenerator.DescriptionSources.class);
+    var sources = ArgumentCaptor.forClass(PrSummaryGenerator.SummaryInputs.class);
 
     builder.build(contextAfterNaming(bullet, true), CLEAN_RESPONSE, CI_CLEAR, plan, "PR text");
     builder.build(contextAfterNaming(bullet, false), CLEAN_RESPONSE, CI_CLEAR, plan, "PR text");
 
     verify(summaryGenerator, times(2))
-        .generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), sources.capture());
-    var unchanged = sources.getAllValues().get(0);
-    var moved = sources.getAllValues().get(1);
+        .generate(any(PrSummaryGenerator.SummaryRequest.class), sources.capture());
+    var unchanged = sources.getAllValues().get(0).descriptionSources();
+    var moved = sources.getAllValues().get(1).descriptionSources();
     assertEquals("PR text", unchanged.claimText());
     assertEquals(java.util.Set.of(reference), unchanged.previouslyNamed());
     assertEquals(java.util.Set.of(), moved.previouslyNamed());
@@ -1209,13 +1209,14 @@ class VerdictBuilderTest {
     var plan =
         new DiffBudgetPlanner.BudgetPlan(
             List.of(), List.of("a.java"), List.of(), true, null, null, null, null);
-    var rowsCaptor = ArgumentCaptor.forClass(List.class);
+    var rowsCaptor = ArgumentCaptor.forClass(PrSummaryGenerator.SummaryRequest.class);
 
     builder.build(ctx, CLEAN_RESPONSE, CI_CLEAR, plan);
 
-    verify(summaryGenerator)
-        .generate(anyInt(), anyInt(), anyInt(), rowsCaptor.capture(), any(), any(), any());
-    assertTrue(rowsCaptor.getValue().isEmpty(), rowsCaptor.getValue().toString());
+    verify(summaryGenerator).generate(rowsCaptor.capture(), any());
+    assertTrue(
+        rowsCaptor.getValue().changedFiles().isEmpty(),
+        rowsCaptor.getValue().changedFiles().toString());
   }
 
   @Test
@@ -1234,15 +1235,14 @@ class VerdictBuilderTest {
         new DiffBudgetPlanner.BudgetPlan(
             List.of(), List.of(), List.of(), true, null, null, null, null);
     plan.recordSpendCeilingSkippedFiles(List.of("skipped.java"));
-    var rowsCaptor = ArgumentCaptor.forClass(List.class);
+    var rowsCaptor = ArgumentCaptor.forClass(PrSummaryGenerator.SummaryRequest.class);
 
     builder.build(ctx, CLEAN_RESPONSE, CI_CLEAR, plan);
 
-    verify(summaryGenerator)
-        .generate(anyInt(), anyInt(), anyInt(), rowsCaptor.capture(), any(), any(), any());
+    verify(summaryGenerator).generate(rowsCaptor.capture(), any());
     assertEquals(
         List.of(new PrSummaryGenerator.ChangedFile("reviewed.java", "modified")),
-        rowsCaptor.getValue(),
+        rowsCaptor.getValue().changedFiles(),
         "a ceiling-skipped (never reviewed) file must not keep its walkthrough row");
   }
 
@@ -1263,15 +1263,14 @@ class VerdictBuilderTest {
     var plan =
         new DiffBudgetPlanner.BudgetPlan(
             List.of(), List.of("a.java"), List.of(), true, null, null, null, null);
-    var rowsCaptor = ArgumentCaptor.forClass(List.class);
+    var rowsCaptor = ArgumentCaptor.forClass(PrSummaryGenerator.SummaryRequest.class);
 
     builder.build(ctx, CLEAN_RESPONSE, CI_CLEAR, plan);
 
-    verify(summaryGenerator)
-        .generate(anyInt(), anyInt(), anyInt(), rowsCaptor.capture(), any(), any(), any());
+    verify(summaryGenerator).generate(rowsCaptor.capture(), any());
     assertEquals(
         List.of(new PrSummaryGenerator.ChangedFile(null, "modified")),
-        rowsCaptor.getValue(),
+        rowsCaptor.getValue().changedFiles(),
         "only the named omitted file is dropped; the unnamed one keeps its row");
   }
 
@@ -1282,12 +1281,11 @@ class VerdictBuilderTest {
   }
 
   @Test
-  void roundSourcesRoutesSessionUrlAndCommitShaWhenDeepLinksEnabled() {
+  void roundSourcesRouteSessionUrlAndCommitShaToTheSummary() {
     var ctx = contextWithLineCapOmissions(0);
     var plan =
         new DiffBudgetPlanner.BudgetPlan(
             List.of(), List.of(), List.of(), true, null, null, null, null);
-    when(summaryGenerator.deepLinksEnabled()).thenReturn(true);
     when(summaryGenerator.generate(any(PrSummaryGenerator.SummaryRequest.class), any()))
         .thenReturn("summary with deep links");
 
@@ -1311,11 +1309,9 @@ class VerdictBuilderTest {
     assertEquals("https://bot.example/session/abc", inputsCaptor.getValue().sessionUrl());
     assertEquals("1234567890", inputsCaptor.getValue().commitSha());
 
-    // When deepLinksEnabled is true but both sessionUrl and commitSha are null, falls back to
-    // the 7-arg generate(...) path.
-    when(summaryGenerator.generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), any()))
-        .thenReturn("legacy summary");
-    var fallback =
+    // With neither a session URL nor a commit SHA the same call is made, with both absent: the
+    // generator leaves the footer without deep links.
+    var withoutLinks =
         builder.build(
             ctx,
             CLEAN_RESPONSE,
@@ -1327,9 +1323,13 @@ class VerdictBuilderTest {
                 new VerdictBuilder.LinkedIssueContext("", BaseCodeCitations.NONE),
                 null,
                 null));
-    assertEquals("legacy summary", fallback.summaryMarkdown());
+    assertEquals("summary with deep links", withoutLinks.summaryMarkdown());
+    verify(summaryGenerator, times(2))
+        .generate(any(PrSummaryGenerator.SummaryRequest.class), inputsCaptor.capture());
+    assertNull(inputsCaptor.getValue().sessionUrl());
+    assertNull(inputsCaptor.getValue().commitSha());
 
-    // When only commitSha is present (sessionUrl is null), still routes through SummaryRequest.
+    // When only commitSha is present (sessionUrl is null), it still reaches the summary.
     var commitOnly =
         builder.build(
             ctx,
@@ -3437,7 +3437,7 @@ class VerdictBuilderTest {
 
   @Test
   void buildPopulatesCheckedScopeFromDeterministicPipelineStateOnly() {
-    var summaryCapture = ArgumentCaptor.forClass(PrSummaryGenerator.DescriptionSources.class);
+    var summaryCapture = ArgumentCaptor.forClass(PrSummaryGenerator.SummaryInputs.class);
     var strictBuilder =
         new VerdictBuilder(
             summaryGenerator,
@@ -3509,8 +3509,8 @@ class VerdictBuilderTest {
             null));
 
     verify(summaryGenerator)
-        .generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), summaryCapture.capture());
-    var checked = summaryCapture.getValue().checked();
+        .generate(any(PrSummaryGenerator.SummaryRequest.class), summaryCapture.capture());
+    var checked = summaryCapture.getValue().descriptionSources().checked();
     assertEquals(1, checked.filesReviewed());
     assertEquals(1, checked.pureRenames());
     assertEquals(1, checked.ignoredFiles());
@@ -3541,7 +3541,7 @@ class VerdictBuilderTest {
 
   @Test
   void buildNeverClaimsDisabledOrFailOpenChecksInCheckedScope() {
-    var summaryCapture = ArgumentCaptor.forClass(PrSummaryGenerator.DescriptionSources.class);
+    var summaryCapture = ArgumentCaptor.forClass(PrSummaryGenerator.SummaryInputs.class);
     var offBuilder =
         new VerdictBuilder(
             summaryGenerator,
@@ -3570,8 +3570,8 @@ class VerdictBuilderTest {
             null));
 
     verify(summaryGenerator)
-        .generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), summaryCapture.capture());
-    var checked = summaryCapture.getValue().checked();
+        .generate(any(PrSummaryGenerator.SummaryRequest.class), summaryCapture.capture());
+    var checked = summaryCapture.getValue().descriptionSources().checked();
     assertEquals(0, checked.filesReviewed());
     assertTrue(checked.dimensions().isEmpty());
     assertFalse(checked.verifierRan());

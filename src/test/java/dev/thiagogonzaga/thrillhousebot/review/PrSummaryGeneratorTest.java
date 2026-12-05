@@ -2923,9 +2923,12 @@ class PrSummaryGeneratorTest {
 
     assertTrue(
         summary.endsWith(
-            "---\n<sub><b>ThrillhouseBot</b> · Reply with `/review` to re-run"
-                + " · [View session](https://bot.example/session/abc)"
-                + " · Last reviewed commit: `1234567`</sub>\n"),
+            """
+            ---
+            <sub><b>ThrillhouseBot</b> · Reply with `/review` to re-run \
+            · [View session](https://bot.example/session/abc) \
+            · Last reviewed commit: `1234567`</sub>
+            """),
         summary);
   }
 
@@ -2986,51 +2989,31 @@ class PrSummaryGeneratorTest {
     assertFalse(disabled.deepLinksEnabled());
   }
 
-  private static dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig mockConfigWithDeepLinks(
-      Boolean deepLinksEnabled) {
-    var config =
-        org.mockito.Mockito.mock(dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig.class);
-    var review =
-        org.mockito.Mockito.mock(
-            dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig.ReviewConfig.class);
-    var diagram =
-        org.mockito.Mockito.mock(
-            dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig.DiagramConfig.class);
-    var nudge =
-        org.mockito.Mockito.mock(
-            dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig.LargePrNudgeConfig.class);
-    var collapse =
-        org.mockito.Mockito.mock(
-            dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig.SummaryCollapseConfig.class);
-    var ribbon =
-        org.mockito.Mockito.mock(
-            dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig.SummaryRibbonConfig.class);
-    var confidence =
-        org.mockito.Mockito.mock(
-            dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig.ReviewConfidenceConfig.class);
-    var github =
-        org.mockito.Mockito.mock(
-            dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig.GitHubConfig.class);
-    org.mockito.Mockito.when(config.review()).thenReturn(review);
-    org.mockito.Mockito.when(config.github()).thenReturn(github);
-    org.mockito.Mockito.when(github.botLogins())
-        .thenReturn(java.util.List.of("thrillhousebot[bot]"));
-    org.mockito.Mockito.when(review.diagram()).thenReturn(diagram);
-    org.mockito.Mockito.when(review.largePrNudge()).thenReturn(nudge);
-    org.mockito.Mockito.when(review.summaryCollapse()).thenReturn(collapse);
-    org.mockito.Mockito.when(review.summaryRibbon()).thenReturn(ribbon);
-    org.mockito.Mockito.when(review.reviewConfidence()).thenReturn(confidence);
+  private static ThrillhouseConfig mockConfigWithDeepLinks(Boolean deepLinksEnabled) {
+    var config = mock(ThrillhouseConfig.class);
+    var review = mock(ThrillhouseConfig.ReviewConfig.class);
+    var diagram = mock(ThrillhouseConfig.DiagramConfig.class);
+    var nudge = mock(ThrillhouseConfig.LargePrNudgeConfig.class);
+    var collapse = mock(ThrillhouseConfig.SummaryCollapseConfig.class);
+    var ribbon = mock(ThrillhouseConfig.SummaryRibbonConfig.class);
+    var confidence = mock(ThrillhouseConfig.ReviewConfidenceConfig.class);
+    var github = mock(ThrillhouseConfig.GitHubConfig.class);
+    when(config.review()).thenReturn(review);
+    when(config.github()).thenReturn(github);
+    when(github.botLogins()).thenReturn(List.of("thrillhousebot[bot]"));
+    when(review.diagram()).thenReturn(diagram);
+    when(review.largePrNudge()).thenReturn(nudge);
+    when(review.summaryCollapse()).thenReturn(collapse);
+    when(review.summaryRibbon()).thenReturn(ribbon);
+    when(review.reviewConfidence()).thenReturn(confidence);
     var mergeRisk = mock(ThrillhouseConfig.MergeRiskConfig.class);
     when(review.mergeRisk()).thenReturn(mergeRisk);
     when(mergeRisk.enabled()).thenReturn(true);
     when(mergeRisk.minFiles()).thenReturn(2);
     if (deepLinksEnabled != null) {
-      var deepLinks =
-          org.mockito.Mockito.mock(
-              dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig.SummaryDeepLinksConfig
-                  .class);
-      org.mockito.Mockito.when(deepLinks.enabled()).thenReturn(deepLinksEnabled);
-      org.mockito.Mockito.when(review.summaryDeepLinks()).thenReturn(deepLinks);
+      var deepLinks = mock(ThrillhouseConfig.SummaryDeepLinksConfig.class);
+      when(deepLinks.enabled()).thenReturn(deepLinksEnabled);
+      when(review.summaryDeepLinks()).thenReturn(deepLinks);
     }
     return config;
   }
