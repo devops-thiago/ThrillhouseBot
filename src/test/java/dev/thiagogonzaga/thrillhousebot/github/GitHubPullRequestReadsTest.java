@@ -307,6 +307,20 @@ class GitHubPullRequestReadsTest {
     assertEquals(404, failure.getResponse().getStatus());
   }
 
+  /** #1499: only a 404 says the path is free; {@code /fix} abandons a created file on this. */
+  @Test
+  void aFileGitHubCouldNotServeIsARefusalWithItsStatusNotAMissingFile() {
+    stub.on("GET " + ROOT + "/contents/new.txt", json(503, "{\"message\":\"Unavailable\"}"));
+
+    var failure =
+        assertThrows(
+            ClientWebApplicationException.class,
+            () -> reads.getFileContent(AUTH, JSON, "o", "r", "new.txt", "h1"));
+
+    assertEquals(503, failure.getResponse().getStatus());
+    assertEquals("GET " + ROOT + "/contents/new.txt?ref=h1", sent().getLast());
+  }
+
   @Test
   void anUnreadableAnswerCarriesNoPartOfIt() {
     given("/pulls/7", "secret-in-the-answer");
