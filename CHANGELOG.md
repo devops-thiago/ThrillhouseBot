@@ -201,6 +201,13 @@ cannot resolve its review threads.
   the clause citing a criterion the linked issue does not hold was taken out and the sentence went
   on with "but", "while", "whereas" or "so", the words before the cut ran into the conjunction
   ("never readbut the cache grows"). One space is now kept.
+- **No dashboard session link points at localhost** (#1666): with `DASHBOARD_URL` unset, the
+  check run's details link and the session link in Slack, Discord and webhook notifications
+  pointed at the built-in default `http://localhost:8080`, which no reader of the pull request
+  can open. While `DASHBOARD_URL` is unset or names a loopback host (`localhost`, a `.localhost`
+  name, `127.0.0.0/8` or `::1`), the check run has no details link, the summary footer has no
+  `[View session]` link, Slack and Discord messages leave out the session line, and the `json`
+  webhook payload leaves out `session_url`. A configured address keeps every link.
 - **Code spans in "What this PR does" and in the ribbon's excerpt post as code spans** (#1628):
   the purpose paragraph and the excerpt were escaped with `MarkdownSafe.inline`, which turns every
   backtick into `&#96;`, so a span the summary call wrote showed as literal backticks instead of

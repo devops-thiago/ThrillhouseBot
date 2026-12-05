@@ -32,11 +32,16 @@ import io.quarkus.logging.Log;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.context.control.ActivateRequestContext;
 import jakarta.inject.Inject;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Consumer;
+import java.util.regex.Pattern;
 
 @ApplicationScoped
 public class ReviewOrchestrator {
@@ -44,6 +49,13 @@ public class ReviewOrchestrator {
   private static final String CHECK_STATUS_COMPLETED = "completed";
 
   private static final String CONCLUSION_FAILURE = "failure";
+
+  /** Loopback hosts a dashboard address can name, as {@link URI#getHost} returns them. */
+  private static final Set<String> LOOPBACK_HOSTS =
+      Set.of("localhost", "[::1]", "[0:0:0:0:0:0:0:1]");
+
+  /** The IPv4 loopback block, {@code 127.0.0.0/8}. */
+  private static final Pattern LOOPBACK_IPV4 = Pattern.compile("127(?:\\.\\d{1,3}){3}");
 
   private final ThrillhouseConfig config;
   private final GitHubAuthClient authClient;
@@ -825,18 +837,23 @@ public class ReviewOrchestrator {
   }
 
   /**
-   * Public dashboard deep-link for a review session, used in check runs and comments. Built from
-   * the session's random public id — never the guessable sequential id. Sessions without one
-   * (pre-migration rows) link to the sessions list instead.
+   * Public dashboard deep-link for a review session, used in check runs, the summary footer and the
+   * outcome notifications. Built from the session's random public id — never the guessable
+   * sequential id. Sessions without one (pre-migration rows) link to the sessions list instead.
+   *
+   * <p>{@code null}, so that no link is posted, while {@code DASHBOARD_URL} names no host or a
+   * loopback one: the built-in default {@code http://localhost:8080} is reachable by no reader of
+   * the pull request (#1666).
    */
   String sessionUrl(ReviewSession session) {
     if (config.dashboard() == null) {
       return null;
     }
     var base = config.dashboard().url();
-    if (base == null || base.isBlank()) {
+    if (base == null || base.isBlank() || !namesAReachableHost(base.strip())) {
       return null;
     }
+    base = base.strip();
     if (base.endsWith("/")) {
       base = base.substring(0, base.length() - 1);
     }
@@ -845,6 +862,26 @@ public class ReviewOrchestrator {
       return base + "/dashboard/sessions/";
     }
     return base + "/session/" + publicId;
+  }
+
+  /**
+   * Whether {@code base} parses with a host that is not loopback. Compares the host as written,
+   * with no DNS lookup on the review path.
+   */
+  private static boolean namesAReachableHost(String base) {
+    String host;
+    try {
+      host = new URI(base).getHost();
+    } catch (URISyntaxException e) {
+      return false;
+    }
+    if (host == null) {
+      return false;
+    }
+    var name = host.toLowerCase(Locale.ROOT);
+    return !LOOPBACK_HOSTS.contains(name)
+        && !name.endsWith(".localhost")
+        && !LOOPBACK_IPV4.matcher(name).matches();
   }
 
   /**

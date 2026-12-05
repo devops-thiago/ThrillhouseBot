@@ -7416,6 +7416,27 @@ class ReviewOrchestratorTest {
     }
 
     @Test
+    void aFailureWithALoopbackDashboardUrlLinksNoSession() {
+      when(config.dashboard().url()).thenReturn("http://127.0.0.1:8080");
+
+      orchestrator.handleReviewFailure(
+          "Bearer tok", reviewRequest(), reviewSession(), 123L, new RuntimeException("AI failed"));
+
+      var checkRunCaptor =
+          ArgumentCaptor.forClass(GitHubCheckRunClient.UpdateCheckRunRequest.class);
+      verify(checkRunClient)
+          .updateCheckRun(
+              anyString(),
+              anyString(),
+              eq("owner"),
+              eq("repo"),
+              eq(123L),
+              checkRunCaptor.capture());
+      assertNull(checkRunCaptor.getValue().detailsUrl());
+      verify(notifier).reviewFailed(any(), isNull(), any());
+    }
+
+    @Test
     void shouldIncludeSessionLinkInCheckRunButNotFailureComment() {
       var session = reviewSession();
 
@@ -7491,6 +7512,42 @@ class ReviewOrchestratorTest {
 
       when(config.dashboard()).thenReturn(null);
       assertNull(orchestrator.sessionUrl(sessionWithPublicId("test-public-id")));
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = {
+          "http://localhost:8080",
+          "http://LOCALHOST:8080/",
+          "https://dashboard.localhost",
+          "http://127.0.0.1:8080",
+          "http://127.1.2.3",
+          "http://[::1]:8080",
+          "http://[0:0:0:0:0:0:0:1]",
+          "localhost:8080",
+          "not a url"
+        })
+    void shouldReturnNullWhenDashboardUrlIsLoopbackOrHasNoHost(String url) {
+      when(config.dashboard().url()).thenReturn(url);
+
+      assertNull(orchestrator.sessionUrl(sessionWithPublicId("test-public-id")));
+      assertNull(orchestrator.sessionUrl(sessionWithPublicId(null)));
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = {
+          "http://127.example.com",
+          "http://localhost.example.com",
+          "http://10.0.0.5:8080",
+          "https://bot.example"
+        })
+    void shouldLinkANonLoopbackDashboardUrl(String url) {
+      when(config.dashboard().url()).thenReturn(url);
+
+      assertEquals(
+          url + "/session/test-public-id",
+          orchestrator.sessionUrl(sessionWithPublicId("test-public-id")));
     }
   }
 
@@ -9601,6 +9658,45 @@ class ReviewOrchestratorTest {
                 argThat(ReviewResult::heldOnCiOnly),
                 any());
         verifyNoMoreInteractions(notifier);
+      }
+    }
+
+    @Test
+    void reviewWithTheDefaultLoopbackDashboardUrlPostsNoSessionLinkAnywhere() {
+      when(config.dashboard().url()).thenReturn("http://localhost:8080");
+      try (var mockedStatic = mockStatic(ReviewSession.class)) {
+        var session = sessionWithPublicId();
+        mockedStatic
+            .when(
+                () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
+            .thenReturn(session);
+        stubCommonReviewMocks(buildCheck("in_progress", null));
+
+        orchestrator.review(request());
+
+        var created = ArgumentCaptor.forClass(GitHubCheckRunClient.CreateCheckRunRequest.class);
+        verify(checkRunClient)
+            .createCheckRun(anyString(), anyString(), eq("owner"), eq("repo"), created.capture());
+        assertNull(created.getValue().detailsUrl());
+        verify(checkRunClient, atLeastOnce())
+            .updateCheckRun(
+                anyString(),
+                anyString(),
+                eq("owner"),
+                eq("repo"),
+                eq(1L),
+                argThat(update -> update.detailsUrl() == null));
+        verify(checkRunClient, never())
+            .updateCheckRun(
+                anyString(),
+                anyString(),
+                anyString(),
+                anyString(),
+                anyLong(),
+                argThat(update -> update.detailsUrl() != null));
+        assertNull(
+            ciHoldRegistry.heldAt("owner", "repo", 42, "abcdefgh").orElseThrow().detailsUrl());
+        verify(notifier).reviewCompleted(argThat(r -> r.prNumber() == 42), isNull(), any(), any());
       }
     }
 
