@@ -1905,10 +1905,13 @@ structured command replies, and generator output) must preserve these invariants
   (`PrSummaryGenerator.CheckedScope`) are built solely from deterministic pipeline state and must
   never trigger additional model calls (#1586). The provenance cue is the Basis block's companion:
   `ReviewOrchestrator` passes it only under `REVIEW_SHOW_EVIDENCE`, like the block, and it states
-  only what the block does not (the scan as the finding's source, a linked issue whose criterion
-  the finding cites and the issue holds, `LinkedIssueCitations.citesLinkedIssue` counting only a
-  `MATCHED` citation). The verifier's verdict, the cited check and the scoped rules are the
-  block's lines, with the outcome and names it gives them; a cue never repeats or rounds them up.
+  only what the block and the description do not (a linked issue whose criterion the finding
+  cites and the issue holds, `LinkedIssueCitations.citesLinkedIssue` counting only a `MATCHED`
+  citation). The verifier's verdict, the cited check and the scoped rules are the block's lines,
+  with the outcome and names it gives them, and a scan finding's description keeps
+  `SecurityScan.PROVENANCE` visible (`SecurityScan.postedDescription`), which names the scan as
+  its source and is what `SecurityScan.raisedByScan` reads on a later round; a cue never repeats
+  or rounds them up (#1662).
 - **i18n readiness.** Keep fixed UI labels (verdict labels, pill text, `<sub>` footers, provenance
   tags, `What was checked` labels) short, deterministic, and cleanly parameterized so they remain
   ready for future `MessageKey` / `BotMessages` localization (#1255–#1259); never couple machine

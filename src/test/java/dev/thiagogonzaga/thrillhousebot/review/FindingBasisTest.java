@@ -609,8 +609,10 @@ class FindingBasisTest {
     assertEquals("", basis.provenance(cited, linkedIssue, english.reviewLanguage()));
   }
 
+  // #1662: the scan's own line in the description already names it as the source, so the posted
+  // comment states it once; the finding is still recognised as the scan's on a later round.
   @Test
-  void provenanceNamesTheScanAsTheSourceOfItsFindings() {
+  void scanFindingStatesItsSourceOnceWithEvidenceOn() {
     var scanFinding =
         new Finding(
             RiskLevel.HIGH,
@@ -621,7 +623,15 @@ class FindingBasisTest {
             null,
             null);
 
-    assertEquals("Source: deterministic security scan", basis.provenance(scanFinding, "", ENGLISH));
+    var posted =
+        new SuggestionFormatter()
+            .formatReviewComment(
+                scanFinding, false, 1, basis.provenance(scanFinding, "", ENGLISH));
+
+    assertEquals(1, posted.split("deterministic security scan", -1).length - 1, posted);
+    assertTrue(posted.contains(SecurityScan.PROVENANCE), posted);
+    assertTrue(SecurityScan.raisedByScan(scanFinding.title(), scanFinding.description()));
+    assertEquals("", basis.provenance(scanFinding, "", ENGLISH));
     assertEquals("", basis.provenance(null, "", ENGLISH));
   }
 

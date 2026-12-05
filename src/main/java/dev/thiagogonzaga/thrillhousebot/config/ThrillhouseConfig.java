@@ -452,8 +452,8 @@ public interface ThrillhouseConfig {
     /**
      * Print a "Basis" block on each finding posted as a review comment, inline or file-level: the
      * scoped rules covering the file, the failing check the finding cites, the second pass's
-     * verdict and the learning that demoted it (#1435), and a line naming the deterministic scan as
-     * the finding's source or the linked issue whose criterion it quotes (#1586). Default on.
+     * verdict and the learning that demoted it (#1435), and a line naming the linked issue whose
+     * criterion it quotes (#1586). Default on.
      */
     @WithDefault("true")
     @WithName("show-evidence")
