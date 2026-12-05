@@ -7527,7 +7527,31 @@ class ReviewOrchestratorTest {
           "localhost:8080",
           "http://dash_board.localhost:8080",
           "http://:8080",
-          "not a url"
+          "not a url",
+          // #1666 rework: a trailing dot, other spellings of ::1, IPv4-mapped and short or numeric
+          // IPv4 forms of the loopback block.
+          "http://localhost.:8080",
+          "http://LOCALHOST.",
+          "http://x.localhost.:8080",
+          "http://[::ffff:127.0.0.1]:8080",
+          "http://[0::1]",
+          "http://[::0:1]",
+          "http://127.1",
+          "http://2130706433",
+          "http://0x7f.0.0.1",
+          "http://0177.0.0.1",
+          // The unspecified address reaches no reader either.
+          "http://0.0.0.0:8080",
+          "http://[::]:8080",
+          "http://0",
+          "http://0x.0.0.0",
+          // Numeric hosts no browser accepts.
+          "http://256.0.0.1",
+          "http://1.2.3.4294967296",
+          "http://08.0.0.1",
+          "http://000000000000000177.1",
+          "http://[zz::1]",
+          "http://."
         })
     void shouldReturnNullWhenDashboardUrlIsLoopbackOrHasNoHost(String url) {
       when(config.dashboard().url()).thenReturn(url);
@@ -7544,6 +7568,14 @@ class ReviewOrchestratorTest {
           "http://10.0.0.5:8080",
           "http://dash_board.corp:8080",
           "http://ops@dash_board.corp",
+          "http://[2001:db8::1]:8080",
+          "http://[::ffff:10.0.0.5]:8080",
+          "http://[fe80::1]:8080",
+          "http://10.0.0.5.",
+          "http://0x0a.1",
+          "http://3232235777",
+          "http://1.2.3.4.5",
+          "http://0x.example",
           "https://bot.example"
         })
     void shouldLinkANonLoopbackDashboardUrl(String url) {
