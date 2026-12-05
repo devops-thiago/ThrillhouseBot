@@ -203,6 +203,33 @@ class FollowUpAnalyzerTest {
     assertEquals(200L, threads.get(2));
   }
 
+  // Comments posted before #1661 end with the old feedback cue: a marker without a key is still
+  // bound by the finding's own header.
+  @Test
+  void matchFindingThreadsReadsCommentsPostedWithTheOldFeedbackCue() {
+    var json =
+        """
+        {"findings": [
+          {"risk": "medium", "file": "src/A.java", "line": 10, "title": "Missing null check",
+           "description": "may NPE"}
+        ]}
+        """;
+    var comments =
+        List.of(
+            comment(
+                100L,
+                null,
+                "src/A.java",
+                "**MEDIUM — Missing null check**\n\nmay NPE\n\n"
+                    + "<sub>React 👍/👎 to tune future reviews</sub>\n\n"
+                    + "<!-- thrillhousebot:finding=1 -->",
+                BOT));
+
+    var threads = analyzer.matchFindingThreads(json, comments, BOT_ID);
+
+    assertEquals(100L, threads.get(1));
+  }
+
   @Test
   void matchFindingThreadsShouldNotBindSummaryOnlyFindingToAnEarlierRoundsSameIndexThread() {
     // The effective previous round's finding #1 was summary-only (no inline thread of its own). An
