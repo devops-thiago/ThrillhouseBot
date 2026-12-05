@@ -1840,7 +1840,13 @@ structured command replies, and generator output) must preserve these invariants
   `AbstractPrSuggestionGenerator` and its subclasses, `CommentCommandService`,
   `LearningCommands`). Always render the bot name from `BrandChrome.displayName(BotIdentity)` (which
   delegates to `BotIdentity.displayName()` for custom App slugs while keeping `ThrillhouseBot` for
-  the default slugs, falling back to `BrandChrome.DEFAULT_DISPLAY_NAME`).
+  the default slugs, falling back to `BrandChrome.DEFAULT_DISPLAY_NAME`). Two headings are fixed
+  read-back forms and keep `ThrillhouseBot` under a custom name, because a later round finds them
+  by exact match: the summary heading (`PrSummaryGenerator.SUMMARY_HEADINGS`, written with
+  `summaryHeading((String) null)`) and the follow-up delta heading
+  (`FollowUpDeltaSummary.DELTA_TITLE`, read by `isDeltaHeading`). Every other heading and footer,
+  the summary footer and `/improve` included, uses the configured name; the summary footer is
+  found by `ReadBackMarkers.FOOTER`, never by its text.
 - **GitHub Alert verdict mapping (`SummaryRibbon.alertKind` / `verdictCard`).** Wrap the summary
   verdict ribbon in a native GitHub Alert via `BrandChrome.alertCard(BrandChrome.AlertKind, List)`
   followed by a blank line so subsequent Markdown does not stay inside the blockquote:

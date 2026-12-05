@@ -85,6 +85,13 @@ class PrSummaryGeneratorTest {
     assertTrue(summary.contains("### Risk Assessment\n| Risk | Count |"), summary);
 
     assertTrue(summary.contains("Impact: **none** (no open findings)"), summary);
+    // The footer names the bot this install answers to (#1663); the heading keeps its fixed form,
+    // which the summary is found and read back by, and the footer stays below its marker.
+    var footer = summary.substring(summary.indexOf(ReadBackMarkers.FOOTER));
+    assertTrue(footer.contains("<b>Acme-reviewer</b>"), footer);
+    assertFalse(footer.contains("<b>ThrillhouseBot</b>"), footer);
+    assertTrue(PrSummaryGenerator.headingEnd(summary) > 0, summary);
+    assertTrue(summary.contains(PrSummaryGenerator.ICON_SUMMARY_HEADING + "\n\n"), summary);
     // The same config wiring carries the nudge policy; this 1-file PR is under both bounds.
     assertFalse(summary.contains(LargePrNudge.NUDGE_HEADING), summary);
     assertTrue(

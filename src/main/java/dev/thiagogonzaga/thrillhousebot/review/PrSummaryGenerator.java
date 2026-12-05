@@ -837,7 +837,7 @@ public class PrSummaryGenerator {
       }
     }
     sb.append("---\n");
-    sb.append(brand.summaryFooter((String) null, segments)).append('\n');
+    sb.append(brand.summaryFooter(botIdentity, segments)).append('\n');
   }
 
   private static String shortSha(String commitSha) {

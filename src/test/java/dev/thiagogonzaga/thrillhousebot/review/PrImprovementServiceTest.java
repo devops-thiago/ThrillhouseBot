@@ -23,6 +23,7 @@ import static org.mockito.Mockito.*;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.thiagogonzaga.thrillhousebot.config.ActiveModelSettings;
+import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
@@ -110,6 +111,10 @@ class PrImprovementServiceTest {
   }
 
   private PrImprovementService serviceWith(ReviewDiffFormatter formatter) {
+    return serviceWith(formatter, BotIdentity.of("thrillhousebot[bot]"));
+  }
+
+  private PrImprovementService serviceWith(ReviewDiffFormatter formatter, BotIdentity identity) {
     return new PrImprovementService(
         prClient,
         reviewClient,
@@ -123,7 +128,8 @@ class PrImprovementServiceTest {
         new DiffBudgetPlanner(formatter, new TokenCounter(), config, activeModel),
         activeModel,
         config,
-        mock(ReviewTokenLedger.class));
+        mock(ReviewTokenLedger.class),
+        identity);
   }
 
   private PrImprovementService.ImproveTask task() {
@@ -192,6 +198,39 @@ class PrImprovementServiceTest {
     var summary = postedSummary();
     assertTrue(summary.contains("**1** committable improvement(s)"), summary);
     assertFalse(summary.contains("partial coverage"), summary);
+  }
+
+  @Test
+  void theSummaryHeadingAndFooterNameACustomBot() {
+    var branding = mock(ThrillhouseConfig.BrandingConfig.class);
+    when(reviewConfig.branding()).thenReturn(branding);
+    when(branding.iconEnabled()).thenReturn(false);
+    when(branding.siteLinksEnabled()).thenReturn(false);
+    prWithFiles(foo());
+    assistantReturns(
+        """
+        {"improvements":[{"file":"src/Foo.java","line":1,
+        "title":"Close the stream","category":"error-handling",
+        "rationale":"The stream leaks.",
+        "suggestion_old":"var in = Files.newInputStream(path);",
+        "suggestion_new":"try (var in = Files.newInputStream(path)) {"}]}
+        """);
+
+    serviceWith(diffFormatter, BotIdentity.of("acme-bot[bot]")).handle(task(), AUTH);
+
+    assertEquals(
+        """
+        ## 🤖 Acme-bot — suggested improvements
+
+        Proposed **1** committable improvement(s) inline on the changed lines.
+
+
+        ---
+        *Nothing was committed — review each suggestion and commit the ones you want. \
+        Re-run with `/improve`.*
+
+        <sub><b>Acme-bot</b></sub>""",
+        postedSummary());
   }
 
   @Test

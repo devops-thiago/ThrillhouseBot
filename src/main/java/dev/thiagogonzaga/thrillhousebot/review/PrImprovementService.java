@@ -17,6 +17,7 @@ package dev.thiagogonzaga.thrillhousebot.review;
 
 import dev.thiagogonzaga.thrillhousebot.LogSafe;
 import dev.thiagogonzaga.thrillhousebot.config.ActiveModelSettings;
+import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
@@ -78,13 +79,11 @@ public class PrImprovementService extends AbstractPrSuggestionGenerator {
   static final String NOTHING_TO_IMPROVE =
       "✨ ThrillhouseBot has no improvements to suggest for the changes in this PR.";
 
-  private static final String FOOTER =
-      """
+  private static final String TITLE_SUFFIX = "— suggested improvements";
 
-
-      ---
-      *Nothing was committed — review each suggestion and commit the ones you want. \
-      Re-run with `/improve`.*""";
+  private static final String DISCLAIMER =
+      "*Nothing was committed — review each suggestion and commit the ones you want. Re-run with"
+          + " `/improve`.*";
 
   private final GitHubReviewClient reviewClient;
   private final GitHubCommentClient commentClient;
@@ -106,7 +105,8 @@ public class PrImprovementService extends AbstractPrSuggestionGenerator {
       DiffBudgetPlanner budgetPlanner,
       ActiveModelSettings activeModel,
       ThrillhouseConfig config,
-      ReviewTokenLedger tokenLedger) {
+      ReviewTokenLedger tokenLedger,
+      BotIdentity botIdentity) {
     super(
         new Shared(
             prClient,
@@ -116,7 +116,8 @@ public class PrImprovementService extends AbstractPrSuggestionGenerator {
             budgetPlanner,
             activeModel,
             config,
-            tokenLedger));
+            tokenLedger),
+        botIdentity);
     this.reviewClient = reviewClient;
     this.commentClient = commentClient;
     this.suggestionFormatter = suggestionFormatter;
@@ -429,7 +430,7 @@ public class PrImprovementService extends AbstractPrSuggestionGenerator {
               : NOTHING_TO_IMPROVE;
       return base + batchFailureNote(failedBatches) + disclosure(plan);
     }
-    var sb = new StringBuilder("## ✨ ThrillhouseBot — suggested improvements\n\n");
+    var sb = new StringBuilder(commentHeader(TITLE_SUFFIX));
     if (outcome.committable() > 0) {
       sb.append("Proposed **")
           .append(outcome.committable())
@@ -466,7 +467,7 @@ public class PrImprovementService extends AbstractPrSuggestionGenerator {
                   + " — re-run `/improve` after addressing these.");
     }
     return sb.append(batchFailureNote(failedBatches))
-        .append(FOOTER)
+        .append(commentFooter(DISCLAIMER))
         .append(disclosure(plan))
         .toString();
   }
