@@ -1198,7 +1198,7 @@ class ReviewPromptAssemblerTest {
     @Test
     void emitsTrustedLanguageInstructionInBothCallsWhenSet() {
       var assembler = assembler();
-      var ctx = baseContext().withReviewLanguage("pt-BR");
+      var ctx = baseContext("pt-BR");
       var req = request();
 
       var inputs = assembler.assemble(ctx, req);
@@ -1221,17 +1221,18 @@ class ReviewPromptAssemblerTest {
     @Test
     void leavesPromptsByteForByteUnchangedWhenLanguageIsEmptyOrNull() {
       var assembler = assembler();
-      var baseCtx = baseContext();
       var req = request();
+      var nullLanguage = baseContext(null);
 
-      var baseline = assembler.assemble(baseCtx, req);
-      var withEmpty = assembler.assemble(baseCtx.withReviewLanguage(""), req);
-      var withNull = assembler.assemble(baseCtx.withReviewLanguage(null), req);
+      var withEmpty = assembler.assemble(baseContext(""), req);
+      var withNull = assembler.assemble(nullLanguage, req);
 
-      assertEquals(baseline.repoInstructions(), withEmpty.repoInstructions());
-      assertEquals(baseline.summaryInstructions(), withEmpty.summaryInstructions());
-      assertEquals(baseline.repoInstructions(), withNull.repoInstructions());
-      assertEquals(baseline.summaryInstructions(), withNull.summaryInstructions());
+      assertEquals("", nullLanguage.reviewLanguage(), "a null language reads as none");
+      for (var slot : List.of(withEmpty.repoInstructions(), withEmpty.summaryInstructions())) {
+        assertFalse(slot.contains("## Review Language"), slot);
+      }
+      assertEquals(withEmpty.repoInstructions(), withNull.repoInstructions());
+      assertEquals(withEmpty.summaryInstructions(), withNull.summaryInstructions());
       assertEquals("", ReviewPromptAssembler.languageSection(null));
       assertEquals("", ReviewPromptAssembler.languageSection("   "));
     }
@@ -1248,7 +1249,8 @@ class ReviewPromptAssemblerTest {
           ReviewDimensionRouter.disabled());
     }
 
-    private static ReviewContextLoader.ReviewContext baseContext() {
+    /** A minimal context whose configured review language is {@code language}. */
+    private static ReviewContextLoader.ReviewContext baseContext(String language) {
       return new ReviewContextLoader.ReviewContext(
           List.of(),
           "diff",
@@ -1271,7 +1273,16 @@ class ReviewPromptAssemblerTest {
           "",
           List.of(),
           () -> new DiffLineResolver(Map.of()),
-          null);
+          null,
+          List.of(),
+          List.of(),
+          SupersededFindingsCarryover.Carried.NONE,
+          "",
+          false,
+          VerifiedWriters.none(),
+          List.of(),
+          true,
+          language);
     }
 
     private static ReviewOrchestrator.ReviewRequest request() {

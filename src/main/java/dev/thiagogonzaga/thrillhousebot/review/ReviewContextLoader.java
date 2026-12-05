@@ -296,42 +296,6 @@ public class ReviewContextLoader {
       return new InlineComments(inlineComments, inlineCommentsComplete);
     }
 
-    /** This context with {@code language} as the configured review prose language (#1255). */
-    public ReviewContext withReviewLanguage(String language) {
-      return new ReviewContext(
-          files,
-          diff,
-          baseComparison,
-          omittedFiles,
-          priorReviews,
-          priorAiResponseJsons,
-          priorAiResponses,
-          isFirstVisibleReview,
-          hasContext,
-          previousAiResponseJson,
-          inlineComments,
-          previousFindings,
-          instructions,
-          pathInstructions,
-          repoLabels,
-          projectStack,
-          linkedIssuesContext,
-          configKeyContext,
-          patchCoverage,
-          reviewableFiles,
-          lineResolverSupplier,
-          prTotals,
-          conversationComments,
-          unmatchedIgnoreGlobs,
-          carried,
-          coverageArtifactRefusal,
-          previousRoundHeadUnchanged,
-          verifiedWriters,
-          priorRoundStarts,
-          inlineCommentsComplete,
-          language);
-    }
-
     /**
      * Back-compat constructor for callers that do not know the previous round's head. Defaults it
      * to "not provably unchanged", which leaves the supersede pass exactly as it was — the guard
