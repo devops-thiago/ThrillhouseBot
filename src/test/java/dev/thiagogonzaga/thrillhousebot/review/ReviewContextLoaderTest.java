@@ -713,6 +713,118 @@ class ReviewContextLoaderTest {
           List.of("[unclosed"), loader.load("auth", request(), session).unmatchedIgnoreGlobs());
     }
 
+    /**
+     * #1659: a review that checks a leftover ignore glob against the tree and then resolves cited
+     * paths lists the tree once, and the evidence round reads the same listing.
+     */
+    @Test
+    void listsTheTreeOnceForTheIgnoreGlobsAndTheCitedPaths() {
+      givenLeftoverGlobReview();
+      when(prClient.getTree(
+              "auth", "application/vnd.github+json", "owner", "repo", "headsha1", "1"))
+          .thenReturn(
+              new GitHubPullRequestClient.TreeResponse(
+                  "headsha1",
+                  List.of(new GitHubPullRequestClient.TreeEntry("src/App.java", "blob", 10)),
+                  false));
+
+      var ctx = loadThroughACopy();
+      var paths = citedPaths(ctx, "headsha1");
+
+      assertEquals(List.of("paymnets/**"), ctx.unmatchedIgnoreGlobs());
+      assertEquals(java.util.Set.of("src/App.java"), paths.orElseThrow().paths());
+      verify(prClient, times(1)).getTree(any(), any(), any(), any(), any(), any());
+    }
+
+    /**
+     * #1659: a listing that failed or was truncated is not read again for the cited paths; the note
+     * is left out and the evidence round sees the same unknown or truncated tree as before.
+     */
+    @Test
+    void aFailedOrTruncatedListingIsReadOnceForBothUsers() {
+      givenLeftoverGlobReview();
+      doThrow(new RuntimeException("502"))
+          .when(prClient)
+          .getTree(any(), any(), any(), any(), any(), any());
+
+      var failed = loadThroughACopy();
+
+      assertEquals(List.of(), failed.unmatchedIgnoreGlobs());
+      assertTrue(citedPaths(failed, "headsha1").isEmpty());
+      verify(prClient, times(1)).getTree(any(), any(), any(), any(), any(), any());
+
+      clearInvocations(prClient);
+      doReturn(
+              new GitHubPullRequestClient.TreeResponse(
+                  "headsha1",
+                  List.of(new GitHubPullRequestClient.TreeEntry("src/App.java", "blob", 10)),
+                  true))
+          .when(prClient)
+          .getTree(any(), any(), any(), any(), any(), any());
+
+      var truncated = loadThroughACopy();
+
+      assertEquals(List.of(), truncated.unmatchedIgnoreGlobs());
+      assertTrue(citedPaths(truncated, "headsha1").orElseThrow().truncated());
+      verify(prClient, times(1)).getTree(any(), any(), any(), any(), any(), any());
+    }
+
+    /**
+     * #1659: the evidence round reads the review's listing only at the revision it was taken at; at
+     * another revision, or when no glob needed the tree, it lists the tree itself, once.
+     */
+    @Test
+    void theEvidenceRoundListsItselfAtAnotherRevisionOrWhenNoGlobNeededTheTree() {
+      givenLeftoverGlobReview();
+      when(prClient.getTree(any(), any(), any(), any(), any(), any()))
+          .thenReturn(new GitHubPullRequestClient.TreeResponse("x", List.of(), false));
+
+      var ctx = loadThroughACopy();
+      citedPaths(ctx, "othersha");
+
+      verify(prClient).getTree(any(), any(), any(), any(), eq("headsha1"), any());
+      verify(prClient).getTree(any(), any(), any(), any(), eq("othersha"), any());
+
+      clearInvocations(prClient);
+      when(repoSettingsResolver.resolve("owner", "repo", "main", 99L))
+          .thenReturn(new RepoSettings(List.of("src/**"), List.of(), ".github/thrillhousebot.yml"));
+
+      var noLeftover = loadThroughACopy();
+      verify(prClient, never()).getTree(any(), any(), any(), any(), any(), any());
+      citedPaths(noLeftover, "headsha1");
+      verify(prClient, times(1)).getTree(any(), any(), any(), any(), any(), any());
+    }
+
+    private void givenLeftoverGlobReview() {
+      stubCommonLoadDeps(
+          List.of(
+              new GitHubPullRequestClient.FileDiff(
+                  "src/App.java", "modified", 1, 0, 1, "@@ -1 +1 @@\n+a")));
+      when(repoSettingsResolver.resolve("owner", "repo", "main", 99L))
+          .thenReturn(
+              new RepoSettings(List.of("paymnets/**"), List.of(), ".github/thrillhousebot.yml"));
+    }
+
+    /** Loads the context and copies it as the orchestrator may; the copy keeps the listing. */
+    private ReviewContextLoader.ReviewContext loadThroughACopy() {
+      var session =
+          ReviewSession.create(
+              TestScopes.scope("owner/repo"), "owner/repo", 1, "Title", "headsha1");
+      session.id = 1L;
+      return loader
+          .load("auth", request(), session)
+          .withReviewLanguage("en")
+          .withVerifiedWriters(VerifiedWriters.none());
+    }
+
+    private java.util.Optional<CitedLocationResolver.RepositoryPaths> citedPaths(
+        ReviewContextLoader.ReviewContext ctx, String ref) {
+      return ReviewEvidence.forReview(
+              new CitedLocationResolver(prClient), "auth", "owner", "repo", ref, ctx, "")
+          .citedLocations()
+          .repositoryPaths();
+    }
+
     @Test
     void recordsNoUnmatchedGlobsForARepositoryThatDeclaredNone() {
       var files =

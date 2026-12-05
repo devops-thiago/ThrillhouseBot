@@ -136,6 +136,10 @@ public class ReviewContextLoader {
    * @param verifiedWriters the authors of {@code inlineComments} and {@code conversationComments}
    *     GitHub confirmed hold write access; only their replies and directives can close, clear or
    *     decline a finding
+   * @param repositoryListing the review's one listing of the repository at its head, read on first
+   *     use by the ignore-glob check or the evidence round, whichever asks first (#1659); {@link
+   *     CitedLocationResolver.RepositoryListing#NONE} when the context was built without one, and
+   *     the evidence round then lists the tree itself
    */
   public record ReviewContext(
       List<GitHubPullRequestClient.FileDiff> files,
@@ -168,7 +172,8 @@ public class ReviewContextLoader {
       VerifiedWriters verifiedWriters,
       List<Instant> priorRoundStarts,
       boolean inlineCommentsComplete,
-      String reviewLanguage) {
+      String reviewLanguage,
+      CitedLocationResolver.RepositoryListing repositoryListing) {
     public ReviewContext {
       files = List.copyOf(files);
       priorReviews = List.copyOf(priorReviews);
@@ -248,7 +253,8 @@ public class ReviewContextLoader {
           verifiedWriters,
           List.of(),
           true,
-          "");
+          "",
+          CitedLocationResolver.RepositoryListing.NONE);
     }
 
     /** This context with {@code writers} as the comment authors confirmed to hold write access. */
@@ -284,7 +290,8 @@ public class ReviewContextLoader {
           writers,
           priorRoundStarts,
           inlineCommentsComplete,
-          reviewLanguage);
+          reviewLanguage,
+          repositoryListing);
     }
 
     /**
@@ -670,8 +677,13 @@ public class ReviewContextLoader {
     // Which of the repository's own globs excluded nothing in this repository (#481, #1580).
     // Checked against the PR's changed files first so reviews where every glob already matched
     // make no repository-tree call; only leftovers read the repository tree at the head commit.
+    // One listing of the repository at the head for the whole review, read on first use: by the
+    // glob check below when a compilable glob is left over, else by the evidence round (#1659).
+    var repositoryListing =
+        CitedLocationResolver.RepositoryListing.of(
+            prClient, auth, req.owner(), req.repo(), req.commitSha());
     var unmatchedIgnoreGlobs =
-        unmatchedIgnoreGlobs(auth, req, repoSettings.ignoredFiles(), changedPaths);
+        unmatchedIgnoreGlobs(req, repositoryListing, repoSettings.ignoredFiles(), changedPaths);
     // Which declared scopes govern which files, resolved once against the post-ignore-filter list:
     // rules never apply to a file the ignore set already took out of review scope, and no later
     // stage re-walks a glob per finding.
@@ -870,7 +882,8 @@ public class ReviewContextLoader {
             verifiedWriters,
             priorRoundStarts,
             inlineCommentsRead.complete(),
-            repoSettings.language()));
+            repoSettings.language(),
+            repositoryListing));
   }
 
   /**
@@ -881,22 +894,20 @@ public class ReviewContextLoader {
    * repository tree at the PR head commit, listed only when one is left; when the tree cannot be
    * read or GitHub truncated it, they are omitted rather than falsely flagged as dead.
    */
-  private List<String> unmatchedIgnoreGlobs(
-      String auth,
+  private static List<String> unmatchedIgnoreGlobs(
       ReviewOrchestrator.ReviewRequest req,
+      CitedLocationResolver.RepositoryListing repositoryListing,
       List<String> declaredGlobs,
       List<String> changedPaths) {
     var unmatchedInPr = ReviewDiffFormatter.unmatchedPatterns(declaredGlobs, changedPaths);
     return ReviewDiffFormatter.unmatchedInRepository(
         unmatchedInPr,
         () -> {
-          var repository =
-              CitedLocationResolver.listRepository(
-                  prClient, auth, req.owner(), req.repo(), req.commitSha());
+          var repository = repositoryListing.paths();
           if (repository.isPresent() && repository.get().truncated()) {
             Log.infof(
-                "Tree listing for %s/%s at %s was truncated by GitHub; omitting unmatched"
-                    + " ignore-glob note",
+                "Tree listing for %s/%s at %s was truncated by GitHub; leaving the globs that"
+                    + " compile out of the unmatched ignore-glob note",
                 req.owner(), req.repo(), req.commitSha());
           }
           return repository;
