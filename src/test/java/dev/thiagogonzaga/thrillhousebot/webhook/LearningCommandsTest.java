@@ -178,6 +178,30 @@ class LearningCommandsTest {
   }
 
   @Test
+  void theListNamesForgetOnceInItsFooter() {
+    var reply =
+        LearningCommands.renderList(
+            BrandChrome.PLAIN,
+            BotIdentity.of("thrillhousebot[bot]"),
+            List.of(view(1, ReviewLearning.KIND_CONVENTION, null, null, "rule")),
+            50);
+
+    assertEquals(
+        """
+        ## 🤖 ThrillhouseBot learnings for this repository
+
+        1 of at most 50 active. Reviews of the files they concern are told about them.
+
+        | Id | Kind | About | Learning | Taught by |
+        |----|------|-------|----------|-----------|
+        | 1 | convention | whole repository | `rule` | `maintainer` ([PR \
+        #159](https://github.com/o/r/pull/159#discussion_r1)) |
+
+        <sub><b>ThrillhouseBot</b> · Retract one with <code>/forget &lt;id&gt;</code></sub>""",
+        reply);
+  }
+
+  @Test
   void aLongListIsCutWithAPointerToTheDashboard() {
     var many = new ArrayList<LearningView>();
     for (long i = 1; i <= LearningCommands.MAX_LISTED + 2; i++) {
