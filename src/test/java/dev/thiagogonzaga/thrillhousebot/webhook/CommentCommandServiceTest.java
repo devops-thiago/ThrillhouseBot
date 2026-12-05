@@ -575,6 +575,18 @@ class CommentCommandServiceTest {
     assertEquals(CommentCommandService.PAUSED_NOTICE, postedBody());
   }
 
+  // Authorization comes first: a commenter who may not run /fix gets no paused notice either.
+  @Test
+  void fixIgnoredWhenUnauthorizedOnAPausedPr() {
+    authorize(false);
+    when(prPauseService.isPaused(any(), eq("owner"), eq("repo"), eq(7))).thenReturn(true);
+
+    service.handle(ctx(CommentCommand.FIX));
+
+    verify(commentClient, never()).createComment(any(), any(), any(), any(), anyInt(), any());
+    verifyNoInteractions(fixConfig);
+  }
+
   @Test
   void fixIgnoredWhenUnauthorized() {
     authorize(false);
