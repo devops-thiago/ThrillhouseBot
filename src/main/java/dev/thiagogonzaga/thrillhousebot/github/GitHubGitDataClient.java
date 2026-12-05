@@ -157,9 +157,15 @@ public interface GitHubGitDataClient {
 
   /**
    * Deletes the branch {@link #BOT_BRANCH_NAMESPACE}{@code name} through {@link GitHubWriteRetry}.
-   * {@code name} is one path segment, without a {@code /}.
+   *
+   * @throws IllegalArgumentException without a request when {@code name} is not shaped like a fix
+   *     branch ({@code fix-<pull request>-<comment>-<7 hex digits>}): the path then holds only
+   *     digits, lower-case hex and dashes, so it cannot leave the namespace however it is read
    */
   default void deleteBotBranch(String auth, String accept, String owner, String repo, String name) {
+    if (name == null || !name.matches("fix-[0-9]+-[0-9]+-[0-9a-f]{7}")) {
+      throw new IllegalArgumentException("not a fix branch name: " + name);
+    }
     GitHubWriteRetry.DEFAULT.call(
         "deleting branch " + BOT_BRANCH_NAMESPACE + name + " on " + owner + "/" + repo,
         auth,
