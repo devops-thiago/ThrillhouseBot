@@ -113,7 +113,7 @@ final class PurposeConformity {
 
   /** The participles of {@link #VERB} a passive claim uses: "as described in the PR body". */
   private static final String PARTICIPLE =
-      "(?:described|stated|specified|required|requested|outlined|listed|promised)";
+      "(?:described|stated|specified|required|requested|asked(?:\\s++for)?|expected|wanted|demanded|outlined|listed|promised|called\\s++for)";
 
   /** A passive claim: what the change does, as a source has it written. */
   private static final Pattern PASSIVE =
