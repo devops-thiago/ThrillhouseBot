@@ -67,6 +67,11 @@ class PrSummaryGeneratorTest {
     when(config.github()).thenReturn(github);
     when(github.botLogins()).thenReturn(List.of("acme-reviewer[bot]"));
 
+    var mergeRisk = mock(ThrillhouseConfig.MergeRiskConfig.class);
+    when(review.mergeRisk()).thenReturn(mergeRisk);
+    when(mergeRisk.enabled()).thenReturn(true);
+    when(mergeRisk.minFiles()).thenReturn(2);
+
     var fromConfig = new PrSummaryGenerator(config);
     var result =
         new ReviewResult(
@@ -107,6 +112,41 @@ class PrSummaryGeneratorTest {
         fromConfig
             .generate(1, 5, 0, List.of(), null, withDoubt)
             .contains("comment `@acme-reviewer resolved <path>:<line> — <title>` on this"));
+    assertTrue(
+        fromConfig
+            .generate(
+                2,
+                30,
+                10,
+                List.of(
+                    new PrSummaryGenerator.ChangedFile("src/main/java/A.java", "modified"),
+                    new PrSummaryGenerator.ChangedFile("src/test/java/ATest.java", "modified")),
+                null,
+                result)
+            .contains("<summary><strong>Merge Risk</strong> — 🟢 Low (2 areas)</summary>"));
+  }
+
+  @Test
+  void mergeRiskSectionIsOffByDefaultAndRendersAfterRiskAssessmentWhenEnabled() {
+    var files =
+        List.of(
+            new PrSummaryGenerator.ChangedFile("src/main/java/A.java", "modified"),
+            new PrSummaryGenerator.ChangedFile("src/test/java/ATest.java", "modified"));
+    var result =
+        new ReviewResult(
+            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+
+    var defaultSummary = generator.generate(2, 20, 5, files, null, result);
+    assertFalse(defaultSummary.contains("<strong>Merge Risk</strong>"));
+
+    var enabledGenerator = new PrSummaryGenerator(false, new MergeRiskSection(true, 2));
+    var enabledSummary = enabledGenerator.generate(2, 20, 5, files, null, result);
+    assertTrue(
+        enabledSummary.contains(
+            "<summary><strong>Merge Risk</strong> — 🟢 Low (2 areas)</summary>"));
+    assertTrue(
+        enabledSummary.indexOf("### Risk Assessment")
+            < enabledSummary.indexOf("<strong>Merge Risk</strong>"));
   }
 
   @Test
@@ -131,6 +171,10 @@ class PrSummaryGeneratorTest {
     when(config.github()).thenReturn(github);
     when(github.botLogins()).thenReturn(List.of("thrillhousebot[bot]"));
     when(review.blockingStrictness()).thenReturn("balanced");
+    var mergeRisk = mock(ThrillhouseConfig.MergeRiskConfig.class);
+    when(review.mergeRisk()).thenReturn(mergeRisk);
+    when(mergeRisk.enabled()).thenReturn(true);
+    when(mergeRisk.minFiles()).thenReturn(2);
 
     var fromConfig = new PrSummaryGenerator(config);
     var result =
@@ -3097,6 +3141,10 @@ class PrSummaryGeneratorTest {
     org.mockito.Mockito.when(review.summaryCollapse()).thenReturn(collapse);
     org.mockito.Mockito.when(review.summaryRibbon()).thenReturn(ribbon);
     org.mockito.Mockito.when(review.reviewConfidence()).thenReturn(confidence);
+    var mergeRisk = mock(ThrillhouseConfig.MergeRiskConfig.class);
+    when(review.mergeRisk()).thenReturn(mergeRisk);
+    when(mergeRisk.enabled()).thenReturn(true);
+    when(mergeRisk.minFiles()).thenReturn(2);
     if (deepLinksEnabled != null) {
       var deepLinks =
           org.mockito.Mockito.mock(
@@ -3699,6 +3747,10 @@ class PrSummaryGeneratorTest {
     when(review.summaryRibbon()).thenReturn(ribbon);
     when(review.reviewConfidence()).thenReturn(confidence);
     when(review.blockingStrictness()).thenReturn("balanced");
+    var mergeRisk = mock(ThrillhouseConfig.MergeRiskConfig.class);
+    when(review.mergeRisk()).thenReturn(mergeRisk);
+    when(mergeRisk.enabled()).thenReturn(true);
+    when(mergeRisk.minFiles()).thenReturn(2);
     var github = mock(ThrillhouseConfig.GitHubConfig.class);
     when(config.github()).thenReturn(github);
     when(github.botLogins()).thenReturn(List.of("thrillhousebot[bot]"));

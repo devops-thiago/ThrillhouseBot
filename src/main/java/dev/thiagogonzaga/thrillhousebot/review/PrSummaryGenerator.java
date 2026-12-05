@@ -60,6 +60,8 @@ public class PrSummaryGenerator {
 
   private final BrandChrome brand;
 
+  private final MergeRiskSection mergeRisk;
+
   private final boolean deepLinksEnabled;
 
   @Inject
@@ -78,12 +80,28 @@ public class PrSummaryGenerator {
             config.review().summaryRibbon().reviewTimeEnabled()),
         BotIdentity.from(config.github().botLogins()),
         BrandChrome.from(config),
-        config.review().summaryDeepLinks() != null && config.review().summaryDeepLinks().enabled());
+        config.review().summaryDeepLinks() != null && config.review().summaryDeepLinks().enabled(),
+        MergeRiskSection.from(config.review().mergeRisk()));
   }
 
   /** Visible for tests; the large-PR nudge stays off, matching its shipped default. */
   PrSummaryGenerator(boolean diagramEnabled) {
     this(diagramEnabled, LargePrNudge.DISABLED);
+  }
+
+  /**
+   * Visible for tests: also pins the merge-risk section, off by default in the other constructors.
+   */
+  PrSummaryGenerator(boolean diagramEnabled, MergeRiskSection mergeRisk) {
+    this(
+        diagramEnabled,
+        LargePrNudge.DISABLED,
+        new SummaryLayout(true, Set.of(), 0),
+        new SummaryRibbon(true, false),
+        BotIdentity.from(BotIdentity.DEFAULT_LOGINS),
+        BrandChrome.PLAIN,
+        false,
+        mergeRisk);
   }
 
   /** Visible for tests: pins the diagram switch and the large-PR nudge policy together. */
@@ -187,7 +205,8 @@ public class PrSummaryGenerator {
         ribbon,
         BotIdentity.from(BotIdentity.DEFAULT_LOGINS),
         brand,
-        deepLinksEnabled);
+        deepLinksEnabled,
+        MergeRiskSection.DISABLED);
   }
 
   private PrSummaryGenerator(
@@ -198,7 +217,8 @@ public class PrSummaryGenerator {
       SummaryRibbon ribbon,
       BotIdentity botIdentity,
       BrandChrome brand,
-      boolean deepLinksEnabled) {
+      boolean deepLinksEnabled,
+      MergeRiskSection mergeRisk) {
     this.diagramEnabled = diagramEnabled;
     this.largePrNudge = largePrNudge;
     this.layout = layout;
@@ -206,6 +226,7 @@ public class PrSummaryGenerator {
     this.ribbon = ribbon;
     this.botIdentity = botIdentity;
     this.brand = brand;
+    this.mergeRisk = mergeRisk;
     this.deepLinksEnabled = deepLinksEnabled;
   }
 
@@ -816,6 +837,7 @@ public class PrSummaryGenerator {
     if (!carried.isEmpty()) {
       sb.append(carriedCountNote(carried.size()));
     }
+    mergeRisk.render(additions, deletions, changedFiles, result).ifPresent(sb::append);
 
     appendPreviousFindings(sb, result);
     if (ClosedThisRound.any(round, sources.previousFindings())) {

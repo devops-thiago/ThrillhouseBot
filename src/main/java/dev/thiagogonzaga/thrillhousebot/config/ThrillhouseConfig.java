@@ -750,6 +750,10 @@ public interface ThrillhouseConfig {
     @WithName("summary-closed-list")
     SummaryClosedListConfig summaryClosedList();
 
+    /** Collapsed Merge Risk and blast-radius section in the PR summary comment (#1448). */
+    @WithName("merge-risk")
+    MergeRiskConfig mergeRisk();
+
     /** Visual branding of the bot's GitHub comments (#1582). */
     BrandingConfig branding();
 
@@ -1244,6 +1248,27 @@ public interface ThrillhouseConfig {
     /** List the findings the round closed, folded, under the previous findings status. */
     @WithDefault("true")
     boolean enabled();
+  }
+
+  /**
+   * Collapsed Merge Risk and blast-radius section in the PR summary comment (#1448). On by default;
+   * no model call.
+   */
+  interface MergeRiskConfig {
+    /**
+     * Render the collapsed Merge Risk and blast-radius section in the PR summary comment. Set
+     * {@code false} to leave it out.
+     */
+    @WithDefault("true")
+    boolean enabled();
+
+    /**
+     * Minimum non-rename changed files required to render the section. Values of {@code 0} or
+     * {@code 1} render even on 1-file non-docs pull requests.
+     */
+    @WithName("min-files")
+    @WithDefault("2")
+    int minFiles();
   }
 
   /**

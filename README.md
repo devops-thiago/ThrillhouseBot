@@ -987,6 +987,12 @@ it. A reason is shown only when it is one of the bot's fixed sentences (a mainta
 the suggested change landing, the code leaving the diff, the model reporting the finding fixed on a
 file that changed); the model's own wording is not repeated. The list covers the latest round only. `REVIEW_SUMMARY_CLOSED_LIST_ENABLED=false` leaves it out.
 
+The summary also includes a collapsed **Merge Risk** section under **Risk Assessment** showing a
+deterministic risk level (`🔴 Critical`, `🟠 High`, `🟡 Medium`, `🟢 Low`), affected area
+prefixes with file counts, scope totals, and open finding counts (no extra model call). It is
+suppressed on docs-only PRs and when fewer than `REVIEW_SUMMARY_MERGE_RISK_MIN_FILES` (default `2`)
+non-rename files changed. Set `REVIEW_SUMMARY_MERGE_RISK_ENABLED=false` to leave it out.
+
 The summary footer also includes a `[View session]` link to the dashboard session and
 `Last reviewed commit: <sha>` for the reviewed head commit. The link uses `DASHBOARD_URL`
 when it is set; without that setting, dashboard URLs fall back to

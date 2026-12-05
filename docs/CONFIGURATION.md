@@ -271,6 +271,13 @@ Prices used for cost tracking, keyed by model name (the `AI_MODEL` value) like t
 | `REVIEW_LEARNINGS_PROMPT_MAX_CHARS`<br>`thrillhousebot.review.learnings.prompt-max-chars` | Character cap on the learnings section (500–20000). | integer | `3000` |
 | `REVIEW_LEARNINGS_PROMPT_MAX_ITEMS`<br>`thrillhousebot.review.learnings.prompt-max-items` | Most learnings in one review prompt (1–50). | integer | `10` |
 
+## `thrillhousebot.review.merge-risk`
+
+| Variable | Description | Type | Default |
+|---|---|---|---|
+| `REVIEW_SUMMARY_MERGE_RISK_ENABLED`<br>`thrillhousebot.review.merge-risk.enabled` | Render the collapsed Merge Risk and blast-radius section in the PR summary comment. Set `false` to leave it out. | boolean | `true` |
+| `REVIEW_SUMMARY_MERGE_RISK_MIN_FILES`<br>`thrillhousebot.review.merge-risk.min-files` | Minimum non-rename changed files required to render the section. Values of `0` or `1` render even on 1-file non-docs pull requests. | integer | `2` |
+
 ## `thrillhousebot.review.patch-coverage`
 
 | Variable | Description | Type | Default |

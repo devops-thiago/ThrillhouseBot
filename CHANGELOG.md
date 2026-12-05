@@ -38,6 +38,13 @@ cannot resolve its review threads.
   finding's capped, sanitized description and confidence disclaimer behind a per-finding
   `<details>` block in **Things to double-check** and review-body fallback lists while keeping
   **Key Findings** one-line.
+- **Collapsible Merge Risk and blast-radius section in PR summary** (#1448): on by default, the
+  summary renders a collapsed `<details><summary><strong>Merge Risk</strong> — ...</summary>` block
+  under Risk Assessment with a deterministic risk level (`Critical`, `High`, `Medium`, `Low`),
+  affected path prefixes with file counts, scope totals, and open-finding counts (zero extra model
+  calls). Suppressed on docs-only PRs and when non-rename changed files are below
+  `REVIEW_SUMMARY_MERGE_RISK_MIN_FILES` (default `2`); `REVIEW_SUMMARY_MERGE_RISK_ENABLED=false`
+  leaves it out.
 - **Inline finding provenance cue and clean-pass "What was checked" summary** (#1586): inline
   review comments with `REVIEW_SHOW_EVIDENCE` on now render a concise deterministic `<sub>`
   provenance footer above the hidden finding marker, stating what the Basis block does not: the
