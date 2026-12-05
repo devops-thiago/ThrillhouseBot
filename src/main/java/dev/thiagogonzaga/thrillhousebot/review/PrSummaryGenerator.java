@@ -697,7 +697,6 @@ public class PrSummaryGenerator {
             result.findings(),
             sources::echoedBy);
 
-    appendPrPurpose(sb, aiSummary, ciSentences);
     // #1093: every criterion of the one linked issue the round states unmet gets its own line; a
     // line pointing at a finding takes the place of that finding's bullet.
     // #1200: a criterion the review of the diff judged met leaves the list, carried or not.
@@ -726,6 +725,12 @@ public class PrSummaryGenerator {
         descriptionFindings(surfaces.gapFindings(), result.findings(), sources).stream()
             .filter(f -> !criteria.pointed().contains(f))
             .toList();
+    var screened =
+        PurposeConformity.screen(
+            aiSummary,
+            !split.unmet().isEmpty() || !gapFindings.isEmpty(),
+            changedPaths(changedFiles));
+    appendPrPurpose(sb, screened, ciSentences);
     sb.insert(
         underHeading,
         ribbon.render(
@@ -735,7 +740,7 @@ public class PrSummaryGenerator {
                 split.unmet().size() + gapFindings.size(),
                 changedFiles,
                 largePrNudge.overThreshold(filesChanged, additions, deletions),
-                aiSummary == null ? null : aiSummary.prPurpose(),
+                screened == null ? null : screened.prPurpose(),
                 new SummaryRibbon.DiffSize(
                     filesChanged, Math.max(0, additions) + Math.max(0, deletions)))));
     appendDescriptionGaps(sb, split.unmet(), gapFindings, criteria.records());
@@ -1429,6 +1434,11 @@ public class PrSummaryGenerator {
     }
     sb.append("### What this PR does\n");
     sb.append(paragraph).append("\n\n");
+  }
+
+  /** The paths of {@code changedFiles}; none when the caller had no list of them to render. */
+  private static List<String> changedPaths(List<ChangedFile> changedFiles) {
+    return changedFiles == null ? List.of() : changedFiles.stream().map(ChangedFile::path).toList();
   }
 
   /**

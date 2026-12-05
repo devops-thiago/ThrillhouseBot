@@ -178,10 +178,28 @@ final class PurposeLead {
     if (!leadCut || summary == null || isBlank(summary.prPurpose())) {
       return summary;
     }
+    return withLead(summary, computed(files));
+  }
+
+  /**
+   * {@link #opened(ReviewResponse.Summary, boolean, List)} for a caller that holds the changed
+   * files' paths rather than their diffs: {@link PrSummaryGenerator} renders the summary from its
+   * own {@link PrSummaryGenerator.ChangedFile} list, and screens the purpose it renders (#1629).
+   */
+  static ReviewResponse.Summary openedFromPaths(
+      ReviewResponse.Summary summary, boolean leadCut, List<String> paths) {
+    if (!leadCut || summary == null || isBlank(summary.prPurpose())) {
+      return summary;
+    }
+    return withLead(summary, computedFromPaths(paths));
+  }
+
+  /** {@code summary} with its purpose opened by {@code lead}; what is left of it as it stands. */
+  private static ReviewResponse.Summary withLead(ReviewResponse.Summary summary, String lead) {
     var rest = summary.prPurpose().strip();
     // A block that opened the paragraph must still open a line, or it renders as text.
     var gap = BLOCK_START.matcher(rest).lookingAt() ? "\n\n" : " ";
-    return withPurpose(summary, computed(files) + gap + rest);
+    return withPurpose(summary, lead + gap + rest);
   }
 
   /**
@@ -192,11 +210,13 @@ final class PurposeLead {
    * as a count ({@link CountStatements}), it is {@link #GENERIC}.
    */
   static String computed(List<GitHubPullRequestClient.FileDiff> files) {
-    var paths =
-        files.stream()
-            .map(GitHubPullRequestClient.FileDiff::filename)
-            .filter(path -> !isBlank(path))
-            .toList();
+    return computedFromPaths(
+        files.stream().map(GitHubPullRequestClient.FileDiff::filename).toList());
+  }
+
+  /** {@link #computed(List)} for the changed files' paths alone; a blank one is not a path. */
+  private static String computedFromPaths(List<String> files) {
+    var paths = files.stream().filter(path -> !isBlank(path)).toList();
     if (paths.isEmpty()) {
       return GENERIC;
     }
@@ -255,8 +275,8 @@ final class PurposeLead {
     return first.substring(0, end);
   }
 
-  private static ReviewResponse.Summary withPurpose(
-      ReviewResponse.Summary summary, String purpose) {
+  /** {@code summary} with {@code purpose} as its purpose paragraph; everything else as it was. */
+  static ReviewResponse.Summary withPurpose(ReviewResponse.Summary summary, String purpose) {
     return new ReviewResponse.Summary(
         summary.totalFindings(),
         summary.critical(),
