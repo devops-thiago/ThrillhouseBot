@@ -431,8 +431,9 @@ cannot resolve its review threads.
   request's changed files is now checked against the repository tree at the head commit, and only
   globs that match no file in the repository (or fail to compile) are named in the summary's
   `AI review scope` note (`"matched no file in this repository"`). When every declared glob already
-  matches a changed file in the pull request, no repository tree call is made; when the tree cannot
-  be read or GitHub returns it truncated, the note is omitted.
+  matches a changed file in the pull request, or every one left over fails to compile, no repository
+  tree call is made; when the tree cannot be read or GitHub returns it truncated, the note names only
+  the globs that fail to compile.
 - **A cancelled check that a newer run replaced no longer counts as failing** (#1575): when a
   workflow with `cancel-in-progress` ran twice on one commit, the review reported the first run's
   cancelled checks as failures and held approval, although the second run passed them. A cancelled
