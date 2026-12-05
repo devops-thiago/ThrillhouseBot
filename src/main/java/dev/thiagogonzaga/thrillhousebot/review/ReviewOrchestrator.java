@@ -869,19 +869,34 @@ public class ReviewOrchestrator {
    * with no DNS lookup on the review path.
    */
   private static boolean namesAReachableHost(String base) {
-    String host;
+    URI uri;
     try {
-      host = new URI(base).getHost();
+      uri = new URI(base);
     } catch (URISyntaxException e) {
       return false;
     }
-    if (host == null) {
+    var host = uri.getHost() != null ? uri.getHost() : authorityHost(uri.getRawAuthority());
+    if (host == null || host.isEmpty()) {
       return false;
     }
     var name = host.toLowerCase(Locale.ROOT);
     return !LOOPBACK_HOSTS.contains(name)
         && !name.endsWith(".localhost")
         && !LOOPBACK_IPV4.matcher(name).matches();
+  }
+
+  /**
+   * The host in a server authority {@link URI#getHost} does not return, such as a name with an
+   * underscore ({@code dash_board.corp:8080}): the part after any user info and before any port.
+   * {@code null} when there is no authority.
+   */
+  private static String authorityHost(String authority) {
+    if (authority == null) {
+      return null;
+    }
+    var host = authority.substring(authority.lastIndexOf('@') + 1);
+    var port = host.lastIndexOf(':');
+    return port < 0 ? host : host.substring(0, port);
   }
 
   /**
