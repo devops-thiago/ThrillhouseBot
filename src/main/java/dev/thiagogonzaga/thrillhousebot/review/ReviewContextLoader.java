@@ -676,7 +676,8 @@ public class ReviewContextLoader {
     var changedPaths = files.stream().map(GitHubPullRequestClient.FileDiff::filename).toList();
     // Which of the repository's own globs excluded nothing in this repository (#481, #1580).
     // Checked against the PR's changed files first so reviews where every glob already matched
-    // make no repository-tree call; only leftovers read the repository tree at the head commit.
+    // make no repository-tree call; only leftovers that compile read the tree at the head commit
+    // (#1660).
     // One listing of the repository at the head for the whole review, read on first use: by the
     // glob check below when a compilable glob is left over, else by the evidence round (#1659).
     var repositoryListing =
