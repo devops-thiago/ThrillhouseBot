@@ -223,7 +223,7 @@ Prices used for cost tracking, keyed by model name (the `AI_MODEL` value) like t
 
 | Variable | Description | Type | Default |
 |---|---|---|---|
-| `REVIEW_DIAGRAM_ENABLED`<br>`thrillhousebot.review.diagram.enabled` | Add a Mermaid control-flow diagram to the summary. | boolean | `true` |
+| `REVIEW_DIAGRAM_ENABLED`<br>`thrillhousebot.review.diagram.enabled` | Add a Mermaid control-flow diagram to the summary. | boolean | `false` |
 
 ## `thrillhousebot.review.fix`
 

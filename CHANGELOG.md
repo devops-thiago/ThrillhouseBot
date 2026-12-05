@@ -135,7 +135,7 @@ cannot resolve its review threads.
   `path:line` and title, up to ten.
 - **Enabled PR summary and GitHub UX features by default**: `REVIEW_SUMMARY_IMPACT_LINE_ENABLED`,
   `REVIEW_AGENT_NEXT_STEPS_ENABLED`, `REVIEW_HIDE_OUTDATED_ENABLED`,
-  `REVIEW_FOLLOW_UP_SUMMARY_ENABLED`, `REVIEW_LARGE_PR_NUDGE_ENABLED`, `REVIEW_DIAGRAM_ENABLED`,
+  `REVIEW_FOLLOW_UP_SUMMARY_ENABLED`, `REVIEW_LARGE_PR_NUDGE_ENABLED`,
   `REVIEW_SHOW_EVIDENCE`, `REVIEW_AGENT_PROMPT_ENABLED`, and
   `REVIEW_BATCHED_INLINE_REVIEW_ENABLED` now default to `true` (set any of them to `false` to
   restore the previous quieter behavior).
