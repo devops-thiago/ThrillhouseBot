@@ -1330,7 +1330,17 @@ sentence `ReviewPublisher` adds above the footer is placed by it. A reader
 
 - Every system prompt carries `PrReviewPrompts.ENGLISH_PROSE_RULE` (#1467): a model told nothing
   about language can switch on its own. A new system prompt appends it and joins the list in
-  `PromptLanguageRuleTest`.
+  `PromptLanguageRuleTest`. The one exception is `review.language` (#1624): when a repository sets
+  it, the review and summary calls' user message ends with `PrReviewPrompts.reviewLanguageSection`,
+  which overrides the rule for their prose and keeps the parser lead-ins in English. Their system
+  prompts still carry the rule, and no other call gets the section: the verifier, the summary
+  check, the repair call (a repaired answer may come back translated into English), the
+  generators and the reply call write English, and so does the bot's fixed text (#1256–#1259).
+  A screen that reads that prose must read each supported language or be listed as English-only
+  in the README's `review.language` entry: `LinkedIssueCitations` and `CountStatements` read
+  Portuguese too (#1653), while `OverviewScreen`, `InventedArtifacts` and `PromptLabelScrubber`
+  read English only. `PromptLanguageRuleTest` pins the section and that no system prompt carries
+  it.
 - A prompt names what the model is given in words the pull request's author would read without
   noticing, because a model that explains itself copies its instructions' wording into what it
   posts: "the diff", "the reviewed code" (the review call, where `CORE_IDENTITY` defines it once as
