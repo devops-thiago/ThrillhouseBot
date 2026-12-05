@@ -2961,6 +2961,9 @@ class PrSummaryGeneratorTest {
     assertTrue(
         summary.contains("<summary>**MEDIUM:** Possible NPE (`src/B.java:22`)</summary>"), summary);
     assertTrue(summary.contains("Details"), summary);
+  }
+
+  @Test
   void deepLinksFooterUnchangedWhenDisabledEvenWithInputs() {
     var disabled =
         new PrSummaryGenerator(
