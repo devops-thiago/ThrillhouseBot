@@ -883,7 +883,10 @@ final class LinkedIssueCitations {
     var joiner = lastJoiner(text, sentenceStart, citation.start());
     if (joiner >= 0) {
       // The citation's clause goes with it: "…'refunds are instant' criterion was never met".
-      return text.substring(0, joiner) + text.substring(clauseEnd(text, citation.end()));
+      var rest = text.substring(clauseEnd(text, citation.end()));
+      // A clause ending at a conjunction ("but", "mas") keeps one space before it.
+      var space = !rest.isEmpty() && Character.isLetterOrDigit(rest.charAt(0)) ? " " : "";
+      return text.substring(0, joiner) + space + rest;
     }
     var end = sentenceEnd(text, citation.end());
     var next = end < text.length() ? end + 1 : end;

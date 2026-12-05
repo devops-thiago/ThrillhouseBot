@@ -1461,4 +1461,24 @@ class LinkedIssueCitationsTest {
     assertFalse(LinkedIssueCitations.portuguese(text));
     assertTrue(text.reads[0] <= text.length() * 2L, "Input reads: " + text.reads[0]);
   }
+
+  // A clause cut ending at a conjunction keeps the space before it (L3-B0-02).
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "The cap is never read and the acceptance criterion for paid featuring of premium stores"
+            + " but the cache grows.|The cap is never read but the cache grows.",
+        "O teto nunca é lido e o critério de aceitação de destaque pago para lojas premium mas o"
+            + " cache cresce.|O teto nunca é lido mas o cache cresce."
+      })
+  void aClauseCutAtAConjunctionKeepsTheSpaceBeforeIt(String pair) {
+    var parts = pair.split("\\|");
+    var issue = parts[0].startsWith("O ") ? PT_113 : KOTLIN_228;
+
+    var held =
+        only(LinkedIssueCitations.apply(responseOf(finding("low", "low", "Cap", parts[0])), issue));
+
+    assertEquals(parts[1], held.description());
+  }
 }
