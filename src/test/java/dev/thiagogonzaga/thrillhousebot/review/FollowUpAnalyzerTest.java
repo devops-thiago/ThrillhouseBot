@@ -5212,6 +5212,22 @@ class FollowUpAnalyzerTest {
 
     assertEquals(List.of("unresolved", "unresolved"), statuses.subList(0, 2));
     assertNotEquals("unresolved", statuses.get(2));
+    var unplaceable =
+        List.of(
+            new ReviewResponse.PreviousFindingStatus(0, "unresolved", "out of range"),
+            new ReviewResponse.PreviousFindingStatus(9, "unresolved", "out of range"),
+            new ReviewResponse.PreviousFindingStatus(3, "resolved", "fixed"));
+    assertEquals(
+        unplaceable,
+        analyzer.recheckDeclines(
+            previous,
+            unplaceable,
+            List.of(),
+            List.of(decline),
+            BOT_ID,
+            KnownWriters.ALL,
+            () -> "code"),
+        "only an in-range unresolved status is matched against a conversation decline");
     assertNotEquals(
         "unresolved",
         analyzer
