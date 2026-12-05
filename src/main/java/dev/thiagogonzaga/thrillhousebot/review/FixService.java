@@ -464,17 +464,7 @@ public class FixService {
       FixTask task,
       String headSha,
       List<GitHubPullRequestClient.FileDiff> reviewable) {
-    // Insertion-ordered, so the flagged file stays first and a repeated path is kept once.
-    var candidates = new LinkedHashSet<String>();
-    if (!isBlank(task.path())) {
-      candidates.add(task.path());
-    }
-    for (var file : reviewable) {
-      if (!"removed".equals(file.status())) {
-        candidates.add(file.filename());
-      }
-    }
-
+    var candidates = contextCandidates(task, reviewable);
     var contents = new LinkedHashMap<String, String>();
     var crlf = new HashSet<String>();
     var notUtf8 = new HashSet<String>();
@@ -503,6 +493,25 @@ public class FixService {
       }
     }
     return new FileContext(contents, crlf, notUtf8);
+  }
+
+  /**
+   * The paths whose contents the prompt may carry, in prompt order: the flagged file first, then
+   * every changed file the pull request does not remove. Insertion-ordered, so a repeated path is
+   * kept once.
+   */
+  private static Set<String> contextCandidates(
+      FixTask task, List<GitHubPullRequestClient.FileDiff> reviewable) {
+    var candidates = new LinkedHashSet<String>();
+    if (!isBlank(task.path())) {
+      candidates.add(task.path());
+    }
+    for (var file : reviewable) {
+      if (!"removed".equals(file.status())) {
+        candidates.add(file.filename());
+      }
+    }
+    return candidates;
   }
 
   /**
@@ -833,14 +842,10 @@ public class FixService {
               task.repo(),
               new GitHubGitDataClient.CreateCommitRequest(
                   commitMessage(task), tree.sha(), List.of(headSha)));
-      var name =
-          BRANCH_NAME_PREFIX
-              + task.prNumber()
-              + "-"
-              + task.rootCommentId()
-              + "-"
-              + commit.sha().substring(0, 7);
-      var branch = GitHubGitDataClient.BOT_BRANCH_NAMESPACE + name;
+      var suffix =
+          task.prNumber() + "-" + task.rootCommentId() + "-" + commit.sha().substring(0, 7);
+      var name = BRANCH_NAME_PREFIX + suffix;
+      var branch = BRANCH_PREFIX + suffix;
       gitDataClient.createRef(
           auth,
           ACCEPT,
