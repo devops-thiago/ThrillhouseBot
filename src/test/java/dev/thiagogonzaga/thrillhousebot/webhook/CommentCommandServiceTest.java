@@ -45,6 +45,8 @@ import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
@@ -556,6 +558,21 @@ class CommentCommandServiceTest {
 
     assertTrue(postedBody().contains("`/fix` is disabled"), postedBody());
     assertTrue(postedBody().contains("thrillhousebot.review.fix.enabled=true"), postedBody());
+  }
+
+  // A paused pull request gets the paused notice for /fix, as for the other commands, whether
+  // /fix is on or off.
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void fixPostsPausedNoticeWhenPaused(boolean enabled) {
+    authorize(true);
+    when(reviewConfig.fix()).thenReturn(fixConfig);
+    when(fixConfig.enabled()).thenReturn(enabled);
+    when(prPauseService.isPaused(any(), eq("owner"), eq("repo"), eq(7))).thenReturn(true);
+
+    service.handle(ctx(CommentCommand.FIX));
+
+    assertEquals(CommentCommandService.PAUSED_NOTICE, postedBody());
   }
 
   @Test
