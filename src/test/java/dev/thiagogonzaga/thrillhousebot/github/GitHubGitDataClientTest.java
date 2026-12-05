@@ -248,6 +248,10 @@ class GitHubGitDataClientTest {
         "fix-7-555-abc%2F00",
         "main",
         "fix-7-555-ABCDEF0",
+        "fix-7-555-abcdef",
+        "fix-7-555-abcdef01",
+        "fix-7-555-ghijklm",
+        "fix-a-555-abcdef0",
         "fix-7-555-abcdef0 "
       })
   void refusesANameThatIsNotAFixBranchsWithoutACall(String name) {
