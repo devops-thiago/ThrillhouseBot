@@ -22,6 +22,7 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.CapturedLog;
 import dev.thiagogonzaga.thrillhousebot.config.ActiveModelSettings;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubAuthClient;
@@ -49,6 +50,7 @@ import java.util.Base64;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.logging.Level;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -1665,8 +1667,19 @@ class FixServiceTest {
         .deleteBotBranch(any(), any(), any(), any(), any());
     modelEditsFoo();
 
-    service.execute(task());
+    try (var log = CapturedLog.of(FixService.class)) {
+      service.execute(task());
 
+      // The failed delete is logged where it happens, and the pull request's failure is the one
+      // reported: the delete's own failure does not take over the outcome.
+      var warnings = log.at(Level.WARNING);
+      assertTrue(
+          warnings.stream().anyMatch(line -> line.contains("could not delete branch")),
+          warnings::toString);
+      assertFalse(
+          warnings.stream().anyMatch(line -> line.contains("could not push the branch")),
+          warnings::toString);
+    }
     assertEquals(FixService.PUSH_FAILED, threadReply());
   }
 
