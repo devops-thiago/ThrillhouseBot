@@ -21,7 +21,7 @@
         <quarkus.platform.artifact-id>quarkus-bom</quarkus.platform.artifact-id>
         <quarkus.platform.group-id>io.quarkus.platform</quarkus.platform.group-id>
         <quarkus.platform.version>3.40.1.2</quarkus.platform.version>
-        <quarkus-langchain4j.version>1.15.1</quarkus-langchain4j.version>
+        <quarkus-langchain4j.version>2.0.0</quarkus-langchain4j.version>
         <!-- Quarkus 3.40 is incompatible with OTel 1.67; keep both BOMs at 1.62 until #1289
              can be upgraded together with the platform. The known advisory remains tracked there. -->
         <!-- Quarkiverse GitHub App: handles the webhook entry (HMAC signature, delivery
