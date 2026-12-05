@@ -40,7 +40,7 @@ final class DirectiveFeedback {
    * @param clear {@code true} for {@code resolved}, {@code false} for {@code declined}
    */
   static Optional<String> ack(String body, boolean clear, Collection<FindingLedger.Row> rows) {
-    var open =
+    List<FindingLedger.Subject> open =
         rows.stream()
             .filter(row -> FindingLedger.OPEN.equals(row.status().value()))
             .map(FindingLedger.Row::subject)
@@ -49,6 +49,10 @@ final class DirectiveFeedback {
     if (open.isEmpty()) {
       return Optional.empty();
     }
+    // Two findings posted as one name are named by neither, as the review reads it.
+    var shared =
+        FollowUpAnalyzer.sharedPostedLocators(open.stream().map(DirectiveFeedback::locatorOf));
+    open = open.stream().filter(s -> !shared.contains(locatorOf(s).posted())).toList();
     var naming = FollowUpAnalyzer.CommentNaming.of(body);
     var matched = open.stream().filter(s -> naming.names(s.file(), s.line(), s.title())).toList();
     var matchedLocators = new HashSet<String>();
@@ -81,6 +85,10 @@ final class DirectiveFeedback {
     return Optional.of(ack.append("\n\nAnything not matched stays open.").toString());
   }
 
+  private static FollowUpAnalyzer.Locator locatorOf(FindingLedger.Subject subject) {
+    return FollowUpAnalyzer.Locator.of(subject.file(), subject.line());
+  }
+
   private static String locator(FindingLedger.Subject subject) {
     return subject.file() + ":" + subject.line();
   }
@@ -91,11 +99,9 @@ final class DirectiveFeedback {
         .limit(MAX_LISTED)
         .forEach(
             s ->
-                ack.append("\n- `")
-                    .append(MarkdownSafe.inlineCode(s.file()))
-                    .append(':')
-                    .append(s.line())
-                    .append("` — ")
+                ack.append("\n- ")
+                    .append(MarkdownSafe.codeSpan(s.file() + ":" + s.line()))
+                    .append(" — ")
                     .append(MarkdownSafe.inline(s.title())));
     if (subjects.size() > MAX_LISTED) {
       ack.append("\n- and ").append(subjects.size() - MAX_LISTED).append(" more");

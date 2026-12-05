@@ -179,6 +179,65 @@ class AgentNextStepsTest {
     assertTrue(FollowUpAnalyzer.CommentNaming.of(command).names("src/B.java", 9, "Check me"));
   }
 
+  private static boolean names(String comment, String path, int line, String title) {
+    return FollowUpAnalyzer.CommentNaming.of(comment).names(path, line, title);
+  }
+
+  // The resolved command for a path holding a pipe names its finding copied from the block's
+  // markdown source (the code element) and from the rendered page (the plain path).
+  @Test
+  void theResolvedCommandForAPathHoldingAPipeNamesItsFindingEitherWayItIsCopied() {
+    var path = "src/a|b.java";
+    var source = findingRowsFor(path).get(1).substring("- ".length());
+
+    assertTrue(source.contains("<code>"), source);
+    assertTrue(names(source, path, 9, "Check me"), source);
+    assertTrue(names("@thrillhousebot resolved src/a|b.java:9 — Check me", path, 9, "Check me"));
+  }
+
+  // The block posts no invisible character, so a path holding one is named by the path shown.
+  @Test
+  void theResolvedCommandForAPathHoldingAnInvisibleCharacterNamesItsFinding() {
+    var path = "src/a\u200Bb.java";
+    var source = findingRowsFor(path).get(1).substring("- ".length());
+
+    assertTrue(names(source, path, 9, "Check me"), source);
+    assertTrue(names("@thrillhousebot resolved src/ab.java:9 — Check me", path, 9, "Check me"));
+    assertTrue(
+        FollowUpAnalyzer.threadDirectiveNamesItsFinding(
+            "@thrillhousebot resolved src/ab.java:9", path, List.of(9)));
+    assertTrue(
+        FollowUpAnalyzer.threadDirectiveNamesItsFinding(
+            "@thrillhousebot resolved " + MarkdownSafe.codeSpan("src/a|b.java:9"),
+            "src/a|b.java",
+            List.of(9)));
+  }
+
+  // The path shown is still matched whole: another line, a longer path or another title is
+  // another finding.
+  @Test
+  void thePathShownForAnInvisibleCharacterIsMatchedWhole() {
+    var path = "src/a\u200Bb.java";
+
+    assertFalse(names("@thrillhousebot resolved src/ab.java:10 — Check me", path, 1, "Check me"));
+    assertFalse(
+        FollowUpAnalyzer.threadDirectiveNamesItsFinding(
+            "@thrillhousebot resolved other/src/ab.java:9", path, List.of(9)));
+    assertFalse(names("@thrillhousebot resolved src/ab.java:9 — Beta", path, 9, "Alpha"));
+    assertFalse(names("@thrillhousebot resolved src/ab.java:9 — Alpha", "src/ab.java", 9, "Beta"));
+  }
+
+  // What the reader compares a finding's path:line with is what the block posts for it.
+  @Test
+  void aLocatorIsReadAsTheBlockPostsIt() {
+    for (var path : PostedNames.HOSTILE_OR_INVISIBLE) {
+      assertEquals(
+          ReadBack.of(PostedNames.copied(MarkdownSafe.codeSpan(path + ":9"))),
+          FollowUpAnalyzer.Locator.of(path, 9).posted(),
+          path);
+    }
+  }
+
   @Test
   void cheatsheetUsesTheInstallationsBotDisplayName() {
     var round =

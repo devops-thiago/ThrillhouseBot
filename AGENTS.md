@@ -1655,9 +1655,15 @@ bounded block bounded again is returned as it is.
   between backticks, which `OutdatedOutputHider` still accepts. The Agent next steps block
   (`AgentNextSteps`) posts each finding's `path:line`, in its row and its `resolved` command, the
   Basis block (`FindingBasis`) a rule's glob and the rules source, and the merge risk section
-  (`MergeRiskSection`) each area name the same way (#1665). A `resolved` command does not name its finding
-  when copied from the block's source for a path holding a `|`, or copied either way for a path
-  holding an invisible character; the finding stays held. `inline`, `proseLine` and
+  (`MergeRiskSection`) each area name the same way (#1665), as does
+  `DirectiveFeedback.ack` for each finding it lists. What the block posts is what a maintainer's `resolved` or `declined` comment is read against: `namingText`
+  reads a code element back as the span it stands for, and `FollowUpAnalyzer.Locator` holds a
+  finding's `path:line` both as written and as `codeSpan` posts it (no invisible character), so
+  a command copied from the comment's source or from the rendered page names its finding. Two
+  findings of one set (a prior round, the backstop's open findings, the ledger's open rows)
+  whose locators post as one name (`sharedPostedLocators`) are named by no
+  conversation directive, in the review and in `DirectiveFeedback.ack`, and stay held; only a
+  reply on a finding's own thread clears it then. `inline`, `proseLine` and
   `proseCell` are for prose: a link, an image, a web address and an issue reference stay
   markdown in them, so a name posted on its own does not go through them. The summary's sentence
   on each failing check (`CiFailureCitations.overviewSentences`) is the bot's own text: a

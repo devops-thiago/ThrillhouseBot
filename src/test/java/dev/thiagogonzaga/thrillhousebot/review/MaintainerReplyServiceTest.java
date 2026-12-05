@@ -1374,6 +1374,38 @@ class MaintainerReplyServiceTest {
     assertTrue(ack.endsWith("Anything not matched stays open."), ack);
   }
 
+  // The command the agent block posts for a path holding a pipe, copied from its source.
+  @Test
+  void theClearAcknowledgementReadsAPathPostedAsACodeElement() {
+    var name = MarkdownSafe.codeSpan("src/a|b.java:10");
+    var ack =
+        ackFor(
+            "@thrillhousebot resolved " + name + " — SQL injection",
+            storedFinding("src/a|b.java", 10, "SQL injection", "open"));
+
+    assertTrue(ack.startsWith("The next review will close these"), ack);
+    assertTrue(ack.contains("- " + name + " — SQL injection"), ack);
+  }
+
+  // Two open findings posted as one name with one title: the comment names neither.
+  @Test
+  void theAcknowledgementMatchesNoFindingItCannotTellApart() {
+    var ack =
+        ackFor(
+            "@thrillhousebot resolved `src/ab.java:10` — SQL injection",
+            storedFinding("src/a\u200Bb.java", 10, "SQL injection", "open"),
+            new FindingLedger.Row(
+                "second",
+                new FindingLedger.Subject(
+                    "src/ab.java", 10, "medium", "high", "SQL injection", null),
+                null,
+                null,
+                new FindingLedger.Status("open", null, null),
+                null));
+
+    assertTrue(ack.startsWith("This comment names no open finding on record"), ack);
+  }
+
   @Test
   void aParaphrasedTitleIsReportedUnmatchedWithTheTitleOnRecord() {
     var ack =

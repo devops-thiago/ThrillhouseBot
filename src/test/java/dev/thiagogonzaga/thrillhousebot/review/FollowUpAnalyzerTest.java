@@ -5088,6 +5088,207 @@ class FollowUpAnalyzerTest {
     return new ReviewResponse.Finding("medium", "low", file, line, title, title, null, null);
   }
 
+  /** A path holding a character the bot does not post, and the path it is posted as. */
+  private static final String HIDDEN_PATH = "src/a\u200Bb.java";
+
+  private static final String SHOWN_PATH = "src/ab.java";
+
+  private static final String SHARED_TITLE = "Unchecked input";
+
+  /** A third path, posted as itself, beside the two that post as one name. */
+  private static final String OTHER_PATH = "src/c.java";
+
+  /** A directive naming the finding on {@link #OTHER_PATH}. */
+  private static final String NAMES_OTHER =
+      "\n\n@thrillhousebot resolved `src/c.java:10` — " + SHARED_TITLE;
+
+  /** A directive copied from what the bot posted for either finding at line 10 of those paths. */
+  private static final String NAMES_SHOWN =
+      "@thrillhousebot resolved `src/ab.java:10` — " + SHARED_TITLE;
+
+  private static String sharedTitleJson(String... paths) {
+    var findings = new ArrayList<String>();
+    for (var path : paths) {
+      findings.add(
+          "{\"risk\": \"medium\", \"file\": \""
+              + path
+              + "\", \"line\": 10, \"title\": \""
+              + SHARED_TITLE
+              + "\", \"description\": \"d\"}");
+    }
+    return "{\"findings\": [" + String.join(", ", findings) + "]}";
+  }
+
+  private List<ReviewResult.PreviousFindingStatus> sharedTitleBackstop(
+      String body, String... paths) {
+    var resolver =
+        new DiffLineResolver(
+            Map.of(HIDDEN_PATH, patch(10), SHOWN_PATH, patch(10), OTHER_PATH, patch(10)));
+    return analyzer.unreportedUnresolvedStatusesFromParsed(
+        analyzer.parsePreviousResponses(List.of(sharedTitleJson(paths))),
+        List.of(),
+        List.of(),
+        List.of(maintainerSays(body)),
+        resolver,
+        BOT_ID,
+        KnownWriters.ALL);
+  }
+
+  // A path holding an invisible character is named by the path the bot posts for it.
+  @Test
+  void backstopClearsAFindingNamedByThePathPostedForIt() {
+    assertEquals(List.of(), heldIds(sharedTitleBackstop(NAMES_SHOWN, HIDDEN_PATH)));
+    assertEquals(List.of(), heldIds(sharedTitleBackstop(NAMES_SHOWN, SHOWN_PATH)));
+  }
+
+  // Two findings posted as one name with one title: the directive cannot say which, so both hold.
+  // A third finding of the round is still named by its own directive.
+  @Test
+  void backstopHoldsBothFindingsADirectiveCannotTellApart() {
+    assertEquals(
+        List.of(1, 2),
+        heldIds(
+            sharedTitleBackstop(NAMES_SHOWN + NAMES_OTHER, HIDDEN_PATH, SHOWN_PATH, OTHER_PATH)));
+  }
+
+  @Test
+  void clearNamedInConversationHoldsBothFindingsADirectiveCannotTellApart() {
+    var previous = analyzer.parseResponse(sharedTitleJson(HIDDEN_PATH, SHOWN_PATH)).findings();
+
+    var rewritten =
+        analyzer.clearNamedInConversation(
+            previous,
+            bothUnresolved(),
+            List.of(maintainerSays(NAMES_SHOWN)),
+            BOT_ID,
+            KnownWriters.ALL);
+
+    assertEquals(bothUnresolved(), rewritten);
+    assertEquals(
+        List.of("resolved"),
+        analyzer
+            .clearNamedInConversation(
+                List.of(previous.getFirst()),
+                List.of(bothUnresolved().getFirst()),
+                List.of(maintainerSays(NAMES_SHOWN)),
+                BOT_ID,
+                KnownWriters.ALL)
+            .stream()
+            .map(ReviewResponse.PreviousFindingStatus::status)
+            .toList());
+  }
+
+  @Test
+  void aConversationDeclineNamesNeitherFindingItCannotTellApart() {
+    var previous =
+        analyzer.parseResponse(sharedTitleJson(HIDDEN_PATH, SHOWN_PATH, OTHER_PATH)).findings();
+    var decline =
+        maintainerSays(
+            "@thrillhousebot declined `src/ab.java:10` — "
+                + SHARED_TITLE
+                + "\nThe input is checked by the caller.\n\n"
+                + "@thrillhousebot declined `src/c.java:10` — "
+                + SHARED_TITLE
+                + "\nThe input is checked by the caller.");
+    var threeUnresolved =
+        List.of(
+            new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still present"),
+            new ReviewResponse.PreviousFindingStatus(2, "unresolved", "still present"),
+            new ReviewResponse.PreviousFindingStatus(3, "unresolved", "still present"));
+
+    var statuses =
+        analyzer
+            .recheckDeclines(
+                previous,
+                threeUnresolved,
+                List.of(),
+                List.of(decline),
+                BOT_ID,
+                KnownWriters.ALL,
+                () -> "code")
+            .stream()
+            .map(ReviewResponse.PreviousFindingStatus::status)
+            .toList();
+
+    assertEquals(List.of("unresolved", "unresolved"), statuses.subList(0, 2));
+    assertNotEquals("unresolved", statuses.get(2));
+    assertNotEquals(
+        "unresolved",
+        analyzer
+            .recheckDeclines(
+                List.of(previous.getFirst()),
+                List.of(bothUnresolved().getFirst()),
+                List.of(),
+                List.of(decline),
+                BOT_ID,
+                KnownWriters.ALL,
+                () -> "code")
+            .getFirst()
+            .status());
+  }
+
+  @Test
+  void aReRaisedFindingIsKeptWhenTheDirectiveCannotTellItsPriorApart() {
+    var hidden = speculative(HIDDEN_PATH, 10, SHARED_TITLE);
+    var shown = speculative(SHOWN_PATH, 10, SHARED_TITLE);
+    var cleared =
+        List.of(
+            IssueComments.of(
+                901L,
+                NAMES_SHOWN,
+                new GitHubReviewClient.ReviewResponse.User("maintainer"),
+                "MEMBER",
+                "2026-01-02T00:00:00Z"));
+    var unchanged =
+        new DiffLineResolver(
+            Map.of(),
+            List.of(),
+            DiffLineResolver.HeadFiles.NONE,
+            (round, path) -> DiffLineResolver.FileChange.UNCHANGED);
+    var starts = List.of(java.time.Instant.parse("2026-01-01T00:00:00Z"));
+
+    assertEquals(
+        List.of(SHARED_TITLE),
+        titlesOf(
+            FollowUpAnalyzer.withoutConversationCleared(
+                roundOf(shown),
+                List.of(roundOf(hidden, shown)),
+                starts,
+                cleared,
+                unchanged,
+                BOT_ID,
+                KnownWriters.ALL)));
+    assertEquals(
+        List.of(),
+        titlesOf(
+            FollowUpAnalyzer.withoutConversationCleared(
+                roundOf(shown),
+                List.of(roundOf(shown)),
+                starts,
+                cleared,
+                unchanged,
+                BOT_ID,
+                KnownWriters.ALL)));
+  }
+
+  @Test
+  void aFindingADirectiveCannotTellApartDoesNotCountAsLitigated() {
+    var current =
+        withCurrent(speculative("src/A.java", 12, "A reworded block message drops the 30s floor"));
+    var twin = speculative("src/A\u200B.java", 11, LITIGATED_TWO.title());
+
+    var pruned =
+        FollowUpAnalyzer.withoutPreviouslyLitigated(
+            current,
+            List.of(roundOf(LITIGATED_TWO, twin), roundOf(LITIGATED_ONE)),
+            List.of(),
+            bothCleared(),
+            BOT_ID,
+            KnownWriters.ALL);
+
+    assertEquals(List.of("A reworded block message drops the 30s floor"), titlesOf(pruned));
+  }
+
   private static ReviewResponse roundOf(ReviewResponse.Finding... findings) {
     return new ReviewResponse(List.of(findings), List.of(), null);
   }
