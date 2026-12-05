@@ -371,6 +371,10 @@ class SummaryBlockingCountTest {
     when(review.reviewConfidence()).thenReturn(confidence);
     when(confidence.enabled()).thenReturn(true);
     when(review.blockingStrictness()).thenReturn(mode.name().toLowerCase());
+    var mergeRisk = mock(ThrillhouseConfig.MergeRiskConfig.class);
+    when(review.mergeRisk()).thenReturn(mergeRisk);
+    when(mergeRisk.enabled()).thenReturn(true);
+    when(mergeRisk.minFiles()).thenReturn(2);
     return new PrSummaryGenerator(config);
   }
 
