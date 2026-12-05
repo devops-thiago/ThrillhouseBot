@@ -876,9 +876,10 @@ public class ReviewContextLoader {
   /**
    * Which of the repository's own ignore globs matched no file in this repository (#481, #1580).
    * Compares against the pull request's files first so reviews where every declared glob already
-   * matched a changed file make no repository-tree request. Remaining globs are checked against the
-   * repository tree at the PR head commit; when the tree cannot be read or GitHub truncated it, the
-   * note is omitted rather than falsely flagging working globs as dead.
+   * matched a changed file make no repository-tree request. A leftover glob that does not compile
+   * is always reported, with no tree needed (#1660). The other leftovers are checked against the
+   * repository tree at the PR head commit, listed only when one is left; when the tree cannot be
+   * read or GitHub truncated it, they are omitted rather than falsely flagged as dead.
    */
   private List<String> unmatchedIgnoreGlobs(
       String auth,
@@ -886,19 +887,20 @@ public class ReviewContextLoader {
       List<String> declaredGlobs,
       List<String> changedPaths) {
     var unmatchedInPr = ReviewDiffFormatter.unmatchedPatterns(declaredGlobs, changedPaths);
-    if (unmatchedInPr.isEmpty()) {
-      return List.of();
-    }
-    var repository =
-        CitedLocationResolver.listRepository(
-            prClient, auth, req.owner(), req.repo(), req.commitSha());
-    if (repository.isPresent() && repository.get().truncated()) {
-      Log.infof(
-          "Tree listing for %s/%s at %s was truncated by GitHub; omitting unmatched ignore-glob"
-              + " note",
-          req.owner(), req.repo(), req.commitSha());
-    }
-    return ReviewDiffFormatter.unmatchedInRepository(unmatchedInPr, repository);
+    return ReviewDiffFormatter.unmatchedInRepository(
+        unmatchedInPr,
+        () -> {
+          var repository =
+              CitedLocationResolver.listRepository(
+                  prClient, auth, req.owner(), req.repo(), req.commitSha());
+          if (repository.isPresent() && repository.get().truncated()) {
+            Log.infof(
+                "Tree listing for %s/%s at %s was truncated by GitHub; omitting unmatched"
+                    + " ignore-glob note",
+                req.owner(), req.repo(), req.commitSha());
+          }
+          return repository;
+        });
   }
 
   /**

@@ -650,6 +650,69 @@ class ReviewContextLoaderTest {
       assertEquals(List.of(), loader.load("auth", request(), session).unmatchedIgnoreGlobs());
     }
 
+    /** #1660: a leftover glob that does not compile needs no tree to be reported. */
+    @Test
+    void reportsAnUncompilableLeftoverGlobWithoutReadingTheTree() {
+      var files =
+          List.of(
+              new GitHubPullRequestClient.FileDiff(
+                  "src/App.java", "modified", 1, 0, 1, "@@ -1 +1 @@\n+a"));
+      stubCommonLoadDeps(files);
+      when(repoSettingsResolver.resolve("owner", "repo", "main", 99L))
+          .thenReturn(
+              new RepoSettings(
+                  List.of("src/**", "[unclosed"), List.of(), ".github/thrillhousebot.yml"));
+      var session =
+          ReviewSession.create(
+              TestScopes.scope("owner/repo"), "owner/repo", 1, "Title", "headsha1");
+      session.id = 1L;
+
+      assertEquals(
+          List.of("[unclosed"), loader.load("auth", request(), session).unmatchedIgnoreGlobs());
+      verify(prClient, never()).getTree(any(), any(), any(), any(), any(), any());
+    }
+
+    /**
+     * #1660: an uncompilable glob is still reported when the tree a compilable leftover needs
+     * cannot be read or is truncated; only the compilable one is left out.
+     */
+    @Test
+    void reportsAnUncompilableGlobWhenTheTreeIsUnreadableOrTruncated() {
+      var files =
+          List.of(
+              new GitHubPullRequestClient.FileDiff(
+                  "src/App.java", "modified", 1, 0, 1, "@@ -1 +1 @@\n+a"));
+      stubCommonLoadDeps(files);
+      when(repoSettingsResolver.resolve("owner", "repo", "main", 99L))
+          .thenReturn(
+              new RepoSettings(
+                  List.of("paymnets/**", "[unclosed"), List.of(), ".github/thrillhousebot.yml"));
+      var session =
+          ReviewSession.create(
+              TestScopes.scope("owner/repo"), "owner/repo", 1, "Title", "headsha1");
+      session.id = 1L;
+
+      doThrow(new RuntimeException("502"))
+          .when(prClient)
+          .getTree(any(), any(), any(), any(), any(), any());
+      assertEquals(
+          List.of("[unclosed"), loader.load("auth", request(), session).unmatchedIgnoreGlobs());
+
+      doReturn(null).when(prClient).getTree(any(), any(), any(), any(), any(), any());
+      assertEquals(
+          List.of("[unclosed"), loader.load("auth", request(), session).unmatchedIgnoreGlobs());
+
+      doReturn(
+              new GitHubPullRequestClient.TreeResponse(
+                  "headsha1",
+                  List.of(new GitHubPullRequestClient.TreeEntry("src/App.java", "blob", 10)),
+                  true))
+          .when(prClient)
+          .getTree(any(), any(), any(), any(), any(), any());
+      assertEquals(
+          List.of("[unclosed"), loader.load("auth", request(), session).unmatchedIgnoreGlobs());
+    }
+
     @Test
     void recordsNoUnmatchedGlobsForARepositoryThatDeclaredNone() {
       var files =
