@@ -45,6 +45,14 @@ import java.util.stream.Stream;
  * directories, folders or modules in a sentence that frames it as the change's size: after a verb
  * such as "touches", "adds" or "across", inside an opening parenthesis, or before "changed",
  * "added" or "across". "Caps the table at 50 files" and "Java 17" are not sizes.
+ *
+ * <p>With {@code review.language: pt-BR} the overview is Portuguese (#1653), so the same shapes are
+ * read in Portuguese too, whatever the setting: spelled numbers ("dois", "três"), thousands grouped
+ * by a dot ("1.204"), "achados" counted ("17 achados foram levantados") unless a preposition comes
+ * first ("duas colunas de achados"), a singular "achado" when a word saying it stays follows ("Um
+ * achado médio permanece"), and the units, participles and verbs of a size ("altera 6 arquivos",
+ * "555 linhas alteradas"). "Um" and "uma" are also the indefinite article, so they count findings
+ * only and never size a change: "Adiciona um arquivo" is not a size.
  */
 final class CountStatements {
 
@@ -58,7 +66,12 @@ final class CountStatements {
    */
   private static final Pattern TOKEN =
       Pattern.compile(
-          "(?<![#+.\\w-])[+−-]?\\d++(?!\\.?\\w)|\\p{L}++", Pattern.UNICODE_CHARACTER_CLASS);
+          "(?<![#+.\\w-])[+−-]?\\d{1,3}+(?:\\.\\d{3})++(?![.\\w])"
+              + "|(?<![#+.\\w-])[+−-]?\\d++(?!\\.?\\w)|\\p{L}++",
+          Pattern.UNICODE_CHARACTER_CLASS);
+
+  /** The dots of a number grouped in thousands the Portuguese way: "1.204". */
+  private static final Pattern THOUSANDS_DOT = Pattern.compile("\\.(?=\\d)");
 
   /** Punctuation that ends a phrase, so a count does not reach across it: "a new one, findings". */
   private static final Pattern PHRASE_BREAK = Pattern.compile("[,;:()–—]|\\s-\\s");
@@ -67,6 +80,107 @@ final class CountStatements {
   private static final String FINDING = "finding";
 
   private static final String FINDINGS = "findings";
+
+  /** The Portuguese words for a finding: "achado", "apontamento", "constatação". */
+  private static final Set<String> PT_FINDING = Set.of("achado", "apontamento", "constatação");
+
+  private static final Set<String> PT_FINDINGS = Set.of("achados", "apontamentos", "constatações");
+
+  /** The indefinite article, which reads as "one" too. */
+  private static final Set<String> PT_ARTICLE = Set.of("um", "uma");
+
+  /** Spelled Portuguese numbers, the article included: units, teens, tens and hundreds. */
+  private static final Set<String> PT_NUMBER_WORDS =
+      Set.of(
+          "um",
+          "uma",
+          "dois",
+          "duas",
+          "três",
+          "quatro",
+          "cinco",
+          "seis",
+          "sete",
+          "oito",
+          "nove",
+          "dez",
+          "onze",
+          "doze",
+          "treze",
+          "catorze",
+          "quatorze",
+          "quinze",
+          "dezesseis",
+          "dezessete",
+          "dezoito",
+          "dezenove",
+          "vinte",
+          "trinta",
+          "quarenta",
+          "cinquenta",
+          "sessenta",
+          "setenta",
+          "oitenta",
+          "noventa",
+          "cem",
+          "cento",
+          "centenas",
+          "duzentos",
+          "duzentas",
+          "trezentos",
+          "trezentas",
+          "quatrocentos",
+          "quatrocentas",
+          "quinhentos",
+          "quinhentas",
+          "mil",
+          "milhares",
+          "dezena",
+          "dezenas");
+
+  /** What joins the words of a spelled Portuguese number: "vinte e três". */
+  private static final String PT_NUMBER_JOINER = "e";
+
+  /**
+   * Prepositions after which a Portuguese count is of something else: "duas colunas de achados",
+   * "três etapas com achados".
+   */
+  private static final Set<String> PT_PREPOSITIONS =
+      Set.of(
+          "de", "da", "do", "das", "dos", "com", "sem", "para", "por", "pelos", "pelas", "em", "no",
+          "na", "nos", "nas", "sobre", "entre");
+
+  /**
+   * Words saying a singular finding stays, which make "um achado" a count rather than the article:
+   * "Um achado médio permanece", "uma constatação continua aberta".
+   */
+  private static final Set<String> PT_STATES =
+      Set.of(
+          "permanece",
+          "permanecem",
+          "continua",
+          "continuam",
+          "resta",
+          "restam",
+          "fica",
+          "ficam",
+          "segue",
+          "seguem",
+          "está",
+          "estão",
+          "é",
+          "são",
+          "foi",
+          "foram",
+          "aberto",
+          "aberta",
+          "abertos",
+          "abertas",
+          "pendente",
+          "pendentes");
+
+  /** How many words after a singular finding the word saying it stays may come. */
+  private static final int PT_STATE_REACH = 4;
 
   /** How many words a count may come before the finding word: "17 open high-severity findings". */
   private static final int COUNT_REACH = 3;
@@ -150,7 +264,7 @@ final class CountStatements {
           "note",
           "notes");
 
-  /** The units a size is counted in. */
+  /** The units a size is counted in, in English and Portuguese. */
   private static final Set<String> SIZE_UNITS =
       Set.of(
           "line",
@@ -162,11 +276,27 @@ final class CountStatements {
           "folder",
           "folders",
           "module",
-          "modules");
+          "modules",
+          "linha",
+          "linhas",
+          "arquivo",
+          "arquivos",
+          "diretório",
+          "diretórios",
+          "pasta",
+          "pastas",
+          "módulo",
+          "módulos");
 
-  /** The past participles of editing: "40 changed lines", "555 lines added", "files touched". */
+  /**
+   * The past participles of editing: "40 changed lines", "555 lines added", "files touched",
+   * "arquivos alterados", "linhas adicionadas".
+   */
   private static final Set<String> EDITED =
-      Set.of("changed", "modified", "added", "removed", "deleted", "touched");
+      union(
+          Set.of("changed", "modified", "added", "removed", "deleted", "touched"),
+          participles(
+              "alterad", "modificad", "adicionad", "removid", "excluíd", "apagad", "tocad"));
 
   private static final String ACROSS = "across";
 
@@ -178,7 +308,22 @@ final class CountStatements {
 
   /** Words that hedge a number and may sit between it and the verb framing it: "about 600". */
   private static final Set<String> APPROXIMATIONS =
-      Set.of("about", "roughly", "around", "nearly", "approximately", "almost", "some", "over");
+      Set.of(
+          "about",
+          "roughly",
+          "around",
+          "nearly",
+          "approximately",
+          "almost",
+          "some",
+          "over",
+          "cerca",
+          "de",
+          "aproximadamente",
+          "quase",
+          "uns",
+          "umas",
+          "mais");
 
   /** Words before a number that frame it as the size of the change: "touches 6 files". */
   private static final Set<String> SIZE_CUES_BEFORE =
@@ -199,10 +344,33 @@ final class CountStatements {
               "removes",
               "removing",
               "deletes",
-              "deleting"));
+              "deleting",
+              "adiciona",
+              "adicionando",
+              "altera",
+              "alterando",
+              "modifica",
+              "modificando",
+              "remove",
+              "removendo",
+              "exclui",
+              "excluindo",
+              "abrange",
+              "abrangendo",
+              "toca",
+              "tocando",
+              "muda",
+              "mudando"));
 
   /** Words after a unit that frame the number as the size of the change: "555 lines across". */
   private static final Set<String> SIZE_CUES_AFTER = union(EDITED, Set.of(ACROSS));
+
+  /** The four forms of a Portuguese participle stem: "alterad" gives "alterado" … "alteradas". */
+  private static Set<String> participles(String... stems) {
+    return Stream.of(stems)
+        .flatMap(stem -> Stream.of("o", "a", "os", "as").map(ending -> stem + ending))
+        .collect(Collectors.toUnmodifiableSet());
+  }
 
   /** The words of both sets, as one unmodifiable set. */
   private static Set<String> union(Set<String> first, Set<String> second) {
@@ -288,7 +456,9 @@ final class CountStatements {
         return true;
       }
       if (isNumber(word)
-          && (countsFindings(sentence, tokens, i) || statesSize(sentence, tokens, i))) {
+          && (countsFindings(sentence, tokens, i)
+              || countsPortugueseFindings(sentence, tokens, i)
+              || !PT_ARTICLE.contains(word) && statesSize(sentence, tokens, i))) {
         return true;
       }
     }
@@ -299,8 +469,8 @@ final class CountStatements {
     var tokens = new ArrayList<Token>();
     var matcher = TOKEN.matcher(sentence);
     while (matcher.find()) {
-      tokens.add(
-          new Token(matcher.group().toLowerCase(Locale.ROOT), matcher.start(), matcher.end()));
+      var word = THOUSANDS_DOT.matcher(matcher.group()).replaceAll("");
+      tokens.add(new Token(word.toLowerCase(Locale.ROOT), matcher.start(), matcher.end()));
     }
     return tokens;
   }
@@ -340,7 +510,41 @@ final class CountStatements {
 
   /** Whether {@code word} is a number in digits or in words. */
   private static boolean isNumber(String word) {
-    return OverviewScreen.isCount(word);
+    return OverviewScreen.isCount(word) || PT_NUMBER_WORDS.contains(word);
+  }
+
+  /**
+   * Whether the number at {@code at} counts findings in Portuguese: "achados" comes within {@link
+   * #COUNT_REACH} words after it in the same phrase with no preposition before it ("duas colunas de
+   * achados" counts columns), or a singular "achado" does and a word saying it stays ({@link
+   * #PT_STATES}) follows it within {@link #PT_STATE_REACH} words.
+   */
+  private static boolean countsPortugueseFindings(String sentence, List<Token> tokens, int at) {
+    var last = lastWithin(sentence, tokens, at, COUNT_REACH);
+    for (var j = at + 1; j <= last && joined(sentence, tokens.get(at), tokens.get(j)); j++) {
+      var word = tokens.get(j).word();
+      if (PT_PREPOSITIONS.contains(word)) {
+        return false;
+      }
+      if (PT_FINDINGS.contains(word)) {
+        return true;
+      }
+      if (PT_FINDING.contains(word)) {
+        return statedToStay(sentence, tokens, j);
+      }
+    }
+    return false;
+  }
+
+  /** Whether a {@link #PT_STATES} word follows the finding at {@code at} in the same phrase. */
+  private static boolean statedToStay(String sentence, List<Token> tokens, int at) {
+    var last = Math.min(tokens.size() - 1, at + PT_STATE_REACH);
+    for (var j = at + 1; j <= last && joined(sentence, tokens.get(at), tokens.get(j)); j++) {
+      if (PT_STATES.contains(tokens.get(j).word())) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /**
@@ -376,6 +580,13 @@ final class CountStatements {
       last++;
     }
     return last;
+  }
+
+  /** Whether the token before {@code at} is the "e" of a spelled number: "vinte e três". */
+  private static boolean numberJoiner(List<Token> tokens, int at) {
+    return at > 1
+        && tokens.get(at - 1).word().equals(PT_NUMBER_JOINER)
+        && isNumber(tokens.get(at - 2).word());
   }
 
   /** Whether an {@link #EDITED} word sits between the number and its unit: "40 changed lines". */
@@ -440,7 +651,7 @@ final class CountStatements {
       return true;
     }
     var first = at;
-    while (first > 0 && isNumber(tokens.get(first - 1).word())) {
+    while (first > 0 && (isNumber(tokens.get(first - 1).word()) || numberJoiner(tokens, first))) {
       first--;
     }
     var before = sentence.substring(0, tokens.get(first).start()).stripTrailing();

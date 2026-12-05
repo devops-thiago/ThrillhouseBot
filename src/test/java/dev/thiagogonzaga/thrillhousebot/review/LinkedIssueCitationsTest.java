@@ -140,10 +140,25 @@ class LinkedIssueCitationsTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"quoted", "unquoted", "absent-quote", "adjacent-apostrophe"})
+  @ValueSource(
+      strings = {
+        "quoted",
+        "unquoted",
+        "absent-quote",
+        "adjacent-apostrophe",
+        "pt-quoted",
+        "pt-unquoted",
+        "pt-absent-quote"
+      })
   void citationPassReadsInputABoundedNumberOfTimes(String shape) {
     var unit =
         switch (shape) {
+          case "pt-quoted" ->
+              "O critério da issue exige 'Annual-plan subscribers are charged only in their"
+                  + " renewal month'. ";
+          case "pt-unquoted" ->
+              "O critério de aceitação de annual-plan subscribers renewal month falta; ";
+          case "pt-absent-quote" -> "A issue vinculada trata de cobrança. ";
           case "quoted" ->
               "Issue #228 requires 'Annual-plan subscribers are charged only in their renewal month'. ";
           case "unquoted" ->
@@ -159,7 +174,7 @@ class LinkedIssueCitationsTest {
 
     assertEquals(2_000, citations.size());
     var expected =
-        shape.equals("absent-quote")
+        shape.endsWith("absent-quote")
             ? LinkedIssueCitations.Verdict.UNJUDGED
             : LinkedIssueCitations.Verdict.MATCHED;
     assertTrue(citations.stream().allMatch(citation -> citation.verdict() == expected));
@@ -1184,5 +1199,121 @@ class LinkedIssueCitationsTest {
     assertFalse(LinkedIssueCitations.citesLinkedIssue(inDescription, null));
     assertFalse(LinkedIssueCitations.citesLinkedIssue(inDescription, " "));
     assertFalse(LinkedIssueCitations.citesLinkedIssue(inDescription, "no issue header here"));
+  }
+
+  // review.language: pt-BR (#1653): the finding's prose is Portuguese, the issue may be either.
+
+  /** A Portuguese issue, as the linked-issue section renders it. */
+  private static final String PT_113 =
+      """
+      Issues this pull request is linked to: #113
+
+      ### Issue #113: Limite de anúncios do marketplace
+      Linked by: closing keyword in the PR body
+      Acceptance criteria (from the issue):
+      - [ ] Cada vendedor pode publicar no máximo 8 anúncios ativos.
+      - [ ] Anúncios expiram após 30 dias sem renovação.
+      """;
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "A issue vinculada exige 'anúncios pagos ficam no topo da busca'.",
+        "O critério de aceitação 'anúncios pagos ficam no topo da busca' não foi implementado.",
+        "Os critérios de aceite exigem 'anúncios pagos ficam no topo da busca'.",
+        "O critério da issue exige 'anúncios pagos ficam no topo da busca'.",
+        "O critério de aceitação de destaque pago para lojas premium não foi atendido."
+      })
+  void aPortugueseFindingRestingOnACriterionTheIssueDoesNotHoldIsDropped(String description) {
+    var response = responseOf(finding("low", "low", "Destaque pago ausente", description));
+
+    assertTrue(LinkedIssueCitations.apply(response, PT_113).findings().isEmpty(), description);
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "O cadastro aceita o nono anúncio, mas a issue vinculada exige 'no máximo 8 anúncios"
+            + " ativos'.",
+        "O critério de aceitação 'no máximo 8 anúncios ativos' não é aplicado no cadastro.",
+        "O código não atende à issue vinculada: 'no máximo 8 anúncios ativos'.",
+        "O cadastro não limita os anúncios, o que a issue vinculada exige: 'no máximo 8 anúncios"
+            + " ativos'.",
+        "O critério de aceitação de no máximo 8 anúncios ativos por vendedor não foi atendido."
+      })
+  void aPortugueseFindingReportingAnUnmetCriterionIsRaisedOntoAThread(String description) {
+    var held =
+        only(
+            LinkedIssueCitations.apply(
+                responseOf(finding("low", "low", "Limite de anúncios ignorado", description)),
+                PT_113));
+
+    assertEquals("medium", held.risk(), description);
+    assertEquals("medium", held.confidence(), description);
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "O limite atende à issue vinculada #113: 'no máximo 8 anúncios ativos'.",
+        "O cadastro recusa o nono anúncio, como a issue vinculada #113 exige: 'no máximo 8"
+            + " anúncios ativos'.",
+        "O cadastro recusa o nono anúncio, de acordo com o critério de aceitação 'no máximo 8"
+            + " anúncios ativos'."
+      })
+  void aPortugueseFindingSayingTheCodeMeetsACriterionIsNotRaised(String description) {
+    var finding = finding("low", "low", "Comentário desatualizado", description);
+
+    assertSame(finding, only(LinkedIssueCitations.apply(responseOf(finding), PT_113)));
+  }
+
+  @Test
+  void aPortugueseCitationJoinedBySubordinatorLosesOnlyItsClause() {
+    var held =
+        only(
+            LinkedIssueCitations.apply(
+                responseOf(
+                    finding(
+                        "high",
+                        "high",
+                        "Limite de anúncios ignorado",
+                        "O cadastro aceita o nono anúncio porque a issue vinculada exige"
+                            + " 'anúncios pagos ficam no topo'. O teto nunca é lido.")),
+                PT_113));
+
+    assertEquals("O cadastro aceita o nono anúncio. O teto nunca é lido.", held.description());
+  }
+
+  @Test
+  void aPortugueseNamedCriterionEndsAtItsContrastiveConjunction() {
+    // "mas" ends the clause naming the criterion, so the words after it are not judged with it.
+    var description =
+        "Falta o critério de aceitação de no máximo 8 anúncios ativos por vendedor mas o cadastro"
+            + " grava destaque pago premium automático.";
+    var held =
+        only(
+            LinkedIssueCitations.apply(
+                responseOf(finding("low", "low", "Limite de anúncios ignorado", description)),
+                PT_113));
+
+    assertEquals(description, held.description());
+    assertEquals("medium", held.confidence());
+  }
+
+  @Test
+  void thePortugueseLinkedIssueNamesItsNumber() {
+    var held =
+        only(
+            LinkedIssueCitations.apply(
+                responseOf(
+                    finding(
+                        "low",
+                        "low",
+                        "Limite de anúncios ignorado",
+                        "O teto de anúncios descrito na issue vinculada nunca é lido.")),
+                PT_113));
+
+    assertEquals(
+        "O teto de anúncios descrito na issue vinculada #113 nunca é lido.", held.description());
   }
 }

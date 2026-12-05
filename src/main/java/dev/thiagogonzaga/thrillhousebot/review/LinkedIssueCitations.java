@@ -18,6 +18,7 @@ package dev.thiagogonzaga.thrillhousebot.review;
 import dev.thiagogonzaga.thrillhousebot.LogSafe;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import io.quarkus.logging.Log;
+import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -60,7 +61,12 @@ import java.util.regex.Pattern;
  *       evidence here, as a failing CI check is for {@code floorEstablishedConfidence} (#926).
  * </ul>
  *
- * <p>The patterns are one per shape, each well under the regex complexity bound.
+ * <p>The patterns are one per shape, each well under the regex complexity bound. With {@code
+ * review.language: pt-BR} the finding's prose is Portuguese (#1653), so every cue, joiner, clause
+ * end, affirmation and violation has a Portuguese pattern beside the English one ("a issue
+ * vinculada", "o critério de aceitação", "porque", "mas", "atende", "não"), matched whatever the
+ * setting, since a carried finding may be in either language. Those patterns read letters and word
+ * boundaries as Unicode does, and words are compared with their accents folded.
  */
 final class LinkedIssueCitations {
 
@@ -76,11 +82,22 @@ final class LinkedIssueCitations {
   private static final Pattern THE_LINKED_ISSUE =
       Pattern.compile("(?i)\\blinked\\s++issue\\b(?!\\s*+\\(?#\\d)");
 
+  /** The participles Portuguese links an issue with: "vinculada", "relacionado", "linkadas". */
+  private static final String PT_LINKED = "(?:vincul|link|relacion|associ|referenci|lig)ad[ao]";
+
+  /** "A issue vinculada", singular, not already followed by an issue number. */
+  private static final Pattern PT_THE_LINKED_ISSUE =
+      Pattern.compile("(?iU)\\bissue\\s++" + PT_LINKED + "\\b(?!\\s*+\\(?#\\d)");
+
   /**
    * The linked issue or issues named as a source: what a quote after it is attributed to. The
    * plural is a citation too ("the linked issues state '…'"); it is only never renamed.
    */
   private static final Pattern LINKED_ISSUE = Pattern.compile("(?i)\\blinked\\s++issues?+\\b");
+
+  /** "A issue vinculada", "as issues relacionadas". */
+  private static final Pattern PT_LINKED_ISSUE =
+      Pattern.compile("(?iU)\\bissues?+\\s++" + PT_LINKED + "s?+\\b");
 
   /** An acceptance criterion or an issue's criterion named: "acceptance criterion", … */
   private static final Pattern ACCEPTANCE_CRITERION =
@@ -90,16 +107,30 @@ final class LinkedIssueCitations {
   private static final Pattern ISSUE_CRITERION =
       Pattern.compile("(?i)\\bissue(?:['’]s)?\\s++criteri(?:on|a)\\b");
 
+  /** "Critério de aceitação", "critérios de aceite". */
+  private static final Pattern PT_ACCEPTANCE_CRITERION =
+      Pattern.compile("(?iU)\\bcrit[eé]rios?+\\s++de\\s++aceit(?:a[cç][aã]o|e)\\b");
+
+  /** "Critério da issue", "critérios das issues". */
+  private static final Pattern PT_ISSUE_CRITERION =
+      Pattern.compile("(?iU)\\bcrit[eé]rios?+\\s++d[ao]s?+\\s++issues?+\\b");
+
   /** An issue named by number: "issue #227", "issues #228 and #231" (the first number). */
   private static final Pattern ISSUE_NUMBER = Pattern.compile("(?i)\\bissues?+\\s*+(#\\d++)\\b");
 
   /** The cues that name a criterion by its noun, after which unquoted words name its subject. */
   private static final List<Pattern> CRITERION_NOUNS =
-      List.of(ACCEPTANCE_CRITERION, ISSUE_CRITERION);
+      List.of(ACCEPTANCE_CRITERION, ISSUE_CRITERION, PT_ACCEPTANCE_CRITERION, PT_ISSUE_CRITERION);
 
   /** Every cue but an issue number, which only counts for a linked issue. */
   private static final List<Pattern> CUES =
-      List.of(LINKED_ISSUE, ACCEPTANCE_CRITERION, ISSUE_CRITERION);
+      List.of(
+          LINKED_ISSUE,
+          ACCEPTANCE_CRITERION,
+          ISSUE_CRITERION,
+          PT_LINKED_ISSUE,
+          PT_ACCEPTANCE_CRITERION,
+          PT_ISSUE_CRITERION);
 
   /** An eligible single-quote opener, including a quote closed only by a truncated region end. */
   private static final Pattern SINGLE_QUOTE_OPEN = Pattern.compile("(?<![\\p{L}\\p{N}])'");
@@ -120,6 +151,10 @@ final class LinkedIssueCitations {
   private static final Pattern CLAUSE_END =
       Pattern.compile("(?i)[,;!?\u2014\u2013]|\\.(?=\\s|$)|\\b(?:but|while|whereas|so)\\b|\n");
 
+  /** The Portuguese conjunctions that end such a clause: "mas", "enquanto", "portanto". */
+  private static final Pattern PT_CLAUSE_END =
+      Pattern.compile("(?iU)\\b(?:mas|por[eé]m|contudo|entretanto|enquanto|portanto|ent[aã]o)\\b");
+
   /**
    * A comma, conjunction or subordinator that joins a citation to an earlier claim in its sentence:
    * "…twice per period because the linked issue's '…' was never implemented".
@@ -127,6 +162,11 @@ final class LinkedIssueCitations {
   private static final Pattern JOINER =
       Pattern.compile(
           "(?i),\\s|\\s(?:and|or|because|since|as|although|though|while|whereas|despite)\\s");
+
+  /** The Portuguese joiners: "e", "ou", "porque", "pois", "já que", "embora", "apesar". */
+  private static final Pattern PT_JOINER =
+      Pattern.compile(
+          "(?iU)\\s(?:e|ou|porque|pois|j[aá]\\s++que|visto\\s++que|como|embora|enquanto|apesar)\\s");
 
   /** What separates clauses before a cue, for {@link #AFFIRMS}. */
   private static final Pattern CLAUSE_BREAK = Pattern.compile("[,;:\u2014\u2013]");
@@ -139,7 +179,11 @@ final class LinkedIssueCitations {
       List.of(
           Pattern.compile("(?i)\\b(?:match|implement)(?:e?s|ed|ing)?\\b"),
           Pattern.compile("(?i)\\b(?:satisf(?:y|ies|ied|ying)|meets?|meeting|met)\\b"),
-          Pattern.compile("(?i)\\b(?:consistent|agrees?|agreeing|in\\s++line)\\s++with\\b"));
+          Pattern.compile("(?i)\\b(?:consistent|agrees?|agreeing|in\\s++line)\\s++with\\b"),
+          Pattern.compile("(?iU)\\b(?:atend|cumpr|implement|satisf|correspond)\\w*+"),
+          Pattern.compile(
+              "(?iU)\\b(?:conforme|de\\s++acordo\\s++com|em\\s++linha\\s++com"
+                  + "|(?:alinhad|coerent|consistent)[aoe]s?+\\s++com)\\b"));
 
   /**
    * Words of a named criterion that say it is a criterion, not what it is about, as {@link
@@ -163,13 +207,74 @@ final class LinkedIssueCitations {
   /** A clause opening as a relative one about the code: "which the linked issue's '…' requires". */
   private static final Pattern RELATIVE = Pattern.compile("(?i)^\\s*+(?:which|as)\\b");
 
+  /** …"o que a issue vinculada '…' exige", "como a issue vinculada exige". */
+  private static final Pattern PT_RELATIVE =
+      Pattern.compile("(?iU)^\\s*+(?:o\\s++que|que|como)\\b");
+
   /** What says the code goes against a criterion: violating, contradicting, breaking it… */
   private static final List<Pattern> VIOLATIONS =
       List.of(
           Pattern.compile("(?i)\\b(?:violat|contradict|break|invert|ignor|omit|fail)\\w*"),
           Pattern.compile("(?i)\\b(?:not|never|missing|opposite|instead|without|lacks?)\\b"),
           Pattern.compile("(?i)\\b(?:nothing|nowhere|unimplemented|unmet|undone)\\b"),
-          Pattern.compile("(?i)n['’]t\\b"));
+          Pattern.compile("(?i)n['’]t\\b"),
+          Pattern.compile(
+              "(?iU)\\b(?:viol|contradi|quebr|ignor|omit|omiss|falh|descumpr|desrespeit)\\w*+"),
+          Pattern.compile(
+              "(?iU)\\b(?:n[aã]o|nunca|jamais|sem|faltam?+|faltando|ausentes?+|nada|nenhuma?+"
+                  + "|opost[ao]|em\\s++vez|ao\\s++inv[eé]s)\\b"));
+
+  /**
+   * Portuguese words of a named criterion that carry no subject, as {@link
+   * SummarySurfaceDeduplicator#claim} leaves them once their accents are folded: articles,
+   * prepositions and the words that say it is a criterion ("de", "critério", "exige").
+   */
+  private static final Set<String> PT_CITATION_WORDS =
+      Set.of(
+          "de",
+          "da",
+          "do",
+          "das",
+          "dos",
+          "para",
+          "por",
+          "com",
+          "em",
+          "na",
+          "nas",
+          "nos",
+          "um",
+          "uma",
+          "uns",
+          "umas",
+          "os",
+          "ao",
+          "aos",
+          "que",
+          "ou",
+          "nao",
+          "foi",
+          "ser",
+          "sao",
+          "esta",
+          "criterio",
+          "aceitacao",
+          "aceit",
+          "vinculada",
+          "vinculado",
+          "requisito",
+          "exig",
+          "exigem",
+          "requer",
+          "diz",
+          "dizem",
+          "ped",
+          "pedem",
+          "espera",
+          "esperam");
+
+  /** The combining marks an accented letter decomposes into. */
+  private static final Pattern COMBINING_MARKS = Pattern.compile("\\p{M}++");
 
   /** One citation found in a text: where it runs and what the issue makes of it. */
   record Citation(int start, int end, Verdict verdict) {}
@@ -183,8 +288,7 @@ final class LinkedIssueCitations {
 
   private record Source(String normalized, Set<String> words) {
     static Source of(String text) {
-      return new Source(
-          DescriptionGapScreen.normalize(text), SummarySurfaceDeduplicator.claim(text).wordSet());
+      return new Source(DescriptionGapScreen.normalize(text), contentWords(text));
     }
   }
 
@@ -355,8 +459,7 @@ final class LinkedIssueCitations {
       return DescriptionGapScreen.appearsIn(
           quotes.getFirst().body(folded), DescriptionGapScreen.normalize(issue));
     }
-    return judgeWords(criterion, SummarySurfaceDeduplicator.claim(issue).wordSet())
-        != Verdict.UNMATCHED;
+    return judgeWords(criterion, contentWords(issue)) != Verdict.UNMATCHED;
   }
 
   /**
@@ -510,8 +613,7 @@ final class LinkedIssueCitations {
       if (!cue.noun()) {
         return new Citation(start, after, Verdict.UNJUDGED);
       }
-      var clause = CLAUSE_END.matcher(text);
-      var end = clause.find(after) ? clause.start() : text.length();
+      var end = clauseEnd(text, after);
       return new Citation(
           start,
           end,
@@ -663,14 +765,33 @@ final class LinkedIssueCitations {
   /** Whether the content words naming a criterion are, at least half of them, the issue's. */
   private static Verdict judgeWords(String words, Set<String> issueWords) {
     var content =
-        SummarySurfaceDeduplicator.claim(words).wordSet().stream()
-            .filter(word -> !CITATION_WORDS.contains(word))
+        contentWords(words).stream()
+            .filter(word -> !CITATION_WORDS.contains(word) && !PT_CITATION_WORDS.contains(word))
             .toList();
     if (content.size() < MIN_NAMED_WORDS) {
       return Verdict.UNJUDGED;
     }
     var shared = content.stream().filter(issueWords::contains).count();
     return shared * 2 >= content.size() ? Verdict.MATCHED : Verdict.UNMATCHED;
+  }
+
+  /** The words {@code text} asserts, its accents folded: "anúncios" and "anuncios" are one. */
+  private static Set<String> contentWords(String text) {
+    var folded =
+        COMBINING_MARKS.matcher(Normalizer.normalize(text, Normalizer.Form.NFD)).replaceAll("");
+    return SummarySurfaceDeduplicator.claim(folded).wordSet();
+  }
+
+  /**
+   * Where the clause running at {@code from} ends ({@link #CLAUSE_END}, or a Portuguese conjunction
+   * before it, {@link #PT_CLAUSE_END}); the text's end without one. The Portuguese pattern reads
+   * only up to the English end, so a text with neither is read once per pattern.
+   */
+  private static int clauseEnd(CharSequence text, int from) {
+    var clause = CLAUSE_END.matcher(text);
+    var end = clause.find(from) ? clause.start() : text.length();
+    var conjunction = PT_CLAUSE_END.matcher(text).region(from, end);
+    return conjunction.find() ? conjunction.start() : end;
   }
 
   /**
@@ -699,9 +820,7 @@ final class LinkedIssueCitations {
     var joiner = lastJoiner(text, sentenceStart, citation.start());
     if (joiner >= 0) {
       // The citation's clause goes with it: "…'refunds are instant' criterion was never met".
-      var clause = CLAUSE_END.matcher(text);
-      var end = clause.find(citation.end()) ? clause.start() : text.length();
-      return text.substring(0, joiner) + text.substring(end);
+      return text.substring(0, joiner) + text.substring(clauseEnd(text, citation.end()));
     }
     var end = sentenceEnd(text, citation.end());
     var next = end < text.length() ? end + 1 : end;
@@ -714,13 +833,20 @@ final class LinkedIssueCitations {
     // A joiner inside a quote is part of the quote, not of the sentence.
     var quotes = QuotedPassages.in(foldQuotes(region));
     var after = quotes.isEmpty() ? 0 : quotes.getLast().end();
-    var joiner = JOINER.matcher(region);
-    var at = -1;
-    while (joiner.find(after)) {
-      at = joiner.start();
-      after = joiner.end();
-    }
+    var at = Math.max(lastMatch(JOINER, region, after), lastMatch(PT_JOINER, region, after));
     return at < 0 ? -1 : from + at;
+  }
+
+  /** Where the last match of {@code pattern} in {@code text} from {@code after} starts; or -1. */
+  private static int lastMatch(Pattern pattern, String text, int after) {
+    var matcher = pattern.matcher(text);
+    var at = -1;
+    var from = after;
+    while (matcher.find(from)) {
+      at = matcher.start();
+      from = matcher.end();
+    }
+    return at;
   }
 
   /** Where the sentence holding {@code at} starts. */
@@ -774,7 +900,7 @@ final class LinkedIssueCitations {
     var rest = text.substring(citation.end(), sentenceEnd(text, citation.end()));
     var tailEnd = CLAUSE_BREAK.matcher(rest);
     var tail = tailEnd.find() ? rest.substring(0, tailEnd.start()) : rest;
-    var relative = RELATIVE.matcher(lead).find();
+    var relative = RELATIVE.matcher(lead).find() || PT_RELATIVE.matcher(lead).find();
     // A relative clause hangs off the clause before it, so a negation there is about the same code:
     // "the code does not expire listings, which the linked issue's '…' requires".
     var judged = (relative ? sentenceLead : lead) + " " + tail;
@@ -790,9 +916,10 @@ final class LinkedIssueCitations {
     if (keys.size() != 1) {
       return text;
     }
-    return THE_LINKED_ISSUE
-        .matcher(text)
-        .replaceAll("$0 " + Matcher.quoteReplacement(keys.getFirst()));
+    var number = "$0 " + Matcher.quoteReplacement(keys.getFirst());
+    return PT_THE_LINKED_ISSUE
+        .matcher(THE_LINKED_ISSUE.matcher(text).replaceAll(number))
+        .replaceAll(number);
   }
 
   /** {@code level} raised to medium when it is low; as it is otherwise, {@code null} included. */

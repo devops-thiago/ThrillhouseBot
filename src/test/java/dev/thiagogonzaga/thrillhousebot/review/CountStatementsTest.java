@@ -140,6 +140,51 @@ class CountStatementsTest {
     assertFalse(CountStatements.statesCount(sentence), sentence);
   }
 
+  /** With {@code review.language: pt-BR} the overview is written in Portuguese (#1653). */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "Um achado médio permanece.",
+        "17 achados foram levantados.",
+        "Dois achados de alta severidade continuam abertos.",
+        "A revisão deixa 3 achados em aberto.",
+        "Um achado de alta severidade continua aberto.",
+        "Uma constatação permanece pendente.",
+        "Adiciona novas tentativas em +555 linhas em 6 arquivos.",
+        "+555 linhas no total.",
+        "+1.204 linhas no total.",
+        "Altera 6 arquivos.",
+        "Abrange cerca de 600 linhas.",
+        "Adiciona dois novos arquivos.",
+        "Refatora o parser (12 arquivos).",
+        "Cerca de 1.204 linhas alteradas no parser.",
+        "São 6 arquivos modificados.",
+        "Toca vinte e três arquivos.",
+        "Remove 3 diretórios."
+      })
+  void aCountOrSizeIsStatedInPortuguese(String sentence) {
+    assertTrue(CountStatements.statesCount(sentence), sentence);
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "Adiciona um arquivo de configuração.",
+        "Adiciona uma linha de log ao parser.",
+        "Corrige um achado sobre o parser.",
+        "Limita a tabela do resumo a 50 arquivos.",
+        "Migra o build para o Java 17.",
+        "As duas colunas de achados passam a ser ordenadas.",
+        "Define o deslocamento como -5.",
+        "Lê até 3 linhas do cabeçalho.",
+        "Mantém a configuração em 6 arquivos.",
+        "Publica a versão 1.204 do cliente.",
+        "Lê os achados e os publica."
+      })
+  void noCountOrSizeIsStatedInPortuguese(String sentence) {
+    assertFalse(CountStatements.statesCount(sentence), sentence);
+  }
+
   @Test
   void theComputedSentenceOnAFailingCheckIsNeverCut() {
     var text =
