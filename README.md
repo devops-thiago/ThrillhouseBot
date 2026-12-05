@@ -904,7 +904,10 @@ that should start expanded (`<details open>`: `changes-overview`,
 `changed-files`, `risk-assessment`, `previous-findings`, `double-check`,
 `what-checked`), or `REVIEW_SUMMARY_WALKTHROUGH_MAX_FILES` to omit the
 **Changed Files** table with a one-line note when changed files exceed that
-limit.
+limit. Each finding's description in non-inline lists (**Things to double-check**
+and review-body fallback lists) is folded behind a per-finding `<details>` block
+while keeping **Key Findings** one-line; set
+`REVIEW_SUMMARY_NESTED_FINDING_DETAILS_ENABLED=false` to keep flat bullets.
 
 A ribbon under the title answers the first questions without scrolling: what the
 review posts (**Approve**, **Comment** or **Request changes**), how many open

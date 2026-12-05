@@ -33,6 +33,11 @@ cannot resolve its review threads.
   shows a deterministic `🕐 <15 min`, `🕐 15-30 min`, or `🕐 30+ min` pill computed from changed
   files, added and removed lines, open findings, and first vs. follow-up review, with no extra
   model call (`REVIEW_SUMMARY_REVIEW_TIME_ENABLED=false` leaves it out).
+- **Per-finding nested `<details>` for non-inline finding lists** (#1455): on by default
+  (`REVIEW_SUMMARY_NESTED_FINDING_DETAILS_ENABLED=false` keeps flat bullets), folding each
+  finding's capped, sanitized description and confidence disclaimer behind a per-finding
+  `<details>` block in **Things to double-check** and review-body fallback lists while keeping
+  **Key Findings** one-line.
 - **Collapsible Merge Risk and blast-radius section in PR summary** (#1448): on by default, the
   summary renders a collapsed `<details><summary><strong>Merge Risk</strong> — ...</summary>` block
   under Risk Assessment with a deterministic risk level (`Critical`, `High`, `Medium`, `Low`),

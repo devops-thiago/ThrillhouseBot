@@ -1200,6 +1200,15 @@ public interface ThrillhouseConfig {
     boolean enabled();
 
     /**
+     * Fold each finding's description behind a per-finding {@code <details>} block in non-inline
+     * lists (Things to double-check in the summary and unanchored or fallback lists in the review
+     * body). Enabled by default; set to {@code false} to keep flat one-line bullets.
+     */
+    @WithName("nested-finding-details-enabled")
+    @WithDefault("true")
+    boolean nestedFindingDetailsEnabled();
+
+    /**
      * Comma-separated section keys that start expanded ({@code <details open>}) even when {@code
      * summary-collapse.enabled=true}. Supported keys: {@code changes-overview}, {@code
      * changed-files}, {@code risk-assessment}, {@code previous-findings}, {@code double-check}, and
