@@ -1682,7 +1682,9 @@ public class PrSummaryGenerator {
    *
    * <p>The trailing "…and N more file(s)" rollup is measured against {@code totalFilesChanged}
    * (GitHub's authoritative total), not the reviewable-row count, so it also accounts for files the
-   * ignore-glob dropped from the table — matching the "Changes Overview" total above it.
+   * ignore-glob dropped from the table — matching the "Changes Overview" total above it. The
+   * walkthrough-max-files cap is measured and reported on the same total, so a large PR whose
+   * review covered only a few files still has its table omitted.
    */
   private void appendChangedFiles(
       StringBuilder sb,
@@ -1693,9 +1695,9 @@ public class PrSummaryGenerator {
       return;
     }
     sb.append("### Changed Files\n");
-    if (layout.exceedsWalkthroughMaxFiles(changedFiles.size())) {
+    if (layout.exceedsWalkthroughMaxFiles(totalFilesChanged)) {
       sb.append("Changed Files table omitted (")
-          .append(changedFiles.size())
+          .append(totalFilesChanged)
           .append(" files exceeds limit of ")
           .append(layout.walkthroughMaxFiles())
           .append(").\n\n");
