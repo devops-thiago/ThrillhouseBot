@@ -279,6 +279,38 @@ public class VerdictBuilder {
   }
 
   /**
+   * What the summary is held to and reports beside the response: the claim text the Description vs.
+   * Implementation section is held to, the CI-failure section read back, the linked-issue context,
+   * the pipeline's checked inputs and, for the summary footer, the dashboard session URL and the
+   * reviewed head commit (#1452).
+   */
+  record RoundSources(
+      String claimText,
+      CiFailureCitations ciCitations,
+      LinkedIssueContext linked,
+      CheckedInputs checkedInputs,
+      String sessionUrl,
+      String commitSha) {
+
+    RoundSources {
+      claimText = Objects.requireNonNullElse(claimText, "");
+      ciCitations = Objects.requireNonNullElse(ciCitations, CiFailureCitations.NONE);
+      linked =
+          Objects.requireNonNullElse(linked, new LinkedIssueContext("", BaseCodeCitations.NONE));
+      checkedInputs = Objects.requireNonNullElse(checkedInputs, CheckedInputs.EMPTY);
+    }
+
+    RoundSources(
+        String claimText,
+        CiFailureCitations ciCitations,
+        LinkedIssueContext linked,
+        String sessionUrl,
+        String commitSha) {
+      this(claimText, ciCitations, linked, CheckedInputs.EMPTY, sessionUrl, commitSha);
+    }
+  }
+
+  /**
    * {@link #build(ReviewContextLoader.ReviewContext, ReviewResponse,
    * CiStatusEvaluator.CiEvaluation, DiffBudgetPlanner.BudgetPlan, String, CiFailureCitations,
    * String)} given the linked-issue section together with the code the PR description cites.
@@ -296,19 +328,8 @@ public class VerdictBuilder {
         aiResponse,
         ciEvaluation,
         plan,
-        new RoundSources(claimText, ciCitations, linked, CheckedInputs.EMPTY));
+        new RoundSources(claimText, ciCitations, linked, CheckedInputs.EMPTY, null, null));
   }
-
-  /**
-   * What the summary is held to and reports beside the response: the claim text the Description vs.
-   * Implementation section is held to, the CI-failure section read back, the linked-issue context
-   * and the pipeline's checked inputs.
-   */
-  record RoundSources(
-      String claimText,
-      CiFailureCitations ciCitations,
-      LinkedIssueContext linked,
-      CheckedInputs checkedInputs) {}
 
   ReviewResult build(
       ReviewContextLoader.ReviewContext ctx,
@@ -550,30 +571,39 @@ public class VerdictBuilder {
             openPrevious,
             PriorOverviewCarryover.carried(effectiveResponse.summary(), ctx),
             ciCitations,
-            new PrSummaryGenerator.DescriptionSources(
-                    claimText,
-                    // On the head the previous round reviewed, the findings it named stay named
-                    // while
-                    // open (#1074): nothing the section is about has changed there.
-                    ctx.previousRoundHeadUnchanged()
-                        ? DescriptionGapCarryover.previousFindingReferences(
-                            ctx.conversationComments(), botIdentity)
-                        : Set.of(),
-                    linked.section(),
-                    linked.baseCode(),
-                    linked.verdicts())
-                .withRound(ctx.previousFindingsList(), addedCode(ctx.files()))
-                // The criteria the rounds on this head leave unmet, as data: never read back from
-                // the posted comment. The response carries this round's own verdicts.
-                .withRecords(
-                    LinkedIssueRecords.standing(
-                        aiResponse.linkedIssueCriteria(),
-                        ctx.priorAiResponses(),
+            new PrSummaryGenerator.SummaryInputs(
+                new PrSummaryGenerator.DescriptionSources(
+                        claimText,
+                        // On the head the previous round reviewed, the findings it named stay named
+                        // while open (#1074): nothing the section is about has changed there.
+                        ctx.previousRoundHeadUnchanged()
+                            ? DescriptionGapCarryover.previousFindingReferences(
+                                ctx.conversationComments(), botIdentity)
+                            : Set.of(),
                         linked.section(),
-                        linked.head()))
-                .withChecked(
-                    checkedScope(
-                        ctx, omitted, verificationCoverage, ciEvaluation, linked, checkedInputs))),
+                        linked.baseCode(),
+                        linked.verdicts())
+                    .withRound(ctx.previousFindingsList(), addedCode(ctx.files()))
+                    // The criteria the rounds on this head leave unmet, as data: never read back
+                    // from
+                    // the posted comment. The response carries this round's own verdicts.
+                    .withRecords(
+                        LinkedIssueRecords.standing(
+                            aiResponse.linkedIssueCriteria(),
+                            ctx.priorAiResponses(),
+                            linked.section(),
+                            linked.head()))
+                    .withChecked(
+                        checkedScope(
+                            ctx,
+                            omitted,
+                            verificationCoverage,
+                            ciEvaluation,
+                            linked,
+                            checkedInputs)),
+                inputs.sessionUrl(),
+                inputs.commitSha(),
+                "")),
         ciEvaluation,
         backstopStatuses,
         ctx.priorRoundsUnreadable());
@@ -1223,7 +1253,7 @@ public class VerdictBuilder {
       List<Finding> openPrevious,
       boolean overviewCarried,
       CiFailureCitations ciCitations,
-      PrSummaryGenerator.DescriptionSources descriptionSources) {}
+      PrSummaryGenerator.SummaryInputs summaryInputs) {}
 
   /**
    * The verdict of a round given its inputs directly, with no loaded context: the entry the tests
@@ -1259,7 +1289,7 @@ public class VerdictBuilder {
             unresolvedPrevious,
             false,
             CiFailureCitations.NONE,
-            PrSummaryGenerator.DescriptionSources.NONE),
+            PrSummaryGenerator.SummaryInputs.NONE),
         ciEvaluation,
         backstopStatuses,
         false);
@@ -1326,33 +1356,53 @@ public class VerdictBuilder {
     // lists, the earlier rounds' still open included (#1075).
     var overview =
         CiFailureOverview.apply(aiResponse.summary(), summaryInputs.ciCitations(), outstanding);
+    var prSummaryInputs = summaryInputs.summaryInputs();
+    var footerInputs =
+        new PrSummaryGenerator.SummaryInputs(
+            prSummaryInputs.descriptionSources(),
+            prSummaryInputs.sessionUrl(),
+            prSummaryInputs.commitSha(),
+            overview.ciSentences());
+    var summaryRound =
+        new ReviewResult(
+            tally.findings(),
+            tally.critical(),
+            tally.high(),
+            tally.medium(),
+            tally.low(),
+            tally.highest(),
+            state,
+            isFirstReview,
+            "",
+            previousStatuses,
+            offendingCiChecks,
+            diffStats.omittedFiles(),
+            ciUnreadable,
+            requiredContextsKnown,
+            diffStats.truncation(),
+            withheldByConfidence,
+            summaryInputs.openPrevious(),
+            heldOnUnreadableRounds);
     var summaryMarkdown =
-        summaryGenerator.generate(
-            diffStats.filesChanged(),
-            diffStats.additions(),
-            diffStats.deletions(),
-            changedFiles,
-            overview,
-            new ReviewResult(
-                tally.findings(),
-                tally.critical(),
-                tally.high(),
-                tally.medium(),
-                tally.low(),
-                tally.highest(),
-                state,
-                isFirstReview,
-                "",
-                previousStatuses,
-                offendingCiChecks,
-                diffStats.omittedFiles(),
-                ciUnreadable,
-                requiredContextsKnown,
-                diffStats.truncation(),
-                withheldByConfidence,
-                summaryInputs.openPrevious(),
-                heldOnUnreadableRounds),
-            summaryInputs.descriptionSources());
+        !summaryGenerator.deepLinksEnabled()
+                || (footerInputs.sessionUrl() == null && footerInputs.commitSha() == null)
+            ? summaryGenerator.generate(
+                diffStats.filesChanged(),
+                diffStats.additions(),
+                diffStats.deletions(),
+                changedFiles,
+                overview,
+                summaryRound,
+                footerInputs.descriptionSources())
+            : summaryGenerator.generate(
+                new PrSummaryGenerator.SummaryRequest(
+                    diffStats.filesChanged(),
+                    diffStats.additions(),
+                    diffStats.deletions(),
+                    changedFiles,
+                    overview.summary(),
+                    summaryRound),
+                footerInputs);
     var scopeNote = reviewScopeNote(summaryInputs);
     if (!scopeNote.isEmpty()) {
       summaryMarkdown =

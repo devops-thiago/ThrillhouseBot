@@ -62,6 +62,10 @@ cannot resolve its review threads.
   `[!CAUTION]`) that updates on CI-hold release, and signs the footer with links to the
   documentation site (controlled by `REVIEW_BRANDING_ICON_ENABLED` and
   `REVIEW_BRANDING_SITE_LINKS_ENABLED`).
+- **Dashboard deep links and reviewed commit SHA in the PR summary footer** (#1452): enriches the
+  summary footer with `[View session](...)` (when a dashboard session URL is available) and
+  `Last reviewed commit: <shortSha>` alongside the `/review` re-run hint. Enabled by default;
+  `REVIEW_SUMMARY_DEEP_LINKS_ENABLED=false` omits both when dashboard links should not be surfaced.
 - **Visual branding configuration and `BrandChrome` helper** (#1582): adds
   `REVIEW_BRANDING_ICON_ENABLED` and `REVIEW_BRANDING_SITE_LINKS_ENABLED` (both default `true`,
   independently switchable for air-gapped GitHub Enterprise Server or white-label installs) and

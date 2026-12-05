@@ -2961,6 +2961,148 @@ class PrSummaryGeneratorTest {
     assertTrue(
         summary.contains("<summary>**MEDIUM:** Possible NPE (`src/B.java:22`)</summary>"), summary);
     assertTrue(summary.contains("Details"), summary);
+  void deepLinksFooterUnchangedWhenDisabledEvenWithInputs() {
+    var disabled =
+        new PrSummaryGenerator(
+            false, LargePrNudge.DISABLED, true, new SummaryRibbon(true, false), false);
+    var inputs =
+        new PrSummaryGenerator.SummaryInputs("https://bot.example/session/abc", "1234567890abcdef");
+
+    var summary =
+        disabled.generate(
+            new PrSummaryGenerator.SummaryRequest(1, 5, 0, List.of(), null, withFindings()),
+            inputs);
+
+    assertTrue(
+        summary.endsWith(
+            "---\n<sub><b>ThrillhouseBot</b> · Reply with `/review` to re-run</sub>\n"),
+        summary);
+    assertFalse(summary.contains("View session"), summary);
+    assertFalse(summary.contains("Last reviewed commit"), summary);
+  }
+
+  @Test
+  void deepLinksFooterIncludesSessionAndShortCommitWhenEnabled() {
+    var enabled =
+        new PrSummaryGenerator(
+            false, LargePrNudge.DISABLED, true, new SummaryRibbon(true, false), true);
+    var inputs =
+        new PrSummaryGenerator.SummaryInputs(
+            "  https://bot.example/session/abc  ", "1234567890abcdef");
+
+    var summary =
+        enabled.generate(
+            new PrSummaryGenerator.SummaryRequest(1, 5, 0, List.of(), null, withFindings()),
+            inputs);
+
+    assertTrue(
+        summary.endsWith(
+            "---\n<sub><b>ThrillhouseBot</b> · Reply with `/review` to re-run"
+                + " · [View session](https://bot.example/session/abc)"
+                + " · Last reviewed commit: `1234567`</sub>\n"),
+        summary);
+  }
+
+  @Test
+  void deepLinksFooterHandlesMissingOrShortInputsGracefully() {
+    var enabled =
+        new PrSummaryGenerator(
+            false, LargePrNudge.DISABLED, true, new SummaryRibbon(true, false), true);
+    var request = new PrSummaryGenerator.SummaryRequest(1, 5, 0, List.of(), null, withFindings());
+
+    var onlyCommit =
+        enabled.generate(request, new PrSummaryGenerator.SummaryInputs("  ", "abcdef1234"));
+    assertFalse(onlyCommit.contains("View session"), onlyCommit);
+    assertTrue(onlyCommit.contains("Last reviewed commit: `abcdef1`"), onlyCommit);
+
+    var onlySession =
+        enabled.generate(
+            request, new PrSummaryGenerator.SummaryInputs("https://bot.example/session/xyz", "  "));
+    assertTrue(
+        onlySession.contains("[View session](https://bot.example/session/xyz)"), onlySession);
+    assertFalse(onlySession.contains("Last reviewed commit"), onlySession);
+
+    var shortSha =
+        enabled.generate(request, new PrSummaryGenerator.SummaryInputs((String) null, "abc12"));
+    assertTrue(shortSha.contains("Last reviewed commit: `abc12`"), shortSha);
+    assertFalse(shortSha.contains("View session"), shortSha);
+
+    var nullInputs = enabled.generate(request, null);
+    assertTrue(
+        nullInputs.endsWith(
+            "---\n<sub><b>ThrillhouseBot</b> · Reply with `/review` to re-run</sub>\n"),
+        nullInputs);
+
+    var nullFilesRequest =
+        new PrSummaryGenerator.SummaryRequest(0, 0, 0, null, null, withFindings());
+    assertTrue(
+        enabled
+            .generate(
+                nullFilesRequest,
+                new PrSummaryGenerator.SummaryInputs(
+                    "https://bot.example/session/xyz", "1234567890"))
+            .contains("[View session](https://bot.example/session/xyz)"),
+        "SummaryRequest should normalize null changedFiles");
+  }
+
+  @Test
+  void configConstructorReadsSummaryDeepLinksFlag() {
+    var config = mockConfigWithDeepLinks(true);
+    var enabled = new PrSummaryGenerator(config);
+    assertTrue(enabled.deepLinksEnabled());
+
+    var falseConfig = mockConfigWithDeepLinks(false);
+    var disabledByFlag = new PrSummaryGenerator(falseConfig);
+    assertFalse(disabledByFlag.deepLinksEnabled());
+
+    var nullDeepLinksConfig = mockConfigWithDeepLinks(null);
+    var disabled = new PrSummaryGenerator(nullDeepLinksConfig);
+    assertFalse(disabled.deepLinksEnabled());
+  }
+
+  private static dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig mockConfigWithDeepLinks(
+      Boolean deepLinksEnabled) {
+    var config =
+        org.mockito.Mockito.mock(dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig.class);
+    var review =
+        org.mockito.Mockito.mock(
+            dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig.ReviewConfig.class);
+    var diagram =
+        org.mockito.Mockito.mock(
+            dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig.DiagramConfig.class);
+    var nudge =
+        org.mockito.Mockito.mock(
+            dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig.LargePrNudgeConfig.class);
+    var collapse =
+        org.mockito.Mockito.mock(
+            dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig.SummaryCollapseConfig.class);
+    var ribbon =
+        org.mockito.Mockito.mock(
+            dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig.SummaryRibbonConfig.class);
+    var confidence =
+        org.mockito.Mockito.mock(
+            dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig.ReviewConfidenceConfig.class);
+    var github =
+        org.mockito.Mockito.mock(
+            dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig.GitHubConfig.class);
+    org.mockito.Mockito.when(config.review()).thenReturn(review);
+    org.mockito.Mockito.when(config.github()).thenReturn(github);
+    org.mockito.Mockito.when(github.botLogins())
+        .thenReturn(java.util.List.of("thrillhousebot[bot]"));
+    org.mockito.Mockito.when(review.diagram()).thenReturn(diagram);
+    org.mockito.Mockito.when(review.largePrNudge()).thenReturn(nudge);
+    org.mockito.Mockito.when(review.summaryCollapse()).thenReturn(collapse);
+    org.mockito.Mockito.when(review.summaryRibbon()).thenReturn(ribbon);
+    org.mockito.Mockito.when(review.reviewConfidence()).thenReturn(confidence);
+    if (deepLinksEnabled != null) {
+      var deepLinks =
+          org.mockito.Mockito.mock(
+              dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig.SummaryDeepLinksConfig
+                  .class);
+      org.mockito.Mockito.when(deepLinks.enabled()).thenReturn(deepLinksEnabled);
+      org.mockito.Mockito.when(review.summaryDeepLinks()).thenReturn(deepLinks);
+    }
+    return config;
   }
 
   private static ReviewResult withFindings(RiskLevel... risks) {
