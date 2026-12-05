@@ -68,6 +68,7 @@ class FixServiceTest {
   private static final String AUTH = "token gh-abc";
   private static final String HEAD_SHA = "headsha1234567";
   private static final long ROOT_COMMENT_ID = 555L;
+  private static final String FIX_COMMIT_SHA = "abcdef0123456789abcdef0123456789abcdef01";
 
   private static final String FOO_CONTENT =
       """
@@ -218,9 +219,9 @@ class FixServiceTest {
     when(gitDataClient.createTree(any(), any(), eq("owner"), eq("repo"), any()))
         .thenReturn(new GitHubGitDataClient.GitObject("newtreesha"));
     when(gitDataClient.createCommit(any(), any(), eq("owner"), eq("repo"), any()))
-        .thenReturn(new GitHubGitDataClient.GitObject("fixcommitsha"));
+        .thenReturn(new GitHubGitDataClient.GitObject(FIX_COMMIT_SHA));
     when(gitDataClient.createRef(any(), any(), eq("owner"), eq("repo"), any()))
-        .thenReturn(new GitHubGitDataClient.GitObject("fixcommitsha"));
+        .thenReturn(new GitHubGitDataClient.GitObject(FIX_COMMIT_SHA));
     when(gitDataClient.createPullRequest(any(), any(), eq("owner"), eq("repo"), any()))
         .thenReturn(
             new GitHubGitDataClient.CreatedPullRequest(
@@ -278,7 +279,7 @@ class FixServiceTest {
     var ref = ArgumentCaptor.forClass(GitHubGitDataClient.CreateRefRequest.class);
     verify(gitDataClient).createRef(any(), any(), eq("owner"), eq("repo"), ref.capture());
     assertTrue(ref.getValue().ref().startsWith("refs/heads/" + FixService.BRANCH_PREFIX));
-    assertEquals("fixcommitsha", ref.getValue().sha());
+    assertEquals(FIX_COMMIT_SHA, ref.getValue().sha());
 
     var pr = ArgumentCaptor.forClass(GitHubGitDataClient.CreatePullRequestRequest.class);
     verify(gitDataClient).createPullRequest(any(), any(), eq("owner"), eq("repo"), pr.capture());
@@ -1646,12 +1647,14 @@ class FixServiceTest {
     gitDataSucceeds();
     when(gitDataClient.createPullRequest(any(), any(), eq("owner"), eq("repo"), any()))
         .thenThrow(new RuntimeException("422"));
+    // The client's own check runs, so the name FixService builds has to pass it.
+    doCallRealMethod().when(gitDataClient).deleteBotBranch(any(), any(), any(), any(), any());
     modelEditsFoo();
 
     service.execute(task());
 
     verify(gitDataClient)
-        .deleteBotBranch(any(), any(), eq("owner"), eq("repo"), eq("fix-7-555-fixcomm"));
+        .deleteBotBranchOnce(any(), any(), eq("owner"), eq("repo"), eq("fix-7-555-abcdef0"));
     assertEquals(FixService.PUSH_FAILED, threadReply());
   }
 
