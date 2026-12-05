@@ -82,12 +82,21 @@ final class LinkedIssueCitations {
   private static final Pattern THE_LINKED_ISSUE =
       Pattern.compile("(?i)\\blinked\\s++issue\\b(?!\\s*+\\(?#\\d)");
 
-  /** The participles Portuguese links an issue with: "vinculada", "relacionado", "linkadas". */
-  private static final String PT_LINKED = "(?:vincul|link|relacion|associ|referenci|lig)ad[ao]";
+  /**
+   * The participles Portuguese links an issue with: "vinculada", "linkadas", and "relacionada",
+   * "associada", "referenciada" or "ligada" when no complement follows, since "a issue relacionada
+   * ao cache" is an issue about the cache, not the linked one.
+   */
+  private static final String PT_LINKED_SINGULAR =
+      "(?:(?:vincul|link)ad[ao]\\b"
+          + "|(?:relacion|associ|referenci|lig)ad[ao]\\b(?!\\s++(?:a|à|ao|aos|às|com)\\b))";
+
+  /** {@link #PT_LINKED_SINGULAR}, singular or plural. */
+  private static final String PT_LINKED = PT_LINKED_SINGULAR.replace("[ao]\\b", "[ao]s?+\\b");
 
   /** "A issue vinculada", singular, not already followed by an issue number. */
   private static final Pattern PT_THE_LINKED_ISSUE =
-      Pattern.compile("(?iU)\\bissue\\s++" + PT_LINKED + "\\b(?!\\s*+\\(?#\\d)");
+      Pattern.compile("(?iU)\\bissue\\s++" + PT_LINKED_SINGULAR + "(?!\\s*+\\(?#\\d)");
 
   /**
    * The linked issue or issues named as a source: what a quote after it is attributed to. The
@@ -97,7 +106,7 @@ final class LinkedIssueCitations {
 
   /** "A issue vinculada", "as issues relacionadas". */
   private static final Pattern PT_LINKED_ISSUE =
-      Pattern.compile("(?iU)\\bissues?+\\s++" + PT_LINKED + "s?+\\b");
+      Pattern.compile("(?iU)\\bissues?+\\s++" + PT_LINKED);
 
   /** An acceptance criterion or an issue's criterion named: "acceptance criterion", … */
   private static final Pattern ACCEPTANCE_CRITERION =
@@ -180,7 +189,13 @@ final class LinkedIssueCitations {
           Pattern.compile("(?i)\\b(?:match|implement)(?:e?s|ed|ing)?\\b"),
           Pattern.compile("(?i)\\b(?:satisf(?:y|ies|ied|ying)|meets?|meeting|met)\\b"),
           Pattern.compile("(?i)\\b(?:consistent|agrees?|agreeing|in\\s++line)\\s++with\\b"),
-          Pattern.compile("(?iU)\\b(?:atend|cumpr|implement|satisf|correspond)\\w*+"),
+          Pattern.compile(
+              "(?iU)\\b(?:atende|atendem|atendeu|atendid[ao]s?+|atendendo"
+                  + "|cumpre|cumprem|cumpriu|cumprid[ao]s?+|cumprindo)\\b"),
+          Pattern.compile(
+              "(?iU)\\b(?:implementa|implementam|implementou|implementad[ao]s?+|implementando"
+                  + "|satisfaz|satisfazem|satisfez|satisfeit[ao]s?+"
+                  + "|corresponde|correspondem|correspondeu)\\b"),
           Pattern.compile(
               "(?iU)\\b(?:conforme|de\\s++acordo\\s++com|em\\s++linha\\s++com"
                   + "|(?:alinhad|coerent|consistent)[aoe]s?+\\s++com)\\b"));
@@ -220,9 +235,9 @@ final class LinkedIssueCitations {
           Pattern.compile("(?i)n['’]t\\b"),
           Pattern.compile(
               "(?iU)\\b(?:viol|contradi|quebr|ignor|omit|omiss|falh|descumpr|desrespeit)\\w*+"),
-          Pattern.compile(
-              "(?iU)\\b(?:n[aã]o|nunca|jamais|sem|faltam?+|faltando|ausentes?+|nada|nenhuma?+"
-                  + "|opost[ao]|em\\s++vez|ao\\s++inv[eé]s)\\b"));
+          Pattern.compile("(?iU)\\b(?:n[aã]o|nunca|jamais|sem|nada|nenhuma?+)\\b"),
+          Pattern.compile("(?iU)\\b(?:faltam?+|faltando|ausentes?+|opost[ao])\\b"),
+          Pattern.compile("(?iU)\\b(?:em\\s++vez|ao\\s++inv[eé]s)\\b"));
 
   /**
    * Portuguese words of a named criterion that carry no subject, as {@link
@@ -235,7 +250,6 @@ final class LinkedIssueCitations {
           "da",
           "do",
           "das",
-          "dos",
           "para",
           "por",
           "com",
@@ -247,7 +261,6 @@ final class LinkedIssueCitations {
           "uma",
           "uns",
           "umas",
-          "os",
           "ao",
           "aos",
           "que",

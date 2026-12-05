@@ -1316,4 +1316,62 @@ class LinkedIssueCitationsTest {
     assertEquals(
         "O teto de anúncios descrito na issue vinculada #113 nunca é lido.", held.description());
   }
+
+  @Test
+  void anEnglishFindingIsNotReadAsAffirmingByAPortugueseVerbStem() {
+    // "implementation" is not "implementa": the code still goes against the criterion.
+    var held =
+        only(
+            LinkedIssueCitations.apply(
+                responseOf(
+                    finding(
+                        "low",
+                        "low",
+                        "Annual subscribers are charged monthly",
+                        "The implementation charges every subscriber monthly while the linked"
+                            + " issue #228 states 'Annual-plan subscribers are charged only in"
+                            + " their renewal month'.")),
+                KOTLIN_228));
+
+    assertEquals("medium", held.risk());
+    assertEquals("medium", held.confidence());
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "Corrige a issue relacionada ao cache de sessão.",
+        "A issue associada à fila de e-mails 'reenvia tudo' continua aberta.",
+        "Trata a issue ligada com o importador antigo."
+      })
+  void aPortugueseIssueRelatedToSomethingElseIsNotTheLinkedOne(String description) {
+    var finding = finding("low", "low", "Cache de sessão", description);
+
+    assertSame(finding, only(LinkedIssueCitations.apply(responseOf(finding), PT_113)));
+  }
+
+  @Test
+  void anEnglishNamedCriterionKeepsItsShortWords() {
+    // "OS" and "DoS" are content words in English, not Portuguese articles.
+    var issue =
+        """
+        Issues this pull request is linked to: #7
+
+        ### Issue #7: Hardening
+        Acceptance criteria (from the issue):
+        - [ ] The OS image survives a DoS flood.
+        """;
+    var held =
+        only(
+            LinkedIssueCitations.apply(
+                responseOf(
+                    finding(
+                        "low",
+                        "low",
+                        "Image hardening",
+                        "The acceptance criterion for OS DoS is unmet.")),
+                issue));
+
+    assertEquals("medium", held.confidence());
+  }
 }

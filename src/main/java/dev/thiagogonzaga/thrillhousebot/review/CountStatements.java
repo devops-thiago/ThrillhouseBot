@@ -152,7 +152,8 @@ final class CountStatements {
 
   /**
    * Words saying a singular finding stays, which make "um achado" a count rather than the article:
-   * "Um achado médio permanece", "uma constatação continua aberta".
+   * "Um achado médio permanece", "uma constatação continua aberta". A bare "é" or "foi" is not one:
+   * "achado" is also the participle "found" ("um erro achado no parser foi corrigido").
    */
   private static final Set<String> PT_STATES =
       Set.of(
@@ -166,12 +167,6 @@ final class CountStatements {
           "ficam",
           "segue",
           "seguem",
-          "está",
-          "estão",
-          "é",
-          "são",
-          "foi",
-          "foram",
           "aberto",
           "aberta",
           "abertos",
@@ -351,7 +346,7 @@ final class CountStatements {
               "alterando",
               "modifica",
               "modificando",
-              "remove",
+              // Not "remove": it is the English infinitive too ("lets the job remove 3 files").
               "removendo",
               "exclui",
               "excluindo",
