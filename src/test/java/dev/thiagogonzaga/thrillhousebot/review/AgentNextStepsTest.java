@@ -104,6 +104,81 @@ class AgentNextStepsTest {
     assertTrue(section.contains("Thrillhousebot on this pull request"));
   }
 
+  /**
+   * The finding row and the {@code resolved} command of one double-check finding on {@code path}.
+   */
+  private static List<String> findingRowsFor(String path) {
+    var finding = new Finding(RiskLevel.LOW, Confidence.LOW, path, 9, "Check me", "d", null, null);
+    var round =
+        new ReviewResult(
+            List.of(finding),
+            0,
+            0,
+            0,
+            1,
+            RiskLevel.LOW,
+            ReviewState.COMMENT,
+            true,
+            "summary",
+            List.of(),
+            List.of(),
+            0);
+    var state = PrSummaryGenerator.currentState(round, BlockingStrictness.BALANCED);
+    return AgentNextSteps.render(round, SHA, null, state, null, BOT, THREADS_BY_GRADE)
+        .lines()
+        .filter(line -> line.contains("key ") || line.startsWith("- @thrillhousebot resolved "))
+        .toList();
+  }
+
+  // #1665: the finding's path:line is a name the bot did not write, and the key is a closed span.
+  @Test
+  void findingRowsPostThePathAsANameAndCloseTheKeySpan() {
+    var key = SuggestionFormatter.findingKey("src/B.java", 9, "Check me");
+
+    assertEquals(
+        List.of(
+            "- `src/B.java:9` (key `" + key + "`) — double-check only",
+            "- @thrillhousebot resolved `src/B.java:9` — " + MarkdownSafe.inline("Check me")),
+        findingRowsFor("src/B.java"));
+  }
+
+  @Test
+  void findingRowsPostAPathHoldingAPipeAsACodeElement() {
+    var path = "src/a|b.java";
+    var key = SuggestionFormatter.findingKey(path, 9, "Check me");
+    var name = MarkdownSafe.codeSpan(path + ":9");
+
+    var rows = findingRowsFor(path);
+
+    assertTrue(name.startsWith("<code>"), name);
+    assertEquals(
+        List.of(
+            "- " + name + " (key `" + key + "`) — double-check only",
+            "- @thrillhousebot resolved " + name + " — " + MarkdownSafe.inline("Check me")),
+        rows);
+    rows.forEach(row -> assertFalse(row.contains("a|b"), row));
+  }
+
+  @Test
+  void findingRowsPostNoInvisibleCharacterOfAPath() {
+    var path = "src/a\u200Bb.java";
+    var key = SuggestionFormatter.findingKey(path, 9, "Check me");
+
+    assertEquals(
+        List.of(
+            "- `src/ab.java:9` (key `" + key + "`) — double-check only",
+            "- @thrillhousebot resolved `src/ab.java:9` — " + MarkdownSafe.inline("Check me")),
+        findingRowsFor(path));
+  }
+
+  // The resolved command copied from the block still names its finding.
+  @Test
+  void theResolvedCommandCopiedFromTheBlockNamesItsFinding() {
+    var command = findingRowsFor("src/B.java").get(1).substring("- ".length());
+
+    assertTrue(FollowUpAnalyzer.CommentNaming.of(command).names("src/B.java", 9, "Check me"));
+  }
+
   @Test
   void cheatsheetUsesTheInstallationsBotDisplayName() {
     var round =

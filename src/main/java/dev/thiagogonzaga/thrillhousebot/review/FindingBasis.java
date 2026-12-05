@@ -155,15 +155,15 @@ final class FindingBasis implements FindingVerificationService.Outcomes {
       lines.add(
           "Rule: the maintainers' rules scoped to "
               + globs
-              + " cover this file (from `"
-              + MarkdownSafe.inlineCode(rules.source())
-              + "`)");
+              + " cover this file (from "
+              + MarkdownSafe.codeSpan(rules.source())
+              + ")");
     }
   }
 
   /** A scope's glob, with the heading its rules stand under when they open with one (#1435). */
   private String scopeName(PathScopedInstructions.AppliedScope scope) {
-    var glob = "`" + MarkdownSafe.inlineCode(scope.glob()) + "`";
+    var glob = MarkdownSafe.codeSpan(scope.glob());
     var heading = headingOf(scope.instructions());
     return heading.isEmpty() ? glob : glob + " (heading `" + heading + "`)";
   }
