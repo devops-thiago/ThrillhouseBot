@@ -111,6 +111,7 @@ class StartupConfigValidatorTest {
     private Optional<String> conciseReasoningEffort = Optional.empty();
     private Optional<String> repeatReasoningEffort = Optional.empty();
     private String blockingStrictness = "balanced";
+    private String checkFailOn = "blocking";
     private double secretScanEntropyThreshold = 3.5;
     private int fixMaxEditedFiles = 10;
     private String modelName = "deepseek-chat";
@@ -277,6 +278,11 @@ class StartupConfigValidatorTest {
       return this;
     }
 
+    ConfigBuilder checkFailOn(String v) {
+      this.checkFailOn = v;
+      return this;
+    }
+
     ConfigBuilder fixMaxEditedFiles(int v) {
       this.fixMaxEditedFiles = v;
       return this;
@@ -369,6 +375,7 @@ class StartupConfigValidatorTest {
       lenient().when(ticketContext.maxIssues()).thenReturn(ticketContextMaxIssues);
       lenient().when(ticketContext.maxChars()).thenReturn(ticketContextMaxChars);
       lenient().when(review.blockingStrictness()).thenReturn(blockingStrictness);
+      lenient().when(review.checkFailOn()).thenReturn(checkFailOn);
       var securityScan = mock(ThrillhouseConfig.SecurityScanConfig.class);
       lenient().when(review.securityScan()).thenReturn(securityScan);
       lenient().when(securityScan.entropyThreshold()).thenReturn(secretScanEntropyThreshold);
@@ -1616,6 +1623,14 @@ class StartupConfigValidatorTest {
   }
 
   @Test
+  void failsFastWhenCheckFailOnIsInvalid() {
+    var ex = assertFailsValidation(new ConfigBuilder().checkFailOn("high").build());
+    assertTrue(
+        ex.getMessage().contains("REVIEW_CHECK_FAIL_ON must be one of blocking, medium, any"),
+        ex.getMessage());
+  }
+
+  @Test
   void failsFastWhenSecretScanEntropyThresholdIsOutOfRange() {
     for (double threshold : new double[] {0.0, -1.0, 8.5, Double.NaN, Double.POSITIVE_INFINITY}) {
       var ex =
@@ -1645,6 +1660,13 @@ class StartupConfigValidatorTest {
   void acceptsEveryBlockingStrictnessCaseInsensitivelyWithWhitespace() {
     for (var mode : List.of("balanced", " STRICT ", "Lenient")) {
       new ConfigBuilder().blockingStrictness(mode).build().validate();
+    }
+  }
+
+  @Test
+  void acceptsEveryCheckFailOnCaseInsensitivelyWithWhitespace() {
+    for (var mode : List.of("blocking", " MEDIUM ", "Any")) {
+      new ConfigBuilder().checkFailOn(mode).build().validate();
     }
   }
 

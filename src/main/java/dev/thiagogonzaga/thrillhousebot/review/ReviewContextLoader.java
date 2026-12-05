@@ -167,6 +167,7 @@ public class ReviewContextLoader {
       boolean previousRoundHeadUnchanged,
       VerifiedWriters verifiedWriters,
       List<Instant> priorRoundStarts,
+      CheckFailOn repoCheckFailOn,
       boolean inlineCommentsComplete,
       String reviewLanguage) {
     public ReviewContext {
@@ -181,6 +182,75 @@ public class ReviewContextLoader {
       unmatchedIgnoreGlobs = List.copyOf(unmatchedIgnoreGlobs);
       priorRoundStarts = Collections.unmodifiableList(new ArrayList<>(priorRoundStarts));
       reviewLanguage = reviewLanguage == null ? "" : reviewLanguage;
+    }
+
+    /**
+     * Back-compat constructor for callers that carry no per-repo {@code check-fail-on} override.
+     */
+    @SuppressWarnings("java:S107")
+    public ReviewContext(
+        List<GitHubPullRequestClient.FileDiff> files,
+        String diff,
+        String baseComparison,
+        int omittedFiles,
+        List<GitHubReviewClient.ReviewResponse> priorReviews,
+        List<String> priorAiResponseJsons,
+        List<ReviewResponse> priorAiResponses,
+        boolean isFirstVisibleReview,
+        boolean hasContext,
+        String previousAiResponseJson,
+        List<GitHubReviewClient.PullRequestComment> inlineComments,
+        String previousFindings,
+        InstructionsResolver.ResolvedInstructions instructions,
+        PathScopedInstructions pathInstructions,
+        List<GitHubLabelClient.Label> repoLabels,
+        String projectStack,
+        String linkedIssuesContext,
+        String configKeyContext,
+        String patchCoverage,
+        List<GitHubPullRequestClient.FileDiff> reviewableFiles,
+        Supplier<DiffLineResolver> lineResolverSupplier,
+        PrTotals prTotals,
+        List<GitHubCommentClient.IssueComment> conversationComments,
+        List<String> unmatchedIgnoreGlobs,
+        SupersededFindingsCarryover.Carried carried,
+        String coverageArtifactRefusal,
+        boolean previousRoundHeadUnchanged,
+        VerifiedWriters verifiedWriters,
+        List<Instant> priorRoundStarts) {
+      this(
+          files,
+          diff,
+          baseComparison,
+          omittedFiles,
+          priorReviews,
+          priorAiResponseJsons,
+          priorAiResponses,
+          isFirstVisibleReview,
+          hasContext,
+          previousAiResponseJson,
+          inlineComments,
+          previousFindings,
+          instructions,
+          pathInstructions,
+          repoLabels,
+          projectStack,
+          linkedIssuesContext,
+          configKeyContext,
+          patchCoverage,
+          reviewableFiles,
+          lineResolverSupplier,
+          prTotals,
+          conversationComments,
+          unmatchedIgnoreGlobs,
+          carried,
+          coverageArtifactRefusal,
+          previousRoundHeadUnchanged,
+          verifiedWriters,
+          priorRoundStarts,
+          null,
+          true,
+          "");
     }
 
     /**
@@ -247,6 +317,7 @@ public class ReviewContextLoader {
           previousRoundHeadUnchanged,
           verifiedWriters,
           List.of(),
+          null,
           true,
           "");
     }
@@ -283,6 +354,7 @@ public class ReviewContextLoader {
           previousRoundHeadUnchanged,
           writers,
           priorRoundStarts,
+          repoCheckFailOn,
           inlineCommentsComplete,
           reviewLanguage);
     }
@@ -328,6 +400,7 @@ public class ReviewContextLoader {
           previousRoundHeadUnchanged,
           verifiedWriters,
           priorRoundStarts,
+          repoCheckFailOn,
           inlineCommentsComplete,
           language);
     }
@@ -905,6 +978,7 @@ public class ReviewContextLoader {
                 req.commitSha()),
             verifiedWriters,
             priorRoundStarts,
+            repoSettings.checkFailOn(),
             inlineCommentsRead.complete(),
             repoSettings.language()));
   }

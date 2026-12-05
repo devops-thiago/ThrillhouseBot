@@ -523,6 +523,21 @@ public interface ThrillhouseConfig {
     String blockingStrictness();
 
     /**
+     * Which open findings fail the {@code ThrillhouseBot Review} check run: {@code blocking},
+     * {@code medium} or {@code any}. See <a
+     * href="https://github.com/devops-thiago/ThrillhouseBot#check-run-failure-threshold">Check-run
+     * failure threshold</a>.
+     *
+     * <p>{@code blocking}: only when the review is {@code REQUEST_CHANGES}; {@code medium}: any
+     * open finding of MEDIUM risk or higher; {@code any}: any open finding. Case-insensitive;
+     * validated at boot by {@link StartupConfigValidator}. Overridable per repository via {@code
+     * review.check-fail-on} in {@code .github/thrillhousebot.yml}.
+     */
+    @WithDefault("blocking")
+    @WithName("check-fail-on")
+    String checkFailOn();
+
+    /**
      * Answer {@code @thrillhousebot} mentions in PR threads and replies to findings.
      *
      * <p>Each reply spends the operator's AI budget, so this is the operator's kill switch; replies

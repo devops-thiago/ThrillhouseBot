@@ -896,7 +896,8 @@ public class PrSummaryGenerator {
             round.truncation(),
             round.blockingWithheldByConfidence(),
             open,
-            round.priorRoundsUnreadable());
+            round.priorRoundsUnreadable(),
+            round.checkFailOn());
     return new CurrentState(result, carried);
   }
 
