@@ -160,6 +160,7 @@ class CountStatementsTest {
         "Cerca de 1.204 linhas alteradas no parser.",
         "São 6 arquivos modificados.",
         "Toca vinte e três arquivos.",
+        "Toca vinte e três novos arquivos.",
         "Remove 3 diretórios."
       })
   void aCountOrSizeIsStatedInPortuguese(String sentence) {
@@ -179,7 +180,10 @@ class CountStatementsTest {
         "Lê até 3 linhas do cabeçalho.",
         "Mantém a configuração em 6 arquivos.",
         "Publica a versão 1.204 do cliente.",
-        "Lê os achados e os publica."
+        "Lê os achados e os publica.",
+        "Mantém um achado: o parser permanece.",
+        "E 3 novos arquivos ficam no cache.",
+        "Guarda logs e 3 novos arquivos de cache."
       })
   void noCountOrSizeIsStatedInPortuguese(String sentence) {
     assertFalse(CountStatements.statesCount(sentence), sentence);

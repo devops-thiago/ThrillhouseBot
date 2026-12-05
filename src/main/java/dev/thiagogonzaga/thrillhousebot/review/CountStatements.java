@@ -458,7 +458,7 @@ final class CountStatements {
       if (isNumber(word)
           && (countsFindings(sentence, tokens, i)
               || countsPortugueseFindings(sentence, tokens, i)
-              || !PT_ARTICLE.contains(word) && statesSize(sentence, tokens, i))) {
+              || (!PT_ARTICLE.contains(word) && statesSize(sentence, tokens, i)))) {
         return true;
       }
     }
