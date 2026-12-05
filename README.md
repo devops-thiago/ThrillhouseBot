@@ -202,9 +202,11 @@ appears only in the fix PR's description. Nothing ever lands without a human mer
 [advisory stance](https://github.com/devops-thiago/ThrillhouseBot#responsible-use-and-security). Fixes are all-or-nothing (a fix whose
 edits no longer match the files — e.g. after a new push — is abandoned with a reply, never
 partially applied), capped at `REVIEW_FIX_MAX_EDITED_FILES` files, never written to `.github/` or a
-`CODEOWNERS` file, and unavailable on fork
-PRs (the bot can only push branches to the repository it is installed on) and on a PR whose
-branch is the repository's default branch. Enabling it
+`CODEOWNERS` file, never written to a file that is not valid UTF-8 text, and unavailable on
+fork PRs (the bot can only push branches to the repository it is installed on; a PR whose head
+repository GitHub no longer names counts as one), on a closed or merged PR and on a PR whose
+branch is the repository's default branch. A file with CRLF line breaks keeps them. If GitHub
+refuses to open the fix PR, the bot deletes the branch it pushed. Enabling it
 requires the GitHub App to hold the **contents: write** permission and
 `REVIEW_FIX_ENABLED=true`. Each run spends AI budget and pushes a branch, so it is
 restricted to commenters with write access; the manual-trigger allowlist does not
@@ -326,16 +328,18 @@ Create the GitHub App before starting the bot; its credentials go in `.env`.
 |---|---|
 | Webhook URL | `https://<your-host>/api/webhook` |
 | Webhook secret | Random string |
-| Repository permissions | Pull requests: R/W, Checks: R/W, Contents: R/W (Read and write only if you turn on the opt-in `/fix`), Issues: R/W, Actions: Read, Commit statuses: Read |
+| Repository permissions | Pull requests: R/W, Checks: R/W, Contents: R/W (thread resolution and the opt-in `/fix`), Issues: R/W, Actions: Read, Commit statuses: Read |
 | Organization permissions | Members: Read (shows installation-wide dashboard counters to organization members) |
 | Subscribe to events | Pull request, Issue comment, Pull request review comment, Check suite, Status, Repository |
 | Identifying and authorizing users | Enabled (for dashboard login) |
 | Callback URL | `https://<your-host>/api/auth/callback` |
 
-Contents R/W is there for one operation: GitHub refuses to resolve a review
-thread without it, although its documentation does not say so. The bot writes no
-file, commit or branch. An app registered with Contents: Read keeps reviewing,
-but cannot resolve its own threads; change it under **Settings → Developer
+Contents R/W serves two things. GitHub refuses to resolve a review thread
+without it, although its documentation does not say so: `/resolve` and a
+`resolved` reply on a finding's thread need it. The opt-in `/fix` needs it to
+push its `thrillhousebot/fix-*` branch; with `/fix` off the bot writes no file,
+commit or branch. An app registered with Contents: Read keeps reviewing, but
+cannot resolve its own threads or run `/fix`; change it under **Settings → Developer
 settings → GitHub Apps → your app → Permissions & events → Repository
 permissions**, then accept the new permission on each installation.
 

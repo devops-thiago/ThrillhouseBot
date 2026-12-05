@@ -139,6 +139,36 @@ public interface GitHubGitDataClient {
         credential -> createPullRequestOnce(credential, accept, owner, repo, request));
   }
 
+  /**
+   * The namespace of every branch the bot writes. A branch is only ever deleted inside it: the
+   * delete call's path names this namespace itself, so it cannot address a branch a person owns.
+   */
+  String BOT_BRANCH_NAMESPACE = "thrillhousebot/";
+
+  /** One HTTP attempt at deleting a bot branch. Callers want {@link #deleteBotBranch} instead. */
+  @DELETE
+  @Path("/repos/{owner}/{repo}/git/refs/heads/thrillhousebot/{name}")
+  void deleteBotBranchOnce(
+      @HeaderParam("Authorization") String auth,
+      @HeaderParam("Accept") String accept,
+      @PathParam("owner") String owner,
+      @PathParam("repo") String repo,
+      @PathParam("name") String name);
+
+  /**
+   * Deletes the branch {@link #BOT_BRANCH_NAMESPACE}{@code name} through {@link GitHubWriteRetry}.
+   * {@code name} is one path segment, without a {@code /}.
+   */
+  default void deleteBotBranch(String auth, String accept, String owner, String repo, String name) {
+    GitHubWriteRetry.DEFAULT.call(
+        "deleting branch " + BOT_BRANCH_NAMESPACE + name + " on " + owner + "/" + repo,
+        auth,
+        credential -> {
+          deleteBotBranchOnce(credential, accept, owner, repo, name);
+          return null;
+        });
+  }
+
   /** A commit object; only the tree pointer is read here. */
   record GitCommit(String sha, TreeRef tree) {}
 

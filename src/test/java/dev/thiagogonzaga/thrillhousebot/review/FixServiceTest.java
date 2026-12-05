@@ -151,8 +151,13 @@ class FixServiceTest {
                 new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]")));
   }
 
+  /** A head branch of the repository the bot is installed on. */
+  private static Ref head(String branch) {
+    return new Ref(HEAD_SHA, branch, new RefRepo("owner/repo"));
+  }
+
   private void prWithFooFile() {
-    prWithHead(new Ref(HEAD_SHA, "feature-branch"));
+    prWithHead(head("feature-branch"));
   }
 
   private void prWithHead(Ref head) {
@@ -195,6 +200,12 @@ class FixServiceTest {
     var encoded = Base64.getEncoder().encodeToString(text.getBytes(StandardCharsets.UTF_8));
     when(prClient.getFileContent(any(), any(), eq("owner"), eq("repo"), eq(path), eq(HEAD_SHA)))
         .thenReturn(new FileContent(path, path, encoded, "base64", text.length()));
+  }
+
+  private void stubFileBytes(String path, byte[] bytes) {
+    var encoded = Base64.getEncoder().encodeToString(bytes);
+    when(prClient.getFileContent(any(), any(), eq("owner"), eq("repo"), eq(path), eq(HEAD_SHA)))
+        .thenReturn(new FileContent(path, path, encoded, "base64", bytes.length));
   }
 
   private void gitDataSucceeds() {
@@ -403,7 +414,7 @@ class FixServiceTest {
   }
 
   @Test
-  void skipsATreeEntryWithoutAPathWhenReadingModes() {
+  void readsTheModeOfTheEditedFileFromATreeWithAnEntryWithoutAPath() {
     findingThreadExists();
     prWithFooFile();
     when(prClient.getTree(any(), any(), eq("owner"), eq("repo"), eq(HEAD_SHA), eq("1")))
@@ -486,7 +497,7 @@ class FixServiceTest {
     var branch = "feat/a`@octocat`#5|GH-6";
     var created = "docs/b`@octocat`www.example.invalid`.md";
     findingThreadExists();
-    prWithHead(new Ref(HEAD_SHA, branch));
+    prWithHead(head(branch));
     gitDataSucceeds();
     when(prClient.getFileContent(any(), any(), eq("owner"), eq("repo"), eq(created), eq(HEAD_SHA)))
         .thenThrow(new WebApplicationException(Response.status(404).build()));
@@ -588,6 +599,11 @@ class FixServiceTest {
                 """
                 {"file": "src/Foo.java", "operation": "replace",
                  "search": "int y = 9;", "replace": "int y = 2;"}""")),
+        arguments(
+            named(
+                "edit names no file",
+                """
+                {"operation": "replace", "search": "a", "replace": "b"}""")),
         arguments(
             named(
                 "edit targets a file not loaded",
@@ -834,7 +850,7 @@ class FixServiceTest {
     when(prClient.getPullRequest(any(), any(), eq("owner"), eq("repo"), eq(7)))
         .thenReturn(
             new PullRequestDetails(
-                "Title", "Body", new Ref(HEAD_SHA, "feature-branch"), new Ref("basesha", "main")));
+                "Title", "Body", head("feature-branch"), new Ref("basesha", "main")));
     when(prClient.getPullRequestFiles(any(), any(), eq("owner"), eq("repo"), eq(7)))
         .thenReturn(List.of(files));
     when(prClient.getTree(any(), any(), eq("owner"), eq("repo"), eq(HEAD_SHA), eq("1")))
@@ -981,16 +997,28 @@ class FixServiceTest {
     verify(gitDataClient).createPullRequest(any(), any(), eq("owner"), eq("repo"), any());
   }
 
-  @Test
-  void aHeadRepositoryWithNoNameIsNotTakenForAFork() {
+  // GitHub gives no head repository for a pull request whose fork was deleted. A head whose
+  // repository is not known is not taken for one in this repository.
+  static Stream<Arguments> unknownHeadRepositories() {
+    return Stream.of(
+        arguments(named("no repository", null)),
+        arguments(named("a repository with no name", new RefRepo(null))),
+        arguments(named("a repository with a blank name", new RefRepo(" "))));
+  }
+
+  @ParameterizedTest
+  @MethodSource("unknownHeadRepositories")
+  void declinesAHeadWhoseRepositoryIsNotKnown(RefRepo headRepo) {
     findingThreadExists();
-    prWithHead(new Ref(HEAD_SHA, "feature-branch", new RefRepo(" ")));
+    prWithHead(new Ref(HEAD_SHA, "feature-branch", headRepo));
     gitDataSucceeds();
     modelReturns(FOO_FIX);
 
     service.execute(task());
 
-    verify(gitDataClient).createPullRequest(any(), any(), eq("owner"), eq("repo"), any());
+    assertEquals(FixService.FORK_UNSUPPORTED, threadReply());
+    verifyNoGitWrites();
+    verifyNoInteractions(fixGenerator);
   }
 
   // ---- File context ----
@@ -1438,7 +1466,7 @@ class FixServiceTest {
   @Test
   void declinesWhenThePullRequestsHeadIsTheDefaultBranch() {
     findingThreadExists();
-    prWithHead(new Ref(HEAD_SHA, "main"));
+    prWithHead(head("main"));
     gitDataSucceeds();
     modelEditsFoo();
 
@@ -1460,7 +1488,7 @@ class FixServiceTest {
   @ValueSource(strings = {"  "})
   void declinesWhenTheRepositorysDefaultBranchIsNotKnown(String defaultBranch) {
     findingThreadExists();
-    prWithHead(new Ref(HEAD_SHA, "feature"));
+    prWithHead(head("feature"));
     gitDataSucceeds();
     modelEditsFoo();
 
@@ -1475,6 +1503,212 @@ class FixServiceTest {
             + " branch is not known, and `/fix` does not open a pull request without knowing its"
             + " base is not the default branch.",
         threadReply());
+  }
+
+  // ---- File encoding and line breaks ----
+
+  /** {@code text} in Latin-1, where "é" is the single byte 0xE9: not valid UTF-8. */
+  private static byte[] latin1(String text) {
+    return text.getBytes(StandardCharsets.ISO_8859_1);
+  }
+
+  @Test
+  void refusesAFindingOnAFileThatIsNotUtf8BeforeTheModelCall() {
+    findingThreadExists();
+    prWithFooFile();
+    stubFileBytes("src/Foo.java", latin1("public class Foo {\n  int x = 1; // café\n}\n"));
+    gitDataSucceeds();
+    modelEditsFoo();
+
+    service.execute(task());
+
+    assertEquals(FixService.NOT_UTF8, threadReply());
+    verifyNoGitWrites();
+    verifyNoInteractions(fixGenerator);
+  }
+
+  @Test
+  void refusesAnEditToAnotherFileThatIsNotUtf8() {
+    findingThreadExists();
+    prWithFiles(modified("src/Foo.java"), modified("src/Bar.java"));
+    stubFileContent("src/Foo.java", FOO_CONTENT);
+    stubFileBytes("src/Bar.java", latin1("class Bar {\n  int y = 1; // café\n}\n"));
+    gitDataSucceeds();
+    modelReturns(
+        """
+        {"summary": "Set y to 2", "edits": [
+          {"file": "src/Bar.java", "operation": "replace",
+           "search": "int y = 1;", "replace": "int y = 2;"}
+        ], "notes": ""}
+        """);
+
+    service.execute(task());
+
+    assertEquals(FixService.NOT_UTF8, threadReply());
+    verifyNoGitWrites();
+    assertFalse(generatorArgument(1).contains("class Bar"));
+  }
+
+  @Test
+  void editsAFileWithCrlfLineBreaksAndKeepsThem() {
+    findingThreadExists();
+    prWithFooFile();
+    stubFileContent("src/Foo.java", FOO_CONTENT.replace("\n", "\r\n"));
+    gitDataSucceeds();
+    modelReturns(
+        """
+        {"summary": "Set x to 2", "edits": [
+          {"file": "src/Foo.java", "operation": "replace",
+           "search": "  int x = 1;\\n}", "replace": "  int x = 2;\\n  int y = 3;\\n}"}
+        ], "notes": ""}
+        """);
+
+    service.execute(task());
+
+    assertFalse(generatorArgument(1).contains("\r"));
+    assertEquals(
+        "public class Foo {\r\n  int x = 2;\r\n  int y = 3;\r\n}\r\n", writtenEntry(0).content());
+  }
+
+  // A file whose line breaks are not all CRLF is edited as it is: only the bytes the edit names
+  // change.
+  @ParameterizedTest
+  @ValueSource(strings = {"a\r\nint x = 1;\nb\n", "a\rb\r\nint x = 1;\r\n"})
+  void leavesTheOtherLineBreaksOfAFileWithMixedOnesAsTheyAre(String content) {
+    findingThreadExists();
+    prWithFooFile();
+    stubFileContent("src/Foo.java", content);
+    gitDataSucceeds();
+    modelEditsFoo();
+
+    service.execute(task());
+
+    assertEquals(content.replace("int x = 1;", "int x = 2;"), writtenEntry(0).content());
+  }
+
+  // ---- Closed pull requests and branch cleanup ----
+
+  @ParameterizedTest
+  @ValueSource(strings = {"closed", "CLOSED"})
+  void declinesAClosedPullRequestBeforeTheModelCall(String state) {
+    findingThreadExists();
+    prWithFooFile();
+    when(prClient.getPullRequest(any(), any(), eq("owner"), eq("repo"), eq(7)))
+        .thenReturn(
+            new PullRequestDetails(
+                "Title",
+                "Body",
+                head("feature-branch"),
+                new Ref("basesha", "main"),
+                1,
+                1,
+                1,
+                state));
+    gitDataSucceeds();
+    modelEditsFoo();
+
+    service.execute(task());
+
+    assertEquals(FixService.CLOSED_PR, threadReply());
+    verifyNoGitWrites();
+    verifyNoInteractions(fixGenerator);
+  }
+
+  @Test
+  void fixesAnOpenPullRequest() {
+    findingThreadExists();
+    prWithFooFile();
+    when(prClient.getPullRequest(any(), any(), eq("owner"), eq("repo"), eq(7)))
+        .thenReturn(
+            new PullRequestDetails(
+                "Title",
+                "Body",
+                head("feature-branch"),
+                new Ref("basesha", "main"),
+                1,
+                1,
+                1,
+                "open"));
+    gitDataSucceeds();
+    modelEditsFoo();
+
+    service.execute(task());
+
+    verify(gitDataClient).createPullRequest(any(), any(), eq("owner"), eq("repo"), any());
+  }
+
+  @Test
+  void deletesTheBranchWhenThePullRequestCannotBeOpened() {
+    findingThreadExists();
+    prWithFooFile();
+    gitDataSucceeds();
+    when(gitDataClient.createPullRequest(any(), any(), eq("owner"), eq("repo"), any()))
+        .thenThrow(new RuntimeException("422"));
+    modelEditsFoo();
+
+    service.execute(task());
+
+    verify(gitDataClient)
+        .deleteBotBranch(any(), any(), eq("owner"), eq("repo"), eq("fix-7-555-fixcomm"));
+    assertEquals(FixService.PUSH_FAILED, threadReply());
+  }
+
+  @Test
+  void stillRepliesWhenTheBranchCannotBeDeleted() {
+    findingThreadExists();
+    prWithFooFile();
+    gitDataSucceeds();
+    when(gitDataClient.createPullRequest(any(), any(), eq("owner"), eq("repo"), any()))
+        .thenThrow(new RuntimeException("422"));
+    doThrow(new RuntimeException("500"))
+        .when(gitDataClient)
+        .deleteBotBranch(any(), any(), any(), any(), any());
+    modelEditsFoo();
+
+    service.execute(task());
+
+    assertEquals(FixService.PUSH_FAILED, threadReply());
+  }
+
+  @Test
+  void deletesNoBranchWhenTheBranchWasNotCreated() {
+    findingThreadExists();
+    prWithFooFile();
+    gitDataSucceeds();
+    when(gitDataClient.createRef(any(), any(), eq("owner"), eq("repo"), any()))
+        .thenThrow(new RuntimeException("422"));
+    modelEditsFoo();
+
+    service.execute(task());
+
+    verify(gitDataClient, never()).deleteBotBranch(any(), any(), any(), any(), any());
+    assertEquals(FixService.PUSH_FAILED, threadReply());
+  }
+
+  // ---- Prompt inputs ----
+
+  // The pull request's title and description and the project's manifests are written by the
+  // repository's participants: each reaches the model inside a fence of its own.
+  @Test
+  void fencesThePullRequestTextAndTheProjectStack() {
+    findingThreadExists();
+    prWithFooFile();
+    when(projectStackResolver.resolve(any(), any(), any(), anyLong()))
+        .thenReturn("### pom.xml\n<artifactId>demo</artifactId>");
+    gitDataSucceeds();
+    modelEditsFoo();
+
+    service.execute(task());
+
+    assertFenced(generatorArgument(3), "Title: Title\nDescription:\nBody\n");
+    assertFenced(generatorArgument(4), "### pom.xml\n<artifactId>demo</artifactId>");
+  }
+
+  private static void assertFenced(String slot, String content) {
+    var firstBreak = slot.indexOf('\n');
+    var fence = slot.substring(0, firstBreak);
+    assertTrue(fence.startsWith(PromptTemplateEscaper.fencePrefix()), slot);
+    assertEquals(fence + "\n" + content + "\n" + fence, slot);
   }
 
   @Test

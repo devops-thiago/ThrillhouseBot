@@ -39,15 +39,20 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.context.control.ActivateRequestContext;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.WebApplicationException;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.RejectedExecutionException;
 import org.eclipse.microprofile.rest.client.inject.RestClient;
@@ -66,10 +71,14 @@ public class FixService {
 
   private static final String ACCEPT = "application/vnd.github+json";
   private static final String COMMAND = "/fix";
+  private static final String CLOSED = "closed";
   private static final String ASSISTANT = COMMAND + " assistant";
 
+  /** The start of every branch name this service pushes, inside the bot's own namespace. */
+  private static final String BRANCH_NAME_PREFIX = "fix-";
+
   /** Namespace of every branch this service pushes; never a branch a human owns. */
-  static final String BRANCH_PREFIX = "thrillhousebot/fix-";
+  static final String BRANCH_PREFIX = GitHubGitDataClient.BOT_BRANCH_NAMESPACE + BRANCH_NAME_PREFIX;
 
   // Bounds on the file contents handed to the model. The flagged file always goes first; further
   // changed files ride along until a cap is hit, so the single-shot call stays within budget.
@@ -105,6 +114,13 @@ public class FixService {
       DECLINED
           + " The repository's default branch is not known, and `/fix` does not open a pull request"
           + " without knowing its base is not the default branch.";
+  static final String CLOSED_PR =
+      "🔒 This pull request is closed or merged, so `/fix` did nothing. Reopen it and reply `/fix`"
+          + " on the finding thread again to get a fix.";
+  static final String NOT_UTF8 =
+      "🔧 ThrillhouseBot cannot fix a file that is not valid UTF-8 text: `/fix` only commits a file"
+          + " it can read and write back byte for byte, so nothing was committed — that change"
+          + " needs a person.";
   static final String FORK_UNSUPPORTED =
       "🔧 ThrillhouseBot cannot open fix PRs for pull requests from a fork — it can only push "
           + "branches to this repository.";
@@ -261,32 +277,27 @@ public class FixService {
         reply(auth, task, NO_PR_DETAILS);
         return;
       }
-      if (isForkPr(task, pr)) {
-        reply(auth, task, FORK_UNSUPPORTED);
-        return;
-      }
-      // The fix pull request's body carries the model's text, and GitHub acts on the closing
-      // keywords in the body of a pull request whose base is the default branch. With the default
-      // branch unknown, nothing shows that the base is not it.
-      if (isBlank(task.defaultBranch())) {
-        reply(auth, task, DEFAULT_BRANCH_UNKNOWN);
-        return;
-      }
-      if (pr.head().ref().equals(task.defaultBranch())) {
-        reply(auth, task, DEFAULT_BRANCH_HEAD);
+      var decline = declineBeforeDrafting(task, pr);
+      if (decline != null) {
+        reply(auth, task, decline);
         return;
       }
 
       var files =
           SoftLoaders.files(prClient, auth, task.owner(), task.repo(), task.prNumber(), COMMAND);
       var reviewable = diffFormatter.reviewableFiles(files);
-      var contents = loadContext(auth, task, pr.head().sha(), reviewable);
-      if (contents.isEmpty()) {
+      var context = loadContext(auth, task, pr.head().sha(), reviewable);
+      if (context.notUtf8().contains(task.path())) {
+        reply(auth, task, NOT_UTF8);
+        return;
+      }
+      if (context.text().isEmpty()) {
         reply(auth, task, NO_FILE_CONTEXT);
         return;
       }
 
-      var response = generateOrReportFailure(auth, task, finding, files, reviewable, contents, pr);
+      var response =
+          generateOrReportFailure(auth, task, finding, files, reviewable, context.text(), pr);
       if (response == null) {
         return;
       }
@@ -314,7 +325,7 @@ public class FixService {
         return;
       }
 
-      applyAndOpenFixPr(auth, task, pr, response, contents);
+      applyAndOpenFixPr(auth, task, pr, response, context);
     } catch (RuntimeException e) {
       Log.warnf(
           e, "Failed to handle /fix on %s/%s #%d", task.owner(), task.repo(), task.prNumber());
@@ -331,12 +342,19 @@ public class FixService {
       FixTask task,
       GitHubPullRequestClient.PullRequestDetails pr,
       FixResponse response,
-      Map<String, String> contents) {
+      FileContext context) {
     Map<String, String> changed;
     Map<String, String> modes;
     try {
-      changed = applyEdits(auth, task, pr.head().sha(), contents, response.edits());
-      modes = fileModes(auth, task, pr.head().sha(), contents, changed);
+      for (var edit : response.edits()) {
+        if (edit.file() != null && context.notUtf8().contains(edit.file().strip())) {
+          throw new EditApplicationException("edit targets a file that is not UTF-8", NOT_UTF8);
+        }
+      }
+      changed =
+          context.withOwnLineBreaks(
+              applyEdits(auth, task, pr.head().sha(), context.text(), response.edits()));
+      modes = fileModes(auth, task, pr.head().sha(), context.text(), changed);
     } catch (EditApplicationException e) {
       Log.infof(
           "/fix edits did not apply on %s/%s #%d: %s",
@@ -345,6 +363,31 @@ public class FixService {
       return;
     }
     openFixPr(auth, task, pr, response, changed, modes);
+  }
+
+  /**
+   * The reply that declines the fix before any file is read or the model is called, or {@code null}
+   * when the pull request may get one.
+   */
+  private static String declineBeforeDrafting(
+      FixTask task, GitHubPullRequestClient.PullRequestDetails pr) {
+    // A merged pull request is closed too. A state GitHub does not give is not taken for one.
+    if (CLOSED.equalsIgnoreCase(pr.state())) {
+      return CLOSED_PR;
+    }
+    if (isForkPr(task, pr)) {
+      return FORK_UNSUPPORTED;
+    }
+    // The fix pull request's body carries the model's text, and GitHub acts on the closing
+    // keywords in the body of a pull request whose base is the default branch. With the default
+    // branch unknown, nothing shows that the base is not it.
+    if (isBlank(task.defaultBranch())) {
+      return DEFAULT_BRANCH_UNKNOWN;
+    }
+    if (pr.head().ref().equals(task.defaultBranch())) {
+      return DEFAULT_BRANCH_HEAD;
+    }
+    return null;
   }
 
   /** The finding thread's root comment, or {@code null} when it cannot be read or is empty. */
@@ -373,15 +416,41 @@ public class FixService {
   }
 
   /**
-   * Whether the PR's head lives in another repository. The bot can only push branches to the
-   * repository it is installed on, so fork PRs are declined instead of failing on the ref write.
+   * Whether the PR's head may live in another repository. The bot can only push branches to the
+   * repository it is installed on, so fork PRs are declined instead of failing on the ref write. A
+   * head whose repository GitHub does not name (a deleted fork has none) is not known to be this
+   * repository, so it is declined the same way.
    */
   private static boolean isForkPr(FixTask task, GitHubPullRequestClient.PullRequestDetails pr) {
     var headRepo = pr.head().repo();
-    if (headRepo == null || isBlank(headRepo.fullName())) {
-      return false;
+    return headRepo == null
+        || isBlank(headRepo.fullName())
+        || !headRepo.fullName().equalsIgnoreCase(task.owner() + "/" + task.repo());
+  }
+
+  /**
+   * The files loaded for the prompt.
+   *
+   * @param text each file's text by path, in prompt order; a file whose line breaks are all CRLF is
+   *     held with LF ones, as the model sees it
+   * @param crlf the paths whose line breaks are all CRLF, written back with them
+   * @param notUtf8 the paths left out because they are not valid UTF-8 text: decoding them would
+   *     replace bytes the fix never meant to change, so they are never edited
+   */
+  private record FileContext(Map<String, String> text, Set<String> crlf, Set<String> notUtf8) {
+
+    /** {@code changed} with each CRLF file's line breaks turned back into CRLF. */
+    Map<String, String> withOwnLineBreaks(Map<String, String> changed) {
+      var written = new LinkedHashMap<String, String>();
+      changed.forEach(
+          (path, content) ->
+              written.put(
+                  path,
+                  crlf.contains(path)
+                      ? content.replace("\r\n", "\n").replace("\n", "\r\n")
+                      : content));
+      return written;
     }
-    return !headRepo.fullName().equalsIgnoreCase(task.owner() + "/" + task.repo());
   }
 
   /**
@@ -390,7 +459,7 @@ public class FixService {
    * #MAX_TOTAL_CONTEXT_CHARS}. Only files loaded here may be edited by a replace, so the applied
    * fix can never drift from what the model saw.
    */
-  private Map<String, String> loadContext(
+  private FileContext loadContext(
       String auth,
       FixTask task,
       String headSha,
@@ -407,32 +476,77 @@ public class FixService {
     }
 
     var contents = new LinkedHashMap<String, String>();
+    var crlf = new HashSet<String>();
+    var notUtf8 = new HashSet<String>();
     int totalChars = 0;
     for (var path : candidates) {
       if (contents.size() >= MAX_CONTEXT_FILES || totalChars >= MAX_TOTAL_CONTEXT_CHARS) {
         break;
       }
-      var text = loadFileContent(auth, task, path, headSha);
-      if (text != null && text.length() <= MAX_FILE_CHARS) {
+      String text;
+      try {
+        text = loadFileContent(auth, task, path, headSha);
+      } catch (CharacterCodingException e) {
+        notUtf8.add(path);
+        continue;
+      }
+      if (text == null) {
+        continue;
+      }
+      if (breaksAreAllCrlf(text)) {
+        crlf.add(path);
+        text = text.replace("\r\n", "\n");
+      }
+      if (text.length() <= MAX_FILE_CHARS) {
         contents.put(path, text);
         totalChars += text.length();
       }
     }
-    return contents;
+    return new FileContext(contents, crlf, notUtf8);
   }
 
-  /** One file's decoded UTF-8 content at {@code ref}, or {@code null} when it cannot be read. */
-  private String loadFileContent(String auth, FixTask task, String path, String ref) {
+  /**
+   * One file's text at {@code ref}, or {@code null} when it cannot be read.
+   *
+   * @throws CharacterCodingException when its bytes are not valid UTF-8
+   */
+  private String loadFileContent(String auth, FixTask task, String path, String ref)
+      throws CharacterCodingException {
+    byte[] bytes;
     try {
       var file = prClient.getFileContent(auth, ACCEPT, task.owner(), task.repo(), path, ref);
       if (file == null || file.content() == null) {
         return null;
       }
-      return new String(Base64.getMimeDecoder().decode(file.content()), StandardCharsets.UTF_8);
+      bytes = Base64.getMimeDecoder().decode(file.content());
     } catch (RuntimeException e) {
       Log.debugf(e, "Could not load %s@%s for /fix context (skipping)", LogSafe.oneLine(path), ref);
       return null;
     }
+    return decodeUtf8(bytes);
+  }
+
+  /**
+   * {@code bytes} as UTF-8 text, refused when they are not valid UTF-8: a lenient decode would
+   * replace each invalid byte, and the whole file is written back.
+   */
+  private static String decodeUtf8(byte[] bytes) throws CharacterCodingException {
+    return StandardCharsets.UTF_8
+        .newDecoder()
+        .onMalformedInput(CodingErrorAction.REPORT)
+        .onUnmappableCharacter(CodingErrorAction.REPORT)
+        .decode(ByteBuffer.wrap(bytes))
+        .toString();
+  }
+
+  /**
+   * Whether {@code text} has line breaks and every one is CRLF, with no carriage return anywhere
+   * else. Only such a file is shown with LF breaks and written back with CRLF ones; any other file
+   * is edited as it is.
+   */
+  private static boolean breaksAreAllCrlf(String text) {
+    var rest = text.replace("\r\n", "");
+    return rest.length() < text.length() && rest.indexOf('\r') < 0 && rest.indexOf('\n') < 0;
   }
 
   /**
@@ -473,9 +587,9 @@ public class FixService {
                           PromptTemplateEscaper.fence(finding),
                           PromptTemplateEscaper.fence(contextBundle(contents)),
                           PromptTemplateEscaper.fence(diff),
-                          PromptTemplateEscaper.escape(
+                          PromptTemplateEscaper.fence(
                               PromptSections.prContext(pr.title(), pr.body())),
-                          PromptTemplateEscaper.escape(stack),
+                          PromptTemplateEscaper.fence(stack),
                           instructions),
                   config,
                   false,
@@ -606,10 +720,10 @@ public class FixService {
     }
     var modes = new HashMap<String, String>();
     if (tree != null) {
+      // An entry without a path or a mode is kept as it is: no edited path reads it, and a path
+      // listed without a mode reads as having none.
       for (var entry : tree.tree()) {
-        if (entry.path() != null && entry.mode() != null) {
-          modes.put(entry.path(), entry.mode());
-        }
+        modes.put(entry.path(), entry.mode());
       }
     }
     return modes;
@@ -719,13 +833,14 @@ public class FixService {
               task.repo(),
               new GitHubGitDataClient.CreateCommitRequest(
                   commitMessage(task), tree.sha(), List.of(headSha)));
-      var branch =
-          BRANCH_PREFIX
+      var name =
+          BRANCH_NAME_PREFIX
               + task.prNumber()
               + "-"
               + task.rootCommentId()
               + "-"
               + commit.sha().substring(0, 7);
+      var branch = GitHubGitDataClient.BOT_BRANCH_NAMESPACE + name;
       gitDataClient.createRef(
           auth,
           ACCEPT,
@@ -733,18 +848,14 @@ public class FixService {
           task.repo(),
           new GitHubGitDataClient.CreateRefRequest("refs/heads/" + branch, commit.sha()));
 
-      var created =
-          gitDataClient.createPullRequest(
-              auth,
-              ACCEPT,
-              task.owner(),
-              task.repo(),
-              new GitHubGitDataClient.CreatePullRequestRequest(
-                  prTitle(task),
-                  prBody(task, pr, response, changed),
-                  branch,
-                  pr.head().ref(),
-                  true));
+      var request =
+          new GitHubGitDataClient.CreatePullRequestRequest(
+              prTitle(task), prBody(task, pr, response, changed), branch, pr.head().ref(), true);
+      var created = openPullRequestOrDeleteBranch(auth, task, request, name);
+      if (created == null) {
+        reply(auth, task, PUSH_FAILED);
+        return;
+      }
 
       Log.infof(
           "/fix opened PR #%d (branch %s) for finding thread %d on %s/%s #%d",
@@ -770,6 +881,41 @@ public class FixService {
           task.repo(),
           task.prNumber());
       reply(auth, task, PUSH_FAILED);
+    }
+  }
+
+  /**
+   * Opens the fix pull request from the branch just created, or returns {@code null} when GitHub
+   * refuses it. The branch is then deleted, so a failed {@code /fix} leaves no branch behind; a
+   * failed delete is logged.
+   */
+  private GitHubGitDataClient.CreatedPullRequest openPullRequestOrDeleteBranch(
+      String auth,
+      FixTask task,
+      GitHubGitDataClient.CreatePullRequestRequest request,
+      String branchName) {
+    try {
+      return gitDataClient.createPullRequest(auth, ACCEPT, task.owner(), task.repo(), request);
+    } catch (RuntimeException e) {
+      Log.warnf(
+          e,
+          "/fix could not open the pull request from %s on %s/%s #%d",
+          request.head(),
+          task.owner(),
+          task.repo(),
+          task.prNumber());
+      try {
+        gitDataClient.deleteBotBranch(auth, ACCEPT, task.owner(), task.repo(), branchName);
+      } catch (RuntimeException deleteFailure) {
+        Log.warnf(
+            deleteFailure,
+            "/fix could not delete branch %s after the pull request failed on %s/%s #%d",
+            request.head(),
+            task.owner(),
+            task.repo(),
+            task.prNumber());
+      }
+      return null;
     }
   }
 
