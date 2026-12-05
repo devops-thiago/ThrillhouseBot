@@ -24,6 +24,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -286,6 +287,28 @@ final class LinkedIssueCitations {
           "espera",
           "esperam");
 
+  /**
+   * Portuguese function words no English text uses as a word, for {@link #portuguese}: a citation
+   * is judged only against an issue in its own language, since a faithful translation of a
+   * criterion shares too few words with it to be told from an invented one.
+   */
+  private static final Set<String> PT_MARKERS =
+      Set.of(
+          "que", "não", "nao", "uma", "dos", "das", "pelo", "pela", "pelos", "pelas", "são",
+          "quando", "deve", "devem", "cada", "nenhum", "nenhuma", "por", "ao", "aos", "às",
+          "também", "isso", "este", "esta", "essa", "esse", "ainda", "pois", "porque", "então", "é",
+          "está", "após", "até", "sem", "já", "você", "mais");
+
+  /** A letter with an accent Portuguese writes: "anúncio", "não", "ação", "você". */
+  private static final Pattern PT_ACCENTED = Pattern.compile("[áéíóúâêôãõç]");
+
+  /** A word, as {@link #portuguese} reads it. */
+  private static final Pattern WORD = Pattern.compile("\\p{L}++");
+
+  /** The cues worded in Portuguese: a citation they open is in Portuguese. */
+  private static final List<Pattern> PT_CUES =
+      List.of(PT_LINKED_ISSUE, PT_ACCEPTANCE_CRITERION, PT_ISSUE_CRITERION);
+
   /** The combining marks an accented letter decomposes into. */
   private static final Pattern COMBINING_MARKS = Pattern.compile("\\p{M}++");
 
@@ -299,9 +322,12 @@ final class LinkedIssueCitations {
     UNJUDGED
   }
 
-  private record Source(String normalized, Set<String> words) {
+  private record Source(String normalized, Set<String> words, boolean portuguese) {
     static Source of(String text) {
-      return new Source(DescriptionGapScreen.normalize(text), contentWords(text));
+      return new Source(
+          DescriptionGapScreen.normalize(text),
+          contentWords(text),
+          LinkedIssueCitations.portuguese(text));
     }
   }
 
@@ -318,14 +344,16 @@ final class LinkedIssueCitations {
     Source forKeys(Set<String> keys) {
       var normalized = new StringBuilder();
       var words = new LinkedHashSet<String>();
+      var portuguese = false;
       for (var key : keys) {
         var source = numbered.get(key);
         if (source != null) {
           normalized.append(source.normalized()).append(' ');
           words.addAll(source.words());
+          portuguese |= source.portuguese();
         }
       }
-      return new Source(normalized.toString(), words);
+      return new Source(normalized.toString(), words, portuguese);
     }
   }
 
@@ -465,6 +493,10 @@ final class LinkedIssueCitations {
       }
     }
     var issue = sections.isEmpty() ? linkedIssues : sections.toString();
+    if (portuguese(linked.group(2)) != portuguese(issue)) {
+      // A criterion in another language than the issue cannot be told from an invented one.
+      return true;
+    }
     var criterion = DescriptionGapCarryover.criterionOf(linked.group(2));
     var folded = foldQuotes(criterion);
     var quotes = QuotedPassages.in(folded);
@@ -528,12 +560,14 @@ final class LinkedIssueCitations {
     private final Search sentences;
     private final Search precedingSentences;
     private final Search numbers;
+    private final boolean portugueseText;
     private int previousSentenceEnd;
     private int previousNumberStart = -1;
 
     CitationScan(CharSequence text, List<String> keys, Sources sources) {
       this.text = text;
       this.sources = sources;
+      portugueseText = portuguese(text);
       for (var pattern : CUES) {
         cues.add(new CueSearch(pattern, CRITERION_NOUNS.contains(pattern), keys));
       }
@@ -589,12 +623,14 @@ final class LinkedIssueCitations {
       private final boolean noun;
       private final List<String> keys;
       private final boolean numbered;
+      private final boolean portugueseCue;
 
       CueSearch(Pattern pattern, boolean noun, List<String> keys) {
         search = new Search(pattern, text);
         this.noun = noun;
         this.keys = keys;
         numbered = pattern == ISSUE_NUMBER;
+        portugueseCue = PT_CUES.contains(pattern);
       }
 
       Cue atOrAfter(int from) {
@@ -603,7 +639,10 @@ final class LinkedIssueCitations {
         while (found && numbered && !keys.contains(search.matcher.group(1))) {
           found = search.advance();
         }
-        return found ? new Cue(search.matcher.start(), search.matcher.end(), noun) : null;
+        return found
+            ? new Cue(
+                search.matcher.start(), search.matcher.end(), noun, portugueseCue || portugueseText)
+            : null;
       }
     }
 
@@ -615,22 +654,33 @@ final class LinkedIssueCitations {
       if (quote != null
           && quote.start() - after <= MAX_CUE_TO_QUOTE
           && quote.start() < sentenceEnd) {
+        var source = sourceFor(cue, quote.start());
         var verdict =
             DescriptionGapScreen.appearsIn(
                     text.subSequence(quote.start() + 1, quote.end() - 1).toString(),
-                    sourceFor(cue, quote.start()).normalized())
+                    source.normalized())
                 ? Verdict.MATCHED
                 : Verdict.UNMATCHED;
-        return new Citation(start, quote.end(), verdict);
+        return new Citation(start, quote.end(), inLanguage(verdict, cue, source));
       }
       if (!cue.noun()) {
         return new Citation(start, after, Verdict.UNJUDGED);
       }
       var end = clauseEnd(text, after);
-      return new Citation(
-          start,
-          end,
-          judgeWords(text.subSequence(after, end).toString(), sourceFor(cue, end).words()));
+      var source = sourceFor(cue, end);
+      var verdict = judgeWords(text.subSequence(after, end).toString(), source.words());
+      return new Citation(start, end, inLanguage(verdict, cue, source));
+    }
+
+    /**
+     * {@code verdict}, except that a citation in another language than the issue it is held to is
+     * not judged unmatched: a faithful translation shares too few words with the issue to be told
+     * from an invented criterion, so it is left as it is written.
+     */
+    private static Verdict inLanguage(Verdict verdict, Cue cue, Source source) {
+      return verdict == Verdict.UNMATCHED && cue.portuguese() != source.portuguese()
+          ? Verdict.UNJUDGED
+          : verdict;
     }
 
     /** The nearest numbered attribution before this citation, outside an earlier quoted passage. */
@@ -749,7 +799,7 @@ final class LinkedIssueCitations {
     }
 
     /** A cue naming an issue, or a criterion noun followed by words naming its subject. */
-    private record Cue(int start, int end, boolean noun) {}
+    private record Cue(int start, int end, boolean noun, boolean portuguese) {}
 
     /** A monotonically searched pattern, including a cached exhausted suffix. */
     private static final class Search {
@@ -933,6 +983,30 @@ final class LinkedIssueCitations {
     return PT_THE_LINKED_ISSUE
         .matcher(THE_LINKED_ISSUE.matcher(text).replaceAll(number))
         .replaceAll(number);
+  }
+
+  /**
+   * Whether {@code text} reads as Portuguese: two different markers in it, each a {@link
+   * #PT_MARKERS} word or a word with a Portuguese accent ({@link #PT_ACCENTED}), which counts as
+   * one marker however many such words there are. One pass over the text, stopping at the second
+   * marker.
+   */
+  static boolean portuguese(CharSequence text) {
+    var words = WORD.matcher(text);
+    String first = null;
+    while (words.find()) {
+      var word = words.group().toLowerCase(Locale.ROOT);
+      if (PT_ACCENTED.matcher(word).find()) {
+        word = "";
+      }
+      if (word.isEmpty() || PT_MARKERS.contains(word)) {
+        if (first != null && !first.equals(word)) {
+          return true;
+        }
+        first = word;
+      }
+    }
+    return false;
   }
 
   /** {@code level} raised to medium when it is low; as it is otherwise, {@code null} included. */

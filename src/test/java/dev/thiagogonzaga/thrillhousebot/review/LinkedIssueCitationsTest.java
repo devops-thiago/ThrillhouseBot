@@ -1374,4 +1374,91 @@ class LinkedIssueCitationsTest {
 
     assertEquals("medium", held.confidence());
   }
+
+  // A citation is judged only against an issue written in its language (L3-B0-01).
+
+  /** An English issue, as a pt-BR repository's issues often are. */
+  private static final String EN_113 =
+      """
+      Issues this pull request is linked to: #113
+
+      ### Issue #113: Marketplace listing cap
+      Acceptance criteria (from the issue):
+      - [ ] Each seller can publish at most 8 active listings.
+      """;
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "O critério de aceitação de no máximo 8 anúncios ativos por vendedor não foi atendido.",
+        "A issue vinculada exige 'cada vendedor publica no máximo 8 anúncios ativos'.",
+        "O cadastro aceita o nono anúncio porque o critério de aceitação 'cada vendedor publica no"
+            + " máximo 8 anúncios' não é lido."
+      })
+  void aPortugueseCitationOfAnEnglishIssueIsNotJudged(String description) {
+    var finding = finding("low", "low", "Limite de anúncios ignorado", description);
+
+    var held = only(LinkedIssueCitations.apply(responseOf(finding), EN_113));
+
+    assertEquals(
+        description.replace("issue vinculada", "issue vinculada #113"), held.description());
+    assertEquals("low", held.confidence());
+  }
+
+  @Test
+  void anEnglishCitationOfAPortugueseIssueIsNotJudged() {
+    var description = "The linked issue #113 requires 'each seller lists at most 8 ads'.";
+    var finding = finding("low", "low", "Listing cap ignored", description);
+
+    assertSame(finding, only(LinkedIssueCitations.apply(responseOf(finding), PT_113)));
+  }
+
+  @Test
+  void aPortugueseLinkedIssueGapOfAnEnglishIssueIsKept() {
+    var gap =
+        "Linked issue #113: limitar a 8 anúncios por vendedor — nenhum arquivo implementa o"
+            + " limite.";
+
+    assertEquals(List.of(gap), LinkedIssueCitations.screenGaps(List.of(gap), EN_113));
+  }
+
+  @Test
+  void aPortugueseLinkedIssueGapOfAPortugueseIssueIsStillJudged() {
+    var gap =
+        "Linked issue #113: destacar anúncios pagos de lojas premium — nenhum arquivo implementa"
+            + " o destaque.";
+
+    assertEquals(List.of(), LinkedIssueCitations.screenGaps(List.of(gap), PT_113));
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "Cada vendedor pode publicar no máximo 8 anúncios ativos, e o cadastro não deve aceitar o"
+            + " nono.",
+        "O cadastro não deve aceitar o nono anúncio quando o vendedor já tem 8."
+      })
+  void portugueseIsToldByItsFunctionWords(String text) {
+    assertTrue(LinkedIssueCitations.portuguese(text), text);
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "Each seller can publish at most 8 active listings.",
+        "See example.com for the para and SEM notes.",
+        "The café menu and the résumé page are naïve.",
+        "Cada"
+      })
+  void englishOrTooLittleIsNotPortuguese(String text) {
+    assertFalse(LinkedIssueCitations.portuguese(text), text);
+  }
+
+  @Test
+  void languageDetectionReadsALongTextOnce() {
+    var text = new CountedText("Each seller can publish at most 8 active listings. ".repeat(5_000));
+
+    assertFalse(LinkedIssueCitations.portuguese(text));
+    assertTrue(text.reads[0] <= text.length() * 2L, "Input reads: " + text.reads[0]);
+  }
 }

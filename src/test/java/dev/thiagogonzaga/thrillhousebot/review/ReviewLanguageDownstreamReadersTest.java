@@ -90,14 +90,24 @@ class ReviewLanguageDownstreamReadersTest {
         PromptLabelScrubber.scrub(translatedNarration, Set.of("src/Service.java")));
   }
 
-  private static final String LINKED_ISSUE =
+  /** The issue in the finding's language: a citation is judged only against one in its own. */
+  private static final String ENGLISH_ISSUE =
       """
       Issues this pull request is linked to: #113
 
       ### Issue #113: Marketplace
       Acceptance criteria (from the issue):
       - [ ] Each seller can publish at most 8 active listings.
-      - [ ] Cada vendedor pode publicar no máximo 8 anúncios ativos.
+      """;
+
+  private static final String PORTUGUESE_ISSUE =
+      """
+      Issues this pull request is linked to: #113
+
+      ### Issue #113: Marketplace
+      Acceptance criteria (from the issue):
+      - [ ] Cada vendedor pode publicar no máximo 8 anúncios ativos, e o cadastro não deve aceitar
+        o nono.
       """;
 
   private static ReviewResponse.Finding finding(String description) {
@@ -105,9 +115,9 @@ class ReviewLanguageDownstreamReadersTest {
         "low", "low", "src/Listings.java", 12, "Listing cap", description, null, null);
   }
 
-  private static List<ReviewResponse.Finding> held(String description) {
+  private static List<ReviewResponse.Finding> held(String description, String issue) {
     return LinkedIssueCitations.apply(
-            new ReviewResponse(List.of(finding(description)), List.of(), null), LINKED_ISSUE)
+            new ReviewResponse(List.of(finding(description)), List.of(), null), issue)
         .findings();
   }
 
@@ -122,8 +132,8 @@ class ReviewLanguageDownstreamReadersTest {
       })
   void aFindingRestingOnAnInventedCriterionIsDroppedInEitherLanguage(
       String english, String portuguese) {
-    assertTrue(held(english).isEmpty(), english);
-    assertTrue(held(portuguese).isEmpty(), portuguese);
+    assertTrue(held(english, ENGLISH_ISSUE).isEmpty(), english);
+    assertTrue(held(portuguese, PORTUGUESE_ISSUE).isEmpty(), portuguese);
   }
 
   @ParameterizedTest
@@ -138,7 +148,7 @@ class ReviewLanguageDownstreamReadersTest {
       })
   void anUnmetCriterionIsFlooredToMediumInEitherLanguage(String english, String portuguese) {
     for (var description : List.of(english, portuguese)) {
-      var held = held(description);
+      var held = held(description, description.equals(english) ? ENGLISH_ISSUE : PORTUGUESE_ISSUE);
       assertEquals(1, held.size(), description);
       assertEquals("medium", held.getFirst().risk(), description);
       assertEquals("medium", held.getFirst().confidence(), description);
