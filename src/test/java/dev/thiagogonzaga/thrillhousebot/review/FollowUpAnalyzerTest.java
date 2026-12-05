@@ -5095,6 +5095,9 @@ class FollowUpAnalyzerTest {
 
   private static final String SHARED_TITLE = "Unchecked input";
 
+  /** A path the bot posts as a code element. */
+  private static final String PIPE_PATH = "src/a|b.java";
+
   /** A third path, posted as itself, beside the two that post as one name. */
   private static final String OTHER_PATH = "src/c.java";
 
@@ -5123,7 +5126,15 @@ class FollowUpAnalyzerTest {
       String body, String... paths) {
     var resolver =
         new DiffLineResolver(
-            Map.of(HIDDEN_PATH, patch(10), SHOWN_PATH, patch(10), OTHER_PATH, patch(10)));
+            Map.of(
+                HIDDEN_PATH,
+                patch(10),
+                SHOWN_PATH,
+                patch(10),
+                OTHER_PATH,
+                patch(10),
+                PIPE_PATH,
+                patch(10)));
     return analyzer.unreportedUnresolvedStatusesFromParsed(
         analyzer.parsePreviousResponses(List.of(sharedTitleJson(paths))),
         List.of(),
@@ -5139,6 +5150,42 @@ class FollowUpAnalyzerTest {
   void backstopClearsAFindingNamedByThePathPostedForIt() {
     assertEquals(List.of(), heldIds(sharedTitleBackstop(NAMES_SHOWN, HIDDEN_PATH)));
     assertEquals(List.of(), heldIds(sharedTitleBackstop(NAMES_SHOWN, SHOWN_PATH)));
+  }
+
+  // The commands the agent block posts, copied from the comment's source, clear and decline.
+  @Test
+  void aDirectiveCopiedFromTheSourceOfACodeElementNamesItsFinding() {
+    var name = MarkdownSafe.codeSpan(PIPE_PATH + ":10");
+    assertTrue(name.startsWith("<code>"), name);
+
+    assertEquals(
+        List.of(),
+        heldIds(
+            sharedTitleBackstop(
+                "@thrillhousebot resolved " + name + " — " + SHARED_TITLE, PIPE_PATH)));
+    assertEquals(
+        List.of(),
+        heldIds(sharedTitleBackstop(NAMES_SHOWN.replace("`src/ab.java:10`", name), PIPE_PATH)));
+    var previous = analyzer.parseResponse(sharedTitleJson(PIPE_PATH)).findings();
+    assertNotEquals(
+        "unresolved",
+        analyzer
+            .recheckDeclines(
+                previous,
+                List.of(bothUnresolved().getFirst()),
+                List.of(),
+                List.of(
+                    maintainerSays(
+                        "@thrillhousebot declined "
+                            + name
+                            + " — "
+                            + SHARED_TITLE
+                            + "\nThe input is checked by the caller.")),
+                BOT_ID,
+                KnownWriters.ALL,
+                () -> "code")
+            .getFirst()
+            .status());
   }
 
   // Two findings posted as one name with one title: the directive cannot say which, so both hold.
