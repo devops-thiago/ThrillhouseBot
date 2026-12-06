@@ -87,7 +87,7 @@ final class LinkedIssueCitations {
       Pattern.compile("(?i)\\blinked\\s++issue\\b(?!\\s*+\\(?#\\d)");
 
   /**
-   * The participles Portuguese links an issue with: "vinculada", "linkadas", and "relacionada",
+   * The participles Portuguese links an issue with: "vinculada", "linkada", and "relacionada",
    * "associada", "referenciada" or "ligada" when no complement follows, since "a issue relacionada
    * ao cache" is an issue about the cache, not the linked one.
    */
@@ -378,6 +378,20 @@ final class LinkedIssueCitations {
             : new Source("", Set.of(), Set.of(), otherLanguage.language());
       }
       return merged(sameLanguage);
+    }
+
+    /**
+     * An unnamed citation. An English review reads the whole section. A pt-BR review reads the
+     * issues written in the citation's language, so a mixed section is not one language for every
+     * citation. With no issue in that language, or none whose language can be told, the whole
+     * section stands: a citation the markers cannot place is still held to every issue.
+     */
+    private Source unnamed(ProseLanguage cited) {
+      if (!portuguese) {
+        return all;
+      }
+      var scoped = forKeys(numbered.keySet(), cited);
+      return scoped.words().isEmpty() || scoped.language() == ProseLanguage.UNKNOWN ? all : scoped;
     }
 
     private static Source merged(List<Source> sources) {
@@ -759,12 +773,6 @@ final class LinkedIssueCitations {
     }
 
     /**
-     * {@code verdict}, except that in a pt-BR review a criterion in another language than the issue
-     * it is held to is not judged unmatched: a faithful translation shares too few words with the
-     * issue to be told from an invented criterion, so it is left as it is written. The criterion's
-     * language is its own words', else the prose around it, else Portuguese.
-     */
-    /**
      * The language {@link #inLanguage} holds a criterion to: its own words, else the prose around
      * it.
      */
@@ -772,6 +780,12 @@ final class LinkedIssueCitations {
       return ProseLanguage.of(criterion).or(prose).or(ProseLanguage.PORTUGUESE);
     }
 
+    /**
+     * {@code verdict}, except that in a pt-BR review a criterion in another language than the issue
+     * it is held to is not judged unmatched: a faithful translation shares too few words with the
+     * issue to be told from an invented criterion, so it is left as it is written. The criterion's
+     * language is its own words', else the prose around it, else Portuguese.
+     */
     private Verdict inLanguage(
         Verdict verdict, String criterion, ProseLanguage prose, Source source) {
       if (verdict != Verdict.UNMATCHED || !sources.portuguese()) {
@@ -803,8 +817,11 @@ final class LinkedIssueCitations {
         previousNumberStart = numbers.matcher.start();
         numbers.advance();
       }
+      // An unnamed citation names no issue. In a pt-BR review it is held to the issues written in
+      // its language, the same gate a numbered one uses, rather than to one language for the
+      // whole section.
       return previousNumberStart < from
-          ? sources.all()
+          ? sources.unnamed(cited)
           : sources.forKeys(
               DescriptionGapCarryover.issuesNamed(
                   text.subSequence(previousNumberStart, end).toString()),

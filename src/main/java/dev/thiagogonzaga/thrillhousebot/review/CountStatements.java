@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -500,40 +501,40 @@ final class CountStatements {
 
   private static List<Token> tokens(String sentence, Lexicon lexicon) {
     var tokens = new ArrayList<Token>();
+    var plain = TOKEN.matcher(sentence);
+    var grouped = lexicon.portuguese() ? PT_GROUPED_NUMBER.matcher(sentence) : null;
+    var plainAt = nextMatch(plain);
+    var groupedAt = grouped == null ? null : nextMatch(grouped);
     var from = 0;
-    while (from < sentence.length()) {
-      var match = nextToken(sentence, from, lexicon.portuguese());
-      if (match == null || match.end() <= from) {
+    while (plainAt != null || groupedAt != null) {
+      var takeGrouped =
+          groupedAt != null && (plainAt == null || groupedAt.start() <= plainAt.start());
+      var taken = takeGrouped ? groupedAt : plainAt;
+      if (taken.end() <= from) {
         break;
       }
       var word =
-          lexicon.portuguese() ? THOUSANDS_DOT.matcher(match.word()).replaceAll("") : match.word();
-      tokens.add(new Token(word.toLowerCase(Locale.ROOT), match.start(), match.end()));
-      from = match.end();
+          lexicon.portuguese() ? THOUSANDS_DOT.matcher(taken.word()).replaceAll("") : taken.word();
+      tokens.add(new Token(word.toLowerCase(Locale.ROOT), taken.start(), taken.end()));
+      from = taken.end();
+      if (takeGrouped) {
+        groupedAt = nextMatch(grouped);
+        while (plainAt != null && plainAt.start() < from) {
+          plainAt = nextMatch(plain);
+        }
+      } else {
+        plainAt = nextMatch(plain);
+        while (groupedAt != null && groupedAt.start() < from) {
+          groupedAt = nextMatch(grouped);
+        }
+      }
     }
     return tokens;
   }
 
-  /**
-   * The next word or number at or after {@code from}. A Portuguese thousands group wins when it
-   * starts at or before the plain token.
-   */
-  private static Token nextToken(String sentence, int from, boolean portuguese) {
-    Token grouped = null;
-    if (portuguese) {
-      var matcher = PT_GROUPED_NUMBER.matcher(sentence);
-      if (matcher.find(from)) {
-        grouped = new Token(matcher.group(), matcher.start(), matcher.end());
-      }
-    }
-    var plain = TOKEN.matcher(sentence);
-    if (!plain.find(from)) {
-      return grouped;
-    }
-    if (grouped == null || plain.start() < grouped.start()) {
-      return new Token(plain.group(), plain.start(), plain.end());
-    }
-    return grouped;
+  /** The matcher's next match, or null when the sentence has no more. */
+  private static Token nextMatch(Matcher matcher) {
+    return matcher.find() ? new Token(matcher.group(), matcher.start(), matcher.end()) : null;
   }
 
   /**

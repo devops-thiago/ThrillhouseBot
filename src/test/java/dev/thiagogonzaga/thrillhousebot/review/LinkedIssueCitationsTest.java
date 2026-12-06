@@ -1051,6 +1051,16 @@ class LinkedIssueCitationsTest {
     assertEquals(described(englishQuote, EN_228_ONLY), described(englishQuote, englishFirst));
     assertEquals(described(portugueseQuote, PT_113), described(portugueseQuote, portugueseFirst));
     assertEquals(described(portugueseQuote, PT_113), described(portugueseQuote, englishFirst));
+
+    var unnamedEnglish = "As issues exigem 'Each seller can publish at most 8 active listings'.";
+    var unnamedPortuguese =
+        "As issues exigem 'Cada vendedor pode publicar no máximo 8 anúncios ativos'.";
+    assertEquals(
+        described(unnamedEnglish, EN_228_ONLY), described(unnamedEnglish, portugueseFirst));
+    assertEquals(described(unnamedEnglish, EN_228_ONLY), described(unnamedEnglish, englishFirst));
+    assertEquals(
+        described(unnamedPortuguese, PT_113), described(unnamedPortuguese, portugueseFirst));
+    assertEquals(described(unnamedPortuguese, PT_113), described(unnamedPortuguese, englishFirst));
   }
 
   private static List<String> described(String description, String issues) {

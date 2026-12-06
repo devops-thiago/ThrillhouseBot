@@ -1535,7 +1535,8 @@ bounded block bounded again is returned as it is.
   criterion (the changed code contradicts it) is held to the issue text deterministically
   (`LinkedIssueCitations`, #1073). A numbered attribution reads only that issue's body; explicitly
   plural attributions read the named bodies, and unnamed ones read the full linked-issue section
-  (#1109). Each citation pass shares advancing cue/source/sentence searches and quote-position
+  (#1109), except that in a pt-BR review an unnamed citation reads the issues written in its
+  language when that language is known. Each citation pass shares advancing cue/source/sentence searches and quote-position
   indexes; it does not reread every preceding quote or absent-pattern suffix for each cue. Quote
   indexes preserve Unicode guards and prefix-only quote boundaries. Cuts remain sequential and
   recheck the changed text's attribution; this does not bound whole-string cut copying as linear.
