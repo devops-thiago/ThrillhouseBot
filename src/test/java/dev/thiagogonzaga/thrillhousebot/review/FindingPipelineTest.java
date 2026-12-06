@@ -688,6 +688,49 @@ class FindingPipelineTest {
     assertTrue(held.title().endsWith("by the linked issue #113's store"), held.title());
   }
 
+  /**
+   * #1653: the findings are held to the linked issue in the review's language, read from the
+   * context: a pt-BR review names the issue after "a issue vinculada", an English one leaves it.
+   */
+  @Test
+  void theFindingsAreHeldToTheLinkedIssueInTheReviewsLanguage() {
+    var description = "O teto de anúncios descrito na issue vinculada nunca é lido.";
+    for (var language : List.of("pt-BR", "")) {
+      var session = persistedSession();
+      when(aiReviewService.review(eq(session), any()))
+          .thenReturn(
+              new ReviewResponse(
+                  List.of(
+                      new ReviewResponse.Finding(
+                          "medium",
+                          "high",
+                          "src/A.java",
+                          12,
+                          "Teto ignorado",
+                          description,
+                          null,
+                          null)),
+                  List.of(),
+                  null));
+
+      var result =
+          pipeline.run(
+              session,
+              promptLinking(LINKED_113),
+              ReviewContexts.inLanguage(litigatedContext(List.of(), List.of()), language),
+              singleBatchPlan(batch("a.java"), List.of()),
+              new DiffLineResolver(Map.of()),
+              ReviewEvidence.NONE);
+
+      assertEquals(
+          language.isEmpty()
+              ? description
+              : "O teto de anúncios descrito na issue vinculada #113 nunca é lido.",
+          result.findings().getFirst().description(),
+          language);
+    }
+  }
+
   @Test
   void aHighConfidenceFindingOnATwiceDispositionedAnchorStillPosts() {
     // Control for the convergence rule: it passes before and after, and pins the boundary the rule
@@ -1194,6 +1237,39 @@ class FindingPipelineTest {
     assertEquals(2, summary.medium());
     assertTrue(
         session.getAiResponseJson().contains("\"total_findings\":2"), session.getAiResponseJson());
+  }
+
+  /** #1653: the salvaged summary's counts are read in the review's language, from the context. */
+  @Test
+  void aSalvagedPortugueseCountIsCutOnlyInAPortugueseReview() {
+    var partial =
+        "{\"findings\":[],\"summary\":{\"total_findings\":1,\"critical\":0,\"high\":0,"
+            + "\"medium\":1,\"low\":0,\"overall_assessment\":\"Sólido.\",\"pr_purpose\":"
+            + "\"Adiciona um cache. Um achado médio permanece.\",\"description_gaps\":[]},"
+            + "\"previous_findings_status\":[{\"id\":7";
+    for (var language : List.of("pt-BR", "")) {
+      var session = persistedSession();
+      when(aiReviewService.reviewBatch(eq(session), any(), anyInt(), anyInt()))
+          .thenReturn(new ReviewResponse(List.of(finding("a.java", "A")), List.of(), null));
+      when(aiReviewService.summarize(eq(session), any()))
+          .thenThrow(new AiResponseTruncatedException("finish_reason=length", partial, true));
+
+      var result =
+          pipeline.run(
+              session,
+              new AiReviewService.PromptInputs("d", "ctx", "base", "stack", "tests", "", ""),
+              ReviewContexts.inLanguage(reviewContext(), language),
+              multiBatchPlan(),
+              new DiffLineResolver(Map.of()),
+              ReviewEvidence.NONE);
+
+      assertEquals(
+          language.isEmpty()
+              ? "Adiciona um cache. Um achado médio permanece."
+              : "Adiciona um cache.",
+          result.summary().prPurpose(),
+          language);
+    }
   }
 
   @Test
@@ -5694,6 +5770,50 @@ class FindingPipelineTest {
     assertEquals(List.of(CARRIED_GAP), result.summary().descriptionGaps());
     assertEquals("Adds a marketplace.", result.summary().prPurpose());
     assertTrue(session.getAiResponseJson().contains("no changed file implements it"));
+  }
+
+  /**
+   * #1653: the carried gaps are held to the linked issue in the review's language, read from the
+   * context. A Portuguese criterion of the English issue is kept as written in a pt-BR review and
+   * judged on its words, and dropped, in an English one.
+   */
+  @Test
+  void aCarriedPortugueseGapIsHeldInTheReviewsLanguage() {
+    var gap =
+        "Linked issue #113: cada vendedor não pode ter mais que oito anúncios quando o cadastro"
+            + " está aberto — nenhum arquivo implementa isso.";
+    var english =
+        """
+        Issues this pull request is linked to: #113
+
+        ### Issue #113: Resale marketplace
+        Acceptance criteria (from the issue):
+        - [ ] Each seller can publish at most 8 open listings, and the store rejects the ninth.
+        """;
+    for (var language : List.of("pt-BR", "")) {
+      var session =
+          ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "PR", "sha");
+      when(aiReviewService.reviewBatch(eq(session), any(), anyInt(), anyInt()))
+          .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+      var silent =
+          new ReviewResponse.Summary(0, 0, 0, 0, 0, "ok", "Adds a marketplace.", List.of());
+      when(aiReviewService.summarize(eq(session), any()))
+          .thenReturn(new ReviewResponse(List.of(), List.of(), silent));
+
+      var result =
+          pipeline.run(
+              session,
+              promptLinking(english),
+              ReviewContexts.inLanguage(contextAfterASummaryListing(gap), language),
+              multiBatchPlan(),
+              new DiffLineResolver(Map.of()),
+              ReviewEvidence.NONE);
+
+      assertEquals(
+          language.isEmpty() ? List.of() : List.of(gap),
+          result.summary().descriptionGaps(),
+          language);
+    }
   }
 
   @Test

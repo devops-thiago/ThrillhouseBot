@@ -145,6 +145,31 @@ class PriorOverviewCarryoverTest {
     }
   }
 
+  /** #1653: the carried purpose is screened in the review's language, read from the context. */
+  @Test
+  void aCarriedPortugueseCountIsCutOnlyInAPortugueseReview() {
+    var portuguese =
+        new ReviewResponse.Summary(
+            0,
+            0,
+            0,
+            0,
+            0,
+            null,
+            "Adiciona um cache. Um achado médio permanece.",
+            List.of(),
+            List.of(),
+            FILES,
+            null,
+            List.of());
+    var ctx = context(List.of(round(portuguese)), true);
+
+    assertEquals(
+        "Adiciona um cache.",
+        PriorOverviewCarryover.fill(null, ReviewContexts.inLanguage(ctx, "pt-BR")).prPurpose());
+    assertEquals(portuguese.prPurpose(), PriorOverviewCarryover.fill(null, ctx).prPurpose());
+  }
+
   @Test
   void aRoundWithNoSummaryOnAnUnchangedHeadKeepsThePreviousOverview() {
     var kept = PriorOverviewCarryover.fill(null, context(List.of(round(PRIOR)), true));

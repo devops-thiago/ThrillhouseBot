@@ -589,6 +589,28 @@ class FindingBasisTest {
     assertEquals("", basis.provenance(cited, linkedIssue, ENGLISH));
   }
 
+  /** #1653: the orchestrator's cue reads the review's language from the context. */
+  @Test
+  void theOrchestratorsCueReadsTheLanguageOfTheContext() {
+    var linkedIssue =
+        """
+        Issues this pull request is linked to: #42
+
+        ### Issue #42: Limite
+        - [ ] Rejeitar valores negativos
+        """;
+    var cited = finding("A issue vinculada #42 exige 'Rejeitar valores negativos'.");
+
+    assertEquals(
+        "Grounded in linked issue",
+        ReviewOrchestrator.provenanceCue(basis, linkedIssue, ReviewContexts.empty("pt-BR"))
+            .apply(cited));
+    assertEquals(
+        "",
+        ReviewOrchestrator.provenanceCue(basis, linkedIssue, ReviewContexts.empty(""))
+            .apply(cited));
+  }
+
   @Test
   void provenanceNamesTheScanAsTheSourceOfItsFindings() {
     var scanFinding =
