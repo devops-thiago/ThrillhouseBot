@@ -17,6 +17,7 @@ package dev.thiagogonzaga.thrillhousebot.review;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import dev.thiagogonzaga.thrillhousebot.github.ReviewLanguage;
 import dev.thiagogonzaga.thrillhousebot.review.ai.FindingVerificationService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.time.Instant;
@@ -562,7 +563,11 @@ class DeclineLearningGuardTest {
     var issues =
         "Issues this pull request is linked to: #7\n\n### Issue #7: Image policy\nIssue body:\nImages must be pinned by digest.\n";
     assertEquals(
-        "medium", LinkedIssueCitations.apply(held, issues).findings().getFirst().confidence());
+        "medium",
+        LinkedIssueCitations.apply(held, issues, ReviewLanguage.ENGLISH)
+            .findings()
+            .getFirst()
+            .confidence());
   }
 
   @Test

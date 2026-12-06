@@ -45,6 +45,14 @@ public final class ReviewLanguage {
   private ReviewLanguage() {}
 
   /**
+   * Whether {@code tag}, a canonical tag {@link #normalize} returned, asks for Brazilian
+   * Portuguese: the review's deterministic checks then read Portuguese prose too (#1653).
+   */
+  public static boolean isPortuguese(String tag) {
+    return PT_BR.equals(tag);
+  }
+
+  /**
    * Normalizes {@code raw} with {@link Locale#forLanguageTag(String)} and maps it to a canonical
    * supported tag.
    *

@@ -425,6 +425,21 @@ class PurposeLeadTest {
     assertEquals("This pull request changes files under src/ and other places.", lead);
   }
 
+  /**
+   * #1653: the review's language reaches the count screen through the context. A pt-BR review cuts
+   * a Portuguese count; an English review leaves the same sentence, as before #1653.
+   */
+  @Test
+  void thePortugueseCountIsCutOnlyInAPortugueseReview() {
+    var purpose = "Adiciona um rastreador de validade. Um achado médio permanece.";
+
+    var portuguese = summaryAfter(answer(purpose), context(JAVA_293, "pt-BR"), false);
+    var english = summaryAfter(answer(purpose), context(JAVA_293, ""), false);
+
+    assertEquals("Adiciona um rastreador de validade.", portuguese.prPurpose());
+    assertEquals(purpose, english.prPurpose());
+  }
+
   /** The lines {@link PurposeLead} logs during a test. */
   private CapturedLog pipelineLog;
 
@@ -557,6 +572,42 @@ class PurposeLeadTest {
         "",
         sameHead,
         KnownWriters.ALL);
+  }
+
+  /** A first-round context over {@code files} for a review in {@code language}. */
+  private static ReviewContextLoader.ReviewContext context(List<FileDiff> files, String language) {
+    return new ReviewContextLoader.ReviewContext(
+        files,
+        "",
+        "",
+        0,
+        List.of(),
+        List.of(),
+        List.of(),
+        true,
+        true,
+        null,
+        List.of(),
+        "",
+        new InstructionsResolver.ResolvedInstructions("", ""),
+        PathScopedInstructions.NONE,
+        List.of(),
+        "",
+        "",
+        "",
+        "",
+        files,
+        () -> new DiffLineResolver(Map.of()),
+        null,
+        List.of(),
+        List.of(),
+        SupersededFindingsCarryover.Carried.NONE,
+        "",
+        false,
+        KnownWriters.ALL,
+        List.of(),
+        true,
+        language);
   }
 
   /** The summary comment a round with {@code summary} and no findings posts. */

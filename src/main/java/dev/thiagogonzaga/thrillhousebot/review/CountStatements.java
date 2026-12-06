@@ -15,6 +15,7 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
+import dev.thiagogonzaga.thrillhousebot.github.ReviewLanguage;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import io.quarkus.logging.Log;
 import java.util.ArrayList;
@@ -47,12 +48,13 @@ import java.util.stream.Stream;
  * "added" or "across". "Caps the table at 50 files" and "Java 17" are not sizes.
  *
  * <p>With {@code review.language: pt-BR} the overview is Portuguese (#1653), so the same shapes are
- * read in Portuguese too, whatever the setting: spelled numbers ("dois", "três"), thousands grouped
- * by a dot ("1.204"), "achados" counted ("17 achados foram levantados") unless a preposition comes
- * first ("duas colunas de achados"), a singular "achado" when a word saying it stays follows ("Um
- * achado médio permanece"), and the units, participles and verbs of a size ("altera 6 arquivos",
- * "555 linhas alteradas"). "Um" and "uma" are also the indefinite article, so they count findings
- * only and never size a change: "Adiciona um arquivo" is not a size.
+ * read in Portuguese too (and only then; an English review reads as before): spelled numbers
+ * ("dois", "três"), thousands grouped by a dot ("1.204"), "achados" counted ("17 achados foram
+ * levantados") unless a preposition comes first ("duas colunas de achados"), a singular "achado"
+ * when a word saying it stays follows ("Um achado médio permanece"), and the units, participles and
+ * verbs of a size ("altera 6 arquivos", "555 linhas alteradas"). "Um" and "uma" are also the
+ * indefinite article, so they count findings only and never size a change: "Adiciona um arquivo" is
+ * not a size.
  */
 final class CountStatements {
 
@@ -65,6 +67,11 @@ final class CountStatements {
    * version ("#1315", "P1", "v0.9.2", "C++17"), not a count.
    */
   private static final Pattern TOKEN =
+      Pattern.compile(
+          "(?<![#+.\\w-])[+−-]?\\d++(?!\\.?\\w)|\\p{L}++", Pattern.UNICODE_CHARACTER_CLASS);
+
+  /** {@link #TOKEN} in a pt-BR review, which also reads thousands grouped by dots: "1.204". */
+  private static final Pattern PT_TOKEN =
       Pattern.compile(
           "(?<![#+.\\w-])[+−-]?\\d{1,3}+(?:\\.\\d{3})++(?![.\\w])"
               + "|(?<![#+.\\w-])[+−-]?\\d++(?!\\.?\\w)|\\p{L}++",
@@ -259,7 +266,7 @@ final class CountStatements {
           "note",
           "notes");
 
-  /** The units a size is counted in, in English and Portuguese. */
+  /** The units a size is counted in. */
   private static final Set<String> SIZE_UNITS =
       Set.of(
           "line",
@@ -271,7 +278,11 @@ final class CountStatements {
           "folder",
           "folders",
           "module",
-          "modules",
+          "modules");
+
+  /** {@link #SIZE_UNITS} in Portuguese. */
+  private static final Set<String> PT_SIZE_UNITS =
+      Set.of(
           "linha",
           "linhas",
           "arquivo",
@@ -283,15 +294,13 @@ final class CountStatements {
           "módulo",
           "módulos");
 
-  /**
-   * The past participles of editing: "40 changed lines", "555 lines added", "files touched",
-   * "arquivos alterados", "linhas adicionadas".
-   */
+  /** The past participles of editing: "40 changed lines", "555 lines added", "files touched". */
   private static final Set<String> EDITED =
-      union(
-          Set.of("changed", "modified", "added", "removed", "deleted", "touched"),
-          participles(
-              "alterad", "modificad", "adicionad", "removid", "excluíd", "apagad", "tocad"));
+      Set.of("changed", "modified", "added", "removed", "deleted", "touched");
+
+  /** {@link #EDITED} in Portuguese: "arquivos alterados", "linhas adicionadas". */
+  private static final Set<String> PT_EDITED =
+      participles("alterad", "modificad", "adicionad", "removid", "excluíd", "apagad", "tocad");
 
   private static final String ACROSS = "across";
 
@@ -303,22 +312,11 @@ final class CountStatements {
 
   /** Words that hedge a number and may sit between it and the verb framing it: "about 600". */
   private static final Set<String> APPROXIMATIONS =
-      Set.of(
-          "about",
-          "roughly",
-          "around",
-          "nearly",
-          "approximately",
-          "almost",
-          "some",
-          "over",
-          "cerca",
-          "de",
-          "aproximadamente",
-          "quase",
-          "uns",
-          "umas",
-          "mais");
+      Set.of("about", "roughly", "around", "nearly", "approximately", "almost", "some", "over");
+
+  /** {@link #APPROXIMATIONS} in Portuguese: "cerca de 600", "mais de 600". */
+  private static final Set<String> PT_APPROXIMATIONS =
+      Set.of("cerca", "de", "aproximadamente", "quase", "uns", "umas", "mais");
 
   /** Words before a number that frame it as the size of the change: "touches 6 files". */
   private static final Set<String> SIZE_CUES_BEFORE =
@@ -339,7 +337,13 @@ final class CountStatements {
               "removes",
               "removing",
               "deletes",
-              "deleting",
+              "deleting"));
+
+  /** {@link #SIZE_CUES_BEFORE} in Portuguese: "altera 6 arquivos". */
+  private static final Set<String> PT_SIZE_CUES_BEFORE =
+      union(
+          PT_EDITED,
+          Set.of(
               "adiciona",
               "adicionando",
               "altera",
@@ -360,6 +364,37 @@ final class CountStatements {
   /** Words after a unit that frame the number as the size of the change: "555 lines across". */
   private static final Set<String> SIZE_CUES_AFTER = union(EDITED, Set.of(ACROSS));
 
+  /**
+   * The words a sentence is read with: the English ones, and in a pt-BR review the Portuguese ones
+   * too, which leaves an English review read exactly as before #1653.
+   */
+  private record Lexicon(
+      boolean portuguese,
+      Pattern token,
+      Set<String> units,
+      Set<String> edited,
+      Set<String> approximations,
+      Set<String> cuesBefore,
+      Set<String> cuesAfter) {}
+
+  private static final Lexicon ENGLISH =
+      new Lexicon(
+          false, TOKEN, SIZE_UNITS, EDITED, APPROXIMATIONS, SIZE_CUES_BEFORE, SIZE_CUES_AFTER);
+
+  private static final Lexicon PORTUGUESE =
+      new Lexicon(
+          true,
+          PT_TOKEN,
+          union(SIZE_UNITS, PT_SIZE_UNITS),
+          union(EDITED, PT_EDITED),
+          union(APPROXIMATIONS, PT_APPROXIMATIONS),
+          union(SIZE_CUES_BEFORE, PT_SIZE_CUES_BEFORE),
+          union(SIZE_CUES_AFTER, PT_EDITED));
+
+  private static Lexicon lexicon(String language) {
+    return ReviewLanguage.isPortuguese(language) ? PORTUGUESE : ENGLISH;
+  }
+
   /** The four forms of a Portuguese participle stem: "alterad" gives "alterado" … "alteradas". */
   private static Set<String> participles(String... stems) {
     return Stream.of(stems)
@@ -379,22 +414,24 @@ final class CountStatements {
    * {@code summary} with the sentences stating a count or a size cut from its purpose paragraph and
    * its overall assessment; the same instance when there was none, and {@code null} for {@code
    * null}. Each purpose sentence it cuts is recorded on {@code cuts}, and logged by its place when
-   * {@code cuts} logs (#1626).
+   * {@code cuts} logs (#1626). Read in the review's {@code language}.
    */
-  static ReviewResponse.Summary screen(ReviewResponse.Summary summary, PurposeCuts cuts) {
+  static ReviewResponse.Summary screen(
+      ReviewResponse.Summary summary, PurposeCuts cuts, String language) {
     if (summary == null) {
       return null;
     }
     var purpose =
         withoutCounts(
             summary.prPurpose(),
+            language,
             (at, of) -> {
               if (cuts.cut(at)) {
                 Log.infof(
                     "Count screen cut purpose sentence %d of %d: CountStatements", at + 1, of);
               }
             });
-    var assessment = withoutCounts(summary.overallAssessment());
+    var assessment = withoutCounts(summary.overallAssessment(), language, PurposeCuts.Sink.NONE);
     if (Objects.equals(purpose, summary.prPurpose())
         && Objects.equals(assessment, summary.overallAssessment())) {
       return summary;
@@ -416,16 +453,13 @@ final class CountStatements {
   }
 
   /**
-   * {@code text} without its sentences that state a count of findings or a size of the change;
-   * {@code text} itself when it has none. The computed sentence on a failing CI check ({@link
-   * CiFailureOverview}) is never cut.
+   * {@code text} without its sentences that state a count of findings or a size of the change, read
+   * in the review's {@code language}; {@code text} itself when it has none. The computed sentence
+   * on a failing CI check ({@link CiFailureOverview}) is never cut. {@code onCut} is told the place
+   * of each sentence it cuts.
    */
-  static String withoutCounts(String text) {
-    return withoutCounts(text, PurposeCuts.Sink.NONE);
-  }
-
-  /** {@link #withoutCounts(String)}, telling {@code onCut} the place of each sentence it cuts. */
-  static String withoutCounts(String text, PurposeCuts.Sink onCut) {
+  static String withoutCounts(String text, String language, PurposeCuts.Sink onCut) {
+    var lexicon = lexicon(language);
     if (text == null || text.isBlank()) {
       return text;
     }
@@ -433,7 +467,8 @@ final class CountStatements {
     var kept = new ArrayList<String>(sentences.size());
     for (var at = 0; at < sentences.size(); at++) {
       var sentence = sentences.get(at);
-      if (sentence.startsWith(CiFailureCitations.SENTENCE_OPENING) || !statesCount(sentence)) {
+      if (sentence.startsWith(CiFailureCitations.SENTENCE_OPENING)
+          || !statesCount(sentence, lexicon)) {
         kept.add(sentence);
       } else {
         onCut.cut(at, sentences.size());
@@ -442,29 +477,36 @@ final class CountStatements {
     return kept.size() == sentences.size() ? text : String.join(" ", kept);
   }
 
-  /** Whether {@code sentence} states a count of findings or a size of the change. */
+  /** Whether {@code sentence}, in English, states a count of findings or a size of the change. */
   static boolean statesCount(String sentence) {
-    var tokens = tokens(sentence);
+    return statesCount(sentence, ENGLISH);
+  }
+
+  private static boolean statesCount(String sentence, Lexicon lexicon) {
+    var tokens = tokens(sentence, lexicon);
     for (var i = 0; i < tokens.size(); i++) {
       var word = tokens.get(i).word();
-      if (signedFigure(word) && signedSize(sentence, tokens, i)) {
+      if (signedFigure(word) && signedSize(sentence, tokens, i, lexicon)) {
         return true;
       }
-      if (isNumber(word)
+      if (isNumber(word, lexicon)
           && (countsFindings(sentence, tokens, i)
-              || countsPortugueseFindings(sentence, tokens, i)
-              || (!PT_ARTICLE.contains(word) && statesSize(sentence, tokens, i)))) {
+              || (lexicon.portuguese() && countsPortugueseFindings(sentence, tokens, i))
+              || (!PT_ARTICLE.contains(word) && statesSize(sentence, tokens, i, lexicon)))) {
         return true;
       }
     }
     return false;
   }
 
-  private static List<Token> tokens(String sentence) {
+  private static List<Token> tokens(String sentence, Lexicon lexicon) {
     var tokens = new ArrayList<Token>();
-    var matcher = TOKEN.matcher(sentence);
+    var matcher = lexicon.token().matcher(sentence);
     while (matcher.find()) {
-      var word = THOUSANDS_DOT.matcher(matcher.group()).replaceAll("");
+      var word =
+          lexicon.portuguese()
+              ? THOUSANDS_DOT.matcher(matcher.group()).replaceAll("")
+              : matcher.group();
       tokens.add(new Token(word.toLowerCase(Locale.ROOT), matcher.start(), matcher.end()));
     }
     return tokens;
@@ -485,12 +527,13 @@ final class CountStatements {
    * signed figure that follows it ("+40/-20"; the first of a pair is always read first), or "by" or
    * a {@link #SIZE_CUES_BEFORE} word comes before it ("shrinks by -20").
    */
-  private static boolean signedSize(String sentence, List<Token> tokens, int at) {
-    if (unitAfter(sentence, tokens, at) >= 0 || pairedSigned(sentence, tokens, at, at + 1)) {
+  private static boolean signedSize(String sentence, List<Token> tokens, int at, Lexicon lexicon) {
+    if (unitAfter(sentence, tokens, at, lexicon) >= 0
+        || pairedSigned(sentence, tokens, at, at + 1)) {
       return true;
     }
     var before = at > 0 ? tokens.get(at - 1).word() : "";
-    return before.equals("by") || SIZE_CUES_BEFORE.contains(before);
+    return before.equals("by") || lexicon.cuesBefore().contains(before);
   }
 
   /**
@@ -504,8 +547,8 @@ final class CountStatements {
   }
 
   /** Whether {@code word} is a number in digits or in words. */
-  private static boolean isNumber(String word) {
-    return OverviewScreen.isCount(word) || PT_NUMBER_WORDS.contains(word);
+  private static boolean isNumber(String word, Lexicon lexicon) {
+    return OverviewScreen.isCount(word) || (lexicon.portuguese() && PT_NUMBER_WORDS.contains(word));
   }
 
   /**
@@ -578,16 +621,17 @@ final class CountStatements {
   }
 
   /** Whether the token before {@code at} is the "e" of a spelled number: "vinte e três". */
-  private static boolean numberJoiner(List<Token> tokens, int at) {
-    return at > 1
+  private static boolean numberJoiner(List<Token> tokens, int at, Lexicon lexicon) {
+    return lexicon.portuguese()
+        && at > 1
         && tokens.get(at - 1).word().equals(PT_NUMBER_JOINER)
-        && isNumber(tokens.get(at - 2).word());
+        && isNumber(tokens.get(at - 2).word(), lexicon);
   }
 
   /** Whether an {@link #EDITED} word sits between the number and its unit: "40 changed lines". */
-  private static boolean editedBetween(List<Token> tokens, int at, int unit) {
+  private static boolean editedBetween(List<Token> tokens, int at, int unit, Lexicon lexicon) {
     for (var k = at + 1; k < unit; k++) {
-      if (EDITED.contains(tokens.get(k).word())) {
+      if (lexicon.edited().contains(tokens.get(k).word())) {
         return true;
       }
     }
@@ -610,8 +654,8 @@ final class CountStatements {
    * to it by a hyphen ("555-line", where "one-line" is an ordinary adjective) or framed as a size
    * ({@link #framedAsSize}).
    */
-  private static boolean statesSize(String sentence, List<Token> tokens, int at) {
-    var unit = unitAfter(sentence, tokens, at);
+  private static boolean statesSize(String sentence, List<Token> tokens, int at, Lexicon lexicon) {
+    var unit = unitAfter(sentence, tokens, at, lexicon);
     if (unit < 0) {
       return false;
     }
@@ -620,14 +664,14 @@ final class CountStatements {
         unit == at + 1
             && Character.isDigit(number.charAt(number.length() - 1))
             && hyphenJoined(sentence, tokens.get(at), tokens.get(unit));
-    return hyphenated || framedAsSize(sentence, tokens, at, unit);
+    return hyphenated || framedAsSize(sentence, tokens, at, unit, lexicon);
   }
 
   /** The index of the first unit within {@link #UNIT_REACH} words after {@code at}, or -1. */
-  private static int unitAfter(String sentence, List<Token> tokens, int at) {
+  private static int unitAfter(String sentence, List<Token> tokens, int at, Lexicon lexicon) {
     var last = lastWithin(sentence, tokens, at, 1 + UNIT_REACH);
     for (var j = at + 1; j <= last && joined(sentence, tokens.get(at), tokens.get(j)); j++) {
-      if (SIZE_UNITS.contains(tokens.get(j).word())) {
+      if (lexicon.units().contains(tokens.get(j).word())) {
         return j;
       }
     }
@@ -640,13 +684,16 @@ final class CountStatements {
    * and the other words of a spelled number), an opening parenthesis does, an {@link #EDITED} word
    * sits between the number and the unit, or a {@link #SIZE_CUES_AFTER} word follows the unit.
    */
-  private static boolean framedAsSize(String sentence, List<Token> tokens, int at, int unit) {
-    if (editedBetween(tokens, at, unit)
-        || unit + 1 < tokens.size() && SIZE_CUES_AFTER.contains(tokens.get(unit + 1).word())) {
+  private static boolean framedAsSize(
+      String sentence, List<Token> tokens, int at, int unit, Lexicon lexicon) {
+    if (editedBetween(tokens, at, unit, lexicon)
+        || unit + 1 < tokens.size() && lexicon.cuesAfter().contains(tokens.get(unit + 1).word())) {
       return true;
     }
     var first = at;
-    while (first > 0 && (isNumber(tokens.get(first - 1).word()) || numberJoiner(tokens, first))) {
+    while (first > 0
+        && (isNumber(tokens.get(first - 1).word(), lexicon)
+            || numberJoiner(tokens, first, lexicon))) {
       first--;
     }
     var before = sentence.substring(0, tokens.get(first).start()).stripTrailing();
@@ -654,9 +701,9 @@ final class CountStatements {
       return true;
     }
     var cue = first - 1;
-    while (cue >= 0 && APPROXIMATIONS.contains(tokens.get(cue).word())) {
+    while (cue >= 0 && lexicon.approximations().contains(tokens.get(cue).word())) {
       cue--;
     }
-    return cue >= 0 && SIZE_CUES_BEFORE.contains(tokens.get(cue).word());
+    return cue >= 0 && lexicon.cuesBefore().contains(tokens.get(cue).word());
   }
 }

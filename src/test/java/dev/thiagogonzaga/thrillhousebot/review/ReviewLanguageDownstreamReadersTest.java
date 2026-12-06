@@ -19,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.thiagogonzaga.thrillhousebot.github.ReviewLanguage;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.List;
 import java.util.Set;
@@ -116,8 +117,9 @@ class ReviewLanguageDownstreamReadersTest {
   }
 
   private static List<ReviewResponse.Finding> held(String description, String issue) {
+    var language = issue.equals(ENGLISH_ISSUE) ? ReviewLanguage.ENGLISH : ReviewLanguage.PT_BR;
     return LinkedIssueCitations.apply(
-            new ReviewResponse(List.of(finding(description)), List.of(), null), issue)
+            new ReviewResponse(List.of(finding(description)), List.of(), null), issue, language)
         .findings();
   }
 
@@ -166,9 +168,15 @@ class ReviewLanguageDownstreamReadersTest {
         "17 findings were raised. | 17 achados foram levantados."
       })
   void anInventedCountOrSizeIsCutInEitherLanguage(String english, String portuguese) {
-    assertEquals("Adds a retry.", CountStatements.withoutCounts("Adds a retry. " + english));
+    assertEquals(
+        "Adds a retry.",
+        CountStatements.withoutCounts(
+            "Adds a retry. " + english, ReviewLanguage.ENGLISH, PurposeCuts.Sink.NONE));
     assertEquals(
         "Adiciona uma nova tentativa.",
-        CountStatements.withoutCounts("Adiciona uma nova tentativa. " + portuguese));
+        CountStatements.withoutCounts(
+            "Adiciona uma nova tentativa. " + portuguese,
+            ReviewLanguage.PT_BR,
+            PurposeCuts.Sink.NONE));
   }
 }

@@ -490,7 +490,8 @@ public class ReviewOrchestrator {
                     inlineCommentsRead,
                     // The cue is the Basis block's companion: off with it, and only what it lacks.
                     showEvidence
-                        ? finding -> evidence.basis().provenance(finding, linkedIssues)
+                        ? finding ->
+                            evidence.basis().provenance(finding, linkedIssues, ctx.reviewLanguage())
                         : finding -> ""));
       } finally {
         // The summary comment the publisher kept for this round is the round's own until the

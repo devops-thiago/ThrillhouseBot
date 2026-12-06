@@ -1404,4 +1404,24 @@ class DescriptionGapCarryoverTest {
       assertFalse(round2.contains(PrSummaryGenerator.GAPS_HEADING), round2);
     }
   }
+
+  /** #1653: a carry holds its gaps to the linked issue in the review's language. */
+  @Test
+  void aCarryInPortugueseReadsAPortugueseCitation() {
+    var issue =
+        """
+        Issues this pull request is linked to: #113
+
+        ### Issue #113: Limite de anúncios
+        Acceptance criteria (from the issue):
+        - [ ] Cada vendedor pode publicar no máximo 8 anúncios ativos, e o cadastro não deve aceitar
+          o nono.
+        """;
+    var gap = "A issue vinculada exige 'anúncios pagos ficam no topo da busca'.";
+    var carry = new DescriptionGapCarryover.Carry(List.of(gap), issue, null, false);
+
+    assertNull(
+        carry.inLanguage(dev.thiagogonzaga.thrillhousebot.github.ReviewLanguage.PT_BR).apply(null));
+    assertEquals(List.of(gap), carry.apply(null).descriptionGaps());
+  }
 }

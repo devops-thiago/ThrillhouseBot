@@ -1338,8 +1338,9 @@ sentence `ReviewPublisher` adds above the footer is placed by it. A reader
   generators and the reply call write English, and so does the bot's fixed text (#1256–#1259).
   A screen that reads that prose must read each supported language or be listed as English-only
   in the README's `review.language` entry: `LinkedIssueCitations` and `CountStatements` read
-  Portuguese too (#1653), while `OverviewScreen`, `InventedArtifacts` and `PromptLabelScrubber`
-  read English only. `PromptLanguageRuleTest` pins the section and that no system prompt carries
+  Portuguese too when the setting is `pt-BR` (#1653), and read an English review exactly as
+  before, so the setting is passed to them from `ReviewContext.reviewLanguage()`, never assumed;
+  `OverviewScreen`, `InventedArtifacts` and `PromptLabelScrubber` read English only. `PromptLanguageRuleTest` pins the section and that no system prompt carries
   it.
 - A prompt names what the model is given in words the pull request's author would read without
   noticing, because a model that explains itself copies its instructions' wording into what it

@@ -2045,10 +2045,14 @@ generators, replies to maintainers, and the bot's fixed text such as headings,
 tables, labels and notices (translating it is tracked in
 [#1256](https://github.com/devops-thiago/ThrillhouseBot/issues/1256) to
 [#1259](https://github.com/devops-thiago/ThrillhouseBot/issues/1259)). With a
-non-English language set, one review can mix both languages. Two checks read
-Portuguese as well as English: the one that holds findings to a linked issue's
-acceptance criteria, and the one that cuts finding counts and change sizes from
-the overview. Three checks recognise English wording only: the overview
+non-English language set, one review can mix both languages. With `pt-BR`, two
+checks read Portuguese as well as English: the one that holds findings to a
+linked issue's acceptance criteria, and the one that cuts finding counts and
+change sizes from the overview. A criterion quoted or named in a different
+language from its issue is kept as written rather than judged, since a
+translation cannot be told from an invented criterion. With the default English
+setting both checks work exactly as before. Three checks recognise English
+wording only: the overview
 screen's reading of file summaries (a placeholder, a clause about the review's
 findings rather than the file, or one saying the file leaves a setting out),
 the invented-artifact check (a page, screen, migration or endpoint the change

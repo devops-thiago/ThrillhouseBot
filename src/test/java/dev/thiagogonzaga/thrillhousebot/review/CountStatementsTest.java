@@ -15,6 +15,8 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
+import static dev.thiagogonzaga.thrillhousebot.github.ReviewLanguage.ENGLISH;
+import static dev.thiagogonzaga.thrillhousebot.github.ReviewLanguage.PT_BR;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -36,25 +38,29 @@ class CountStatementsTest {
         "Adds a retry to the uploader. It also logs each attempt.",
         CountStatements.withoutCounts(
             "Adds a retry to the uploader. One medium finding remains. It also logs each"
-                + " attempt."));
+                + " attempt.",
+            ENGLISH,
+            PurposeCuts.Sink.NONE));
   }
 
   @Test
   void textWithNoCountIsReturnedAsItIs() {
     var text = "Adds a retry to the uploader.  It logs each attempt.";
 
-    assertSame(text, CountStatements.withoutCounts(text));
+    assertSame(text, CountStatements.withoutCounts(text, ENGLISH, PurposeCuts.Sink.NONE));
   }
 
   @Test
   void nullAndBlankTextAreLeftAlone() {
-    assertNull(CountStatements.withoutCounts(null));
-    assertEquals(" ", CountStatements.withoutCounts(" "));
+    assertNull(CountStatements.withoutCounts(null, ENGLISH, PurposeCuts.Sink.NONE));
+    assertEquals(" ", CountStatements.withoutCounts(" ", ENGLISH, PurposeCuts.Sink.NONE));
   }
 
   @Test
   void aPurposeOfCountsAloneIsCutToNothing() {
-    assertEquals("", CountStatements.withoutCounts("17 findings remain open."));
+    assertEquals(
+        "",
+        CountStatements.withoutCounts("17 findings remain open.", ENGLISH, PurposeCuts.Sink.NONE));
   }
 
   @ParameterizedTest
@@ -164,7 +170,7 @@ class CountStatementsTest {
         "Exclui 3 diretórios."
       })
   void aCountOrSizeIsStatedInPortuguese(String sentence) {
-    assertTrue(CountStatements.statesCount(sentence), sentence);
+    assertTrue(statesCountInPortuguese(sentence), sentence);
   }
 
   @ParameterizedTest
@@ -188,7 +194,12 @@ class CountStatementsTest {
         "Lets the job remove 3 files per run."
       })
   void noCountOrSizeIsStatedInPortuguese(String sentence) {
-    assertFalse(CountStatements.statesCount(sentence), sentence);
+    assertFalse(statesCountInPortuguese(sentence), sentence);
+  }
+
+  /** Whether a pt-BR review's count screen cuts {@code sentence}. */
+  private static boolean statesCountInPortuguese(String sentence) {
+    return !sentence.equals(CountStatements.withoutCounts(sentence, PT_BR, PurposeCuts.Sink.NONE));
   }
 
   @Test
@@ -198,7 +209,7 @@ class CountStatementsTest {
             + CiFailureCitations.SENTENCE_OPENING
             + "'test' (2 findings explain it across 3 files).";
 
-    assertSame(text, CountStatements.withoutCounts(text));
+    assertSame(text, CountStatements.withoutCounts(text, ENGLISH, PurposeCuts.Sink.NONE));
   }
 
   @Test
@@ -220,7 +231,7 @@ class CountStatementsTest {
             "flowchart TD",
             List.of("G1: done"));
 
-    var screened = CountStatements.screen(summary, PurposeCuts.logged());
+    var screened = CountStatements.screen(summary, PurposeCuts.logged(), ENGLISH);
 
     assertEquals("Looks solid.", screened.overallAssessment());
     assertEquals("Adds a cache layer.", screened.prPurpose());
@@ -239,8 +250,8 @@ class CountStatementsTest {
     var summary =
         new ReviewResponse.Summary(0, 0, 0, 0, 0, "Looks solid.", "Adds a cache.", List.of());
 
-    assertSame(summary, CountStatements.screen(summary, PurposeCuts.logged()));
-    assertNull(CountStatements.screen(null, PurposeCuts.logged()));
+    assertSame(summary, CountStatements.screen(summary, PurposeCuts.logged(), ENGLISH));
+    assertNull(CountStatements.screen(null, PurposeCuts.logged(), ENGLISH));
   }
 
   @Test
@@ -249,7 +260,7 @@ class CountStatementsTest {
         new ReviewResponse.Summary(
             0, 0, 0, 0, 0, "Two findings remain.", "Adds a cache.", List.of());
 
-    var screened = CountStatements.screen(summary, PurposeCuts.logged());
+    var screened = CountStatements.screen(summary, PurposeCuts.logged(), ENGLISH);
 
     assertEquals("", screened.overallAssessment());
     assertEquals("Adds a cache.", screened.prPurpose());

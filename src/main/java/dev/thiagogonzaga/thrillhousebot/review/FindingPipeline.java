@@ -632,7 +632,8 @@ public class FindingPipeline {
     var cited =
         ctx.carried()
             .notGot()
-            .unconfirmedKeptLow(LinkedIssueCitations.apply(refined, linkedIssues));
+            .unconfirmedKeptLow(
+                LinkedIssueCitations.apply(refined, linkedIssues, ctx.reviewLanguage()));
     // #1076: a path no file resolves leaves the description; the finding stays.
     return mentions.screen(
         FollowUpAnalyzer.withoutOpenThreadDuplicates(
@@ -932,11 +933,12 @@ public class FindingPipeline {
   private DescriptionGapCarryover.Carry carryFor(
       ReviewContextLoader.ReviewContext ctx, AiReviewService.PromptInputs promptInputs) {
     return DescriptionGapCarryover.of(
-        ctx.conversationComments(),
-        botIdentity,
-        promptInputs.linkedIssues(),
-        PromptTemplateEscaper.unfence(promptInputs.prContext()),
-        ctx.previousRoundHeadUnchanged());
+            ctx.conversationComments(),
+            botIdentity,
+            promptInputs.linkedIssues(),
+            PromptTemplateEscaper.unfence(promptInputs.prContext()),
+            ctx.previousRoundHeadUnchanged())
+        .inLanguage(ctx.reviewLanguage());
   }
 
   /**
@@ -1001,7 +1003,8 @@ public class FindingPipeline {
           session,
           refined,
           PriorOverviewCarryover.fill(
-              PurposeLead.salvagedAndOpened(ledgerSessionId(session), salvagedSummary, ctx.files()),
+              PurposeLead.salvagedAndOpened(
+                  ledgerSessionId(session), salvagedSummary, ctx.files(), ctx.reviewLanguage()),
               ctx),
           carry);
     }
