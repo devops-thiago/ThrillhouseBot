@@ -7540,6 +7540,7 @@ class ReviewOrchestratorTest {
           "http://2130706433",
           "http://0x7f.0.0.1",
           "http://0177.0.0.1",
+          "http://000000000000000177.1",
           // The unspecified address reaches no reader either.
           "http://0.0.0.0:8080",
           "http://[::]:8080",
@@ -7549,11 +7550,18 @@ class ReviewOrchestratorTest {
           "http://256.0.0.1",
           "http://1.2.3.4294967296",
           "http://08.0.0.1",
-          "http://000000000000000177.1",
           "http://[zz::1]",
           "http://1.2.3.09",
+          "http://1.2.3.999999999999",
+          "http://.",
+          // A host whose last label is a number is an IPv4 address, or no host at all.
+          "http://1.2.3.4.5",
+          "http://127..1",
+          "http://foo.0x10",
+          "http://foo.1.",
+          // A zone names an interface of the bot's own machine.
           "http://[fe80::1%25eth0]",
-          "http://."
+          "http://[fe80::1%25eth0]:8080"
         })
     void shouldReturnNullWhenDashboardUrlIsLoopbackOrHasNoHost(String url) {
       when(config.dashboard().url()).thenReturn(url);
@@ -7576,8 +7584,10 @@ class ReviewOrchestratorTest {
           "http://10.0.0.5.",
           "http://0x0a.1",
           "http://3232235777",
-          "http://1.2.3.4.5",
+          "http://0000000000000000012.1",
+          "http://0x000000000000a.1",
           "http://0x.example",
+          "http://1.2.3.x",
           "https://bot.example"
         })
     void shouldLinkANonLoopbackDashboardUrl(String url) {

@@ -18,7 +18,6 @@ package dev.thiagogonzaga.thrillhousebot.review;
 import java.net.InetAddress;
 import java.net.URI;
 import java.net.URISyntaxException;
-import java.util.Arrays;
 import java.util.Locale;
 import java.util.regex.Pattern;
 
@@ -33,6 +32,9 @@ final class DashboardHost {
 
   /** One dot-separated part of a numeric IPv4 host: decimal, octal ({@code 0…}) or hex. */
   private static final Pattern IPV4_PART = Pattern.compile("0x[0-9a-f]*|[0-9]+");
+
+  /** The zeros a part's digits may start with after its radix prefix. */
+  private static final Pattern LEADING_ZEROS = Pattern.compile("^0+");
 
   /** {@link #ipv4} of a host that is a name, not a number. */
   private static final long NOT_IPV4 = -2;
@@ -99,7 +101,8 @@ final class DashboardHost {
 
   /**
    * A bracketed IPv6 literal, parsed by {@link InetAddress#ofLiteral}, which never looks a name up.
-   * An IPv4-mapped address comes back as its IPv4 address.
+   * An IPv4-mapped address comes back as its IPv4 address. A literal it does not take, a zone
+   * ({@code %eth0}) included, is not reachable: a zone names an interface of the bot's machine.
    */
   private static boolean isReachableIpv6(String literal) {
     InetAddress address;
@@ -117,14 +120,18 @@ final class DashboardHost {
 
   /**
    * The 32-bit value of a numeric IPv4 host as a browser reads it: one to four parts, each decimal,
-   * octal or hex, the last filling the bytes that remain ({@code 127.1}, {@code 2130706433}).
-   * {@link #NOT_IPV4} for a name, {@link #INVALID_IPV4} for a number out of range.
+   * octal or hex, the last filling the bytes that remain ({@code 127.1}, {@code 2130706433}). A
+   * host whose last label is a number is IPv4, as the URL standard has it, so a browser opens no
+   * such host that fails to parse ({@code 1.2.3.4.5}, {@code 127..1}, {@code foo.0x10}). {@link
+   * #NOT_IPV4} for a name, {@link #INVALID_IPV4} for a host that does not parse.
    */
   private static long ipv4(String name) {
     var parts = name.split("\\.", -1);
-    if (parts.length > IPV4_PARTS
-        || !Arrays.stream(parts).allMatch(part -> IPV4_PART.matcher(part).matches())) {
+    if (!IPV4_PART.matcher(parts[parts.length - 1]).matches()) {
       return NOT_IPV4;
+    }
+    if (parts.length > IPV4_PARTS) {
+      return INVALID_IPV4;
     }
     long value = 0;
     for (int i = 0; i < parts.length - 1; i++) {
@@ -142,8 +149,14 @@ final class DashboardHost {
     return (value << lastBits) | last;
   }
 
-  /** One part's value, or -1 when its digits do not fit its radix or any IPv4 address. */
+  /**
+   * One part's value, or -1 when its digits do not fit its radix or any IPv4 address. Leading zeros
+   * after the radix prefix add nothing, as in a browser: {@code 0000012} is octal 12.
+   */
   private static long part(String part) {
+    if (!IPV4_PART.matcher(part).matches()) {
+      return -1;
+    }
     var radix = 10;
     var digits = part;
     if (part.startsWith("0x")) {
@@ -153,6 +166,7 @@ final class DashboardHost {
       radix = 8;
       digits = part.substring(1);
     }
+    digits = LEADING_ZEROS.matcher(digits).replaceFirst("");
     if (digits.isEmpty()) {
       return 0;
     }
