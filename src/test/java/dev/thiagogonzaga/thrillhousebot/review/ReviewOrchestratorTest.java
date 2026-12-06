@@ -7544,9 +7544,15 @@ class ReviewOrchestratorTest {
           "http://0x7f.0.0.1",
           "http://0177.0.0.1",
           "http://000000000000000177.1",
-          // The unspecified address reaches no reader either.
+          // The unspecified address reaches no reader either, and neither does the rest of its
+          // block.
           "http://0.0.0.0:8080",
+          "http://0.0.0.1",
+          "http://0.1.2.3",
           "http://[::]:8080",
+          // A percent-encoded name is not decoded and is not a host a browser opens.
+          "http://loc%61lhost:8080",
+          "http://ex%61mple.com",
           "http://0",
           "http://0x.0.0.0",
           // Numeric hosts no browser accepts.

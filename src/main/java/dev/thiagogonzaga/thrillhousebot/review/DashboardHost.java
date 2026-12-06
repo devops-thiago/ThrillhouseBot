@@ -26,8 +26,9 @@ import java.util.regex.Pattern;
  * compared as written and an IP literal is parsed in place, so no address ever causes a DNS lookup.
  * Loopback names ({@code localhost}, {@code *.localhost}, with or without a trailing dot), loopback
  * and unspecified IP addresses written as dotted, short, decimal, octal or hex IPv4 or as IPv6
- * (IPv4-mapped included), and addresses with no readable host are not reachable. Names are not IDN-
- * or percent-decoded.
+ * (IPv4-mapped included), the {@code 0.0.0.0/8} block, and addresses with no readable host are not
+ * reachable. Names are not IDN-decoded. A host that still contains a percent sign is not reachable
+ * either: it is not decoded, and a browser does not open that spelling.
  */
 final class DashboardHost {
 
@@ -74,7 +75,8 @@ final class DashboardHost {
       name = name.substring(0, name.length() - 1);
     }
     // One trailing dot is the DNS root. Another one left after it is not a host browsers open.
-    if (name.isEmpty() || name.endsWith(".")) {
+    // A percent sign is left encoded, so the name is not the host a browser would open.
+    if (name.isEmpty() || name.endsWith(".") || name.indexOf('%') >= 0) {
       return false;
     }
     if (name.startsWith("[")) {
@@ -117,7 +119,12 @@ final class DashboardHost {
   }
 
   private static boolean isReachableIpv4(long address) {
-    return address > 0 && address >>> (BYTE_BITS * (IPV4_PARTS - 1)) != LOOPBACK_FIRST_BYTE;
+    if (address < 0) {
+      return false;
+    }
+    var first = address >>> (BYTE_BITS * (IPV4_PARTS - 1));
+    // 0.0.0.0/8 is "this network", the same class of address as 0.0.0.0.
+    return first != 0 && first != LOOPBACK_FIRST_BYTE;
   }
 
   /**
