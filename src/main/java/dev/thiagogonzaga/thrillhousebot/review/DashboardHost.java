@@ -73,7 +73,8 @@ final class DashboardHost {
     if (name.endsWith(".")) {
       name = name.substring(0, name.length() - 1);
     }
-    if (name.isEmpty()) {
+    // One trailing dot is the DNS root. Another one left after it is not a host browsers open.
+    if (name.isEmpty() || name.endsWith(".")) {
       return false;
     }
     if (name.startsWith("[")) {

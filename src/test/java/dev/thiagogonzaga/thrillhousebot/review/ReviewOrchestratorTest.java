@@ -7532,6 +7532,9 @@ class ReviewOrchestratorTest {
           // IPv4 forms of the loopback block.
           "http://localhost.:8080",
           "http://LOCALHOST.",
+          "http://localhost..",
+          "http://example.com..",
+          "http://127.0.0.1..",
           "http://x.localhost.:8080",
           "http://[::ffff:127.0.0.1]:8080",
           "http://[0::1]",
