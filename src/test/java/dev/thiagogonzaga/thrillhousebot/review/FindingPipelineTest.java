@@ -141,8 +141,7 @@ class FindingPipelineTest {
     when(quoteValidator.validate(any(), any())).thenAnswer(inv -> inv.getArgument(0));
     when(frameworkFilter.filter(any(), any())).thenAnswer(inv -> inv.getArgument(0));
     when(deduplicator.dedupe(any())).thenAnswer(inv -> inv.getArgument(0));
-    when(findingVerificationService.verify(
-            anyLong(), any(), any(), any(), any(), any(), any(), any()))
+    when(findingVerificationService.verify(anyLong(), any(), any(), any()))
         .thenAnswer(inv -> inv.getArgument(1));
     when(followUpAnalyzer.dropRepliedDuplicates(any(), any(), any(), any(), any(), any()))
         .thenAnswer(inv -> inv.getArgument(0));
@@ -393,10 +392,10 @@ class FindingPipelineTest {
     verify(aiReviewService).summarize(eq(session), any());
     // #711: the PR context is the material a description-versus-code candidate is judged against,
     // so the batch's own prContext has to reach the verifier — not the diff, and not nothing.
-    var verifiedPrContext = ArgumentCaptor.forClass(String.class);
+    var verifiedMaterial = ArgumentCaptor.forClass(FindingVerificationService.Material.class);
     verify(findingVerificationService, times(2))
-        .verify(anyLong(), any(), verifiedPrContext.capture(), any(), any(), any(), any(), any());
-    assertEquals(List.of("ctx", "ctx"), verifiedPrContext.getAllValues());
+        .verify(anyLong(), any(), verifiedMaterial.capture(), any());
+    assertEquals(List.of("ctx", "ctx"), prContexts(verifiedMaterial));
 
     assertEquals(2, result.findings().size());
     assertSame(summary, result.summary());
@@ -436,11 +435,10 @@ class FindingPipelineTest {
         new DiffLineResolver(Map.of()),
         ReviewEvidence.NONE);
 
-    var sent = ArgumentCaptor.forClass(String.class);
-    verify(findingVerificationService, times(2))
-        .verify(anyLong(), any(), sent.capture(), any(), any(), any(), any(), any());
+    var sent = ArgumentCaptor.forClass(FindingVerificationService.Material.class);
+    verify(findingVerificationService, times(2)).verify(anyLong(), any(), sent.capture(), any());
     var counter = new TokenCounter();
-    for (var block : sent.getAllValues()) {
+    for (var block : prContexts(sent)) {
       assertTrue(
           counter.estimateTokens(block) <= 3500,
           () ->
@@ -454,7 +452,7 @@ class FindingPipelineTest {
     // The untrusted fence survives the cut, with the disclosure outside it so it reads as
     // instruction rather than as more author-supplied data.
     var fenceLine = prContext.substring(0, prContext.indexOf('\n'));
-    var bounded = sent.getAllValues().get(0);
+    var bounded = prContexts(sent).get(0);
     assertTrue(bounded.startsWith(fenceLine + "\n"), "the fence still opens the block");
     assertTrue(
         bounded.contains("\n" + fenceLine + "\n("), "the fence closes before the disclosure");
@@ -488,10 +486,16 @@ class FindingPipelineTest {
         new DiffLineResolver(Map.of()),
         ReviewEvidence.NONE);
 
-    var sent = ArgumentCaptor.forClass(String.class);
-    verify(findingVerificationService, times(2))
-        .verify(anyLong(), any(), sent.capture(), any(), any(), any(), any(), any());
-    assertEquals(List.of(prContext, prContext), sent.getAllValues());
+    var sent = ArgumentCaptor.forClass(FindingVerificationService.Material.class);
+    verify(findingVerificationService, times(2)).verify(anyLong(), any(), sent.capture(), any());
+    assertEquals(List.of(prContext, prContext), prContexts(sent));
+  }
+
+  /** The PR context shown to each verifier call {@code sent} captured, in call order. */
+  private static List<String> prContexts(ArgumentCaptor<FindingVerificationService.Material> sent) {
+    return sent.getAllValues().stream()
+        .map(FindingVerificationService.Material::prContext)
+        .toList();
   }
 
   /** A finding the review routes to "Things to double-check": low confidence, risk below high. */
@@ -1051,8 +1055,7 @@ class FindingPipelineTest {
     // #495's no-retry stands: salvage replaces the disclose step, never re-enters the retry lane.
     verify(aiReviewService, times(1)).reviewBatch(eq(session), any(), eq(1), anyInt());
     // The salvaged findings run the same validate/verify chain as any batch's.
-    verify(findingVerificationService, times(2))
-        .verify(anyLong(), any(), any(), any(), any(), any(), any(), any());
+    verify(findingVerificationService, times(2)).verify(anyLong(), any(), any(), any());
 
     assertEquals(4, result.findings().size());
     assertEquals("S1", result.findings().get(0).title());
@@ -2580,8 +2583,7 @@ class FindingPipelineTest {
             List.of(onB("high", 30, own.title(), "Reworded: the owner is never compared.")),
             List.of(),
             null);
-    when(findingVerificationService.verify(
-            anyLong(), any(), any(), any(), any(), any(), any(), any()))
+    when(findingVerificationService.verify(anyLong(), any(), any(), any()))
         .thenAnswer(
             invocation -> {
               ReviewResponse asked = invocation.getArgument(1);
@@ -3265,8 +3267,7 @@ class FindingPipelineTest {
       when(aiReviewService.reviewBatch(eq(session), any(), eq(2), anyInt())).thenReturn(nothing);
     }
     when(aiReviewService.summarize(eq(session), any())).thenReturn(nothing);
-    when(findingVerificationService.verify(
-            anyLong(), any(), any(), any(), any(), any(), any(), any()))
+    when(findingVerificationService.verify(anyLong(), any(), any(), any()))
         .thenAnswer(
             invocation -> {
               ReviewResponse asked = invocation.getArgument(1);
@@ -3518,8 +3519,7 @@ class FindingPipelineTest {
             null);
     when(aiReviewService.review(eq(session), any()))
         .thenReturn(new ReviewResponse(List.of(raised), List.of(), null));
-    when(findingVerificationService.verify(
-            anyLong(), any(), any(), any(), any(), any(), any(), any()))
+    when(findingVerificationService.verify(anyLong(), any(), any(), any()))
         .thenAnswer(
             inv ->
                 new ReviewResponse(
@@ -3572,8 +3572,7 @@ class FindingPipelineTest {
             null);
     when(aiReviewService.review(eq(session), any()))
         .thenReturn(new ReviewResponse(List.of(raised), List.of(), null));
-    when(findingVerificationService.verify(
-            anyLong(), any(), any(), any(), any(), any(), any(), any()))
+    when(findingVerificationService.verify(anyLong(), any(), any(), any()))
         .thenAnswer(inv -> inv.getArgument(1));
     var resolver =
         new DiffLineResolver(
@@ -3638,8 +3637,7 @@ class FindingPipelineTest {
     verify(aiReviewService, times(1)).review(eq(session), any());
     // The salvaged findings face every check a parsed response's do, against the batch's own text.
     verify(quoteValidator).validate(any(), eq("### a.java\n"));
-    verify(findingVerificationService, times(1))
-        .verify(anyLong(), any(), any(), any(), any(), any(), any(), any());
+    verify(findingVerificationService, times(1)).verify(anyLong(), any(), any(), any());
 
     assertEquals(3, result.findings().size());
     assertEquals("S1", result.findings().get(0).title());
@@ -3717,8 +3715,7 @@ class FindingPipelineTest {
         new ReviewResponse.Summary(2, 0, 0, 2, 0, "unverified", "review call", List.of());
     when(aiReviewService.review(eq(session), any()))
         .thenReturn(new ReviewResponse(List.of(kept, dropped), List.of(), reviewSummary));
-    when(findingVerificationService.verify(
-            anyLong(), any(), any(), any(), any(), any(), any(), any()))
+    when(findingVerificationService.verify(anyLong(), any(), any(), any()))
         .thenReturn(new ReviewResponse(List.of(kept), List.of(), reviewSummary));
     var summary = new ReviewResponse.Summary(1, 0, 0, 1, 0, "fine", "summary call", List.of());
     var captor = ArgumentCaptor.forClass(AiReviewService.SummaryInputs.class);
@@ -5843,10 +5840,9 @@ class FindingPipelineTest {
         new DiffLineResolver(Map.of()),
         round);
 
-    var located = ArgumentCaptor.forClass(FindingVerificationService.FindingEvidence.class);
-    verify(findingVerificationService, times(2))
-        .verify(anyLong(), any(), any(), any(), any(), any(), located.capture(), any());
-    var resolved = located.getAllValues().get(0).citedLocations().forFinding(raised);
+    var located = ArgumentCaptor.forClass(FindingVerificationService.Material.class);
+    verify(findingVerificationService, times(2)).verify(anyLong(), any(), located.capture(), any());
+    var resolved = located.getAllValues().get(0).evidence().citedLocations().forFinding(raised);
     assertNotNull(resolved, "the quote outside the batch's hunks must still resolve against file");
     assertTrue(resolved.contains("at line 3"), resolved);
   }
@@ -5881,8 +5877,7 @@ class FindingPipelineTest {
             List.of(),
             null);
     when(aiReviewService.review(any(), any())).thenReturn(raised);
-    when(findingVerificationService.verify(
-            anyLong(), any(), any(), any(), any(), any(), any(), any()))
+    when(findingVerificationService.verify(anyLong(), any(), any(), any()))
         // Round one rejects the candidate.
         .thenReturn(new ReviewResponse(List.of(), List.of(), null))
         // Round two keeps it, the shape both a "confirmed" verdict and every fail-open path take.
@@ -5927,8 +5922,7 @@ class FindingPipelineTest {
     var raised =
         new ReviewResponse(List.of(finding("a.java", "Concatenated SQL")), List.of(), null);
     when(aiReviewService.review(any(), any())).thenReturn(raised);
-    when(findingVerificationService.verify(
-            anyLong(), any(), any(), any(), any(), any(), any(), any()))
+    when(findingVerificationService.verify(anyLong(), any(), any(), any()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), null))
         .thenAnswer(inv -> inv.getArgument(1));
 

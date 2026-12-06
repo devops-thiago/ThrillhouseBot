@@ -132,10 +132,10 @@ class FindingStageTest {
     var budgetPlanner = mock(DiffBudgetPlanner.class);
     when(budgetPlanner.perCallInputBudget()).thenReturn(Integer.MAX_VALUE);
     var verified = response(finding("verified"));
-    when(verification.verify(anyLong(), any(), any(), any(), any(), any(), any(), any()))
+    when(verification.verify(anyLong(), any(), any(), any()))
         .thenAnswer(
             inv -> {
-              Consumer<VerificationCoverage> sink = inv.getArgument(7);
+              Consumer<VerificationCoverage> sink = inv.getArgument(3);
               sink.accept(new VerificationCoverage(1, 1));
               return verified;
             });
@@ -149,11 +149,9 @@ class FindingStageTest {
         .verify(
             eq(ReviewTokenLedger.keyFor(session)),
             eq(raw),
-            eq("pr ctx"),
-            eq("fenced diff"),
-            eq("stack"),
-            eq("prior"),
-            eq(attached),
+            eq(
+                new FindingVerificationService.Material(
+                    "pr ctx", "fenced diff", "stack", "prior", attached)),
             any());
     assertSame(verified, next.response());
     assertSame(raw, next.candidates());
