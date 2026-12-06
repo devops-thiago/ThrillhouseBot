@@ -24,8 +24,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -547,5 +549,57 @@ class SummaryStatementsTest {
     var statements = SummaryStatements.of(summary(purpose, List.of(), null), false).statements();
 
     assertEquals("[S1] Uses `a. B` too.\n", SummaryStatements.line(statements.getFirst()));
+  }
+
+  /**
+   * #1667: whatever sentences the check cuts, the code spans of what is left are spans of the
+   * purpose, whole and in their order: no cut leaves a backtick to pair with a later one.
+   */
+  @Test
+  void noCutLeavesHalfACodeSpan() {
+    var parts =
+        List.of(
+            "Adds `retry. Then` backoff. ",
+            "It retries.\n",
+            "Uses `a.\nB` too. ",
+            "Uses `Client`. ",
+            "``x. ` Y`` z. ",
+            "A ` tick. ");
+    var random = new Random(1667);
+    for (var sample = 0; sample < 500; sample++) {
+      var text = new StringBuilder();
+      for (var n = 1 + random.nextInt(6); n > 0; n--) {
+        text.append(parts.get(random.nextInt(parts.size())));
+      }
+      var purpose = text.toString().strip();
+      var statements = SummaryStatements.of(summary(purpose, List.of(), null), false);
+      var cut = new HashSet<String>();
+      for (var statement : statements.statements()) {
+        if (random.nextBoolean()) {
+          cut.add(statement.id());
+        }
+      }
+      var kept = statements.without(cut).prPurpose();
+      assertTrue(
+          kept == null || inOrder(spanTexts(kept), spanTexts(purpose)), purpose + "\n=> " + kept);
+    }
+  }
+
+  private static List<String> spanTexts(String text) {
+    return CodeSpans.spans(text).stream().map(s -> text.substring(s.start(), s.end())).toList();
+  }
+
+  /** Whether {@code kept} is {@code given} with some of its entries left out, in order. */
+  private static boolean inOrder(List<String> kept, List<String> given) {
+    var at = 0;
+    for (var span : kept) {
+      while (at < given.size() && !given.get(at).equals(span)) {
+        at++;
+      }
+      if (at++ >= given.size()) {
+        return false;
+      }
+    }
+    return true;
   }
 }

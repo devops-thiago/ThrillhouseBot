@@ -478,9 +478,7 @@ final class OverviewScreen {
     var spans = CodeSpans.spans(clause);
     var cuts = PART_SEPARATOR.matcher(clause);
     while (cuts.find()) {
-      // A separator inside a code span is code: a cut there would leave half the span (#1667).
-      if (CodeSpans.inside(cuts.start(), spans)
-          || countConnector(clause, cuts.start(), cuts.end())) {
+      if (separatesNothing(clause, cuts.start(), cuts.end(), spans)) {
         continue;
       }
       parts.add(clause.substring(from, cuts.start()).strip());
@@ -747,6 +745,16 @@ final class OverviewScreen {
         && j + 1 < at
         && isCount(words[j - 1])
         && countEnd(words[j + 1]);
+  }
+
+  /**
+   * Whether the separator from {@code start} to {@code end} of {@code clause} starts no part: it
+   * joins a number or a range ({@link #countConnector}), or it is code inside one of {@code spans},
+   * where a cut would leave half the span (#1667).
+   */
+  private static boolean separatesNothing(
+      String clause, int start, int end, List<CodeSpans.Span> spans) {
+    return CodeSpans.inside(start, spans) || countConnector(clause, start, end);
   }
 
   /** A part separator inside a number or approximate range does not start another clause. */
