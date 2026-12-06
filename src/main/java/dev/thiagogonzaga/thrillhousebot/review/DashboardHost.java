@@ -32,7 +32,7 @@ import java.util.regex.Pattern;
 final class DashboardHost {
 
   /** One dot-separated part of a numeric IPv4 host: decimal, octal ({@code 0…}) or hex. */
-  private static final Pattern IPV4_PART = Pattern.compile("0x[0-9a-f]*|[0-9]+");
+  private static final Pattern IPV4_PART = Pattern.compile("0x[\\da-f]*|\\d+");
 
   /** The zeros a part's digits may start with after its radix prefix. */
   private static final Pattern LEADING_ZEROS = Pattern.compile("^0+");
@@ -62,7 +62,7 @@ final class DashboardHost {
     URI uri;
     try {
       uri = new URI(base);
-    } catch (URISyntaxException e) {
+    } catch (URISyntaxException _) {
       return false;
     }
     var host = uri.getHost() != null ? uri.getHost() : authorityHost(uri.getRawAuthority());
@@ -109,7 +109,7 @@ final class DashboardHost {
     InetAddress address;
     try {
       address = InetAddress.ofLiteral(literal);
-    } catch (IllegalArgumentException e) {
+    } catch (IllegalArgumentException _) {
       return false;
     }
     return !address.isLoopbackAddress() && !address.isAnyLocalAddress();
@@ -176,7 +176,7 @@ final class DashboardHost {
     }
     try {
       return Long.parseLong(digits, radix);
-    } catch (NumberFormatException e) {
+    } catch (NumberFormatException _) {
       return -1;
     }
   }
