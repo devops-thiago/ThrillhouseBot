@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Duration;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class CodeSpansTest {
@@ -86,5 +87,15 @@ class CodeSpansTest {
     assertEquals(50_000, spans.size());
     // Each span holds five positions past its opening backtick: "a. b" and the closing one.
     assertEquals(5 * 50_000, inside);
+  }
+
+  @Test
+  void spansReadByLineNeverCrossALineBreakOfAnyKind() {
+    var text = "a `b\nc` d\r`e` f\r\n`g`";
+
+    assertEquals(
+        List.of("`e`", "`g`"),
+        CodeSpans.spansByLine(text).stream().map(s -> text.substring(s.start(), s.end())).toList());
+    assertEquals(1, CodeSpans.spans("a `b\nc` d").size());
   }
 }

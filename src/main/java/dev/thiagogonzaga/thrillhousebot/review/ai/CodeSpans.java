@@ -107,6 +107,30 @@ public final class CodeSpans {
   }
 
   /**
+   * The code spans of {@code text} as a renderer that keeps only spans opening and closing on one
+   * line reads them ({@code MarkdownProse.block}): each line's spans, read on that line alone, in
+   * order. A carriage return ends a line as a line feed does.
+   */
+  public static List<Span> spansByLine(String text) {
+    var spans = new ArrayList<Span>();
+    var start = 0;
+    for (var at = 0; at <= text.length(); at++) {
+      if (at == text.length() || text.charAt(at) == '\n' || text.charAt(at) == '\r') {
+        for (var span : spans(text.substring(start, at))) {
+          spans.add(
+              new Span(
+                  start + span.start(),
+                  start + span.content(),
+                  start + span.contentEnd(),
+                  start + span.end()));
+        }
+        start = at + 1;
+      }
+    }
+    return spans;
+  }
+
+  /**
    * The code spans of {@code text}, in order, read in one pass: the runs of backticks are found
    * once, and each run that may open a span looks its closing run up among the later runs of its
    * length.

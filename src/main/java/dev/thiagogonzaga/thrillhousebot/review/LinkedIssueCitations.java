@@ -469,10 +469,10 @@ final class LinkedIssueCitations {
       ReviewResponse.Finding finding, List<String> keys, Sources sources) {
     var title = nullToEmpty(finding.title());
     var description = nullToEmpty(finding.description());
-    var titleCitations = citations(title, keys, sources);
-    var descriptionCitations = citations(description, keys, sources);
-    var newTitle = withoutUnmatched(title, keys, sources);
-    var newDescription = withoutUnmatched(description, keys, sources);
+    var titleCitations = citations(title, keys, sources, Posted.INLINE);
+    var descriptionCitations = citations(description, keys, sources, Posted.PROSE);
+    var newTitle = withoutUnmatched(title, keys, sources, Posted.INLINE);
+    var newDescription = withoutUnmatched(description, keys, sources, Posted.PROSE);
     if (emptied(title, newTitle) || emptied(description, newDescription)) {
       Log.infof(
           "Dropped finding '%s': the acceptance criterion it rests on is not in the linked issue",
@@ -480,12 +480,12 @@ final class LinkedIssueCitations {
       return null;
     }
     var reportsCriterion =
-        reportsUnmetCriterion(title, titleCitations)
-            || reportsUnmetCriterion(description, descriptionCitations);
+        reportsUnmetCriterion(title, titleCitations, Posted.INLINE)
+            || reportsUnmetCriterion(description, descriptionCitations, Posted.PROSE);
     var risk = reportsCriterion ? atLeastMedium(finding.risk()) : finding.risk();
     var confidence = reportsCriterion ? atLeastMedium(finding.confidence()) : finding.confidence();
-    newTitle = named(newTitle, keys, sources.portuguese());
-    newDescription = named(newDescription, keys, sources.portuguese());
+    newTitle = named(newTitle, keys, sources.portuguese(), Posted.INLINE);
+    newDescription = named(newDescription, keys, sources.portuguese(), Posted.PROSE);
     if (newTitle.equals(title)
         && newDescription.equals(description)
         && Objects.equals(risk, finding.risk())
@@ -552,8 +552,8 @@ final class LinkedIssueCitations {
     if (linked != null) {
       return criterionHeld(linked, keys, linkedIssues, sources.portuguese()) ? gap : null;
     }
-    var held = withoutUnmatched(gap, keys, sources);
-    return held.isBlank() ? null : named(held, keys, sources.portuguese());
+    var held = withoutUnmatched(gap, keys, sources, Posted.PROSE_LINE);
+    return held.isBlank() ? null : named(held, keys, sources.portuguese(), Posted.PROSE_LINE);
   }
 
   /**
@@ -621,16 +621,18 @@ final class LinkedIssueCitations {
       return false;
     }
     var sources = Sources.of(linkedIssues, keys, ReviewLanguage.isPortuguese(language));
-    return hasGroundedCitation(finding.title(), keys, sources)
-        || hasGroundedCitation(finding.description(), keys, sources);
+    return hasGroundedCitation(finding.title(), keys, sources, Posted.INLINE)
+        || hasGroundedCitation(finding.description(), keys, sources, Posted.PROSE);
   }
 
-  private static boolean hasGroundedCitation(String text, List<String> keys, Sources sources) {
+  private static boolean hasGroundedCitation(
+      String text, List<String> keys, Sources sources, Posted posted) {
     if (text == null || text.isBlank()) {
       return false;
     }
     // Only a citation the issue holds: one that could not be judged grounds nothing.
-    return citations(text, keys, sources).stream().anyMatch(c -> c.verdict() == Verdict.MATCHED);
+    return citations(text, keys, sources, posted).stream()
+        .anyMatch(c -> c.verdict() == Verdict.MATCHED);
   }
 
   /**
@@ -638,8 +640,9 @@ final class LinkedIssueCitations {
    * criterion, or, after a criterion noun, the words naming its subject. Cues inside a citation
    * already found are part of it.
    */
-  private static List<Citation> citations(String text, List<String> keys, Sources sources) {
-    return new CitationScan(foldQuotes(text), keys, sources).all();
+  private static List<Citation> citations(
+      String text, List<String> keys, Sources sources, Posted posted) {
+    return new CitationScan(foldQuotes(text), keys, sources, posted).all();
   }
 
   /** Quote-folded text, with a CharSequence seam for checking the amount of parser input read. */
@@ -647,8 +650,36 @@ final class LinkedIssueCitations {
       CharSequence text, String linkedIssues, String language) {
     var keys = TicketContextResolver.linkedKeys(linkedIssues);
     return new CitationScan(
-            text, keys, Sources.of(linkedIssues, keys, ReviewLanguage.isPortuguese(language)))
+            text,
+            keys,
+            Sources.of(linkedIssues, keys, ReviewLanguage.isPortuguese(language)),
+            Posted.PROSE_LINE)
         .all();
+  }
+
+  /**
+   * How a text is posted, which decides the code spans it is read with (#1667): each text is read
+   * with the spans of the form it is posted in.
+   */
+  enum Posted {
+    /** A gap, flattened to one line ({@code MarkdownSafe.proseLine}): spans pair over the text. */
+    PROSE_LINE,
+    /**
+     * A finding's description, posted as a block ({@code MarkdownSafe.prose}), which keeps only a
+     * span that opens and closes on one line: spans never cross a line break.
+     */
+    PROSE,
+    /** A finding's title, posted with every backtick escaped ({@code MarkdownSafe.inline}). */
+    INLINE;
+
+    /** The code spans of {@code text} as it is posted in this form. */
+    List<Span> spans(String text) {
+      return switch (this) {
+        case PROSE_LINE -> CodeSpans.spans(text);
+        case PROSE -> CodeSpans.spansByLine(text);
+        case INLINE -> List.of();
+      };
+    }
   }
 
   /**
@@ -672,7 +703,7 @@ final class LinkedIssueCitations {
     private int languageSentenceStart = -1;
     private ProseLanguage sentenceLanguage = ProseLanguage.UNKNOWN;
 
-    CitationScan(CharSequence text, List<String> keys, Sources sources) {
+    CitationScan(CharSequence text, List<String> keys, Sources sources, Posted posted) {
       this.text = text;
       this.sources = sources;
       for (var pattern : CUES) {
@@ -691,8 +722,9 @@ final class LinkedIssueCitations {
       // Forward-only, as the citations come in order: a text with no clause end is read once.
       clauseEnds = new Search(CLAUSE_END, text);
       portugueseClauseEnds = sources.portuguese() ? new Search(PT_CLAUSE_END, text) : null;
-      // Read once for the pass: a cue inside a code span is code, not a citation (#1667).
-      spans = CodeSpans.spans(text.toString());
+      // Read once for the pass, as the text is posted: a cue inside a code span is code, not a
+      // citation (#1667).
+      spans = posted.spans(text.toString());
     }
 
     List<Citation> all() {
@@ -1068,27 +1100,29 @@ final class LinkedIssueCitations {
    * removes the citations before it, so offsets taken on the original text would not hold. Every
    * cut shortens the text, so the loop ends.
    */
-  private static String withoutUnmatched(String text, List<String> keys, Sources sources) {
+  private static String withoutUnmatched(
+      String text, List<String> keys, Sources sources, Posted posted) {
     var out = text;
-    var unmatched = firstUnmatched(out, keys, sources);
+    var unmatched = firstUnmatched(out, keys, sources, posted);
     while (unmatched != null) {
-      out = cut(out, unmatched);
-      unmatched = firstUnmatched(out, keys, sources);
+      out = cut(out, unmatched, posted);
+      unmatched = firstUnmatched(out, keys, sources, posted);
     }
     return out;
   }
 
-  private static Citation firstUnmatched(String text, List<String> keys, Sources sources) {
-    return new CitationScan(foldQuotes(text), keys, sources).firstUnmatched();
+  private static Citation firstUnmatched(
+      String text, List<String> keys, Sources sources, Posted posted) {
+    return new CitationScan(foldQuotes(text), keys, sources, posted).firstUnmatched();
   }
 
   /**
    * {@code text} without {@code citation}: its clause from the joiner before it, or its sentence.
-   * Every bound is read outside the code spans of {@code text}, read once per cut, so a span goes
-   * whole with the cut or stays whole (#1667).
+   * Every bound is read outside the code spans of {@code text} as it is {@code posted}, read once
+   * per cut, so a span goes whole with the cut or stays whole (#1667).
    */
-  private static String cut(String text, Citation citation) {
-    var spans = CodeSpans.spans(text);
+  private static String cut(String text, Citation citation, Posted posted) {
+    var spans = posted.spans(text);
     var sentenceStart = sentenceStart(text, citation.start(), spans);
     var joiner = lastJoiner(text, sentenceStart, citation.start(), citation.portuguese(), spans);
     if (joiner >= 0) {
@@ -1168,9 +1202,10 @@ final class LinkedIssueCitations {
    * linked issue's '…'" and "which the linked issue's '…' requires" are both the code meeting the
    * criterion, while "which violates the linked issue's '…'" is not.
    */
-  private static boolean reportsUnmetCriterion(String text, List<Citation> citations) {
+  private static boolean reportsUnmetCriterion(
+      String text, List<Citation> citations, Posted posted) {
     // Read once for the text, so its citations share one reading of its spans.
-    var spans = citations.isEmpty() ? List.<Span>of() : CodeSpans.spans(text);
+    var spans = citations.isEmpty() ? List.<Span>of() : posted.spans(text);
     for (var citation : citations) {
       if (citation.verdict() == Verdict.MATCHED && !affirmed(text, citation, spans)) {
         return true;
@@ -1229,22 +1264,24 @@ final class LinkedIssueCitations {
 
   /**
    * {@code text} with "the linked issue" naming its number, when exactly one issue is linked; "a
-   * issue vinculada" too in a pt-BR review.
+   * issue vinculada" too in a pt-BR review, but inside a code span of the text as it is {@code
+   * posted}.
    */
-  static String named(String text, List<String> keys, boolean portuguese) {
+  static String named(String text, List<String> keys, boolean portuguese, Posted posted) {
     if (keys.size() != 1) {
       return text;
     }
-    var english = numbered(THE_LINKED_ISSUE, text, keys.getFirst());
-    return portuguese ? numbered(PT_THE_LINKED_ISSUE, english, keys.getFirst()) : english;
+    var english = numbered(THE_LINKED_ISSUE, text, keys.getFirst(), posted);
+    return portuguese ? numbered(PT_THE_LINKED_ISSUE, english, keys.getFirst(), posted) : english;
   }
 
   /**
-   * {@code text} with each match of {@code pattern} outside its code spans followed by {@code key}:
-   * one inside a span is code, and stays as written (#1667).
+   * {@code text} with each match of {@code pattern} outside its code spans, read as the text is
+   * {@code posted}, followed by {@code key}: one inside a span is code, and stays as written
+   * (#1667).
    */
-  private static String numbered(Pattern pattern, String text, String key) {
-    var spans = CodeSpans.spans(text);
+  private static String numbered(Pattern pattern, String text, String key, Posted posted) {
+    var spans = posted.spans(text);
     return pattern
         .matcher(text)
         .replaceAll(
