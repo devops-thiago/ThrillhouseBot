@@ -1604,11 +1604,13 @@ class LinkedIssueCitationsTest {
   @ValueSource(
       strings = {
         "Linked issue #113: 'paid listings stay at the top of the search' — nenhum arquivo"
-            + " implementa isso, e não há teste.",
+            + " implementa isso, e não há teste quando o cadastro está aberto.",
         "Linked issue #113: paid listings stay at the top of the search — nenhum arquivo"
-            + " implementa isso, e não há teste."
+            + " implementa isso, e não há teste quando o cadastro está aberto."
       })
   void anEnglishCriterionInAPortugueseGapIsJudgedAgainstAnEnglishIssue(String gap) {
+    // The evidence reads as Portuguese on its own (five markers to the criterion's three), so
+    // only reading the criterion's language first, not the whole bullet's, judges it.
     assertEquals(List.of(), LinkedIssueCitations.screenGaps(List.of(gap), EN_113, PT_BR));
   }
 
