@@ -15,6 +15,7 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
+import dev.thiagogonzaga.thrillhousebot.review.ai.CodeSpans;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import dev.thiagogonzaga.thrillhousebot.review.ai.SentenceBreaks;
 import java.util.ArrayList;
@@ -66,7 +67,7 @@ import java.util.stream.Stream;
  * and a walkthrough clause are written into it on one line, and the section renders every gap with
  * {@link MarkdownSafe#proseLine}, which keeps a code span and guards a mention or a tag. Escaping a
  * part here as well showed the code a call quoted as {@code &#96;code&#96;}. Each part keeps its
- * code spans to itself ({@link EvidenceText#selfContained}).
+ * code spans to itself ({@link CodeSpans#selfContained}).
  *
  * <p>What the review calls judged is also kept as data with the stored rounds ({@link
  * LinkedIssueRecords}), each verdict with the head commit it was given on: a criterion a call
@@ -467,7 +468,7 @@ final class LinkedIssueCriteria {
     return "Linked issue "
         + issue
         + ": "
-        + EvidenceText.selfContained(MarkdownSafe.oneLine(criterion))
+        + CodeSpans.selfContained(MarkdownSafe.oneLine(criterion))
         + ending;
   }
 
@@ -504,7 +505,7 @@ final class LinkedIssueCriteria {
             " — `"
                 + MarkdownSafe.inlineCode(row.getKey())
                 + "`: "
-                + EvidenceText.selfContained(MarkdownSafe.oneLine(clause)));
+                + CodeSpans.selfContained(MarkdownSafe.oneLine(clause)));
       }
     }
   }
@@ -558,7 +559,7 @@ final class LinkedIssueCriteria {
 
   /** One line of evidence as a line shows it, which is also all of it a round stores. */
   static String shown(String line) {
-    return EvidenceText.cut(EvidenceText.selfContained(line), MAX_EVIDENCE_CHARS);
+    return EvidenceText.cut(CodeSpans.selfContained(line), MAX_EVIDENCE_CHARS);
   }
 
   /**
