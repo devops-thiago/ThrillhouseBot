@@ -1614,4 +1614,36 @@ class LinkedIssueCitationsTest {
 
     assertSame(finding, only(LinkedIssueCitations.apply(responseOf(finding), PT_113, ENGLISH)));
   }
+
+  @Test
+  void twoEnglishCitationsInOneSentenceOfAPortugueseReviewKeepTheEnglishRules() {
+    // The sentence's language is read once for both cues.
+    var description =
+        "The linked issue #228 requires 'Annual-plan subscribers are charged only in their renewal"
+            + " month' and the linked issue requires 'refunds are instant', which the code ignores.";
+    var held =
+        only(
+            LinkedIssueCitations.apply(
+                responseOf(finding("low", "low", "Billing", description)), KOTLIN_228, PT_BR));
+
+    assertEquals(
+        "The linked issue #228 requires 'Annual-plan subscribers are charged only in their renewal"
+            + " month', which the code ignores.",
+        held.description());
+  }
+
+  @Test
+  void aPortugueseNamedCriterionEndsAtTheEarlierOfACommaAndAConjunction() {
+    // The comma comes first, so "mas" further on does not end the clause.
+    var description =
+        "Falta o critério de aceitação de no máximo 8 anúncios ativos por vendedor, mas o cadastro"
+            + " segue aberto.";
+    var held =
+        only(
+            LinkedIssueCitations.apply(
+                responseOf(finding("low", "low", "Limite", description)), PT_113, PT_BR));
+
+    assertEquals(description, held.description());
+    assertEquals("medium", held.confidence());
+  }
 }

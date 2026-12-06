@@ -58,9 +58,6 @@ enum ProseLanguage {
 
   /** The language {@code text} reads as; one pass over it. */
   static ProseLanguage of(CharSequence text) {
-    if (text == null) {
-      return UNKNOWN;
-    }
     var portuguese = new HashSet<String>();
     var english = new HashSet<String>();
     var words = WORD.matcher(text);

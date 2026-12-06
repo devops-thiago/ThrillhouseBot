@@ -1423,5 +1423,6 @@ class DescriptionGapCarryoverTest {
     assertNull(
         carry.inLanguage(dev.thiagogonzaga.thrillhousebot.github.ReviewLanguage.PT_BR).apply(null));
     assertEquals(List.of(gap), carry.apply(null).descriptionGaps());
+    assertEquals("", carry.inLanguage(null).language());
   }
 }

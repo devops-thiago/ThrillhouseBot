@@ -188,6 +188,7 @@ class CountStatementsTest {
         "Publica a versão 1.204 do cliente.",
         "Lê os achados e os publica.",
         "Mantém um achado: o parser permanece.",
+        "Mantém dois, achados à parte.",
         "E 3 novos arquivos ficam no cache.",
         "Guarda logs e 3 novos arquivos de cache.",
         "Um erro achado no parser foi corrigido.",
