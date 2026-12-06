@@ -666,6 +666,7 @@ final class LinkedIssueCitations {
     private final Search numbers;
     private final Search clauseEnds;
     private final Search portugueseClauseEnds;
+    private final List<Span> spans;
     private int previousSentenceEnd;
     private int previousNumberStart = -1;
     private int languageSentenceStart = -1;
@@ -690,6 +691,8 @@ final class LinkedIssueCitations {
       // Forward-only, as the citations come in order: a text with no clause end is read once.
       clauseEnds = new Search(CLAUSE_END, text);
       portugueseClauseEnds = sources.portuguese() ? new Search(PT_CLAUSE_END, text) : null;
+      // Read once for the pass: a cue inside a code span is code, not a citation (#1667).
+      spans = CodeSpans.spans(text.toString());
     }
 
     List<Citation> all() {
@@ -749,13 +752,19 @@ final class LinkedIssueCitations {
 
       Cue atOrAfter(int from) {
         var found = search.atOrAfter(from);
-        // Only an issue the pull request links is a citation of it.
-        while (found && numbered && !keys.contains(search.matcher.group(1))) {
+        // Only an issue the pull request links is a citation of it, and only in prose: a cue
+        // inside a code span is code, so nothing is cut, dropped or raised for it (#1667).
+        while (found && (unlinked() || CodeSpans.inside(search.matcher.start(), spans))) {
           found = search.advance();
         }
         return found
             ? new Cue(search.matcher.start(), search.matcher.end(), noun, portuguese)
             : null;
+      }
+
+      /** Whether the issue number found names no issue the pull request links. */
+      private boolean unlinked() {
+        return numbered && !keys.contains(search.matcher.group(1));
       }
     }
 
@@ -1210,9 +1219,22 @@ final class LinkedIssueCitations {
     if (keys.size() != 1) {
       return text;
     }
-    var number = "$0 " + Matcher.quoteReplacement(keys.getFirst());
-    var english = THE_LINKED_ISSUE.matcher(text).replaceAll(number);
-    return portuguese ? PT_THE_LINKED_ISSUE.matcher(english).replaceAll(number) : english;
+    var english = numbered(THE_LINKED_ISSUE, text, keys.getFirst());
+    return portuguese ? numbered(PT_THE_LINKED_ISSUE, english, keys.getFirst()) : english;
+  }
+
+  /**
+   * {@code text} with each match of {@code pattern} outside its code spans followed by {@code key}:
+   * one inside a span is code, and stays as written (#1667).
+   */
+  private static String numbered(Pattern pattern, String text, String key) {
+    var spans = CodeSpans.spans(text);
+    return pattern
+        .matcher(text)
+        .replaceAll(
+            found ->
+                Matcher.quoteReplacement(
+                    found.group() + (CodeSpans.inside(found.start(), spans) ? "" : " " + key)));
   }
 
   /** {@code level} raised to medium when it is low; as it is otherwise, {@code null} included. */

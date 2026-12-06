@@ -2032,4 +2032,30 @@ class LinkedIssueCitationsTest {
     assertEquals("medium", raised.risk());
     assertEquals("medium", raised.confidence());
   }
+
+  /**
+   * #1667: a citation that starts inside a code span is code, not prose: it is not cut, drops
+   * nothing and raises nothing, in a finding or a gap, in English and in Portuguese.
+   */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "Calls `retry( twice. The linked issue asks for 'refunds are instant everywhere'. Uses"
+            + " `Client` now.",
+        "Calls `retry( twice.\n\nThe linked issue asks for 'refunds are instant everywhere'.\n\n"
+            + "Uses `Client` now.",
+        "Uses a ` here. The linked issue asks for 'refunds are instant everywhere'. Then `foo"
+            + " stays.",
+        "Usa um ` aqui. A issue vinculada exige 'reembolsos são instantâneos'. Depois `foo fica."
+      })
+  void aCitationInsideACodeSpanIsLeftAsItIs(String text) {
+    var finding = finding("low", "low", "Retries", text);
+
+    for (var language : List.of(ENGLISH, PT_BR)) {
+      assertSame(
+          finding, only(LinkedIssueCitations.apply(responseOf(finding), KOTLIN_228, language)));
+      assertEquals(
+          List.of(text), LinkedIssueCitations.screenGaps(List.of(text), KOTLIN_228, language));
+    }
+  }
 }
