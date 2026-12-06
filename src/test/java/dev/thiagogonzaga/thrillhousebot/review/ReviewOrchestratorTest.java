@@ -7551,6 +7551,8 @@ class ReviewOrchestratorTest {
           "http://08.0.0.1",
           "http://000000000000000177.1",
           "http://[zz::1]",
+          "http://1.2.3.09",
+          "http://[fe80::1%25eth0]",
           "http://."
         })
     void shouldReturnNullWhenDashboardUrlIsLoopbackOrHasNoHost(String url) {
