@@ -220,9 +220,15 @@ class FollowUpAnalyzerTest {
                 100L,
                 null,
                 "src/A.java",
-                "**MEDIUM — Missing null check**\n\nmay NPE\n\n"
-                    + "<sub>React 👍/👎 to tune future reviews</sub>\n\n"
-                    + "<!-- thrillhousebot:finding=1 -->",
+                """
+                **MEDIUM — Missing null check**
+
+                may NPE
+
+                <sub>React 👍/👎 to tune future reviews</sub>
+
+                <!-- thrillhousebot:finding=1 -->\
+                """,
                 BOT));
 
     var threads = analyzer.matchFindingThreads(json, comments, BOT_ID);
@@ -5534,6 +5540,17 @@ class FollowUpAnalyzerTest {
 
   private static List<String> titlesOf(ReviewResponse response) {
     return response.findings().stream().map(ReviewResponse.Finding::title).toList();
+  }
+
+  @Test
+  void aMissingPriorRoundListLeavesTheResponseAsItIs() {
+    var current = withCurrent(speculative("src/A.java", 12, "A new observation"));
+
+    var pruned =
+        FollowUpAnalyzer.withoutPreviouslyLitigated(
+            current, null, List.of(), List.of(), BOT_ID, KnownWriters.ALL);
+
+    assertEquals(List.of("A new observation"), titlesOf(pruned));
   }
 
   @Test

@@ -1175,7 +1175,7 @@ public class FollowUpAnalyzer {
       List<GitHubCommentClient.IssueComment> conversationComments,
       BotIdentity botIdentity,
       VerifiedWriters writers) {
-    if (response.findings().isEmpty() || priorRounds.isEmpty()) {
+    if (response.findings().isEmpty() || (priorRounds != null && priorRounds.isEmpty())) {
       return response;
     }
     var dispositioned =
@@ -1223,6 +1223,9 @@ public class FollowUpAnalyzer {
       List<GitHubCommentClient.IssueComment> conversationComments,
       BotIdentity botIdentity,
       VerifiedWriters writers) {
+    if (priorRounds == null) {
+      return List.of();
+    }
     var dispositioned = new ArrayList<ReviewResponse.Finding>();
     var directives = maintainerDeclines(conversationComments, botIdentity, writers);
     var shared = sharedAcrossRounds(priorRounds);
@@ -4804,8 +4807,7 @@ public class FollowUpAnalyzer {
    * <p>Two findings the strict test would pair and that were both stored, a restatement more severe
    * than the open thread it restates, are two entries in every round: listing a defect twice is the
    * safe direction, and an entry that leaves with no status is not.
-   */
-  /**
+   *
    * @param shared the posted locators two findings of the stored rounds share ({@link
    *     #sharedAcrossRounds}), which no conversation directive names
    */
