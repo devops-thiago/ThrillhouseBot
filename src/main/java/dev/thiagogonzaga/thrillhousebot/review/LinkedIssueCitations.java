@@ -1221,7 +1221,6 @@ final class LinkedIssueCitations {
    */
   private static boolean affirmed(String text, Citation citation, List<Span> spans) {
     var leadStart = sentenceStart(text, citation.start(), spans);
-    var sentenceLead = text.substring(leadStart, citation.start());
     // A comma or a semicolon inside a code span is code: it breaks no clause (#1667).
     var breaks = CLAUSE_BREAK.matcher(text).region(leadStart, citation.start());
     var clauseStart = leadStart;
