@@ -353,4 +353,23 @@ class FindingRevisionsTest {
 
     assertEquals("The page is lost.", revised.description());
   }
+
+  /**
+   * #1667: a cut that starts or ends inside a code span is no whole sentence: taking it would leave
+   * half the span to pair with a later one, so the description stays as it is.
+   */
+  @Test
+  void aCutThatStartsOrEndsInsideACodeSpanIsRefused() {
+    var description = "Calls `retry. Then` backoff on reads. It reads `Client` twice.";
+    var raised = finding(description, null);
+
+    assertSame(
+        description,
+        FindingRevisions.withoutSentence(raised, description, "Then` backoff on reads."));
+    assertSame(description, FindingRevisions.withoutSentence(raised, description, "Calls `retry."));
+    assertEquals(
+        "It reads `Client` twice.",
+        FindingRevisions.withoutSentence(
+            raised, description, "Calls `retry. Then` backoff on reads."));
+  }
 }
