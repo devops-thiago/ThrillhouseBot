@@ -37,7 +37,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Consumer;
-import java.util.function.Function;
 
 @ApplicationScoped
 public class ReviewOrchestrator {
@@ -491,7 +490,7 @@ public class ReviewOrchestrator {
                     inlineCommentsRead,
                     // The cue is the Basis block's companion: off with it, and only what it lacks.
                     showEvidence
-                        ? provenanceCue(evidence.basis(), linkedIssues, ctx)
+                        ? finding -> provenanceCue(evidence.basis(), linkedIssues, ctx, finding)
                         : finding -> ""));
       } finally {
         // The summary comment the publisher kept for this round is the round's own until the
@@ -975,9 +974,11 @@ public class ReviewOrchestrator {
    * The provenance cue of each inline finding: what {@code basis} gives it against {@code
    * linkedIssues}, read in the review's language (#1653).
    */
-  static Function<Finding, String> provenanceCue(
-      FindingBasis basis, String linkedIssues, ReviewContextLoader.ReviewContext ctx) {
-    var language = ctx.reviewLanguage();
-    return finding -> basis.provenance(finding, linkedIssues, language);
+  static String provenanceCue(
+      FindingBasis basis,
+      String linkedIssues,
+      ReviewContextLoader.ReviewContext ctx,
+      Finding finding) {
+    return basis.provenance(finding, linkedIssues, ctx.reviewLanguage());
   }
 }

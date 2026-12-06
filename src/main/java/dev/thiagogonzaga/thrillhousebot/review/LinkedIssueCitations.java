@@ -93,14 +93,15 @@ final class LinkedIssueCitations {
    */
   private static final String PT_LINKED_SINGULAR =
       "(?:(?:vincul|link)ad[ao]\\b"
-          + "|(?:relacion|associ|referenci|lig)ad[ao]\\b(?!\\s++(?:a|à|ao|aos|às|com)\\b))";
+          + "|(?:relacion|associ|referenci|lig)ad[ao]\\b(?!\\s++(?:aos?+|às?+|com|a)\\b))";
 
   /** {@link #PT_LINKED_SINGULAR}, singular or plural. */
   private static final String PT_LINKED = PT_LINKED_SINGULAR.replace("[ao]\\b", "[ao]s?+\\b");
 
   /** "A issue vinculada", singular, not already followed by an issue number. */
   private static final Pattern PT_THE_LINKED_ISSUE =
-      Pattern.compile("(?iU)\\bissue\\s++" + PT_LINKED_SINGULAR + "(?!\\s*+\\(?#\\d)");
+      Pattern.compile(
+          "(?iU)\\bissue\\s++" + PT_LINKED_SINGULAR + "(?!\\s*+\\(?#\\d)", Pattern.CANON_EQ);
 
   /**
    * The linked issue or issues named as a source: what a quote after it is attributed to. The

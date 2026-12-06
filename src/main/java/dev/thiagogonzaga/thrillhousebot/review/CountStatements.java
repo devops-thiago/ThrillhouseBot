@@ -70,11 +70,13 @@ final class CountStatements {
       Pattern.compile(
           "(?<![#+.\\w-])[+−-]?\\d++(?!\\.?\\w)|\\p{L}++", Pattern.UNICODE_CHARACTER_CLASS);
 
-  /** {@link #TOKEN} in a pt-BR review, which also reads thousands grouped by dots: "1.204". */
-  private static final Pattern PT_TOKEN =
+  /**
+   * A number grouped in thousands the Portuguese way, "1.204", as one token. It is tried before
+   * {@link #TOKEN}, which would otherwise read the leading "1" on its own.
+   */
+  private static final Pattern PT_GROUPED_NUMBER =
       Pattern.compile(
-          "(?<![#+.\\w-])[+−-]?\\d{1,3}+(?:\\.\\d{3})++(?![.\\w])"
-              + "|(?<![#+.\\w-])[+−-]?\\d++(?!\\.?\\w)|\\p{L}++",
+          "(?<![#+.\\w-])[+−-]?\\d{1,3}+(?:\\.\\d{3})++(?![.\\w])",
           Pattern.UNICODE_CHARACTER_CLASS);
 
   /** The dots of a number grouped in thousands the Portuguese way: "1.204". */
@@ -370,7 +372,6 @@ final class CountStatements {
    */
   private record Lexicon(
       boolean portuguese,
-      Pattern token,
       Set<String> units,
       Set<String> edited,
       Set<String> approximations,
@@ -378,13 +379,11 @@ final class CountStatements {
       Set<String> cuesAfter) {}
 
   private static final Lexicon ENGLISH =
-      new Lexicon(
-          false, TOKEN, SIZE_UNITS, EDITED, APPROXIMATIONS, SIZE_CUES_BEFORE, SIZE_CUES_AFTER);
+      new Lexicon(false, SIZE_UNITS, EDITED, APPROXIMATIONS, SIZE_CUES_BEFORE, SIZE_CUES_AFTER);
 
   private static final Lexicon PORTUGUESE =
       new Lexicon(
           true,
-          PT_TOKEN,
           union(SIZE_UNITS, PT_SIZE_UNITS),
           union(EDITED, PT_EDITED),
           union(APPROXIMATIONS, PT_APPROXIMATIONS),
@@ -501,15 +500,40 @@ final class CountStatements {
 
   private static List<Token> tokens(String sentence, Lexicon lexicon) {
     var tokens = new ArrayList<Token>();
-    var matcher = lexicon.token().matcher(sentence);
-    while (matcher.find()) {
+    var from = 0;
+    while (from < sentence.length()) {
+      var match = nextToken(sentence, from, lexicon.portuguese());
+      if (match == null || match.end() <= from) {
+        break;
+      }
       var word =
-          lexicon.portuguese()
-              ? THOUSANDS_DOT.matcher(matcher.group()).replaceAll("")
-              : matcher.group();
-      tokens.add(new Token(word.toLowerCase(Locale.ROOT), matcher.start(), matcher.end()));
+          lexicon.portuguese() ? THOUSANDS_DOT.matcher(match.word()).replaceAll("") : match.word();
+      tokens.add(new Token(word.toLowerCase(Locale.ROOT), match.start(), match.end()));
+      from = match.end();
     }
     return tokens;
+  }
+
+  /**
+   * The next word or number at or after {@code from}. A Portuguese thousands group wins when it
+   * starts at or before the plain token.
+   */
+  private static Token nextToken(String sentence, int from, boolean portuguese) {
+    Token grouped = null;
+    if (portuguese) {
+      var matcher = PT_GROUPED_NUMBER.matcher(sentence);
+      if (matcher.find(from)) {
+        grouped = new Token(matcher.group(), matcher.start(), matcher.end());
+      }
+    }
+    var plain = TOKEN.matcher(sentence);
+    if (!plain.find(from)) {
+      return grouped;
+    }
+    if (grouped == null || plain.start() < grouped.start()) {
+      return new Token(plain.group(), plain.start(), plain.end());
+    }
+    return grouped;
   }
 
   /**

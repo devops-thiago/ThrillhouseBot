@@ -19,6 +19,7 @@ import static dev.thiagogonzaga.thrillhousebot.github.ReviewLanguage.ENGLISH;
 import static dev.thiagogonzaga.thrillhousebot.github.ReviewLanguage.PT_BR;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
@@ -1519,7 +1520,7 @@ class LinkedIssueCitationsTest {
         "Cada"
       })
   void englishOrTooLittleIsNotPortuguese(String text) {
-    assertFalse(ProseLanguage.of(text) == ProseLanguage.PORTUGUESE, text);
+    assertNotSame(ProseLanguage.PORTUGUESE, ProseLanguage.of(text), text);
   }
 
   @Test

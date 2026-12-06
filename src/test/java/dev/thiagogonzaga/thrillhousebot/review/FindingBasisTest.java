@@ -603,12 +603,9 @@ class FindingBasisTest {
 
     assertEquals(
         "Grounded in linked issue",
-        ReviewOrchestrator.provenanceCue(basis, linkedIssue, ReviewContexts.empty("pt-BR"))
-            .apply(cited));
+        ReviewOrchestrator.provenanceCue(basis, linkedIssue, ReviewContexts.empty("pt-BR"), cited));
     assertEquals(
-        "",
-        ReviewOrchestrator.provenanceCue(basis, linkedIssue, ReviewContexts.empty(""))
-            .apply(cited));
+        "", ReviewOrchestrator.provenanceCue(basis, linkedIssue, ReviewContexts.empty(""), cited));
   }
 
   @Test
