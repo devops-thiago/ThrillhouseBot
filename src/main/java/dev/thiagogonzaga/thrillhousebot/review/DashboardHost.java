@@ -25,8 +25,9 @@ import java.util.regex.Pattern;
  * Whether a dashboard address names a host a pull request's readers can open (#1666). A name is
  * compared as written and an IP literal is parsed in place, so no address ever causes a DNS lookup.
  * Loopback names ({@code localhost}, {@code *.localhost}, with or without a trailing dot), loopback
- * and unspecified IP literals in any spelling a browser accepts, and addresses with no readable
- * host are not reachable.
+ * and unspecified IP addresses written as dotted, short, decimal, octal or hex IPv4 or as IPv6
+ * (IPv4-mapped included), and addresses with no readable host are not reachable. Names are not IDN-
+ * or percent-decoded.
  */
 final class DashboardHost {
 

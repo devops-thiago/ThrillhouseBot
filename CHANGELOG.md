@@ -204,10 +204,10 @@ cannot resolve its review threads.
 - **No dashboard session link points at localhost** (#1666): with `DASHBOARD_URL` unset, the
   check run's details link and the session link in Slack, Discord and webhook notifications
   pointed at the built-in default `http://localhost:8080`, which no reader of the pull request
-  can open. While `DASHBOARD_URL` is unset or names a loopback or unspecified host
-  (`localhost` or a `.localhost` name, with or without a trailing dot, or a loopback or
-  unspecified IP address in any form, such as `127.1`, `::ffff:127.0.0.1` or `0.0.0.0`), the
-  check run has no details link, the summary footer has no `[View session]` link, Slack and
+  can open. While `DASHBOARD_URL` is unset or names a loopback or unspecified host (`localhost`
+  or a `.localhost` name, with or without a trailing dot, or a loopback or unspecified IP address
+  written as dotted, short, decimal, octal or hex IPv4 or as IPv6, IPv4-mapped included, such as
+  `127.1`, `::ffff:127.0.0.1` or `0.0.0.0`), the check run has no details link, the summary footer has no `[View session]` link, Slack and
   Discord messages leave out the session line, and the `json` webhook payload leaves out
   `session_url`. A configured address keeps every link.
 - **Code spans in "What this PR does" and in the ribbon's excerpt post as code spans** (#1628):
