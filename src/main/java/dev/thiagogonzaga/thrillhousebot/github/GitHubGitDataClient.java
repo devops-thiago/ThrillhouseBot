@@ -163,7 +163,7 @@ public interface GitHubGitDataClient {
    *     digits, lower-case hex and dashes, so it cannot leave the namespace however it is read
    */
   default void deleteBotBranch(String auth, String accept, String owner, String repo, String name) {
-    if (name == null || !name.matches("fix-[0-9]+-[0-9]+-[0-9a-f]{7}")) {
+    if (name == null || !name.matches("fix-\\d+-\\d+-[0-9a-f]{7}")) {
       throw new IllegalArgumentException("not a fix branch name: " + name);
     }
     GitHubWriteRetry.DEFAULT.call(

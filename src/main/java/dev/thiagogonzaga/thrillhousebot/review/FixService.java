@@ -473,26 +473,30 @@ public class FixService {
       if (contents.size() >= MAX_CONTEXT_FILES || totalChars >= MAX_TOTAL_CONTEXT_CHARS) {
         break;
       }
-      String text;
-      try {
-        text = loadFileContent(auth, task, path, headSha);
-      } catch (CharacterCodingException e) {
-        notUtf8.add(path);
-        continue;
-      }
-      if (text == null) {
-        continue;
-      }
-      if (breaksAreAllCrlf(text)) {
-        crlf.add(path);
-        text = text.replace("\r\n", "\n");
-      }
-      if (text.length() <= MAX_FILE_CHARS) {
-        contents.put(path, text);
-        totalChars += text.length();
+      var text = readContextFile(auth, task, path, headSha, notUtf8);
+      if (text != null) {
+        if (breaksAreAllCrlf(text)) {
+          crlf.add(path);
+          text = text.replace("\r\n", "\n");
+        }
+        if (text.length() <= MAX_FILE_CHARS) {
+          contents.put(path, text);
+          totalChars += text.length();
+        }
       }
     }
     return new FileContext(contents, crlf, notUtf8);
+  }
+
+  /** The file's text, or {@code null} when it is missing or not valid UTF-8. */
+  private String readContextFile(
+      String auth, FixTask task, String path, String headSha, Set<String> notUtf8) {
+    try {
+      return loadFileContent(auth, task, path, headSha);
+    } catch (CharacterCodingException _) {
+      notUtf8.add(path);
+      return null;
+    }
   }
 
   /**
