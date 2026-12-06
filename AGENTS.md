@@ -1659,11 +1659,14 @@ bounded block bounded again is returned as it is.
   `DirectiveFeedback.ack` for each finding it lists. What the block posts is what a maintainer's `resolved` or `declined` comment is read against: `namingText`
   reads a code element back as the span it stands for, and `FollowUpAnalyzer.Locator` holds a
   finding's `path:line` both as written and as `codeSpan` posts it (no invisible character), so
-  a command copied from the comment's source or from the rendered page names its finding. Two
-  findings of one set (a prior round, the backstop's open findings, the ledger's open rows)
-  whose locators post as one name (`sharedPostedLocators`) are named by no
-  conversation directive, in the review and in `DirectiveFeedback.ack`, and stay held; only a
-  reply on a finding's own thread clears it then. `inline`, `proseLine` and
+  a command copied from the comment's source or from the rendered page names its finding. The
+  directive token is looked for in the text before that read-back (`directiveText` over
+  `unquoted`), so a directive quoted inside a code element stays a quote. Two findings of the
+  stored rounds whose locators post as one name (`sharedAcrossRounds`; the model path takes them
+  through `FollowUpAnalyzer.PreviousRound.over`, the backstop and the two re-raise filters
+  directly, `DirectiveFeedback.ack` over every ledger row) are named by no conversation directive
+  and stay held, whichever round each was raised in; only a reply on a finding's own thread
+  clears it then. `inline`, `proseLine` and
   `proseCell` are for prose: a link, an image, a web address and an issue reference stay
   markdown in them, so a name posted on its own does not go through them. The summary's sentence
   on each failing check (`CiFailureCitations.overviewSentences`) is the bot's own text: a

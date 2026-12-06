@@ -1015,9 +1015,9 @@ public class FollowUpAnalyzer {
       BotIdentity botIdentity,
       VerifiedWriters writers) {
     var rounds = Math.min(priorRounds.size(), priorRoundStarts.size());
+    var shared = sharedAcrossRounds(priorRounds);
     for (var round = 0; round < rounds; round++) {
       var answering = writtenAfter(conversationComments, priorRoundStarts.get(round));
-      var shared = sharedPostedLocators(priorRounds.get(round).findings());
       for (var prior : priorRounds.get(round).findings()) {
         // The file comparisons come last: they are the checks that can call GitHub.
         if (isRepeat(finding, prior)
@@ -1225,8 +1225,8 @@ public class FollowUpAnalyzer {
       VerifiedWriters writers) {
     var dispositioned = new ArrayList<ReviewResponse.Finding>();
     var directives = maintainerDeclines(conversationComments, botIdentity, writers);
+    var shared = sharedAcrossRounds(priorRounds);
     for (var round : priorRounds) {
-      var shared = sharedPostedLocators(round.findings());
       for (var prior : round.findings()) {
         if (answeredRootComment(prior, inlineComments, botIdentity, writers) != null
             || (conversationMayName(prior, shared)
@@ -1741,23 +1741,34 @@ public class FollowUpAnalyzer {
    * is the text the locator and content are matched against, never the directive token.
    */
   private static String namingText(String body) {
-    // A title copied from the rendered page carries the zero-width space the bot posts after an
-    // "@" (MarkdownSafe); the finding's own title does not.
     // A name the bot posted as a code element (MarkdownSafe.codeSpan, a name holding a "|") reads
     // as the span it stands for when copied from the comment's source.
-    return MarkdownProse.withCodeSpans(
-            BLOCKQUOTE_LINE.matcher(FENCED_CODE.matcher(body).replaceAll(" ")).replaceAll(" "))
+    return MarkdownProse.withCodeSpans(unquoted(body));
+  }
+
+  /**
+   * {@code body} without fenced code and blockquote lines, with the mention guard a title copied
+   * from the rendered page carries taken off. A code element stays as written: decoded, its
+   * references could spell a directive the maintainer only quoted.
+   */
+  private static String unquoted(String body) {
+    // A title copied from the rendered page carries the zero-width space the bot posts after an
+    // "@" (MarkdownSafe); the finding's own title does not.
+    return BLOCKQUOTE_LINE
+        .matcher(FENCED_CODE.matcher(body).replaceAll(" "))
+        .replaceAll(" ")
         .replace("@\u200B", "@");
   }
 
   /**
-   * The text the directive token must appear in: {@link #namingText} with inline code spans dropped
-   * too. Using the directive and quoting it are different acts, and only the first may clear a
-   * finding; keeping the two texts separate is what lets a comment carry a backticked locator (how
-   * the summary prints it) while a backticked <em>token</em> reads as documentation.
+   * The text the directive token must appear in: {@link #unquoted} with inline code spans dropped
+   * too, and no code element read back, so a directive quoted inside one stays a quote. Using the
+   * directive and quoting it are different acts, and only the first may clear a finding; keeping
+   * the two texts separate is what lets a comment carry a backticked locator (how the summary
+   * prints it) while a backticked <em>token</em> reads as documentation.
    */
   private static String directiveText(String body) {
-    return INLINE_CODE.matcher(namingText(body)).replaceAll(" ");
+    return INLINE_CODE.matcher(unquoted(body)).replaceAll(" ");
   }
 
   /**
@@ -1920,9 +1931,9 @@ public class FollowUpAnalyzer {
    *
    * <p>Two paths that differ only past the bound read as one here, so a directive naming one names
    * the other as well; a file path with a run of more than {@code CombiningMarks.MAX_RUN} marks is
-   * the cost. Two findings of one set whose locators post as one name are named by no conversation
-   * directive, whatever their content ({@link #sharedPostedLocators}): a title is matched as a part
-   * of the comment, so one title can be read inside the other's.
+   * the cost. Two findings of the stored rounds whose locators post as one name are named by no
+   * conversation directive, whatever their content ({@link #sharedAcrossRounds}): a title is
+   * matched as a part of the comment, so one title can be read inside the other's.
    */
   static final class Locator {
 
@@ -1975,6 +1986,18 @@ public class FollowUpAnalyzer {
         .collect(Collectors.toSet());
   }
 
+  /**
+   * {@link #sharedPostedLocators} over every finding of {@code rounds}: what one directive is read
+   * against in a round, by the model path for the previous round and by the backstop for the older
+   * ones. An absent round raised nothing.
+   */
+  static Set<String> sharedAcrossRounds(List<ReviewResponse> rounds) {
+    return rounds == null
+        ? Set.of()
+        : sharedPostedLocators(
+            rounds.stream().filter(Objects::nonNull).flatMap(r -> r.findings().stream()).toList());
+  }
+
   /** {@link #sharedPostedLocators} over findings, those without a file left out. */
   private static Set<String> sharedPostedLocators(Collection<ReviewResponse.Finding> findings) {
     return sharedPostedLocators(
@@ -1990,6 +2013,41 @@ public class FollowUpAnalyzer {
   private static boolean conversationMayName(ReviewResponse.Finding finding, Set<String> shared) {
     return shared.isEmpty()
         || !shared.contains(Locator.of(finding.file(), finding.line()).posted());
+  }
+
+  /**
+   * The previous round's findings, which a status id points into, and the posted locators that two
+   * findings a conversation directive is read against this round share ({@link
+   * #sharedPostedLocators}).
+   */
+  public record PreviousRound(List<ReviewResponse.Finding> findings, Set<String> sharedNames) {
+
+    public PreviousRound {
+      findings = findings == null ? List.of() : List.copyOf(findings);
+      sharedNames = Set.copyOf(sharedNames);
+    }
+
+    /**
+     * The previous round of {@code priorRounds} (newest first), with the names shared among all
+     * their findings: a name the previous round and an older one post alike holds both, whichever
+     * step reads the directive.
+     */
+    public static PreviousRound over(List<ReviewResponse> priorRounds) {
+      return new PreviousRound(
+          effectivePreviousFindings(priorRounds), sharedAcrossRounds(priorRounds));
+    }
+
+    /** {@code findings} alone, with the names shared among them. */
+    static PreviousRound of(List<ReviewResponse.Finding> findings) {
+      return new PreviousRound(
+          findings, findings == null ? Set.of() : sharedPostedLocators(findings));
+    }
+
+    /** {@code comments}, or none when a directive may not name {@code finding}. */
+    List<GitHubCommentClient.IssueComment> conversationNaming(
+        ReviewResponse.Finding finding, List<GitHubCommentClient.IssueComment> comments) {
+      return conversationMayName(finding, sharedNames) ? comments : List.of();
+    }
   }
 
   /**
@@ -2404,25 +2462,43 @@ public class FollowUpAnalyzer {
       List<GitHubReviewClient.PullRequestComment> inlineComments,
       BotIdentity botIdentity,
       VerifiedWriters writers) {
+    return clearNamedInConversation(
+        PreviousRound.of(previous),
+        statuses,
+        conversationComments,
+        inlineComments,
+        botIdentity,
+        writers);
+  }
+
+  /**
+   * Same as above over {@code previous}, whose shared names ({@link PreviousRound#sharedNames})
+   * cover every finding a directive is read against this round.
+   */
+  public List<ReviewResponse.PreviousFindingStatus> clearNamedInConversation(
+      PreviousRound previous,
+      List<ReviewResponse.PreviousFindingStatus> statuses,
+      List<GitHubCommentClient.IssueComment> conversationComments,
+      List<GitHubReviewClient.PullRequestComment> inlineComments,
+      BotIdentity botIdentity,
+      VerifiedWriters writers) {
     if (statuses == null || statuses.isEmpty()) {
       return statuses == null ? List.of() : statuses;
     }
-    if (previous == null || previous.isEmpty()) {
+    var findings = previous.findings();
+    if (findings.isEmpty()) {
       return statuses;
     }
     var rewritten = new ArrayList<ReviewResponse.PreviousFindingStatus>(statuses.size());
     var changed = false;
-    var shared = sharedPostedLocators(previous);
     for (var status : statuses) {
       var id = status.id();
       var note =
-          STATUS_UNRESOLVED.equalsIgnoreCase(status.status()) && id >= 1 && id <= previous.size()
+          STATUS_UNRESOLVED.equalsIgnoreCase(status.status()) && id >= 1 && id <= findings.size()
               ? clearedNote(
-                  previous.get(id - 1),
+                  findings.get(id - 1),
                   id,
-                  conversationMayName(previous.get(id - 1), shared)
-                      ? conversationComments
-                      : List.of(),
+                  previous.conversationNaming(findings.get(id - 1), conversationComments),
                   inlineComments,
                   botIdentity,
                   writers)
@@ -2808,9 +2884,32 @@ public class FollowUpAnalyzer {
       BotIdentity botIdentity,
       VerifiedWriters writers,
       Supplier<String> reviewedCode) {
+    return recheckDeclines(
+        PreviousRound.of(previous),
+        statuses,
+        inlineComments,
+        conversationComments,
+        botIdentity,
+        writers,
+        reviewedCode);
+  }
+
+  /**
+   * Same as above over {@code round}, whose shared names ({@link PreviousRound#sharedNames}) cover
+   * every finding a directive is read against this round.
+   */
+  public List<ReviewResponse.PreviousFindingStatus> recheckDeclines(
+      PreviousRound round,
+      List<ReviewResponse.PreviousFindingStatus> statuses,
+      List<GitHubReviewClient.PullRequestComment> inlineComments,
+      List<GitHubCommentClient.IssueComment> conversationComments,
+      BotIdentity botIdentity,
+      VerifiedWriters writers,
+      Supplier<String> reviewedCode) {
     if (statuses == null || statuses.isEmpty()) {
       return statuses == null ? List.of() : statuses;
     }
+    var previous = round.findings();
     var explained =
         explainUnsettledReplies(previous, statuses, inlineComments, botIdentity, writers);
     var confirmed =
@@ -2819,7 +2918,7 @@ public class FollowUpAnalyzer {
         recheckThreadDeclines(
             previous, confirmed, inlineComments, botIdentity, writers, reviewedCode);
     return declineNamedInConversation(
-        previous, rechecked, conversationComments, botIdentity, writers, reviewedCode);
+        round, rechecked, conversationComments, botIdentity, writers, reviewedCode);
   }
 
   /**
@@ -3222,18 +3321,19 @@ public class FollowUpAnalyzer {
    * supplier concatenates every batch the review saw, and most rounds never need it.
    */
   private List<ReviewResponse.PreviousFindingStatus> declineNamedInConversation(
-      List<ReviewResponse.Finding> previous,
+      PreviousRound round,
       List<ReviewResponse.PreviousFindingStatus> statuses,
       List<GitHubCommentClient.IssueComment> conversationComments,
       BotIdentity botIdentity,
       VerifiedWriters writers,
       Supplier<String> reviewedCode) {
     var directives = maintainerDeclines(conversationComments, botIdentity, writers);
-    if (previous == null || directives.isEmpty()) {
+    var previous = round.findings();
+    if (previous.isEmpty() || directives.isEmpty()) {
       return statuses;
     }
     var declines = new LinkedHashMap<Integer, List<String>>();
-    var shared = sharedPostedLocators(previous);
+    var shared = round.sharedNames();
     for (var at = 0; at < statuses.size(); at++) {
       var status = statuses.get(at);
       var id = status.id();
@@ -3628,6 +3728,7 @@ public class FollowUpAnalyzer {
         replay.open(), chrono, new PostedThreads(inlineComments, botIdentity)::holds);
     return heldEntries(
         replay.open().values(),
+        sharedAcrossRounds(priorAiResponses),
         new BackstopInputs(
             inlineComments,
             conversationComments,
@@ -4704,11 +4805,15 @@ public class FollowUpAnalyzer {
    * than the open thread it restates, are two entries in every round: listing a defect twice is the
    * safe direction, and an entry that leaves with no status is not.
    */
-  private List<HeldPrevious> heldEntries(Collection<OpenFinding> open, BackstopInputs in) {
+  /**
+   * @param shared the posted locators two findings of the stored rounds share ({@link
+   *     #sharedAcrossRounds}), which no conversation directive names
+   */
+  private List<HeldPrevious> heldEntries(
+      Collection<OpenFinding> open, Set<String> shared, BackstopInputs in) {
     var held = new ArrayList<HeldPrevious>();
     var directives = maintainerDeclines(in.conversationComments(), in.botIdentity(), in.writers());
     var code = in.reviewedCode() == null ? null : ReviewContextLoader.memoize(in.reviewedCode());
-    var shared = sharedPostedLocators(open.stream().map(OpenFinding::finding).toList());
     for (var member : open) {
       var named = conversationMayName(member.finding(), shared);
       var entry =

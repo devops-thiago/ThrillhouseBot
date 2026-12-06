@@ -323,7 +323,9 @@ class ReviewOrchestratorTest {
         .when(followUpAnalyzer.clearNamedInConversation(any(), any(), any(), any(), any()))
         .thenAnswer(invocation -> invocation.getArgument(1));
     lenient()
-        .when(followUpAnalyzer.clearNamedInConversation(any(), any(), any(), any(), any(), any()))
+        .when(
+            followUpAnalyzer.clearNamedInConversation(
+                any(FollowUpAnalyzer.PreviousRound.class), any(), any(), any(), any(), any()))
         .thenAnswer(invocation -> invocation.getArgument(1));
     lenient()
         .when(
@@ -8947,7 +8949,14 @@ class ReviewOrchestratorTest {
             .thenAnswer(inv -> inv.getArgument(1));
         when(followUpAnalyzer.addUnreportedVanished(any(), any(), any(), any()))
             .thenAnswer(inv -> inv.getArgument(1));
-        when(followUpAnalyzer.recheckDeclines(any(), any(), any(), any(), any(), any(), any()))
+        when(followUpAnalyzer.recheckDeclines(
+                any(FollowUpAnalyzer.PreviousRound.class),
+                any(),
+                any(),
+                any(),
+                any(),
+                any(),
+                any()))
             .thenReturn(
                 List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", "reopened")));
         when(followUpAnalyzer.matchFindingThreads(

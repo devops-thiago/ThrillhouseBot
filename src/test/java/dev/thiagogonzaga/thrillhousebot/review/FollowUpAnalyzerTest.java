@@ -5198,6 +5198,74 @@ class FollowUpAnalyzerTest {
             sharedTitleBackstop(NAMES_SHOWN + NAMES_OTHER, HIDDEN_PATH, SHOWN_PATH, OTHER_PATH)));
   }
 
+  // The latest round's finding and an older round's still-open one post as one name: the model
+  // path and the backstop each read the directive against both, so neither is cleared.
+  @Test
+  void aNameTwoRoundsPostAlikeHoldsBothFindings() {
+    var older = analyzer.parseResponse(sharedTitleJson(SHOWN_PATH));
+    var newer = analyzer.parseResponse(sharedTitleJson(HIDDEN_PATH));
+    var rounds = List.of(newer, older);
+    var conversation = List.of(maintainerSays(NAMES_SHOWN));
+    var unresolved = List.of(bothUnresolved().getFirst());
+
+    assertEquals(
+        unresolved,
+        analyzer.clearNamedInConversation(
+            FollowUpAnalyzer.PreviousRound.over(rounds),
+            unresolved,
+            conversation,
+            List.of(),
+            BOT_ID,
+            KnownWriters.ALL));
+    assertEquals(
+        unresolved,
+        analyzer.recheckDeclines(
+            FollowUpAnalyzer.PreviousRound.over(rounds),
+            unresolved,
+            List.of(),
+            List.of(
+                maintainerSays(
+                    NAMES_SHOWN.replace("resolved", "declined")
+                        + "\nThe input is checked by the caller.")),
+            BOT_ID,
+            KnownWriters.ALL,
+            () -> "code"));
+    var resolver = new DiffLineResolver(Map.of(HIDDEN_PATH, patch(10), SHOWN_PATH, patch(10)));
+    var held =
+        analyzer.unreportedUnresolvedStatusesFromParsed(
+            rounds,
+            List.of(new ReviewResponse.PreviousFindingStatus(1, "resolved", "fixed")),
+            List.of(),
+            conversation,
+            resolver,
+            BOT_ID,
+            KnownWriters.ALL);
+    assertEquals(1, held.size(), held.toString());
+  }
+
+  // A decline naming two findings posted as one name declines neither in the backstop.
+  @Test
+  void backstopHoldsBothFindingsADeclineCannotTellApart() {
+    assertEquals(
+        List.of(1, 2),
+        heldIds(
+            sharedTitleBackstop(
+                NAMES_SHOWN.replace("resolved", "declined")
+                    + "\nThe input is checked by the caller.",
+                HIDDEN_PATH,
+                SHOWN_PATH)));
+  }
+
+  // A maintainer quoting the command inside a code element is not using it.
+  @Test
+  void aDirectiveQuotedInsideACodeElementClearsNothing() {
+    var quoted =
+        "<code>&#96;&#64;<span></span>thrillhousebot resolved src&#47;A&#46;java&#58;10 — SQL"
+            + " injection&#96;</code>";
+
+    assertEquals(List.of(1, 2), heldIds(backstopWith(List.of(maintainerSays(quoted)))));
+  }
+
   @Test
   void clearNamedInConversationHoldsBothFindingsADirectiveCannotTellApart() {
     var previous = analyzer.parseResponse(sharedTitleJson(HIDDEN_PATH, SHOWN_PATH)).findings();

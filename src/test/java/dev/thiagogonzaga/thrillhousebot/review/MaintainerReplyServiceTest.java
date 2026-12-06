@@ -1406,6 +1406,25 @@ class MaintainerReplyServiceTest {
     assertTrue(ack.startsWith("This comment names no open finding on record"), ack);
   }
 
+  // A finding on record that is no longer open still shares the name, as the review reads it.
+  @Test
+  void theAcknowledgementMatchesNoFindingItCannotTellApartFromAClosedOne() {
+    var ack =
+        ackFor(
+            "@thrillhousebot resolved `src/ab.java:10` — SQL injection",
+            storedFinding("src/a\u200Bb.java", 10, "SQL injection", "open"),
+            new FindingLedger.Row(
+                "second",
+                new FindingLedger.Subject(
+                    "src/ab.java", 10, "medium", "high", "SQL injection", null),
+                null,
+                null,
+                new FindingLedger.Status("resolved", null, null),
+                null));
+
+    assertTrue(ack.startsWith("This comment names no open finding on record"), ack);
+  }
+
   @Test
   void aParaphrasedTitleIsReportedUnmatchedWithTheTitleOnRecord() {
     var ack =

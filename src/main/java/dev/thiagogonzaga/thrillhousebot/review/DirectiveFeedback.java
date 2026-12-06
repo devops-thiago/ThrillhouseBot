@@ -49,9 +49,14 @@ final class DirectiveFeedback {
     if (open.isEmpty()) {
       return Optional.empty();
     }
-    // Two findings posted as one name are named by neither, as the review reads it.
+    // Two findings on record posted as one name, open or not, are named by neither, as the review
+    // reads it over every stored round.
     var shared =
-        FollowUpAnalyzer.sharedPostedLocators(open.stream().map(DirectiveFeedback::locatorOf));
+        FollowUpAnalyzer.sharedPostedLocators(
+            rows.stream()
+                .map(FindingLedger.Row::subject)
+                .filter(s -> s.file() != null)
+                .map(DirectiveFeedback::locatorOf));
     open = open.stream().filter(s -> !shared.contains(locatorOf(s).posted())).toList();
     var naming = FollowUpAnalyzer.CommentNaming.of(body);
     var matched = open.stream().filter(s -> naming.names(s.file(), s.line(), s.title())).toList();
