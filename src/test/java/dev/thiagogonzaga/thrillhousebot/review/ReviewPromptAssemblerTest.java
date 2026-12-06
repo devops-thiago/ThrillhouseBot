@@ -1323,7 +1323,8 @@ class ReviewPromptAssemblerTest {
           VerifiedWriters.none(),
           List.of(),
           true,
-          language);
+          language,
+          CitedLocationResolver.RepositoryListing.NONE);
     }
 
     private static ReviewOrchestrator.ReviewRequest request() {

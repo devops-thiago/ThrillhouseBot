@@ -58,7 +58,8 @@ final class ReviewContexts {
         ctx.verifiedWriters(),
         ctx.priorRoundStarts(),
         ctx.inlineCommentsComplete(),
-        language);
+        language,
+        ctx.repositoryListing());
   }
 
   /** A first-round context with no files, in {@code language}. */
@@ -94,6 +95,7 @@ final class ReviewContexts {
         KnownWriters.ALL,
         List.of(),
         true,
-        language);
+        language,
+        CitedLocationResolver.RepositoryListing.NONE);
   }
 }
