@@ -1042,7 +1042,7 @@ class OverviewScreenTest {
             "It retries. ");
     List<UnaryOperator<String>> cutters =
         List.of(
-            CountStatements::withoutCounts,
+            text -> CountStatements.withoutCounts(text, ENGLISH, PurposeCuts.Sink.NONE),
             text -> OverviewScreen.withoutInventedTickets(text, "", PurposeCuts.Sink.NONE),
             text -> OverviewScreen.screenedText(text, "+x", ""));
     var random = new Random(1667);
@@ -1065,7 +1065,9 @@ class OverviewScreenTest {
     var text = "`a. b` c. ``d. Shows 3 findings. ".repeat(20_000);
 
     var kept =
-        assertTimeoutPreemptively(Duration.ofSeconds(5), () -> CountStatements.withoutCounts(text));
+        assertTimeoutPreemptively(
+            Duration.ofSeconds(5),
+            () -> CountStatements.withoutCounts(text, ENGLISH, PurposeCuts.Sink.NONE));
 
     assertTrue(inOrder(spanTexts(kept), spanTexts(text)));
   }

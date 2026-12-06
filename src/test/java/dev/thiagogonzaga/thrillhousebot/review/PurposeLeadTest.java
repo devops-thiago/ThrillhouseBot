@@ -34,6 +34,7 @@ import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSession;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
 import dev.thiagogonzaga.thrillhousebot.github.InstructionsResolver;
+import dev.thiagogonzaga.thrillhousebot.github.ReviewLanguage;
 import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
 import dev.thiagogonzaga.thrillhousebot.review.ai.AiResponseTruncatedException;
 import dev.thiagogonzaga.thrillhousebot.review.ai.AiReviewService;
@@ -659,7 +660,7 @@ class PurposeLeadTest {
     var salvaged =
         answer("Adds `retry(3 files changed. Then` backoff to `Client`. It retries reads.");
 
-    var opened = PurposeLead.salvagedAndOpened(1L, salvaged, files);
+    var opened = PurposeLead.salvagedAndOpened(1L, salvaged, files, ReviewLanguage.ENGLISH);
 
     assertEquals(PurposeLead.computed(files) + " It retries reads.", opened.prPurpose());
     assertFalse(MarkdownSafe.proseLine(opened.prPurpose()).contains("`"), opened.prPurpose());

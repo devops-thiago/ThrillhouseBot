@@ -281,13 +281,15 @@ class CountStatementsTest {
   void aPeriodInsideACodeSpanEndsNoSentence() {
     var purpose = "Adds `retry(3 files changed. Then` backoff to `Client`. It retries reads.";
 
-    var kept = CountStatements.withoutCounts(purpose);
+    var kept = CountStatements.withoutCounts(purpose, ENGLISH, PurposeCuts.Sink.NONE);
 
     assertEquals("It retries reads.", kept);
     assertEquals("It retries reads.", MarkdownSafe.proseLine(kept));
     assertEquals(
         "Adds `retry(a. Then` backoff to `Client`.",
         CountStatements.withoutCounts(
-            "Adds `retry(a. Then` backoff to `Client`. Shows 3 findings."));
+            "Adds `retry(a. Then` backoff to `Client`. Shows 3 findings.",
+            ENGLISH,
+            PurposeCuts.Sink.NONE));
   }
 }
