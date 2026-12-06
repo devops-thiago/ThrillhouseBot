@@ -660,8 +660,7 @@ class FindingBasisTest {
 
     var posted =
         new SuggestionFormatter()
-            .formatReviewComment(
-                scanFinding, false, 1, basis.provenance(scanFinding, "", ENGLISH));
+            .formatReviewComment(scanFinding, false, 1, basis.provenance(scanFinding, "", ENGLISH));
 
     assertEquals(1, posted.split("deterministic security scan", -1).length - 1, posted);
     assertTrue(posted.contains(SecurityScan.PROVENANCE), posted);

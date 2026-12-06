@@ -109,8 +109,7 @@ final class FindingBasis implements FindingVerificationService.Outcomes {
    * read in the review's {@code language}.
    */
   String provenance(Finding finding, String linkedIssues, String language) {
-    return finding != null
-            && LinkedIssueCitations.citesLinkedIssue(finding, linkedIssues, language)
+    return finding != null && LinkedIssueCitations.citesLinkedIssue(finding, linkedIssues, language)
         ? "Grounded in linked issue"
         : "";
   }
