@@ -1393,7 +1393,9 @@ class LinkedIssueCitationsTest {
         "O critério de aceitação de no máximo 8 anúncios ativos por vendedor não foi atendido.",
         "A issue vinculada exige 'cada vendedor publica no máximo 8 anúncios ativos'.",
         "O cadastro aceita o nono anúncio porque o critério de aceitação 'cada vendedor publica no"
-            + " máximo 8 anúncios' não é lido."
+            + " máximo 8 anúncios' não é lido.",
+        // A cue that names the issue by number is in no language: the text around it is.
+        "A issue #113 exige 'cada vendedor publica no máximo 8 anúncios ativos'."
       })
   void aPortugueseCitationOfAnEnglishIssueIsNotJudged(String description) {
     var finding = finding("low", "low", "Limite de anúncios ignorado", description);
