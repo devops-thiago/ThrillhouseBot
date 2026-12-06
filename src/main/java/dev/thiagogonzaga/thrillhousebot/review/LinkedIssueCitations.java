@@ -351,19 +351,45 @@ final class LinkedIssueCitations {
       return new Sources(Source.of(linkedIssues, portuguese), numbered, portuguese);
     }
 
-    Source forKeys(Set<String> keys) {
+    /**
+     * The named issues, read together. In a pt-BR review a citation is held only to the issues
+     * written in its language ({@code cited}): an issue in another language cannot confirm it or
+     * condemn it, whichever issue the section lists first.
+     */
+    Source forKeys(Set<String> keys, ProseLanguage cited) {
+      var sameLanguage = new ArrayList<Source>();
+      Source otherLanguage = null;
+      for (var key : keys) {
+        var source = numbered.get(key);
+        if (source == null) {
+          continue;
+        }
+        if (portuguese && cited.differsFrom(source.language())) {
+          if (otherLanguage == null) {
+            otherLanguage = source;
+          }
+          continue;
+        }
+        sameLanguage.add(source);
+      }
+      if (sameLanguage.isEmpty()) {
+        return otherLanguage == null
+            ? new Source("", Set.of(), Set.of(), ProseLanguage.UNKNOWN)
+            : new Source("", Set.of(), Set.of(), otherLanguage.language());
+      }
+      return merged(sameLanguage);
+    }
+
+    private static Source merged(List<Source> sources) {
       var normalized = new StringBuilder();
       var words = new LinkedHashSet<String>();
       var folded = new LinkedHashSet<String>();
       var language = ProseLanguage.UNKNOWN;
-      for (var key : keys) {
-        var source = numbered.get(key);
-        if (source != null) {
-          normalized.append(source.normalized()).append(' ');
-          words.addAll(source.words());
-          folded.addAll(source.foldedWords());
-          language = language == source.language() ? language : language.or(source.language());
-        }
+      for (var source : sources) {
+        normalized.append(source.normalized()).append(' ');
+        words.addAll(source.words());
+        folded.addAll(source.foldedWords());
+        language = language == source.language() ? language : language.or(source.language());
       }
       return new Source(normalized.toString(), words, folded, language);
     }
@@ -691,8 +717,8 @@ final class LinkedIssueCitations {
       if (quote != null
           && quote.start() - after <= MAX_CUE_TO_QUOTE
           && quote.start() < sentenceEnd) {
-        var source = sourceFor(cue, quote.start());
         var body = text.subSequence(quote.start() + 1, quote.end() - 1).toString();
+        var source = sourceFor(cue, quote.start(), citedLanguage(body, prose));
         var verdict =
             DescriptionGapScreen.appearsIn(body, source.normalized())
                 ? Verdict.MATCHED
@@ -704,8 +730,8 @@ final class LinkedIssueCitations {
         return new Citation(start, after, Verdict.UNJUDGED, portuguese);
       }
       var end = clauseEnd(after, portuguese);
-      var source = sourceFor(cue, end);
       var words = text.subSequence(after, end).toString();
+      var source = sourceFor(cue, end, citedLanguage(words, prose));
       var verdict = judgeWords(words, source.wordsFor(portuguese), portuguese);
       return new Citation(start, end, inLanguage(verdict, words, prose, source), portuguese);
     }
@@ -738,6 +764,14 @@ final class LinkedIssueCitations {
      * issue to be told from an invented criterion, so it is left as it is written. The criterion's
      * language is its own words', else the prose around it, else Portuguese.
      */
+    /**
+     * The language {@link #inLanguage} holds a criterion to: its own words, else the prose around
+     * it.
+     */
+    private ProseLanguage citedLanguage(String criterion, ProseLanguage prose) {
+      return ProseLanguage.of(criterion).or(prose).or(ProseLanguage.PORTUGUESE);
+    }
+
     private Verdict inLanguage(
         Verdict verdict, String criterion, ProseLanguage prose, Source source) {
       if (verdict != Verdict.UNMATCHED || !sources.portuguese()) {
@@ -763,7 +797,7 @@ final class LinkedIssueCitations {
     }
 
     /** The nearest numbered attribution before this citation, outside an earlier quoted passage. */
-    private Source sourceFor(Cue cue, int end) {
+    private Source sourceFor(Cue cue, int end, ProseLanguage cited) {
       var from = Math.max(sentenceStart(cue.start()), quotes.endBefore(cue.start()));
       while (numbers.found && numbers.matcher.end() <= end) {
         previousNumberStart = numbers.matcher.start();
@@ -773,7 +807,8 @@ final class LinkedIssueCitations {
           ? sources.all()
           : sources.forKeys(
               DescriptionGapCarryover.issuesNamed(
-                  text.subSequence(previousNumberStart, end).toString()));
+                  text.subSequence(previousNumberStart, end).toString()),
+              cited);
     }
 
     private int sentenceStart(int at) {

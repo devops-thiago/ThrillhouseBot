@@ -1039,6 +1039,61 @@ class LinkedIssueCitationsTest {
   }
 
   @Test
+  void aMixedLanguagePairIsJudgedInTheCitationsLanguageWhateverTheSectionOrder() {
+    var englishQuote =
+        "As issues #113 e #228 exigem 'Each seller can publish at most 8 active listings'.";
+    var portugueseQuote =
+        "As issues #113 e #228 exigem 'Cada vendedor pode publicar no máximo 8 anúncios ativos'.";
+    var portugueseFirst = mixedIssues(PT_113_BODY, EN_228_BODY);
+    var englishFirst = mixedIssues(EN_228_BODY, PT_113_BODY);
+
+    assertEquals(described(englishQuote, EN_228_ONLY), described(englishQuote, portugueseFirst));
+    assertEquals(described(englishQuote, EN_228_ONLY), described(englishQuote, englishFirst));
+    assertEquals(described(portugueseQuote, PT_113), described(portugueseQuote, portugueseFirst));
+    assertEquals(described(portugueseQuote, PT_113), described(portugueseQuote, englishFirst));
+  }
+
+  private static List<String> described(String description, String issues) {
+    return LinkedIssueCitations.apply(
+            responseOf(finding("low", "low", "Limite de anúncios ignorado", description)),
+            issues,
+            PT_BR)
+        .findings()
+        .stream()
+        .map(finding -> finding.description())
+        .toList();
+  }
+
+  private static String mixedIssues(String first, String second) {
+    return "Issues this pull request is linked to: #113, #228\n\n" + first + "\n" + second;
+  }
+
+  private static final String PT_113_BODY =
+      """
+      ### Issue #113: Limite de anúncios do marketplace
+      Linked by: closing keyword in the PR body
+      Acceptance criteria (from the issue):
+      - [ ] Cada vendedor pode publicar no máximo 8 anúncios ativos.
+      - [ ] Anúncios expiram após 30 dias sem renovação.
+      """;
+
+  private static final String EN_228_BODY =
+      """
+      ### Issue #228: Marketplace listing cap
+      Acceptance criteria (from the issue):
+      - [ ] Each seller can publish at most 8 active listings.
+      """;
+
+  private static final String EN_228_ONLY =
+      """
+      Issues this pull request is linked to: #228
+
+      ### Issue #228: Marketplace listing cap
+      Acceptance criteria (from the issue):
+      - [ ] Each seller can publish at most 8 active listings.
+      """;
+
+  @Test
   void aQuoteAttributedToNumberedIssuesInThePluralIsJudged() {
     var held =
         only(
