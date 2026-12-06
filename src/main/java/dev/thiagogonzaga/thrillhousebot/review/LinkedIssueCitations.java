@@ -17,6 +17,8 @@ package dev.thiagogonzaga.thrillhousebot.review;
 
 import dev.thiagogonzaga.thrillhousebot.LogSafe;
 import dev.thiagogonzaga.thrillhousebot.github.ReviewLanguage;
+import dev.thiagogonzaga.thrillhousebot.review.ai.CodeSpans;
+import dev.thiagogonzaga.thrillhousebot.review.ai.CodeSpans.Span;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import io.quarkus.logging.Log;
 import java.text.Normalizer;
@@ -1023,14 +1025,31 @@ final class LinkedIssueCitations {
    * citation a {@link #PT_CLAUSE_END} conjunction before it); the text's end without one. Used once
    * per cut; the scan keeps its own forward-only searches.
    */
-  private static int clauseEnd(String text, int from, boolean portuguese) {
-    var clause = CLAUSE_END.matcher(text);
-    var end = clause.find(from) ? clause.start() : text.length();
+  private static int clauseEnd(String text, int from, boolean portuguese, List<Span> spans) {
+    var clause = firstOutside(CLAUSE_END.matcher(text), from, spans);
+    var end = clause < 0 ? text.length() : clause;
     if (!portuguese) {
       return end;
     }
-    var conjunction = PT_CLAUSE_END.matcher(text).region(from, end);
-    return conjunction.find() ? conjunction.start() : end;
+    var conjunction = firstOutside(PT_CLAUSE_END.matcher(text), from, spans);
+    return conjunction >= 0 && conjunction < end ? conjunction : end;
+  }
+
+  /**
+   * Where the first match of {@code matcher} from {@code from} on starts outside every one of
+   * {@code spans}, or -1: a mark or a word inside a code span is code, and a cut there would leave
+   * half the span to pair with a later one (#1667). Each match is non-empty, so the search only
+   * moves forward.
+   */
+  private static int firstOutside(Matcher matcher, int from, List<Span> spans) {
+    var at = from;
+    while (matcher.find(at)) {
+      if (!CodeSpans.inside(matcher.start(), spans)) {
+        return matcher.start();
+      }
+      at = matcher.end();
+    }
+    return -1;
   }
 
   /**
@@ -1054,17 +1073,23 @@ final class LinkedIssueCitations {
     return new CitationScan(foldQuotes(text), keys, sources).firstUnmatched();
   }
 
+  /**
+   * {@code text} without {@code citation}: its clause from the joiner before it, or its sentence.
+   * Every bound is read outside the code spans of {@code text}, read once per cut, so a span goes
+   * whole with the cut or stays whole (#1667).
+   */
   private static String cut(String text, Citation citation) {
-    var sentenceStart = sentenceStart(text, citation.start());
-    var joiner = lastJoiner(text, sentenceStart, citation.start(), citation.portuguese());
+    var spans = CodeSpans.spans(text);
+    var sentenceStart = sentenceStart(text, citation.start(), spans);
+    var joiner = lastJoiner(text, sentenceStart, citation.start(), citation.portuguese(), spans);
     if (joiner >= 0) {
       // The citation's clause goes with it: "…'refunds are instant' criterion was never met".
-      var rest = text.substring(clauseEnd(text, citation.end(), citation.portuguese()));
+      var rest = text.substring(clauseEnd(text, citation.end(), citation.portuguese(), spans));
       // A clause ending at a conjunction ("but", "mas") keeps one space before it.
       var space = !rest.isEmpty() && Character.isLetterOrDigit(rest.charAt(0)) ? " " : "";
       return text.substring(0, joiner) + space + rest;
     }
-    var end = sentenceEnd(text, citation.end());
+    var end = sentenceEnd(text, citation.end(), spans);
     var next = end < text.length() ? end + 1 : end;
     return (text.substring(0, sentenceStart) + text.substring(next).stripLeading()).strip();
   }
@@ -1073,36 +1098,44 @@ final class LinkedIssueCitations {
    * Where the last joiner between {@code from} and {@code to} starts, a Portuguese one too for a
    * Portuguese citation; -1 without one.
    */
-  private static int lastJoiner(String text, int from, int to, boolean portuguese) {
+  private static int lastJoiner(
+      String text, int from, int to, boolean portuguese, List<Span> spans) {
     var region = text.substring(from, to);
     // A joiner inside a quote is part of the quote, not of the sentence.
     var quotes = QuotedPassages.in(foldQuotes(region));
-    var after = quotes.isEmpty() ? 0 : quotes.getLast().end();
-    var at = lastMatch(JOINER, region, after);
+    var after = from + (quotes.isEmpty() ? 0 : quotes.getLast().end());
+    var at = lastMatch(JOINER.matcher(region), from, after, spans);
     if (portuguese) {
-      at = Math.max(at, lastMatch(PT_JOINER, region, after));
+      at = Math.max(at, lastMatch(PT_JOINER.matcher(region), from, after, spans));
     }
-    return at < 0 ? -1 : from + at;
+    return at;
   }
 
-  /** Where the last match of {@code pattern} in {@code text} from {@code after} starts; or -1. */
-  private static int lastMatch(Pattern pattern, String text, int after) {
-    var matcher = pattern.matcher(text);
+  /**
+   * Where the last match of {@code matcher}, over the text from {@code offset} on, starts at or
+   * after {@code after} and outside every one of {@code spans}, a joiner inside a code span being
+   * code (#1667); or -1. Positions are in the whole text.
+   */
+  private static int lastMatch(Matcher matcher, int offset, int after, List<Span> spans) {
     var at = -1;
-    var from = after;
+    var from = after - offset;
     while (matcher.find(from)) {
-      at = matcher.start();
+      if (!CodeSpans.inside(offset + matcher.start(), spans)) {
+        at = offset + matcher.start();
+      }
       from = matcher.end();
     }
     return at;
   }
 
-  /** Where the sentence holding {@code at} starts. */
-  private static int sentenceStart(String text, int at) {
-    var ends = SENTENCE_END.matcher(text.substring(0, at));
+  /** Where the sentence holding {@code at} starts, read outside {@code spans}. */
+  private static int sentenceStart(String text, int at, List<Span> spans) {
+    var ends = SENTENCE_END.matcher(text).region(0, at);
     var start = 0;
     while (ends.find()) {
-      start = ends.end();
+      if (!CodeSpans.inside(ends.start(), spans)) {
+        start = ends.end();
+      }
     }
     // The blanks after the previous sentence's mark stay with it.
     while (start < at && Character.isWhitespace(text.charAt(start))) {
@@ -1111,10 +1144,13 @@ final class LinkedIssueCitations {
     return start;
   }
 
-  /** Where the sentence running at {@code from} ends: its mark, or the text's end. */
-  private static int sentenceEnd(String text, int from) {
-    var end = SENTENCE_END.matcher(text);
-    return end.find(from) ? end.start() : text.length();
+  /**
+   * Where the sentence running at {@code from} ends: its mark outside {@code spans}, or the text's
+   * end.
+   */
+  private static int sentenceEnd(String text, int from, List<Span> spans) {
+    var end = firstOutside(SENTENCE_END.matcher(text), from, spans);
+    return end < 0 ? text.length() : end;
   }
 
   /**
@@ -1124,8 +1160,10 @@ final class LinkedIssueCitations {
    * criterion, while "which violates the linked issue's '…'" is not.
    */
   private static boolean reportsUnmetCriterion(String text, List<Citation> citations) {
+    // Read once for the text, so its citations share one reading of its spans.
+    var spans = citations.isEmpty() ? List.<Span>of() : CodeSpans.spans(text);
     for (var citation : citations) {
-      if (citation.verdict() == Verdict.MATCHED && !affirmed(text, citation)) {
+      if (citation.verdict() == Verdict.MATCHED && !affirmed(text, citation, spans)) {
         return true;
       }
     }
@@ -1137,15 +1175,16 @@ final class LinkedIssueCitations {
    * verb in any form, or a relative clause about the code, and no word saying the code goes against
    * it ("does not match", "fails to meet").
    */
-  private static boolean affirmed(String text, Citation citation) {
-    var sentenceLead = text.substring(sentenceStart(text, citation.start()), citation.start());
+  private static boolean affirmed(String text, Citation citation, List<Span> spans) {
+    var sentenceLead =
+        text.substring(sentenceStart(text, citation.start(), spans), citation.start());
     var breaks = CLAUSE_BREAK.matcher(sentenceLead);
     var clauseStart = 0;
     while (breaks.find()) {
       clauseStart = breaks.end();
     }
     var lead = sentenceLead.substring(clauseStart);
-    var rest = text.substring(citation.end(), sentenceEnd(text, citation.end()));
+    var rest = text.substring(citation.end(), sentenceEnd(text, citation.end(), spans));
     var tailEnd = CLAUSE_BREAK.matcher(rest);
     var tail = tailEnd.find() ? rest.substring(0, tailEnd.start()) : rest;
     var portuguese = citation.portuguese();

@@ -1879,4 +1879,82 @@ class LinkedIssueCitationsTest {
     assertEquals(description, held.description());
     assertEquals("medium", held.confidence());
   }
+
+  /**
+   * #1667: a gap's citation is cut at sentence and clause ends outside its code spans, so a span
+   * goes whole with the cut or stays whole, in English and in Portuguese.
+   */
+  @Test
+  void aGapCitationCutTakesACodeSpanWhole() {
+    assertEquals(
+        List.of("Uses `Client` now."),
+        LinkedIssueCitations.screenGaps(
+            List.of(
+                "Adds `a. Then` the linked issue asks for 'refunds are instant everywhere'. Uses"
+                    + " `Client` now."),
+            KOTLIN_228,
+            ENGLISH));
+    assertEquals(
+        List.of("Usa `Client` agora."),
+        LinkedIssueCitations.screenGaps(
+            List.of(
+                "Adiciona `a. Então` a issue vinculada exige 'reembolsos são instantâneos'. Usa"
+                    + " `Client` agora."),
+            PT_113,
+            PT_BR));
+  }
+
+  /**
+   * #1667: a finding's citation clause is cut from its joiner to a clause end outside its code
+   * spans, so no half span is left to pair with a later one, in English and in Portuguese.
+   */
+  @Test
+  void aFindingCitationCutTakesACodeSpanWhole() {
+    var english =
+        only(
+            LinkedIssueCitations.apply(
+                responseOf(
+                    finding(
+                        "low",
+                        "low",
+                        "Retries reads",
+                        "Retries reads, `then, now` the linked issue asks for 'refunds are instant"
+                            + " everywhere' in `Client, Pool` now. It reads `Cache` twice.")),
+                KOTLIN_228,
+                ENGLISH));
+    var portuguese =
+        only(
+            LinkedIssueCitations.apply(
+                responseOf(
+                    finding(
+                        "low",
+                        "low",
+                        "Repete leituras",
+                        "Repete leituras, `então, agora` a issue vinculada exige 'reembolsos são"
+                            + " instantâneos' em `Client, Pool` agora. Lê `Cache` duas vezes.")),
+                PT_113,
+                PT_BR));
+
+    assertEquals("Retries reads. It reads `Cache` twice.", english.description());
+    assertEquals("Repete leituras. Lê `Cache` duas vezes.", portuguese.description());
+  }
+
+  /** A Portuguese conjunction after the clause's end does not end the clause cut before it. */
+  @Test
+  void aPortugueseConjunctionPastTheClauseEndLeavesTheCutAtThatEnd() {
+    var held =
+        only(
+            LinkedIssueCitations.apply(
+                responseOf(
+                    finding(
+                        "low",
+                        "low",
+                        "Repete leituras",
+                        "Repete leituras e a issue vinculada exige 'reembolsos são instantâneos'."
+                            + " Mas lê `Cache` duas vezes.")),
+                PT_113,
+                PT_BR));
+
+    assertEquals("Repete leituras. Mas lê `Cache` duas vezes.", held.description());
+  }
 }
