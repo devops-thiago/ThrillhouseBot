@@ -1957,4 +1957,79 @@ class LinkedIssueCitationsTest {
 
     assertEquals("Repete leituras. Mas lê `Cache` duas vezes.", held.description());
   }
+
+  /**
+   * #1667: a citation's sentence ends at a mark outside its code spans, and a Portuguese clause at
+   * a conjunction outside them, so the span after the citation goes whole with the cut.
+   */
+  @Test
+  void aCitationCutEndsOutsideTheCodeSpanAfterIt() {
+    var english =
+        only(
+            LinkedIssueCitations.apply(
+                responseOf(
+                    finding(
+                        "low",
+                        "low",
+                        "Charges twice",
+                        "Charges twice. The linked issue asks for 'refunds are instant"
+                            + " everywhere' in `a. b` now. It reads `Cache` twice.")),
+                KOTLIN_228,
+                ENGLISH));
+    var portuguese =
+        only(
+            LinkedIssueCitations.apply(
+                responseOf(
+                    finding(
+                        "low",
+                        "low",
+                        "Repete leituras",
+                        "Repete leituras e a issue vinculada exige 'reembolsos são instantâneos'"
+                            + " em `mas x` agora. Lê `Cache` duas vezes.")),
+                PT_113,
+                PT_BR));
+
+    assertEquals("Charges twice. It reads `Cache` twice.", english.description());
+    assertEquals("Repete leituras. Lê `Cache` duas vezes.", portuguese.description());
+  }
+
+  /**
+   * #1667: whether a finding says the code meets a criterion is read over its sentence as code
+   * spans bound it: a period inside a span ends nothing, so "implements `x. y` the criterion" is
+   * the code meeting it, and "is met `a. b` not by retries" is not.
+   */
+  @Test
+  void whetherACitationIsAffirmedIsReadOverTheSentenceItsSpansBound() {
+    var implementing =
+        finding(
+            "low",
+            "low",
+            "Renewal month",
+            "It implements `x. y` the linked issue's criterion 'Annual-plan subscribers are charged"
+                + " only in their renewal month'.");
+    var implementingPortuguese =
+        finding(
+            "low",
+            "low",
+            "Limite de anúncios",
+            "Implementa `x. y` o critério 'no máximo 8 anúncios ativos'.");
+    var notByRetries =
+        finding(
+            "low",
+            "low",
+            "Renewal month",
+            "The linked issue's criterion 'Annual-plan subscribers are charged only in their"
+                + " renewal month' is met `a. b` not by retries.");
+
+    var kept = only(LinkedIssueCitations.apply(responseOf(implementing), KOTLIN_228, ENGLISH));
+    assertEquals("low", kept.risk());
+    assertEquals("low", kept.confidence());
+    var keptPortuguese =
+        only(LinkedIssueCitations.apply(responseOf(implementingPortuguese), PT_113, PT_BR));
+    assertEquals("low", keptPortuguese.risk());
+    assertEquals("low", keptPortuguese.confidence());
+    var raised = only(LinkedIssueCitations.apply(responseOf(notByRetries), KOTLIN_228, ENGLISH));
+    assertEquals("medium", raised.risk());
+    assertEquals("medium", raised.confidence());
+  }
 }
