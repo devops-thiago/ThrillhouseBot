@@ -16,6 +16,7 @@
 package dev.thiagogonzaga.thrillhousebot.review;
 
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
+import dev.thiagogonzaga.thrillhousebot.review.ai.CodeSpans;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import io.quarkus.logging.Log;
 import java.util.ArrayList;
@@ -393,9 +394,10 @@ final class OverviewScreen {
 
   /**
    * A file summary's text with its findings talk and invented setting names cut, or {@code ""} when
-   * nothing true is left. The first clause is the file's role: when it fails, the summary goes. A
-   * setting name {@code known} holds (a finding or the PR text named it) is not invented, even when
-   * it sits on a line the patch does not show.
+   * nothing true is left. Sentences, clauses and parts are cut only outside code spans (#1667), so
+   * a cut takes a span whole. The first clause is the file's role: when it fails, the summary goes.
+   * A setting name {@code known} holds (a finding or the PR text named it) is not invented, even
+   * when it sits on a line the patch does not show.
    */
   static String screenedText(String summary, String patch, String known) {
     var text = summary.strip();
@@ -408,7 +410,7 @@ final class OverviewScreen {
     for (var sentence : sentences(text)) {
       // A placeholder clause ("TBD; renders the dashboard") is dropped like a placeholder summary.
       var clauses =
-          Arrays.stream(sentence.split(";"))
+          clauses(sentence).stream()
               .map(String::strip)
               .filter(c -> !c.isEmpty() && !isPlaceholder(c))
               .map(c -> withoutUntrueParts(c, patch, known))
@@ -429,6 +431,24 @@ final class OverviewScreen {
       }
     }
     return String.join(" ", kept);
+  }
+
+  /**
+   * {@code sentence} split at each semicolon outside its code spans: one inside a span is code, and
+   * a cut there would leave half the span behind (#1667).
+   */
+  private static List<String> clauses(String sentence) {
+    var spans = CodeSpans.spans(sentence);
+    var clauses = new ArrayList<String>();
+    var from = 0;
+    for (var at = sentence.indexOf(';'); at >= 0; at = sentence.indexOf(';', at + 1)) {
+      if (!CodeSpans.inside(at, spans)) {
+        clauses.add(sentence.substring(from, at));
+        from = at + 1;
+      }
+    }
+    clauses.add(sentence.substring(from));
+    return clauses;
   }
 
   /**
@@ -455,9 +475,12 @@ final class OverviewScreen {
     var parts = new ArrayList<String>();
     var separators = new ArrayList<String>();
     var from = 0;
+    var spans = CodeSpans.spans(clause);
     var cuts = PART_SEPARATOR.matcher(clause);
     while (cuts.find()) {
-      if (countConnector(clause, cuts.start(), cuts.end())) {
+      // A separator inside a code span is code: a cut there would leave half the span (#1667).
+      if (CodeSpans.inside(cuts.start(), spans)
+          || countConnector(clause, cuts.start(), cuts.end())) {
         continue;
       }
       parts.add(clause.substring(from, cuts.start()).strip());
@@ -954,15 +977,21 @@ final class OverviewScreen {
    * title ({@link #TITLE_ABBREVIATIONS}: "Dr. Smith"), or a number after a reference ({@link
    * #REFERENCE_ABBREVIATIONS}: "No. 5"), or after an initialism ("U.S. Bank"). Otherwise a period
    * ends the sentence, "etc." and a capitalised word such as "Vite." included ("…, codecs, etc.
-   * Adds the rotator.").
+   * Adds the rotator."). A sentence end inside a code span ends nothing, so a cut never leaves half
+   * a span behind to pair with a later one (#1667), as {@link SummaryRibbon} reads the first
+   * sentence.
    */
   static List<String> sentences(String paragraph) {
     // Stripped, so a sentence end is always followed by the next sentence's first character.
     var text = paragraph.strip();
+    var spans = CodeSpans.spans(text);
     var result = new ArrayList<String>();
     var start = 0;
     var ends = SENTENCE_END.matcher(text);
     while (ends.find()) {
+      if (CodeSpans.inside(ends.start(), spans)) {
+        continue;
+      }
       var before = text.substring(start, ends.start());
       // Never empty: the text before a sentence end holds that end's punctuation at least.
       var words = before.split("\\s");

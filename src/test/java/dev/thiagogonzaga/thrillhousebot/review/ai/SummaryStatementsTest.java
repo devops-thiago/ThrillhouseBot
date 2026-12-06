@@ -515,4 +515,37 @@ class SummaryStatementsTest {
     assertEquals(2, all.earlierStatements().size());
     assertEquals("[R2] src/B.kt: writes\n", SummaryStatements.line(all.earlierStatements().get(1)));
   }
+
+  /**
+   * #1667: a sentence end inside a code span, a line break included, ends no sentence, so the check
+   * cuts the sentence the span is in whole.
+   */
+  @Test
+  void aSentenceEndInsideACodeSpanEndsNoSentence() {
+    var purpose = "Adds `retry. Then` backoff to `Client`. It retries reads.\nUses `a.\nB` too.";
+    var statements = SummaryStatements.of(summary(purpose, List.of(), null), false);
+
+    assertEquals(
+        List.of(
+            "Adds `retry. Then` backoff to `Client`.", "It retries reads.", "Uses `a.\nB` too."),
+        statements.statements().stream()
+            .filter(s -> s.kind() == SummaryStatements.Kind.SENTENCE)
+            .map(SummaryStatements.Statement::text)
+            .toList());
+    assertEquals(
+        "Adds `retry. Then` backoff to `Client`.", SummaryStatements.firstSentence(purpose));
+    assertEquals(
+        "It retries reads.\nUses `a.\nB` too.", statements.without(Set.of("S1")).prPurpose());
+  }
+
+  /** #1667: a line break a sentence holds inside a code span is sent as a blank, of any kind. */
+  @ParameterizedTest
+  @ValueSource(strings = {"\n", "\r", "\r\n", "\u2028"})
+  void aLineBreakInsideACodeSpanIsSentAsABlank(String lineBreak) {
+    var purpose = "Uses `a." + lineBreak + "B` too. Done.";
+
+    var statements = SummaryStatements.of(summary(purpose, List.of(), null), false).statements();
+
+    assertEquals("[S1] Uses `a. B` too.\n", SummaryStatements.line(statements.getFirst()));
+  }
 }

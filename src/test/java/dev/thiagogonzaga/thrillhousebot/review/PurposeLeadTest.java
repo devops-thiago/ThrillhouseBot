@@ -648,4 +648,20 @@ class PurposeLeadTest {
     var afterCard = card < 0 ? ribbon : ribbon.substring(ribbon.indexOf("\n\n", card));
     return afterCard.lines().filter(line -> line.startsWith("> ")).toList();
   }
+
+  /**
+   * #1667: the count screen reads a period inside a code span as no sentence end, so it cuts the
+   * lead with its span whole, and the computed lead opens what is left.
+   */
+  @Test
+  void aLeadCutAtAPeriodInsideACodeSpanGoesWithTheWholeSpan() {
+    var files = files("src/main/A.java");
+    var salvaged =
+        answer("Adds `retry(3 files changed. Then` backoff to `Client`. It retries reads.");
+
+    var opened = PurposeLead.salvagedAndOpened(1L, salvaged, files);
+
+    assertEquals(PurposeLead.computed(files) + " It retries reads.", opened.prPurpose());
+    assertFalse(MarkdownSafe.proseLine(opened.prPurpose()).contains("`"), opened.prPurpose());
+  }
 }

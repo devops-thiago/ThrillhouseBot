@@ -24,8 +24,8 @@ import java.util.Map;
  * The code spans of one line of model text, read as CommonMark and {@code MarkdownProse} read them:
  * a run of backticks opens one that the next run of the same length closes, and outside a span a
  * backslash takes the next character as it is. A text cut into sentences or clauses is cut outside
- * its spans ({@link #endAt}), and what a cut leaves has its unclosed backticks escaped ({@link
- * #selfContained}), so a backtick left alone never pairs with a later span (#1667).
+ * its spans ({@link #inside}), so a cut takes a span whole and never leaves a backtick whose
+ * partner it took to pair with a later span (#1667).
  */
 public final class CodeSpans {
 
