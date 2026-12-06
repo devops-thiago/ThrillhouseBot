@@ -5243,6 +5243,19 @@ class FollowUpAnalyzerTest {
     assertEquals(1, held.size(), held.toString());
   }
 
+  // No stored round shares nothing; an absent round raised nothing.
+  @Test
+  void previousRoundOverNoRoundsHasNothingToHold() {
+    assertEquals(
+        new FollowUpAnalyzer.PreviousRound(List.of(), Set.of()),
+        FollowUpAnalyzer.PreviousRound.over(null));
+    var round = analyzer.parseResponse(sharedTitleJson(SHOWN_PATH));
+    var withAbsent = new ArrayList<ReviewResponse>();
+    withAbsent.add(round);
+    withAbsent.add(null);
+    assertEquals(Set.of(), FollowUpAnalyzer.sharedAcrossRounds(withAbsent));
+  }
+
   // A decline naming two findings posted as one name declines neither in the backstop.
   @Test
   void backstopHoldsBothFindingsADeclineCannotTellApart() {

@@ -1420,7 +1420,8 @@ class MaintainerReplyServiceTest {
                 null,
                 null,
                 new FindingLedger.Status("resolved", null, null),
-                null));
+                null),
+            storedFinding(null, 10, "File-level finding", "resolved"));
 
     assertTrue(ack.startsWith("This comment names no open finding on record"), ack);
   }
