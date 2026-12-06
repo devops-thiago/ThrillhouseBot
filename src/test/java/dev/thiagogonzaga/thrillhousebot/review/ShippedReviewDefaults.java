@@ -105,7 +105,10 @@ final class ShippedReviewDefaults {
     return null;
   }
 
-  /** {@code ${ENV:default}} read as {@code default}; any other value as written. */
+  /**
+   * {@code ${ENV:default}} read as {@code default}. A placeholder with no default reads as empty.
+   * Any other value is returned as written.
+   */
   private static String unsubstituted(String value) {
     var trimmed = value.strip();
     if (trimmed.startsWith("${") && trimmed.endsWith("}")) {
