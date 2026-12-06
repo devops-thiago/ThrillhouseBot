@@ -2159,4 +2159,88 @@ class LinkedIssueCitationsTest {
     assertEquals("medium", raised.risk());
     assertEquals("medium", raised.confidence());
   }
+
+  /** The renewal-month criterion of #228, quoted. */
+  private static final String RENEWAL_MONTH =
+      "'Annual-plan subscribers are charged only in their renewal month'";
+
+  /**
+   * #1667: a description is read with the spans it is posted with, one line at a time, when its
+   * citation is judged: a backtick a line break leaves alone opens no span, so the comma after it
+   * ends the clause and "implements" is not read with the citation.
+   */
+  @Test
+  void aDescriptionCitationIsJudgedWithTheSpansOfItsLines() {
+    var finding =
+        finding(
+            "low",
+            "low",
+            "Renewal month",
+            "It implements `x\nwhich, y` the linked issue's criterion " + RENEWAL_MONTH + ".");
+
+    var held = only(LinkedIssueCitations.apply(responseOf(finding), KOTLIN_228, ENGLISH));
+
+    assertEquals("medium", held.risk());
+  }
+
+  /** #1667: "the linked issue" on a line no span covers is named in a description. */
+  @Test
+  void aDescriptionNamesTheIssueOutsideTheSpansOfItsLines() {
+    var finding =
+        finding(
+            "low",
+            "low",
+            "Retries",
+            "Calls `retry( twice.\nSee the linked issue for details.\nUses `x` now.");
+
+    var held = only(LinkedIssueCitations.apply(responseOf(finding), KOTLIN_228, ENGLISH));
+
+    assertEquals(
+        "Calls `retry( twice.\nSee the linked issue #228 for details.\nUses `x` now.",
+        held.description());
+  }
+
+  /** #1667: a title holds no span, so "the linked issue" in backticks is named there too. */
+  @Test
+  void aTitleNamesTheIssueInsideItsBackticks() {
+    var finding = finding("low", "low", "Per `the linked issue` wording", "Retries twice.");
+
+    var held = only(LinkedIssueCitations.apply(responseOf(finding), KOTLIN_228, ENGLISH));
+
+    assertEquals("Per `the linked issue #228` wording", held.title());
+  }
+
+  /**
+   * #1667: a title holds no span, so its citation is judged with the comma between its backticks
+   * ending the clause, and "implements" is not read with the citation.
+   */
+  @Test
+  void aTitleCitationIsJudgedWithNoSpans() {
+    var finding =
+        finding(
+            "low",
+            "low",
+            "It implements `x, y` the linked issue's criterion " + RENEWAL_MONTH,
+            "Retries twice.");
+
+    var held = only(LinkedIssueCitations.apply(responseOf(finding), KOTLIN_228, ENGLISH));
+
+    assertEquals("medium", held.risk());
+  }
+
+  /** #1667: a description citation on a line no span covers grounds the finding. */
+  @Test
+  void aDescriptionCitationOutsideTheSpansOfItsLinesGroundsTheFinding() {
+    var finding =
+        new Finding(
+            RiskLevel.MEDIUM,
+            "Billing.java",
+            5,
+            "Retries",
+            "Calls `retry( twice.\nThe linked issue asks for " + RENEWAL_MONTH + ".\nUses `x` now.",
+            null,
+            null);
+
+    assertTrue(LinkedIssueCitations.citesLinkedIssue(finding, KOTLIN_228, ENGLISH));
+  }
 }
