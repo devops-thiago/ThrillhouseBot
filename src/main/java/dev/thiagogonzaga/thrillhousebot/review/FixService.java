@@ -894,9 +894,11 @@ public class FixService {
   }
 
   /**
-   * Opens the fix pull request from the branch just created, or returns {@code null} when GitHub
-   * refuses it. The branch is then deleted, so a failed {@code /fix} leaves no branch behind; a
-   * failed delete is logged.
+   * Opens the fix pull request from the branch just created, or returns {@code null} when that
+   * fails. The branch is deleted only when GitHub definitely refused the pull request, a
+   * response-carrying 4xx, so a failed {@code /fix} leaves no branch behind in that case. A timeout
+   * or a 5xx is left alone: the pull request may already exist, and deleting its branch would
+   * remove it. A failed delete is logged.
    */
   private GitHubGitDataClient.CreatedPullRequest openPullRequestOrDeleteBranch(
       String auth,
@@ -913,18 +915,41 @@ public class FixService {
           task.owner(),
           task.repo(),
           task.prNumber());
-      try {
-        gitDataClient.deleteBotBranch(auth, ACCEPT, task.owner(), task.repo(), branchName);
-      } catch (RuntimeException deleteFailure) {
+      if (pullRequestRefused(e)) {
+        deleteFixBranch(auth, task, request, branchName);
+      } else {
         Log.warnf(
-            deleteFailure,
-            "/fix could not delete branch %s after the pull request failed on %s/%s #%d",
-            request.head(),
-            task.owner(),
-            task.repo(),
-            task.prNumber());
+            "/fix left branch %s on %s/%s #%d because opening the pull request may have succeeded",
+            request.head(), task.owner(), task.repo(), task.prNumber());
       }
       return null;
+    }
+  }
+
+  /** Whether GitHub's response shows the pull request was not created. */
+  private static boolean pullRequestRefused(RuntimeException failure) {
+    return ReviewPublisher.webApplicationFailure(failure)
+        .map(WebApplicationException::getResponse)
+        .map(jakarta.ws.rs.core.Response::getStatus)
+        .filter(status -> status >= 400 && status < 500)
+        .isPresent();
+  }
+
+  private void deleteFixBranch(
+      String auth,
+      FixTask task,
+      GitHubGitDataClient.CreatePullRequestRequest request,
+      String branchName) {
+    try {
+      gitDataClient.deleteBotBranch(auth, ACCEPT, task.owner(), task.repo(), branchName);
+    } catch (RuntimeException deleteFailure) {
+      Log.warnf(
+          deleteFailure,
+          "/fix could not delete branch %s after the pull request failed on %s/%s #%d",
+          request.head(),
+          task.owner(),
+          task.repo(),
+          task.prNumber());
     }
   }
 

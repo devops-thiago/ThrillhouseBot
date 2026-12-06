@@ -53,6 +53,7 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.logging.Level;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -1646,7 +1647,7 @@ class FixServiceTest {
     prWithFooFile();
     gitDataSucceeds();
     when(gitDataClient.createPullRequest(any(), any(), eq("owner"), eq("repo"), any()))
-        .thenThrow(new RuntimeException("422"));
+        .thenThrow(new WebApplicationException(422));
     // The client's own check runs, so the name FixService builds has to pass it.
     doCallRealMethod().when(gitDataClient).deleteBotBranch(any(), any(), any(), any(), any());
     modelEditsFoo();
@@ -1664,7 +1665,7 @@ class FixServiceTest {
     prWithFooFile();
     gitDataSucceeds();
     when(gitDataClient.createPullRequest(any(), any(), eq("owner"), eq("repo"), any()))
-        .thenThrow(new RuntimeException("422"));
+        .thenThrow(new WebApplicationException(422));
     doThrow(new RuntimeException("500"))
         .when(gitDataClient)
         .deleteBotBranch(any(), any(), any(), any(), any());
@@ -1699,6 +1700,28 @@ class FixServiceTest {
 
     verify(gitDataClient, never()).deleteBotBranch(any(), any(), any(), any(), any());
     assertEquals(FixService.PUSH_FAILED, threadReply());
+  }
+
+  @ParameterizedTest
+  @MethodSource("ambiguousOpenFailures")
+  void leavesTheBranchWhenOpeningThePullRequestIsAmbiguous(RuntimeException failure) {
+    findingThreadExists();
+    prWithFooFile();
+    gitDataSucceeds();
+    when(gitDataClient.createPullRequest(any(), any(), eq("owner"), eq("repo"), any()))
+        .thenThrow(failure);
+    modelEditsFoo();
+
+    service.execute(task());
+
+    verify(gitDataClient, never()).deleteBotBranch(any(), any(), any(), any(), any());
+    assertEquals(FixService.PUSH_FAILED, threadReply());
+  }
+
+  static Stream<Named<RuntimeException>> ambiguousOpenFailures() {
+    return Stream.of(
+        named("timeout", new RuntimeException("timeout")),
+        named("server error", new WebApplicationException(Response.status(500).build())));
   }
 
   // ---- Prompt inputs ----
