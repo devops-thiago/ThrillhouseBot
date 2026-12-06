@@ -13641,7 +13641,9 @@ class ReviewOrchestratorTest {
               BOT_ID,
               new PendingReviewGuard());
       orchestrator = newOrchestrator(new OutdatedOutputHider(config, visibility, BOT_ID));
-      when(summaryGenerator.generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), any()))
+      // VerdictBuilder always calls generate(SummaryRequest, SummaryInputs). The class setup stubs
+      // that overload to an empty summary, which publishes no comment.
+      when(summaryGenerator.generate(any(PrSummaryGenerator.SummaryRequest.class), any()))
           .thenReturn(SUMMARY);
       when(reviewClient.createPendingReview(any(), any(), any(), any(), anyInt(), any()))
           .thenReturn(
