@@ -42,9 +42,9 @@ cannot resolve its review threads.
   leaves it out.
 - **Inline finding provenance cue and clean-pass "What was checked" summary** (#1586): inline
   review comments with `REVIEW_SHOW_EVIDENCE` on now render a concise deterministic `<sub>`
-  provenance footer above the hidden finding marker, stating what the Basis block does not: the
-  deterministic security scan as the finding's source, or a linked issue that holds the criterion
-  the finding quotes or names; it is omitted cleanly when adding it would cross GitHub's
+  provenance footer above the hidden finding marker, stating what the Basis block does not: a
+  linked issue that holds the criterion the finding quotes or names (a finding the deterministic
+  security scan raised already states that in its description); it is omitted cleanly when adding it would cross GitHub's
   comment-body limit; clean passes with zero open findings and no truncation,
   degradation, fail-open verification, or failing CI now include a collapsed
   `<details><summary>What was checked</summary>` summary populated strictly from deterministic
