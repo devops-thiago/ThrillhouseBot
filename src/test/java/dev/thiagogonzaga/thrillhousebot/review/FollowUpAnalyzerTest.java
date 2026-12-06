@@ -5145,6 +5145,30 @@ class FollowUpAnalyzerTest {
         KnownWriters.ALL);
   }
 
+  /**
+   * The backstop over one round per path, newest first, so the last path is an older round. This
+   * round reports nothing, and every finding is still in the diff, so each one reaches {@link
+   * FollowUpAnalyzer#heldPreviousFindings}.
+   */
+  private List<FollowUpAnalyzer.HeldPrevious> heldOlderRounds(
+      String decline, String... pathsNewestFirst) {
+    var rounds = new ArrayList<ReviewResponse>();
+    for (var path : pathsNewestFirst) {
+      rounds.add(analyzer.parseResponse(sharedTitleJson(path)));
+    }
+    return analyzer.heldPreviousFindings(
+        rounds,
+        List.of(),
+        List.of(),
+        List.of(maintainerSays(decline)),
+        new DiffLineResolver(
+            Map.of(HIDDEN_PATH, patch(10), SHOWN_PATH, patch(10), OTHER_PATH, patch(10))),
+        BOT_ID,
+        KnownWriters.ALL,
+        Map.of(),
+        () -> "+unrelated();");
+  }
+
   // A path holding an invisible character is named by the path the bot posts for it.
   @Test
   void backstopClearsAFindingNamedByThePathPostedForIt() {
@@ -5267,6 +5291,42 @@ class FollowUpAnalyzerTest {
                     + "\nThe input is checked by the caller.",
                 HIDDEN_PATH,
                 SHOWN_PATH)));
+  }
+
+  // The same decline the backstop applies to a unique older finding — a blank line, then a reason
+  // the reviewed code does not contradict — justifies that finding, and holds both when an older
+  // finding and another post as the one path:line the comment names.
+  @Test
+  void anOlderRoundDeclineJustifiesAUniqueNameAndHoldsBothPostedAsOne() {
+    var decline =
+        """
+        @thrillhousebot declined `src/ab.java:10` — %s
+
+        The column name comes from an allow-list, never from the request.
+        """
+            .formatted(SHARED_TITLE);
+
+    var alone = heldOlderRounds(decline, OTHER_PATH, SHOWN_PATH);
+    var named =
+        alone.stream()
+            .filter(entry -> SHOWN_PATH.equals(entry.finding().file()))
+            .findFirst()
+            .orElseThrow();
+    assertFalse(named.holdsOpen());
+    assertEquals(FollowUpAnalyzer.EARLIER_ROUND_ID, named.status().id());
+    assertEquals("justified", named.status().status());
+    assertEquals(FollowUpAnalyzer.conversationDeclinedNote(BOT_ID), named.status().note());
+    assertEquals(
+        new ReviewResult.EarlierRound(named.finding(), null), named.status().earlierRound());
+
+    var both = heldOlderRounds(decline, HIDDEN_PATH, SHOWN_PATH);
+    assertEquals(2, both.size(), both.toString());
+    assertTrue(both.stream().anyMatch(entry -> HIDDEN_PATH.equals(entry.finding().file())));
+    assertTrue(both.stream().anyMatch(entry -> SHOWN_PATH.equals(entry.finding().file())));
+    assertTrue(both.stream().allMatch(FollowUpAnalyzer.HeldPrevious::holdsOpen), both.toString());
+    assertTrue(
+        both.stream().allMatch(entry -> FollowUpAnalyzer.HELD_NOTE.equals(entry.status().note())),
+        both.toString());
   }
 
   // A maintainer quoting the command inside a code element is not using it.
