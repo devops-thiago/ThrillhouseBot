@@ -1232,16 +1232,44 @@ final class LinkedIssueCitations {
     }
     var lead = text.substring(clauseStart, citation.start());
     var restEnd = sentenceEnd(text, citation.end(), spans);
-    var tail = text.substring(citation.end(), firstBreak(text, citation.end(), restEnd, spans));
+    var tailEnd = firstBreak(text, citation.end(), restEnd, spans);
     var portuguese = citation.portuguese();
     var relative =
         RELATIVE.matcher(lead).find() || (portuguese && PT_RELATIVE.matcher(lead).find());
     // A relative clause hangs off the clause before it, so a negation there is about the same code:
-    // "the code does not expire listings, which the linked issue's '…' requires".
-    var judged = (relative ? sentenceLead : lead) + " " + tail;
-    var affirms = anyFinds(AFFIRMS, judged) || (portuguese && anyFinds(PT_AFFIRMS, judged));
-    var violates = anyFinds(VIOLATIONS, judged) || (portuguese && anyFinds(PT_VIOLATIONS, judged));
+    // "the code does not expire listings, which the linked issue's '…' requires". A word inside a
+    // code span is code, as a clause break inside one is, so it affirms and violates nothing.
+    var regionStart = relative ? leadStart : clauseStart;
+    var affirms =
+        findsOutside(AFFIRMS, text, regionStart, citation.start(), spans)
+            || findsOutside(AFFIRMS, text, citation.end(), tailEnd, spans)
+            || (portuguese
+                && (findsOutside(PT_AFFIRMS, text, regionStart, citation.start(), spans)
+                    || findsOutside(PT_AFFIRMS, text, citation.end(), tailEnd, spans)));
+    var violates =
+        findsOutside(VIOLATIONS, text, regionStart, citation.start(), spans)
+            || findsOutside(VIOLATIONS, text, citation.end(), tailEnd, spans)
+            || (portuguese
+                && (findsOutside(PT_VIOLATIONS, text, regionStart, citation.start(), spans)
+                    || findsOutside(PT_VIOLATIONS, text, citation.end(), tailEnd, spans)));
     return (relative || affirms) && !violates;
+  }
+
+  /** Whether one of {@code patterns} matches {@code text} in {@code [from, to)} outside a span. */
+  private static boolean findsOutside(
+      List<Pattern> patterns, String text, int from, int to, List<Span> spans) {
+    if (from >= to) {
+      return false;
+    }
+    for (var pattern : patterns) {
+      var matcher = pattern.matcher(text).region(from, to);
+      while (matcher.find()) {
+        if (!CodeSpans.inside(matcher.start(), spans)) {
+          return true;
+        }
+      }
+    }
+    return false;
   }
 
   /**
@@ -1256,10 +1284,6 @@ final class LinkedIssueCitations {
       }
     }
     return to;
-  }
-
-  private static boolean anyFinds(List<Pattern> patterns, String text) {
-    return patterns.stream().anyMatch(pattern -> pattern.matcher(text).find());
   }
 
   /**

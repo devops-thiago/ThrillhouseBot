@@ -2160,6 +2160,31 @@ class LinkedIssueCitationsTest {
     assertEquals("medium", raised.confidence());
   }
 
+  /** A word inside a code span is code: it neither meets a criterion nor undoes a meeting. */
+  @Test
+  void aWordInsideACodeSpanNeitherAffirmsNorViolates() {
+    var codedAffirm =
+        finding(
+            "low",
+            "low",
+            "Renewal month",
+            "It `matches` the linked issue's criterion " + RENEWAL_MONTH + ".");
+    var codedViolation =
+        finding(
+            "low",
+            "low",
+            "Renewal month",
+            "It matches the linked issue's criterion "
+                + RENEWAL_MONTH
+                + " despite `not` being ready.");
+
+    var unmet = only(LinkedIssueCitations.apply(responseOf(codedAffirm), KOTLIN_228, ENGLISH));
+    var met = only(LinkedIssueCitations.apply(responseOf(codedViolation), KOTLIN_228, ENGLISH));
+
+    assertEquals("medium", unmet.risk());
+    assertEquals("low", met.risk());
+  }
+
   /** The renewal-month criterion of #228, quoted. */
   private static final String RENEWAL_MONTH =
       "'Annual-plan subscribers are charged only in their renewal month'";

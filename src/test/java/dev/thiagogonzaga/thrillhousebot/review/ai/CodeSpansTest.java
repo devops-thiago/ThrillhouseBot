@@ -97,5 +97,9 @@ class CodeSpansTest {
         List.of("`e`", "`g`"),
         CodeSpans.spansByLine(text).stream().map(s -> text.substring(s.start(), s.end())).toList());
     assertEquals(1, CodeSpans.spans("a `b\nc` d").size());
+
+    var separated = "a `b\u2028c` d";
+    assertEquals(List.of(), CodeSpans.spansByLine(separated));
+    assertEquals(1, CodeSpans.spans(separated).size());
   }
 }

@@ -19,6 +19,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 /**
  * The code spans of one line of model text, read as CommonMark and {@code MarkdownProse} read them:
@@ -28,6 +29,9 @@ import java.util.Map;
  * partner it took to pair with a later span (#1667).
  */
 public final class CodeSpans {
+
+  /** A line break as the summary's sentence rules read one: {@code \\R}. */
+  private static final Pattern LINE_BREAK = Pattern.compile("\\R");
 
   private CodeSpans() {}
 
@@ -109,25 +113,30 @@ public final class CodeSpans {
   /**
    * The code spans of {@code text} as a renderer that keeps only spans opening and closing on one
    * line reads them ({@code MarkdownProse.block}): each line's spans, read on that line alone, in
-   * order. A carriage return ends a line as a line feed does.
+   * order. A line ends at the same break the summary's sentences use, {@code \\R}, so a line
+   * separator such as U+2028 splits a span the same way a line feed does.
    */
   public static List<Span> spansByLine(String text) {
     var spans = new ArrayList<Span>();
+    var breaks = LINE_BREAK.matcher(text);
     var start = 0;
-    for (var at = 0; at <= text.length(); at++) {
-      if (at == text.length() || text.charAt(at) == '\n' || text.charAt(at) == '\r') {
-        for (var span : spans(text.substring(start, at))) {
-          spans.add(
-              new Span(
-                  start + span.start(),
-                  start + span.content(),
-                  start + span.contentEnd(),
-                  start + span.end()));
-        }
-        start = at + 1;
-      }
+    while (breaks.find()) {
+      addLine(spans, text, start, breaks.start());
+      start = breaks.end();
     }
+    addLine(spans, text, start, text.length());
     return spans;
+  }
+
+  private static void addLine(List<Span> spans, String text, int start, int end) {
+    for (var span : spans(text.substring(start, end))) {
+      spans.add(
+          new Span(
+              start + span.start(),
+              start + span.content(),
+              start + span.contentEnd(),
+              start + span.end()));
+    }
   }
 
   /**
