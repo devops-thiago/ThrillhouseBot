@@ -36,9 +36,9 @@ import org.junit.jupiter.api.Test;
 
 /**
  * With only {@code GITHUB_URL} naming another GitHub, every client the application has reaches that
- * host on the paths of GitHub Enterprise Server: the bot's REST and GraphQL clients, its reads
- * through hub4j with a caller's token, the GitHub App extension's REST and GraphQL clients, and
- * dashboard sign-in and sign-out.
+ * host on the paths of GitHub Enterprise Server: the bot's REST and GraphQL clients, the Git Data
+ * client {@code /fix} pushes with, its reads through hub4j with a caller's token, the GitHub App
+ * extension's REST and GraphQL clients, and dashboard sign-in and sign-out.
  *
  * <p>The profile blanks {@code GITHUB_API_URL} and {@code GITHUB_GRAPHQL_URL}, which GitHub Actions
  * sets to github.com in every job and which would otherwise win over the derived addresses.
@@ -55,6 +55,8 @@ class GitHubAddressWiringTest {
   @Inject @RestClient GitHubInstallationClient botRest;
 
   @Inject @RestClient GitHubGraphQLClient botGraphql;
+
+  @Inject @RestClient GitHubGitDataClient botGitData;
 
   @Inject GitHubTokenReads tokenReads;
 
@@ -77,8 +79,11 @@ class GitHubAddressWiringTest {
     botRest.getRepository("token bot-rest", "application/vnd.github+json", "octo", "repo").close();
     botGraphql.executeOnce(
         "Bearer bot-graphql", new GitHubGraphQLClient.GraphQLRequest(QUERY, Map.of()));
+    botGitData.getCommitOnce(
+        "token bot-git-data", "application/vnd.github+json", "octo", "repo", "abc123");
 
     assertReceived("GET /api/v3/repos/octo/repo", "token bot-rest");
+    assertReceived("GET /api/v3/repos/octo/repo/git/commits/abc123", "token bot-git-data");
     assertReceived("POST /api/graphql", "Bearer bot-graphql");
   }
 
@@ -140,6 +145,9 @@ class GitHubAddressWiringTest {
               .on(
                   "GET /api/v3/repos/octo/repo",
                   json(200, "{\"id\":1,\"name\":\"repo\",\"full_name\":\"octo/repo\"}"))
+              .on(
+                  "GET /api/v3/repos/octo/repo/git/commits/abc123",
+                  json(200, "{\"sha\":\"abc123\",\"tree\":{\"sha\":\"t0\"}}"))
               .on(
                   "GET /api/v3/installation/repositories",
                   json(200, "{\"total_count\":0,\"repositories\":[]}"))
