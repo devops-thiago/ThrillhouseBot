@@ -2058,4 +2058,31 @@ class LinkedIssueCitationsTest {
           List.of(text), LinkedIssueCitations.screenGaps(List.of(text), KOTLIN_228, language));
     }
   }
+
+  /** #1667: a comma inside a code span is code, so it opens no clause of its own. */
+  @Test
+  void aCommaInsideACodeSpanBreaksNoClauseOfTheAffirmation() {
+    var finding =
+        finding(
+            "low",
+            "low",
+            "Renewal month",
+            "It implements `x, y` the linked issue's criterion 'Annual-plan subscribers are charged"
+                + " only in their renewal month'.");
+
+    var held = only(LinkedIssueCitations.apply(responseOf(finding), KOTLIN_228, ENGLISH));
+    var tailed =
+        finding(
+            "low",
+            "low",
+            "Renewal month",
+            "The linked issue's criterion 'Annual-plan subscribers are charged only in their"
+                + " renewal month' is met by `run, x` and never by retries.");
+    var raised = only(LinkedIssueCitations.apply(responseOf(tailed), KOTLIN_228, ENGLISH));
+
+    assertEquals("low", held.risk());
+    assertEquals("low", held.confidence());
+    assertEquals("medium", raised.risk());
+    assertEquals("medium", raised.confidence());
+  }
 }

@@ -1185,17 +1185,19 @@ final class LinkedIssueCitations {
    * it ("does not match", "fails to meet").
    */
   private static boolean affirmed(String text, Citation citation, List<Span> spans) {
-    var sentenceLead =
-        text.substring(sentenceStart(text, citation.start(), spans), citation.start());
-    var breaks = CLAUSE_BREAK.matcher(sentenceLead);
-    var clauseStart = 0;
+    var leadStart = sentenceStart(text, citation.start(), spans);
+    var sentenceLead = text.substring(leadStart, citation.start());
+    // A comma or a semicolon inside a code span is code: it breaks no clause (#1667).
+    var breaks = CLAUSE_BREAK.matcher(text).region(leadStart, citation.start());
+    var clauseStart = leadStart;
     while (breaks.find()) {
-      clauseStart = breaks.end();
+      if (!CodeSpans.inside(breaks.start(), spans)) {
+        clauseStart = breaks.end();
+      }
     }
-    var lead = sentenceLead.substring(clauseStart);
-    var rest = text.substring(citation.end(), sentenceEnd(text, citation.end(), spans));
-    var tailEnd = CLAUSE_BREAK.matcher(rest);
-    var tail = tailEnd.find() ? rest.substring(0, tailEnd.start()) : rest;
+    var lead = text.substring(clauseStart, citation.start());
+    var restEnd = sentenceEnd(text, citation.end(), spans);
+    var tail = text.substring(citation.end(), firstBreak(text, citation.end(), restEnd, spans));
     var portuguese = citation.portuguese();
     var relative =
         RELATIVE.matcher(lead).find() || (portuguese && PT_RELATIVE.matcher(lead).find());
@@ -1205,6 +1207,20 @@ final class LinkedIssueCitations {
     var affirms = anyFinds(AFFIRMS, judged) || (portuguese && anyFinds(PT_AFFIRMS, judged));
     var violates = anyFinds(VIOLATIONS, judged) || (portuguese && anyFinds(PT_VIOLATIONS, judged));
     return (relative || affirms) && !violates;
+  }
+
+  /**
+   * Where the first {@link #CLAUSE_BREAK} between {@code from} and {@code to} outside every one of
+   * {@code spans} stands; {@code to} without one.
+   */
+  private static int firstBreak(String text, int from, int to, List<Span> spans) {
+    var breaks = CLAUSE_BREAK.matcher(text).region(from, to);
+    while (breaks.find()) {
+      if (!CodeSpans.inside(breaks.start(), spans)) {
+        return breaks.start();
+      }
+    }
+    return to;
   }
 
   private static boolean anyFinds(List<Pattern> patterns, String text) {
