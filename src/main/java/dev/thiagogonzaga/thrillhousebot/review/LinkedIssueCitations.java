@@ -711,8 +711,10 @@ final class LinkedIssueCitations {
 
     /**
      * The language of the prose around a citation in a pt-BR review: Portuguese for a Portuguese
-     * cue, else its sentence's ({@link ProseLanguage}), read once per sentence; English, with
-     * nothing read, in an English review.
+     * cue, else its sentence's ({@link ProseLanguage}); English, with nothing read, in an English
+     * review. The sentence runs between two {@link #SENTENCE_END} marks and is keyed by the first,
+     * so each is read once however its cues are spaced: a cue right after a "?" with no blank opens
+     * no sentence of its own here.
      */
     private ProseLanguage proseLanguage(Cue cue, int sentenceEnd) {
       if (!sources.portuguese()) {
@@ -721,10 +723,10 @@ final class LinkedIssueCitations {
       if (cue.portuguese()) {
         return ProseLanguage.PORTUGUESE;
       }
-      var from = sentenceStart(cue.start());
-      if (from != languageSentenceStart) {
-        languageSentenceStart = from;
-        sentenceLanguage = ProseLanguage.of(text.subSequence(from, sentenceEnd));
+      sentenceStart(cue.start());
+      if (previousSentenceEnd != languageSentenceStart) {
+        languageSentenceStart = previousSentenceEnd;
+        sentenceLanguage = ProseLanguage.of(text.subSequence(previousSentenceEnd, sentenceEnd));
       }
       return sentenceLanguage;
     }

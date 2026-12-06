@@ -151,7 +151,8 @@ class LinkedIssueCitationsTest {
         "pt-quoted",
         "pt-unquoted",
         "pt-absent-quote",
-        "pt-conjunction"
+        "pt-conjunction",
+        "pt-question"
       })
   void citationPassReadsInputABoundedNumberOfTimes(String shape) {
     var unit =
@@ -164,6 +165,9 @@ class LinkedIssueCitationsTest {
           case "pt-absent-quote" -> "A issue vinculada trata de cobrança. ";
           // Only Portuguese clause ends: each search for an English one would read to the end.
           case "pt-conjunction" -> "critérios de aceite mas ";
+          // English cues right after a "?" with no blank: one sentence to SENTENCE_END, many
+          // starts.
+          case "pt-question" -> "?acceptance criterion zz";
           case "quoted" ->
               "Issue #228 requires 'Annual-plan subscribers are charged only in their renewal month'. ";
           case "unquoted" ->
@@ -181,7 +185,9 @@ class LinkedIssueCitationsTest {
 
     assertEquals(2_000, citations.size());
     var expected =
-        shape.endsWith("absent-quote") || shape.equals("pt-conjunction")
+        shape.endsWith("absent-quote")
+                || shape.equals("pt-conjunction")
+                || shape.equals("pt-question")
             ? LinkedIssueCitations.Verdict.UNJUDGED
             : LinkedIssueCitations.Verdict.MATCHED;
     assertTrue(citations.stream().allMatch(citation -> citation.verdict() == expected));
@@ -1557,6 +1563,19 @@ class LinkedIssueCitationsTest {
         assertTimeoutPreemptively(
             Duration.ofSeconds(10),
             () -> only(LinkedIssueCitations.apply(responseOf(finding), PT_113, PT_BR)));
+
+    assertSame(finding, held);
+  }
+
+  @Test
+  void cuesRightAfterAQuestionMarkAreReadInLinearTime() {
+    var text = "?acceptance criterion zz".repeat(8_000);
+    var finding = finding("low", "low", "Limite", text);
+
+    var held =
+        assertTimeoutPreemptively(
+            Duration.ofSeconds(10),
+            () -> only(LinkedIssueCitations.apply(responseOf(finding), KOTLIN_228, PT_BR)));
 
     assertSame(finding, held);
   }
