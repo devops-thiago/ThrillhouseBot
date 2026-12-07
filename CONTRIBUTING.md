@@ -222,8 +222,9 @@ commit, and say why in the body when the subject does not.
 
 The rulesets for `main` and for `release/**` require signed commits. GitHub
 must show every commit in your pull request as **Verified**. A pull request
-with an unsigned commit stays blocked even when every check is green and the
-approvals are in place (#1477 had to be redone as #1482 for this reason).
+with an unsigned commit can stay blocked even when every check is green and the
+approvals are in place (#1477 had to be redone as #1482 for this reason). Sign
+every commit rather than count on the squash merge to cover an unsigned one.
 
 This is separate from the DCO sign-off below, and you need both. The
 `Signed-off-by:` line is text in the commit message, added by `-s`. The

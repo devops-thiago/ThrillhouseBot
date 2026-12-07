@@ -48,16 +48,19 @@ same diff.
 ## Commit signatures
 
 - The `main` and `release/**` rulesets require signed commits: GitHub must show every commit
-  of a pull request as Verified. No CI job reports a missing signature; the pull request is
-  only blocked at merge time, after the checks and approvals are in (#1477, redone as #1482).
+  of a pull request as Verified. No CI job reports a missing signature; the pull request can
+  end up blocked at merge time, after the checks and approvals are in (#1477, redone as #1482).
+  A squash merge has let unsigned commits through before (#1484), so do not read a past merge
+  as proof that the rule is off.
 - The signature (`git commit -S`, or `commit.gpgsign=true`) and the DCO sign-off
   (`git commit -s`) are two requirements. Every commit needs both. Setup steps:
   CONTRIBUTING.md, "Signed commits".
 - Before the first commit on a branch, check that signing is configured:
   `git config --get commit.gpgsign` prints `true` and `git config --get user.signingkey` prints
   a key. After committing, `git cat-file commit HEAD` must show a `gpgsig` header. Do not rely
-  on `git log --format=%G?`: it prints `N` for a valid SSH signature unless
-  `gpg.ssh.allowedSignersFile` is set.
+  on `git log --format=%G?`: unless `gpg.ssh.allowedSignersFile` is set, Git cannot check an SSH
+  signature and reports a signed commit as unsigned (`N`, seen with Git 2.43) or as uncheckable
+  (`E`).
 - A tool cannot make the signature without the contributor's key. When signing is not
   configured, stop and ask the contributor to set it up. Do not push unsigned commits, and do
   not pass `--no-gpg-sign` or turn `commit.gpgsign` off to get a commit through.
