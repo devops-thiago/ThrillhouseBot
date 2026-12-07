@@ -62,19 +62,28 @@ public class PrImprovementService extends AbstractPrSuggestionGenerator {
   private static final String ACCEPT = "application/vnd.github+json";
   private static final String COMMAND = "/improve";
 
-  static final String NO_CHANGES =
-      "✨ ThrillhouseBot found no reviewable changes to improve in this PR.";
-  static final String GENERATION_FAILED =
-      "✨ ThrillhouseBot could not generate improvements for this PR. Please try `/improve` again.";
+  /** A reply that names the install, the way {@link BrandChrome#displayName} renders it. */
+  static String noChanges(String botName) {
+    return "✨ " + botName + " found no reviewable changes to improve in this PR.";
+  }
+
+  static String generationFailed(String botName) {
+    return "✨ "
+        + botName
+        + " could not generate improvements for this PR. Please try `/improve` again.";
+  }
 
   /**
    * Posted when the token budget could fit no part of the diff: the plan is empty but the omitted
    * list is not, so "no reviewable changes" would be false — there were changes, they could not be
    * read. Mirrors the sibling generators, which all name the budget as the cause.
    */
-  static final String NOT_COVERED =
-      "✨ ThrillhouseBot could not fit any part of this PR into the per-call input-token budget,"
-          + " so it has nothing to improve. Raise the input-token budget and re-run `/improve`.";
+  static String notCovered(String botName) {
+    return "✨ "
+        + botName
+        + " could not fit any part of this PR into the per-call input-token budget,"
+        + " so it has nothing to improve. Raise the input-token budget and re-run `/improve`.";
+  }
 
   /** The reply when the model suggested nothing, naming the install rather than the product. */
   static String nothingToImprove(String botName) {
@@ -162,7 +171,7 @@ public class PrImprovementService extends AbstractPrSuggestionGenerator {
               auth,
               COMMAND);
       if (inputs == null) {
-        postComment(auth, task, NO_CHANGES);
+        postComment(auth, task, noChanges(botDisplayName()));
         return;
       }
       // Resolved once and threaded downstream: the batches and the line map must agree on which
@@ -178,12 +187,17 @@ public class PrImprovementService extends AbstractPrSuggestionGenerator {
               PrSuggestionPrompts.userPrompt(),
               0);
       if (plan.batches().isEmpty()) {
-        postComment(auth, task, plan.truncated() ? NOT_COVERED + disclosure(plan) : NO_CHANGES);
+        postComment(
+            auth,
+            task,
+            plan.truncated()
+                ? notCovered(botDisplayName()) + disclosure(plan)
+                : noChanges(botDisplayName()));
         return;
       }
       var generated = generate(inputs, plan);
       if (generated == null) {
-        postComment(auth, task, GENERATION_FAILED);
+        postComment(auth, task, generationFailed(botDisplayName()));
         return;
       }
       var outcome = post(auth, task, inputs, reviewable, generated.improvements());

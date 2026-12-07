@@ -414,7 +414,7 @@ public abstract class AbstractPrSuggestionGenerator {
 
   /** The install's name for a sentence that names the bot, never a hard-coded product name. */
   protected String botDisplayName() {
-    return botIdentity.displayName();
+    return BrandChrome.displayName(botIdentity);
   }
 
   /** Visual chrome resolved from the current branding configuration. */

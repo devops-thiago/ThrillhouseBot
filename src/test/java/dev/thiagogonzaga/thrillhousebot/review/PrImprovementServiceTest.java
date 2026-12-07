@@ -114,9 +114,12 @@ class PrImprovementServiceTest {
     return serviceWith(formatter, BotIdentity.of("thrillhousebot[bot]"));
   }
 
+  private static String defaultBotName() {
+    return BrandChrome.displayName(BotIdentity.of("thrillhousebot[bot]"));
+  }
+
   private static String nothingToImproveForDefaultBot() {
-    return PrImprovementService.nothingToImprove(
-        BotIdentity.of("thrillhousebot[bot]").displayName());
+    return PrImprovementService.nothingToImprove(defaultBotName());
   }
 
   private PrImprovementService serviceWith(ReviewDiffFormatter formatter, BotIdentity identity) {
@@ -338,7 +341,7 @@ class PrImprovementServiceTest {
 
     service.handle(task(), AUTH);
 
-    assertEquals(PrImprovementService.NO_CHANGES, postedSummary());
+    assertEquals(PrImprovementService.noChanges(defaultBotName()), postedSummary());
     verifyNoInteractions(improveAssistant);
   }
 
@@ -349,7 +352,7 @@ class PrImprovementServiceTest {
 
     service.handle(task(), AUTH);
 
-    assertEquals(PrImprovementService.GENERATION_FAILED, postedSummary());
+    assertEquals(PrImprovementService.generationFailed(defaultBotName()), postedSummary());
   }
 
   @Test
@@ -360,7 +363,7 @@ class PrImprovementServiceTest {
 
     service.handle(task(), AUTH);
 
-    assertEquals(PrImprovementService.GENERATION_FAILED, postedSummary());
+    assertEquals(PrImprovementService.generationFailed(defaultBotName()), postedSummary());
   }
 
   @Test
@@ -407,7 +410,7 @@ class PrImprovementServiceTest {
     assertTrue(summary.contains("per-run comment cap was reached"), summary);
     assertTrue(summary.contains("**1**"), summary);
     assertNotEquals(nothingToImproveForDefaultBot(), summary);
-    assertTrue(summary.contains("Thrillhousebot posted no improvements"), summary);
+    assertTrue(summary.contains("ThrillhouseBot posted no improvements"), summary);
   }
 
   @Test
@@ -531,7 +534,7 @@ class PrImprovementServiceTest {
     serviceWith(nothingReviewable).handle(task(), AUTH);
 
     verify(nothingReviewable, never()).buildDiffStringWithStats(anyList(), anyList());
-    assertEquals(PrImprovementService.NO_CHANGES, postedSummary());
+    assertEquals(PrImprovementService.noChanges(defaultBotName()), postedSummary());
     verifyNoInteractions(improveAssistant);
     verify(prClient, never()).getPullRequest(any(), any(), any(), any(), anyInt());
   }
@@ -557,7 +560,7 @@ class PrImprovementServiceTest {
     // calling the model or NPE-ing on the null list.
     verify(reviewClient, never())
         .createPullRequestComment(any(), any(), any(), any(), anyInt(), any());
-    assertEquals(PrImprovementService.NO_CHANGES, postedSummary());
+    assertEquals(PrImprovementService.noChanges(defaultBotName()), postedSummary());
     verifyNoInteractions(improveAssistant);
   }
 
@@ -978,7 +981,7 @@ class PrImprovementServiceTest {
     service.handle(task(), AUTH);
 
     var body = postedSummary();
-    assertTrue(body.startsWith(PrImprovementService.NOT_COVERED), body);
+    assertTrue(body.startsWith(PrImprovementService.notCovered(defaultBotName())), body);
     assertTrue(body.contains("src/Foo.java"), body);
     assertTrue(body.contains("partial coverage"), body);
     verifyNoInteractions(improveAssistant);
