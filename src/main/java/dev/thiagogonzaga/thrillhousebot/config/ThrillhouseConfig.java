@@ -1306,11 +1306,13 @@ public interface ThrillhouseConfig {
    * Mermaid control-flow diagram in the PR summary. When {@link #enabled()} the model is asked to
    * emit a small Mermaid diagram of the affected control flow for non-trivial changes, which the
    * summary comment renders as a collapsible block (GitHub renders Mermaid natively). It rides the
-   * existing review call, so it costs only a few extra output tokens. On by default.
+   * summary call, so it costs only a few extra output tokens. Off by default: the diagram is
+   * written by the model from PR content, and only its syntax is checked unless the summary check
+   * is on.
    */
   interface DiagramConfig {
     /** Add a Mermaid control-flow diagram to the summary. */
-    @WithDefault("true")
+    @WithDefault("false")
     boolean enabled();
   }
 

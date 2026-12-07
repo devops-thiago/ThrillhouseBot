@@ -386,8 +386,10 @@ settings control.
 
 A review makes a review call, which returns findings and the status of earlier
 findings, and then a summary call, which writes the PR summary (purpose,
-description gaps, file walkthrough, labels, diagram) from the verified findings
-and the list of changed files. The summary call does not carry the diff, so it
+description gaps, file walkthrough, labels) from the verified findings and the
+list of changed files. `REVIEW_DIAGRAM_ENABLED=true` also asks it for a Mermaid
+control-flow diagram of the change; it is off by default, because only the
+diagram's syntax is checked unless `REVIEW_SUMMARY_VERIFICATION_ENABLED` is on. The summary call does not carry the diff, so it
 is small. When the review call reports findings, a verification call re-sends
 the diff with the candidate findings, so a review with findings sends the diff
 roughly twice, before retries. Output tokens and the other context add to that

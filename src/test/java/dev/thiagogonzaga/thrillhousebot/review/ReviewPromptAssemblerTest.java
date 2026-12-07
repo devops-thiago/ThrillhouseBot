@@ -531,6 +531,15 @@ class ReviewPromptAssemblerTest {
     }
 
     @Test
+    void theDiagramRequestIsLeftOutWhenTheDiagramIsOff() {
+      var inputs = assemble(false, List.of());
+
+      assertFalse(
+          inputs.summaryInstructions().contains("Control-Flow Diagram Request"),
+          inputs.summaryInstructions());
+    }
+
+    @Test
     void projectInstructionsReachBothCallsButPathScopedRulesOnlyTheReviewCall() {
       var inputs = assemble(false, List.of());
 

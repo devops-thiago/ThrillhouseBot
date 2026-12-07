@@ -82,7 +82,8 @@ cannot resolve its review threads.
   severity with the double-check, description-gap and security-scan counts, `Tests touched`, `First review` or
   `Follow-up`, `Large PR`, and the first sentence of what the PR does, with no extra model call.
   `REVIEW_SUMMARY_RIBBON_ENABLED=false` (new, default on) leaves it out;
-  `REVIEW_SUMMARY_IMPACT_LINE_ENABLED=true` (new, default off) adds the highest severity still open.
+  `REVIEW_SUMMARY_IMPACT_LINE_ENABLED` (new, default on) adds the highest severity still open;
+  `false` leaves it out.
 - **`GITHUB_URL` alone points the bot at another GitHub** (#1489): an unset or blank
   `GITHUB_API_URL` and `GITHUB_GRAPHQL_URL` are now derived from it, as
   `https://api.github.com` for `github.com`, `https://api.<subdomain>.ghe.com` for a `ghe.com`
@@ -100,14 +101,14 @@ cannot resolve its review threads.
   annotations page per annotated check (at most five, other apps before GitHub Actions jobs), so
   there is no new GitHub App permission.
   `REVIEW_STATIC_ANALYSIS_MAX_CHARS` (default 3000) caps the section. (#34)
-- **Opt-in Agent next steps in the PR summary** (#1442): when `REVIEW_AGENT_NEXT_STEPS_ENABLED` is on,
-  the summary comment gains a deterministic subsection under its heading with the reviewed head,
-  open-finding count, names of pending or failing required checks and maintainer command hints, so
-  agents need not infer next work from several sections. A hidden `thrillhousebot:head` line
+- **Agent next steps in the PR summary** (#1442): with `REVIEW_AGENT_NEXT_STEPS_ENABLED` (new,
+  default on), the summary comment gains a deterministic subsection under its heading with the
+  reviewed head, open-finding count, names of pending or failing required checks and maintainer
+  command hints, so agents need not infer next work from several sections. A hidden `thrillhousebot:head` line
   fingerprints the head between edits; a fixed command cheat sheet makes the summary
   self-sufficient for agents without the repository's AGENTS.md. No extra model call.
-- **Hide the bot's outdated output** (#1441): with `REVIEW_HIDE_OUTDATED_ENABLED` on (off by
-  default), each posted review is followed by minimizing, as outdated, the bot's older reviews,
+- **Hide the bot's outdated output** (#1441): with `REVIEW_HIDE_OUTDATED_ENABLED` (new, default
+  on), each posted review is followed by minimizing, as outdated, the bot's older reviews,
   older summary comments, earlier status notices and command acknowledgements, and the root comment
   of an addressed thread GitHub would not resolve. The newest summary and review, a standing request
   for changes, the review body that alone describes a still-open finding, open threads, answers
@@ -133,12 +134,14 @@ cannot resolve its review threads.
   superseded and promoted findings were named under their counts, so a round that posted several
   threads did not say which one was new. Each new finding is now named under the count, by
   `path:line` and title, up to ten.
-- **Enabled PR summary and GitHub UX features by default**: `REVIEW_SUMMARY_IMPACT_LINE_ENABLED`,
-  `REVIEW_AGENT_NEXT_STEPS_ENABLED`, `REVIEW_HIDE_OUTDATED_ENABLED`,
-  `REVIEW_FOLLOW_UP_SUMMARY_ENABLED`, `REVIEW_LARGE_PR_NUDGE_ENABLED`, `REVIEW_DIAGRAM_ENABLED`,
-  `REVIEW_SHOW_EVIDENCE`, `REVIEW_AGENT_PROMPT_ENABLED`, and
-  `REVIEW_BATCHED_INLINE_REVIEW_ENABLED` now default to `true` (set any of them to `false` to
-  restore the previous quieter behavior).
+- **Enabled PR summary and GitHub UX features by default** (#1623): four settings that were off in
+  0.9.3 now default to `true`, so an upgraded installation shows them without a change to its
+  configuration: `REVIEW_FOLLOW_UP_SUMMARY_ENABLED` (the follow-up counts in the review body),
+  `REVIEW_LARGE_PR_NUDGE_ENABLED` (the large-PR note), `REVIEW_AGENT_PROMPT_ENABLED` (the Agent
+  prompt block on inline findings) and `REVIEW_BATCHED_INLINE_REVIEW_ENABLED` (one pending review
+  per round). Set any of them to `false` for the 0.9.3 behaviour. The settings new in this release,
+  `REVIEW_SUMMARY_IMPACT_LINE_ENABLED`, `REVIEW_AGENT_NEXT_STEPS_ENABLED`,
+  `REVIEW_HIDE_OUTDATED_ENABLED` and `REVIEW_SHOW_EVIDENCE`, are on by default too.
 - **The check run title says the verdict** (#1541): `Changes requested: 2 blocking findings`,
   `3 findings, none blocking`, `Approved ✅`, or what held the approval, in place of a title that
   repeated the check's name. The name stays `ThrillhouseBot Review`, so branch protection is not
@@ -704,7 +707,7 @@ cannot resolve its review threads.
 - **A file read refuses a path that leaves the repository**: a path from model output or a
   repository file with a `..` segment or a leading `/` could address another endpoint of the
   GitHub API with the bot's token. Such a path is now treated as a missing file without a request.
-- **A "Basis" block on each finding** (#1435, off by default): `REVIEW_SHOW_EVIDENCE=true` prints
+- **A "Basis" block on each finding** (#1435, on by default): `REVIEW_SHOW_EVIDENCE` prints
   under the description what the review established for it: the path-scoped rules covering the
   file, the failing check the finding cites, the second pass's verdict, and the review learning
   that demoted it. Each line is a name, path, id or fixed phrase, and is left out when empty.
