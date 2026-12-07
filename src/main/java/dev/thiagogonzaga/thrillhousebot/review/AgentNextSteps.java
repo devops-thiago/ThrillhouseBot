@@ -21,7 +21,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
-import java.util.Objects;
 import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -182,7 +181,12 @@ final class AgentNextSteps {
           break;
         }
         var key = SuggestionFormatter.findingKey(f.file(), f.line(), f.title());
-        sb.append("- ").append(location(f)).append(" (key `").append(key).append("`)");
+        var where = location(f);
+        sb.append("- ");
+        if (where != null) {
+          sb.append(where).append(' ');
+        }
+        sb.append("(key `").append(key).append("`)");
         if (!f.postsInline()) {
           sb.append(" — double-check only");
         }
@@ -196,10 +200,14 @@ final class AgentNextSteps {
   /**
    * The finding's {@code path:line} as a name the bot did not write ({@link
    * MarkdownSafe#codeSpan}), the form a maintainer's {@code resolved} comment names it by when
-   * copied.
+   * copied, or {@code null} when the finding has no file. A command cannot name that finding by a
+   * path, and a bare {@code :line} is also the end of a real path.
    */
   private static String location(Finding f) {
-    return MarkdownSafe.codeSpan(Objects.requireNonNullElse(f.file(), "") + ":" + f.line());
+    if (f.file() == null || f.file().isBlank()) {
+      return null;
+    }
+    return MarkdownSafe.codeSpan(f.file() + ":" + f.line());
   }
 
   private static boolean manifestHasEntries(String manifestLine) {
@@ -296,11 +304,20 @@ final class AgentNextSteps {
     sb.append("- After addressing findings: `/review` or @").append(mention).append(" review\n");
     // One command per finding not known to have a thread. With a thread for every finding there
     // is none to give: the fixed reference below lists the command for whoever needs it.
-    for (Finding f : open.unthreaded().stream().limit(MAX_LISTED_FINDINGS).toList()) {
+    var shown = 0;
+    for (Finding f : open.unthreaded()) {
+      var where = location(f);
+      if (where == null) {
+        continue;
+      }
+      if (shown == MAX_LISTED_FINDINGS) {
+        break;
+      }
+      shown++;
       sb.append("- @")
           .append(mention)
           .append(" resolved ")
-          .append(location(f))
+          .append(where)
           .append(" — ")
           .append(MarkdownSafe.inline(f.title()))
           .append('\n');

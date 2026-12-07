@@ -24,6 +24,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Function;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class AgentNextStepsTest {
 
@@ -128,6 +131,19 @@ class AgentNextStepsTest {
         .lines()
         .filter(line -> line.contains("key ") || line.startsWith("- @thrillhousebot resolved "))
         .toList();
+  }
+
+  // A finding with no file has no path:line a resolved comment can name. A bare :line is also the
+  // end of a real path, so the row does not invent one.
+  @ParameterizedTest
+  @ValueSource(strings = {"", " "})
+  @NullSource
+  void aFindingWithNoFileGetsNoLocatorAndNoResolvedCommand(String path) {
+    var rows = findingRowsFor(path);
+
+    assertEquals(1, rows.size());
+    assertTrue(rows.get(0).contains("key "));
+    assertFalse(rows.get(0).contains(":9"), rows.get(0));
   }
 
   // #1665: the finding's path:line is a name the bot did not write, and the key is a closed span.
