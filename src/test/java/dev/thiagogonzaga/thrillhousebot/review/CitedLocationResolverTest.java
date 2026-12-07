@@ -633,6 +633,40 @@ class CitedLocationResolverTest {
     verify(prClient, times(1)).getTree(any(), any(), any(), any(), any(), any());
   }
 
+  /**
+   * #1659: a round reads the review's listing when it was taken of the same repository at the same
+   * revision, and lists the tree itself for any other repository or revision.
+   */
+  @Test
+  void readsTheReviewsListingOnlyForItsOwnRepositoryAndRevision() {
+    when(prClient.getTree(any(), any(), any(), any(), any(), any()))
+        .thenReturn(new GitHubPullRequestClient.TreeResponse("headsha", List.of(), false));
+    var listing =
+        CitedLocationResolver.RepositoryListing.of(prClient, "token", "o", "r", "headsha");
+    var budget = new EvidenceBudget();
+
+    listing.paths();
+    resolver.forReview("token", "o", "r", "headsha", List.of(), budget, listing).repositoryPaths();
+    verify(prClient, times(1)).getTree(any(), any(), any(), any(), any(), any());
+
+    resolver.forReview("token", "x", "r", "headsha", List.of(), budget, listing).repositoryPaths();
+    resolver.forReview("token", "o", "x", "headsha", List.of(), budget, listing).repositoryPaths();
+    resolver
+        .forReview(
+            "token",
+            "o",
+            "r",
+            "headsha",
+            List.of(),
+            budget,
+            CitedLocationResolver.RepositoryListing.NONE)
+        .repositoryPaths();
+    verify(prClient).getTree(any(), any(), eq("x"), eq("r"), any(), any());
+    verify(prClient).getTree(any(), any(), eq("o"), eq("x"), any(), any());
+    verify(prClient, times(4)).getTree(any(), any(), any(), any(), any(), any());
+    assertTrue(CitedLocationResolver.RepositoryListing.NONE.paths().isEmpty());
+  }
+
   /** A listing that fails, or comes back empty-handed, leaves the paths unknown. */
   @Test
   void anUnreadableRepositoryIsUnknown() {

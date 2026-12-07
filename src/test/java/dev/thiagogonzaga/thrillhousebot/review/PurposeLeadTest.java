@@ -607,7 +607,8 @@ class PurposeLeadTest {
         KnownWriters.ALL,
         List.of(),
         true,
-        language);
+        language,
+        CitedLocationResolver.RepositoryListing.NONE);
   }
 
   /** The summary comment a round with {@code summary} and no findings posts. */

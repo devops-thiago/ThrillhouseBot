@@ -134,7 +134,28 @@ public class CitedLocationResolver {
       String ref,
       List<GitHubPullRequestClient.FileDiff> files,
       EvidenceBudget budget) {
-    return new Round(prClient, auth, owner, repo, ref, files, budget);
+    return forReview(auth, owner, repo, ref, files, budget, RepositoryListing.NONE);
+  }
+
+  /**
+   * {@link #forReview(String, String, String, String, List, EvidenceBudget)} that reads the
+   * repository's paths from {@code listing}, the review's own listing, when it was taken of the
+   * same repository at {@code ref}, so a review lists its tree once (#1659); otherwise the round
+   * lists the tree itself on first use.
+   */
+  public Round forReview(
+      String auth,
+      String owner,
+      String repo,
+      String ref,
+      List<GitHubPullRequestClient.FileDiff> files,
+      EvidenceBudget budget,
+      RepositoryListing listing) {
+    var paths =
+        listing.isOf(owner, repo, ref)
+            ? listing
+            : RepositoryListing.of(prClient, auth, owner, repo, ref);
+    return new Round(prClient, auth, paths, files, budget);
   }
 
   /**
@@ -149,7 +170,57 @@ public class CitedLocationResolver {
 
   /** A round that resolves nothing, for a caller with no repository access. */
   public static Round disabled() {
-    return new Round(null, null, null, null, null, List.of(), new EvidenceBudget());
+    return new Round(null, null, RepositoryListing.NONE, List.of(), new EvidenceBudget());
+  }
+
+  /**
+   * One review's listing of a repository at one revision, read on first use and at most once,
+   * whoever asks first: the ignore-glob check or the evidence round (#1076, #1659). A listing that
+   * failed or was truncated is kept as it came back and not read again.
+   */
+  public static final class RepositoryListing {
+
+    /** A listing of no repository: it reads nothing and no round takes it as its own. */
+    public static final RepositoryListing NONE = of(null, null, null, null, null);
+
+    private final String owner;
+    private final String repo;
+    private final String ref;
+    private final Supplier<Optional<RepositoryPaths>> paths;
+
+    private RepositoryListing(
+        String owner, String repo, String ref, Supplier<Optional<RepositoryPaths>> paths) {
+      this.owner = owner;
+      this.repo = repo;
+      this.ref = ref;
+      this.paths = paths;
+    }
+
+    /** The listing of {@code owner}/{@code repo} at {@code ref}, not read yet. */
+    public static RepositoryListing of(
+        GitHubPullRequestClient prClient, String auth, String owner, String repo, String ref) {
+      return new RepositoryListing(
+          owner,
+          repo,
+          ref,
+          ReviewContextLoader.memoize(() -> listRepository(prClient, auth, owner, repo, ref)));
+    }
+
+    /**
+     * Every path of the repository at the listing's revision, read on the first call; empty when
+     * there is no repository access or the listing failed ({@link #listRepository}).
+     */
+    public Optional<RepositoryPaths> paths() {
+      return paths.get();
+    }
+
+    /** Whether this is the listing of {@code owner}/{@code repo} at {@code ref}. */
+    boolean isOf(String owner, String repo, String ref) {
+      return this.ref != null
+          && this.ref.equals(ref)
+          && Objects.equals(this.owner, owner)
+          && Objects.equals(this.repo, repo);
+    }
   }
 
   /**
@@ -204,23 +275,21 @@ public class CitedLocationResolver {
     /** The review's evidence budget, shared with the other resolvers that attach notes (#475). */
     private final EvidenceBudget budget;
 
-    /** The repository listing, read on first use (#1076). */
-    private final Supplier<Optional<RepositoryPaths>> repositoryPaths =
-        ReviewContextLoader.memoize(this::listRepository);
+    /** The repository listing, read on first use and shared with the review (#1076, #1659). */
+    private final RepositoryListing listing;
 
     private Round(
         GitHubPullRequestClient prClient,
         String auth,
-        String owner,
-        String repo,
-        String ref,
+        RepositoryListing listing,
         List<GitHubPullRequestClient.FileDiff> files,
         EvidenceBudget budget) {
       this.prClient = prClient;
       this.auth = auth;
-      this.owner = owner;
-      this.repo = repo;
-      this.ref = ref;
+      this.owner = listing.owner;
+      this.repo = listing.repo;
+      this.ref = listing.ref;
+      this.listing = listing;
       this.budget = budget;
       this.byPath = new LinkedHashMap<>();
       this.pathsByLowerCase = new LinkedHashMap<>();
@@ -251,7 +320,7 @@ public class CitedLocationResolver {
      * cannot tell an invented path from an unread one and leaves the text alone.
      */
     public Optional<RepositoryPaths> repositoryPaths() {
-      return repositoryPaths.get();
+      return listing.paths();
     }
 
     /**
@@ -270,10 +339,6 @@ public class CitedLocationResolver {
         return Optional.empty();
       }
       return contents.computeIfAbsent(path, this::fetch);
-    }
-
-    private Optional<RepositoryPaths> listRepository() {
-      return CitedLocationResolver.listRepository(prClient, auth, owner, repo, ref);
     }
 
     /**
