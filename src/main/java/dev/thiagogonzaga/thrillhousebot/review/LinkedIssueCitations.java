@@ -90,13 +90,14 @@ final class LinkedIssueCitations {
    * The participles Portuguese links an issue with: "vinculada", "linkada", "relacionada",
    * "associada", "referenciada" or "ligada", and only when no complement follows. "a issue
    * vinculada ao cache" is an issue about the cache, not the linked one. "em", "no" and "na"
-   * introduce one too ("ligada no cache"), and so does a demonstrative fused with them ("ligada
-   * naquele bug", "àquele", "nesse", "neste") or "de" and "da" ("associada da fila"). "de novo",
-   * "de que" and "de forma" name nothing else, so they stay the linked issue. A word such as
-   * "novamente" is not a complement: matching these by prefix would take it for one.
+   * introduce one too ("ligada no cache"), as do the article contractions "num", "numa", "dum" and
+   * "duma" ("ligada num bug"), and so does a demonstrative fused with them ("ligada naquele bug",
+   * "àquele", "nesse", "neste") or "de" and "da" ("associada da fila"). "de novo", "de que" and "de
+   * forma" name nothing else, so they stay the linked issue. A word such as "novamente" is not a
+   * complement: matching these by prefix would take it for one.
    */
   private static final String PT_COMPLEMENT =
-      "aos?+|às?+|com|em|nas?+|nos?+|a"
+      "aos?+|às?+|com|em|num|numa|nuns|numas|nas?+|nos?+|a"
           + "|àquel[ea]s?+|àquilo"
           + "|naquel[ea]s?+|naquilo"
           + "|nest[ea]s?+|nisto"
@@ -104,7 +105,7 @@ final class LinkedIssueCitations {
           + "|daquel[ea]s?+|daquilo"
           + "|dest[ea]s?+|disto"
           + "|dess[ea]s?+|disso"
-          + "|d[oa]s?+"
+          + "|d[oa]s?+|dum|duma|duns|dumas"
           + "|de(?!\\s++(?:novo|que|forma|perto|fato)\\b)";
 
   private static final String PT_LINKED_SINGULAR =

@@ -1516,7 +1516,15 @@ class LinkedIssueCitationsTest {
         "A issue linkada neste documento.",
         "A issue associada da fila.",
         "A issue associada de usuários externos.",
-        "A issue ligada a esse bug."
+        "A issue ligada a esse bug.",
+        "A issue ligada num bug antigo foi resolvida.",
+        "A issue vinculada numa fila antiga.",
+        "A issue relacionada nuns registros.",
+        "A issue linkada numas notas.",
+        "A issue associada dum relatório.",
+        "A issue ligada duma fila.",
+        "A issue vinculada duns registros.",
+        "A issue relacionada dumas notas."
       })
   void aPortugueseIssueRelatedToSomethingElseIsNotTheLinkedOne(String description) {
     var finding = finding("low", "low", "Cache de sessão", description);
