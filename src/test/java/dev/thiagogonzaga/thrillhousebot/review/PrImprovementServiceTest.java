@@ -523,6 +523,21 @@ class PrImprovementServiceTest {
   }
 
   @Test
+  void postsTheNoChangesNoticeWhenTheOnlyFileIsIgnored() {
+    // The file was reviewable, so this is not the empty-diff notice. After the repository ignore
+    // removes it the plan has no batch and nothing was omitted, which is still nothing to improve.
+    when(repoSettingsResolver.resolve(any(), any(), any(), anyLong()))
+        .thenReturn(
+            new RepoSettings(List.of("src/Foo.java"), List.of(), ".github/thrillhousebot.yml"));
+    prWithFiles(foo());
+
+    service.handle(task(), AUTH);
+
+    assertEquals(PrImprovementService.noChanges(defaultBotName()), postedSummary());
+    verifyNoInteractions(improveAssistant);
+  }
+
+  @Test
   void postsTheNoChangesNoticeWithoutRenderingWhenNothingIsReviewable() {
     // #474: an empty reviewable list is the whole "nothing to work from" signal. The whole-PR
     // render used to be built here and read only for its emptiness, so a PR with nothing in scope

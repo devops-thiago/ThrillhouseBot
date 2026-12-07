@@ -75,13 +75,15 @@ final class DashboardHost {
     if (name.endsWith(".")) {
       name = name.substring(0, name.length() - 1);
     }
+    // A bracketed host is an IPv6 literal, zone included. The percent check below would hide the
+    // zone from the literal parser, which is what rejects it.
+    if (name.startsWith("[")) {
+      return isReachableIpv6(name);
+    }
     // One trailing dot is the DNS root. Another one left after it is not a host browsers open.
     // A percent sign is left encoded, so the name is not the host a browser would open.
     if (name.isEmpty() || name.endsWith(".") || name.indexOf('%') >= 0) {
       return false;
-    }
-    if (name.startsWith("[")) {
-      return isReachableIpv6(name);
     }
     // An unbracketed IPv6 literal keeps a colon after a port is split off (::1, 2001:db8::1).
     // A port cannot be told from the address, so the host is not one this check can vouch for.
