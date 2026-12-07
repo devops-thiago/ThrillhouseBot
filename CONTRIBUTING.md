@@ -91,6 +91,11 @@ CI enforces this bar:
 - Every commit is signed off (see
   [Developer Certificate of Origin](#developer-certificate-of-origin)).
 
+One more requirement is enforced by the branch rules rather than by a CI job:
+every commit carries a verified cryptographic signature (see
+[Signed commits](#signed-commits)). No check turns red for a missing one; the
+pull request just cannot be merged.
+
 ### Released history is read-only
 
 A released version's section in `CHANGELOG.md` and its archived docs
@@ -213,6 +218,50 @@ Use [Conventional Commits](https://www.conventionalcommits.org/): `feat`,
 usually with a scope, for example `fix(review): …`. Make one logical change per
 commit, and say why in the body when the subject does not.
 
+## Signed commits
+
+The rulesets for `main` and for `release/**` require signed commits. GitHub
+must show every commit in your pull request as **Verified**. A pull request
+with an unsigned commit stays blocked even when every check is green and the
+approvals are in place (#1477 had to be redone as #1482 for this reason).
+
+This is separate from the DCO sign-off below, and you need both. The
+`Signed-off-by:` line is text in the commit message, added by `-s`. The
+signature is made with a key of yours, added by `-S`.
+
+Set it up once, before your first commit:
+
+1. Tell Git to sign every commit. An SSH key you already have is enough:
+
+   ```bash
+   git config --global gpg.format ssh
+   git config --global user.signingkey ~/.ssh/id_ed25519.pub
+   git config --global commit.gpgsign true
+   ```
+
+   A GPG key works as well; see
+   [GitHub's guide to commit signing](https://docs.github.com/en/authentication/managing-commit-signature-verification).
+2. Register the same public key on GitHub under Settings → SSH and GPG keys →
+   New SSH key, with **Key type: Signing key**. A key registered only for
+   authentication does not verify commits.
+3. Make sure the commit's author email is a verified email of your GitHub
+   account, or your GitHub noreply address.
+4. Commit with the sign-off as usual: `git commit -s`. With `commit.gpgsign`
+   set, the commit is signed as well.
+5. Push, then open the pull request's Commits tab and check that each commit
+   has the **Verified** badge.
+
+If the pull request already has unsigned commits, sign them again and
+force-push your topic branch:
+
+```bash
+git rebase --force-rebase --gpg-sign <base-branch>
+git push --force-with-lease
+```
+
+A push dismisses the approvals the pull request already has, so ask the
+reviewers to approve again.
+
 ## Developer Certificate of Origin
 
 Every commit in a pull request must carry a `Signed-off-by:` line. By adding
@@ -229,7 +278,8 @@ Signed-off-by: Your Name <you@example.com>
 The `dco` check examines every commit between the pull request's base and
 head. An unsigned two-parent merge passes only when its tree is an unchanged
 automatic merge; other merge changes require the author's certification. A
-cryptographic commit signature does not replace the sign-off.
+cryptographic commit signature does not replace the sign-off, and the sign-off
+does not replace the signature that [Signed commits](#signed-commits) requires.
 When squash-merging, keep a sign-off matching the resulting commit's author in
 the squash message. Do not assume sign-offs on the original commits will be
 preserved.
