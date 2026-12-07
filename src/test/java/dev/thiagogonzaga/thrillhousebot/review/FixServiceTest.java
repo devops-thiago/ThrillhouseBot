@@ -1721,6 +1721,7 @@ class FixServiceTest {
   static Stream<Named<RuntimeException>> ambiguousOpenFailures() {
     return Stream.of(
         named("timeout", new RuntimeException("timeout")),
+        named("redirect", new WebApplicationException(Response.status(302).build())),
         named("server error", new WebApplicationException(Response.status(500).build())));
   }
 
