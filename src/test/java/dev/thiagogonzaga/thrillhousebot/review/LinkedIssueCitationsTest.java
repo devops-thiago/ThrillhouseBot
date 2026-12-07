@@ -1340,7 +1340,19 @@ class LinkedIssueCitationsTest {
 
     assertFalse(LinkedIssueCitations.citesLinkedIssue(unjudged, TWO_ISSUES, ENGLISH));
     assertTrue(LinkedIssueCitations.citesLinkedIssue(inDescription, TWO_ISSUES, ENGLISH));
+    var inTitle =
+        new Finding(
+            RiskLevel.MEDIUM,
+            "Billing.java",
+            5,
+            "Violates issue #228's 'Annual-plan subscribers are charged only in their renewal"
+                + " month'.",
+            "The invoice job runs on the first of the month.",
+            null,
+            null);
+
     assertFalse(LinkedIssueCitations.citesLinkedIssue(unmatched, TWO_ISSUES, ENGLISH));
+    assertTrue(LinkedIssueCitations.citesLinkedIssue(inTitle, TWO_ISSUES, ENGLISH));
     assertFalse(LinkedIssueCitations.citesLinkedIssue(plain, TWO_ISSUES, ENGLISH));
     assertFalse(LinkedIssueCitations.citesLinkedIssue(null, TWO_ISSUES, ENGLISH));
     assertFalse(LinkedIssueCitations.citesLinkedIssue(inDescription, null, ENGLISH));
@@ -1784,6 +1796,20 @@ class LinkedIssueCitationsTest {
         LinkedIssueCitations.screenGaps(List.of(present), portugueseFirst, PT_BR));
     assertEquals(
         List.of(present), LinkedIssueCitations.screenGaps(List.of(present), englishFirst, PT_BR));
+  }
+
+  @Test
+  void aCriterionNamingNoLinkedIssueIsKeptWhenItsLanguageDiffers() {
+    var english =
+        "Linked issue #999: 'Each seller can publish at most 8 active listings.' — the listing"
+            + " code does not show this cap.";
+    var portuguese =
+        "Linked issue #999: destacar anúncios pagos de lojas premium — nenhum arquivo implementa"
+            + " o destaque.";
+
+    assertEquals(
+        List.of(english), LinkedIssueCitations.screenGaps(List.of(english), PT_113, PT_BR));
+    assertEquals(List.of(), LinkedIssueCitations.screenGaps(List.of(portuguese), PT_113, PT_BR));
   }
 
   @ParameterizedTest
