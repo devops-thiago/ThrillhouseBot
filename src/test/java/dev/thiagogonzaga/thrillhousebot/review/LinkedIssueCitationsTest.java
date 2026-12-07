@@ -1474,12 +1474,35 @@ class LinkedIssueCitationsTest {
       strings = {
         "Corrige a issue relacionada ao cache de sessão.",
         "A issue associada à fila de e-mails 'reenvia tudo' continua aberta.",
-        "Trata a issue ligada com o importador antigo."
+        "Trata a issue ligada com o importador antigo.",
+        "A issue ligada no cache de sessão.",
+        "A issue relacionada na documentação continua aberta.",
+        "Trata a issue associada em produção.",
+        "A issue ligada nos registros antigos.",
+        "A issue relacionada nas notas de versão."
       })
   void aPortugueseIssueRelatedToSomethingElseIsNotTheLinkedOne(String description) {
     var finding = finding("low", "low", "Cache de sessão", description);
 
     assertSame(finding, only(LinkedIssueCitations.apply(responseOf(finding), PT_113, PT_BR)));
+  }
+
+  @Test
+  void aPortugueseIssueLigadaWithNoComplementIsTheLinkedOne() {
+    var held =
+        only(
+            LinkedIssueCitations.apply(
+                responseOf(
+                    finding(
+                        "low",
+                        "low",
+                        "Limite de anúncios ignorado",
+                        "O teto de anúncios descrito na issue ligada nunca é lido.")),
+                PT_113,
+                PT_BR));
+
+    assertEquals(
+        "O teto de anúncios descrito na issue ligada #113 nunca é lido.", held.description());
   }
 
   @Test
