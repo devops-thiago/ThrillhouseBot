@@ -85,6 +85,13 @@ class PrSummaryGeneratorTest {
     assertTrue(summary.contains("### Risk Assessment\n| Risk | Count |"), summary);
 
     assertTrue(summary.contains("Impact: **none** (no open findings)"), summary);
+    // The footer names the bot this install answers to (#1663); the heading keeps its fixed form,
+    // which the summary is found and read back by, and the footer stays below its marker.
+    var footer = summary.substring(summary.indexOf(ReadBackMarkers.FOOTER));
+    assertTrue(footer.contains("<b>Acme-reviewer</b>"), footer);
+    assertFalse(footer.contains("<b>ThrillhouseBot</b>"), footer);
+    assertTrue(PrSummaryGenerator.headingEnd(summary) > 0, summary);
+    assertTrue(summary.contains(PrSummaryGenerator.ICON_SUMMARY_HEADING + "\n\n"), summary);
     // The same config wiring carries the nudge policy; this 1-file PR is under both bounds.
     assertFalse(summary.contains(LargePrNudge.NUDGE_HEADING), summary);
     assertTrue(
@@ -3567,6 +3574,41 @@ class PrSummaryGeneratorTest {
         overLimitSummary.contains(
             "### Changed Files\nChanged Files table omitted (3 files exceeds limit of 2).\n"),
         overLimitSummary);
+  }
+
+  @Test
+  void walkthroughMaxFilesComparesAndPrintsThePrChangedFileCount() {
+    var clean =
+        new ReviewResult(
+            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+    var capTwo =
+        new PrSummaryGenerator(false, LargePrNudge.DISABLED, new SummaryLayout(true, Set.of(), 2));
+    var threeReviewed =
+        List.of(
+            new PrSummaryGenerator.ChangedFile("src/A.java", "modified"),
+            new PrSummaryGenerator.ChangedFile("src/B.java", "modified"),
+            new PrSummaryGenerator.ChangedFile("src/C.java", "modified"));
+
+    var threeOfThreeHundred = capTwo.generate(300, 10, 0, threeReviewed, null, clean);
+    assertFalse(threeOfThreeHundred.contains("| File | Change | Summary |"), threeOfThreeHundred);
+    assertTrue(
+        threeOfThreeHundred.contains(
+            "### Changed Files\nChanged Files table omitted (300 files exceeds limit of 2).\n"),
+        threeOfThreeHundred);
+
+    var oneReviewed = List.of(new PrSummaryGenerator.ChangedFile("src/A.java", "modified"));
+    var oneOfThreeHundred = capTwo.generate(300, 10, 0, oneReviewed, null, clean);
+    assertFalse(oneOfThreeHundred.contains("| File | Change | Summary |"), oneOfThreeHundred);
+    assertTrue(
+        oneOfThreeHundred.contains(
+            "### Changed Files\nChanged Files table omitted (300 files exceeds limit of 2).\n"),
+        oneOfThreeHundred);
+
+    var capFive =
+        new PrSummaryGenerator(false, LargePrNudge.DISABLED, new SummaryLayout(true, Set.of(), 5));
+    var underCap = capFive.generate(3, 10, 0, threeReviewed, null, clean);
+    assertTrue(underCap.contains("| File | Change | Summary |"), underCap);
+    assertFalse(underCap.contains("Changed Files table omitted"), underCap);
   }
 
   @Test

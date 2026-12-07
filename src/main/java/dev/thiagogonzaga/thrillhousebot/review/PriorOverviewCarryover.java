@@ -469,7 +469,9 @@ final class PriorOverviewCarryover {
    */
   private static ReviewResponse.Summary previousOverview(
       ReviewContextLoader.ReviewContext ctx, PurposeCuts cuts) {
-    var screened = CountStatements.screen(previousRoundSummary(ctx.priorAiResponses()), cuts);
+    var screened =
+        CountStatements.screen(
+            previousRoundSummary(ctx.priorAiResponses()), cuts, ctx.reviewLanguage());
     // #1626: a lead the screen cut gives way to one computed from the changed files.
     return PurposeLead.opened(screened, cuts.leadCut(), ctx.files());
   }

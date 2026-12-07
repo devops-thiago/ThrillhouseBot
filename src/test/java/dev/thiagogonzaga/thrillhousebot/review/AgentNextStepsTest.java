@@ -24,6 +24,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Function;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class AgentNextStepsTest {
 
@@ -102,6 +105,153 @@ class AgentNextStepsTest {
         section.contains(
             "@thrillhousebot resolved `src/B.java:9` — " + MarkdownSafe.inline("Check me")));
     assertTrue(section.contains("Thrillhousebot on this pull request"));
+  }
+
+  /**
+   * The finding row and the {@code resolved} command of one double-check finding on {@code path}.
+   */
+  private static List<String> findingRowsFor(String path) {
+    var finding = new Finding(RiskLevel.LOW, Confidence.LOW, path, 9, "Check me", "d", null, null);
+    var round =
+        new ReviewResult(
+            List.of(finding),
+            0,
+            0,
+            0,
+            1,
+            RiskLevel.LOW,
+            ReviewState.COMMENT,
+            true,
+            "summary",
+            List.of(),
+            List.of(),
+            0);
+    var state = PrSummaryGenerator.currentState(round, BlockingStrictness.BALANCED);
+    return AgentNextSteps.render(round, SHA, null, state, null, BOT, THREADS_BY_GRADE)
+        .lines()
+        .filter(line -> line.contains("key ") || line.startsWith("- @thrillhousebot resolved "))
+        .toList();
+  }
+
+  // A finding with no file has no path:line a resolved comment can name. A bare :line is also the
+  // end of a real path, so the row does not invent one.
+  @ParameterizedTest
+  @ValueSource(strings = {"", " "})
+  @NullSource
+  void aFindingWithNoFileGetsNoLocatorAndNoResolvedCommand(String path) {
+    var rows = findingRowsFor(path);
+
+    assertEquals(1, rows.size());
+    assertTrue(rows.get(0).contains("key "));
+    assertFalse(rows.get(0).contains(":9"), rows.get(0));
+  }
+
+  // #1665: the finding's path:line is a name the bot did not write, and the key is a closed span.
+  @Test
+  void findingRowsPostThePathAsANameAndCloseTheKeySpan() {
+    var key = SuggestionFormatter.findingKey("src/B.java", 9, "Check me");
+
+    assertEquals(
+        List.of(
+            "- `src/B.java:9` (key `" + key + "`) — double-check only",
+            "- @thrillhousebot resolved `src/B.java:9` — " + MarkdownSafe.inline("Check me")),
+        findingRowsFor("src/B.java"));
+  }
+
+  @Test
+  void findingRowsPostAPathHoldingAPipeAsACodeElement() {
+    var path = "src/a|b.java";
+    var key = SuggestionFormatter.findingKey(path, 9, "Check me");
+    var name = MarkdownSafe.codeSpan(path + ":9");
+
+    var rows = findingRowsFor(path);
+
+    assertTrue(name.startsWith("<code>"), name);
+    assertEquals(
+        List.of(
+            "- " + name + " (key `" + key + "`) — double-check only",
+            "- @thrillhousebot resolved " + name + " — " + MarkdownSafe.inline("Check me")),
+        rows);
+    rows.forEach(row -> assertFalse(row.contains("a|b"), row));
+  }
+
+  @Test
+  void findingRowsPostNoInvisibleCharacterOfAPath() {
+    var path = "src/a\u200Bb.java";
+    var key = SuggestionFormatter.findingKey(path, 9, "Check me");
+
+    assertEquals(
+        List.of(
+            "- `src/ab.java:9` (key `" + key + "`) — double-check only",
+            "- @thrillhousebot resolved `src/ab.java:9` — " + MarkdownSafe.inline("Check me")),
+        findingRowsFor(path));
+  }
+
+  // The resolved command copied from the block still names its finding.
+  @Test
+  void theResolvedCommandCopiedFromTheBlockNamesItsFinding() {
+    var command = findingRowsFor("src/B.java").get(1).substring("- ".length());
+
+    assertTrue(FollowUpAnalyzer.CommentNaming.of(command).names("src/B.java", 9, "Check me"));
+  }
+
+  private static boolean names(String comment, String path, int line, String title) {
+    return FollowUpAnalyzer.CommentNaming.of(comment).names(path, line, title);
+  }
+
+  // The resolved command for a path holding a pipe names its finding copied from the block's
+  // markdown source (the code element) and from the rendered page (the plain path).
+  @Test
+  void theResolvedCommandForAPathHoldingAPipeNamesItsFindingEitherWayItIsCopied() {
+    var path = "src/a|b.java";
+    var source = findingRowsFor(path).get(1).substring("- ".length());
+
+    assertTrue(source.contains("<code>"), source);
+    assertTrue(names(source, path, 9, "Check me"), source);
+    assertTrue(names("@thrillhousebot resolved src/a|b.java:9 — Check me", path, 9, "Check me"));
+  }
+
+  // The block posts no invisible character, so a path holding one is named by the path shown.
+  @Test
+  void theResolvedCommandForAPathHoldingAnInvisibleCharacterNamesItsFinding() {
+    var path = "src/a\u200Bb.java";
+    var source = findingRowsFor(path).get(1).substring("- ".length());
+
+    assertTrue(names(source, path, 9, "Check me"), source);
+    assertTrue(names("@thrillhousebot resolved src/ab.java:9 — Check me", path, 9, "Check me"));
+    assertTrue(
+        FollowUpAnalyzer.threadDirectiveNamesItsFinding(
+            "@thrillhousebot resolved src/ab.java:9", path, List.of(9)));
+    assertTrue(
+        FollowUpAnalyzer.threadDirectiveNamesItsFinding(
+            "@thrillhousebot resolved " + MarkdownSafe.codeSpan("src/a|b.java:9"),
+            "src/a|b.java",
+            List.of(9)));
+  }
+
+  // The path shown is still matched whole: another line, a longer path or another title is
+  // another finding.
+  @Test
+  void thePathShownForAnInvisibleCharacterIsMatchedWhole() {
+    var path = "src/a\u200Bb.java";
+
+    assertFalse(names("@thrillhousebot resolved src/ab.java:10 — Check me", path, 1, "Check me"));
+    assertFalse(
+        FollowUpAnalyzer.threadDirectiveNamesItsFinding(
+            "@thrillhousebot resolved other/src/ab.java:9", path, List.of(9)));
+    assertFalse(names("@thrillhousebot resolved src/ab.java:9 — Beta", path, 9, "Alpha"));
+    assertFalse(names("@thrillhousebot resolved src/ab.java:9 — Alpha", "src/ab.java", 9, "Beta"));
+  }
+
+  // What the reader compares a finding's path:line with is what the block posts for it.
+  @Test
+  void aLocatorIsReadAsTheBlockPostsIt() {
+    for (var path : PostedNames.HOSTILE_OR_INVISIBLE) {
+      assertEquals(
+          ReadBack.of(PostedNames.copied(MarkdownSafe.codeSpan(path + ":9"))),
+          FollowUpAnalyzer.Locator.of(path, 9).posted(),
+          path);
+    }
   }
 
   @Test

@@ -646,8 +646,8 @@ class RepoSettingsResolverTest {
 
   /**
    * The review prose language (#1255): normalized with {@code Locale.forLanguageTag}, accepting
-   * English (collapsed to {@code ""}) and supported message bundles ({@code pt} / {@code pt-BR} ->
-   * {@code "pt-BR"}). Anything unknown or malformed falls back to English with a single warning.
+   * English (collapsed to {@code ""}) and the supported tags ({@code pt} / {@code pt-BR} -> {@code
+   * "pt-BR"}). Anything unknown or malformed falls back to English with a single warning.
    */
   @Nested
   class LanguageParsing {

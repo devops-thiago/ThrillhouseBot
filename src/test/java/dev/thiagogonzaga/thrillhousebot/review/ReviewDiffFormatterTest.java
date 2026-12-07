@@ -1265,6 +1265,62 @@ class ReviewDiffFormatterTest {
                   new CitedLocationResolver.RepositoryPaths(Set.of("src/Main.java"), false))));
     }
 
+    /**
+     * #1660: a glob that does not compile matches nothing in any tree, so it is reported whether
+     * the tree was read in full, could not be read, or came back truncated.
+     */
+    @Test
+    void reportsAnUncompilableGlobWhateverTheTreeReadGave() {
+      var leftovers = List.of("paymnets/**", "[unclosed");
+
+      assertEquals(
+          List.of("[unclosed"),
+          ReviewDiffFormatter.unmatchedInRepository(leftovers, Optional.empty()),
+          "unreadable tree");
+      assertEquals(
+          List.of("[unclosed"),
+          ReviewDiffFormatter.unmatchedInRepository(
+              leftovers,
+              Optional.of(
+                  new CitedLocationResolver.RepositoryPaths(Set.of("src/Main.java"), true))),
+          "truncated tree");
+      assertEquals(
+          List.of("paymnets/**", "[unclosed"),
+          ReviewDiffFormatter.unmatchedInRepository(
+              leftovers,
+              Optional.of(
+                  new CitedLocationResolver.RepositoryPaths(Set.of("src/Main.java"), false))),
+          "readable tree");
+    }
+
+    /** #1660: the uncompilable and the tree-checked globs keep their declaration order. */
+    @Test
+    void keepsDeclarationOrderAcrossUncompilableAndTreeCheckedGlobs() {
+      assertEquals(
+          List.of("[unclosed", "paymnets/**"),
+          ReviewDiffFormatter.unmatchedInRepository(
+              List.of("[unclosed", "src/**", "paymnets/**"),
+              Optional.of(
+                  new CitedLocationResolver.RepositoryPaths(Set.of("src/Main.java"), false))));
+    }
+
+    /** #1660: with only uncompilable leftovers the tree is never read. */
+    @Test
+    void readsNoTreeWhenEveryLeftoverGlobIsUncompilable() {
+      var reads = new java.util.concurrent.atomic.AtomicInteger();
+
+      var unmatched =
+          ReviewDiffFormatter.unmatchedInRepository(
+              Arrays.asList("[unclosed", null, " "),
+              () -> {
+                reads.incrementAndGet();
+                return Optional.empty();
+              });
+
+      assertEquals(List.of("[unclosed"), unmatched);
+      assertEquals(0, reads.get());
+    }
+
     @Test
     void reportsUnmatchedGlobsWhenCompleteRepositoryTreeIsEmpty() {
       var emptyRepo = Optional.of(new CitedLocationResolver.RepositoryPaths(Set.of(), false));

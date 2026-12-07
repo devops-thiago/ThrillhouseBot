@@ -172,17 +172,19 @@ Attackers considered:
 
 The App manifest (`manifest.json`) asks for `contents: write`, `actions: read`,
 `statuses: read`, `checks: write`, `pull_requests: write` and `issues: write`.
-The opt-in `/fix` command (off by default) is the one feature that needs
-`contents: write`: an operator who turns it on raises the App's Contents
-permission to Read and write, and the bot then pushes only bot-owned
-`thrillhousebot/fix-*` branches, never a branch a person owns.
+Contents write serves two features. GitHub refuses `resolveReviewThread`
+without it, so resolving a finding's thread (`/resolve` and a `resolved` reply)
+needs it. The opt-in `/fix` command (off by default) needs it to push its fix:
+the bot pushes only bot-owned `thrillhousebot/fix-*` branches, never a branch a
+person owns, and deletes the branch again when GitHub refuses the fix pull
+request.
 Issues write is needed because pull request conversation comments, labels and
 reactions go through the Issues API; linked issues are only read. Pull requests
 write also covers dismissing the bot's own earlier approval.
-Contents write is needed only because GitHub refuses `resolveReviewThread`
-without it. The bot writes no file, commit or branch, but an installation token
-carries the permission, so a leaked token or private key could; an operator who
-sets Contents to read gives up thread resolution and nothing else. Every
+With `/fix` off the bot writes no file, commit or branch, but an installation
+token carries the permission, so a leaked token or private key could; an
+operator who sets Contents to read gives up thread resolution and `/fix`, and
+nothing else. Every
 workflow declares its token permissions, read-only unless a workflow or job
 needs a write scope, such as the image push or the Dependency Review comment.
 The container images run as an unprivileged user (UID 1001 on UBI9-micro,

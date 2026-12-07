@@ -34,7 +34,7 @@ public class SuggestionFormatter {
 
   static final String DOC_PILL_LABEL = "📝 Documentation";
   static final String IMPROVEMENT_PILL_LABEL = "✨ Improvement";
-  static final String FEEDBACK_CUE = "<sub>React 👍/👎 to tune future reviews</sub>";
+  static final String FEEDBACK_CUE = "<sub>React 👍/👎 to rate this finding</sub>";
 
   private static final Pattern FINDING_MARKER_PATTERN =
       Pattern.compile(

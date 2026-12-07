@@ -426,9 +426,14 @@ class WebhookEventsTest {
   }
 
   private WebhookEvents newEvents(ReviewTriggerFilter filter, AutoReviewRateLimiter limiter) {
+    return newEvents(filter, limiter, triggerDetector);
+  }
+
+  private WebhookEvents newEvents(
+      ReviewTriggerFilter filter, AutoReviewRateLimiter limiter, TriggerDetector detector) {
     return new WebhookEvents(
         config,
-        triggerDetector,
+        detector,
         filter,
         labelGate,
         limiter,
@@ -2340,10 +2345,10 @@ class WebhookEventsTest {
   @Test
   void shouldDispatchFixForFixCommandOnFindingThread() {
     when(triggerDetector.isBotComment("octocat")).thenReturn(false);
-    when(triggerDetector.detectCommand("/fix")).thenReturn(CommentCommand.FIX);
+    when(triggerDetector.isSlashFix("/fix")).thenReturn(true);
     when(reviewConfig.fix()).thenReturn(fixConfig);
     when(fixConfig.enabled()).thenReturn(true);
-    when(manualReviewAuthorizer.isAuthorized("owner", "repo", 12345L, "octocat", "OWNER"))
+    when(manualReviewAuthorizer.holdsWriteAccess("owner", "repo", 12345L, "octocat", "OWNER"))
         .thenReturn(true);
     when(fixService.handle(any())).thenReturn(true);
 
@@ -2366,10 +2371,10 @@ class WebhookEventsTest {
   @Test
   void shouldAnchorFixOnOwnCommentWhenItStartsTheThread() {
     when(triggerDetector.isBotComment("octocat")).thenReturn(false);
-    when(triggerDetector.detectCommand("/fix")).thenReturn(CommentCommand.FIX);
+    when(triggerDetector.isSlashFix("/fix")).thenReturn(true);
     when(reviewConfig.fix()).thenReturn(fixConfig);
     when(fixConfig.enabled()).thenReturn(true);
-    when(manualReviewAuthorizer.isAuthorized("owner", "repo", 12345L, "octocat", "OWNER"))
+    when(manualReviewAuthorizer.holdsWriteAccess("owner", "repo", 12345L, "octocat", "OWNER"))
         .thenReturn(true);
     when(fixService.handle(any())).thenReturn(true);
 
@@ -2389,10 +2394,10 @@ class WebhookEventsTest {
   @Test
   void shouldSayFixIsDisabledToAnAuthorizedRequester() {
     when(triggerDetector.isBotComment("octocat")).thenReturn(false);
-    when(triggerDetector.detectCommand("/fix")).thenReturn(CommentCommand.FIX);
+    when(triggerDetector.isSlashFix("/fix")).thenReturn(true);
     when(reviewConfig.fix()).thenReturn(fixConfig);
     when(fixConfig.enabled()).thenReturn(false);
-    when(manualReviewAuthorizer.isAuthorized("owner", "repo", 12345L, "octocat", "OWNER"))
+    when(manualReviewAuthorizer.holdsWriteAccess("owner", "repo", 12345L, "octocat", "OWNER"))
         .thenReturn(true);
     when(fixService.declineDisabled(any())).thenReturn(true);
 
@@ -2417,10 +2422,10 @@ class WebhookEventsTest {
   @Test
   void shouldRollBackDedupeWhenTheFixCannotBeQueued() {
     when(triggerDetector.isBotComment("octocat")).thenReturn(false);
-    when(triggerDetector.detectCommand("/fix")).thenReturn(CommentCommand.FIX);
+    when(triggerDetector.isSlashFix("/fix")).thenReturn(true);
     when(reviewConfig.fix()).thenReturn(fixConfig);
     when(fixConfig.enabled()).thenReturn(true);
-    when(manualReviewAuthorizer.isAuthorized("owner", "repo", 12345L, "octocat", "OWNER"))
+    when(manualReviewAuthorizer.holdsWriteAccess("owner", "repo", 12345L, "octocat", "OWNER"))
         .thenReturn(true);
     when(fixService.handle(any())).thenReturn(false);
 
@@ -2437,10 +2442,10 @@ class WebhookEventsTest {
   @Test
   void shouldStaySilentOnADisabledFixFromSomeoneWithoutWriteAccess() {
     when(triggerDetector.isBotComment("drive-by")).thenReturn(false);
-    when(triggerDetector.detectCommand("/fix")).thenReturn(CommentCommand.FIX);
+    when(triggerDetector.isSlashFix("/fix")).thenReturn(true);
     when(reviewConfig.fix()).thenReturn(fixConfig);
     when(fixConfig.enabled()).thenReturn(false);
-    when(manualReviewAuthorizer.isAuthorized("owner", "repo", 12345L, "drive-by", "OWNER"))
+    when(manualReviewAuthorizer.holdsWriteAccess("owner", "repo", 12345L, "drive-by", "OWNER"))
         .thenReturn(false);
 
     var body =
@@ -2457,10 +2462,10 @@ class WebhookEventsTest {
   @Test
   void shouldIgnoreUnauthorizedFixCommand() {
     when(triggerDetector.isBotComment("drive-by")).thenReturn(false);
-    when(triggerDetector.detectCommand("/fix")).thenReturn(CommentCommand.FIX);
+    when(triggerDetector.isSlashFix("/fix")).thenReturn(true);
     when(reviewConfig.fix()).thenReturn(fixConfig);
     when(fixConfig.enabled()).thenReturn(true);
-    when(manualReviewAuthorizer.isAuthorized("owner", "repo", 12345L, "drive-by", "OWNER"))
+    when(manualReviewAuthorizer.holdsWriteAccess("owner", "repo", 12345L, "drive-by", "OWNER"))
         .thenReturn(false);
 
     var body =
@@ -2469,17 +2474,17 @@ class WebhookEventsTest {
 
     deliver("pull_request_review_comment", event("pull_request_review_comment", DELIVERY, body));
 
-    // /fix pushes a branch and spends AI budget, so it is gated like a manual /review.
+    // /fix pushes a branch and spends AI budget, so it needs write access.
     verify(fixService, never()).handle(any());
   }
 
   @Test
   void shouldIgnoreFixCommandOnPausedPr() {
     when(triggerDetector.isBotComment("octocat")).thenReturn(false);
-    when(triggerDetector.detectCommand("/fix")).thenReturn(CommentCommand.FIX);
+    when(triggerDetector.isSlashFix("/fix")).thenReturn(true);
     when(reviewConfig.fix()).thenReturn(fixConfig);
     when(fixConfig.enabled()).thenReturn(true);
-    when(manualReviewAuthorizer.isAuthorized("owner", "repo", 12345L, "octocat", "OWNER"))
+    when(manualReviewAuthorizer.holdsWriteAccess("owner", "repo", 12345L, "octocat", "OWNER"))
         .thenReturn(true);
     when(prPauseService.isPaused(any(), eq("owner"), eq("repo"), eq(42))).thenReturn(true);
 
@@ -2491,6 +2496,78 @@ class WebhookEventsTest {
 
     verifyNoInteractions(fixService);
     verify(ackReactionService, never()).addEyes(anyLong(), any(), any(), anyLong(), any());
+  }
+
+  // The manual-trigger allowlist lets a login spend the review budget; /fix also writes a branch,
+  // so it needs write access confirmed by GitHub, like the directives that close a finding.
+  @Test
+  void shouldIgnoreFixFromAnAllowlistedLoginWithoutWriteAccess() {
+    when(triggerDetector.isBotComment("listed")).thenReturn(false);
+    when(triggerDetector.isSlashFix("/fix")).thenReturn(true);
+    when(reviewConfig.fix()).thenReturn(fixConfig);
+    when(fixConfig.enabled()).thenReturn(true);
+    when(manualReviewAuthorizer.isAuthorized("owner", "repo", 12345L, "listed", "OWNER"))
+        .thenReturn(true);
+    when(manualReviewAuthorizer.holdsWriteAccess("owner", "repo", 12345L, "listed", "OWNER"))
+        .thenReturn(false);
+
+    var body =
+        buildReviewCommentPayload("created", 42, "owner/repo", "listed", "/fix", 99L, 1000L)
+            .getBytes(StandardCharsets.UTF_8);
+
+    deliver("pull_request_review_comment", event("pull_request_review_comment", DELIVERY, body));
+
+    verifyNoInteractions(fixService);
+    verify(ackReactionService, never()).addEyes(anyLong(), any(), any(), anyLong(), any());
+  }
+
+  // A paused pull request gets no answer to /fix, whether the command is on or off.
+  @Test
+  void shouldStaySilentOnADisabledFixOnAPausedPr() {
+    when(triggerDetector.isBotComment("octocat")).thenReturn(false);
+    when(triggerDetector.isSlashFix("/fix")).thenReturn(true);
+    when(reviewConfig.fix()).thenReturn(fixConfig);
+    when(fixConfig.enabled()).thenReturn(false);
+    when(manualReviewAuthorizer.holdsWriteAccess("owner", "repo", 12345L, "octocat", "OWNER"))
+        .thenReturn(true);
+    when(prPauseService.isPaused(any(), eq("owner"), eq("repo"), eq(42))).thenReturn(true);
+
+    var body =
+        buildReviewCommentPayload("created", 42, "owner/repo", "octocat", "/fix", 99L, 1000L)
+            .getBytes(StandardCharsets.UTF_8);
+
+    deliver("pull_request_review_comment", event("pull_request_review_comment", DELIVERY, body));
+
+    verifyNoInteractions(fixService);
+    verify(ackReactionService, never()).addEyes(anyLong(), any(), any(), anyLong(), any());
+  }
+
+  // On a finding thread only the slash form runs /fix: a reply that addresses the bot and uses the
+  // word is a question for the conversational reply.
+  @Test
+  void shouldAnswerTheMentionFormOfFixOnAThreadConversationally() {
+    events = newEvents(triggerFilter, autoReviewRateLimiter, new TriggerDetector());
+    when(reviewConfig.fix()).thenReturn(fixConfig);
+    when(fixConfig.enabled()).thenReturn(true);
+    when(manualReviewAuthorizer.holdsWriteAccess("owner", "repo", 12345L, "octocat", "OWNER"))
+        .thenReturn(true);
+    when(replyDispatcher.dispatch(any(MaintainerReplyService.ReplyTask.class))).thenReturn(true);
+
+    var body =
+        buildReviewCommentPayload(
+                "created",
+                42,
+                "owner/repo",
+                "octocat",
+                "@thrillhousebot fix the typo too?",
+                99L,
+                1000L)
+            .getBytes(StandardCharsets.UTF_8);
+
+    deliver("pull_request_review_comment", event("pull_request_review_comment", DELIVERY, body));
+
+    verifyNoInteractions(fixService);
+    verify(replyDispatcher).dispatch(any(MaintainerReplyService.ReplyTask.class));
   }
 
   @ParameterizedTest

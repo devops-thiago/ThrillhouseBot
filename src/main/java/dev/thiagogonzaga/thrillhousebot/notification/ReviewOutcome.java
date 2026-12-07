@@ -33,7 +33,8 @@ import java.util.Optional;
  * @param prNumber pull request number
  * @param headSha the head commit the review ran against
  * @param prTitle the pull request title; only sent when content is opted in
- * @param sessionUrl the dashboard session deep-link
+ * @param sessionUrl the dashboard session deep-link, or {@code null} when {@code DASHBOARD_URL}
+ *     names no reachable host; the payloads then carry no session link
  * @param result the posted verdict; present exactly when {@code event} is {@link Event#COMPLETED}
  * @param failure why the review failed; present exactly when {@code event} is {@link Event#FAILED}
  * @param openFindings the findings still open on the pull request; {@code null} for a failed review

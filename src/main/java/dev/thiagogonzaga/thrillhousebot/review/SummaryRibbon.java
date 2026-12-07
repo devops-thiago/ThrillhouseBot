@@ -17,6 +17,7 @@ package dev.thiagogonzaga.thrillhousebot.review;
 
 import static dev.thiagogonzaga.thrillhousebot.review.BlockingStrictness.BALANCED;
 
+import dev.thiagogonzaga.thrillhousebot.review.ai.CodeSpans;
 import dev.thiagogonzaga.thrillhousebot.review.ai.SentenceBreaks;
 import java.util.ArrayList;
 import java.util.List;
@@ -428,11 +429,11 @@ record SummaryRibbon(
    * goes on after that span.
    */
   private static int firstSentenceEnd(String text) {
-    var spans = EvidenceText.spans(text);
+    var spans = CodeSpans.spans(text);
     var end = 1;
     while (end < text.length()) {
       if (text.charAt(end) == ' ' && endsSentence(text, end)) {
-        var outside = EvidenceText.spanEndAt(end, spans);
+        var outside = CodeSpans.endAt(end, spans);
         if (outside == end) {
           return end;
         }

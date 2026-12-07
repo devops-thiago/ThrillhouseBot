@@ -24,8 +24,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -514,5 +516,90 @@ class SummaryStatementsTest {
     assertEquals("[S1] Reads.\n", all.withEarlier(0).render());
     assertEquals(2, all.earlierStatements().size());
     assertEquals("[R2] src/B.kt: writes\n", SummaryStatements.line(all.earlierStatements().get(1)));
+  }
+
+  /**
+   * #1667: a sentence end inside a code span, a line break included, ends no sentence, so the check
+   * cuts the sentence the span is in whole.
+   */
+  @Test
+  void aSentenceEndInsideACodeSpanEndsNoSentence() {
+    var purpose = "Adds `retry. Then` backoff to `Client`. It retries reads.\nUses `a.\nB` too.";
+    var statements = SummaryStatements.of(summary(purpose, List.of(), null), false);
+
+    assertEquals(
+        List.of(
+            "Adds `retry. Then` backoff to `Client`.", "It retries reads.", "Uses `a.\nB` too."),
+        statements.statements().stream()
+            .filter(s -> s.kind() == SummaryStatements.Kind.SENTENCE)
+            .map(SummaryStatements.Statement::text)
+            .toList());
+    assertEquals(
+        "Adds `retry. Then` backoff to `Client`.", SummaryStatements.firstSentence(purpose));
+    assertEquals(
+        "It retries reads.\nUses `a.\nB` too.", statements.without(Set.of("S1")).prPurpose());
+  }
+
+  /** #1667: a line break a sentence holds inside a code span is sent as a blank, of any kind. */
+  @ParameterizedTest
+  @ValueSource(strings = {"\n", "\r", "\r\n", "\u2028"})
+  void aLineBreakInsideACodeSpanIsSentAsABlank(String lineBreak) {
+    var purpose = "Uses `a." + lineBreak + "B` too. Done.";
+
+    var statements = SummaryStatements.of(summary(purpose, List.of(), null), false).statements();
+
+    assertEquals("[S1] Uses `a. B` too.\n", SummaryStatements.line(statements.getFirst()));
+  }
+
+  /**
+   * #1667: whatever sentences the check cuts, the code spans of what is left are spans of the
+   * purpose, whole and in their order: no cut leaves a backtick to pair with a later one.
+   */
+  @Test
+  void noCutLeavesHalfACodeSpan() {
+    var parts =
+        List.of(
+            "Adds `retry. Then` backoff. ",
+            "It retries.\n",
+            "Uses `a.\nB` too. ",
+            "Uses `Client`. ",
+            "``x. ` Y`` z. ",
+            "A ` tick. ");
+    var random = new Random(1667);
+    for (var sample = 0; sample < 500; sample++) {
+      var text = new StringBuilder();
+      for (var n = 1 + random.nextInt(6); n > 0; n--) {
+        text.append(parts.get(random.nextInt(parts.size())));
+      }
+      var purpose = text.toString().strip();
+      var statements = SummaryStatements.of(summary(purpose, List.of(), null), false);
+      var cut = new HashSet<String>();
+      for (var statement : statements.statements()) {
+        if (random.nextBoolean()) {
+          cut.add(statement.id());
+        }
+      }
+      var kept = statements.without(cut).prPurpose();
+      assertTrue(
+          kept == null || inOrder(spanTexts(kept), spanTexts(purpose)), purpose + "\n=> " + kept);
+    }
+  }
+
+  private static List<String> spanTexts(String text) {
+    return CodeSpans.spans(text).stream().map(s -> text.substring(s.start(), s.end())).toList();
+  }
+
+  /** Whether {@code kept} is {@code given} with some of its entries left out, in order. */
+  private static boolean inOrder(List<String> kept, List<String> given) {
+    var at = 0;
+    for (var span : kept) {
+      while (at < given.size() && !given.get(at).equals(span)) {
+        at++;
+      }
+      if (at++ >= given.size()) {
+        return false;
+      }
+    }
+    return true;
   }
 }

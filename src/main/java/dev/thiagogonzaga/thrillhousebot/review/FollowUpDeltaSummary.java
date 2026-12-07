@@ -53,7 +53,11 @@ import java.util.regex.Pattern;
  */
 final class FollowUpDeltaSummary {
 
-  /** Title passed to {@link BrandChrome#heading(int, String)} for the delta section. */
+  /**
+   * Title passed to {@link BrandChrome#heading(int, String)} for the delta section. It keeps the
+   * default name under a custom bot identity (#1663): {@link #isDeltaHeading} reads the heading
+   * back by exact match, so it is a fixed form like the summary heading.
+   */
   static final String DELTA_TITLE = "ThrillhouseBot — changes since the last review";
 
   /**

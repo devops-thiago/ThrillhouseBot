@@ -468,9 +468,10 @@ public class VerdictBuilder {
     // declined — is applied and re-checked the same way here (#709).
     // Read at most once for the re-check here and the backstop's own below (#947).
     var reviewedCode = ReviewContextLoader.memoize(() -> reviewedCode(ctx, plan));
+    var directiveRound = FollowUpAnalyzer.PreviousRound.over(ctx.priorAiResponses());
     effectiveStatuses =
         followUpAnalyzer.recheckDeclines(
-            ctx.previousFindingsList(),
+            directiveRound,
             effectiveStatuses,
             ctx.inlineComments(),
             ctx.conversationComments(),
@@ -483,7 +484,7 @@ public class VerdictBuilder {
     // same directive replied on the finding's own thread is applied too (#1066).
     effectiveStatuses =
         followUpAnalyzer.clearNamedInConversation(
-            ctx.previousFindingsList(),
+            directiveRound,
             effectiveStatuses,
             ctx.conversationComments(),
             ctx.inlineComments(),
