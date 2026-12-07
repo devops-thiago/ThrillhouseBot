@@ -369,16 +369,13 @@ final class LinkedIssueCitations {
       Source otherLanguage = null;
       for (var key : keys) {
         var source = numbered.get(key);
-        if (source == null) {
-          continue;
-        }
-        if (portuguese && cited.differsFrom(source.language())) {
+        if (source != null && portuguese && cited.differsFrom(source.language())) {
           if (otherLanguage == null) {
             otherLanguage = source;
           }
-          continue;
+        } else if (source != null) {
+          sameLanguage.add(source);
         }
-        sameLanguage.add(source);
       }
       if (sameLanguage.isEmpty()) {
         return otherLanguage == null

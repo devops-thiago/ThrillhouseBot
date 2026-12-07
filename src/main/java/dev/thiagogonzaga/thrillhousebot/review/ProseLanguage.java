@@ -62,7 +62,8 @@ enum ProseLanguage {
     var english = new HashSet<String>();
     var word = new StringBuilder();
     var length = text.length();
-    for (var i = 0; i < length; ) {
+    var i = 0;
+    while (i < length) {
       var symbol = Character.codePointAt(text, i);
       var type = Character.getType(symbol);
       if (isLetter(type) || (isMark(type) && !word.isEmpty())) {

@@ -1070,7 +1070,7 @@ class LinkedIssueCitationsTest {
             PT_BR)
         .findings()
         .stream()
-        .map(finding -> finding.description())
+        .map(ReviewResponse.Finding::description)
         .toList();
   }
 

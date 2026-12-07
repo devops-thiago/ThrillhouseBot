@@ -589,7 +589,7 @@ class FindingBasisTest {
     assertEquals("", basis.provenance(cited, linkedIssue, ENGLISH));
   }
 
-  /** #1653: the orchestrator's cue reads the review's language from the context. */
+  /** #1653: the cue passes the language the review context carries. */
   @Test
   void theOrchestratorsCueReadsTheLanguageOfTheContext() {
     var linkedIssue =
@@ -601,11 +601,12 @@ class FindingBasisTest {
         """;
     var cited = finding("A issue vinculada #42 exige 'Rejeitar valores negativos'.");
 
+    var portuguese = ReviewContexts.empty("pt-BR");
+    var english = ReviewContexts.empty("");
     assertEquals(
         "Grounded in linked issue",
-        ReviewOrchestrator.provenanceCue(basis, linkedIssue, ReviewContexts.empty("pt-BR"), cited));
-    assertEquals(
-        "", ReviewOrchestrator.provenanceCue(basis, linkedIssue, ReviewContexts.empty(""), cited));
+        basis.provenance(cited, linkedIssue, portuguese.reviewLanguage()));
+    assertEquals("", basis.provenance(cited, linkedIssue, english.reviewLanguage()));
   }
 
   @Test

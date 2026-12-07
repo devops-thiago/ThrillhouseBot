@@ -490,7 +490,8 @@ public class ReviewOrchestrator {
                     inlineCommentsRead,
                     // The cue is the Basis block's companion: off with it, and only what it lacks.
                     showEvidence
-                        ? finding -> provenanceCue(evidence.basis(), linkedIssues, ctx, finding)
+                        ? finding ->
+                            evidence.basis().provenance(finding, linkedIssues, ctx.reviewLanguage())
                         : finding -> ""));
       } finally {
         // The summary comment the publisher kept for this round is the round's own until the
@@ -968,17 +969,5 @@ public class ReviewOrchestrator {
   private void applySessionState(ReviewSession session, Consumer<ReviewSession> mutator) {
     mutator.accept(session);
     sessionPersistence.update(session.id, mutator);
-  }
-
-  /**
-   * The provenance cue of each inline finding: what {@code basis} gives it against {@code
-   * linkedIssues}, read in the review's language (#1653).
-   */
-  static String provenanceCue(
-      FindingBasis basis,
-      String linkedIssues,
-      ReviewContextLoader.ReviewContext ctx,
-      Finding finding) {
-    return basis.provenance(finding, linkedIssues, ctx.reviewLanguage());
   }
 }
