@@ -424,9 +424,9 @@ check annotated the finding's file, what the second pass did with it, and the
 review learning that demoted it. A line is left out when the review has
 nothing for it. It says what the review had, not what the model was thinking, and
 makes no model call. With it on, a small line above the comment's hidden marker
-also says what the block does not: that the deterministic scan raised the finding,
-or that the finding quotes or names a criterion its linked issue holds. With it
-off, neither is printed.
+also says what the block does not: that the finding quotes or names a criterion
+its linked issue holds. A finding the deterministic scan raised says so in its
+description. With it off, the line is not printed.
 
 By default (`REVIEW_BATCHED_INLINE_REVIEW_ENABLED=true`), the bot opens one
 pending pull request review per round, attaches each inline finding to it and

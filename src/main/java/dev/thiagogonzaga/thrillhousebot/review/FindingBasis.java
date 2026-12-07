@@ -102,23 +102,16 @@ final class FindingBasis implements FindingVerificationService.Outcomes {
 
   /**
    * The deterministic cue an inline comment carries in its {@code <sub>} footer (#1586), or {@code
-   * ""}: what {@link #render} does not state. The verifier's verdict, the failing check cited and
-   * the scoped rules are the Basis block's own lines, so the cue names only the scan as a finding's
-   * source and a linked issue the finding quotes or names a criterion of, when the issue holds it,
+   * ""}: what {@link #render} and the description do not state. The verifier's verdict, the failing
+   * check cited and the scoped rules are the Basis block's own lines, and a scan finding's
+   * description keeps the scan's own line ({@link SecurityScan#PROVENANCE}) visible, so the cue
+   * names only a linked issue the finding quotes or names a criterion of, when the issue holds it,
    * read in the review's {@code language}.
    */
   String provenance(Finding finding, String linkedIssues, String language) {
-    if (finding == null) {
-      return "";
-    }
-    var parts = new ArrayList<String>();
-    if (SecurityScan.raisedByScan(finding.title(), finding.description())) {
-      parts.add("Source: deterministic security scan");
-    }
-    if (LinkedIssueCitations.citesLinkedIssue(finding, linkedIssues, language)) {
-      parts.add("Grounded in linked issue");
-    }
-    return String.join(" · ", parts);
+    return finding != null && LinkedIssueCitations.citesLinkedIssue(finding, linkedIssues, language)
+        ? "Grounded in linked issue"
+        : "";
   }
 
   /** The block a finding's comment carries, or blank when the review established nothing for it. */
@@ -161,17 +154,17 @@ final class FindingBasis implements FindingVerificationService.Outcomes {
       lines.add(
           "Rule: the maintainers' rules scoped to "
               + globs
-              + " cover this file (from `"
-              + MarkdownSafe.inlineCode(rules.source())
-              + "`)");
+              + " cover this file (from "
+              + MarkdownSafe.codeSpan(rules.source())
+              + ")");
     }
   }
 
   /** A scope's glob, with the heading its rules stand under when they open with one (#1435). */
   private String scopeName(PathScopedInstructions.AppliedScope scope) {
-    var glob = "`" + MarkdownSafe.inlineCode(scope.glob()) + "`";
+    var glob = MarkdownSafe.codeSpan(scope.glob());
     var heading = headingOf(scope.instructions());
-    return heading.isEmpty() ? glob : glob + " (heading `" + heading + "`)";
+    return heading.isEmpty() ? glob : glob + " (heading " + MarkdownSafe.codeSpan(heading) + ")";
   }
 
   /** {@link #heading}, kept per rules text by an instance that records a review. */

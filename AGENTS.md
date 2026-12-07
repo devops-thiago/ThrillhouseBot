@@ -1652,7 +1652,23 @@ bounded block bounded again is returned as it is.
   U+2800) included, reads `(unnamed)`. The unthreaded-findings bullet
   (`ReviewPublisher.appendFindingList`) posts its path the same way; `listingKey` is the start
   of that name (`codeSpanStart`), and `listingKeys` adds the key a path holding a `|` had
-  between backticks, which `OutdatedOutputHider` still accepts. `inline`, `proseLine` and
+  between backticks, which `OutdatedOutputHider` still accepts. The Agent next steps block
+  (`AgentNextSteps`) posts each finding's `path:line`, in its row and its `resolved` command, the
+  Basis block (`FindingBasis`) a rule's glob and the rules source, and the merge risk section
+  (`MergeRiskSection`) each area name the same way (#1665), as does
+  `DirectiveFeedback.ack` for each finding it lists. What the block posts is what a
+  maintainer's `resolved` or `declined` comment is read against: `namingText`
+  reads a code element back as the span it stands for, and `FollowUpAnalyzer.Locator` holds a
+  finding's `path:line` both as written and as `codeSpan` posts it (no invisible character), so
+  a command copied from the comment's source or from the rendered page names its finding. The
+  directive token is looked for in the text before that read-back (`directiveText` over
+  `unquoted`), so a directive quoted inside a code element stays a quote. Two findings of the
+  stored rounds with different paths or lines whose locators post as one name
+  (`sharedAcrossRounds`; the model path takes them
+  through `FollowUpAnalyzer.PreviousRound.over`, the backstop and the two re-raise filters
+  directly, `DirectiveFeedback.ack` over every ledger row) are named by no conversation directive
+  and stay held, whichever round each was raised in; only a reply on a finding's own thread
+  clears it then. `inline`, `proseLine` and
   `proseCell` are for prose: a link, an image, a web address and an issue reference stay
   markdown in them, so a name posted on its own does not go through them. The summary's sentence
   on each failing check (`CiFailureCitations.overviewSentences`) is the bot's own text: a
@@ -1905,10 +1921,13 @@ structured command replies, and generator output) must preserve these invariants
   (`PrSummaryGenerator.CheckedScope`) are built solely from deterministic pipeline state and must
   never trigger additional model calls (#1586). The provenance cue is the Basis block's companion:
   `ReviewOrchestrator` passes it only under `REVIEW_SHOW_EVIDENCE`, like the block, and it states
-  only what the block does not (the scan as the finding's source, a linked issue whose criterion
-  the finding cites and the issue holds, `LinkedIssueCitations.citesLinkedIssue` counting only a
-  `MATCHED` citation). The verifier's verdict, the cited check and the scoped rules are the
-  block's lines, with the outcome and names it gives them; a cue never repeats or rounds them up.
+  only what the block and the description do not (a linked issue whose criterion the finding
+  cites and the issue holds, `LinkedIssueCitations.citesLinkedIssue` counting only a `MATCHED`
+  citation). The verifier's verdict, the cited check and the scoped rules are the block's lines,
+  with the outcome and names it gives them, and a scan finding's description keeps
+  `SecurityScan.PROVENANCE` visible (`SecurityScan.postedDescription`), which names the scan as
+  its source and is what `SecurityScan.raisedByScan` reads on a later round; a cue never repeats
+  or rounds them up (#1662).
 - **i18n readiness.** Keep fixed UI labels (verdict labels, pill text, `<sub>` footers, provenance
   tags, `What was checked` labels) short, deterministic, and cleanly parameterized so they remain
   ready for future `MessageKey` / `BotMessages` localization (#1255–#1259); never couple machine
