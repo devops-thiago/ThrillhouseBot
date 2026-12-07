@@ -1052,15 +1052,41 @@ class LinkedIssueCitationsTest {
     assertEquals(described(portugueseQuote, PT_113), described(portugueseQuote, portugueseFirst));
     assertEquals(described(portugueseQuote, PT_113), described(portugueseQuote, englishFirst));
 
-    var unnamedEnglish = "As issues exigem 'Each seller can publish at most 8 active listings'.";
+    // "As" at the start is the English relative "as", so the sentence opens on another word.
+    // "ignora" says the code goes against the criterion, which is what floors a matched citation.
+    var unnamedEnglish =
+        "O cadastro ignora as issues vinculadas: 'Each seller can publish at most 8 active"
+            + " listings'.";
     var unnamedPortuguese =
-        "As issues exigem 'Cada vendedor pode publicar no máximo 8 anúncios ativos'.";
+        "O cadastro ignora as issues vinculadas: 'Cada vendedor pode publicar no máximo 8 anúncios"
+            + " ativos'.";
     assertEquals(
         described(unnamedEnglish, EN_228_ONLY), described(unnamedEnglish, portugueseFirst));
     assertEquals(described(unnamedEnglish, EN_228_ONLY), described(unnamedEnglish, englishFirst));
     assertEquals(
         described(unnamedPortuguese, PT_113), described(unnamedPortuguese, portugueseFirst));
     assertEquals(described(unnamedPortuguese, PT_113), described(unnamedPortuguese, englishFirst));
+    // The quote is the issue's criterion and the sentence does not say the code meets it, so the
+    // finding is floored. A section read in the other issue's language would leave it low.
+    assertJudgedUnmet(unnamedEnglish, EN_228_ONLY);
+    assertJudgedUnmet(unnamedEnglish, portugueseFirst);
+    assertJudgedUnmet(unnamedEnglish, englishFirst);
+    assertJudgedUnmet(unnamedPortuguese, PT_113);
+    assertJudgedUnmet(unnamedPortuguese, portugueseFirst);
+    assertJudgedUnmet(unnamedPortuguese, englishFirst);
+  }
+
+  /** The citation was held to an issue in its language and read as unmet. */
+  private static void assertJudgedUnmet(String description, String issues) {
+    var held =
+        only(
+            LinkedIssueCitations.apply(
+                responseOf(finding("low", "low", "Limite de anúncios ignorado", description)),
+                issues,
+                PT_BR));
+
+    assertEquals("medium", held.risk());
+    assertEquals("medium", held.confidence());
   }
 
   private static List<String> described(String description, String issues) {
