@@ -114,6 +114,11 @@ class PrImprovementServiceTest {
     return serviceWith(formatter, BotIdentity.of("thrillhousebot[bot]"));
   }
 
+  private static String nothingToImproveForDefaultBot() {
+    return PrImprovementService.nothingToImprove(
+        BotIdentity.of("thrillhousebot[bot]").displayName());
+  }
+
   private PrImprovementService serviceWith(ReviewDiffFormatter formatter, BotIdentity identity) {
     return new PrImprovementService(
         prClient,
@@ -306,13 +311,23 @@ class PrImprovementServiceTest {
   }
 
   @Test
+  void theNothingToImproveNoticeNamesACustomBot() {
+    prWithFiles(foo());
+    assistantReturns("{\"improvements\":[]}");
+
+    serviceWith(diffFormatter, BotIdentity.of("acme-bot[bot]")).handle(task(), AUTH);
+
+    assertEquals(PrImprovementService.nothingToImprove("Acme-bot"), postedSummary());
+  }
+
+  @Test
   void postsTheNothingToImproveNoticeWhenTheModelFoundNothing() {
     prWithFiles(foo());
     assistantReturns("{\"improvements\":[]}");
 
     service.handle(task(), AUTH);
 
-    assertEquals(PrImprovementService.NOTHING_TO_IMPROVE, postedSummary());
+    assertEquals(nothingToImproveForDefaultBot(), postedSummary());
     verify(reviewClient, never())
         .createPullRequestComment(any(), any(), any(), any(), anyInt(), any());
   }
@@ -391,7 +406,8 @@ class PrImprovementServiceTest {
     assertTrue(summary.contains("posted no improvements"), summary);
     assertTrue(summary.contains("per-run comment cap was reached"), summary);
     assertTrue(summary.contains("**1**"), summary);
-    assertNotEquals(PrImprovementService.NOTHING_TO_IMPROVE, summary);
+    assertNotEquals(nothingToImproveForDefaultBot(), summary);
+    assertTrue(summary.contains("Thrillhousebot posted no improvements"), summary);
   }
 
   @Test
@@ -616,7 +632,7 @@ class PrImprovementServiceTest {
 
     verify(reviewClient, never())
         .createPullRequestComment(any(), any(), any(), any(), anyInt(), any());
-    assertEquals(PrImprovementService.NOTHING_TO_IMPROVE, postedSummary());
+    assertEquals(nothingToImproveForDefaultBot(), postedSummary());
   }
 
   @Test

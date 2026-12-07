@@ -76,8 +76,10 @@ public class PrImprovementService extends AbstractPrSuggestionGenerator {
       "✨ ThrillhouseBot could not fit any part of this PR into the per-call input-token budget,"
           + " so it has nothing to improve. Raise the input-token budget and re-run `/improve`.";
 
-  static final String NOTHING_TO_IMPROVE =
-      "✨ ThrillhouseBot has no improvements to suggest for the changes in this PR.";
+  /** The reply when the model suggested nothing, naming the install rather than the product. */
+  static String nothingToImprove(String botName) {
+    return "✨ " + botName + " has no improvements to suggest for the changes in this PR.";
+  }
 
   private static final String TITLE_SUFFIX = "— suggested improvements";
 
@@ -424,10 +426,12 @@ public class PrImprovementService extends AbstractPrSuggestionGenerator {
     if (outcome.committable() == 0 && outcome.copyPaste().isEmpty()) {
       String base =
           outcome.skippedByCap() > 0
-              ? "✨ ThrillhouseBot posted no improvements: the per-run comment cap was reached, so **"
+              ? "✨ "
+                  + botDisplayName()
+                  + " posted no improvements: the per-run comment cap was reached, so **"
                   + outcome.skippedByCap()
                   + "** improvement(s) were dropped. Raise the comment cap or re-run `/improve`."
-              : NOTHING_TO_IMPROVE;
+              : nothingToImprove(botDisplayName());
       return base + batchFailureNote(failedBatches) + disclosure(plan);
     }
     var sb = new StringBuilder(commentHeader(TITLE_SUFFIX));
