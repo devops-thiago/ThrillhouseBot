@@ -195,6 +195,8 @@ class CountStatementsTest {
         "E 3 novos arquivos ficam no cache.",
         "Guarda logs e 3 novos arquivos de cache.",
         "Um erro achado no parser foi corrigido.",
+        "Corrigimos um achado aberto na revisão anterior.",
+        "Havia uma constatação pendente que foi resolvida.",
         "Lets the job remove 3 files per run."
       })
   void noCountOrSizeIsStatedInPortuguese(String sentence) {

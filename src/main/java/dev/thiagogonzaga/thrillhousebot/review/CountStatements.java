@@ -169,9 +169,11 @@ final class CountStatements {
           "na", "nos", "nas", "sobre", "entre");
 
   /**
-   * Words saying a singular finding stays, which make "um achado" a count rather than the article:
-   * "Um achado médio permanece", "uma constatação continua aberta". A bare "é" or "foi" is not one:
-   * "achado" is also the participle "found" ("um erro achado no parser foi corrigido").
+   * Verbs saying a singular finding stays, which make "um achado" a count rather than the article:
+   * "Um achado médio permanece", "uma constatação continua aberta". The adjectives "aberto" and
+   * "pendente" are not ones: a past-tense sentence uses them for a finding that no longer stays
+   * ("corrigimos um achado aberto"). A bare "é" or "foi" is not one either: "achado" is also the
+   * participle "found" ("um erro achado no parser foi corrigido").
    */
   private static final Set<String> PT_STATES =
       words(
@@ -184,13 +186,7 @@ final class CountStatements {
           "fica",
           "ficam",
           "segue",
-          "seguem",
-          "aberto",
-          "aberta",
-          "abertos",
-          "abertas",
-          "pendente",
-          "pendentes");
+          "seguem");
 
   /** How many words after a singular finding the word saying it stays may come. */
   private static final int PT_STATE_REACH = 4;
