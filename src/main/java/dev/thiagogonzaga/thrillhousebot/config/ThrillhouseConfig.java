@@ -1210,8 +1210,10 @@ public interface ThrillhouseConfig {
 
     /**
      * Maximum number of changed files for which the Changed Files walkthrough table is rendered.
-     * When greater than {@code 0} and the changed-file count exceeds this limit, the table is
-     * omitted and replaced with a one-line note. {@code 0} (the default) disables the cap.
+     * When greater than {@code 0} and the pull request's changed-file count (the total in Changes
+     * Overview, including files that were not reviewed) exceeds this limit, the table is omitted
+     * and replaced with a one-line note that gives that count. {@code 0} (the default) disables the
+     * cap.
      */
     @WithDefault("0")
     int walkthroughMaxFiles();
