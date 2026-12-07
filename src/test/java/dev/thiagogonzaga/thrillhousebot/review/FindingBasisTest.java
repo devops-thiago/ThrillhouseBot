@@ -335,6 +335,12 @@ class FindingBasisTest {
   }
 
   @Test
+  void aHeadingWithAPipeIsACodeElement() {
+    assertTrue(
+        ruleLine("src/**", "# Left | right").contains("(heading <code>Left &#124; right</code>)"));
+  }
+
+  @Test
   void aHeadingAtTheLengthLimitIsShownWhole() {
     var heading = "h".repeat(80);
 

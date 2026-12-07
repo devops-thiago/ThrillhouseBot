@@ -164,7 +164,7 @@ final class FindingBasis implements FindingVerificationService.Outcomes {
   private String scopeName(PathScopedInstructions.AppliedScope scope) {
     var glob = MarkdownSafe.codeSpan(scope.glob());
     var heading = headingOf(scope.instructions());
-    return heading.isEmpty() ? glob : glob + " (heading `" + heading + "`)";
+    return heading.isEmpty() ? glob : glob + " (heading " + MarkdownSafe.codeSpan(heading) + ")";
   }
 
   /** {@link #heading}, kept per rules text by an instance that records a review. */
