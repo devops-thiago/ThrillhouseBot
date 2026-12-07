@@ -1363,7 +1363,11 @@ public interface ThrillhouseConfig {
   }
 
   interface DashboardConfig {
-    /** Public dashboard URL, used for the OAuth callback and the session links posted to GitHub. */
+    /**
+     * Public dashboard URL, used for the OAuth callback and the session links posted to GitHub and
+     * in notifications. While it is unset or names a loopback or unspecified host, no session link
+     * is posted.
+     */
     @WithName("url")
     @WithDefault("http://localhost:8080")
     String url();

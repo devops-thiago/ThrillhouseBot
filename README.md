@@ -363,7 +363,7 @@ bounds at boot while it is on.
 | `GITHUB_WEBHOOK_SECRET` | The GitHub App's webhook secret, used to check each delivery's HMAC signature. Required. Use a long random value; one shorter than 16 characters logs a warning at start. | _(none)_ |
 | `GITHUB_CLIENT_ID` | OAuth client ID for dashboard login, from the GitHub App's settings. Leave it and `GITHUB_CLIENT_SECRET` unset to disable login. | _(none)_ |
 | `GITHUB_CLIENT_SECRET` | OAuth client secret for dashboard login, from the GitHub App's settings. | _(none)_ |
-| `DASHBOARD_URL` | Public dashboard URL, used for the OAuth callback and the session links posted to GitHub. | `http://localhost:8080` |
+| `DASHBOARD_URL` | Public dashboard URL, used for the OAuth callback and the session links posted to GitHub and in notifications. While it is unset or names a loopback or unspecified host, no session link is posted. | `http://localhost:8080` |
 | `DATABASE_URL` | JDBC URL of the production database (`jdbc:postgresql://db:5432/thrillhouse` in Docker Compose). | `%prod`: `jdbc:postgresql://localhost:5432/thrillhouse` |
 | `REVIEW_CI_GATING` | How CI affects approval: `strict` holds approval while required CI is pending, failing or unreadable; `warn` approves and notes the CI state; `off` ignores CI. See [CI gating](https://github.com/devops-thiago/ThrillhouseBot#ci-gating). | `strict` |
 | `REVIEW_BLOCKING_STRICTNESS` | Which findings request changes: `balanced`, `strict` or `lenient`. See [Blocking strictness](https://github.com/devops-thiago/ThrillhouseBot#blocking-strictness). | `balanced` |
@@ -993,11 +993,11 @@ suppressed on docs-only PRs and when fewer than `REVIEW_SUMMARY_MERGE_RISK_MIN_F
 non-rename files changed. Set `REVIEW_SUMMARY_MERGE_RISK_ENABLED=false` to leave it out.
 
 The summary footer also includes a `[View session]` link to the dashboard session and
-`Last reviewed commit: <sha>` for the reviewed head commit. The link uses `DASHBOARD_URL`
-when it is set; without that setting, dashboard URLs fall back to
-`http://localhost:8080`, so deployments that leave `DASHBOARD_URL` unset should set
-`REVIEW_SUMMARY_DEEP_LINKS_ENABLED=false` to avoid posting a non-routable link.
-Dashboard links may require operator login. The same flag omits both footer lines.
+`Last reviewed commit: <sha>` for the reviewed head commit. The link uses `DASHBOARD_URL`.
+While `DASHBOARD_URL` is unset (it defaults to `http://localhost:8080`) or names another
+loopback host or the unspecified address (`0.0.0.0`, `::`), no session link is posted anywhere: not in the footer, the check run's details
+link or the notifications. Dashboard links may require operator login.
+`REVIEW_SUMMARY_DEEP_LINKS_ENABLED=false` omits both footer lines.
 
 Each PR has one summary comment. The first round posts it; every later round
 finds it by its `<!-- thrillhousebot:summary -->` marker (or, for a summary
@@ -1745,7 +1745,8 @@ GitHub responses. No code, diff, finding description, suggested fix, summary or
 PR title is sent. `NOTIFICATIONS_WEBHOOK_INCLUDE_CONTENT=true` adds
 `pull_request.title` and `review.finding_list` (up to 25 findings, most severe
 first, each with `severity`, `file`, `line` and `title`); descriptions and code
-are never sent. `session_url` is built from `DASHBOARD_URL`.
+are never sent. `session_url` is built from `DASHBOARD_URL`, and left out while
+`DASHBOARD_URL` is unset or names a loopback or unspecified host.
 
 `NOTIFICATIONS_WEBHOOK_INCLUDE_OPEN_FINDINGS=true` adds `review.open_findings`
 to the `json` format, with or without content: every finding still open on the pull request, including ones carried from earlier

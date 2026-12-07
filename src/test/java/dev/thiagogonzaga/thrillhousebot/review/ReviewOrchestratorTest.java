@@ -7416,6 +7416,27 @@ class ReviewOrchestratorTest {
     }
 
     @Test
+    void aFailureWithALoopbackDashboardUrlLinksNoSession() {
+      when(config.dashboard().url()).thenReturn("http://127.0.0.1:8080");
+
+      orchestrator.handleReviewFailure(
+          "Bearer tok", reviewRequest(), reviewSession(), 123L, new RuntimeException("AI failed"));
+
+      var checkRunCaptor =
+          ArgumentCaptor.forClass(GitHubCheckRunClient.UpdateCheckRunRequest.class);
+      verify(checkRunClient)
+          .updateCheckRun(
+              anyString(),
+              anyString(),
+              eq("owner"),
+              eq("repo"),
+              eq(123L),
+              checkRunCaptor.capture());
+      assertNull(checkRunCaptor.getValue().detailsUrl());
+      verify(notifier).reviewFailed(any(), isNull(), any());
+    }
+
+    @Test
     void shouldIncludeSessionLinkInCheckRunButNotFailureComment() {
       var session = reviewSession();
 
@@ -7491,6 +7512,108 @@ class ReviewOrchestratorTest {
 
       when(config.dashboard()).thenReturn(null);
       assertNull(orchestrator.sessionUrl(sessionWithPublicId("test-public-id")));
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = {
+          "http://localhost:8080",
+          "http://LOCALHOST:8080/",
+          "https://dashboard.localhost",
+          "http://127.0.0.1:8080",
+          "http://127.1.2.3",
+          "http://[::1]:8080",
+          "http://[0:0:0:0:0:0:0:1]",
+          "localhost:8080",
+          "http://dash_board.localhost:8080",
+          "http://:8080",
+          "not a url",
+          // #1666 rework: a trailing dot, other spellings of ::1, IPv4-mapped and short or numeric
+          // IPv4 forms of the loopback block.
+          "http://localhost.:8080",
+          "http://LOCALHOST.",
+          "http://localhost..",
+          "http://example.com..",
+          "http://127.0.0.1..",
+          "http://x.localhost.:8080",
+          "http://[::ffff:127.0.0.1]:8080",
+          "http://[0::1]",
+          "http://[::0:1]",
+          "http://127.1",
+          "http://2130706433",
+          "http://0x7f.0.0.1",
+          "http://0X7F.0.0.1",
+          "http://0x7F.0.0.1",
+          "http://0177.0.0.1",
+          "http://000000000000000177.1",
+          // The unspecified address reaches no reader either, and neither does the rest of its
+          // block.
+          "http://0.0.0.0:8080",
+          "http://0.0.0.1",
+          "http://0.1.2.3",
+          "http://[::]:8080",
+          // A percent-encoded name is not decoded and is not a host a browser opens.
+          "http://loc%61lhost:8080",
+          "http://ex%61mple.com",
+          "http://0",
+          "http://0x.0.0.0",
+          // Numeric hosts no browser accepts.
+          "http://256.0.0.1",
+          "http://1.2.3.4294967296",
+          "http://08.0.0.1",
+          "http://[zz::1]",
+          "http://1.2.3.09",
+          "http://1.2.3.999999999999",
+          "http://.",
+          // A host whose last label is a number is an IPv4 address, or no host at all.
+          "http://1.2.3.4.5",
+          "http://127..1",
+          "http://foo.0x10",
+          "http://foo.1.",
+          // An unbracketed IPv6 literal, loopback or not: a colon left in the host is not a name.
+          "http://::1",
+          "http://::1:8080",
+          "http://2001:db8::1",
+          // "0x" with no digit is not a numeric part.
+          "http://1.2.3.0x",
+          "http://1.0x.2.3",
+          // A zone names an interface of the bot's own machine.
+          "http://[fe80::1%25eth0]",
+          "http://[fe80::1%25eth0]:8080"
+        })
+    void shouldReturnNullWhenDashboardUrlIsLoopbackOrHasNoHost(String url) {
+      when(config.dashboard().url()).thenReturn(url);
+
+      assertNull(orchestrator.sessionUrl(sessionWithPublicId("test-public-id")));
+      assertNull(orchestrator.sessionUrl(sessionWithPublicId(null)));
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = {
+          "http://127.example.com",
+          "http://localhost.example.com",
+          "http://10.0.0.5:8080",
+          "http://dash_board.corp:8080",
+          "http://ops@dash_board.corp",
+          "http://[2001:db8::1]:8080",
+          "http://[::ffff:10.0.0.5]:8080",
+          "http://[fe80::1]:8080",
+          "http://10.0.0.5.",
+          "http://0x0a.1",
+          "http://3232235777",
+          "http://0000000000000000012.1",
+          "http://0x000000000000a.1",
+          "http://0x.example",
+          "http://1.2.3.x",
+          "https://bot.example"
+        })
+    void shouldLinkANonLoopbackDashboardUrl(String url) {
+      when(config.dashboard().url()).thenReturn(url);
+
+      assertEquals(
+          url + "/session/test-public-id",
+          orchestrator.sessionUrl(sessionWithPublicId("test-public-id")));
     }
   }
 
@@ -9601,6 +9724,45 @@ class ReviewOrchestratorTest {
                 argThat(ReviewResult::heldOnCiOnly),
                 any());
         verifyNoMoreInteractions(notifier);
+      }
+    }
+
+    @Test
+    void reviewWithTheDefaultLoopbackDashboardUrlPostsNoSessionLinkAnywhere() {
+      when(config.dashboard().url()).thenReturn("http://localhost:8080");
+      try (var mockedStatic = mockStatic(ReviewSession.class)) {
+        var session = sessionWithPublicId();
+        mockedStatic
+            .when(
+                () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
+            .thenReturn(session);
+        stubCommonReviewMocks(buildCheck("in_progress", null));
+
+        orchestrator.review(request());
+
+        var created = ArgumentCaptor.forClass(GitHubCheckRunClient.CreateCheckRunRequest.class);
+        verify(checkRunClient)
+            .createCheckRun(anyString(), anyString(), eq("owner"), eq("repo"), created.capture());
+        assertNull(created.getValue().detailsUrl());
+        verify(checkRunClient, atLeastOnce())
+            .updateCheckRun(
+                anyString(),
+                anyString(),
+                eq("owner"),
+                eq("repo"),
+                eq(1L),
+                argThat(update -> update.detailsUrl() == null));
+        verify(checkRunClient, never())
+            .updateCheckRun(
+                anyString(),
+                anyString(),
+                anyString(),
+                anyString(),
+                anyLong(),
+                argThat(update -> update.detailsUrl() != null));
+        assertNull(
+            ciHoldRegistry.heldAt("owner", "repo", 42, "abcdefgh").orElseThrow().detailsUrl());
+        verify(notifier).reviewCompleted(argThat(r -> r.prNumber() == 42), isNull(), any(), any());
       }
     }
 
