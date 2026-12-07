@@ -918,10 +918,10 @@ It is posted as a reply on the finding's thread by a commenter with write access
 request that is not paused. `FixService` runs on the review executor. `FixGenerator`, on the
 active model, returns verbatim search-and-replace edits over the pull request's current files, at
 most `REVIEW_FIX_MAX_EDITED_FILES` (default 10). The bot applies them, commits the result to a
-`thrillhousebot/*` branch through the Git Data API (`GitHubGitDataClient`, which needs the
+`thrillhousebot/fix-*` branch through the Git Data API (`GitHubGitDataClient`, which needs the
 contents write permission) and opens a pull request against the reviewed pull request's branch. A
 person reviews and merges it. A pull request from a fork is declined, since the bot can only push
-to the repository it is installed on. With the setting off, `/fix` gets a reply saying so.
+to the repository it is installed on, and so is a closed or merged one. With the setting off, `/fix` gets a reply saying so.
 
 ## Packages
 
