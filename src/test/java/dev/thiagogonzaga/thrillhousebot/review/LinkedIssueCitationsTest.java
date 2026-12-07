@@ -1524,7 +1524,11 @@ class LinkedIssueCitationsTest {
         "A issue associada dum relatório.",
         "A issue ligada duma fila.",
         "A issue vinculada duns registros.",
-        "A issue relacionada dumas notas."
+        "A issue relacionada dumas notas.",
+        "A issue ligada pro parser antigo continua aberta.",
+        "A issue vinculada pra fila antiga.",
+        "A issue relacionada pras notas.",
+        "A issue linkada pros registros."
       })
   void aPortugueseIssueRelatedToSomethingElseIsNotTheLinkedOne(String description) {
     var finding = finding("low", "low", "Cache de sessão", description);
@@ -1760,6 +1764,27 @@ class LinkedIssueCitationsTest {
   }
 
   // The criterion's own language decides whether it is judged (L3-V1-02).
+
+  @Test
+  void anEnglishCriterionNamingAMixedPairIsJudgedAgainstTheEnglishIssue() {
+    var missing =
+        "Linked issue #113 and #228: 'Each seller can publish at most 8 draft listings.' — nenhum"
+            + " arquivo implementa isso.";
+    var present =
+        "Linked issue #113 and #228: 'Each seller can publish at most 8 active listings.' — nenhum"
+            + " arquivo implementa isso.";
+    var portugueseFirst = mixedIssues(PT_113_BODY, EN_228_BODY);
+    var englishFirst = mixedIssues(EN_228_BODY, PT_113_BODY);
+
+    assertEquals(
+        List.of(), LinkedIssueCitations.screenGaps(List.of(missing), portugueseFirst, PT_BR));
+    assertEquals(List.of(), LinkedIssueCitations.screenGaps(List.of(missing), englishFirst, PT_BR));
+    assertEquals(
+        List.of(present),
+        LinkedIssueCitations.screenGaps(List.of(present), portugueseFirst, PT_BR));
+    assertEquals(
+        List.of(present), LinkedIssueCitations.screenGaps(List.of(present), englishFirst, PT_BR));
+  }
 
   @ParameterizedTest
   @ValueSource(

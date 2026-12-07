@@ -91,13 +91,15 @@ final class LinkedIssueCitations {
    * "associada", "referenciada" or "ligada", and only when no complement follows. "a issue
    * vinculada ao cache" is an issue about the cache, not the linked one. "em", "no" and "na"
    * introduce one too ("ligada no cache"), as do the article contractions "num", "numa", "dum" and
-   * "duma" ("ligada num bug"), and so does a demonstrative fused with them ("ligada naquele bug",
-   * "àquele", "nesse", "neste") or "de" and "da" ("associada da fila"). "de novo", "de que" and "de
-   * forma" name nothing else, so they stay the linked issue. A word such as "novamente" is not a
-   * complement: matching these by prefix would take it for one.
+   * "duma" ("ligada num bug"), the colloquial "para" contractions "pra" and "pro" ("ligada pro
+   * parser"), and a demonstrative fused with them ("ligada naquele bug", "àquele", "nesse",
+   * "neste") or "de" and "da" ("associada da fila"). Plain "para" stays the linked issue: "ligada
+   * para" is also the verb. "de novo", "de que" and "de forma" name nothing else, so they stay the
+   * linked issue too. A word such as "novamente" is not a complement: matching these by prefix
+   * would take it for one.
    */
   private static final String PT_COMPLEMENT =
-      "aos?+|às?+|com|em|num|numa|nuns|numas|nas?+|nos?+|a"
+      "aos?+|às?+|com|em|num|numa|nuns|numas|pra|pro|pras|pros|nas?+|nos?+|a"
           + "|àquel[ea]s?+|àquilo"
           + "|naquel[ea]s?+|naquilo"
           + "|nest[ea]s?+|nisto"
@@ -559,27 +561,41 @@ final class LinkedIssueCitations {
    * rewrites only on fresh bullets): a quoted passage in it must appear there, and otherwise at
    * least half of its content words must, since the summary call is told to shorten the criterion.
    * A criterion of too few words to judge is kept. In a pt-BR review, so is one whose language
-   * differs from the issue's (the criterion's own, else the bullet's, else Portuguese).
+   * differs from every issue it names (the criterion's own, else the bullet's, else Portuguese). A
+   * bullet that names issues in its own language is judged against those alone, so a Portuguese
+   * issue listed beside an English one cannot keep an English criterion from being read.
    */
   private static boolean criterionHeld(
       Matcher linked, List<String> keys, String linkedIssues, boolean portuguese) {
     var named = DescriptionGapCarryover.issuesNamed(linked.group(1));
-    var sections = new StringBuilder();
-    for (var key : named) {
-      if (keys.contains(key)) {
-        sections.append(DescriptionGapCarryover.issueSection(key, linkedIssues)).append('\n');
-      }
-    }
-    var issue = sections.isEmpty() ? linkedIssues : sections.toString();
     var criterion = DescriptionGapCarryover.criterionOf(linked.group(2));
     var folded = foldQuotes(criterion);
     var quotes = QuotedPassages.in(folded);
     var cited = quotes.isEmpty() ? criterion : quotes.getFirst().body(folded);
-    if (portuguese
-        && ProseLanguage.of(cited)
-            .or(ProseLanguage.of(linked.group(2)))
-            .or(ProseLanguage.PORTUGUESE)
-            .differsFrom(ProseLanguage.of(ProseLanguage.issueProse(issue)))) {
+    var citedLanguage =
+        ProseLanguage.of(cited).or(ProseLanguage.of(linked.group(2))).or(ProseLanguage.PORTUGUESE);
+    var sections = new StringBuilder();
+    var namedOne = false;
+    for (var key : named) {
+      if (!keys.contains(key)) {
+        continue;
+      }
+      namedOne = true;
+      var section = DescriptionGapCarryover.issueSection(key, linkedIssues);
+      if (portuguese
+          && citedLanguage.differsFrom(ProseLanguage.of(ProseLanguage.issueProse(section)))) {
+        continue;
+      }
+      sections.append(section).append('\n');
+    }
+    if (portuguese && namedOne && sections.isEmpty()) {
+      // Every issue the bullet names is in another language.
+      return true;
+    }
+    var issue = sections.isEmpty() ? linkedIssues : sections.toString();
+    if (!namedOne
+        && portuguese
+        && citedLanguage.differsFrom(ProseLanguage.of(ProseLanguage.issueProse(issue)))) {
       // A criterion in another language than the issue cannot be told from an invented one.
       return true;
     }
