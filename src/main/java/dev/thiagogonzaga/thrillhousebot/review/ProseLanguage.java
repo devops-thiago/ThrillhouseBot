@@ -87,7 +87,11 @@ enum ProseLanguage {
 
   /** A Unicode letter, the categories {@code \p{L}} names. */
   private static boolean isLetter(int type) {
-    return type >= Character.UPPERCASE_LETTER && type <= Character.OTHER_LETTER;
+    return type == Character.UPPERCASE_LETTER
+        || type == Character.LOWERCASE_LETTER
+        || type == Character.TITLECASE_LETTER
+        || type == Character.MODIFIER_LETTER
+        || type == Character.OTHER_LETTER;
   }
 
   /** A combining mark, so a decomposed accent stays on the letter it follows. */

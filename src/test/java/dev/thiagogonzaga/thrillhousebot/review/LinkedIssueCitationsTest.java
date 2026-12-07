@@ -1387,7 +1387,8 @@ class LinkedIssueCitationsTest {
         "O cadastro recusa o nono anúncio, como a issue vinculada #113 exige: 'no máximo 8"
             + " anúncios ativos'.",
         "O cadastro recusa o nono anúncio, de acordo com o critério de aceitação 'no máximo 8"
-            + " anúncios ativos'."
+            + " anúncios ativos'.",
+        "A issue vinculada #113 'no máximo 8 anúncios ativos' é atendida pelo cadastro."
       })
   void aPortugueseFindingSayingTheCodeMeetsACriterionIsNotRaised(String description) {
     var finding = finding("low", "low", "Comentário desatualizado", description);

@@ -525,14 +525,13 @@ final class CountStatements {
     var grouped = lexicon.portuguese() ? PT_GROUPED_NUMBER.matcher(sentence) : null;
     var plainAt = nextMatch(plain);
     var groupedAt = grouped == null ? null : nextMatch(grouped);
-    var from = 0;
+    // The two patterns never match the same span: a grouped number is not a plain token, because
+    // the plain number stops before a dot that a digit follows. Each step takes the earlier match
+    // and advances only that matcher.
     while (plainAt != null || groupedAt != null) {
       var takeGrouped =
           groupedAt != null && (plainAt == null || groupedAt.start() <= plainAt.start());
       var taken = takeGrouped ? groupedAt : plainAt;
-      if (taken.end() <= from) {
-        break;
-      }
       var word =
           lexicon.portuguese() ? THOUSANDS_DOT.matcher(taken.word()).replaceAll("") : taken.word();
       tokens.add(
@@ -540,17 +539,10 @@ final class CountStatements {
               lexicon.portuguese() ? fold(word) : word.toLowerCase(Locale.ROOT),
               taken.start(),
               taken.end()));
-      from = taken.end();
       if (takeGrouped) {
         groupedAt = nextMatch(grouped);
-        while (plainAt != null && plainAt.start() < from) {
-          plainAt = nextMatch(plain);
-        }
       } else {
         plainAt = nextMatch(plain);
-        while (groupedAt != null && groupedAt.start() < from) {
-          groupedAt = nextMatch(grouped);
-        }
       }
     }
     return tokens;

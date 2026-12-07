@@ -33,6 +33,14 @@ class ProseLanguageTest {
   }
 
   @Test
+  void aMarkOnItsOwnAndEveryLetterCategoryStayOutOfTheMarkerLists() {
+    // A mark before any letter, a titlecase letter, a modifier letter, an other letter, an
+    // enclosing mark and a spacing mark. None of them is a marker.
+    assertEquals(
+        ProseLanguage.UNKNOWN, ProseLanguage.of("\u0301A a \u01C5 \u02B0 \u05D0 e\u20DD \u0903"));
+  }
+
+  @Test
   void aDecomposedAccentReadsAsThePrecomposedMarker() {
     assertEquals(ProseLanguage.PORTUGUESE, ProseLanguage.of("Não é permitido."));
     assertEquals(ProseLanguage.PORTUGUESE, ProseLanguage.of("Na\u0303o e\u0301 permitido."));

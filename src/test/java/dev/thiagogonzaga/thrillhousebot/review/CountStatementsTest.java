@@ -187,6 +187,7 @@ class CountStatementsTest {
         "Define o deslocamento como -5.",
         "Lê até 3 linhas do cabeçalho.",
         "Mantém a configuração em 6 arquivos.",
+        "1.204",
         "Publica a versão 1.204 do cliente.",
         "Publica a versa\u0303o 1.204 do cliente.",
         "Lê os achados e os publica.",
