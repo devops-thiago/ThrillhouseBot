@@ -1342,6 +1342,8 @@ class LinkedIssueCitationsTest {
       strings = {
         "A issue vinculada exige 'anúncios pagos ficam no topo da busca'.",
         "O critério de aceitação 'anúncios pagos ficam no topo da busca' não foi implementado.",
+        "O crite\u0301rio de aceitac\u0327a\u0303o 'anúncios pagos ficam no topo da busca' não foi"
+            + " implementado.",
         "Os critérios de aceite exigem 'anúncios pagos ficam no topo da busca'.",
         "O critério da issue exige 'anúncios pagos ficam no topo da busca'.",
         "O critério de aceitação de destaque pago para lojas premium não foi atendido."
@@ -1362,7 +1364,9 @@ class LinkedIssueCitationsTest {
         "O código não atende à issue vinculada: 'no máximo 8 anúncios ativos'.",
         "O cadastro não limita os anúncios, o que a issue vinculada exige: 'no máximo 8 anúncios"
             + " ativos'.",
-        "O critério de aceitação de no máximo 8 anúncios ativos por vendedor não foi atendido."
+        "O critério de aceitação de no máximo 8 anúncios ativos por vendedor não foi atendido.",
+        "O crite\u0301rio de aceitac\u0327a\u0303o de no máximo 8 anúncios ativos por vendedor n\u0061\u0303o"
+            + " foi atendido."
       })
   void aPortugueseFindingReportingAnUnmetCriterionIsRaisedOntoAThread(String description) {
     var held =
