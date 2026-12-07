@@ -430,7 +430,8 @@ record SummaryRibbon(
    */
   private static int firstSentenceEnd(String text) {
     var spans = CodeSpans.spans(text);
-    for (var end = 1; end < text.length(); end++) {
+    var end = 1;
+    while (end < text.length()) {
       if (text.charAt(end) == ' ' && endsSentence(text, end)) {
         var outside = CodeSpans.endAt(end, spans);
         if (outside == end) {
@@ -438,6 +439,7 @@ record SummaryRibbon(
         }
         end = outside;
       }
+      end++;
     }
     return text.length();
   }
