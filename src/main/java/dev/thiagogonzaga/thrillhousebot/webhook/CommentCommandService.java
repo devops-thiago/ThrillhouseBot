@@ -505,12 +505,17 @@ public class CommentCommandService {
 
   /**
    * A {@code /fix} typed as a PR-level comment cannot name a finding, so it gets a usage pointer
-   * instead of a fix. The review-thread form is routed directly to {@code FixService} by the
-   * webhook entry and never reaches here.
+   * instead of a fix; a paused pull request gets the paused notice instead, as for the other
+   * commands. The review-thread form is routed directly to {@code FixService} by the webhook entry
+   * and never reaches here.
    */
   private void handleFix(CommandContext ctx, String auth) {
     if (!authorized(ctx)) {
       log.info("Ignoring unauthorized /fix from @{} on PR #{}", ctx.login(), num(ctx));
+      return;
+    }
+    if (prPauseService.isPaused(ctx.scope(), ctx.owner(), ctx.repo(), ctx.prNumber())) {
+      postComment(auth, ctx, PAUSED_NOTICE);
       return;
     }
     if (!config.review().fix().enabled()) {

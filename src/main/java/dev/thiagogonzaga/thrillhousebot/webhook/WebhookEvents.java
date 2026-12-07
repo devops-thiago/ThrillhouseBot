@@ -671,8 +671,9 @@ public class WebhookEvents {
     }
 
     // /fix is the one command that must be invoked on a finding thread — it names the finding
-    // being fixed — so it is routed here rather than through the issue-comment command path.
-    if (triggerDetector.detectCommand(comment.body()) == CommentCommand.FIX) {
+    // being fixed — so it is routed here rather than through the issue-comment command path. Only
+    // its slash form runs here; the mention form is a question for the conversational reply.
+    if (triggerDetector.isSlashFix(comment.body())) {
       return handleFixCommand(payload, comment, rootCommentId);
     }
 
@@ -717,26 +718,31 @@ public class WebhookEvents {
   }
 
   /**
-   * Handles {@code /fix} on a review finding thread: gated on the same write-access authorization
-   * as a manual {@code /review} (the fix both spends AI budget and pushes a branch), the opt-in
-   * {@code fix.enabled} switch and the pause state. The heavy work runs asynchronously in {@link
-   * FixService}; this only acks and dispatches.
+   * Handles {@code /fix} on a review finding thread: gated on the pause state, on write access
+   * confirmed by GitHub (the fix spends AI budget and pushes a branch, so the manual-trigger
+   * allowlist does not admit it), and on the opt-in {@code fix.enabled} switch. The heavy work runs
+   * asynchronously in {@link FixService}; this only acks and dispatches.
    *
-   * <p>Authorization comes first so that the "disabled" answer, like every other reply, is only
-   * ever given to someone allowed to run the command.
+   * <p>A paused pull request gets no answer at all, and authorization comes before the switch so
+   * that the "disabled" answer, like every other reply, is only ever given to someone allowed to
+   * run the command.
    */
   private boolean handleFixCommand(
       WebhookPayload payload, WebhookPayload.Comment comment, long rootCommentId) {
     var repo = payload.repository();
     var pr = payload.pullRequest();
-    if (!manualReviewAuthorizer.isAuthorized(
+    if (prPauseService.isPaused(scope(payload), repo.owner().login(), repo.name(), pr.number())) {
+      log.info("Ignoring /fix on paused PR #{} in {}", pr.number(), repo.fullName());
+      return true;
+    }
+    if (!manualReviewAuthorizer.holdsWriteAccess(
         repo.owner().login(),
         repo.name(),
         payload.installation().id(),
         comment.user().login(),
         comment.authorAssociation())) {
       log.info(
-          "Ignoring unauthorized /fix from @{} on PR #{}", comment.user().login(), pr.number());
+          "Ignoring /fix from @{} on PR #{}: no write access", comment.user().login(), pr.number());
       return true;
     }
     var task =
@@ -753,10 +759,6 @@ public class WebhookEvents {
       log.info("Declining /fix on PR #{} — the command is disabled", pr.number());
       ackFix(payload, comment);
       return fixService.declineDisabled(task);
-    }
-    if (prPauseService.isPaused(scope(payload), repo.owner().login(), repo.name(), pr.number())) {
-      log.info("Ignoring /fix on paused PR #{} in {}", pr.number(), repo.fullName());
-      return true;
     }
     ackFix(payload, comment);
     log.info(
