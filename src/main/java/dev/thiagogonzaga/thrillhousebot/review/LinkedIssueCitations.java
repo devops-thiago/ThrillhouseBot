@@ -577,16 +577,14 @@ final class LinkedIssueCitations {
     var sections = new StringBuilder();
     var namedOne = false;
     for (var key : named) {
-      if (!keys.contains(key)) {
-        continue;
+      if (keys.contains(key)) {
+        namedOne = true;
+        var section = DescriptionGapCarryover.issueSection(key, linkedIssues);
+        if (!portuguese
+            || !citedLanguage.differsFrom(ProseLanguage.of(ProseLanguage.issueProse(section)))) {
+          sections.append(section).append('\n');
+        }
       }
-      namedOne = true;
-      var section = DescriptionGapCarryover.issueSection(key, linkedIssues);
-      if (portuguese
-          && citedLanguage.differsFrom(ProseLanguage.of(ProseLanguage.issueProse(section)))) {
-        continue;
-      }
-      sections.append(section).append('\n');
     }
     if (portuguese && namedOne && sections.isEmpty()) {
       // Every issue the bullet names is in another language.
