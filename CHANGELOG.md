@@ -27,14 +27,12 @@ Check these before you upgrade an existing installation:
   (`AUTO_REVIEW_MAX_QUEUED_PER_REPO`). Set any of them to `0` for the old unlimited behavior.
 - **Only people with write access can close or decline a finding**: replies, `resolved` and
   `declined` directives from anyone else no longer clear a finding or let the bot approve.
-- **Nine summary and comment features are on by default** (#1623): the impact line, agent next
-  steps, hiding outdated bot output, the follow-up summary, the large-PR nudge, the diagram, the
-  "Basis" block, the agent prompt and the batched inline review. Set
-  `REVIEW_SUMMARY_IMPACT_LINE_ENABLED`, `REVIEW_AGENT_NEXT_STEPS_ENABLED`,
-  `REVIEW_HIDE_OUTDATED_ENABLED`, `REVIEW_FOLLOW_UP_SUMMARY_ENABLED`,
-  `REVIEW_LARGE_PR_NUDGE_ENABLED`, `REVIEW_DIAGRAM_ENABLED`, `REVIEW_SHOW_EVIDENCE`,
-  `REVIEW_AGENT_PROMPT_ENABLED` or `REVIEW_BATCHED_INLINE_REVIEW_ENABLED` to `false` for the
-  previous output.
+- **Four features that were off in 0.9.3 are now on by default** (#1623): the follow-up counts in
+  the review body (`REVIEW_FOLLOW_UP_SUMMARY_ENABLED`), the large-PR note
+  (`REVIEW_LARGE_PR_NUDGE_ENABLED`), the agent prompt on inline findings
+  (`REVIEW_AGENT_PROMPT_ENABLED`) and one pending review per round
+  (`REVIEW_BATCHED_INLINE_REVIEW_ENABLED`). Set any of them to `false` for the 0.9.3 output. The
+  diagram (`REVIEW_DIAGRAM_ENABLED`) stays off by default.
 
 ### Added
 
@@ -54,11 +52,17 @@ Check these before you upgrade an existing installation:
   `🕐 15-30 min` or `🕐 30+ min`, worked out from the changed files, added and removed lines, open
   findings and whether it is a first or follow-up review, with no extra model call.
   `REVIEW_SUMMARY_REVIEW_TIME_ENABLED=false` leaves it out.
+- **A folded Merge Risk section in the PR summary** (#1448): under Risk Assessment, on by default.
+  It gives a risk level (`Critical`, `High`, `Medium` or `Low`), the affected path prefixes with
+  their file counts, the size of the change and the open findings, with no extra model call. It
+  is left out on a docs-only pull request and when fewer files than
+  `REVIEW_SUMMARY_MERGE_RISK_MIN_FILES` (default `2`) changed, renames not counted.
+  `REVIEW_SUMMARY_MERGE_RISK_ENABLED=false` leaves it out.
 - **Where an inline finding came from, and "What was checked" on a clean pass** (#1586): with
   `REVIEW_SHOW_EVIDENCE` on, an inline finding comment gets a short `<sub>` footer above the
-  hidden finding marker that says what the Basis block does not: that the bot's security scan
-  raised the finding, or which linked issue holds the criterion the finding quotes or names. The
-  footer is left out when it would take the comment past GitHub's size limit. A clean pass (no
+  hidden finding marker that says what the Basis block does not: which linked issue holds the
+  criterion the finding quotes or names. A finding from the bot's security scan already says so in
+  its description. The footer is left out when it would take the comment past GitHub's size limit. A clean pass (no
   open findings, no truncation, degradation, fail-open verification or failing CI) now adds a
   collapsed `<details><summary>What was checked</summary>` section, built only from the review's
   own state with no extra model call.
@@ -156,12 +160,14 @@ Check these before you upgrade an existing installation:
   superseded and promoted findings were named under their counts, so a round that posted several
   threads did not say which one was new. Each new finding is now named under the count, by
   `path:line` and title, up to ten.
-- **Enabled PR summary and GitHub UX features by default** (#1623):
+- **More summary and comment features are on by default** (#1623): four settings that were off in
+  0.9.3 now default to `true`, so an upgraded installation shows them without a configuration
+  change: `REVIEW_FOLLOW_UP_SUMMARY_ENABLED` (the follow-up counts in the review body),
+  `REVIEW_LARGE_PR_NUDGE_ENABLED` (the large-PR note), `REVIEW_AGENT_PROMPT_ENABLED` (the agent
+  prompt on inline findings) and `REVIEW_BATCHED_INLINE_REVIEW_ENABLED` (one pending review per
+  round). Set any of them to `false` for the 0.9.3 output. The settings new in this release,
   `REVIEW_SUMMARY_IMPACT_LINE_ENABLED`, `REVIEW_AGENT_NEXT_STEPS_ENABLED`,
-  `REVIEW_HIDE_OUTDATED_ENABLED`, `REVIEW_FOLLOW_UP_SUMMARY_ENABLED`,
-  `REVIEW_LARGE_PR_NUDGE_ENABLED`, `REVIEW_DIAGRAM_ENABLED`, `REVIEW_SHOW_EVIDENCE`,
-  `REVIEW_AGENT_PROMPT_ENABLED` and `REVIEW_BATCHED_INLINE_REVIEW_ENABLED` now default to `true`
-  (set any of them to `false` to go back to the previous, quieter behavior).
+  `REVIEW_HIDE_OUTDATED_ENABLED` and `REVIEW_SHOW_EVIDENCE`, are on by default too.
 - **The check run title says the verdict** (#1541): `Changes requested: 2 blocking findings`,
   `3 findings, none blocking`, `Approved ✅`, or what held the approval, in place of a title that
   repeated the check's name. The name stays `ThrillhouseBot Review`, so branch protection is not
@@ -222,6 +228,19 @@ Check these before you upgrade an existing installation:
 
 ### Fixed
 
+- **No dashboard session link points at localhost** (#1666): with `DASHBOARD_URL` unset, the check
+  run's details link and the session link in Slack, Discord and webhook notifications pointed at
+  the built-in default `http://localhost:8080`, which no reader of the pull request can open. While
+  `DASHBOARD_URL` is unset or names a loopback or unspecified host (`localhost` or a `.localhost`
+  name, with or without a trailing dot, or a loopback or unspecified IPv4 or IPv6 address in any
+  written form, such as `127.1`, `::ffff:127.0.0.1` or `0.0.0.0`), the check run has no details
+  link, the summary footer has no `[View session]` link, Slack and Discord messages leave out the
+  session line and the `json` webhook payload leaves out `session_url`. A configured address keeps
+  every link.
+- **A finding cut at an unheld acceptance criterion keeps the space before "but"** (#1653): when
+  the clause citing a criterion the linked issue does not hold was taken out and the sentence went
+  on with "but", "while", "whereas" or "so", the words before the cut ran into the conjunction
+  ("never readbut the cache grows"). One space is now kept.
 - **Code spans in "What this PR does" and in the ribbon's excerpt post as code spans** (#1628):
   the purpose paragraph and the excerpt were escaped so that every backtick became `&#96;`, and a
   code span the summary call wrote showed as literal backticks. Both now keep a one-line code span,
@@ -450,8 +469,8 @@ Check these before you upgrade an existing installation:
   request's changed files is now checked against the repository tree at the head commit. Only a
   glob that matches no file in the repository (or does not compile) is named in the summary's
   `AI review scope` note (`"matched no file in this repository"`). When every glob matches a
-  changed file, the tree is not read; when the tree cannot be read or GitHub returns it truncated,
-  the note is left out.
+  changed file, or every one left over does not compile, the tree is not read. When the tree
+  cannot be read or GitHub returns it truncated, the note names only the globs that do not compile.
 - **A cancelled check that a newer run replaced no longer counts as failing** (#1575): when a
   workflow with `cancel-in-progress` ran twice on one commit, the review reported the first run's
   cancelled checks as failures and held approval, although the second run passed them. A cancelled
@@ -895,6 +914,23 @@ Check these before you upgrade an existing installation:
   posted markers to test guesses of a short webhook secret. Declines recorded under earlier markers
   keep matching. A `GITHUB_WEBHOOK_SECRET` shorter than 16 characters now logs a warning at start.
   If yours is short, replace it: markers already posted stay public.
+
+### Dependencies
+
+- Bumped `build-helper-maven-plugin` 3.8.0 to 3.9.0 (#1648), Spotless 3.11.0 to 3.12.0 and the
+  Maven wrapper 3.10.1 to 3.10.2 (#1512). The OpenTelemetry upgrade (#1643) and
+  `quarkus-langchain4j` 2.0 (#1644) are held back.
+- Bumped the dashboard's `react-chartjs-2` 5.3.1 to 6.0.0 (#1642), `chart.js` 4.6.1 to 4.6.2,
+  `@testing-library/user-event` 14.6.12 to 14.6.13, `@testing-library/jest-dom` 7.0.1 to 8.0.0,
+  `vitest` 5.1.0 to 5.1.2, `@types/node` 26.6.6 to 26.6.11 and `@types/react` 19.3.0 to 19.3.3
+  (#1505, #1507, #1641).
+- Bumped the documentation site's `astro` 7.4.12 to 7.4.14, `@astrojs/markdown-remark` 7.3.9 to
+  7.3.10, `@astrojs/starlight` 0.43.1 to 0.43.2, `astro-mermaid` 2.2.0 to 2.2.1, `mermaid` 12.3.0
+  to 12.4.1, `sharp` 0.35.5 to 0.35.6, `starlight-links-validator` 0.27.0 to 0.27.1 and
+  `dompurify` 3.4.17 to 3.5.1 (#1506, #1649, #1650). None of these is in the bot image.
+- Bumped the CI actions: `github/codeql-action` 4.39.3 to 4.39.5, `actions/dependency-review-action`
+  5.0.0 to 5.0.1, `ossf/scorecard-action` 2.5.0 to 2.6.0 and `sigstore/cosign-installer` 4.1.3 to
+  4.1.4 (#1509, #1511, #1646).
 
 ## [0.9.3] - 2026-11-26
 

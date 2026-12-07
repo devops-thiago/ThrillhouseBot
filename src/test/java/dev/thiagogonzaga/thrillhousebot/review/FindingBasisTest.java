@@ -15,6 +15,7 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
+import static dev.thiagogonzaga.thrillhousebot.github.ReviewLanguage.ENGLISH;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -60,6 +61,41 @@ class FindingBasisTest {
 
   private String render(FindingBasis from, Finding finding) {
     return from.render(finding, RULES, CiFailureCitations.parse(CI));
+  }
+
+  private static String ruleLineFrom(String glob, String source) {
+    var rules =
+        new PathScopedInstructions(
+            List.of(new PathScopedInstructions.AppliedScope(glob, null, List.of("src/A.java"))),
+            source);
+    return new FindingBasis()
+        .render(finding("desc"), rules, CiFailureCitations.NONE)
+        .lines()
+        .filter(line -> line.startsWith("- Rule: "))
+        .findFirst()
+        .orElseThrow();
+  }
+
+  // #1665: a rule's glob and the rules source are names the bot did not write.
+  @Test
+  void theRuleLinePostsAGlobAndASourceHoldingAPipeAsCodeElements() {
+    var line = ruleLineFrom("src/{a|b}/**", ".github/rules|x.yml");
+
+    assertEquals(
+        "- Rule: the maintainers' rules scoped to "
+            + MarkdownSafe.codeSpan("src/{a|b}/**")
+            + " cover this file (from "
+            + MarkdownSafe.codeSpan(".github/rules|x.yml")
+            + ")",
+        line);
+    assertFalse(line.contains("a|b") || line.contains("rules|x"), line);
+  }
+
+  @Test
+  void theRuleLinePostsNoInvisibleCharacterOfAGlobOrASource() {
+    assertEquals(
+        "- Rule: the maintainers' rules scoped to `src/**` cover this file (from `.rules.yml`)",
+        ruleLineFrom("src/\u200B**", ".rules\u200B.yml"));
   }
 
   @Test
@@ -296,6 +332,12 @@ class FindingBasisTest {
         """
             .formatted("y".repeat(80 - "Ping @octocat now <b>x</b> ".length())),
         line);
+  }
+
+  @Test
+  void aHeadingWithAPipeIsACodeElement() {
+    assertTrue(
+        ruleLine("src/**", "# Left | right").contains("(heading <code>Left &#124; right</code>)"));
   }
 
   @Test
@@ -565,12 +607,53 @@ class FindingBasisTest {
             "The CI check \"test (conclusion: failure)\" fails and the linked issue #42 requires"
                 + " 'Reject negative values'.");
 
-    assertEquals("Grounded in linked issue", basis.provenance(verified, linkedIssue));
-    assertEquals("", basis.provenance(finding("desc"), linkedIssue));
+    assertEquals("Grounded in linked issue", basis.provenance(verified, linkedIssue, ENGLISH));
+    assertEquals("", basis.provenance(finding("desc"), linkedIssue, ENGLISH));
   }
 
+  /** #1653: the cue reads a Portuguese citation only in a pt-BR review. */
   @Test
-  void provenanceNamesTheScanAsTheSourceOfItsFindings() {
+  void provenanceReadsAPortugueseCitationInAPortugueseReview() {
+    var linkedIssue =
+        """
+        Issues this pull request is linked to: #42
+
+        ### Issue #42: Limite
+        - [ ] Rejeitar valores negativos
+        """;
+    var cited = finding("A issue vinculada #42 exige 'Rejeitar valores negativos'.");
+
+    assertEquals(
+        "Grounded in linked issue",
+        basis.provenance(
+            cited, linkedIssue, dev.thiagogonzaga.thrillhousebot.github.ReviewLanguage.PT_BR));
+    assertEquals("", basis.provenance(cited, linkedIssue, ENGLISH));
+  }
+
+  /** #1653: the cue passes the language the review context carries. */
+  @Test
+  void theOrchestratorsCueReadsTheLanguageOfTheContext() {
+    var linkedIssue =
+        """
+        Issues this pull request is linked to: #42
+
+        ### Issue #42: Limite
+        - [ ] Rejeitar valores negativos
+        """;
+    var cited = finding("A issue vinculada #42 exige 'Rejeitar valores negativos'.");
+
+    var portuguese = ReviewContexts.empty("pt-BR");
+    var english = ReviewContexts.empty("");
+    assertEquals(
+        "Grounded in linked issue",
+        basis.provenance(cited, linkedIssue, portuguese.reviewLanguage()));
+    assertEquals("", basis.provenance(cited, linkedIssue, english.reviewLanguage()));
+  }
+
+  // #1662: the scan's own line in the description already names it as the source, so the posted
+  // comment states it once; the finding is still recognised as the scan's on a later round.
+  @Test
+  void scanFindingStatesItsSourceOnceWithEvidenceOn() {
     var scanFinding =
         new Finding(
             RiskLevel.HIGH,
@@ -581,8 +664,15 @@ class FindingBasisTest {
             null,
             null);
 
-    assertEquals("Source: deterministic security scan", basis.provenance(scanFinding, ""));
-    assertEquals("", basis.provenance(null, ""));
+    var posted =
+        new SuggestionFormatter()
+            .formatReviewComment(scanFinding, false, 1, basis.provenance(scanFinding, "", ENGLISH));
+
+    assertEquals(1, posted.split("deterministic security scan", -1).length - 1, posted);
+    assertTrue(posted.contains(SecurityScan.PROVENANCE), posted);
+    assertTrue(SecurityScan.raisedByScan(scanFinding.title(), scanFinding.description()));
+    assertEquals("", basis.provenance(scanFinding, "", ENGLISH));
+    assertEquals("", basis.provenance(null, "", ENGLISH));
   }
 
   // A mention of the issue that quotes nothing of it could not be held to it, so it is not
@@ -598,7 +688,7 @@ class FindingBasisTest {
         """;
     var mentioning = finding("The linked issue is about limits.");
 
-    assertEquals("", basis.provenance(mentioning, linkedIssue));
+    assertEquals("", basis.provenance(mentioning, linkedIssue, ENGLISH));
   }
 
   @Test
@@ -606,11 +696,11 @@ class FindingBasisTest {
     var otherFile =
         new Finding(RiskLevel.LOW, "other/B.java", 10, "Title", "plain desc", null, null);
 
-    assertEquals("", basis.provenance(otherFile, null));
-    assertEquals("", basis.provenance(otherFile, ""));
+    assertEquals("", basis.provenance(otherFile, null, ENGLISH));
+    assertEquals("", basis.provenance(otherFile, "", ENGLISH));
     assertEquals(
         "",
         basis.provenance(
-            new Finding(RiskLevel.LOW, null, 10, "Title", "plain desc", null, null), ""));
+            new Finding(RiskLevel.LOW, null, 10, "Title", "plain desc", null, null), "", ENGLISH));
   }
 }

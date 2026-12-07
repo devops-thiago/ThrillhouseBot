@@ -167,6 +167,17 @@ class ReviewOrchestratorTest {
   /** The stored finding rows; a mock that has none, so every round moves as before #1319. */
   private final FindingStates findingStates = noStoredFindings();
 
+  /** Matches a summary request carrying these PR-level totals. */
+  private static PrSummaryGenerator.SummaryRequest totals(
+      int filesChanged, int additions, int deletions) {
+    return argThat(
+        request ->
+            request != null
+                && request.filesChanged() == filesChanged
+                && request.additions() == additions
+                && request.deletions() == deletions);
+  }
+
   private static FindingStates noStoredFindings() {
     var states = mock(FindingStates.class);
     when(states.roundChanges(any(), any(), any(), any())).thenAnswer(call -> call.getArgument(3));
@@ -295,7 +306,7 @@ class ReviewOrchestratorTest {
     when(dashboardConfig.url()).thenReturn("https://bot.example");
     doNothing().when(sessionPersistence).update(anyLong(), any());
     when(projectStackResolver.resolve(any(), any(), any(), anyLong())).thenReturn("");
-    when(summaryGenerator.generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), any()))
+    when(summaryGenerator.generate(any(PrSummaryGenerator.SummaryRequest.class), any()))
         .thenReturn("");
     when(findingVerificationService.verify(
             anyLong(), any(), any(), any(), any(), any(), any(), any()))
@@ -312,7 +323,9 @@ class ReviewOrchestratorTest {
         .when(followUpAnalyzer.clearNamedInConversation(any(), any(), any(), any(), any()))
         .thenAnswer(invocation -> invocation.getArgument(1));
     lenient()
-        .when(followUpAnalyzer.clearNamedInConversation(any(), any(), any(), any(), any(), any()))
+        .when(
+            followUpAnalyzer.clearNamedInConversation(
+                any(FollowUpAnalyzer.PreviousRound.class), any(), any(), any(), any(), any()))
         .thenAnswer(invocation -> invocation.getArgument(1));
     lenient()
         .when(
@@ -365,6 +378,10 @@ class ReviewOrchestratorTest {
   }
 
   private ReviewOrchestrator newOrchestrator() {
+    return newOrchestrator(outdatedOutput);
+  }
+
+  private ReviewOrchestrator newOrchestrator(OutdatedOutputHider hider) {
     return new ReviewOrchestrator(
         config,
         authClient,
@@ -398,7 +415,7 @@ class ReviewOrchestratorTest {
         ticketContext,
         learnings,
         findingStates,
-        outdatedOutput);
+        hider);
   }
 
   /** The learnings store the orchestrator is built with; a mock that reports off by default. */
@@ -1485,7 +1502,7 @@ class ReviewOrchestratorTest {
 
     @Test
     void shouldGenerateSummaryForFirstReviewWithFindings() {
-      when(summaryGenerator.generate(eq(4), eq(120), eq(45), any(), any(), any(), any()))
+      when(summaryGenerator.generate(totals(4, 120, 45), any()))
           .thenReturn("## Summary\n\nTest summary content");
 
       var aiResponse =
@@ -1507,13 +1524,13 @@ class ReviewOrchestratorTest {
               List.of());
 
       assertTrue(result.summaryMarkdown().contains("Test summary content"));
-      verify(summaryGenerator).generate(eq(4), eq(120), eq(45), any(), any(), any(), any());
+      verify(summaryGenerator).generate(totals(4, 120, 45), any());
     }
 
     @Test
     void shouldGenerateSummaryEvenWhenNoFindings() {
       var aiResponse = new ReviewResponse(List.of(), List.of(), null);
-      when(summaryGenerator.generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), any()))
+      when(summaryGenerator.generate(any(PrSummaryGenerator.SummaryRequest.class), any()))
           .thenReturn("Clean summary with celebration");
 
       var result =
@@ -1527,7 +1544,7 @@ class ReviewOrchestratorTest {
               List.of());
 
       assertEquals("Clean summary with celebration", result.summaryMarkdown());
-      verify(summaryGenerator).generate(eq(0), eq(0), eq(0), any(), any(), any(), any());
+      verify(summaryGenerator).generate(totals(0, 0, 0), any());
     }
 
     @Test
@@ -2753,7 +2770,7 @@ class ReviewOrchestratorTest {
             .thenReturn(InstructionsResolver.ResolvedInstructions.EMPTY);
         when(aiReviewService.review(any(ReviewSession.class), any()))
             .thenReturn(new ReviewResponse(List.of(), List.of(), null));
-        when(summaryGenerator.generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), any()))
+        when(summaryGenerator.generate(any(PrSummaryGenerator.SummaryRequest.class), any()))
             .thenReturn("## PR summary");
         doThrow(new RuntimeException("comment 500"))
             .when(commentClient)
@@ -3079,7 +3096,7 @@ class ReviewOrchestratorTest {
             .thenReturn(InstructionsResolver.ResolvedInstructions.EMPTY);
         when(aiReviewService.review(any(ReviewSession.class), any()))
             .thenReturn(new ReviewResponse(List.of(), List.of(), null));
-        when(summaryGenerator.generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), any()))
+        when(summaryGenerator.generate(any(PrSummaryGenerator.SummaryRequest.class), any()))
             .thenReturn("## Summary\nEverything's coming up Thrillhouse! 🎉");
 
         orchestrator.review(
@@ -3588,7 +3605,7 @@ class ReviewOrchestratorTest {
                 anyString(), anyString(), anyString(), anyString(), anyInt(), anyLong());
         when(instructionsResolver.resolve(anyString(), anyString(), anyString(), anyLong()))
             .thenReturn(InstructionsResolver.ResolvedInstructions.EMPTY);
-        when(summaryGenerator.generate(eq(1), eq(1), eq(1), any(), any(), any(), any()))
+        when(summaryGenerator.generate(totals(1, 1, 1), any()))
             .thenReturn("## ThrillhouseBot PR Summary");
         when(suggestionFormatter.formatReviewComment(any())).thenReturn("**Medium** - fix this");
         when(commentClient.createComment(
@@ -3661,7 +3678,7 @@ class ReviewOrchestratorTest {
             .thenReturn(List.of());
         when(instructionsResolver.resolve(anyString(), anyString(), anyString(), anyLong()))
             .thenReturn(InstructionsResolver.ResolvedInstructions.EMPTY);
-        when(summaryGenerator.generate(eq(1), eq(1), eq(1), any(), any(), any(), any()))
+        when(summaryGenerator.generate(totals(1, 1, 1), any()))
             .thenReturn("## 🤖 ThrillhouseBot PR Summary");
         when(suggestionFormatter.formatReviewComment(any())).thenReturn("**Medium** — fix this");
         when(aiReviewService.review(any(ReviewSession.class), any()))
@@ -4165,7 +4182,7 @@ class ReviewOrchestratorTest {
         boolean failRendering,
         List<ReviewResponse.Finding> raised) {
       when(followUpSummaryConfig.enabled()).thenReturn(true);
-      when(summaryGenerator.generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), any()))
+      when(summaryGenerator.generate(any(PrSummaryGenerator.SummaryRequest.class), any()))
           .thenReturn(summaryProse);
       var session = mock(ReviewSession.class);
       session.id = 1L;
@@ -4300,7 +4317,7 @@ class ReviewOrchestratorTest {
     private ReviewSession reviewCleanFollowUpCommand(
         org.mockito.MockedStatic<ReviewSession> mockedStatic,
         GitHubReviewClient.ReviewResponse priorBotReview) {
-      when(summaryGenerator.generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), any()))
+      when(summaryGenerator.generate(any(PrSummaryGenerator.SummaryRequest.class), any()))
           .thenReturn(PrSummaryGenerator.SUMMARY_HEADING);
       var session = mock(ReviewSession.class);
       session.id = 1L;
@@ -4486,7 +4503,7 @@ class ReviewOrchestratorTest {
                         new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))));
         when(instructionsResolver.resolve(anyString(), anyString(), anyString(), anyLong()))
             .thenReturn(InstructionsResolver.ResolvedInstructions.EMPTY);
-        when(summaryGenerator.generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), any()))
+        when(summaryGenerator.generate(any(PrSummaryGenerator.SummaryRequest.class), any()))
             .thenReturn(PrSummaryGenerator.SUMMARY_HEADING);
         when(aiReviewService.review(any(ReviewSession.class), any()))
             .thenReturn(new ReviewResponse(List.of(), List.of(), null));
@@ -4570,7 +4587,7 @@ class ReviewOrchestratorTest {
                         new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))));
         when(instructionsResolver.resolve(anyString(), anyString(), anyString(), anyLong()))
             .thenReturn(InstructionsResolver.ResolvedInstructions.EMPTY);
-        when(summaryGenerator.generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), any()))
+        when(summaryGenerator.generate(any(PrSummaryGenerator.SummaryRequest.class), any()))
             .thenReturn(PrSummaryGenerator.SUMMARY_HEADING);
         when(aiReviewService.review(any(ReviewSession.class), any()))
             .thenReturn(new ReviewResponse(List.of(), List.of(), null));
@@ -4646,7 +4663,7 @@ class ReviewOrchestratorTest {
                         new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))));
         when(instructionsResolver.resolve(anyString(), anyString(), anyString(), anyLong()))
             .thenReturn(InstructionsResolver.ResolvedInstructions.EMPTY);
-        when(summaryGenerator.generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), any()))
+        when(summaryGenerator.generate(any(PrSummaryGenerator.SummaryRequest.class), any()))
             .thenReturn(PrSummaryGenerator.SUMMARY_HEADING);
         when(aiReviewService.review(any(ReviewSession.class), any()))
             .thenReturn(
@@ -4735,7 +4752,7 @@ class ReviewOrchestratorTest {
                         new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))));
         when(instructionsResolver.resolve(anyString(), anyString(), anyString(), anyLong()))
             .thenReturn(InstructionsResolver.ResolvedInstructions.EMPTY);
-        when(summaryGenerator.generate(eq(1), eq(1), eq(1), any(), any(), any(), any()))
+        when(summaryGenerator.generate(totals(1, 1, 1), any()))
             .thenReturn(PrSummaryGenerator.SUMMARY_HEADING);
         when(suggestionFormatter.formatReviewComment(any())).thenReturn("**Medium** — fix this");
         when(aiReviewService.review(any(ReviewSession.class), any()))
@@ -7405,6 +7422,27 @@ class ReviewOrchestratorTest {
     }
 
     @Test
+    void aFailureWithALoopbackDashboardUrlLinksNoSession() {
+      when(config.dashboard().url()).thenReturn("http://127.0.0.1:8080");
+
+      orchestrator.handleReviewFailure(
+          "Bearer tok", reviewRequest(), reviewSession(), 123L, new RuntimeException("AI failed"));
+
+      var checkRunCaptor =
+          ArgumentCaptor.forClass(GitHubCheckRunClient.UpdateCheckRunRequest.class);
+      verify(checkRunClient)
+          .updateCheckRun(
+              anyString(),
+              anyString(),
+              eq("owner"),
+              eq("repo"),
+              eq(123L),
+              checkRunCaptor.capture());
+      assertNull(checkRunCaptor.getValue().detailsUrl());
+      verify(notifier).reviewFailed(any(), isNull(), any());
+    }
+
+    @Test
     void shouldIncludeSessionLinkInCheckRunButNotFailureComment() {
       var session = reviewSession();
 
@@ -7480,6 +7518,108 @@ class ReviewOrchestratorTest {
 
       when(config.dashboard()).thenReturn(null);
       assertNull(orchestrator.sessionUrl(sessionWithPublicId("test-public-id")));
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = {
+          "http://localhost:8080",
+          "http://LOCALHOST:8080/",
+          "https://dashboard.localhost",
+          "http://127.0.0.1:8080",
+          "http://127.1.2.3",
+          "http://[::1]:8080",
+          "http://[0:0:0:0:0:0:0:1]",
+          "localhost:8080",
+          "http://dash_board.localhost:8080",
+          "http://:8080",
+          "not a url",
+          // #1666 rework: a trailing dot, other spellings of ::1, IPv4-mapped and short or numeric
+          // IPv4 forms of the loopback block.
+          "http://localhost.:8080",
+          "http://LOCALHOST.",
+          "http://localhost..",
+          "http://example.com..",
+          "http://127.0.0.1..",
+          "http://x.localhost.:8080",
+          "http://[::ffff:127.0.0.1]:8080",
+          "http://[0::1]",
+          "http://[::0:1]",
+          "http://127.1",
+          "http://2130706433",
+          "http://0x7f.0.0.1",
+          "http://0X7F.0.0.1",
+          "http://0x7F.0.0.1",
+          "http://0177.0.0.1",
+          "http://000000000000000177.1",
+          // The unspecified address reaches no reader either, and neither does the rest of its
+          // block.
+          "http://0.0.0.0:8080",
+          "http://0.0.0.1",
+          "http://0.1.2.3",
+          "http://[::]:8080",
+          // A percent-encoded name is not decoded and is not a host a browser opens.
+          "http://loc%61lhost:8080",
+          "http://ex%61mple.com",
+          "http://0",
+          "http://0x.0.0.0",
+          // Numeric hosts no browser accepts.
+          "http://256.0.0.1",
+          "http://1.2.3.4294967296",
+          "http://08.0.0.1",
+          "http://[zz::1]",
+          "http://1.2.3.09",
+          "http://1.2.3.999999999999",
+          "http://.",
+          // A host whose last label is a number is an IPv4 address, or no host at all.
+          "http://1.2.3.4.5",
+          "http://127..1",
+          "http://foo.0x10",
+          "http://foo.1.",
+          // An unbracketed IPv6 literal, loopback or not: a colon left in the host is not a name.
+          "http://::1",
+          "http://::1:8080",
+          "http://2001:db8::1",
+          // "0x" with no digit is not a numeric part.
+          "http://1.2.3.0x",
+          "http://1.0x.2.3",
+          // A zone names an interface of the bot's own machine.
+          "http://[fe80::1%25eth0]",
+          "http://[fe80::1%25eth0]:8080"
+        })
+    void shouldReturnNullWhenDashboardUrlIsLoopbackOrHasNoHost(String url) {
+      when(config.dashboard().url()).thenReturn(url);
+
+      assertNull(orchestrator.sessionUrl(sessionWithPublicId("test-public-id")));
+      assertNull(orchestrator.sessionUrl(sessionWithPublicId(null)));
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = {
+          "http://127.example.com",
+          "http://localhost.example.com",
+          "http://10.0.0.5:8080",
+          "http://dash_board.corp:8080",
+          "http://ops@dash_board.corp",
+          "http://[2001:db8::1]:8080",
+          "http://[::ffff:10.0.0.5]:8080",
+          "http://[fe80::1]:8080",
+          "http://10.0.0.5.",
+          "http://0x0a.1",
+          "http://3232235777",
+          "http://0000000000000000012.1",
+          "http://0x000000000000a.1",
+          "http://0x.example",
+          "http://1.2.3.x",
+          "https://bot.example"
+        })
+    void shouldLinkANonLoopbackDashboardUrl(String url) {
+      when(config.dashboard().url()).thenReturn(url);
+
+      assertEquals(
+          url + "/session/test-public-id",
+          orchestrator.sessionUrl(sessionWithPublicId("test-public-id")));
     }
   }
 
@@ -8710,7 +8850,7 @@ class ReviewOrchestratorTest {
             .thenReturn("previous context");
         when(aiReviewService.review(any(ReviewSession.class), any()))
             .thenReturn(new ReviewResponse(List.of(), List.of(), null));
-        when(summaryGenerator.generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), any()))
+        when(summaryGenerator.generate(any(PrSummaryGenerator.SummaryRequest.class), any()))
             .thenReturn("ThrillhouseBot PR Summary\n\nAll clear!");
 
         orchestrator.review(followUpRequest());
@@ -8789,10 +8929,9 @@ class ReviewOrchestratorTest {
             reviewCaptor.getValue().body().contains("/pull/42#discussion_r1))"),
             "the still-open list links the thread the round loaded (#1436)");
 
-        var resultCaptor = ArgumentCaptor.forClass(ReviewResult.class);
-        verify(summaryGenerator)
-            .generate(anyInt(), anyInt(), anyInt(), any(), any(), resultCaptor.capture(), any());
-        var previousStatuses = resultCaptor.getValue().previousStatuses();
+        var resultCaptor = ArgumentCaptor.forClass(PrSummaryGenerator.SummaryRequest.class);
+        verify(summaryGenerator).generate(resultCaptor.capture(), any());
+        var previousStatuses = resultCaptor.getValue().round().previousStatuses();
         assertEquals(1, previousStatuses.size());
         assertEquals(1, previousStatuses.get(0).id());
       }
@@ -8814,7 +8953,14 @@ class ReviewOrchestratorTest {
             .thenAnswer(inv -> inv.getArgument(1));
         when(followUpAnalyzer.addUnreportedVanished(any(), any(), any(), any()))
             .thenAnswer(inv -> inv.getArgument(1));
-        when(followUpAnalyzer.recheckDeclines(any(), any(), any(), any(), any(), any(), any()))
+        when(followUpAnalyzer.recheckDeclines(
+                any(FollowUpAnalyzer.PreviousRound.class),
+                any(),
+                any(),
+                any(),
+                any(),
+                any(),
+                any()))
             .thenReturn(
                 List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", "reopened")));
         when(followUpAnalyzer.matchFindingThreads(
@@ -8889,7 +9035,7 @@ class ReviewOrchestratorTest {
             .thenReturn("1. [MEDIUM] src/Main.java:10 — Dropped finding");
         when(aiReviewService.review(any(ReviewSession.class), any()))
             .thenReturn(new ReviewResponse(List.of(), List.of(), null));
-        when(summaryGenerator.generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), any()))
+        when(summaryGenerator.generate(any(PrSummaryGenerator.SummaryRequest.class), any()))
             .thenReturn(PrSummaryGenerator.SUMMARY_HEADING + "\n\nNothing new.\n");
 
         orchestrator.review(followUpRequest());
@@ -9595,6 +9741,45 @@ class ReviewOrchestratorTest {
     }
 
     @Test
+    void reviewWithTheDefaultLoopbackDashboardUrlPostsNoSessionLinkAnywhere() {
+      when(config.dashboard().url()).thenReturn("http://localhost:8080");
+      try (var mockedStatic = mockStatic(ReviewSession.class)) {
+        var session = sessionWithPublicId();
+        mockedStatic
+            .when(
+                () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
+            .thenReturn(session);
+        stubCommonReviewMocks(buildCheck("in_progress", null));
+
+        orchestrator.review(request());
+
+        var created = ArgumentCaptor.forClass(GitHubCheckRunClient.CreateCheckRunRequest.class);
+        verify(checkRunClient)
+            .createCheckRun(anyString(), anyString(), eq("owner"), eq("repo"), created.capture());
+        assertNull(created.getValue().detailsUrl());
+        verify(checkRunClient, atLeastOnce())
+            .updateCheckRun(
+                anyString(),
+                anyString(),
+                eq("owner"),
+                eq("repo"),
+                eq(1L),
+                argThat(update -> update.detailsUrl() == null));
+        verify(checkRunClient, never())
+            .updateCheckRun(
+                anyString(),
+                anyString(),
+                anyString(),
+                anyString(),
+                anyLong(),
+                argThat(update -> update.detailsUrl() != null));
+        assertNull(
+            ciHoldRegistry.heldAt("owner", "repo", 42, "abcdefgh").orElseThrow().detailsUrl());
+        verify(notifier).reviewCompleted(argThat(r -> r.prNumber() == 42), isNull(), any(), any());
+      }
+    }
+
+    @Test
     void reviewShouldNotHoldTheVerdictWhenRequiredChecksPass() {
       try (var mockedStatic = mockStatic(ReviewSession.class)) {
         var session = sessionWithPublicId();
@@ -9765,9 +9950,9 @@ class ReviewOrchestratorTest {
 
         orchestrator.review(request());
       }
-      var captor = ArgumentCaptor.forClass(CiFailureOverview.Overview.class);
+      var captor = ArgumentCaptor.forClass(PrSummaryGenerator.SummaryInputs.class);
       verify(summaryGenerator)
-          .generate(anyInt(), anyInt(), anyInt(), any(), captor.capture(), any(), any());
+          .generate(any(PrSummaryGenerator.SummaryRequest.class), captor.capture());
       return captor.getValue().ciSentences();
     }
 
@@ -9813,11 +9998,11 @@ class ReviewOrchestratorTest {
         orchestrator.review(request());
       }
 
-      var sources = ArgumentCaptor.forClass(PrSummaryGenerator.DescriptionSources.class);
+      var sources = ArgumentCaptor.forClass(PrSummaryGenerator.SummaryInputs.class);
       verify(summaryGenerator)
-          .generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), sources.capture());
-      assertTrue(sources.getValue().checked().staticAnalysisUsed());
-      assertFalse(sources.getValue().checked().ciFailureContextUsed());
+          .generate(any(PrSummaryGenerator.SummaryRequest.class), sources.capture());
+      assertTrue(sources.getValue().descriptionSources().checked().staticAnalysisUsed());
+      assertFalse(sources.getValue().descriptionSources().checked().ciFailureContextUsed());
     }
 
     @Test
@@ -9946,10 +10131,9 @@ class ReviewOrchestratorTest {
         verify(session, atLeastOnce()).setAiResponseJson(stored.capture());
         assertTrue(stored.getValue().contains("\"confidence\":\"medium\""), stored.getValue());
       }
-      var result = ArgumentCaptor.forClass(ReviewResult.class);
-      verify(summaryGenerator)
-          .generate(anyInt(), anyInt(), anyInt(), any(), any(), result.capture(), any());
-      assertEquals(Confidence.MEDIUM, result.getValue().findings().getFirst().confidence());
+      var result = ArgumentCaptor.forClass(PrSummaryGenerator.SummaryRequest.class);
+      verify(summaryGenerator).generate(result.capture(), any());
+      assertEquals(Confidence.MEDIUM, result.getValue().round().findings().getFirst().confidence());
     }
 
     /**
@@ -10025,10 +10209,9 @@ class ReviewOrchestratorTest {
         verify(session, atLeastOnce()).setAiResponseJson(stored.capture());
         assertTrue(stored.getValue().contains("\"confidence\":\"medium\""), stored.getValue());
       }
-      var result = ArgumentCaptor.forClass(ReviewResult.class);
-      verify(summaryGenerator)
-          .generate(anyInt(), anyInt(), anyInt(), any(), any(), result.capture(), any());
-      assertEquals(Confidence.MEDIUM, result.getValue().findings().getFirst().confidence());
+      var result = ArgumentCaptor.forClass(PrSummaryGenerator.SummaryRequest.class);
+      verify(summaryGenerator).generate(result.capture(), any());
+      assertEquals(Confidence.MEDIUM, result.getValue().round().findings().getFirst().confidence());
     }
 
     /**
@@ -10082,13 +10265,13 @@ class ReviewOrchestratorTest {
             .thenReturn(session);
         orchestrator.review(described);
       }
-      var sources = ArgumentCaptor.forClass(PrSummaryGenerator.DescriptionSources.class);
+      var sources = ArgumentCaptor.forClass(PrSummaryGenerator.SummaryInputs.class);
       verify(summaryGenerator)
-          .generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), sources.capture());
+          .generate(any(PrSummaryGenerator.SummaryRequest.class), sources.capture());
       var gap =
           "Linked issue #952: The check-run title reports the open total (new + still open), with"
               + " the new count separate — no changed file touches it.";
-      var split = sources.getValue().baseCode().split(List.of(gap));
+      var split = sources.getValue().descriptionSources().baseCode().split(List.of(gap));
       assertEquals(List.of(), split.unmet());
       assertEquals(
           List.of("VerdictBuilder.newFindingsSummary"), split.met().getFirst().citations());
@@ -10452,7 +10635,7 @@ class ReviewOrchestratorTest {
                 List.of(
                     new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
                         1L, "build", "completed", "failure", null))));
-        when(summaryGenerator.generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), any()))
+        when(summaryGenerator.generate(any(PrSummaryGenerator.SummaryRequest.class), any()))
             .thenReturn("## Summary\nNo new issues, but required check **build** failed.");
 
         orchestrator.review(request());
@@ -10628,7 +10811,7 @@ class ReviewOrchestratorTest {
         when(checkRunClient.getBranchRules(
                 anyString(), anyString(), eq("owner"), eq("repo"), eq("main")))
             .thenReturn(requiredStatusCheckRuleset("integration"));
-        when(summaryGenerator.generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), any()))
+        when(summaryGenerator.generate(any(PrSummaryGenerator.SummaryRequest.class), any()))
             .thenReturn("## Summary\nRequired check **integration** has not reported yet.");
 
         orchestrator.review(request());
@@ -13405,6 +13588,291 @@ class ReviewOrchestratorTest {
       assertEquals(1, body.split("<sub>", -1).length - 1, body);
       assertFalse(body.contains("Verified against diff"), body);
       assertEquals(showEvidence, body.contains("- Verified: kept by the second pass"), body);
+    }
+  }
+
+  /**
+   * Approve, request changes, approval withdrawal and a CI-held round, each through the
+   * orchestrator and the publisher with the presentation flags the bot ships (#1656). The shared
+   * mock leaves every unstubbed flag false, which is the old combination; {@link
+   * ShippedReviewDefaults} is what these scenarios read instead.
+   */
+  @Nested
+  class ShippedDefaultsScenarios {
+
+    private static final String SUMMARY =
+        PrSummaryGenerator.SUMMARY_HEADING + "\n\nShipped defaults round.\n";
+    private static final String FILE = "src/Main.java";
+    private static final int LINE = 10;
+    private static final String FINDING_TITLE = "Null dereference";
+
+    private CommentVisibilityService visibility;
+
+    @BeforeEach
+    void wireShippedDefaults() {
+      ShippedReviewDefaults.apply(reviewConfig);
+      // compareCommits is a default method, so the setUp stub does not replace it. The one attempt
+      // it delegates to is what returns the empty comparison.
+      lenient()
+          .when(prClient.compareCommitsOnce(any(), any(), any(), any(), any(), any()))
+          .thenReturn(new GitHubPullRequestClient.CompareResponse(0, List.of()));
+      visibility = mock(CommentVisibilityService.class);
+      when(visibility.comments(anyString(), anyString(), anyString(), anyInt()))
+          .thenReturn(
+              List.of(
+                  new CommentVisibilityService.Entry(
+                      "OLD",
+                      OutdatedOutputHider.REVIEW_FAILED_OPENING + "\n\nretry",
+                      BOT_LOGIN,
+                      java.time.Instant.EPOCH,
+                      false,
+                      "")));
+      when(visibility.reviews(anyString(), anyString(), anyString(), anyInt()))
+          .thenReturn(List.of());
+      reviewPublisher =
+          new ReviewPublisher(
+              reviewClient,
+              commentClient,
+              reviewThreadService,
+              new SuggestionFormatter(),
+              followUpAnalyzer,
+              labeler,
+              config,
+              BOT_ID,
+              new PendingReviewGuard());
+      orchestrator = newOrchestrator(new OutdatedOutputHider(config, visibility, BOT_ID));
+      // VerdictBuilder always calls generate(SummaryRequest, SummaryInputs). The class setup stubs
+      // that overload to an empty summary, which publishes no comment.
+      when(summaryGenerator.generate(any(PrSummaryGenerator.SummaryRequest.class), any()))
+          .thenReturn(SUMMARY);
+      when(reviewClient.createPendingReview(any(), any(), any(), any(), anyInt(), any()))
+          .thenReturn(
+              new GitHubReviewClient.ReviewResponse(
+                  99L, "", "PENDING", "abcdefgh", null, "PRR_99"));
+      when(reviewClient.submitReview(any(), any(), any(), any(), anyInt(), anyLong(), any()))
+          .thenReturn(
+              new GitHubReviewClient.ReviewResponse(99L, "body", "COMMENTED", "abcdefgh", null));
+      when(reviewThreadService.addPendingReviewThread(any(), any(), any(), anyInt(), any(), any()))
+          .thenReturn("PRRT_1");
+      lenient()
+          .when(sessionPersistence.findAllPriorAiResponseJsons(any(), anyInt(), anyLong()))
+          .thenReturn(List.of());
+      lenient()
+          .when(sessionPersistence.findAllPriorCommitShas(any(), anyInt(), anyLong()))
+          .thenReturn(List.of());
+      lenient()
+          .when(sessionPersistence.findAllPriorStartTimes(any(), anyInt(), anyLong()))
+          .thenReturn(List.of());
+      lenient()
+          .when(commentClient.listComments(any(), any(), any(), any(), anyInt()))
+          .thenReturn(List.of());
+      lenient()
+          .when(repoSettingsResolver.resolve(anyString(), anyString(), anyString(), anyLong()))
+          .thenReturn(
+              new RepoSettings(
+                  List.of(),
+                  List.of(
+                      new RepoSettings.PathInstructions(
+                          "src/**", "## Java rules\nKeep it null-safe.")),
+                  ".github/thrillhousebot.yml"));
+    }
+
+    @Test
+    void anApprovalPostsTheReviewTheSummaryAndHidesTheOutdatedNotice() {
+      run(cleanResponse(), List.of(), List.of(), passingChecks());
+
+      assertOutdatedNoticeHidden();
+      var posted = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
+      verify(reviewClient)
+          .createReview(
+              anyString(), anyString(), eq("owner"), eq("repo"), eq(42), posted.capture());
+      assertEquals("APPROVE", posted.getValue().event());
+      assertSummaryPosted();
+      verify(reviewThreadService, never())
+          .addPendingReviewThread(any(), any(), any(), anyInt(), any(), any());
+    }
+
+    @Test
+    void aRequestForChangesPostsBatchedThreadsWithTheBasisAndTheAgentPrompt() {
+      run(blockingFinding(), List.of(fileDiffWithLine(FILE, LINE)), List.of(), passingChecks());
+
+      assertShippedFindingThread();
+      assertSummaryPosted();
+      assertOutdatedNoticeHidden();
+      verify(reviewClient, never())
+          .createPullRequestComment(any(), any(), any(), any(), anyInt(), any());
+    }
+
+    @Test
+    void aRoundThatDoesNotApproveWithdrawsTheStandingApproval() {
+      run(
+          blockingFinding(),
+          List.of(fileDiffWithLine(FILE, LINE)),
+          List.of(standingApproval()),
+          passingChecks());
+
+      verify(reviewClient)
+          .dismissReview(
+              "Bearer test",
+              "application/vnd.github+json",
+              "owner",
+              "repo",
+              42,
+              7L,
+              ApprovalWithdrawals.approvalWithdrawnMessage("abcdefgh"));
+      assertShippedFindingThread();
+      assertSummaryPosted();
+      assertOutdatedNoticeHidden();
+    }
+
+    @Test
+    void aHeldRoundPostsTheCommentReviewTheSummaryAndHidesTheOutdatedNotice() {
+      run(cleanResponse(), List.of(), List.of(earlierComment()), pendingChecks());
+
+      assertOutdatedNoticeHidden();
+      var posted = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
+      verify(reviewClient)
+          .createReview(
+              anyString(), anyString(), eq("owner"), eq("repo"), eq(42), posted.capture());
+      assertEquals("COMMENT", posted.getValue().event());
+      assertTrue(posted.getValue().body().contains("build"), posted.getValue().body());
+      assertTrue(posted.getValue().body().contains("is pending"), posted.getValue().body());
+      assertSummaryPosted();
+      verify(reviewThreadService, never())
+          .addPendingReviewThread(any(), any(), any(), anyInt(), any(), any());
+      assertTrue(ciHoldRegistry.heldAt("owner", "repo", 42, "abcdefgh").isPresent());
+    }
+
+    private void assertShippedFindingThread() {
+      var thread =
+          ArgumentCaptor.forClass(GitHubReviewClient.CreatePullRequestCommentRequest.class);
+      verify(reviewThreadService)
+          .addPendingReviewThread(
+              anyString(), eq("owner"), eq("repo"), eq(42), eq("PRR_99"), thread.capture());
+      var body = thread.getValue().body();
+      assertTrue(body.contains("**Basis**"), body);
+      assertTrue(body.contains("src/**"), body);
+      assertTrue(body.contains("<summary>Agent prompt</summary>"), body);
+      assertTrue(body.contains(FINDING_TITLE), body);
+      verify(reviewClient)
+          .createPendingReview(any(), any(), eq("owner"), eq("repo"), eq(42), eq("abcdefgh"));
+      var submitted = ArgumentCaptor.forClass(GitHubReviewClient.SubmitReviewRequest.class);
+      verify(reviewClient)
+          .submitReview(
+              any(), any(), eq("owner"), eq("repo"), eq(42), eq(99L), submitted.capture());
+      assertEquals("REQUEST_CHANGES", submitted.getValue().event());
+      assertTrue(submitted.getValue().body().contains(FINDING_TITLE), submitted.getValue().body());
+    }
+
+    private void assertSummaryPosted() {
+      var posted = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
+      verify(commentClient)
+          .createComment(
+              anyString(), anyString(), eq("owner"), eq("repo"), eq(42), posted.capture());
+      var body = posted.getValue().body();
+      assertTrue(body.startsWith(PrSummaryGenerator.SUMMARY_MARKER), body);
+      assertTrue(body.contains("Shipped defaults round."), body);
+    }
+
+    private void assertOutdatedNoticeHidden() {
+      verify(visibility).minimize("Bearer test", "OLD");
+    }
+
+    private void run(
+        ReviewResponse ai,
+        List<GitHubPullRequestClient.FileDiff> files,
+        List<GitHubReviewClient.ReviewResponse> priorReviews,
+        List<GitHubCheckRunClient.CheckRunsResponse.CheckRun> checks) {
+      try (var mockedStatic = mockStatic(ReviewSession.class)) {
+        var session = mock(ReviewSession.class);
+        session.id = 1L;
+        when(session.getRepository()).thenReturn("owner/repo");
+        when(session.getPrNumber()).thenReturn(42);
+        when(session.getPrTitle()).thenReturn("Test PR");
+        when(session.getCommitSha()).thenReturn("abcdefgh");
+        when(session.getPublicId()).thenReturn("test-public-id");
+        when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+        mockedStatic
+            .when(
+                () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
+            .thenReturn(session);
+        when(authClient.getAuthHeader(123L, "repo")).thenReturn("Bearer test");
+        when(checkRunClient.createCheckRun(
+                anyString(), anyString(), anyString(), anyString(), any()))
+            .thenReturn(new GitHubCheckRunClient.CheckRunResponse(1L, "http://check"));
+        when(prClient.getPullRequestFiles(
+                anyString(), anyString(), anyString(), anyString(), anyInt()))
+            .thenReturn(files);
+        when(checkRunClient.getRequiredStatusChecks(
+                anyString(), anyString(), anyString(), anyString(), anyString()))
+            .thenReturn(new GitHubCheckRunClient.RequiredStatusChecks(List.of("build"), List.of()));
+        when(checkRunClient.getAllCheckRuns(any(), any(), any(), any(), any())).thenReturn(checks);
+        when(reviewClient.listReviews(anyString(), anyString(), anyString(), anyString(), anyInt()))
+            .thenReturn(priorReviews);
+        when(instructionsResolver.resolve(anyString(), anyString(), anyString(), anyLong()))
+            .thenReturn(InstructionsResolver.ResolvedInstructions.EMPTY);
+        when(aiReviewService.review(any(ReviewSession.class), any())).thenReturn(ai);
+        orchestrator.review(
+            new ReviewOrchestrator.ReviewRequest(
+                "owner",
+                "repo",
+                42,
+                "abcdefgh",
+                "Test PR",
+                "",
+                "base1234567",
+                "main",
+                123L,
+                TestScopes.REPOSITORY_ID,
+                false,
+                "main"));
+      }
+    }
+
+    private static ReviewResponse cleanResponse() {
+      return new ReviewResponse(List.of(), List.of(), null);
+    }
+
+    private static ReviewResponse blockingFinding() {
+      return new ReviewResponse(
+          List.of(
+              new ReviewResponse.Finding(
+                  "high",
+                  "high",
+                  FILE,
+                  LINE,
+                  FINDING_TITLE,
+                  "The new line dereferences a null receiver.",
+                  null,
+                  null)),
+          List.of(),
+          null);
+    }
+
+    private static GitHubReviewClient.ReviewResponse standingApproval() {
+      return new GitHubReviewClient.ReviewResponse(
+          7L, "", "APPROVED", "oldsha", new GitHubReviewClient.ReviewResponse.User(BOT_LOGIN));
+    }
+
+    private static GitHubReviewClient.ReviewResponse earlierComment() {
+      return new GitHubReviewClient.ReviewResponse(
+          8L,
+          "earlier round",
+          "COMMENTED",
+          "oldsha",
+          new GitHubReviewClient.ReviewResponse.User(BOT_LOGIN));
+    }
+
+    private static List<GitHubCheckRunClient.CheckRunsResponse.CheckRun> passingChecks() {
+      return List.of(
+          new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
+              1L, "build", "completed", "success", null));
+    }
+
+    private static List<GitHubCheckRunClient.CheckRunsResponse.CheckRun> pendingChecks() {
+      return List.of(
+          new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
+              1L, "build", "in_progress", null, null));
     }
   }
 }

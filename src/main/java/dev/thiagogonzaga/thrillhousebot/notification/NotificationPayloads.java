@@ -109,7 +109,9 @@ public final class NotificationPayloads {
     if (includeContent && outcome.prTitle() != null) {
       pr.put(FIELD_TITLE, outcome.prTitle());
     }
-    root.put("session_url", outcome.sessionUrl());
+    if (outcome.sessionUrl() != null) {
+      root.put("session_url", outcome.sessionUrl());
+    }
     if (outcome.result() != null) {
       var review = review(outcome.result(), includeContent);
       if (outcome.openFindings() != null) {
@@ -175,7 +177,9 @@ public final class NotificationPayloads {
     for (var line : contentLines(outcome, includeContent)) {
       text.append("\n").append(slackEscape(line));
     }
-    text.append("\n<").append(outcome.sessionUrl()).append("|Open the review session>");
+    if (outcome.sessionUrl() != null) {
+      text.append("\n<").append(outcome.sessionUrl()).append("|Open the review session>");
+    }
     var root = NODES.objectNode();
     root.put("text", text.toString());
     return root;
@@ -189,7 +193,9 @@ public final class NotificationPayloads {
     for (var line : contentLines(outcome, includeContent)) {
       text.append("\n").append(discordEscape(line));
     }
-    text.append("\n[Open the review session](<").append(outcome.sessionUrl()).append(">)");
+    if (outcome.sessionUrl() != null) {
+      text.append("\n[Open the review session](<").append(outcome.sessionUrl()).append(">)");
+    }
     var root = NODES.objectNode();
     // Discord refuses content over 2000 characters. The clipped title and finding lines keep a
     // normal message well under it; escaping can double them, so the whole is clipped as well.

@@ -452,8 +452,8 @@ public interface ThrillhouseConfig {
     /**
      * Print a "Basis" block on each finding posted as a review comment, inline or file-level: the
      * scoped rules covering the file, the failing check the finding cites, the second pass's
-     * verdict and the learning that demoted it (#1435), and a line naming the deterministic scan as
-     * the finding's source or the linked issue whose criterion it quotes (#1586). Default on.
+     * verdict and the learning that demoted it (#1435), and a line naming the linked issue whose
+     * criterion it quotes (#1586). Default on.
      */
     @WithDefault("true")
     @WithName("show-evidence")
@@ -616,8 +616,8 @@ public interface ThrillhouseConfig {
 
     /**
      * Comma-separated logins allowed to run slash commands without write access. Does not apply to
-     * the {@code resolved} and {@code declined} directives. Unset means only users with write
-     * access.
+     * {@code /fix} or to the {@code resolved} and {@code declined} directives. Unset means only
+     * users with write access.
      */
     @WithName("manual-trigger-allowed-logins")
     Optional<List<String>> manualTriggerAllowedLogins();
@@ -749,6 +749,10 @@ public interface ThrillhouseConfig {
     /** The summary's folded list of the findings the round closed (#1449). */
     @WithName("summary-closed-list")
     SummaryClosedListConfig summaryClosedList();
+
+    /** Collapsed Merge Risk and blast-radius section in the PR summary comment (#1448). */
+    @WithName("merge-risk")
+    MergeRiskConfig mergeRisk();
 
     /** Visual branding of the bot's GitHub comments (#1582). */
     BrandingConfig branding();
@@ -1206,8 +1210,10 @@ public interface ThrillhouseConfig {
 
     /**
      * Maximum number of changed files for which the Changed Files walkthrough table is rendered.
-     * When greater than {@code 0} and the changed-file count exceeds this limit, the table is
-     * omitted and replaced with a one-line note. {@code 0} (the default) disables the cap.
+     * When greater than {@code 0} and the pull request's changed-file count (the total in Changes
+     * Overview, including files that were not reviewed) exceeds this limit, the table is omitted
+     * and replaced with a one-line note that gives that count. {@code 0} (the default) disables the
+     * cap.
      */
     @WithDefault("0")
     int walkthroughMaxFiles();
@@ -1235,6 +1241,27 @@ public interface ThrillhouseConfig {
     /** List the findings the round closed, folded, under the previous findings status. */
     @WithDefault("true")
     boolean enabled();
+  }
+
+  /**
+   * Collapsed Merge Risk and blast-radius section in the PR summary comment (#1448). On by default;
+   * no model call.
+   */
+  interface MergeRiskConfig {
+    /**
+     * Render the collapsed Merge Risk and blast-radius section in the PR summary comment. Set
+     * {@code false} to leave it out.
+     */
+    @WithDefault("true")
+    boolean enabled();
+
+    /**
+     * Minimum non-rename changed files required to render the section. Values of {@code 0} or
+     * {@code 1} render even on 1-file non-docs pull requests.
+     */
+    @WithName("min-files")
+    @WithDefault("2")
+    int minFiles();
   }
 
   /**
@@ -1281,11 +1308,13 @@ public interface ThrillhouseConfig {
    * Mermaid control-flow diagram in the PR summary. When {@link #enabled()} the model is asked to
    * emit a small Mermaid diagram of the affected control flow for non-trivial changes, which the
    * summary comment renders as a collapsible block (GitHub renders Mermaid natively). It rides the
-   * existing review call, so it costs only a few extra output tokens. On by default.
+   * summary call, so it costs only a few extra output tokens. Off by default: the diagram is
+   * written by the model from PR content, and only its syntax is checked unless the summary check
+   * is on.
    */
   interface DiagramConfig {
     /** Add a Mermaid control-flow diagram to the summary. */
-    @WithDefault("true")
+    @WithDefault("false")
     boolean enabled();
   }
 
@@ -1334,7 +1363,11 @@ public interface ThrillhouseConfig {
   }
 
   interface DashboardConfig {
-    /** Public dashboard URL, used for the OAuth callback and the session links posted to GitHub. */
+    /**
+     * Public dashboard URL, used for the OAuth callback and the session links posted to GitHub and
+     * in notifications. While it is unset or names a loopback or unspecified host, no session link
+     * is posted.
+     */
     @WithName("url")
     @WithDefault("http://localhost:8080")
     String url();

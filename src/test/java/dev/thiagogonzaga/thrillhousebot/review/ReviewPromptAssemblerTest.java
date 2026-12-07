@@ -531,6 +531,15 @@ class ReviewPromptAssemblerTest {
     }
 
     @Test
+    void theDiagramRequestIsLeftOutWhenTheDiagramIsOff() {
+      var inputs = assemble(false, List.of());
+
+      assertFalse(
+          inputs.summaryInstructions().contains("Control-Flow Diagram Request"),
+          inputs.summaryInstructions());
+    }
+
+    @Test
     void projectInstructionsReachBothCallsButPathScopedRulesOnlyTheReviewCall() {
       var inputs = assemble(false, List.of());
 
@@ -1198,7 +1207,7 @@ class ReviewPromptAssemblerTest {
     @Test
     void emitsTrustedLanguageInstructionInBothCallsWhenSet() {
       var assembler = assembler();
-      var ctx = baseContext().withReviewLanguage("pt-BR");
+      var ctx = baseContext("pt-BR");
       var req = request();
 
       var inputs = assembler.assemble(ctx, req);
@@ -1221,19 +1230,25 @@ class ReviewPromptAssemblerTest {
     @Test
     void leavesPromptsByteForByteUnchangedWhenLanguageIsEmptyOrNull() {
       var assembler = assembler();
-      var baseCtx = baseContext();
       var req = request();
+      var nullLanguage = baseContext(null);
 
-      var baseline = assembler.assemble(baseCtx, req);
-      var withEmpty = assembler.assemble(baseCtx.withReviewLanguage(""), req);
-      var withNull = assembler.assemble(baseCtx.withReviewLanguage(null), req);
+      var baseline = assembler.assemble(baseContext(), req);
+      var withEmpty = assembler.assemble(baseContext(""), req);
+      var withNull = assembler.assemble(nullLanguage, req);
 
+      assertEquals("", nullLanguage.reviewLanguage(), "a null language reads as none");
       assertEquals(baseline.repoInstructions(), withEmpty.repoInstructions());
       assertEquals(baseline.summaryInstructions(), withEmpty.summaryInstructions());
       assertEquals(baseline.repoInstructions(), withNull.repoInstructions());
       assertEquals(baseline.summaryInstructions(), withNull.summaryInstructions());
-      assertEquals("", ReviewPromptAssembler.languageSection(null));
-      assertEquals("", ReviewPromptAssembler.languageSection("   "));
+      for (var slot : List.of(withEmpty.repoInstructions(), withEmpty.summaryInstructions())) {
+        assertFalse(slot.contains("## Review Language"), slot);
+      }
+      assertEquals(withEmpty.repoInstructions(), withNull.repoInstructions());
+      assertEquals(withEmpty.summaryInstructions(), withNull.summaryInstructions());
+      assertEquals("", PrReviewPrompts.reviewLanguageSection(null));
+      assertEquals("", PrReviewPrompts.reviewLanguageSection("   "));
     }
 
     private static ReviewPromptAssembler assembler() {
@@ -1248,6 +1263,7 @@ class ReviewPromptAssemblerTest {
           ReviewDimensionRouter.disabled());
     }
 
+    /** A minimal context whose review language is the constructor default. */
     private static ReviewContextLoader.ReviewContext baseContext() {
       return new ReviewContextLoader.ReviewContext(
           List.of(),
@@ -1272,6 +1288,43 @@ class ReviewPromptAssemblerTest {
           List.of(),
           () -> new DiffLineResolver(Map.of()),
           null);
+    }
+
+    /** A minimal context whose configured review language is {@code language}. */
+    private static ReviewContextLoader.ReviewContext baseContext(String language) {
+      return new ReviewContextLoader.ReviewContext(
+          List.of(),
+          "diff",
+          "",
+          0,
+          List.of(),
+          List.of(),
+          List.of(),
+          true,
+          false,
+          null,
+          List.of(),
+          "",
+          InstructionsResolver.ResolvedInstructions.EMPTY,
+          PathScopedInstructions.NONE,
+          List.of(),
+          "",
+          "",
+          "",
+          "",
+          List.of(),
+          () -> new DiffLineResolver(Map.of()),
+          null,
+          List.of(),
+          List.of(),
+          SupersededFindingsCarryover.Carried.NONE,
+          "",
+          false,
+          VerifiedWriters.none(),
+          List.of(),
+          true,
+          language,
+          CitedLocationResolver.RepositoryListing.NONE);
     }
 
     private static ReviewOrchestrator.ReviewRequest request() {

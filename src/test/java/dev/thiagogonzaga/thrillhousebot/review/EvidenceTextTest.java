@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.thiagogonzaga.thrillhousebot.review.ai.CodeSpans;
 import java.time.Duration;
 import java.util.List;
 import java.util.Random;
@@ -75,7 +76,7 @@ class EvidenceTextTest {
       while (text.length() < LIMIT + 2 + random.nextInt(LIMIT)) {
         text.append(parts.get(random.nextInt(parts.size())));
       }
-      var whole = EvidenceText.selfContained(text.toString().strip());
+      var whole = CodeSpans.selfContained(text.toString().strip());
 
       var shown =
           assertTimeoutPreemptively(Duration.ofSeconds(5), () -> EvidenceText.cut(whole, LIMIT));
@@ -101,34 +102,6 @@ class EvidenceTextTest {
   void aLimitWithNoRoomForTextGivesTheEllipsisOrNothing() {
     assertEquals("", EvidenceText.cut("some words", 0));
     assertEquals("…", EvidenceText.cut("some words", 1));
-  }
-
-  @Test
-  void aBackslashEndingATextEscapesNothing() {
-    assertEquals("a \\` b \\", EvidenceText.selfContained("a ` b \\"));
-  }
-
-  @Test
-  void aPositionInsideACodeSpanMovesToTheEndOfThatSpan() {
-    var text = "Adds a `POST /readings` path.";
-    var spans = EvidenceText.spans(text);
-
-    assertEquals(text.indexOf(" path."), EvidenceText.spanEndAt(text.indexOf("/readings"), spans));
-    assertEquals(text.indexOf(" path."), EvidenceText.spanEndAt(text.indexOf("`POST") + 1, spans));
-    assertEquals(6, EvidenceText.spanEndAt(6, spans));
-    assertEquals(text.length(), EvidenceText.spanEndAt(text.length(), spans));
-    // A run no other run closes opens no span, so no position is inside one.
-    assertEquals(9, EvidenceText.spanEndAt(9, EvidenceText.spans("Adds a `POST path.")));
-  }
-
-  @Test
-  void oneResolvedSpanListAnswersForEverySpanOfTheText() {
-    var text = "Adds `etc. one` and `etc. two` handling.";
-    var spans = EvidenceText.spans(text);
-
-    assertEquals(2, spans.size());
-    assertEquals(text.indexOf(" and"), EvidenceText.spanEndAt(text.indexOf("one"), spans));
-    assertEquals(text.indexOf(" handling."), EvidenceText.spanEndAt(text.indexOf("two"), spans));
   }
 
   @Test

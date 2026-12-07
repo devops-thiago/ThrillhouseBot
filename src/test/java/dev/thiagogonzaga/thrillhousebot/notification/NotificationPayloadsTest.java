@@ -278,6 +278,27 @@ class NotificationPayloadsTest {
   }
 
   @Test
+  void noSessionUrlLeavesTheSessionLinkOutOfEveryFormat() throws Exception {
+    var outcome =
+        ReviewOutcome.failed("octo", "repo", 42, SHA, "PR title", null, FailureCategory.AI_TIMEOUT);
+
+    var json =
+        parse(NotificationPayloads.render(outcome, NotificationFormat.JSON, false, NOW, "v"));
+    var slack = NotificationPayloads.slack(outcome, false).get("text").asText();
+    var discord = NotificationPayloads.discord(outcome, false).get("content").asText();
+
+    assertThat(json.has("session_url")).isFalse();
+    assertThat(slack)
+        .isEqualTo(
+            "ThrillhouseBot review of <https://github.com/octo/repo/pull/42|octo/repo#42>"
+                + " *failed* (ai_timeout) at 0123456");
+    assertThat(discord)
+        .isEqualTo(
+            "ThrillhouseBot review of [octo/repo#42](<https://github.com/octo/repo/pull/42>)"
+                + " **failed** (ai_timeout) at 0123456");
+  }
+
+  @Test
   void slackContentIsEscapedSoItCannotMentionOrLink() {
     var text = NotificationPayloads.slack(completed(withFindings()), true).get("text").asText();
 

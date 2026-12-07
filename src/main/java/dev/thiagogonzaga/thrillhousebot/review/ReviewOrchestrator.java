@@ -490,7 +490,8 @@ public class ReviewOrchestrator {
                     inlineCommentsRead,
                     // The cue is the Basis block's companion: off with it, and only what it lacks.
                     showEvidence
-                        ? finding -> evidence.basis().provenance(finding, linkedIssues)
+                        ? finding ->
+                            evidence.basis().provenance(finding, linkedIssues, ctx.reviewLanguage())
                         : finding -> ""));
       } finally {
         // The summary comment the publisher kept for this round is the round's own until the
@@ -824,18 +825,23 @@ public class ReviewOrchestrator {
   }
 
   /**
-   * Public dashboard deep-link for a review session, used in check runs and comments. Built from
-   * the session's random public id — never the guessable sequential id. Sessions without one
-   * (pre-migration rows) link to the sessions list instead.
+   * Public dashboard deep-link for a review session, used in check runs, the summary footer and the
+   * outcome notifications. Built from the session's random public id — never the guessable
+   * sequential id. Sessions without one (pre-migration rows) link to the sessions list instead.
+   *
+   * <p>{@code null}, so that no link is posted, while {@code DASHBOARD_URL} names no host or a
+   * loopback or unspecified one ({@link DashboardHost}): the built-in default {@code
+   * http://localhost:8080} is reachable by no reader of the pull request (#1666).
    */
   String sessionUrl(ReviewSession session) {
     if (config.dashboard() == null) {
       return null;
     }
     var base = config.dashboard().url();
-    if (base == null || base.isBlank()) {
+    if (base == null || base.isBlank() || !DashboardHost.isReachable(base.strip())) {
       return null;
     }
+    base = base.strip();
     if (base.endsWith("/")) {
       base = base.substring(0, base.length() - 1);
     }

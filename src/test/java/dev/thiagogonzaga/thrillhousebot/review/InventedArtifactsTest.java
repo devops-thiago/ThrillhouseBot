@@ -850,4 +850,19 @@ class InventedArtifactsTest {
     assertTrue(InventedArtifacts.family("configuration", "config"));
     assertFalse(InventedArtifacts.family("api", "apiary"));
   }
+
+  /**
+   * #1667: the purpose is posted on one line, so a span runs across a paragraph break, and the
+   * sentence it ends in goes with it whole when the one it opens in is cut.
+   */
+  @Test
+  void aParagraphBreakInsideACodeSpanSeparatesNothing() {
+    var kept =
+        InventedArtifacts.withoutInvented(
+            "It adds a `settings page.\n\nThen` y. Uses `Client`.",
+            InventedArtifacts.Change.of(ZIG_250));
+
+    assertEquals("Uses `Client`.", kept);
+    assertEquals("Uses `Client`.", MarkdownSafe.proseLine(kept));
+  }
 }

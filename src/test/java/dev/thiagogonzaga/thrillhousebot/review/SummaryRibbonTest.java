@@ -19,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.thiagogonzaga.thrillhousebot.review.ai.CodeSpans;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.Arrays;
 import java.util.Collections;
@@ -223,27 +224,21 @@ class SummaryRibbonTest {
     assertTrue(summary.contains("> Moves the files to /etc.\n"), summary);
   }
 
-  @Test
-  void keepsACodeSpanInTheExcerpt() {
-    var summary = withPurpose("Adds a `POST /readings` path. It also drops a flag.");
+  /**
+   * A code span stays whole in the excerpt, and a sentence end inside it (in the first span or a
+   * later one) does not end the first sentence.
+   */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "Adds a `POST /readings` path.",
+        "Adds `etc. more` handling.",
+        "Adds `etc. one` and `etc. two` handling."
+      })
+  void keepsTheFirstSentenceAndItsCodeSpansWholeInTheExcerpt(String first) {
+    var summary = withPurpose(first + " It also drops a flag.");
 
-    assertTrue(summary.contains("> Adds a `POST /readings` path.\n"), summary);
-    assertFalse(summary.contains("&#96;"), summary);
-  }
-
-  @Test
-  void doesNotEndTheFirstSentenceInsideACodeSpan() {
-    var summary = withPurpose("Adds `etc. more` handling. It also drops a flag.");
-
-    assertTrue(summary.contains("> Adds `etc. more` handling.\n"), summary);
-    assertFalse(summary.contains("&#96;"), summary);
-  }
-
-  @Test
-  void doesNotEndTheFirstSentenceInsideALaterCodeSpan() {
-    var summary = withPurpose("Adds `etc. one` and `etc. two` handling. It also drops a flag.");
-
-    assertTrue(summary.contains("> Adds `etc. one` and `etc. two` handling.\n"), summary);
+    assertTrue(summary.contains("> " + first + "\n"), summary);
     assertFalse(summary.contains("&#96;"), summary);
   }
 
@@ -264,7 +259,7 @@ class SummaryRibbonTest {
     // of the quote has to sit inside a closed span, or the excerpt would show an open one.
     var backticks = quote.chars().filter(c -> c == '`').count();
     var inSpans =
-        EvidenceText.spans(quote).stream()
+        CodeSpans.spans(quote).stream()
             .mapToLong(span -> (span.content() - span.start()) + (span.end() - span.contentEnd()))
             .sum();
     assertEquals(backticks, inSpans, quote);

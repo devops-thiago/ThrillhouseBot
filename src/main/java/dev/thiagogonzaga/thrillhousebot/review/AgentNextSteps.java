@@ -181,13 +181,12 @@ final class AgentNextSteps {
           break;
         }
         var key = SuggestionFormatter.findingKey(f.file(), f.line(), f.title());
-        sb.append("- `")
-            .append(MarkdownSafe.inlineCode(f.file()))
-            .append(':')
-            .append(f.line())
-            .append("` (`key ")
-            .append(key)
-            .append(')');
+        var where = location(f);
+        sb.append("- ");
+        if (where != null) {
+          sb.append(where).append(' ');
+        }
+        sb.append("(key `").append(key).append("`)");
         if (!f.postsInline()) {
           sb.append(" — double-check only");
         }
@@ -196,6 +195,19 @@ final class AgentNextSteps {
       }
     }
     sb.append('\n');
+  }
+
+  /**
+   * The finding's {@code path:line} as a name the bot did not write ({@link
+   * MarkdownSafe#codeSpan}), the form a maintainer's {@code resolved} comment names it by when
+   * copied, or {@code null} when the finding has no file. A command cannot name that finding by a
+   * path, and a bare {@code :line} is also the end of a real path.
+   */
+  private static String location(Finding f) {
+    if (f.file() == null || f.file().isBlank()) {
+      return null;
+    }
+    return MarkdownSafe.codeSpan(f.file() + ":" + f.line());
   }
 
   private static boolean manifestHasEntries(String manifestLine) {
@@ -292,16 +304,19 @@ final class AgentNextSteps {
     sb.append("- After addressing findings: `/review` or @").append(mention).append(" review\n");
     // One command per finding not known to have a thread. With a thread for every finding there
     // is none to give: the fixed reference below lists the command for whoever needs it.
-    for (Finding f : open.unthreaded().stream().limit(MAX_LISTED_FINDINGS).toList()) {
-      sb.append("- @")
-          .append(mention)
-          .append(" resolved `")
-          .append(MarkdownSafe.inlineCode(f.file()))
-          .append(':')
-          .append(f.line())
-          .append("` — ")
-          .append(MarkdownSafe.inline(f.title()))
-          .append('\n');
+    var shown = 0;
+    for (Finding f : open.unthreaded()) {
+      var where = location(f);
+      if (where != null && shown < MAX_LISTED_FINDINGS) {
+        shown++;
+        sb.append("- @")
+            .append(mention)
+            .append(" resolved ")
+            .append(where)
+            .append(" — ")
+            .append(MarkdownSafe.inline(f.title()))
+            .append('\n');
+      }
     }
     sb.append('\n');
   }

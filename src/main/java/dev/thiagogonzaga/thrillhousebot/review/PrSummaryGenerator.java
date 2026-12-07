@@ -58,6 +58,8 @@ public class PrSummaryGenerator {
 
   private final BrandChrome brand;
 
+  private final MergeRiskSection mergeRisk;
+
   private final boolean deepLinksEnabled;
 
   @Inject
@@ -75,12 +77,28 @@ public class PrSummaryGenerator {
             config.review().summaryRibbon().reviewTimeEnabled()),
         BotIdentity.from(config.github().botLogins()),
         BrandChrome.from(config),
-        config.review().summaryDeepLinks() != null && config.review().summaryDeepLinks().enabled());
+        config.review().summaryDeepLinks() != null && config.review().summaryDeepLinks().enabled(),
+        MergeRiskSection.from(config.review().mergeRisk()));
   }
 
   /** Visible for tests; the large-PR nudge stays off, matching its shipped default. */
   PrSummaryGenerator(boolean diagramEnabled) {
     this(diagramEnabled, LargePrNudge.DISABLED);
+  }
+
+  /**
+   * Visible for tests: also pins the merge-risk section, off by default in the other constructors.
+   */
+  PrSummaryGenerator(boolean diagramEnabled, MergeRiskSection mergeRisk) {
+    this(
+        diagramEnabled,
+        LargePrNudge.DISABLED,
+        new SummaryLayout(true, Set.of(), 0),
+        new SummaryRibbon(true, false),
+        BotIdentity.from(BotIdentity.DEFAULT_LOGINS),
+        BrandChrome.PLAIN,
+        false,
+        mergeRisk);
   }
 
   /** Visible for tests: pins the diagram switch and the large-PR nudge policy together. */
@@ -157,7 +175,8 @@ public class PrSummaryGenerator {
         ribbon,
         BotIdentity.from(BotIdentity.DEFAULT_LOGINS),
         brand,
-        deepLinksEnabled);
+        deepLinksEnabled,
+        MergeRiskSection.DISABLED);
   }
 
   private PrSummaryGenerator(
@@ -167,13 +186,15 @@ public class PrSummaryGenerator {
       SummaryRibbon ribbon,
       BotIdentity botIdentity,
       BrandChrome brand,
-      boolean deepLinksEnabled) {
+      boolean deepLinksEnabled,
+      MergeRiskSection mergeRisk) {
     this.diagramEnabled = diagramEnabled;
     this.largePrNudge = largePrNudge;
     this.layout = layout;
     this.ribbon = ribbon;
     this.botIdentity = botIdentity;
     this.brand = brand;
+    this.mergeRisk = mergeRisk;
     this.deepLinksEnabled = deepLinksEnabled;
   }
 
@@ -784,6 +805,7 @@ public class PrSummaryGenerator {
     if (!carried.isEmpty()) {
       sb.append(carriedCountNote(carried.size()));
     }
+    mergeRisk.render(additions, deletions, changedFiles, result).ifPresent(sb::append);
 
     appendPreviousFindings(sb, result);
     if (ClosedThisRound.any(round, sources.previousFindings())) {
@@ -815,7 +837,7 @@ public class PrSummaryGenerator {
       }
     }
     sb.append("---\n");
-    sb.append(brand.summaryFooter((String) null, segments)).append('\n');
+    sb.append(brand.summaryFooter(botIdentity, segments)).append('\n');
   }
 
   private static String shortSha(String commitSha) {
@@ -1660,7 +1682,9 @@ public class PrSummaryGenerator {
    *
    * <p>The trailing "…and N more file(s)" rollup is measured against {@code totalFilesChanged}
    * (GitHub's authoritative total), not the reviewable-row count, so it also accounts for files the
-   * ignore-glob dropped from the table — matching the "Changes Overview" total above it.
+   * ignore-glob dropped from the table — matching the "Changes Overview" total above it. The
+   * walkthrough-max-files cap is measured and reported on the same total, so a large PR whose
+   * review covered only a few files still has its table omitted.
    */
   private void appendChangedFiles(
       StringBuilder sb,
@@ -1671,9 +1695,9 @@ public class PrSummaryGenerator {
       return;
     }
     sb.append("### Changed Files\n");
-    if (layout.exceedsWalkthroughMaxFiles(changedFiles.size())) {
+    if (layout.exceedsWalkthroughMaxFiles(totalFilesChanged)) {
       sb.append("Changed Files table omitted (")
-          .append(changedFiles.size())
+          .append(totalFilesChanged)
           .append(" files exceeds limit of ")
           .append(layout.walkthroughMaxFiles())
           .append(").\n\n");

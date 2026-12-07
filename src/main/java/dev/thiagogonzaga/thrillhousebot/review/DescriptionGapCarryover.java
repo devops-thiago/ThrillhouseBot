@@ -17,6 +17,7 @@ package dev.thiagogonzaga.thrillhousebot.review;
 
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
+import dev.thiagogonzaga.thrillhousebot.github.ReviewLanguage;
 import dev.thiagogonzaga.thrillhousebot.review.ai.DescriptionGapLabels;
 import dev.thiagogonzaga.thrillhousebot.review.ai.PrReviewPrompts;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
@@ -156,19 +157,39 @@ final class DescriptionGapCarryover {
    * @param previousPrText the {@linkplain #fingerprint fingerprint} of the PR text the round that
    *     listed {@code gaps} judged, {@code null} when its summary comment carries none (posted
    *     before #1064), which reads as unchanged
+   * @param language the review's language, in which the gaps are held to the linked issue
    */
   record Carry(
       List<String> gaps,
       String linkedIssues,
       String prText,
       boolean headUnchanged,
-      String previousPrText) {
+      String previousPrText,
+      String language) {
 
     static final Carry NONE = new Carry(List.of(), "");
 
     Carry {
       gaps = List.copyOf(gaps);
       linkedIssues = linkedIssues == null ? "" : linkedIssues;
+      language = language == null ? ReviewLanguage.ENGLISH : language;
+    }
+
+    /** A carry whose listing round's PR text fingerprint is known, in English. */
+    Carry(
+        List<String> gaps,
+        String linkedIssues,
+        String prText,
+        boolean headUnchanged,
+        String previousPrText) {
+      this(gaps, linkedIssues, prText, headUnchanged, previousPrText, ReviewLanguage.ENGLISH);
+    }
+
+    /**
+     * This carry with its gaps held to the linked issue in the review's {@code language} (#1653).
+     */
+    Carry inLanguage(String language) {
+      return new Carry(gaps, linkedIssues, prText, headUnchanged, previousPrText, language);
     }
 
     /** A carry with no PR text to screen against, on a head that moved. */
@@ -274,7 +295,7 @@ final class DescriptionGapCarryover {
     private List<String> screened(List<String> list) {
       var claimed = Objects.requireNonNullElse(prText, "") + "\n" + linkedIssues;
       var held =
-          LinkedIssueCitations.screenGaps(list, linkedIssues).stream()
+          LinkedIssueCitations.screenGaps(list, linkedIssues, language).stream()
               .filter(gap -> !DescriptionGapScreen.concedesNoGap(gap))
               .filter(gap -> !DescriptionGapScreen.assertsNothing(gap))
               .filter(gap -> !DescriptionGapScreen.speculative(gap, claimed))

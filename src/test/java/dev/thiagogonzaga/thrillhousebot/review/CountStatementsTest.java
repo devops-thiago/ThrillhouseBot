@@ -15,6 +15,8 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
+import static dev.thiagogonzaga.thrillhousebot.github.ReviewLanguage.ENGLISH;
+import static dev.thiagogonzaga.thrillhousebot.github.ReviewLanguage.PT_BR;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -36,25 +38,29 @@ class CountStatementsTest {
         "Adds a retry to the uploader. It also logs each attempt.",
         CountStatements.withoutCounts(
             "Adds a retry to the uploader. One medium finding remains. It also logs each"
-                + " attempt."));
+                + " attempt.",
+            ENGLISH,
+            PurposeCuts.Sink.NONE));
   }
 
   @Test
   void textWithNoCountIsReturnedAsItIs() {
     var text = "Adds a retry to the uploader.  It logs each attempt.";
 
-    assertSame(text, CountStatements.withoutCounts(text));
+    assertSame(text, CountStatements.withoutCounts(text, ENGLISH, PurposeCuts.Sink.NONE));
   }
 
   @Test
   void nullAndBlankTextAreLeftAlone() {
-    assertNull(CountStatements.withoutCounts(null));
-    assertEquals(" ", CountStatements.withoutCounts(" "));
+    assertNull(CountStatements.withoutCounts(null, ENGLISH, PurposeCuts.Sink.NONE));
+    assertEquals(" ", CountStatements.withoutCounts(" ", ENGLISH, PurposeCuts.Sink.NONE));
   }
 
   @Test
   void aPurposeOfCountsAloneIsCutToNothing() {
-    assertEquals("", CountStatements.withoutCounts("17 findings remain open."));
+    assertEquals(
+        "",
+        CountStatements.withoutCounts("17 findings remain open.", ENGLISH, PurposeCuts.Sink.NONE));
   }
 
   @ParameterizedTest
@@ -140,6 +146,69 @@ class CountStatementsTest {
     assertFalse(CountStatements.statesCount(sentence), sentence);
   }
 
+  /** With {@code review.language: pt-BR} the overview is written in Portuguese (#1653). */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "Um achado médio permanece.",
+        "17 achados foram levantados.",
+        "Dois achados de alta severidade continuam abertos.",
+        "A revisão deixa 3 achados em aberto.",
+        "Um achado de alta severidade continua aberto.",
+        "Uma constatação permanece pendente.",
+        "Uma constatac\u0327a\u0303o permanece pendente.",
+        "Adiciona novas tentativas em +555 linhas em 6 arquivos.",
+        "+555 linhas no total.",
+        "+1.204 linhas no total.",
+        "Altera 6 arquivos.",
+        "Abrange cerca de 600 linhas.",
+        "Adiciona dois novos arquivos.",
+        "Refatora o parser (12 arquivos).",
+        "Cerca de 1.204 linhas alteradas no parser.",
+        "São 6 arquivos modificados.",
+        "Toca vinte e três arquivos.",
+        "Toca vinte e três novos arquivos.",
+        "Exclui 3 diretórios.",
+        "Exclui 3 direto\u0301rios."
+      })
+  void aCountOrSizeIsStatedInPortuguese(String sentence) {
+    assertTrue(statesCountInPortuguese(sentence), sentence);
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "Adiciona um arquivo de configuração.",
+        "Adiciona uma linha de log ao parser.",
+        "Corrige um achado sobre o parser.",
+        "Limita a tabela do resumo a 50 arquivos.",
+        "Migra o build para o Java 17.",
+        "As duas colunas de achados passam a ser ordenadas.",
+        "Define o deslocamento como -5.",
+        "Lê até 3 linhas do cabeçalho.",
+        "Mantém a configuração em 6 arquivos.",
+        "1.204",
+        "Publica a versão 1.204 do cliente.",
+        "Publica a versa\u0303o 1.204 do cliente.",
+        "Lê os achados e os publica.",
+        "Mantém um achado: o parser permanece.",
+        "Mantém dois, achados à parte.",
+        "E 3 novos arquivos ficam no cache.",
+        "Guarda logs e 3 novos arquivos de cache.",
+        "Um erro achado no parser foi corrigido.",
+        "Corrigimos um achado aberto na revisão anterior.",
+        "Havia uma constatação pendente que foi resolvida.",
+        "Lets the job remove 3 files per run."
+      })
+  void noCountOrSizeIsStatedInPortuguese(String sentence) {
+    assertFalse(statesCountInPortuguese(sentence), sentence);
+  }
+
+  /** Whether a pt-BR review's count screen cuts {@code sentence}. */
+  private static boolean statesCountInPortuguese(String sentence) {
+    return !sentence.equals(CountStatements.withoutCounts(sentence, PT_BR, PurposeCuts.Sink.NONE));
+  }
+
   @Test
   void theComputedSentenceOnAFailingCheckIsNeverCut() {
     var text =
@@ -147,7 +216,7 @@ class CountStatementsTest {
             + CiFailureCitations.SENTENCE_OPENING
             + "'test' (2 findings explain it across 3 files).";
 
-    assertSame(text, CountStatements.withoutCounts(text));
+    assertSame(text, CountStatements.withoutCounts(text, ENGLISH, PurposeCuts.Sink.NONE));
   }
 
   @Test
@@ -169,7 +238,7 @@ class CountStatementsTest {
             "flowchart TD",
             List.of("G1: done"));
 
-    var screened = CountStatements.screen(summary, PurposeCuts.logged());
+    var screened = CountStatements.screen(summary, PurposeCuts.logged(), ENGLISH);
 
     assertEquals("Looks solid.", screened.overallAssessment());
     assertEquals("Adds a cache layer.", screened.prPurpose());
@@ -188,8 +257,8 @@ class CountStatementsTest {
     var summary =
         new ReviewResponse.Summary(0, 0, 0, 0, 0, "Looks solid.", "Adds a cache.", List.of());
 
-    assertSame(summary, CountStatements.screen(summary, PurposeCuts.logged()));
-    assertNull(CountStatements.screen(null, PurposeCuts.logged()));
+    assertSame(summary, CountStatements.screen(summary, PurposeCuts.logged(), ENGLISH));
+    assertNull(CountStatements.screen(null, PurposeCuts.logged(), ENGLISH));
   }
 
   @Test
@@ -198,9 +267,29 @@ class CountStatementsTest {
         new ReviewResponse.Summary(
             0, 0, 0, 0, 0, "Two findings remain.", "Adds a cache.", List.of());
 
-    var screened = CountStatements.screen(summary, PurposeCuts.logged());
+    var screened = CountStatements.screen(summary, PurposeCuts.logged(), ENGLISH);
 
     assertEquals("", screened.overallAssessment());
     assertEquals("Adds a cache.", screened.prPurpose());
+  }
+
+  /**
+   * #1667: a period inside a code span ends no sentence, so the cut takes the sentence the span is
+   * in whole and never leaves half a span to pair with a later one.
+   */
+  @Test
+  void aPeriodInsideACodeSpanEndsNoSentence() {
+    var purpose = "Adds `retry(3 files changed. Then` backoff to `Client`. It retries reads.";
+
+    var kept = CountStatements.withoutCounts(purpose, ENGLISH, PurposeCuts.Sink.NONE);
+
+    assertEquals("It retries reads.", kept);
+    assertEquals("It retries reads.", MarkdownSafe.proseLine(kept));
+    assertEquals(
+        "Adds `retry(a. Then` backoff to `Client`.",
+        CountStatements.withoutCounts(
+            "Adds `retry(a. Then` backoff to `Client`. Shows 3 findings.",
+            ENGLISH,
+            PurposeCuts.Sink.NONE));
   }
 }

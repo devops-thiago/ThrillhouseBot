@@ -109,7 +109,7 @@ Prices used for cost tracking, keyed by model name (the `AI_MODEL` value) like t
 | `GITHUB_OAUTH_URL`<br>`thrillhousebot.dashboard.github.oauth-url` | Base URL of GitHub's OAuth endpoints. Unset, it is `GITHUB_URL` followed by `/login/oauth`: `https://github.com/login/oauth`, or the same path on the other host. It must be `https`. | string | _(none)_ |
 | `THRILLHOUSEBOT_DASHBOARD_GITHUB_REDIRECT_URI`<br>`thrillhousebot.dashboard.github.redirect-uri` | OAuth callback URL registered on the GitHub App; follows `DASHBOARD_URL`. | string | `${DASHBOARD_URL}/api/auth/callback` |
 | `DASHBOARD_REASONING_STREAM_ENABLED`<br>`thrillhousebot.dashboard.reasoning-stream-enabled` | Streams the review call's reasoning to the dashboard's live activity page (#66), apart from its output. Only a provider that returns its reasoning as `reasoning_content` on the OpenAI-compatible stream sends any. Off by default: the reasoning can quote the reviewed code, and it is shown to every dashboard user who may read the repository. | boolean | `false` |
-| `DASHBOARD_URL`<br>`thrillhousebot.dashboard.url` | Public dashboard URL, used for the OAuth callback and the session links posted to GitHub. | string | `http://localhost:8080` |
+| `DASHBOARD_URL`<br>`thrillhousebot.dashboard.url` | Public dashboard URL, used for the OAuth callback and the session links posted to GitHub and in notifications. While it is unset or names a loopback or unspecified host, no session link is posted. | string | `http://localhost:8080` |
 
 ## `thrillhousebot.findings`
 
@@ -181,7 +181,7 @@ Prices used for cost tracking, keyed by model name (the `AI_MODEL` value) like t
 | `THRILLHOUSEBOT_REVIEW_IGNORED_FILES`<br>`thrillhousebot.review.ignored-files` | Comma-separated gitignore-style globs never reviewed. A pattern without `/` matches at any depth (`*.lock`, `vendor`); one with `/` is anchored at the root (`docs/generated/**`); a trailing `/` means the directory's tree; `*` does not cross `/`. Write a `{a,b}` alternation as separate patterns. Setting it replaces the default list, which covers lockfiles, generated and minified code, sourcemaps, and build and vendor trees. Build manifests such as `pom.xml`, `package.json` and `Cargo.toml` are reviewed; every file the list excludes is named in the summary's scope note. | list | `**/package-lock.json`, `**/pnpm-lock.yaml`, `**/go.sum`, `**/*.lock`, `**/*.generated.*`, `**/*.pb.go`, `**/*_pb2.py`, `**/*.min.js`, `**/*.min.css`, `**/*.map`, `**/target/**`, `**/node_modules/**`, `**/dist/**`, `**/build/**`, `**/out/**`, `**/.next/**`, `**/vendor/**`, `**/__pycache__/**`, `**/.venv/**`, `**/bin/**`, `**/obj/**` |
 | `REVIEW_IMPROVE_ENABLED`<br>`thrillhousebot.review.improve-enabled` | Allow `/improve`, which posts a whole-PR improvement pass as committable suggestions. | boolean | `true` |
 | `THRILLHOUSEBOT_REVIEW_INSTRUCTIONS_FILE`<br>`thrillhousebot.review.instructions-file` | Repository path of the review instructions file. | string | `.github/thrillhousebot.md` |
-| `THRILLHOUSEBOT_REVIEW_MANUAL_TRIGGER_ALLOWED_LOGINS`<br>`thrillhousebot.review.manual-trigger-allowed-logins` | Comma-separated logins allowed to run slash commands without write access. Does not apply to the `resolved` and `declined` directives. Unset means only users with write access. | list | _(none)_ |
+| `THRILLHOUSEBOT_REVIEW_MANUAL_TRIGGER_ALLOWED_LOGINS`<br>`thrillhousebot.review.manual-trigger-allowed-logins` | Comma-separated logins allowed to run slash commands without write access. Does not apply to `/fix` or to the `resolved` and `declined` directives. Unset means only users with write access. | list | _(none)_ |
 | `MANUAL_TRIGGER_AUTH_TIMEOUT`<br>`thrillhousebot.review.manual-trigger-auth-timeout` | Time limit on the write-access check for a command. Slower answers from GitHub deny the command. | duration | `5s` |
 | `REVIEW_MAX_AI_CALLS`<br>`thrillhousebot.review.max-ai-calls` | Most AI calls per review (batch calls plus the summary call) and per command run (batch calls plus, for `/describe` and `/changelog`, the merge call). At `1`, a review that makes its review call has none left for the summary and posts a counts-only summary that says so. Verifier calls are not counted. | integer | `6` |
 | `THRILLHOUSEBOT_REVIEW_MAX_AI_RETRIES`<br>`thrillhousebot.review.max-ai-retries` | Attempts per failed AI call. At most two may end in a timeout. A rejected API key is never retried. | integer | `3` |
@@ -192,7 +192,7 @@ Prices used for cost tracking, keyed by model name (the `AI_MODEL` value) like t
 | `REVIEW_OUTPUT_BUFFER_TOKENS`<br>`thrillhousebot.review.output-buffer-tokens` | Tokens reserved from the input budget for the response. A model with `separate-output-budget` set reserves nothing. | integer | `8192` |
 | `THRILLHOUSEBOT_REVIEW_REPO_CONFIG_ENABLED`<br>`thrillhousebot.review.repo-config-enabled` | Read `.github/thrillhousebot.yml` from each repository (extra ignore globs, path-scoped rules, coverage artifact). See [Repository configuration](https://github.com/devops-thiago/ThrillhouseBot#repository-configuration). | boolean | `true` |
 | `REVIEW_RESPONSE_REPAIR_ENABLED`<br>`thrillhousebot.review.response-repair-enabled` | When a review or summary answer is not valid review JSON, send only that answer and the parser's error in one small call and ask for the same content in the required shape, before resending the whole prompt. Also asks again for the walkthrough's file summaries when the summary answer wrote them as a string. See [AI call budget](https://github.com/devops-thiago/ThrillhouseBot#ai-call-budget). | boolean | `true` |
-| `REVIEW_SHOW_EVIDENCE`<br>`thrillhousebot.review.show-evidence` | Print a "Basis" block on each finding posted as a review comment, inline or file-level: the scoped rules covering the file, the failing check the finding cites, the second pass's verdict and the learning that demoted it (#1435), and a line naming the deterministic scan as the finding's source or the linked issue whose criterion it quotes (#1586). Default on. | boolean | `true` |
+| `REVIEW_SHOW_EVIDENCE`<br>`thrillhousebot.review.show-evidence` | Print a "Basis" block on each finding posted as a review comment, inline or file-level: the scoped rules covering the file, the failing check the finding cites, the second pass's verdict and the learning that demoted it (#1435), and a line naming the linked issue whose criterion it quotes (#1586). Default on. | boolean | `true` |
 | `REVIEW_SUMMARY_VERIFICATION_ENABLED`<br>`thrillhousebot.review.summary-verification-enabled` | Check the summary's sentences, walkthrough rows and diagram against the diff and the findings, and remove what they contradict. One more call per review. See [AI call budget](https://github.com/devops-thiago/ThrillhouseBot#ai-call-budget). | boolean | `false` |
 | `REVIEW_TOKEN_SAFETY_MARGIN`<br>`thrillhousebot.review.token-safety-margin` | Fraction of the input budget actually used, to absorb token-estimate error. | number | `0.9` |
 | `REVIEW_TRIAGE_ENABLED`<br>`thrillhousebot.review.triage-enabled` | Pack a large pull request's files into batches by review priority (#666): build manifests, then files matching `AI_ROUTING_HIGH_RISK_PATHS`, then the rest, then files matching `AI_ROUTING_LOW_RISK_PATHS`, the larger change first within each. When the call cap leaves files out, the low-risk ones go first. Off, the order is build manifests then size. | boolean | `false` |
@@ -223,7 +223,7 @@ Prices used for cost tracking, keyed by model name (the `AI_MODEL` value) like t
 
 | Variable | Description | Type | Default |
 |---|---|---|---|
-| `REVIEW_DIAGRAM_ENABLED`<br>`thrillhousebot.review.diagram.enabled` | Add a Mermaid control-flow diagram to the summary. | boolean | `true` |
+| `REVIEW_DIAGRAM_ENABLED`<br>`thrillhousebot.review.diagram.enabled` | Add a Mermaid control-flow diagram to the summary. | boolean | `false` |
 
 ## `thrillhousebot.review.fix`
 
@@ -271,6 +271,13 @@ Prices used for cost tracking, keyed by model name (the `AI_MODEL` value) like t
 | `REVIEW_LEARNINGS_PROMPT_MAX_CHARS`<br>`thrillhousebot.review.learnings.prompt-max-chars` | Character cap on the learnings section (500–20000). | integer | `3000` |
 | `REVIEW_LEARNINGS_PROMPT_MAX_ITEMS`<br>`thrillhousebot.review.learnings.prompt-max-items` | Most learnings in one review prompt (1–50). | integer | `10` |
 
+## `thrillhousebot.review.merge-risk`
+
+| Variable | Description | Type | Default |
+|---|---|---|---|
+| `REVIEW_SUMMARY_MERGE_RISK_ENABLED`<br>`thrillhousebot.review.merge-risk.enabled` | Render the collapsed Merge Risk and blast-radius section in the PR summary comment. Set `false` to leave it out. | boolean | `true` |
+| `REVIEW_SUMMARY_MERGE_RISK_MIN_FILES`<br>`thrillhousebot.review.merge-risk.min-files` | Minimum non-rename changed files required to render the section. Values of `0` or `1` render even on 1-file non-docs pull requests. | integer | `2` |
+
 ## `thrillhousebot.review.patch-coverage`
 
 | Variable | Description | Type | Default |
@@ -311,7 +318,7 @@ Prices used for cost tracking, keyed by model name (the `AI_MODEL` value) like t
 |---|---|---|---|
 | `REVIEW_SUMMARY_COLLAPSE_ENABLED`<br>`thrillhousebot.review.summary-collapse.enabled` | Fold the change totals, the changed-files table and the previous-findings counts, and the risk table when there is no critical or high finding. | boolean | `true` |
 | `REVIEW_SUMMARY_OPEN_SECTIONS`<br>`thrillhousebot.review.summary-collapse.open-sections` | Comma-separated section keys that start expanded (`<details open>`) even when `summary-collapse.enabled=true`. Supported keys: `changes-overview`, `changed-files`, `risk-assessment`, `previous-findings`, `double-check`, and `what-checked`. Parsed case-insensitively with whitespace trimmed; unknown or blank entries are ignored. | list | _(none)_ |
-| `REVIEW_SUMMARY_WALKTHROUGH_MAX_FILES`<br>`thrillhousebot.review.summary-collapse.walkthrough-max-files` | Maximum number of changed files for which the Changed Files walkthrough table is rendered. When greater than `0` and the changed-file count exceeds this limit, the table is omitted and replaced with a one-line note. `0` (the default) disables the cap. | integer | `0` |
+| `REVIEW_SUMMARY_WALKTHROUGH_MAX_FILES`<br>`thrillhousebot.review.summary-collapse.walkthrough-max-files` | Maximum number of changed files for which the Changed Files walkthrough table is rendered. When greater than `0` and the pull request's changed-file count (the total in Changes Overview, including files that were not reviewed) exceeds this limit, the table is omitted and replaced with a one-line note that gives that count. `0` (the default) disables the cap. | integer | `0` |
 
 ## `thrillhousebot.review.summary-ribbon`
 
