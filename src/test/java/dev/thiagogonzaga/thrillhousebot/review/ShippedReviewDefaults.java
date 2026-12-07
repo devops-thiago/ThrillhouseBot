@@ -25,6 +25,8 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 
 /**
  * Stubs the review presentation flags a mocked {@link ThrillhouseConfig.ReviewConfig} leaves unset
@@ -40,6 +42,10 @@ final class ShippedReviewDefaults {
   private static final String EVIDENCE = "thrillhousebot.review.show-evidence";
   private static final String AGENT_PROMPT = "thrillhousebot.review.agent-prompt-enabled";
   private static final String HIDE_OUTDATED = "thrillhousebot.review.hide-outdated.enabled";
+
+  /** The spellings SmallRye's {@code BooleanConverter} accepts as true. */
+  private static final Set<String> CONFIG_TRUE =
+      Set.of("true", "1", "yes", "y", "on", "ja", "j", "si", "sim", "oui");
 
   private ShippedReviewDefaults() {}
 
@@ -71,9 +77,19 @@ final class ShippedReviewDefaults {
   private static boolean flag(String key, Class<?> type, String method) {
     var fromProperties = propertyDefault(key);
     if (fromProperties != null) {
-      return Boolean.parseBoolean(fromProperties);
+      return configBoolean(fromProperties);
     }
-    return Boolean.parseBoolean(withDefault(type, method));
+    return configBoolean(withDefault(type, method));
+  }
+
+  /**
+   * {@code value} as SmallRye's boolean converter reads it. {@code true}, {@code 1}, {@code yes},
+   * {@code y}, {@code on}, {@code ja}, {@code j}, {@code si}, {@code sim} and {@code oui} are true,
+   * ignoring case. Every other spelling is false, including the empty string a placeholder with no
+   * default leaves. {@link Boolean#parseBoolean} accepts only {@code true}.
+   */
+  static boolean configBoolean(String value) {
+    return value != null && CONFIG_TRUE.contains(value.strip().toLowerCase(Locale.ROOT));
   }
 
   private static String withDefault(Class<?> type, String method) {
