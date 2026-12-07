@@ -108,7 +108,10 @@ final class PurposeLead {
     var files = ctx.files();
     var screened =
         InventedArtifacts.screen(
-            mentions.screen(OverviewScreen.screen(answer, files, known, cuts), cuts), files, cuts);
+            mentions.screen(
+                OverviewScreen.screen(answer, files, known, cuts, ctx.reviewLanguage()), cuts),
+            files,
+            cuts);
     var checked = check.apply(screened);
     String cutBy = null;
     if (cuts.leadCut()) {
@@ -121,12 +124,16 @@ final class PurposeLead {
 
   /**
    * A salvaged summary with its counts and sizes cut ({@link CountStatements}, #1323), opened by a
-   * lead computed from {@code files} when the cut took its first sentence (#1626).
+   * lead computed from {@code files} when the cut took its first sentence (#1626). Read in the
+   * review's {@code language}.
    */
   static ReviewResponse.Summary salvagedAndOpened(
-      long session, ReviewResponse.Summary salvaged, List<GitHubPullRequestClient.FileDiff> files) {
+      long session,
+      ReviewResponse.Summary salvaged,
+      List<GitHubPullRequestClient.FileDiff> files,
+      String language) {
     var cuts = PurposeCuts.logged();
-    var screened = CountStatements.screen(salvaged, cuts);
+    var screened = CountStatements.screen(salvaged, cuts, language);
     return openedAfter(session, screened, cuts.leadCut() ? BY_A_SCREEN : null, files);
   }
 

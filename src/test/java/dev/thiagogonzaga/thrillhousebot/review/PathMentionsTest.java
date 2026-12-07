@@ -15,6 +15,7 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
+import static dev.thiagogonzaga.thrillhousebot.github.ReviewLanguage.ENGLISH;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -336,7 +337,11 @@ class PathMentionsTest {
             mentions(files, "Title: Bike dock unlock codes", C_302_TREE)
                 .screen(
                     OverviewScreen.screen(
-                        summary, files, "Title: Bike dock unlock codes", PurposeCuts.logged()),
+                        summary,
+                        files,
+                        "Title: Bike dock unlock codes",
+                        PurposeCuts.logged(),
+                        ENGLISH),
                     PurposeCuts.logged()),
             files,
             PurposeCuts.logged());

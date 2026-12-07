@@ -1330,7 +1330,21 @@ sentence `ReviewPublisher` adds above the footer is placed by it. A reader
 
 - Every system prompt carries `PrReviewPrompts.ENGLISH_PROSE_RULE` (#1467): a model told nothing
   about language can switch on its own. A new system prompt appends it and joins the list in
-  `PromptLanguageRuleTest`.
+  `PromptLanguageRuleTest`. The one exception is `review.language` (#1624): when a repository sets
+  it, the review and summary calls' user message ends with `PrReviewPrompts.reviewLanguageSection`,
+  which overrides the rule for their prose and keeps the parser lead-ins in English. Their system
+  prompts still carry the rule, and no other call gets the section: the verifier, the summary
+  check, the repair call (a repaired answer may come back translated into English), the
+  generators and the reply call write English, and so does the bot's fixed text (#1256–#1259).
+  A screen that reads that prose must read each supported language or be listed as English-only
+  in the README's `review.language` entry: `LinkedIssueCitations` and `CountStatements` read
+  Portuguese too when the setting is `pt-BR` (#1653), a decomposed accent matching the precomposed
+  letter (the citation patterns compile with `CANON_EQ`; the count screen keeps a combining mark
+  on the token and folds it off before the lists; the language gate composes the mark onto the
+  letter before the marker lists), and read an English review exactly as
+  before, so the setting is passed to them from `ReviewContext.reviewLanguage()`, never assumed;
+  `OverviewScreen`, `InventedArtifacts` and `PromptLabelScrubber` read English only. `PromptLanguageRuleTest` pins the section and that no system prompt carries
+  it.
 - A prompt names what the model is given in words the pull request's author would read without
   noticing, because a model that explains itself copies its instructions' wording into what it
   posts: "the diff", "the reviewed code" (the review call, where `CORE_IDENTITY` defines it once as
@@ -1524,7 +1538,8 @@ bounded block bounded again is returned as it is.
   criterion (the changed code contradicts it) is held to the issue text deterministically
   (`LinkedIssueCitations`, #1073). A numbered attribution reads only that issue's body; explicitly
   plural attributions read the named bodies, and unnamed ones read the full linked-issue section
-  (#1109). Each citation pass shares advancing cue/source/sentence searches and quote-position
+  (#1109), except that in a pt-BR review an unnamed citation reads the issues written in its
+  language when that language is known. Each citation pass shares advancing cue/source/sentence searches and quote-position
   indexes; it does not reread every preceding quote or absent-pattern suffix for each cue. Quote
   indexes preserve Unicode guards and prefix-only quote boundaries. Cuts remain sequential and
   recheck the changed text's attribution; this does not bound whole-string cut copying as linear.

@@ -15,6 +15,7 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
+import static dev.thiagogonzaga.thrillhousebot.github.ReviewLanguage.ENGLISH;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -78,7 +79,8 @@ class OverviewScreenTest {
                     row("react/src/main.tsx", "placeholder"))),
             FILES,
             "",
-            PurposeCuts.logged());
+            PurposeCuts.logged(),
+            ENGLISH);
 
     assertEquals(
         List.of(
@@ -98,7 +100,8 @@ class OverviewScreenTest {
                     row("  react/src/Dashboard.tsx ", "the exact one"))),
             FILES,
             "",
-            PurposeCuts.logged());
+            PurposeCuts.logged(),
+            ENGLISH);
 
     assertEquals(
         List.of(row("react/src/Dashboard.tsx", "the exact one")), screened.fileSummaries());
@@ -115,7 +118,8 @@ class OverviewScreenTest {
                     row("react/src/Dashboard.tsx", "the exact one"))),
             FILES,
             "",
-            PurposeCuts.logged());
+            PurposeCuts.logged(),
+            ENGLISH);
 
     assertEquals(
         List.of(row("react/src/Dashboard.tsx", "the exact one")), screened.fileSummaries());
@@ -227,7 +231,8 @@ class OverviewScreenTest {
                 List.of(row("react/src/main.tsx", "Renders it; hosts the two confirmed findings"))),
             FILES,
             null,
-            PurposeCuts.logged());
+            PurposeCuts.logged(),
+            ENGLISH);
 
     assertEquals(List.of(row("react/src/main.tsx", "Renders it")), screened.fileSummaries());
   }
@@ -237,7 +242,7 @@ class OverviewScreenTest {
     var clean =
         summary("Adds it (THRILLHOUSEBOT-9). Done.", List.of(row("react/src/main.tsx", "renders")));
 
-    var screened = OverviewScreen.screen(clean, FILES, "", PurposeCuts.logged());
+    var screened = OverviewScreen.screen(clean, FILES, "", PurposeCuts.logged(), ENGLISH);
 
     assertEquals("Done.", screened.prPurpose());
     assertEquals(clean.fileSummaries(), screened.fileSummaries());
@@ -250,7 +255,7 @@ class OverviewScreenTest {
             "Adds a retry to the uploader. One medium finding remains.",
             List.of(row("react/src/main.tsx", "renders")));
 
-    var screened = OverviewScreen.screen(answer, FILES, "", PurposeCuts.logged());
+    var screened = OverviewScreen.screen(answer, FILES, "", PurposeCuts.logged(), ENGLISH);
 
     assertEquals("Adds a retry to the uploader.", screened.prPurpose());
     assertEquals("ok", screened.overallAssessment());
@@ -273,7 +278,7 @@ class OverviewScreenTest {
             null,
             List.of());
 
-    var screened = OverviewScreen.screen(answer, FILES, "", PurposeCuts.logged());
+    var screened = OverviewScreen.screen(answer, FILES, "", PurposeCuts.logged(), ENGLISH);
 
     assertEquals("Solid.", screened.overallAssessment());
     assertEquals("Adds a retry.", screened.prPurpose());
@@ -550,7 +555,7 @@ class OverviewScreenTest {
     try (var log = CapturedLog.of(OverviewScreen.class)) {
       assertEquals(
           "Adds a dashboard.",
-          OverviewScreen.screen(answer, FILES, "", PurposeCuts.logged()).prPurpose());
+          OverviewScreen.screen(answer, FILES, "", PurposeCuts.logged(), ENGLISH).prPurpose());
 
       var lines = log.at(Level.INFO);
       assertEquals(2, lines.size(), lines::toString);
@@ -564,7 +569,7 @@ class OverviewScreenTest {
     // The carried purpose is screened only to be judged: a lead cut there is recorded, not logged.
     var quiet = PurposeCuts.quiet();
     try (var log = CapturedLog.of(OverviewScreen.class)) {
-      OverviewScreen.screen(answer, FILES, "", quiet);
+      OverviewScreen.screen(answer, FILES, "", quiet, ENGLISH);
 
       assertTrue(quiet.leadCut());
       assertTrue(log.at(Level.INFO).isEmpty(), () -> log.at(Level.INFO).toString());
@@ -575,15 +580,15 @@ class OverviewScreenTest {
   void aSummaryThatPassesIsReturnedAsItIs() {
     var clean = summary("Adds a dashboard.", List.of(row("react/src/main.tsx", "renders it")));
 
-    assertSame(clean, OverviewScreen.screen(clean, FILES, "", PurposeCuts.logged()));
-    assertNull(OverviewScreen.screen(null, FILES, "", PurposeCuts.logged()));
+    assertSame(clean, OverviewScreen.screen(clean, FILES, "", PurposeCuts.logged(), ENGLISH));
+    assertNull(OverviewScreen.screen(null, FILES, "", PurposeCuts.logged(), ENGLISH));
   }
 
   @Test
   void aSummaryWhoseRowsNameNoChangedFileIsKeptForTheRendererToReport() {
     var stray = summary("p", List.of(row("elsewhere/Unknown.kt", "something")));
 
-    var screened = OverviewScreen.screen(stray, FILES, "", PurposeCuts.logged());
+    var screened = OverviewScreen.screen(stray, FILES, "", PurposeCuts.logged(), ENGLISH);
 
     assertEquals(stray.fileSummaries(), screened.fileSummaries());
   }
@@ -596,7 +601,8 @@ class OverviewScreenTest {
                 "p (THRILLHOUSEBOT-1).", List.of(row(null, "x"), row("react/src/main.tsx", null))),
             FILES,
             "",
-            PurposeCuts.logged());
+            PurposeCuts.logged(),
+            ENGLISH);
 
     assertEquals(List.of(), screened.fileSummaries());
     assertEquals("", screened.prPurpose());
@@ -879,7 +885,7 @@ class OverviewScreenTest {
         };
     logger.addHandler(handler);
     try {
-      OverviewScreen.screen(summary, FILES, "", PurposeCuts.logged());
+      OverviewScreen.screen(summary, FILES, "", PurposeCuts.logged(), ENGLISH);
     } finally {
       logger.removeHandler(handler);
     }
@@ -923,7 +929,8 @@ class OverviewScreenTest {
             summary("Purpose", List.of(row("react/src/main.tsx", clause))),
             FILES,
             "",
-            PurposeCuts.logged());
+            PurposeCuts.logged(),
+            ENGLISH);
     assertEquals(List.of(), screened.fileSummaries());
   }
 

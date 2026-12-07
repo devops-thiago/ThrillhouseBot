@@ -278,12 +278,14 @@ final class OverviewScreen {
    * @param known the text the call read that may name settings and keys: the PR title and
    *     description, the linked issues, and the findings
    * @param cuts where each purpose sentence it cuts is recorded, and logged when it logs (#1626)
+   * @param language the review's language, in which counts and sizes are read (#1653)
    */
   static ReviewResponse.Summary screen(
       ReviewResponse.Summary summary,
       List<GitHubPullRequestClient.FileDiff> files,
       String known,
-      PurposeCuts cuts) {
+      PurposeCuts cuts,
+      String language) {
     if (summary == null) {
       return null;
     }
@@ -298,8 +300,10 @@ final class OverviewScreen {
                 summary.prPurpose(),
                 source,
                 (at, of) -> purposeCut(cuts, at, of, "invented ticket key")),
+            language,
             (at, of) -> purposeCut(cuts, at, of, "CountStatements"));
-    var assessment = CountStatements.withoutCounts(summary.overallAssessment());
+    var assessment =
+        CountStatements.withoutCounts(summary.overallAssessment(), language, PurposeCuts.Sink.NONE);
     if (fileSummaries.equals(summary.fileSummaries())
         && Objects.equals(purpose, summary.prPurpose())
         && Objects.equals(assessment, summary.overallAssessment())) {

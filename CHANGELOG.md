@@ -197,6 +197,10 @@ cannot resolve its review threads.
 
 ### Fixed
 
+- **A finding cut at an unheld acceptance criterion keeps the space before "but"** (#1653): when
+  the clause citing a criterion the linked issue does not hold was taken out and the sentence went
+  on with "but", "while", "whereas" or "so", the words before the cut ran into the conjunction
+  ("never readbut the cache grows"). One space is now kept.
 - **Code spans in "What this PR does" and in the ribbon's excerpt post as code spans** (#1628):
   the purpose paragraph and the excerpt were escaped with `MarkdownSafe.inline`, which turns every
   backtick into `&#96;`, so a span the summary call wrote showed as literal backticks instead of

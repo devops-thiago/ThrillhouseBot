@@ -2035,6 +2035,30 @@ while keeping JSON fields, code, and internal parser markers in English.
 Blank, missing, or English values leave prompts unchanged; an unknown or
 malformed tag falls back to English with a single warning.
 
+The setting reaches the review call and the summary call only. Finding titles
+and descriptions, the overview, the description gap explanations and the file
+summaries follow it. Everything else stays in English: the verifier (its
+verdict shows in a finding's Basis block), the repair call (a review answer it
+had to repair may come back in English), the summary check, `/describe`,
+`/improve`, `/changelog`, `/generate-tests`, `/add-docs` and the other
+generators, replies to maintainers, and the bot's fixed text such as headings,
+tables, labels and notices (translating it is tracked in
+[#1256](https://github.com/devops-thiago/ThrillhouseBot/issues/1256) to
+[#1259](https://github.com/devops-thiago/ThrillhouseBot/issues/1259)). With a
+non-English language set, one review can mix both languages. With `pt-BR`, two
+checks read Portuguese as well as English: the one that holds findings to a
+linked issue's acceptance criteria, and the one that cuts finding counts and
+change sizes from the overview. A criterion quoted or named in a different
+language from its issue is kept as written rather than judged, since a
+translation cannot be told from an invented criterion. With the default English
+setting both checks work exactly as before. Three checks recognise English
+wording only: the overview
+screen's reading of file summaries (a placeholder, a clause about the review's
+findings rather than the file, or one saying the file leaves a setting out),
+the invented-artifact check (a page, screen, migration or endpoint the change
+does not add) and the scrub of prompt wording copied into the review. A
+Portuguese sentence of those kinds is posted as the model wrote it.
+
 **Loading and limits.** The file is read from the default branch and cached for
 five minutes. YAML anchors, aliases and merge keys are resolved; an oversized or
 deeply nested document, one built on a runaway alias expansion, or one with a
