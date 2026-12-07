@@ -811,10 +811,7 @@ class ReviewContextLoaderTest {
           ReviewSession.create(
               TestScopes.scope("owner/repo"), "owner/repo", 1, "Title", "headsha1");
       session.id = 1L;
-      return loader
-          .load("auth", request(), session)
-          .withReviewLanguage("en")
-          .withVerifiedWriters(VerifiedWriters.none());
+      return loader.load("auth", request(), session).withVerifiedWriters(VerifiedWriters.none());
     }
 
     private java.util.Optional<CitedLocationResolver.RepositoryPaths> citedPaths(
