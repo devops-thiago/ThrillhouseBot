@@ -56,8 +56,10 @@ same diff.
   (`git commit -s`) are two requirements. Every commit needs both. Setup steps:
   CONTRIBUTING.md, "Signed commits".
 - Before the first commit on a branch, check that signing is configured:
-  `git config --get commit.gpgsign` prints `true` and `git config --get user.signingkey` prints
-  a key. After committing, `git cat-file commit HEAD` must show a `gpgsig` header. Do not rely
+  `git config --get commit.gpgsign` prints `true`. With SSH signing (`git config --get
+  gpg.format` prints `ssh`), `git config --get user.signingkey` must also print a key; with GPG
+  that setting is optional, because Git falls back to the key matching the committer email.
+  After committing, `git cat-file commit HEAD` must show a `gpgsig` header. Do not rely
   on `git log --format=%G?`: unless `gpg.ssh.allowedSignersFile` is set, Git cannot check an SSH
   signature and reports a signed commit as unsigned (`N`, seen with Git 2.43) or as uncheckable
   (`E`).
