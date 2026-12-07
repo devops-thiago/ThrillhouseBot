@@ -33,6 +33,13 @@ class ProseLanguageTest {
   }
 
   @Test
+  void aDecomposedAccentReadsAsThePrecomposedMarker() {
+    assertEquals(ProseLanguage.PORTUGUESE, ProseLanguage.of("Não é permitido."));
+    assertEquals(ProseLanguage.PORTUGUESE, ProseLanguage.of("Na\u0303o e\u0301 permitido."));
+    assertEquals(ProseLanguage.UNKNOWN, ProseLanguage.of("Reported by Jose\u0301."));
+  }
+
+  @Test
   void onlyTwoKnownDifferentLanguagesDiffer() {
     assertTrue(ProseLanguage.PORTUGUESE.differsFrom(ProseLanguage.ENGLISH));
     assertFalse(ProseLanguage.PORTUGUESE.differsFrom(ProseLanguage.PORTUGUESE));

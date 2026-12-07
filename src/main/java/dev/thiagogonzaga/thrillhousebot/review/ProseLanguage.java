@@ -15,10 +15,10 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
+import java.text.Normalizer;
 import java.util.HashSet;
 import java.util.Locale;
 import java.util.Set;
-import java.util.regex.Pattern;
 
 /**
  * Which of the review languages a piece of prose is written in, told by its function words alone
@@ -53,21 +53,28 @@ enum ProseLanguage {
           "from", "it", "its", "not", "an", "on", "at", "when", "which", "should", "must", "have",
           "has", "in", "or", "but", "will", "can", "against", "than", "into");
 
-  /** A word, as the markers are read. */
-  private static final Pattern WORD = Pattern.compile("\\p{L}++");
-
-  /** The language {@code text} reads as; one pass over it. */
+  /**
+   * The language {@code text} reads as, in one pass. A combining mark stays with the letter it
+   * follows, and the word is composed before the lists, so a decomposed "não" is the marker "não".
+   */
   static ProseLanguage of(CharSequence text) {
     var portuguese = new HashSet<String>();
     var english = new HashSet<String>();
-    var words = WORD.matcher(text);
-    while (words.find()) {
-      var word = words.group().toLowerCase(Locale.ROOT);
-      if (PORTUGUESE_MARKERS.contains(word)) {
-        portuguese.add(word);
-      } else if (ENGLISH_MARKERS.contains(word)) {
-        english.add(word);
+    var word = new StringBuilder();
+    var length = text.length();
+    for (var i = 0; i < length; ) {
+      var symbol = Character.codePointAt(text, i);
+      var type = Character.getType(symbol);
+      if (isLetter(type) || (isMark(type) && !word.isEmpty())) {
+        word.appendCodePoint(symbol);
+      } else if (!word.isEmpty()) {
+        count(word, portuguese, english);
+        word.setLength(0);
       }
+      i += Character.charCount(symbol);
+    }
+    if (!word.isEmpty()) {
+      count(word, portuguese, english);
     }
     if (portuguese.size() >= MIN_MARKERS && portuguese.size() > english.size()) {
       return PORTUGUESE;
@@ -76,6 +83,31 @@ enum ProseLanguage {
       return ENGLISH;
     }
     return UNKNOWN;
+  }
+
+  /** A Unicode letter, the categories {@code \p{L}} names. */
+  private static boolean isLetter(int type) {
+    return type >= Character.UPPERCASE_LETTER && type <= Character.OTHER_LETTER;
+  }
+
+  /** A combining mark, so a decomposed accent stays on the letter it follows. */
+  private static boolean isMark(int type) {
+    return type == Character.NON_SPACING_MARK
+        || type == Character.ENCLOSING_MARK
+        || type == Character.COMBINING_SPACING_MARK;
+  }
+
+  /**
+   * Counts {@code word} once it is composed, so a decomposed "não" is the marker "não". An accent
+   * inside a name ("José") stays part of that word and is not a marker on its own.
+   */
+  private static void count(StringBuilder word, Set<String> portuguese, Set<String> english) {
+    var composed = Normalizer.normalize(word, Normalizer.Form.NFC).toLowerCase(Locale.ROOT);
+    if (PORTUGUESE_MARKERS.contains(composed)) {
+      portuguese.add(composed);
+    } else if (ENGLISH_MARKERS.contains(composed)) {
+      english.add(composed);
+    }
   }
 
   /** Whether {@code other} is a known language different from this known one. */
