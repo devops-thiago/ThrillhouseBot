@@ -307,20 +307,16 @@ final class AgentNextSteps {
     var shown = 0;
     for (Finding f : open.unthreaded()) {
       var where = location(f);
-      if (where == null) {
-        continue;
+      if (where != null && shown < MAX_LISTED_FINDINGS) {
+        shown++;
+        sb.append("- @")
+            .append(mention)
+            .append(" resolved ")
+            .append(where)
+            .append(" — ")
+            .append(MarkdownSafe.inline(f.title()))
+            .append('\n');
       }
-      if (shown == MAX_LISTED_FINDINGS) {
-        break;
-      }
-      shown++;
-      sb.append("- @")
-          .append(mention)
-          .append(" resolved ")
-          .append(where)
-          .append(" — ")
-          .append(MarkdownSafe.inline(f.title()))
-          .append('\n');
     }
     sb.append('\n');
   }
