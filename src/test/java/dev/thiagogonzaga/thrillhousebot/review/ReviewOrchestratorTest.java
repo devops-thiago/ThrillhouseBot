@@ -7542,6 +7542,8 @@ class ReviewOrchestratorTest {
           "http://127.1",
           "http://2130706433",
           "http://0x7f.0.0.1",
+          "http://0X7F.0.0.1",
+          "http://0x7F.0.0.1",
           "http://0177.0.0.1",
           "http://000000000000000177.1",
           // The unspecified address reaches no reader either, and neither does the rest of its
@@ -7568,6 +7570,13 @@ class ReviewOrchestratorTest {
           "http://127..1",
           "http://foo.0x10",
           "http://foo.1.",
+          // An unbracketed IPv6 literal, loopback or not: a colon left in the host is not a name.
+          "http://::1",
+          "http://::1:8080",
+          "http://2001:db8::1",
+          // "0x" with no digit is not a numeric part.
+          "http://1.2.3.0x",
+          "http://1.0x.2.3",
           // A zone names an interface of the bot's own machine.
           "http://[fe80::1%25eth0]",
           "http://[fe80::1%25eth0]:8080"

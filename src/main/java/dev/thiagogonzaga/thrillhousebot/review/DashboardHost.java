@@ -26,9 +26,10 @@ import java.util.regex.Pattern;
  * compared as written and an IP literal is parsed in place, so no address ever causes a DNS lookup.
  * Loopback names ({@code localhost}, {@code *.localhost}, with or without a trailing dot), loopback
  * and unspecified IP addresses written as dotted, short, decimal, octal or hex IPv4 or as IPv6
- * (IPv4-mapped included), the {@code 0.0.0.0/8} block, and addresses with no readable host are not
- * reachable. Names are not IDN-decoded. A host that still contains a percent sign is not reachable
- * either: it is not decoded, and a browser does not open that spelling.
+ * (IPv4-mapped included), the {@code 0.0.0.0/8} block, an unbracketed IPv6 literal, and addresses
+ * with no readable host are not reachable. Names are not IDN-decoded. A host that still contains a
+ * percent sign is not reachable either: it is not decoded, and a browser does not open that
+ * spelling.
  */
 final class DashboardHost {
 
@@ -81,6 +82,11 @@ final class DashboardHost {
     }
     if (name.startsWith("[")) {
       return isReachableIpv6(name);
+    }
+    // An unbracketed IPv6 literal keeps a colon after a port is split off (::1, 2001:db8::1).
+    // A port cannot be told from the address, so the host is not one this check can vouch for.
+    if (name.indexOf(':') >= 0) {
+      return false;
     }
     var ipv4 = ipv4(name);
     if (ipv4 != NOT_IPV4) {
@@ -171,6 +177,10 @@ final class DashboardHost {
     if (part.startsWith("0x")) {
       radix = 16;
       digits = part.substring(2);
+      // "0x" with no digit is not a number a browser accepts. "0x000" is zero.
+      if (digits.isEmpty()) {
+        return -1;
+      }
     } else if (part.length() > 1 && part.startsWith("0")) {
       radix = 8;
       digits = part.substring(1);
