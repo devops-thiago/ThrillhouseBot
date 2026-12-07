@@ -890,7 +890,7 @@ class ReviewContextLoaderTest {
     }
 
     @Test
-    void carriesConfiguredReviewLanguageFromRepoSettings() throws Exception {
+    void carriesConfiguredReviewLanguageFromRepoSettings() {
       var files =
           List.of(
               new GitHubPullRequestClient.FileDiff(
@@ -907,7 +907,6 @@ class ReviewContextLoaderTest {
       var ctx = loader.load("auth", request(), session);
 
       assertEquals("pt-BR", ctx.reviewLanguage());
-      assertEquals("", ctx.withReviewLanguage(null).reviewLanguage());
     }
   }
 

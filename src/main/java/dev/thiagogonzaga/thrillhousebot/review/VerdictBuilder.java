@@ -1384,25 +1384,15 @@ public class VerdictBuilder {
             summaryInputs.openPrevious(),
             heldOnUnreadableRounds);
     var summaryMarkdown =
-        !summaryGenerator.deepLinksEnabled()
-                || (footerInputs.sessionUrl() == null && footerInputs.commitSha() == null)
-            ? summaryGenerator.generate(
+        summaryGenerator.generate(
+            new PrSummaryGenerator.SummaryRequest(
                 diffStats.filesChanged(),
                 diffStats.additions(),
                 diffStats.deletions(),
                 changedFiles,
-                overview,
-                summaryRound,
-                footerInputs.descriptionSources())
-            : summaryGenerator.generate(
-                new PrSummaryGenerator.SummaryRequest(
-                    diffStats.filesChanged(),
-                    diffStats.additions(),
-                    diffStats.deletions(),
-                    changedFiles,
-                    overview.summary(),
-                    summaryRound),
-                footerInputs);
+                overview.summary(),
+                summaryRound),
+            footerInputs);
     var scopeNote = reviewScopeNote(summaryInputs);
     if (!scopeNote.isEmpty()) {
       summaryMarkdown =
