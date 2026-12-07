@@ -5,7 +5,7 @@ that are easy to break without knowing they exist, where each pipeline stage liv
 alternatives that were tried and rejected.
 
 - Product and request-flow overview: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
-- Setup, PR bar, dual-gate merge policy, commit style, eval corpus how-to: [CONTRIBUTING.md](CONTRIBUTING.md).
+- Setup, PR bar, dual-gate merge policy, commit style, commit signing, eval corpus how-to: [CONTRIBUTING.md](CONTRIBUTING.md).
 - Operator configuration: [docs/CONFIGURATION.md](docs/CONFIGURATION.md) (generated), the
   [README.md](README.md) feature sections, and `src/main/resources/application.properties`.
 
@@ -44,6 +44,31 @@ same diff.
 - CI also runs Dependency Review, Trivy, SonarCloud (new issues fail the `test` job's scan step)
   and, when `pom.xml`, `src/main/**`, the native integration tests or the CI workflow change,
   the GraalVM native build followed by the `*IT` suite against the built binary (#671).
+
+## Commit signatures
+
+- The `main` and `release/**` rulesets require signed commits: GitHub must show every commit
+  of a pull request as Verified. No CI job reports a missing signature; the pull request can
+  end up blocked at merge time, after the checks and approvals are in (#1477, redone as #1482).
+  A squash merge has let unsigned commits through before (#1484), so do not read a past merge
+  as proof that the rule is off.
+- The signature (`git commit -S`, or `commit.gpgsign=true`) and the DCO sign-off
+  (`git commit -s`) are two requirements. Every commit needs both. Setup steps:
+  CONTRIBUTING.md, "Signed commits".
+- Before the first commit on a branch, check that signing is configured:
+  `git config --get commit.gpgsign` prints `true`. With SSH signing (`git config --get
+  gpg.format` prints `ssh`), `git config --get user.signingkey` must also print a key; with GPG
+  that setting is optional, because Git falls back to the key matching the committer email.
+  After committing, `git cat-file commit HEAD` must show a `gpgsig` header. Do not rely
+  on `git log --format=%G?`: unless `gpg.ssh.allowedSignersFile` is set, Git cannot check an SSH
+  signature and reports a signed commit as unsigned (`N`, seen with Git 2.43) or as uncheckable
+  (`E`).
+- A tool cannot make the signature without the contributor's key. When signing is not
+  configured, stop and ask the contributor to set it up. Do not push unsigned commits, and do
+  not pass `--no-gpg-sign` or turn `commit.gpgsign` off to get a commit through.
+- To sign commits that are already pushed on a topic branch:
+  `git rebase --force-rebase --gpg-sign <base-branch>`, then `git push --force-with-lease`. The
+  push dismisses existing approvals (`dismiss_stale_reviews_on_push`).
 
 ## DCO provenance check
 
