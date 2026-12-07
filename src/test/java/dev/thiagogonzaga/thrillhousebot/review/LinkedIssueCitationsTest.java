@@ -1474,6 +1474,9 @@ class LinkedIssueCitationsTest {
   @ValueSource(
       strings = {
         "Corrige a issue relacionada ao cache de sessão.",
+        "A issue vinculada ao cache de sessão.",
+        "A issue linkada ao cache de sessão.",
+        "As issues vinculadas no cache de sessão.",
         "A issue associada à fila de e-mails 'reenvia tudo' continua aberta.",
         "Trata a issue ligada com o importador antigo.",
         "A issue ligada no cache de sessão.",
@@ -1488,8 +1491,9 @@ class LinkedIssueCitationsTest {
     assertSame(finding, only(LinkedIssueCitations.apply(responseOf(finding), PT_113, PT_BR)));
   }
 
-  @Test
-  void aPortugueseIssueLigadaWithNoComplementIsTheLinkedOne() {
+  @ParameterizedTest
+  @ValueSource(strings = {"ligada", "linkada", "vinculada"})
+  void aPortugueseIssueWithNoComplementIsTheLinkedOne(String participle) {
     var held =
         only(
             LinkedIssueCitations.apply(
@@ -1498,12 +1502,13 @@ class LinkedIssueCitationsTest {
                         "low",
                         "low",
                         "Limite de anúncios ignorado",
-                        "O teto de anúncios descrito na issue ligada nunca é lido.")),
+                        "O teto de anúncios descrito na issue " + participle + " nunca é lido.")),
                 PT_113,
                 PT_BR));
 
     assertEquals(
-        "O teto de anúncios descrito na issue ligada #113 nunca é lido.", held.description());
+        "O teto de anúncios descrito na issue " + participle + " #113 nunca é lido.",
+        held.description());
   }
 
   @Test

@@ -87,15 +87,14 @@ final class LinkedIssueCitations {
       Pattern.compile("(?i)\\blinked\\s++issue\\b(?!\\s*+\\(?#\\d)");
 
   /**
-   * The participles Portuguese links an issue with: "vinculada", "linkada", and "relacionada",
-   * "associada", "referenciada" or "ligada" when no complement follows, since "a issue relacionada
-   * ao cache" is an issue about the cache, not the linked one. "em", "no" and "na" introduce one
-   * too ("ligada no cache").
+   * The participles Portuguese links an issue with: "vinculada", "linkada", "relacionada",
+   * "associada", "referenciada" or "ligada", and only when no complement follows. "a issue
+   * vinculada ao cache" is an issue about the cache, not the linked one. "em", "no" and "na"
+   * introduce one too ("ligada no cache").
    */
   private static final String PT_LINKED_SINGULAR =
-      "(?:(?:vincul|link)ad[ao]\\b"
-          + "|(?:relacion|associ|referenci|lig)ad[ao]\\b"
-          + "(?!\\s++(?:aos?+|às?+|com|em|nas?+|nos?+|a)\\b))";
+      "(?:(?:vincul|link)|(?:relacion|associ|referenci|lig))ad[ao]\\b"
+          + "(?!\\s++(?:aos?+|às?+|com|em|nas?+|nos?+|a)\\b)";
 
   /** {@link #PT_LINKED_SINGULAR}, singular or plural. */
   private static final String PT_LINKED = PT_LINKED_SINGULAR.replace("[ao]\\b", "[ao]s?+\\b");
