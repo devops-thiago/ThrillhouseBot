@@ -156,6 +156,7 @@ class CountStatementsTest {
         "A revisão deixa 3 achados em aberto.",
         "Um achado de alta severidade continua aberto.",
         "Uma constatação permanece pendente.",
+        "Uma constatac\u0327a\u0303o permanece pendente.",
         "Adiciona novas tentativas em +555 linhas em 6 arquivos.",
         "+555 linhas no total.",
         "+1.204 linhas no total.",
@@ -167,7 +168,8 @@ class CountStatementsTest {
         "São 6 arquivos modificados.",
         "Toca vinte e três arquivos.",
         "Toca vinte e três novos arquivos.",
-        "Exclui 3 diretórios."
+        "Exclui 3 diretórios.",
+        "Exclui 3 direto\u0301rios."
       })
   void aCountOrSizeIsStatedInPortuguese(String sentence) {
     assertTrue(statesCountInPortuguese(sentence), sentence);
@@ -186,6 +188,7 @@ class CountStatementsTest {
         "Lê até 3 linhas do cabeçalho.",
         "Mantém a configuração em 6 arquivos.",
         "Publica a versão 1.204 do cliente.",
+        "Publica a versa\u0303o 1.204 do cliente.",
         "Lê os achados e os publica.",
         "Mantém um achado: o parser permanece.",
         "Mantém dois, achados à parte.",

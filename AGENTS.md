@@ -1339,7 +1339,8 @@ sentence `ReviewPublisher` adds above the footer is placed by it. A reader
   A screen that reads that prose must read each supported language or be listed as English-only
   in the README's `review.language` entry: `LinkedIssueCitations` and `CountStatements` read
   Portuguese too when the setting is `pt-BR` (#1653), a decomposed accent matching the precomposed
-  letter, and read an English review exactly as
+  letter (the citation patterns compile with `CANON_EQ`; the count screen keeps a combining mark
+  on the token and folds it off before the lists), and read an English review exactly as
   before, so the setting is passed to them from `ReviewContext.reviewLanguage()`, never assumed;
   `OverviewScreen`, `InventedArtifacts` and `PromptLabelScrubber` read English only. `PromptLanguageRuleTest` pins the section and that no system prompt carries
   it.

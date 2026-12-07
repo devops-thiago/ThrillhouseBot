@@ -18,6 +18,7 @@ package dev.thiagogonzaga.thrillhousebot.review;
 import dev.thiagogonzaga.thrillhousebot.github.ReviewLanguage;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import io.quarkus.logging.Log;
+import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -69,7 +70,14 @@ final class CountStatements {
    */
   private static final Pattern TOKEN =
       Pattern.compile(
-          "(?<![#+.\\w-])[+−-]?\\d++(?!\\.?\\w)|\\p{L}++", Pattern.UNICODE_CHARACTER_CLASS);
+          "(?<![#+.\\w-])[+−-]?\\d++(?!\\.?\\w)|(?:\\p{L}\\p{M}*+)++",
+          Pattern.UNICODE_CHARACTER_CLASS);
+
+  /**
+   * Combining marks, stripped after {@link Normalizer.Form#NFD} so a decomposed accent compares as
+   * the precomposed letter: "direto\u0301rios" and "diretórios" are one word.
+   */
+  private static final Pattern COMBINING_MARKS = Pattern.compile("\\p{M}++");
 
   /**
    * A number grouped in thousands the Portuguese way, "1.204", as one token. It is tried before
@@ -92,16 +100,16 @@ final class CountStatements {
   private static final String FINDINGS = "findings";
 
   /** The Portuguese words for a finding: "achado", "apontamento", "constatação". */
-  private static final Set<String> PT_FINDING = Set.of("achado", "apontamento", "constatação");
+  private static final Set<String> PT_FINDING = words("achado", "apontamento", "constatação");
 
-  private static final Set<String> PT_FINDINGS = Set.of("achados", "apontamentos", "constatações");
+  private static final Set<String> PT_FINDINGS = words("achados", "apontamentos", "constatações");
 
   /** The indefinite article, which reads as "one" too. */
-  private static final Set<String> PT_ARTICLE = Set.of("um", "uma");
+  private static final Set<String> PT_ARTICLE = words("um", "uma");
 
   /** Spelled Portuguese numbers, the article included: units, teens, tens and hundreds. */
   private static final Set<String> PT_NUMBER_WORDS =
-      Set.of(
+      words(
           "um",
           "uma",
           "dois",
@@ -156,7 +164,7 @@ final class CountStatements {
    * "três etapas com achados".
    */
   private static final Set<String> PT_PREPOSITIONS =
-      Set.of(
+      words(
           "de", "da", "do", "das", "dos", "com", "sem", "para", "por", "pelos", "pelas", "em", "no",
           "na", "nos", "nas", "sobre", "entre");
 
@@ -166,7 +174,7 @@ final class CountStatements {
    * "achado" is also the participle "found" ("um erro achado no parser foi corrigido").
    */
   private static final Set<String> PT_STATES =
-      Set.of(
+      words(
           "permanece",
           "permanecem",
           "continua",
@@ -285,7 +293,7 @@ final class CountStatements {
 
   /** {@link #SIZE_UNITS} in Portuguese. */
   private static final Set<String> PT_SIZE_UNITS =
-      Set.of(
+      words(
           "linha",
           "linhas",
           "arquivo",
@@ -319,7 +327,7 @@ final class CountStatements {
 
   /** {@link #APPROXIMATIONS} in Portuguese: "cerca de 600", "mais de 600". */
   private static final Set<String> PT_APPROXIMATIONS =
-      Set.of("cerca", "de", "aproximadamente", "quase", "uns", "umas", "mais");
+      words("cerca", "de", "aproximadamente", "quase", "uns", "umas", "mais");
 
   /** Words before a number that frame it as the size of the change: "touches 6 files". */
   private static final Set<String> SIZE_CUES_BEFORE =
@@ -346,7 +354,7 @@ final class CountStatements {
   private static final Set<String> PT_SIZE_CUES_BEFORE =
       union(
           PT_EDITED,
-          Set.of(
+          words(
               "adiciona",
               "adicionando",
               "altera",
@@ -398,8 +406,24 @@ final class CountStatements {
   /** The four forms of a Portuguese participle stem: "alterad" gives "alterado" … "alteradas". */
   private static Set<String> participles(String... stems) {
     return Stream.of(stems)
-        .flatMap(stem -> Stream.of("o", "a", "os", "as").map(ending -> stem + ending))
+        .flatMap(stem -> Stream.of("o", "a", "os", "as").map(ending -> fold(stem + ending)))
         .collect(Collectors.toUnmodifiableSet());
+  }
+
+  /**
+   * {@code values} folded the way a pt-BR token is, so a decomposed accent matches the precomposed
+   * word the list was written with.
+   */
+  private static Set<String> words(String... values) {
+    return Stream.of(values).map(CountStatements::fold).collect(Collectors.toUnmodifiableSet());
+  }
+
+  /** {@code word} in lower case with combining marks removed. */
+  private static String fold(String word) {
+    return COMBINING_MARKS
+        .matcher(Normalizer.normalize(word, Normalizer.Form.NFD))
+        .replaceAll("")
+        .toLowerCase(Locale.ROOT);
   }
 
   /** The words of both sets, as one unmodifiable set. */
@@ -515,7 +539,11 @@ final class CountStatements {
       }
       var word =
           lexicon.portuguese() ? THOUSANDS_DOT.matcher(taken.word()).replaceAll("") : taken.word();
-      tokens.add(new Token(word.toLowerCase(Locale.ROOT), taken.start(), taken.end()));
+      tokens.add(
+          new Token(
+              lexicon.portuguese() ? fold(word) : word.toLowerCase(Locale.ROOT),
+              taken.start(),
+              taken.end()));
       from = taken.end();
       if (takeGrouped) {
         groupedAt = nextMatch(grouped);
