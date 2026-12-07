@@ -90,11 +90,28 @@ final class LinkedIssueCitations {
    * The participles Portuguese links an issue with: "vinculada", "linkada", "relacionada",
    * "associada", "referenciada" or "ligada", and only when no complement follows. "a issue
    * vinculada ao cache" is an issue about the cache, not the linked one. "em", "no" and "na"
-   * introduce one too ("ligada no cache").
+   * introduce one too ("ligada no cache"), and so does a demonstrative fused with them ("ligada
+   * naquele bug", "àquele", "nesse", "neste") or "de" and "da" ("associada da fila"). "de novo",
+   * "de que" and "de forma" name nothing else, so they stay the linked issue. A word such as
+   * "novamente" is not a complement: matching these by prefix would take it for one.
    */
+  private static final String PT_COMPLEMENT =
+      "aos?+|às?+|com|em|nas?+|nos?+|a"
+          + "|àquel[ea]s?+|àquilo"
+          + "|naquel[ea]s?+|naquilo"
+          + "|nest[ea]s?+|nisto"
+          + "|ness[ea]s?+|nisso"
+          + "|daquel[ea]s?+|daquilo"
+          + "|dest[ea]s?+|disto"
+          + "|dess[ea]s?+|disso"
+          + "|d[oa]s?+"
+          + "|de(?!\\s++(?:novo|que|forma|perto|fato)\\b)";
+
   private static final String PT_LINKED_SINGULAR =
       "(?:(?:vincul|link)|(?:relacion|associ|referenci|lig))ad[ao]\\b"
-          + "(?!\\s++(?:aos?+|às?+|com|em|nas?+|nos?+|a)\\b)";
+          + "(?!\\s++(?:"
+          + PT_COMPLEMENT
+          + ")\\b)";
 
   /** {@link #PT_LINKED_SINGULAR}, singular or plural. */
   private static final String PT_LINKED = PT_LINKED_SINGULAR.replace("[ao]\\b", "[ao]s?+\\b");

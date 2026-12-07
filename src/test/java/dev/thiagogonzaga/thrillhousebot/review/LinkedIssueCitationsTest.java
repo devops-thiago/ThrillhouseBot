@@ -1483,7 +1483,14 @@ class LinkedIssueCitationsTest {
         "A issue relacionada na documentação continua aberta.",
         "Trata a issue associada em produção.",
         "A issue ligada nos registros antigos.",
-        "A issue relacionada nas notas de versão."
+        "A issue relacionada nas notas de versão.",
+        "A issue ligada naquele bug anterior.",
+        "A issue vinculada àquele relatório.",
+        "A issue relacionada desses registros.",
+        "A issue linkada neste documento.",
+        "A issue associada da fila.",
+        "A issue associada de usuários externos.",
+        "A issue ligada a esse bug."
       })
   void aPortugueseIssueRelatedToSomethingElseIsNotTheLinkedOne(String description) {
     var finding = finding("low", "low", "Cache de sessão", description);
@@ -1508,6 +1515,27 @@ class LinkedIssueCitationsTest {
 
     assertEquals(
         "O teto de anúncios descrito na issue " + participle + " #113 nunca é lido.",
+        held.description());
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "O teto de anúncios descrito na issue vinculada de novo nunca é lido.",
+        "O teto de anúncios descrito na issue ligada novamente nunca é lido."
+      })
+  void aPortugueseIssueFollowedByAnAdverbIsTheLinkedOne(String description) {
+    var held =
+        only(
+            LinkedIssueCitations.apply(
+                responseOf(finding("low", "low", "Limite de anúncios ignorado", description)),
+                PT_113,
+                PT_BR));
+
+    assertEquals(
+        description
+            .replace("issue vinculada ", "issue vinculada #113 ")
+            .replace("issue ligada ", "issue ligada #113 "),
         held.description());
   }
 
