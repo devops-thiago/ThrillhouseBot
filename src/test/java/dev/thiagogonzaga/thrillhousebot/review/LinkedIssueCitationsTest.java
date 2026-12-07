@@ -1152,10 +1152,17 @@ class LinkedIssueCitationsTest {
     assertEquals(
         "the linked issue #228 and the linked issue (#228)",
         LinkedIssueCitations.named(
-            "the linked issue #228 and the linked issue (#228)", List.of("#228"), false));
+            "the linked issue #228 and the linked issue (#228)",
+            List.of("#228"),
+            false,
+            LinkedIssueCitations.Posted.PROSE_LINE));
     assertEquals(
         "the linked issues say so",
-        LinkedIssueCitations.named("the linked issues say so", List.of("#228"), false));
+        LinkedIssueCitations.named(
+            "the linked issues say so",
+            List.of("#228"),
+            false,
+            LinkedIssueCitations.Posted.PROSE_LINE));
   }
 
   @Test
@@ -1878,5 +1885,387 @@ class LinkedIssueCitationsTest {
 
     assertEquals(description, held.description());
     assertEquals("medium", held.confidence());
+  }
+
+  /**
+   * #1667: a gap's citation is cut at sentence and clause ends outside its code spans, so a span
+   * goes whole with the cut or stays whole, in English and in Portuguese.
+   */
+  @Test
+  void aGapCitationCutTakesACodeSpanWhole() {
+    assertEquals(
+        List.of("Uses `Client` now."),
+        LinkedIssueCitations.screenGaps(
+            List.of(
+                "Adds `a. Then` the linked issue asks for 'refunds are instant everywhere'. Uses"
+                    + " `Client` now."),
+            KOTLIN_228,
+            ENGLISH));
+    assertEquals(
+        List.of("Usa `Client` agora."),
+        LinkedIssueCitations.screenGaps(
+            List.of(
+                "Adiciona `a. Então` a issue vinculada exige 'reembolsos são instantâneos'. Usa"
+                    + " `Client` agora."),
+            PT_113,
+            PT_BR));
+  }
+
+  /**
+   * #1667: a finding's citation clause is cut from its joiner to a clause end outside its code
+   * spans, so no half span is left to pair with a later one, in English and in Portuguese.
+   */
+  @Test
+  void aFindingCitationCutTakesACodeSpanWhole() {
+    var english =
+        only(
+            LinkedIssueCitations.apply(
+                responseOf(
+                    finding(
+                        "low",
+                        "low",
+                        "Retries reads",
+                        "Retries reads, `then, now` the linked issue asks for 'refunds are instant"
+                            + " everywhere' in `Client, Pool` now. It reads `Cache` twice.")),
+                KOTLIN_228,
+                ENGLISH));
+    var portuguese =
+        only(
+            LinkedIssueCitations.apply(
+                responseOf(
+                    finding(
+                        "low",
+                        "low",
+                        "Repete leituras",
+                        "Repete leituras, `então, agora` a issue vinculada exige 'reembolsos são"
+                            + " instantâneos' em `Client, Pool` agora. Lê `Cache` duas vezes.")),
+                PT_113,
+                PT_BR));
+
+    assertEquals("Retries reads. It reads `Cache` twice.", english.description());
+    assertEquals("Repete leituras. Lê `Cache` duas vezes.", portuguese.description());
+  }
+
+  /** A Portuguese conjunction after the clause's end does not end the clause cut before it. */
+  @Test
+  void aPortugueseConjunctionPastTheClauseEndLeavesTheCutAtThatEnd() {
+    var held =
+        only(
+            LinkedIssueCitations.apply(
+                responseOf(
+                    finding(
+                        "low",
+                        "low",
+                        "Repete leituras",
+                        "Repete leituras e a issue vinculada exige 'reembolsos são instantâneos'."
+                            + " Mas lê `Cache` duas vezes.")),
+                PT_113,
+                PT_BR));
+
+    assertEquals("Repete leituras. Mas lê `Cache` duas vezes.", held.description());
+  }
+
+  /**
+   * #1667: a citation's sentence ends at a mark outside its code spans, and a Portuguese clause at
+   * a conjunction outside them, so the span after the citation goes whole with the cut.
+   */
+  @Test
+  void aCitationCutEndsOutsideTheCodeSpanAfterIt() {
+    var english =
+        only(
+            LinkedIssueCitations.apply(
+                responseOf(
+                    finding(
+                        "low",
+                        "low",
+                        "Charges twice",
+                        "Charges twice. The linked issue asks for 'refunds are instant"
+                            + " everywhere' in `a. b` now. It reads `Cache` twice.")),
+                KOTLIN_228,
+                ENGLISH));
+    var portuguese =
+        only(
+            LinkedIssueCitations.apply(
+                responseOf(
+                    finding(
+                        "low",
+                        "low",
+                        "Repete leituras",
+                        "Repete leituras e a issue vinculada exige 'reembolsos são instantâneos'"
+                            + " em `mas x` agora. Lê `Cache` duas vezes.")),
+                PT_113,
+                PT_BR));
+
+    assertEquals("Charges twice. It reads `Cache` twice.", english.description());
+    assertEquals("Repete leituras. Lê `Cache` duas vezes.", portuguese.description());
+  }
+
+  /**
+   * #1667: whether a finding says the code meets a criterion is read over its sentence as code
+   * spans bound it: a period inside a span ends nothing, so "implements `x. y` the criterion" is
+   * the code meeting it, and "is met `a. b` not by retries" is not.
+   */
+  @Test
+  void whetherACitationIsAffirmedIsReadOverTheSentenceItsSpansBound() {
+    var implementing =
+        finding(
+            "low",
+            "low",
+            "Renewal month",
+            "It implements `x. y` the linked issue's criterion 'Annual-plan subscribers are charged"
+                + " only in their renewal month'.");
+    var implementingPortuguese =
+        finding(
+            "low",
+            "low",
+            "Limite de anúncios",
+            "Implementa `x. y` o critério 'no máximo 8 anúncios ativos'.");
+    var notByRetries =
+        finding(
+            "low",
+            "low",
+            "Renewal month",
+            "The linked issue's criterion 'Annual-plan subscribers are charged only in their"
+                + " renewal month' is met `a. b` not by retries.");
+
+    var kept = only(LinkedIssueCitations.apply(responseOf(implementing), KOTLIN_228, ENGLISH));
+    assertEquals("low", kept.risk());
+    assertEquals("low", kept.confidence());
+    var keptPortuguese =
+        only(LinkedIssueCitations.apply(responseOf(implementingPortuguese), PT_113, PT_BR));
+    assertEquals("low", keptPortuguese.risk());
+    assertEquals("low", keptPortuguese.confidence());
+    var raised = only(LinkedIssueCitations.apply(responseOf(notByRetries), KOTLIN_228, ENGLISH));
+    assertEquals("medium", raised.risk());
+    assertEquals("medium", raised.confidence());
+  }
+
+  /**
+   * #1667: a citation that starts inside a code span of a text as it is posted is code, not prose:
+   * it is not cut, drops nothing and raises nothing, in a description or a gap, in either review
+   * language.
+   */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "Calls `retry( twice. The linked issue asks for 'refunds are instant everywhere'. Uses"
+            + " `Client` now.",
+        "Uses a ` here. The linked issue asks for 'refunds are instant everywhere'. Then `foo"
+            + " stays."
+      })
+  void aCitationInsideACodeSpanIsLeftAsItIs(String text) {
+    var finding = finding("low", "low", "Retries", text);
+
+    for (var language : List.of(ENGLISH, PT_BR)) {
+      assertSame(
+          finding, only(LinkedIssueCitations.apply(responseOf(finding), KOTLIN_228, language)));
+      assertEquals(
+          List.of(text), LinkedIssueCitations.screenGaps(List.of(text), KOTLIN_228, language));
+    }
+  }
+
+  /** #1667: a Portuguese citation inside a code span of a Portuguese issue is left as code too. */
+  @Test
+  void aPortugueseCitationInsideACodeSpanIsLeftAsItIs() {
+    var text =
+        "Usa um ` aqui. A issue vinculada exige 'reembolsos são instantâneos'. Depois `foo fica.";
+    var finding = finding("low", "low", "Repete", text);
+
+    assertSame(finding, only(LinkedIssueCitations.apply(responseOf(finding), PT_113, PT_BR)));
+    assertEquals(List.of(text), LinkedIssueCitations.screenGaps(List.of(text), PT_113, PT_BR));
+  }
+
+  /**
+   * #1667: a description is posted as a block, where a span never crosses a line break, so a
+   * citation on a line of its own is prose and is cut; a gap is posted on one line, where the span
+   * runs across the break, so it is left as code.
+   */
+  @ParameterizedTest
+  @ValueSource(strings = {"\n", "\n\n"})
+  void aCitationAfterALineBreakIsReadAsTheTextIsPosted(String lineBreak) {
+    var text =
+        "Calls `retry( twice."
+            + lineBreak
+            + "The linked issue asks for 'refunds are instant everywhere'."
+            + lineBreak
+            + "Uses `Client` now.";
+
+    var held =
+        only(
+            LinkedIssueCitations.apply(
+                responseOf(finding("low", "low", "Retries", text)), KOTLIN_228, ENGLISH));
+
+    assertEquals("Calls `retry( twice." + lineBreak + "Uses `Client` now.", held.description());
+    assertEquals(
+        List.of(text), LinkedIssueCitations.screenGaps(List.of(text), KOTLIN_228, ENGLISH));
+  }
+
+  /**
+   * #1667: a title is posted with every backtick escaped, so it holds no code span, and a
+   * backticked citation in it is cut like any other.
+   */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "`The linked issue asks for 'refunds are instant everywhere'`",
+        "Calls `retry( - the linked issue asks for 'refunds are instant everywhere' `"
+      })
+  void aBacktickedCitationInATitleIsCut(String title) {
+    var response = responseOf(finding("low", "low", title, "Retries twice."));
+
+    assertTrue(LinkedIssueCitations.apply(response, KOTLIN_228, ENGLISH).findings().isEmpty());
+  }
+
+  /** #1667: a backticked citation the issue holds grounds a title, which holds no code span. */
+  @Test
+  void aBacktickedCitationTheIssueHoldsGroundsATitle() {
+    var finding =
+        new Finding(
+            RiskLevel.MEDIUM,
+            "Billing.java",
+            5,
+            "`The linked issue asks for 'Annual-plan subscribers are charged only in their renewal"
+                + " month'`",
+            "Charges every month.",
+            null,
+            null);
+
+    assertTrue(LinkedIssueCitations.citesLinkedIssue(finding, KOTLIN_228, ENGLISH));
+  }
+
+  /** #1667: a comma inside a code span is code, so it opens no clause of its own. */
+  @Test
+  void aCommaInsideACodeSpanBreaksNoClauseOfTheAffirmation() {
+    var finding =
+        finding(
+            "low",
+            "low",
+            "Renewal month",
+            "It implements `x, y` the linked issue's criterion 'Annual-plan subscribers are charged"
+                + " only in their renewal month'.");
+
+    var held = only(LinkedIssueCitations.apply(responseOf(finding), KOTLIN_228, ENGLISH));
+    var tailed =
+        finding(
+            "low",
+            "low",
+            "Renewal month",
+            "The linked issue's criterion 'Annual-plan subscribers are charged only in their"
+                + " renewal month' is met by `run, x` and never by retries.");
+    var raised = only(LinkedIssueCitations.apply(responseOf(tailed), KOTLIN_228, ENGLISH));
+
+    assertEquals("low", held.risk());
+    assertEquals("low", held.confidence());
+    assertEquals("medium", raised.risk());
+    assertEquals("medium", raised.confidence());
+  }
+
+  /** A word inside a code span is code: it neither meets a criterion nor undoes a meeting. */
+  @Test
+  void aWordInsideACodeSpanNeitherAffirmsNorViolates() {
+    var codedAffirm =
+        finding(
+            "low",
+            "low",
+            "Renewal month",
+            "It `matches` the linked issue's criterion " + RENEWAL_MONTH + ".");
+    var codedViolation =
+        finding(
+            "low",
+            "low",
+            "Renewal month",
+            "It matches the linked issue's criterion "
+                + RENEWAL_MONTH
+                + " despite `not` being ready.");
+
+    var unmet = only(LinkedIssueCitations.apply(responseOf(codedAffirm), KOTLIN_228, ENGLISH));
+    var met = only(LinkedIssueCitations.apply(responseOf(codedViolation), KOTLIN_228, ENGLISH));
+
+    assertEquals("medium", unmet.risk());
+    assertEquals("low", met.risk());
+  }
+
+  /** The renewal-month criterion of #228, quoted. */
+  private static final String RENEWAL_MONTH =
+      "'Annual-plan subscribers are charged only in their renewal month'";
+
+  /**
+   * #1667: a description is read with the spans it is posted with, one line at a time, when its
+   * citation is judged: a backtick a line break leaves alone opens no span, so the comma after it
+   * ends the clause and "implements" is not read with the citation.
+   */
+  @Test
+  void aDescriptionCitationIsJudgedWithTheSpansOfItsLines() {
+    var finding =
+        finding(
+            "low",
+            "low",
+            "Renewal month",
+            "It implements `x\nwhich, y` the linked issue's criterion " + RENEWAL_MONTH + ".");
+
+    var held = only(LinkedIssueCitations.apply(responseOf(finding), KOTLIN_228, ENGLISH));
+
+    assertEquals("medium", held.risk());
+  }
+
+  /** #1667: "the linked issue" on a line no span covers is named in a description. */
+  @Test
+  void aDescriptionNamesTheIssueOutsideTheSpansOfItsLines() {
+    var finding =
+        finding(
+            "low",
+            "low",
+            "Retries",
+            "Calls `retry( twice.\nSee the linked issue for details.\nUses `x` now.");
+
+    var held = only(LinkedIssueCitations.apply(responseOf(finding), KOTLIN_228, ENGLISH));
+
+    assertEquals(
+        "Calls `retry( twice.\nSee the linked issue #228 for details.\nUses `x` now.",
+        held.description());
+  }
+
+  /** #1667: a title holds no span, so "the linked issue" in backticks is named there too. */
+  @Test
+  void aTitleNamesTheIssueInsideItsBackticks() {
+    var finding = finding("low", "low", "Per `the linked issue` wording", "Retries twice.");
+
+    var held = only(LinkedIssueCitations.apply(responseOf(finding), KOTLIN_228, ENGLISH));
+
+    assertEquals("Per `the linked issue #228` wording", held.title());
+  }
+
+  /**
+   * #1667: a title holds no span, so its citation is judged with the comma between its backticks
+   * ending the clause, and "implements" is not read with the citation.
+   */
+  @Test
+  void aTitleCitationIsJudgedWithNoSpans() {
+    var finding =
+        finding(
+            "low",
+            "low",
+            "It implements `x, y` the linked issue's criterion " + RENEWAL_MONTH,
+            "Retries twice.");
+
+    var held = only(LinkedIssueCitations.apply(responseOf(finding), KOTLIN_228, ENGLISH));
+
+    assertEquals("medium", held.risk());
+  }
+
+  /** #1667: a description citation on a line no span covers grounds the finding. */
+  @Test
+  void aDescriptionCitationOutsideTheSpansOfItsLinesGroundsTheFinding() {
+    var finding =
+        new Finding(
+            RiskLevel.MEDIUM,
+            "Billing.java",
+            5,
+            "Retries",
+            "Calls `retry( twice.\nThe linked issue asks for " + RENEWAL_MONTH + ".\nUses `x` now.",
+            null,
+            null);
+
+    assertTrue(LinkedIssueCitations.citesLinkedIssue(finding, KOTLIN_228, ENGLISH));
   }
 }

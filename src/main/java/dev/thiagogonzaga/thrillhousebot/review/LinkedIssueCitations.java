@@ -17,6 +17,8 @@ package dev.thiagogonzaga.thrillhousebot.review;
 
 import dev.thiagogonzaga.thrillhousebot.LogSafe;
 import dev.thiagogonzaga.thrillhousebot.github.ReviewLanguage;
+import dev.thiagogonzaga.thrillhousebot.review.ai.CodeSpans;
+import dev.thiagogonzaga.thrillhousebot.review.ai.CodeSpans.Span;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import io.quarkus.logging.Log;
 import java.text.Normalizer;
@@ -467,10 +469,10 @@ final class LinkedIssueCitations {
       ReviewResponse.Finding finding, List<String> keys, Sources sources) {
     var title = nullToEmpty(finding.title());
     var description = nullToEmpty(finding.description());
-    var titleCitations = citations(title, keys, sources);
-    var descriptionCitations = citations(description, keys, sources);
-    var newTitle = withoutUnmatched(title, keys, sources);
-    var newDescription = withoutUnmatched(description, keys, sources);
+    var titleCitations = citations(title, keys, sources, Posted.INLINE);
+    var descriptionCitations = citations(description, keys, sources, Posted.PROSE);
+    var newTitle = withoutUnmatched(title, keys, sources, Posted.INLINE);
+    var newDescription = withoutUnmatched(description, keys, sources, Posted.PROSE);
     if (emptied(title, newTitle) || emptied(description, newDescription)) {
       Log.infof(
           "Dropped finding '%s': the acceptance criterion it rests on is not in the linked issue",
@@ -478,12 +480,12 @@ final class LinkedIssueCitations {
       return null;
     }
     var reportsCriterion =
-        reportsUnmetCriterion(title, titleCitations)
-            || reportsUnmetCriterion(description, descriptionCitations);
+        reportsUnmetCriterion(title, titleCitations, Posted.INLINE)
+            || reportsUnmetCriterion(description, descriptionCitations, Posted.PROSE);
     var risk = reportsCriterion ? atLeastMedium(finding.risk()) : finding.risk();
     var confidence = reportsCriterion ? atLeastMedium(finding.confidence()) : finding.confidence();
-    newTitle = named(newTitle, keys, sources.portuguese());
-    newDescription = named(newDescription, keys, sources.portuguese());
+    newTitle = named(newTitle, keys, sources.portuguese(), Posted.INLINE);
+    newDescription = named(newDescription, keys, sources.portuguese(), Posted.PROSE);
     if (newTitle.equals(title)
         && newDescription.equals(description)
         && Objects.equals(risk, finding.risk())
@@ -550,8 +552,8 @@ final class LinkedIssueCitations {
     if (linked != null) {
       return criterionHeld(linked, keys, linkedIssues, sources.portuguese()) ? gap : null;
     }
-    var held = withoutUnmatched(gap, keys, sources);
-    return held.isBlank() ? null : named(held, keys, sources.portuguese());
+    var held = withoutUnmatched(gap, keys, sources, Posted.PROSE_LINE);
+    return held.isBlank() ? null : named(held, keys, sources.portuguese(), Posted.PROSE_LINE);
   }
 
   /**
@@ -619,16 +621,18 @@ final class LinkedIssueCitations {
       return false;
     }
     var sources = Sources.of(linkedIssues, keys, ReviewLanguage.isPortuguese(language));
-    return hasGroundedCitation(finding.title(), keys, sources)
-        || hasGroundedCitation(finding.description(), keys, sources);
+    return hasGroundedCitation(finding.title(), keys, sources, Posted.INLINE)
+        || hasGroundedCitation(finding.description(), keys, sources, Posted.PROSE);
   }
 
-  private static boolean hasGroundedCitation(String text, List<String> keys, Sources sources) {
+  private static boolean hasGroundedCitation(
+      String text, List<String> keys, Sources sources, Posted posted) {
     if (text == null || text.isBlank()) {
       return false;
     }
     // Only a citation the issue holds: one that could not be judged grounds nothing.
-    return citations(text, keys, sources).stream().anyMatch(c -> c.verdict() == Verdict.MATCHED);
+    return citations(text, keys, sources, posted).stream()
+        .anyMatch(c -> c.verdict() == Verdict.MATCHED);
   }
 
   /**
@@ -636,8 +640,9 @@ final class LinkedIssueCitations {
    * criterion, or, after a criterion noun, the words naming its subject. Cues inside a citation
    * already found are part of it.
    */
-  private static List<Citation> citations(String text, List<String> keys, Sources sources) {
-    return new CitationScan(foldQuotes(text), keys, sources).all();
+  private static List<Citation> citations(
+      String text, List<String> keys, Sources sources, Posted posted) {
+    return new CitationScan(foldQuotes(text), keys, sources, posted).all();
   }
 
   /** Quote-folded text, with a CharSequence seam for checking the amount of parser input read. */
@@ -645,8 +650,36 @@ final class LinkedIssueCitations {
       CharSequence text, String linkedIssues, String language) {
     var keys = TicketContextResolver.linkedKeys(linkedIssues);
     return new CitationScan(
-            text, keys, Sources.of(linkedIssues, keys, ReviewLanguage.isPortuguese(language)))
+            text,
+            keys,
+            Sources.of(linkedIssues, keys, ReviewLanguage.isPortuguese(language)),
+            Posted.PROSE_LINE)
         .all();
+  }
+
+  /**
+   * How a text is posted, which decides the code spans it is read with (#1667): each text is read
+   * with the spans of the form it is posted in.
+   */
+  enum Posted {
+    /** A gap, flattened to one line ({@code MarkdownSafe.proseLine}): spans pair over the text. */
+    PROSE_LINE,
+    /**
+     * A finding's description, posted as a block ({@code MarkdownSafe.prose}), which keeps only a
+     * span that opens and closes on one line: spans never cross a line break.
+     */
+    PROSE,
+    /** A finding's title, posted with every backtick escaped ({@code MarkdownSafe.inline}). */
+    INLINE;
+
+    /** The code spans of {@code text} as it is posted in this form. */
+    List<Span> spans(String text) {
+      return switch (this) {
+        case PROSE_LINE -> CodeSpans.spans(text);
+        case PROSE -> CodeSpans.spansByLine(text);
+        case INLINE -> List.of();
+      };
+    }
   }
 
   /**
@@ -664,12 +697,13 @@ final class LinkedIssueCitations {
     private final Search numbers;
     private final Search clauseEnds;
     private final Search portugueseClauseEnds;
+    private final List<Span> spans;
     private int previousSentenceEnd;
     private int previousNumberStart = -1;
     private int languageSentenceStart = -1;
     private ProseLanguage sentenceLanguage = ProseLanguage.UNKNOWN;
 
-    CitationScan(CharSequence text, List<String> keys, Sources sources) {
+    CitationScan(CharSequence text, List<String> keys, Sources sources, Posted posted) {
       this.text = text;
       this.sources = sources;
       for (var pattern : CUES) {
@@ -688,6 +722,9 @@ final class LinkedIssueCitations {
       // Forward-only, as the citations come in order: a text with no clause end is read once.
       clauseEnds = new Search(CLAUSE_END, text);
       portugueseClauseEnds = sources.portuguese() ? new Search(PT_CLAUSE_END, text) : null;
+      // Read once for the pass, as the text is posted: a cue inside a code span is code, not a
+      // citation (#1667).
+      spans = posted.spans(text.toString());
     }
 
     List<Citation> all() {
@@ -747,13 +784,19 @@ final class LinkedIssueCitations {
 
       Cue atOrAfter(int from) {
         var found = search.atOrAfter(from);
-        // Only an issue the pull request links is a citation of it.
-        while (found && numbered && !keys.contains(search.matcher.group(1))) {
+        // Only an issue the pull request links is a citation of it, and only in prose: a cue
+        // inside a code span is code, so nothing is cut, dropped or raised for it (#1667).
+        while (found && (unlinked() || CodeSpans.inside(search.matcher.start(), spans))) {
           found = search.advance();
         }
         return found
             ? new Cue(search.matcher.start(), search.matcher.end(), noun, portuguese)
             : null;
+      }
+
+      /** Whether the issue number found names no issue the pull request links. */
+      private boolean unlinked() {
+        return numbered && !keys.contains(search.matcher.group(1));
       }
     }
 
@@ -1023,14 +1066,31 @@ final class LinkedIssueCitations {
    * citation a {@link #PT_CLAUSE_END} conjunction before it); the text's end without one. Used once
    * per cut; the scan keeps its own forward-only searches.
    */
-  private static int clauseEnd(String text, int from, boolean portuguese) {
-    var clause = CLAUSE_END.matcher(text);
-    var end = clause.find(from) ? clause.start() : text.length();
+  private static int clauseEnd(String text, int from, boolean portuguese, List<Span> spans) {
+    var clause = firstOutside(CLAUSE_END.matcher(text), from, spans);
+    var end = clause < 0 ? text.length() : clause;
     if (!portuguese) {
       return end;
     }
-    var conjunction = PT_CLAUSE_END.matcher(text).region(from, end);
-    return conjunction.find() ? conjunction.start() : end;
+    var conjunction = firstOutside(PT_CLAUSE_END.matcher(text), from, spans);
+    return conjunction >= 0 && conjunction < end ? conjunction : end;
+  }
+
+  /**
+   * Where the first match of {@code matcher} from {@code from} on starts outside every one of
+   * {@code spans}, or -1: a mark or a word inside a code span is code, and a cut there would leave
+   * half the span to pair with a later one (#1667). Each match is non-empty, so the search only
+   * moves forward.
+   */
+  private static int firstOutside(Matcher matcher, int from, List<Span> spans) {
+    var at = from;
+    while (matcher.find(at)) {
+      if (!CodeSpans.inside(matcher.start(), spans)) {
+        return matcher.start();
+      }
+      at = matcher.end();
+    }
+    return -1;
   }
 
   /**
@@ -1040,31 +1100,39 @@ final class LinkedIssueCitations {
    * removes the citations before it, so offsets taken on the original text would not hold. Every
    * cut shortens the text, so the loop ends.
    */
-  private static String withoutUnmatched(String text, List<String> keys, Sources sources) {
+  private static String withoutUnmatched(
+      String text, List<String> keys, Sources sources, Posted posted) {
     var out = text;
-    var unmatched = firstUnmatched(out, keys, sources);
+    var unmatched = firstUnmatched(out, keys, sources, posted);
     while (unmatched != null) {
-      out = cut(out, unmatched);
-      unmatched = firstUnmatched(out, keys, sources);
+      out = cut(out, unmatched, posted);
+      unmatched = firstUnmatched(out, keys, sources, posted);
     }
     return out;
   }
 
-  private static Citation firstUnmatched(String text, List<String> keys, Sources sources) {
-    return new CitationScan(foldQuotes(text), keys, sources).firstUnmatched();
+  private static Citation firstUnmatched(
+      String text, List<String> keys, Sources sources, Posted posted) {
+    return new CitationScan(foldQuotes(text), keys, sources, posted).firstUnmatched();
   }
 
-  private static String cut(String text, Citation citation) {
-    var sentenceStart = sentenceStart(text, citation.start());
-    var joiner = lastJoiner(text, sentenceStart, citation.start(), citation.portuguese());
+  /**
+   * {@code text} without {@code citation}: its clause from the joiner before it, or its sentence.
+   * Every bound is read outside the code spans of {@code text} as it is {@code posted}, read once
+   * per cut, so a span goes whole with the cut or stays whole (#1667).
+   */
+  private static String cut(String text, Citation citation, Posted posted) {
+    var spans = posted.spans(text);
+    var sentenceStart = sentenceStart(text, citation.start(), spans);
+    var joiner = lastJoiner(text, sentenceStart, citation.start(), citation.portuguese(), spans);
     if (joiner >= 0) {
       // The citation's clause goes with it: "…'refunds are instant' criterion was never met".
-      var rest = text.substring(clauseEnd(text, citation.end(), citation.portuguese()));
+      var rest = text.substring(clauseEnd(text, citation.end(), citation.portuguese(), spans));
       // A clause ending at a conjunction ("but", "mas") keeps one space before it.
       var space = !rest.isEmpty() && Character.isLetterOrDigit(rest.charAt(0)) ? " " : "";
       return text.substring(0, joiner) + space + rest;
     }
-    var end = sentenceEnd(text, citation.end());
+    var end = sentenceEnd(text, citation.end(), spans);
     var next = end < text.length() ? end + 1 : end;
     return (text.substring(0, sentenceStart) + text.substring(next).stripLeading()).strip();
   }
@@ -1073,36 +1141,44 @@ final class LinkedIssueCitations {
    * Where the last joiner between {@code from} and {@code to} starts, a Portuguese one too for a
    * Portuguese citation; -1 without one.
    */
-  private static int lastJoiner(String text, int from, int to, boolean portuguese) {
+  private static int lastJoiner(
+      String text, int from, int to, boolean portuguese, List<Span> spans) {
     var region = text.substring(from, to);
     // A joiner inside a quote is part of the quote, not of the sentence.
     var quotes = QuotedPassages.in(foldQuotes(region));
-    var after = quotes.isEmpty() ? 0 : quotes.getLast().end();
-    var at = lastMatch(JOINER, region, after);
+    var after = from + (quotes.isEmpty() ? 0 : quotes.getLast().end());
+    var at = lastMatch(JOINER.matcher(region), from, after, spans);
     if (portuguese) {
-      at = Math.max(at, lastMatch(PT_JOINER, region, after));
+      at = Math.max(at, lastMatch(PT_JOINER.matcher(region), from, after, spans));
     }
-    return at < 0 ? -1 : from + at;
+    return at;
   }
 
-  /** Where the last match of {@code pattern} in {@code text} from {@code after} starts; or -1. */
-  private static int lastMatch(Pattern pattern, String text, int after) {
-    var matcher = pattern.matcher(text);
+  /**
+   * Where the last match of {@code matcher}, over the text from {@code offset} on, starts at or
+   * after {@code after} and outside every one of {@code spans}, a joiner inside a code span being
+   * code (#1667); or -1. Positions are in the whole text.
+   */
+  private static int lastMatch(Matcher matcher, int offset, int after, List<Span> spans) {
     var at = -1;
-    var from = after;
+    var from = after - offset;
     while (matcher.find(from)) {
-      at = matcher.start();
+      if (!CodeSpans.inside(offset + matcher.start(), spans)) {
+        at = offset + matcher.start();
+      }
       from = matcher.end();
     }
     return at;
   }
 
-  /** Where the sentence holding {@code at} starts. */
-  private static int sentenceStart(String text, int at) {
-    var ends = SENTENCE_END.matcher(text.substring(0, at));
+  /** Where the sentence holding {@code at} starts, read outside {@code spans}. */
+  private static int sentenceStart(String text, int at, List<Span> spans) {
+    var ends = SENTENCE_END.matcher(text).region(0, at);
     var start = 0;
     while (ends.find()) {
-      start = ends.end();
+      if (!CodeSpans.inside(ends.start(), spans)) {
+        start = ends.end();
+      }
     }
     // The blanks after the previous sentence's mark stay with it.
     while (start < at && Character.isWhitespace(text.charAt(start))) {
@@ -1111,10 +1187,13 @@ final class LinkedIssueCitations {
     return start;
   }
 
-  /** Where the sentence running at {@code from} ends: its mark, or the text's end. */
-  private static int sentenceEnd(String text, int from) {
-    var end = SENTENCE_END.matcher(text);
-    return end.find(from) ? end.start() : text.length();
+  /**
+   * Where the sentence running at {@code from} ends: its mark outside {@code spans}, or the text's
+   * end.
+   */
+  private static int sentenceEnd(String text, int from, List<Span> spans) {
+    var end = firstOutside(SENTENCE_END.matcher(text), from, spans);
+    return end < 0 ? text.length() : end;
   }
 
   /**
@@ -1123,9 +1202,12 @@ final class LinkedIssueCitations {
    * linked issue's '…'" and "which the linked issue's '…' requires" are both the code meeting the
    * criterion, while "which violates the linked issue's '…'" is not.
    */
-  private static boolean reportsUnmetCriterion(String text, List<Citation> citations) {
+  private static boolean reportsUnmetCriterion(
+      String text, List<Citation> citations, Posted posted) {
+    // Read once for the text, so its citations share one reading of its spans.
+    var spans = citations.isEmpty() ? List.<Span>of() : posted.spans(text);
     for (var citation : citations) {
-      if (citation.verdict() == Verdict.MATCHED && !affirmed(text, citation)) {
+      if (citation.verdict() == Verdict.MATCHED && !affirmed(text, citation, spans)) {
         return true;
       }
     }
@@ -1137,43 +1219,98 @@ final class LinkedIssueCitations {
    * verb in any form, or a relative clause about the code, and no word saying the code goes against
    * it ("does not match", "fails to meet").
    */
-  private static boolean affirmed(String text, Citation citation) {
-    var sentenceLead = text.substring(sentenceStart(text, citation.start()), citation.start());
-    var breaks = CLAUSE_BREAK.matcher(sentenceLead);
-    var clauseStart = 0;
+  private static boolean affirmed(String text, Citation citation, List<Span> spans) {
+    var leadStart = sentenceStart(text, citation.start(), spans);
+    // A comma or a semicolon inside a code span is code: it breaks no clause (#1667).
+    var breaks = CLAUSE_BREAK.matcher(text).region(leadStart, citation.start());
+    var clauseStart = leadStart;
     while (breaks.find()) {
-      clauseStart = breaks.end();
+      if (!CodeSpans.inside(breaks.start(), spans)) {
+        clauseStart = breaks.end();
+      }
     }
-    var lead = sentenceLead.substring(clauseStart);
-    var rest = text.substring(citation.end(), sentenceEnd(text, citation.end()));
-    var tailEnd = CLAUSE_BREAK.matcher(rest);
-    var tail = tailEnd.find() ? rest.substring(0, tailEnd.start()) : rest;
+    var lead = text.substring(clauseStart, citation.start());
+    var restEnd = sentenceEnd(text, citation.end(), spans);
+    var tailEnd = firstBreak(text, citation.end(), restEnd, spans);
     var portuguese = citation.portuguese();
     var relative =
         RELATIVE.matcher(lead).find() || (portuguese && PT_RELATIVE.matcher(lead).find());
     // A relative clause hangs off the clause before it, so a negation there is about the same code:
-    // "the code does not expire listings, which the linked issue's '…' requires".
-    var judged = (relative ? sentenceLead : lead) + " " + tail;
-    var affirms = anyFinds(AFFIRMS, judged) || (portuguese && anyFinds(PT_AFFIRMS, judged));
-    var violates = anyFinds(VIOLATIONS, judged) || (portuguese && anyFinds(PT_VIOLATIONS, judged));
+    // "the code does not expire listings, which the linked issue's '…' requires". A word inside a
+    // code span is code, as a clause break inside one is, so it affirms and violates nothing.
+    var regionStart = relative ? leadStart : clauseStart;
+    var affirms =
+        findsOutside(AFFIRMS, text, regionStart, citation.start(), spans)
+            || findsOutside(AFFIRMS, text, citation.end(), tailEnd, spans)
+            || (portuguese
+                && (findsOutside(PT_AFFIRMS, text, regionStart, citation.start(), spans)
+                    || findsOutside(PT_AFFIRMS, text, citation.end(), tailEnd, spans)));
+    var violates =
+        findsOutside(VIOLATIONS, text, regionStart, citation.start(), spans)
+            || findsOutside(VIOLATIONS, text, citation.end(), tailEnd, spans)
+            || (portuguese
+                && (findsOutside(PT_VIOLATIONS, text, regionStart, citation.start(), spans)
+                    || findsOutside(PT_VIOLATIONS, text, citation.end(), tailEnd, spans)));
     return (relative || affirms) && !violates;
   }
 
-  private static boolean anyFinds(List<Pattern> patterns, String text) {
-    return patterns.stream().anyMatch(pattern -> pattern.matcher(text).find());
+  /** Whether one of {@code patterns} matches {@code text} in {@code [from, to)} outside a span. */
+  private static boolean findsOutside(
+      List<Pattern> patterns, String text, int from, int to, List<Span> spans) {
+    if (from >= to) {
+      return false;
+    }
+    for (var pattern : patterns) {
+      var matcher = pattern.matcher(text).region(from, to);
+      while (matcher.find()) {
+        if (!CodeSpans.inside(matcher.start(), spans)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Where the first {@link #CLAUSE_BREAK} between {@code from} and {@code to} outside every one of
+   * {@code spans} stands; {@code to} without one.
+   */
+  private static int firstBreak(String text, int from, int to, List<Span> spans) {
+    var breaks = CLAUSE_BREAK.matcher(text).region(from, to);
+    while (breaks.find()) {
+      if (!CodeSpans.inside(breaks.start(), spans)) {
+        return breaks.start();
+      }
+    }
+    return to;
   }
 
   /**
    * {@code text} with "the linked issue" naming its number, when exactly one issue is linked; "a
-   * issue vinculada" too in a pt-BR review.
+   * issue vinculada" too in a pt-BR review, but inside a code span of the text as it is {@code
+   * posted}.
    */
-  static String named(String text, List<String> keys, boolean portuguese) {
+  static String named(String text, List<String> keys, boolean portuguese, Posted posted) {
     if (keys.size() != 1) {
       return text;
     }
-    var number = "$0 " + Matcher.quoteReplacement(keys.getFirst());
-    var english = THE_LINKED_ISSUE.matcher(text).replaceAll(number);
-    return portuguese ? PT_THE_LINKED_ISSUE.matcher(english).replaceAll(number) : english;
+    var english = numbered(THE_LINKED_ISSUE, text, keys.getFirst(), posted);
+    return portuguese ? numbered(PT_THE_LINKED_ISSUE, english, keys.getFirst(), posted) : english;
+  }
+
+  /**
+   * {@code text} with each match of {@code pattern} outside its code spans, read as the text is
+   * {@code posted}, followed by {@code key}: one inside a span is code, and stays as written
+   * (#1667).
+   */
+  private static String numbered(Pattern pattern, String text, String key, Posted posted) {
+    var spans = posted.spans(text);
+    return pattern
+        .matcher(text)
+        .replaceAll(
+            found ->
+                Matcher.quoteReplacement(
+                    found.group() + (CodeSpans.inside(found.start(), spans) ? "" : " " + key)));
   }
 
   /** {@code level} raised to medium when it is low; as it is otherwise, {@code null} included. */

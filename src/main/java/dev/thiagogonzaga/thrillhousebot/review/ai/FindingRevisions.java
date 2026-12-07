@@ -146,7 +146,9 @@ final class FindingRevisions {
    * Whether {@code cut}, found at {@code at}, is whole sentences of {@code description}: it starts
    * the text or a line, or follows a sentence's end and a space, and it ends where a sentence ends
    * ({@link SentenceBreaks}: not on the period of an abbreviation, a decimal or a dotted name). A
-   * fragment cut from inside a sentence would leave the rest of that sentence unreadable.
+   * fragment cut from inside a sentence would leave the rest of that sentence unreadable. Neither
+   * end may fall inside a code span: the cut would leave half the span to pair with a later one and
+   * show the text between as code (#1667).
    */
   private static boolean isSentence(String description, int at, String cut) {
     var previous = description.substring(0, at).stripTrailing();
@@ -155,7 +157,16 @@ final class FindingRevisions {
             || description.charAt(at - 1) == '\n'
             || (previous.length() < at
                 && SentenceBreaks.endsSentenceAt(description, previous.length()));
-    return starts && SentenceBreaks.endsSentenceAt(description, at + cut.length());
+    var end = at + cut.length();
+    return starts
+        && SentenceBreaks.endsSentenceAt(description, end)
+        && outsideSpans(description, at, end);
+  }
+
+  /** Whether neither {@code at} nor {@code end} falls inside a code span of {@code text}. */
+  private static boolean outsideSpans(String text, int at, int end) {
+    var spans = CodeSpans.spans(text);
+    return !CodeSpans.inside(at, spans) && !CodeSpans.inside(end, spans);
   }
 
   /** How many spaces {@code text} starts with. */

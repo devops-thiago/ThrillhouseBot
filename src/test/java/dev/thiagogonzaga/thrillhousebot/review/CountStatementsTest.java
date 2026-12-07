@@ -272,4 +272,24 @@ class CountStatementsTest {
     assertEquals("", screened.overallAssessment());
     assertEquals("Adds a cache.", screened.prPurpose());
   }
+
+  /**
+   * #1667: a period inside a code span ends no sentence, so the cut takes the sentence the span is
+   * in whole and never leaves half a span to pair with a later one.
+   */
+  @Test
+  void aPeriodInsideACodeSpanEndsNoSentence() {
+    var purpose = "Adds `retry(3 files changed. Then` backoff to `Client`. It retries reads.";
+
+    var kept = CountStatements.withoutCounts(purpose, ENGLISH, PurposeCuts.Sink.NONE);
+
+    assertEquals("It retries reads.", kept);
+    assertEquals("It retries reads.", MarkdownSafe.proseLine(kept));
+    assertEquals(
+        "Adds `retry(a. Then` backoff to `Client`.",
+        CountStatements.withoutCounts(
+            "Adds `retry(a. Then` backoff to `Client`. Shows 3 findings.",
+            ENGLISH,
+            PurposeCuts.Sink.NONE));
+  }
 }

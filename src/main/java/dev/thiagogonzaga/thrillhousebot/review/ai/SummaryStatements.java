@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
@@ -60,7 +61,9 @@ public final class SummaryStatements {
    * Where one sentence of the purpose paragraph ends: a line break, or a space after a full stop,
    * question or exclamation mark (and any closing quote or bracket) when the next word does not
    * start in lower case or with a digit. "e.g. the cache" and "version 1.5" stay one sentence.
-   * Spaces before a line break stay with the sentence and are stripped from its text.
+   * Spaces before a line break stay with the sentence and are stripped from its text. A break
+   * inside a code span ends nothing ({@link #addSentences}): the purpose is posted on one line, so
+   * the span is code across it, and a cut there would leave half of it (#1667).
    */
   private static final Pattern SENTENCE_BREAK =
       Pattern.compile("\\R\\s*+|(?<=[.!?][\"'”’)\\]]?)[ \\t]++(?=[^\\p{Ll}\\p{N}\\s])");
@@ -207,10 +210,11 @@ public final class SummaryStatements {
     if (purpose == null || purpose.isBlank()) {
       return;
     }
+    var spans = CodeSpans.spans(purpose);
     var breaks = SENTENCE_BREAK.matcher(purpose);
     int start = 0;
     while (start < purpose.length()) {
-      int end = breaks.find(start) ? breaks.start() : purpose.length();
+      int end = breakAfter(breaks, start, spans);
       int next = end < purpose.length() ? Math.max(breaks.end(), end + 1) : end;
       // The sentence's own text, without the whitespace at either end: it starts with the first
       // character that is not whitespace, so its first occurrence in the span is where it sits.
@@ -222,6 +226,22 @@ public final class SummaryStatements {
       }
       start = next;
     }
+  }
+
+  /**
+   * Where the first {@link #SENTENCE_BREAK} from {@code from} on that falls outside every one of
+   * {@code spans} starts, {@code breaks} left on it; the text's length when there is none.
+   */
+  private static int breakAfter(Matcher breaks, int from, List<CodeSpans.Span> spans) {
+    var at = from;
+    // A break is never empty, so each search starts past the last.
+    while (breaks.find(at)) {
+      if (!CodeSpans.inside(breaks.start(), spans)) {
+        return breaks.start();
+      }
+      at = breaks.end();
+    }
+    return breaks.regionEnd();
   }
 
   private static void addDiagramLines(List<Statement> found, String diagram) {
@@ -314,9 +334,16 @@ public final class SummaryStatements {
     return sb.toString();
   }
 
-  /** One statement as the call reads it: {@code [id] text} and a line break. */
+  /**
+   * One statement as the call reads it: {@code [id] text} and a line break. A line break of any
+   * kind inside it, which a sentence holds only inside a code span, is read as a blank.
+   */
   static String line(Statement statement) {
-    return "[" + statement.id() + "] " + statement.text().replace('\n', ' ') + "\n";
+    return "["
+        + statement.id()
+        + "] "
+        + LINE_BREAK.matcher(statement.text()).replaceAll(" ")
+        + "\n";
   }
 
   /** The earlier rows among the statements, in the order they are sent. */

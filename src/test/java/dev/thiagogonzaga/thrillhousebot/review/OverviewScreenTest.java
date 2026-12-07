@@ -25,10 +25,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.thiagogonzaga.thrillhousebot.CapturedLog;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
+import dev.thiagogonzaga.thrillhousebot.review.ai.CodeSpans;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Random;
+import java.util.function.UnaryOperator;
 import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
@@ -982,5 +985,108 @@ class OverviewScreenTest {
     assertEquals(
         "Adds a parser   and a test,  but   no docs.",
         OverviewScreen.screenedText("Adds a parser   and a test,  but   no docs.", "+x", ""));
+  }
+
+  /** #1667: a sentence end inside a code span does not end the sentence. */
+  @Test
+  void aSentenceEndInsideACodeSpanEndsNoSentence() {
+    assertEquals(
+        List.of("Adds `a. B` c.", "Then `d! E` f.", "Done."),
+        OverviewScreen.sentences("Adds `a. B` c. Then `d! E` f. Done."));
+    // A backtick no run closes opens no span, so its sentence ends as before.
+    assertEquals(List.of("Adds `a.", "B c."), OverviewScreen.sentences("Adds `a. B c."));
+  }
+
+  /** #1667: a sentence cut for an invented ticket goes with the whole span it holds. */
+  @Test
+  void anInventedTicketCutKeepsTheSpansOfTheRestWhole() {
+    var kept =
+        OverviewScreen.withoutInventedTickets(
+            "Adds `x. Tracks ABCD-12 in` y. Uses `Client` now.", "", PurposeCuts.Sink.NONE);
+
+    assertEquals("Uses `Client` now.", kept);
+    assertEquals("Uses `Client` now.", MarkdownSafe.proseLine(kept));
+  }
+
+  /**
+   * #1667: a file summary's semicolon, comma or conjunction inside a code span separates nothing,
+   * so a cut part never takes half a span with it.
+   */
+  @Test
+  void aFileSummaryIsCutOnlyOutsideItsCodeSpans() {
+    assertEquals("Renders `a; TBD`.", OverviewScreen.screenedText("Renders `a; TBD`.", "+x", ""));
+    assertEquals(
+        "Parses `x, TBD` and `y`.",
+        OverviewScreen.screenedText("Parses `x, TBD` and `y`, TBD.", "+x", ""));
+    assertEquals(
+        "Renders `a; b` and `c, d. E` rows.",
+        OverviewScreen.screenedText(
+            "Renders `a; b` and `c, d. E` rows; hosts the two findings.", "+x", ""));
+  }
+
+  /**
+   * #1667: whatever a sentence cutter takes out, the code spans of what it keeps are spans of the
+   * text it was given, whole and in their order: no cut leaves a backtick to pair with a later one.
+   */
+  @Test
+  void noCutterLeavesHalfACodeSpan() {
+    var parts =
+        List.of(
+            "Adds `retry(3 files changed. Then` backoff. ",
+            "Shows 3 findings. ",
+            "Tracks ABCD-12. ",
+            "Uses `Client`. ",
+            "Reads `a; b, TBD` rows; TBD. ",
+            "``x. ` Y`` z. ",
+            "A ` tick. ",
+            "It retries. ");
+    List<UnaryOperator<String>> cutters =
+        List.of(
+            text -> CountStatements.withoutCounts(text, ENGLISH, PurposeCuts.Sink.NONE),
+            text -> OverviewScreen.withoutInventedTickets(text, "", PurposeCuts.Sink.NONE),
+            text -> OverviewScreen.screenedText(text, "+x", ""));
+    var random = new Random(1667);
+    for (var sample = 0; sample < 500; sample++) {
+      var text = new StringBuilder();
+      for (var n = 1 + random.nextInt(6); n > 0; n--) {
+        text.append(parts.get(random.nextInt(parts.size())));
+      }
+      var given = text.toString().strip();
+      for (var cutter : cutters) {
+        var kept = cutter.apply(given);
+        assertTrue(inOrder(spanTexts(kept), spanTexts(given)), given + "\n=> " + kept);
+      }
+    }
+  }
+
+  /** #1667: a long text of backtick runs is cut into sentences in time. */
+  @Test
+  void aLongTextOfBacktickRunsIsCutInTime() {
+    var text = "`a. b` c. ``d. Shows 3 findings. ".repeat(20_000);
+
+    var kept =
+        assertTimeoutPreemptively(
+            Duration.ofSeconds(5),
+            () -> CountStatements.withoutCounts(text, ENGLISH, PurposeCuts.Sink.NONE));
+
+    assertTrue(inOrder(spanTexts(kept), spanTexts(text)));
+  }
+
+  private static List<String> spanTexts(String text) {
+    return CodeSpans.spans(text).stream().map(s -> text.substring(s.start(), s.end())).toList();
+  }
+
+  /** Whether {@code kept} is {@code given} with some of its entries left out, in order. */
+  private static boolean inOrder(List<String> kept, List<String> given) {
+    var at = 0;
+    for (var span : kept) {
+      while (at < given.size() && !given.get(at).equals(span)) {
+        at++;
+      }
+      if (at++ >= given.size()) {
+        return false;
+      }
+    }
+    return true;
   }
 }
