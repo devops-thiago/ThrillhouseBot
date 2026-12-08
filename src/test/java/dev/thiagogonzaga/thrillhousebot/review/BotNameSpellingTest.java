@@ -263,6 +263,28 @@ class BotNameSpellingTest {
               "`@{botMention} review`",
               "/help puts MarkdownSafe.inlineCode(primaryMention()) in its place"));
 
+  private static final String SPELLING_FIX =
+      "MENTION: build it as @ and BotIdentity.primaryMention(). IDENTITY, a default slug, login"
+          + " or the product's name as a whole literal: take it from BotIdentity, or list the code"
+          + " around the literal in KEPT. OTHER: write the name with BotIdentity.displayName(). A"
+          + " spelling that must stay as written goes in KEPT with its file, a fragment of the code"
+          + " around it and the reason.";
+
+  private static final String SHIPPED_READ_FIX =
+      "take the bot's name from BotIdentity.displayName() and the logins from the configuration;"
+          + " a statement that must reach the shipped identity goes in SHIPPED_READS, as the"
+          + " failure reports it, with the reason";
+
+  private static final String JOINT_FIX =
+      "build a mention as @ and BotIdentity.primaryMention(); an @ before a user's login or"
+          + " another name that is not the bot's goes in KEPT_JOINTS with its operand, or with no"
+          + " operand the code around the literal, and the reason";
+
+  private static final String CENSUS_FIX =
+      "name the bot with BotIdentity.displayName() and mention it as @ and"
+          + " BotIdentity.primaryMention(); a spelling every installation shares goes in the fixed"
+          + " forms of the surface's row in SURFACES, and the row lists the sections it must hold";
+
   /** The logins each surface is rendered for: both shipped ones and a custom one. */
   private static final List<String> CENSUS_LOGINS =
       List.of("thrillhousebot[bot]", "thrillhouse-bot[bot]", "acme-reviewer[bot]");
@@ -342,11 +364,11 @@ class BotNameSpellingTest {
             .filter(match -> KEPT.stream().noneMatch(kept -> kept.covers(match)))
             .map(Match::report)
             .toList(),
-        "spell the name " + PRODUCT_NAME + " and take a mention from BotIdentity.primaryMention()");
+        SPELLING_FIX);
     assertEquals(
         List.of(),
         KEPT.stream().filter(kept -> listed.stream().noneMatch(kept::covers)).toList(),
-        "an exception no longer matches anything");
+        "take each exception that no longer matches anything out of KEPT, or fix its fragment");
   }
 
   /** The scan reads string literals and text blocks, and nothing in a comment. */
@@ -489,11 +511,12 @@ class BotNameSpellingTest {
         reads.stream()
             .filter(read -> SHIPPED_READS.stream().noneMatch(kept -> kept.names(read)))
             .toList(),
-        "take the bot's name from BotIdentity.displayName()");
+        SHIPPED_READ_FIX);
     assertEquals(
         List.of(),
         SHIPPED_READS.stream().filter(kept -> reads.stream().noneMatch(kept::names)).toList(),
-        "a listed read no longer matches anything");
+        "take each statement that no longer reads the shipped identity out of SHIPPED_READS, or"
+            + " write it as the failure reports it");
   }
 
   @Test
@@ -544,11 +567,11 @@ class BotNameSpellingTest {
             .filter(joint -> KEPT_JOINTS.stream().noneMatch(kept -> kept.allows(joint)))
             .map(Joint::report)
             .toList(),
-        "build a mention as @ and BotIdentity.primaryMention()");
+        JOINT_FIX);
     assertEquals(
         List.of(),
         KEPT_JOINTS.stream().filter(kept -> joints.stream().noneMatch(kept::allows)).toList(),
-        "an exception no longer matches anything");
+        "take each exception that no longer matches anything out of KEPT_JOINTS");
   }
 
   @Test
@@ -635,7 +658,8 @@ class BotNameSpellingTest {
             .filter(source -> !"config/BotIdentity.java".equals(source.file()))
             .flatMap(source -> upperCasedMentions(source, UPPER_CASING_CALL))
             .toList(),
-        "take the bot's name from BotIdentity.displayName()");
+        "take the bot's name from BotIdentity.displayName() instead of upper-casing a mention:"
+            + " outside BotIdentity no statement may upper-case one, so this has no table");
   }
 
   /**
@@ -656,7 +680,8 @@ class BotNameSpellingTest {
             .sorted()
             .toList(),
         found,
-        "list a method that upper-cases a String parameter, with what it upper-cases");
+        "list each method that returns a String parameter upper-cased in"
+            + " UPPER_CASING_HELPERS with what it upper-cases, and take out each that is gone");
   }
 
   @Test
@@ -800,7 +825,8 @@ class BotNameSpellingTest {
         CENSUS_LOGINS.stream()
             .map(BotIdentity::of)
             .flatMap(identity -> SURFACES.stream().flatMap(surface -> surface.census(identity)))
-            .toList());
+            .toList(),
+        CENSUS_FIX);
   }
 
   /**
