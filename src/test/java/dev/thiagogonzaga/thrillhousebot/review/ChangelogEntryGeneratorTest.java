@@ -47,6 +47,10 @@ import org.mockito.MockitoAnnotations;
 
 class ChangelogEntryGeneratorTest {
 
+  /** The default logins' name, as the generator writes it. */
+  private static final String BOT_NAME =
+      BrandChrome.proseName(BotIdentity.of("thrillhousebot[bot]"));
+
   private static final String AUTH = "token gh-abc";
 
   /**
@@ -666,6 +670,24 @@ class ChangelogEntryGeneratorTest {
     assertTrue(body.contains("could not be analyzed"), body);
   }
 
+  /** A custom App names itself when the budget could not cover a single file. */
+  @Test
+  void aCustomLoginSaysTheBudgetCoveredNothingUnderItsOwnName() {
+    when(activeModel.maxInputTokens()).thenReturn(10);
+    prWithFiles(foo(), otherFile());
+
+    String body =
+        generatorWith(diffFormatter, BotIdentity.of("acme-reviewer[bot]"))
+            .generate("owner", "repo", 7, "main", 12345L, AUTH);
+
+    assertNotNull(body);
+    assertTrue(
+        body.startsWith(
+            "🤖 Acme-reviewer could not fit any part of this PR into the per-call input-token"
+                + " budget, so it has nothing to draft a CHANGELOG entry from."),
+        body);
+  }
+
   @Test
   void namesTheFilesWhenTheBudgetCouldNotCoverASingleOne() {
     // A budget too small for even a one-line clip of any file. The old line cap would still have
@@ -679,7 +701,7 @@ class ChangelogEntryGeneratorTest {
     String body = generate();
 
     assertNotNull(body);
-    assertTrue(body.startsWith(ChangelogEntryGenerator.NOT_COVERED), body);
+    assertTrue(body.startsWith(ChangelogEntryGenerator.notCovered(BOT_NAME)), body);
     assertTrue(body.contains("src/Foo.java"), body);
     assertTrue(body.contains("src/Other.java"), body);
     assertTrue(body.contains("partial coverage"), body);

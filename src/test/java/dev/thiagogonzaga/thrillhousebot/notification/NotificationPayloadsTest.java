@@ -20,6 +20,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.review.Confidence;
 import dev.thiagogonzaga.thrillhousebot.review.Finding;
 import dev.thiagogonzaga.thrillhousebot.review.OpenFindings;
@@ -37,6 +38,7 @@ class NotificationPayloadsTest {
   private static final Instant NOW = Instant.parse("2026-09-29T12:00:00Z");
   private static final String SESSION = "https://bot.example/session/abc";
   private static final String SHA = "0123456789abcdef";
+  private static final BotIdentity BOT = BotIdentity.of("thrillhousebot[bot]");
 
   /** Prose the default payload must never carry. */
   private static final String DESCRIPTION = "DESCRIPTION-PROSE";
@@ -95,6 +97,18 @@ class NotificationPayloadsTest {
         "octo", "repo", 42, SHA, "PR title", SESSION, FailureCategory.AI_TIMEOUT);
   }
 
+  /** A custom App names itself in each chat headline, escaped as its format escapes text. */
+  @Test
+  void aCustomLoginNamesItselfInTheChatHeadlines() {
+    var acme = BotIdentity.of("acme-reviewer[bot]");
+
+    assertThat(NotificationPayloads.slack(failed(), false, acme).get("text").asText())
+        .startsWith("Acme-reviewer review of <https://github.com/octo/repo/pull/42|octo/repo#42>");
+    assertThat(NotificationPayloads.discord(failed(), false, acme).get("content").asText())
+        .startsWith(
+            "Acme\\-reviewer review of [octo/repo#42](<https://github.com/octo/repo/pull/42>)");
+  }
+
   private static JsonNode parse(byte[] body) throws Exception {
     return MAPPER.readTree(body);
   }
@@ -110,7 +124,8 @@ class NotificationPayloadsTest {
             NotificationFormat.JSON,
             false,
             NOW,
-            "0.7.0"));
+            "0.7.0",
+            BOT));
   }
 
   @Test
@@ -144,7 +159,7 @@ class NotificationPayloadsTest {
   void jsonCompletedCarriesMetadataOnlyByDefault() throws Exception {
     var body =
         NotificationPayloads.render(
-            completed(withFindings()), NotificationFormat.JSON, false, NOW, "0.7.0");
+            completed(withFindings()), NotificationFormat.JSON, false, NOW, "0.7.0", BOT);
     var json = parse(body);
 
     assertThat(json.get("schema_version").asInt()).isEqualTo(NotificationPayloads.SCHEMA_VERSION);
@@ -167,7 +182,7 @@ class NotificationPayloadsTest {
     var json =
         parse(
             NotificationPayloads.render(
-                completed(withFindings()), NotificationFormat.JSON, false, NOW, "0.7.0"));
+                completed(withFindings()), NotificationFormat.JSON, false, NOW, "0.7.0", BOT));
 
     assertThat(json.at("/review/verdict").asText()).isEqualTo("REQUEST_CHANGES");
     assertThat(json.at("/review/check_conclusion").asText()).isEqualTo("failure");
@@ -189,7 +204,7 @@ class NotificationPayloadsTest {
   void jsonCompletedLeavesAllContentOutByDefault() {
     var body =
         NotificationPayloads.render(
-            completed(withFindings()), NotificationFormat.JSON, false, NOW, "0.7.0");
+            completed(withFindings()), NotificationFormat.JSON, false, NOW, "0.7.0", BOT);
 
     var text = new String(body, java.nio.charset.StandardCharsets.UTF_8);
     assertThat(text)
@@ -205,7 +220,7 @@ class NotificationPayloadsTest {
   void jsonWithContentAddsTitleAndFindingHeadlinesButNeverProseOrCode() throws Exception {
     var body =
         NotificationPayloads.render(
-            completed(withFindings()), NotificationFormat.JSON, true, NOW, "0.7.0");
+            completed(withFindings()), NotificationFormat.JSON, true, NOW, "0.7.0", BOT);
     var json = parse(body);
 
     assertThat(json.at("/pull_request/title").asText()).isEqualTo("PR title <here>");
@@ -225,7 +240,8 @@ class NotificationPayloadsTest {
   @Test
   void jsonContentWithoutAPrTitleOmitsIt() throws Exception {
     var outcome = ReviewOutcome.completed("o", "r", 1, SHA, null, SESSION, heldOnCi());
-    var json = parse(NotificationPayloads.render(outcome, NotificationFormat.JSON, true, NOW, "v"));
+    var json =
+        parse(NotificationPayloads.render(outcome, NotificationFormat.JSON, true, NOW, "v", BOT));
 
     assertThat(json.at("/pull_request/title").isMissingNode()).isTrue();
     assertThat(json.at("/review/held_on_ci").asBoolean()).isTrue();
@@ -240,7 +256,8 @@ class NotificationPayloadsTest {
       many.add(finding(i % 2 == 0 ? RiskLevel.MEDIUM : null, "f.java", i, "t" + i));
     }
     var outcome = completed(result(many, 0, 0, many.size(), 0, ReviewState.COMMENT));
-    var json = parse(NotificationPayloads.render(outcome, NotificationFormat.JSON, true, NOW, "v"));
+    var json =
+        parse(NotificationPayloads.render(outcome, NotificationFormat.JSON, true, NOW, "v", BOT));
 
     var list = json.at("/review/finding_list");
     assertThat(list.size()).isEqualTo(NotificationPayloads.MAX_CONTENT_FINDINGS);
@@ -252,7 +269,7 @@ class NotificationPayloadsTest {
   @Test
   void jsonFailedCarriesTheCategoryAndNoReview() throws Exception {
     var json =
-        parse(NotificationPayloads.render(failed(), NotificationFormat.JSON, false, NOW, "v"));
+        parse(NotificationPayloads.render(failed(), NotificationFormat.JSON, false, NOW, "v", BOT));
 
     assertThat(json.get("event").asText()).isEqualTo("review.failed");
     assertThat(json.at("/failure/category").asText()).isEqualTo("ai_timeout");
@@ -264,7 +281,7 @@ class NotificationPayloadsTest {
     var json =
         parse(
             NotificationPayloads.render(
-                completed(withFindings()), NotificationFormat.SLACK, false, NOW, "v"));
+                completed(withFindings()), NotificationFormat.SLACK, false, NOW, "v", BOT));
 
     assertThat(json.fieldNames()).toIterable().containsExactly("text");
     assertThat(json.get("text").asText())
@@ -283,9 +300,9 @@ class NotificationPayloadsTest {
         ReviewOutcome.failed("octo", "repo", 42, SHA, "PR title", null, FailureCategory.AI_TIMEOUT);
 
     var json =
-        parse(NotificationPayloads.render(outcome, NotificationFormat.JSON, false, NOW, "v"));
-    var slack = NotificationPayloads.slack(outcome, false).get("text").asText();
-    var discord = NotificationPayloads.discord(outcome, false).get("content").asText();
+        parse(NotificationPayloads.render(outcome, NotificationFormat.JSON, false, NOW, "v", BOT));
+    var slack = NotificationPayloads.slack(outcome, false, BOT).get("text").asText();
+    var discord = NotificationPayloads.discord(outcome, false, BOT).get("content").asText();
 
     assertThat(json.has("session_url")).isFalse();
     assertThat(slack)
@@ -300,7 +317,8 @@ class NotificationPayloadsTest {
 
   @Test
   void slackContentIsEscapedSoItCannotMentionOrLink() {
-    var text = NotificationPayloads.slack(completed(withFindings()), true).get("text").asText();
+    var text =
+        NotificationPayloads.slack(completed(withFindings()), true, BOT).get("text").asText();
 
     assertThat(text)
         .contains("\nPR title &lt;here&gt;")
@@ -312,7 +330,7 @@ class NotificationPayloadsTest {
 
   @Test
   void slackFailedMessageNamesTheCategory() {
-    var text = NotificationPayloads.slack(failed(), true).get("text").asText();
+    var text = NotificationPayloads.slack(failed(), true, BOT).get("text").asText();
 
     assertThat(text)
         .startsWith(
@@ -325,10 +343,10 @@ class NotificationPayloadsTest {
   void contentWithoutATitleOrAResultAddsNothing() {
     var outcome = ReviewOutcome.failed("o", "r", 1, SHA, null, SESSION, FailureCategory.INTERNAL);
 
-    assertThat(NotificationPayloads.slack(outcome, true).get("text").asText())
-        .isEqualTo(NotificationPayloads.slack(outcome, false).get("text").asText());
-    assertThat(NotificationPayloads.discord(outcome, true).get("content").asText())
-        .isEqualTo(NotificationPayloads.discord(outcome, false).get("content").asText());
+    assertThat(NotificationPayloads.slack(outcome, true, BOT).get("text").asText())
+        .isEqualTo(NotificationPayloads.slack(outcome, false, BOT).get("text").asText());
+    assertThat(NotificationPayloads.discord(outcome, true, BOT).get("content").asText())
+        .isEqualTo(NotificationPayloads.discord(outcome, false, BOT).get("content").asText());
   }
 
   @Test
@@ -336,7 +354,7 @@ class NotificationPayloadsTest {
     var json =
         parse(
             NotificationPayloads.render(
-                completed(heldOnCi()), NotificationFormat.DISCORD, false, NOW, "v"));
+                completed(heldOnCi()), NotificationFormat.DISCORD, false, NOW, "v", BOT));
 
     assertThat(json.get("content").asText())
         .isEqualTo(
@@ -351,7 +369,7 @@ class NotificationPayloadsTest {
 
   @Test
   void discordContentIsEscaped() {
-    var content = NotificationPayloads.discord(completed(withFindings()), true).get("content");
+    var content = NotificationPayloads.discord(completed(withFindings()), true, BOT).get("content");
 
     assertThat(content.asText())
         .contains("\nPR title \\<here\\>")
@@ -360,7 +378,7 @@ class NotificationPayloadsTest {
 
   @Test
   void discordFailedMessageUsesItsBoldMarker() {
-    assertThat(NotificationPayloads.discord(failed(), false).get("content").asText())
+    assertThat(NotificationPayloads.discord(failed(), false, BOT).get("content").asText())
         .startsWith(
             "ThrillhouseBot review of [octo/repo#42](<https://github.com/octo/repo/pull/42>)"
                 + " **failed** (ai_timeout) at 0123456\n");
@@ -384,7 +402,7 @@ class NotificationPayloadsTest {
             SESSION,
             result(findings, 0, 5, 0, 0, ReviewState.REQUEST_CHANGES));
 
-    var content = NotificationPayloads.discord(outcome, true).get("content").asText();
+    var content = NotificationPayloads.discord(outcome, true, BOT).get("content").asText();
 
     assertThat(content).hasSize(NotificationPayloads.DISCORD_MAX_CONTENT).endsWith("…");
   }
@@ -393,7 +411,7 @@ class NotificationPayloadsTest {
   void chatLinesAreClipped() {
     var outcome = ReviewOutcome.completed("o", "r", 1, SHA, "x".repeat(500), SESSION, heldOnCi());
 
-    var text = NotificationPayloads.slack(outcome, true).get("text").asText();
+    var text = NotificationPayloads.slack(outcome, true, BOT).get("text").asText();
 
     assertThat(text).contains("x".repeat(NotificationPayloads.MAX_CHAT_LINE - 1) + "…\n");
   }
@@ -421,7 +439,7 @@ class NotificationPayloadsTest {
             result(
                 List.of(finding(RiskLevel.MEDIUM, "a", 1, "t")), 0, 0, 1, 0, ReviewState.COMMENT));
 
-    assertThat(NotificationPayloads.slack(outcome, false).get("text").asText())
+    assertThat(NotificationPayloads.slack(outcome, false, BOT).get("text").asText())
         .contains("*commented* — 1 finding (critical 0, high 0, medium 1, low 0)");
   }
 
@@ -431,11 +449,11 @@ class NotificationPayloadsTest {
     var blankSha = ReviewOutcome.completed("o", "r", 1, " ", null, SESSION, heldOnCi());
     var nullSha = ReviewOutcome.completed("o", "r", 1, null, null, SESSION, heldOnCi());
 
-    assertThat(NotificationPayloads.slack(shortSha, false).get("text").asText())
+    assertThat(NotificationPayloads.slack(shortSha, false, BOT).get("text").asText())
         .contains(" at abc\n");
-    assertThat(NotificationPayloads.slack(blankSha, false).get("text").asText())
+    assertThat(NotificationPayloads.slack(blankSha, false, BOT).get("text").asText())
         .contains(" at an unknown commit\n");
-    assertThat(NotificationPayloads.slack(nullSha, false).get("text").asText())
+    assertThat(NotificationPayloads.slack(nullSha, false, BOT).get("text").asText())
         .contains(" at an unknown commit\n");
   }
 

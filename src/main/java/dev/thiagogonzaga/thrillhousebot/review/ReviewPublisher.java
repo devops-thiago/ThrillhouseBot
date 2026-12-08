@@ -52,7 +52,7 @@ import org.eclipse.microprofile.rest.client.inject.RestClient;
 @ApplicationScoped
 public class ReviewPublisher {
 
-  private static final String FOUND_PREFIX = "ThrillhouseBot found ";
+  private static final String FOUND = " found ";
   private static final String REVIEW_CHANGES_REQUESTED = "CHANGES_REQUESTED";
   private static final String ACCEPT = "application/vnd.github+json";
   private static final String EVENT_REQUEST_CHANGES = "REQUEST_CHANGES";
@@ -111,7 +111,8 @@ public class ReviewPublisher {
     this.pendingReviewGuard = pendingReviewGuard;
     this.approvalWithdrawals = new ApprovalWithdrawals(reviewClient, config, botIdentity);
     this.inlineThreads =
-        new InlineFindingThreads(reviewClient, reviewThreadService, suggestionFormatter, config);
+        new InlineFindingThreads(
+            reviewClient, reviewThreadService, suggestionFormatter, config, botIdentity);
   }
 
   /**
@@ -1399,11 +1400,12 @@ public class ReviewPublisher {
    * <p>A finding that names a file the pull request does not change, with no changed file its path
    * could be mapped to, was never offered to GitHub, and the section says so (#925).
    */
-  private static String unanchoredFindingsBody(InlineFindingThreads.InlineCommentResult inline) {
+  private String unanchoredFindingsBody(InlineFindingThreads.InlineCommentResult inline) {
     var findings = inline.unanchored();
     var throttled = inline.throttled();
     var sb = new StringBuilder();
-    sb.append(FOUND_PREFIX)
+    sb.append(BrandChrome.proseName(botIdentity))
+        .append(FOUND)
         .append(findings.size())
         .append(" issue(s) GitHub accepted no review thread for");
     GitHubWriteBudget.exhausted()
@@ -1460,9 +1462,10 @@ public class ReviewPublisher {
    * The findings whose threads sat on a batched review GitHub did not submit (#1434): the pending
    * review was discarded with them, so they are listed here rather than lost.
    */
-  private static String unpublishedFindingsBody(List<Finding> findings) {
+  private String unpublishedFindingsBody(List<Finding> findings) {
     var sb = new StringBuilder();
-    sb.append(FOUND_PREFIX)
+    sb.append(BrandChrome.proseName(botIdentity))
+        .append(FOUND)
         .append(findings.size())
         .append(
             """
@@ -1474,9 +1477,10 @@ public class ReviewPublisher {
     return sb.toString();
   }
 
-  private static String capSkippedFindingsBody(List<Finding> findings) {
+  private String capSkippedFindingsBody(List<Finding> findings) {
     var sb = new StringBuilder();
-    sb.append(FOUND_PREFIX)
+    sb.append(BrandChrome.proseName(botIdentity))
+        .append(FOUND)
         .append(findings.size())
         .append(
             """
@@ -1496,10 +1500,10 @@ public class ReviewPublisher {
    * beside its name read as that section's total and disagreed with it (ThrillhouseBot-test#298: 1
    * here, 3 there).
    */
-  private static String confidenceSkippedFindingsBody(
-      List<Finding> findings, boolean summaryListsThem) {
+  private String confidenceSkippedFindingsBody(List<Finding> findings, boolean summaryListsThem) {
     var sb = new StringBuilder();
-    sb.append("ThrillhouseBot noted ")
+    sb.append(BrandChrome.proseName(botIdentity))
+        .append(" noted ")
         .append(findings.size())
         .append(" lower-confidence item(s)")
         .append(

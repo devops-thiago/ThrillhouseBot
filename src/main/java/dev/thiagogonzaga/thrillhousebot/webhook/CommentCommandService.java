@@ -498,10 +498,13 @@ public class CommentCommandService {
   }
 
   /** Posted when {@code /fix} is used as a PR-level comment instead of on a finding thread. */
-  static final String FIX_USAGE =
-      "🔧 `/fix` works on a specific finding: reply `/fix` directly on a ThrillhouseBot finding"
-          + " thread (an inline review comment) and ThrillhouseBot will draft the change on a bot"
-          + " branch and open a PR targeting this PR's branch.";
+  static String fixUsage(String botName) {
+    return "🔧 `/fix` works on a specific finding: reply `/fix` directly on "
+        + BrandChrome.withArticle(botName)
+        + " finding thread (an inline review comment) and "
+        + botName
+        + " will draft the change on a bot branch and open a PR targeting this PR's branch.";
+  }
 
   /**
    * A {@code /fix} typed as a PR-level comment cannot name a finding, so it gets a usage pointer
@@ -522,7 +525,7 @@ public class CommentCommandService {
       declineAsDisabled(ctx, auth, "/fix", "fix.enabled");
       return;
     }
-    postComment(auth, ctx, FIX_USAGE);
+    postComment(auth, ctx, fixUsage(botName()));
   }
 
   private void handleResolve(CommandContext ctx, String auth) {
@@ -754,8 +757,9 @@ public class CommentCommandService {
         ctx,
         OutdatedOutputHider.DISABLED_OPENING
             + command
-            + "` is disabled on this ThrillhouseBot deployment. An administrator can turn it back"
-            + " on with `thrillhousebot.review."
+            + "` is disabled on this "
+            + botName()
+            + " deployment. An administrator can turn it back on with `thrillhousebot.review."
             + configKey
             + "=true`.");
   }
@@ -773,6 +777,11 @@ public class CommentCommandService {
         + " complete. Re-run `"
         + command
         + "` to try again.";
+  }
+
+  /** The bot's name as the replies write it. */
+  private String botName() {
+    return BrandChrome.proseName(botIdentity);
   }
 
   private boolean authorized(CommandContext ctx) {

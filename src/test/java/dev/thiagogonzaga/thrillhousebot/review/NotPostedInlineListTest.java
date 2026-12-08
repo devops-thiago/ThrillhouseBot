@@ -467,6 +467,52 @@ class NotPostedInlineListTest {
     assertTrue(body.contains("comment cap was reached"), body);
   }
 
+  /** A custom App names itself in the headers of the lists of findings with no thread. */
+  @Test
+  void theHeadersNameACustomLoginAsItsApp() {
+    var acme =
+        new ReviewPublisher(
+            reviewClient,
+            commentClient,
+            mock(ReviewThreadService.class),
+            mock(SuggestionFormatter.class),
+            mock(FollowUpAnalyzer.class),
+            mock(PrLabeler.class),
+            config,
+            BotIdentity.of("acme-reviewer[bot]"),
+            new PendingReviewGuard());
+
+    acme.postReview(
+        new ReviewPublisher.PostReviewRequest(
+            "auth",
+            "o",
+            "r",
+            1,
+            "sha",
+            result(
+                List.of(finding(RiskLevel.HIGH, Confidence.HIGH, null), doubleCheck("d")),
+                false,
+                List.of()),
+            new DiffLineResolver(Map.of()),
+            false,
+            List.of(),
+            "",
+            List.of(),
+            f -> "",
+            false));
+
+    var review = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
+    verify(reviewClient)
+        .createReview(
+            anyString(), anyString(), anyString(), anyString(), anyInt(), review.capture());
+    var body = review.getValue().body();
+    assertTrue(
+        body.contains(
+            "Acme-reviewer found 1 issue(s) not posted inline because the per-run comment cap"),
+        body);
+    assertTrue(body.contains("Acme-reviewer noted 1 lower-confidence item(s), listed here"), body);
+  }
+
   @Test
   void theHeaderNamesTheSummaryWhenItListsTheItems() {
     var body = postedBody(true, "", doubleCheck("d"));

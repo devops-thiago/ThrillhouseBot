@@ -1500,7 +1500,7 @@ class ReviewPublisherTest {
             "r",
             1,
             reviewId,
-            ApprovalWithdrawals.approvalWithdrawnMessage(headSha));
+            ApprovalWithdrawals.approvalWithdrawnMessage(BotIdentity.of(BOT_LOGIN), headSha));
   }
 
   private void verifyNothingDismissed() {
@@ -1530,7 +1530,7 @@ class ReviewPublisherTest {
             "r",
             1,
             1L,
-            ApprovalWithdrawals.approvalWithdrawnMessage("sha2"));
+            ApprovalWithdrawals.approvalWithdrawnMessage(BotIdentity.of(BOT_LOGIN), "sha2"));
     order
         .verify(reviewClient)
         .createReview(anyString(), anyString(), eq("o"), eq("r"), eq(1), any());
@@ -1828,7 +1828,47 @@ class ReviewPublisherTest {
     assertEquals(
         "ThrillhouseBot withdrew this approval: its review round for sha2 did not approve the"
             + " pull request.",
-        ApprovalWithdrawals.approvalWithdrawnMessage("sha2"));
+        ApprovalWithdrawals.approvalWithdrawnMessage(BotIdentity.of(BOT_LOGIN), "sha2"));
+  }
+
+  /** A custom App withdraws its approvals under its own name, on a round and on a push. */
+  @Test
+  void aCustomLoginWithdrawsItsApprovalsUnderItsOwnName() {
+    var acme = publisherFor(BotIdentity.of("acme-reviewer[bot]"));
+
+    acme.postReview(
+        new ReviewPublisher.PostReviewRequest(
+            "auth",
+            "o",
+            "r",
+            1,
+            "sha2",
+            heldOnCi(),
+            new DiffLineResolver(Map.of()),
+            false,
+            List.of(),
+            "",
+            List.of(review(1L, "APPROVED", "sha1", "acme-reviewer[bot]"))));
+    acme.withdrawApprovalsAfterPush(
+        "auth", "o", "r", 1, "sha3", List.of(review(2L, "APPROVED", "sha2", "acme-reviewer[bot]")));
+
+    var messages = ArgumentCaptor.forClass(String.class);
+    verify(reviewClient, times(2))
+        .dismissReview(
+            anyString(),
+            anyString(),
+            anyString(),
+            anyString(),
+            anyInt(),
+            anyLong(),
+            messages.capture());
+    assertEquals(
+        List.of(
+            "Acme-reviewer withdrew this approval: its review round for sha2 did not approve the"
+                + " pull request.",
+            "Acme-reviewer withdrew this approval: commits were pushed after it, and sha3 has not"
+                + " been reviewed yet."),
+        messages.getAllValues());
   }
 
   @Test
@@ -1836,7 +1876,7 @@ class ReviewPublisherTest {
     assertEquals(
         "ThrillhouseBot withdrew this approval: commits were pushed after it, and sha2 has not"
             + " been reviewed yet.",
-        ApprovalWithdrawals.approvalWithdrawnOnPushMessage("sha2"));
+        ApprovalWithdrawals.approvalWithdrawnOnPushMessage(BotIdentity.of(BOT_LOGIN), "sha2"));
   }
 
   private void verifyDismissedOnPush(long reviewId, String headSha) {
@@ -1848,7 +1888,7 @@ class ReviewPublisherTest {
             "r",
             1,
             reviewId,
-            ApprovalWithdrawals.approvalWithdrawnOnPushMessage(headSha));
+            ApprovalWithdrawals.approvalWithdrawnOnPushMessage(BotIdentity.of(BOT_LOGIN), headSha));
   }
 
   @Test

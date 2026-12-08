@@ -250,6 +250,28 @@ public record BrandChrome(boolean iconEnabled, boolean siteLinksEnabled) {
     return botIdentity == null ? BotIdentity.DEFAULT_DISPLAY_NAME : botIdentity.displayName();
   }
 
+  /**
+   * {@code botIdentity}'s {@linkplain BotIdentity#displayName() display name} as a sentence of
+   * markdown prose writes it: escaped by {@link MarkdownSafe#inline}, as the headings and footers
+   * escape it.
+   */
+  public static String proseName(BotIdentity botIdentity) {
+    return MarkdownSafe.inline(botIdentity.displayName());
+  }
+
+  /**
+   * {@code name} after the article a sentence gives it: "an" when its first character is a vowel
+   * letter, "a" otherwise, as in "a ThrillhouseBot" and "an Acme-reviewer". The letter decides, not
+   * the sound, so a name such as "Uber-bot" also takes "an".
+   */
+  public static String withArticle(String name) {
+    return (opensWithVowel(name) ? "an " : "a ") + name;
+  }
+
+  private static boolean opensWithVowel(String name) {
+    return !name.isEmpty() && "AEIOUaeiou".indexOf(name.charAt(0)) >= 0;
+  }
+
   private static String normalizeDisplayName(String displayName) {
     return displayName == null || displayName.isBlank()
         ? BotIdentity.DEFAULT_DISPLAY_NAME

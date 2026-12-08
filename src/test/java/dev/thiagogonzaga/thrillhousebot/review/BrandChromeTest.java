@@ -219,4 +219,24 @@ class BrandChromeTest {
     var plain = BrandChrome.PLAIN.summaryFooter("Custom <Bot>", List.of());
     assertEquals("<sub><b>Custom &lt;Bot></b></sub>", plain);
   }
+
+  /**
+   * A sentence names the bot as its display name, escaped as the headings and footers escape it.
+   */
+  @Test
+  void proseNameIsTheDisplayNameEscapedForProse() {
+    assertEquals("ThrillhouseBot", BrandChrome.proseName(BotIdentity.of("thrillhouse-bot[bot]")));
+    assertEquals("Acme-reviewer", BrandChrome.proseName(BotIdentity.of("acme-reviewer[bot]")));
+    assertEquals("Acme&lt;x&#96;y", BrandChrome.proseName(BotIdentity.of("acme<x`y[bot]")));
+  }
+
+  /** The article before a name goes by its first letter, upper case or lower. */
+  @Test
+  void theArticleBeforeANameGoesByItsFirstLetter() {
+    assertEquals("a ThrillhouseBot", BrandChrome.withArticle("ThrillhouseBot"));
+    assertEquals("an Acme-reviewer", BrandChrome.withArticle("Acme-reviewer"));
+    assertEquals("an ursa", BrandChrome.withArticle("ursa"));
+    assertEquals("a _bot", BrandChrome.withArticle("_bot"));
+    assertEquals("a ", BrandChrome.withArticle(""));
+  }
 }

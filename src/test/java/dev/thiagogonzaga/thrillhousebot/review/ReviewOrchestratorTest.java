@@ -2978,7 +2978,12 @@ class ReviewOrchestratorTest {
             .when(refusing)
             .execute(any());
         notifier =
-            new ReviewNotifier(config, java.net.http.HttpClient.newHttpClient(), refusing, "test");
+            new ReviewNotifier(
+                config,
+                java.net.http.HttpClient.newHttpClient(),
+                refusing,
+                "test",
+                BotIdentity.of("thrillhousebot[bot]"));
         orchestrator = newOrchestrator();
 
         var surfaced =
@@ -3835,7 +3840,7 @@ class ReviewOrchestratorTest {
                 "repo",
                 42,
                 1L,
-                ApprovalWithdrawals.approvalWithdrawnMessage("abcdefgh"));
+                ApprovalWithdrawals.approvalWithdrawnMessage(BOT_ID, "abcdefgh"));
         verify(session).setStatus(ReviewSession.STATUS_COMPLETED);
       }
     }
@@ -13719,7 +13724,7 @@ class ReviewOrchestratorTest {
               "repo",
               42,
               7L,
-              ApprovalWithdrawals.approvalWithdrawnMessage("abcdefgh"));
+              ApprovalWithdrawals.approvalWithdrawnMessage(BOT_ID, "abcdefgh"));
       assertShippedFindingThread();
       assertSummaryPosted();
       assertOutdatedNoticeHidden();
