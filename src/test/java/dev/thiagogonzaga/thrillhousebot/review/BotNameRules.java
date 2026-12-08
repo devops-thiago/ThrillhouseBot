@@ -55,7 +55,9 @@ final class BotNameRules {
   /** The name an assignment gives a value to, before an {@code =} that compares nothing. */
   private static final Pattern ASSIGNMENT = Pattern.compile("\\b(\\w++)\\s*+=(?!=)");
 
-  /** A name that says it holds a mention, such as a parameter {@code mention}. */
+  /**
+   * A name that says it holds a mention, such as a parameter {@code mention} or {@code botMention}.
+   */
   private static final Pattern MENTION_NAME =
       Pattern.compile("\\b(?=[a-z])(?=\\w*?[mM]ention)\\w++(?!\\s*+\\()");
 

@@ -774,6 +774,9 @@ class BotNameSpellingTest {
           static String name(String mention) {
             return Character.toUpperCase(mention.charAt(0)) + mention.substring(1);
           }
+          static String spoken(String botMention) {
+            return botMention.toUpperCase(Locale.ROOT);
+          }
           String shout() {
             return label.toUpperCase(Locale.ROOT);
           }
@@ -802,6 +805,7 @@ class BotNameSpellingTest {
     assertEquals(
         List.of(
             "Sample.java: return Character.toUpperCase(mention.charAt(0)) + mention.substring(1)",
+            "Sample.java: return botMention.toUpperCase(Locale.ROOT)",
             "Sample.java: return label.toUpperCase(Locale.ROOT)",
             "Sample.java: return id.logins().iterator().next().toUpperCase(Locale.ROOT)",
             "Sample.java: return Character.toTitleCase(config.github().botLogins().get(0).charAt(0))"
