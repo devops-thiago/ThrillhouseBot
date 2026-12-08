@@ -43,11 +43,10 @@ final class MainSources {
   record Source(String file, String text, String code, List<Literal> literals) {}
 
   /**
-   * A literal: where it starts and ends in its file, quotes included, the line it starts on, its
-   * opening quote, whether it is a text block, and what stands between its quotes as written.
+   * A literal: where it starts and ends in its file, quotes included, the line it starts on,
+   * whether it is a text block, and what stands between its quotes as written.
    */
-  record Literal(
-      String file, int start, int end, int line, char quote, boolean textBlock, String text) {
+  record Literal(String file, int start, int end, int line, boolean textBlock, String text) {
 
     /** Where {@link #text()} starts in the file. */
     int textStart() {
@@ -91,7 +90,7 @@ final class MainSources {
     var textBlock = text.startsWith("\"\"\"", start);
     var quotes = textBlock ? 3 : 1;
     var content = text.substring(start + quotes, Math.max(start + quotes, end - quotes));
-    return new Literal(file, start, end, line, text.charAt(start), textBlock, content);
+    return new Literal(file, start, end, line, textBlock, content);
   }
 
   private static void blank(StringBuilder code, int from, int to) {
