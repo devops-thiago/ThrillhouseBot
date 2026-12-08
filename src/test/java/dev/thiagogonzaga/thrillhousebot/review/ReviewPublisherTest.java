@@ -54,6 +54,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
@@ -420,12 +421,13 @@ class ReviewPublisherTest {
   }
 
   /**
-   * A custom App states a CI hold under its own name, behind the marker by which a later round
-   * knows the body for its own.
+   * A custom App states a CI hold under its own name, as markdown writes it, behind the marker by
+   * which a later round knows the body for its own.
    */
-  @Test
-  void aCustomLoginHoldsItsApprovalOnCiUnderItsOwnName() {
-    publisherFor(BotIdentity.of("acme-reviewer[bot]"))
+  @ParameterizedTest
+  @CsvSource({"acme-reviewer[bot], Acme-reviewer", "acme_[bot], Acme\\_"})
+  void aCustomLoginHoldsItsApprovalOnCiUnderItsOwnName(String login, String name) {
+    publisherFor(BotIdentity.of(login))
         .postReview(
             new ReviewPublisher.PostReviewRequest(
                 "auth",
@@ -447,8 +449,9 @@ class ReviewPublisherTest {
     assertTrue(
         body.contains(
             ReadBackMarkers.STATUS
-                + "\nAcme-reviewer found no issues in this PR, but some checks are still pending or"
-                + " failed:\n"),
+                + "\n"
+                + name
+                + " found no issues in this PR, but some checks are still pending or failed:\n"),
         body);
     assertTrue(FollowUpAnalyzer.isSelfAuthoredStatusBody(body), body);
   }

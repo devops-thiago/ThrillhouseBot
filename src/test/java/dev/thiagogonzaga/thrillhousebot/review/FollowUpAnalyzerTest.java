@@ -37,6 +37,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -7908,12 +7909,14 @@ class FollowUpAnalyzerTest {
   }
 
   /**
-   * A custom App opens its closed and open lists with its own name, behind the section markers, so
-   * a later round still takes both lists out of a review body as the bot's own.
+   * A custom App opens its closed and open lists with its own name, as markdown writes it, behind
+   * the section markers, so a later round still takes both lists out of a review body as the bot's
+   * own.
    */
-  @Test
-  void theListsACustomLoginWroteAreReadBackAsItsOwn() {
-    var acme = BotIdentity.of("acme-reviewer[bot]");
+  @ParameterizedTest
+  @CsvSource({"acme-reviewer[bot], Acme-reviewer", "acme_[bot], Acme\\_"})
+  void theListsACustomLoginWroteAreReadBackAsItsOwn(String login, String name) {
+    var acme = BotIdentity.of(login);
     var closed =
         ClosedFindingNames.reviewBodySection(
             new ReviewResult(
@@ -7941,8 +7944,8 @@ class FollowUpAnalyzerTest {
             60_000);
 
     assertTrue(
-        closed.contains("\nAcme-reviewer closed 1 previous finding(s) this round:\n"), closed);
-    assertTrue(open.contains("\nAcme-reviewer still lists 1 previous finding(s) as open:\n"), open);
+        closed.contains("\n" + name + " closed 1 previous finding(s) this round:\n"), closed);
+    assertTrue(open.contains("\n" + name + " still lists 1 previous finding(s) as open:\n"), open);
     assertEquals(
         "Finding text.",
         FollowUpAnalyzer.withoutClosedFindingNames("Finding text.\n\n" + closed + "\n\n" + open));
