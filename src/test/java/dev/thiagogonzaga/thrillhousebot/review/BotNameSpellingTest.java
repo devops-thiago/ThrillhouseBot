@@ -184,6 +184,24 @@ class BotNameSpellingTest {
               "openTelemetry.getTracer(\"thrillhousebot\")",
               "the tracer name, which traces are filed under"));
 
+  /** A read of the shipped identity BotIdentity spells out. */
+  private static final Pattern SHIPPED_READ =
+      Pattern.compile("\\bDEFAULT_(?:LOGINS|DISPLAY_NAME)\\b");
+
+  /** The statements outside BotIdentity that read the shipped identity, each as one line. */
+  private static final List<Kept> SHIPPED_READS =
+      List.of(
+          new Kept(
+              "review/BrandChrome.java",
+              "return botIdentity == null ? BotIdentity.DEFAULT_DISPLAY_NAME :"
+                  + " botIdentity.displayName()",
+              "displayName(BotIdentity) given no identity"),
+          new Kept(
+              "review/BrandChrome.java",
+              "return displayName == null || displayName.isBlank() ?"
+                  + " BotIdentity.DEFAULT_DISPLAY_NAME : displayName.strip()",
+              "a heading or footer given no name"));
+
   /** The logins each surface is rendered for: both shipped ones and a custom one. */
   private static final List<String> CENSUS_LOGINS =
       List.of("thrillhousebot[bot]", "thrillhouse-bot[bot]", "acme-reviewer[bot]");
@@ -372,6 +390,55 @@ class BotNameSpellingTest {
 
     assertEquals(List.of(true, false), Match.in(source).map(kept::covers).toList());
     assertEquals(List.of(false, false), Match.in(source).map(elsewhere::covers).toList());
+  }
+
+  /**
+   * A second producer of the name can pick the product's name with no literal at all, from the
+   * constants BotIdentity spells it out in, so only listed statements read them.
+   */
+  @Test
+  void onlyListedStatementsReadTheShippedIdentityOutsideBotIdentity() throws IOException {
+    var reads =
+        MainSources.all().stream()
+            .filter(source -> !"config/BotIdentity.java".equals(source.file()))
+            .flatMap(
+                source -> shippedIdentityReads(source).map(read -> source.file() + ": " + read))
+            .toList();
+
+    assertEquals(
+        List.of(),
+        reads.stream()
+            .filter(read -> SHIPPED_READS.stream().noneMatch(kept -> kept.names(read)))
+            .toList(),
+        "take the bot's name from BotIdentity.displayName()");
+    assertEquals(
+        List.of(),
+        SHIPPED_READS.stream().filter(kept -> reads.stream().noneMatch(kept::names)).toList(),
+        "a listed read no longer matches anything");
+  }
+
+  @Test
+  void theReadRuleFindsAProducerBuiltFromTheShippedIdentity() {
+    var source =
+        MainSources.of(
+            "Sample.java",
+            """
+            class Sample {
+              String name(BotIdentity identity) {
+                var mention = identity.primaryMention();
+                if (BotIdentity.DEFAULT_LOGINS.contains(mention + "[bot]")) {
+                  return BotIdentity.DEFAULT_DISPLAY_NAME; // the shipped name
+                }
+                return identity.displayName();
+              }
+            }
+            """);
+
+    assertEquals(
+        List.of(
+            "if (BotIdentity.DEFAULT_LOGINS.contains(mention + \" \"))",
+            "return BotIdentity.DEFAULT_DISPLAY_NAME"),
+        shippedIdentityReads(source).toList());
   }
 
   /**
@@ -619,10 +686,28 @@ class BotNameSpellingTest {
    */
   record Kept(String file, String fragment, String reason) {
 
+    /** Whether {@code read}, a file's name and one of its statements, is this one. */
+    boolean names(String read) {
+      return read.equals(file + ": " + fragment);
+    }
+
     boolean covers(Match match) {
       return file.equals(match.literal().file())
           && spans(match.source().text(), fragment, match.start(), match.end());
     }
+  }
+
+  /** Each statement of {@code source} that reads the shipped identity, as one line. */
+  static Stream<String> shippedIdentityReads(MainSources.Source source) {
+    return statements(source).filter(statement -> SHIPPED_READ.matcher(statement).find());
+  }
+
+  /** The statements of {@code source}'s code, each on one line, literals blanked between quotes. */
+  private static Stream<String> statements(MainSources.Source source) {
+    return STATEMENT_END
+        .splitAsStream(source.code())
+        .map(statement -> WHITESPACE.matcher(statement.strip()).replaceAll(" "))
+        .filter(statement -> !statement.isEmpty());
   }
 
   /**
