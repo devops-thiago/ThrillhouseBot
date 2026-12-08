@@ -775,6 +775,35 @@ class BotNameSpellingTest {
         shape);
   }
 
+  /** A mention read behind a brace, in a switch, a lambda body or an array, gives a holder. */
+  @Test
+  void theUpperCasingRuleFollowsAMentionAcrossBraces() {
+    var source =
+        """
+        class Sample {
+          String switched(BotIdentity id, int kind) {
+            var tag = switch (kind) { case 1 -> id.primaryMention(); default -> "x"; };
+            return tag.toUpperCase(Locale.ROOT);
+          }
+          String mapped(Optional<BotIdentity> id) {
+            var word = id.map(i -> { return i.primaryMention(); }).orElse("");
+            return word.toUpperCase(Locale.ROOT);
+          }
+          String listed(BotIdentity id) {
+            String[] names = {id.primaryMention()};
+            return names[0].toUpperCase(Locale.ROOT);
+          }
+        }
+        """;
+
+    assertEquals(
+        List.of(
+            "Sample.java: return tag.toUpperCase(Locale.ROOT)",
+            "Sample.java: return word.toUpperCase(Locale.ROOT)",
+            "Sample.java: return names[0].toUpperCase(Locale.ROOT)"),
+        upperCasedMentions(MainSources.of("Sample.java", source), UPPER_CASING_CALL).toList());
+  }
+
   /** A method reference upper-cases as a call does, in a statement or in a helper's body. */
   @Test
   void theUpperCasingRuleReadsAMethodReference() {

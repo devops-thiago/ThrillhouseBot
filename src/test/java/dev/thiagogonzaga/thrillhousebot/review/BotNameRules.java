@@ -65,6 +65,9 @@ final class BotNameRules {
 
   static final Pattern STATEMENT_END = Pattern.compile("[;{}]");
 
+  /** What ends the run an assignment gives a mention in: a semicolon, never a brace. */
+  private static final Pattern HOLDER_RUN_END = Pattern.compile(";");
+
   static final Pattern WHITESPACE = Pattern.compile("\\s+");
 
   /**
@@ -365,19 +368,24 @@ final class BotNameRules {
     return code.substring(open + 1);
   }
 
-  /** The variables and fields assigned before a read of a mention in the same statement. */
+  /**
+   * The variables and fields assigned before a read of a mention with no semicolon between them. A
+   * brace does not part them, so a read in a switch, a lambda body or an array initializer gives
+   * its holder too. Each run up to a semicolon is read once.
+   */
   private static Stream<String> mentionHolders(MainSources.Source source) {
-    return statements(source)
+    return HOLDER_RUN_END
+        .splitAsStream(source.code())
         .flatMap(
-            statement -> {
-              var read = MENTION_READ.matcher(statement);
+            run -> {
+              var read = MENTION_READ.matcher(run);
               var lastRead = -1;
               while (read.find()) {
                 lastRead = read.start();
               }
               var readAt = lastRead;
               return ASSIGNMENT
-                  .matcher(statement)
+                  .matcher(run)
                   .results()
                   .filter(assignment -> assignment.end() <= readAt)
                   .map(assignment -> assignment.group(1));
