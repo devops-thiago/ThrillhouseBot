@@ -170,7 +170,8 @@ public interface ThrillhouseConfig {
 
     /**
      * Comma-separated bot logins the bot ignores so it never answers itself. Override when the App
-     * slug differs ({@code <app-slug>[bot]}).
+     * slug differs ({@code <app-slug>[bot]}). The first login also names the bot in its comments:
+     * its slug with the first letter upper-cased, or {@code ThrillhouseBot} for the default logins.
      *
      * <p>Used everywhere the bot must recognize its own activity: skipping its own comments to
      * avoid infinite reply loops, summary-comment dedup, prior-review detection, and follow-up

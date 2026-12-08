@@ -118,7 +118,10 @@ GITHUB_BOT_LOGINS=<slug>[bot]
 
 The bot uses this value to recognize its own comments and reviews, and to build
 the mention it answers to (`@<slug>`). It accepts several logins separated by
-commas, and the bot uses the first one in its messages.
+commas, and the bot uses the first one in its messages. The first login also
+names the bot in its comments: the slug with its first letter upper-cased, such
+as `Acme-reviewer` for `acme-reviewer[bot]`, or `ThrillhouseBot` for the default
+logins.
 
 ## Allow the bot through an IP allow list
 

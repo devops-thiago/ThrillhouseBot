@@ -982,10 +982,15 @@ By default (`REVIEW_AGENT_NEXT_STEPS_ENABLED=true`), the summary also carries a 
 **Agent next steps** block at the top (under the heading, or under the ribbon when there is one,
 above the overview): head SHA and whether it changed since the last edit, how many findings are still open, names of required checks
 that are not green yet, situation-specific command hints, and a fixed **on this pull request** cheat
-sheet titled from the configured bot login (`GITHUB_BOT_LOGINS`) with `@`-mentions (`/review`,
+sheet titled with the bot's name, with `@`-mentions (`/review`,
 `/summary`, `/help`, `resolved` vs `/resolve`, auto-review). It is
 deterministic and uses no extra model call, so agents need no repository AGENTS.md; when the
 manifest line lists open findings, the block points at that line instead of repeating file paths.
+The bot's name, in that cheat sheet, the summary footer and every reply and notice that names the
+bot, is `ThrillhouseBot` under the default logins, and otherwise the first `GITHUB_BOT_LOGINS` slug
+with its first letter upper-cased (`Acme-reviewer` for `acme-reviewer[bot]`). The summary and
+follow-up headings, the check name, and the outgoing webhook's headers, User-Agent and `bot.name`
+say `ThrillhouseBot` on every installation.
 
 When a round closes findings, the summary lists them folded under **Closed this round**: each
 title struck through with its file and line, whether it was resolved or superseded, and the commit
