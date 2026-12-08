@@ -29,6 +29,7 @@ import dev.thiagogonzaga.thrillhousebot.github.ReviewThreadService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -47,6 +48,9 @@ final class BotNameCensus {
   private static final String HEAD = "abcdef1234567890abcdef1234567890abcdef12";
 
   private static final String SESSION_URL = "https://bot.example/session/7";
+
+  /** What separates the words of a mention name, such as the hyphen of {@code acme-reviewer}. */
+  private static final Pattern WORD_BREAK = Pattern.compile("[^\\p{Alnum}]++");
 
   /** An {@code @} followed by the guard that keeps GitHub from reading a mention in model text. */
   private static final String GUARDED_AT = "@" + MarkdownProse.MENTION_GUARD;
@@ -143,15 +147,16 @@ final class BotNameCensus {
   }
 
   /**
-   * A run of name characters in a rendered text that holds the brand or one of the installation's
-   * mention names, in any case.
+   * A run of name characters in a rendered text that holds the brand, or one of the installation's
+   * mention names in any case and with any separators between its words.
    */
   record Token(String text, int start, int end) {
 
     static List<Token> in(String text, BotIdentity identity) {
       var needles =
-          Stream.concat(Stream.of("thrillhouse"), identity.mentionNames().stream())
-              .map(Pattern::quote)
+          Stream.concat(
+                  Stream.of(Pattern.quote("thrillhouse")),
+                  identity.mentionNames().stream().map(Token::spelledAnyWay))
               .collect(Collectors.joining("|"));
       var matcher = Pattern.compile(needles, Pattern.CASE_INSENSITIVE).matcher(text);
       var tokens = new ArrayList<Token>();
@@ -169,6 +174,18 @@ final class BotNameCensus {
         from = past;
       }
       return tokens;
+    }
+
+    /**
+     * {@code mention} as a pattern that also takes its words in another case and with other
+     * separators between them, or none: {@code acme reviewer}, {@code acme_reviewer} or {@code
+     * AcmeReviewer} for {@code acme-reviewer}.
+     */
+    private static String spelledAnyWay(String mention) {
+      return Arrays.stream(WORD_BREAK.split(mention))
+          .filter(word -> !word.isEmpty())
+          .map(Pattern::quote)
+          .collect(Collectors.joining("[\\s._-]*+"));
     }
 
     String word() {

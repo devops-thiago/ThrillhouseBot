@@ -179,7 +179,13 @@ class BotNameSpellingTest {
               "openTelemetry.getTracer(\"thrillhousebot\")",
               "the tracer name, which traces are filed under"));
 
-  /** The statements outside BotIdentity that read the shipped identity, each as one line. */
+  private static final String SHIPPED_HEADING =
+      "the summary heading, the same on every installation, which a later round finds by exact"
+          + " match";
+
+  private static final String TEST_IDENTITY = "the identity of a constructor tests use";
+
+  /** The statements outside BotIdentity that reach the shipped identity, each as one line. */
   private static final List<Kept> SHIPPED_READS =
       List.of(
           new Kept(
@@ -191,7 +197,31 @@ class BotNameSpellingTest {
               "review/BrandChrome.java",
               "return displayName == null || displayName.isBlank() ?"
                   + " BotIdentity.DEFAULT_DISPLAY_NAME : displayName.strip()",
-              "a heading or footer given no name"));
+              "a heading or footer given no name"),
+          new Kept(
+              "review/PrSummaryGenerator.java",
+              "this( diagramEnabled, LargePrNudge.DISABLED, new SummaryLayout(true, Set.of(), 0),"
+                  + " new SummaryRibbon(true, false), BotIdentity.from(null), BrandChrome.PLAIN,"
+                  + " false, mergeRisk)",
+              TEST_IDENTITY),
+          new Kept(
+              "review/PrSummaryGenerator.java",
+              "this( diagramEnabled, largePrNudge, layout, ribbon, BotIdentity.from(null), brand,"
+                  + " deepLinksEnabled, MergeRiskSection.DISABLED)",
+              TEST_IDENTITY),
+          new Kept(
+              "review/PrSummaryGenerator.java",
+              "static final String ICON_SUMMARY_HEADING ="
+                  + " BrandChrome.DEFAULT.summaryHeading((String) null)",
+              SHIPPED_HEADING),
+          new Kept(
+              "review/PrSummaryGenerator.java",
+              "sb.append(brand.summaryHeading((String) null)).append(\" \")",
+              SHIPPED_HEADING),
+          new Kept(
+              "webhook/CommentCommandService.java",
+              "var effectiveIdentity = identity != null ? identity : BotIdentity.from(null)",
+              "/help given no identity answers as the shipped logins"));
 
   private static final String USER_LOGIN = "a user's login, not the bot's";
 
@@ -480,13 +510,22 @@ class BotNameSpellingTest {
                 }
                 return identity.displayName();
               }
+              String footer(BotIdentity id) {
+                var shipped = BrandChrome.displayName(null).equals(id.displayName());
+                var also = BotIdentity.from(null).equals(id) || BotIdentity.of().equals(id);
+                var heading = brand.summaryHeading((String) null) + brand.botHeading(2, null, "x");
+                return shipped ? id.displayName() : id.primaryMention().replace('-', ' ');
+              }
             }
             """);
 
     assertEquals(
         List.of(
             "if (BotIdentity.DEFAULT_LOGINS.contains(mention + \" \"))",
-            "return BotIdentity.DEFAULT_DISPLAY_NAME"),
+            "return BotIdentity.DEFAULT_DISPLAY_NAME",
+            "var shipped = BrandChrome.displayName(null).equals(id.displayName())",
+            "var also = BotIdentity.from(null).equals(id) || BotIdentity.of().equals(id)",
+            "var heading = brand.summaryHeading((String) null) + brand.botHeading(2, null, \" \")"),
         shippedIdentityReads(source).toList());
   }
 
@@ -764,7 +803,10 @@ class BotNameSpellingTest {
             .toList());
   }
 
-  /** Under a custom login the product's name is allowed only in a machine form or a fixed form. */
+  /**
+   * Under a custom login the product's name is allowed only in a machine form or a fixed form, and
+   * the login's slug spelt in other case or separators is no name of the installation's.
+   */
   @Test
   void theCensusTellsTheInstallationsNamesFromAnyOther() {
     var acme = BotIdentity.of("acme-reviewer[bot]");
@@ -775,7 +817,7 @@ class BotNameSpellingTest {
             + " <b>ThrillhouseBot</b>, "
             + fixed
             + " the `thrillhousebot:findings` line, https://devops-thiago.github.io/ThrillhouseBot/"
-            + " and X-Thrillhousebot-Event";
+            + " and X-Thrillhousebot-Event, reviewed by acme reviewer, acme_reviewer or AcmeReviewer";
 
     assertEquals(
         List.of(
@@ -788,7 +830,10 @@ class BotNameSpellingTest {
             "ThrillhouseBot allowed",
             "thrillhousebot allowed",
             "ThrillhouseBot allowed",
-            "X-Thrillhousebot-Event allowed"),
+            "X-Thrillhousebot-Event allowed",
+            "acme reviewer flagged",
+            "acme_reviewer flagged",
+            "AcmeReviewer flagged"),
         Token.in(text, acme).stream()
             .map(
                 token ->

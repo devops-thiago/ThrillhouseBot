@@ -67,9 +67,19 @@ final class BotNameRules {
 
   static final Pattern WHITESPACE = Pattern.compile("\\s+");
 
-  /** A read of the shipped identity BotIdentity spells out. */
+  /**
+   * A reach for the shipped identity: a read of the constants BotIdentity spells it out in, an
+   * identity built from no logins ({@code BotIdentity.from(null)}, {@code BotIdentity.of()}, or
+   * built directly), or a BrandChrome name given none, which falls back to the shipped name.
+   */
   private static final Pattern SHIPPED_READ =
-      Pattern.compile("\\bDEFAULT_(?:LOGINS|DISPLAY_NAME)\\b");
+      Pattern.compile(
+          "\\bDEFAULT_(?:LOGINS|DISPLAY_NAME)\\b"
+              + "|\\bBotIdentity\\s*+\\.\\s*+(?:from\\s*+\\(\\s*+(?:null|List\\s*+\\.\\s*+of\\s*+\\(\\s*+\\))"
+              + "|of\\s*+\\(\\s*+)\\)"
+              + "|\\bnew\\s++BotIdentity\\s*+\\("
+              + "|\\b(?:displayName|summaryHeading|summaryFooter)\\s*+\\(\\s*+(?:\\(\\s*+\\w++\\s*+\\)\\s*+)?null\\b"
+              + "|\\bbotHeading\\s*+\\([^,()]*+,\\s*+(?:\\(\\s*+\\w++\\s*+\\)\\s*+)?null\\b");
 
   /** An operand that reads the installation's mention, as written or escaped for markdown. */
   private static final Pattern MENTION_OPERAND =
