@@ -7,7 +7,7 @@ All notable changes to ThrillhouseBot.
 ### Fixed
 
 - **A bot on a custom App names itself by its own name**: with a custom `GITHUB_BOT_LOGINS` slug,
-  the bot still called itself `ThrillhouseBot`, as in 0.9.3, in most of what it wrote itself: the
+  0.10.0 still called the bot `ThrillhouseBot`, as 0.9.3 did, in most of what it wrote itself: the
   Slack and Discord headline (`ThrillhouseBot review of …`), the labels comment and a created
   label's description (`Added by ThrillhouseBot`), the notices the commands post (paused, resumed,
   `/summary`, `/resolve`), the review failure notice, the review body's lists
@@ -15,7 +15,7 @@ All notable changes to ThrillhouseBot.
   `/changelog`, `/add-docs` and `/generate-tests`. These now use the first slug with its first
   letter upper-cased (`Acme-reviewer` for `acme-reviewer[bot]`), as the summary footer, the Agent
   next steps cheat sheet, the headings of the command replies, `/help`, the empty `/learnings`
-  notice and the `/improve` replies already did, and so do the texts added after 0.9.3, such as the
+  notice and the `/improve` replies already did, and so do the texts new in 0.10.0, such as the
   `/fix` replies and the reason given when the bot dismisses its own approval. In GitHub comments
   and in Discord, a name with an underscore, such as `Acme_`, shows as written: both escape the
   underscore. On such an installation, a chat filter, a label search or anything else that matches
