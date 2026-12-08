@@ -989,10 +989,10 @@ manifest line lists open findings, the block points at that line instead of repe
 The bot's name, in that cheat sheet, the summary footer and the fixed replies and notices the bot
 writes itself, is `ThrillhouseBot` under the default logins, and otherwise the first
 `GITHUB_BOT_LOGINS` slug with its first letter upper-cased (`Acme-reviewer` for
-`acme-reviewer[bot]`). The summary and follow-up headings, the check name, and the outgoing
-webhook's headers, User-Agent and `bot.name` say `ThrillhouseBot` on every installation, and a
-reply the model writes, such as an answer to a question on a thread, can still call the bot
-`ThrillhouseBot`.
+`acme-reviewer[bot]`). The summary and follow-up headings, the check name, the outgoing
+webhook's `X-Thrillhousebot-*` headers, its `bot.name` (`thrillhousebot`) and its User-Agent
+(`ThrillhouseBot/<version>`) are the same on every installation, and a reply the model writes,
+such as an answer to a question on a thread, can still call the bot `ThrillhouseBot`.
 
 When a round closes findings, the summary lists them folded under **Closed this round**: each
 title struck through with its file and line, whether it was resolved or superseded, and the commit
