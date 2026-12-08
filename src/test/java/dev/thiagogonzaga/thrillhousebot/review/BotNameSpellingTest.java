@@ -15,32 +15,28 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
+import static dev.thiagogonzaga.thrillhousebot.review.BotNameRules.shippedIdentityReads;
+import static dev.thiagogonzaga.thrillhousebot.review.BotNameRules.unreadMentions;
+import static dev.thiagogonzaga.thrillhousebot.review.BotNameRules.upperCasedMentions;
+import static dev.thiagogonzaga.thrillhousebot.review.BotNameRules.upperCasingCall;
+import static dev.thiagogonzaga.thrillhousebot.review.BotNameRules.upperCasingHelpers;
+import static dev.thiagogonzaga.thrillhousebot.review.BotNameSpelling.PRODUCT_NAME;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
 
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
-import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
-import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
-import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
-import dev.thiagogonzaga.thrillhousebot.github.ReviewThreadService;
+import dev.thiagogonzaga.thrillhousebot.review.BotNameCensus.Shows;
+import dev.thiagogonzaga.thrillhousebot.review.BotNameCensus.Surface;
+import dev.thiagogonzaga.thrillhousebot.review.BotNameCensus.Token;
+import dev.thiagogonzaga.thrillhousebot.review.BotNameRules.Joint;
+import dev.thiagogonzaga.thrillhousebot.review.BotNameRules.Kept;
+import dev.thiagogonzaga.thrillhousebot.review.BotNameRules.Match;
 import java.io.IOException;
-import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
-import java.util.Optional;
-import java.util.Set;
-import java.util.function.Function;
 import java.util.regex.Pattern;
-import java.util.stream.Collectors;
-import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.mockito.ArgumentCaptor;
 
 /**
  * Keeps the bot's name spelt one way in what it posts.
@@ -68,62 +64,6 @@ import org.mockito.ArgumentCaptor;
  * </ol>
  */
 class BotNameSpellingTest {
-
-  /** The product's name, which the shipped logins are named by. */
-  private static final String PRODUCT_NAME = "ThrillhouseBot";
-
-  private static final Pattern BRAND = Pattern.compile("thrillhouse", Pattern.CASE_INSENSITIVE);
-
-  private static final int BRAND_LENGTH = "thrillhouse".length();
-
-  private static final String TAGLINE = "Everything's coming up Thrillhouse!";
-
-  /** Where the brand starts in {@link #TAGLINE}. */
-  private static final int TAGLINE_BRAND = TAGLINE.lastIndexOf("Thrillhouse");
-
-  /**
-   * The machine forms read where the brand starts, each before the lower-case letter of a name: a
-   * config key or file name ({@code thrillhousebot.review}, {@code thrillhousebot.yml}), a marker
-   * or manifest name ({@code thrillhousebot:summary}), a metric or cookie name ({@code
-   * thrillhouse.reviews}, {@code thrillhouse_session}), an environment variable ({@code
-   * THRILLHOUSEBOT_AI}) and the fence around untrusted prompt data.
-   */
-  private static final Pattern MACHINE_FORM =
-      Pattern.compile(
-          "(?:thrillhousebot|thrillhouse-bot)[.:][a-z]|thrillhouse[._][a-z]|THRILLHOUSEBOT_[A-Z]"
-              + "|THRILLHOUSEBOT-UNTRUSTED-DATA-");
-
-  /** The opening of the outgoing webhook's headers, such as {@code X-Thrillhousebot-Event}. */
-  private static final String HEADER_PREFIX = "X-Thrillhousebot-";
-
-  /** How a hidden marker names the bot, read where a literal ends with its opening. */
-  private static final String MARKER_SLUG = "thrillhousebot:";
-
-  /** The namespace of the branches {@code /fix} pushes. */
-  private static final String BRANCH_NAMESPACE = "thrillhousebot/";
-
-  private static final String BOT_SUFFIX = "[bot]";
-
-  /** A call that upper-cases: {@code toUpperCase}, or {@code toTitleCase} of {@code Character}. */
-  private static final Pattern UPPER_CASING = Pattern.compile("\\bto(?:Upper|Title)Case\\s*\\(");
-
-  /** A read of a mention or of the logins it comes from. */
-  private static final String MENTION_READ =
-      "\\b(?:primaryMention|mentionNames|logins|botLogins)\\s*\\(\\s*\\)";
-
-  /** A variable or field given a mention, such as {@code mention = identity.primaryMention()}. */
-  private static final Pattern MENTION_HOLDER =
-      Pattern.compile("\\b(\\w+)\\s*=(?!=)[^;]*?" + MENTION_READ);
-
-  /** A name that says it holds a mention, such as a parameter {@code mention}. */
-  private static final Pattern MENTION_NAME =
-      Pattern.compile("\\b(?=[a-z])\\w*[mM]ention\\w*\\b(?!\\s*\\()");
-
-  /** A method that returns a String: its name and its parameters, up to its opening brace. */
-  private static final Pattern STRING_METHOD =
-      Pattern.compile("\\bString\\s+(\\w+)\\s*\\(([^()]*)\\)\\s*(?:throws\\s+[\\w.,\\s]+)?\\{");
-
-  private static final Pattern STRING_PARAMETER = Pattern.compile("\\bString\\s+(\\w+)");
 
   /**
    * The methods that return one of their String parameters upper-cased, each with what it
@@ -162,17 +102,7 @@ class BotNameSpellingTest {
               "the opening of a description gap"));
 
   /** A call that upper-cases, by itself or through one of {@link #UPPER_CASING_HELPERS}. */
-  private static final Pattern UPPER_CASING_CALL =
-      Pattern.compile(
-          UPPER_CASING.pattern()
-              + UPPER_CASING_HELPERS.stream()
-                  .map(Kept::fragment)
-                  .distinct()
-                  .collect(Collectors.joining("|", "|\\b(?:", ")\\s*\\(")));
-
-  private static final Pattern STATEMENT_END = Pattern.compile("[;{}]");
-
-  private static final Pattern WHITESPACE = Pattern.compile("\\s+");
+  private static final Pattern UPPER_CASING_CALL = upperCasingCall(UPPER_CASING_HELPERS);
 
   private static final String LOG_LINE =
       "a log line, never posted, that names the comment as the shipped login writes it";
@@ -185,8 +115,8 @@ class BotNameSpellingTest {
 
   /**
    * The spellings kept as they are written, each with a fragment of its file around it. The
-   * fragment of a default slug or login written out ({@link Spelling#IDENTITY}) holds its whole
-   * literal, quotes included, and the code around it.
+   * fragment of a default slug or login written out ({@link BotNameSpelling.Spelling#IDENTITY})
+   * holds its whole literal, quotes included, and the code around it.
    */
   private static final List<Kept> KEPT =
       List.of(
@@ -246,10 +176,6 @@ class BotNameSpellingTest {
               "openTelemetry.getTracer(\"thrillhousebot\")",
               "the tracer name, which traces are filed under"));
 
-  /** A read of the shipped identity BotIdentity spells out. */
-  private static final Pattern SHIPPED_READ =
-      Pattern.compile("\\bDEFAULT_(?:LOGINS|DISPLAY_NAME)\\b");
-
   /** The statements outside BotIdentity that read the shipped identity, each as one line. */
   private static final List<Kept> SHIPPED_READS =
       List.of(
@@ -263,23 +189,6 @@ class BotNameSpellingTest {
               "return displayName == null || displayName.isBlank() ?"
                   + " BotIdentity.DEFAULT_DISPLAY_NAME : displayName.strip()",
               "a heading or footer given no name"));
-
-  /** An operand that reads the installation's mention, as written or escaped for markdown. */
-  private static final Pattern MENTION_OPERAND =
-      Pattern.compile(
-          "(?:\\w+(?:\\(\\))?\\.)*primaryMention\\(\\)"
-              + "|MarkdownSafe\\.\\w+\\((?:\\w+(?:\\(\\))?\\.)*primaryMention\\(\\)\\)");
-
-  /** A placeholder in a code span right after an {@code @}: {@code `@%s} or {@code `@{name}}. */
-  private static final Pattern PLACEHOLDER_AFTER_AT = Pattern.compile("`@[%{]");
-
-  private static final String APPEND = ".append(";
-
-  /** What ends an operand outside brackets of its own. */
-  private static final String OPERAND_END = "+,;?:)]}";
-
-  /** An {@code @} written as a Unicode escape at the end of a literal. */
-  private static final Pattern ESCAPED_AT_END = Pattern.compile("\\\\u+0040$");
 
   private static final String USER_LOGIN = "a user's login, not the bot's";
 
@@ -333,22 +242,17 @@ class BotNameSpellingTest {
       List.of(
           new Surface(
               "agent next steps",
-              BotNameSpellingTest::agentNextSteps,
+              BotNameCensus::agentNextSteps,
               EnumSet.of(Shows.NAME, Shows.MENTION),
               List.of()),
           new Surface(
-              "summary footer",
-              BotNameSpellingTest::summaryFooter,
-              EnumSet.of(Shows.NAME),
-              List.of()),
+              "summary footer", BotNameCensus::summaryFooter, EnumSet.of(Shows.NAME), List.of()),
           new Surface(
               "failure notice",
-              BotNameSpellingTest::failureNotice,
+              BotNameCensus::failureNotice,
               EnumSet.of(Shows.MENTION),
               // OutdatedOutputHider finds a superseded notice by this opening.
               List.of(OutdatedOutputHider.REVIEW_FAILED_OPENING)));
-
-  private static final String HEAD = "abcdef1234567890abcdef1234567890abcdef12";
 
   @ParameterizedTest
   @ValueSource(strings = {"thrillhousebot[bot]", "ThrillhouseBot[bot]", "thrillhouse-bot[bot]"})
@@ -567,7 +471,7 @@ class BotNameSpellingTest {
    */
   @Test
   void everyMentionBuiltAfterAnAtReadsTheInstallationsMention() throws IOException {
-    var joints = MainSources.all().stream().flatMap(BotNameSpellingTest::unreadMentions).toList();
+    var joints = MainSources.all().stream().flatMap(BotNameRules::unreadMentions).toList();
 
     assertEquals(
         List.of(),
@@ -664,7 +568,7 @@ class BotNameSpellingTest {
         List.of(),
         MainSources.all().stream()
             .filter(source -> !"config/BotIdentity.java".equals(source.file()))
-            .flatMap(BotNameSpellingTest::upperCasedMentions)
+            .flatMap(source -> upperCasedMentions(source, UPPER_CASING_CALL))
             .toList(),
         "take the bot's name from BotIdentity.displayName()");
   }
@@ -677,7 +581,7 @@ class BotNameSpellingTest {
     var found =
         MainSources.all().stream()
             .filter(source -> !"config/BotIdentity.java".equals(source.file()))
-            .flatMap(BotNameSpellingTest::upperCasingHelpers)
+            .flatMap(BotNameRules::upperCasingHelpers)
             .sorted()
             .toList();
 
@@ -745,7 +649,7 @@ class BotNameSpellingTest {
             "Sample.java: return label.toUpperCase(Locale.ROOT)",
             "Sample.java: return id.logins().iterator().next().toUpperCase(Locale.ROOT)",
             "Sample.java: return ReviewResult.capitalize(id.primaryMention())"),
-        upperCasedMentions(MainSources.of("Sample.java", source)).toList());
+        upperCasedMentions(MainSources.of("Sample.java", source), UPPER_CASING_CALL).toList());
   }
 
   @Test
@@ -770,7 +674,7 @@ class BotNameSpellingTest {
         List.of(
             "Sample.java: return Character.toUpperCase(mention.charAt(0)) + mention.substring(1)",
             "Sample.java: return identity.mentionNames().get(0).toUpperCase(Locale.ROOT)"),
-        upperCasedMentions(MainSources.of("Sample.java", source)).toList());
+        upperCasedMentions(MainSources.of("Sample.java", source), UPPER_CASING_CALL).toList());
   }
 
   @Test
@@ -813,611 +717,5 @@ class BotNameSpellingTest {
                         + token.word()
                         + (token.allowed(acme, List.of(fixed)) ? " allowed" : " flagged"))
             .toList());
-  }
-
-  /** How the brand is spelt where a match of {@link #BRAND} starts. */
-  enum Spelling {
-    /** After an {@code @}: posted text takes a mention from the installation's logins. */
-    MENTION,
-    /**
-     * A shipped identity written out: a default login, or a default slug in any case as the whole
-     * literal, the product's name among them. A second producer of the name compares a mention with
-     * these, so each one is listed.
-     */
-    IDENTITY,
-    /** Exactly the product's name. */
-    NAME,
-    /** The celebration line of a clean review. */
-    TAGLINE,
-    /**
-     * A {@link BotNameSpellingTest#MACHINE_FORM}, a webhook header or an address under {@code
-     * /ThrillhouseBot}.
-     */
-    MACHINE,
-    /** Anything else, such as {@code Thrillhousebot} or {@code THRILLHOUSEBOT} in prose. */
-    OTHER
-  }
-
-  static Spelling spellingAt(String text, int at) {
-    var before = charBefore(text, at);
-    if (before == '@') {
-      return Spelling.MENTION;
-    }
-    if (isWordCharacter(before)) {
-      return Spelling.OTHER;
-    }
-    if (isShippedIdentity(text, at)) {
-      return Spelling.IDENTITY;
-    }
-    if (text.startsWith(TAGLINE, at - TAGLINE_BRAND)) {
-      return Spelling.TAGLINE;
-    }
-    if (isMachineForm(text, at, before)) {
-      return Spelling.MACHINE;
-    }
-    return isName(text, at) ? Spelling.NAME : Spelling.OTHER;
-  }
-
-  /**
-   * The character the compiler puts before {@code at}: a text block's line that ends in a backslash
-   * is joined to the next one with its indent, and {@code \\u0040} is an {@code @}.
-   */
-  private static char charBefore(String text, int at) {
-    var joined = at;
-    while (joined > 0 && (text.charAt(joined - 1) == ' ' || text.charAt(joined - 1) == '\t')) {
-      joined--;
-    }
-    var end = joined > 0 && text.charAt(joined - 1) == '\n' ? joined - 1 : -1;
-    if (end > 0 && text.charAt(end - 1) == '\r') {
-      end--;
-    }
-    var before = end > 0 && escapes(text, end - 1) ? end - 1 : at;
-    if (text.startsWith("\\u0040", before - 6) && escapes(text, before - 6)) {
-      return '@';
-    }
-    return before == 0 ? ' ' : text.charAt(before - 1);
-  }
-
-  /** Whether the backslash at {@code index} starts an escape: one of an odd run of them. */
-  private static boolean escapes(String text, int index) {
-    var start = index;
-    while (start > 0 && text.charAt(start - 1) == '\\') {
-      start--;
-    }
-    return text.charAt(index) == '\\' && (index - start) % 2 == 0;
-  }
-
-  /** A default login at {@code at}, or a default slug in any case that is all of {@code text}. */
-  private static boolean isShippedIdentity(String text, int at) {
-    return BotIdentity.DEFAULT_LOGINS.stream()
-        .anyMatch(
-            login ->
-                text.regionMatches(true, at, login, 0, login.length())
-                    || at == 0
-                        && text.length() == login.length() - BOT_SUFFIX.length()
-                        && login.regionMatches(true, 0, text, 0, text.length()));
-  }
-
-  private static boolean isMachineForm(String text, int at, char before) {
-    return MACHINE_FORM.matcher(text).region(at, text.length()).lookingAt()
-        || isMarkerOpening(text, at)
-        || isBranchPath(text, at, before)
-        || isHeader(text, at)
-        || before == '/' && text.startsWith(PRODUCT_NAME + "/", at);
-  }
-
-  /** {@code <!-- thrillhousebot:} or {@code <!-- /thrillhousebot:} ending the literal. */
-  private static boolean isMarkerOpening(String text, int at) {
-    return text.length() == at + MARKER_SLUG.length()
-        && text.startsWith(MARKER_SLUG, at)
-        && (text.startsWith("<!-- ", at - 5) || text.startsWith("<!-- /", at - 6));
-  }
-
-  /** The {@code thrillhousebot/} branch namespace, alone or as a segment before a placeholder. */
-  private static boolean isBranchPath(String text, int at, char before) {
-    var end = at + BRANCH_NAMESPACE.length();
-    return text.startsWith(BRANCH_NAMESPACE, at)
-        && (at == 0 || before == '/')
-        && (end == text.length() || text.charAt(end) == '{');
-  }
-
-  private static boolean isHeader(String text, int at) {
-    var end = at - 2 + HEADER_PREFIX.length();
-    return text.startsWith(HEADER_PREFIX, at - 2)
-        && end < text.length()
-        && Character.isUpperCase(text.charAt(end));
-  }
-
-  private static boolean isName(String text, int at) {
-    var end = at + PRODUCT_NAME.length();
-    return text.startsWith(PRODUCT_NAME, at)
-        && (end == text.length() || !isNameCharacter(text.charAt(end)));
-  }
-
-  private static boolean isWordCharacter(char character) {
-    return Character.isLetterOrDigit(character) || character == '_';
-  }
-
-  private static boolean isNameCharacter(char character) {
-    return isWordCharacter(character) || character == '-';
-  }
-
-  /** Whether {@code fragment} occurs in {@code text} around all of {@code [start, end)}. */
-  private static boolean spans(String text, String fragment, int start, int end) {
-    for (var from = text.indexOf(fragment); from >= 0; from = text.indexOf(fragment, from + 1)) {
-      if (from <= start && end <= from + fragment.length()) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  private static String excerpt(String text, int start, int end) {
-    return text.substring(Math.max(0, start - 30), Math.min(text.length(), end + 30))
-        .replace("\n", "\\n");
-  }
-
-  /** One match of {@link #BRAND} in a literal of {@code source}, {@code at} in its text. */
-  record Match(MainSources.Source source, MainSources.Literal literal, int at) {
-
-    static Stream<Match> in(MainSources.Source source) {
-      return source.literals().stream()
-          .flatMap(
-              literal ->
-                  BRAND
-                      .matcher(literal.text())
-                      .results()
-                      .map(result -> new Match(source, literal, result.start())));
-    }
-
-    Spelling spelling() {
-      return spellingAt(literal.text(), at);
-    }
-
-    boolean needsListing() {
-      var spelling = spelling();
-      return spelling == Spelling.MENTION
-          || spelling == Spelling.IDENTITY
-          || spelling == Spelling.OTHER;
-    }
-
-    /** Where an exception must reach in the file: the whole literal of a shipped identity. */
-    int start() {
-      return spelling() == Spelling.IDENTITY ? literal.start() : literal.textStart() + at;
-    }
-
-    int end() {
-      return spelling() == Spelling.IDENTITY
-          ? literal.end()
-          : literal.textStart() + at + BRAND_LENGTH;
-    }
-
-    String where() {
-      return literal.file() + ":" + literal.line();
-    }
-
-    String report() {
-      return where() + " " + spelling() + ": " + excerpt(literal.text(), at, at + BRAND_LENGTH);
-    }
-  }
-
-  /**
-   * A spelling kept as it is written: the file that holds it, as {@link MainSources} names it, a
-   * fragment of the file around it, and the reason it stays.
-   */
-  record Kept(String file, String fragment, String reason) {
-
-    /** Whether this lists {@code joint}: by its operand, or by the code around it with none. */
-    boolean allows(Joint joint) {
-      return file.equals(joint.literal().file())
-          && (joint.operand().isEmpty()
-              ? spans(joint.source().text(), fragment, joint.start(), joint.end())
-              : joint.operand().equals(fragment));
-    }
-
-    /** Whether {@code read}, a file's name and one of its statements, is this one. */
-    boolean names(String read) {
-      return read.equals(file + ": " + fragment);
-    }
-
-    boolean covers(Match match) {
-      return file.equals(match.literal().file())
-          && spans(match.source().text(), fragment, match.start(), match.end());
-    }
-  }
-
-  /** How a literal ending in an {@code @} is joined to what follows it. */
-  enum Joining {
-    /** {@code "@" + x}, or {@code "@".concat(x)}. */
-    CONCATENATED,
-    /** {@code append("@").append(x)}. */
-    APPENDED,
-    /** {@code append("@")} with no append after it. */
-    UNFINISHED,
-    /** {@code X = "@";} or {@code return "@";}: what follows it is joined elsewhere. */
-    STORED,
-    /** A placeholder right after the {@code @} of a code span, filled in elsewhere. */
-    PLACEHOLDER
-  }
-
-  /**
-   * A mention built after an {@code @} with no read of the installation's mention: its operand, or
-   * with none, where in the file an exception must reach, the whole literal or the placeholder.
-   */
-  record Joint(
-      MainSources.Source source,
-      MainSources.Literal literal,
-      Joining joining,
-      String operand,
-      int start,
-      int end) {
-
-    static Joint of(MainSources.Source source, MainSources.Literal literal, Joining joining) {
-      return new Joint(source, literal, joining, "", literal.start(), literal.end());
-    }
-
-    String describe() {
-      return literal.line() + " " + joining + (operand.isEmpty() ? "" : " " + operand);
-    }
-
-    String report() {
-      return literal.file() + ":" + describe();
-    }
-  }
-
-  /** Each mention {@code source} builds after an {@code @} that does not read the mention. */
-  static Stream<Joint> unreadMentions(MainSources.Source source) {
-    return source.literals().stream()
-        .map(literal -> jointOf(source, literal))
-        .flatMap(Optional::stream)
-        .filter(joint -> !MENTION_OPERAND.matcher(joint.operand()).matches());
-  }
-
-  private static Optional<Joint> jointOf(MainSources.Source source, MainSources.Literal literal) {
-    var placeholder = PLACEHOLDER_AFTER_AT.matcher(literal.text());
-    if (placeholder.find()) {
-      var start = literal.textStart() + placeholder.start();
-      return Optional.of(
-          new Joint(
-              source,
-              literal,
-              Joining.PLACEHOLDER,
-              "",
-              start,
-              start + placeholder.end() - placeholder.start()));
-    }
-    if (!literal.text().endsWith("@") && !ESCAPED_AT_END.matcher(literal.text()).find()) {
-      return Optional.empty();
-    }
-    var code = source.code();
-    var next = blanksFrom(code, literal.end());
-    if (code.startsWith("+", next)) {
-      return Optional.of(joint(source, literal, Joining.CONCATENATED, next + 1));
-    }
-    if (code.startsWith(".concat(", next)) {
-      return Optional.of(joint(source, literal, Joining.CONCATENATED, next + ".concat(".length()));
-    }
-    if (isAppended(code, literal.start())) {
-      var after = code.startsWith(")", next) ? blanksFrom(code, next + 1) : next;
-      return Optional.of(
-          code.startsWith(APPEND, after)
-              ? joint(source, literal, Joining.APPENDED, after + APPEND.length())
-              : Joint.of(source, literal, Joining.UNFINISHED));
-    }
-    return code.startsWith(";", next)
-        ? Optional.of(Joint.of(source, literal, Joining.STORED))
-        : Optional.empty();
-  }
-
-  private static Joint joint(
-      MainSources.Source source, MainSources.Literal literal, Joining joining, int from) {
-    var operand = operandAt(source, blanksFrom(source.code(), from));
-    return new Joint(source, literal, joining, operand, literal.start(), literal.end());
-  }
-
-  /** Whether the literal at {@code start} is the argument of an {@code append(} call. */
-  private static boolean isAppended(String code, int start) {
-    var end = start;
-    while (end > 0 && Character.isWhitespace(code.charAt(end - 1))) {
-      end--;
-    }
-    return code.startsWith(APPEND.substring(1), end - APPEND.length() + 1);
-  }
-
-  /**
-   * The operand of the expression at {@code from} as written, without blanks: a literal, or code up
-   * to the next operator, comma or closing bracket outside brackets of its own.
-   */
-  private static String operandAt(MainSources.Source source, int from) {
-    var code = source.code();
-    if (from < code.length() && (code.charAt(from) == '"' || code.charAt(from) == '\'')) {
-      return source.literals().stream()
-          .filter(literal -> literal.start() == from)
-          .map(literal -> source.text().substring(literal.start(), literal.end()))
-          .findFirst()
-          .orElse("");
-    }
-    var depth = 0;
-    var end = from;
-    while (end < code.length() && (depth > 0 || OPERAND_END.indexOf(code.charAt(end)) < 0)) {
-      var character = code.charAt(end);
-      if (character == '(' || character == '[') {
-        depth++;
-      } else if (character == ')' || character == ']') {
-        depth--;
-      }
-      end++;
-    }
-    return WHITESPACE.matcher(code.substring(from, end)).replaceAll("");
-  }
-
-  private static int blanksFrom(String code, int from) {
-    var at = from;
-    while (at < code.length() && Character.isWhitespace(code.charAt(at))) {
-      at++;
-    }
-    return at;
-  }
-
-  /** Each statement of {@code source} that reads the shipped identity, as one line. */
-  static Stream<String> shippedIdentityReads(MainSources.Source source) {
-    return statements(source).filter(statement -> SHIPPED_READ.matcher(statement).find());
-  }
-
-  /** The statements of {@code source}'s code, each on one line, literals blanked between quotes. */
-  private static Stream<String> statements(MainSources.Source source) {
-    return STATEMENT_END
-        .splitAsStream(source.code())
-        .map(statement -> WHITESPACE.matcher(statement.strip()).replaceAll(" "))
-        .filter(statement -> !statement.isEmpty());
-  }
-
-  /** Each method of {@code source} that returns a String parameter upper-cased, as file#name. */
-  static Stream<String> upperCasingHelpers(MainSources.Source source) {
-    var code = source.code();
-    return STRING_METHOD
-        .matcher(code)
-        .results()
-        .filter(method -> upperCasesAParameter(method.group(2), body(code, method.end() - 1)))
-        .map(method -> source.file() + "#" + method.group(1));
-  }
-
-  private static boolean upperCasesAParameter(String parameters, String body) {
-    var names =
-        STRING_PARAMETER
-            .matcher(parameters)
-            .results()
-            .map(parameter -> wordPattern(parameter.group(1)))
-            .toList();
-    return STATEMENT_END
-        .splitAsStream(body)
-        .filter(statement -> UPPER_CASING.matcher(statement).find())
-        .anyMatch(statement -> names.stream().anyMatch(name -> name.matcher(statement).find()));
-  }
-
-  /** What stands between the brace at {@code open} and the brace that closes it. */
-  private static String body(String code, int open) {
-    var depth = 0;
-    for (var at = open; at < code.length(); at++) {
-      var character = code.charAt(at);
-      if (character == '{') {
-        depth++;
-      } else if (character == '}' && --depth == 0) {
-        return code.substring(open + 1, at);
-      }
-    }
-    return code.substring(open + 1);
-  }
-
-  private static Pattern wordPattern(String word) {
-    return Pattern.compile("\\b" + Pattern.quote(word) + "\\b");
-  }
-
-  /**
-   * Each statement of {@code source} that upper-cases a mention, read directly or by a variable.
-   */
-  static Stream<String> upperCasedMentions(MainSources.Source source) {
-    var mentions =
-        Stream.concat(
-                Stream.of(Pattern.compile(MENTION_READ), MENTION_NAME),
-                MENTION_HOLDER
-                    .matcher(source.code())
-                    .results()
-                    .map(holder -> wordPattern(holder.group(1))))
-            .toList();
-    return statements(source)
-        .filter(statement -> UPPER_CASING_CALL.matcher(statement).find())
-        .filter(
-            statement -> mentions.stream().anyMatch(mention -> mention.matcher(statement).find()))
-        .map(statement -> source.file() + ": " + statement);
-  }
-
-  /** What a surface must show, so that the census of a text that lost it fails. */
-  enum Shows {
-    NAME,
-    MENTION
-  }
-
-  /**
-   * A posted text: its name, how the code that posts it renders it for an installation, what it
-   * must show, and its fixed forms, which spell the brand the same way on every installation.
-   */
-  record Surface(
-      String name,
-      Function<BotIdentity, String> render,
-      Set<Shows> shows,
-      List<String> fixedForms) {
-
-    Stream<String> census(BotIdentity identity) {
-      var text = render.apply(identity);
-      var tokens = Token.in(text, identity);
-      var where = name + " under " + identity.logins();
-      var problems = new ArrayList<String>();
-      tokens.stream()
-          .filter(token -> !token.allowed(identity, fixedForms))
-          .forEach(token -> problems.add(where + ": " + token.excerpt()));
-      if (shows.contains(Shows.NAME) && tokens.stream().noneMatch(t -> t.names(identity))) {
-        problems.add(where + " does not show " + identity.displayName());
-      }
-      if (shows.contains(Shows.MENTION) && tokens.stream().noneMatch(t -> t.mentions(identity))) {
-        problems.add(where + " does not show @" + identity.primaryMention());
-      }
-      fixedForms.stream()
-          .filter(form -> !text.contains(form))
-          .forEach(form -> problems.add(where + " no longer holds the fixed form " + form));
-      return problems.stream();
-    }
-  }
-
-  /**
-   * A run of name characters in a rendered text that holds the brand or one of the installation's
-   * mention names, in any case.
-   */
-  record Token(String text, int start, int end) {
-
-    static List<Token> in(String text, BotIdentity identity) {
-      var needles =
-          Stream.concat(Stream.of("thrillhouse"), identity.mentionNames().stream())
-              .map(Pattern::quote)
-              .collect(Collectors.joining("|"));
-      var matcher = Pattern.compile(needles, Pattern.CASE_INSENSITIVE).matcher(text);
-      var tokens = new ArrayList<Token>();
-      var from = 0;
-      while (from < text.length() && matcher.find(from)) {
-        var start = matcher.start();
-        while (start > 0 && isNameCharacter(text.charAt(start - 1))) {
-          start--;
-        }
-        var end = matcher.end();
-        while (end < text.length() && isNameCharacter(text.charAt(end))) {
-          end++;
-        }
-        tokens.add(new Token(text, start, end));
-        from = end;
-      }
-      return tokens;
-    }
-
-    String word() {
-      return text.substring(start, end);
-    }
-
-    boolean mentioned() {
-      return start > 0 && text.charAt(start - 1) == '@';
-    }
-
-    boolean names(BotIdentity identity) {
-      return !mentioned() && word().equals(identity.displayName());
-    }
-
-    boolean mentions(BotIdentity identity) {
-      return mentioned() && word().equals(identity.primaryMention());
-    }
-
-    boolean allowed(BotIdentity identity, List<String> fixedForms) {
-      if (mentioned()) {
-        return mentions(identity);
-      }
-      return names(identity)
-          || isMachineForm()
-          || fixedForms.stream().anyMatch(form -> spans(text, form, start, end));
-    }
-
-    /** Whether the token is a machine form: the brand opens it, or follows a header's "X-". */
-    private boolean isMachineForm() {
-      var brand = BRAND.matcher(text).region(start, end);
-      if (!brand.find()) {
-        return false;
-      }
-      var lead = text.substring(start, brand.start());
-      return (lead.isEmpty() || "X-".equals(lead))
-          && spellingAt(text, brand.start()) == Spelling.MACHINE;
-    }
-
-    String excerpt() {
-      return BotNameSpellingTest.excerpt(text, start, end);
-    }
-  }
-
-  /** The agent next steps block of a round that leaves one finding open with no thread. */
-  private static String agentNextSteps(BotIdentity identity) {
-    var finding =
-        new Finding(RiskLevel.MEDIUM, Confidence.LOW, "src/A.java", 3, "Check me", "d", null, null);
-    var round =
-        new ReviewResult(
-            List.of(finding),
-            0,
-            0,
-            1,
-            0,
-            RiskLevel.MEDIUM,
-            ReviewState.COMMENT,
-            true,
-            "summary",
-            List.of(),
-            List.of(),
-            0);
-    var state = PrSummaryGenerator.currentState(round, BlockingStrictness.BALANCED);
-    return AgentNextSteps.render(
-        round,
-        HEAD,
-        null,
-        state,
-        FindingsManifest.render(state),
-        identity,
-        unthreaded -> ManifestThreads.Presence.ABSENT);
-  }
-
-  /** The footer of a summary rendered from the installation's configuration. */
-  private static String summaryFooter(BotIdentity identity) {
-    var round =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
-    var summary =
-        new PrSummaryGenerator(configFor(identity)).generate(1, 1, 0, List.of(), null, round);
-    return summary.substring(summary.indexOf(ReadBackMarkers.FOOTER));
-  }
-
-  /** The notice the publisher posts when a review fails. */
-  private static String failureNotice(BotIdentity identity) {
-    var comments = mock(GitHubCommentClient.class);
-    new ReviewPublisher(
-            mock(GitHubReviewClient.class),
-            comments,
-            mock(ReviewThreadService.class),
-            mock(SuggestionFormatter.class),
-            mock(FollowUpAnalyzer.class),
-            mock(PrLabeler.class),
-            configFor(identity),
-            identity,
-            new PendingReviewGuard())
-        .postFailureNotice("auth", "o", "r", 1);
-    var posted = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
-    verify(comments)
-        .createComment(anyString(), anyString(), eq("o"), eq("r"), eq(1), posted.capture());
-    return posted.getValue().body();
-  }
-
-  /** The configuration of an installation on {@code identity}'s logins, branded as shipped. */
-  private static ThrillhouseConfig configFor(BotIdentity identity) {
-    var config = mock(ThrillhouseConfig.class);
-    var github = mock(ThrillhouseConfig.GitHubConfig.class);
-    var review = mock(ThrillhouseConfig.ReviewConfig.class);
-    var diagram = mock(ThrillhouseConfig.DiagramConfig.class);
-    var nudge = mock(ThrillhouseConfig.LargePrNudgeConfig.class);
-    var collapse = mock(ThrillhouseConfig.SummaryCollapseConfig.class);
-    var ribbon = mock(ThrillhouseConfig.SummaryRibbonConfig.class);
-    var confidence = mock(ThrillhouseConfig.ReviewConfidenceConfig.class);
-    var mergeRisk = mock(ThrillhouseConfig.MergeRiskConfig.class);
-    when(config.github()).thenReturn(github);
-    when(github.botLogins()).thenReturn(List.copyOf(identity.logins()));
-    when(config.review()).thenReturn(review);
-    when(review.diagram()).thenReturn(diagram);
-    when(review.largePrNudge()).thenReturn(nudge);
-    when(review.summaryCollapse()).thenReturn(collapse);
-    when(review.summaryRibbon()).thenReturn(ribbon);
-    when(review.reviewConfidence()).thenReturn(confidence);
-    when(review.mergeRisk()).thenReturn(mergeRisk);
-    return config;
   }
 }
