@@ -28,9 +28,12 @@ import org.junit.jupiter.params.provider.ValueSource;
 /** Pins the command notices to what {@link OutdatedOutputHider} recognizes (#1441). */
 class OutdatedNoticeTest {
 
-  /** Under a shipped login and a custom one, each notice is recognized and the help text is not. */
+  /**
+   * Under a shipped login, a custom one and one whose name the notices escape, each notice is
+   * recognized and the help text is not.
+   */
   @ParameterizedTest
-  @ValueSource(strings = {"thrillhousebot[bot]", "acme-reviewer[bot]"})
+  @ValueSource(strings = {"thrillhousebot[bot]", "acme-reviewer[bot]", "acme<x[bot]"})
   void recognizesTheCommandNoticesButNotTheHelpText(String login) {
     var identity = BotIdentity.of(login);
     var name = BrandChrome.proseName(identity);

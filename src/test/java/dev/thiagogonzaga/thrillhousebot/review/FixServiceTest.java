@@ -1425,6 +1425,22 @@ class FixServiceTest {
         fixCommitMessage());
   }
 
+  /**
+   * The fix commit is plain text that Git keeps as written, so it takes the name as it is; the fix
+   * pull request is markdown, so it takes the name escaped.
+   */
+  @Test
+  void theFixCommitKeepsTheNameAndTheFixPullRequestEscapesIt() throws Exception {
+    service = serviceFor(BotIdentity.of("acme<x[bot]"));
+
+    var pr = fixPrFor("Set x to 2");
+
+    assertTrue(
+        fixCommitMessage().contains("\n\nProposed by Acme<x in response"), fixCommitMessage());
+    assertTrue(pr.body().startsWith("This PR was opened by Acme&lt;x in response"), pr.body());
+    assertTrue(pr.body().contains("**AI-generated fix.** Acme&lt;x's changes"), pr.body());
+  }
+
   /** The fix pull request's title for any answer: fixed text naming the original pull request. */
   private static final String FIXED_TITLE =
       "🤖 Fix: proposed fix for a review finding on pull request #7";
