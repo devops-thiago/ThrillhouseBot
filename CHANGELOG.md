@@ -4,7 +4,7 @@ All notable changes to ThrillhouseBot.
 
 ## [Unreleased]
 
-## [0.10.0] - 2026-12-04
+## [0.10.0] - 2026-12-08
 
 ### Breaking changes
 
