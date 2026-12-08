@@ -48,15 +48,20 @@ import org.mockito.ArgumentCaptor;
  * <p>One summary comment named the bot {@code Thrillhousebot} in its agent next steps block and
  * {@code ThrillhouseBot} in its footer, because two methods worked the name out. The review failure
  * notice asked for {@code @Thrillhousebot review}, a mention that an App with its own slug does not
- * answer. So this test holds three rules:
+ * answer. So this test holds these rules over the sources under {@code src/main/java}, read through
+ * {@link MainSources}:
  *
  * <ol>
- *   <li>The display name has one producer, {@link BotIdentity#displayName()}, and no other source
- *       upper-cases a mention.
- *   <li>Every spelling of the brand in a string literal or text block under {@code src/main/java}
- *       is the name {@code ThrillhouseBot}, the tagline, a machine form the bot writes on every
- *       installation, or an exception in {@link #KEPT} with its reason. An {@code @} before the
- *       brand is always an exception. A literal is read on its own, as written.
+ *   <li>The display name has one producer, {@link BotIdentity#displayName()}. No other source reads
+ *       {@code BotIdentity.DEFAULT_LOGINS} or {@code DEFAULT_DISPLAY_NAME} but the statements in
+ *       {@link #SHIPPED_READS}, and none upper-cases a mention, directly or through one of {@link
+ *       #UPPER_CASING_HELPERS}.
+ *   <li>Every spelling of the brand in a string literal or text block is the name {@code
+ *       ThrillhouseBot}, the tagline, a machine form in its shape, or an exception in {@link #KEPT}
+ *       with its reason. An {@code @} before the brand and a default slug or login written out are
+ *       always exceptions.
+ *   <li>A literal ending in an {@code @} is followed by a read of {@link
+ *       BotIdentity#primaryMention()}, or is in {@link #KEPT_JOINTS} with its reason.
  *   <li>On each surface in {@link #SURFACES}, rendered for both shipped logins and a custom one,
  *       every name is the installation's display name, {@code @} and its primary mention, a machine
  *       form or a fixed form of that surface.
@@ -102,12 +107,68 @@ class BotNameSpellingTest {
   /** A call that upper-cases: {@code toUpperCase}, or {@code toTitleCase} of {@code Character}. */
   private static final Pattern UPPER_CASING = Pattern.compile("\\bto(?:Upper|Title)Case\\s*\\(");
 
-  /** A read of a mention: {@code primaryMention()} or {@code mentionNames()}. */
-  private static final String MENTION_READ = "\\b(?:primaryMention|mentionNames)\\s*\\(\\s*\\)";
+  /** A read of a mention or of the logins it comes from. */
+  private static final String MENTION_READ =
+      "\\b(?:primaryMention|mentionNames|logins|botLogins)\\s*\\(\\s*\\)";
 
-  /** A variable given a mention, such as {@code var mention = identity.primaryMention()}. */
+  /** A variable or field given a mention, such as {@code mention = identity.primaryMention()}. */
   private static final Pattern MENTION_HOLDER =
-      Pattern.compile("\\b(?:var|String)\\s+(\\w+)\\s*=[^;]*?" + MENTION_READ);
+      Pattern.compile("\\b(\\w+)\\s*=(?!=)[^;]*?" + MENTION_READ);
+
+  /** A name that says it holds a mention, such as a parameter {@code mention}. */
+  private static final Pattern MENTION_NAME =
+      Pattern.compile("\\b(?=[a-z])\\w*[mM]ention\\w*\\b(?!\\s*\\()");
+
+  /** A method that returns a String: its name and its parameters, up to its opening brace. */
+  private static final Pattern STRING_METHOD =
+      Pattern.compile("\\bString\\s+(\\w+)\\s*\\(([^()]*)\\)\\s*(?:throws\\s+[\\w.,\\s]+)?\\{");
+
+  private static final Pattern STRING_PARAMETER = Pattern.compile("\\bString\\s+(\\w+)");
+
+  /**
+   * The methods that return one of their String parameters upper-cased, each with what it
+   * upper-cases: given a mention, each would be a second producer of the name.
+   */
+  private static final List<Kept> UPPER_CASING_HELPERS =
+      List.of(
+          new Kept(
+              "config/StartupConfigValidator.java",
+              "modelEnvPrefix",
+              "a model's name in an environment variable"),
+          new Kept(
+              "config/StartupConfigValidator.java",
+              "separatorInsensitive",
+              "a setting's value compared without case or separators"),
+          new Kept("review/CiFailureCitations.java", "folded", "a test name compared without case"),
+          new Kept(
+              "review/OverviewScreen.java",
+              "withoutInventedTickets",
+              "ticket keys compared in upper case"),
+          new Kept(
+              "review/PromptLabelScrubber.java", "upperOrEmpty", "a label compared in upper case"),
+          new Kept(
+              "review/PromptLabelScrubber.java",
+              "noteFollower",
+              "the word after a note label it removes"),
+          new Kept(
+              "review/PromptLabelScrubber.java",
+              "capitalize",
+              "the opening of a sentence a removed label leaves"),
+          new Kept("review/ReviewResult.java", "capitalize", "the opening of a status note"),
+          new Kept("review/WeighedFindings.java", "folded", "a title compared without case"),
+          new Kept(
+              "review/ai/DescriptionGapLabels.java",
+              "capitalized",
+              "the opening of a description gap"));
+
+  /** A call that upper-cases, by itself or through one of {@link #UPPER_CASING_HELPERS}. */
+  private static final Pattern UPPER_CASING_CALL =
+      Pattern.compile(
+          UPPER_CASING.pattern()
+              + UPPER_CASING_HELPERS.stream()
+                  .map(Kept::fragment)
+                  .distinct()
+                  .collect(Collectors.joining("|", "|\\b(?:", ")\\s*\\(")));
 
   private static final Pattern STATEMENT_END = Pattern.compile("[;{}]");
 
@@ -608,6 +669,85 @@ class BotNameSpellingTest {
         "take the bot's name from BotIdentity.displayName()");
   }
 
+  /**
+   * A helper that upper-cases its parameter hides the upper-casing from the statement calling it.
+   */
+  @Test
+  void everyMethodThatReturnsAStringParameterUpperCasedIsListed() throws IOException {
+    var found =
+        MainSources.all().stream()
+            .filter(source -> !"config/BotIdentity.java".equals(source.file()))
+            .flatMap(BotNameSpellingTest::upperCasingHelpers)
+            .sorted()
+            .toList();
+
+    assertEquals(
+        UPPER_CASING_HELPERS.stream()
+            .map(kept -> kept.file() + "#" + kept.fragment())
+            .sorted()
+            .toList(),
+        found,
+        "list a method that upper-cases a String parameter, with what it upper-cases");
+  }
+
+  @Test
+  void aHelperReturnsAStringParameterUpperCased() {
+    var source =
+        MainSources.of(
+            "Sample.java",
+            """
+            class Sample {
+              static String capitalized(String text) {
+                return text.isEmpty() ? text : Character.toUpperCase(text.charAt(0)) + text.substring(1);
+              }
+              static boolean matches(String association) {
+                return SET.contains(association.toUpperCase(Locale.ROOT));
+              }
+              static String untouched(String text) {
+                return text.strip();
+              }
+            }
+            """);
+
+    assertEquals(List.of("Sample.java#capitalized"), upperCasingHelpers(source).toList());
+  }
+
+  @Test
+  void theUpperCasingRuleReadsParametersFieldsLoginsAndHelpers() {
+    var source =
+        """
+        class Sample {
+          private final String label;
+          Sample(BotIdentity identity) {
+            this.label = identity.primaryMention();
+          }
+          static String name(String mention) {
+            return Character.toUpperCase(mention.charAt(0)) + mention.substring(1);
+          }
+          String shout() {
+            return label.toUpperCase(Locale.ROOT);
+          }
+          static String login(BotIdentity id) {
+            return id.logins().iterator().next().toUpperCase(Locale.ROOT);
+          }
+          static String helped(BotIdentity id) {
+            return ReviewResult.capitalize(id.primaryMention());
+          }
+          static String risk(String level) {
+            return level.toUpperCase(Locale.ROOT);
+          }
+        }
+        """;
+
+    assertEquals(
+        List.of(
+            "Sample.java: return Character.toUpperCase(mention.charAt(0)) + mention.substring(1)",
+            "Sample.java: return label.toUpperCase(Locale.ROOT)",
+            "Sample.java: return id.logins().iterator().next().toUpperCase(Locale.ROOT)",
+            "Sample.java: return ReviewResult.capitalize(id.primaryMention())"),
+        upperCasedMentions(MainSources.of("Sample.java", source)).toList());
+  }
+
   @Test
   void theUpperCasingRuleFollowsAMentionIntoAVariable() {
     var source =
@@ -1032,26 +1172,64 @@ class BotNameSpellingTest {
         .filter(statement -> !statement.isEmpty());
   }
 
+  /** Each method of {@code source} that returns a String parameter upper-cased, as file#name. */
+  static Stream<String> upperCasingHelpers(MainSources.Source source) {
+    var code = source.code();
+    return STRING_METHOD
+        .matcher(code)
+        .results()
+        .filter(method -> upperCasesAParameter(method.group(2), body(code, method.end() - 1)))
+        .map(method -> source.file() + "#" + method.group(1));
+  }
+
+  private static boolean upperCasesAParameter(String parameters, String body) {
+    var names =
+        STRING_PARAMETER
+            .matcher(parameters)
+            .results()
+            .map(parameter -> wordPattern(parameter.group(1)))
+            .toList();
+    return STATEMENT_END
+        .splitAsStream(body)
+        .filter(statement -> UPPER_CASING.matcher(statement).find())
+        .anyMatch(statement -> names.stream().anyMatch(name -> name.matcher(statement).find()));
+  }
+
+  /** What stands between the brace at {@code open} and the brace that closes it. */
+  private static String body(String code, int open) {
+    var depth = 0;
+    for (var at = open; at < code.length(); at++) {
+      var character = code.charAt(at);
+      if (character == '{') {
+        depth++;
+      } else if (character == '}' && --depth == 0) {
+        return code.substring(open + 1, at);
+      }
+    }
+    return code.substring(open + 1);
+  }
+
+  private static Pattern wordPattern(String word) {
+    return Pattern.compile("\\b" + Pattern.quote(word) + "\\b");
+  }
+
   /**
    * Each statement of {@code source} that upper-cases a mention, read directly or by a variable.
    */
   static Stream<String> upperCasedMentions(MainSources.Source source) {
-    var reads =
+    var mentions =
         Stream.concat(
-                Stream.of(MENTION_READ),
+                Stream.of(Pattern.compile(MENTION_READ), MENTION_NAME),
                 MENTION_HOLDER
                     .matcher(source.code())
                     .results()
-                    .map(holder -> "\\b" + Pattern.quote(holder.group(1)) + "\\b"))
-            .map(Pattern::compile)
+                    .map(holder -> wordPattern(holder.group(1))))
             .toList();
-    return STATEMENT_END
-        .splitAsStream(source.code())
-        .filter(statement -> UPPER_CASING.matcher(statement).find())
-        .filter(statement -> reads.stream().anyMatch(read -> read.matcher(statement).find()))
-        .map(
-            statement ->
-                source.file() + ": " + WHITESPACE.matcher(statement.strip()).replaceAll(" "));
+    return statements(source)
+        .filter(statement -> UPPER_CASING_CALL.matcher(statement).find())
+        .filter(
+            statement -> mentions.stream().anyMatch(mention -> mention.matcher(statement).find()))
+        .map(statement -> source.file() + ": " + statement);
   }
 
   /** What a surface must show, so that the census of a text that lost it fails. */
