@@ -25,6 +25,7 @@ import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -41,6 +42,8 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -89,6 +92,26 @@ class OutdatedOutputHiderTest {
     unset.hide("auth", request(), START, List.of("ROOT1"), List.of());
 
     verifyNoInteractions(visibility);
+  }
+
+  /**
+   * The openings and the pattern of the notices that name the bot are built once for each name, not
+   * for each comment: once the hider has run, reading a thousand earlier comments compiles no more
+   * patterns than reading one.
+   */
+  @ParameterizedTest
+  @ValueSource(strings = {BOT, ACME})
+  void readingAThousandCommentsCompilesNoMorePatternsThanReadingOne(String login) {
+    var hiding = new OutdatedOutputHider(config, visibility, BotIdentity.of(login));
+    comments.add(comment("C0", "Finding text 0.", login, 1));
+    hiding.hide("auth", request(), START, List.of(), stillOpen);
+    var one = compilesWhile(() -> hiding.hide("auth", request(), START, List.of(), stillOpen));
+    for (var i = 1; i < 1000; i++) {
+      comments.add(comment("C" + i, "Finding text " + i + ".", login, 1));
+    }
+    var thousand = compilesWhile(() -> hiding.hide("auth", request(), START, List.of(), stillOpen));
+
+    assertEquals(one, thousand);
   }
 
   @Test
@@ -317,6 +340,23 @@ class OutdatedOutputHiderTest {
         1L,
         false,
         "main");
+  }
+
+  /** How many patterns {@code action} compiles. */
+  private static int compilesWhile(Runnable action) {
+    var compiles = new AtomicInteger();
+    try (var _ =
+        mockStatic(
+            Pattern.class,
+            call -> {
+              if ("compile".equals(call.getMethod().getName())) {
+                compiles.incrementAndGet();
+              }
+              return call.callRealMethod();
+            })) {
+      action.run();
+    }
+    return compiles.get();
   }
 
   private static Instant at(int day) {

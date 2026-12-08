@@ -29,8 +29,10 @@ import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
@@ -107,27 +109,19 @@ public class OutdatedOutputHider {
           "Clearing a finding takes write access",
           "Declining a finding takes write access");
 
-  /** How the notices that name the bot open, under {@code botName}. */
-  private static List<String> namedOpenings(String botName) {
-    return List.of(
-        reviewFailedOpening(botName),
-        pauseOpening(botName),
-        resumedNotice(botName),
-        notPausedNotice(botName),
-        summaryPresentOpening(botName),
-        nothingToResolveNotice(botName),
-        noOutputOpening(botName));
-  }
-
   private final ThrillhouseConfig config;
   private final CommentVisibilityService visibility;
   private final BotIdentity botIdentity;
+
+  /** The notices that name the bot, under each name its notices open with. */
+  private final List<NamedNotices> namedNotices;
 
   public OutdatedOutputHider(
       ThrillhouseConfig config, CommentVisibilityService visibility, BotIdentity botIdentity) {
     this.config = config;
     this.visibility = visibility;
     this.botIdentity = botIdentity;
+    this.namedNotices = NamedNotices.of(botIdentity);
   }
 
   /**
@@ -178,7 +172,7 @@ public class OutdatedOutputHider {
         comments.stream().filter(c -> ReviewContextLoader.isBotSummaryComment(c.body())).toList();
     summaries.stream().limit(Math.max(0, summaries.size() - 1)).forEach(c -> add(targets, c));
     comments.stream()
-        .filter(c -> c.createdAt().isBefore(startedAt) && isNotice(c.body(), botIdentity))
+        .filter(c -> c.createdAt().isBefore(startedAt) && isNotice(c.body(), namedNotices))
         .forEach(c -> add(targets, c));
     var keep = newestFullTextOf(stillOpen, reviews, comments);
     Stream.concat(
@@ -216,17 +210,52 @@ public class OutdatedOutputHider {
    * bot as {@code botIdentity} names it or as notices named it before.
    */
   public static boolean isNotice(String body, BotIdentity botIdentity) {
-    return NOTICE_OPENINGS.stream().anyMatch(body::startsWith)
-        || RunningReviewCoverage.isReply(body)
-        || botNames(botIdentity).stream().anyMatch(name -> opensAsNoticeOf(body, name));
+    return isNotice(body, NamedNotices.of(botIdentity));
   }
 
-  private static boolean opensAsNoticeOf(String body, String botName) {
-    return namedOpenings(botName).stream().anyMatch(body::startsWith)
-        || Pattern.compile(
-                "^" + LEFT_OPEN_OPENING + "\\d+" + Pattern.quote(findingThreads(botName)))
-            .matcher(body)
-            .find();
+  private static boolean isNotice(String body, List<NamedNotices> namedNotices) {
+    return NOTICE_OPENINGS.stream().anyMatch(body::startsWith)
+        || RunningReviewCoverage.isReply(body)
+        || namedNotices.stream().anyMatch(notices -> notices.open(body));
+  }
+
+  /**
+   * How the notices that name the bot open under one name: their openings, and the pattern of the
+   * notice that counts the threads left open. Each name's are built once and kept, so reading the
+   * comments of a busy pull request compiles no pattern. The names are the installation's and the
+   * product's, so a deployment keeps two.
+   */
+  private record NamedNotices(List<String> openings, Pattern threadsLeftOpen) {
+
+    private static final Map<String, NamedNotices> BY_NAME = new ConcurrentHashMap<>();
+
+    /** The notices under each name a notice of {@code botIdentity}'s opens with. */
+    static List<NamedNotices> of(BotIdentity botIdentity) {
+      return botNames(botIdentity).stream().map(NamedNotices::named).toList();
+    }
+
+    private static NamedNotices named(String botName) {
+      return BY_NAME.computeIfAbsent(botName, NamedNotices::build);
+    }
+
+    private static NamedNotices build(String botName) {
+      return new NamedNotices(
+          List.of(
+              reviewFailedOpening(botName),
+              pauseOpening(botName),
+              resumedNotice(botName),
+              notPausedNotice(botName),
+              summaryPresentOpening(botName),
+              nothingToResolveNotice(botName),
+              noOutputOpening(botName)),
+          Pattern.compile(
+              "^" + LEFT_OPEN_OPENING + "\\d+" + Pattern.quote(findingThreads(botName))));
+    }
+
+    /** Whether {@code body} opens as one of these notices. */
+    boolean open(String body) {
+      return openings.stream().anyMatch(body::startsWith) || threadsLeftOpen.matcher(body).find();
+    }
   }
 
   /**
