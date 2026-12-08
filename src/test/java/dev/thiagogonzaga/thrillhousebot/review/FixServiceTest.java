@@ -51,6 +51,8 @@ import java.util.Base64;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.function.Consumer;
+import java.util.function.UnaryOperator;
 import java.util.logging.Level;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
@@ -1439,6 +1441,175 @@ class FixServiceTest {
         fixCommitMessage().contains("\n\nProposed by Acme<x in response"), fixCommitMessage());
     assertTrue(pr.body().startsWith("This PR was opened by Acme&lt;x in response"), pr.body());
     assertTrue(pr.body().contains("**AI-generated fix.** Acme&lt;x's changes"), pr.body());
+  }
+
+  /**
+   * Each reply that needs the files or the model's answer names the bot as a sentence of markdown
+   * writes it, so a name with an underscore shows as written: one case for each place the service
+   * takes the name for such a reply.
+   */
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("repliesAfterTheFilesLoad")
+  void eachReplyEscapesTheUnderscoresOfTheName(
+      String path, Consumer<FixServiceTest> arrange, UnaryOperator<String> reply) {
+    service = serviceFor(BotIdentity.of("acme_[bot]"));
+    findingThreadExists();
+    arrange.accept(this);
+
+    service.execute(task());
+
+    assertEquals(reply.apply("Acme\\_"), threadReply());
+  }
+
+  static Stream<Arguments> repliesAfterTheFilesLoad() {
+    return Stream.of(
+        reply("a file that is not UTF-8", FixServiceTest::fooIsNotUtf8, FixService::notUtf8),
+        reply(
+            "no file loads",
+            t -> t.prWithFiles(modified("src/Foo.java")),
+            FixService::noFileContext),
+        reply(
+            "a declined fix",
+            FixServiceTest::declinedFix,
+            name -> "🔧 " + name + " declined to draft a fix for this finding."),
+        reply("a model that fails", FixServiceTest::modelFails, FixService::generationFailed),
+        reply(
+            "an edit of a file that is not UTF-8",
+            FixServiceTest::modelEditsAFileThatIsNotUtf8,
+            FixService::notUtf8),
+        reply(
+            "an edit with no search",
+            t -> t.fooAndAnEdit("src/Foo.java", "replace", ""),
+            FixService::editMismatch),
+        reply(
+            "an edit of a protected path",
+            t -> t.fooAndAnEdit(".github/workflows/ci.yml", "create", ""),
+            FixService::protectedPath),
+        reply(
+            "an edit of a file not loaded",
+            t -> t.fooAndAnEdit("src/Other.java", "replace", "a"),
+            FixService::editMismatch),
+        reply("a snippet found twice", FixServiceTest::snippetFoundTwice, FixService::editMismatch),
+        reply("an edit of a link", t -> t.fooStoredAs("120000"), FixService::modeCheckFailed),
+        reply(
+            "modes that cannot be read",
+            FixServiceTest::modesCannotBeRead,
+            FixService::modeCheckFailed),
+        reply(
+            "an absolute created path",
+            t -> t.fooAndAnEdit("/etc/New.java", "create", ""),
+            FixService::editMismatch),
+        reply(
+            "a created path the model was shown",
+            t -> t.fooAndAnEdit("src/Foo.java", "create", ""),
+            FixService::editMismatch),
+        reply(
+            "a created path that exists",
+            FixServiceTest::createsAPathThatExists,
+            FixService::editMismatch),
+        reply(
+            "a path check refused over HTTP",
+            t -> t.createsAPathThatCannotBeChecked(new WebApplicationException(500)),
+            FixService::pathCheckFailed),
+        reply(
+            "a path check that fails outside HTTP",
+            t -> t.createsAPathThatCannotBeChecked(new IllegalStateException("connection reset")),
+            FixService::pathCheckFailed),
+        reply(
+            "a fix pull request GitHub refuses",
+            FixServiceTest::fixPullRequestRefused,
+            FixService::pushFailed),
+        reply("a branch GitHub refuses", FixServiceTest::branchRefused, FixService::pushFailed));
+  }
+
+  private static Arguments reply(
+      String path, Consumer<FixServiceTest> arrange, UnaryOperator<String> reply) {
+    return arguments(path, arrange, reply);
+  }
+
+  private void fooIsNotUtf8() {
+    prWithFooFile();
+    stubFileBytes("src/Foo.java", latin1("public class Foo {\n  int x = 1; // café\n}\n"));
+  }
+
+  private void declinedFix() {
+    prWithFooFile();
+    modelReturns(
+        """
+        {"summary": "s", "edits": [], "notes": ""}
+        """);
+  }
+
+  private void modelFails() {
+    prWithFooFile();
+    when(fixGenerator.generate(any(), any(), any(), any(), any(), any()))
+        .thenThrow(new IllegalStateException("provider 500"));
+  }
+
+  private void modelEditsAFileThatIsNotUtf8() {
+    prWithFiles(modified("src/Foo.java"), modified("src/Bar.java"));
+    stubFileContent("src/Foo.java", FOO_CONTENT);
+    stubFileBytes("src/Bar.java", latin1("class Bar {\n  int y = 1; // café\n}\n"));
+    modelEdits("src/Bar.java", "replace", "int y = 1;");
+  }
+
+  private void snippetFoundTwice() {
+    fooAndAnEdit("src/Foo.java", "replace", "int x = 1;");
+    stubFileContent("src/Foo.java", "int x = 1;\nint x = 1;\n");
+  }
+
+  private void fooStoredAs(String mode) {
+    fooAndAnEdit("src/Foo.java", "replace", "int x = 1;");
+    fooIsStoredWithMode(mode);
+  }
+
+  private void modesCannotBeRead() {
+    fooAndAnEdit("src/Foo.java", "replace", "int x = 1;");
+    when(prClient.getTree(any(), any(), eq("owner"), eq("repo"), eq(HEAD_SHA), eq("1")))
+        .thenThrow(new WebApplicationException(502));
+  }
+
+  private void createsAPathThatExists() {
+    fooAndAnEdit("src/Existing.java", "create", "");
+    stubFileContent("src/Existing.java", "class Existing {}\n");
+  }
+
+  private void createsAPathThatCannotBeChecked(RuntimeException lookupFailure) {
+    fooAndAnEdit("src/New.java", "create", "");
+    when(prClient.getFileContent(
+            any(), any(), eq("owner"), eq("repo"), eq("src/New.java"), eq(HEAD_SHA)))
+        .thenThrow(lookupFailure);
+  }
+
+  private void fixPullRequestRefused() {
+    fooAndAnEdit("src/Foo.java", "replace", "int x = 1;");
+    gitDataSucceeds();
+    when(gitDataClient.createPullRequest(any(), any(), eq("owner"), eq("repo"), any()))
+        .thenThrow(new WebApplicationException(422));
+  }
+
+  private void branchRefused() {
+    fooAndAnEdit("src/Foo.java", "replace", "int x = 1;");
+    gitDataSucceeds();
+    when(gitDataClient.createRef(any(), any(), eq("owner"), eq("repo"), any()))
+        .thenThrow(new IllegalStateException("403 Resource not accessible by integration"));
+  }
+
+  /** A pull request whose only file is {@code src/Foo.java}, and one edit the model answers. */
+  private void fooAndAnEdit(String file, String operation, String search) {
+    prWithFooFile();
+    modelEdits(file, operation, search);
+  }
+
+  /** A model that answers one edit of {@code file} that replaces {@code search} with {@code b}. */
+  private void modelEdits(String file, String operation, String search) {
+    modelReturns(
+        """
+        {"summary": "s", "edits": [
+          {"file": "%s", "operation": "%s", "search": "%s", "replace": "b"}
+        ], "notes": ""}
+        """
+            .formatted(file, operation, search));
   }
 
   /** The fix pull request's title for any answer: fixed text naming the original pull request. */

@@ -457,6 +457,20 @@ class BotNameSpellingTest {
                   "`/add-docs` is disabled on this",
                   "is paused on this PR. Comment `/resume`")),
           new Surface(
+              "commands on a paused pull request",
+              BotNameReplies::pausedReplies,
+              EnumSet.of(Shows.NAME),
+              List.of(),
+              List.of("is paused on this PR. Comment `/resume`")),
+          new Surface(
+              "/resolve outcomes",
+              BotNameReplies::resolveReplies,
+              EnumSet.of(Shows.NAME),
+              List.of(),
+              List.of(
+                  "more could not be resolved and stay(s) open",
+                  "GitHub then refused to let this App resolve")),
+          new Surface(
               "/learnings",
               BotNameReplies::learnings,
               EnumSet.of(Shows.NAME),
@@ -485,6 +499,9 @@ class BotNameSpellingTest {
               List.of(
                   "could not load this finding thread",
                   "This thread was not opened by",
+                  "could not load this pull request to draft a fix",
+                  "cannot open fix PRs for pull requests from a fork",
+                  "could not draft a fix for this finding",
                   "`/fix` is disabled on this")),
           new Surface(
               "maintainer replies and notes",
@@ -538,7 +555,21 @@ class BotNameSpellingTest {
                   "still lists 1 previous finding(s) as open",
                   "found no issues in this PR",
                   "found no issues in this PR, but the CI status could not be read",
-                  "GitHub refused the review post")));
+                  "GitHub refused the review post")),
+          new Surface(
+              "review bodies listing findings",
+              BotNameReplies::listingBodies,
+              EnumSet.of(Shows.NAME),
+              List.of(),
+              List.of(
+                  "issue(s) GitHub accepted no review thread for",
+                  "issue(s) whose inline threads were not published")),
+          new Surface(
+              "failure notices of a cut or oversized review",
+              BotNameReplies::lengthFailureNotices,
+              EnumSet.of(Shows.NAME),
+              List.of(),
+              List.of("cut on a length limit", "exceeds the model's context window")));
 
   @ParameterizedTest
   @ValueSource(strings = {"thrillhousebot[bot]", "ThrillhouseBot[bot]", "thrillhouse-bot[bot]"})

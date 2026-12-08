@@ -1911,10 +1911,18 @@ structured command replies, and generator output) must preserve these invariants
   (`FollowUpDeltaSummary.DELTA_TITLE`, read by `isDeltaHeading`). Every other heading, footer
   and sentence that names the bot, the summary footer and `/improve` included, uses the
   configured name; the summary footer is found by `ReadBackMarkers.FOOTER`, never by its text.
-  Markdown prose takes the name through `BrandChrome.proseName` (escaped by
-  `MarkdownSafe.inline`); plain text keeps it as `displayName()` gives it (the `/fix` commit
-  message, the description of a label the bot creates), and the chat headlines of the outgoing
-  webhook escape it as their format escapes text. A name that opens with a vowel letter takes
+  Markdown prose takes the name through `BrandChrome.proseName`: escaped by
+  `MarkdownSafe.inline`, and each underscore escaped too, because a login may hold one and an
+  underscore at an end of the name pairs with another underscore of the sentence as emphasis.
+  The summary footer and a heading without the icon escape the name's underscores the same way;
+  a heading with the icon is an HTML block, which markdown does not read and where a backslash
+  would show, so it keeps the name as written. Plain text keeps the name as `displayName()` gives
+  it (the `/fix` commit message, the description of a label the bot creates), and the chat
+  headlines of the outgoing webhook escape it as their format escapes text: Slack leaves an
+  underscore as it is, Discord puts a backslash before it. `BotNameEscapingTest` renders the
+  census's markdown texts under `acme_[bot]`, and `FixServiceTest` each `/fix` reply that needs
+  the files or the model's answer, so a bare `displayName()` where markdown takes the name fails
+  one of them. A name that opens with a vowel letter takes
   "an" (`BrandChrome.withArticle`). A text a later round reads back takes the name too: the
   notices `OutdatedOutputHider` finds by their opening (the last item of this section), and the
   lead-ins behind a read-back marker (the closed and still-open lists, the CI-hold lead-ins of a
@@ -1952,9 +1960,11 @@ structured command replies, and generator output) must preserve these invariants
   - Three summary comments as `ReviewPublisher.publishSummary` posts them (a round with findings,
     the same without the agent block, and a clean round), each with the optional sections its
     `SURFACES` row requires, the review failure notice, and the texts `BotNameReplies` renders
-    (the command replies and notices, `/learnings`, the suggestion commands, the `/fix` replies,
-    the maintainer acknowledgements and status notes, the dismissal reasons, the chat headlines,
-    the labels, the file-level finding note and the review bodies) are rendered under both
+    (the command replies and notices, each command's paused notice, the `/resolve` outcomes,
+    `/learnings`, the suggestion commands, the `/fix` replies, the maintainer acknowledgements and
+    status notes, the dismissal reasons, the chat headlines, the labels, the file-level finding
+    note, the review bodies, those that list findings no thread holds among them, and the failure
+    notices of a review cut on a length limit or over the context window) are rendered under both
     default logins and a custom one. Every name on them is the installation's display name, `@`
     and its primary mention, a machine form or a fixed form of that surface. A custom login's
     slug written in another case, or with whitespace, `.`, `_`, `-` or nothing between its words,

@@ -27,12 +27,14 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.thiagogonzaga.thrillhousebot.config.ActiveModelSettings;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubAuthClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubGitDataClient;
+import dev.thiagogonzaga.thrillhousebot.github.GitHubGraphQLException;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubLabelClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
@@ -45,6 +47,7 @@ import dev.thiagogonzaga.thrillhousebot.notification.FailureCategory;
 import dev.thiagogonzaga.thrillhousebot.notification.NotificationFormat;
 import dev.thiagogonzaga.thrillhousebot.notification.NotificationPayloads;
 import dev.thiagogonzaga.thrillhousebot.notification.ReviewOutcome;
+import dev.thiagogonzaga.thrillhousebot.review.ai.AiResponses.ModelLane;
 import dev.thiagogonzaga.thrillhousebot.review.ai.DocGenerationParser;
 import dev.thiagogonzaga.thrillhousebot.review.ai.DocGenerator;
 import dev.thiagogonzaga.thrillhousebot.review.ai.FixGenerator;
@@ -54,6 +57,7 @@ import dev.thiagogonzaga.thrillhousebot.review.ai.PrDescribeAssistant;
 import dev.thiagogonzaga.thrillhousebot.review.ai.PrImproveAssistant;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewTokenLedger;
+import dev.thiagogonzaga.thrillhousebot.review.ai.TruncationReport;
 import dev.thiagogonzaga.thrillhousebot.webhook.CommentCommand;
 import dev.thiagogonzaga.thrillhousebot.webhook.CommentCommandService;
 import dev.thiagogonzaga.thrillhousebot.webhook.LearningCommands;
@@ -73,9 +77,10 @@ import java.util.concurrent.ExecutorService;
 import org.mockito.ArgumentCaptor;
 
 /**
- * The replies, notes and notices the census of {@link BotNameSpellingTest} reads beside the summary
- * comments, each written for one installation: posted through the code that posts it where a mock
- * can lead it there, else returned by the method that writes it.
+ * The replies, notes and notices the census of {@link BotNameSpellingTest} and {@link
+ * BotNameEscapingTest} read beside the summary comments, each written for one installation: posted
+ * through the code that posts it where a mock can lead it there, else returned by the method that
+ * writes it.
  */
 final class BotNameReplies {
 
@@ -128,38 +133,9 @@ final class BotNameReplies {
    * /add-docs} switched off, and the paused notice.
    */
   static String commandReplies(BotIdentity identity) {
-    var comments = mock(GitHubCommentClient.class);
-    var auth = mock(GitHubAuthClient.class);
-    when(auth.getAuthHeader(anyLong(), anyString())).thenReturn("token");
-    var config = mock(ThrillhouseConfig.class, RETURNS_DEEP_STUBS);
-    when(config.review().branding()).thenReturn(null);
-    when(config.review().fix().enabled()).thenReturn(true);
-    var authorizer = mock(ManualReviewAuthorizer.class);
-    when(authorizer.isAuthorized(any(), any(), anyLong(), any(), any())).thenReturn(true);
-    var pause = mock(PrPauseService.class);
-    when(pause.resume(any(), any(), any(), anyInt())).thenReturn(false, true);
-    var loader = mock(ReviewContextLoader.class);
-    when(loader.botSummaryCommentExists(any(), any(), any(), anyInt())).thenReturn(true);
-    var service =
-        new CommentCommandService(
-            inline(),
-            auth,
-            comments,
-            mock(GitHubReviewClient.class),
-            mock(ReviewThreadService.class),
-            mock(ReviewDispatcher.class),
-            loader,
-            pause,
-            authorizer,
-            new TriggerDetector(),
-            mock(PrDescriptionGenerator.class),
-            mock(ChangelogEntryGenerator.class),
-            mock(DocGenerationService.class),
-            mock(PrImprovementService.class),
-            mock(UnitTestGenerator.class),
-            config,
-            mock(LearningCommands.class),
-            identity);
+    var commands = Commands.of(identity);
+    when(commands.pause().resume(any(), any(), any(), anyInt())).thenReturn(false, true);
+    when(commands.loader().botSummaryCommentExists(any(), any(), any(), anyInt())).thenReturn(true);
     for (var command :
         List.of(
             CommentCommand.HELP,
@@ -171,10 +147,56 @@ final class BotNameReplies {
             CommentCommand.DESCRIBE,
             CommentCommand.FIX,
             CommentCommand.ADD_DOCS)) {
-      service.handle(context(command));
+      commands.service().handle(context(command));
     }
-    service.notifyPaused(context(CommentCommand.REVIEW));
-    return posted(comments);
+    commands.service().notifyPaused(context(CommentCommand.REVIEW));
+    return posted(commands.comments());
+  }
+
+  /** What each command that checks the pause posts on a paused pull request. */
+  static String pausedReplies(BotIdentity identity) {
+    var commands = Commands.of(identity);
+    when(commands.pause().isPaused(any(), any(), any(), anyInt())).thenReturn(true);
+    when(commands.config().review().addDocsEnabled()).thenReturn(true);
+    when(commands.config().review().improveEnabled()).thenReturn(true);
+    when(commands.config().review().generateTestsEnabled()).thenReturn(true);
+    for (var command :
+        List.of(
+            CommentCommand.SUMMARY,
+            CommentCommand.DESCRIBE,
+            CommentCommand.CHANGELOG,
+            CommentCommand.ADD_DOCS,
+            CommentCommand.IMPROVE,
+            CommentCommand.GENERATE_TESTS,
+            CommentCommand.FIX)) {
+      commands.service().handle(context(command));
+    }
+    return posted(commands.comments());
+  }
+
+  /**
+   * What {@code /resolve} posts when GitHub leaves one of the bot's threads open, then when it
+   * refuses one for want of the permission after resolving another.
+   */
+  static String resolveReplies(BotIdentity identity) {
+    var commands = Commands.of(identity);
+    var login = identity.logins().iterator().next();
+    when(commands.reviews().listPullRequestComments(any(), any(), eq(OWNER), eq(REPO), eq(PR)))
+        .thenReturn(List.of(threadRoot(1L, login), threadRoot(2L, login)));
+    when(commands.threads().threadsByRootComment(any(), eq(OWNER), eq(REPO), eq(PR)))
+        .thenReturn(
+            Map.of(
+                1L, new ReviewThreadService.ThreadRef("T1", false),
+                2L, new ReviewThreadService.ThreadRef("T2", false)));
+    when(commands.threads().resolve(any(), eq("T1"))).thenReturn(true);
+    var refusal = new ObjectMapper().createArrayNode();
+    refusal.addObject().put("message", "Resource not accessible by integration");
+    when(commands.threads().resolve(any(), eq("T2")))
+        .thenReturn(false)
+        .thenThrow(GitHubGraphQLException.from(refusal));
+    commands.service().handle(context(CommentCommand.RESOLVE));
+    commands.service().handle(context(CommentCommand.RESOLVE));
+    return posted(commands.comments());
   }
 
   /** {@code /learnings} on a repository with no learning, then with one. */
@@ -255,19 +277,22 @@ final class BotNameReplies {
   }
 
   /**
-   * The {@code /fix} replies on a thread that cannot be read, on a thread the bot did not open, and
-   * with the command switched off.
+   * The {@code /fix} replies on a thread that cannot be read, on a thread the bot did not open, on
+   * a pull request that cannot be read, on one from a fork, after a failure no step answers for,
+   * and with the command switched off.
    */
   static String fixReplies(BotIdentity identity) {
     var reviews = mock(GitHubReviewClient.class);
+    var pulls = mock(GitHubPullRequestClient.class);
+    var diffs = mock(ReviewDiffFormatter.class);
     var fix =
         new FixService(
             inline(),
             mock(GitHubAuthClient.class),
-            mock(GitHubPullRequestClient.class),
+            pulls,
             reviews,
             mock(GitHubGitDataClient.class),
-            mock(ReviewDiffFormatter.class),
+            diffs,
             mock(InstructionsResolver.class),
             mock(ProjectStackResolver.class),
             mock(FixGenerator.class),
@@ -275,14 +300,18 @@ final class BotNameReplies {
             mock(ThrillhouseConfig.class),
             mock(ActiveModelSettings.class),
             mock(ReviewTokenLedger.class),
-            new TriggerDetector(),
+            detector(identity),
             identity);
     var task = new FixService.FixTask(OWNER, REPO, PR, "main", 1L, "octocat", 7L, FILE);
     fix.execute(task);
     when(reviews.getPullRequestComment(any(), any(), any(), any(), anyLong()))
-        .thenReturn(
-            new GitHubReviewClient.PullRequestComment(
-                7L, null, FILE, "/fix", new GitHubReviewClient.ReviewResponse.User("octocat")));
+        .thenReturn(threadRoot(7L, "octocat"), threadRoot(7L, identity.logins().iterator().next()));
+    fix.execute(task);
+    when(pulls.getPullRequest(any(), any(), eq(OWNER), eq(REPO), eq(PR)))
+        .thenReturn(null, pullRequest("someone/" + REPO), pullRequest(OWNER + "/" + REPO));
+    fix.execute(task);
+    fix.execute(task);
+    when(diffs.reviewableFiles(any())).thenThrow(new IllegalStateException("unreadable diff"));
     fix.execute(task);
     fix.declineDisabled(task);
     var replies = ArgumentCaptor.forClass(GitHubReviewClient.ReplyToReviewCommentRequest.class);
@@ -440,6 +469,53 @@ final class BotNameReplies {
     return String.join("\n\n", all);
   }
 
+  /**
+   * The review bodies that list findings no thread holds: one GitHub accepted no thread for, and
+   * one whose thread sat on a batched review GitHub did not submit.
+   */
+  static String listingBodies(BotIdentity identity) {
+    var round = request(result(List.of(KEY_FINDING), List.of(), List.of()), List.of());
+    var refused = mock(GitHubReviewClient.class);
+    when(refused.createPullRequestComment(any(), any(), any(), any(), anyInt(), any()))
+        .thenThrow(
+            new WebApplicationException(Response.status(422).entity(UNRESOLVABLE_LINE).build()));
+    publisher(identity, refused, mock(ReviewThreadService.class), publisherConfig(10))
+        .postReview(round);
+    var batched = mock(GitHubReviewClient.class);
+    when(batched.createPendingReview(any(), any(), any(), any(), anyInt(), any()))
+        .thenReturn(
+            new GitHubReviewClient.ReviewResponse(9L, "", "PENDING", "sha2", null, "PRR_9"));
+    when(batched.submitReview(any(), any(), any(), any(), anyInt(), anyLong(), any()))
+        .thenThrow(new WebApplicationException(422));
+    var threads = mock(ReviewThreadService.class);
+    when(threads.addPendingReviewThread(any(), any(), any(), anyInt(), any(), any()))
+        .thenReturn("PRRT_1");
+    var config = publisherConfig(10);
+    when(config.review().batchedInlineReviewEnabled()).thenReturn(true);
+    publisher(identity, batched, threads, config).postReview(round);
+    return reviewBody(refused) + "\n\n" + reviewBody(batched);
+  }
+
+  /**
+   * The failure notices of a review whose answer was cut on a length limit and of one the provider
+   * refused for exceeding the model's context window.
+   */
+  static String lengthFailureNotices(BotIdentity identity) {
+    var comments = mock(GitHubCommentClient.class);
+    var publisher = publisher(identity, mock(GitHubReviewClient.class), comments, 0);
+    publisher.postTruncationFailureNotice(
+        "auth", OWNER, REPO, PR, new TruncationReport(ModelLane.ACTIVE, null, null, null));
+    publisher.postContextWindowFailureNotice("auth", OWNER, REPO, PR);
+    return posted(comments);
+  }
+
+  /** The body of the one review posted through {@code reviews}. */
+  private static String reviewBody(GitHubReviewClient reviews) {
+    var review = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
+    verify(reviews).createReview(any(), any(), eq(OWNER), eq(REPO), eq(PR), review.capture());
+    return review.getValue().body();
+  }
+
   private static ReviewResult result(
       List<Finding> findings,
       List<ReviewResult.PreviousFindingStatus> statuses,
@@ -485,19 +561,27 @@ final class BotNameReplies {
   /** A round with no finding whose approval a CI status that could not be read holds back. */
   private static ReviewResult unreadableCi() {
     return new ReviewResult(
-        List.of(),
-        0,
-        0,
-        0,
-        0,
+        List.of(), 0, 0, 0, 0, null, ReviewState.COMMENT, false, "", List.of(), List.of(), 0, true);
+  }
+
+  /** A thread's root comment by {@code login}, which names a finding. */
+  private static GitHubReviewClient.PullRequestComment threadRoot(long id, String login) {
+    return new GitHubReviewClient.PullRequestComment(
+        id,
         null,
-        ReviewState.COMMENT,
-        false,
-        "",
-        List.of(),
-        List.of(),
-        0,
-        true);
+        FILE,
+        "**🔴 HIGH — Unchecked cast**\n\nThe cast can fail.",
+        new GitHubReviewClient.ReviewResponse.User(login));
+  }
+
+  /** An open pull request whose head branch is in {@code headRepository}. */
+  private static GitHubPullRequestClient.PullRequestDetails pullRequest(String headRepository) {
+    return new GitHubPullRequestClient.PullRequestDetails(
+        "Title",
+        "Body",
+        new GitHubPullRequestClient.Ref(
+            "sha2", "feature", new GitHubPullRequestClient.RefRepo(headRepository)),
+        new GitHubPullRequestClient.Ref("sha1", "main"));
   }
 
   private static ReviewPublisher.PostReviewRequest request(
@@ -527,10 +611,6 @@ final class BotNameReplies {
       GitHubReviewClient reviews,
       GitHubCommentClient comments,
       int maxComments) {
-    var config = mock(ThrillhouseConfig.class, RETURNS_DEEP_STUBS);
-    when(config.github().writeRetryBudget()).thenReturn(Duration.ofMinutes(5));
-    when(config.review().maxReviewComments()).thenReturn(maxComments);
-    when(config.review().blockingStrictness()).thenReturn("balanced");
     return new ReviewPublisher(
         reviews,
         comments,
@@ -538,9 +618,93 @@ final class BotNameReplies {
         new SuggestionFormatter(),
         mock(FollowUpAnalyzer.class),
         mock(PrLabeler.class),
+        publisherConfig(maxComments),
+        identity,
+        new PendingReviewGuard());
+  }
+
+  /** A publisher for {@code identity} on {@code config} that posts no conversation comment. */
+  private static ReviewPublisher publisher(
+      BotIdentity identity,
+      GitHubReviewClient reviews,
+      ReviewThreadService threads,
+      ThrillhouseConfig config) {
+    return new ReviewPublisher(
+        reviews,
+        mock(GitHubCommentClient.class),
+        threads,
+        new SuggestionFormatter(),
+        mock(FollowUpAnalyzer.class),
+        mock(PrLabeler.class),
         config,
         identity,
         new PendingReviewGuard());
+  }
+
+  /** The configuration of a publisher that opens at most {@code maxComments} inline threads. */
+  private static ThrillhouseConfig publisherConfig(int maxComments) {
+    var config = mock(ThrillhouseConfig.class, RETURNS_DEEP_STUBS);
+    when(config.github().writeRetryBudget()).thenReturn(Duration.ofMinutes(5));
+    when(config.review().maxReviewComments()).thenReturn(maxComments);
+    when(config.review().blockingStrictness()).thenReturn("balanced");
+    return config;
+  }
+
+  /** The trigger detector of a deployment whose bot logins are {@code identity}'s. */
+  private static TriggerDetector detector(BotIdentity identity) {
+    var config = mock(ThrillhouseConfig.class, RETURNS_DEEP_STUBS);
+    when(config.github().botLogins()).thenReturn(List.copyOf(identity.logins()));
+    return new TriggerDetector(config);
+  }
+
+  /**
+   * A command service of a deployment on {@code identity}'s logins, branded as shipped, where every
+   * commenter may run a command, with the collaborators a render stubs.
+   */
+  private record Commands(
+      CommentCommandService service,
+      GitHubCommentClient comments,
+      GitHubReviewClient reviews,
+      ReviewThreadService threads,
+      PrPauseService pause,
+      ReviewContextLoader loader,
+      ThrillhouseConfig config) {
+
+    static Commands of(BotIdentity identity) {
+      var comments = mock(GitHubCommentClient.class);
+      var reviews = mock(GitHubReviewClient.class);
+      var threads = mock(ReviewThreadService.class);
+      var pause = mock(PrPauseService.class);
+      var loader = mock(ReviewContextLoader.class);
+      var auth = mock(GitHubAuthClient.class);
+      when(auth.getAuthHeader(anyLong(), anyString())).thenReturn("token");
+      var config = mock(ThrillhouseConfig.class, RETURNS_DEEP_STUBS);
+      when(config.review().branding()).thenReturn(null);
+      when(config.review().fix().enabled()).thenReturn(true);
+      var authorizer = mock(ManualReviewAuthorizer.class);
+      when(authorizer.isAuthorized(any(), any(), anyLong(), any(), any())).thenReturn(true);
+      var service =
+          new CommentCommandService(
+              inline(),
+              auth,
+              comments,
+              reviews,
+              threads,
+              mock(ReviewDispatcher.class),
+              loader,
+              pause,
+              authorizer,
+              detector(identity),
+              mock(PrDescriptionGenerator.class),
+              mock(ChangelogEntryGenerator.class),
+              mock(DocGenerationService.class),
+              mock(PrImprovementService.class),
+              mock(UnitTestGenerator.class),
+              config,
+              mock(LearningCommands.class),
+              identity);
+      return new Commands(service, comments, reviews, threads, pause, loader, config);
+    }
   }
 
   private static CommentCommandService.CommandContext context(CommentCommand command) {
