@@ -1,0 +1,263 @@
+/*
+ * Copyright 2026 Thiago Gonzaga
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package dev.thiagogonzaga.thrillhousebot.review;
+
+import static dev.thiagogonzaga.thrillhousebot.review.FollowUpRounds.finding;
+import static dev.thiagogonzaga.thrillhousebot.review.FollowUpRounds.key;
+import static dev.thiagogonzaga.thrillhousebot.review.Pr1647Fixture.FINDING;
+import static dev.thiagogonzaga.thrillhousebot.review.Pr1647Fixture.FIXED;
+import static dev.thiagogonzaga.thrillhousebot.review.Pr1647Fixture.PR_TITLE;
+import static dev.thiagogonzaga.thrillhousebot.review.Pr1647Fixture.REPLY;
+import static dev.thiagogonzaga.thrillhousebot.review.Pr1647Fixture.STALE;
+import static dev.thiagogonzaga.thrillhousebot.review.Pr1647Fixture.body;
+import static dev.thiagogonzaga.thrillhousebot.review.Pr1647Fixture.prText;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
+import java.util.List;
+import java.util.Map;
+import java.util.function.UnaryOperator;
+import org.junit.jupiter.api.Test;
+
+/**
+ * #1701 over rounds: the #1647 description finding raised in a round older than the one the next
+ * review reports on. A later round raised a finding of its own, so the description finding is no
+ * longer the effective round's; it is numbered for a status once the PR text no longer holds what
+ * it quotes, and the model's {@code resolved} closes it, answered on its thread or not.
+ */
+class DescriptionFindingAcrossRoundsTest {
+
+  /** A plain code finding a later round raises, which makes that round the effective one. */
+  private static final ReviewResponse.Finding CODE =
+      finding(
+          "medium",
+          "high",
+          "src/main/java/Foo.java",
+          10,
+          "Null check missing",
+          "parse(input) dereferences input before checking it for null.");
+
+  /** A finding on a file a push changes, raised beside the description finding. */
+  private static final ReviewResponse.Finding GUARD =
+      finding(
+          "medium",
+          "high",
+          "src/main/java/Guard.java",
+          4,
+          "Input is passed on without a guard",
+          "handle(input) passes input on unchecked.");
+
+  /** The model reports each listed finding whose key is in {@code keys} with {@code status}. */
+  private static UnaryOperator<List<ReviewResponse.PreviousFindingStatus>> answering(
+      String status, List<String> keys) {
+    return statuses ->
+        statuses.stream()
+            .map(
+                s ->
+                    keys.contains(s.key())
+                        ? new ReviewResponse.PreviousFindingStatus(
+                            s.id(), status, "The description now reads 2026-12-08.", s.key())
+                        : s)
+            .toList();
+  }
+
+  /**
+   * Round 1 raises the description finding while the description dates the release 2026-12-04, and
+   * round 2 raises {@link #CODE}; a maintainer replies on the finding's thread, or does not. Each
+   * test then sets the PR text and the answer of the review after them.
+   */
+  private static FollowUpRounds afterACodeRound(boolean replied) {
+    var rounds = new FollowUpRounds(BlockingStrictness.BALANCED);
+    rounds.prText = prText(STALE);
+    rounds.round(List.of(FINDING));
+    rounds.round(List.of(CODE));
+    if (replied) {
+      rounds.reply(FINDING, REPLY);
+    }
+    return rounds;
+  }
+
+  /** The status the round gave the description finding as an earlier round's. */
+  private static ReviewResult.PreviousFindingStatus descriptionFindingStatus(ReviewResult result) {
+    return result.previousStatuses().stream()
+        .filter(s -> s.fromEarlierRound() && FINDING.equals(s.earlierRound().finding()))
+        .findFirst()
+        .orElseThrow(() -> new AssertionError(result.previousStatuses().toString()));
+  }
+
+  private static List<String> openTitles(FollowUpRounds rounds) {
+    return rounds.open().stream().map(Finding::title).toList();
+  }
+
+  @Test
+  void aPr1647DescriptionFindingFromAnOlderRoundClosesOnceTheDescriptionDropsTheDate() {
+    var rounds = afterACodeRound(false);
+    rounds.prText = prText(FIXED);
+    rounds.answer = answering("resolved", List.of(key(FINDING)));
+    var ctx = rounds.context(List.of());
+
+    var third = rounds.round(List.of());
+
+    assertEquals(
+        List.of(CODE, FINDING),
+        FollowUpAnalyzer.priorListing(ctx, ctx::lineResolver, FollowUpRounds.BOT, prText(FIXED))
+            .findings(),
+        "the effective round's finding, then the description finding numbered after it");
+    assertEquals(
+        FollowUpAnalyzer.priorListing(
+            ctx.priorAiResponses(),
+            ctx::lineResolver,
+            ctx.inlineComments(),
+            FollowUpRounds.BOT,
+            ctx.verifiedWriters(),
+            prText(FIXED)),
+        FollowUpAnalyzer.priorListing(ctx, ctx::lineResolver, FollowUpRounds.BOT, prText(FIXED)),
+        "the context's listing is the rounds' listing");
+    var status = descriptionFindingStatus(third);
+    assertEquals("resolved", status.status());
+    assertEquals(FollowUpAnalyzer.MODEL_RESOLVED_NOTE, status.note());
+    assertNotNull(status.earlierRound().threadRootId(), "its own thread is resolved");
+    assertEquals(List.of(FINDING), third.earlierRoundCloses("resolved"));
+    assertEquals(1, third.resolvedPreviousCount());
+    assertEquals(List.of(CODE.title()), openTitles(rounds));
+    var closed =
+        ClosedThisRound.render(third, ctx.previousFindingsList(), "c62c224f8", FollowUpRounds.BOT);
+    assertTrue(
+        closed.contains("✓ Resolved: Raised in an earlier review; reported resolved"), closed);
+    assertFalse(closed.contains("file that changed"), "the file did not change: " + closed);
+  }
+
+  @Test
+  void whileTheDescriptionStillDatesTheReleaseTheOlderFindingIsHeldWithoutAsking() {
+    var rounds = afterACodeRound(false);
+    rounds.answer = answering("resolved", List.of(key(FINDING)));
+    var ctx = rounds.context(List.of());
+
+    var third = rounds.round(List.of());
+
+    assertEquals(
+        List.of(CODE),
+        FollowUpAnalyzer.priorListing(ctx, ctx::lineResolver, FollowUpRounds.BOT, prText(STALE))
+            .findings());
+    var status = descriptionFindingStatus(third);
+    assertEquals("unresolved", status.status());
+    assertEquals(FollowUpAnalyzer.HELD_NOTE, status.note());
+    assertEquals(2, openTitles(rounds).size(), openTitles(rounds).toString());
+    assertTrue(openTitles(rounds).containsAll(List.of(FINDING.title(), CODE.title())));
+  }
+
+  @Test
+  void aWritersReplyDoesNotTurnTheFixedDescriptionFindingIntoADecline() {
+    var rounds = afterACodeRound(true);
+    rounds.prText = prText(FIXED);
+    rounds.answer = answering("resolved", List.of(key(FINDING)));
+
+    var third = rounds.round(List.of());
+
+    var status = descriptionFindingStatus(third);
+    assertEquals("resolved", status.status());
+    assertEquals(FollowUpAnalyzer.MODEL_RESOLVED_NOTE, status.note());
+    assertEquals(0, third.previousCount("justified"), third.previousStatuses().toString());
+    assertEquals(List.of(CODE.title()), openTitles(rounds));
+  }
+
+  @Test
+  void withoutTheModelsResolvedTheReplyStillSettlesItAsBefore() {
+    var rounds = afterACodeRound(true);
+    rounds.prText = prText(FIXED);
+    rounds.answer = answering("unresolved", List.of(key(FINDING)));
+
+    var third = rounds.round(List.of());
+
+    var status = descriptionFindingStatus(third);
+    assertEquals("justified", status.status());
+    assertEquals(FollowUpAnalyzer.STANDING_DECLINE_NOTE, status.note());
+    assertEquals(List.of(CODE.title()), openTitles(rounds));
+  }
+
+  /** What the model answers on the two older findings: which it resolves, and under whose ids. */
+  private record OlderAnswer(String name, boolean swapped, List<ReviewResponse.Finding> resolved) {}
+
+  /**
+   * {@link #GUARD} on a file a push changed is numbered 2 and the description finding 3. A {@code
+   * resolved} closes the finding whose key it echoes, under its own number or the other's: never
+   * the other finding.
+   */
+  @Test
+  void eachResolvedClosesTheOlderFindingItsKeyNames() {
+    var listedAt = Map.of(2, GUARD, 3, FINDING);
+    var other = Map.of(GUARD, FINDING, FINDING, GUARD);
+    for (var answer :
+        List.of(
+            new OlderAnswer("both under their own numbers", false, List.of(GUARD, FINDING)),
+            new OlderAnswer("both under each other's numbers", true, List.of(GUARD, FINDING)),
+            new OlderAnswer(
+                "the description finding's under GUARD's number", true, List.of(FINDING)),
+            new OlderAnswer(
+                "GUARD's under the description finding's number", true, List.of(GUARD)))) {
+      var rounds = new FollowUpRounds(BlockingStrictness.BALANCED);
+      rounds.prText = prText(STALE);
+      rounds.round(List.of(GUARD, FINDING));
+      rounds.round(List.of(CODE));
+      rounds.push(GUARD.file());
+      rounds.prText = prText(FIXED);
+      rounds.answer =
+          statuses ->
+              statuses.stream()
+                  .map(
+                      s -> {
+                        var listed = listedAt.get(s.id());
+                        if (listed == null) {
+                          return s;
+                        }
+                        // A swapped answer writes each finding's key under the other's number.
+                        var meant = answer.swapped() ? other.get(listed) : listed;
+                        return new ReviewResponse.PreviousFindingStatus(
+                            s.id(),
+                            answer.resolved().contains(meant) ? "resolved" : "unresolved",
+                            "fixed",
+                            key(meant));
+                      })
+                  .toList();
+      var ctx = rounds.context(List.of());
+
+      var third = rounds.round(List.of());
+
+      var at = answer.name() + ": " + third.previousStatuses();
+      assertEquals(
+          List.of(CODE, GUARD, FINDING),
+          FollowUpAnalyzer.priorListing(ctx, ctx::lineResolver, FollowUpRounds.BOT, prText(FIXED))
+              .findings(),
+          at);
+      assertEquals(answer.resolved(), third.earlierRoundCloses("resolved"), at);
+      // GUARD's code reads as gone on the pushed file, so the backstop supersedes it when it is
+      // not resolved; the description finding's is still there, so it stays open.
+      assertEquals(
+          !answer.resolved().contains(FINDING), openTitles(rounds).contains(FINDING.title()), at);
+    }
+  }
+
+  /** The loader lists from the request's text and the pipeline from the fenced prompt's. */
+  @Test
+  void theLoaderAndThePipelineListFromTheSameText() {
+    var text = PromptSections.prContext(PR_TITLE, body(FIXED));
+
+    assertEquals(text, PromptTemplateEscaper.unfence(PromptTemplateEscaper.fence(text)));
+  }
+}

@@ -131,7 +131,7 @@ same diff.
 | Tidying after a posted review (`REVIEW_HIDE_OUTDATED_ENABLED`, on by default): minimize the bot's superseded reviews, summaries, status notices and the roots of addressed threads GitHub would not resolve. Only the bot's own entries, never a delete; a new notice or acknowledgement is built from an opening constant there that `NOTICE_OPENINGS` lists, or is pinned in a test | `review/OutdatedOutputHider.hide`, the last write step in `ReviewOrchestrator` and after the held approval in `CiHoldRevisit`, over `github/CommentVisibilityService` |
 | Stand down before the first write: a chain of `review/PrePublishGuard`s run in order, first stand-down wins, shared consequences (skip counted, check run skipped) applied once. Order: head moved (#704, with the #806 carry-over), then a rejecting label gate (#1021). A new guard is added to the coordinator's list, not to the orchestrator. A head that moved while the context loaded (`ReviewContextLoader.StaleReviewException.headMoved`) gets the same consequences and is not a failure; it stashes nothing, and an entry it was due to take stays for the next review of the pull request (#1576; `SupersededFindingsCarryover.take` hands the entry to a review of any head and does not use it up, `ReviewStandDown.published` does once a review is posted, so a run that fails, is label-gated or never starts loses nothing: only a run that stands down for a moved head replaces the entry, and a run that ends without posting for any other reason leaves it as it found it but for the doubts it cast on carried findings, which are written to the entry when cast (`NotGot.doubted`, under "A run whose head moved stands down before its first write" below); do not drop the entry for a head again, and do not write it back from a run that was not superseded. The entry is keyed by installation id, repository id and number, never by name, and goes on closure. No head is compared: what a carried finding may claim is decided for each finding against the code the review has, by the rule under "A run whose head moved stands down before its first write" below): no failure notice, failed-outcome metric or failure notification (#1412); an unreadable head stays a failure | `review/ReviewStandDown.beforeFirstWrite` over `HeadMovedGuard` (with `SupersededFindingsCarryover`), `LabelGateGuard` (with `PullRequestLabelGate`); `ReviewStandDown.supersededWhileLoading` from `ReviewOrchestrator.closeSupersededWhileLoading` |
 | Load diff, every earlier round (from the stored `ReviewSession.aiResponseJson`), threads and conversation, instructions, labels, project stack, config-key and patch-coverage context | `review/ReviewContextLoader` (with `PatchCoverageResolver`, `ConfigKeyContextResolver`, `BugFixContextResolver`, `SupersededFindingsCarryover`) |
-| Previous-findings prompt section: the numbered effective round, then the unnumbered "still open from earlier rounds" and "answered in earlier rounds" sections, then the older rounds' open findings a `resolved` could stand for (file changed, change unknown, or a named file changed), numbered on after the effective round's (#1319, #1316) | `review/FollowUpAnalyzer.buildPreviousFindingsContext` (with `effectivePreviousRoundIndex`, `openEarlierRoundFindings`), `FollowUpAnalyzer.priorListing` / `formatEarlierListed` (`review/PriorListing`), joined in `ReviewContextLoader.load` |
+| Previous-findings prompt section: the numbered effective round, then the unnumbered "still open from earlier rounds" and "answered in earlier rounds" sections, then the older rounds' open findings a `resolved` could stand for (file changed, change unknown, or a named file changed), numbered on after the effective round's (#1319, #1316), and last the older findings about the PR description, answered on their thread or not, whose quoted claims the PR text no longer holds (#1701); a numbered finding is left out of the answered section (`FollowUpAnalyzer.withoutNumbered`) | `review/FollowUpAnalyzer.buildPreviousFindingsContext` (with `effectivePreviousRoundIndex`, `openEarlierRoundFindings`), `FollowUpAnalyzer.priorListing` / `formatEarlierListed` (`review/PriorListing`), joined in `ReviewContextLoader.load` |
 | Early CI reading and the opt-in CI-failure section | `review/ReviewCiReadings` (the readings a review takes and when), `review/CiStatusEvaluator`, `review/CiFailureContextResolver`; a GitHub Actions check run that completed without passing is judged by the newest check run of its name that ran after it, among the other runs of the same workflow, event, head repository and head branch (`review/SupersededCheckRuns`, whose class comment states the rule and whose truth table `SupersededCheckRunsTest.theRuleForOneCheckAndOneLaterStartedRun` pins it, #1575, #1578). The unit that is newer or older is the check run (`started_at`), never the workflow run: after "Re-run failed jobs" a run starts last while the jobs it did not run again keep their first-attempt check runs, which started before the run's reset `run_started_at` and replace nothing. A failed check is replaced only by a namesake that started after it (left out when every such namesake in the deciding run succeeded or failed in its place, pending while one runs, standing when one was skipped, neutral or cancelled). A cancelled check is stamped when it was cancelled, so it is also replaced by a namesake that a later-started run ran in its own attempt (started at or after that run's start); with no namesake that counts it is left out only when no later-started run holds the name at all and those that started last ended in success or failure (a job cancelled before its matrix expanded has no namesake, #1575; do not match names by prefix; a required check dropped this way is re-added as pending by `addMissingRequiredChecks`). A later run still going on without the name, started at or after the newest namesake that counts, makes the check pending. Runs that started together are ordered by `created_at`; a missing or tied time that would decide replaces nothing; a check is never judged by another check of its own run. Accepted limits: a run listed without an event name hub4j knows (`pull_request_target` reads as `UNKNOWN`), a head repository (a fork deleted since), a head branch or a start time belongs to no group (`Trigger.known`), and the listing names no pull request a run was started for (`pull_requests` is empty for forks and lists matching, not triggering, pull requests), so two pull requests from one branch into two bases are one group; the commit's workflow runs are listed (`GitHubTokenReads.commitWorkflowRuns`) only when a GitHub Actions check run completed without passing, a failed listing leaving every check run as reported; TAP `TODO` and `SKIP` directives are expected outcomes, excluded both when collecting failed tests and when reading them back via `CiFailureCitations` (#1110). When the early reading counted a pending check or saw no check besides the bot's own (`CiFailures.reported`), the summary's citations are read from a section refreshed after the model call (`ReviewCiReadings.refreshFailures` → `CiStatusEvaluator.checkRunFailures`, or the gate's own re-read, then `CiFailureContextResolver.refresh`, #1092), and `FindingVerificationService.floorCiCitedConfidence` lifts a low-confidence finding citing it, the round persisted again (`floorOnRefreshedCi`); the review and verifier calls keep the review-start section |
 | Opt-in static-analysis section (#34): the annotations that completed check runs (a Code Scanning check such as "CodeQL", linters) attached to reviewable changed files, less an Actions job's runner notices, from the same early CI reading (`CiFailures.annotated`); one annotations page for at most `StaticAnalysisConfig.MAX_CHECKS` checks, other apps before GitHub Actions jobs; a failing run is left out only when the CI-failure section reads its annotations (matched by check-run id); review call only, no verifier evidence, so a finding raised from it stands on the diff | `review/CiStatusEvaluator`, `review/StaticAnalysisContextResolver`, `ReviewPromptAssembler.staticAnalysisSection` |
 | Opt-in review learnings: recall before the call (ranked, capped section and typed selection) | `review/ReviewLearnings.recall` (reads `ReviewLearningService.listActive` once) |
@@ -639,7 +639,10 @@ also posts a finding through the publisher and finds its thread from the stored 
   finding, so nothing keyed by id resolves or learns from it; the standing decline instead carries
   its finding and the root of its own thread, found by marker and content
   (`ReviewResult.EarlierRound`), which `ReviewPublisher.resolveAddressedThreads` resolves and
-  `FollowUpAnalyzer.survivingEarlierRoundDeclines` offers to the learnings capture (#958).
+  `FollowUpAnalyzer.survivingEarlierRoundDeclines` offers to the learnings capture (#958). An
+  answered older finding about the PR description whose quoted claim the PR text no longer holds
+  is numbered for the model (#1701, below), so its `resolved` closes the finding before the
+  backstop records the reply as a decline; any other status leaves that standing decline.
 - **Only a verified writer's comment changes a finding's status.** `VerifiedWritersResolver` asks
   GitHub for the collaborator permission of each distinct comment author whose
   `author_association` could hold write access, once per review in `ReviewContextLoader.load`
@@ -743,10 +746,7 @@ also posts a finding through the publisher and finds its thread from the stored 
   or by a file name with an extension no other changed file shares) changed since that round
   (`NamedFiles.changedSince`, #1316): a docs-versus-code finding fixed in the document is then
   asked about and its `resolved` stands. A finding about the PR description is fixed in the
-  description, not in its file, so the model's `resolved` on one of the effective round's stands
-  once the PR text the call was given no longer holds any passage the finding quotes from it, and
-  is held under `DESCRIPTION_HELD_NOTE` while it does (`DescriptionClaims`, #1701); an older
-  round's such finding on an unchanged file is still held without asking. A present anchor is open, except that a model `resolved`
+  description, not in its file: see the next rule (#1701). A present anchor is open, except that a model `resolved`
   stands on a changed file (`ModelStatusScreen`); an anchor gone with the suggested replacement added in the
   file is `resolved` (`replacementLanded`, `REPLACEMENT_LANDED_NOTE`), not superseded; an anchor
   gone with nothing matching is superseded, as before (the model's `unresolved` cannot keep it, its
@@ -755,12 +755,51 @@ also posts a finding through the publisher and finds its thread from the stored 
   round's (`FollowUpAnalyzer.priorListing`) whenever a `resolved` could stand for it: first those
   on a changed file, then those whose file's change is `UNKNOWN` (past `MAX_COMPARISONS` heads, at
   the file cap) or that name a changed file, so every open finding of every round gets a status
-  (#1316); one whose file and named files are unchanged is held without asking. Its status never joins the round's own: `PriorListing.ofEffectiveRound` takes
+  (#1316); one whose file and named files are unchanged is held without asking, unless the PR
+  text no longer holds what it quotes (#1701, next rule). Its status never joins the round's own: `PriorListing.ofEffectiveRound` takes
   it out in `VerdictBuilder.build`, and its `resolved` reaches the backstop as an
   `EARLIER_ROUND_ID` status carrying the finding's key (`earlierRoundResolutions`), which closes
   the finding under `MODEL_RESOLVED_NOTE` and records the close with the round like any earlier
   round's close. The stored response may still hold such a status under its listing id; every
   replay maps ids onto the round it reported on and skips one past it.
+- **A finding about the PR description is closed by fixing the description** (#1701). Such a
+  finding sits on a line of code, but its file stays unchanged when the author corrects the
+  description, so the #1319 rule above held it for good and only a decline closed it (#1647).
+  `DescriptionClaims` reads a finding whose title or description reports a mismatch with the PR
+  description (`PrSummaryGenerator.reportsDescriptionMismatch`) and quotes at least one passage a
+  claim cue attributes to the PR text (`DescriptionGapScreen.attributedQuotes`, the loop
+  `misquotes` uses), with no `suggestion_new` and rated below high; with no PR text it reads none.
+  `withdrawn` is true when the text holds none of those passages, `stillHeld` when it holds one.
+  - The model's `resolved` is still needed. On a file unchanged since the raising round, or whose
+    change is unknown with its anchor present, `ModelStatusScreen` lets it stand when the claim is
+    withdrawn and holds it under `DESCRIPTION_HELD_NOTE` while the text still holds a passage.
+  - An older round's such finding that no file rule lists is numbered last (`priorListing`'s
+    `CLAIM_WITHDRAWN` tier, after the changed and the unknown ones, so no other id moves), answered
+    on its own thread or not, and left out of the "answered in earlier rounds" section, by key
+    (`withoutNumbered`). Its `resolved` reaches the backstop as any older listed finding's does
+    and closes it under `MODEL_RESOLVED_NOTE`, which names no reason for that, ahead of a reply's
+    standing decline.
+  - The loader, the pipeline and the verdict list from one text, byte for byte:
+    `PromptSections.prContext` of the request's title and description. The loader builds it from
+    `req`; the pipeline unfences the prompt's `prContext` (`FindingPipeline.prText`, both lanes,
+    never the clipped copy `PrContextBudget.bound` makes); the verdict reads
+    `VerdictBuilder.RoundSources.prText`, never the claim text, which adds the linked-issue
+    section. Given different texts the ids would drift: a `resolved` under one number could close
+    another finding.
+  - Limits. Never closed this way: a finding with `suggestion_new`, one rated high or critical,
+    one that quotes nothing it attributes to the PR text (a paraphrase only), one with no file;
+    their exits are a maintainer's clear or decline. A quote that was never in the description
+    reads as withdrawn, so such a finding is asked about every round and a mistaken `resolved`
+    stands. A numbered older finding is shown without its thread replies, and its file must be
+    wholly in a call (`scopeStatusesToBatch`), or it stays held. A model `justified` on a listed
+    older finding is dropped, as before, so an answered one not reported resolved still closes as
+    a standing decline. A description finding cleared from the conversation is not raised again
+    while its file is unchanged, whatever the description says later (#1430). The text is the one
+    the review read when it started; nothing is stored, the rule is recomputed every round, and a
+    closed finding stays closed if the description goes back to the old claim. When the
+    previous-findings section passes its token share, every entry is cut to its entry line and
+    then the last entries, these among them, are left out first
+    (`DiffBudgetPlanner.boundPreviousFindings`); a left-out one is held.
 - **Every patch is parsed once, by one parser, with both sides** (#1321). `PatchIndex` is the
   only parser: `DiffLineResolver` (over `DiffIndex.ofPatches`, built once per review), the quote
   check and the framework filter (over `DiffIndex.ofFormattedDiff` of the call's own text, which

@@ -1109,11 +1109,13 @@ reports a mismatch with the description is named in the section by title and
 location.
 
 Such a finding sits on a line of code, but it is fixed by editing the
-description. On the next review the model's report that it is resolved stands
+description. On any later review the model's report that it is resolved stands
 once the description no longer holds the words the finding quotes from it, even
-though the finding's file is unchanged. While the description still holds them,
-the finding stays open and its status note says so. A finding with a suggested
-code change, or rated high or critical, still needs its file to change.
+though the finding's file is unchanged, and whichever earlier review raised it.
+A maintainer's reply on its thread does not turn that fix into a decline. While
+the description still holds the words, the finding stays open and its status
+note says so. A finding with a suggested code change, or rated high or
+critical, still needs its file to change.
 
 A gap stays listed on later rounds until one of these happens: the summary call
 says what resolved it, the same gap is reported again, the quoted claim leaves

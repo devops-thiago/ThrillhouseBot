@@ -86,7 +86,10 @@ final class FollowUpRounds {
   /** What the model answers in place of the statuses built for it. */
   UnaryOperator<List<ReviewResponse.PreviousFindingStatus>> answer = statuses -> statuses;
 
-  /** The PR text the review call is given, which the status screen reads; none by default. */
+  /**
+   * The PR text the review read, which the listing, the status screen and the verdict read; none by
+   * default.
+   */
   String prText;
 
   FollowUpRounds(BlockingStrictness mode) {
@@ -191,7 +194,7 @@ final class FollowUpRounds {
       return new ReviewResponse(raised, List.of(), null);
     }
     var lineResolver = ctx.lineResolver();
-    var listing = FollowUpAnalyzer.priorListing(ctx, () -> lineResolver, BOT);
+    var listing = FollowUpAnalyzer.priorListing(ctx, () -> lineResolver, BOT, prText);
     var statuses = new ArrayList<ReviewResponse.PreviousFindingStatus>();
     for (var i = 0; modelReports && i < listing.findings().size(); i++) {
       statuses.add(
@@ -264,9 +267,21 @@ final class FollowUpRounds {
     return result;
   }
 
-  /** The verdict of a round, without posting or storing anything. */
+  /** The verdict of a round, without posting or storing anything, given {@link #prText}. */
   ReviewResult build(ReviewContextLoader.ReviewContext ctx, ReviewResponse guarded) {
-    return verdicts.build(ctx, guarded, CI_CLEAR, PLAN);
+    return verdicts.build(
+        ctx,
+        guarded,
+        CI_CLEAR,
+        PLAN,
+        new VerdictBuilder.RoundSources(
+            "",
+            CiFailureCitations.NONE,
+            new VerdictBuilder.LinkedIssueContext("", BaseCodeCitations.NONE),
+            VerdictBuilder.CheckedInputs.EMPTY,
+            null,
+            null,
+            prText));
   }
 
   private void post(List<ReviewResponse.Finding> kept) {

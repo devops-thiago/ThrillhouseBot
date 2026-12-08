@@ -352,7 +352,8 @@ public class FindingPipeline {
               budgetedBatch,
               plan,
               followUpAnalyzer.previousFindingFilesById(
-                  FollowUpAnalyzer.listedPreviousFindings(ctx, lineResolver, botIdentity)));
+                  FollowUpAnalyzer.listedPreviousFindings(
+                      ctx, lineResolver, botIdentity, prText(promptInputs))));
       aiResponse = new ReviewResponse(aiResponse.findings(), scoped, aiResponse.summary());
     }
     // #60: the deterministic scan's findings join after verification, so no model grades them.
@@ -501,7 +502,8 @@ public class FindingPipeline {
     // #1319: the ids run on past that round over the older rounds' findings the prompt numbered.
     var previousFilesById =
         followUpAnalyzer.previousFindingFilesById(
-            FollowUpAnalyzer.listedPreviousFindings(ctx, lineResolver, botIdentity));
+            FollowUpAnalyzer.listedPreviousFindings(
+                ctx, lineResolver, botIdentity, prText(promptInputs)));
 
     var run =
         new BatchRun(

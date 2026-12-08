@@ -11,8 +11,11 @@ All notable changes to ThrillhouseBot.
   after the author corrected the description and the model reported the finding resolved. The
   only way out was a `declined` reply, which recorded a fixed finding as declined. The model's
   report now stands once the PR title and description no longer hold any passage the finding
-  quotes from them. While they still do, the finding stays open and its note says so. A finding
-  with a suggested code change, or rated high or critical, still needs its file to change.
+  quotes from them. While they still do, the finding stays open and its note says so. This holds
+  whichever earlier review raised the finding: one raised before the latest review that had
+  findings is now asked about too, so a maintainer's reply on its thread no longer closes it as
+  declined. A finding with a suggested code change, or rated high or critical, still needs its file
+  to change.
 
 ## [0.10.0] - 2026-12-08
 

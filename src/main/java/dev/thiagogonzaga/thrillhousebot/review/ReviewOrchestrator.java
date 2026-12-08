@@ -405,6 +405,9 @@ public class ReviewOrchestrator {
                       evidence.criterionVerdicts().all(), linkedIssues, req.commitSha()));
 
       var ciCitations = CiFailureCitations.parse(renderedCiFailures, ctx.reviewableFiles());
+      // #1701: the PR text the loader listed the older findings from, which the verdict lists
+      // them from again.
+      var prText = PromptSections.prContext(req.prTitle(), req.prDescription());
       // #1074: the description findings the summary names must quote or paraphrase this text.
       var result =
           verdictBuilder.build(
@@ -413,9 +416,7 @@ public class ReviewOrchestrator {
               ciEvaluation,
               plan,
               new VerdictBuilder.RoundSources(
-                  PromptSections.prContext(req.prTitle(), req.prDescription())
-                      + "\n"
-                      + linkedIssues,
+                  prText + "\n" + linkedIssues,
                   ciCitations,
                   // #1148: the description alone, never the issue text, is read for citations.
                   new VerdictBuilder.LinkedIssueContext(
@@ -433,7 +434,8 @@ public class ReviewOrchestrator {
                       !ciFailures.isBlank()),
                   // #1452: the summary footer's dashboard session link and reviewed commit.
                   sessionUrl(session),
-                  req.commitSha()));
+                  req.commitSha(),
+                  prText));
 
       String conclusion = VerdictBuilder.conclusionForResult(result);
       String checkTitle = verdictBuilder.checkTitle(result);
