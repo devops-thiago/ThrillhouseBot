@@ -361,7 +361,8 @@ final class BotNameCensus {
     when(nudge.minFiles()).thenReturn(1);
     when(nudge.minChangedLines()).thenReturn(1);
     when(review.largePrNudge()).thenReturn(nudge);
-    when(review.summaryCollapse()).thenReturn(mock(ThrillhouseConfig.SummaryCollapseConfig.class));
+    var collapse = mock(ThrillhouseConfig.SummaryCollapseConfig.class);
+    when(review.summaryCollapse()).thenReturn(collapse);
     var ribbon = mock(ThrillhouseConfig.SummaryRibbonConfig.class);
     when(ribbon.enabled()).thenReturn(true);
     when(ribbon.impactLine()).thenReturn(true);
