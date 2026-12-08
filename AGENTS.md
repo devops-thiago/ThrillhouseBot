@@ -629,8 +629,8 @@ also posts a finding through the publisher and finds its thread from the stored 
   `BotIdentity.primaryMention()`, and the bot's name is `BotIdentity.displayName()` (see
   [GitHub output visual identity](#github-output-visual-identity)). `BotNameSpellingTest` fails
   on an `@` written before the brand in a string literal, and on a literal ending in an `@` that
-  is joined to anything but a `primaryMention()` read, unless it lists the case with a reason. A
-  new surface that lists unthreaded findings adds the instruction too.
+  is concatenated or appended to anything but a `primaryMention()` read, unless it lists the case
+  with a reason. A new surface that lists unthreaded findings adds the instruction too.
 - **A decline is weighed, on every round it applies to** (#169, #947). One write-access reply whose
   premise the reviewed code contradicts reopens the finding (`recheckDeclines`); a second reply
   always stands. A decline on an older round's finding goes through the same test in the backstop
@@ -1908,22 +1908,25 @@ structured command replies, and generator output) must preserve these invariants
     out, which is listed with the code around it.
   - A literal ending in an `@` that is concatenated or appended to an operand reads
     `primaryMention()`, as written or through a `MarkdownSafe` escape, or is listed.
-  - Outside `BotIdentity`, only listed statements reach the shipped identity: a read of
-    `DEFAULT_LOGINS` or `DEFAULT_DISPLAY_NAME`, an identity built from no logins
-    (`BotIdentity.from(null)`, `BotIdentity.of()`, or built directly), or a `BrandChrome` name,
-    heading or footer given none. Listed today: `BrandChrome`'s two fallbacks, the `/help`
+  - Outside `BotIdentity`, only listed statements reach the shipped identity in these forms: a
+    read of `DEFAULT_LOGINS` or `DEFAULT_DISPLAY_NAME`; `BotIdentity.from(null)`,
+    `BotIdentity.from(List.of())` or `BotIdentity.of()`; `new BotIdentity(`; `displayName`,
+    `summaryHeading` or `summaryFooter` given a literal `null`, cast or not, as first argument, or
+    `botHeading` given one as second. Listed today: `BrandChrome`'s two fallbacks, the `/help`
     fallback, `PrSummaryGenerator`'s test constructors and its summary heading.
   - Outside `BotIdentity`, no statement upper-cases a mention (a `primaryMention()`,
-    `mentionNames()`, `logins()` or `botLogins()` read, a variable given one, or a name that says
-    it holds a mention), by a call, a method reference such as `String::toUpperCase`, or a method
-    that returns a String parameter upper-cased. Each such method is listed.
-  - Three summary comments as `ReviewPublisher.publishSummary` posts them, with every section that
-    can name the bot turned on (a round with findings, the same without the agent block, and a
-    clean round), and the review failure notice are rendered under both default logins and a
-    custom one. Every name on them is the installation's display name, `@` and its primary
-    mention, a machine form or a fixed form of that surface, and the installation's slug written
-    in another case or with other separators is flagged. A new surface that names the bot joins
-    the test's `SURFACES` table.
+    `mentionNames()`, `logins()` or `botLogins()` read, a variable assigned one with no semicolon
+    between, or a name that says it holds a mention) by a call or a method reference to
+    `toUpperCase`, `toTitleCase` or a listed helper. Every String method whose body upper-cases
+    one of its String parameters is a listed helper.
+  - Three summary comments as `ReviewPublisher.publishSummary` posts them (a round with findings,
+    the same without the agent block, and a clean round), each with the optional sections its
+    `SURFACES` row requires, and the review failure notice are rendered under both default logins
+    and a custom one. Every name on them is the installation's display name, `@` and its primary
+    mention, a machine form or a fixed form of that surface. A custom login's slug written in
+    another case or with other separators is flagged; machine forms of the default slugs, such as
+    `thrillhouse_bot`, are allowed. A new surface that names the bot joins the `SURFACES` table.
+  - What the guard lets through is listed under "Known limits" in the test's class comment.
 - **GitHub Alert verdict mapping (`SummaryRibbon.alertKind` / `verdictCard`).** Wrap the summary
   verdict ribbon in a native GitHub Alert via `BrandChrome.alertCard(BrandChrome.AlertKind, List)`
   followed by a blank line so subsequent Markdown does not stay inside the blockquote:
