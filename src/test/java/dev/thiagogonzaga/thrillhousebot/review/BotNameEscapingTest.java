@@ -71,7 +71,11 @@ class BotNameEscapingTest {
         surface("failure notice", BotNameCensus::failureNotice),
         surface(
             "failure notices of a cut or oversized review", BotNameReplies::lengthFailureNotices),
-        surface("summary of a round with findings", BotNameCensus::findingsSummary));
+        surface("summary of a round with findings", BotNameCensus::findingsSummary),
+        surface(
+            "summary of a round with findings, without the agent block",
+            BotNameCensus::findingsSummaryWithoutAgentBlock),
+        surface("summary of a clean round", BotNameCensus::cleanSummary));
   }
 
   private static Arguments surface(String name, Function<BotIdentity, String> render) {
