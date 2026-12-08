@@ -580,6 +580,8 @@ class BotNameSpellingTest {
                 var shipped = BrandChrome.displayName(null).equals(id.displayName());
                 var also = BotIdentity.from(null).equals(id) || BotIdentity.of().equals(id);
                 var heading = brand.summaryHeading((String) null) + brand.botHeading(2, null, "x");
+                var built = BotIdentity.from(List.of()).equals(id) || new BotIdentity(Set.of()).equals(id);
+                var footer = brand.summaryFooter((String) null, List.of());
                 return shipped ? id.displayName() : id.primaryMention().replace('-', ' ');
               }
             }
@@ -591,7 +593,10 @@ class BotNameSpellingTest {
             "return BotIdentity.DEFAULT_DISPLAY_NAME",
             "var shipped = BrandChrome.displayName(null).equals(id.displayName())",
             "var also = BotIdentity.from(null).equals(id) || BotIdentity.of().equals(id)",
-            "var heading = brand.summaryHeading((String) null) + brand.botHeading(2, null, \" \")"),
+            "var heading = brand.summaryHeading((String) null) + brand.botHeading(2, null, \" \")",
+            "var built = BotIdentity.from(List.of()).equals(id) || new"
+                + " BotIdentity(Set.of()).equals(id)",
+            "var footer = brand.summaryFooter((String) null, List.of())"),
         shippedIdentityReads(source).toList());
   }
 
@@ -767,6 +772,9 @@ class BotNameSpellingTest {
           static String login(BotIdentity id) {
             return id.logins().iterator().next().toUpperCase(Locale.ROOT);
           }
+          static String titled(ThrillhouseConfig config) {
+            return Character.toTitleCase(config.github().botLogins().get(0).charAt(0)) + "x";
+          }
           static String helped(BotIdentity id) {
             return ReviewResult.capitalize(id.primaryMention());
           }
@@ -781,6 +789,8 @@ class BotNameSpellingTest {
             "Sample.java: return Character.toUpperCase(mention.charAt(0)) + mention.substring(1)",
             "Sample.java: return label.toUpperCase(Locale.ROOT)",
             "Sample.java: return id.logins().iterator().next().toUpperCase(Locale.ROOT)",
+            "Sample.java: return Character.toTitleCase(config.github().botLogins().get(0).charAt(0))"
+                + " + \" \"",
             "Sample.java: return ReviewResult.capitalize(id.primaryMention())"),
         upperCasedMentions(MainSources.of("Sample.java", source), UPPER_CASING_CALL).toList());
   }
@@ -970,6 +980,15 @@ class BotNameSpellingTest {
                     (token.mentioned() ? "@" : "")
                         + token.word()
                         + (token.allowed(acme, List.of(fixed)) ? " allowed" : " flagged"))
+            .toList());
+    // A known limit: the default slugs' machine forms pass however the slug is re-spelt in them.
+    var dashed = BotIdentity.of("thrillhouse-bot[bot]");
+    assertEquals(
+        List.of("thrillhouse_bot allowed", "thrillhouse allowed"),
+        Token.in("thrillhouse_bot or thrillhouse.bot", dashed).stream()
+            .map(
+                token ->
+                    token.word() + (token.allowed(dashed, List.of()) ? " allowed" : " flagged"))
             .toList());
   }
 }
