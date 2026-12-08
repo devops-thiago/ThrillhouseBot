@@ -316,9 +316,9 @@ public class StartupConfigValidator {
    * The boot warning for a webhook secret shorter than {@value #WEBHOOK_SECRET_MIN_LENGTH}
    * characters. Whoever learns the secret can sign deliveries the bot accepts, and a short one can
    * be found by trying candidates against any signed delivery or, on a server that ran a version
-   * before 0.9.4 with the secret scan on, against the markers its findings carry. A warning and not
-   * a refusal, so a running deployment keeps starting. Length is all that is read, and the secret
-   * is never repeated.
+   * before 0.10.0 with the secret scan on, against the markers its findings carry. A warning and
+   * not a refusal, so a running deployment keeps starting. Length is all that is read, and the
+   * secret is never repeated.
    */
   static Optional<String> shortWebhookSecretWarning(String webhookSecret) {
     if (webhookSecret.strip().length() >= WEBHOOK_SECRET_MIN_LENGTH) {
