@@ -21,6 +21,11 @@ Check these before you upgrade an existing installation:
 - **The bot does not start with a GitHub address that is not `https`** (#1489), or one that
   carries a user name or password. Of these addresses v0.9.3 reads only `GITHUB_OAUTH_URL`, so
   check it if you set it.
+- **The bot does not start with a `GITHUB_BOT_LOGINS` entry that is not a GitHub login** (#1699):
+  an entry may hold only ASCII letters, digits, hyphens and underscores, optionally followed by
+  `[bot]`. This holds for every entry, even after a valid first login (as in `acme[bot],@acme`).
+  The message shows the entry and its position among the non-empty entries. Write each login
+  without an `@`, spaces or markdown characters.
 - **Automatic reviews are limited by default**: `AUTO_REVIEW_MIN_INTERVAL=1m`,
   `REVIEW_MAX_TOKENS_PER_REVIEW=1000000`, `AI_MAX_CONCURRENT_CALLS=16`, at most four automatic
   reviews of one repository at once (`AUTO_REVIEW_MAX_CONCURRENT_PER_REPO`) and fifty waiting
@@ -33,12 +38,6 @@ Check these before you upgrade an existing installation:
   (`REVIEW_AGENT_PROMPT_ENABLED`) and one pending review per round
   (`REVIEW_BATCHED_INLINE_REVIEW_ENABLED`). Set any of them to `false` for the 0.9.3 output. The
   diagram (`REVIEW_DIAGRAM_ENABLED`) stays off by default.
-
-**Action needed on an existing installation:** any `GITHUB_BOT_LOGINS` entry that is not a
-GitHub login now stops the bot at startup, even after a valid first login (as in
-`acme[bot],@acme`). The message shows the entry and its position among the non-empty entries.
-Write each login without an `@`, spaces or markdown characters: ASCII letters, digits, hyphens
-and underscores, optionally followed by `[bot]`.
 
 ### Added
 
@@ -234,13 +233,13 @@ and underscores, optionally followed by `[bot]`.
 
 ### Fixed
 
-- **The bot does not start with a `GITHUB_BOT_LOGINS` entry that is not a GitHub login**: the bot
-  writes its mention, taken from the first login, inside code spans of the comments it posts, such
-  as the reply that confirms a maintainer's `resolved` comment. A login holding a backtick, a pipe
-  or another markdown character broke those comments. An entry may now hold only ASCII letters,
-  digits, hyphens and underscores, optionally followed by `[bot]`, and the message at startup shows
-  any other entry and its position among the non-empty entries. Every value GitHub accepts as a
-  login still passes.
+- **The bot does not start with a `GITHUB_BOT_LOGINS` entry that is not a GitHub login** (#1699):
+  the bot writes its mention, taken from the first login, inside code spans of the comments it
+  posts, such as the reply that confirms a maintainer's `resolved` comment. A login holding a
+  backtick, a pipe or another markdown character broke those comments. An entry may now hold only
+  ASCII letters, digits, hyphens and underscores, optionally followed by `[bot]`, and the message
+  at startup shows any other entry and its position among the non-empty entries. Every value
+  GitHub accepts as a login still passes.
 - **The review failure notice gives the mention the bot answers to**: when a review failed, the
   notice asked for `@Thrillhousebot review` to retry. The bot matches a mention against its
   configured logins, so an App with its own slug did not answer that comment. The notice now gives
