@@ -407,8 +407,8 @@ final class BotNameReplies {
 
   /**
    * Review bodies: a round whose findings got no thread over an earlier finding it closed, a round
-   * with nothing new over one still open, a round held on CI, and a body GitHub refused posted as a
-   * comment.
+   * with nothing new over one still open, a round held on a pending check, one held on a CI status
+   * that could not be read, and a body GitHub refused posted as a comment.
    */
   static String reviewBodies(BotIdentity identity) {
     var reviews = mock(GitHubReviewClient.class);
@@ -427,6 +427,7 @@ final class BotNameReplies {
     publisher.postReview(request(findings, List.of()));
     publisher.postReview(request(stillOpen, List.of()));
     publisher.postReview(request(heldOnCi(), List.of()));
+    publisher.postReview(request(unreadableCi(), List.of()));
     when(reviews.createReview(anyString(), anyString(), anyString(), anyString(), anyInt(), any()))
         .thenThrow(new WebApplicationException(422));
     publisher.postReview(request(findings, List.of()));
@@ -479,6 +480,24 @@ final class BotNameReplies {
         List.of(),
         List.of(new ReviewResult.CiCheck("build", "check-run", "pending", null)),
         0);
+  }
+
+  /** A round with no finding whose approval a CI status that could not be read holds back. */
+  private static ReviewResult unreadableCi() {
+    return new ReviewResult(
+        List.of(),
+        0,
+        0,
+        0,
+        0,
+        null,
+        ReviewState.COMMENT,
+        false,
+        "",
+        List.of(),
+        List.of(),
+        0,
+        true);
   }
 
   private static ReviewPublisher.PostReviewRequest request(

@@ -537,6 +537,7 @@ class BotNameSpellingTest {
                   "closed 1 previous finding(s) this round",
                   "still lists 1 previous finding(s) as open",
                   "found no issues in this PR",
+                  "found no issues in this PR, but the CI status could not be read",
                   "GitHub refused the review post")));
 
   @ParameterizedTest
