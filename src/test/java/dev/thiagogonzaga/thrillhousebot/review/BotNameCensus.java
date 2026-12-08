@@ -179,13 +179,16 @@ final class BotNameCensus {
     /**
      * {@code mention} as a pattern that also takes its words in another case and with other
      * separators between them, or none: {@code acme reviewer}, {@code acme_reviewer} or {@code
-     * AcmeReviewer} for {@code acme-reviewer}.
+     * AcmeReviewer} for {@code acme-reviewer}. A mention with no letter or digit has no words, and
+     * is matched as written.
      */
     private static String spelledAnyWay(String mention) {
-      return Arrays.stream(WORD_BREAK.split(mention))
-          .filter(word -> !word.isEmpty())
-          .map(Pattern::quote)
-          .collect(Collectors.joining("[\\s._-]*+"));
+      var words =
+          Arrays.stream(WORD_BREAK.split(mention))
+              .filter(word -> !word.isEmpty())
+              .map(Pattern::quote)
+              .toList();
+      return words.isEmpty() ? Pattern.quote(mention) : String.join("[\\s._-]*+", words);
     }
 
     String word() {

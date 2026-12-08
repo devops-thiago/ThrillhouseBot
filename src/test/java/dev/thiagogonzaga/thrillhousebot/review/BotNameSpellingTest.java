@@ -874,6 +874,26 @@ class BotNameSpellingTest {
   }
 
   /**
+   * A login whose slug has no letter or digit splits into no words; the census then looks for the
+   * slug as written, and returns.
+   */
+  @Test
+  void theCensusReadsASlugWithNoLetterOrDigitAsWritten() {
+    var text = "ask -bot- and _ here";
+
+    assertEquals(
+        List.of("-bot-", "_"),
+        assertTimeoutPreemptively(
+            Duration.ofSeconds(2),
+            () ->
+                Stream.of("-[bot]", "_[bot]")
+                    .map(BotIdentity::of)
+                    .flatMap(identity -> Token.in(text, identity).stream())
+                    .map(Token::word)
+                    .toList()));
+  }
+
+  /**
    * Under a custom login the product's name is allowed only in a machine form or a fixed form, and
    * the login's slug spelt in other case or separators is no name of the installation's.
    */
