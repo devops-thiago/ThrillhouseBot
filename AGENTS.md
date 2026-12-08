@@ -627,9 +627,10 @@ also posts a finding through the publisher and finds its thread from the stored 
   `RebuttalContradiction` and `FollowUpAnalyzer` have their own, about one thread or one reply);
   none hard-codes it, and none says such a finding cannot be resolved. A mention is `@` and
   `BotIdentity.primaryMention()`, and the bot's name is `BotIdentity.displayName()` (see
-  [GitHub output visual identity](#github-output-visual-identity)); `BotNameSpellingTest` fails
-  on an `@` written before the brand in a string literal. A new surface that lists unthreaded
-  findings adds the instruction too.
+  [GitHub output visual identity](#github-output-visual-identity)). `BotNameSpellingTest` fails
+  on an `@` written before the brand in a string literal, and on a literal ending in an `@` that
+  is joined to anything but a `primaryMention()` read, unless it lists the case with a reason. A
+  new surface that lists unthreaded findings adds the instruction too.
 - **A decline is weighed, on every round it applies to** (#169, #947). One write-access reply whose
   premise the reviewed code contradicts reopens the finding (`recheckDeclines`); a second reply
   always stands. A decline on an older round's finding goes through the same test in the backstop
@@ -1886,8 +1887,7 @@ structured command replies, and generator output) must preserve these invariants
   `ThrillhouseBot` (`BotIdentity.DEFAULT_DISPLAY_NAME`) when the primary mention is the slug of one
   of `BotIdentity.DEFAULT_LOGINS`, otherwise that mention with its first letter upper-cased
   (`Acme-reviewer` for `acme-reviewer[bot]`). `BrandChrome.displayName(BotIdentity)` only adds the
-  same fallback for a missing identity. No other code upper-cases a mention or compares it with the
-  default slugs to choose a name. Two headings are fixed
+  same fallback for a missing identity. Two headings are fixed
   read-back forms and keep `ThrillhouseBot` under a custom name, because a later round finds them
   by exact match: the summary heading (`PrSummaryGenerator.SUMMARY_HEADINGS`, written with
   `summaryHeading((String) null)`) and the follow-up delta heading
@@ -1899,14 +1899,26 @@ structured command replies, and generator output) must preserve these invariants
   payload's `bot.name` and its User-Agent (`ThrillhouseBot/<version>`), the `thrillhousebot/fix-*`
   branch namespace, the `<!-- thrillhousebot:... -->` markers, the config keys, the environment
   variable names, the metric and cookie names, the fence around untrusted prompt data and the
-  documentation site's addresses. `BotNameSpellingTest` holds these rules.
-  It reads every string literal and text block under `src/main/java`: a spelling of the brand
-  there is `ThrillhouseBot`, the tagline, one of those machine forms or an exception the test
-  lists with its reason, and an `@` before the brand is always a listed exception. It also renders
-  the agent next steps block, the summary footer and the review failure notice under both default
-  logins and a custom one, and every name on them is the installation's display name, `@` and its
-  primary mention, a machine form or a fixed form of that surface. A new surface that names the
-  bot joins the test's `SURFACES` table.
+  documentation site's addresses. `BotNameSpellingTest` holds the sources under `src/main/java`
+  to these rules, and each exception it lists gives its reason:
+  - A spelling of the brand in a string literal or text block is `ThrillhouseBot`, the tagline,
+    a machine form in its shape (a key or file name, a marker, the branch namespace, a metric or
+    cookie name, an environment variable, a header or a site address) or a listed exception. An
+    `@` before the brand is always a listed exception, and so is a default slug or login written
+    out, which is listed with the code around it.
+  - A literal ending in an `@` that is concatenated or appended to an operand reads
+    `primaryMention()`, as written or through a `MarkdownSafe` escape, or is listed.
+  - Outside `BotIdentity`, only `BrandChrome`'s two fallbacks read `DEFAULT_LOGINS` or
+    `DEFAULT_DISPLAY_NAME`.
+  - No statement upper-cases a mention (a `primaryMention()`, `mentionNames()`, `logins()` or
+    `botLogins()` read, a variable given one, or a name that says it holds a mention), directly or
+    through a method that returns a String parameter upper-cased. Each such method is listed.
+  - Three summary comments as `ReviewPublisher.publishSummary` posts them, with every section that
+    can name the bot turned on (a round with findings, the same without the agent block, and a
+    clean round), and the review failure notice are rendered under both default logins and a
+    custom one. Every name on them is the installation's display name, `@` and its primary
+    mention, a machine form or a fixed form of that surface. A new surface that names the bot
+    joins the test's `SURFACES` table.
 - **GitHub Alert verdict mapping (`SummaryRibbon.alertKind` / `verdictCard`).** Wrap the summary
   verdict ribbon in a native GitHub Alert via `BrandChrome.alertCard(BrandChrome.AlertKind, List)`
   followed by a blank line so subsequent Markdown does not stay inside the blockquote:
