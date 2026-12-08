@@ -305,9 +305,11 @@ A maintainer merges the bump pull request. Two `main` rules affect how:
   pull request to start them. Pushing a commit also works but dismisses your
   approval (`dismiss_stale_reviews_on_push`).
 - Squash-merge it. The bump commit is made by `github-actions[bot]`. It carries
-  a `Signed-off-by` trailer for that address, which the DCO check accepts, but
-  no cryptographic signature. A squash merge creates a commit that GitHub signs,
-  which satisfies the `required_signatures` rule.
+  a `Signed-off-by` trailer for that address, which the DCO check accepts, and
+  the signature GitHub adds through `createCommitOnBranch`, which satisfies the
+  `required_signatures` rule. Do not count on the squash merge to cover an
+  unsigned commit: the unsigned bump in #1477 could not be merged, although
+  #1484 was squash-merged with two unsigned commits a day later.
 
 To have the checks start without closing and reopening, open the pull request
 with a GitHub App token or a PAT instead of the default `GITHUB_TOKEN`; a pull

@@ -5,7 +5,7 @@ that are easy to break without knowing they exist, where each pipeline stage liv
 alternatives that were tried and rejected.
 
 - Product and request-flow overview: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
-- Setup, PR bar, dual-gate merge policy, commit style, eval corpus how-to: [CONTRIBUTING.md](CONTRIBUTING.md).
+- Setup, PR bar, dual-gate merge policy, commit style, commit signing, eval corpus how-to: [CONTRIBUTING.md](CONTRIBUTING.md).
 - Operator configuration: [docs/CONFIGURATION.md](docs/CONFIGURATION.md) (generated), the
   [README.md](README.md) feature sections, and `src/main/resources/application.properties`.
 
@@ -44,6 +44,31 @@ same diff.
 - CI also runs Dependency Review, Trivy, SonarCloud (new issues fail the `test` job's scan step)
   and, when `pom.xml`, `src/main/**`, the native integration tests or the CI workflow change,
   the GraalVM native build followed by the `*IT` suite against the built binary (#671).
+
+## Commit signatures
+
+- The `main` and `release/**` rulesets require signed commits: GitHub must show every commit
+  of a pull request as Verified. No CI job reports a missing signature; the pull request can
+  end up blocked at merge time, after the checks and approvals are in (#1477, redone as #1482).
+  A squash merge has let unsigned commits through before (#1484), so do not read a past merge
+  as proof that the rule is off.
+- The signature (`git commit -S`, or `commit.gpgsign=true`) and the DCO sign-off
+  (`git commit -s`) are two requirements. Every commit needs both. Setup steps:
+  CONTRIBUTING.md, "Signed commits".
+- Before the first commit on a branch, check that signing is configured:
+  `git config --get commit.gpgsign` prints `true`. With SSH signing (`git config --get
+  gpg.format` prints `ssh`), `git config --get user.signingkey` must also print a key; with GPG
+  that setting is optional, because Git falls back to the key matching the committer email.
+  After committing, `git cat-file commit HEAD` must show a `gpgsig` header. Do not rely
+  on `git log --format=%G?`: unless `gpg.ssh.allowedSignersFile` is set, Git cannot check an SSH
+  signature and reports a signed commit as unsigned (`N`, seen with Git 2.43) or as uncheckable
+  (`E`).
+- A tool cannot make the signature without the contributor's key. When signing is not
+  configured, stop and ask the contributor to set it up. Do not push unsigned commits, and do
+  not pass `--no-gpg-sign` or turn `commit.gpgsign` off to get a commit through.
+- To sign commits that are already pushed on a topic branch:
+  `git rebase --force-rebase --gpg-sign <base-branch>`, then `git push --force-with-lease`. The
+  push dismisses existing approvals (`dismiss_stale_reviews_on_push`).
 
 ## DCO provenance check
 
@@ -600,8 +625,12 @@ also posts a finding through the publisher and finds its thread from the stored 
   it whole. Every posted sentence
   that names the bot takes the login from `BotIdentity` (`MaintainerReplyService`,
   `RebuttalContradiction` and `FollowUpAnalyzer` have their own, about one thread or one reply);
-  none hard-codes it, and none says such a finding cannot be resolved. A new surface that lists
-  unthreaded findings adds the instruction too.
+  none hard-codes it, and none says such a finding cannot be resolved. A mention is `@` and
+  `BotIdentity.primaryMention()`, and the bot's name is `BotIdentity.displayName()` (see
+  [GitHub output visual identity](#github-output-visual-identity)). `BotNameSpellingTest` fails
+  on an `@` written before the brand in a string literal, and on a literal ending in an `@` that
+  is concatenated or appended to anything but a `primaryMention()` read, unless it lists the case
+  with a reason. A new surface that lists unthreaded findings adds the instruction too.
 - **A decline is weighed, on every round it applies to** (#169, #947). One write-access reply whose
   premise the reviewed code contradicts reopens the finding (`recheckDeclines`); a second reply
   always stands. A decline on an older round's finding goes through the same test in the backstop
@@ -1854,15 +1883,52 @@ structured command replies, and generator output) must preserve these invariants
   Never hardcode `🤖`, `<img ...>` mascot tags, or `devops-thiago.github.io` URLs directly in
   renderers (`PrSummaryGenerator`, `SummaryRibbon`, `FollowUpDeltaSummary`, `SuggestionFormatter`,
   `AbstractPrSuggestionGenerator` and its subclasses, `CommentCommandService`,
-  `LearningCommands`). Always render the bot name from `BrandChrome.displayName(BotIdentity)` (which
-  delegates to `BotIdentity.displayName()` for custom App slugs while keeping `ThrillhouseBot` for
-  the default slugs, falling back to `BrandChrome.DEFAULT_DISPLAY_NAME`). Two headings are fixed
+  `LearningCommands`). The bot's name has one implementation, `BotIdentity.displayName()`:
+  `ThrillhouseBot` (`BotIdentity.DEFAULT_DISPLAY_NAME`) when the primary mention is the slug of one
+  of `BotIdentity.DEFAULT_LOGINS`, otherwise that mention with its first letter upper-cased
+  (`Acme-reviewer` for `acme-reviewer[bot]`). `BrandChrome.displayName(BotIdentity)` only adds the
+  same fallback for a missing identity. Two headings are fixed
   read-back forms and keep `ThrillhouseBot` under a custom name, because a later round finds them
   by exact match: the summary heading (`PrSummaryGenerator.SUMMARY_HEADINGS`, written with
   `summaryHeading((String) null)`) and the follow-up delta heading
   (`FollowUpDeltaSummary.DELTA_TITLE`, read by `isDeltaHeading`). Every other heading and footer,
   the summary footer and `/improve` included, uses the configured name; the summary footer is
-  found by `ReadBackMarkers.FOOTER`, never by its text.
+  found by `ReadBackMarkers.FOOTER`, never by its text. These spellings of the brand are the same
+  on every installation: those two headings, the tagline "Everything's coming up Thrillhouse!",
+  the check name `ThrillhouseBot Review`, the outgoing webhook's `X-Thrillhousebot-*` headers, its
+  payload's `bot.name` and its User-Agent (`ThrillhouseBot/<version>`), the `thrillhousebot/fix-*`
+  branch namespace, the `<!-- thrillhousebot:... -->` markers, the config keys, the environment
+  variable names, the metric and cookie names, the fence around untrusted prompt data and the
+  documentation site's addresses. `BotNameSpellingTest` holds the sources under `src/main/java`
+  to these rules, and each exception it lists gives its reason:
+  - A spelling of the brand in a string literal or text block is `ThrillhouseBot`, the tagline,
+    a machine form in its shape (a key or file name, a marker, the branch namespace, a metric or
+    cookie name, an environment variable, a header or a site address) or a listed exception. An
+    `@` before the brand is always a listed exception, and so is a default slug or login written
+    out, which is listed with the code around it.
+  - A literal ending in an `@` that is concatenated or appended to an operand reads
+    `primaryMention()`, as written or through a `MarkdownSafe` escape, or is listed.
+  - Outside `BotIdentity`, only listed statements reach the shipped identity in these forms: a
+    read of `DEFAULT_LOGINS` or `DEFAULT_DISPLAY_NAME`; `BotIdentity.from(null)`,
+    `BotIdentity.from(List.of())` or `BotIdentity.of()`; `new BotIdentity(`; `displayName`,
+    `summaryHeading` or `summaryFooter` given a literal `null`, cast or not, as first argument, or
+    `botHeading` given one as second. Listed today: `BrandChrome`'s two fallbacks, the `/help`
+    fallback, `PrSummaryGenerator`'s test constructors and its summary heading.
+  - Outside `BotIdentity`, no statement upper-cases a mention (a `primaryMention()`,
+    `mentionNames()`, `logins()` or `botLogins()` read, a variable assigned one with no semicolon
+    between, or a name that says it holds a mention) by a call or a method reference to
+    `toUpperCase`, `toTitleCase` or a listed helper. Every String method the test finds
+    upper-casing one of its String parameters is a listed helper.
+  - Three summary comments as `ReviewPublisher.publishSummary` posts them (a round with findings,
+    the same without the agent block, and a clean round), each with the optional sections its
+    `SURFACES` row requires, and the review failure notice are rendered under both default logins
+    and a custom one. Every name on them is the installation's display name, `@` and its primary
+    mention, a machine form or a fixed form of that surface. A custom login's slug written in
+    another case, or with whitespace, `.`, `_`, `-` or nothing between its words, is flagged; one
+    joined by another character, such as `acme/reviewer`, is not read, and machine forms of the
+    default slugs, such as `thrillhouse_bot`, are allowed. A new surface that names the bot joins
+    the `SURFACES` table.
+  - What the guard lets through is listed under "Known limits" in the test's class comment.
 - **GitHub Alert verdict mapping (`SummaryRibbon.alertKind` / `verdictCard`).** Wrap the summary
   verdict ribbon in a native GitHub Alert via `BrandChrome.alertCard(BrandChrome.AlertKind, List)`
   followed by a blank line so subsequent Markdown does not stay inside the blockquote:

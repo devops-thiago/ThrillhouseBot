@@ -300,8 +300,9 @@ final class AgentNextSteps {
       return;
     }
     sb.append("**Suggested commands:**\n");
-    var mention = botIdentity.primaryMention();
-    sb.append("- After addressing findings: `/review` or @").append(mention).append(" review\n");
+    sb.append("- After addressing findings: `/review` or @")
+        .append(botIdentity.primaryMention())
+        .append(" review\n");
     // One command per finding not known to have a thread. With a thread for every finding there
     // is none to give: the fixed reference below lists the command for whoever needs it.
     var shown = 0;
@@ -310,7 +311,7 @@ final class AgentNextSteps {
       if (where != null && shown < MAX_LISTED_FINDINGS) {
         shown++;
         sb.append("- @")
-            .append(mention)
+            .append(botIdentity.primaryMention())
             .append(" resolved ")
             .append(where)
             .append(" — ")
@@ -326,29 +327,30 @@ final class AgentNextSteps {
    * AGENTS.md or README.
    */
   private static void appendInteractionCheatsheet(StringBuilder sb, BotIdentity botIdentity) {
-    var mention = botIdentity.primaryMention();
     sb.append("**")
         .append(MarkdownSafe.inline(botIdentity.displayName()))
         .append(" on this pull request** (comment on the PR");
     sb.append(" — write access required except `/help`):\n");
-    sb.append("- `/review` or @").append(mention).append(" review — run or re-run a full review");
+    sb.append("- `/review` or @")
+        .append(botIdentity.primaryMention())
+        .append(" review — run or re-run a full review");
     sb.append(" after fixes or when you need a fresh pass on the current head\n");
     sb.append(
         "- `/summary` — post the one-per-PR summary comment again if it was deleted (no-op when one"
             + " is already present)\n");
     sb.append("- `/help` — list every command (any reviewer may run this)\n");
     sb.append("- `@")
-        .append(mention)
+        .append(botIdentity.primaryMention())
         .append(" resolved <path>:<line> — <title>` — ")
         .append(
             "mark a finding settled when it has no inline thread; takes effect on the **next**"
                 + " review, not immediately\n");
     sb.append("- `@")
-        .append(mention)
+        .append(botIdentity.primaryMention())
         .append(" declined <path>:<line> — <title>` plus your reason — ")
         .append("justify keeping a finding open; evaluated on the next review\n");
     sb.append("- `/resolve` — resolve the bot's **inline review threads** only (different from @")
-        .append(mention)
+        .append(botIdentity.primaryMention())
         .append(" resolved above)\n");
     sb.append(
             "- Pushes can auto-review when the bot is not paused and label/author gates allow; a manual")
