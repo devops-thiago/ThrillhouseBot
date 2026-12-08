@@ -78,8 +78,9 @@ import org.junit.jupiter.params.provider.ValueSource;
  *       an {@code @} in a code span.
  *   <li>On each surface in {@link #SURFACES}, rendered for both shipped logins and a custom one,
  *       every name is the installation's display name, {@code @} and its primary mention, a machine
- *       form or a fixed form of that surface. A custom login's slug written in another case or with
- *       other separators is flagged.
+ *       form or a fixed form of that surface. A custom login's slug written in another case, or
+ *       with whitespace, a dot, an underscore, a hyphen or nothing between its words, is flagged;
+ *       one joined by another character is not read.
  * </ol>
  *
  * <p>Known limits: what passes the rules, which the census catches only on the surfaces it renders.
@@ -100,6 +101,7 @@ import org.junit.jupiter.params.provider.ValueSource;
  *       botHeading(level(), null, ...)} passes.
  *   <li>A slug re-spelt with other letters or a split word, such as {@code acme-revewer}; the
  *       default slugs' machine forms, such as {@code thrillhouse_bot}, pass the census.
+ *   <li>A custom slug joined by another character, such as {@code acme/reviewer}.
  *   <li>Upper-casing through a helper that returns no String, calls another helper or has
  *       parentheses in its parameter list, or of a mention passed from another file into a
  *       parameter not named like one.
@@ -962,7 +964,8 @@ class BotNameSpellingTest {
 
   /**
    * Under a custom login the product's name is allowed only in a machine form or a fixed form, and
-   * the login's slug spelt in other case or separators is no name of the installation's.
+   * the login's slug written in another case, or with whitespace, a dot, an underscore, a hyphen or
+   * nothing between its words, is no name of the installation's.
    */
   @Test
   void theCensusTellsTheInstallationsNamesFromAnyOther() {
@@ -974,7 +977,8 @@ class BotNameSpellingTest {
             + " <b>ThrillhouseBot</b>, "
             + fixed
             + " the `thrillhousebot:findings` line, https://devops-thiago.github.io/ThrillhouseBot/"
-            + " and X-Thrillhousebot-Event, reviewed by acme reviewer, acme_reviewer or AcmeReviewer";
+            + " and X-Thrillhousebot-Event, reviewed by acme reviewer, acme_reviewer or AcmeReviewer,"
+            + " acme.reviewer or ACME-REVIEWER";
 
     assertEquals(
         List.of(
@@ -990,7 +994,9 @@ class BotNameSpellingTest {
             "X-Thrillhousebot-Event allowed",
             "acme reviewer flagged",
             "acme_reviewer flagged",
-            "AcmeReviewer flagged"),
+            "AcmeReviewer flagged",
+            "acme.reviewer flagged",
+            "ACME-REVIEWER flagged"),
         Token.in(text, acme).stream()
             .map(
                 token ->
@@ -998,7 +1004,9 @@ class BotNameSpellingTest {
                         + token.word()
                         + (token.allowed(acme, List.of(fixed)) ? " allowed" : " flagged"))
             .toList());
-    // A known limit: the default slugs' machine forms pass however the slug is re-spelt in them.
+    // Known limits: a slug joined by another character is not read, and the default slugs'
+    // machine forms pass however the slug is re-spelt in them.
+    assertEquals(List.of(), Token.in("acme/reviewer", acme));
     var dashed = BotIdentity.of("thrillhouse-bot[bot]");
     assertEquals(
         List.of("thrillhouse_bot allowed", "thrillhouse allowed"),

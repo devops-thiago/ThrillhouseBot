@@ -148,7 +148,8 @@ final class BotNameCensus {
 
   /**
    * A run of name characters in a rendered text that holds the brand, or one of the installation's
-   * mention names in any case and with any separators between its words.
+   * mention names in any case and with whitespace, a dot, an underscore, a hyphen or nothing
+   * between its words.
    */
   record Token(String text, int start, int end) {
 
@@ -177,10 +178,11 @@ final class BotNameCensus {
     }
 
     /**
-     * {@code mention} as a pattern that also takes its words in another case and with other
-     * separators between them, or none: {@code acme reviewer}, {@code acme_reviewer} or {@code
-     * AcmeReviewer} for {@code acme-reviewer}. A mention with no letter or digit has no words, and
-     * is matched as written.
+     * {@code mention} as a pattern that also takes its words in another case and with whitespace, a
+     * dot, an underscore, a hyphen or nothing between them: {@code acme reviewer}, {@code
+     * acme_reviewer} or {@code AcmeReviewer} for {@code acme-reviewer}. Another joiner, such as
+     * {@code /}, is not read. A mention with no letter or digit has no words, and is matched as
+     * written.
      */
     private static String spelledAnyWay(String mention) {
       var words =

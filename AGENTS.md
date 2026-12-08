@@ -1924,8 +1924,10 @@ structured command replies, and generator output) must preserve these invariants
     `SURFACES` row requires, and the review failure notice are rendered under both default logins
     and a custom one. Every name on them is the installation's display name, `@` and its primary
     mention, a machine form or a fixed form of that surface. A custom login's slug written in
-    another case or with other separators is flagged; machine forms of the default slugs, such as
-    `thrillhouse_bot`, are allowed. A new surface that names the bot joins the `SURFACES` table.
+    another case, or with whitespace, `.`, `_`, `-` or nothing between its words, is flagged; one
+    joined by another character, such as `acme/reviewer`, is not read, and machine forms of the
+    default slugs, such as `thrillhouse_bot`, are allowed. A new surface that names the bot joins
+    the `SURFACES` table.
   - What the guard lets through is listed under "Known limits" in the test's class comment.
 - **GitHub Alert verdict mapping (`SummaryRibbon.alertKind` / `verdictCard`).** Wrap the summary
   verdict ribbon in a native GitHub Alert via `BrandChrome.alertCard(BrandChrome.AlertKind, List)`
