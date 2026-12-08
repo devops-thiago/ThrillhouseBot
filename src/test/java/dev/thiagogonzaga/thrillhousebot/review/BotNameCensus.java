@@ -157,16 +157,16 @@ final class BotNameCensus {
       var tokens = new ArrayList<Token>();
       var from = 0;
       while (from < text.length() && matcher.find(from)) {
-        var start = matcher.start();
-        while (start > 0 && BotNameSpelling.isNameCharacter(text.charAt(start - 1))) {
-          start--;
+        var first = matcher.start();
+        while (first > 0 && BotNameSpelling.isNameCharacter(text.charAt(first - 1))) {
+          first--;
         }
-        var end = matcher.end();
-        while (end < text.length() && BotNameSpelling.isNameCharacter(text.charAt(end))) {
-          end++;
+        var past = matcher.end();
+        while (past < text.length() && BotNameSpelling.isNameCharacter(text.charAt(past))) {
+          past++;
         }
-        tokens.add(new Token(text, start, end));
-        from = end;
+        tokens.add(new Token(text, first, past));
+        from = past;
       }
       return tokens;
     }

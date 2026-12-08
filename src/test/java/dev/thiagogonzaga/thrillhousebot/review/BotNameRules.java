@@ -92,11 +92,11 @@ final class BotNameRules {
     static Stream<Match> in(MainSources.Source source) {
       return source.literals().stream()
           .flatMap(
-              literal ->
+              written ->
                   BRAND
-                      .matcher(literal.text())
+                      .matcher(written.text())
                       .results()
-                      .map(result -> new Match(source, literal, result.start())));
+                      .map(result -> new Match(source, written, result.start())));
     }
 
     Spelling spelling() {
