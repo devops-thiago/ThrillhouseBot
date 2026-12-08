@@ -211,6 +211,24 @@ and underscores, optionally followed by `[bot]`.
   digits, hyphens and underscores, optionally followed by `[bot]`, and the message at startup shows
   any other entry and its position among the non-empty entries. Every value GitHub accepts as a
   login still passes.
+- **A bot on a custom App names itself by its own name**: with a custom `GITHUB_BOT_LOGINS` slug,
+  the bot still called itself `ThrillhouseBot`, as in 0.9.3, in what it wrote itself: the Slack and
+  Discord headline (`ThrillhouseBot review of …`), the labels comment and a created label's
+  description (`Added by ThrillhouseBot`), the notices the commands post (paused, resumed,
+  `/summary`, `/resolve`), the review failure notice, the review body's lists
+  (`ThrillhouseBot found …`), the file-level finding note, and the replies of `/learnings`,
+  `/describe`, `/changelog`, `/add-docs`, `/improve` and `/generate-tests`. These now use the first
+  slug with its first letter upper-cased (`Acme-reviewer` for `acme-reviewer[bot]`), as the summary
+  footer, the Agent next steps cheat sheet and `/help` already did, and so do the texts added after
+  0.9.3, such as the `/fix` replies and the reason given when the bot dismisses its own approval. A
+  name with an underscore, such as `Acme_`, shows as written: markdown text escapes the underscore.
+  On such an installation, a chat filter, a label search or anything else that matches the old
+  wording, such as `ThrillhouseBot review of` or `Added by ThrillhouseBot`, stops matching, and a
+  label created before keeps its old description. On the default logins the name is still
+  `ThrillhouseBot`. The summary and follow-up headings, the check name, the outgoing webhook's
+  `X-Thrillhousebot-*` headers, its `bot.name` (`thrillhousebot`) and its User-Agent
+  (`ThrillhouseBot/<version>`) are the same on every installation, and a notice posted under the old
+  wording is still hidden when a later review tidies the pull request (#1700).
 - **The review failure notice gives the mention the bot answers to**: when a review failed, the
   notice asked for `@Thrillhousebot review` to retry. The bot matches a mention against its
   configured logins, so an App with its own slug did not answer that comment. The notice now gives
