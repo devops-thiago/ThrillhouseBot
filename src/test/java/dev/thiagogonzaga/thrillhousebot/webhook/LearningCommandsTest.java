@@ -91,6 +91,17 @@ class LearningCommandsTest {
         commands.reply(ctx(CommentCommand.LEARNINGS, "/learnings")));
   }
 
+  /** The notice of an empty repository is prose, so the name's underscores are escaped there. */
+  @Test
+  void anEmptyRepositoryEscapesTheUnderscoresOfTheName() {
+    when(learnings.list(SCOPE)).thenReturn(List.of());
+
+    assertEquals(
+        "🧠 \\_acme\\_ has no active learnings for this repository.",
+        new LearningCommands(learnings, BotIdentity.of("_acme_[bot]"), config)
+            .reply(ctx(CommentCommand.LEARNINGS, "/learnings")));
+  }
+
   @Test
   void theListShowsIdKindSubjectTextAndSourceWithEchoedProseNeutralized() {
     when(learnings.maxPerRepo()).thenReturn(100);

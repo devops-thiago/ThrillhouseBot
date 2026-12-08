@@ -104,7 +104,7 @@ public class LearningCommands {
     var active = learnings.list(ctx.scope());
     if (active.isEmpty()) {
       return "🧠 "
-          + MarkdownSafe.inline(BrandChrome.displayName(botIdentity))
+          + BrandChrome.proseName(botIdentity)
           + " has no active learnings for this repository.";
     }
     return renderList(BrandChrome.from(config), botIdentity, active, learnings.maxPerRepo());

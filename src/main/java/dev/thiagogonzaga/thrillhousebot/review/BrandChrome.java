@@ -135,7 +135,7 @@ public record BrandChrome(boolean iconEnabled, boolean siteLinksEnabled) {
    * suffix} (e.g. {@code "commands"} or {@code "— suggested title & description"}).
    */
   public String botHeading(int level, BotIdentity botIdentity, String suffix) {
-    var name = displayName(botIdentity);
+    var name = headingName(displayName(botIdentity));
     var title = suffix == null || suffix.isBlank() ? name : name + " " + suffix.strip();
     return heading(level, title);
   }
@@ -145,7 +145,16 @@ public record BrandChrome(boolean iconEnabled, boolean siteLinksEnabled) {
    * BotIdentity#DEFAULT_DISPLAY_NAME} when null or blank.
    */
   public String summaryHeading(String displayName) {
-    return heading(2, normalizeDisplayName(displayName) + " PR Summary");
+    return heading(2, headingName(normalizeDisplayName(displayName)) + " PR Summary");
+  }
+
+  /**
+   * {@code name} as a heading writes it: as it is in the heading with the icon, an HTML block that
+   * markdown does not read, where a backslash would show; with its underscores escaped in the plain
+   * heading, which markdown reads.
+   */
+  private String headingName(String name) {
+    return iconEnabled ? name : underscoresEscaped(name);
   }
 
   /**
@@ -207,13 +216,13 @@ public record BrandChrome(boolean iconEnabled, boolean siteLinksEnabled) {
   /**
    * Renders a compact {@code <sub>} footer for {@code displayName}.
    *
-   * <p>The {@code displayName} is escaped through {@link MarkdownSafe#inline}; {@code
-   * extraSegments} are caller-authored trusted HTML/Markdown fragments (such as {@code Reply
-   * <code>/review</code> to re-run} or a dashboard session link) whose blank/null entries are
-   * omitted.
+   * <p>The {@code displayName} is escaped through {@link MarkdownSafe#inline}, its underscores too,
+   * since the footer is a line of markdown; {@code extraSegments} are caller-authored trusted
+   * HTML/Markdown fragments (such as {@code Reply <code>/review</code> to re-run} or a dashboard
+   * session link) whose blank/null entries are omitted.
    */
   public String summaryFooter(String displayName, List<String> extraSegments) {
-    var safeName = MarkdownSafe.inline(normalizeDisplayName(displayName));
+    var safeName = underscoresEscaped(MarkdownSafe.inline(normalizeDisplayName(displayName)));
     var segments = new ArrayList<String>();
     var brandLabel = (iconEnabled ? iconTag(FOOTER_ICON_PX) + " " : "") + "<b>" + safeName + "</b>";
     if (siteLinksEnabled) {

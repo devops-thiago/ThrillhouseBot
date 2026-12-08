@@ -313,7 +313,7 @@ public class CommentCommandService {
 
   static String helpText(BrandChrome chrome, BotIdentity identity) {
     var effectiveIdentity = identity != null ? identity : BotIdentity.from(null);
-    var safeName = MarkdownSafe.inline(BrandChrome.displayName(effectiveIdentity));
+    var safeName = BrandChrome.proseName(effectiveIdentity);
     var safeMention = MarkdownSafe.inlineCode(effectiveIdentity.primaryMention());
     var sb =
         new StringBuilder(chrome.botHeading(2, effectiveIdentity, "commands"))

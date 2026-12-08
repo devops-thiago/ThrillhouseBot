@@ -279,6 +279,37 @@ class AgentNextStepsTest {
     assertTrue(section.contains("@acme-reviewer review"));
   }
 
+  /** The cheat sheet's title is bold prose, so the name's underscores are escaped there. */
+  @Test
+  void cheatsheetEscapesTheUnderscoresOfTheName() {
+    var round =
+        new ReviewResult(
+            List.of(),
+            0,
+            0,
+            0,
+            0,
+            null,
+            ReviewState.APPROVE,
+            true,
+            "summary",
+            List.of(),
+            List.of(),
+            0);
+    var state = PrSummaryGenerator.currentState(round, BlockingStrictness.BALANCED);
+    var section =
+        AgentNextSteps.render(
+            round,
+            SHA,
+            null,
+            state,
+            FindingsManifest.render(state),
+            BotIdentity.of("_acme_[bot]"),
+            THREADS_BY_GRADE);
+
+    assertTrue(section.contains("**\\_acme\\_ on this pull request**"), section);
+  }
+
   /** The CI line says of each check what it did: a failed check is not "pending or failing". */
   @Test
   void theCiLineSaysWhichCheckFailedAndWhichIsPending() {

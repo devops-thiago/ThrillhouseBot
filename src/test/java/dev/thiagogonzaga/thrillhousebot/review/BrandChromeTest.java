@@ -221,6 +221,32 @@ class BrandChromeTest {
   }
 
   /**
+   * A footer and a plain heading are read as markdown, so the name's underscores are escaped there.
+   * A heading with the icon is an HTML block, where a backslash would show, so it keeps the name as
+   * written. Only the name is escaped, never the rest of the title.
+   */
+  @Test
+  void theFooterAndThePlainHeadingEscapeTheUnderscoresOfTheNameAndTheIconHeadingDoesNot() {
+    var underscores = BotIdentity.of("_acme_[bot]");
+
+    assertEquals(
+        "<sub><b>\\_acme\\_</b></sub>", BrandChrome.PLAIN.summaryFooter(underscores, List.of()));
+    assertTrue(
+        BrandChrome.DEFAULT.summaryFooter(underscores, List.of()).contains("<b>\\_acme\\_</b>"));
+    assertEquals(
+        "## 🤖 \\_acme\\_ commands", BrandChrome.PLAIN.botHeading(2, underscores, "commands"));
+    assertEquals("## 🤖 \\_acme\\_ PR Summary", BrandChrome.PLAIN.summaryHeading(underscores));
+    assertTrue(
+        BrandChrome.DEFAULT
+            .botHeading(2, underscores, "commands")
+            .endsWith(" _acme_ commands</h2>"));
+    assertTrue(BrandChrome.DEFAULT.summaryHeading(underscores).endsWith(" _acme_ PR Summary</h2>"));
+    assertEquals(
+        "## 🤖 ThrillhouseBot a_b",
+        BrandChrome.PLAIN.botHeading(2, BotIdentity.of("thrillhousebot[bot]"), "a_b"));
+  }
+
+  /**
    * A sentence names the bot as its display name, escaped as the headings and footers escape it.
    */
   @Test

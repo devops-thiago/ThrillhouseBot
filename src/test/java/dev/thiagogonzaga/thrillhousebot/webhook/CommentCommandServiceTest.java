@@ -579,6 +579,14 @@ class CommentCommandServiceTest {
         postedBodies());
   }
 
+  /** /help names the bot in a table cell of prose, so the name's underscores are escaped there. */
+  @Test
+  void helpEscapesTheUnderscoresOfTheName() {
+    var help = CommentCommandService.helpText(BrandChrome.PLAIN, BotIdentity.of("_acme_[bot]"));
+
+    assertTrue(help.contains("| Resolve \\_acme\\_'s open finding threads on this PR |"), help);
+  }
+
   // A paused pull request gets the paused notice for /fix, as for the other commands, whether
   // /fix is on or off.
   @ParameterizedTest
