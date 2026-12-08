@@ -339,7 +339,9 @@ public class FindingPipeline {
     }
     // #1322: every status names its finding by key and a "resolved" is held to the code, before
     // anything stores or reads the statuses.
-    aiResponse = FollowUpAnalyzer.screenModelStatuses(aiResponse, ctx, lineResolver, botIdentity);
+    aiResponse =
+        FollowUpAnalyzer.screenModelStatuses(
+            aiResponse, ctx, lineResolver, botIdentity, prText(promptInputs));
     if (budgetedBatch != null && !aiResponse.previousFindingsStatus().isEmpty()) {
       // Same scoping as the multi-call path: the single budgeted batch may carry clipped files
       // (and, at maxBatches=1, omit others entirely), so a "resolved" claim is only trusted for a
@@ -1251,12 +1253,20 @@ public class FindingPipeline {
 
   /**
    * The screen a review call's statuses pass as soon as it returns (#1322): against the prior
-   * findings the prompt listed by number and the current diff.
+   * findings the prompt listed by number, the current diff and the PR text the call was given.
    */
   private List<ReviewResponse.PreviousFindingStatus> screenStatuses(
       List<ReviewResponse.PreviousFindingStatus> statuses, BatchRun run) {
     return FollowUpAnalyzer.screenModelStatuses(
-        statuses, run.ctx(), run.lineResolver(), botIdentity);
+        statuses, run.ctx(), run.lineResolver(), botIdentity, prText(run.prompts().template()));
+  }
+
+  /**
+   * The PR title and description a review call was given, unfenced: what a model status on a
+   * finding about the PR description is held to (#1701), the same text on every lane.
+   */
+  private static String prText(AiReviewService.PromptInputs inputs) {
+    return PromptTemplateEscaper.unfence(inputs.prContext());
   }
 
   /**

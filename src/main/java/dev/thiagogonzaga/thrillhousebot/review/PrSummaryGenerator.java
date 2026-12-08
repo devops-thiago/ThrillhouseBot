@@ -1637,7 +1637,7 @@ public class PrSummaryGenerator {
   }
 
   /** Whether the finding's title or its description, on its own, holds a description claim. */
-  private static boolean reportsDescriptionMismatch(Finding finding) {
+  static boolean reportsDescriptionMismatch(Finding finding) {
     return findingTexts(finding)
         .anyMatch(text -> DESCRIPTION_CLAIMS.stream().anyMatch(p -> p.matcher(text).find()));
   }

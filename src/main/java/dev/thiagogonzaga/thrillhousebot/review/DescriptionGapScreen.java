@@ -1230,19 +1230,30 @@ final class DescriptionGapScreen {
    * whole: a long run between the cue and the quote does not lose the cue.
    */
   static boolean misquotes(String gap, String normalizedSource) {
-    var text = foldQuotes(gap);
+    return attributedQuotes(gap, normalizedSource).stream()
+        .anyMatch(quote -> !present(quote, normalizedSource));
+  }
+
+  /**
+   * The quoted passages {@code text} attributes to the pull request's text, in order, each one that
+   * can be judged against {@code normalizedSource} (already {@linkplain #normalize normalised}):
+   * the quotes {@link #misquotes} weighs, read the same way. A finding about the description is
+   * held to them too ({@link DescriptionClaims}, #1701).
+   */
+  static List<String> attributedQuotes(String text, String normalizedSource) {
+    var folded = foldQuotes(text);
+    var quotes = new ArrayList<String>();
     var since = 0;
-    for (var passage : QuotedPassages.in(text)) {
-      var lead = clauseOf(text.substring(since, passage.start()));
+    for (var passage : QuotedPassages.in(folded)) {
+      var lead = clauseOf(folded.substring(since, passage.start()));
       since = passage.end();
-      var quote = passage.body(text);
-      if ((attributedBefore(lead) || attributedAfter(text.substring(passage.end())))
-          && judged(quote, normalizedSource)
-          && !present(quote, normalizedSource)) {
-        return true;
+      var quote = passage.body(folded);
+      if ((attributedBefore(lead) || attributedAfter(folded.substring(passage.end())))
+          && judged(quote, normalizedSource)) {
+        quotes.add(quote);
       }
     }
-    return false;
+    return quotes;
   }
 
   /**
@@ -1366,7 +1377,7 @@ final class DescriptionGapScreen {
    * or, for a quote of one token, with the separators removed from both sides, so "retryForever"
    * matches a description reading "retry forever" or {@code retry_forever}.
    */
-  private static boolean present(String quote, String normalizedSource) {
+  static boolean present(String quote, String normalizedSource) {
     var words = normalize(joinEditorialLetters(quote));
     var runTogetherSource = normalizedSource.replace(" ", "");
     if (words.indexOf(' ') < 0) {

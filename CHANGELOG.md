@@ -4,6 +4,16 @@ All notable changes to ThrillhouseBot.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A finding about the PR description closes once the description is fixed** (#1701): such a
+  finding sits on a line of code, and the review kept it open while that file was unchanged, even
+  after the author corrected the description and the model reported the finding resolved. The
+  only way out was a `declined` reply, which recorded a fixed finding as declined. The model's
+  report now stands once the PR title and description no longer hold any passage the finding
+  quotes from them. While they still do, the finding stays open and its note says so. A finding
+  with a suggested code change, or rated high or critical, still needs its file to change.
+
 ## [0.10.0] - 2026-12-08
 
 ### Breaking changes

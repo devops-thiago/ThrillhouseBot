@@ -4146,6 +4146,127 @@ class FindingPipelineTest {
         "the next round's replay finds nothing this round closed");
   }
 
+  /** The round after #1647's first: the finding it raised on {@code pom.xml:20}, and both files. */
+  private static ReviewContextLoader.ReviewContext reviewContextAfterPr1647() {
+    var files =
+        List.of(
+            new FileDiff("pom.xml", "modified", 3, 2, 5, Pr1647Fixture.POM_PATCH),
+            new FileDiff("CHANGELOG.md", "modified", 9, 1, 10, ""));
+    return reviewContext(
+        files,
+        files,
+        null,
+        List.of(new ReviewResponse(List.of(Pr1647Fixture.FINDING), List.of(), null)));
+  }
+
+  /** The prompt of a call given #1647's text with its description fixed, fenced as assembled. */
+  private static AiReviewService.PromptInputs pr1647FixedPrompt() {
+    return new AiReviewService.PromptInputs(
+        "d",
+        PromptTemplateEscaper.fence(Pr1647Fixture.prText(Pr1647Fixture.FIXED)),
+        "base",
+        "stack",
+        "tests",
+        "",
+        "");
+  }
+
+  private static ReviewResponse.PreviousFindingStatus pr1647Resolved() {
+    return new ReviewResponse.PreviousFindingStatus(
+        1, "resolved", "The description now dates the release 2026-12-08.", Pr1647Fixture.KEY);
+  }
+
+  /**
+   * #1701: a single budgeted call reports the #1647 description finding resolved after its
+   * description was fixed, with {@code pom.xml} unchanged since the round that raised it. The
+   * screen lets the {@code resolved} stand on the PR text the call was given, and the batch scoping
+   * still decides on what the call saw: {@code pom.xml} whole stores {@code resolved}, {@code
+   * pom.xml} clipped stores {@code unresolved}.
+   */
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void aDescriptionFindingsResolvedIsStoredOnlyFromACallThatSawItsFileWhole(boolean clipped)
+      throws Exception {
+    var session = persistedSession();
+    when(followUpAnalyzer.previousFindingFilesById(
+            org.mockito.ArgumentMatchers
+                .<java.util.List<dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse.Finding>>
+                    any()))
+        .thenReturn(Map.of(1, "pom.xml"));
+    when(aiReviewService.review(eq(session), any()))
+        .thenReturn(new ReviewResponse(List.of(), List.of(pr1647Resolved()), null));
+    var plan =
+        new DiffBudgetPlanner.BudgetPlan(
+            List.of(batch("pom.xml")),
+            List.of(),
+            clipped ? List.of("pom.xml") : List.of(),
+            true,
+            null,
+            null,
+            null,
+            null);
+
+    var result =
+        pipeline.run(
+            session,
+            pr1647FixedPrompt(),
+            reviewContextAfterPr1647(),
+            plan,
+            Pr1647Fixture.diff(DiffLineResolver.FileChange.UNCHANGED),
+            ReviewEvidence.NONE);
+
+    var expected =
+        clipped
+            ? new ReviewResponse.PreviousFindingStatus(
+                1, "unresolved", "finding's file not fully in this batch's diff slice")
+            : pr1647Resolved();
+    assertEquals(List.of(expected), result.previousFindingsStatus());
+    var stored = new ObjectMapper().readValue(session.getAiResponseJson(), ReviewResponse.class);
+    assertEquals(List.of(expected), stored.previousFindingsStatus());
+  }
+
+  /**
+   * #1701 on the batch lane: the batch that carries {@code pom.xml} reads the PR text the template
+   * gives every batch, so its {@code resolved} on the #1647 finding is stored as it stands on the
+   * single call.
+   */
+  @Test
+  void aBatchHoldingTheFileStoresTheResolvedOnTheFixedDescription() throws Exception {
+    var session = persistedSession();
+    when(followUpAnalyzer.previousFindingFilesById(
+            org.mockito.ArgumentMatchers
+                .<java.util.List<dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse.Finding>>
+                    any()))
+        .thenReturn(Map.of(1, "pom.xml"));
+    when(aiReviewService.reviewBatch(eq(session), any(), eq(1), anyInt()))
+        .thenReturn(new ReviewResponse(List.of(), List.of(pr1647Resolved()), null));
+    when(aiReviewService.reviewBatch(eq(session), any(), eq(2), anyInt()))
+        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+    var plan =
+        new DiffBudgetPlanner.BudgetPlan(
+            List.of(batch("pom.xml"), batch("CHANGELOG.md")),
+            List.of(),
+            List.of(),
+            true,
+            null,
+            null,
+            null,
+            null);
+
+    var result =
+        pipeline.run(
+            session,
+            pr1647FixedPrompt(),
+            reviewContextAfterPr1647(),
+            plan,
+            Pr1647Fixture.diff(DiffLineResolver.FileChange.UNCHANGED),
+            ReviewEvidence.NONE);
+
+    assertEquals(List.of(pr1647Resolved()), result.previousFindingsStatus());
+    var stored = new ObjectMapper().readValue(session.getAiResponseJson(), ReviewResponse.class);
+    assertEquals(List.of(pr1647Resolved()), stored.previousFindingsStatus());
+  }
+
   // The rollup note at this budget is covered by the two #486 P4 cases at the end of this class:
   // a budget too small for the scope header withholds the overview instead of emitting a bare
   // rollup in its place, and a budget that holds the header rolls the row tail up by file count.

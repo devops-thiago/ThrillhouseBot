@@ -86,6 +86,9 @@ final class FollowUpRounds {
   /** What the model answers in place of the statuses built for it. */
   UnaryOperator<List<ReviewResponse.PreviousFindingStatus>> answer = statuses -> statuses;
 
+  /** The PR text the review call is given, which the status screen reads; none by default. */
+  String prText;
+
   FollowUpRounds(BlockingStrictness mode) {
     this(
         new VerdictBuilder(new PrSummaryGenerator(false), new FollowUpAnalyzer(MAPPER), BOT, mode),
@@ -197,7 +200,11 @@ final class FollowUpRounds {
     }
     var screened =
         FollowUpAnalyzer.screenModelStatuses(
-            new ReviewResponse(raised, answer.apply(statuses), null), ctx, lineResolver, BOT);
+            new ReviewResponse(raised, answer.apply(statuses), null),
+            ctx,
+            lineResolver,
+            BOT,
+            prText);
     var unanswered =
         analyzer.dropRepliedDuplicates(
             screened,

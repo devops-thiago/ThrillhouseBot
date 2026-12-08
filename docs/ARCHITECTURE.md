@@ -593,7 +593,10 @@ The next round reads the rows before the earlier rounds' statuses are reconciled
 that raised it is unchanged, and stays open without a call to GitHub, unless its title or
 description names another file that changed since that round (`NamedFiles`): the model is then
 asked about it and its `resolved` stands; where no row knows the file,
-the comparison of the two heads decides (`RoundFileChanges`). Presence is checked on the side the
+the comparison of the two heads decides (`RoundFileChanges`). A finding about the PR description
+is fixed in the description, not in its file: when the previous round raised it, the model's
+`resolved` stands once the PR text no longer holds any passage the finding quotes from it, and the
+finding stays open while the text does (`DescriptionClaims`, #1701). Presence is checked on the side the
 quote was on, and a finding whose quote did not match even in the round that raised it is not read
 as gone only because it still does not match, while its file is still in the pull request (#1318).
 

@@ -5178,29 +5178,51 @@ public class FollowUpAnalyzer {
       ReviewContextLoader.ReviewContext ctx,
       DiffLineResolver lineResolver,
       BotIdentity botIdentity) {
-    return statusScreen(ctx, lineResolver, botIdentity).screen(response);
+    return screenModelStatuses(response, ctx, lineResolver, botIdentity, null);
+  }
+
+  /**
+   * {@code response} screened as {@link #screenModelStatuses(ReviewResponse,
+   * ReviewContextLoader.ReviewContext, DiffLineResolver, BotIdentity)} screens it, with the PR text
+   * the review call was given.
+   *
+   * @param prText the PR title and description the review call was given, unfenced
+   */
+  static ReviewResponse screenModelStatuses(
+      ReviewResponse response,
+      ReviewContextLoader.ReviewContext ctx,
+      DiffLineResolver lineResolver,
+      BotIdentity botIdentity,
+      String prText) {
+    return statusScreen(ctx, lineResolver, botIdentity, prText).screen(response);
   }
 
   /**
    * {@code statuses} screened the way {@link #screenModelStatuses(ReviewResponse,
-   * ReviewContextLoader.ReviewContext, DiffLineResolver, BotIdentity)} screens a response's.
+   * ReviewContextLoader.ReviewContext, DiffLineResolver, BotIdentity, String)} screens a
+   * response's.
+   *
+   * @param prText the PR title and description the review call was given, unfenced
    */
   static List<ReviewResponse.PreviousFindingStatus> screenModelStatuses(
       List<ReviewResponse.PreviousFindingStatus> statuses,
       ReviewContextLoader.ReviewContext ctx,
       DiffLineResolver lineResolver,
-      BotIdentity botIdentity) {
-    return statusScreen(ctx, lineResolver, botIdentity).screen(statuses);
+      BotIdentity botIdentity,
+      String prText) {
+    return statusScreen(ctx, lineResolver, botIdentity, prText).screen(statuses);
   }
 
   private static ModelStatusScreen statusScreen(
       ReviewContextLoader.ReviewContext ctx,
       DiffLineResolver lineResolver,
-      BotIdentity botIdentity) {
+      BotIdentity botIdentity,
+      String prText) {
     return new ModelStatusScreen(
         priorListing(ctx, () -> lineResolver, botIdentity),
         lineResolver,
-        VerdictBuilder.renameTargets(ctx.files()));
+        VerdictBuilder.renameTargets(ctx.files()),
+        prText);
   }
 
   /**

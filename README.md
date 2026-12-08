@@ -1108,6 +1108,13 @@ description is dropped when the quoted words are not in it. A finding that
 reports a mismatch with the description is named in the section by title and
 location.
 
+Such a finding sits on a line of code, but it is fixed by editing the
+description. On the next review the model's report that it is resolved stands
+once the description no longer holds the words the finding quotes from it, even
+though the finding's file is unchanged. While the description still holds them,
+the finding stays open and its status note says so. A finding with a suggested
+code change, or rated high or critical, still needs its file to change.
+
 A gap stays listed on later rounds until one of these happens: the summary call
 says what resolved it, the same gap is reported again, the quoted claim leaves
 the description, or the PR stops linking the issue the gap names. On the head
