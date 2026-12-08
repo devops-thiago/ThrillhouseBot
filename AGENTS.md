@@ -1917,8 +1917,8 @@ structured command replies, and generator output) must preserve these invariants
   - Outside `BotIdentity`, no statement upper-cases a mention (a `primaryMention()`,
     `mentionNames()`, `logins()` or `botLogins()` read, a variable assigned one with no semicolon
     between, or a name that says it holds a mention) by a call or a method reference to
-    `toUpperCase`, `toTitleCase` or a listed helper. Every String method whose body upper-cases
-    one of its String parameters is a listed helper.
+    `toUpperCase`, `toTitleCase` or a listed helper. Every String method the test finds
+    upper-casing one of its String parameters is a listed helper.
   - Three summary comments as `ReviewPublisher.publishSummary` posts them (a round with findings,
     the same without the agent block, and a clean round), each with the optional sections its
     `SURFACES` row requires, and the review failure notice are rendered under both default logins

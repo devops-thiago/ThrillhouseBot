@@ -65,8 +65,8 @@ import org.junit.jupiter.params.provider.ValueSource;
  *       mentionNames()}, {@code logins()} or {@code botLogins()} read, a variable assigned one with
  *       no semicolon between, or a name that says it holds a mention. Upper-casing is a call or a
  *       method reference to {@code toUpperCase}, {@code toTitleCase} or one of {@link
- *       #UPPER_CASING_HELPERS}, which lists every String method whose body upper-cases one of its
- *       String parameters.
+ *       #UPPER_CASING_HELPERS}, which lists every String method the test finds upper-casing one of
+ *       its String parameters.
  *   <li>Every spelling of the brand in a string literal or text block is the name {@code
  *       ThrillhouseBot}, the tagline, a machine form in its shape, or an exception in {@link #KEPT}
  *       with its reason. An {@code @} before the brand and a default slug or login written out are
@@ -100,8 +100,9 @@ import org.junit.jupiter.params.provider.ValueSource;
  *       botHeading(level(), null, ...)} passes.
  *   <li>A slug re-spelt with other letters or a split word, such as {@code acme-revewer}; the
  *       default slugs' machine forms, such as {@code thrillhouse_bot}, pass the census.
- *   <li>Upper-casing through a helper that returns no String or calls another helper, or of a
- *       mention passed from another file into a parameter not named like one.
+ *   <li>Upper-casing through a helper that returns no String, calls another helper or has
+ *       parentheses in its parameter list, or of a mention passed from another file into a
+ *       parameter not named like one.
  *   <li>A holder is known by its name across its file, so a variable of the same name is flagged
  *       too, and the upper-casing check costs holders times statements.
  *   <li>A {@link #KEPT} log-line exception keeps any text its fragment holds.
