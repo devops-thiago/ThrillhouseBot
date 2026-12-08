@@ -91,6 +91,29 @@ class BotIdentityTest {
     assertEquals("My-review-bot", BotIdentity.of("my-review-bot[bot]").displayName());
   }
 
+  /**
+   * The shipped logins are the product, whose name is spelt {@code ThrillhouseBot}: upper-casing
+   * the first letter of their slug gave {@code Thrillhousebot}, which the agent next steps block
+   * printed beside a footer that said {@code ThrillhouseBot}.
+   */
+  @Test
+  void theDefaultLoginsAreNamedThrillhouseBot() {
+    assertEquals("ThrillhouseBot", BotIdentity.from(null).displayName());
+    assertEquals("ThrillhouseBot", BotIdentity.from(BotIdentity.DEFAULT_LOGINS).displayName());
+    assertEquals("ThrillhouseBot", BotIdentity.of("thrillhousebot[bot]").displayName());
+    assertEquals("ThrillhouseBot", BotIdentity.of("ThrillhouseBot[bot]").displayName());
+    assertEquals("ThrillhouseBot", BotIdentity.of("thrillhouse-bot[bot]").displayName());
+    // A login without the suffix is mentioned as it is written, so the default slug names it too.
+    assertEquals("ThrillhouseBot", BotIdentity.of("thrillhousebot").displayName());
+    // The first login names the bot: a default login listed second leaves a custom name alone.
+    assertEquals(
+        "Acme-reviewer", BotIdentity.of("acme-reviewer[bot]", "thrillhousebot[bot]").displayName());
+    assertEquals("Acme-reviewer", BotIdentity.of("acme-reviewer[bot]").displayName());
+    // Only the default slugs themselves: a custom slug that starts with one is a custom name.
+    assertEquals(
+        "Thrillhousebot-staging", BotIdentity.of("thrillhousebot-staging[bot]").displayName());
+  }
+
   @Test
   void mentionNamesShouldFallBackToRawLoginsWhenStrippingLeavesNothing() {
     // A login that is nothing but the suffix would otherwise yield a mention no comment contains.

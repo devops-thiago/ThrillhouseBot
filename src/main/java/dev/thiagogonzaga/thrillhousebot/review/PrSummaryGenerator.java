@@ -95,7 +95,7 @@ public class PrSummaryGenerator {
         LargePrNudge.DISABLED,
         new SummaryLayout(true, Set.of(), 0),
         new SummaryRibbon(true, false),
-        BotIdentity.from(BotIdentity.DEFAULT_LOGINS),
+        BotIdentity.from(null),
         BrandChrome.PLAIN,
         false,
         mergeRisk);
@@ -173,7 +173,7 @@ public class PrSummaryGenerator {
         largePrNudge,
         layout,
         ribbon,
-        BotIdentity.from(BotIdentity.DEFAULT_LOGINS),
+        BotIdentity.from(null),
         brand,
         deepLinksEnabled,
         MergeRiskSection.DISABLED);
