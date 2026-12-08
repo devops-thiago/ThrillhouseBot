@@ -804,7 +804,10 @@ class BotNameSpellingTest {
         upperCasedMentions(MainSources.of("Sample.java", source), UPPER_CASING_CALL).toList());
   }
 
-  /** A method reference upper-cases as a call does, in a statement or in a helper's body. */
+  /**
+   * A method reference upper-cases as a call does, to {@code toUpperCase} or to a listed helper, in
+   * a statement or in a helper's body.
+   */
   @Test
   void theUpperCasingRuleReadsAMethodReference() {
     var source =
@@ -818,12 +821,17 @@ class BotNameSpellingTest {
               static String loud(String text) {
                 return Optional.of(text).map(String::toUpperCase).orElseThrow();
               }
+              static String helped(BotIdentity id) {
+                return Optional.of(id.primaryMention()).map(ReviewResult::capitalize).orElse("");
+              }
             }
             """);
 
     assertEquals(
         List.of(
             "Sample.java: return Optional.of(id.primaryMention()).map(String::toUpperCase)"
+                + ".orElse(\"\")",
+            "Sample.java: return Optional.of(id.primaryMention()).map(ReviewResult::capitalize)"
                 + ".orElse(\"\")"),
         upperCasedMentions(source, UPPER_CASING_CALL).toList());
     assertEquals(List.of("Sample.java#loud"), upperCasingHelpers(source).toList());

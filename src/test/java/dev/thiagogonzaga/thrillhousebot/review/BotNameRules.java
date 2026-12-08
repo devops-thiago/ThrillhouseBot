@@ -321,14 +321,14 @@ final class BotNameRules {
         .filter(statement -> !statement.isEmpty());
   }
 
-  /** A call that upper-cases, by itself or through one of {@code helpers}, named by fragment. */
+  /**
+   * A call that upper-cases, by itself or through one of {@code helpers}, named by fragment: a call
+   * to the helper or a method reference to it, such as {@code ReviewResult::capitalize}.
+   */
   static Pattern upperCasingCall(List<Kept> helpers) {
+    var names = helpers.stream().map(Kept::fragment).distinct().collect(Collectors.joining("|"));
     return Pattern.compile(
-        UPPER_CASING.pattern()
-            + helpers.stream()
-                .map(Kept::fragment)
-                .distinct()
-                .collect(Collectors.joining("|", "|\\b(?:", ")\\s*+\\(")));
+        UPPER_CASING.pattern() + "|\\b(?:" + names + ")\\s*+\\(|::\\s*+(?:" + names + ")\\b");
   }
 
   /** Each method of {@code source} that returns a String parameter upper-cased, as file#name. */
