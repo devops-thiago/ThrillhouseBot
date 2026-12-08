@@ -1908,17 +1908,22 @@ structured command replies, and generator output) must preserve these invariants
     out, which is listed with the code around it.
   - A literal ending in an `@` that is concatenated or appended to an operand reads
     `primaryMention()`, as written or through a `MarkdownSafe` escape, or is listed.
-  - Outside `BotIdentity`, only `BrandChrome`'s two fallbacks read `DEFAULT_LOGINS` or
-    `DEFAULT_DISPLAY_NAME`.
-  - No statement upper-cases a mention (a `primaryMention()`, `mentionNames()`, `logins()` or
-    `botLogins()` read, a variable given one, or a name that says it holds a mention), directly or
-    through a method that returns a String parameter upper-cased. Each such method is listed.
+  - Outside `BotIdentity`, only listed statements reach the shipped identity: a read of
+    `DEFAULT_LOGINS` or `DEFAULT_DISPLAY_NAME`, an identity built from no logins
+    (`BotIdentity.from(null)`, `BotIdentity.of()`, or built directly), or a `BrandChrome` name,
+    heading or footer given none. Listed today: `BrandChrome`'s two fallbacks, the `/help`
+    fallback, `PrSummaryGenerator`'s test constructors and its summary heading.
+  - Outside `BotIdentity`, no statement upper-cases a mention (a `primaryMention()`,
+    `mentionNames()`, `logins()` or `botLogins()` read, a variable given one, or a name that says
+    it holds a mention), by a call, a method reference such as `String::toUpperCase`, or a method
+    that returns a String parameter upper-cased. Each such method is listed.
   - Three summary comments as `ReviewPublisher.publishSummary` posts them, with every section that
     can name the bot turned on (a round with findings, the same without the agent block, and a
     clean round), and the review failure notice are rendered under both default logins and a
     custom one. Every name on them is the installation's display name, `@` and its primary
-    mention, a machine form or a fixed form of that surface. A new surface that names the bot
-    joins the test's `SURFACES` table.
+    mention, a machine form or a fixed form of that surface, and the installation's slug written
+    in another case or with other separators is flagged. A new surface that names the bot joins
+    the test's `SURFACES` table.
 - **GitHub Alert verdict mapping (`SummaryRibbon.alertKind` / `verdictCard`).** Wrap the summary
   verdict ribbon in a native GitHub Alert via `BrandChrome.alertCard(BrandChrome.AlertKind, List)`
   followed by a blank line so subsequent Markdown does not stay inside the blockquote:
