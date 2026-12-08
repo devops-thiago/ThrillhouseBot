@@ -483,8 +483,11 @@ class ReviewPublisherTest {
             .getValue()
             .body()
             .startsWith(
-                "⚠️ GitHub refused the review post, so Acme-reviewer is posting the review as a"
-                    + " regular comment instead.\n\n"),
+                """
+                ⚠️ GitHub refused the review post, so Acme-reviewer is posting the review as a \
+                regular comment instead.
+
+                """),
         posted.getValue().body());
   }
 

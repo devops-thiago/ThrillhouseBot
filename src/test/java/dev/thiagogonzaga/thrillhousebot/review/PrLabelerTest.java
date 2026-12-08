@@ -105,8 +105,11 @@ class PrLabelerTest {
     verify(commentClient)
         .createComment(anyString(), anyString(), eq("octo"), eq("repo"), eq(7), comment.capture());
     assertEquals(
-        "🏷️ **Suggested labels:** `bug`\n\n*Set `thrillhousebot.review.labels.apply=true` to have"
-            + " Acme-reviewer add these automatically.*",
+        """
+        🏷️ **Suggested labels:** `bug`
+
+        *Set `thrillhousebot.review.labels.apply=true` to have Acme-reviewer add these \
+        automatically.*""",
         comment.getValue().body());
   }
 

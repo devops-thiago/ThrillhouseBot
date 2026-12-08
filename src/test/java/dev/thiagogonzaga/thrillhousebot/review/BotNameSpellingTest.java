@@ -491,7 +491,17 @@ class BotNameSpellingTest {
               BotNameReplies::maintainerReplies,
               EnumSet.of(Shows.MENTION),
               List.of(),
-              List.of()),
+              List.of(
+                  "reply on this thread — this finding is no longer tracked as open",
+                  "is not this thread's finding",
+                  "so nothing will be cleared. Name each one",
+                  "Clearing a finding takes write access",
+                  "so nothing will be declined. Name each one",
+                  "Declining a finding takes write access",
+                  "comment on the PR conversation — this finding is no longer tracked as open",
+                  " resolved comment on the PR conversation.",
+                  " declined comment on the PR conversation.",
+                  " resolved reply on its review thread.")),
           new Surface(
               "dismissal reasons",
               BotNameReplies::dismissalReasons,
