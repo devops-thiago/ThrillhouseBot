@@ -113,8 +113,8 @@ class BotNameEscapingTest {
 
   /**
    * Slack's escape covers only {@code &}, {@code <} and {@code >}, so Slack gets the name as
-   * written; how Slack shows an underscore at an end of it is not checked here. Discord's own escape
-   * puts a backslash before it, once.
+   * written; how Slack shows an underscore at an end of it is not checked here. Discord's own
+   * escape puts a backslash before it, once.
    */
   @Test
   void slackGetsAnUnderscoreAsWrittenAndDiscordEscapesIt() {
