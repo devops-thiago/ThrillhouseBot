@@ -123,6 +123,11 @@ names the bot in its comments: the slug with its first letter upper-cased, such
 as `Acme-reviewer` for `acme-reviewer[bot]`, or `ThrillhouseBot` for the default
 logins.
 
+Write each login without the `@`. A login holds only ASCII letters, digits,
+hyphens and underscores, optionally followed by `[bot]`. The bot does not start
+with any other entry, and its log shows the entry and its position among the
+non-empty entries.
+
 ## Allow the bot through an IP allow list
 
 If the organization or enterprise has an IP allow list, add the address the bot

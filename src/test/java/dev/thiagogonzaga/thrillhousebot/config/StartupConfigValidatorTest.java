@@ -25,9 +25,12 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import io.smallrye.config.ConfigMapping;
+import io.smallrye.config.EnvConfigSource;
 import io.smallrye.config.PropertiesConfigSource;
+import io.smallrye.config.SmallRyeConfig;
 import io.smallrye.config.SmallRyeConfigBuilder;
 import io.smallrye.config.WithName;
+import java.io.IOException;
 import java.nio.file.Paths;
 import java.time.Duration;
 import java.util.HashMap;
@@ -42,6 +45,12 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class StartupConfigValidatorTest {
+
+  /** What a refused GITHUB_BOT_LOGINS entry's problem says between its position and the entry. */
+  private static final String BOT_LOGIN_RULE =
+      " (counting non-empty entries) must be a GitHub login: ASCII letters, digits, hyphens and"
+          + " underscores, optionally followed by [bot], such as octo-reviewer[bot]"
+          + " (thrillhousebot.github.bot-logins): ";
 
   // Throwaway 2048-bit PKCS#1 RSA key generated for tests only.
   private static final String VALID_PRIVATE_KEY =
@@ -83,6 +92,7 @@ class StartupConfigValidatorTest {
     private String appId = "12345";
     private String privateKey = VALID_PRIVATE_KEY;
     private String webhookSecret = "webhook-secret";
+    private List<String> botLogins = BotIdentity.DEFAULT_LOGINS;
     private String aiApiKey = "ai-key";
     private Optional<String> clientId = Optional.of("client-id");
     private Optional<String> clientSecret = Optional.of("client-secret");
@@ -143,6 +153,11 @@ class StartupConfigValidatorTest {
 
     ConfigBuilder webhookSecret(String v) {
       this.webhookSecret = v;
+      return this;
+    }
+
+    ConfigBuilder botLogins(List<String> v) {
+      this.botLogins = v;
       return this;
     }
 
@@ -335,6 +350,7 @@ class StartupConfigValidatorTest {
       lenient().when(github.appId()).thenReturn(appId);
       lenient().when(github.privateKey()).thenReturn(privateKey);
       lenient().when(github.webhookSecret()).thenReturn(webhookSecret);
+      lenient().when(github.botLogins()).thenReturn(botLogins);
       lenient().when(dashboard.clientId()).thenReturn(clientId);
       lenient().when(dashboard.clientSecret()).thenReturn(clientSecret);
       lenient().when(review.maxInputTokens()).thenReturn(maxInputTokens);
@@ -417,6 +433,39 @@ class StartupConfigValidatorTest {
             "https://ghes.example.com/api/v3");
 
     assertDoesNotThrow(() -> new ConfigBuilder().githubAddresses(addresses).build().validate());
+  }
+
+  @Test
+  void refusesABotLoginWithABacktick() {
+    // The bot writes its mention, the first login with its [bot] suffix removed, into code spans
+    // of what it posts, so a backtick or a pipe in a login breaks that text.
+    var validator =
+        new ConfigBuilder().botLogins(List.of("octo-reviewer[bot]", "acme`x|y[bot]")).build();
+
+    var message = assertFailsValidation(validator).getMessage();
+
+    assertTrue(
+        message.contains("GITHUB_BOT_LOGINS entry 2" + BOT_LOGIN_RULE + "acme`x|y[bot]"), message);
+    assertFalse(message.contains("entry 1"), message);
+  }
+
+  @Test
+  void aBotLoginWithALineBreakIsRefusedOnOneLineOfTheMessage() {
+    var validator = new ConfigBuilder().botLogins(List.of("acme\nreviewer[bot]")).build();
+
+    var message = assertFailsValidation(validator).getMessage();
+
+    assertTrue(
+        message
+            .lines()
+            .anyMatch(
+                line ->
+                    line.equals(
+                        "  - GITHUB_BOT_LOGINS entry 1"
+                            + BOT_LOGIN_RULE
+                            + "acme<U+000A>reviewer[bot]")),
+        message);
+    assertFalse(message.lines().anyMatch(line -> line.startsWith("reviewer")), message);
   }
 
   @Test
@@ -1825,14 +1874,7 @@ class StartupConfigValidatorTest {
       // AI_REASONING_EFFORT_CONCISE env var with an empty default, so with no env var set the lane
       // must see "unset" (and resolve its own default) rather than an empty string the provider
       // would reject as a reasoning tier.
-      var shipped =
-          new SmallRyeConfigBuilder()
-              .addDefaultInterceptors()
-              .withValidateUnknown(false)
-              .withSources(
-                  new PropertiesConfigSource(
-                      Paths.get("src/main/resources/application.properties").toUri().toURL()))
-              .build();
+      var shipped = shippedProperties();
       assertEquals(
           Optional.empty(),
           shipped.getOptionalValue("thrillhousebot.ai.reasoning.concise-effort", String.class));
@@ -1840,6 +1882,55 @@ class StartupConfigValidatorTest {
           Optional.empty(),
           shipped.getOptionalValue("thrillhousebot.ai.reasoning.repeat-effort", String.class),
           "the repeat effort is unset too, so the repeat resolves its own default");
+    }
+
+    @Test
+    void theShippedBotLoginsPass() throws IOException {
+      // With GITHUB_BOT_LOGINS unset, the bot runs on the logins application.properties names.
+      var logins = shippedProperties().getValues("thrillhousebot.github.bot-logins", String.class);
+
+      assertFalse(logins.isEmpty(), "the shipped bot logins must resolve");
+      assertDoesNotThrow(() -> new ConfigBuilder().botLogins(logins).build().validate());
+    }
+
+    /**
+     * The position a refusal gives counts the non-empty entries: SmallRye drops the empty item
+     * between two commas, or before a leading one, and keeps an item of only spaces.
+     */
+    @ParameterizedTest
+    @CsvSource(
+        delimiter = ';',
+        value = {"'a,,b|c'; 2; b|c", "',a|b'; 1; a|b", "'a, ,b|c'; 3; b|c"})
+    void aRefusedBotLoginIsNamedByItsPositionAmongTheNonEmptyEntries(
+        String variable, int position, String entry) throws IOException {
+      var logins =
+          shippedProperties(Map.of("GITHUB_BOT_LOGINS", variable))
+              .getValues("thrillhousebot.github.bot-logins", String.class);
+
+      var message =
+          assertFailsValidation(new ConfigBuilder().botLogins(logins).build()).getMessage();
+
+      assertTrue(
+          message.contains("GITHUB_BOT_LOGINS entry " + position + BOT_LOGIN_RULE + entry),
+          message);
+    }
+
+    /** {@code application.properties} alone, so every {@code ${VAR:default}} takes its default. */
+    private static SmallRyeConfig shippedProperties() throws IOException {
+      return shippedProperties(Map.of());
+    }
+
+    /** {@code application.properties} under {@code environment}, read as the process's. */
+    private static SmallRyeConfig shippedProperties(Map<String, String> environment)
+        throws IOException {
+      return new SmallRyeConfigBuilder()
+          .addDefaultInterceptors()
+          .withValidateUnknown(false)
+          .withSources(
+              new EnvConfigSource(environment, 300),
+              new PropertiesConfigSource(
+                  Paths.get("src/main/resources/application.properties").toUri().toURL()))
+          .build();
     }
 
     @Test

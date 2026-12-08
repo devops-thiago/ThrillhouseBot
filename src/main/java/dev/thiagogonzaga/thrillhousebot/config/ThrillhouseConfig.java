@@ -170,12 +170,16 @@ public interface ThrillhouseConfig {
 
     /**
      * Comma-separated bot logins the bot ignores so it never answers itself. Override when the App
-     * slug differs ({@code <app-slug>[bot]}). The first login also names the bot in its comments:
-     * its slug with the first letter upper-cased, or {@code ThrillhouseBot} for the default logins.
+     * slug differs ({@code <app-slug>[bot]}). Each entry is a GitHub login: ASCII letters, digits,
+     * hyphens and underscores, optionally followed by {@code [bot]}. The bot does not start with
+     * any other entry. The first login also names the bot in its comments: its slug with the first
+     * letter upper-cased, or {@code ThrillhouseBot} for the default logins.
      *
      * <p>Used everywhere the bot must recognize its own activity: skipping its own comments to
      * avoid infinite reply loops, summary-comment dedup, prior-review detection, and follow-up
-     * thread matching (resolved via {@link BotIdentity}).
+     * thread matching (resolved via {@link BotIdentity}). The shape is checked by {@link
+     * BotLoginCheck}, because the first login's mention is written into code spans of posted text
+     * without escaping.
      */
     @WithName("bot-logins")
     @WithDefault("thrillhousebot[bot],thrillhouse-bot[bot]")

@@ -1828,6 +1828,11 @@ environment, then restart. Dashboard OAuth is optional: with `GITHUB_CLIENT_ID` 
 The app also does not start when its listener would have nothing safe to
 serve on: see [TLS](#tls).
 
+A `GITHUB_BOT_LOGINS` entry that is not a GitHub login stops the start too. An
+entry may hold only ASCII letters, digits, hyphens and underscores, optionally
+followed by `[bot]`. The message shows the entry and its position among the
+non-empty entries, so in `a,,b|c` the refused `b|c` is entry 2.
+
 ### TLS
 
 Webhook deliveries, the dashboard and its session cookie all arrive on one
