@@ -332,6 +332,38 @@ class BotNameSpellingTest {
             .toList());
   }
 
+  /** Under a custom login the product's name is allowed only in a machine form or a fixed form. */
+  @Test
+  void theCensusTellsTheInstallationsNamesFromAnyOther() {
+    var acme = BotIdentity.of("acme-reviewer[bot]");
+    var fixed = "**ThrillhouseBot review could not be completed.**";
+    var text =
+        "**Acme-reviewer** or **Thrillhousebot**, `@acme-reviewer review` or `@Acme-reviewer"
+            + " review`, <b>ThrillhouseBot</b>, "
+            + fixed
+            + " the `thrillhousebot:findings` line, https://devops-thiago.github.io/ThrillhouseBot/"
+            + " and X-Thrillhousebot-Event";
+
+    assertEquals(
+        List.of(
+            "Acme-reviewer allowed",
+            "Thrillhousebot flagged",
+            "@acme-reviewer allowed",
+            "@Acme-reviewer flagged",
+            "ThrillhouseBot flagged",
+            "ThrillhouseBot allowed",
+            "thrillhousebot allowed",
+            "ThrillhouseBot allowed",
+            "X-Thrillhousebot-Event allowed"),
+        Token.in(text, acme).stream()
+            .map(
+                token ->
+                    (token.mentioned() ? "@" : "")
+                        + token.word()
+                        + (token.allowed(acme, List.of(fixed)) ? " allowed" : " flagged"))
+            .toList());
+  }
+
   /** How the brand is spelt where a match of {@link #BRAND} starts. */
   enum Spelling {
     /** After an {@code @}: posted text takes a mention from the installation's logins. */
