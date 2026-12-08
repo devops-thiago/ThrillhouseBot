@@ -74,8 +74,9 @@ final class BotNameRules {
 
   /**
    * A reach for the shipped identity: a read of the constants BotIdentity spells it out in, an
-   * identity built from no logins ({@code BotIdentity.from(null)}, {@code BotIdentity.of()}, or
-   * built directly), or a BrandChrome name given none, which falls back to the shipped name.
+   * identity built from no logins ({@code BotIdentity.from(null)}, {@code
+   * BotIdentity.from(List.of())}, {@code BotIdentity.of()}, or built directly), or a BrandChrome
+   * name given none, which falls back to the shipped name.
    */
   private static final Pattern SHIPPED_READ =
       Pattern.compile(

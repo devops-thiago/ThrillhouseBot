@@ -579,9 +579,12 @@ class BotNameSpellingTest {
               }
               String footer(BotIdentity id) {
                 var shipped = BrandChrome.displayName(null).equals(id.displayName());
-                var also = BotIdentity.from(null).equals(id) || BotIdentity.of().equals(id);
-                var heading = brand.summaryHeading((String) null) + brand.botHeading(2, null, "x");
-                var built = BotIdentity.from(List.of()).equals(id) || new BotIdentity(Set.of()).equals(id);
+                var fromNull = BotIdentity.from(null);
+                var none = BotIdentity.of();
+                var fromEmpty = BotIdentity.from(List.of());
+                var built = new BotIdentity(Set.of());
+                var heading = brand.summaryHeading((String) null);
+                var named = brand.botHeading(2, null, "x");
                 var footer = brand.summaryFooter((String) null, List.of());
                 return shipped ? id.displayName() : id.primaryMention().replace('-', ' ');
               }
@@ -593,10 +596,12 @@ class BotNameSpellingTest {
             "if (BotIdentity.DEFAULT_LOGINS.contains(mention + \" \"))",
             "return BotIdentity.DEFAULT_DISPLAY_NAME",
             "var shipped = BrandChrome.displayName(null).equals(id.displayName())",
-            "var also = BotIdentity.from(null).equals(id) || BotIdentity.of().equals(id)",
-            "var heading = brand.summaryHeading((String) null) + brand.botHeading(2, null, \" \")",
-            "var built = BotIdentity.from(List.of()).equals(id) || new"
-                + " BotIdentity(Set.of()).equals(id)",
+            "var fromNull = BotIdentity.from(null)",
+            "var none = BotIdentity.of()",
+            "var fromEmpty = BotIdentity.from(List.of())",
+            "var built = new BotIdentity(Set.of())",
+            "var heading = brand.summaryHeading((String) null)",
+            "var named = brand.botHeading(2, null, \" \")",
             "var footer = brand.summaryFooter((String) null, List.of())"),
         shippedIdentityReads(source).toList());
   }
@@ -782,9 +787,16 @@ class BotNameSpellingTest {
           static String risk(String level) {
             return level.toUpperCase(Locale.ROOT);
           }
+          static String compared(BotIdentity id, String other) {
+            if (other == id.primaryMention()) {
+              return "";
+            }
+            return other.toUpperCase(Locale.ROOT);
+          }
         }
         """;
 
+    // A comparison with a mention is no assignment, so compared() upper-cases no holder.
     assertEquals(
         List.of(
             "Sample.java: return Character.toUpperCase(mention.charAt(0)) + mention.substring(1)",
@@ -798,12 +810,12 @@ class BotNameSpellingTest {
 
   /**
    * Runs that a pattern of the rules could split many ways, one per pattern, each long enough that
-   * the backtracking form takes seconds on it: STRING_METHOD's spaces after {@code throws},
-   * MENTION_HOLDER's assignments with no semicolon and MENTION_NAME's name before a parenthesis.
+   * the backtracking form takes seconds on it: STRING_METHOD's spaces after {@code throws}, the
+   * holder rule's assignments with no semicolon and MENTION_NAME's name before a parenthesis.
    */
   static Stream<Arguments> longRuns() {
     return Stream.of(
-        Arguments.of("spaces after throws", "String spaced() throws" + " ".repeat(32_768)),
+        Arguments.of("spaces after throws", "String spaced() throws" + " ".repeat(65_536)),
         Arguments.of(
             "assignments with no semicolon", "String held = " + "a = ".repeat(32_768) + "b;"),
         Arguments.of(
@@ -875,6 +887,9 @@ class BotNameSpellingTest {
               static String helped(BotIdentity id) {
                 return Optional.of(id.primaryMention()).map(ReviewResult::capitalize).orElse("");
               }
+              static int titled(BotIdentity id) {
+                return id.primaryMention().codePoints().map(Character::toTitleCase).sum();
+              }
             }
             """);
 
@@ -883,7 +898,8 @@ class BotNameSpellingTest {
             "Sample.java: return Optional.of(id.primaryMention()).map(String::toUpperCase)"
                 + ".orElse(\"\")",
             "Sample.java: return Optional.of(id.primaryMention()).map(ReviewResult::capitalize)"
-                + ".orElse(\"\")"),
+                + ".orElse(\"\")",
+            "Sample.java: return id.primaryMention().codePoints().map(Character::toTitleCase).sum()"),
         upperCasedMentions(source, UPPER_CASING_CALL).toList());
     assertEquals(List.of("Sample.java#loud"), upperCasingHelpers(source).toList());
   }
