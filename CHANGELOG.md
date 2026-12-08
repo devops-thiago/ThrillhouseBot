@@ -228,6 +228,13 @@ Check these before you upgrade an existing installation:
 
 ### Fixed
 
+- **The review failure notice gives the mention the bot answers to**: when a review failed, the
+  notice asked for `@Thrillhousebot review` to retry. The bot matches a mention against its
+  configured logins, so an App with its own slug did not answer that comment. The notice now gives
+  the installation's own mention, `@thrillhousebot review` on the default logins. The command list
+  in the README gave the same `@Thrillhousebot review` example and now gives
+  `@thrillhousebot review`. `/help`, which said `@Thrillhousebot review` in 0.9.3, already gives
+  the installation's mention in this release through #1594 (#1698).
 - **No dashboard session link points at localhost** (#1666): with `DASHBOARD_URL` unset, the check
   run's details link and the session link in Slack, Discord and webhook notifications pointed at
   the built-in default `http://localhost:8080`, which no reader of the pull request can open. While
@@ -237,22 +244,6 @@ Check these before you upgrade an existing installation:
   link, the summary footer has no `[View session]` link, Slack and Discord messages leave out the
   session line and the `json` webhook payload leaves out `session_url`. A configured address keeps
   every link.
-- **The review failure notice gives the mention the bot answers to**: when a review failed, the
-  notice asked for `@Thrillhousebot review` to retry. The bot matches a mention against its
-  configured logins, so an App with its own slug did not answer that comment. The notice now gives
-  the installation's own mention, `@thrillhousebot review` on the default logins. The command list
-  in the README gave the same `@Thrillhousebot review` example and now gives
-  `@thrillhousebot review`. `/help`, which said `@Thrillhousebot review` in 0.9.3, already gives
-  the installation's mention in this release through #1594 (#1698).
-- **No dashboard session link points at localhost** (#1666): with `DASHBOARD_URL` unset, the
-  check run's details link and the session link in Slack, Discord and webhook notifications
-  pointed at the built-in default `http://localhost:8080`, which no reader of the pull request
-  can open. While `DASHBOARD_URL` is unset or names a loopback or unspecified host (`localhost`
-  or a `.localhost` name, with or without a trailing dot, or a loopback or unspecified IP address
-  written as dotted, short, decimal, octal or hex IPv4 or as IPv6, IPv4-mapped included, such as
-  `127.1`, `::ffff:127.0.0.1` or `0.0.0.0`), the check run has no details link, the summary footer has no `[View session]` link, Slack and
-  Discord messages leave out the session line, and the `json` webhook payload leaves out
-  `session_url`. A configured address keeps every link.
 - **A finding cut at an unheld acceptance criterion keeps the space before "but"** (#1653): when
   the clause citing a criterion the linked issue does not hold was taken out and the sentence went
   on with "but", "while", "whereas" or "so", the words before the cut ran into the conjunction
