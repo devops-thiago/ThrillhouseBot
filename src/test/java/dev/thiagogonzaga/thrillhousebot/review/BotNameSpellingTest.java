@@ -76,17 +76,27 @@ class BotNameSpellingTest {
   private static final int TAGLINE_BRAND = TAGLINE.lastIndexOf("Thrillhouse");
 
   /**
-   * The machine forms, matched where the brand starts: a lower-case slug before a key, marker, path
-   * or login separator or at the end of the literal, a metric or cookie name, an environment
-   * variable, the fence around untrusted prompt data.
+   * The machine forms read where the brand starts, each before the lower-case letter of a name: a
+   * config key or file name ({@code thrillhousebot.review}, {@code thrillhousebot.yml}), a marker
+   * or manifest name ({@code thrillhousebot:summary}), a metric or cookie name ({@code
+   * thrillhouse.reviews}, {@code thrillhouse_session}), an environment variable ({@code
+   * THRILLHOUSEBOT_AI}) and the fence around untrusted prompt data.
    */
   private static final Pattern MACHINE_FORM =
       Pattern.compile(
-          "(?:thrillhousebot|thrillhouse-bot)(?:[.:/\\[]|\\z)"
-              + "|thrillhouse[._]|THRILLHOUSEBOT_|THRILLHOUSEBOT-UNTRUSTED-DATA-");
+          "(?:thrillhousebot|thrillhouse-bot)[.:][a-z]|thrillhouse[._][a-z]|THRILLHOUSEBOT_[A-Z]"
+              + "|THRILLHOUSEBOT-UNTRUSTED-DATA-");
 
   /** The opening of the outgoing webhook's headers, such as {@code X-Thrillhousebot-Event}. */
   private static final String HEADER_PREFIX = "X-Thrillhousebot-";
+
+  /** How a hidden marker names the bot, read where a literal ends with its opening. */
+  private static final String MARKER_SLUG = "thrillhousebot:";
+
+  /** The namespace of the branches {@code /fix} pushes. */
+  private static final String BRANCH_NAMESPACE = "thrillhousebot/";
+
+  private static final String BOT_SUFFIX = "[bot]";
 
   /** A call that upper-cases: {@code toUpperCase}, or {@code toTitleCase} of {@code Character}. */
   private static final Pattern UPPER_CASING = Pattern.compile("\\bto(?:Upper|Title)Case\\s*\\(");
@@ -109,7 +119,13 @@ class BotNameSpellingTest {
       "the sentence earlier builds posted, which a later round reads back from their review bodies"
           + " word for word";
 
-  /** The spellings kept as they are written, each with a fragment of the literal that holds it. */
+  private static final String METER = "the meter name, which dashboards and alerts read";
+
+  /**
+   * The spellings kept as they are written, each with a fragment of its file around it. The
+   * fragment of a default slug or login written out ({@link Spelling#IDENTITY}) holds its whole
+   * literal, quotes included, and the code around it.
+   */
   private static final List<Kept> KEPT =
       List.of(
           new Kept(
@@ -133,7 +149,40 @@ class BotNameSpellingTest {
           new Kept(
               "review/ReviewResult.java",
               "clear it by commenting `@thrillhousebot resolved path/to/File.java:42 —",
-              READ_BACK));
+              READ_BACK),
+          new Kept(
+              "config/ThrillhouseConfig.java",
+              "@ConfigMapping(prefix = \"thrillhousebot\")",
+              "the configuration prefix"),
+          new Kept(
+              "config/ThrillhouseConfig.java",
+              "@WithDefault(\"thrillhousebot[bot],thrillhouse-bot[bot]\")",
+              "the default of GITHUB_BOT_LOGINS"),
+          new Kept(
+              "config/BotIdentity.java",
+              "List.of(\"thrillhousebot[bot]\", \"thrillhouse-bot[bot]\")",
+              "BotIdentity.DEFAULT_LOGINS, the shipped logins"),
+          new Kept(
+              "config/BotIdentity.java",
+              "DEFAULT_DISPLAY_NAME = \"ThrillhouseBot\"",
+              "BotIdentity.DEFAULT_DISPLAY_NAME, the name of the shipped logins"),
+          new Kept(
+              "notification/NotificationPayloads.java",
+              "bot.put(\"name\", \"thrillhousebot\")",
+              "the bot.name of the outgoing webhook's payload"),
+          new Kept(
+              "observability/ReviewOutcomeMetrics.java",
+              "otel.getMeter(\"thrillhousebot\")",
+              METER),
+          new Kept("review/ReviewSkipEmitter.java", "otel.getMeter(\"thrillhousebot\")", METER),
+          new Kept(
+              "review/ai/OtelObservabilityListener.java",
+              "otel.getMeter(\"thrillhousebot\")",
+              METER),
+          new Kept(
+              "review/ReviewDispatcher.java",
+              "openTelemetry.getTracer(\"thrillhousebot\")",
+              "the tracer name, which traces are filed under"));
 
   /** The logins each surface is rendered for: both shipped ones and a custom one. */
   private static final List<String> CENSUS_LOGINS =
@@ -188,12 +237,7 @@ class BotNameSpellingTest {
   @Test
   void everySpellingOfTheBrandInMainSourcesIsOneTheBotWritesOnEveryInstallation()
       throws IOException {
-    var listed =
-        MainSources.all().stream()
-            .flatMap(source -> source.literals().stream())
-            .flatMap(Match::in)
-            .filter(Match::needsListing)
-            .toList();
+    var listed = MainSources.all().stream().flatMap(Match::in).filter(Match::needsListing).toList();
 
     assertEquals(
         List.of(),
@@ -232,6 +276,22 @@ class BotNameSpellingTest {
           String tagline = "Everything's coming up Thrillhouse!";
           String header = "X-Thrillhousebot-Event";
           String site = "https://devops-thiago.github.io/ThrillhouseBot/";
+          String sentence = "This summary was written by thrillhousebot.";
+          String colon = "Ask thrillhousebot: it answers in the thread.";
+          String ending = "Comment `/review` to ask thrillhousebot";
+          String slash = "Ask thrillhousebot/the bot for a review.";
+          String alternate = "thrillhouse-bot";
+          String login = "ThrillhouseBot[bot]";
+          String opening = "<!-- thrillhousebot:";
+          String closing = "<!-- /thrillhousebot:";
+          String key = "(thrillhousebot.review.max-ai-calls)";
+          String file = ".github/thrillhousebot.yml";
+          String branch = "thrillhousebot/";
+          String path = "/repos/{owner}/{repo}/git/refs/heads/thrillhousebot/{name}";
+          String env = "THRILLHOUSEBOT_AI_MODELS_";
+          String metric = "thrillhouse.reviews.total";
+          String cookie = "thrillhouse_session";
+          String fence = "[[THRILLHOUSEBOT-UNTRUSTED-DATA-";
         }
         """;
 
@@ -246,34 +306,72 @@ class BotNameSpellingTest {
             "Sample.java:13 OTHER",
             "Sample.java:14 NAME",
             "Sample.java:15 MACHINE",
-            "Sample.java:16 MACHINE",
+            "Sample.java:16 IDENTITY",
             "Sample.java:17 TAGLINE",
             "Sample.java:18 MACHINE",
-            "Sample.java:19 MACHINE"),
-        MainSources.of("Sample.java", source).literals().stream()
-            .flatMap(Match::in)
+            "Sample.java:19 MACHINE",
+            "Sample.java:20 OTHER",
+            "Sample.java:21 OTHER",
+            "Sample.java:22 OTHER",
+            "Sample.java:23 OTHER",
+            "Sample.java:24 IDENTITY",
+            "Sample.java:25 IDENTITY",
+            "Sample.java:26 MACHINE",
+            "Sample.java:27 MACHINE",
+            "Sample.java:28 MACHINE",
+            "Sample.java:29 MACHINE",
+            "Sample.java:30 MACHINE",
+            "Sample.java:31 MACHINE",
+            "Sample.java:32 MACHINE",
+            "Sample.java:33 MACHINE",
+            "Sample.java:34 MACHINE",
+            "Sample.java:35 MACHINE"),
+        Match.in(MainSources.of("Sample.java", source))
             .map(match -> match.where() + " " + match.spelling())
             .toList());
   }
 
+  /**
+   * A shipped slug written out is how a second producer of the name told the default logins apart
+   * ({@code "thrillhousebot".equalsIgnoreCase(mention)}), and the product's name is the same slug
+   * in other case, so each is kept only by the code around it: the fragment holds the whole
+   * literal, quotes included, and a bare slug keeps nothing.
+   */
+  @Test
+  void aWrittenOutSlugIsKeptOnlyByTheCodeAroundIt() {
+    var source =
+        MainSources.of(
+            "Sample.java",
+            """
+            class Sample {
+              Meter meter = otel.getMeter("thrillhousebot");
+              String name(String mention) {
+                return "thrillhousebot".equalsIgnoreCase(mention) ? "ThrillhouseBot" : mention;
+              }
+            }
+            """);
+    var listed = Match.in(source).filter(Match::needsListing).toList();
+    var meter = new Kept("Sample.java", "getMeter(\"thrillhousebot\")", METER);
+    var bare = new Kept("Sample.java", "thrillhousebot", METER);
+
+    assertEquals(List.of(true, false, false), listed.stream().map(meter::covers).toList());
+    assertEquals(List.of(false, false, false), listed.stream().map(bare::covers).toList());
+  }
+
   @Test
   void anExceptionCoversOnlyTheSpellingItsFragmentHolds() {
-    var literals =
+    var source =
         MainSources.of(
-                "Sample.java",
-                """
-                String a = "log: an @thrillhousebot resolved comment";
-                String b = "post: an @thrillhousebot resolved comment";
-                """)
-            .literals();
+            "Sample.java",
+            """
+            String a = "log: an @thrillhousebot resolved comment";
+            String b = "post: an @thrillhousebot resolved comment";
+            """);
     var kept = new Kept("Sample.java", "log: an @thrillhousebot", LOG_LINE);
     var elsewhere = new Kept("Other.java", "log: an @thrillhousebot", LOG_LINE);
 
-    assertEquals(
-        List.of(true, false), literals.stream().flatMap(Match::in).map(kept::covers).toList());
-    assertEquals(
-        List.of(false, false),
-        literals.stream().flatMap(Match::in).map(elsewhere::covers).toList());
+    assertEquals(List.of(true, false), Match.in(source).map(kept::covers).toList());
+    assertEquals(List.of(false, false), Match.in(source).map(elsewhere::covers).toList());
   }
 
   /**
@@ -362,6 +460,12 @@ class BotNameSpellingTest {
   enum Spelling {
     /** After an {@code @}: posted text takes a mention from the installation's logins. */
     MENTION,
+    /**
+     * A shipped identity written out: a default login, or a default slug in any case as the whole
+     * literal, the product's name among them. A second producer of the name compares a mention with
+     * these, so each one is listed.
+     */
+    IDENTITY,
     /** Exactly the product's name. */
     NAME,
     /** The celebration line of a clean review. */
@@ -383,15 +487,57 @@ class BotNameSpellingTest {
     if (isWordCharacter(before)) {
       return Spelling.OTHER;
     }
+    if (isShippedIdentity(text, at)) {
+      return Spelling.IDENTITY;
+    }
     if (text.startsWith(TAGLINE, at - TAGLINE_BRAND)) {
       return Spelling.TAGLINE;
     }
-    if (MACHINE_FORM.matcher(text).region(at, text.length()).lookingAt()
-        || text.startsWith(HEADER_PREFIX, at - 2)
-        || before == '/' && isName(text, at)) {
+    if (isMachineForm(text, at, before)) {
       return Spelling.MACHINE;
     }
     return isName(text, at) ? Spelling.NAME : Spelling.OTHER;
+  }
+
+  /** A default login at {@code at}, or a default slug in any case that is all of {@code text}. */
+  private static boolean isShippedIdentity(String text, int at) {
+    return BotIdentity.DEFAULT_LOGINS.stream()
+        .anyMatch(
+            login ->
+                text.regionMatches(true, at, login, 0, login.length())
+                    || at == 0
+                        && text.length() == login.length() - BOT_SUFFIX.length()
+                        && login.regionMatches(true, 0, text, 0, text.length()));
+  }
+
+  private static boolean isMachineForm(String text, int at, char before) {
+    return MACHINE_FORM.matcher(text).region(at, text.length()).lookingAt()
+        || isMarkerOpening(text, at)
+        || isBranchPath(text, at, before)
+        || isHeader(text, at)
+        || before == '/' && text.startsWith(PRODUCT_NAME + "/", at);
+  }
+
+  /** {@code <!-- thrillhousebot:} or {@code <!-- /thrillhousebot:} ending the literal. */
+  private static boolean isMarkerOpening(String text, int at) {
+    return text.length() == at + MARKER_SLUG.length()
+        && text.startsWith(MARKER_SLUG, at)
+        && (text.startsWith("<!-- ", at - 5) || text.startsWith("<!-- /", at - 6));
+  }
+
+  /** The {@code thrillhousebot/} branch namespace, alone or as a segment before a placeholder. */
+  private static boolean isBranchPath(String text, int at, char before) {
+    var end = at + BRANCH_NAMESPACE.length();
+    return text.startsWith(BRANCH_NAMESPACE, at)
+        && (at == 0 || before == '/')
+        && (end == text.length() || text.charAt(end) == '{');
+  }
+
+  private static boolean isHeader(String text, int at) {
+    var end = at - 2 + HEADER_PREFIX.length();
+    return text.startsWith(HEADER_PREFIX, at - 2)
+        && end < text.length()
+        && Character.isUpperCase(text.charAt(end));
   }
 
   private static boolean isName(String text, int at) {
@@ -423,14 +569,17 @@ class BotNameSpellingTest {
         .replace("\n", "\\n");
   }
 
-  /** One match of {@link #BRAND} in a literal. */
-  record Match(MainSources.Literal literal, int at) {
+  /** One match of {@link #BRAND} in a literal of {@code source}, {@code at} in its text. */
+  record Match(MainSources.Source source, MainSources.Literal literal, int at) {
 
-    static Stream<Match> in(MainSources.Literal literal) {
-      return BRAND
-          .matcher(literal.text())
-          .results()
-          .map(result -> new Match(literal, result.start()));
+    static Stream<Match> in(MainSources.Source source) {
+      return source.literals().stream()
+          .flatMap(
+              literal ->
+                  BRAND
+                      .matcher(literal.text())
+                      .results()
+                      .map(result -> new Match(source, literal, result.start())));
     }
 
     Spelling spelling() {
@@ -439,7 +588,20 @@ class BotNameSpellingTest {
 
     boolean needsListing() {
       var spelling = spelling();
-      return spelling == Spelling.MENTION || spelling == Spelling.OTHER;
+      return spelling == Spelling.MENTION
+          || spelling == Spelling.IDENTITY
+          || spelling == Spelling.OTHER;
+    }
+
+    /** Where an exception must reach in the file: the whole literal of a shipped identity. */
+    int start() {
+      return spelling() == Spelling.IDENTITY ? literal.start() : literal.textStart() + at;
+    }
+
+    int end() {
+      return spelling() == Spelling.IDENTITY
+          ? literal.end()
+          : literal.textStart() + at + BRAND_LENGTH;
     }
 
     String where() {
@@ -453,13 +615,13 @@ class BotNameSpellingTest {
 
   /**
    * A spelling kept as it is written: the file that holds it, as {@link MainSources} names it, a
-   * fragment of its literal around it, and the reason it stays.
+   * fragment of the file around it, and the reason it stays.
    */
   record Kept(String file, String fragment, String reason) {
 
     boolean covers(Match match) {
       return file.equals(match.literal().file())
-          && spans(match.literal().text(), fragment, match.at(), match.at() + BRAND_LENGTH);
+          && spans(match.source().text(), fragment, match.start(), match.end());
     }
   }
 
