@@ -1919,7 +1919,8 @@ structured command replies, and generator output) must preserve these invariants
   would show, so it keeps the name as written. Plain text keeps the name as `displayName()` gives
   it (the `/fix` commit message, the description of a label the bot creates), and the chat
   headlines of the outgoing webhook escape it as their format escapes text: Slack leaves an
-  underscore as it is, Discord puts a backslash before it. `BotNameEscapingTest` renders each
+  underscore as it is (how Slack shows one at an end of the name is not checked), Discord puts a
+  backslash before it. `BotNameEscapingTest` renders each
   markdown text of the census that names the bot under `acme_[bot]`, and `FixServiceTest` each
   `/fix` reply that needs the files or the model's answer: a bare `displayName()` at any place
   markdown takes the name today fails one of them, and a new text that takes the name joins

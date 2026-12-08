@@ -112,11 +112,12 @@ class BotNameEscapingTest {
   }
 
   /**
-   * Slack reads an underscore inside a word as text, so it takes the name as written; Discord's own
-   * escape puts a backslash before it, once.
+   * Slack's escape covers only {@code &}, {@code <} and {@code >}, so Slack gets the name as
+   * written; how Slack shows an underscore at an end of it is not checked here. Discord's own escape
+   * puts a backslash before it, once.
    */
   @Test
-  void eachChatHeadlineTakesAnUnderscoreAsItsFormatReadsIt() {
+  void slackGetsAnUnderscoreAsWrittenAndDiscordEscapesIt() {
     var text = BotNameReplies.chatHeadlines(UNDERSCORE);
 
     assertTrue(text.contains("{\"text\":\"Acme_ review of "), text);
