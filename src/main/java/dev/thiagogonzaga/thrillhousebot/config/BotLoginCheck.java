@@ -36,10 +36,12 @@ final class BotLoginCheck {
 
   /**
    * ASCII letters, digits, underscores ({@code \w} without Unicode classes) and hyphens, then an
-   * optional {@code [bot]} in any case. No character of the first class can start the suffix, so
-   * the possessive run gives up no match.
+   * optional {@code [bot]} in any case. Without {@code UNICODE_CASE} the case-insensitive flag
+   * folds ASCII letters only, so it widens neither part to other scripts. No character of the first
+   * class can start the suffix, so the possessive run gives up no match.
    */
-  private static final Pattern LOGIN = Pattern.compile("[\\w-]++(?:\\[(?i:bot)\\])?");
+  private static final Pattern LOGIN =
+      Pattern.compile("[\\w-]++(?:\\[bot\\])?", Pattern.CASE_INSENSITIVE);
 
   private static final String RULE =
       " must be a GitHub login: ASCII letters, digits, hyphens and underscores, optionally"
