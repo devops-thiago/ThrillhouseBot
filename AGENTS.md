@@ -1921,8 +1921,9 @@ structured command replies, and generator output) must preserve these invariants
   headlines of the outgoing webhook escape it as their format escapes text: Slack leaves an
   underscore as it is, Discord puts a backslash before it. `BotNameEscapingTest` renders the
   census's markdown texts under `acme_[bot]`, and `FixServiceTest` each `/fix` reply that needs
-  the files or the model's answer, so a bare `displayName()` where markdown takes the name fails
-  one of them. A name that opens with a vowel letter takes
+  the files or the model's answer: a bare `displayName()` at any place markdown takes the name
+  today fails one of them, and a new text that takes the name joins `markdownTexts` there or
+  those `/fix` cases. A name that opens with a vowel letter takes
   "an" (`BrandChrome.withArticle`). A text a later round reads back takes the name too: the
   notices `OutdatedOutputHider` finds by their opening (the last item of this section), and the
   lead-ins behind a read-back marker (the closed and still-open lists, the CI-hold lead-ins of a
