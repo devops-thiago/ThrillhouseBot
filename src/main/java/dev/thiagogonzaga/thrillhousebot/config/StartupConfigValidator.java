@@ -48,7 +48,8 @@ import org.slf4j.LoggerFactory;
  *
  * <p>Every configured GitHub address must be {@code https} ({@link GitHubAddressCheck}). Only in
  * Quarkus's test launch mode is {@code http} accepted, and only on a loopback host, where the test
- * stubs listen.
+ * stubs listen. Every {@code GITHUB_BOT_LOGINS} entry must be shaped like a GitHub login ({@link
+ * BotLoginCheck}).
  */
 @ApplicationScoped
 public class StartupConfigValidator {
@@ -147,6 +148,7 @@ public class StartupConfigValidator {
         "GITHUB_WEBHOOK_SECRET",
         "thrillhousebot.github.webhook-secret");
     problems.addAll(GitHubAddressCheck.problems(property, loopbackHttpAllowed));
+    problems.addAll(BotLoginCheck.problems(github.botLogins()));
     requirePresent(problems, aiApiKey, "AI_API_KEY", "quarkus.langchain4j.openai.api-key");
     validateReviewBudget(problems, config.review());
     validateFixSettings(problems, config.review().fix());

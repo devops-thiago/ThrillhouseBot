@@ -34,6 +34,12 @@ Check these before you upgrade an existing installation:
   (`REVIEW_BATCHED_INLINE_REVIEW_ENABLED`). Set any of them to `false` for the 0.9.3 output. The
   diagram (`REVIEW_DIAGRAM_ENABLED`) stays off by default.
 
+**Action needed on an existing installation:** any `GITHUB_BOT_LOGINS` entry that is not a
+GitHub login now stops the bot at startup, even after a valid first login (as in
+`acme[bot],@acme`). The message shows the entry and its position among the non-empty entries.
+Write each login without an `@`, spaces or markdown characters: ASCII letters, digits, hyphens
+and underscores, optionally followed by `[bot]`.
+
 ### Added
 
 - **Settings for the summary layout** (#1454): `REVIEW_SUMMARY_OPEN_SECTIONS`
@@ -228,6 +234,13 @@ Check these before you upgrade an existing installation:
 
 ### Fixed
 
+- **The bot does not start with a `GITHUB_BOT_LOGINS` entry that is not a GitHub login**: the bot
+  writes its mention, taken from the first login, inside code spans of the comments it posts, such
+  as the reply that confirms a maintainer's `resolved` comment. A login holding a backtick, a pipe
+  or another markdown character broke those comments. An entry may now hold only ASCII letters,
+  digits, hyphens and underscores, optionally followed by `[bot]`, and the message at startup shows
+  any other entry and its position among the non-empty entries. Every value GitHub accepts as a
+  login still passes.
 - **The review failure notice gives the mention the bot answers to**: when a review failed, the
   notice asked for `@Thrillhousebot review` to retry. The bot matches a mention against its
   configured logins, so an App with its own slug did not answer that comment. The notice now gives
