@@ -35,9 +35,11 @@ import java.util.stream.Stream;
  */
 final class BotNameRules {
 
-  // The quantifiers below are possessive, and no two of them can take the same characters, so
-  // each pattern reads a run once: a run of spaces after "throws" or of assignments with no
-  // semicolon made the earlier, backtracking forms take time that grew with its square.
+  // Where two quantifiers below could take the same characters, they are possessive, so no
+  // pattern backtracks over a run. The one lazy quantifier, in MENTION_NAME's look-ahead for
+  // "mention" inside a name, stops at its first match and runs once per name. A run of spaces
+  // after "throws" or of assignments with no semicolon made the earlier, backtracking forms take
+  // time that grew with its square.
 
   /**
    * A call that upper-cases, {@code toUpperCase} or {@code toTitleCase} of {@code Character}, or a

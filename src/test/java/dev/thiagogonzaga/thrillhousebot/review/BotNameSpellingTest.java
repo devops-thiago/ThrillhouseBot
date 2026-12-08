@@ -54,20 +54,59 @@ import org.junit.jupiter.params.provider.ValueSource;
  * {@link MainSources}:
  *
  * <ol>
- *   <li>The display name has one producer, {@link BotIdentity#displayName()}. No other source reads
- *       {@code BotIdentity.DEFAULT_LOGINS} or {@code DEFAULT_DISPLAY_NAME} but the statements in
- *       {@link #SHIPPED_READS}, and none upper-cases a mention, directly or through one of {@link
- *       #UPPER_CASING_HELPERS}.
+ *   <li>The display name has one producer, {@link BotIdentity#displayName()}. Outside BotIdentity,
+ *       only the statements in {@link #SHIPPED_READS} reach the shipped identity in these forms: a
+ *       read of {@code DEFAULT_LOGINS} or {@code DEFAULT_DISPLAY_NAME}; {@code
+ *       BotIdentity.from(null)}, {@code BotIdentity.from(List.of())} or {@code BotIdentity.of()};
+ *       {@code new BotIdentity(}; {@code displayName}, {@code summaryHeading} or {@code
+ *       summaryFooter} given a literal {@code null}, cast or not, as first argument, or {@code
+ *       botHeading} given one as second.
+ *   <li>Outside BotIdentity, no statement upper-cases a mention: a {@code primaryMention()}, {@code
+ *       mentionNames()}, {@code logins()} or {@code botLogins()} read, a variable assigned one with
+ *       no semicolon between, or a name that says it holds a mention. Upper-casing is a call or a
+ *       method reference to {@code toUpperCase}, {@code toTitleCase} or one of {@link
+ *       #UPPER_CASING_HELPERS}, which lists every String method whose body upper-cases one of its
+ *       String parameters.
  *   <li>Every spelling of the brand in a string literal or text block is the name {@code
  *       ThrillhouseBot}, the tagline, a machine form in its shape, or an exception in {@link #KEPT}
  *       with its reason. An {@code @} before the brand and a default slug or login written out are
  *       always exceptions.
- *   <li>A literal ending in an {@code @} is followed by a read of {@link
- *       BotIdentity#primaryMention()}, or is in {@link #KEPT_JOINTS} with its reason.
+ *   <li>A literal ending in an {@code @} that is concatenated or appended to an operand is joined
+ *       to a read of {@link BotIdentity#primaryMention()}, as written or through a {@code
+ *       MarkdownSafe} escape, or is in {@link #KEPT_JOINTS} with its reason. So is one stored with
+ *       nothing joined to it, one appended with no append after it, and a placeholder right after
+ *       an {@code @} in a code span.
  *   <li>On each surface in {@link #SURFACES}, rendered for both shipped logins and a custom one,
  *       every name is the installation's display name, {@code @} and its primary mention, a machine
- *       form or a fixed form of that surface.
+ *       form or a fixed form of that surface. A custom login's slug written in another case or with
+ *       other separators is flagged.
  * </ol>
+ *
+ * <p>Known limits: what passes the rules, which the census catches only on the surfaces it renders.
+ *
+ * <ul>
+ *   <li>An {@code @} from no literal: {@code String.valueOf('@')}, {@code (char) 64}, an octal
+ *       escape.
+ *   <li>An {@code @} literal passed to anything but {@code append} or {@code concat}, such as
+ *       {@code String.join("", "@", name)}.
+ *   <li>A placeholder after an {@code @} outside a code span, such as {@code "Reply @%s review"}.
+ *   <li>A mention upper-cased by a format, such as {@code "%S".formatted(mention)}.
+ *   <li>A brand built from pieces, such as {@code "Thrill" + "houseBot"}.
+ *   <li>The shipped identity reached through a blank name or an empty list: {@code
+ *       summaryHeading("")}, {@code summaryFooter(" ", ...)}, {@code BotIdentity.of("")}, {@code
+ *       BotIdentity.from(Collections.emptyList())}.
+ *   <li>A null that reaches it through a variable, a cast to a generic type or a call as first
+ *       argument: {@code TriggerDetector()} passes {@code (List<String>) null}, and {@code
+ *       botHeading(level(), null, ...)} passes.
+ *   <li>A slug re-spelt with other letters or a split word, such as {@code acme-revewer}; the
+ *       default slugs' machine forms, such as {@code thrillhouse_bot}, pass the census.
+ *   <li>Upper-casing through a helper that returns no String or calls another helper, or of a
+ *       mention passed from another file into a parameter not named like one.
+ *   <li>A holder is known by its name across its file, so a variable of the same name is flagged
+ *       too, and the upper-casing check costs holders times statements.
+ *   <li>A {@link #KEPT} log-line exception keeps any text its fragment holds.
+ *   <li>The census renders three summary comments and the review failure notice, nothing else.
+ * </ul>
  */
 class BotNameSpellingTest {
 
@@ -497,8 +536,9 @@ class BotNameSpellingTest {
   }
 
   /**
-   * A second producer of the name can pick the product's name with no literal at all, from the
-   * constants BotIdentity spells it out in, so only listed statements read them.
+   * A second producer of the name needs no literal: it can reach the shipped identity through the
+   * constants BotIdentity spells it out in, an identity built from no logins, or a BrandChrome name
+   * given none, in the forms the class comment lists, so only listed statements reach it.
    */
   @Test
   void onlyListedStatementsReadTheShippedIdentityOutsideBotIdentity() throws IOException {
