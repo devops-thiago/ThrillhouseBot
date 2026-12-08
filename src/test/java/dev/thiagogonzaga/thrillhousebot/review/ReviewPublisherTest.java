@@ -399,6 +399,18 @@ class ReviewPublisherTest {
     assertFalse(body.toLowerCase(Locale.ROOT).contains("@thrillhouse"), body);
   }
 
+  /**
+   * The operator sets the logins and nothing checks them for a backtick, which would close the
+   * notice's code span early. The mention is written as /help writes it, its backticks taken out.
+   */
+  @Test
+  void theFailureNoticeKeepsTheMentionInOneCodeSpan() {
+    var body = postedFailureNotice(publisherFor(BotIdentity.of("acme`x|y[bot]")));
+
+    assertTrue(body.endsWith(" Please reply with `/review` or `@acmex|y review` to retry."), body);
+    assertEquals(4, body.chars().filter(c -> c == '`').count(), body);
+  }
+
   @Test
   void agentNextStepsAddsHeadMarkerSectionAndProseWhenEnabled() {
     when(agentNextStepsConfig.enabled()).thenReturn(true);
