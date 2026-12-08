@@ -37,8 +37,11 @@ import java.time.Duration;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
@@ -743,29 +746,33 @@ class BotNameSpellingTest {
   }
 
   /**
-   * The rules read each file in time that grows with its length. A run that a pattern could split
-   * many ways, such as spaces after {@code throws} or assignments with no semicolon, stalled them.
+   * Runs that a pattern of the rules could split many ways, one per pattern, each long enough that
+   * the backtracking form takes seconds on it: STRING_METHOD's spaces after {@code throws},
+   * MENTION_HOLDER's assignments with no semicolon and MENTION_NAME's name before a parenthesis.
    */
-  @Test
-  void theRulesReadALongRunInLinearTime() {
-    var run = 32_768;
-    var source =
-        MainSources.of(
-            "Sample.java",
-            "class Sample {\n  String spaced() throws"
-                + " ".repeat(run)
-                + "\n  String held = "
-                + "a = ".repeat(run / 4)
-                + "b;\n  String named = s.toUpperCase("
-                + "mention".repeat(run / 7)
-                + "(b);\n}\n");
+  static Stream<Arguments> longRuns() {
+    return Stream.of(
+        Arguments.of("spaces after throws", "String spaced() throws" + " ".repeat(32_768)),
+        Arguments.of(
+            "assignments with no semicolon", "String held = " + "a = ".repeat(32_768) + "b;"),
+        Arguments.of(
+            "a mention-like name before a parenthesis",
+            "String named = s.toUpperCase(" + "mention".repeat(18_725) + "(b);"));
+  }
+
+  /** The rules read each file in time that grows with its length, so no run stalls them. */
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("longRuns")
+  void theRulesReadALongRunInLinearTime(String shape, String member) {
+    var source = MainSources.of("Sample.java", "class Sample {\n  " + member + "\n}\n");
 
     assertTimeoutPreemptively(
         Duration.ofSeconds(2),
         () -> {
           upperCasingHelpers(source).toList();
           upperCasedMentions(source, UPPER_CASING_CALL).toList();
-        });
+        },
+        shape);
   }
 
   /** A method reference upper-cases as a call does, in a statement or in a helper's body. */
