@@ -35,26 +35,29 @@ import java.util.stream.Stream;
  */
 final class BotNameRules {
 
+  // The quantifiers below are possessive, and no two of them can take the same characters, so
+  // each pattern reads a run once: a run of spaces after "throws" or of assignments with no
+  // semicolon made the earlier, backtracking forms take time that grew with its square.
+
   /** A call that upper-cases: {@code toUpperCase}, or {@code toTitleCase} of {@code Character}. */
-  static final Pattern UPPER_CASING = Pattern.compile("\\bto(?:Upper|Title)Case\\s*\\(");
+  static final Pattern UPPER_CASING = Pattern.compile("\\bto(?:Upper|Title)Case\\s*+\\(");
 
   /** A read of a mention or of the logins it comes from. */
-  private static final String MENTION_READ =
-      "\\b(?:primaryMention|mentionNames|logins|botLogins)\\s*\\(\\s*\\)";
+  private static final Pattern MENTION_READ =
+      Pattern.compile("\\b(?:primaryMention|mentionNames|logins|botLogins)\\s*+\\(\\s*+\\)");
 
-  /** A variable or field given a mention, such as {@code mention = identity.primaryMention()}. */
-  private static final Pattern MENTION_HOLDER =
-      Pattern.compile("\\b(\\w+)\\s*=(?!=)[^;]*?" + MENTION_READ);
+  /** The name an assignment gives a value to, before an {@code =} that compares nothing. */
+  private static final Pattern ASSIGNMENT = Pattern.compile("\\b(\\w++)\\s*+=(?!=)");
 
   /** A name that says it holds a mention, such as a parameter {@code mention}. */
   private static final Pattern MENTION_NAME =
-      Pattern.compile("\\b(?=[a-z])\\w*[mM]ention\\w*\\b(?!\\s*\\()");
+      Pattern.compile("\\b(?=[a-z])(?=\\w*?[mM]ention)\\w++(?!\\s*+\\()");
 
   /** A method that returns a String: its name and its parameters, up to its opening brace. */
   private static final Pattern STRING_METHOD =
-      Pattern.compile("\\bString\\s+(\\w+)\\s*\\(([^()]*)\\)\\s*(?:throws\\s+[\\w.,\\s]+)?\\{");
+      Pattern.compile("\\bString\\s++(\\w++)\\s*+\\(([^()]*+)\\)\\s*+(?:throws[\\w.,\\s]++)?\\{");
 
-  private static final Pattern STRING_PARAMETER = Pattern.compile("\\bString\\s+(\\w+)");
+  private static final Pattern STRING_PARAMETER = Pattern.compile("\\bString\\s++(\\w++)");
 
   static final Pattern STATEMENT_END = Pattern.compile("[;{}]");
 
@@ -67,8 +70,8 @@ final class BotNameRules {
   /** An operand that reads the installation's mention, as written or escaped for markdown. */
   private static final Pattern MENTION_OPERAND =
       Pattern.compile(
-          "(?:\\w+(?:\\(\\))?\\.)*primaryMention\\(\\)"
-              + "|MarkdownSafe\\.\\w+\\((?:\\w+(?:\\(\\))?\\.)*primaryMention\\(\\)\\)");
+          "(?:\\w++(?:\\(\\))?\\.)*+primaryMention\\(\\)"
+              + "|MarkdownSafe\\.\\w++\\((?:\\w++(?:\\(\\))?\\.)*+primaryMention\\(\\)\\)");
 
   /** A placeholder in a code span right after an {@code @}: {@code `@%s} or {@code `@{name}}. */
   private static final Pattern PLACEHOLDER_AFTER_AT = Pattern.compile("`@[%{]");
@@ -79,7 +82,7 @@ final class BotNameRules {
   private static final String OPERAND_END = "+,;?:)]}";
 
   /** An {@code @} written as a Unicode escape at the end of a literal. */
-  private static final Pattern ESCAPED_AT_END = Pattern.compile("\\\\u+0040$");
+  private static final Pattern ESCAPED_AT_END = Pattern.compile("\\\\u++0040$");
 
   private BotNameRules() {}
 
@@ -308,7 +311,7 @@ final class BotNameRules {
             + helpers.stream()
                 .map(Kept::fragment)
                 .distinct()
-                .collect(Collectors.joining("|", "|\\b(?:", ")\\s*\\(")));
+                .collect(Collectors.joining("|", "|\\b(?:", ")\\s*+\\(")));
   }
 
   /** Each method of {@code source} that returns a String parameter upper-cased, as file#name. */
@@ -348,6 +351,25 @@ final class BotNameRules {
     return code.substring(open + 1);
   }
 
+  /** The variables and fields assigned before a read of a mention in the same statement. */
+  private static Stream<String> mentionHolders(MainSources.Source source) {
+    return statements(source)
+        .flatMap(
+            statement -> {
+              var read = MENTION_READ.matcher(statement);
+              var lastRead = -1;
+              while (read.find()) {
+                lastRead = read.start();
+              }
+              var readAt = lastRead;
+              return ASSIGNMENT
+                  .matcher(statement)
+                  .results()
+                  .filter(assignment -> assignment.end() <= readAt)
+                  .map(assignment -> assignment.group(1));
+            });
+  }
+
   private static Pattern wordPattern(String word) {
     return Pattern.compile("\\b" + Pattern.quote(word) + "\\b");
   }
@@ -358,11 +380,8 @@ final class BotNameRules {
   static Stream<String> upperCasedMentions(MainSources.Source source, Pattern upperCasingCall) {
     var mentions =
         Stream.concat(
-                Stream.of(Pattern.compile(MENTION_READ), MENTION_NAME),
-                MENTION_HOLDER
-                    .matcher(source.code())
-                    .results()
-                    .map(holder -> wordPattern(holder.group(1))))
+                Stream.of(MENTION_READ, MENTION_NAME),
+                mentionHolders(source).distinct().map(BotNameRules::wordPattern))
             .toList();
     return statements(source)
         .filter(statement -> upperCasingCall.matcher(statement).find())

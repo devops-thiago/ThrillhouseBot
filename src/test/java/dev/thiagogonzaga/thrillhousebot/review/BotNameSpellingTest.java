@@ -23,6 +23,7 @@ import static dev.thiagogonzaga.thrillhousebot.review.BotNameRules.upperCasingHe
 import static dev.thiagogonzaga.thrillhousebot.review.BotNameSpelling.PRODUCT_NAME;
 import static dev.thiagogonzaga.thrillhousebot.review.BotNameSpelling.TAGLINE;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.review.BotNameCensus.Shows;
@@ -32,6 +33,7 @@ import dev.thiagogonzaga.thrillhousebot.review.BotNameRules.Joint;
 import dev.thiagogonzaga.thrillhousebot.review.BotNameRules.Kept;
 import dev.thiagogonzaga.thrillhousebot.review.BotNameRules.Match;
 import java.io.IOException;
+import java.time.Duration;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.regex.Pattern;
@@ -674,6 +676,32 @@ class BotNameSpellingTest {
             "Sample.java: return id.logins().iterator().next().toUpperCase(Locale.ROOT)",
             "Sample.java: return ReviewResult.capitalize(id.primaryMention())"),
         upperCasedMentions(MainSources.of("Sample.java", source), UPPER_CASING_CALL).toList());
+  }
+
+  /**
+   * The rules read each file in time that grows with its length. A run that a pattern could split
+   * many ways, such as spaces after {@code throws} or assignments with no semicolon, stalled them.
+   */
+  @Test
+  void theRulesReadALongRunInLinearTime() {
+    var run = 32_768;
+    var source =
+        MainSources.of(
+            "Sample.java",
+            "class Sample {\n  String spaced() throws"
+                + " ".repeat(run)
+                + "\n  String held = "
+                + "a = ".repeat(run / 4)
+                + "b;\n  String named = s.toUpperCase("
+                + "mention".repeat(run / 7)
+                + "(b);\n}\n");
+
+    assertTimeoutPreemptively(
+        Duration.ofSeconds(2),
+        () -> {
+          upperCasingHelpers(source).toList();
+          upperCasedMentions(source, UPPER_CASING_CALL).toList();
+        });
   }
 
   @Test
