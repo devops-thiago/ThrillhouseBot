@@ -100,7 +100,7 @@ to use another provider.
 
 <!-- docs:commands:start -->
 Comment one of these on a pull request. Each also has a mention form, such as
-`@Thrillhousebot review`. The bot reacts with 👀 to acknowledge a command from
+`@thrillhousebot review`. The bot reacts with 👀 to acknowledge a command from
 someone allowed to use it and does the work in the background. A command from
 anyone else gets no reaction and no reply. A plain `@thrillhousebot` mention with no
 command word gets a written answer instead.

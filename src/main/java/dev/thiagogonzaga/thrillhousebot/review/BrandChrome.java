@@ -47,9 +47,6 @@ public record BrandChrome(boolean iconEnabled, boolean siteLinksEnabled) {
   /** Canonical URL of the ThrillhouseBot mascot icon hosted on the documentation site. */
   public static final String ICON_URL = "https://devops-thiago.github.io/ThrillhouseBot/icon.png";
 
-  /** Default fallback display name when no {@link BotIdentity} or explicit name is supplied. */
-  static final String DEFAULT_DISPLAY_NAME = "ThrillhouseBot";
-
   /** Shipped default: mascot icon and documentation links both enabled. */
   public static final BrandChrome DEFAULT = new BrandChrome(true, true);
 
@@ -145,7 +142,7 @@ public record BrandChrome(boolean iconEnabled, boolean siteLinksEnabled) {
 
   /**
    * Renders the PR summary heading for {@code displayName}, falling back to {@value
-   * #DEFAULT_DISPLAY_NAME} when null or blank.
+   * BotIdentity#DEFAULT_DISPLAY_NAME} when null or blank.
    */
   public String summaryHeading(String displayName) {
     return heading(2, normalizeDisplayName(displayName) + " PR Summary");
@@ -246,24 +243,16 @@ public record BrandChrome(boolean iconEnabled, boolean siteLinksEnabled) {
   }
 
   /**
-   * Returns the display name for {@code botIdentity}, preserving {@value #DEFAULT_DISPLAY_NAME}
-   * casing for the default slugs and falling back to {@value #DEFAULT_DISPLAY_NAME} when {@code
-   * null}.
+   * {@code botIdentity}'s {@linkplain BotIdentity#displayName() display name}, the one producer of
+   * the bot's name, or {@value BotIdentity#DEFAULT_DISPLAY_NAME} when {@code null}.
    */
   public static String displayName(BotIdentity botIdentity) {
-    if (botIdentity == null) {
-      return DEFAULT_DISPLAY_NAME;
-    }
-    var mention = botIdentity.primaryMention();
-    if ("thrillhousebot".equalsIgnoreCase(mention) || "thrillhouse-bot".equalsIgnoreCase(mention)) {
-      return DEFAULT_DISPLAY_NAME;
-    }
-    return botIdentity.displayName();
+    return botIdentity == null ? BotIdentity.DEFAULT_DISPLAY_NAME : botIdentity.displayName();
   }
 
   private static String normalizeDisplayName(String displayName) {
     return displayName == null || displayName.isBlank()
-        ? DEFAULT_DISPLAY_NAME
+        ? BotIdentity.DEFAULT_DISPLAY_NAME
         : displayName.strip();
   }
 }

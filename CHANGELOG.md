@@ -211,6 +211,13 @@ and underscores, optionally followed by `[bot]`.
   digits, hyphens and underscores, optionally followed by `[bot]`, and the message at startup shows
   any other entry and its position among the non-empty entries. Every value GitHub accepts as a
   login still passes.
+- **The review failure notice gives the mention the bot answers to**: when a review failed, the
+  notice asked for `@Thrillhousebot review` to retry. The bot matches a mention against its
+  configured logins, so an App with its own slug did not answer that comment. The notice now gives
+  the installation's own mention, `@thrillhousebot review` on the default logins. The command list
+  in the README gave the same `@Thrillhousebot review` example and now gives
+  `@thrillhousebot review`. `/help`, which said `@Thrillhousebot review` in 0.9.3, already gives
+  the installation's mention in this release through #1594 (#1698).
 - **No dashboard session link points at localhost** (#1666): with `DASHBOARD_URL` unset, the
   check run's details link and the session link in Slack, Discord and webhook notifications
   pointed at the built-in default `http://localhost:8080`, which no reader of the pull request

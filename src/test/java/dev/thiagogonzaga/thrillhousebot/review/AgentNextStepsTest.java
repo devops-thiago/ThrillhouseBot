@@ -104,7 +104,7 @@ class AgentNextStepsTest {
     assertTrue(
         section.contains(
             "@thrillhousebot resolved `src/B.java:9` — " + MarkdownSafe.inline("Check me")));
-    assertTrue(section.contains("Thrillhousebot on this pull request"));
+    assertTrue(section.contains("ThrillhouseBot on this pull request"));
   }
 
   /**
@@ -695,7 +695,7 @@ class AgentNextStepsTest {
         AgentNextSteps.render(
             round, SHA, null, state, FindingsManifest.render(state), BOT, THREADS_BY_GRADE);
 
-    assertTrue(section.contains("**Thrillhousebot on this pull request**"));
+    assertTrue(section.contains("**ThrillhouseBot on this pull request**"));
     assertTrue(section.contains("/help"));
     assertTrue(section.contains("/summary"));
     assertTrue(section.contains("/resolve"));
