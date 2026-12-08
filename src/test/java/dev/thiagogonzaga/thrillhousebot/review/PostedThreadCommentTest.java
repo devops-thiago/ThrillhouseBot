@@ -204,6 +204,24 @@ class PostedThreadCommentTest {
         body);
   }
 
+  /**
+   * The note is set in emphasis, so an underscore at an end of the name would close it early or
+   * open another: the name comes in with each underscore escaped, and shows as written.
+   */
+  @Test
+  void aFileLevelThreadEscapesTheUnderscoresOfTheName() {
+    publisher = publisherFor(BotIdentity.of("acme_[bot]"));
+    var trailing = fileLevelBody("src/A.java");
+    reviewClient = mock(GitHubReviewClient.class);
+    publisher = publisherFor(BotIdentity.of("_acme[bot]"));
+    var leading = fileLevelBody("src/A.java");
+
+    assertTrue(
+        trailing.startsWith("_Filed on the file: Acme\\_ could not open a thread on"), trailing);
+    assertTrue(
+        leading.startsWith("_Filed on the file: \\_acme could not open a thread on"), leading);
+  }
+
   // A name holding a pipe would split its span in a table row, so it is a code element instead,
   // which reads no mention and no tag and copies as the name.
   @Test

@@ -230,6 +230,17 @@ class BrandChromeTest {
     assertEquals("Acme&lt;x&#96;y", BrandChrome.proseName(BotIdentity.of("acme<x`y[bot]")));
   }
 
+  /**
+   * An underscore at an end of a name would pair with another as emphasis, so prose takes each one
+   * escaped: GitHub shows {@code Acme\_} as {@code Acme_}.
+   */
+  @Test
+  void proseNameEscapesEachUnderscoreOfTheName() {
+    assertEquals("Acme\\_", BrandChrome.proseName(BotIdentity.of("acme_[bot]")));
+    assertEquals("\\_acme\\_", BrandChrome.proseName(BotIdentity.of("_acme_[bot]")));
+    assertEquals("Acme\\_x", BrandChrome.proseName(BotIdentity.of("acme_x[bot]")));
+  }
+
   /** The article before a name goes by its first letter, upper case or lower. */
   @Test
   void theArticleBeforeANameGoesByItsFirstLetter() {

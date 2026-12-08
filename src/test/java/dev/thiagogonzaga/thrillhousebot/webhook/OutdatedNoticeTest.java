@@ -33,7 +33,8 @@ class OutdatedNoticeTest {
    * recognized and the help text is not.
    */
   @ParameterizedTest
-  @ValueSource(strings = {"thrillhousebot[bot]", "acme-reviewer[bot]", "acme<x[bot]"})
+  @ValueSource(
+      strings = {"thrillhousebot[bot]", "acme-reviewer[bot]", "acme<x[bot]", "_acme_[bot]"})
   void recognizesTheCommandNoticesButNotTheHelpText(String login) {
     var identity = BotIdentity.of(login);
     var name = BrandChrome.proseName(identity);

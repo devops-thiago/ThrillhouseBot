@@ -162,6 +162,21 @@ class OutdatedOutputHiderTest {
     assertEquals(List.of("NEW", "OLD", "LEFT", "SUMMARY", "FAILED", "R1", "R2"), hiddenBy(acme));
   }
 
+  /**
+   * A name with underscores goes into a notice with each one escaped, and the hider builds the
+   * openings it looks for the same way, so the notice is still hidden.
+   */
+  @Test
+  void hidesTheNoticesOfANameWithUnderscores() {
+    var login = "_acme_[bot]";
+    var underscores = new OutdatedOutputHider(config, visibility, BotIdentity.of(login));
+    comments.add(comment("NEW", "⏸️ \\_acme\\_ is paused on this PR.", login, 1));
+    comments.add(comment("OLD", "⏸️ ThrillhouseBot is paused on this PR.", login, 1));
+    comments.add(comment("RAW", "⏸️ _acme_ is paused on this PR.", login, 1));
+
+    assertEquals(List.of("NEW", "OLD"), hiddenBy(underscores));
+  }
+
   @Test
   void hidesARefusedReviewBodyOnceSomethingNewerReplacesIt() {
     var refused = ReviewPublisher.reviewRefusedNote(BrandChrome.proseName(IDENTITY)) + "\n\nbody";

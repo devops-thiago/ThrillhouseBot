@@ -253,10 +253,16 @@ public record BrandChrome(boolean iconEnabled, boolean siteLinksEnabled) {
   /**
    * {@code botIdentity}'s {@linkplain BotIdentity#displayName() display name} as a sentence of
    * markdown prose writes it: escaped by {@link MarkdownSafe#inline}, as the headings and footers
-   * escape it.
+   * escape it, and with each underscore escaped too. A login may hold underscores, and one at an
+   * end of the name would pair with another underscore of the sentence as emphasis.
    */
   public static String proseName(BotIdentity botIdentity) {
-    return MarkdownSafe.inline(botIdentity.displayName());
+    return underscoresEscaped(MarkdownSafe.inline(botIdentity.displayName()));
+  }
+
+  /** {@code text} with each underscore escaped, so markdown shows it and pairs none as emphasis. */
+  private static String underscoresEscaped(String text) {
+    return text.replace("_", "\\_");
   }
 
   /**
