@@ -2275,7 +2275,7 @@ class SummaryAcrossRoundsTest {
     // #1318: a close because its code left is counted as superseded, never as a fix.
     assertEquals(0, third.resolvedPreviousCount());
     assertEquals(1, third.supersededPreviousCount());
-    var named = ClosedFindingNames.reviewBodySection(third, NEW_ROUND_TWO_ONLY);
+    var named = ClosedFindingNames.reviewBodySection(third, NEW_ROUND_TWO_ONLY, BOT);
     assertTrue(
         named.startsWith(
             ReadBackMarkers.PREVIOUS_START + "\n" + "ThrillhouseBot closed 1 previous finding(s)"),
@@ -2303,7 +2303,7 @@ class SummaryAcrossRoundsTest {
 
     assertTrue(fourth.earlierRoundCloses().isEmpty());
     assertEquals(0, fourth.resolvedPreviousCount());
-    assertTrue(ClosedFindingNames.reviewBodySection(fourth, NEW_ROUND_TWO_ONLY).isEmpty());
+    assertTrue(ClosedFindingNames.reviewBodySection(fourth, NEW_ROUND_TWO_ONLY, BOT).isEmpty());
     assertTrue(
         FollowUpDeltaSummary.render(fourth, NEW_ROUND_TWO_ONLY, Finding::postsInline).isEmpty());
     assertFalse(fourth.hasSupersededPrevious());
@@ -2375,7 +2375,8 @@ class SummaryAcrossRoundsTest {
         result.openPreviousFindings().stream().noneMatch(f -> HIGH.title().equals(f.title())));
     assertEquals(1, result.resolvedPreviousCount());
     assertTrue(
-        ClosedFindingNames.reviewBodySection(result, NEW_ROUND_TWO_ONLY).contains(HIGH.title()));
+        ClosedFindingNames.reviewBodySection(result, NEW_ROUND_TWO_ONLY, BOT)
+            .contains(HIGH.title()));
 
     var storedThird = QUIET_ROUND_THREE.withClosedEarlierRound(result.earlierRoundCloses());
     var fourth =
@@ -2386,7 +2387,7 @@ class SummaryAcrossRoundsTest {
             CI_CLEAR,
             plan);
     assertEquals(0, fourth.resolvedPreviousCount());
-    assertTrue(ClosedFindingNames.reviewBodySection(fourth, NEW_ROUND_TWO_ONLY).isEmpty());
+    assertTrue(ClosedFindingNames.reviewBodySection(fourth, NEW_ROUND_TWO_ONLY, BOT).isEmpty());
     assertTrue(
         fourth.openPreviousFindings().stream().noneMatch(f -> HIGH.title().equals(f.title())));
   }
@@ -3248,7 +3249,8 @@ class SummaryAcrossRoundsTest {
 
     assertTrue(fifth.earlierRoundCloses().isEmpty());
     assertEquals(0, fifth.resolvedPreviousCount());
-    assertTrue(ClosedFindingNames.reviewBodySection(fifth, List.of(NEW_IN_ROUND_TWO)).isEmpty());
+    assertTrue(
+        ClosedFindingNames.reviewBodySection(fifth, List.of(NEW_IN_ROUND_TWO), BOT).isEmpty());
   }
 
   /**
@@ -3286,7 +3288,7 @@ class SummaryAcrossRoundsTest {
     assertEquals(2, result.resolvedPreviousCount() + result.supersededPreviousCount());
     assertEquals(List.of(CRITICAL), result.earlierRoundCloses());
     assertEquals(List.of(CRITICAL), result.earlierRoundClosedMembers());
-    var named = ClosedFindingNames.reviewBodySection(result, List.of(drifted, HIGH));
+    var named = ClosedFindingNames.reviewBodySection(result, List.of(drifted, HIGH), BOT);
     assertEquals(2, named.split(CRITICAL.title(), -1).length - 1, named);
   }
 

@@ -49,6 +49,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 class OutdatedOutputHiderTest {
 
   private static final String BOT = "thrillhousebot[bot]";
+  private static final String ACME = "acme-reviewer[bot]";
+  private static final BotIdentity IDENTITY = BotIdentity.of(BOT);
   private static final Instant START = Instant.parse("2026-01-02T00:00:00Z");
 
   private final ThrillhouseConfig config = mock(ThrillhouseConfig.class, RETURNS_DEEP_STUBS);
@@ -91,7 +93,7 @@ class OutdatedOutputHiderTest {
 
   @Test
   void aCommentThatOnlyOpensLikeACoveredNoteIsNotOne() {
-    assertFalse(OutdatedOutputHider.isNotice("A review of `main` shows a race."));
+    assertFalse(OutdatedOutputHider.isNotice("A review of `main` shows a race.", IDENTITY));
   }
 
   @Test
@@ -134,9 +136,35 @@ class OutdatedOutputHiderTest {
     assertEquals(List.of("OLD"), hidden());
   }
 
+  /**
+   * A custom App's notices open with its own name, and the ones posted before notices named it open
+   * with the product's: the hider takes both for the bot's, and a notice naming another bot for
+   * none.
+   */
+  @Test
+  void hidesACustomLoginsNoticesUnderEitherName() {
+    var acme = new OutdatedOutputHider(config, visibility, BotIdentity.of(ACME));
+    var refused = " is posting the review as a regular comment instead.\n\nbody";
+    comments.add(comment("NEW", "⏸️ Acme-reviewer is paused on this PR.", ACME, 1));
+    comments.add(comment("OLD", "⏸️ ThrillhouseBot is paused on this PR.", ACME, 1));
+    comments.add(
+        comment("LEFT", "⚠️ 2 Acme-reviewer finding thread(s) could not be resolved.", ACME, 1));
+    comments.add(comment("SUMMARY", "📋 An Acme-reviewer summary is already on this PR", ACME, 1));
+    comments.add(comment("FAILED", "⚠️ **Acme-reviewer review could not be completed.**", ACME, 1));
+    comments.add(comment("OTHER", "⏸️ Another-bot is paused on this PR.", ACME, 1));
+    comments.add(
+        comment("R1", "⚠️ GitHub refused the review post, so ThrillhouseBot" + refused, ACME, 1));
+    comments.add(
+        comment("R2", "⚠️ GitHub refused the review post, so Acme-reviewer" + refused, ACME, 2));
+    comments.add(
+        comment("R3", "⚠️ GitHub refused the review post, so Acme-reviewer" + refused, ACME, 3));
+
+    assertEquals(List.of("NEW", "OLD", "LEFT", "SUMMARY", "FAILED", "R1", "R2"), hiddenBy(acme));
+  }
+
   @Test
   void hidesARefusedReviewBodyOnceSomethingNewerReplacesIt() {
-    var refused = ReviewPublisher.REVIEW_REFUSED_NOTE + "\n\nbody";
+    var refused = ReviewPublisher.reviewRefusedNote(BrandChrome.proseName(IDENTITY)) + "\n\nbody";
     comments.add(comment("C1", refused, BOT, 1));
     comments.add(comment("C2", refused, BOT, 3));
 
@@ -191,8 +219,10 @@ class OutdatedOutputHiderTest {
   void recognizesTheAnswerForThreadsLeftOpenWhateverTheCount() {
     assertTrue(
         OutdatedOutputHider.isNotice(
-            "⚠️ 12 ThrillhouseBot finding thread(s) could not be resolved and stay(s) open."));
-    assertFalse(OutdatedOutputHider.isNotice("⚠️ 12 callers still use the old signature."));
+            "⚠️ 12 ThrillhouseBot finding thread(s) could not be resolved and stay(s) open.",
+            IDENTITY));
+    assertFalse(
+        OutdatedOutputHider.isNotice("⚠️ 12 callers still use the old signature.", IDENTITY));
   }
 
   @Test
@@ -233,7 +263,7 @@ class OutdatedOutputHiderTest {
             MaintainerReplyService.declineDirectiveNoLocatorAck(identity),
             MaintainerReplyService.clearDirectiveUnauthorizedAck(identity),
             MaintainerReplyService.declineDirectiveUnauthorizedAck(identity))) {
-      assertTrue(OutdatedOutputHider.isNotice(notice), notice);
+      assertTrue(OutdatedOutputHider.isNotice(notice, identity), notice);
     }
   }
 
@@ -242,6 +272,10 @@ class OutdatedOutputHiderTest {
   }
 
   private List<String> hidden() {
+    return hiddenBy(hider);
+  }
+
+  private List<String> hiddenBy(OutdatedOutputHider hiding) {
     var ids = new ArrayList<String>();
     doAnswer(
             call -> {
@@ -250,7 +284,7 @@ class OutdatedOutputHiderTest {
             })
         .when(visibility)
         .minimize(anyString(), anyString());
-    hide();
+    hiding.hide("auth", request(), START, List.of(), stillOpen);
     return ids;
   }
 

@@ -238,5 +238,7 @@ class BrandChromeTest {
     assertEquals("an ursa", BrandChrome.withArticle("ursa"));
     assertEquals("a _bot", BrandChrome.withArticle("_bot"));
     assertEquals("a ", BrandChrome.withArticle(""));
+    assertEquals("A ThrillhouseBot", BrandChrome.withOpeningArticle("ThrillhouseBot"));
+    assertEquals("An Acme-reviewer", BrandChrome.withOpeningArticle("Acme-reviewer"));
   }
 }

@@ -268,6 +268,13 @@ public record BrandChrome(boolean iconEnabled, boolean siteLinksEnabled) {
     return (opensWithVowel(name) ? "an " : "a ") + name;
   }
 
+  /**
+   * {@code name} after the article that opens a sentence: "A ThrillhouseBot", "An Acme-reviewer".
+   */
+  public static String withOpeningArticle(String name) {
+    return (opensWithVowel(name) ? "An " : "A ") + name;
+  }
+
   private static boolean opensWithVowel(String name) {
     return !name.isEmpty() && "AEIOUaeiou".indexOf(name.charAt(0)) >= 0;
   }

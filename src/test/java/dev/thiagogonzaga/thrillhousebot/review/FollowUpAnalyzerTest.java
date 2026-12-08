@@ -7907,6 +7907,65 @@ class FollowUpAnalyzerTest {
         FollowUpDeltaSummary.BRANDED_DELTA_HEADING);
   }
 
+  /**
+   * A custom App opens its closed and open lists with its own name, behind the section markers, so
+   * a later round still takes both lists out of a review body as the bot's own.
+   */
+  @Test
+  void theListsACustomLoginWroteAreReadBackAsItsOwn() {
+    var acme = BotIdentity.of("acme-reviewer[bot]");
+    var closed =
+        ClosedFindingNames.reviewBodySection(
+            new ReviewResult(
+                List.of(),
+                0,
+                0,
+                0,
+                0,
+                null,
+                ReviewState.APPROVE,
+                false,
+                "",
+                List.of(new ReviewResult.PreviousFindingStatus(1, "resolved", "fixed")),
+                List.of(),
+                0),
+            List.of(
+                new ReviewResponse.Finding(
+                    "high", "high", "src/C.java", 5, "Old leak", "d", null, null)),
+            acme);
+    var open =
+        OpenFindingNames.section(
+            List.of(new Finding(RiskLevel.HIGH, "src/A.java", 3, "Open leak", "d", null, null)),
+            new OpenFindingNames.Threads(
+                InlineComments.NONE, List.of(), List.of(), acme, "https://github.com/o/r/pull/1"),
+            60_000);
+
+    assertTrue(
+        closed.contains("\nAcme-reviewer closed 1 previous finding(s) this round:\n"), closed);
+    assertTrue(open.contains("\nAcme-reviewer still lists 1 previous finding(s) as open:\n"), open);
+    assertEquals(
+        "Finding text.",
+        FollowUpAnalyzer.withoutClosedFindingNames("Finding text.\n\n" + closed + "\n\n" + open));
+    assertTrue(FollowUpAnalyzer.isSelfAuthoredStatusBody(closed + "\n\n" + open));
+  }
+
+  /**
+   * Under the shipped logins the producers write the lead-ins word for word as the recognizers of
+   * bodies posted before the markers spell them, so a default installation posts what it did.
+   */
+  @Test
+  void theShippedLoginsWriteTheLeadInsAsTheOlderBodiesSpellThem() {
+    var name = BrandChrome.proseName(BotIdentity.of("thrillhousebot[bot]"));
+
+    assertEquals(ClosedFindingNames.REVIEW_BODY_LEAD_IN, ClosedFindingNames.reviewBodyLeadIn(name));
+    assertEquals(OpenFindingNames.REVIEW_BODY_LEAD_IN, OpenFindingNames.reviewBodyLeadIn(name));
+    assertEquals(
+        ReviewResult.NO_ISSUES_CI_PENDING_LEAD_IN, ReviewResult.noIssuesCiPendingLeadIn(name));
+    assertEquals(
+        ReviewResult.NO_ISSUES_CI_UNREADABLE_LEAD_IN,
+        ReviewResult.noIssuesCiUnreadableLeadIn(name));
+  }
+
   /** A quoted clearing sentence is code too, and the line under it stays. */
   @Test
   void theClearingSentenceQuotedInAFencedBlockIsKept() {

@@ -22,27 +22,32 @@ import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.review.BrandChrome;
 import dev.thiagogonzaga.thrillhousebot.review.OutdatedOutputHider;
 import java.util.List;
-import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /** Pins the command notices to what {@link OutdatedOutputHider} recognizes (#1441). */
 class OutdatedNoticeTest {
 
-  @Test
-  void recognizesTheCommandNoticesButNotTheHelpText() {
+  /** Under a shipped login and a custom one, each notice is recognized and the help text is not. */
+  @ParameterizedTest
+  @ValueSource(strings = {"thrillhousebot[bot]", "acme-reviewer[bot]"})
+  void recognizesTheCommandNoticesButNotTheHelpText(String login) {
+    var identity = BotIdentity.of(login);
+    var name = BrandChrome.proseName(identity);
     for (var notice :
         List.of(
-            CommentCommandService.PAUSED_NOTICE,
+            CommentCommandService.pausedNotice(name),
             CommentCommandService.CLOSED_NOTICE,
-            CommentCommandService.SUMMARY_ALREADY_PRESENT,
+            CommentCommandService.summaryAlreadyPresent(name),
             CommentCommandService.RESOLVE_NOT_PERMITTED_NOTICE,
             CommentCommandService.RESOLVE_LISTING_FAILED_NOTICE)) {
-      assertTrue(OutdatedOutputHider.isNotice(notice), notice);
+      assertTrue(OutdatedOutputHider.isNotice(notice, identity), notice);
     }
     assertFalse(
         OutdatedOutputHider.isNotice(
-            CommentCommandService.helpText(BrandChrome.DEFAULT, BotIdentity.from(null))));
+            CommentCommandService.helpText(BrandChrome.DEFAULT, identity), identity));
     assertFalse(
         OutdatedOutputHider.isNotice(
-            CommentCommandService.helpText(BrandChrome.PLAIN, BotIdentity.from(null))));
+            CommentCommandService.helpText(BrandChrome.PLAIN, identity), identity));
   }
 }

@@ -5319,7 +5319,11 @@ class ReviewOrchestratorTest {
       verify(commentClient)
           .createComment(
               eq("Bearer tok"), anyString(), eq("owner"), eq("repo"), eq(7), captor.capture());
-      assertTrue(captor.getValue().body().startsWith(ReviewPublisher.REVIEW_REFUSED_NOTE));
+      assertTrue(
+          captor
+              .getValue()
+              .body()
+              .startsWith(ReviewPublisher.reviewRefusedNote(BrandChrome.proseName(BOT_ID))));
       assertTrue(captor.getValue().body().contains("body"));
     }
 
@@ -13627,7 +13631,8 @@ class ReviewOrchestratorTest {
               List.of(
                   new CommentVisibilityService.Entry(
                       "OLD",
-                      OutdatedOutputHider.REVIEW_FAILED_OPENING + "\n\nretry",
+                      OutdatedOutputHider.reviewFailedOpening(BrandChrome.proseName(BOT_ID))
+                          + "\n\nretry",
                       BOT_LOGIN,
                       java.time.Instant.EPOCH,
                       false,

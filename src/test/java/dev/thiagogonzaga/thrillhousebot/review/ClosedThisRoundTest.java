@@ -195,7 +195,7 @@ class ClosedThisRoundTest {
                 .toArray(ReviewResult.PreviousFindingStatus[]::new));
 
     var list = ClosedThisRound.render(result, previous, SHA, BOT);
-    var body = ClosedFindingNames.reviewBodySection(result, previous);
+    var body = ClosedFindingNames.reviewBodySection(result, previous, BOT);
 
     assertTrue(list.contains("Closed this round: 22</summary>"), list);
     assertTrue(body.contains("closed 22 previous finding(s)"), body);

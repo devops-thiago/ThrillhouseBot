@@ -264,6 +264,12 @@ class BotNameSpellingTest {
               "sb.append(brand.summaryHeading((String) null)).append(\" \")",
               SHIPPED_HEADING),
           new Kept(
+              "review/OutdatedOutputHider.java",
+              "return Stream.of(BrandChrome.proseName(botIdentity), BotIdentity.DEFAULT_DISPLAY_NAME)"
+                  + " .distinct() .toList()",
+              "the name every notice carried before notices named the installation's bot, which"
+                  + " the hider still matches"),
+          new Kept(
               "webhook/CommentCommandService.java",
               "var effectiveIdentity = identity != null ? identity : BotIdentity.from(null)",
               "/help given no identity answers as the shipped logins"));
@@ -372,9 +378,8 @@ class BotNameSpellingTest {
           new Surface(
               "failure notice",
               BotNameCensus::failureNotice,
-              EnumSet.of(Shows.MENTION),
-              // OutdatedOutputHider finds a superseded notice by this opening.
-              List.of(OutdatedOutputHider.REVIEW_FAILED_OPENING),
+              EnumSet.of(Shows.NAME, Shows.MENTION),
+              List.of(),
               List.of()));
 
   @ParameterizedTest

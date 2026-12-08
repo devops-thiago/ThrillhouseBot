@@ -377,7 +377,7 @@ class ReviewPublisherTest {
   @Test
   void theFailureNoticeAsksForTheReviewWithTheDefaultMention() {
     assertEquals(
-        OutdatedOutputHider.REVIEW_FAILED_OPENING
+        OutdatedOutputHider.reviewFailedOpening(BrandChrome.proseName(BotIdentity.from(null)))
             + "\n\nThe review service encountered an error. Please reply with `/review` or"
             + " `@thrillhousebot review` to retry.",
         postedFailureNotice(publisherFor(BotIdentity.from(null))));
@@ -409,6 +409,83 @@ class ReviewPublisherTest {
 
     assertTrue(body.endsWith(" Please reply with `/review` or `@acmex|y review` to retry."), body);
     assertEquals(4, body.chars().filter(c -> c == '`').count(), body);
+  }
+
+  /** A custom App names itself in the opening of its failure notice. */
+  @Test
+  void theFailureNoticeOpensWithTheConfiguredName() {
+    var body = postedFailureNotice(publisherFor(BotIdentity.of("acme-reviewer[bot]")));
+
+    assertTrue(body.startsWith("⚠️ **Acme-reviewer review could not be completed.**\n\n"), body);
+  }
+
+  /**
+   * A custom App states a CI hold under its own name, behind the marker by which a later round
+   * knows the body for its own.
+   */
+  @Test
+  void aCustomLoginHoldsItsApprovalOnCiUnderItsOwnName() {
+    publisherFor(BotIdentity.of("acme-reviewer[bot]"))
+        .postReview(
+            new ReviewPublisher.PostReviewRequest(
+                "auth",
+                "o",
+                "r",
+                1,
+                "sha2",
+                heldOnCi(),
+                new DiffLineResolver(Map.of()),
+                false,
+                List.of(),
+                "",
+                List.of()));
+
+    var posted = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
+    verify(reviewClient)
+        .createReview(anyString(), anyString(), eq("o"), eq("r"), eq(1), posted.capture());
+    var body = posted.getValue().body();
+    assertTrue(
+        body.contains(
+            ReadBackMarkers.STATUS
+                + "\nAcme-reviewer found no issues in this PR, but some checks are still pending or"
+                + " failed:\n"),
+        body);
+    assertTrue(FollowUpAnalyzer.isSelfAuthoredStatusBody(body), body);
+  }
+
+  /** A custom App names itself in the note above a review body GitHub refused. */
+  @Test
+  void aCustomLoginNamesItselfAboveARefusedReview() {
+    when(reviewClient.createReview(
+            anyString(), anyString(), anyString(), anyString(), anyInt(), any()))
+        .thenThrow(new WebApplicationException(422));
+
+    publisherFor(BotIdentity.of("acme-reviewer[bot]"))
+        .postReview(
+            new ReviewPublisher.PostReviewRequest(
+                "auth",
+                "o",
+                "r",
+                1,
+                "sha2",
+                withFinding(ReviewState.COMMENT),
+                new DiffLineResolver(Map.of()),
+                false,
+                List.of(),
+                "",
+                List.of()));
+
+    var posted = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
+    verify(commentClient)
+        .createComment(anyString(), anyString(), eq("o"), eq("r"), eq(1), posted.capture());
+    assertTrue(
+        posted
+            .getValue()
+            .body()
+            .startsWith(
+                "⚠️ GitHub refused the review post, so Acme-reviewer is posting the review as a"
+                    + " regular comment instead.\n\n"),
+        posted.getValue().body());
   }
 
   @Test
@@ -2009,7 +2086,8 @@ class ReviewPublisherTest {
     // last bot review body for its previous-findings context must not hand them to the model as
     // issues "flagged in the previous review" and re-open every one of them (#455).
     var body =
-        ClosedFindingNames.reviewBodySection(RESOLVED_FOLLOW_UP, List.of(THREADLESS_PREVIOUS));
+        ClosedFindingNames.reviewBodySection(
+            RESOLVED_FOLLOW_UP, List.of(THREADLESS_PREVIOUS), BotIdentity.of(BOT_LOGIN));
 
     assertTrue(FollowUpAnalyzer.isSelfAuthoredStatusBody(body), body);
   }
