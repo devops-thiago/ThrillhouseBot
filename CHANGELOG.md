@@ -15,6 +15,12 @@ Grant it under **Settings → Developer settings → GitHub Apps → your app �
 events**, then accept the change on each installation. Without it the bot keeps reviewing but
 cannot resolve its review threads.
 
+**Action needed on an existing installation:** any `GITHUB_BOT_LOGINS` entry that is not a
+GitHub login now stops the bot at startup, even after a valid first login (as in
+`acme[bot],@acme`). The message names the entry by its position. Write each login without an
+`@`, spaces or markdown characters: ASCII letters, digits, hyphens and underscores, optionally
+followed by `[bot]`.
+
 ### Added
 
 - **Operator preferences for summary layout** (#1454): adds `REVIEW_SUMMARY_OPEN_SECTIONS`
@@ -198,6 +204,12 @@ cannot resolve its review threads.
 
 ### Fixed
 
+- **The bot does not start with a `GITHUB_BOT_LOGINS` entry that is not a GitHub login**: the bot
+  writes its mention, taken from the first login, inside code spans of the comments it posts, such
+  as the reply that confirms a maintainer's `resolved` comment. A login holding a backtick, a pipe
+  or another markdown character broke those comments. An entry may now hold only ASCII letters,
+  digits, hyphens and underscores, optionally followed by `[bot]`, and the message at startup names
+  any other entry by its position. Every value GitHub accepts as a login still passes.
 - **No dashboard session link points at localhost** (#1666): with `DASHBOARD_URL` unset, the
   check run's details link and the session link in Slack, Discord and webhook notifications
   pointed at the built-in default `http://localhost:8080`, which no reader of the pull request
