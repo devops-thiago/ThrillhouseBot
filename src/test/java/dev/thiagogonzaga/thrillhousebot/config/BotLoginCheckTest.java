@@ -29,8 +29,9 @@ import org.junit.jupiter.params.provider.ValueSource;
 class BotLoginCheckTest {
 
   private static final String RULE =
-      " must be a GitHub login: ASCII letters, digits, hyphens and underscores, optionally"
-          + " followed by [bot], such as octo-reviewer[bot] (thrillhousebot.github.bot-logins): ";
+      " (counting non-empty entries) must be a GitHub login: ASCII letters, digits, hyphens and"
+          + " underscores, optionally followed by [bot], such as octo-reviewer[bot]"
+          + " (thrillhousebot.github.bot-logins): ";
 
   @Test
   void acceptsTheShippedLogins() {
@@ -82,14 +83,19 @@ class BotLoginCheckTest {
         BotLoginCheck.problems(List.of(entry)));
   }
 
+  /**
+   * An empty or null entry is not counted, so the position reads the same whether or not the list
+   * still holds the empty item SmallRye drops from {@code a,,b}. An entry of only spaces is not
+   * empty: SmallRye keeps it, and it counts.
+   */
   @Test
-  void namesEachRefusedEntryByItsPositionInTheList() {
-    var logins = Arrays.asList("octocat", " ", null, "acme|reviewer", "acme[bot]", "@acme");
+  void namesEachRefusedEntryByItsPositionAmongTheNonEmptyEntries() {
+    var logins = Arrays.asList("octocat", "", null, " ", "acme|reviewer", "acme[bot]", "@acme");
 
     assertEquals(
         List.of(
-            "GITHUB_BOT_LOGINS entry 4" + RULE + "acme|reviewer",
-            "GITHUB_BOT_LOGINS entry 6" + RULE + "@acme"),
+            "GITHUB_BOT_LOGINS entry 3" + RULE + "acme|reviewer",
+            "GITHUB_BOT_LOGINS entry 5" + RULE + "@acme"),
         BotLoginCheck.problems(logins));
   }
 

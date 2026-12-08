@@ -122,7 +122,8 @@ commas, and the bot uses the first one in its messages.
 
 Write each login without the `@`. A login holds only ASCII letters, digits,
 hyphens and underscores, optionally followed by `[bot]`. The bot does not start
-with any other entry, and its log names the entry by its position.
+with any other entry, and its log shows the entry and its position among the
+non-empty entries.
 
 ## Allow the bot through an IP allow list
 

@@ -44,20 +44,27 @@ final class BotLoginCheck {
       Pattern.compile("[\\w-]++(?:\\[bot\\])?", Pattern.CASE_INSENSITIVE);
 
   private static final String RULE =
-      " must be a GitHub login: ASCII letters, digits, hyphens and underscores, optionally"
-          + " followed by [bot], such as octo-reviewer[bot] (thrillhousebot.github.bot-logins): ";
+      " (counting non-empty entries) must be a GitHub login: ASCII letters, digits, hyphens and"
+          + " underscores, optionally followed by [bot], such as octo-reviewer[bot]"
+          + " (thrillhousebot.github.bot-logins): ";
 
   private BotLoginCheck() {}
 
   /**
    * One problem for each entry of {@code logins} that is not a GitHub login, naming it by its
-   * position in the list.
+   * position among the non-empty entries and showing it.
+   *
+   * <p>SmallRye drops an empty item, such as the one between two adjacent commas, before the list
+   * arrives here, so the position cannot be counted over what the operator wrote. An empty entry is
+   * left out of the count here too, so the message says the same whichever way the list was built.
+   * An entry of only spaces is not empty: SmallRye keeps it, so it counts, and it is then skipped
+   * as blank.
    */
   static List<String> problems(List<String> logins) {
+    var entries = logins.stream().filter(entry -> entry != null && !entry.isEmpty()).toList();
     var problems = new ArrayList<String>();
-    for (var position = 1; position <= logins.size(); position++) {
-      var entry = logins.get(position - 1);
-      var login = entry == null ? "" : entry.strip();
+    for (var position = 1; position <= entries.size(); position++) {
+      var login = entries.get(position - 1).strip();
       if (!login.isEmpty() && !LOGIN.matcher(login).matches()) {
         problems.add("GITHUB_BOT_LOGINS entry " + position + RULE + shown(login));
       }

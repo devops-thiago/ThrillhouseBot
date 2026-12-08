@@ -17,9 +17,9 @@ cannot resolve its review threads.
 
 **Action needed on an existing installation:** any `GITHUB_BOT_LOGINS` entry that is not a
 GitHub login now stops the bot at startup, even after a valid first login (as in
-`acme[bot],@acme`). The message names the entry by its position. Write each login without an
-`@`, spaces or markdown characters: ASCII letters, digits, hyphens and underscores, optionally
-followed by `[bot]`.
+`acme[bot],@acme`). The message shows the entry and its position among the non-empty entries.
+Write each login without an `@`, spaces or markdown characters: ASCII letters, digits, hyphens
+and underscores, optionally followed by `[bot]`.
 
 ### Added
 
@@ -208,8 +208,9 @@ followed by `[bot]`.
   writes its mention, taken from the first login, inside code spans of the comments it posts, such
   as the reply that confirms a maintainer's `resolved` comment. A login holding a backtick, a pipe
   or another markdown character broke those comments. An entry may now hold only ASCII letters,
-  digits, hyphens and underscores, optionally followed by `[bot]`, and the message at startup names
-  any other entry by its position. Every value GitHub accepts as a login still passes.
+  digits, hyphens and underscores, optionally followed by `[bot]`, and the message at startup shows
+  any other entry and its position among the non-empty entries. Every value GitHub accepts as a
+  login still passes.
 - **No dashboard session link points at localhost** (#1666): with `DASHBOARD_URL` unset, the
   check run's details link and the session link in Slack, Discord and webhook notifications
   pointed at the built-in default `http://localhost:8080`, which no reader of the pull request

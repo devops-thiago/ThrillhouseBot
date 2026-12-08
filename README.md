@@ -1823,7 +1823,8 @@ serve on: see [TLS](#tls).
 
 A `GITHUB_BOT_LOGINS` entry that is not a GitHub login stops the start too. An
 entry may hold only ASCII letters, digits, hyphens and underscores, optionally
-followed by `[bot]`, and the message names the entry by its position.
+followed by `[bot]`. The message shows the entry and its position among the
+non-empty entries, so in `a,,b|c` the refused `b|c` is entry 2.
 
 ### TLS
 

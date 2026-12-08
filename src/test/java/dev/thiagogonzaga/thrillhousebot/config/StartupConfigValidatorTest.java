@@ -25,6 +25,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import io.smallrye.config.ConfigMapping;
+import io.smallrye.config.EnvConfigSource;
 import io.smallrye.config.PropertiesConfigSource;
 import io.smallrye.config.SmallRyeConfig;
 import io.smallrye.config.SmallRyeConfigBuilder;
@@ -44,6 +45,12 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class StartupConfigValidatorTest {
+
+  /** What a refused GITHUB_BOT_LOGINS entry's problem says between its position and the entry. */
+  private static final String BOT_LOGIN_RULE =
+      " (counting non-empty entries) must be a GitHub login: ASCII letters, digits, hyphens and"
+          + " underscores, optionally followed by [bot], such as octo-reviewer[bot]"
+          + " (thrillhousebot.github.bot-logins): ";
 
   // Throwaway 2048-bit PKCS#1 RSA key generated for tests only.
   private static final String VALID_PRIVATE_KEY =
@@ -438,11 +445,7 @@ class StartupConfigValidatorTest {
     var message = assertFailsValidation(validator).getMessage();
 
     assertTrue(
-        message.contains(
-            "GITHUB_BOT_LOGINS entry 2 must be a GitHub login: ASCII letters, digits, hyphens and"
-                + " underscores, optionally followed by [bot], such as octo-reviewer[bot]"
-                + " (thrillhousebot.github.bot-logins): acme`x|y[bot]"),
-        message);
+        message.contains("GITHUB_BOT_LOGINS entry 2" + BOT_LOGIN_RULE + "acme`x|y[bot]"), message);
     assertFalse(message.contains("entry 1"), message);
   }
 
@@ -457,9 +460,10 @@ class StartupConfigValidatorTest {
             .lines()
             .anyMatch(
                 line ->
-                    line.startsWith("  - GITHUB_BOT_LOGINS entry 1 must be a GitHub login")
-                        && line.endsWith(
-                            "(thrillhousebot.github.bot-logins): acme<U+000A>reviewer[bot]")),
+                    line.equals(
+                        "  - GITHUB_BOT_LOGINS entry 1"
+                            + BOT_LOGIN_RULE
+                            + "acme<U+000A>reviewer[bot]")),
         message);
     assertFalse(message.lines().anyMatch(line -> line.startsWith("reviewer")), message);
   }
@@ -1889,12 +1893,41 @@ class StartupConfigValidatorTest {
       assertDoesNotThrow(() -> new ConfigBuilder().botLogins(logins).build().validate());
     }
 
+    /**
+     * The position a refusal gives counts the non-empty entries: SmallRye drops the empty item
+     * between two commas, or before a leading one, and keeps an item of only spaces.
+     */
+    @ParameterizedTest
+    @CsvSource(
+        delimiter = ';',
+        value = {"'a,,b|c'; 2; b|c", "',a|b'; 1; a|b", "'a, ,b|c'; 3; b|c"})
+    void aRefusedBotLoginIsNamedByItsPositionAmongTheNonEmptyEntries(
+        String variable, int position, String entry) throws IOException {
+      var logins =
+          shippedProperties(Map.of("GITHUB_BOT_LOGINS", variable))
+              .getValues("thrillhousebot.github.bot-logins", String.class);
+
+      var message =
+          assertFailsValidation(new ConfigBuilder().botLogins(logins).build()).getMessage();
+
+      assertTrue(
+          message.contains("GITHUB_BOT_LOGINS entry " + position + BOT_LOGIN_RULE + entry),
+          message);
+    }
+
     /** {@code application.properties} alone, so every {@code ${VAR:default}} takes its default. */
     private static SmallRyeConfig shippedProperties() throws IOException {
+      return shippedProperties(Map.of());
+    }
+
+    /** {@code application.properties} under {@code environment}, read as the process's. */
+    private static SmallRyeConfig shippedProperties(Map<String, String> environment)
+        throws IOException {
       return new SmallRyeConfigBuilder()
           .addDefaultInterceptors()
           .withValidateUnknown(false)
           .withSources(
+              new EnvConfigSource(environment, 300),
               new PropertiesConfigSource(
                   Paths.get("src/main/resources/application.properties").toUri().toURL()))
           .build();
