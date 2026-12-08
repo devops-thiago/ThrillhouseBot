@@ -28,9 +28,6 @@ import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.github.ReviewThreadService;
 import java.io.IOException;
-import java.io.UncheckedIOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
@@ -68,12 +65,6 @@ class BotNameSpellingTest {
 
   /** The product's name, which the shipped logins are named by. */
   private static final String PRODUCT_NAME = "ThrillhouseBot";
-
-  private static final Path MAIN_SOURCES = Path.of("src", "main", "java");
-
-  /** Where the paths in {@link #KEPT} start. */
-  private static final Path PACKAGE_ROOT =
-      MAIN_SOURCES.resolve(Path.of("dev", "thiagogonzaga", "thrillhousebot"));
 
   private static final Pattern BRAND = Pattern.compile("thrillhouse", Pattern.CASE_INSENSITIVE);
 
@@ -198,7 +189,7 @@ class BotNameSpellingTest {
   void everySpellingOfTheBrandInMainSourcesIsOneTheBotWritesOnEveryInstallation()
       throws IOException {
     var listed =
-        mainSources().stream()
+        MainSources.all().stream()
             .flatMap(source -> source.literals().stream())
             .flatMap(Match::in)
             .filter(Match::needsListing)
@@ -259,7 +250,7 @@ class BotNameSpellingTest {
             "Sample.java:17 TAGLINE",
             "Sample.java:18 MACHINE",
             "Sample.java:19 MACHINE"),
-        literalsIn("Sample.java", source).stream()
+        MainSources.of("Sample.java", source).literals().stream()
             .flatMap(Match::in)
             .map(match -> match.where() + " " + match.spelling())
             .toList());
@@ -268,10 +259,13 @@ class BotNameSpellingTest {
   @Test
   void anExceptionCoversOnlyTheSpellingItsFragmentHolds() {
     var literals =
-        literalsIn(
-            "Sample.java",
-            "String a = \"log: an @thrillhousebot resolved comment\";\n"
-                + "String b = \"post: an @thrillhousebot resolved comment\";\n");
+        MainSources.of(
+                "Sample.java",
+                """
+                String a = "log: an @thrillhousebot resolved comment";
+                String b = "post: an @thrillhousebot resolved comment";
+                """)
+            .literals();
     var kept = new Kept("Sample.java", "log: an @thrillhousebot", LOG_LINE);
     var elsewhere = new Kept("Other.java", "log: an @thrillhousebot", LOG_LINE);
 
@@ -290,9 +284,9 @@ class BotNameSpellingTest {
   void noSourceButBotIdentityUpperCasesAMention() throws IOException {
     assertEquals(
         List.of(),
-        mainSources().stream()
+        MainSources.all().stream()
             .filter(source -> !"config/BotIdentity.java".equals(source.file()))
-            .flatMap(Scanned::upperCasedMentions)
+            .flatMap(BotNameSpellingTest::upperCasedMentions)
             .toList(),
         "take the bot's name from BotIdentity.displayName()");
   }
@@ -319,7 +313,7 @@ class BotNameSpellingTest {
         List.of(
             "Sample.java: return Character.toUpperCase(mention.charAt(0)) + mention.substring(1)",
             "Sample.java: return identity.mentionNames().get(0).toUpperCase(Locale.ROOT)"),
-        scan("Sample.java", source).upperCasedMentions().toList());
+        upperCasedMentions(MainSources.of("Sample.java", source)).toList());
   }
 
   @Test
@@ -429,13 +423,10 @@ class BotNameSpellingTest {
         .replace("\n", "\\n");
   }
 
-  /** A string literal or text block as written between its quotes, and the line it starts on. */
-  record Literal(String file, int line, String text) {}
-
   /** One match of {@link #BRAND} in a literal. */
-  record Match(Literal literal, int at) {
+  record Match(MainSources.Literal literal, int at) {
 
-    static Stream<Match> in(Literal literal) {
+    static Stream<Match> in(MainSources.Literal literal) {
       return BRAND
           .matcher(literal.text())
           .results()
@@ -461,7 +452,7 @@ class BotNameSpellingTest {
   }
 
   /**
-   * A spelling kept as it is written: the file under {@link #PACKAGE_ROOT} that holds it, a
+   * A spelling kept as it is written: the file that holds it, as {@link MainSources} names it, a
    * fragment of its literal around it, and the reason it stays.
    */
   record Kept(String file, String fragment, String reason) {
@@ -473,135 +464,25 @@ class BotNameSpellingTest {
   }
 
   /**
-   * A source file as the rules read it: its string literals and text blocks, and its code with
-   * every comment and literal blanked.
+   * Each statement of {@code source} that upper-cases a mention, read directly or by a variable.
    */
-  record Scanned(String file, List<Literal> literals, String code) {
-
-    /** Each statement that upper-cases a mention, read directly or through a variable. */
-    Stream<String> upperCasedMentions() {
-      var reads =
-          Stream.concat(
-                  Stream.of(MENTION_READ),
-                  MENTION_HOLDER
-                      .matcher(code)
-                      .results()
-                      .map(holder -> "\\b" + Pattern.quote(holder.group(1)) + "\\b"))
-              .map(Pattern::compile)
-              .toList();
-      return STATEMENT_END
-          .splitAsStream(code)
-          .filter(statement -> UPPER_CASING.matcher(statement).find())
-          .filter(statement -> reads.stream().anyMatch(read -> read.matcher(statement).find()))
-          .map(statement -> file + ": " + WHITESPACE.matcher(statement.strip()).replaceAll(" "));
-    }
-  }
-
-  private static List<Scanned> mainSources() throws IOException {
-    try (var files = Files.walk(MAIN_SOURCES)) {
-      return files
-          .filter(file -> file.toString().endsWith(".java"))
-          .sorted()
-          .map(file -> scan(nameOf(file), read(file)))
-          .toList();
-    }
-  }
-
-  private static String nameOf(Path file) {
-    return PACKAGE_ROOT
-        .relativize(file)
-        .toString()
-        .replace(file.getFileSystem().getSeparator(), "/");
-  }
-
-  private static String read(Path file) {
-    try {
-      return Files.readString(file);
-    } catch (IOException e) {
-      throw new UncheckedIOException(e);
-    }
-  }
-
-  /** Every string literal and text block of {@code source}; comments and characters skipped. */
-  static List<Literal> literalsIn(String file, String source) {
-    return scan(file, source).literals();
-  }
-
-  static Scanned scan(String file, String source) {
-    var literals = new ArrayList<Literal>();
-    var code = new StringBuilder(source.length());
-    var line = 1;
-    var at = 0;
-    while (at < source.length()) {
-      var end = endOfToken(source, at);
-      if (end == at + 1) {
-        code.append(source.charAt(at));
-      } else {
-        code.append(' ');
-        if (source.charAt(at) == '"') {
-          literals.add(new Literal(file, line, quoted(source, at, end)));
-        }
-      }
-      line += newlines(source, at, end);
-      at = end;
-    }
-    return new Scanned(file, literals, code.toString());
-  }
-
-  /** The offset just past the comment, literal or single character of code at {@code at}. */
-  private static int endOfToken(String source, int at) {
-    if (source.startsWith("//", at) || source.startsWith("/*", at)) {
-      return endOfComment(source, at);
-    }
-    var character = source.charAt(at);
-    return character == '"' || character == '\'' ? endOfLiteral(source, at) : at + 1;
-  }
-
-  private static int newlines(String source, int from, int to) {
-    var count = 0;
-    for (var index = from; index < to; index++) {
-      if (source.charAt(index) == '\n') {
-        count++;
-      }
-    }
-    return count;
-  }
-
-  private static int endOfComment(String source, int start) {
-    if (source.startsWith("//", start)) {
-      var end = source.indexOf('\n', start);
-      return end < 0 ? source.length() : end;
-    }
-    var end = source.indexOf("*/", start + 2);
-    return end < 0 ? source.length() : end + 2;
-  }
-
-  /** The offset just past the string, text block or character literal starting at {@code start}. */
-  private static int endOfLiteral(String source, int start) {
-    var quote = source.charAt(start);
-    var textBlock = source.startsWith("\"\"\"", start);
-    var index = start + (textBlock ? 3 : 1);
-    while (index < source.length()) {
-      var character = source.charAt(index);
-      if (character == '\\') {
-        index += 2;
-        continue;
-      }
-      if (textBlock && source.startsWith("\"\"\"", index)) {
-        return index + 3;
-      }
-      if (!textBlock && character == quote) {
-        return index + 1;
-      }
-      index++;
-    }
-    return source.length();
-  }
-
-  /** What stands between the quotes of the literal at {@code [start, end)}, as written. */
-  private static String quoted(String source, int start, int end) {
-    var quotes = source.startsWith("\"\"\"", start) ? 3 : 1;
-    return source.substring(start + quotes, Math.max(start + quotes, end - quotes));
+  static Stream<String> upperCasedMentions(MainSources.Source source) {
+    var reads =
+        Stream.concat(
+                Stream.of(MENTION_READ),
+                MENTION_HOLDER
+                    .matcher(source.code())
+                    .results()
+                    .map(holder -> "\\b" + Pattern.quote(holder.group(1)) + "\\b"))
+            .map(Pattern::compile)
+            .toList();
+    return STATEMENT_END
+        .splitAsStream(source.code())
+        .filter(statement -> UPPER_CASING.matcher(statement).find())
+        .filter(statement -> reads.stream().anyMatch(read -> read.matcher(statement).find()))
+        .map(
+            statement ->
+                source.file() + ": " + WHITESPACE.matcher(statement.strip()).replaceAll(" "));
   }
 
   /** What a surface must show, so that the census of a text that lost it fails. */
