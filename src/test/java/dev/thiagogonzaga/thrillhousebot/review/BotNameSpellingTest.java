@@ -21,6 +21,7 @@ import static dev.thiagogonzaga.thrillhousebot.review.BotNameRules.upperCasedMen
 import static dev.thiagogonzaga.thrillhousebot.review.BotNameRules.upperCasingCall;
 import static dev.thiagogonzaga.thrillhousebot.review.BotNameRules.upperCasingHelpers;
 import static dev.thiagogonzaga.thrillhousebot.review.BotNameSpelling.PRODUCT_NAME;
+import static dev.thiagogonzaga.thrillhousebot.review.BotNameSpelling.TAGLINE;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
@@ -235,24 +236,47 @@ class BotNameSpellingTest {
       List.of("thrillhousebot[bot]", "thrillhouse-bot[bot]", "acme-reviewer[bot]");
 
   /**
-   * The posted texts the census reads. A surface added here is rendered through the code that posts
-   * it, under every login in {@link #CENSUS_LOGINS}.
+   * The posted texts the census reads, each rendered through the code that posts it under every
+   * login in {@link #CENSUS_LOGINS}: whole summary comments as the publisher posts them, and the
+   * failure notice. A surface that names the bot is added here.
    */
   private static final List<Surface> SURFACES =
       List.of(
           new Surface(
-              "agent next steps",
-              BotNameCensus::agentNextSteps,
+              "summary of a round with findings",
+              BotNameCensus::findingsSummary,
               EnumSet.of(Shows.NAME, Shows.MENTION),
-              List.of()),
+              List.of(PrSummaryGenerator.ICON_SUMMARY_HEADING),
+              List.of(
+                  SummaryRibbon.END,
+                  AgentNextSteps.SECTION_HEADING,
+                  "### Control-Flow Diagram",
+                  "Merge Risk",
+                  "Closed this round",
+                  // The closed row names the bot as a mention behind its guard.
+                  "Cleared by a maintainer's @" + MarkdownProse.MENTION_GUARD,
+                  "[View session]",
+                  ReadBackMarkers.FOOTER)),
           new Surface(
-              "summary footer", BotNameCensus::summaryFooter, EnumSet.of(Shows.NAME), List.of()),
+              "summary of a round with findings, without the agent block",
+              BotNameCensus::findingsSummaryWithoutAgentBlock,
+              EnumSet.of(Shows.NAME, Shows.MENTION),
+              List.of(PrSummaryGenerator.ICON_SUMMARY_HEADING),
+              List.of("### Things to double-check", "To clear an item that has no review thread")),
+          new Surface(
+              "summary of a clean round",
+              BotNameCensus::cleanSummary,
+              EnumSet.of(Shows.NAME, Shows.MENTION),
+              List.of(PrSummaryGenerator.ICON_SUMMARY_HEADING, TAGLINE),
+              List.of(
+                  AgentNextSteps.SECTION_HEADING, "What was checked", LargePrNudge.NUDGE_HEADING)),
           new Surface(
               "failure notice",
               BotNameCensus::failureNotice,
               EnumSet.of(Shows.MENTION),
               // OutdatedOutputHider finds a superseded notice by this opening.
-              List.of(OutdatedOutputHider.REVIEW_FAILED_OPENING)));
+              List.of(OutdatedOutputHider.REVIEW_FAILED_OPENING),
+              List.of()));
 
   @ParameterizedTest
   @ValueSource(strings = {"thrillhousebot[bot]", "ThrillhouseBot[bot]", "thrillhouse-bot[bot]"})
@@ -694,7 +718,8 @@ class BotNameSpellingTest {
     var fixed = "**ThrillhouseBot review could not be completed.**";
     var text =
         "**Acme-reviewer** or **Thrillhousebot**, `@acme-reviewer review` or `@Acme-reviewer"
-            + " review`, <b>ThrillhouseBot</b>, "
+            + " review`, cleared by a maintainer's @&#8203;acme-reviewer resolved comment,"
+            + " <b>ThrillhouseBot</b>, "
             + fixed
             + " the `thrillhousebot:findings` line, https://devops-thiago.github.io/ThrillhouseBot/"
             + " and X-Thrillhousebot-Event";
@@ -705,6 +730,7 @@ class BotNameSpellingTest {
             "Thrillhousebot flagged",
             "@acme-reviewer allowed",
             "@Acme-reviewer flagged",
+            "@acme-reviewer allowed",
             "ThrillhouseBot flagged",
             "ThrillhouseBot allowed",
             "thrillhousebot allowed",

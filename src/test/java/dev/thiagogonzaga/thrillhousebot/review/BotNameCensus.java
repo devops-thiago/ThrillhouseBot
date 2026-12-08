@@ -26,8 +26,11 @@ import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.github.ReviewThreadService;
+import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.regex.Pattern;
@@ -43,6 +46,58 @@ final class BotNameCensus {
 
   private static final String HEAD = "abcdef1234567890abcdef1234567890abcdef12";
 
+  private static final String SESSION_URL = "https://bot.example/session/7";
+
+  /** An {@code @} followed by the guard that keeps GitHub from reading a mention in model text. */
+  private static final String GUARDED_AT = "@" + MarkdownProse.MENTION_GUARD;
+
+  private static final Finding KEY_FINDING =
+      new Finding(
+          RiskLevel.HIGH, Confidence.HIGH, "src/A.java", 3, "Unchecked cast", "d", null, null);
+
+  private static final Finding DOUBTFUL_FINDING =
+      new Finding(RiskLevel.MEDIUM, Confidence.LOW, "src/B.java", 9, "Check me", "d", null, null);
+
+  /** The finding of an earlier round the findings round closes. */
+  private static final List<ReviewResponse.Finding> EARLIER =
+      List.of(
+          new ReviewResponse.Finding("high", "high", "src/C.java", 5, "Old leak", "d", null, null));
+
+  private static final List<PrSummaryGenerator.ChangedFile> CHANGED =
+      List.of(
+          new PrSummaryGenerator.ChangedFile("src/A.java", "modified"),
+          new PrSummaryGenerator.ChangedFile("src/B.java", "modified"),
+          new PrSummaryGenerator.ChangedFile("src/C.java", "modified"));
+
+  private static final DiffLineResolver LINES =
+      new DiffLineResolver(
+          Map.of(
+              "src/A.java", "@@ -1,2 +1,4 @@\n a\n+b\n+c\n d",
+              "src/B.java", "@@ -9 +9 @@\n-x\n+y",
+              "src/C.java", "@@ -5 +5 @@\n-z\n+w"));
+
+  /** What a clean round checked, so its summary has the block that says so. */
+  private static final PrSummaryGenerator.CheckedScope CHECKED =
+      new PrSummaryGenerator.CheckedScope(
+          3,
+          0,
+          0,
+          List.of("security"),
+          true,
+          true,
+          1,
+          true,
+          true,
+          "strict",
+          true,
+          true,
+          0,
+          true,
+          0,
+          0,
+          ".github/thrillhousebot.md",
+          true);
+
   private BotNameCensus() {}
 
   /** What a surface must show, so that the census of a text that lost it fails. */
@@ -53,13 +108,15 @@ final class BotNameCensus {
 
   /**
    * A posted text: its name, how the code that posts it renders it for an installation, what it
-   * must show, and its fixed forms, which spell the brand the same way on every installation.
+   * must show, its fixed forms, which spell the brand the same way on every installation, and the
+   * sections it must hold, so that a render that lost a section it turned on fails.
    */
   record Surface(
       String name,
       Function<BotIdentity, String> render,
       Set<Shows> shows,
-      List<String> fixedForms) {
+      List<String> fixedForms,
+      List<String> sections) {
 
     Stream<String> census(BotIdentity identity) {
       var text = render.apply(identity);
@@ -78,6 +135,9 @@ final class BotNameCensus {
       fixedForms.stream()
           .filter(form -> !text.contains(form))
           .forEach(form -> problems.add(where + " no longer holds the fixed form " + form));
+      sections.stream()
+          .filter(section -> !text.contains(section))
+          .forEach(section -> problems.add(where + " no longer holds " + section));
       return problems.stream();
     }
   }
@@ -115,8 +175,10 @@ final class BotNameCensus {
       return text.substring(start, end);
     }
 
+    /** Whether an {@code @} stands before the token, or the guard written after an {@code @}. */
     boolean mentioned() {
-      return start > 0 && text.charAt(start - 1) == '@';
+      return text.startsWith("@", start - 1)
+          || text.startsWith(GUARDED_AT, start - GUARDED_AT.length());
     }
 
     boolean names(BotIdentity identity) {
@@ -152,85 +214,175 @@ final class BotNameCensus {
     }
   }
 
-  /** The agent next steps block of a round that leaves one finding open with no thread. */
-  static String agentNextSteps(BotIdentity identity) {
-    var finding =
-        new Finding(RiskLevel.MEDIUM, Confidence.LOW, "src/A.java", 3, "Check me", "d", null, null);
-    var round =
-        new ReviewResult(
-            List.of(finding),
-            0,
-            0,
-            1,
-            0,
-            RiskLevel.MEDIUM,
-            ReviewState.COMMENT,
-            true,
-            "summary",
-            List.of(),
-            List.of(),
-            0);
-    var state = PrSummaryGenerator.currentState(round, BlockingStrictness.BALANCED);
-    return AgentNextSteps.render(
-        round,
-        HEAD,
-        null,
-        state,
-        FindingsManifest.render(state),
-        identity,
-        unthreaded -> ManifestThreads.Presence.ABSENT);
+  /** The summary of a round that raised a blocking and a doubtful finding and closed one. */
+  static String findingsSummary(BotIdentity identity) {
+    return postedSummary(identity, true, true);
   }
 
-  /** The footer of a summary rendered from the installation's configuration. */
-  static String summaryFooter(BotIdentity identity) {
-    var round =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+  /** The same summary with the agent block off, so its doubtful finding says how to clear it. */
+  static String findingsSummaryWithoutAgentBlock(BotIdentity identity) {
+    return postedSummary(identity, true, false);
+  }
+
+  /** The summary of a round with nothing to report, its tagline and its checked scope. */
+  static String cleanSummary(BotIdentity identity) {
+    return postedSummary(identity, false, true);
+  }
+
+  /**
+   * The summary comment as the publisher posts it, from the summary the generator writes, both
+   * configured as {@link #configFor} sets them.
+   */
+  private static String postedSummary(BotIdentity identity, boolean findings, boolean agentBlock) {
+    var config = configFor(identity, agentBlock);
+    var sources =
+        findings
+            ? new PrSummaryGenerator.DescriptionSources(
+                "", Set.of(), "", BaseCodeCitations.NONE, List.of(), EARLIER, "")
+            : PrSummaryGenerator.DescriptionSources.NONE.withChecked(CHECKED);
     var summary =
-        new PrSummaryGenerator(configFor(identity)).generate(1, 1, 0, List.of(), null, round);
-    return summary.substring(summary.indexOf(ReadBackMarkers.FOOTER));
+        new PrSummaryGenerator(config)
+            .generate(
+                new PrSummaryGenerator.SummaryRequest(
+                    CHANGED.size(),
+                    40,
+                    10,
+                    CHANGED,
+                    overview(findings),
+                    round(identity, findings, "")),
+                new PrSummaryGenerator.SummaryInputs(sources, SESSION_URL, HEAD, ""));
+    var comments = mock(GitHubCommentClient.class);
+    publisher(config, identity, comments)
+        .publishSummary(
+            new ReviewPublisher.SummaryRequest(
+                "auth",
+                "o",
+                "r",
+                1,
+                round(identity, findings, summary),
+                true,
+                "Adds a cast to the parser.",
+                LINES,
+                HEAD,
+                findings ? EARLIER : List.of(),
+                InlineComments.NONE));
+    return posted(comments);
+  }
+
+  private static ReviewResult round(BotIdentity identity, boolean findings, String summary) {
+    if (!findings) {
+      return new ReviewResult(
+          List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, summary, List.of(), List.of(), 0);
+    }
+    var closed =
+        new ReviewResult.PreviousFindingStatus(
+            1, "resolved", FollowUpAnalyzer.conversationClearedNote(identity));
+    return new ReviewResult(
+        List.of(KEY_FINDING, DOUBTFUL_FINDING),
+        0,
+        1,
+        1,
+        0,
+        RiskLevel.HIGH,
+        ReviewState.REQUEST_CHANGES,
+        false,
+        summary,
+        List.of(closed),
+        List.of(),
+        0);
+  }
+
+  private static ReviewResponse.Summary overview(boolean findings) {
+    return new ReviewResponse.Summary(
+        findings ? 2 : 0,
+        0,
+        findings ? 1 : 0,
+        findings ? 1 : 0,
+        0,
+        "The change reads well.",
+        "Adds a cast to the parser.",
+        List.of(),
+        List.of(),
+        CHANGED.stream()
+            .map(file -> new ReviewResponse.FileSummary(file.path(), "Changes the parser."))
+            .toList(),
+        "flowchart TD\n  A --> B");
   }
 
   /** The notice the publisher posts when a review fails. */
   static String failureNotice(BotIdentity identity) {
     var comments = mock(GitHubCommentClient.class);
-    new ReviewPublisher(
-            mock(GitHubReviewClient.class),
-            comments,
-            mock(ReviewThreadService.class),
-            mock(SuggestionFormatter.class),
-            mock(FollowUpAnalyzer.class),
-            mock(PrLabeler.class),
-            configFor(identity),
-            identity,
-            new PendingReviewGuard())
-        .postFailureNotice("auth", "o", "r", 1);
+    publisher(configFor(identity, true), identity, comments).postFailureNotice("auth", "o", "r", 1);
+    return posted(comments);
+  }
+
+  private static ReviewPublisher publisher(
+      ThrillhouseConfig config, BotIdentity identity, GitHubCommentClient comments) {
+    return new ReviewPublisher(
+        mock(GitHubReviewClient.class),
+        comments,
+        mock(ReviewThreadService.class),
+        mock(SuggestionFormatter.class),
+        mock(FollowUpAnalyzer.class),
+        mock(PrLabeler.class),
+        config,
+        identity,
+        new PendingReviewGuard());
+  }
+
+  /** The one comment posted through {@code comments}, as GitHub gets it. */
+  private static String posted(GitHubCommentClient comments) {
     var posted = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
     verify(comments)
         .createComment(anyString(), anyString(), eq("o"), eq("r"), eq(1), posted.capture());
     return posted.getValue().body();
   }
 
-  /** The configuration of an installation on {@code identity}'s logins, branded as shipped. */
-  private static ThrillhouseConfig configFor(BotIdentity identity) {
+  /**
+   * The configuration of an installation on {@code identity}'s logins, branded as shipped, with
+   * every summary section turned on and the agent block as {@code agentBlock} says. No finding is
+   * posted inline, so each one is listed with the comment that clears it.
+   */
+  private static ThrillhouseConfig configFor(BotIdentity identity, boolean agentBlock) {
     var config = mock(ThrillhouseConfig.class);
     var github = mock(ThrillhouseConfig.GitHubConfig.class);
     var review = mock(ThrillhouseConfig.ReviewConfig.class);
-    var diagram = mock(ThrillhouseConfig.DiagramConfig.class);
-    var nudge = mock(ThrillhouseConfig.LargePrNudgeConfig.class);
-    var collapse = mock(ThrillhouseConfig.SummaryCollapseConfig.class);
-    var ribbon = mock(ThrillhouseConfig.SummaryRibbonConfig.class);
-    var confidence = mock(ThrillhouseConfig.ReviewConfidenceConfig.class);
-    var mergeRisk = mock(ThrillhouseConfig.MergeRiskConfig.class);
     when(config.github()).thenReturn(github);
     when(github.botLogins()).thenReturn(List.copyOf(identity.logins()));
+    when(github.writeRetryBudget()).thenReturn(Duration.ofMinutes(5));
     when(config.review()).thenReturn(review);
+    when(review.blockingStrictness()).thenReturn("balanced");
+    when(review.maxReviewComments()).thenReturn(0);
+    var diagram = mock(ThrillhouseConfig.DiagramConfig.class);
+    when(diagram.enabled()).thenReturn(true);
     when(review.diagram()).thenReturn(diagram);
+    var nudge = mock(ThrillhouseConfig.LargePrNudgeConfig.class);
+    when(nudge.enabled()).thenReturn(true);
+    when(nudge.minFiles()).thenReturn(1);
+    when(nudge.minChangedLines()).thenReturn(1);
     when(review.largePrNudge()).thenReturn(nudge);
-    when(review.summaryCollapse()).thenReturn(collapse);
+    when(review.summaryCollapse()).thenReturn(mock(ThrillhouseConfig.SummaryCollapseConfig.class));
+    var ribbon = mock(ThrillhouseConfig.SummaryRibbonConfig.class);
+    when(ribbon.enabled()).thenReturn(true);
+    when(ribbon.impactLine()).thenReturn(true);
+    when(ribbon.reviewTimeEnabled()).thenReturn(true);
     when(review.summaryRibbon()).thenReturn(ribbon);
+    var confidence = mock(ThrillhouseConfig.ReviewConfidenceConfig.class);
+    when(confidence.enabled()).thenReturn(true);
     when(review.reviewConfidence()).thenReturn(confidence);
+    var mergeRisk = mock(ThrillhouseConfig.MergeRiskConfig.class);
+    when(mergeRisk.enabled()).thenReturn(true);
+    when(mergeRisk.minFiles()).thenReturn(1);
     when(review.mergeRisk()).thenReturn(mergeRisk);
+    var deepLinks = mock(ThrillhouseConfig.SummaryDeepLinksConfig.class);
+    when(deepLinks.enabled()).thenReturn(true);
+    when(review.summaryDeepLinks()).thenReturn(deepLinks);
+    var agent = mock(ThrillhouseConfig.AgentNextStepsConfig.class);
+    when(agent.enabled()).thenReturn(agentBlock);
+    when(review.agentNextSteps()).thenReturn(agent);
+    var closedList = mock(ThrillhouseConfig.SummaryClosedListConfig.class);
+    when(closedList.enabled()).thenReturn(true);
+    when(review.summaryClosedList()).thenReturn(closedList);
     return config;
   }
 }
