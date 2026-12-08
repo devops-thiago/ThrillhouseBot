@@ -1869,6 +1869,21 @@ bounded block bounded again is returned as it is.
   test a guess against it (#985), never the line itself. Never log,
   persist or post `SecretScanner.Hit.literal()`, and keep test credentials generated at run time
   (`FakeCredentials`), never as literals.
+- **The bot's own mention goes into code spans unescaped, and the start-up check is what makes
+  that safe.** `@` and `BotIdentity.primaryMention()` are written into code spans without
+  `MarkdownSafe` (the clearing instruction, the Agent next steps block, the notes and replies
+  about `resolved` and `declined` comments). `config/BotLoginCheck`, run by
+  `StartupConfigValidator`, refuses a `GITHUB_BOT_LOGINS` entry that is not ASCII letters,
+  digits, hyphens and underscores with an optional `[bot]`, so no login holds a backtick, a pipe
+  or another character a span or a table reads. A change that lets another character into a
+  login escapes those places first. Where the mention stands outside a span, an underscore at its
+  start can pair with a later underscore on the same line as emphasis:
+  `- @_acme resolved src/x_y_.java:3` shows `acme resolved src/x_y` in italics. GitHub issues no
+  login that starts with an underscore, and the check does not refuse one. The refusal gives the
+  entry's position among the non-empty entries (SmallRye drops an empty list item before the
+  check sees the list, so a count of what the operator wrote is not available) and shows the
+  entry with every character outside printable ASCII as its code point (`<U+00A0>`), then
+  through `LogSafe.oneLine`.
 
 ## GitHub output visual identity
 

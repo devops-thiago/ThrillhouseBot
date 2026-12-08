@@ -120,6 +120,11 @@ The bot uses this value to recognize its own comments and reviews, and to build
 the mention it answers to (`@<slug>`). It accepts several logins separated by
 commas, and the bot uses the first one in its messages.
 
+Write each login without the `@`. A login holds only ASCII letters, digits,
+hyphens and underscores, optionally followed by `[bot]`. The bot does not start
+with any other entry, and its log shows the entry and its position among the
+non-empty entries.
+
 ## Allow the bot through an IP allow list
 
 If the organization or enterprise has an IP allow list, add the address the bot
