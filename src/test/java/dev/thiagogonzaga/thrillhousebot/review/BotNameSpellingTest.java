@@ -704,6 +704,31 @@ class BotNameSpellingTest {
         });
   }
 
+  /** A method reference upper-cases as a call does, in a statement or in a helper's body. */
+  @Test
+  void theUpperCasingRuleReadsAMethodReference() {
+    var source =
+        MainSources.of(
+            "Sample.java",
+            """
+            class Sample {
+              static String shout(BotIdentity id) {
+                return Optional.of(id.primaryMention()).map(String::toUpperCase).orElse("");
+              }
+              static String loud(String text) {
+                return Optional.of(text).map(String::toUpperCase).orElseThrow();
+              }
+            }
+            """);
+
+    assertEquals(
+        List.of(
+            "Sample.java: return Optional.of(id.primaryMention()).map(String::toUpperCase)"
+                + ".orElse(\"\")"),
+        upperCasedMentions(source, UPPER_CASING_CALL).toList());
+    assertEquals(List.of("Sample.java#loud"), upperCasingHelpers(source).toList());
+  }
+
   @Test
   void theUpperCasingRuleFollowsAMentionIntoAVariable() {
     var source =

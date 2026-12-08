@@ -39,8 +39,12 @@ final class BotNameRules {
   // each pattern reads a run once: a run of spaces after "throws" or of assignments with no
   // semicolon made the earlier, backtracking forms take time that grew with its square.
 
-  /** A call that upper-cases: {@code toUpperCase}, or {@code toTitleCase} of {@code Character}. */
-  static final Pattern UPPER_CASING = Pattern.compile("\\bto(?:Upper|Title)Case\\s*+\\(");
+  /**
+   * A call that upper-cases, {@code toUpperCase} or {@code toTitleCase} of {@code Character}, or a
+   * reference to either, such as {@code String::toUpperCase}.
+   */
+  static final Pattern UPPER_CASING =
+      Pattern.compile("\\bto(?:Upper|Title)Case\\s*+\\(|::\\s*+to(?:Upper|Title)Case\\b");
 
   /** A read of a mention or of the logins it comes from. */
   private static final Pattern MENTION_READ =
