@@ -67,10 +67,12 @@ import org.junit.jupiter.params.provider.ValueSource;
  *       method reference to {@code toUpperCase}, {@code toTitleCase} or one of {@link
  *       #UPPER_CASING_HELPERS}, which lists every String method the test finds upper-casing one of
  *       its String parameters.
- *   <li>Every spelling of the brand in a string literal or text block is the name {@code
- *       ThrillhouseBot}, the tagline, a machine form in its shape, or an exception in {@link #KEPT}
- *       with its reason. An {@code @} before the brand and a default slug or login written out are
- *       always exceptions.
+ *   <li>Every spelling of the brand in a string literal or text block is the tagline, a machine
+ *       form in its shape, or an exception in {@link #KEPT} with its reason. The name {@code
+ *       ThrillhouseBot} itself is an exception: a sentence names the bot by {@link
+ *       BotIdentity#displayName()}, and only what every installation shares keeps the product's
+ *       spelling. An {@code @} before the brand and a default slug or login written out are always
+ *       exceptions.
  *   <li>A literal ending in an {@code @} that is concatenated or appended to an operand is joined
  *       to a read of {@link BotIdentity#primaryMention()}, as written or through a {@code
  *       MarkdownSafe} escape, or is in {@link #KEPT_JOINTS} with its reason. So is one stored with
@@ -108,7 +110,8 @@ import org.junit.jupiter.params.provider.ValueSource;
  *   <li>A holder is known by its name across its file, so a variable of the same name is flagged
  *       too, and the upper-casing check costs holders times statements.
  *   <li>A {@link #KEPT} log-line exception keeps any text its fragment holds.
- *   <li>The census renders three summary comments and the review failure notice, nothing else.
+ *   <li>A name the census does not read: one escaped inside its word, such as Discord's {@code
+ *       Acme\-reviewer}, and every text {@link #SURFACES} does not render.
  * </ul>
  */
 class BotNameSpellingTest {
@@ -160,6 +163,15 @@ class BotNameSpellingTest {
           + " word for word";
 
   private static final String METER = "the meter name, which dashboards and alerts read";
+
+  private static final String PROMPT =
+      "a model prompt, which is never posted and changes only with an evaluation run";
+
+  private static final String PROMPT_OPENING = "You are ThrillhouseBot,";
+
+  private static final String SHIPPED_HEADING =
+      "the summary heading, the same on every installation, which a later round finds by exact"
+          + " match";
 
   /**
    * The spellings kept as they are written, each with a fragment of its file around it. The
@@ -222,11 +234,56 @@ class BotNameSpellingTest {
           new Kept(
               "review/ReviewDispatcher.java",
               "openTelemetry.getTracer(\"thrillhousebot\")",
-              "the tracer name, which traces are filed under"));
-
-  private static final String SHIPPED_HEADING =
-      "the summary heading, the same on every installation, which a later round finds by exact"
-          + " match";
+              "the tracer name, which traces are filed under"),
+          new Kept(
+              "review/PrSummaryGenerator.java",
+              "SUMMARY_HEADING = \"## 🤖 ThrillhouseBot PR Summary\"",
+              SHIPPED_HEADING),
+          new Kept(
+              "review/FollowUpDeltaSummary.java",
+              "DELTA_TITLE = \"ThrillhouseBot — changes since",
+              "the follow-up delta heading, the same on every installation, which isDeltaHeading"
+                  + " finds by exact match"),
+          new Kept(
+              "review/ClosedFindingNames.java",
+              "REVIEW_BODY_LEAD_IN = \"ThrillhouseBot closed \"",
+              READ_BACK),
+          new Kept(
+              "review/OpenFindingNames.java",
+              "REVIEW_BODY_LEAD_IN = \"ThrillhouseBot still lists \"",
+              READ_BACK),
+          new Kept(
+              "review/ReviewResult.java",
+              "\"ThrillhouseBot found no issues in this PR, but some checks",
+              READ_BACK),
+          new Kept(
+              "review/ReviewResult.java",
+              "\"ThrillhouseBot found no issues in this PR, but the CI status",
+              READ_BACK),
+          new Kept(
+              "review/CheckRunManager.java",
+              "CHECK_NAME = \"ThrillhouseBot Review\"",
+              "the check run's name, which branch protection and CiStatusEvaluator match"),
+          new Kept(
+              "notification/ReviewNotifier.java",
+              "\"ThrillhouseBot/\" + botVersion",
+              "the User-Agent of the outgoing webhook, the same on every installation"),
+          new Kept(
+              "review/ReviewDiffFormatter.java",
+              "this repository's ThrillhouseBot config",
+              "names the product's configuration file, not the bot"),
+          new Kept(
+              "config/StartupConfigValidator.java",
+              "\"ThrillhouseBot cannot start — required configuration",
+              "the error the product logs when it cannot start, before it posts anything"),
+          new Kept("review/ai/ChangelogAssistantPrompts.java", PROMPT_OPENING, PROMPT),
+          new Kept("review/ai/DocGeneratorPrompts.java", PROMPT_OPENING, PROMPT),
+          new Kept("review/ai/FixGeneratorPrompts.java", PROMPT_OPENING, PROMPT),
+          new Kept("review/ai/PrDescribeAssistantPrompts.java", PROMPT_OPENING, PROMPT),
+          new Kept("review/ai/PrImproveAssistantPrompts.java", PROMPT_OPENING, PROMPT),
+          new Kept("review/ai/PrReviewPrompts.java", PROMPT_OPENING, PROMPT),
+          new Kept("review/ai/ReplyAssistantPrompts.java", PROMPT_OPENING, PROMPT),
+          new Kept("review/ai/UnitTestAssistantPrompts.java", PROMPT_OPENING, PROMPT));
 
   private static final String TEST_IDENTITY = "the identity of a constructor tests use";
 
@@ -317,7 +374,8 @@ class BotNameSpellingTest {
   private static final String SPELLING_FIX =
       "MENTION: build it as @ and BotIdentity.primaryMention(). IDENTITY, a default slug, login"
           + " or the product's name as a whole literal: take it from BotIdentity, or list the code"
-          + " around the literal in KEPT. OTHER: write the name with BotIdentity.displayName(). A"
+          + " around the literal in KEPT. NAME or OTHER: write the name with"
+          + " BotIdentity.displayName(), through BrandChrome.proseName in markdown prose. A"
           + " spelling that must stay as written goes in KEPT with its file, a fragment of the code"
           + " around it and the reason.";
 
@@ -342,8 +400,9 @@ class BotNameSpellingTest {
 
   /**
    * The posted texts the census reads, each rendered through the code that posts it under every
-   * login in {@link #CENSUS_LOGINS}: whole summary comments as the publisher posts them, and the
-   * failure notice. A surface that names the bot is added here.
+   * login in {@link #CENSUS_LOGINS}: whole summary comments as the publisher posts them, the
+   * failure notice, and the replies, notes and notices of {@link BotNameReplies}. A surface that
+   * names the bot is added here.
    */
   private static final List<Surface> SURFACES =
       List.of(
@@ -380,7 +439,95 @@ class BotNameSpellingTest {
               BotNameCensus::failureNotice,
               EnumSet.of(Shows.NAME, Shows.MENTION),
               List.of(),
-              List.of()));
+              List.of()),
+          new Surface(
+              "command replies",
+              BotNameReplies::commandReplies,
+              EnumSet.of(Shows.NAME, Shows.MENTION),
+              List.of(),
+              List.of(
+                  "| `/review` | Run a fresh review of this PR |",
+                  "now paused on this PR",
+                  "was not paused on this PR",
+                  "resumed on this PR",
+                  "finding threads to resolve",
+                  "summary is already on this PR",
+                  "output to post for this PR",
+                  "finding thread (an inline review comment)",
+                  "`/add-docs` is disabled on this",
+                  "is paused on this PR. Comment `/resume`")),
+          new Surface(
+              "/learnings",
+              BotNameReplies::learnings,
+              EnumSet.of(Shows.NAME),
+              List.of(),
+              List.of("has no active learnings", "learnings for this repository")),
+          new Surface(
+              "suggestion commands",
+              BotNameReplies::generatorReplies,
+              EnumSet.of(Shows.NAME),
+              List.of(),
+              List.of(
+                  "could not load this pull request to generate documentation",
+                  "found no reviewable changes to improve",
+                  "— suggested title & description",
+                  "nothing to describe",
+                  "nothing to draft a CHANGELOG entry from",
+                  "warrants a new unit test",
+                  "nothing to propose tests from",
+                  "could not anchor it to the current diff",
+                  "has no improvements to suggest")),
+          new Surface(
+              "/fix replies",
+              BotNameReplies::fixReplies,
+              EnumSet.of(Shows.NAME),
+              List.of(),
+              List.of(
+                  "could not load this finding thread",
+                  "This thread was not opened by",
+                  "`/fix` is disabled on this")),
+          new Surface(
+              "maintainer replies and notes",
+              BotNameReplies::maintainerReplies,
+              EnumSet.of(Shows.MENTION),
+              List.of(),
+              List.of()),
+          new Surface(
+              "dismissal reasons",
+              BotNameReplies::dismissalReasons,
+              EnumSet.of(Shows.NAME),
+              List.of(),
+              List.of("did not approve the pull request", "has not been reviewed yet")),
+          new Surface(
+              "chat headlines",
+              BotNameReplies::chatHeadlines,
+              EnumSet.of(Shows.NAME),
+              List.of(),
+              List.of(" review of <", " review of [", "*failed*", "**failed**")),
+          new Surface(
+              "labels",
+              BotNameReplies::labels,
+              EnumSet.of(Shows.NAME),
+              List.of(),
+              List.of("**Suggested labels:**", "Added by ")),
+          new Surface(
+              "file-level finding note",
+              BotNameReplies::fileLevelNote,
+              EnumSet.of(Shows.NAME),
+              List.of(),
+              List.of("_Filed on the file: ")),
+          new Surface(
+              "review bodies",
+              BotNameReplies::reviewBodies,
+              EnumSet.of(Shows.NAME, Shows.MENTION),
+              List.of(),
+              List.of(
+                  "issue(s) not posted inline",
+                  "lower-confidence item(s)",
+                  "closed 1 previous finding(s) this round",
+                  "still lists 1 previous finding(s) as open",
+                  "found no issues in this PR",
+                  "GitHub refused the review post")));
 
   @ParameterizedTest
   @ValueSource(strings = {"thrillhousebot[bot]", "ThrillhouseBot[bot]", "thrillhouse-bot[bot]"})
@@ -1013,9 +1160,10 @@ class BotNameSpellingTest {
                         + token.word()
                         + (token.allowed(acme, List.of(fixed)) ? " allowed" : " flagged"))
             .toList());
-    // Known limits: a slug joined by another character is not read, and the default slugs'
-    // machine forms pass however the slug is re-spelt in them.
+    // Known limits: a slug joined by another character or escaped inside its word is not read,
+    // and the default slugs' machine forms pass however the slug is re-spelt in them.
     assertEquals(List.of(), Token.in("acme/reviewer", acme));
+    assertEquals(List.of(), Token.in("Acme\\-reviewer review of", acme));
     var dashed = BotIdentity.of("thrillhouse-bot[bot]");
     assertEquals(
         List.of("thrillhouse_bot allowed", "thrillhouse allowed"),

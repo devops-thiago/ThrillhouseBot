@@ -132,6 +132,7 @@ final class BotNameRules {
       var spelling = spelling();
       return spelling == Spelling.MENTION
           || spelling == Spelling.IDENTITY
+          || spelling == Spelling.NAME
           || spelling == Spelling.OTHER;
     }
 

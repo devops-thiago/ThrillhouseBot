@@ -1891,21 +1891,33 @@ structured command replies, and generator output) must preserve these invariants
   read-back forms and keep `ThrillhouseBot` under a custom name, because a later round finds them
   by exact match: the summary heading (`PrSummaryGenerator.SUMMARY_HEADINGS`, written with
   `summaryHeading((String) null)`) and the follow-up delta heading
-  (`FollowUpDeltaSummary.DELTA_TITLE`, read by `isDeltaHeading`). Every other heading and footer,
-  the summary footer and `/improve` included, uses the configured name; the summary footer is
-  found by `ReadBackMarkers.FOOTER`, never by its text. These spellings of the brand are the same
-  on every installation: those two headings, the tagline "Everything's coming up Thrillhouse!",
-  the check name `ThrillhouseBot Review`, the outgoing webhook's `X-Thrillhousebot-*` headers, its
-  payload's `bot.name` and its User-Agent (`ThrillhouseBot/<version>`), the `thrillhousebot/fix-*`
-  branch namespace, the `<!-- thrillhousebot:... -->` markers, the config keys, the environment
-  variable names, the metric and cookie names, the fence around untrusted prompt data and the
-  documentation site's addresses. `BotNameSpellingTest` holds the sources under `src/main/java`
-  to these rules, and each exception it lists gives its reason:
-  - A spelling of the brand in a string literal or text block is `ThrillhouseBot`, the tagline,
-    a machine form in its shape (a key or file name, a marker, the branch namespace, a metric or
-    cookie name, an environment variable, a header or a site address) or a listed exception. An
-    `@` before the brand is always a listed exception, and so is a default slug or login written
-    out, which is listed with the code around it.
+  (`FollowUpDeltaSummary.DELTA_TITLE`, read by `isDeltaHeading`). Every other heading, footer
+  and sentence that names the bot, the summary footer and `/improve` included, uses the
+  configured name; the summary footer is found by `ReadBackMarkers.FOOTER`, never by its text.
+  Markdown prose takes the name through `BrandChrome.proseName` (escaped by
+  `MarkdownSafe.inline`); plain text keeps it as `displayName()` gives it (the `/fix` commit
+  message, the description of a label the bot creates), and the chat headlines of the outgoing
+  webhook escape it as their format escapes text. A name that opens with a vowel letter takes
+  "an" (`BrandChrome.withArticle`). A text a later round reads back takes the name too: the
+  notices `OutdatedOutputHider` finds by their opening (the last item of this section), and the
+  lead-ins behind a read-back marker (the closed and still-open lists, the CI-hold lead-ins of a
+  no-issues body), which a later round finds by the marker; the English lead-ins stay as
+  constants for bodies posted before the markers. These spellings of the brand are the same on
+  every installation: those two headings, the tagline "Everything's coming up Thrillhouse!", the
+  check name `ThrillhouseBot Review`, the outgoing webhook's `X-Thrillhousebot-*` headers, its
+  payload's `bot.name` and its User-Agent (`ThrillhouseBot/<version>`), the
+  `thrillhousebot/fix-*` branch namespace, the `<!-- thrillhousebot:... -->` markers, the config
+  keys, the environment variable names, the metric and cookie names, the fence around untrusted
+  prompt data, the documentation site's addresses, the model prompts ("You are ThrillhouseBot",
+  which change only with an evaluation run), the error the bot logs when it cannot start, and
+  the product's config file the ignore-glob note names. `BotNameSpellingTest` holds the sources
+  under `src/main/java` to these rules, and each exception it lists gives its reason:
+  - A spelling of the brand in a string literal or text block is the tagline, a machine form in
+    its shape (a key or file name, a marker, the branch namespace, a metric or cookie name, an
+    environment variable, a header or a site address) or a listed exception. `ThrillhouseBot`
+    itself is listed, in the forms above and the English lead-ins only. An `@` before the brand
+    is always a listed exception, and so is a default slug or login written out, which is listed
+    with the code around it.
   - A literal ending in an `@` that is concatenated or appended to an operand reads
     `primaryMention()`, as written or through a `MarkdownSafe` escape, or is listed.
   - Outside `BotIdentity`, only listed statements reach the shipped identity in these forms: a
@@ -1913,7 +1925,8 @@ structured command replies, and generator output) must preserve these invariants
     `BotIdentity.from(List.of())` or `BotIdentity.of()`; `new BotIdentity(`; `displayName`,
     `summaryHeading` or `summaryFooter` given a literal `null`, cast or not, as first argument, or
     `botHeading` given one as second. Listed today: `BrandChrome`'s two fallbacks, the `/help`
-    fallback, `PrSummaryGenerator`'s test constructors and its summary heading.
+    fallback, `PrSummaryGenerator`'s test constructors and its summary heading, and the product's
+    name `OutdatedOutputHider` also finds a notice by.
   - Outside `BotIdentity`, no statement upper-cases a mention (a `primaryMention()`,
     `mentionNames()`, `logins()` or `botLogins()` read, a variable assigned one with no semicolon
     between, or a name that says it holds a mention) by a call or a method reference to
@@ -1921,13 +1934,17 @@ structured command replies, and generator output) must preserve these invariants
     upper-casing one of its String parameters is a listed helper.
   - Three summary comments as `ReviewPublisher.publishSummary` posts them (a round with findings,
     the same without the agent block, and a clean round), each with the optional sections its
-    `SURFACES` row requires, and the review failure notice are rendered under both default logins
-    and a custom one. Every name on them is the installation's display name, `@` and its primary
-    mention, a machine form or a fixed form of that surface. A custom login's slug written in
-    another case, or with whitespace, `.`, `_`, `-` or nothing between its words, is flagged; one
-    joined by another character, such as `acme/reviewer`, is not read, and machine forms of the
-    default slugs, such as `thrillhouse_bot`, are allowed. A new surface that names the bot joins
-    the `SURFACES` table.
+    `SURFACES` row requires, the review failure notice, and the texts `BotNameReplies` renders
+    (the command replies and notices, `/learnings`, the suggestion commands, the `/fix` replies,
+    the maintainer acknowledgements and status notes, the dismissal reasons, the chat headlines,
+    the labels, the file-level finding note and the review bodies) are rendered under both
+    default logins and a custom one. Every name on them is the installation's display name, `@`
+    and its primary mention, a machine form or a fixed form of that surface. A custom login's
+    slug written in another case, or with whitespace, `.`, `_`, `-` or nothing between its words,
+    is flagged; one joined by another character, such as `acme/reviewer`, or escaped inside its
+    word, such as Discord's `Acme\-reviewer`, is not read, and machine forms of the default
+    slugs, such as `thrillhouse_bot`, are allowed. A new surface that names the bot joins the
+    `SURFACES` table.
   - What the guard lets through is listed under "Known limits" in the test's class comment.
 - **GitHub Alert verdict mapping (`SummaryRibbon.alertKind` / `verdictCard`).** Wrap the summary
   verdict ribbon in a native GitHub Alert via `BrandChrome.alertCard(BrandChrome.AlertKind, List)`
