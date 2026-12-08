@@ -39,10 +39,12 @@ import dev.thiagogonzaga.thrillhousebot.github.IssueComments;
 import dev.thiagogonzaga.thrillhousebot.github.ReviewThreadService;
 import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
+import dev.thiagogonzaga.thrillhousebot.webhook.TriggerDetector;
 import jakarta.ws.rs.WebApplicationException;
 import jakarta.ws.rs.core.Response;
 import java.time.Duration;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.logging.Level;
@@ -348,6 +350,53 @@ class ReviewPublisherTest {
     when(config.github()).thenReturn(github);
     when(github.writeRetryBudget()).thenReturn(Duration.ofMinutes(5));
     return config;
+  }
+
+  /** The failure notice the publisher posts on pull request {@code o/r#1}, as GitHub gets it. */
+  private String postedFailureNotice(ReviewPublisher failing) {
+    failing.postFailureNotice("auth", "o", "r", 1);
+    var body = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
+    verify(commentClient)
+        .createComment(anyString(), anyString(), eq("o"), eq("r"), eq(1), body.capture());
+    return body.getValue().body();
+  }
+
+  private ReviewPublisher publisherFor(BotIdentity identity) {
+    return new ReviewPublisher(
+        reviewClient,
+        commentClient,
+        reviewThreadService,
+        mock(SuggestionFormatter.class),
+        mock(FollowUpAnalyzer.class),
+        mock(PrLabeler.class),
+        config,
+        identity,
+        new PendingReviewGuard());
+  }
+
+  @Test
+  void theFailureNoticeAsksForTheReviewWithTheDefaultMention() {
+    assertEquals(
+        OutdatedOutputHider.REVIEW_FAILED_OPENING
+            + "\n\nThe review service encountered an error. Please reply with `/review` or"
+            + " `@thrillhousebot review` to retry.",
+        postedFailureNotice(publisherFor(BotIdentity.from(null))));
+  }
+
+  /**
+   * The notice spelt the mention out as {@code @Thrillhousebot}, which only the default logins
+   * answer: on an App with its own slug the retry it advised did nothing.
+   */
+  @Test
+  void theFailureNoticeAsksForTheReviewWithTheMentionTheBotAnswersTo() {
+    when(githubConfig.botLogins()).thenReturn(List.of("acme-reviewer[bot]"));
+    var body = postedFailureNotice(publisherFor(BotIdentity.from(githubConfig.botLogins())));
+
+    var advised = Pattern.compile("`(@[^`]+)`").matcher(body);
+    assertTrue(advised.find(), body);
+    assertEquals("@acme-reviewer review", advised.group(1));
+    assertTrue(new TriggerDetector(config).isReviewTrigger(advised.group(1)));
+    assertFalse(body.toLowerCase(Locale.ROOT).contains("@thrillhouse"), body);
   }
 
   @Test

@@ -643,7 +643,9 @@ public class ReviewPublisher {
 
   /**
    * Posts the "review could not be completed" notice when a review fails before its result was
-   * surfaced. Best-effort: a failure to post it is logged, not propagated.
+   * surfaced. Best-effort: a failure to post it is logged, not propagated. The retry it advises
+   * mentions the bot as this installation's {@linkplain BotIdentity#primaryMention() primary
+   * mention}, which is a name the bot answers to.
    */
   void postFailureNotice(String auth, String owner, String repo, int prNumber) {
     postFailureNoticeComment(
@@ -652,10 +654,9 @@ public class ReviewPublisher {
         repo,
         prNumber,
         OutdatedOutputHider.REVIEW_FAILED_OPENING
-            + "\n\n"
-            + """
-            The review service encountered an error. \
-            Please reply with `/review` or `@Thrillhousebot review` to retry.""");
+            + "\n\nThe review service encountered an error. Please reply with `/review` or `@"
+            + botIdentity.primaryMention()
+            + " review` to retry.");
   }
 
   /**
