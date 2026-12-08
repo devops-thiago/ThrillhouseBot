@@ -198,6 +198,13 @@ cannot resolve its review threads.
 
 ### Fixed
 
+- **The review failure notice gives the mention the bot answers to**: when a review failed, the
+  notice asked for `@Thrillhousebot review` to retry. The bot matches a mention against its
+  configured logins, so an App with its own slug did not answer that comment. The notice now gives
+  the installation's own mention, `@thrillhousebot review` on the default logins. The command list
+  in the README gave the same `@Thrillhousebot review` example and now gives
+  `@thrillhousebot review`. `/help`, which said `@Thrillhousebot review` in 0.9.3, already gives
+  the installation's mention in this release (#1594).
 - **No dashboard session link points at localhost** (#1666): with `DASHBOARD_URL` unset, the
   check run's details link and the session link in Slack, Discord and webhook notifications
   pointed at the built-in default `http://localhost:8080`, which no reader of the pull request
