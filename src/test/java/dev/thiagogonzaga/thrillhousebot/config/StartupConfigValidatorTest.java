@@ -1895,17 +1895,24 @@ class StartupConfigValidatorTest {
 
     /**
      * The position a refusal gives counts the non-empty entries: SmallRye drops the empty item
-     * between two commas, or before a leading one, and keeps an item of only spaces.
+     * between two commas, or before a leading one, and keeps an item of only whitespace. {@code
+     * entries} is the list SmallRye returns, its items joined by {@code /}.
      */
     @ParameterizedTest
     @CsvSource(
         delimiter = ';',
-        value = {"'a,,b|c'; 2; b|c", "',a|b'; 1; a|b", "'a, ,b|c'; 3; b|c"})
+        value = {
+          "'a,,b|c'; a/b|c; 2; b|c",
+          "',a|b'; a|b; 1; a|b",
+          "'a, ,b|c'; 'a/ /b|c'; 3; b|c",
+          "'a,\t,b|c'; 'a/\t/b|c'; 3; b|c"
+        })
     void aRefusedBotLoginIsNamedByItsPositionAmongTheNonEmptyEntries(
-        String variable, int position, String entry) throws IOException {
+        String variable, String entries, int position, String entry) throws IOException {
       var logins =
           shippedProperties(Map.of("GITHUB_BOT_LOGINS", variable))
               .getValues("thrillhousebot.github.bot-logins", String.class);
+      assertEquals(List.of(entries.split("/")), logins);
 
       var message =
           assertFailsValidation(new ConfigBuilder().botLogins(logins).build()).getMessage();

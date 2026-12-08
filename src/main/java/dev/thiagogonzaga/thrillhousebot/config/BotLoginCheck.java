@@ -57,8 +57,8 @@ final class BotLoginCheck {
    * <p>SmallRye drops an empty item, such as the one between two adjacent commas, before the list
    * arrives here, so the position cannot be counted over what the operator wrote. An empty entry is
    * left out of the count here too, so the message says the same whichever way the list was built.
-   * An entry of only spaces is not empty: SmallRye keeps it, so it counts, and it is then skipped
-   * as blank.
+   * An entry of only whitespace, such as a space or a tab, is not empty: SmallRye keeps it, so it
+   * counts, and it is then skipped as blank.
    */
   static List<String> problems(List<String> logins) {
     var entries = logins.stream().filter(entry -> entry != null && !entry.isEmpty()).toList();

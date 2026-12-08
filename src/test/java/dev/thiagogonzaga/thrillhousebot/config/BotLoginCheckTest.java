@@ -85,17 +85,18 @@ class BotLoginCheckTest {
 
   /**
    * An empty or null entry is not counted, so the position reads the same whether or not the list
-   * still holds the empty item SmallRye drops from {@code a,,b}. An entry of only spaces is not
-   * empty: SmallRye keeps it, and it counts.
+   * still holds the empty item SmallRye drops from {@code a,,b}. An entry of only whitespace, a
+   * space or a tab, is not empty: SmallRye keeps it, and it counts.
    */
   @Test
   void namesEachRefusedEntryByItsPositionAmongTheNonEmptyEntries() {
-    var logins = Arrays.asList("octocat", "", null, " ", "acme|reviewer", "acme[bot]", "@acme");
+    var logins =
+        Arrays.asList("octocat", "", null, " ", "\t", "acme|reviewer", "acme[bot]", "@acme");
 
     assertEquals(
         List.of(
-            "GITHUB_BOT_LOGINS entry 3" + RULE + "acme|reviewer",
-            "GITHUB_BOT_LOGINS entry 5" + RULE + "@acme"),
+            "GITHUB_BOT_LOGINS entry 4" + RULE + "acme|reviewer",
+            "GITHUB_BOT_LOGINS entry 6" + RULE + "@acme"),
         BotLoginCheck.problems(logins));
   }
 
