@@ -55,9 +55,9 @@ class MarkupTextTest {
   }
 
   /**
-   * A tag may go on over a line ending in each blank between its parts, and a link's text and its
-   * destination each over one line ending; two line endings in one blank end a tag, and two
-   * anywhere in its brackets end a link.
+   * A tag may go on over a line ending in each blank between its parts and in each quoted value,
+   * and a link's text and its destination each over one line ending; two line endings in one blank
+   * or one value end a tag, and two anywhere in its brackets end a link.
    */
   @Test
   void markupMayGoOnOverOneLineEnding() {

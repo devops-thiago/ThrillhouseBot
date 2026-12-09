@@ -33,11 +33,12 @@ import java.util.function.IntPredicate;
  *
  * <p>The text is read once, left to right, so the cost follows its length however much of it looks
  * like markup. A comment that never closes runs to the end, as GitHub hides it. A tag is read by
- * CommonMark's grammar for one, and the first character that grammar refuses ends it; a link's
- * text, destination or label runs to its closing bracket over at most one line ending. Each stops
- * at the next {@code <}, or {@code [}, where another may start, so no stretch of the text is read
- * more than a few times. A {@code &} that opens no reference GitHub decodes within {@value
- * #MAX_REFERENCE} characters stays as written.
+ * CommonMark's grammar for one, a blank or a quoted value in it over at most one line ending, and
+ * the first character that grammar refuses ends it; a link's text, destination or label runs to its
+ * closing bracket over at most one line ending. Each stops at the next {@code <}, or {@code [},
+ * where another may start, so no stretch of the text is read more than a few times. A {@code &}
+ * that opens no reference GitHub decodes within {@value #MAX_REFERENCE} characters stays as
+ * written.
  */
 final class MarkupText {
 
