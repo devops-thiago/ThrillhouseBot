@@ -6359,13 +6359,14 @@ class FollowUpAnalyzerTest {
 
   // #1701: the content check held a reported resolved on a finding a maintainer replied to.
 
-  /** The maintainer's second reply on the #1647 finding's thread, at 16:54:26Z. */
-  private static final String PR_1647_DECLINE =
-      "@thrillhousebot declined pom.xml:20 — "
-          + Pr1647Fixture.TITLE
-          + "\n\nNothing to change in the code: `pom.xml` line 20 and the CHANGELOG heading carry"
-          + " the intended date, 2026-12-08. The stale date was in the PR description, which now"
-          + " says 2026-12-08 and gives the timestamp as `2026-12-08T16:09:40Z`.";
+  /**
+   * A second reply on the #1647 finding's thread: the reason the maintainer gave at 16:54:26Z,
+   * without the directive that opened it, which is a reply of another kind.
+   */
+  private static final String PR_1647_SECOND_REPLY =
+      "Nothing to change in the code: `pom.xml` line 20 and the CHANGELOG heading carry the"
+          + " intended date, 2026-12-08. The stale date was in the PR description, which now says"
+          + " 2026-12-08 and gives the timestamp as `2026-12-08T16:09:40Z`.";
 
   /** The writer who replied on the #1647 finding's thread. */
   private static final VerifiedWriters PR_1647_WRITERS =
@@ -6435,12 +6436,15 @@ class FollowUpAnalyzerTest {
         note);
   }
 
-  /** The review at 16:55:47Z, after the second reply, gave the check's reason and nothing more. */
+  /**
+   * The review at 16:55:47Z, after a second reply, gave the check's reason and nothing more: the
+   * exits do not depend on how many replies the thread carries.
+   */
   @Test
   void aContentCheckHoldNamesTheSameExitsAfterASecondReply() {
     assertEquals(
         pr1647Note(ModelStatusScreen.CONTRADICTED_NOTE, Pr1647Fixture.REPLY),
-        pr1647Note(ModelStatusScreen.CONTRADICTED_NOTE, Pr1647Fixture.REPLY, PR_1647_DECLINE));
+        pr1647Note(ModelStatusScreen.CONTRADICTED_NOTE, Pr1647Fixture.REPLY, PR_1647_SECOND_REPLY));
   }
 
   /** A finding about the PR description is fixed in the description first. */
