@@ -125,14 +125,15 @@ final class DescriptionClaims {
   }
 
   /**
-   * {@code quote} without the label it opens with, if any: a title or description quoted as the
-   * prompt shows it is looked up as the text is, without its label.
+   * {@code quote} without the label it opens with, after any blanks and in any case: a title or
+   * description quoted as the prompt shows it is looked up as the text is, without its label.
    */
   private static String withoutLabel(String quote) {
+    var written = quote.strip();
     return LABELS.stream()
-        .filter(quote::startsWith)
+        .filter(label -> written.regionMatches(true, 0, label, 0, label.length()))
         .findFirst()
-        .map(label -> quote.substring(label.length()))
+        .map(label -> written.substring(label.length()))
         .orElse(quote);
   }
 

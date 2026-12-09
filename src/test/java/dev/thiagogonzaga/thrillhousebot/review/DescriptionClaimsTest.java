@@ -290,26 +290,26 @@ class DescriptionClaimsTest {
    */
   @Test
   void aQuoteThatOpensWithALabelIsLookedUpWithoutIt() {
-    var quotedTitle =
-        titled(
-            "PR title states a release the page does not show",
-            "The PR title states \"Title: Release notes for v2\", but the page shows v1.");
-    var described =
-        titled(
-            "PR description states a release the page does not show",
-            "The PR description states \"Description: Ships the release notes\", but the page"
-                + " shows none.");
+    var text = PromptSections.prContext("Release notes for v2", "Ships the release notes.");
+    var renamed = PromptSections.prContext("Release notes", "Ships the page.");
+    for (var quote :
+        List.of(
+            "Title: Release notes for v2",
+            "title: Release notes for v2",
+            " Title: Release notes for v2",
+            "Description: Ships the release notes",
+            "description: Ships the release notes")) {
+      var finding =
+          titled(
+              "PR description states a release the page does not show",
+              "The PR description states \"" + quote + "\", but the page shows none.");
+      assertTrue(DescriptionClaims.stillHeld(finding, text), quote);
+      assertTrue(DescriptionClaims.withdrawn(finding, renamed), quote);
+    }
     var oneWord =
         titled(
             "PR description states a heading the page does not show",
             "The PR description says \"Description\" heads the page, but the page has none.");
-    var text = PromptSections.prContext("Release notes for v2", "Ships the release notes.");
-    var renamed = PromptSections.prContext("Release notes", "Ships the page.");
-
-    for (var finding : List.of(quotedTitle, described)) {
-      assertTrue(DescriptionClaims.stillHeld(finding, text), finding.title());
-      assertTrue(DescriptionClaims.withdrawn(finding, renamed), finding.title());
-    }
     assertFalse(DescriptionClaims.stillHeld(oneWord, text));
   }
 
