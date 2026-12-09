@@ -4274,7 +4274,7 @@ class FindingPipelineTest {
    * editing the description first ({@link RebuttalContradiction#unsettledReplyNote}).
    */
   @Test
-  void theDescriptionHoldLeavesThePipelineAsTheScreenWroteIt() throws Exception {
+  void theDescriptionHoldLeavesThePipelineAsTheScreenWroteIt() {
     var session = persistedSession();
     when(followUpAnalyzer.previousFindingFilesById(
             org.mockito.ArgumentMatchers
