@@ -83,6 +83,22 @@ class RebuttalContradictionTest {
     assertTrue(contradiction.get().note().contains("executor.execute(() -> execute(ctx));"));
   }
 
+  /**
+   * The note of a decline the re-check overturns ends by saying how to keep the decline. Here that
+   * is sure, as it is not for a finding the review keeps open over a reply (#1701): a second reply
+   * ends this push-back ({@code FollowUpAnalyzer.recheckDeclines}).
+   */
+  @Test
+  void aContradictionsNoteSaysAReplyAgainKeepsTheDecline() {
+    var note =
+        RebuttalContradiction.find(RACE_FINDING, "Declining: this runs serially.", DISPATCHING_CODE)
+            .orElseThrow()
+            .note();
+
+    assertTrue(note.startsWith(RebuttalContradiction.NOTE_LEAD_IN + " "), note);
+    assertTrue(note.endsWith(" Reply again to keep the decline."), note);
+  }
+
   @ParameterizedTest
   @ValueSource(
       strings = {
