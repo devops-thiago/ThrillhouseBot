@@ -84,9 +84,9 @@ class RebuttalContradictionTest {
   }
 
   /**
-   * The note of a decline the re-check overturns ends by saying how to keep the decline. Here that
-   * is sure, as it is not for a finding the review keeps open over a reply (#1701): a second reply
-   * ends this push-back ({@code FollowUpAnalyzer.recheckDeclines}).
+   * The note of a decline the re-check overturns ends by saying how to keep the decline: a second
+   * reply ends this push-back ({@code FollowUpAnalyzer.recheckDeclines}). A finding the review
+   * keeps open over a reply is told no such thing (#1701).
    */
   @Test
   void aContradictionsNoteSaysAReplyAgainKeepsTheDecline() {
