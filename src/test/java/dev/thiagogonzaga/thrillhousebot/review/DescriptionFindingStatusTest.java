@@ -442,4 +442,26 @@ class DescriptionFindingStatusTest {
       assertEquals(ModelStatusScreen.DESCRIPTION_HELD_NOTE, note);
     }
   }
+
+  /**
+   * L3-V1-07: the note is a sentence of its own, wherever it stands: on its own, and before the
+   * hint the reply's lead-in adds, with one full stop between them.
+   */
+  @Test
+  void theDescriptionNoteEndsItsSentence() {
+    var rounds = raised(true);
+    rounds.prText = prText(STALE);
+    rounds.answer = ALL_RESOLVED;
+
+    var note = rounds.round(List.of()).previousStatuses().get(0).note();
+
+    assertEquals(
+        "reported resolved, but the PR description still holds the passage this finding quotes.",
+        ModelStatusScreen.DESCRIPTION_HELD_NOTE);
+    assertEquals(
+        "Reply on this finding's thread weighed, finding kept open: reported resolved, but the PR"
+            + " description still holds the passage this finding quotes. If the reply declines the"
+            + " finding, reply again to keep the decline.",
+        note);
+  }
 }

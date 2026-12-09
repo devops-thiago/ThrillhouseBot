@@ -72,7 +72,7 @@ final class ModelStatusScreen {
    * under while the description still holds a passage the finding quotes from it (#1701).
    */
   static final String DESCRIPTION_HELD_NOTE =
-      "reported resolved, but the PR description still holds the passage this finding quotes";
+      "reported resolved, but the PR description still holds the passage this finding quotes.";
 
   private static final String STATUS_RESOLVED = "resolved";
   private static final String STATUS_UNRESOLVED = "unresolved";
