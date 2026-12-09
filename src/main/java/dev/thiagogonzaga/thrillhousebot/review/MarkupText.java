@@ -151,10 +151,18 @@ final class MarkupText {
       return -1;
     }
     var quote = text.charAt(from);
-    if (quote != '"' && quote != '\'') {
-      var end = skip(text, from, c -> c > ' ' && "\"'=<>`".indexOf(c) < 0);
-      return end > from ? end : -1;
+    if (quote == '"' || quote == '\'') {
+      return quotedValue(text, from, quote);
     }
+    var end = skip(text, from, c -> c > ' ' && "\"'=<>`".indexOf(c) < 0);
+    return end > from ? end : -1;
+  }
+
+  /**
+   * Where the value the {@code quote} at {@code from} opens ends, past its closing quote; -1 when a
+   * {@code <} or a blank line comes first.
+   */
+  private static int quotedValue(String text, int from, char quote) {
     var blankLine = false;
     for (var i = from + 1; i < text.length() && text.charAt(i) != '<'; i++) {
       var c = text.charAt(i);
