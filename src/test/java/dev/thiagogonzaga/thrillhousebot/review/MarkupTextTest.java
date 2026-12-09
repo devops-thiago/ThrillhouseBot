@@ -16,7 +16,9 @@
 package dev.thiagogonzaga.thrillhousebot.review;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
+import java.time.Duration;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -24,6 +26,9 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 /** #1701: a pull request's text with its markup read as GitHub shows it. */
 class MarkupTextTest {
+
+  /** Characters in each text the speed test reads, ten times what the claims check's own reads. */
+  private static final int LARGE_TEXT = 4_000_000;
 
   @ParameterizedTest
   @CsvSource(
@@ -88,6 +93,19 @@ class MarkupTextTest {
     assertEquals("a   d", MarkupText.shown("a <b c /> d"));
     assertEquals("a   c", MarkupText.shown("a </b > c"));
     assertEquals("dated  2026 ", MarkupText.shown("dated <span\r\nclass=\"d\">2026</span>"));
+  }
+
+  /**
+   * Markup is read in one pass: each text, markup from end to end that never closes, is read in
+   * about 50 ms, a hundredth of the bound, where a scan that ran on to the end of the text from
+   * each bracket or tag would take minutes.
+   */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {"[", "[a](", "[a][", "[a\n", "[a\nb](", "<a", "<a ", "<b x=\"", "<span\n", "&#x4"})
+  void readingMarkupStaysLinear(String unit) {
+    var text = unit.repeat(LARGE_TEXT / unit.length());
+    assertTimeoutPreemptively(Duration.ofSeconds(5), () -> MarkupText.shown(text));
   }
 
   /** What opens no comment, tag or reference GitHub decodes stays as written. */
