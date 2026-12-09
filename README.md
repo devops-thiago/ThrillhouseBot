@@ -123,7 +123,7 @@ command word gets a written answer instead.
 | `/remember <text>` | Remember a convention for later reviews of this repository | write |
 | `/forget <id>` | Retract one remembered learning | write |
 | `@thrillhousebot resolved <path>:<line> — <title>` | Close an earlier finding that has no review thread (see **Clearing a finding with no thread** under Configuration), or, replied on a finding's own thread, close that finding and resolve the thread | write |
-| `@thrillhousebot declined <path>:<line> — <title>` | Decline an earlier finding that has no review thread, with the reason on the following lines (see **Declining a finding with no thread** under Configuration) | write |
+| `@thrillhousebot declined <path>:<line> — <title>` | Decline an earlier finding that has no review thread, or one the review keeps open after a reply on its thread, with the reason on the following lines (see **Declining a finding with no thread** under Configuration) | write |
 
 **Access.** Every slash command except `/help` needs write access to the
 repository, or a login listed in
@@ -1312,6 +1312,11 @@ maintainer's reply. For a finding with no thread, write it on the PR
 conversation: the directive line names the finding and the lines below it give
 the reason. The directive may wrap once, before or after `declined`; the line
 carrying the `path:line` and title still belongs to the directive.
+
+The same comment also declines a finding that has a thread, when the review
+keeps that finding open after a reply there. The review body's note on such a
+finding names this comment among the ways to settle it (see
+[Re-checking declines](#re-checking-declines)).
 
 ```
 @thrillhousebot declined src/main/java/com/example/Widget.java:42 — Missing null check
