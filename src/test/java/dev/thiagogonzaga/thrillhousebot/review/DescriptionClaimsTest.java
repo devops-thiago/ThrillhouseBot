@@ -465,7 +465,11 @@ class DescriptionClaimsTest {
     assertTrue(DescriptionClaims.stillHeld(finding, text));
   }
 
-  /** Markup is read in one pass, however much of the text looks like it and never closes. */
+  /**
+   * The whole check stays quick on a large text whose markup never closes. The markup reading's own
+   * pace is timed on texts ten times larger in {@link MarkupTextTest}, where a scan from each
+   * bracket to the end of the text would show.
+   */
   @Test
   void readingMarkupStaysLinearOnALargeText() {
     var junk =
@@ -570,7 +574,8 @@ class DescriptionClaimsTest {
                 "[dated](https://example.com/a[1]) 2026-12-04",
                 "[dated](\nhttps://example.com/n\n) 2026-12-04",
                 "[x][dated](https://example.com/n) 2026-12-04",
-                "dated <span title=\"a<b\">2026-12-04</span>"));
+                "dated <span title=\"a<b\">2026-12-04</span>",
+                "dated <!x> 2026-12-04"));
     for (var name : List.of("ensp", "emsp", "thinsp", "ndash", "mdash")) {
       written.add("dated&" + name + ";2026-12-04");
     }

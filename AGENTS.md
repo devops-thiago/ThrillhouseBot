@@ -837,24 +837,27 @@ also posts a finding through the publisher and finds its thread from the stored 
     rarer Markdown form that `MarkupText` reads otherwise than GitHub
     (`MarkupTextTest.theFormsReadOtherwiseThanGitHubReadsThemAreTheStatedLimits`,
     `DescriptionClaimsTest.markdownReadOtherwiseThanGitHubReadsItLeavesTheQuoteGone`): link text
-    that runs over three lines or more; brackets inside link text (`[see [the notes] dated](url)`);
-    a `[` inside a destination (`[dated](https://x.io/a[1])`); a destination with a line ending on
-    each side of it; a bracketed word just before a link, which GitHub shows as text and the link
-    (`[x][dated](url)`, read here as one reference link labelled `dated`); a named reference other
-    than `&nbsp;`, `&amp;`, `&lt;`, `&gt;`, `&quot;` and `&apos;`, such as the separators `&ensp;`,
-    `&emsp;`, `&thinsp;`, `&ndash;` and `&mdash;` (`dated&ensp;2026-12-04`); and a `<` inside a
-    quoted attribute value (`dated <span title="a<b">2026-12-04</span>`). A passage a word for word
-    lookup finds is held: a quote with no letter or digit is looked up as written in the title and
-    description, its blanks at either end aside. A numbered older finding is shown without its
-    thread replies, and its file must be wholly in a call (`scopeStatusesToBatch`), or it stays
-    held. A model `justified` on a listed older finding is dropped, as before, so an answered one
-    not reported resolved still closes as a standing decline. A description finding cleared from the
-    conversation is not raised again while its file is unchanged, whatever the description says
-    later (#1430). The text is the one the review read when it started; nothing is stored, the rule
-    is recomputed every round, and a closed finding stays closed if the description goes back to the
-    old claim. When the previous-findings section passes its token share, every entry is cut to its
-    entry line and then the last entries, these among them, are left out first
-    (`DiffBudgetPlanner.boundPreviousFindings`); a left-out one is held.
+    that runs over three lines or more (`[see the`, `release notes` and `dated](url)` on lines of
+    their own); brackets inside link text (`[see [the notes] dated](url)`); a `[` inside a
+    destination (`[dated](https://x.io/a[1])`); a destination with a line ending on each side of it
+    (`[dated](`, `url` and `)` on lines of their own); a bracketed word just before a link, which
+    GitHub shows as text and the link (`[x][dated](url)`, read here as one reference link labelled
+    `dated`); a named reference other than `&nbsp;`, `&amp;`, `&lt;`, `&gt;`, `&quot;` and `&apos;`,
+    such as the separators `&ensp;`, `&emsp;`, `&thinsp;`, `&ndash;` and `&mdash;`
+    (`dated&ensp;2026-12-04`); a `<` inside a quoted attribute value
+    (`dated <span title="a<b">2026-12-04</span>`); and a declaration, which CommonMark reads as HTML
+    (`dated <!x> 2026-12-04`). A passage a word for word lookup finds is held: a quote with no
+    letter or digit is looked up as written in the title and description, its blanks at either end
+    aside. A numbered older finding is shown without its thread replies, and its file must be wholly
+    in a call (`scopeStatusesToBatch`), or it stays held. A model `justified` on a listed older
+    finding is dropped, as before, so an answered one not reported resolved still closes as a
+    standing decline. A description finding cleared from the conversation is not raised again while
+    its file is unchanged, whatever the description says later (#1430). The text is the one the
+    review read when it started; nothing is stored, the rule is recomputed every round, and a closed
+    finding stays closed if the description goes back to the old claim. When the previous-findings
+    section passes its token share, every entry is cut to its entry line and then the last entries,
+    these among them, are left out first (`DiffBudgetPlanner.boundPreviousFindings`); a left-out one
+    is held.
 - **Every patch is parsed once, by one parser, with both sides** (#1321). `PatchIndex` is the
   only parser: `DiffLineResolver` (over `DiffIndex.ofPatches`, built once per review), the quote
   check and the framework filter (over `DiffIndex.ofFormattedDiff` of the call's own text, which

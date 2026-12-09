@@ -130,6 +130,8 @@ class MarkupTextTest {
     }
     // A '<' inside a quoted attribute value.
     assertEquals("a <b c=\"d<e\"> f", MarkupText.shown("a <b c=\"d<e\"> f"));
+    // A declaration, which CommonMark reads as HTML.
+    assertEquals("a <!x> b", MarkupText.shown("a <!x> b"));
   }
 
   /** What opens no comment, tag or reference GitHub decodes stays as written. */
@@ -150,7 +152,6 @@ class MarkupTextTest {
         "a <1> b",
         "a <é> b",
         "a <_x> b",
-        "a <!x> b",
         "a <",
         "a <b",
         "&#; &#x; &#xZZ;",
