@@ -809,7 +809,8 @@ also posts a finding through the publisher and finds its thread from the stored 
     maintainer's clear or decline. A title that says what the PR text states above a quote it never
     held reads as withdrawn, so such a finding is asked about every round and a mistaken
     `resolved` stands; that takes two mistakes of the model's. A passage the text holds in other
-    characters (fullwidth digits) or other words reads as gone. A numbered older finding is shown without its thread replies, and its file must be
+    characters (fullwidth digits) or other words reads as gone. A numbered older finding is
+    shown without its thread replies, and its file must be
     wholly in a call (`scopeStatusesToBatch`), or it stays held. A model `justified` on a listed
     older finding is dropped, as before, so an answered one not reported resolved still closes as
     a standing decline. A description finding cleared from the conversation is not raised again
