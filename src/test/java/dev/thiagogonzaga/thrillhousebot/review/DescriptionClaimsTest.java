@@ -584,6 +584,7 @@ class DescriptionClaimsTest {
                 "[x][dated](https://example.com/n) 2026-12-04",
                 "dated <span title=\"a<b\">2026-12-04</span>",
                 "dated <span title=\"a\nb\nc\">2026-12-04</span>",
+                "<img alt=\"x\n> dated&nbsp;2026-12-04\">",
                 "Fixes `<img alt=\"` so the release [dated](https://example.com/n) 2026-12-04\nno"
                     + " longer breaks on `\">`",
                 "dated <!DOCTYPE html> 2026-12-04",

@@ -460,7 +460,12 @@ class DescriptionFindingAcrossRoundsTest {
                 List.of());
 
     assertFalse(text.contains("Answered in earlier rounds"), text);
-    assertTrue(FollowUpAnalyzer.formatEarlierListed(listing).contains("pom.xml:20"));
+    var numbered = FollowUpAnalyzer.formatEarlierListed(listing);
+    assertTrue(numbered.contains("pom.xml:20"));
+    // The numbered finding is shown without the reply on its thread.
+    var replied = REPLY.substring(0, REPLY.indexOf(':'));
+    assertFalse(text.contains(replied), text);
+    assertFalse(numbered.contains(replied), numbered);
   }
 
   /** The loader lists from the request's text and the pipeline from the fenced prompt's. */
