@@ -131,10 +131,10 @@ class DescriptionFindingStatusTest {
     var source = DescriptionGapScreen.normalize(prText(STALE));
 
     assertEquals(
-        List.of("dated 2026-12-04"), DescriptionGapScreen.attributedQuotes(DESCRIPTION, source));
+        List.of("dated 2026-12-04"), DescriptionGapScreen.prTextQuotes(DESCRIPTION, source));
     assertEquals(
         List.of("dated 2026-12-04", "from `2026-11-26T16:00:11Z` to `2026-12-04T21:11:59Z`"),
-        DescriptionGapScreen.attributedQuotes(TWO_CLAIMS.description(), source));
+        DescriptionGapScreen.prTextQuotes(TWO_CLAIMS.description(), source));
   }
 
   @Test
@@ -191,9 +191,7 @@ class DescriptionFindingStatusTest {
             null);
 
     for (var finding : List.of(unquoted, unattributed)) {
-      assertTrue(
-          PrSummaryGenerator.reportsDescriptionMismatch(Finding.fromAiResponse(finding)),
-          finding.description());
+      assertTrue(DescriptionGapScreen.namesPrText(finding.title()), finding.title());
       assertEquals(
           heldUnder(finding, ModelStatusScreen.CONTRADICTED_NOTE),
           screened(finding, FileChange.UNCHANGED, prText(FIXED)),
@@ -231,8 +229,8 @@ class DescriptionFindingStatusTest {
 
   @Test
   void aFindingTheRecognizerDoesNotMatchKeepsTodaysCheckWhateverTheTextSays() {
-    // A claim verb opening the text attributes the quote, but no shape of a description finding
-    // is there to recognize.
+    // The PR description's passage is attributed, but the title states a defect of the code, not
+    // a mismatch with the PR text: the description is only cited as the intent.
     var attributedOnly =
         new ReviewResponse.Finding(
             "low",
@@ -240,7 +238,8 @@ class DescriptionFindingStatusTest {
             "pom.xml",
             20,
             "Release timestamp differs from the date given",
-            "Says \"dated 2026-12-04\" while pom.xml line 20 adds 2026-12-08T16:09:40Z.",
+            "The PR description says the release is \"dated 2026-12-04\", while pom.xml line 20"
+                + " adds 2026-12-08T16:09:40Z.",
             LINE_20,
             null);
     var code =
@@ -254,12 +253,12 @@ class DescriptionFindingStatusTest {
             LINE_20,
             null);
     assertFalse(
-        DescriptionGapScreen.attributedQuotes(
+        DescriptionGapScreen.prTextQuotes(
                 attributedOnly.description(), DescriptionGapScreen.normalize(prText(STALE)))
             .isEmpty());
 
     for (var finding : List.of(attributedOnly, code)) {
-      assertFalse(PrSummaryGenerator.reportsDescriptionMismatch(Finding.fromAiResponse(finding)));
+      assertFalse(DescriptionGapScreen.namesPrText(finding.title()), finding.title());
       for (var text : Arrays.asList(prText(FIXED), prText(STALE), null)) {
         var at = finding.title() + " " + (text == null ? "no text" : text.length());
         assertEquals(
@@ -329,6 +328,34 @@ class DescriptionFindingStatusTest {
       rounds.reply(FINDING, REPLY);
     }
     return rounds;
+  }
+
+  /**
+   * L3-V1-01: a code defect that quotes another document, the code's own message or the author's
+   * reply is not about the PR text. The model reports it resolved on a head where nothing changed,
+   * and the round keeps it open under the content check's note, as before #1701.
+   */
+  @Test
+  void theReviewersCodeFindingsStayOpenThroughARound() {
+    for (var finding :
+        List.of(
+            DescriptionClaimsTest.INPUT_DESCRIPTION,
+            DescriptionClaimsTest.CODE_MESSAGE,
+            DescriptionClaimsTest.RACE)) {
+      var rounds = new FollowUpRounds(BlockingStrictness.BALANCED);
+      rounds.round(List.of(finding));
+      rounds.prText = DescriptionClaimsTest.PR_TEXT;
+      rounds.answer = ALL_RESOLVED;
+
+      var second = rounds.round(List.of());
+
+      var at = finding.title() + ": " + second.previousStatuses();
+      assertEquals(0, second.resolvedPreviousCount(), at);
+      assertEquals(
+          ModelStatusScreen.CONTRADICTED_NOTE, second.previousStatuses().get(0).note(), at);
+      assertEquals(List.of(finding.title()), rounds.open().stream().map(Finding::title).toList());
+      assertNotEquals(ReviewState.APPROVE, second.reviewState(), at);
+    }
   }
 
   /**

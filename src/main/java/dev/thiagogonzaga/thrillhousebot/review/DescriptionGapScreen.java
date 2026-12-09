@@ -128,6 +128,24 @@ final class DescriptionGapScreen {
   private static final List<Pattern> CLAIM_CUES =
       List.of(DESCRIPTION_SAYS, PR_TITLE_OR_BODY, PR_SAYS, LEADING_CLAIM_VERB);
 
+  /** The pull request's description, title or body, named as the PR's: "the PR description". */
+  private static final Pattern PR_OWN_TEXT =
+      Pattern.compile("(?i)\\b(?:pr|pull request)(?:['’]s)?\\s++(?:description|title|body)\\b");
+
+  /** The PR itself stating or claiming something, never its author: "the PR states". */
+  private static final Pattern PR_ITSELF_SAYS =
+      Pattern.compile("(?i)\\b(?:pr|pull request)(?:['’]s)?\\s++" + SAYING_VERBS + "\\b");
+
+  /**
+   * What attributes a quote to the pull request's own text when a finding is held to that text
+   * (#1701): the PR's description, title or body named, or the PR stating or claiming something.
+   * Narrower than {@link #CLAIM_CUES}, which reads a gap bullet: a finding is no bullet under the
+   * section's intro line, so a claim verb opening a clause has no elided subject, and the author's
+   * words, or another document's description, can be a thread reply or a file of the change, not
+   * the PR text.
+   */
+  private static final List<Pattern> PR_TEXT_CUES = List.of(PR_OWN_TEXT, PR_ITSELF_SAYS);
+
   /**
    * The pull request's own text named in a clause, with or without a verb: what an omission gap
    * says lacks a passage ("the description never mentions '…'", "the PR says nothing about '…'").
@@ -1230,17 +1248,35 @@ final class DescriptionGapScreen {
    * whole: a long run between the cue and the quote does not lose the cue.
    */
   static boolean misquotes(String gap, String normalizedSource) {
-    return attributedQuotes(gap, normalizedSource).stream()
+    return attributedQuotes(gap, normalizedSource, CLAIM_CUES).stream()
         .anyMatch(quote -> !present(quote, normalizedSource));
   }
 
   /**
-   * The quoted passages {@code text} attributes to the pull request's text, in order, each one that
-   * can be judged against {@code normalizedSource} (already {@linkplain #normalize normalised}):
-   * the quotes {@link #misquotes} weighs, read the same way. A finding about the description is
-   * held to them too ({@link DescriptionClaims}, #1701).
+   * Whether {@code text} names the pull request's own text: its description, title or body, or the
+   * PR stating or claiming something ({@link #PR_TEXT_CUES}). A finding about the PR text says so
+   * in its title (#1701).
    */
-  static List<String> attributedQuotes(String text, String normalizedSource) {
+  static boolean namesPrText(String text) {
+    return text != null && anyFinds(PR_TEXT_CUES, text);
+  }
+
+  /**
+   * The quoted passages {@code text} attributes to the pull request's own text through a cue that
+   * names it ({@link #PR_TEXT_CUES}), in order, each one that can be judged against {@code
+   * normalizedSource} (already {@linkplain #normalize normalised}): what a finding about the PR
+   * text is held to ({@link DescriptionClaims}, #1701), read as {@link #misquotes} reads a gap's.
+   */
+  static List<String> prTextQuotes(String text, String normalizedSource) {
+    return attributedQuotes(text, normalizedSource, PR_TEXT_CUES);
+  }
+
+  /**
+   * The quoted passages {@code text} attributes to the pull request's text through one of {@code
+   * cues}, in order, each one that can be judged against {@code normalizedSource}.
+   */
+  private static List<String> attributedQuotes(
+      String text, String normalizedSource, List<Pattern> cues) {
     var folded = foldQuotes(text);
     var quotes = new ArrayList<String>();
     var since = 0;
@@ -1248,7 +1284,7 @@ final class DescriptionGapScreen {
       var lead = clauseOf(folded.substring(since, passage.start()));
       since = passage.end();
       var quote = passage.body(folded);
-      if ((attributedBefore(lead) || attributedAfter(folded.substring(passage.end())))
+      if ((attributedBefore(lead, cues) || attributedAfter(folded.substring(passage.end()), cues))
           && judged(quote, normalizedSource)) {
         quotes.add(quote);
       }
@@ -1281,7 +1317,12 @@ final class DescriptionGapScreen {
 
   /** Whether the clause before a quote attributes it to the pull request's text. */
   private static boolean attributedBefore(String lead) {
-    return anyFinds(CLAIM_CUES, lead) && !negated(lead);
+    return attributedBefore(lead, CLAIM_CUES);
+  }
+
+  /** Whether the clause before a quote attributes it to the pull request's text by {@code cues}. */
+  private static boolean attributedBefore(String lead, List<Pattern> cues) {
+    return anyFinds(cues, lead) && !negated(lead, cues);
   }
 
   /**
@@ -1289,11 +1330,11 @@ final class DescriptionGapScreen {
    * description promises". A negation there keeps the quote on the code's side ("'…' is what the
    * code does, not what the description says" ends its clause at the comma anyway).
    */
-  private static boolean attributedAfter(String rest) {
+  private static boolean attributedAfter(String rest, List<Pattern> cues) {
     var end = CLAUSE_BREAK.matcher(rest);
     var tail = end.find() ? rest.substring(0, end.start()) : rest;
     return WHAT_FOLLOWS_QUOTE.matcher(tail).find()
-        && anyFinds(CLAIM_CUES, tail)
+        && anyFinds(cues, tail)
         && !anyFinds(NEGATED_CUES, tail);
   }
 
@@ -1325,14 +1366,19 @@ final class DescriptionGapScreen {
    * '…'" does not.
    */
   private static boolean negated(String lead) {
-    var from = VERB_BEFORE_QUOTE.matcher(lead).find() ? lastCueEnd(lead) : 0;
+    return negated(lead, CLAIM_CUES);
+  }
+
+  /** {@link #negated(String)} with the attribution verb read after the last of {@code cues}. */
+  private static boolean negated(String lead, List<Pattern> cues) {
+    var from = VERB_BEFORE_QUOTE.matcher(lead).find() ? lastCueEnd(lead, cues) : 0;
     return anyFinds(NEGATED_CUES, lead.substring(from));
   }
 
-  /** Where the last claim cue in {@code lead} ends; 0 without one. */
-  private static int lastCueEnd(String lead) {
+  /** Where the last of {@code cues} in {@code lead} ends; 0 without one. */
+  private static int lastCueEnd(String lead, List<Pattern> cues) {
     var end = 0;
-    for (var cue : CLAIM_CUES) {
+    for (var cue : cues) {
       var found = cue.matcher(lead);
       while (found.find()) {
         end = Math.max(end, found.end());

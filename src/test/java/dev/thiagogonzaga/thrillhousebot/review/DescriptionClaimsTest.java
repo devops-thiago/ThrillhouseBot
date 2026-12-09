@@ -1,0 +1,240 @@
+/*
+ * Copyright 2026 Thiago Gonzaga
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package dev.thiagogonzaga.thrillhousebot.review;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.review.DiffLineResolver.FileChange;
+import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+
+/**
+ * #1701: which findings {@link DescriptionClaims} reads as about the PR text. Only one whose title
+ * names the PR text, and only the passages a cue naming the PR text attributes to it: a code defect
+ * that quotes another document, a thread reply or the code itself keeps the content check, so the
+ * model's {@code resolved} alone cannot close it.
+ */
+class DescriptionClaimsTest {
+
+  /** The PR text of the review that follows: it holds none of the passages quoted below. */
+  static final String PR_TEXT =
+      PromptSections.prContext(
+          "Add a timeout input and retry handling",
+          "Adds a `timeout` input to the action and retries the upload.\n\nNo behaviour change"
+              + " for existing users.");
+
+  /** A code defect that quotes another artifact's description: an action input's. */
+  static final ReviewResponse.Finding INPUT_DESCRIPTION =
+      new ReviewResponse.Finding(
+          "medium",
+          "high",
+          "src/main.js",
+          10,
+          "Timeout input is applied as milliseconds",
+          "The `timeout` input's description says \"in seconds\", but `run()` passes the value"
+              + " straight to `setTimeout`, which takes milliseconds, so `timeout: 30` aborts the"
+              + " upload after 30 ms.",
+          "setTimeout(abort, core.getInput('timeout'));",
+          null);
+
+  /** A code defect that quotes the code's own message after a clause-leading "says". */
+  static final ReviewResponse.Finding CODE_MESSAGE =
+      new ReviewResponse.Finding(
+          "medium",
+          "high",
+          "src/save.js",
+          22,
+          "Upload failure is reported as success",
+          "The linked issue asks for failures to surface. `save()` catches the upload error and"
+              + " drops it, but says \"Saved successfully\" to the user anyway.",
+          "} catch (e) { notify('Saved successfully'); }",
+          null);
+
+  /** An unmet linked-issue criterion that quotes a sentence the author deleted. */
+  static final ReviewResponse.Finding LINKED_ISSUE =
+      new ReviewResponse.Finding(
+          "medium",
+          "medium",
+          "src/upload.js",
+          40,
+          "Linked issue #12: uploads are not retried on 503",
+          "The linked issue requires a retry on a 503, and the PR description says \"retries the"
+              + " upload\", but `upload()` returns on the first failed response and never"
+              + " retries.",
+          "if (!res.ok) return res;",
+          null);
+
+  /** A race that quotes the author's reply on a thread as the author's claim. */
+  static final ReviewResponse.Finding RACE =
+      new ReviewResponse.Finding(
+          "medium",
+          "high",
+          "src/Server.java",
+          55,
+          "Request counter is updated without synchronization",
+          "The author claims \"handlers never run concurrently\", but `Server.start` hands each"
+              + " request to a cached thread pool, so `count++` in `handle()` races and loses"
+              + " updates.",
+          "count++;",
+          null);
+
+  private static final Path CORPUS = Path.of("src/test/resources/followup/corpus");
+  private static final ObjectMapper MAPPER = new ObjectMapper();
+
+  /** The finding the corpus pull request {@code pr} stored under {@code title}. */
+  private static ReviewResponse.Finding corpusFinding(String pr, String title) throws IOException {
+    for (var round :
+        MAPPER.readTree(Files.readString(CORPUS.resolve(pr + ".json"))).get("rounds")) {
+      for (var finding : round.get("findings")) {
+        if (title.equals(finding.path("title").asText())) {
+          return MAPPER.treeToValue(finding, ReviewResponse.Finding.class);
+        }
+      }
+    }
+    throw new AssertionError(pr + " stores no finding titled " + title);
+  }
+
+  /**
+   * What the screen makes of the model's {@code resolved} on a file unchanged since it was raised.
+   */
+  private static ReviewResponse.PreviousFindingStatus screened(
+      ReviewResponse.Finding finding, String prText) {
+    var key = SuggestionFormatter.findingKey(finding.file(), finding.line(), finding.title());
+    var diff =
+        new DiffLineResolver(
+            Map.of(finding.file(), "@@ -1,1 +1,1 @@\n+" + finding.suggestionOld()),
+            List.of(finding.file()),
+            DiffLineResolver.HeadFiles.NONE,
+            (round, path) -> FileChange.UNCHANGED);
+    return new ModelStatusScreen(
+            new PriorListing(List.of(finding), List.of(0), 1), diff, Map.of(), prText)
+        .screen(List.of(new ReviewResponse.PreviousFindingStatus(1, "resolved", "fixed", key)))
+        .getFirst();
+  }
+
+  private static ReviewResponse.Finding titled(String title, String description) {
+    return new ReviewResponse.Finding(
+        "medium", "high", "src/main.js", 10, title, description, "run();", null);
+  }
+
+  // --- L3-V1-01: a code finding's resolved is held as before ---
+
+  @Test
+  void theReviewersCodeFindingsAreHeldToTheirFile() {
+    for (var finding : List.of(INPUT_DESCRIPTION, CODE_MESSAGE, LINKED_ISSUE, RACE)) {
+      assertFalse(DescriptionClaims.withdrawn(finding, PR_TEXT), finding.title());
+      assertFalse(DescriptionClaims.stillHeld(finding, PR_TEXT), finding.title());
+      var status = screened(finding, PR_TEXT);
+      assertEquals("unresolved", status.status(), finding.title());
+      assertEquals(ModelStatusScreen.CONTRADICTED_NOTE, status.note(), finding.title());
+    }
+  }
+
+  /**
+   * Under a title that names the PR text, a quote counts only when a cue naming the PR text, its
+   * description, title or body attributes it: not an input's description, not the author, not a
+   * claim verb opening a clause.
+   */
+  @Test
+  void onlyACueThatNamesThePrTextAttributesAQuote() {
+    var title = "PR description promises upload behaviour the action does not have";
+    for (var description :
+        List.of(
+            "The `timeout` input's description says \"in seconds\", but `run()` passes the value"
+                + " to `setTimeout` as milliseconds.",
+            "The author claims \"handlers never run concurrently\", but `Server.start` hands each"
+                + " request to a cached thread pool.",
+            "`save()` catches the upload error and drops it, but says \"Saved successfully\" to"
+                + " the user anyway.")) {
+      assertFalse(DescriptionClaims.withdrawn(titled(title, description), PR_TEXT), description);
+    }
+    for (var description :
+        List.of(
+            "The PR description says \"retries the upload three times\", but `upload()` never"
+                + " retries.",
+            "The pull request description states: \"retries the upload three times\".",
+            "The PR states \"retries the upload three times\", but `upload()` never retries.")) {
+      assertTrue(DescriptionClaims.withdrawn(titled(title, description), PR_TEXT), description);
+    }
+  }
+
+  /**
+   * The known limit: a title that names the PR text and a quote the PR text never held, which takes
+   * two mistakes of the model's. It reads as withdrawn, so the model's {@code resolved} stands.
+   */
+  @Test
+  void aPrNamingTitleThatQuotesWhatThePrNeverSaidReadsAsWithdrawn() {
+    var invented =
+        new ReviewResponse.Finding(
+            "medium",
+            "high",
+            "src/Cache.java",
+            12,
+            "Cache is unbounded although the PR description says \"bounded by size\"",
+            "`Cache.put` never evicts, so memory grows with every distinct key.",
+            "map.put(key, value);",
+            null);
+
+    assertTrue(DescriptionClaims.withdrawn(invented, PR_TEXT));
+  }
+
+  // --- L3-V1-03: a code defect that cites the description as its intent ---
+
+  /**
+   * The corpus findings whose titles say what the PR claims are read; those whose titles state a
+   * code defect, quoting the description only as the intent, are held to their file whatever the
+   * description says. The text here holds none of their quotes, as after the author deleted them.
+   */
+  @Test
+  void corpusFindingsAboutWhatThePrClaimsAreReadAndCodeDefectsThatCiteItAreNot()
+      throws IOException {
+    var text = PromptSections.prContext("Release notes", "Ships the release.");
+    for (var claim :
+        List.of(
+            corpusFinding(
+                "pr302",
+                "PR claims a --dry-run flag, but the program parses no arguments and implements"
+                    + " none"),
+            corpusFinding(
+                "pr294",
+                "PR description claims payment-lookup retries that no added code implements"))) {
+      assertTrue(DescriptionClaims.withdrawn(claim, text), claim.title());
+      assertEquals("resolved", screened(claim, text).status(), claim.title());
+    }
+    for (var defect :
+        List.of(
+            corpusFinding(
+                "pr294", "Invoice numbering lives only in memory and restarts from 00001"),
+            corpusFinding(
+                "pr303",
+                "One line longer than 4096 bytes aborts the whole run instead of being skipped"),
+            corpusFinding(
+                "pr302",
+                "notify_send does not queue an SMS for delivery; it only prints to stdout"))) {
+      assertFalse(DescriptionClaims.withdrawn(defect, text), defect.title());
+      assertEquals(
+          ModelStatusScreen.CONTRADICTED_NOTE, screened(defect, text).note(), defect.title());
+    }
+  }
+}

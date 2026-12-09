@@ -29,6 +29,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.List;
 import java.util.Map;
@@ -251,6 +253,107 @@ class DescriptionFindingAcrossRoundsTest {
       assertEquals(
           !answer.resolved().contains(FINDING), openTitles(rounds).contains(FINDING.title()), at);
     }
+  }
+
+  /**
+   * L3-V1-01 over rounds: a code defect an older round raised is not numbered for the PR text,
+   * whatever it quotes: the model is not asked about it, and its {@code resolved} closes nothing.
+   */
+  @Test
+  void anOlderCodeFindingThatQuotesSomethingElseIsHeldWithoutAsking() {
+    for (var older :
+        List.of(DescriptionClaimsTest.INPUT_DESCRIPTION, DescriptionClaimsTest.CODE_MESSAGE)) {
+      var rounds = new FollowUpRounds(BlockingStrictness.BALANCED);
+      rounds.round(List.of(older));
+      rounds.round(List.of(CODE));
+      rounds.prText = DescriptionClaimsTest.PR_TEXT;
+      rounds.answer = answering("resolved", List.of(key(older)));
+      var ctx = rounds.context(List.of());
+
+      var third = rounds.round(List.of());
+
+      var at = older.title() + ": " + third.previousStatuses();
+      assertEquals(
+          List.of(CODE),
+          FollowUpAnalyzer.priorListing(
+                  ctx, ctx::lineResolver, FollowUpRounds.BOT, DescriptionClaimsTest.PR_TEXT)
+              .findings(),
+          at);
+      assertTrue(third.earlierRoundCloses().isEmpty(), at);
+      assertTrue(openTitles(rounds).contains(older.title()), at);
+    }
+  }
+
+  /**
+   * L3-V1-02: a race an older round raised, which a maintainer answered on its thread by asserting
+   * the premise the finding refutes. Its file is unchanged, and the model reports it resolved. The
+   * reply is re-checked as before #1701 (#947): the finding is held under the re-check's note,
+   * never closed by the model's word. For a finding about the PR text, the model's {@code resolved}
+   * coming first is intended ({@link
+   * #aWritersReplyDoesNotTurnTheFixedDescriptionFindingIntoADecline}).
+   */
+  @Test
+  void anOlderCodeFindingAnsweredOnItsThreadKeepsTheDeclineReCheck() {
+    var race = DescriptionClaimsTest.RACE;
+    var rounds = new FollowUpRounds(BlockingStrictness.BALANCED);
+    rounds.prText = DescriptionClaimsTest.PR_TEXT;
+    rounds.round(List.of(race));
+    rounds.round(List.of(CODE));
+    rounds.reply(race, "Handlers are single-threaded here, so there is no race.");
+    rounds.answer = answering("resolved", List.of(key(race)));
+    var ctx = rounds.context(List.of());
+    var guarded = rounds.guarded(ctx, List.of());
+    // The round reviewed the file the race is on, so the decline is weighed against that code.
+    var plan =
+        new DiffBudgetPlanner.BudgetPlan(
+            List.of(
+                new DiffBudgetPlanner.DiffBatch(
+                    "--- src/Server.java\n+    count++;\n",
+                    List.of(
+                        new GitHubPullRequestClient.FileDiff(
+                            "src/Server.java",
+                            "modified",
+                            1,
+                            0,
+                            1,
+                            "@@ -55 +55 @@\n+    count++;")),
+                    10)),
+            List.of(),
+            List.of(),
+            true,
+            null,
+            null,
+            null,
+            null);
+
+    var third =
+        new VerdictBuilder(
+                new PrSummaryGenerator(false),
+                new FollowUpAnalyzer(new ObjectMapper()),
+                FollowUpRounds.BOT,
+                BlockingStrictness.BALANCED)
+            .build(
+                ctx,
+                guarded,
+                new CiStatusEvaluator.CiEvaluation(List.of(), false),
+                plan,
+                new VerdictBuilder.RoundSources(
+                    "",
+                    CiFailureCitations.NONE,
+                    new VerdictBuilder.LinkedIssueContext("", BaseCodeCitations.NONE),
+                    VerdictBuilder.CheckedInputs.EMPTY,
+                    null,
+                    null,
+                    DescriptionClaimsTest.PR_TEXT));
+
+    var status =
+        third.previousStatuses().stream()
+            .filter(s -> s.fromEarlierRound() && race.equals(s.earlierRound().finding()))
+            .findFirst()
+            .orElseThrow(() -> new AssertionError(third.previousStatuses().toString()));
+    assertEquals("unresolved", status.status(), status.toString());
+    assertTrue(status.note().startsWith(RebuttalContradiction.NOTE_LEAD_IN), status.note());
+    assertTrue(third.earlierRoundCloses().isEmpty(), third.previousStatuses().toString());
   }
 
   /** The loader lists from the request's text and the pipeline from the fenced prompt's. */

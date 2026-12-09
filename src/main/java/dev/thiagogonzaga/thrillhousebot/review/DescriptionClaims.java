@@ -24,16 +24,20 @@ import java.util.stream.Stream;
  * reports a mismatch between the change and what the PR description says, and sits on the line of
  * code the description disagrees with, but its author fixes it by editing the description. Its file
  * then stays unchanged, so the content check ({@link ModelStatusScreen}) held the model's {@code
- * resolved} for good, and only a decline closed it (#1647).
+ * resolved}, and the finding stayed open until a maintainer cleared or declined it (#1647).
  *
- * <p>A finding is read here only when its title or description reports a mismatch with the
- * description ({@link PrSummaryGenerator#reportsDescriptionMismatch}) and quotes at least one
- * passage it attributes to the PR text ({@link DescriptionGapScreen#attributedQuotes}, the title
- * and the description each read on its own), when it suggests no code, and when it is rated below
- * high. A finding with suggested code is fixed in its file, and a high or critical one keeps the
- * content check whatever the text says. With no PR text known, no finding is read.
+ * <p>A finding is read here only when its title names the PR text, its description, title or body
+ * or the PR stating something ({@link DescriptionGapScreen#namesPrText}), and it quotes at least
+ * one passage that a cue naming the PR text attributes to it ({@link
+ * DescriptionGapScreen#prTextQuotes}, the title and the description each read on its own); when it
+ * suggests no code; and when it is rated below high. A code defect that quotes another document, a
+ * thread reply, its own code, or the description only as its intent states the defect in its title,
+ * and keeps the content check: so does one with suggested code, which is fixed in its file, and a
+ * high or critical one, whatever the text says. With no PR text known, no finding is read.
  *
- * <p>Nothing here closes a finding: the model must still report it resolved.
+ * <p>Nothing here closes a finding: the model must still report it resolved. A title that names the
+ * PR text above a quote the text never held reads as withdrawn, so a mistaken {@code resolved} on
+ * it stands; that takes two mistakes of the model's.
  */
 final class DescriptionClaims {
 
@@ -70,20 +74,21 @@ final class DescriptionClaims {
   }
 
   private static Quoted quoted(ReviewResponse.Finding finding, String prText) {
-    if (prText == null || prText.isBlank() || suggestsCode(finding)) {
+    if (prText == null
+        || prText.isBlank()
+        || suggestsCode(finding)
+        || !DescriptionGapScreen.namesPrText(finding.title())) {
       return Quoted.NONE;
     }
-    var read = Finding.fromAiResponse(finding);
-    if (read.risk() == RiskLevel.CRITICAL
-        || read.risk() == RiskLevel.HIGH
-        || !PrSummaryGenerator.reportsDescriptionMismatch(read)) {
+    var risk = RiskLevel.fromString(finding.risk());
+    if (risk == RiskLevel.CRITICAL || risk == RiskLevel.HIGH) {
       return Quoted.NONE;
     }
     var source = DescriptionGapScreen.normalize(prText);
     var quotes =
         Stream.of(finding.title(), finding.description())
             .filter(Objects::nonNull)
-            .flatMap(text -> DescriptionGapScreen.attributedQuotes(text, source).stream())
+            .flatMap(text -> DescriptionGapScreen.prTextQuotes(text, source).stream())
             .toList();
     return new Quoted(
         !quotes.isEmpty(),
