@@ -1313,17 +1313,17 @@ conversation: the directive line names the finding and the lines below it give
 the reason. The directive may wrap once, before or after `declined`; the line
 carrying the `path:line` and title still belongs to the directive.
 
-The same comment also declines a finding that has a thread, when the review
-keeps that finding open after a reply there. The review body's note on such a
-finding names this comment among the ways to settle it (see
-[Re-checking declines](#re-checking-declines)).
-
 ```
 @thrillhousebot declined src/main/java/com/example/Widget.java:42 — Missing null check
 
 The value is validated two frames up, in `RequestGuard`, and this helper is
 private to that path.
 ```
+
+The same comment also declines a finding that has a thread, when the review
+keeps that finding open after a reply there. The review body's note on such a
+finding names this comment among the ways to settle it (see
+[Re-checking declines](#re-checking-declines)).
 
 The word is `declined`, not `decline`. All the rules for `resolved` apply
 unchanged: plain-text directive, both locator and title, write access, quoted
