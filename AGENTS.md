@@ -747,8 +747,9 @@ also posts a finding through the publisher and finds its thread from the stored 
   or by a file name with an extension no other changed file shares) changed since that round
   (`NamedFiles.changedSince`, #1316): a docs-versus-code finding fixed in the document is then
   asked about and its `resolved` stands. A finding about the PR description is fixed in the
-  description, not in its file: see the next rule (#1701). A present anchor is open, except that a model `resolved`
-  stands on a changed file (`ModelStatusScreen`); an anchor gone with the suggested replacement added in the
+  description, not in its file: see the next rule (#1701). A present anchor is open, except that
+  a model `resolved` stands on a changed file (`ModelStatusScreen`); an anchor gone with the
+  suggested replacement added in the
   file is `resolved` (`replacementLanded`, `REPLACEMENT_LANDED_NOTE`), not superseded; an anchor
   gone with nothing matching is superseded, as before (the model's `unresolved` cannot keep it, its
   `resolved` closes it); a maintainer's reply or directive works as before. An older round's open
@@ -757,7 +758,8 @@ also posts a finding through the publisher and finds its thread from the stored 
   on a changed file, then those whose file's change is `UNKNOWN` (past `MAX_COMPARISONS` heads, at
   the file cap) or that name a changed file, so every open finding of every round gets a status
   (#1316); one whose file and named files are unchanged is held without asking, unless the PR
-  text no longer holds what it quotes (#1701, next rule). Its status never joins the round's own: `PriorListing.ofEffectiveRound` takes
+  text no longer holds what it quotes (#1701, next rule). Its status never joins the round's
+  own: `PriorListing.ofEffectiveRound` takes
   it out in `VerdictBuilder.build`, and its `resolved` reaches the backstop as an
   `EARLIER_ROUND_ID` status carrying the finding's key (`earlierRoundResolutions`), which closes
   the finding under `MODEL_RESOLVED_NOTE` and records the close with the round like any earlier
@@ -783,9 +785,10 @@ also posts a finding through the publisher and finds its thread from the stored 
   one as that whole word (`DescriptionGapScreen.holds`); `withdrawn` while it holds none and at
   least one is long enough to show it was taken out (`judged`); a quote with no letter or digit
   holds only where the text has it word for word. The text is looked up as written and as GitHub
-  shows its markup (`MarkupText`, in one pass: HTML comments and tags out, a tag running over at
-  most one line ending; an inline or reference link read as its text; character references
-  decoded), a passage held either way being held, so reading the markup can only hold more.
+  shows its markup (`MarkupText`, in one pass: HTML comments and tags out; an inline or reference
+  link read as its text; a tag, or a link's text, destination or label, running over at most one
+  line ending; character references decoded), a passage held either way being held, so reading
+  the markup can only hold more.
   - The model's `resolved` is still needed. On a file unchanged since the raising round, or whose
     change is unknown with its anchor present, `ModelStatusScreen` lets it stand when the claim is
     withdrawn and holds it under `DESCRIPTION_HELD_NOTE` while the text still holds a passage.
@@ -804,9 +807,10 @@ also posts a finding through the publisher and finds its thread from the stored 
     `VerdictBuilder.RoundSources.prText`, never the claim text, which adds the linked-issue
     section. Given different texts the ids would drift: a `resolved` under one number could close
     another finding.
-  - Limits, each pinned in `DescriptionClaimsTest.theStatedLimitsHold` or beside it. Never
-    closed this way: a finding whose title does not say what the PR text states (a bare "The
-    description says" or "Description claims", or a word between the name and the verb, as in
+  - Limits (the recognition ones, from the title to the passage length, are pinned in
+    `DescriptionClaimsTest.theStatedLimitsHold`). Never closed this way: a finding whose title
+    does not say what the PR text states (a bare "The description says" or "Description
+    claims", or a word between the name and the verb, as in
     "PR description still says"), one written in another language than English (the cues read
     English only, also with `review.language: pt-BR`), one with `suggestion_new`, one rated high
     or critical, one that quotes nothing a PR-text cue attributes (a paraphrase, a bare "the
@@ -821,9 +825,10 @@ also posts a finding through the publisher and finds its thread from the stored 
     holds in other characters (fullwidth digits) or other words reads as gone. A passage a word
     for word lookup finds is held: a quote with no letter is looked up as written, its blanks at
     either end aside. A numbered older finding is shown without its thread replies, and its file
-    must be wholly in a call (`scopeStatusesToBatch`), or it stays held. A model `justified` on a listed
-    older finding is dropped, as before, so an answered one not reported resolved still closes as
-    a standing decline. A description finding cleared from the conversation is not raised again
+    must be wholly in a call (`scopeStatusesToBatch`), or it stays held. A model `justified` on a
+    listed older finding is dropped, as before, so an answered one not reported resolved still
+    closes as a standing decline. A description finding cleared from the conversation is not
+    raised again
     while its file is unchanged, whatever the description says later (#1430). The text is the one
     the review read when it started; nothing is stored, the rule is recomputed every round, and a
     closed finding stays closed if the description goes back to the old claim. When the
@@ -1447,8 +1452,8 @@ sentence `ReviewPublisher` adds above the footer is placed by it. A reader
   before, so the setting is passed to them from `ReviewContext.reviewLanguage()`, never assumed;
   `OverviewScreen`, `InventedArtifacts`, `PromptLabelScrubber` and `DescriptionClaims` (its
   `DescriptionGapScreen.namesPrText` and `prTextQuotes` cues) read English only: a finding about
-  the PR text written in Portuguese keeps the content check on its file (#1701). `PromptLanguageRuleTest` pins the section and that no system prompt carries
-  it.
+  the PR text written in Portuguese keeps the content check on its file (#1701).
+  `PromptLanguageRuleTest` pins the section and that no system prompt carries it.
 - A prompt names what the model is given in words the pull request's author would read without
   noticing, because a model that explains itself copies its instructions' wording into what it
   posts: "the diff", "the reviewed code" (the review call, where `CORE_IDENTITY` defines it once as

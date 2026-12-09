@@ -48,11 +48,18 @@ class MarkupTextTest {
     assertEquals(shown, MarkupText.shown(written));
   }
 
-  /** A tag's attributes may go on over one line ending, as CommonMark reads inline HTML. */
+  /**
+   * A tag's attributes, a link's text and its destination may each go on over one line ending, as
+   * CommonMark reads them; two line endings end the attempt.
+   */
   @Test
-  void aTagMayGoOnOverOneLineEnding() {
+  void markupMayGoOnOverOneLineEnding() {
     assertEquals("dated  2026 ", MarkupText.shown("dated <span\nclass=\"d\">2026</span>"));
     assertEquals("dated  2026 ", MarkupText.shown("dated <b\n>2026</b>"));
+    assertEquals("see\ndated  2026", MarkupText.shown("[see\ndated](https://x.io/n) 2026"));
+    assertEquals("dated  x", MarkupText.shown("[dated](url\n) x"));
+    assertEquals("[a\nb\nc](url)", MarkupText.shown("[a\nb\nc](url)"));
+    assertEquals("[a](b\nc\nd)", MarkupText.shown("[a](b\nc\nd)"));
   }
 
   /** What opens no comment, tag or reference GitHub decodes stays as written. */
@@ -76,7 +83,6 @@ class MarkupTextTest {
         "[dated] (url)",
         "[dated]\n(url)",
         "[dated](no close",
-        "[dated](url\n) x",
         "[dated][notes",
         "[a [b] c](url)",
         "[dated",

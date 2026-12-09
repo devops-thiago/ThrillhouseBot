@@ -31,10 +31,10 @@ import java.util.Map;
  *
  * <p>The text is read once, left to right, so the cost follows its length however much of it looks
  * like markup. A comment that never closes runs to the end, as GitHub hides it. A tag runs to its
- * {@code >} over at most one line ending, as CommonMark reads inline HTML, and a link's parts close
- * on their line; each stops at the next {@code <}, or {@code [}, where another may start, so no
- * stretch of the text is read more than a few times. A {@code &} that opens no reference GitHub
- * decodes within {@value #MAX_REFERENCE} characters stays as written.
+ * {@code >}, and a link's text, destination or label to its closing bracket, over at most one line
+ * ending, as CommonMark reads them; each stops at the next {@code <}, or {@code [}, where another
+ * may start, so no stretch of the text is read more than a few times. A {@code &} that opens no
+ * reference GitHub decodes within {@value #MAX_REFERENCE} characters stays as written.
  */
 final class MarkupText {
 
@@ -43,8 +43,11 @@ final class MarkupText {
   /** Characters a character reference may hold between its {@code &} and its {@code ;}, at most. */
   static final int MAX_REFERENCE = 10;
 
-  /** Line endings a tag may hold between its {@code <} and its {@code >}, at most. */
-  private static final int MAX_TAG_LINE_ENDINGS = 1;
+  /**
+   * Line endings a tag may hold between its {@code <} and its {@code >}, and a link's text,
+   * destination or label inside its brackets, at most.
+   */
+  private static final int MAX_LINE_ENDINGS = 1;
 
   /** The named references decoded here; each stands for a character that separates words. */
   private static final Map<String, String> NAMED =
@@ -86,7 +89,7 @@ final class MarkupText {
   /**
    * The comment or tag that starts at {@code at}, shown as a blank; null when none does. A tag is a
    * {@code <}, an optional {@code /} and a letter, read to the first {@code >} before the next
-   * {@code <} and over at most {@value #MAX_TAG_LINE_ENDINGS} line ending.
+   * {@code <} and over at most {@value #MAX_LINE_ENDINGS} line ending.
    */
   private static Piece markup(String text, int at) {
     if (text.startsWith(COMMENT_OPEN, at)) {
@@ -101,7 +104,7 @@ final class MarkupText {
       return null;
     }
     var lineEndings = 0;
-    while (i < text.length() && text.charAt(i) != '<' && lineEndings <= MAX_TAG_LINE_ENDINGS) {
+    while (i < text.length() && text.charAt(i) != '<' && lineEndings <= MAX_LINE_ENDINGS) {
       if (text.charAt(i) == '>') {
         return new Piece(" ", i + 1);
       }
@@ -116,7 +119,7 @@ final class MarkupText {
   /**
    * The inline or reference link that starts at {@code at}: its text, shown, then a blank standing
    * for its destination or label; null when none starts there. The text, the destination and the
-   * label each close on their line, before any {@code [}.
+   * label each close before any {@code [} and over at most {@value #MAX_LINE_ENDINGS} line ending.
    */
   private static Piece link(String text, int at) {
     var close = closing(text, at + 1, ']');
@@ -132,17 +135,21 @@ final class MarkupText {
   }
 
   /**
-   * Where the first {@code closer} from {@code from} stands, before any {@code [} or line ending;
-   * -1 when none does.
+   * Where the first {@code closer} from {@code from} stands, before any {@code [} and over at most
+   * {@value #MAX_LINE_ENDINGS} line ending; -1 when none does.
    */
   private static int closing(String text, int from, char closer) {
-    for (var i = from; i < text.length(); i++) {
+    var lineEndings = 0;
+    for (var i = from; i < text.length() && lineEndings <= MAX_LINE_ENDINGS; i++) {
       var c = text.charAt(i);
       if (c == closer) {
         return i;
       }
-      if (c == '[' || c == '\n') {
+      if (c == '[') {
         return -1;
+      }
+      if (c == '\n') {
+        lineEndings++;
       }
     }
     return -1;

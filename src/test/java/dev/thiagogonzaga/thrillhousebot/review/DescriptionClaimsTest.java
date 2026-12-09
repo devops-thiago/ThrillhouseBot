@@ -360,7 +360,9 @@ class DescriptionClaimsTest {
             "Release preparation for v0.10.0, [dated](https://example.com/notes) 2026-12-04",
             "[dated][notes] 2026-12-04",
             "[dated][] 2026-12-04",
-            "dated <span\nclass=\"d\">2026-12-04</span>")) {
+            "dated <span\nclass=\"d\">2026-12-04</span>",
+            "[see\ndated](https://example.com/n) 2026-12-04",
+            "[dated](https://example.com/n\n) 2026-12-04")) {
       var text = staleWithDate(written);
       assertTrue(DescriptionClaims.stillHeld(Pr1647Fixture.FINDING, text), written);
       assertFalse(DescriptionClaims.withdrawn(Pr1647Fixture.FINDING, text), written);
@@ -411,6 +413,8 @@ class DescriptionClaimsTest {
             "[".repeat(400_000),
             "[" + "a".repeat(400_000) + "](",
             "<span\n".repeat(100_000),
+            "[a\n".repeat(100_000),
+            "[a\nb](".repeat(100_000),
             "<b" + " x".repeat(200_000));
     assertTimeoutPreemptively(
         Duration.ofSeconds(20),
