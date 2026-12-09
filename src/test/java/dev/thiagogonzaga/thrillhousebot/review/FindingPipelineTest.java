@@ -4268,6 +4268,48 @@ class FindingPipelineTest {
   }
 
   /**
+   * #1701: on the description the finding was raised on, the screen holds the #1647 finding's
+   * {@code resolved}, and the note it holds it under leaves the pipeline as the screen wrote it,
+   * the prompt-label scrub included: the verdict tells a description hold by that note and names
+   * editing the description first ({@link RebuttalContradiction#unsettledReplyNote}).
+   */
+  @Test
+  void theDescriptionHoldLeavesThePipelineAsTheScreenWroteIt() throws Exception {
+    var session = persistedSession();
+    when(followUpAnalyzer.previousFindingFilesById(
+            org.mockito.ArgumentMatchers
+                .<java.util.List<dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse.Finding>>
+                    any()))
+        .thenReturn(Map.of(1, "pom.xml"));
+    when(aiReviewService.review(eq(session), any()))
+        .thenReturn(new ReviewResponse(List.of(), List.of(pr1647Resolved()), null));
+    var stalePrompt =
+        new AiReviewService.PromptInputs(
+            "d",
+            PromptTemplateEscaper.fence(Pr1647Fixture.prText(Pr1647Fixture.STALE)),
+            "base",
+            "stack",
+            "tests",
+            "",
+            "");
+
+    var result =
+        pipeline.run(
+            session,
+            stalePrompt,
+            reviewContextAfterPr1647(),
+            singleBatchPlan(batch("pom.xml"), List.of()),
+            Pr1647Fixture.diff(DiffLineResolver.FileChange.UNCHANGED),
+            ReviewEvidence.NONE);
+
+    assertEquals(
+        List.of(
+            new ReviewResponse.PreviousFindingStatus(
+                1, "unresolved", ModelStatusScreen.DESCRIPTION_HELD_NOTE, Pr1647Fixture.KEY)),
+        result.previousFindingsStatus());
+  }
+
+  /**
    * #1701 for an older round's finding, on both lanes: the #1647 description finding raised before
    * a round that raised {@code Foo.java}'s finding is numbered 2 once the description is fixed, and
    * the call's scoping reads the same listing, so a call that carries {@code pom.xml} whole keeps

@@ -103,6 +103,7 @@ class KeptFindingExitsTest {
 
   /**
    * The round after the exit: the finding is closed under {@code status} and the round approves.
+   * The round after that, the model answering as before, still lists nothing open and approves.
    * Returns the note the finding was closed under.
    */
   private static String settled(FollowUpRounds rounds, String status) {
@@ -115,6 +116,12 @@ class KeptFindingExitsTest {
     assertTrue(settled.openPreviousFindings().isEmpty(), statuses.toString());
     assertTrue(rounds.open().isEmpty());
     assertEquals(ReviewState.APPROVE, settled.reviewState(), statuses.toString());
+
+    var next = rounds.round(List.of());
+
+    assertEquals(0, next.unresolvedPreviousCount(), next.previousStatuses().toString());
+    assertTrue(rounds.open().isEmpty(), next.previousStatuses().toString());
+    assertEquals(ReviewState.APPROVE, next.reviewState(), next.previousStatuses().toString());
     return statuses.get(0).note();
   }
 
