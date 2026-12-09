@@ -654,12 +654,15 @@ also posts a finding through the publisher and finds its thread from the stored 
   replied on its thread (`clearedOnOwnThread`), and the `declined` directive on the PR
   conversation (`declineNamedInConversation`), both under `BotIdentity.primaryMention`. The
   directives are code spans on the reason's line, so the reason is flattened to one line and each
-  backtick no run of its own closes is escaped (`CodeSpans.selfContained`): it would pair with the
-  first directive's and `prose` would post the mentions guarded. A further reply is only weighed
-  again: `declineContradiction` acts on a `justified` alone, so no rule ends this hold on a second
-  reply, and on #1647 the model read both replies as a fix and the content check held the finding
-  both times. "Reply again" is said only where a second reply ends a push-back: the re-check's
-  notes (`NOTE_LEAD_IN`: `Contradiction.note`, `heldPremiseNote`, `unconfirmedPremiseNote`) and
+  backtick no run of its own closes is escaped (`RebuttalContradiction.beforeACodeSpan`, over
+  `CodeSpans.selfContained`): it would pair with the first directive's and `prose` would post the
+  mentions guarded. A reopened conversation decline's note, which quotes the claim and the code
+  line, gets the same before `conversationRecheckHint`. The reason's full stop is not doubled
+  after closing quotes, brackets or emphasis markers. A further reply is only weighed again:
+  `declineContradiction` acts on a `justified` alone, so no rule ends this hold on a second reply,
+  and on #1647 the model read both replies as a fix and the content check held the finding both
+  times. "Reply again" is said only where a second reply ends a push-back: the re-check's notes
+  (`NOTE_LEAD_IN`: `Contradiction.note`, `heldPremiseNote`, `unconfirmedPremiseNote`) and
   `conversationRecheckHint`. `KeptFindingExitsTest` takes each exit round after round. Known
   limits: the thread clear needs the thread its marker finds (`markerRootComment`), while the note
   is also written for one found by title alone; the conversation decline does not name a finding

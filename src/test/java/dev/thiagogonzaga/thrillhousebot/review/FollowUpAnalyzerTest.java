@@ -3434,6 +3434,45 @@ class FollowUpAnalyzerTest {
         "a finding with no thread must be told which reply ends the re-check: " + note);
   }
 
+  /**
+   * The hint after a reopened conversation decline is a code span, and the note before it quotes
+   * the maintainer's claim and the contradicting code line. A backtick either one leaves open would
+   * pair with the hint's own, and the review body would post the directive's mention guarded, not
+   * as the command it names.
+   */
+  @ParameterizedTest
+  @MethodSource("openBackticksBeforeTheConversationHint")
+  void aBacktickTheNoteQuotesLeavesOpenDoesNotTakeTheConversationHintOutOfItsCodeSpan(
+      String reason, String reviewedCode) {
+    var rechecked =
+        analyzer.recheckDeclines(
+            RACE_PREVIOUS,
+            unresolvedRace(),
+            List.of(),
+            declinesRace(reason),
+            BOT_ID,
+            KnownWriters.ALL,
+            () -> reviewedCode);
+
+    var note = rechecked.get(0).note();
+    assertEquals("unresolved", rechecked.get(0).status(), note);
+    var posted = MarkdownSafe.prose(note);
+    assertTrue(
+        posted.endsWith(
+            " A second `@thrillhousebot declined` comment naming this finding is that reply."),
+        posted);
+    assertFalse(posted.contains("@" + MarkdownProse.MENTION_GUARD + "thrillhousebot"), posted);
+  }
+
+  static Stream<Arguments> openBackticksBeforeTheConversationHint() {
+    var openClaim = ASYNC_AFTER_ACK.replace("the /pause command path", "the `/pause command path");
+    var openLine = DISPATCHING_DIFF.replace("execute(ctx));", "execute(`ctx));");
+    return Stream.of(
+        arguments(openClaim, DISPATCHING_DIFF),
+        arguments(ASYNC_AFTER_ACK, openLine),
+        arguments(openClaim, openLine));
+  }
+
   @Test
   void conversationDeclineShouldBeRecordedJustifiedWhenTheCodeDoesNotContradictIt() {
     var rechecked =

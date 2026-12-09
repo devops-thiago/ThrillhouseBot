@@ -1457,10 +1457,11 @@ public class FollowUpAnalyzer {
 
   /**
    * Sentence appended to a contradiction note when the decline came from the PR conversation. The
-   * note's own closing line says to reply again; a finding declined this way has no thread to reply
-   * on, so it names the reply that ends the re-check for it. The directive is in a code span, as
-   * the bot's other hints are: the note is posted as prose ({@link MarkdownSafe#prose}), which
-   * guards a bare {@code @} and leaves a code span as written.
+   * note's own closing line says to reply again; a finding declined this way may have no thread to
+   * reply on, so it names the reply that ends the re-check for it. The directive is in a code span,
+   * as the bot's other hints are: the note is posted as prose ({@link MarkdownSafe#prose}), which
+   * guards a bare {@code @} and leaves a code span as written, and the note before it is made ready
+   * for one ({@link RebuttalContradiction#beforeACodeSpan}).
    */
   private static String conversationRecheckHint(BotIdentity botIdentity) {
     return " A second `@"
@@ -3373,7 +3374,9 @@ public class FollowUpAnalyzer {
    * as does a disabled re-check or a round with no reviewed code to check against. The reason is
    * handed to {@link RebuttalContradiction} raw, which strips quoted material itself; only the
    * clipped claim it returns is logged, and through {@link LogSafe} like every other maintainer- or
-   * model-supplied value.
+   * model-supplied value. The note quotes the claim and the contradicting code line, and the hint
+   * after it is a code span, so the note is made ready for one ({@link
+   * RebuttalContradiction#beforeACodeSpan}).
    */
   private static ReviewResponse.PreviousFindingStatus conversationDeclineStatus(
       int id,
@@ -3400,7 +3403,10 @@ public class FollowUpAnalyzer {
             + " reviewed code shows '%s'",
         id, LogSafe.oneLine(contradiction.claim()), LogSafe.oneLine(contradiction.evidence()));
     return new ReviewResponse.PreviousFindingStatus(
-        id, STATUS_UNRESOLVED, contradiction.note() + conversationRecheckHint(botIdentity));
+        id,
+        STATUS_UNRESOLVED,
+        RebuttalContradiction.beforeACodeSpan(contradiction.note())
+            + conversationRecheckHint(botIdentity));
   }
 
   /**

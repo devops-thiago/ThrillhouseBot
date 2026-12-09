@@ -567,16 +567,14 @@ final class RebuttalContradiction {
    * under the installation's mention, as the bot's other hints are, and one full stop ends the
    * reason before them ({@link #endingASentence}).
    *
-   * <p>The directives share a line with the model's own words, so the reason is put on that one
-   * line and each of its backticks that no run of its own closes is escaped ({@link
-   * CodeSpans#selfContained}): such a backtick would pair with the first directive's, and the
-   * review body would post the mentions and placeholders as escaped text, not as code.
+   * <p>The directives share a line with the model's own words, which come first ({@link
+   * #beforeACodeSpan}).
    */
   static String unsettledReplyNote(String reason, BotIdentity botIdentity) {
-    var held = MarkdownSafe.oneLine(reason);
+    var held = beforeACodeSpan(reason);
     return REPLY_LEAD_IN
         + " "
-        + endingASentence(CodeSpans.selfContained(held))
+        + endingASentence(held)
         + " To settle it, "
         + (ModelStatusScreen.DESCRIPTION_HELD_NOTE.equals(held)
             ? "edit the description, change the code"
@@ -586,6 +584,17 @@ final class RebuttalContradiction {
         + " resolved` on its thread, or decline it on the PR conversation with `@"
         + botIdentity.primaryMention()
         + " declined <path>:<line> — <title>` and the reason on the next line.";
+  }
+
+  /**
+   * {@code text}, which may hold a reply's or a model's words, made ready for the bot to write a
+   * code span after it on one line: put on one line, and each of its backticks that no run of its
+   * own closes escaped ({@link CodeSpans#selfContained}). Such a backtick would pair with the
+   * span's opening one, and the review body would post the mention and placeholders the span holds
+   * as escaped text, not as the command they name.
+   */
+  static String beforeACodeSpan(String text) {
+    return CodeSpans.selfContained(MarkdownSafe.oneLine(text));
   }
 
   /** What ends a sentence: a full stop, a question or exclamation mark, or an ellipsis. */
