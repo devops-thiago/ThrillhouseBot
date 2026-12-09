@@ -48,6 +48,8 @@ class MarkupTextTest {
       strings = {
         "a <b\nc> d",
         "a <1> b",
+        "a <é> b",
+        "a <_x> b",
         "a <!x> b",
         "a <",
         "a <b",

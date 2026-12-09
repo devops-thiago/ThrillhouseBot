@@ -181,6 +181,19 @@ class DescriptionClaimsTest {
     }
   }
 
+  /** A finding with no title says nothing of the PR text, whatever its description quotes. */
+  @Test
+  void aFindingWithNoTitleIsNotRead() {
+    var untitled =
+        titled(
+            null,
+            "The PR description says \"retries the upload three times\", but `upload()` never"
+                + " retries.");
+
+    assertFalse(DescriptionClaims.withdrawn(untitled, PR_TEXT));
+    assertFalse(DescriptionClaims.stillHeld(untitled, PR_TEXT));
+  }
+
   /**
    * The known limit: a title that names the PR text and a quote the PR text never held, which takes
    * two mistakes of the model's. It reads as withdrawn, so the model's {@code resolved} stands.
