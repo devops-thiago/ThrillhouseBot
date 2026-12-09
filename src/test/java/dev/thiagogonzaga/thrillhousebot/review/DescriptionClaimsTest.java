@@ -181,6 +181,44 @@ class DescriptionClaimsTest {
     }
   }
 
+  /**
+   * A defect in code that handles the pull request's own text names that text without saying what
+   * it claims. Only the PR text stating or claiming something reads as its claim: a title or a cue
+   * that merely names the PR description, or has the PR reading something, does not.
+   */
+  @Test
+  void aFindingAboutCodeThatHandlesThePrTextIsNotRead() {
+    for (var finding :
+        List.of(
+            titled(
+                "PR description reaches the status screen still fenced",
+                "FindingPipeline passes the PR description to \"screenModelStatuses\" without"
+                    + " unfencing it."),
+            titled(
+                "PR reads the timeout from the environment unchecked",
+                "The PR reads \"TIMEOUT_MS\" and never checks that it is a number."))) {
+      assertFalse(DescriptionClaims.withdrawn(finding, PR_TEXT), finding.title());
+      assertEquals(
+          ModelStatusScreen.CONTRADICTED_NOTE, screened(finding, PR_TEXT).note(), finding.title());
+    }
+  }
+
+  /**
+   * A quoted passage with no letter or digit cannot be looked up: it neither holds the finding nor
+   * shows it was taken out.
+   */
+  @Test
+  void aQuoteWithNoWordNeitherHoldsNorWithdraws() {
+    var finding =
+        titled(
+            "PR description states an arrow the code does not draw",
+            "The PR description says \"=>\" marks each retry, but the log prints nothing.");
+    var text = PromptSections.prContext("Retry the upload", "Each retry is marked => in the log.");
+
+    assertFalse(DescriptionClaims.stillHeld(finding, text));
+    assertFalse(DescriptionClaims.withdrawn(finding, text));
+  }
+
   /** A finding with no title says nothing of the PR text, whatever its description quotes. */
   @Test
   void aFindingWithNoTitleIsNotRead() {

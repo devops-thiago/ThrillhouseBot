@@ -26,8 +26,8 @@ import java.util.stream.Stream;
  * then stays unchanged, so the content check ({@link ModelStatusScreen}) held the model's {@code
  * resolved}, and the finding stayed open until a maintainer cleared or declined it (#1647).
  *
- * <p>A finding is read here only when its title names the PR text, its description, title or body
- * or the PR stating something ({@link DescriptionGapScreen#namesPrText}), and it quotes at least
+ * <p>A finding is read here only when its title has the PR, or its description, title or body,
+ * stating or claiming something ({@link DescriptionGapScreen#namesPrText}), and it quotes at least
  * one passage that a cue naming the PR text attributes to it ({@link
  * DescriptionGapScreen#prTextQuotes}, the title and the description each read on its own); when it
  * suggests no code; and when it is rated below high. A code defect that quotes another document, a
@@ -35,9 +35,9 @@ import java.util.stream.Stream;
  * and keeps the content check: so does one with suggested code, which is fixed in its file, and a
  * high or critical one, whatever the text says. With no PR text known, no finding is read.
  *
- * <p>Nothing here closes a finding: the model must still report it resolved. A title that names the
- * PR text above a quote the text never held reads as withdrawn, so a mistaken {@code resolved} on
- * it stands; that takes two mistakes of the model's.
+ * <p>Nothing here closes a finding: the model must still report it resolved. A title that says what
+ * the PR text states, above a quote the text never held, reads as withdrawn, so a mistaken {@code
+ * resolved} on it stands; that takes two mistakes of the model's.
  */
 final class DescriptionClaims {
 

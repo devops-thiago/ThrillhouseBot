@@ -1116,11 +1116,11 @@ A maintainer's reply on its thread does not turn that fix into a decline. While
 the description still holds the words, the finding stays open and its status
 note says so.
 
-A finding counts as one about the description only when its title names the PR
-description, title or body, or says what the PR states or claims, and only the
-words it quotes as the PR's are weighed. A finding about the code, one with a
+A finding counts as one about the description only when its title says what the
+PR, or its description, title or body, states, says, claims or promises, and
+only the words it quotes as the PR's are weighed. A finding about the code, one with a
 suggested code change, and one rated high or critical still need their file to
-change. A finding whose title names the PR description but quotes words the
+change. A finding whose title says what the PR description states but quotes words the
 description never held reads as fixed once the model reports it resolved.
 
 A gap stays listed on later rounds until one of these happens: the summary call

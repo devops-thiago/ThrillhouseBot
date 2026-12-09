@@ -594,7 +594,7 @@ that raised it is unchanged, and stays open without a call to GitHub, unless its
 description names another file that changed since that round (`NamedFiles`): the model is then
 asked about it and its `resolved` stands; where no row knows the file,
 the comparison of the two heads decides (`RoundFileChanges`). A finding about the PR description,
-one whose title names the PR's description, title or body or what the PR states, is fixed in the
+one whose title says what the PR or its description, title or body states or claims, is fixed in the
 description, not in its file: once the PR text no longer holds any passage the finding quotes as
 the PR's, the model is asked about it whichever round raised it, a reply on its thread or not,
 and its `resolved` stands; while the text does, the finding stays open (`DescriptionClaims`,

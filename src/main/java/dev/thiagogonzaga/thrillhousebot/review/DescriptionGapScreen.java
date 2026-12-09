@@ -128,23 +128,28 @@ final class DescriptionGapScreen {
   private static final List<Pattern> CLAIM_CUES =
       List.of(DESCRIPTION_SAYS, PR_TITLE_OR_BODY, PR_SAYS, LEADING_CLAIM_VERB);
 
-  /** The pull request's description, title or body, named as the PR's: "the PR description". */
-  private static final Pattern PR_OWN_TEXT =
-      Pattern.compile("(?i)\\b(?:pr|pull request)(?:['’]s)?\\s++(?:description|title|body)\\b");
-
-  /** The PR itself stating or claiming something, never its author: "the PR states". */
-  private static final Pattern PR_ITSELF_SAYS =
-      Pattern.compile("(?i)\\b(?:pr|pull request)(?:['’]s)?\\s++" + SAYING_VERBS + "\\b");
+  /**
+   * The verbs that put words in the PR text's mouth, inflected so none reads as a noun: states,
+   * stated, promises, claimed, says, said. Not "reads" or "mentions", which the PR does to a value.
+   */
+  private static final String CLAIM_VERBS = "(?:(?:state|promise)[sd]|claim(?:s|ed)|says|said)";
 
   /**
    * What attributes a quote to the pull request's own text when a finding is held to that text
-   * (#1701): the PR's description, title or body named, or the PR stating or claiming something.
-   * Narrower than {@link #CLAIM_CUES}, which reads a gap bullet: a finding is no bullet under the
-   * section's intro line, so a claim verb opening a clause has no elided subject, and the author's
-   * words, or another document's description, can be a thread reply or a file of the change, not
-   * the PR text.
+   * (#1701): the PR, or its description, title or body, stating or claiming something, the verb
+   * right after the name ("the PR description says", "the pull request states"). Naming the text is
+   * not enough: "the PR description reaches the screen" or "the PR reads the value" is about code
+   * that handles it. Narrower than {@link #CLAIM_CUES}, which reads a gap bullet: a finding is no
+   * bullet under the section's intro line, so a claim verb opening a clause has no elided subject,
+   * and the author's words, or another document's description, can be a thread reply or a file of
+   * the change, not the PR text.
    */
-  private static final List<Pattern> PR_TEXT_CUES = List.of(PR_OWN_TEXT, PR_ITSELF_SAYS);
+  private static final List<Pattern> PR_TEXT_CUES =
+      List.of(
+          Pattern.compile(
+              "(?i)\\b(?:pr|pull request)(?:['’]s)?(?:\\s++(?:description|title|body))?\\s++"
+                  + CLAIM_VERBS
+                  + "\\b"));
 
   /**
    * The pull request's own text named in a clause, with or without a verb: what an omission gap
@@ -1253,9 +1258,9 @@ final class DescriptionGapScreen {
   }
 
   /**
-   * Whether {@code text} names the pull request's own text: its description, title or body, or the
-   * PR stating or claiming something ({@link #PR_TEXT_CUES}). A finding about the PR text says so
-   * in its title (#1701).
+   * Whether {@code text} has the pull request's own text, the PR or its description, title or body,
+   * stating or claiming something ({@link #PR_TEXT_CUES}). A finding about the PR text says so in
+   * its title (#1701).
    */
   static boolean namesPrText(String text) {
     return text != null && anyFinds(PR_TEXT_CUES, text);
@@ -1276,6 +1281,10 @@ final class DescriptionGapScreen {
    * judged (a single plain word) only as that whole word, so "bounded" is not held by "unbounded".
    */
   static boolean holds(String quote, String normalizedSource) {
+    if (normalize(quote).isEmpty()) {
+      // No letter or digit to look up: nothing shows the text holds it.
+      return false;
+    }
     return judged(quote, normalizedSource)
         ? present(quote, normalizedSource)
         : appearsIn(quote, normalizedSource);

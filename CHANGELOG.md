@@ -14,8 +14,9 @@ All notable changes to ThrillhouseBot.
   thread closed it as declined. The model's report now stands once the PR title and description
   no longer hold any passage the finding quotes from them, whichever earlier review raised it.
   While they still do, the finding stays open and its note says so. A finding counts as one about
-  the description only when its title names the PR description, title or body, or says what the
-  PR states or claims, and only the words it quotes as the PR's are weighed: a finding about the
+  the description only when its title says what the PR, or its description, title or body,
+  states, says, claims or promises, and only the words it quotes as the PR's are weighed: a finding
+  about the
   code keeps the old check, as does one with a suggested code change or rated high or critical.
 
 ## [0.10.0] - 2026-12-08
