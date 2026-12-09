@@ -242,6 +242,12 @@ class DescriptionClaimsTest {
     assertTrue(DescriptionClaims.withdrawn(ARROW_AND_RETRIES, arrowGone));
     assertFalse(DescriptionClaims.stillHeld(onlyTheArrow, arrowGone));
     assertFalse(DescriptionClaims.withdrawn(onlyTheArrow, arrowGone), "too short to show it went");
+    // A blank passage is in every text, so it holds nothing either.
+    var blank =
+        titled(
+            "PR description states a separator the code does not print",
+            "The PR description says \" \" separates each retry, but the log joins them.");
+    assertFalse(DescriptionClaims.stillHeld(blank, arrowGone));
   }
 
   /** A finding with no title says nothing of the PR text, whatever its description quotes. */
