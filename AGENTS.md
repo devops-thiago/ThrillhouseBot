@@ -781,10 +781,11 @@ also posts a finding through the publisher and finds its thread from the stored 
   and keeps the content check. It also needs no `suggestion_new` and a rating below high; with no
   PR text it reads none. `stillHeld` is true while the text holds any passage it weighs, a one-word
   one as that whole word (`DescriptionGapScreen.holds`); `withdrawn` while it holds none and at
-  least one is long enough to show it was taken out (`judged`). The text is looked up as written
-  and as GitHub shows its HTML (`MarkupText`: comments and tags out, character references
-  decoded, in one pass), a passage held either way being held, so reading the markup can only
-  hold more.
+  least one is long enough to show it was taken out (`judged`); a quote with no letter or digit
+  holds only where the text has it word for word. The text is looked up as written and as GitHub
+  shows its markup (`MarkupText`, in one pass: HTML comments and tags out, a tag running over at
+  most one line ending; an inline or reference link read as its text; character references
+  decoded), a passage held either way being held, so reading the markup can only hold more.
   - The model's `resolved` is still needed. On a file unchanged since the raising round, or whose
     change is unknown with its anchor present, `ModelStatusScreen` lets it stand when the claim is
     withdrawn and holds it under `DESCRIPTION_HELD_NOTE` while the text still holds a passage.
@@ -803,15 +804,24 @@ also posts a finding through the publisher and finds its thread from the stored 
     `VerdictBuilder.RoundSources.prText`, never the claim text, which adds the linked-issue
     section. Given different texts the ids would drift: a `resolved` under one number could close
     another finding.
-  - Limits. Never closed this way: a finding whose title does not name the PR text, one with
-    `suggestion_new`, one rated high or critical, one that quotes nothing a PR-text cue attributes
-    (a paraphrase, or a bare "the description says"), one with no file; their exits are a
-    maintainer's clear or decline. A title that says what the PR text states above a quote it never
-    held reads as withdrawn, so such a finding is asked about every round and a mistaken
-    `resolved` stands; that takes two mistakes of the model's. A passage the text holds in other
-    characters (fullwidth digits) or other words reads as gone. A numbered older finding is
-    shown without its thread replies, and its file must be
-    wholly in a call (`scopeStatusesToBatch`), or it stays held. A model `justified` on a listed
+  - Limits, each pinned in `DescriptionClaimsTest.theStatedLimitsHold` or beside it. Never
+    closed this way: a finding whose title does not say what the PR text states (a bare "The
+    description says" or "Description claims", or a word between the name and the verb, as in
+    "PR description still says"), one written in another language than English (the cues read
+    English only, also with `review.language: pt-BR`), one with `suggestion_new`, one rated high
+    or critical, one that quotes nothing a PR-text cue attributes (a paraphrase, a bare "the
+    description says", a value in backticks, which is no quote), one whose only passages are too
+    short to show they went (a single word, or no letter at all: such a passage holds the finding
+    while the text has it, but its absence withdraws nothing), and one with no file; their exits
+    are a maintainer's clear or decline. A title that says what the PR text states above a quote
+    it never held reads as withdrawn, so such a finding is asked about every round and a mistaken
+    `resolved` stands; that takes two mistakes of the model's. A code defect framed as the PR's
+    claim ("Pull request states retries are idempotent but submit() is not", quoting "retries are
+    idempotent") closes on a description edit and one mistaken `resolved`. A passage the text
+    holds in other characters (fullwidth digits) or other words reads as gone. A passage a word
+    for word lookup finds is held: a quote with no letter is looked up as written, its blanks at
+    either end aside. A numbered older finding is shown without its thread replies, and its file
+    must be wholly in a call (`scopeStatusesToBatch`), or it stays held. A model `justified` on a listed
     older finding is dropped, as before, so an answered one not reported resolved still closes as
     a standing decline. A description finding cleared from the conversation is not raised again
     while its file is unchanged, whatever the description says later (#1430). The text is the one
@@ -1435,7 +1445,9 @@ sentence `ReviewPublisher` adds above the footer is placed by it. A reader
   on the token and folds it off before the lists; the language gate composes the mark onto the
   letter before the marker lists), and read an English review exactly as
   before, so the setting is passed to them from `ReviewContext.reviewLanguage()`, never assumed;
-  `OverviewScreen`, `InventedArtifacts` and `PromptLabelScrubber` read English only. `PromptLanguageRuleTest` pins the section and that no system prompt carries
+  `OverviewScreen`, `InventedArtifacts`, `PromptLabelScrubber` and `DescriptionClaims` (its
+  `DescriptionGapScreen.namesPrText` and `prTextQuotes` cues) read English only: a finding about
+  the PR text written in Portuguese keeps the content check on its file (#1701). `PromptLanguageRuleTest` pins the section and that no system prompt carries
   it.
 - A prompt names what the model is given in words the pull request's author would read without
   noticing, because a model that explains itself copies its instructions' wording into what it

@@ -418,6 +418,49 @@ class DescriptionClaimsTest {
         });
   }
 
+  // --- The stated limits ---
+
+  /**
+   * What the docs state: the check reads English, needs a passage long enough to show it went, and
+   * is read from the title and from a quote a PR-text claim verb introduces, nothing else.
+   */
+  @Test
+  void theStatedLimitsHold() {
+    for (var unread :
+        List.of(
+            // A finding written in Portuguese, with review.language: pt-BR.
+            titled(
+                "A descrição do PR afirma uma data de lançamento diferente",
+                "A descrição do PR afirma \"lançada em 4 de dezembro\", mas o pom.xml diz 8."),
+            // A title with no PR named, and one with a word between the name and the verb.
+            titled(
+                "Description claims retries the code does not have",
+                "The PR description says \"retries the upload three times\"."),
+            titled(
+                "PR description still says the release is dated 2026-12-04",
+                "The PR description says \"retries the upload three times\"."),
+            // A value in backticks is no quote.
+            titled(
+                "PR description states a different release date than the diff adds",
+                "The PR description says the release is `dated 2026-12-04`, not 2026-12-08."),
+            // Its only passage is one word, too short to show it was taken out.
+            titled(
+                "PR description states the cache is unbounded",
+                "The PR description says the cache is \"unbounded\", but `Cache` evicts at 100."))) {
+      assertFalse(DescriptionClaims.withdrawn(unread, PR_TEXT), unread.title());
+      assertEquals(
+          ModelStatusScreen.CONTRADICTED_NOTE, screened(unread, PR_TEXT).note(), unread.title());
+    }
+    // The over-reach left: a code defect framed as what the PR states closes on a description
+    // edit and one mistaken resolved.
+    var overReach =
+        titled(
+            "Pull request states retries are idempotent but submit() is not",
+            "The pull request states \"retries are idempotent\", but `submit()` charges twice on a"
+                + " retry.");
+    assertTrue(DescriptionClaims.withdrawn(overReach, PR_TEXT));
+  }
+
   // --- L3-V1-03: a code defect that cites the description as its intent ---
 
   /**

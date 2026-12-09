@@ -12,12 +12,14 @@ All notable changes to ThrillhouseBot.
   maintainer had to clear it with a `@thrillhousebot resolved` reply on its thread or decline it,
   and on a finding raised before the latest review that had findings, any maintainer reply on its
   thread closed it as declined. The model's report now stands once the PR title and description
-  no longer hold any passage the finding quotes from them, whichever earlier review raised it.
-  While they still do, the finding stays open and its note says so. A finding counts as one about
+  no longer hold any passage the finding quotes from them, whichever earlier review raised it, as
+  long as one of those passages runs to two words or more, or is one name that runs words
+  together, such as `retryForever`; a single word is too short to show it was taken out. While
+  they still hold one, the finding stays open and its note says so. A finding counts as one about
   the description only when its title says what the PR, or its description, title or body,
-  states, says, claims or promises, and only the words it quotes as the PR's are weighed: a finding
-  about the code keeps the old check, as does one with a suggested code change or rated high or
-  critical.
+  states, says, claims or promises, in English, and only the words it quotes as the PR's are
+  weighed: a finding about the code keeps the old check, as does one with a suggested code change
+  or rated high or critical.
 
 ## [0.10.0] - 2026-12-08
 
