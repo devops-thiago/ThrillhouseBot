@@ -1734,7 +1734,8 @@ class RebuttalContradictionTest {
 
   /**
    * One full stop ends the reason before the exits: none is added after one that ends a sentence,
-   * closing quotes and brackets aside, and the reason is put in as it reads, blanks around it cut.
+   * closing quotes, brackets and emphasis markers aside, and the reason is put in as it reads,
+   * blanks around it cut.
    */
   @ParameterizedTest
   @MethodSource("endedReasons")
@@ -1769,7 +1770,17 @@ class RebuttalContradictionTest {
         arguments("It still calls `run()", "It still calls \\`run()."),
         arguments("It still calls `run()` and ``x", "It still calls `run()` and \\`\\`x."),
         arguments("still\nthere", "still there."),
-        arguments("`run()` on\nthe `next line", "`run()` on the \\`next line."));
+        arguments("`run()` on\nthe `next line", "`run()` on the \\`next line."),
+        // A sentence that ends inside emphasis: GitHub would show the full stop twice.
+        arguments("The fix is **not in the diff.**", "The fix is **not in the diff.**"),
+        arguments("See *the executor.*", "See *the executor.*"),
+        arguments("See _the executor._", "See _the executor._"),
+        arguments("See __the executor.__", "See __the executor.__"),
+        arguments("The thread is ~~open.~~", "The thread is ~~open.~~"),
+        arguments("It says ***\"done.\"***", "It says ***\"done.\"***"),
+        arguments("The fix is **not in the diff**", "The fix is **not in the diff**."),
+        arguments("The thread is ~~open~~", "The thread is ~~open~~."),
+        arguments("**", "**."));
   }
 
   /**

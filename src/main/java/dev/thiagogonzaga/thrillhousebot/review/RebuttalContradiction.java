@@ -591,13 +591,18 @@ final class RebuttalContradiction {
   /** What ends a sentence: a full stop, a question or exclamation mark, or an ellipsis. */
   private static final String SENTENCE_ENDS = ".?!…";
 
-  /** What may follow the end of a sentence and still close it: closing quotes and brackets. */
-  private static final String AFTER_SENTENCE_END = "\"'”’)]";
+  /**
+   * What may follow the end of a sentence and still close it: closing quotes and brackets, and the
+   * markers that close emphasis ({@code *} or {@code _}, once or twice) or a strikethrough ({@code
+   * ~~}).
+   */
+  private static final String AFTER_SENTENCE_END = "\"'”’)]*_~";
 
   /**
    * {@code text} as a sentence: as it is when it already ends one ({@link #SENTENCE_ENDS}, closing
-   * quotes and brackets after it aside), otherwise with a full stop, so that a reason such as
-   * "still there" does not run into the sentence after it.
+   * quotes, brackets and emphasis markers after it aside), otherwise with a full stop, so that a
+   * reason such as "still there" does not run into the sentence after it, and one such as "not in
+   * the diff.**" does not show its full stop twice.
    */
   private static String endingASentence(String text) {
     var end = text.length();
