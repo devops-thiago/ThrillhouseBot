@@ -327,7 +327,11 @@ class DescriptionClaimsTest {
             "dated&nbsp;2026-12-04",
             "dated <!-- x --> 2026-12-04",
             "dated &#50;026-12-&#x30;4",
-            "<p>dated</p> 2026-12-04")) {
+            "<p>dated</p> 2026-12-04",
+            "Release preparation for v0.10.0, [dated](https://example.com/notes) 2026-12-04",
+            "[dated][notes] 2026-12-04",
+            "[dated][] 2026-12-04",
+            "dated <span\nclass=\"d\">2026-12-04</span>")) {
       var text = staleWithDate(written);
       assertTrue(DescriptionClaims.stillHeld(Pr1647Fixture.FINDING, text), written);
       assertFalse(DescriptionClaims.withdrawn(Pr1647Fixture.FINDING, text), written);
@@ -372,7 +376,13 @@ class DescriptionClaimsTest {
             "<a".repeat(200_000),
             "<b x=\"".repeat(100_000),
             "&#x4".repeat(200_000),
-            "&" + "n".repeat(400_000));
+            "&" + "n".repeat(400_000),
+            "[a](".repeat(100_000),
+            "[a][".repeat(100_000),
+            "[".repeat(400_000),
+            "[" + "a".repeat(400_000) + "](",
+            "<span\n".repeat(100_000),
+            "<b" + " x".repeat(200_000));
     assertTimeoutPreemptively(
         Duration.ofSeconds(20),
         () -> {

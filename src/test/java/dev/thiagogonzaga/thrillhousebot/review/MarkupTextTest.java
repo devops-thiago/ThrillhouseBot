@@ -17,6 +17,7 @@ package dev.thiagogonzaga.thrillhousebot.review;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -37,16 +38,29 @@ class MarkupTextTest {
         "a&nbsp;b                     | `a b`",
         "&amp; &lt;b&gt; &quot;&apos; | `& <b> \"'`",
         "&#50;026 &#x41;&#X42;        | `2026 AB`",
+        "[dated](https://example.com/notes) 2026 | `dated  2026`",
+        "[dated][notes] 2026          | `dated  2026`",
+        "[dated][] 2026               | `dated  2026`",
+        "dated ![2026](https://x.io/d.png) | `dated !2026 `",
+        "[a <b>x</b>](url) b          | `a  x   b`",
       })
   void commentsAndTagsLeaveABlankAndReferencesAreDecoded(String written, String shown) {
     assertEquals(shown, MarkupText.shown(written));
+  }
+
+  /** A tag's attributes may go on over one line ending, as CommonMark reads inline HTML. */
+  @Test
+  void aTagMayGoOnOverOneLineEnding() {
+    assertEquals("dated  2026 ", MarkupText.shown("dated <span\nclass=\"d\">2026</span>"));
+    assertEquals("dated  2026 ", MarkupText.shown("dated <b\n>2026</b>"));
   }
 
   /** What opens no comment, tag or reference GitHub decodes stays as written. */
   @ParameterizedTest
   @ValueSource(
       strings = {
-        "a <b\nc> d",
+        "a <b\nc\nd> e",
+        "a <b\n\nc> d",
         "a <1> b",
         "a <é> b",
         "a <_x> b",
@@ -58,6 +72,15 @@ class MarkupTextTest {
         "&#12345678; &#x110000;",
         "& b &",
         "&averylongname;",
+        "[dated] 2026",
+        "[dated] (url)",
+        "[dated]\n(url)",
+        "[dated](no close",
+        "[dated](url\n) x",
+        "[dated][notes",
+        "[a [b] c](url)",
+        "[dated",
+        "[dated]",
       })
   void whatOpensNoMarkupStaysAsWritten(String written) {
     assertEquals(written, MarkupText.shown(written));

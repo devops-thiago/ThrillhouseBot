@@ -18,19 +18,23 @@ package dev.thiagogonzaga.thrillhousebot.review;
 import java.util.Map;
 
 /**
- * A pull request's text with its HTML read as GitHub shows it, near enough to look a quoted passage
- * up in (#1701): {@code dated <b>2026-12-04</b>}, {@code dated&nbsp;2026-12-04} and {@code dated
- * <!-- x --> 2026-12-04} all show the date. Each comment and tag is taken out, leaving a blank, and
- * each character reference GitHub decodes is decoded.
+ * A pull request's text with its markup read as GitHub shows it, near enough to look a quoted
+ * passage up in (#1701): {@code dated <b>2026-12-04</b>}, {@code dated&nbsp;2026-12-04}, {@code
+ * dated <!-- x --> 2026-12-04} and {@code [dated](https://example.com) 2026-12-04} all show the
+ * date. Each HTML comment and tag is taken out, leaving a blank; each inline link {@code
+ * [text](destination)} or reference link {@code [text][label]} or {@code [text][]} shows its text,
+ * a blank standing for the rest; and each character reference GitHub decodes is decoded.
  *
- * <p>It is no HTML parser: a comparison such as {@code a<b and c>d} reads as a tag and is taken
- * out, as is a tag in a code span. A caller looks a passage up in the text as written too, so this
- * reading can only find more of the text, never less.
+ * <p>It is no Markdown or HTML parser: a comparison such as {@code a<b and c>d} reads as a tag and
+ * is taken out, and a tag or a link in a code span is read as one. A caller looks a passage up in
+ * the text as written too, so this reading can only find more of the text, never less.
  *
  * <p>The text is read once, left to right, so the cost follows its length however much of it looks
- * like markup: a comment that never closes runs to the end, as GitHub hides it; a {@code <} that
- * opens no tag before the next {@code <} or line break stays, as does a {@code &} that opens no
- * reference GitHub decodes within {@value #MAX_REFERENCE} characters.
+ * like markup. A comment that never closes runs to the end, as GitHub hides it. A tag runs to its
+ * {@code >} over at most one line ending, as CommonMark reads inline HTML, and a link's parts close
+ * on their line; each stops at the next {@code <}, or {@code [}, where another may start, so no
+ * stretch of the text is read more than a few times. A {@code &} that opens no reference GitHub
+ * decodes within {@value #MAX_REFERENCE} characters stays as written.
  */
 final class MarkupText {
 
@@ -39,6 +43,9 @@ final class MarkupText {
   /** Characters a character reference may hold between its {@code &} and its {@code ;}, at most. */
   static final int MAX_REFERENCE = 10;
 
+  /** Line endings a tag may hold between its {@code <} and its {@code >}, at most. */
+  private static final int MAX_TAG_LINE_ENDINGS = 1;
+
   /** The named references decoded here; each stands for a character that separates words. */
   private static final Map<String, String> NAMED =
       Map.of("nbsp", " ", "amp", "&", "lt", "<", "gt", ">", "quot", "\"", "apos", "'");
@@ -46,70 +53,109 @@ final class MarkupText {
   private static final String COMMENT_OPEN = "<!--";
   private static final String COMMENT_CLOSE = "-->";
 
-  /** A character reference and where the text goes on after it. */
-  private record Reference(String decoded, int end) {}
+  /** What a stretch of markup shows, and where the text goes on after it. */
+  private record Piece(String shown, int end) {}
 
   /** {@code text} as GitHub shows its markup. */
   static String shown(String text) {
     var out = new StringBuilder(text.length());
     var at = 0;
     while (at < text.length()) {
-      var markup = markupEnd(text, at);
-      var reference = markup < 0 ? reference(text, at) : null;
-      if (markup >= 0) {
-        out.append(' ');
-        at = markup;
-      } else if (reference != null) {
-        out.append(reference.decoded());
-        at = reference.end();
-      } else {
+      var piece = piece(text, at);
+      if (piece == null) {
         out.append(text.charAt(at));
         at++;
+      } else {
+        out.append(piece.shown());
+        at = piece.end();
       }
     }
     return out.toString();
   }
 
+  /** The comment, tag, link or reference that starts at {@code at}; null when none does. */
+  private static Piece piece(String text, int at) {
+    return switch (text.charAt(at)) {
+      case '<' -> markup(text, at);
+      case '[' -> link(text, at);
+      case '&' -> reference(text, at);
+      default -> null;
+    };
+  }
+
   /**
-   * Where the comment or tag that starts at {@code at} ends; -1 when none starts there. A tag is a
+   * The comment or tag that starts at {@code at}, shown as a blank; null when none does. A tag is a
    * {@code <}, an optional {@code /} and a letter, read to the first {@code >} before the next
-   * {@code <} or line break.
+   * {@code <} and over at most {@value #MAX_TAG_LINE_ENDINGS} line ending.
    */
-  private static int markupEnd(String text, int at) {
-    if (text.charAt(at) != '<') {
-      return -1;
-    }
+  private static Piece markup(String text, int at) {
     if (text.startsWith(COMMENT_OPEN, at)) {
       var close = text.indexOf(COMMENT_CLOSE, at + COMMENT_OPEN.length());
-      return close < 0 ? text.length() : close + COMMENT_CLOSE.length();
+      return new Piece(" ", close < 0 ? text.length() : close + COMMENT_CLOSE.length());
     }
     var i = at + 1;
     if (i < text.length() && text.charAt(i) == '/') {
       i++;
     }
     if (i >= text.length() || !isAsciiLetter(text.charAt(i))) {
-      return -1;
+      return null;
     }
-    while (i < text.length() && text.charAt(i) != '<' && text.charAt(i) != '\n') {
+    var lineEndings = 0;
+    while (i < text.length() && text.charAt(i) != '<' && lineEndings <= MAX_TAG_LINE_ENDINGS) {
       if (text.charAt(i) == '>') {
-        return i + 1;
+        return new Piece(" ", i + 1);
+      }
+      if (text.charAt(i) == '\n') {
+        lineEndings++;
       }
       i++;
+    }
+    return null;
+  }
+
+  /**
+   * The inline or reference link that starts at {@code at}: its text, shown, then a blank standing
+   * for its destination or label; null when none starts there. The text, the destination and the
+   * label each close on their line, before any {@code [}.
+   */
+  private static Piece link(String text, int at) {
+    var close = closing(text, at + 1, ']');
+    if (close < 0 || close + 1 >= text.length()) {
+      return null;
+    }
+    var after = text.charAt(close + 1);
+    if (after != '(' && after != '[') {
+      return null;
+    }
+    var end = closing(text, close + 2, after == '(' ? ')' : ']');
+    return end < 0 ? null : new Piece(shown(text.substring(at + 1, close)) + " ", end + 1);
+  }
+
+  /**
+   * Where the first {@code closer} from {@code from} stands, before any {@code [} or line ending;
+   * -1 when none does.
+   */
+  private static int closing(String text, int from, char closer) {
+    for (var i = from; i < text.length(); i++) {
+      var c = text.charAt(i);
+      if (c == closer) {
+        return i;
+      }
+      if (c == '[' || c == '\n') {
+        return -1;
+      }
     }
     return -1;
   }
 
   /** The character reference that starts at {@code at}, decoded; {@code null} when none does. */
-  private static Reference reference(String text, int at) {
-    if (text.charAt(at) != '&') {
-      return null;
-    }
+  private static Piece reference(String text, int at) {
     var limit = Math.min(text.length(), at + MAX_REFERENCE + 2);
     for (var i = at + 1; i < limit; i++) {
       var c = text.charAt(i);
       if (c == ';') {
         var decoded = decoded(text.substring(at + 1, i));
-        return decoded == null ? null : new Reference(decoded, i + 1);
+        return decoded == null ? null : new Piece(decoded, i + 1);
       }
       if (!isAsciiLetter(c) && !Character.isDigit(c) && c != '#') {
         return null;
