@@ -586,7 +586,10 @@ class DescriptionClaimsTest {
                 "dated <span title=\"a\nb\nc\">2026-12-04</span>",
                 "Fixes `<img alt=\"` so the release [dated](https://example.com/n) 2026-12-04\nno"
                     + " longer breaks on `\">`",
-                "dated <!DOCTYPE html> 2026-12-04"));
+                "dated <!DOCTYPE html> 2026-12-04",
+                // In an HTML block GitHub's HTML parser reads these as tags.
+                "\n<p>Release dated <a href=https://x.io/r?v=2>2026-12-04</a></p>\n",
+                "\n<div>\ndated <https://example.com/n> 2026-12-04\n</div>\n"));
     for (var name : List.of("ensp", "emsp", "thinsp", "ndash", "mdash")) {
       written.add("dated&" + name + ";2026-12-04");
     }

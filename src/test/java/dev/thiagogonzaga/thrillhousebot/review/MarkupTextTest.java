@@ -147,6 +147,11 @@ class MarkupTextTest {
   @ValueSource(
       strings = {
         "a <b\n\nc> d",
+        "a <b c=\"d\"e> f",
+        "a </b/> c",
+        "a <my_tag> b",
+        "a <b 1c> d",
+        "a <b c=d=e> f",
         "a <b c=> d",
         "a <b c d=`e`> f",
         "a <b c/d> e",
