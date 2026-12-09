@@ -44,9 +44,10 @@ final class DescriptionClaims {
   private DescriptionClaims() {}
 
   /**
-   * Whether a finding quotes any passage from the PR text, and whether the text still holds one.
+   * Whether a finding quotes a passage of the PR text long enough to show it was taken out, and
+   * whether the text still holds a passage it quotes, of any length.
    */
-  private record Quoted(boolean any, boolean held) {
+  private record Quoted(boolean judged, boolean held) {
 
     static final Quoted NONE = new Quoted(false, false);
   }
@@ -60,7 +61,7 @@ final class DescriptionClaims {
    */
   static boolean withdrawn(ReviewResponse.Finding finding, String prText) {
     var quoted = quoted(finding, prText);
-    return quoted.any() && !quoted.held();
+    return quoted.judged() && !quoted.held();
   }
 
   /**
@@ -88,11 +89,11 @@ final class DescriptionClaims {
     var quotes =
         Stream.of(finding.title(), finding.description())
             .filter(Objects::nonNull)
-            .flatMap(text -> DescriptionGapScreen.prTextQuotes(text, source).stream())
+            .flatMap(text -> DescriptionGapScreen.prTextQuotes(text).stream())
             .toList();
     return new Quoted(
-        !quotes.isEmpty(),
-        quotes.stream().anyMatch(quote -> DescriptionGapScreen.present(quote, source)));
+        quotes.stream().anyMatch(quote -> DescriptionGapScreen.judged(quote, source)),
+        quotes.stream().anyMatch(quote -> DescriptionGapScreen.holds(quote, source)));
   }
 
   private static boolean suggestsCode(ReviewResponse.Finding finding) {

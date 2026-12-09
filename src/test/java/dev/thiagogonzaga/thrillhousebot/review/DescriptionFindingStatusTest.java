@@ -128,13 +128,10 @@ class DescriptionFindingStatusTest {
    */
   @Test
   void onlyAPassageACueAttributesToTheDescriptionIsWeighed() {
-    var source = DescriptionGapScreen.normalize(prText(STALE));
-
-    assertEquals(
-        List.of("dated 2026-12-04"), DescriptionGapScreen.prTextQuotes(DESCRIPTION, source));
+    assertEquals(List.of("dated 2026-12-04"), DescriptionGapScreen.prTextQuotes(DESCRIPTION));
     assertEquals(
         List.of("dated 2026-12-04", "from `2026-11-26T16:00:11Z` to `2026-12-04T21:11:59Z`"),
-        DescriptionGapScreen.prTextQuotes(TWO_CLAIMS.description(), source));
+        DescriptionGapScreen.prTextQuotes(TWO_CLAIMS.description()));
   }
 
   @Test
@@ -252,10 +249,7 @@ class DescriptionFindingStatusTest {
             "The timestamp ends in Z, but the archive plugin reads it as local time.",
             LINE_20,
             null);
-    assertFalse(
-        DescriptionGapScreen.prTextQuotes(
-                attributedOnly.description(), DescriptionGapScreen.normalize(prText(STALE)))
-            .isEmpty());
+    assertFalse(DescriptionGapScreen.prTextQuotes(attributedOnly.description()).isEmpty());
 
     for (var finding : List.of(attributedOnly, code)) {
       assertFalse(DescriptionGapScreen.namesPrText(finding.title()), finding.title());

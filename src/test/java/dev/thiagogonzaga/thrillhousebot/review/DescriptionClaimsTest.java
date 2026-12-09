@@ -199,6 +199,58 @@ class DescriptionClaimsTest {
     assertTrue(DescriptionClaims.withdrawn(invented, PR_TEXT));
   }
 
+  // --- L3-V1-04: a passage still in the text holds the finding, however short ---
+
+  /** A finding quoting two passages of the description: one word, then a phrase. */
+  private static ReviewResponse.Finding cacheClaims(String word) {
+    return new ReviewResponse.Finding(
+        "low",
+        "high",
+        "src/Cache.java",
+        3,
+        "PR description states cache behaviour the code does not have",
+        "The PR description says the cache is \""
+            + word
+            + "\", and the PR description says it \"drains on shutdown\". `Cache` evicts at 100"
+            + " entries and never drains.",
+        "evictAt(100);",
+        null);
+  }
+
+  /**
+   * The author drops "drains on shutdown" and keeps "unbounded". A one-word passage is too short to
+   * show it was taken out, but one still in the text holds the finding as a longer one does.
+   */
+  @Test
+  void aOneWordPassageStillInTheTextHoldsTheFinding() {
+    var both =
+        PromptSections.prContext(
+            "Add a cache",
+            "The cache is unbounded by design. It drains on shutdown and keeps nothing on disk.");
+    var edited =
+        PromptSections.prContext(
+            "Add a cache", "The cache is unbounded by design. It keeps nothing on disk.");
+    var finding = cacheClaims("unbounded");
+
+    for (var text : List.of(both, edited)) {
+      assertTrue(DescriptionClaims.stillHeld(finding, text), text);
+      assertFalse(DescriptionClaims.withdrawn(finding, text), text);
+      assertEquals(ModelStatusScreen.DESCRIPTION_HELD_NOTE, screened(finding, text).note(), text);
+    }
+  }
+
+  /** A one-word passage is held by that word, not by a longer word it is part of. */
+  @Test
+  void aOneWordPassageIsNotHeldByALongerWordThatHoldsIt() {
+    var edited =
+        PromptSections.prContext(
+            "Add a cache", "The cache is unbounded by design. It keeps nothing on disk.");
+    var finding = cacheClaims("bounded");
+
+    assertFalse(DescriptionClaims.stillHeld(finding, edited));
+    assertTrue(DescriptionClaims.withdrawn(finding, edited));
+  }
+
   // --- L3-V1-03: a code defect that cites the description as its intent ---
 
   /**

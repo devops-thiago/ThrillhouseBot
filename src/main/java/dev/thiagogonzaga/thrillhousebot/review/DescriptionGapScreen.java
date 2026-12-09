@@ -1248,8 +1248,8 @@ final class DescriptionGapScreen {
    * whole: a long run between the cue and the quote does not lose the cue.
    */
   static boolean misquotes(String gap, String normalizedSource) {
-    return attributedQuotes(gap, normalizedSource, CLAIM_CUES).stream()
-        .anyMatch(quote -> !present(quote, normalizedSource));
+    return attributedQuotes(gap, CLAIM_CUES).stream()
+        .anyMatch(quote -> judged(quote, normalizedSource) && !present(quote, normalizedSource));
   }
 
   /**
@@ -1263,30 +1263,37 @@ final class DescriptionGapScreen {
 
   /**
    * The quoted passages {@code text} attributes to the pull request's own text through a cue that
-   * names it ({@link #PR_TEXT_CUES}), in order, each one that can be judged against {@code
-   * normalizedSource} (already {@linkplain #normalize normalised}): what a finding about the PR
-   * text is held to ({@link DescriptionClaims}, #1701), read as {@link #misquotes} reads a gap's.
+   * names it ({@link #PR_TEXT_CUES}), in order, judged or not: what a finding about the PR text is
+   * held to ({@link DescriptionClaims}, #1701), read as {@link #misquotes} reads a gap's.
    */
-  static List<String> prTextQuotes(String text, String normalizedSource) {
-    return attributedQuotes(text, normalizedSource, PR_TEXT_CUES);
+  static List<String> prTextQuotes(String text) {
+    return attributedQuotes(text, PR_TEXT_CUES);
+  }
+
+  /**
+   * Whether {@code normalizedSource} (already {@linkplain #normalize normalised}) still holds
+   * {@code quote}: a quote that can be judged as {@link #misquotes} reads it, one too short to be
+   * judged (a single plain word) only as that whole word, so "bounded" is not held by "unbounded".
+   */
+  static boolean holds(String quote, String normalizedSource) {
+    return judged(quote, normalizedSource)
+        ? present(quote, normalizedSource)
+        : appearsIn(quote, normalizedSource);
   }
 
   /**
    * The quoted passages {@code text} attributes to the pull request's text through one of {@code
-   * cues}, in order, each one that can be judged against {@code normalizedSource}.
+   * cues}, in order, judged or not.
    */
-  private static List<String> attributedQuotes(
-      String text, String normalizedSource, List<Pattern> cues) {
+  private static List<String> attributedQuotes(String text, List<Pattern> cues) {
     var folded = foldQuotes(text);
     var quotes = new ArrayList<String>();
     var since = 0;
     for (var passage : QuotedPassages.in(folded)) {
       var lead = clauseOf(folded.substring(since, passage.start()));
       since = passage.end();
-      var quote = passage.body(folded);
-      if ((attributedBefore(lead, cues) || attributedAfter(folded.substring(passage.end()), cues))
-          && judged(quote, normalizedSource)) {
-        quotes.add(quote);
+      if (attributedBefore(lead, cues) || attributedAfter(folded.substring(passage.end()), cues)) {
+        quotes.add(passage.body(folded));
       }
     }
     return quotes;
@@ -1395,7 +1402,7 @@ final class DescriptionGapScreen {
    * Whether a quote can be judged: it has enough words, or it is one token that runs words together
    * ({@link #runTogether}).
    */
-  private static boolean judged(String quote, String normalizedSource) {
+  static boolean judged(String quote, String normalizedSource) {
     var joined = joinEditorialLetters(quote);
     var words = normalize(joined);
     return words.split(" ").length >= MIN_QUOTE_WORDS
@@ -1423,7 +1430,7 @@ final class DescriptionGapScreen {
    * or, for a quote of one token, with the separators removed from both sides, so "retryForever"
    * matches a description reading "retry forever" or {@code retry_forever}.
    */
-  static boolean present(String quote, String normalizedSource) {
+  private static boolean present(String quote, String normalizedSource) {
     var words = normalize(joinEditorialLetters(quote));
     var runTogetherSource = normalizedSource.replace(" ", "");
     if (words.indexOf(' ') < 0) {
