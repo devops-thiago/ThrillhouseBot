@@ -156,6 +156,20 @@ final class DescriptionClaims {
           shown,
           shown.equals(written) ? source : DescriptionGapScreen.normalize(shown));
     }
+
+    /**
+     * The PR's title and description out of {@code prText}, without the labels {@link
+     * PromptSections#prContext} puts before them, which hold a ":" no PR text need hold.
+     */
+    private static String withoutLabels(String prText) {
+      var titled = prText.startsWith(PromptSections.TITLE_LABEL);
+      var text = titled ? prText.substring(PromptSections.TITLE_LABEL.length()) : prText;
+      var description = titled ? text.indexOf('\n') + 1 : 0;
+      return text.startsWith(PromptSections.DESCRIPTION_LABEL, description)
+          ? text.substring(0, description)
+              + text.substring(description + PromptSections.DESCRIPTION_LABEL.length())
+          : text;
+    }
   }
 
   private static Quoted quoted(ReviewResponse.Finding finding, Text text) {
@@ -182,20 +196,6 @@ final class DescriptionClaims {
                 quote ->
                     DescriptionGapScreen.holds(quote, read.source(), read.written())
                         || DescriptionGapScreen.holds(quote, read.shownSource(), read.shown())));
-  }
-
-  /**
-   * The PR's title and description out of {@code prText}, without the labels {@link
-   * PromptSections#prContext} puts before them, which hold a ":" no PR text need hold.
-   */
-  private static String withoutLabels(String prText) {
-    var titled = prText.startsWith(PromptSections.TITLE_LABEL);
-    var text = titled ? prText.substring(PromptSections.TITLE_LABEL.length()) : prText;
-    var description = titled ? text.indexOf('\n') + 1 : 0;
-    return text.startsWith(PromptSections.DESCRIPTION_LABEL, description)
-        ? text.substring(0, description)
-            + text.substring(description + PromptSections.DESCRIPTION_LABEL.length())
-        : text;
   }
 
   /**
