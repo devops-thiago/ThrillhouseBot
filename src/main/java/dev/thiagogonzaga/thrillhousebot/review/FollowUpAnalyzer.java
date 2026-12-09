@@ -5315,18 +5315,17 @@ public class FollowUpAnalyzer {
       var replay = replayRounds(toChronological(priorAiResponses));
       var effectiveKeys = new HashSet<String>();
       replay.reportedRound().forEach(finding -> effectiveKeys.add(findingKey(finding)));
-      // One list per tier, in listing order, each in the replay's order.
-      var tiers = Stream.generate(ArrayList<OpenFinding>::new).limit(NOT_LISTED).toList();
+      // One list per tier, in listing order, each in the replay's order; the last is not listed.
+      var tiers = Stream.generate(ArrayList<OpenFinding>::new).limit(NOT_LISTED + 1L).toList();
       for (var entry : replay.open().entrySet()) {
         if (!effectiveKeys.contains(entry.getKey())) {
           var open = entry.getValue();
-          var tier = listingTier(open, lineResolver, inlineComments, botIdentity, writers, prText);
-          if (tier != NOT_LISTED) {
-            tiers.get(tier).add(open);
-          }
+          tiers
+              .get(listingTier(open, lineResolver, inlineComments, botIdentity, writers, prText))
+              .add(open);
         }
       }
-      for (var tier : tiers) {
+      for (var tier : tiers.subList(0, NOT_LISTED)) {
         for (var open : tier) {
           findings.add(open.finding());
           rounds.add(open.priorRound());
@@ -5348,7 +5347,7 @@ public class FollowUpAnalyzer {
   /** The PR text no longer holds what it quotes from it (#1701). */
   private static final int CLAIM_WITHDRAWN = 2;
 
-  /** No {@code resolved} could stand for it: still open without asking. Also the tier count. */
+  /** No {@code resolved} could stand for it: still open without asking. The last tier. */
   private static final int NOT_LISTED = 3;
 
   /**
