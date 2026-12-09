@@ -217,10 +217,10 @@ site follows releases, not `main`. Two things make that work.
 
 `docs.yml` declares a `release: published` trigger, but it does not fire for
 releases the `release` job creates. That job uses the default `GITHUB_TOKEN`, and
-GitHub starts no workflow runs for events raised with that token. The same rule
-keeps CI from starting on the bump pull request. Every release through v0.6.2
-had its docs published by hand for this reason. The trigger stays because a
-release published by hand in the UI does fire it.
+GitHub starts no `release` workflow run for a release that token creates. Every
+release through v0.6.2 had its docs published by hand for this reason. The trigger
+stays because a release published by hand in the UI does fire it. The bump pull
+request meets a similar limit, described under "Merging the bump pull request".
 
 The `publish-docs` job in `release.yml` dispatches `docs.yml` against the tag
 after the release is created; `workflow_dispatch` is exempt from the rule. It
@@ -299,11 +299,14 @@ hand.
 
 A maintainer merges the bump pull request. Two `main` rules affect how:
 
-- CI does not start by itself. GitHub starts no workflow runs for events raised
-  with the default `GITHUB_TOKEN`, so the required checks (`format`, `test`,
-  `frontend`, `trivy`, `dependency-review`) stay pending. Close and reopen the
-  pull request to start them. Pushing a commit also works but dismisses your
-  approval (`dismiss_stale_reviews_on_push`).
+- One required check does not start by itself. The required checks are
+  `format`, `test`, `frontend`, `trivy`, `dependency-review`, `dco` and
+  `released-history`. On every bump pull request so far (#1302, #1313, #1408,
+  #1702) the `pull_request` checks started on their own. `released-history` runs
+  on `pull_request_target`, and it did not start on #1702, the first bump pull
+  request since it became required, so it stayed pending. Close and reopen the
+  pull request to start it; this runs the other checks again too. Pushing a
+  commit also works but dismisses your approval (`dismiss_stale_reviews_on_push`).
 - Squash-merge it. The bump commit is made by `github-actions[bot]`. It carries
   a `Signed-off-by` trailer for that address, which the DCO check accepts, and
   the signature GitHub adds through `createCommitOnBranch`, which satisfies the
