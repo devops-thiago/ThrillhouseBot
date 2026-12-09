@@ -83,7 +83,7 @@ final class ModelStatusScreen {
   private final PriorListing listing;
   private final DiffLineResolver lineResolver;
   private final Map<String, String> renameTargets;
-  private final String prText;
+  private final DescriptionClaims.Text prText;
 
   /**
    * @param previous the findings the prompt listed by number, in order, raised by rounds not known
@@ -124,7 +124,8 @@ final class ModelStatusScreen {
     this.listing = listing;
     this.lineResolver = lineResolver;
     this.renameTargets = Map.copyOf(renameTargets);
-    this.prText = prText;
+    // Read once for the screen, however many statuses it weighs.
+    this.prText = DescriptionClaims.text(prText);
   }
 
   /** {@code response} with its statuses screened; the same instance when nothing changed. */

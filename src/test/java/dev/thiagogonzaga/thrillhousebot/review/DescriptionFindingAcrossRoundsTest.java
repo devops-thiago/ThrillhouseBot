@@ -33,6 +33,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -237,6 +238,69 @@ class DescriptionFindingAcrossRoundsTest {
     rounds.round(List.of());
 
     assertEquals(List.of(CODE.title(), FINDING.title()), openTitles(rounds));
+  }
+
+  /** A listing reads the PR text once, however many older description findings it weighs. */
+  @Test
+  void aListingReadsThePrTextOnceForEveryOlderDescriptionFinding() {
+    var rounds = new FollowUpRounds(BlockingStrictness.BALANCED);
+    rounds.prText = prText(STALE);
+    var older = List.of(FINDING, onLine(21), onLine(22));
+    rounds.round(older);
+    rounds.round(List.of(CODE));
+    var ctx = rounds.context(List.of());
+    var before = DescriptionClaims.TEXT_READS.get();
+
+    var listing =
+        FollowUpAnalyzer.priorListing(ctx, ctx::lineResolver, FollowUpRounds.BOT, prText(FIXED));
+
+    assertEquals(List.of(CODE, FINDING, older.get(1), older.get(2)), listing.findings());
+    assertEquals(1, DescriptionClaims.TEXT_READS.get() - before);
+  }
+
+  /**
+   * A whole round, its listings, its screens and its verdict, reads the PR text as often for three
+   * older description findings as for one: once per listing or screen, never per finding.
+   */
+  @Test
+  void aRoundReadsThePrTextAsOftenForThreeDescriptionFindingsAsForOne() {
+    assertEquals(textReadsInARoundClosing(1), textReadsInARoundClosing(3));
+  }
+
+  /**
+   * The PR text reads a round makes in which the model reports resolved each of {@code count} older
+   * description findings, the description fixed; each closes.
+   */
+  private static long textReadsInARoundClosing(int count) {
+    var older = new ArrayList<ReviewResponse.Finding>(List.of(FINDING));
+    for (var line = 21; older.size() < count; line++) {
+      older.add(onLine(line));
+    }
+    var rounds = new FollowUpRounds(BlockingStrictness.BALANCED);
+    rounds.prText = prText(STALE);
+    rounds.round(older);
+    rounds.round(List.of(CODE));
+    rounds.prText = prText(FIXED);
+    rounds.answer = answering("resolved", older.stream().map(FollowUpRounds::key).toList());
+    var before = DescriptionClaims.TEXT_READS.get();
+
+    rounds.round(List.of());
+
+    assertEquals(List.of(CODE.title()), openTitles(rounds), "every description finding closed");
+    return DescriptionClaims.TEXT_READS.get() - before;
+  }
+
+  /** The #1647 finding raised again, on {@code line}, under a title of its own. */
+  private static ReviewResponse.Finding onLine(int line) {
+    return new ReviewResponse.Finding(
+        FINDING.risk(),
+        FINDING.confidence(),
+        FINDING.file(),
+        line,
+        FINDING.title() + " on line " + line,
+        FINDING.description(),
+        null,
+        null);
   }
 
   /** What the model answers on the two older findings: which it resolves, and under whose ids. */

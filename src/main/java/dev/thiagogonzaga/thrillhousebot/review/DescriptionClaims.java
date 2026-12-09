@@ -18,6 +18,8 @@ package dev.thiagogonzaga.thrillhousebot.review;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 /**
@@ -44,6 +46,12 @@ final class DescriptionClaims {
 
   private DescriptionClaims() {}
 
+  /**
+   * Reads of a PR text, its labels taken out and its markup read, for tests that pin one read per
+   * listing or screen whatever the number of findings. Counted, never read, in production.
+   */
+  static final AtomicLong TEXT_READS = new AtomicLong();
+
   /** The labels {@link PromptSections#prContext} puts before the PR title and description. */
   private static final List<String> LABELS =
       List.of(PromptSections.TITLE_LABEL.strip(), PromptSections.DESCRIPTION_LABEL.strip());
@@ -65,8 +73,22 @@ final class DescriptionClaims {
    * @param prText the PR title and description the review call was given, unfenced
    */
   static boolean withdrawn(ReviewResponse.Finding finding, String prText) {
-    var quoted = quoted(finding, prText);
+    return withdrawn(finding, text(prText));
+  }
+
+  /** {@link #withdrawn(ReviewResponse.Finding, String)} against a text read at most once. */
+  static boolean withdrawn(ReviewResponse.Finding finding, Text text) {
+    var quoted = quoted(finding, text);
     return quoted.judged() && !quoted.held();
+  }
+
+  /**
+   * {@link #withdrawn(ReviewResponse.Finding, String)} against {@code prText}, which it reads at
+   * most once, however many findings it is asked about.
+   */
+  static Predicate<ReviewResponse.Finding> withdrawnIn(String prText) {
+    var text = text(prText);
+    return finding -> withdrawn(finding, text);
   }
 
   /**
@@ -76,12 +98,82 @@ final class DescriptionClaims {
    * @param prText the PR title and description the review call was given, unfenced
    */
   static boolean stillHeld(ReviewResponse.Finding finding, String prText) {
-    return quoted(finding, prText).held();
+    return stillHeld(finding, text(prText));
   }
 
-  private static Quoted quoted(ReviewResponse.Finding finding, String prText) {
-    if (prText == null
-        || prText.isBlank()
+  /** {@link #stillHeld(ReviewResponse.Finding, String)} against a text read at most once. */
+  static boolean stillHeld(ReviewResponse.Finding finding, Text text) {
+    return quoted(finding, text).held();
+  }
+
+  /**
+   * {@code prText}, to be looked up for any number of findings: it is read, its labels taken out
+   * and its markup read, the first time a finding is read here, and never again.
+   *
+   * @param prText the PR title and description the review call was given, unfenced; {@code null}
+   *     when not known
+   */
+  static Text text(String prText) {
+    return new Text(prText);
+  }
+
+  /** A PR text, read at most once ({@link #text}). */
+  static final class Text {
+
+    private final String prText;
+    private Read read;
+
+    private Text(String prText) {
+      this.prText = prText;
+    }
+
+    private boolean known() {
+      return prText != null && !prText.isBlank();
+    }
+
+    private Read read() {
+      if (read == null) {
+        read = Read.of(prText);
+      }
+      return read;
+    }
+  }
+
+  /**
+   * A PR text without its labels, as written and as GitHub shows its markup (#1701), each also
+   * normalized: a passage held either way is held.
+   */
+  private record Read(String written, String source, String shown, String shownSource) {
+
+    static Read of(String prText) {
+      TEXT_READS.incrementAndGet();
+      var written = withoutLabels(prText);
+      var source = DescriptionGapScreen.normalize(written);
+      var shown = MarkupText.shown(written);
+      return new Read(
+          written,
+          source,
+          shown,
+          shown.equals(written) ? source : DescriptionGapScreen.normalize(shown));
+    }
+
+    /**
+     * The PR's title and description out of {@code prText}, without the labels {@link
+     * PromptSections#prContext} puts before them, which hold a ":" no PR text need hold.
+     */
+    private static String withoutLabels(String prText) {
+      var titled = prText.startsWith(PromptSections.TITLE_LABEL);
+      var text = titled ? prText.substring(PromptSections.TITLE_LABEL.length()) : prText;
+      var description = titled ? text.indexOf('\n') + 1 : 0;
+      return text.startsWith(PromptSections.DESCRIPTION_LABEL, description)
+          ? text.substring(0, description)
+              + text.substring(description + PromptSections.DESCRIPTION_LABEL.length())
+          : text;
+    }
+  }
+
+  private static Quoted quoted(ReviewResponse.Finding finding, Text text) {
+    if (!text.known()
         || suggestsCode(finding)
         || !DescriptionGapScreen.namesPrText(finding.title())) {
       return Quoted.NONE;
@@ -90,38 +182,20 @@ final class DescriptionClaims {
     if (risk == RiskLevel.CRITICAL || risk == RiskLevel.HIGH) {
       return Quoted.NONE;
     }
-    var written = withoutLabels(prText);
-    var source = DescriptionGapScreen.normalize(written);
-    // The text as GitHub shows its markup too (#1701): a passage held either way is held.
-    var shown = MarkupText.shown(written);
-    var shownSource = shown.equals(written) ? source : DescriptionGapScreen.normalize(shown);
+    var read = text.read();
     var quotes =
         Stream.of(finding.title(), finding.description())
             .filter(Objects::nonNull)
-            .flatMap(text -> DescriptionGapScreen.prTextQuotes(text).stream())
+            .flatMap(written -> DescriptionGapScreen.prTextQuotes(written).stream())
             .map(DescriptionClaims::withoutLabel)
             .toList();
     return new Quoted(
-        quotes.stream().anyMatch(quote -> DescriptionGapScreen.judged(quote, source)),
+        quotes.stream().anyMatch(quote -> DescriptionGapScreen.judged(quote, read.source())),
         quotes.stream()
             .anyMatch(
                 quote ->
-                    DescriptionGapScreen.holds(quote, source, written)
-                        || DescriptionGapScreen.holds(quote, shownSource, shown)));
-  }
-
-  /**
-   * The PR's title and description out of {@code prText}, without the labels {@link
-   * PromptSections#prContext} puts before them, which hold a ":" no PR text need hold.
-   */
-  private static String withoutLabels(String prText) {
-    var titled = prText.startsWith(PromptSections.TITLE_LABEL);
-    var text = titled ? prText.substring(PromptSections.TITLE_LABEL.length()) : prText;
-    var description = titled ? text.indexOf('\n') + 1 : 0;
-    return text.startsWith(PromptSections.DESCRIPTION_LABEL, description)
-        ? text.substring(0, description)
-            + text.substring(description + PromptSections.DESCRIPTION_LABEL.length())
-        : text;
+                    DescriptionGapScreen.holds(quote, read.source(), read.written())
+                        || DescriptionGapScreen.holds(quote, read.shownSource(), read.shown())));
   }
 
   /**

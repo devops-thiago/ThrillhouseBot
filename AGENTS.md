@@ -804,9 +804,11 @@ also posts a finding through the publisher and finds its thread from the stored 
   older round's finding any maintainer reply on its thread closed it as declined (#1647).
   `DescriptionClaims` reads a finding only when its title has the PR text stating or claiming
   something: the PR, or its description, title or body, followed by states, says, claims or
-  promises, present or past (`DescriptionGapScreen.namesPrText`; not a linked issue, the author,
-  a bare "description", or a PR that "reads" a value or a description that "reaches" a screen,
-  which is code handling the PR text).
+  promises, present or past, or two of those parts named together and followed by say, state, claim
+  or promise ("the PR title and description say", "the PR's title and body state")
+  (`DescriptionGapScreen.namesPrText`; not a linked issue, the author, a bare "description", or a PR
+  that "reads" a value or a description that "reaches" a screen, which is code handling the PR
+  text).
   It weighs only the passages a cue of that kind attributes to the PR text
   (`DescriptionGapScreen.prTextQuotes`, the loop `misquotes` uses over its own narrower cue list,
   `PR_TEXT_CUES`): not the author's words, which can be a thread reply, another document's
