@@ -22,15 +22,15 @@ All notable changes to ThrillhouseBot.
   or rated high or critical.
 - **A finding kept open after a maintainer's reply now says what settles it** (#1701): the review
   body's note on such a finding ended with "If the reply declines the finding, reply again to keep
-  the decline." Another reply does not do that: the review weighs it like the first. When the model
-  reported the finding resolved but the bot found its file or its flagged code unchanged, the
-  review held it open after every reply, and the note ran on into that sentence ("…and the
-  suggested fix is not If the reply declines the finding…"). The note now ends its reason with a
-  full stop and names what settles the finding: changing the code (for a finding about the PR
-  description, editing the description first), a `@thrillhousebot resolved` reply on its thread,
-  or a `@thrillhousebot declined <path>:<line> — <title>` comment on the PR conversation with the
-  reason on the next line. A decline that the re-check turned down still says to reply again,
-  since a second reply ends that re-check.
+  the decline." Another reply is not sure to do that: the review weighs it like the first. When the
+  model reported the finding resolved but the bot found its file or its flagged code unchanged,
+  each reply the model read as a fix left the finding open again, and the note ran on into that
+  sentence ("…and the suggested fix is not If the reply declines the finding…"). The note now ends
+  its reason with a full stop and names what settles the finding: changing the code (for a finding
+  about the PR description, editing the description first), a `@thrillhousebot resolved` reply on
+  its thread, or a `@thrillhousebot declined <path>:<line> — <title>` comment on the PR
+  conversation with the reason on the next line. A decline that the re-check turned down still
+  says to reply again, since a second reply ends that re-check.
 
 ## [0.10.0] - 2026-12-08
 
