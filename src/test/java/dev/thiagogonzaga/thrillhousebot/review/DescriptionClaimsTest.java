@@ -290,26 +290,26 @@ class DescriptionClaimsTest {
    */
   @Test
   void aQuoteThatOpensWithALabelIsLookedUpWithoutIt() {
-    var quotedTitle =
-        titled(
-            "PR title states a release the page does not show",
-            "The PR title states \"Title: Release notes for v2\", but the page shows v1.");
-    var described =
-        titled(
-            "PR description states a release the page does not show",
-            "The PR description states \"Description: Ships the release notes\", but the page"
-                + " shows none.");
+    var text = PromptSections.prContext("Release notes for v2", "Ships the release notes.");
+    var renamed = PromptSections.prContext("Release notes", "Ships the page.");
+    for (var quote :
+        List.of(
+            "Title: Release notes for v2",
+            "title: Release notes for v2",
+            " Title: Release notes for v2",
+            "Description: Ships the release notes",
+            "description: Ships the release notes")) {
+      var finding =
+          titled(
+              "PR description states a release the page does not show",
+              "The PR description states \"" + quote + "\", but the page shows none.");
+      assertTrue(DescriptionClaims.stillHeld(finding, text), quote);
+      assertTrue(DescriptionClaims.withdrawn(finding, renamed), quote);
+    }
     var oneWord =
         titled(
             "PR description states a heading the page does not show",
             "The PR description says \"Description\" heads the page, but the page has none.");
-    var text = PromptSections.prContext("Release notes for v2", "Ships the release notes.");
-    var renamed = PromptSections.prContext("Release notes", "Ships the page.");
-
-    for (var finding : List.of(quotedTitle, described)) {
-      assertTrue(DescriptionClaims.stillHeld(finding, text), finding.title());
-      assertTrue(DescriptionClaims.withdrawn(finding, renamed), finding.title());
-    }
     assertFalse(DescriptionClaims.stillHeld(oneWord, text));
   }
 
@@ -429,7 +429,21 @@ class DescriptionClaimsTest {
             // A '<' in prose that opens no tag CommonMark would read leaves the text as it is.
             "Retries while attempts<max\ndated&nbsp;2026-12-04 and delay>0",
             "Retries while attempts<max\ndated &#50;026-12-04 and delay>0",
-            "Retries while n<max\nRelease dated&nbsp;2026-12-04, delay>0")) {
+            "Retries while n<max\nRelease dated&nbsp;2026-12-04, delay>0",
+            // A quote in a code span opens no value that runs over a second line ending.
+            """
+            Fixes `<img alt="` so the
+            release [dated](https://example.com/n) 2026-12-04 no longer
+            breaks on `">`""",
+            """
+            Fixes `<img alt="` so the
+            release dated&nbsp;2026-12-04 no longer
+            breaks on `">`""",
+            """
+            Fixes alt text such as `<img alt="`:
+            - Release [dated](https://example.com/n) 2026-12-04
+            - `">` is escaped""",
+            "`<img alt=\"`\n> dated&nbsp;2026-12-04\n`\">`")) {
       var text = staleWithDate(written);
       assertTrue(DescriptionClaims.stillHeld(Pr1647Fixture.FINDING, text), written);
       assertFalse(DescriptionClaims.withdrawn(Pr1647Fixture.FINDING, text), written);
@@ -575,7 +589,14 @@ class DescriptionClaimsTest {
                 "[dated](\nhttps://example.com/n\n) 2026-12-04",
                 "[x][dated](https://example.com/n) 2026-12-04",
                 "dated <span title=\"a<b\">2026-12-04</span>",
-                "dated <!DOCTYPE html> 2026-12-04"));
+                "dated <span title=\"a\nb\nc\">2026-12-04</span>",
+                "<img alt=\"x\n> dated&nbsp;2026-12-04\">",
+                "Fixes `<img alt=\"` so the release [dated](https://example.com/n) 2026-12-04\nno"
+                    + " longer breaks on `\">`",
+                "dated <!DOCTYPE html> 2026-12-04",
+                // In an HTML block GitHub's HTML parser reads these as tags.
+                "\n<p>Release dated <a href=https://x.io/r?v=2>2026-12-04</a></p>\n",
+                "\n<div>\ndated <https://example.com/n> 2026-12-04\n</div>\n"));
     for (var name : List.of("ensp", "emsp", "thinsp", "ndash", "mdash")) {
       written.add("dated&" + name + ";2026-12-04");
     }

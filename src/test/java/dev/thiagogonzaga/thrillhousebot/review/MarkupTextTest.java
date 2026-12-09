@@ -55,9 +55,9 @@ class MarkupTextTest {
   }
 
   /**
-   * A tag may go on over a line ending in each blank between its parts, and a link's text and its
-   * destination each over one line ending; two line endings in one blank end a tag, and two
-   * anywhere in its brackets end a link.
+   * A tag may go on over a line ending in each blank between its parts and in each quoted value,
+   * and a link's text and its destination each over one line ending; two line endings in one blank
+   * or one value end a tag, and two anywhere in its brackets end a link.
    */
   @Test
   void markupMayGoOnOverOneLineEnding() {
@@ -134,6 +134,12 @@ class MarkupTextTest {
     assertEquals("a <!x> b", MarkupText.shown("a <!x> b"));
     // A '>' that starts a line, which opens a block quote on GitHub, read here as closing a tag.
     assertEquals("dated  2026 ", MarkupText.shown("dated <b\n>2026</b>"));
+    // A quoted value over three lines or more: no tag here.
+    assertEquals("a <b c=\"d\ne\nf\"> g", MarkupText.shown("a <b c=\"d\ne\nf\"> g"));
+    // A quoted value whose second line opens a block quote on GitHub, read here as one tag.
+    assertEquals("dated  2026 ", MarkupText.shown("dated <span title=\"x\n> y\">2026</span>"));
+    // A tag in a code span, read as one.
+    assertEquals("Fixes ` ` b", MarkupText.shown("Fixes `<img alt=\"` a\n`\">` b"));
   }
 
   /** What opens no comment, tag or reference GitHub decodes stays as written. */
@@ -141,6 +147,11 @@ class MarkupTextTest {
   @ValueSource(
       strings = {
         "a <b\n\nc> d",
+        "a <b c=\"d\"e> f",
+        "a </b/> c",
+        "a <my_tag> b",
+        "a <b 1c> d",
+        "a <b c=d=e> f",
         "a <b c=> d",
         "a <b c d=`e`> f",
         "a <b c/d> e",

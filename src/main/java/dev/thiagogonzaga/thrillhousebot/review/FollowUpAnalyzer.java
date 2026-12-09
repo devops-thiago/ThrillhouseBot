@@ -34,7 +34,6 @@ import java.util.Arrays;
 import java.util.BitSet;
 import java.util.Collection;
 import java.util.Collections;
-import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -5310,20 +5309,18 @@ public class FollowUpAnalyzer {
       var replay = replayRounds(toChronological(priorAiResponses));
       var effectiveKeys = new HashSet<String>();
       replay.reportedRound().forEach(finding -> effectiveKeys.add(findingKey(finding)));
-      // Each tier keeps the replay's order, and an EnumMap yields the tiers in listing order.
-      var byTier = new EnumMap<ListingTier, List<OpenFinding>>(ListingTier.class);
+      // One list per tier, in listing order, each in the replay's order.
+      var tiers = Stream.generate(ArrayList<OpenFinding>::new).limit(NOT_LISTED).toList();
       for (var entry : replay.open().entrySet()) {
         if (!effectiveKeys.contains(entry.getKey())) {
           var open = entry.getValue();
-          byTier
-              .computeIfAbsent(
-                  listingTier(open, lineResolver, inlineComments, botIdentity, writers, prText),
-                  tier -> new ArrayList<>())
-              .add(open);
+          var tier = listingTier(open, lineResolver, inlineComments, botIdentity, writers, prText);
+          if (tier != NOT_LISTED) {
+            tiers.get(tier).add(open);
+          }
         }
       }
-      byTier.remove(ListingTier.NOT_LISTED);
-      for (var tier : byTier.values()) {
+      for (var tier : tiers) {
         for (var open : tier) {
           findings.add(open.finding());
           rounds.add(open.priorRound());
@@ -5333,23 +5330,26 @@ public class FollowUpAnalyzer {
     return new PriorListing(findings, rounds, effective.size());
   }
 
-  /** Where {@link #priorListing} lists an older round's open finding, in listing order. */
-  private enum ListingTier {
-    /** Its file changed since the round that raised it. */
-    FILE_CHANGED,
-    /** Whether its file changed is not known, or another file it names changed (#1316). */
-    MAY_HAVE_CHANGED,
-    /** The PR text no longer holds what it quotes from it (#1701). */
-    CLAIM_WITHDRAWN,
-    /** No {@code resolved} could stand for it: still open without asking. */
-    NOT_LISTED
-  }
+  // The tiers priorListing lists an older round's open finding in, in listing order. An int, not
+  // an enum: a type of its own would take FollowUpAnalyzer past Sonar's 20 class dependencies.
+
+  /** Its file changed since the round that raised it. */
+  private static final int FILE_CHANGED = 0;
+
+  /** Whether its file changed is not known, or another file it names changed (#1316). */
+  private static final int MAY_HAVE_CHANGED = 1;
+
+  /** The PR text no longer holds what it quotes from it (#1701). */
+  private static final int CLAIM_WITHDRAWN = 2;
+
+  /** No {@code resolved} could stand for it: still open without asking. Also the tier count. */
+  private static final int NOT_LISTED = 3;
 
   /**
    * Which tier {@code open} is listed in. A finding a maintainer answered on its own thread is
    * listed only for a withdrawn claim: otherwise the backstop weighs the reply (#947).
    */
-  private static ListingTier listingTier(
+  private static int listingTier(
       OpenFinding open,
       Supplier<DiffLineResolver> lineResolver,
       List<GitHubReviewClient.PullRequestComment> inlineComments,
@@ -5361,16 +5361,14 @@ public class FollowUpAnalyzer {
       var resolver = lineResolver.get();
       var change = resolver.fileChangeSince(open.priorRound(), finding.file());
       if (change == DiffLineResolver.FileChange.CHANGED) {
-        return ListingTier.FILE_CHANGED;
+        return FILE_CHANGED;
       }
       if (change == DiffLineResolver.FileChange.UNKNOWN
           || NamedFiles.changedSince(open.priorRound(), finding, resolver)) {
-        return ListingTier.MAY_HAVE_CHANGED;
+        return MAY_HAVE_CHANGED;
       }
     }
-    return DescriptionClaims.withdrawn(finding, prText)
-        ? ListingTier.CLAIM_WITHDRAWN
-        : ListingTier.NOT_LISTED;
+    return DescriptionClaims.withdrawn(finding, prText) ? CLAIM_WITHDRAWN : NOT_LISTED;
   }
 
   /**

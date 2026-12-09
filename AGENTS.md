@@ -809,10 +809,11 @@ also posts a finding through the publisher and finds its thread from the stored 
   without the `Title: ` and `Description:` labels `PromptSections.prContext` puts before them (a
   quote that opens with one of them is looked up without it), and the text is looked up as written
   and as GitHub shows its markup (`MarkupText`, in one pass: HTML comments out; a tag out where
-  CommonMark's tag grammar reads one, each blank in it holding at most one line ending, the first
-  character the grammar refuses or a `<` ending it; an inline or reference link read as its text,
-  its text, destination or label running over at most one line ending; character references
-  decoded), a passage held either way being held, so reading the markup can only hold more.
+  CommonMark's tag grammar reads one, each blank and each quoted value in it holding at most one
+  line ending, the first character the grammar refuses or a `<` ending it; an inline or reference
+  link read as its text, its text, destination or label running over at most one line ending;
+  character references decoded), a passage held either way being held, so reading the markup can
+  only hold more.
   - The model's `resolved` is still needed. On a file unchanged since the raising round, or whose
     change is unknown with its anchor present, `ModelStatusScreen` lets it stand when the claim is
     withdrawn and holds it under `DESCRIPTION_HELD_NOTE` while the text still holds a passage.
@@ -868,21 +869,47 @@ also posts a finding through the publisher and finds its thread from the stored 
     `dated`); a named reference other than `&nbsp;`, `&amp;`, `&lt;`, `&gt;`, `&quot;` and `&apos;`,
     such as the separators `&ensp;`, `&emsp;`, `&thinsp;`, `&ndash;` and `&mdash;`
     (`dated&ensp;2026-12-04`); a `<` inside a quoted attribute value
-    (`dated <span title="a<b">2026-12-04</span>`); and a declaration, which CommonMark reads as HTML
-    (`dated <!DOCTYPE html> 2026-12-04`). The other way, a `>` that starts a line inside a tag
-    (`dated <b`, then `>2026</b>` on the next line) opens a block quote on GitHub but closes the tag
-    here, so the passage reads as held and a `resolved` on the finding is held. A passage a word for
-    word lookup finds is held: a quote with no letter or digit is looked up as written in the title
-    and description, its blanks at either end aside. A numbered older finding is shown without its
-    thread replies, and its file must be wholly in a call (`scopeStatusesToBatch`), or it stays
-    held. A model `justified` on a listed older finding is dropped, as before, so an answered one
-    not reported resolved still closes as a standing decline. A description finding cleared from the
-    conversation is not raised again while its file is unchanged, whatever the description says
-    later (#1430). The text is the one the review read when it started; nothing is stored, the rule
-    is recomputed every round, and a closed finding stays closed if the description goes back to the
-    old claim. When the previous-findings section passes its token share, every entry is cut to its
-    entry line and then the last entries, these among them, are left out first
-    (`DiffBudgetPlanner.boundPreviousFindings`); a left-out one is held.
+    (`dated <span title="a<b">2026-12-04</span>`); a quoted attribute value over three lines or
+    more, which no tag holds here, since a quoted value ends at its second line ending
+    (`dated <span title="a`, `b` and `c">2026-12-04</span>` on lines of their own); a tag in a code
+    span, which is read as one, so a code span holding `<img alt="` and a later one holding `">`, on
+    the same line or the next, hide the text between them; a declaration, which CommonMark reads as
+    HTML (`dated <!DOCTYPE html> 2026-12-04`); and, inside an HTML block (a line opening with `<p>`,
+    `<div>`, `<details>` and the like), what GitHub's HTML parser reads as a tag and the inline
+    grammar refuses, such as an unquoted value holding `=`
+    (`<p>Release dated <a href=https://x.io/r?v=2>2026-12-04</a></p>`, the inline side pinned by
+    `a <b c=d=e> f` in `MarkupTextTest.whatOpensNoMarkupStaysAsWritten`) or an autolink-shaped
+    `<https://example.com/n>`. Leaving such an autolink as written matches GitHub, which shows its
+    URL, in a paragraph only. The other way, a passage around a tag reads as held, and a `resolved`
+    on the finding is held, where GitHub shows no tag but one is read here: a `>` that starts a line
+    in a blank between a tag's parts (`dated <b`, then `>2026</b>` on the next line), which opens a
+    block quote on GitHub, closes the tag here. A quoted value whose second line starts a block on
+    GitHub, such as a block quote, is read here as one value, both ways: a passage around the tag
+    reads as held (`dated <span title="x`, then `> y">2026</span>`), and one on that second line
+    reads as gone (`<img alt="x`, then `> dated&nbsp;2026-12-04">`). A passage a word for word
+    lookup finds is held: a quote with no letter or digit is looked up as written in the title and
+    description, its blanks at either end aside
+    (`DescriptionClaimsTest.aQuoteWithNoWordHoldsTheFindingWhereTheTextHasItWordForWord`). A
+    numbered older finding is shown without its thread replies
+    (`DescriptionFindingAcrossRoundsTest.aSameTitleCopyOfANumberedFindingIsNotListedAsAnswered`),
+    and its file must be wholly in a call (`scopeStatusesToBatch`), or it stays held
+    (`FindingPipelineTest.anOlderDescriptionFindingsResolvedIsScopedToTheCallThatSawItsFile`). A
+    model `justified` on a listed older finding is dropped, as before, so an answered one not
+    reported resolved still closes as a standing decline
+    (`DescriptionFindingAcrossRoundsTest.withoutTheModelsResolvedTheReplyStillSettlesItAsBefore`). A
+    description finding cleared from the conversation is not raised again while its file is
+    unchanged, whatever the description says later: that is the general rule for a cleared finding,
+    which compares the file only (#1430,
+    `ConversationClearedDuplicateTest.aClearedItemRaisedAgainOnAnUnchangedFileIsDropped`). The text
+    is the one the review read when it started; nothing is stored, the rule is recomputed every
+    round, and a closed finding stays closed if the description goes back to the old claim
+    (`DescriptionFindingAcrossRoundsTest.aClosedFindingStaysClosedWhenTheDescriptionGoesBack`). When
+    the previous-findings section passes its token share, every entry is cut to its entry line and
+    then the last entries, these among them, are left out first
+    (`DiffBudgetPlanner.boundPreviousFindings`,
+    `DiffBudgetPlannerTest.entriesThatStillDoNotFitAreDroppedFromTheTailAndDisclosed`); a left-out
+    one gets no status and stays open, as a listed one the model leaves unreported does
+    (`DescriptionFindingAcrossRoundsTest.aListedFindingTheModelLeavesUnreportedStaysOpen`).
 - **Every patch is parsed once, by one parser, with both sides** (#1321). `PatchIndex` is the
   only parser: `DiffLineResolver` (over `DiffIndex.ofPatches`, built once per review), the quote
   check and the framework filter (over `DiffIndex.ofFormattedDiff` of the call's own text, which
