@@ -39,12 +39,14 @@ import org.junit.jupiter.api.Test;
  */
 class DescriptionClaimsTest {
 
-  /** The PR text of the review that follows: it holds none of the passages quoted below. */
+  /**
+   * The PR text of the review that follows: it holds none of the passages quoted below, so a
+   * finding read as about it would read as withdrawn, and close on the model's {@code resolved}.
+   */
   static final String PR_TEXT =
       PromptSections.prContext(
           "Add a timeout input and retry handling",
-          "Adds a `timeout` input to the action and retries the upload.\n\nNo behaviour change"
-              + " for existing users.");
+          "Adds a `timeout` input to the action.\n\nNo behaviour change for existing users.");
 
   /** A code defect that quotes another artifact's description: an action input's. */
   static final ReviewResponse.Finding INPUT_DESCRIPTION =

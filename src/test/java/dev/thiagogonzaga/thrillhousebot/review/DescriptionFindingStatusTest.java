@@ -325,9 +325,10 @@ class DescriptionFindingStatusTest {
   }
 
   /**
-   * L3-V1-01: a code defect that quotes another document, the code's own message or the author's
-   * reply is not about the PR text. The model reports it resolved on a head where nothing changed,
-   * and the round keeps it open under the content check's note, as before #1701.
+   * L3-V1-01: a code defect that quotes another document, the code's own message, a sentence the
+   * author deleted from the description under a linked issue's criterion, or the author's reply is
+   * not about the PR text. The model reports it resolved on a head where nothing changed, and the
+   * round keeps it open under the content check's note, as before #1701.
    */
   @Test
   void theReviewersCodeFindingsStayOpenThroughARound() {
@@ -335,6 +336,7 @@ class DescriptionFindingStatusTest {
         List.of(
             DescriptionClaimsTest.INPUT_DESCRIPTION,
             DescriptionClaimsTest.CODE_MESSAGE,
+            DescriptionClaimsTest.LINKED_ISSUE,
             DescriptionClaimsTest.RACE)) {
       var rounds = new FollowUpRounds(BlockingStrictness.BALANCED);
       rounds.round(List.of(finding));
