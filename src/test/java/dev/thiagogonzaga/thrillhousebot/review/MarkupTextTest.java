@@ -62,7 +62,6 @@ class MarkupTextTest {
   @Test
   void markupMayGoOnOverOneLineEnding() {
     assertEquals("dated  2026 ", MarkupText.shown("dated <span\nclass=\"d\">2026</span>"));
-    assertEquals("dated  2026 ", MarkupText.shown("dated <b\n>2026</b>"));
     assertEquals("a   e", MarkupText.shown("a <b\nc\nd> e"));
     assertEquals("a   f", MarkupText.shown("a <b c=\"d\ne\"> f"));
     assertEquals("see\ndated  2026", MarkupText.shown("[see\ndated](https://x.io/n) 2026"));
@@ -109,8 +108,8 @@ class MarkupTextTest {
   }
 
   /**
-   * The stated limits (AGENTS.md, #1701): GitHub reads each of these as markup, and here each is
-   * read otherwise, so a passage written across one is looked up as it is shown below.
+   * The stated limits (AGENTS.md, #1701): GitHub reads each of these otherwise than here, so a
+   * passage written across one is looked up as it is shown below.
    */
   @Test
   void theFormsReadOtherwiseThanGitHubReadsThemAreTheStatedLimits() {
@@ -131,7 +130,10 @@ class MarkupTextTest {
     // A '<' inside a quoted attribute value.
     assertEquals("a <b c=\"d<e\"> f", MarkupText.shown("a <b c=\"d<e\"> f"));
     // A declaration, which CommonMark reads as HTML.
+    assertEquals("a <!DOCTYPE html> b", MarkupText.shown("a <!DOCTYPE html> b"));
     assertEquals("a <!x> b", MarkupText.shown("a <!x> b"));
+    // A '>' that starts a line, which opens a block quote on GitHub, read here as closing a tag.
+    assertEquals("dated  2026 ", MarkupText.shown("dated <b\n>2026</b>"));
   }
 
   /** What opens no comment, tag or reference GitHub decodes stays as written. */

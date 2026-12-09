@@ -575,7 +575,7 @@ class DescriptionClaimsTest {
                 "[dated](\nhttps://example.com/n\n) 2026-12-04",
                 "[x][dated](https://example.com/n) 2026-12-04",
                 "dated <span title=\"a<b\">2026-12-04</span>",
-                "dated <!x> 2026-12-04"));
+                "dated <!DOCTYPE html> 2026-12-04"));
     for (var name : List.of("ensp", "emsp", "thinsp", "ndash", "mdash")) {
       written.add("dated&" + name + ";2026-12-04");
     }

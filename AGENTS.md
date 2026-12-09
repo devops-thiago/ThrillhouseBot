@@ -846,18 +846,20 @@ also posts a finding through the publisher and finds its thread from the stored 
     such as the separators `&ensp;`, `&emsp;`, `&thinsp;`, `&ndash;` and `&mdash;`
     (`dated&ensp;2026-12-04`); a `<` inside a quoted attribute value
     (`dated <span title="a<b">2026-12-04</span>`); and a declaration, which CommonMark reads as HTML
-    (`dated <!x> 2026-12-04`). A passage a word for word lookup finds is held: a quote with no
-    letter or digit is looked up as written in the title and description, its blanks at either end
-    aside. A numbered older finding is shown without its thread replies, and its file must be wholly
-    in a call (`scopeStatusesToBatch`), or it stays held. A model `justified` on a listed older
-    finding is dropped, as before, so an answered one not reported resolved still closes as a
-    standing decline. A description finding cleared from the conversation is not raised again while
-    its file is unchanged, whatever the description says later (#1430). The text is the one the
-    review read when it started; nothing is stored, the rule is recomputed every round, and a closed
-    finding stays closed if the description goes back to the old claim. When the previous-findings
-    section passes its token share, every entry is cut to its entry line and then the last entries,
-    these among them, are left out first (`DiffBudgetPlanner.boundPreviousFindings`); a left-out one
-    is held.
+    (`dated <!DOCTYPE html> 2026-12-04`). The other way, a `>` that starts a line inside a tag
+    (`dated <b`, then `>2026</b>` on the next line) opens a block quote on GitHub but closes the tag
+    here, so the passage reads as held and a `resolved` on the finding is held. A passage a word for
+    word lookup finds is held: a quote with no letter or digit is looked up as written in the title
+    and description, its blanks at either end aside. A numbered older finding is shown without its
+    thread replies, and its file must be wholly in a call (`scopeStatusesToBatch`), or it stays
+    held. A model `justified` on a listed older finding is dropped, as before, so an answered one
+    not reported resolved still closes as a standing decline. A description finding cleared from the
+    conversation is not raised again while its file is unchanged, whatever the description says
+    later (#1430). The text is the one the review read when it started; nothing is stored, the rule
+    is recomputed every round, and a closed finding stays closed if the description goes back to the
+    old claim. When the previous-findings section passes its token share, every entry is cut to its
+    entry line and then the last entries, these among them, are left out first
+    (`DiffBudgetPlanner.boundPreviousFindings`); a left-out one is held.
 - **Every patch is parsed once, by one parser, with both sides** (#1321). `PatchIndex` is the
   only parser: `DiffLineResolver` (over `DiffIndex.ofPatches`, built once per review), the quote
   check and the framework filter (over `DiffIndex.ofFormattedDiff` of the call's own text, which
