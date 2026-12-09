@@ -658,12 +658,20 @@ also posts a finding through the publisher and finds its thread from the stored 
   `CodeSpans.selfContained`): it would pair with the first directive's and `prose` would post the
   mentions guarded. A reopened conversation decline's note, which quotes the claim and the code
   line, gets the same before `conversationRecheckHint`. The reason's full stop is not doubled
-  after closing quotes, brackets or emphasis markers. A further reply is only weighed again:
-  `declineContradiction` acts on a `justified` alone, so no rule ends this hold on a second reply,
-  and on #1647 the model read both replies as a fix and the content check held the finding both
-  times. "Reply again" is said only where a second reply ends a push-back: the re-check's notes
-  (`NOTE_LEAD_IN`: `Contradiction.note`, `heldPremiseNote`, `unconfirmedPremiseNote`) and
-  `conversationRecheckHint`. `KeptFindingExitsTest` takes each exit round after round. Known
+  after closing quotes, brackets or emphasis markers (`endingASentence`, one pass from the end).
+  A trailing `*`, `_` or `~` counts as closing emphasis only when a run of the same marker before
+  it can open emphasis (a character other than a blank follows it) and the sentence end before it
+  follows a letter or digit, closing quotes and brackets aside (`closesEmphasis`). So
+  `java.util.*`, `src/*.java and .*` and `java.util.* and java.io.*` still get a full stop. Known
+  limit: a pattern that ends in a word's `.*` after an opening marker, as in
+  `Match *.java or foo.*`, reads as emphasis, as GitHub shows it, and gets none
+  (`RebuttalContradictionTest.aPatternAfterAWordWithAnOpeningMarkerBeforeItReadsAsEmphasis`).
+  A further reply is only weighed again: `declineContradiction` acts on a `justified` alone, so no
+  rule ends this hold on a second reply, and on #1647 the model read both replies as a fix and the
+  content check held the finding both times. "Reply again" is said only where a second reply ends
+  a push-back: the re-check's notes (`NOTE_LEAD_IN`: `Contradiction.note`, `heldPremiseNote`,
+  `unconfirmedPremiseNote`) and `conversationRecheckHint`. `KeptFindingExitsTest` takes each exit
+  round after round. Known
   limits: the thread clear needs the thread its marker finds (`markerRootComment`), while the note
   is also written for one found by title alone; the conversation decline does not name a finding
   whose posted locator another finding shares (`conversationMayName`); and with the re-check off

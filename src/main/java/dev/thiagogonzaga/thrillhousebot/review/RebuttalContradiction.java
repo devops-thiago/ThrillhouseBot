@@ -605,49 +605,73 @@ final class RebuttalContradiction {
 
   /**
    * The markers that close emphasis ({@code *} or {@code _}, once or twice) or a strikethrough
-   * ({@code ~~}), which may follow the end of a sentence too ({@link #closerStart}).
+   * ({@code ~~}), which may follow the end of a sentence too ({@link #closesEmphasis}).
    */
   private static final String EMPHASIS_MARKERS = "*_~";
 
   /**
-   * {@code text} as a sentence: as it is when it already ends one ({@link #SENTENCE_ENDS}, the
-   * closers after it aside, {@link #closerStart}), otherwise with a full stop, so that a reason
-   * such as "still there" does not run into the sentence after it, and one such as "not in the
-   * diff.**" does not show its full stop twice.
+   * {@code text} as a sentence: as it is when it already ends one, otherwise with a full stop, so
+   * that a reason such as "still there" does not run into the sentence after it. It ends one when
+   * the character before the closing quotes, brackets and emphasis markers it ends with ({@link
+   * #pastClosers}) is a sentence end ({@link #SENTENCE_ENDS}) and those markers close emphasis
+   * around it ({@link #closesEmphasis}): "not in the diff.**" does not show its full stop twice,
+   * while {@code java.util.*} still gets one. The closers are read once, from the end.
    */
   private static String endingASentence(String text) {
-    var end = text.length();
-    var start = closerStart(text, end);
-    while (start < end) {
-      end = start;
-      start = closerStart(text, end);
-    }
-    return end > 0 && SENTENCE_ENDS.indexOf(text.charAt(end - 1)) >= 0 ? text : text + ".";
+    var tail = pastClosers(text, text.length());
+    var ended =
+        tail > 0 && SENTENCE_ENDS.indexOf(text.charAt(tail - 1)) >= 0 && closesEmphasis(text, tail);
+    return ended ? text : text + ".";
   }
 
   /**
-   * Where the closer that ends {@code text} at {@code end} starts, or {@code end} when none ends it
-   * there: a closing quote or bracket ({@link #AFTER_SENTENCE_END}), or a run of one emphasis
-   * marker ({@link #EMPHASIS_MARKERS}) that the text holds before the run as well, where the
-   * emphasis opens. A run with none before it closes nothing, as in {@code java.util.*}: the full
-   * stop before it ends no sentence, and the text still needs one.
+   * Whether the emphasis markers among the closers that end {@code text} from {@code tail} on close
+   * emphasis around the sentence end before them, as in "not in the diff.**", rather than end a
+   * pattern, as in {@code src/*.java and .*}: there is none, or the sentence end follows a letter
+   * or digit, closing quotes and brackets aside (as in "(the executor).**"), and each marker has a
+   * run before {@code tail} that can open emphasis ({@link #opensBefore}). A marker the text holds
+   * nowhere before, as in {@code java.util.*}, or only before a blank, as in {@code java.util.* and
+   * java.io.*}, opens nothing.
    */
-  private static int closerStart(String text, int end) {
-    if (end == 0) {
-      return end;
+  private static boolean closesEmphasis(String text, int tail) {
+    var before = pastClosers(text, tail - 1);
+    var afterAWord = before > 0 && Character.isLetterOrDigit(text.charAt(before - 1));
+    for (var marker : EMPHASIS_MARKERS.toCharArray()) {
+      if (text.indexOf(marker, tail) >= 0 && !(afterAWord && opensBefore(text, marker, tail))) {
+        return false;
+      }
     }
-    var last = text.charAt(end - 1);
-    if (AFTER_SENTENCE_END.indexOf(last) >= 0) {
-      return end - 1;
+    return true;
+  }
+
+  /**
+   * Whether a run of {@code marker} before {@code end} in {@code text} can open emphasis: one that
+   * a character other than a blank follows, as GitHub requires of an opening run. In {@code
+   * java.util.* and} the marker is followed by a blank and opens nothing. Read from {@code end}
+   * back, the last marker of a run is met first, and it is the one the run's next character
+   * follows; {@code end} is right after a sentence end, so that character is in the text.
+   */
+  private static boolean opensBefore(String text, char marker, int end) {
+    for (var at = text.lastIndexOf(marker, end - 1);
+        at >= 0;
+        at = text.lastIndexOf(marker, at - 1)) {
+      var next = text.charAt(at + 1);
+      if (next != marker && !isHorizontalSpace(next)) {
+        return true;
+      }
     }
-    if (EMPHASIS_MARKERS.indexOf(last) < 0) {
-      return end;
+    return false;
+  }
+
+  /** {@code at} moved back past the closing quotes, brackets and emphasis markers before it. */
+  private static int pastClosers(String text, int at) {
+    var end = at;
+    while (end > 0
+        && (AFTER_SENTENCE_END.indexOf(text.charAt(end - 1)) >= 0
+            || EMPHASIS_MARKERS.indexOf(text.charAt(end - 1)) >= 0)) {
+      end--;
     }
-    var start = end - 1;
-    while (start > 0 && text.charAt(start - 1) == last) {
-      start--;
-    }
-    return text.lastIndexOf(last, start - 1) >= 0 ? start : end;
+    return end;
   }
 
   /**

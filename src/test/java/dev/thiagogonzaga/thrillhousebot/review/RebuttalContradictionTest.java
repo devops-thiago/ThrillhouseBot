@@ -20,6 +20,7 @@ import static org.junit.jupiter.params.provider.Arguments.arguments;
 
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
+import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -1802,7 +1803,49 @@ class RebuttalContradictionTest {
         arguments("The pattern is .*", "The pattern is .*."),
         arguments("It reads the files under src/**", "It reads the files under src/**."),
         arguments("It still calls __init__", "It still calls __init__."),
-        arguments("It reads ~", "It reads ~."));
+        arguments("It reads ~", "It reads ~."),
+        // A marker before it that could open emphasis is not enough: what the run closes must end
+        // a sentence after a word, which a pattern standing alone or after a blank does not.
+        arguments("Use *.java, not .*", "Use *.java, not .*."),
+        arguments("Matches src/*.java and .*", "Matches src/*.java and .*."),
+        arguments("It imports java.util.* and java.io.*", "It imports java.util.* and java.io.*."),
+        arguments("Matches *.java or src/.*", "Matches *.java or src/.*."),
+        arguments(".*", ".*."),
+        arguments("It splits on ** and then on a.*", "It splits on ** and then on a.*."),
+        // Emphasis that closes a sentence ended after a word, through brackets, a number or
+        // emphasis of another marker.
+        arguments("**See (the executor).**", "**See (the executor).**"),
+        arguments("**Released in 0.10.**", "**Released in 0.10.**"),
+        arguments("**Bold _and italic._**", "**Bold _and italic._**"),
+        arguments("**Done!**", "**Done!**"));
+  }
+
+  /**
+   * The known limit of reading a trailing marker as closing emphasis: after a word's full stop,
+   * with a marker before it that GitHub can open emphasis with, a pattern reads as emphasis (and
+   * GitHub shows it so), so the reason gets no full stop of its own.
+   */
+  @Test
+  void aPatternAfterAWordWithAnOpeningMarkerBeforeItReadsAsEmphasis() {
+    assertEquals(
+        RebuttalContradiction.REPLY_LEAD_IN + " Match *.java or foo.*" + CODE_EXITS,
+        RebuttalContradiction.unsettledReplyNote("Match *.java or foo.*", BOT));
+  }
+
+  /**
+   * The closers a reason ends with are read once, from the end, and each kind of marker among them
+   * is looked up once: a model's reason that ends in a long run of them takes time in proportion to
+   * its length.
+   */
+  @Test
+  void aLongRunOfClosersIsReadInOnePass() {
+    var reason = "It is open." + "*_\"".repeat(100_000);
+
+    var note =
+        assertTimeoutPreemptively(
+            Duration.ofSeconds(2), () -> RebuttalContradiction.unsettledReplyNote(reason, BOT));
+
+    assertTrue(note.endsWith("*_\"." + CODE_EXITS), note.substring(note.length() - 300));
   }
 
   /**
