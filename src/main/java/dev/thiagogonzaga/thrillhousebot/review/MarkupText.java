@@ -251,7 +251,7 @@ final class MarkupText {
         var decoded = decoded(text.substring(at + 1, i));
         return decoded == null ? null : new Piece(decoded, i + 1);
       }
-      if (!isAsciiLetter(c) && !Character.isDigit(c) && c != '#') {
+      if (!isAsciiLetter(c) && !isAsciiDigit(c) && c != '#') {
         return null;
       }
     }

@@ -169,6 +169,7 @@ class MarkupTextTest {
         "a <b",
         "&#; &#x; &#xZZ;",
         "&#12345678; &#x110000;",
+        "&#٥; &#x٤; &#５;",
         "& b &",
         "&averylongname;",
         "[dated] 2026",
