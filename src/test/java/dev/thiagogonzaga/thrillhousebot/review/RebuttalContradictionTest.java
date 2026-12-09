@@ -1796,7 +1796,13 @@ class RebuttalContradictionTest {
         arguments("It says ***\"done.\"***", "It says ***\"done.\"***"),
         arguments("The fix is **not in the diff**", "The fix is **not in the diff**."),
         arguments("The thread is ~~open~~", "The thread is ~~open~~."),
-        arguments("**", "**."));
+        arguments("**", "**."),
+        // A marker that opens no emphasis before it closes none: the sentence still needs its end.
+        arguments("The file still imports java.util.*", "The file still imports java.util.*."),
+        arguments("The pattern is .*", "The pattern is .*."),
+        arguments("It reads the files under src/**", "It reads the files under src/**."),
+        arguments("It still calls __init__", "It still calls __init__."),
+        arguments("It reads ~", "It reads ~."));
   }
 
   /**

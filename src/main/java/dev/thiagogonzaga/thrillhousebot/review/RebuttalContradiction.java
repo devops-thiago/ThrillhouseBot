@@ -600,25 +600,54 @@ final class RebuttalContradiction {
   /** What ends a sentence: a full stop, a question or exclamation mark, or an ellipsis. */
   private static final String SENTENCE_ENDS = ".?!…";
 
-  /**
-   * What may follow the end of a sentence and still close it: closing quotes and brackets, and the
-   * markers that close emphasis ({@code *} or {@code _}, once or twice) or a strikethrough ({@code
-   * ~~}).
-   */
-  private static final String AFTER_SENTENCE_END = "\"'”’)]*_~";
+  /** What may follow the end of a sentence and still close it: closing quotes and brackets. */
+  private static final String AFTER_SENTENCE_END = "\"'”’)]";
 
   /**
-   * {@code text} as a sentence: as it is when it already ends one ({@link #SENTENCE_ENDS}, closing
-   * quotes, brackets and emphasis markers after it aside), otherwise with a full stop, so that a
-   * reason such as "still there" does not run into the sentence after it, and one such as "not in
-   * the diff.**" does not show its full stop twice.
+   * The markers that close emphasis ({@code *} or {@code _}, once or twice) or a strikethrough
+   * ({@code ~~}), which may follow the end of a sentence too ({@link #closerStart}).
+   */
+  private static final String EMPHASIS_MARKERS = "*_~";
+
+  /**
+   * {@code text} as a sentence: as it is when it already ends one ({@link #SENTENCE_ENDS}, the
+   * closers after it aside, {@link #closerStart}), otherwise with a full stop, so that a reason
+   * such as "still there" does not run into the sentence after it, and one such as "not in the
+   * diff.**" does not show its full stop twice.
    */
   private static String endingASentence(String text) {
     var end = text.length();
-    while (end > 0 && AFTER_SENTENCE_END.indexOf(text.charAt(end - 1)) >= 0) {
-      end--;
+    var start = closerStart(text, end);
+    while (start < end) {
+      end = start;
+      start = closerStart(text, end);
     }
     return end > 0 && SENTENCE_ENDS.indexOf(text.charAt(end - 1)) >= 0 ? text : text + ".";
+  }
+
+  /**
+   * Where the closer that ends {@code text} at {@code end} starts, or {@code end} when none ends it
+   * there: a closing quote or bracket ({@link #AFTER_SENTENCE_END}), or a run of one emphasis
+   * marker ({@link #EMPHASIS_MARKERS}) that the text holds before the run as well, where the
+   * emphasis opens. A run with none before it closes nothing, as in {@code java.util.*}: the full
+   * stop before it ends no sentence, and the text still needs one.
+   */
+  private static int closerStart(String text, int end) {
+    if (end == 0) {
+      return end;
+    }
+    var last = text.charAt(end - 1);
+    if (AFTER_SENTENCE_END.indexOf(last) >= 0) {
+      return end - 1;
+    }
+    if (EMPHASIS_MARKERS.indexOf(last) < 0) {
+      return end;
+    }
+    var start = end - 1;
+    while (start > 0 && text.charAt(start - 1) == last) {
+      start--;
+    }
+    return text.lastIndexOf(last, start - 1) >= 0 ? start : end;
   }
 
   /**
