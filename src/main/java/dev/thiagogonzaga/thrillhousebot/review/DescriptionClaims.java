@@ -99,8 +99,8 @@ final class DescriptionClaims {
         quotes.stream()
             .anyMatch(
                 quote ->
-                    DescriptionGapScreen.holds(quote, source)
-                        || DescriptionGapScreen.holds(quote, shownSource)));
+                    DescriptionGapScreen.holds(quote, source, prText)
+                        || DescriptionGapScreen.holds(quote, shownSource, shown)));
   }
 
   private static boolean suggestsCode(ReviewResponse.Finding finding) {

@@ -1276,14 +1276,16 @@ final class DescriptionGapScreen {
   }
 
   /**
-   * Whether {@code normalizedSource} (already {@linkplain #normalize normalised}) still holds
-   * {@code quote}: a quote that can be judged as {@link #misquotes} reads it, one too short to be
-   * judged (a single plain word) only as that whole word, so "bounded" is not held by "unbounded".
+   * Whether a text still holds {@code quote}, given as {@code normalizedSource} (already
+   * {@linkplain #normalize normalised}) and as {@code text}: a quote that can be judged as {@link
+   * #misquotes} reads it; one too short to be judged (a single plain word) only as that whole word,
+   * so "bounded" is not held by "unbounded"; and one with no letter or digit, which normalising
+   * empties, only word for word in {@code text}, its blanks at either end aside.
    */
-  static boolean holds(String quote, String normalizedSource) {
+  static boolean holds(String quote, String normalizedSource, String text) {
     if (normalize(quote).isEmpty()) {
-      // No letter or digit to look up: nothing shows the text holds it.
-      return false;
+      var written = quote.strip();
+      return !written.isEmpty() && text.contains(written);
     }
     return judged(quote, normalizedSource)
         ? present(quote, normalizedSource)

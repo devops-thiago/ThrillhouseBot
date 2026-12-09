@@ -205,20 +205,43 @@ class DescriptionClaimsTest {
     }
   }
 
+  /** A finding quoting an arrow and a sentence of the description. */
+  private static final ReviewResponse.Finding ARROW_AND_RETRIES =
+      titled(
+          "PR description states retry behaviour the code does not have",
+          "The PR description says \"=>\" marks each retry, and the PR description says"
+              + " \"retries the upload three times\", but `upload()` never retries.");
+
   /**
-   * A quoted passage with no letter or digit cannot be looked up: it neither holds the finding nor
-   * shows it was taken out.
+   * A quoted passage with no letter or digit is looked up word for word. The author dropped the
+   * sentence and kept the arrow: the arrow still holds the finding.
    */
   @Test
-  void aQuoteWithNoWordNeitherHoldsNorWithdraws() {
-    var finding =
+  void aQuoteWithNoWordHoldsTheFindingWhereTheTextHasItWordForWord() {
+    var arrowKept =
+        PromptSections.prContext("Retry the upload", "Each retry is marked => in the log.");
+    var arrowShown =
+        PromptSections.prContext("Retry the upload", "Each retry is marked =&gt; in the log.");
+
+    for (var text : List.of(arrowKept, arrowShown)) {
+      assertTrue(DescriptionClaims.stillHeld(ARROW_AND_RETRIES, text), text);
+      assertFalse(DescriptionClaims.withdrawn(ARROW_AND_RETRIES, text), text);
+    }
+  }
+
+  /** A quote with no letter or digit the text does not have holds nothing. */
+  @Test
+  void aQuoteWithNoWordTheTextLacksHoldsNothing() {
+    var arrowGone = PromptSections.prContext("Retry the upload", "Each retry is logged.");
+    var onlyTheArrow =
         titled(
             "PR description states an arrow the code does not draw",
             "The PR description says \"=>\" marks each retry, but the log prints nothing.");
-    var text = PromptSections.prContext("Retry the upload", "Each retry is marked => in the log.");
 
-    assertFalse(DescriptionClaims.stillHeld(finding, text));
-    assertFalse(DescriptionClaims.withdrawn(finding, text));
+    assertFalse(DescriptionClaims.stillHeld(ARROW_AND_RETRIES, arrowGone));
+    assertTrue(DescriptionClaims.withdrawn(ARROW_AND_RETRIES, arrowGone));
+    assertFalse(DescriptionClaims.stillHeld(onlyTheArrow, arrowGone));
+    assertFalse(DescriptionClaims.withdrawn(onlyTheArrow, arrowGone), "too short to show it went");
   }
 
   /** A finding with no title says nothing of the PR text, whatever its description quotes. */
