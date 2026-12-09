@@ -17,6 +17,7 @@ package dev.thiagogonzaga.thrillhousebot.review;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -25,6 +26,7 @@ import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -249,6 +251,85 @@ class DescriptionClaimsTest {
 
     assertFalse(DescriptionClaims.stillHeld(finding, edited));
     assertTrue(DescriptionClaims.withdrawn(finding, edited));
+  }
+
+  // --- L3-V1-05: markup in the PR text ---
+
+  /**
+   * The #1647 description as it stood when the finding was raised, with its date written as given.
+   */
+  private static String staleWithDate(String written) {
+    return PromptSections.prContext(
+        Pr1647Fixture.PR_TITLE,
+        Pr1647Fixture.body(Pr1647Fixture.STALE).replace("dated 2026-12-04", written));
+  }
+
+  /** GitHub shows each of these as "dated 2026-12-04": the description still holds the date. */
+  @Test
+  void markupAroundTheQuotedWordsStillHoldsTheFinding() {
+    for (var written :
+        List.of(
+            "dated <b>2026-12-04</b>",
+            "dated <sub>2026-12-04</sub>",
+            "dated&nbsp;2026-12-04",
+            "dated <!-- x --> 2026-12-04",
+            "dated &#50;026-12-&#x30;4",
+            "<p>dated</p> 2026-12-04")) {
+      var text = staleWithDate(written);
+      assertTrue(DescriptionClaims.stillHeld(Pr1647Fixture.FINDING, text), written);
+      assertFalse(DescriptionClaims.withdrawn(Pr1647Fixture.FINDING, text), written);
+    }
+  }
+
+  @Test
+  void markupAroundTheNewDateDoesNotHoldTheWithdrawnOne() {
+    var text =
+        PromptSections.prContext(
+            Pr1647Fixture.PR_TITLE,
+            Pr1647Fixture.body(Pr1647Fixture.FIXED)
+                .replace("dated 2026-12-08", "dated <b>2026-12-08</b> &amp; <!-- signed -->"));
+
+    assertTrue(DescriptionClaims.withdrawn(Pr1647Fixture.FINDING, text));
+  }
+
+  /**
+   * Reading markup can take text out (a comparison read as a tag), so a passage the text holds as
+   * written is held whatever the markup reading leaves.
+   */
+  @Test
+  void aPassageTheTextHoldsAsWrittenIsHeldWhateverTheMarkupReadingLeaves() {
+    var text =
+        PromptSections.prContext(
+            "Retry the upload", "Retries while attempts<max and delay>0, then gives up.");
+    var finding =
+        titled(
+            "PR description states a retry rule the code does not follow",
+            "The PR description says it retries \"while attempts<max and delay>0\", but"
+                + " `upload()` stops after one attempt.");
+
+    assertTrue(DescriptionClaims.stillHeld(finding, text));
+  }
+
+  /** Markup is read in one pass, however much of the text looks like it and never closes. */
+  @Test
+  void readingMarkupStaysLinearOnALargeText() {
+    var junk =
+        List.of(
+            "<!--" + "x".repeat(400_000),
+            "<a".repeat(200_000),
+            "<b x=\"".repeat(100_000),
+            "&#x4".repeat(200_000),
+            "&" + "n".repeat(400_000));
+    assertTimeoutPreemptively(
+        Duration.ofSeconds(20),
+        () -> {
+          for (var body : junk) {
+            var text = PromptSections.prContext(Pr1647Fixture.PR_TITLE, "dated 2026-12-04 " + body);
+            assertTrue(DescriptionClaims.stillHeld(Pr1647Fixture.FINDING, text));
+            var dropped = PromptSections.prContext(Pr1647Fixture.PR_TITLE, body);
+            assertTrue(DescriptionClaims.withdrawn(Pr1647Fixture.FINDING, dropped));
+          }
+        });
   }
 
   // --- L3-V1-03: a code defect that cites the description as its intent ---

@@ -86,6 +86,9 @@ final class DescriptionClaims {
       return Quoted.NONE;
     }
     var source = DescriptionGapScreen.normalize(prText);
+    // The text as GitHub shows its markup too (#1701): a passage held either way is held.
+    var shown = MarkupText.shown(prText);
+    var shownSource = shown.equals(prText) ? source : DescriptionGapScreen.normalize(shown);
     var quotes =
         Stream.of(finding.title(), finding.description())
             .filter(Objects::nonNull)
@@ -93,7 +96,11 @@ final class DescriptionClaims {
             .toList();
     return new Quoted(
         quotes.stream().anyMatch(quote -> DescriptionGapScreen.judged(quote, source)),
-        quotes.stream().anyMatch(quote -> DescriptionGapScreen.holds(quote, source)));
+        quotes.stream()
+            .anyMatch(
+                quote ->
+                    DescriptionGapScreen.holds(quote, source)
+                        || DescriptionGapScreen.holds(quote, shownSource)));
   }
 
   private static boolean suggestsCode(ReviewResponse.Finding finding) {
