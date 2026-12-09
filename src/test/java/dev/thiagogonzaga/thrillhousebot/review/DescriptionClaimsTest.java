@@ -362,7 +362,11 @@ class DescriptionClaimsTest {
             "[dated][] 2026-12-04",
             "dated <span\nclass=\"d\">2026-12-04</span>",
             "[see\ndated](https://example.com/n) 2026-12-04",
-            "[dated](https://example.com/n\n) 2026-12-04")) {
+            "[dated](https://example.com/n\n) 2026-12-04",
+            // A '<' in prose that opens no tag CommonMark would read leaves the text as it is.
+            "Retries while attempts<max\ndated&nbsp;2026-12-04 and delay>0",
+            "Retries while attempts<max\ndated &#50;026-12-04 and delay>0",
+            "Retries while n<max\nRelease dated&nbsp;2026-12-04, delay>0")) {
       var text = staleWithDate(written);
       assertTrue(DescriptionClaims.stillHeld(Pr1647Fixture.FINDING, text), written);
       assertFalse(DescriptionClaims.withdrawn(Pr1647Fixture.FINDING, text), written);

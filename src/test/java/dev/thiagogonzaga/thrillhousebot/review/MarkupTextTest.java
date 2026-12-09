@@ -49,25 +49,63 @@ class MarkupTextTest {
   }
 
   /**
-   * A tag's attributes, a link's text and its destination may each go on over one line ending, as
-   * CommonMark reads them; two line endings end the attempt.
+   * A tag may go on over a line ending in each blank between its parts, and a link's text and its
+   * destination each over one line ending; two line endings in one blank end a tag, and two
+   * anywhere in its brackets end a link.
    */
   @Test
   void markupMayGoOnOverOneLineEnding() {
     assertEquals("dated  2026 ", MarkupText.shown("dated <span\nclass=\"d\">2026</span>"));
     assertEquals("dated  2026 ", MarkupText.shown("dated <b\n>2026</b>"));
+    assertEquals("a   e", MarkupText.shown("a <b\nc\nd> e"));
+    assertEquals("a   f", MarkupText.shown("a <b c=\"d\ne\"> f"));
     assertEquals("see\ndated  2026", MarkupText.shown("[see\ndated](https://x.io/n) 2026"));
     assertEquals("dated  x", MarkupText.shown("[dated](url\n) x"));
     assertEquals("[a\nb\nc](url)", MarkupText.shown("[a\nb\nc](url)"));
     assertEquals("[a](b\nc\nd)", MarkupText.shown("[a](b\nc\nd)"));
   }
 
+  /**
+   * A tag is read only as CommonMark's grammar reads one: a name, attributes named {@code
+   * [A-Za-z_:][A-Za-z0-9_.:-]*} with an optional value, whitespace of at most one line ending
+   * between them, an optional {@code /}, then {@code >}. A {@code <} in prose that breaks it is no
+   * tag, so the text after it stays.
+   */
+  @Test
+  void aTagIsReadOnlyAsCommonMarkGrammarReadsOne() {
+    assertEquals(
+        "attempts<max\ndated 2026 and delay>0",
+        MarkupText.shown("attempts<max\ndated&nbsp;2026 and delay>0"));
+    assertEquals(
+        "while n<max\nRelease dated 2026, delay>0",
+        MarkupText.shown("while n<max\nRelease dated&nbsp;2026, delay>0"));
+    assertEquals("a   j", MarkupText.shown("a <b c=d e=\"f\" g='h' i> j"));
+    assertEquals("a   e", MarkupText.shown("a <b c = \"d\"> e"));
+    assertEquals("a   d", MarkupText.shown("a <x-y1 z_.:-0=\"\"> d"));
+    assertEquals("a   e", MarkupText.shown("a <b _c :d> e"));
+    assertEquals("a   d", MarkupText.shown("a <b\tc> d"));
+    assertEquals("a   c", MarkupText.shown("a <b/> c"));
+    assertEquals("a   d", MarkupText.shown("a <b c /> d"));
+    assertEquals("a   c", MarkupText.shown("a </b > c"));
+    assertEquals("dated  2026 ", MarkupText.shown("dated <span\r\nclass=\"d\">2026</span>"));
+  }
+
   /** What opens no comment, tag or reference GitHub decodes stays as written. */
   @ParameterizedTest
   @ValueSource(
       strings = {
-        "a <b\nc\nd> e",
         "a <b\n\nc> d",
+        "a <b c=\"d<e\"> f",
+        "a <b c=> d",
+        "a <b c d=`e`> f",
+        "a <b c/d> e",
+        "a </b c> d",
+        "a <b\n\n> c",
+        "a <b c=\"d\n \ne\"> f",
+        "a <b c=\"d",
+        "a <b c=",
+        "a <b c",
+        "a <b ",
         "a <1> b",
         "a <é> b",
         "a <_x> b",

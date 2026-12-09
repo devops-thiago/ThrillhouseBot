@@ -16,6 +16,7 @@
 package dev.thiagogonzaga.thrillhousebot.review;
 
 import java.util.Map;
+import java.util.function.IntPredicate;
 
 /**
  * A pull request's text with its markup read as GitHub shows it, near enough to look a quoted
@@ -25,16 +26,18 @@ import java.util.Map;
  * [text](destination)} or reference link {@code [text][label]} or {@code [text][]} shows its text,
  * a blank standing for the rest; and each character reference GitHub decodes is decoded.
  *
- * <p>It is no Markdown or HTML parser: a comparison such as {@code a<b and c>d} reads as a tag and
- * is taken out, and a tag or a link in a code span is read as one. A caller looks a passage up in
- * the text as written too, so this reading can only find more of the text, never less.
+ * <p>It is no Markdown or HTML parser: a tag or a link in a code span is read as one, and a few
+ * rarer forms are read otherwise than GitHub reads them (the limits AGENTS.md lists under #1701). A
+ * caller looks a passage up in the text as written too, so this reading can only find more of the
+ * text, never less.
  *
  * <p>The text is read once, left to right, so the cost follows its length however much of it looks
- * like markup. A comment that never closes runs to the end, as GitHub hides it. A tag runs to its
- * {@code >}, and a link's text, destination or label to its closing bracket, over at most one line
- * ending, as CommonMark reads them; each stops at the next {@code <}, or {@code [}, where another
- * may start, so no stretch of the text is read more than a few times. A {@code &} that opens no
- * reference GitHub decodes within {@value #MAX_REFERENCE} characters stays as written.
+ * like markup. A comment that never closes runs to the end, as GitHub hides it. A tag is read by
+ * CommonMark's grammar for one, and the first character that grammar refuses ends it; a link's
+ * text, destination or label runs to its closing bracket over at most one line ending. Each stops
+ * at the next {@code <}, or {@code [}, where another may start, so no stretch of the text is read
+ * more than a few times. A {@code &} that opens no reference GitHub decodes within {@value
+ * #MAX_REFERENCE} characters stays as written.
  */
 final class MarkupText {
 
@@ -44,8 +47,8 @@ final class MarkupText {
   static final int MAX_REFERENCE = 10;
 
   /**
-   * Line endings a tag may hold between its {@code <} and its {@code >}, and a link's text,
-   * destination or label inside its brackets, at most.
+   * Line endings a blank inside a tag, and a link's text, destination or label inside its brackets,
+   * may hold at most.
    */
   private static final int MAX_LINE_ENDINGS = 1;
 
@@ -87,33 +90,112 @@ final class MarkupText {
   }
 
   /**
-   * The comment or tag that starts at {@code at}, shown as a blank; null when none does. A tag is a
-   * {@code <}, an optional {@code /} and a letter, read to the first {@code >} before the next
-   * {@code <} and over at most {@value #MAX_LINE_ENDINGS} line ending.
+   * The comment or tag that starts at {@code at}, shown as a blank; null when none does. A tag is
+   * read as CommonMark's grammar has it: {@code <}, or {@code </} for a closing tag, and a name of
+   * letters, digits and hyphens starting with a letter; for an opening tag, attributes, each after
+   * a blank, named {@code [A-Za-z_:][A-Za-z0-9_.:-]*}, with or without an {@code =} and a value;
+   * then a blank, for an opening tag an optional {@code /}, and {@code >}. A blank is spaces and
+   * tabs with at most {@value #MAX_LINE_ENDINGS} line ending. The first character the grammar
+   * refuses ends the attempt, and so does a {@code <}, even in a quoted value.
    */
   private static Piece markup(String text, int at) {
     if (text.startsWith(COMMENT_OPEN, at)) {
       var close = text.indexOf(COMMENT_CLOSE, at + COMMENT_OPEN.length());
       return new Piece(" ", close < 0 ? text.length() : close + COMMENT_CLOSE.length());
     }
-    var i = at + 1;
-    if (i < text.length() && text.charAt(i) == '/') {
-      i++;
-    }
+    var closingTag = at + 1 < text.length() && text.charAt(at + 1) == '/';
+    var i = closingTag ? at + 2 : at + 1;
     if (i >= text.length() || !isAsciiLetter(text.charAt(i))) {
       return null;
     }
-    var lineEndings = 0;
-    while (i < text.length() && text.charAt(i) != '<' && lineEndings <= MAX_LINE_ENDINGS) {
-      if (text.charAt(i) == '>') {
-        return new Piece(" ", i + 1);
+    i = skip(text, i + 1, c -> isAsciiLetter(c) || isAsciiDigit(c) || c == '-');
+    if (!closingTag) {
+      for (var next = attribute(text, i); next > i; next = attribute(text, i)) {
+        i = next;
       }
-      if (text.charAt(i) == '\n') {
-        lineEndings++;
+    }
+    i = blank(text, i);
+    if (!closingTag && i < text.length() && text.charAt(i) == '/') {
+      i++;
+    }
+    return i < text.length() && text.charAt(i) == '>' ? new Piece(" ", i + 1) : null;
+  }
+
+  /**
+   * Where the attribute a blank at {@code from} leads to ends: its name, then, blanks around it
+   * allowed, an optional {@code =} and value. {@code from} when no attribute starts there, or when
+   * its {@code =} has no value, which no tag can hold.
+   */
+  private static int attribute(String text, int from) {
+    var name = blank(text, from);
+    if (name == from || name >= text.length() || !isAttributeStart(text.charAt(name))) {
+      return from;
+    }
+    var end =
+        skip(text, name + 1, c -> isAttributeStart(c) || isAsciiDigit(c) || c == '.' || c == '-');
+    var equals = blank(text, end);
+    if (equals >= text.length() || text.charAt(equals) != '=') {
+      return end;
+    }
+    var value = value(text, blank(text, equals + 1));
+    return value < 0 ? from : value;
+  }
+
+  /**
+   * Where the attribute value at {@code from} ends; -1 when none starts there. A quoted value runs
+   * to its closing quote, before any {@code <} or blank line; an unquoted one holds no blank,
+   * quote, {@code =}, {@code <}, {@code >} or backtick.
+   */
+  private static int value(String text, int from) {
+    if (from >= text.length()) {
+      return -1;
+    }
+    var quote = text.charAt(from);
+    if (quote != '"' && quote != '\'') {
+      var end = skip(text, from, c -> c > ' ' && "\"'=<>`".indexOf(c) < 0);
+      return end > from ? end : -1;
+    }
+    var blankLine = false;
+    for (var i = from + 1; i < text.length() && text.charAt(i) != '<'; i++) {
+      var c = text.charAt(i);
+      if (c == quote) {
+        return i + 1;
+      }
+      if (c == '\n') {
+        if (blankLine) {
+          return -1;
+        }
+        blankLine = true;
+      } else if (!isBlank(c)) {
+        blankLine = false;
+      }
+    }
+    return -1;
+  }
+
+  /**
+   * Where the blank at {@code from} ends: past its spaces and tabs, or at a line ending past the
+   * first {@value #MAX_LINE_ENDINGS}, which no tag holds.
+   */
+  private static int blank(String text, int from) {
+    var lineEndings = 0;
+    var i = from;
+    while (i < text.length() && isBlank(text.charAt(i))) {
+      if (text.charAt(i) == '\n' && ++lineEndings > MAX_LINE_ENDINGS) {
+        return i;
       }
       i++;
     }
-    return null;
+    return i;
+  }
+
+  /** Where the run of characters from {@code from} that {@code part} accepts ends. */
+  private static int skip(String text, int from, IntPredicate part) {
+    var i = from;
+    while (i < text.length() && part.test(text.charAt(i))) {
+      i++;
+    }
+    return i;
   }
 
   /**
@@ -189,7 +271,20 @@ final class MarkupText {
     return Character.isValidCodePoint(code) ? Character.toString(code) : null;
   }
 
-  private static boolean isAsciiLetter(char c) {
+  private static boolean isAsciiLetter(int c) {
     return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+  }
+
+  private static boolean isAsciiDigit(int c) {
+    return c >= '0' && c <= '9';
+  }
+
+  private static boolean isAttributeStart(int c) {
+    return isAsciiLetter(c) || c == '_' || c == ':';
+  }
+
+  /** A space, a tab, or a line ending, {@code \r\n} or {@code \n}. */
+  private static boolean isBlank(char c) {
+    return c == ' ' || c == '\t' || c == '\n' || c == '\r';
   }
 }
