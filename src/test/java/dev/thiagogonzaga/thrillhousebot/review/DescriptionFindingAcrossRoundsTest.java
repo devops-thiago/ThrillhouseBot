@@ -38,6 +38,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.UnaryOperator;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * #1701 over rounds: the #1647 description finding raised in a round older than the one the next
@@ -181,11 +183,16 @@ class DescriptionFindingAcrossRoundsTest {
     assertEquals(List.of(CODE.title()), openTitles(rounds));
   }
 
-  @Test
-  void withoutTheModelsResolvedTheReplyStillSettlesItAsBefore() {
+  /**
+   * Without the model's {@code resolved} the reply settles the finding as before: a model {@code
+   * justified} on the listed older finding is dropped, so the standing decline closes it.
+   */
+  @ParameterizedTest
+  @ValueSource(strings = {"unresolved", "justified"})
+  void withoutTheModelsResolvedTheReplyStillSettlesItAsBefore(String answer) {
     var rounds = afterACodeRound(true);
     rounds.prText = prText(FIXED);
-    rounds.answer = answering("unresolved", List.of(key(FINDING)));
+    rounds.answer = answering(answer, List.of(key(FINDING)));
 
     var third = rounds.round(List.of());
 
@@ -193,6 +200,43 @@ class DescriptionFindingAcrossRoundsTest {
     assertEquals("justified", status.status());
     assertEquals(FollowUpAnalyzer.STANDING_DECLINE_NOTE, status.note());
     assertEquals(List.of(CODE.title()), openTitles(rounds));
+  }
+
+  /** A closed description finding stays closed when the description goes back to the old claim. */
+  @Test
+  void aClosedFindingStaysClosedWhenTheDescriptionGoesBack() {
+    var rounds = afterACodeRound(false);
+    rounds.prText = prText(FIXED);
+    rounds.answer = answering("resolved", List.of(key(FINDING)));
+    rounds.round(List.of());
+    rounds.prText = prText(STALE);
+    rounds.answer = statuses -> statuses;
+    var ctx = rounds.context(List.of());
+
+    var fourth = rounds.round(List.of());
+
+    assertFalse(
+        FollowUpAnalyzer.priorListing(ctx, ctx::lineResolver, FollowUpRounds.BOT, prText(STALE))
+            .findings()
+            .contains(FINDING));
+    assertTrue(fourth.previousStatuses().stream().noneMatch(s -> s.fromEarlierRound()));
+    assertEquals(List.of(CODE.title()), openTitles(rounds));
+  }
+
+  /**
+   * A listed description finding the model reports nothing on stays open, as one the
+   * previous-findings section left out to fit its token share does.
+   */
+  @Test
+  void aListedFindingTheModelLeavesUnreportedStaysOpen() {
+    var rounds = afterACodeRound(false);
+    rounds.prText = prText(FIXED);
+    rounds.answer =
+        statuses -> statuses.stream().filter(s -> !key(FINDING).equals(s.key())).toList();
+
+    rounds.round(List.of());
+
+    assertEquals(List.of(CODE.title(), FINDING.title()), openTitles(rounds));
   }
 
   /** What the model answers on the two older findings: which it resolves, and under whose ids. */
