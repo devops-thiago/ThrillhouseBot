@@ -31,9 +31,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
+import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.UnaryOperator;
 import org.junit.jupiter.api.Test;
 
@@ -354,6 +356,67 @@ class DescriptionFindingAcrossRoundsTest {
     assertEquals("unresolved", status.status(), status.toString());
     assertTrue(status.note().startsWith(RebuttalContradiction.NOTE_LEAD_IN), status.note());
     assertTrue(third.earlierRoundCloses().isEmpty(), third.previousStatuses().toString());
+  }
+
+  /**
+   * L3-V1-06: an older round also stored the description finding one line down, under the same
+   * title. The answered list reads a finding by its file and title, so it listed that copy, with
+   * the numbered finding's own thread replies, as answered and not to be reported on. A finding the
+   * listing numbers leaves the answered list by that list's own identity.
+   */
+  @Test
+  void aSameTitleCopyOfANumberedFindingIsNotListedAsAnswered() {
+    var copy =
+        new ReviewResponse.Finding(
+            FINDING.risk(),
+            FINDING.confidence(),
+            FINDING.file(),
+            21,
+            FINDING.title(),
+            FINDING.description(),
+            null,
+            null);
+    var older =
+        List.of(
+            new ReviewResponse(List.of(copy), List.of(), null),
+            new ReviewResponse(List.of(FINDING), List.of(), null));
+    var listing = new PriorListing(List.of(CODE, FINDING), List.of(0, 2), 1);
+    var root =
+        new GitHubReviewClient.PullRequestComment(
+            1L,
+            null,
+            FINDING.file(),
+            "**"
+                + FINDING.title()
+                + "**\n\n"
+                + SuggestionFormatter.findingMarker(
+                    1, FINDING.file(), FINDING.line(), FINDING.title()),
+            new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"),
+            null);
+    var reply =
+        new GitHubReviewClient.PullRequestComment(
+            2L,
+            1L,
+            FINDING.file(),
+            REPLY,
+            new GitHubReviewClient.ReviewResponse.User("maintainer"),
+            "OWNER");
+
+    var text =
+        new FollowUpAnalyzer(new ObjectMapper())
+            .buildPreviousFindingsContext(
+                List.of(CODE),
+                true,
+                List.of(),
+                List.of(root, reply),
+                FollowUpAnalyzer.withoutNumbered(older, listing),
+                FollowUpRounds.BOT,
+                KnownWriters.ALL,
+                Set.of(),
+                List.of());
+
+    assertFalse(text.contains("Answered in earlier rounds"), text);
+    assertTrue(FollowUpAnalyzer.formatEarlierListed(listing).contains("pom.xml:20"));
   }
 
   /** The loader lists from the request's text and the pipeline from the fenced prompt's. */

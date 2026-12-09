@@ -443,7 +443,7 @@ public class FollowUpAnalyzer {
     if (finding.file() == null || finding.title() == null) {
       return;
     }
-    if (!seen.add(finding.file() + "#" + finding.title())) {
+    if (!seen.add(answeredIdentity(finding))) {
       return;
     }
     Long rootId = answeredRootComment(finding, inlineComments, botIdentity, writers);
@@ -5431,20 +5431,22 @@ public class FollowUpAnalyzer {
 
   /**
    * {@code olderAiResponses} without the findings {@code listing} numbers after the effective
-   * round's, matched by key: the rounds the "answered in earlier rounds" section is built from. A
-   * finding answered on its thread that the listing numbers because the PR text dropped what it
-   * quotes (#1701) is reported on, so that section, which tells the model not to report on what it
-   * lists, must not list it too. The same list when nothing is left out.
+   * round's, matched as the "answered in earlier rounds" section matches a finding, by its file and
+   * title ({@link #answeredIdentity}): the rounds that section is built from. A finding answered on
+   * its thread that the listing numbers because the PR text dropped what it quotes (#1701) is
+   * reported on, so that section, which tells the model not to report on what it lists, must not
+   * list it, nor another copy of it on another line, which it would show with the same thread. The
+   * same list when nothing is left out.
    */
   static List<ReviewResponse> withoutNumbered(
       List<ReviewResponse> olderAiResponses, PriorListing listing) {
     var numbered = new HashSet<String>();
     for (var id = listing.effective(); id < listing.findings().size(); id++) {
-      numbered.add(findingKey(listing.findings().get(id)));
+      numbered.add(answeredIdentity(listing.findings().get(id)));
     }
     if (olderAiResponses.stream()
         .flatMap(round -> round.findings().stream())
-        .noneMatch(finding -> numbered.contains(findingKey(finding)))) {
+        .noneMatch(finding -> numbered.contains(answeredIdentity(finding)))) {
       return olderAiResponses;
     }
     return olderAiResponses.stream()
@@ -5452,9 +5454,18 @@ public class FollowUpAnalyzer {
             round ->
                 round.withFindings(
                     round.findings().stream()
-                        .filter(finding -> !numbered.contains(findingKey(finding)))
+                        .filter(finding -> !numbered.contains(answeredIdentity(finding)))
                         .toList()))
         .toList();
+  }
+
+  /**
+   * What the "answered in earlier rounds" section reads a finding by: its file and title, the
+   * thread it shows being found by title ({@link #answeredRootComment(ReviewResponse.Finding, List,
+   * BotIdentity, VerifiedWriters)}).
+   */
+  private static String answeredIdentity(ReviewResponse.Finding finding) {
+    return finding.file() + "#" + finding.title();
   }
 
   /**
