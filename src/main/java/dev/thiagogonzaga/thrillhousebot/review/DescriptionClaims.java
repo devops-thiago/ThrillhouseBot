@@ -85,10 +85,11 @@ final class DescriptionClaims {
     if (risk == RiskLevel.CRITICAL || risk == RiskLevel.HIGH) {
       return Quoted.NONE;
     }
-    var source = DescriptionGapScreen.normalize(prText);
+    var written = withoutLabels(prText);
+    var source = DescriptionGapScreen.normalize(written);
     // The text as GitHub shows its markup too (#1701): a passage held either way is held.
-    var shown = MarkupText.shown(prText);
-    var shownSource = shown.equals(prText) ? source : DescriptionGapScreen.normalize(shown);
+    var shown = MarkupText.shown(written);
+    var shownSource = shown.equals(written) ? source : DescriptionGapScreen.normalize(shown);
     var quotes =
         Stream.of(finding.title(), finding.description())
             .filter(Objects::nonNull)
@@ -99,8 +100,22 @@ final class DescriptionClaims {
         quotes.stream()
             .anyMatch(
                 quote ->
-                    DescriptionGapScreen.holds(quote, source, prText)
+                    DescriptionGapScreen.holds(quote, source, written)
                         || DescriptionGapScreen.holds(quote, shownSource, shown)));
+  }
+
+  /**
+   * The PR's title and description out of {@code prText}, without the labels {@link
+   * PromptSections#prContext} puts before them, which hold a ":" no PR text need hold.
+   */
+  private static String withoutLabels(String prText) {
+    var titled = prText.startsWith(PromptSections.TITLE_LABEL);
+    var text = titled ? prText.substring(PromptSections.TITLE_LABEL.length()) : prText;
+    var description = titled ? text.indexOf('\n') + 1 : 0;
+    return text.startsWith(PromptSections.DESCRIPTION_LABEL, description)
+        ? text.substring(0, description)
+            + text.substring(description + PromptSections.DESCRIPTION_LABEL.length())
+        : text;
   }
 
   private static boolean suggestsCode(ReviewResponse.Finding finding) {

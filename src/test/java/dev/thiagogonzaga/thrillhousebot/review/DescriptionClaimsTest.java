@@ -250,6 +250,38 @@ class DescriptionClaimsTest {
     assertFalse(DescriptionClaims.stillHeld(blank, arrowGone));
   }
 
+  /**
+   * A passage is looked up in the PR's title and description, not in the labels the prompt puts
+   * before them: a ":" only those labels hold is gone, and holds nothing.
+   */
+  @Test
+  void theLabelsBeforeTheTitleAndDescriptionHoldNothing() {
+    var text = PromptSections.prContext("Release notes", "Ships the release on time.");
+    var colon =
+        titled(
+            "PR description states a separator the code does not print",
+            "The PR description says \":\" separates each field, but the log uses a tab.");
+    var colonAndWords =
+        titled(
+            "PR description states a separator the code does not print",
+            "The PR description says \":\" separates each field, and the PR description says"
+                + " \"fields are colon separated\", but the log uses a tab.");
+
+    assertFalse(DescriptionClaims.stillHeld(colon, text));
+    assertFalse(DescriptionClaims.withdrawn(colon, text), "too short to show it went");
+    assertFalse(DescriptionClaims.stillHeld(colonAndWords, text));
+    assertTrue(DescriptionClaims.withdrawn(colonAndWords, text));
+    assertFalse(DescriptionClaims.stillHeld(colon, PromptSections.prContext("Release", null)));
+    assertFalse(DescriptionClaims.stillHeld(colon, PromptSections.prContext(null, "Ships it.")));
+    // A ":" the title or the description holds still holds the finding.
+    assertTrue(
+        DescriptionClaims.stillHeld(colon, PromptSections.prContext("Release: notes", null)));
+    assertTrue(DescriptionClaims.stillHeld(colon, PromptSections.prContext(null, "Fields: a, b.")));
+    assertTrue(
+        DescriptionClaims.stillHeld(
+            colon, PromptSections.prContext("Release notes", "Fields are joined by \":\".")));
+  }
+
   /** A finding with no title says nothing of the PR text, whatever its description quotes. */
   @Test
   void aFindingWithNoTitleIsNotRead() {
