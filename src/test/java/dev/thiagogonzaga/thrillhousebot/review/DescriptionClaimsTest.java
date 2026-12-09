@@ -206,6 +206,42 @@ class DescriptionClaimsTest {
     }
   }
 
+  /**
+   * Two parts of the PR text named together take a plural verb: "PR title and description say",
+   * "the PR's title and body state". Read as the PR text's claim, in the title and before a quote
+   * alike. One noun before an uninflected verb ("PR state") is no claim, and neither is a compound
+   * subject that names no PR.
+   */
+  @Test
+  void twoPartsOfThePrTextNamedTogetherTakeAPluralClaimVerb() {
+    for (var title :
+        List.of(
+            "PR title and description say retries the code does not have",
+            "The PR's title and body state retries the code does not have",
+            "Pull request title or description claim retries the code does not have",
+            "PR description and title promised retries the code does not have",
+            "PR title and its description said retries the code does not have")) {
+      var finding =
+          titled(
+              title,
+              "The PR title and description say \"retries the upload three times\", but"
+                  + " `upload()` never retries.");
+      assertTrue(DescriptionClaims.withdrawn(finding, PR_TEXT), title);
+      assertTrue(
+          DescriptionClaims.stillHeld(
+              finding,
+              PromptSections.prContext("Retry the upload", "Retries the upload three times.")),
+          title);
+    }
+    for (var title :
+        List.of(
+            "PR state is not refreshed after a merge",
+            "PR title and description reach the status screen still fenced",
+            "The title and description say retries the code does not have")) {
+      assertFalse(DescriptionGapScreen.namesPrText(title), title);
+    }
+  }
+
   /** A finding quoting an arrow and a sentence of the description. */
   private static final ReviewResponse.Finding ARROW_AND_RETRIES =
       titled(

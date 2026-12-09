@@ -135,20 +135,41 @@ final class DescriptionGapScreen {
   private static final String CLAIM_VERBS = "(?:(?:state|promise)[sd]|claim(?:s|ed)|says|said)";
 
   /**
+   * {@link #CLAIM_VERBS} and their plural forms, for two parts of the PR text named together: say,
+   * state, claim, promise. After such a subject none reads as a noun.
+   */
+  private static final String PLURAL_CLAIM_VERBS =
+      "(?:(?:state|promise)[sd]?|claim(?:s|ed)?|says?|said)";
+
+  /** A part of the pull request's own text. */
+  private static final String PR_TEXT_PART = "(?:description|title|body)";
+
+  /**
    * What attributes a quote to the pull request's own text when a finding is held to that text
    * (#1701): the PR, or its description, title or body, stating or claiming something, the verb
-   * right after the name ("the PR description says", "the pull request states"). Naming the text is
-   * not enough: "the PR description reaches the screen" or "the PR reads the value" is about code
-   * that handles it. Narrower than {@link #CLAIM_CUES}, which reads a gap bullet: a finding is no
-   * bullet under the section's intro line, so a claim verb opening a clause has no elided subject,
-   * and the author's words, or another document's description, can be a thread reply or a file of
-   * the change, not the PR text.
+   * right after the name ("the PR description says", "the pull request states"), or two of those
+   * parts named together with a plural verb ("the PR title and description say", "the PR's title
+   * and body state"). Naming the text is not enough: "the PR description reaches the screen" or
+   * "the PR reads the value" is about code that handles it. Narrower than {@link #CLAIM_CUES},
+   * which reads a gap bullet: a finding is no bullet under the section's intro line, so a claim
+   * verb opening a clause has no elided subject, and the author's words, or another document's
+   * description, can be a thread reply or a file of the change, not the PR text.
    */
   private static final List<Pattern> PR_TEXT_CUES =
       List.of(
           Pattern.compile(
-              "(?i)\\b(?:pr|pull request)(?:['’]s)?(?:\\s++(?:description|title|body))?\\s++"
+              "(?i)\\b(?:pr|pull request)(?:['’]s)?(?:\\s++"
+                  + PR_TEXT_PART
+                  + ")?\\s++"
                   + CLAIM_VERBS
+                  + "\\b"),
+          Pattern.compile(
+              "(?i)\\b(?:pr|pull request)(?:['’]s)?\\s++"
+                  + PR_TEXT_PART
+                  + "\\s++(?:and|or)\\s++(?:(?:its|the)\\s++)?"
+                  + PR_TEXT_PART
+                  + "\\s++"
+                  + PLURAL_CLAIM_VERBS
                   + "\\b"));
 
   /**

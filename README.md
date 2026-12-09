@@ -1121,12 +1121,13 @@ still holds any of the quoted passages, the finding stays open and its status
 note says so.
 
 A finding counts as one about the description only when its title says what the
-PR, or its description, title or body, states, says, claims or promises, and
-only the words it quotes as the PR's are weighed. A finding about the code, one
-with a suggested code change, and one rated high or critical still need their
-file to change. A finding whose title says what the PR description states but
-quotes words the description never held reads as fixed once the model reports
-it resolved.
+PR, or its description, title or body, states, says, claims or promises, or what
+two of them say, state, claim or promise together ("the PR title and description
+say"), and only the words it quotes as the PR's are weighed. A finding about the
+code, one with a suggested code change, and one rated high or critical still
+need their file to change. A finding whose title says what the PR description
+states but quotes words the description never held reads as fixed once the model
+reports it resolved.
 
 A gap stays listed on later rounds until one of these happens: the summary call
 says what resolved it, the same gap is reported again, the quoted claim leaves
