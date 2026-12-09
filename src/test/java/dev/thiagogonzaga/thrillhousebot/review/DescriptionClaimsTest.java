@@ -431,12 +431,18 @@ class DescriptionClaimsTest {
             "Retries while attempts<max\ndated &#50;026-12-04 and delay>0",
             "Retries while n<max\nRelease dated&nbsp;2026-12-04, delay>0",
             // A quote in a code span opens no value that runs over a second line ending.
-            "Fixes `<img alt=\"` so the\nrelease [dated](https://example.com/n) 2026-12-04 no"
-                + " longer\nbreaks on `\">`",
-            "Fixes `<img alt=\"` so the\nrelease dated&nbsp;2026-12-04 no longer\nbreaks on"
-                + " `\">`",
-            "Fixes alt text such as `<img alt=\"`:\n- Release [dated](https://example.com/n)"
-                + " 2026-12-04\n- `\">` is escaped",
+            """
+            Fixes `<img alt="` so the
+            release [dated](https://example.com/n) 2026-12-04 no longer
+            breaks on `">`""",
+            """
+            Fixes `<img alt="` so the
+            release dated&nbsp;2026-12-04 no longer
+            breaks on `">`""",
+            """
+            Fixes alt text such as `<img alt="`:
+            - Release [dated](https://example.com/n) 2026-12-04
+            - `">` is escaped""",
             "`<img alt=\"`\n> dated&nbsp;2026-12-04\n`\">`")) {
       var text = staleWithDate(written);
       assertTrue(DescriptionClaims.stillHeld(Pr1647Fixture.FINDING, text), written);
