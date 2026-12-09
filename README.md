@@ -1114,8 +1114,14 @@ once the description no longer holds the words the finding quotes from it, even
 though the finding's file is unchanged, and whichever earlier review raised it.
 A maintainer's reply on its thread does not turn that fix into a decline. While
 the description still holds the words, the finding stays open and its status
-note says so. A finding with a suggested code change, or rated high or
-critical, still needs its file to change.
+note says so.
+
+A finding counts as one about the description only when its title names the PR
+description, title or body, or says what the PR states or claims, and only the
+words it quotes as the PR's are weighed. A finding about the code, one with a
+suggested code change, and one rated high or critical still need their file to
+change. A finding whose title names the PR description but quotes words the
+description never held reads as fixed once the model reports it resolved.
 
 A gap stays listed on later rounds until one of these happens: the summary call
 says what resolved it, the same gap is reported again, the quoted claim leaves
