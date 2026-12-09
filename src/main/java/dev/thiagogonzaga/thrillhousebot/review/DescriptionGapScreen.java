@@ -144,6 +144,9 @@ final class DescriptionGapScreen {
   /** A part of the pull request's own text. */
   private static final String PR_TEXT_PART = "(?:description|title|body)";
 
+  /** The pull request named, or named as an owner: "PR", "pull request's". */
+  private static final String PR_NAME = "(?:pr|pull request)(?:['’]s)?";
+
   /**
    * What attributes a quote to the pull request's own text when a finding is held to that text
    * (#1701): the PR, or its description, title or body, stating or claiming something, the verb
@@ -158,15 +161,15 @@ final class DescriptionGapScreen {
   private static final List<Pattern> PR_TEXT_CUES =
       List.of(
           Pattern.compile(
-              "(?i)\\b(?:pr|pull request)(?:['’]s)?(?:\\s++"
-                  + PR_TEXT_PART
-                  + ")?\\s++"
-                  + CLAIM_VERBS
-                  + "\\b"),
+              "(?i)\\b" + PR_NAME + "(?:\\s++" + PR_TEXT_PART + ")?\\s++" + CLAIM_VERBS + "\\b"),
           Pattern.compile(
-              "(?i)\\b(?:pr|pull request)(?:['’]s)?(?:\\s++"
+              "(?i)\\b"
+                  + PR_NAME
+                  + "(?:\\s++"
                   + PR_TEXT_PART
-                  + ")?\\s++(?:and|or)\\s++(?:(?:its|the|(?:pr|pull request)(?:['’]s)?)\\s++)?"
+                  + ")?\\s++(?:and|or)\\s++(?:(?:its|the|"
+                  + PR_NAME
+                  + ")\\s++)?"
                   + PR_TEXT_PART
                   + "\\s++"
                   + PLURAL_CLAIM_VERBS
