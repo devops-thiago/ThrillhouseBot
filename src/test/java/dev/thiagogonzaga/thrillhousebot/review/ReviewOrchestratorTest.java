@@ -741,7 +741,7 @@ class ReviewOrchestratorTest {
     void unresolvedBodyCarriesTheModelsReasonForAReplyItDidNotAccept() {
       // #963: the model's reason for keeping a replied-on finding open reaches the body under its
       // own lead-in, which does not claim the reply was a decline; a plain model note does not.
-      var weighed = RebuttalContradiction.unsettledReplyNote("The executor still runs it.", true);
+      var weighed = RebuttalContradiction.unsettledReplyNote("The executor still runs it.", BOT_ID);
       var result =
           new ReviewResult(
               List.of(),
@@ -769,6 +769,60 @@ class ReviewOrchestratorTest {
       assertTrue(body.contains("The executor still runs it."), body);
       assertFalse(body.contains(RebuttalContradiction.NOTE_LEAD_IN), body);
       assertFalse(body.contains("model-only note"), body);
+    }
+
+    @Test
+    void aHeldResolvedsReplyNoteReachesTheBodyAsWrittenWithItsDirectivesInCodeSpans() {
+      // #1701: the content check's reason ends in one full stop, and the directives the note names
+      // stay commands after the scrub and the prose escape: in code spans, under the bot's mention.
+      var held =
+          RebuttalContradiction.unsettledReplyNote(ModelStatusScreen.CONTRADICTED_NOTE, BOT_ID);
+      var heldToTheDescription =
+          RebuttalContradiction.unsettledReplyNote(ModelStatusScreen.DESCRIPTION_HELD_NOTE, BOT_ID);
+      var result =
+          new ReviewResult(
+              List.of(),
+              0,
+              0,
+              0,
+              0,
+              null,
+              ReviewState.COMMENT,
+              false,
+              "",
+              List.of(
+                  new ReviewResult.PreviousFindingStatus(1, "unresolved", held),
+                  new ReviewResult.PreviousFindingStatus(2, "unresolved", heldToTheDescription)),
+              List.of(),
+              0);
+
+      reviewPublisher.postReview("auth", "owner", "repo", 5, "sha", result, resolverFor());
+
+      var captor = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
+      verify(reviewClient)
+          .createReview(eq("auth"), anyString(), eq("owner"), eq("repo"), eq(5), captor.capture());
+      var body = captor.getValue().body();
+      assertTrue(
+          body.contains(
+              RebuttalContradiction.REPLY_LEAD_IN
+                  + " reported resolved, but the finding's file is unchanged or its flagged code is"
+                  + " still in the diff and the suggested fix is not. To settle it, change the code,"
+                  + " reply `@thrillhousebot resolved` on its thread, or decline it on the PR"
+                  + " conversation with `@thrillhousebot declined <path>:<line> — <title>` and the"
+                  + " reason on the next line."),
+          body);
+      assertTrue(
+          body.contains(
+              RebuttalContradiction.REPLY_LEAD_IN
+                  + " reported resolved, but the PR description still holds the passage this"
+                  + " finding quotes. To settle it, edit the description, change the code, reply"
+                  + " `@thrillhousebot resolved` on its thread, or decline it on the PR"
+                  + " conversation with `@thrillhousebot declined <path>:<line> — <title>` and the"
+                  + " reason on the next line."),
+          body);
+      assertFalse(body.contains(".."), body);
+      assertFalse(body.contains("is not If"), body);
+      assertFalse(body.contains("reply again"), body);
     }
 
     @Test

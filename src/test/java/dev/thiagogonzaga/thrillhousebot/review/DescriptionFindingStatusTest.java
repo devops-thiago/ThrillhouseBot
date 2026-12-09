@@ -438,7 +438,8 @@ class DescriptionFindingStatusTest {
     var note = second.previousStatuses().get(0).note();
     if (replied) {
       assertEquals(
-          RebuttalContradiction.unsettledReplyNote(ModelStatusScreen.DESCRIPTION_HELD_NOTE, true),
+          RebuttalContradiction.unsettledReplyNote(
+              ModelStatusScreen.DESCRIPTION_HELD_NOTE, FollowUpRounds.BOT),
           note);
     } else {
       assertEquals(ModelStatusScreen.DESCRIPTION_HELD_NOTE, note);
@@ -446,8 +447,9 @@ class DescriptionFindingStatusTest {
   }
 
   /**
-   * L3-V1-07: the note is a sentence of its own, wherever it stands: on its own, and before the
-   * hint the reply's lead-in adds, with one full stop between them.
+   * L3-V1-07: the note is a sentence of its own, wherever it stands: on its own, and before what
+   * the reply's lead-in adds after it, with one full stop between them. That names what settles the
+   * finding, editing the description first (#1701).
    */
   @Test
   void theDescriptionNoteEndsItsSentence() {
@@ -462,8 +464,10 @@ class DescriptionFindingStatusTest {
         ModelStatusScreen.DESCRIPTION_HELD_NOTE);
     assertEquals(
         "Reply on this finding's thread weighed, finding kept open: reported resolved, but the PR"
-            + " description still holds the passage this finding quotes. If the reply declines the"
-            + " finding, reply again to keep the decline.",
+            + " description still holds the passage this finding quotes. To settle it, edit the"
+            + " description, change the code, reply `@thrillhousebot resolved` on its thread, or"
+            + " decline it on the PR conversation with `@thrillhousebot declined <path>:<line> —"
+            + " <title>` and the reason on the next line.",
         note);
   }
 }

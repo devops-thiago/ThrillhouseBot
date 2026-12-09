@@ -21,6 +21,7 @@ import static org.junit.jupiter.params.provider.Arguments.arguments;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
@@ -1719,6 +1720,84 @@ class RebuttalContradictionTest {
           RebuttalContradiction.unconfirmedDeclineNote(
               finding, BotIdentity.of("thrillhousebot[bot]")));
     }
+  }
+
+  // #1701: the note of a finding kept open over a reply ends its reason and names what settles it.
+
+  private static final BotIdentity BOT = BotIdentity.of("thrillhousebot[bot]");
+
+  /** The part of the note after its reason, for a finding about code. */
+  private static final String CODE_EXITS =
+      " To settle it, change the code, reply `@thrillhousebot resolved` on its thread, or decline"
+          + " it on the PR conversation with `@thrillhousebot declined <path>:<line> — <title>` and"
+          + " the reason on the next line.";
+
+  /**
+   * One full stop ends the reason before the exits: none is added after one that ends a sentence,
+   * closing quotes and brackets aside, and the reason is put in as it reads, blanks around it cut.
+   */
+  @ParameterizedTest
+  @MethodSource("endedReasons")
+  void theReplyNoteEndsItsReasonWithOneFullStop(String reason, String ended) {
+    assertEquals(
+        RebuttalContradiction.REPLY_LEAD_IN + " " + ended + CODE_EXITS,
+        RebuttalContradiction.unsettledReplyNote(reason, BOT));
+  }
+
+  static Stream<Arguments> endedReasons() {
+    return Stream.of(
+        arguments("still there", "still there."),
+        arguments("  still there \n", "still there."),
+        arguments("The fix is not pushed yet.", "The fix is not pushed yet."),
+        arguments("Is it fixed?", "Is it fixed?"),
+        arguments("Not yet!", "Not yet!"),
+        arguments("It stops at…", "It stops at…"),
+        arguments("The reply says \"done.\"", "The reply says \"done.\""),
+        arguments("The reply says ‘done.’", "The reply says ‘done.’"),
+        arguments("The reply says “done.”", "The reply says “done.”"),
+        arguments("(See the executor.)", "(See the executor.)"),
+        arguments("[See the executor.]", "[See the executor.]"),
+        arguments("It still calls 'run'", "It still calls 'run'."),
+        arguments("It still calls `run()`", "It still calls `run()`."),
+        arguments("See the executor (Main.scala)", "See the executor (Main.scala)."),
+        arguments("The reply quotes \"done\"", "The reply quotes \"done\"."),
+        arguments(")", ")."),
+        arguments(ModelStatusScreen.CONTRADICTED_NOTE, ModelStatusScreen.CONTRADICTED_NOTE));
+  }
+
+  /**
+   * No reply note says that replying again keeps a decline: a further reply on the thread is
+   * weighed like the first, and only the decline re-check's push-back ends on a second one.
+   */
+  @Test
+  void theReplyNoteNeverAsksForASecondReply() {
+    for (var reason :
+        List.of(
+            "The executor still runs it.",
+            ModelStatusScreen.CONTRADICTED_NOTE,
+            ModelStatusScreen.DESCRIPTION_HELD_NOTE)) {
+      var note = RebuttalContradiction.unsettledReplyNote(reason, BOT);
+      assertFalse(note.toLowerCase(Locale.ROOT).contains("reply again"), note);
+      assertTrue(note.startsWith(RebuttalContradiction.REPLY_LEAD_IN + " "), note);
+      assertTrue(RebuttalContradiction.explainsKeptFinding(note), note);
+    }
+  }
+
+  /** The exits name the installation's own mention, never the shipped one. */
+  @Test
+  void theReplyNoteNamesTheDirectivesUnderTheInstallationsMention() {
+    var note =
+        RebuttalContradiction.unsettledReplyNote(
+            ModelStatusScreen.DESCRIPTION_HELD_NOTE, BotIdentity.of("acme-reviewer[bot]"));
+
+    assertTrue(
+        note.endsWith(
+            " To settle it, edit the description, change the code, reply `@acme-reviewer"
+                + " resolved` on its thread, or decline it on the PR conversation with"
+                + " `@acme-reviewer declined <path>:<line> — <title>` and the reason on the next"
+                + " line."),
+        note);
+    assertFalse(note.contains("thrillhousebot"), note);
   }
 
   // A finding with no file is named by its line alone, as the other lists name it, not as "null".

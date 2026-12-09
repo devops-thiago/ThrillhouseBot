@@ -550,18 +550,55 @@ final class RebuttalContradiction {
 
   /**
    * The note of a finding the review still reports open after a maintainer answered it on its
-   * thread (#963), the model's own reason under {@link #REPLY_LEAD_IN}, so the review body explains
-   * why the reply did not settle it as the deterministic re-check's notes do. Nothing here reads
-   * whether the reply declined the finding or acknowledged it, so the note does not say it was a
-   * decline: the hint to reply again is conditional on the reply having declined it.
+   * thread (#963): why it stays open, under {@link #REPLY_LEAD_IN}, so the review body explains why
+   * the reply did not settle it as the deterministic re-check's notes do, then what settles it
+   * (#1701). The reason is the model's own, or the content check's when it held a {@code resolved}
+   * the model reported ({@link ModelStatusScreen}). Nothing here reads whether the reply declined
+   * the finding or acknowledged it, so the note does not say it was a decline.
    *
-   * @param lone whether the thread carries a single maintainer reply, which the second one ends
+   * <p>The note asks for no further reply. One is weighed like the first: no rule settles this hold
+   * on a second reply the way a second reply ends the decline re-check's push-back, and on #1647
+   * the model read both replies as a fix and the content check held the finding both times. So the
+   * note names the exits that do settle it: changing the code, which lets the model's {@code
+   * resolved} stand (editing the description first, for a finding held to the PR description,
+   * {@link ModelStatusScreen#DESCRIPTION_HELD_NOTE}); a {@code resolved} directive replied on its
+   * thread; and a {@code declined} directive on the PR conversation. The directives are code spans
+   * under the installation's mention, as the bot's other hints are, and one full stop ends the
+   * reason before them ({@link #endingASentence}).
    */
-  static String unsettledReplyNote(String reason, boolean lone) {
+  static String unsettledReplyNote(String reason, BotIdentity botIdentity) {
+    var held = reason.strip();
     return REPLY_LEAD_IN
         + " "
-        + reason.strip()
-        + (lone ? " If the reply declines the finding, reply again to keep the decline." : "");
+        + endingASentence(held)
+        + " To settle it, "
+        + (ModelStatusScreen.DESCRIPTION_HELD_NOTE.equals(held)
+            ? "edit the description, change the code"
+            : "change the code")
+        + ", reply `@"
+        + botIdentity.primaryMention()
+        + " resolved` on its thread, or decline it on the PR conversation with `@"
+        + botIdentity.primaryMention()
+        + " declined <path>:<line> — <title>` and the reason on the next line.";
+  }
+
+  /** What ends a sentence: a full stop, a question or exclamation mark, or an ellipsis. */
+  private static final String SENTENCE_ENDS = ".?!…";
+
+  /** What may follow the end of a sentence and still close it: closing quotes and brackets. */
+  private static final String AFTER_SENTENCE_END = "\"'”’)]";
+
+  /**
+   * {@code text} as a sentence: as it is when it already ends one ({@link #SENTENCE_ENDS}, closing
+   * quotes and brackets after it aside), otherwise with a full stop, so that a reason such as
+   * "still there" does not run into the sentence after it.
+   */
+  private static String endingASentence(String text) {
+    var end = text.length();
+    while (end > 0 && AFTER_SENTENCE_END.indexOf(text.charAt(end - 1)) >= 0) {
+      end--;
+    }
+    return end > 0 && SENTENCE_ENDS.indexOf(text.charAt(end - 1)) >= 0 ? text : text + ".";
   }
 
   /**

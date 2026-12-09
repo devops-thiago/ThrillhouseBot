@@ -1118,7 +1118,9 @@ passage with no letter or digit, is too short to show it was taken out, so a
 finding quoting only such passages keeps the check on its file. A maintainer's
 reply on its thread does not turn that fix into a decline. While the description
 still holds any of the quoted passages, the finding stays open and its status
-note says so.
+note says so. Once a maintainer has replied on its thread, the review body also
+names what settles it, editing the description first (see
+[Re-checking declines](#re-checking-declines)).
 
 A finding counts as one about the description only when its title says what the
 PR, or its description, title or body, states, says, claims or promises, and
@@ -1180,12 +1182,19 @@ the claim and the contradicting line. The check is conservative:
   thread, the review body says why, while the decline re-check is enabled. A
   decline the re-check overturns reads "Decline re-checked against the code
   and not accepted: …" with the code (a line, or a comment that says the path
-  runs concurrently) that refutes the reply. Otherwise the model's status note
-  is quoted under "Reply on this finding's thread weighed, finding kept open:
-  …", since the reply may decline the finding or acknowledge it; while the
-  thread has a single reply, the note ends with "If the reply declines the
-  finding, reply again to keep the decline." A finding nobody replied to, or
-  whose status note is empty, gets no such note.
+  runs concurrently) that refutes the reply. Otherwise the status note is
+  quoted under "Reply on this finding's thread weighed, finding kept open:
+  …", since the reply may decline the finding or acknowledge it. That note is
+  the model's reason, or, when the model reported the finding resolved and the
+  bot kept it open because its file is unchanged or its flagged code is still
+  in the diff, the bot's reason. It ends with what settles the finding: "To
+  settle it, change the code, reply `@thrillhousebot resolved` on its thread,
+  or decline it on the PR conversation with
+  `@thrillhousebot declined <path>:<line> — <title>` and the reason on the
+  next line." For a finding about the PR description it names editing the
+  description first. It does not ask for another reply on the thread: the
+  review weighs that like the first. A finding nobody replied to, or whose
+  status note is empty, gets no such note.
 
 A follow-up round's model reports on the findings of the newest round that
 raised any. A decline on a finding from an older round is weighed by the
