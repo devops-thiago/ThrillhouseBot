@@ -97,6 +97,19 @@ class DescriptionFindingStatusTest {
     return screen(finding, change, prText).screen(List.of(resolved(finding))).getFirst();
   }
 
+  /** The #1647 finding raised again, on {@code line}, under a title of its own. */
+  private static ReviewResponse.Finding onLine(int line) {
+    return new ReviewResponse.Finding(
+        FINDING.risk(),
+        FINDING.confidence(),
+        FINDING.file(),
+        line,
+        FINDING.title() + " on line " + line,
+        FINDING.description(),
+        null,
+        null);
+  }
+
   /** The #1647 finding with {@code risk} and {@code suggestionNew}. */
   private static ReviewResponse.Finding rated(String risk, String suggestionNew) {
     return new ReviewResponse.Finding(
@@ -104,6 +117,31 @@ class DescriptionFindingStatusTest {
   }
 
   // --- The screen ---
+
+  /** A screen reads the PR text once, however many description findings it is asked about. */
+  @Test
+  void aScreenReadsThePrTextOnceForEveryDescriptionFinding() {
+    var findings = List.of(FINDING, onLine(21), onLine(22));
+    var statuses =
+        List.of(
+            new ReviewResponse.PreviousFindingStatus(1, "resolved", RESOLVED_NOTE, keyOf(FINDING)),
+            new ReviewResponse.PreviousFindingStatus(
+                2, "resolved", RESOLVED_NOTE, keyOf(findings.get(1))),
+            new ReviewResponse.PreviousFindingStatus(
+                3, "resolved", RESOLVED_NOTE, keyOf(findings.get(2))));
+    var screen =
+        new ModelStatusScreen(
+            new PriorListing(findings, List.of(0, 0, 0), 3),
+            diff(FileChange.UNCHANGED),
+            Map.of(),
+            prText(FIXED));
+    var before = DescriptionClaims.TEXT_READS.get();
+
+    var screened = screen.screen(statuses);
+
+    assertEquals(statuses, screened, "each resolved stands on the fixed description");
+    assertEquals(1, DescriptionClaims.TEXT_READS.get() - before);
+  }
 
   @Test
   void thePr1647ResolvedStandsOnceTheDescriptionNoLongerHoldsTheDateItQuotes() {

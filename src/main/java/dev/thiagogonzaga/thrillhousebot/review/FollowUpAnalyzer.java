@@ -5312,11 +5312,13 @@ public class FollowUpAnalyzer {
       replay.reportedRound().forEach(finding -> effectiveKeys.add(findingKey(finding)));
       // One list per tier, in listing order, each in the replay's order; the last is not listed.
       var tiers = Stream.generate(ArrayList<OpenFinding>::new).limit(NOT_LISTED + 1L).toList();
+      // The PR text is read once for the listing, however many findings it is asked about.
+      var withdrawn = DescriptionClaims.withdrawnIn(prText);
       for (var entry : replay.open().entrySet()) {
         if (!effectiveKeys.contains(entry.getKey())) {
           var open = entry.getValue();
           tiers
-              .get(listingTier(open, lineResolver, inlineComments, botIdentity, writers, prText))
+              .get(listingTier(open, lineResolver, inlineComments, botIdentity, writers, withdrawn))
               .add(open);
         }
       }
@@ -5355,7 +5357,7 @@ public class FollowUpAnalyzer {
       List<GitHubReviewClient.PullRequestComment> inlineComments,
       BotIdentity botIdentity,
       VerifiedWriters writers,
-      String prText) {
+      Predicate<ReviewResponse.Finding> withdrawn) {
     var finding = open.finding();
     if (answeredRootComment(finding, open.id(), inlineComments, botIdentity, writers) == null) {
       var resolver = lineResolver.get();
@@ -5368,7 +5370,7 @@ public class FollowUpAnalyzer {
         return MAY_HAVE_CHANGED;
       }
     }
-    return DescriptionClaims.withdrawn(finding, prText) ? CLAIM_WITHDRAWN : NOT_LISTED;
+    return withdrawn.test(finding) ? CLAIM_WITHDRAWN : NOT_LISTED;
   }
 
   /**

@@ -239,6 +239,37 @@ class DescriptionFindingAcrossRoundsTest {
     assertEquals(List.of(CODE.title(), FINDING.title()), openTitles(rounds));
   }
 
+  /** A listing reads the PR text once, however many older description findings it weighs. */
+  @Test
+  void aListingReadsThePrTextOnceForEveryOlderDescriptionFinding() {
+    var rounds = new FollowUpRounds(BlockingStrictness.BALANCED);
+    rounds.prText = prText(STALE);
+    var older = List.of(FINDING, onLine(21), onLine(22));
+    rounds.round(older);
+    rounds.round(List.of(CODE));
+    var ctx = rounds.context(List.of());
+    var before = DescriptionClaims.TEXT_READS.get();
+
+    var listing =
+        FollowUpAnalyzer.priorListing(ctx, ctx::lineResolver, FollowUpRounds.BOT, prText(FIXED));
+
+    assertEquals(List.of(CODE, FINDING, older.get(1), older.get(2)), listing.findings());
+    assertEquals(1, DescriptionClaims.TEXT_READS.get() - before);
+  }
+
+  /** The #1647 finding raised again, on {@code line}, under a title of its own. */
+  private static ReviewResponse.Finding onLine(int line) {
+    return new ReviewResponse.Finding(
+        FINDING.risk(),
+        FINDING.confidence(),
+        FINDING.file(),
+        line,
+        FINDING.title() + " on line " + line,
+        FINDING.description(),
+        null,
+        null);
+  }
+
   /** What the model answers on the two older findings: which it resolves, and under whose ids. */
   private record OlderAnswer(String name, boolean swapped, List<ReviewResponse.Finding> resolved) {}
 
