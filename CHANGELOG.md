@@ -4,6 +4,13 @@ All notable changes to ThrillhouseBot.
 
 ## [Unreleased]
 
+### Errata
+
+- The `[0.10.0]` section's **Fixed** entry "An unmet linked-issue criterion stays listed when a
+  commit is reviewed again" (#1200) says more than the code does. Every review of a commit rebuilds
+  the line from the newest verdict stored for that commit, so a later review of the same commit
+  that judges the criterion met removes the line, also when that judgement is wrong.
+
 ## [0.10.0] - 2026-12-08
 
 ### Breaking changes
