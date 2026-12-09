@@ -785,13 +785,13 @@ also posts a finding through the publisher and finds its thread from the stored 
   one as that whole word (`DescriptionGapScreen.holds`); `withdrawn` while it holds none and at
   least one is long enough to show it was taken out (`judged`); a quote with no letter or digit
   holds only where the text has it word for word. The text is the PR's title and description,
-  without the `Title: ` and `Description:` labels `PromptSections.prContext` puts before them, and
-  it is looked up as written and as GitHub shows its markup (`MarkupText`, in one pass: HTML
-  comments out; a tag out where CommonMark's tag grammar reads one, each blank in it holding at most
-  one line ending, the first character the grammar refuses or a `<` ending it; an inline or
-  reference link read as its text, its text, destination or label running over at most one line
-  ending; character references decoded), a passage held either way being held, so reading the markup
-  can only hold more.
+  without the `Title: ` and `Description:` labels `PromptSections.prContext` puts before them (a
+  quote that opens with one of them is looked up without it), and the text is looked up as written
+  and as GitHub shows its markup (`MarkupText`, in one pass: HTML comments out; a tag out where
+  CommonMark's tag grammar reads one, each blank in it holding at most one line ending, the first
+  character the grammar refuses or a `<` ending it; an inline or reference link read as its text,
+  its text, destination or label running over at most one line ending; character references
+  decoded), a passage held either way being held, so reading the markup can only hold more.
   - The model's `resolved` is still needed. On a file unchanged since the raising round, or whose
     change is unknown with its anchor present, `ModelStatusScreen` lets it stand when the claim is
     withdrawn and holds it under `DESCRIPTION_HELD_NOTE` while the text still holds a passage.

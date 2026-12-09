@@ -16,6 +16,7 @@
 package dev.thiagogonzaga.thrillhousebot.review;
 
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
+import java.util.List;
 import java.util.Objects;
 import java.util.stream.Stream;
 
@@ -42,6 +43,10 @@ import java.util.stream.Stream;
 final class DescriptionClaims {
 
   private DescriptionClaims() {}
+
+  /** The labels {@link PromptSections#prContext} puts before the PR title and description. */
+  private static final List<String> LABELS =
+      List.of(PromptSections.TITLE_LABEL.strip(), PromptSections.DESCRIPTION_LABEL.strip());
 
   /**
    * Whether a finding quotes a passage of the PR text long enough to show it was taken out, and
@@ -94,6 +99,7 @@ final class DescriptionClaims {
         Stream.of(finding.title(), finding.description())
             .filter(Objects::nonNull)
             .flatMap(text -> DescriptionGapScreen.prTextQuotes(text).stream())
+            .map(DescriptionClaims::withoutLabel)
             .toList();
     return new Quoted(
         quotes.stream().anyMatch(quote -> DescriptionGapScreen.judged(quote, source)),
@@ -116,6 +122,18 @@ final class DescriptionClaims {
         ? text.substring(0, description)
             + text.substring(description + PromptSections.DESCRIPTION_LABEL.length())
         : text;
+  }
+
+  /**
+   * {@code quote} without the label it opens with, if any: a title or description quoted as the
+   * prompt shows it is looked up as the text is, without its label.
+   */
+  private static String withoutLabel(String quote) {
+    return LABELS.stream()
+        .filter(quote::startsWith)
+        .findFirst()
+        .map(label -> quote.substring(label.length()))
+        .orElse(quote);
   }
 
   private static boolean suggestsCode(ReviewResponse.Finding finding) {

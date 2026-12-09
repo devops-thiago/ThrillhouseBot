@@ -283,6 +283,36 @@ class DescriptionClaimsTest {
             colon, PromptSections.prContext("Release notes", "Fields are joined by \":\".")));
   }
 
+  /**
+   * A quote that opens with one of those labels is looked up without it, as the text is: a title or
+   * description quoted as the prompt shows it holds the finding while the PR text still says it,
+   * and only then. A one-word quote only a label holds is gone.
+   */
+  @Test
+  void aQuoteThatOpensWithALabelIsLookedUpWithoutIt() {
+    var quotedTitle =
+        titled(
+            "PR title states a release the page does not show",
+            "The PR title states \"Title: Release notes for v2\", but the page shows v1.");
+    var described =
+        titled(
+            "PR description states a release the page does not show",
+            "The PR description states \"Description: Ships the release notes\", but the page"
+                + " shows none.");
+    var oneWord =
+        titled(
+            "PR description states a heading the page does not show",
+            "The PR description says \"Description\" heads the page, but the page has none.");
+    var text = PromptSections.prContext("Release notes for v2", "Ships the release notes.");
+    var renamed = PromptSections.prContext("Release notes", "Ships the page.");
+
+    for (var finding : List.of(quotedTitle, described)) {
+      assertTrue(DescriptionClaims.stillHeld(finding, text), finding.title());
+      assertTrue(DescriptionClaims.withdrawn(finding, renamed), finding.title());
+    }
+    assertFalse(DescriptionClaims.stillHeld(oneWord, text));
+  }
+
   /** A finding with no title says nothing of the PR text, whatever its description quotes. */
   @Test
   void aFindingWithNoTitleIsNotRead() {
