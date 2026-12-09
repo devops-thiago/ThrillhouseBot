@@ -47,8 +47,8 @@ final class MarkupText {
   static final int MAX_REFERENCE = 10;
 
   /**
-   * Line endings a blank inside a tag, and a link's text, destination or label inside its brackets,
-   * may hold at most.
+   * Line endings a blank or a quoted value inside a tag, and a link's text, destination or label
+   * inside its brackets, may hold at most.
    */
   private static final int MAX_LINE_ENDINGS = 1;
 
@@ -95,8 +95,9 @@ final class MarkupText {
    * letters, digits and hyphens starting with a letter; for an opening tag, attributes, each after
    * a blank, named {@code [A-Za-z_:][A-Za-z0-9_.:-]*}, with or without an {@code =} and a value;
    * then a blank, for an opening tag an optional {@code /}, and {@code >}. A blank is spaces and
-   * tabs with at most {@value #MAX_LINE_ENDINGS} line ending. The first character the grammar
-   * refuses ends the attempt, and so does a {@code <}, even in a quoted value.
+   * tabs with at most {@value #MAX_LINE_ENDINGS} line ending, and a quoted value holds no more. The
+   * first character the grammar refuses ends the attempt, and so does a {@code <}, even in a quoted
+   * value.
    */
   private static Piece markup(String text, int at) {
     if (text.startsWith(COMMENT_OPEN, at)) {
@@ -143,8 +144,8 @@ final class MarkupText {
 
   /**
    * Where the attribute value at {@code from} ends; -1 when none starts there. A quoted value runs
-   * to its closing quote, before any {@code <} or blank line; an unquoted one holds no blank,
-   * quote, {@code =}, {@code <}, {@code >} or backtick.
+   * to its closing quote, before any {@code <} and over at most {@value #MAX_LINE_ENDINGS} line
+   * ending; an unquoted one holds no blank, quote, {@code =}, {@code <}, {@code >} or backtick.
    */
   private static int value(String text, int from) {
     if (from >= text.length()) {
@@ -160,22 +161,17 @@ final class MarkupText {
 
   /**
    * Where the value the {@code quote} at {@code from} opens ends, past its closing quote; -1 when a
-   * {@code <} or a blank line comes first.
+   * {@code <} or a line ending past the first {@value #MAX_LINE_ENDINGS} comes first.
    */
   private static int quotedValue(String text, int from, char quote) {
-    var blankLine = false;
+    var lineEndings = 0;
     for (var i = from + 1; i < text.length() && text.charAt(i) != '<'; i++) {
       var c = text.charAt(i);
       if (c == quote) {
         return i + 1;
       }
-      if (c == '\n') {
-        if (blankLine) {
-          return -1;
-        }
-        blankLine = true;
-      } else if (!isBlank(c)) {
-        blankLine = false;
+      if (c == '\n' && ++lineEndings > MAX_LINE_ENDINGS) {
+        return -1;
       }
     }
     return -1;

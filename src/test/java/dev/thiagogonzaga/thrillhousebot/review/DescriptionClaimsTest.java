@@ -429,7 +429,15 @@ class DescriptionClaimsTest {
             // A '<' in prose that opens no tag CommonMark would read leaves the text as it is.
             "Retries while attempts<max\ndated&nbsp;2026-12-04 and delay>0",
             "Retries while attempts<max\ndated &#50;026-12-04 and delay>0",
-            "Retries while n<max\nRelease dated&nbsp;2026-12-04, delay>0")) {
+            "Retries while n<max\nRelease dated&nbsp;2026-12-04, delay>0",
+            // A quote in a code span opens no value that runs over a second line ending.
+            "Fixes `<img alt=\"` so the\nrelease [dated](https://example.com/n) 2026-12-04 no"
+                + " longer\nbreaks on `\">`",
+            "Fixes `<img alt=\"` so the\nrelease dated&nbsp;2026-12-04 no longer\nbreaks on"
+                + " `\">`",
+            "Fixes alt text such as `<img alt=\"`:\n- Release [dated](https://example.com/n)"
+                + " 2026-12-04\n- `\">` is escaped",
+            "`<img alt=\"`\n> dated&nbsp;2026-12-04\n`\">`")) {
       var text = staleWithDate(written);
       assertTrue(DescriptionClaims.stillHeld(Pr1647Fixture.FINDING, text), written);
       assertFalse(DescriptionClaims.withdrawn(Pr1647Fixture.FINDING, text), written);
@@ -575,6 +583,9 @@ class DescriptionClaimsTest {
                 "[dated](\nhttps://example.com/n\n) 2026-12-04",
                 "[x][dated](https://example.com/n) 2026-12-04",
                 "dated <span title=\"a<b\">2026-12-04</span>",
+                "dated <span title=\"a\nb\nc\">2026-12-04</span>",
+                "Fixes `<img alt=\"` so the release [dated](https://example.com/n) 2026-12-04\nno"
+                    + " longer breaks on `\">`",
                 "dated <!DOCTYPE html> 2026-12-04"));
     for (var name : List.of("ensp", "emsp", "thinsp", "ndash", "mdash")) {
       written.add("dated&" + name + ";2026-12-04");

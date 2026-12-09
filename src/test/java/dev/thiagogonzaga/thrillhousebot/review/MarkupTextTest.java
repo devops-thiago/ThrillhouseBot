@@ -134,6 +134,12 @@ class MarkupTextTest {
     assertEquals("a <!x> b", MarkupText.shown("a <!x> b"));
     // A '>' that starts a line, which opens a block quote on GitHub, read here as closing a tag.
     assertEquals("dated  2026 ", MarkupText.shown("dated <b\n>2026</b>"));
+    // A quoted value over three lines or more: no tag here.
+    assertEquals("a <b c=\"d\ne\nf\"> g", MarkupText.shown("a <b c=\"d\ne\nf\"> g"));
+    // A quoted value whose second line opens a block quote on GitHub, read here as one tag.
+    assertEquals("dated  2026 ", MarkupText.shown("dated <span title=\"x\n> y\">2026</span>"));
+    // A tag in a code span, read as one.
+    assertEquals("Fixes ` ` b", MarkupText.shown("Fixes `<img alt=\"` a\n`\">` b"));
   }
 
   /** What opens no comment, tag or reference GitHub decodes stays as written. */
