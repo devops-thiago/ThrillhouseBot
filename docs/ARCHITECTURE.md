@@ -596,11 +596,12 @@ asked about it and its `resolved` stands; where no row knows the file,
 the comparison of the two heads decides (`RoundFileChanges`). A finding about the PR description,
 one whose title says what the PR or its description, title or body states or claims, is fixed in the
 description, not in its file: once the PR text no longer holds any passage the finding quotes as
-the PR's, one of them at least two words long, the model is asked about it whichever round raised
-it, a reply on its thread or not, and its `resolved` stands; while the text holds one, the finding
-stays open (`DescriptionClaims`, #1701). Presence is checked on the side the
-quote was on, and a finding whose quote did not match even in the round that raised it is not read
-as gone only because it still does not match, while its file is still in the pull request (#1318).
+the PR's, one of them at least two words long or one name that runs words together, the model is
+asked about it whichever round raised it, a reply on its thread or not, and its `resolved` stands;
+while the text holds one, the finding stays open (`DescriptionClaims`, #1701). Presence is checked
+on the side the quote was on, and a finding whose quote did not match even in the round that raised
+it is not read as gone only because it still does not match, while its file is still in the pull
+request (#1318).
 
 The rows also decide whether a round moved anything. A follow-up round that raised no new finding
 and changed no stored status neither lets the summary stand in for the round nor adds the delta

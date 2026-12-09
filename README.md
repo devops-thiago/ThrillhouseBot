@@ -1114,11 +1114,11 @@ once the description no longer holds the words the finding quotes from it, even
 though the finding's file is unchanged, and whichever earlier review raised it.
 At least one of those quoted passages must run to two words or more, or be one
 name that runs words together such as `retryForever`: a single plain word, or a
-passage with no letters, is too short to show it was taken out, so a finding
-quoting only such passages keeps the check on its file. A
-maintainer's reply on its thread does not turn that fix into a decline. While
-the description still holds any of the quoted words, the finding stays open and
-its status note says so.
+passage with no letter or digit, is too short to show it was taken out, so a
+finding quoting only such passages keeps the check on its file. A maintainer's
+reply on its thread does not turn that fix into a decline. While the description
+still holds any of the quoted passages, the finding stays open and its status
+note says so.
 
 A finding counts as one about the description only when its title says what the
 PR, or its description, title or body, states, says, claims or promises, and

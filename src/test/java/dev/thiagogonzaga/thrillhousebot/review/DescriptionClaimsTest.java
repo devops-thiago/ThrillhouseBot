@@ -27,6 +27,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -467,8 +468,9 @@ class DescriptionClaimsTest {
   // --- The stated limits ---
 
   /**
-   * What the docs state: the check reads English, needs a passage long enough to show it went, and
-   * is read from the title and from a quote a PR-text claim verb introduces, nothing else.
+   * What the docs state: the check reads English, needs a passage long enough to show it went, is
+   * read from the title and from a quote a PR-text claim verb introduces, nothing else, and reads a
+   * passage the text holds in other characters or other words as gone.
    */
   @Test
   void theStatedLimitsHold() {
@@ -485,6 +487,15 @@ class DescriptionClaimsTest {
             titled(
                 "PR description still says the release is dated 2026-12-04",
                 "The PR description says \"retries the upload three times\"."),
+            // A paraphrase, and a quote after a bare "the description says", attribute nothing.
+            titled(
+                "PR description states retries the code does not have",
+                "The PR description says the upload is retried three times, but `upload()` never"
+                    + " retries."),
+            titled(
+                "PR description states retries the code does not have",
+                "The description says \"retries the upload three times\", but `upload()` never"
+                    + " retries."),
             // A value in backticks is no quote.
             titled(
                 "PR description states a different release date than the diff adds",
@@ -505,6 +516,37 @@ class DescriptionClaimsTest {
             "The pull request states \"retries are idempotent\", but `submit()` charges twice on a"
                 + " retry.");
     assertTrue(DescriptionClaims.withdrawn(overReach, PR_TEXT));
+    // A passage the text holds in other characters, or in other words, reads as gone.
+    for (var written :
+        List.of(
+            "dated \uFF12\uFF10\uFF12\uFF16-\uFF11\uFF12-\uFF10\uFF14",
+            "released on December 4, 2026")) {
+      assertTrue(
+          DescriptionClaims.withdrawn(Pr1647Fixture.FINDING, staleWithDate(written)), written);
+    }
+  }
+
+  /**
+   * The stated limits of reading markup: GitHub shows each of these as "dated 2026-12-04", but here
+   * the date reads as gone, so a {@code resolved} the model reports by mistake stands.
+   */
+  @Test
+  void markdownReadOtherwiseThanGitHubReadsItLeavesTheQuoteGone() {
+    var written =
+        new ArrayList<>(
+            List.of(
+                "[see the\nrelease notes\ndated](https://example.com/n) 2026-12-04",
+                "[see [the notes] dated](https://example.com/n) 2026-12-04",
+                "[dated](https://example.com/a[1]) 2026-12-04",
+                "[dated](\nhttps://example.com/n\n) 2026-12-04",
+                "[x][dated](https://example.com/n) 2026-12-04",
+                "dated <span title=\"a<b\">2026-12-04</span>"));
+    for (var name : List.of("ensp", "emsp", "thinsp", "ndash", "mdash")) {
+      written.add("dated&" + name + ";2026-12-04");
+    }
+    for (var form : written) {
+      assertTrue(DescriptionClaims.withdrawn(Pr1647Fixture.FINDING, staleWithDate(form)), form);
+    }
   }
 
   // --- L3-V1-03: a code defect that cites the description as its intent ---

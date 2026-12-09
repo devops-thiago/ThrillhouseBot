@@ -19,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 import java.time.Duration;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -66,7 +67,6 @@ class MarkupTextTest {
     assertEquals("a   f", MarkupText.shown("a <b c=\"d\ne\"> f"));
     assertEquals("see\ndated  2026", MarkupText.shown("[see\ndated](https://x.io/n) 2026"));
     assertEquals("dated  x", MarkupText.shown("[dated](url\n) x"));
-    assertEquals("[a\nb\nc](url)", MarkupText.shown("[a\nb\nc](url)"));
     assertEquals("[a](b\nc\nd)", MarkupText.shown("[a](b\nc\nd)"));
   }
 
@@ -108,12 +108,35 @@ class MarkupTextTest {
     assertTimeoutPreemptively(Duration.ofSeconds(5), () -> MarkupText.shown(text));
   }
 
+  /**
+   * The stated limits (AGENTS.md, #1701): GitHub reads each of these as markup, and here each is
+   * read otherwise, so a passage written across one is looked up as it is shown below.
+   */
+  @Test
+  void theFormsReadOtherwiseThanGitHubReadsThemAreTheStatedLimits() {
+    // A link's text over two line endings or more.
+    assertEquals("[a\nb\nc](url)", MarkupText.shown("[a\nb\nc](url)"));
+    // Brackets inside a link's text.
+    assertEquals("[a [b] c](url)", MarkupText.shown("[a [b] c](url)"));
+    // A '[' inside a link destination.
+    assertEquals("[a](https://x.io/a[1])", MarkupText.shown("[a](https://x.io/a[1])"));
+    // A line ending on each side of a destination.
+    assertEquals("[a](\nurl\n)", MarkupText.shown("[a](\nurl\n)"));
+    // Text GitHub shows as "[x]" then a link: read as a reference link.
+    assertEquals("x (url)", MarkupText.shown("[x][dated](url)"));
+    // A named reference other than the six read here.
+    for (var name : List.of("ensp", "emsp", "thinsp", "ndash", "mdash", "eacute")) {
+      assertEquals("a&" + name + ";b", MarkupText.shown("a&" + name + ";b"));
+    }
+    // A '<' inside a quoted attribute value.
+    assertEquals("a <b c=\"d<e\"> f", MarkupText.shown("a <b c=\"d<e\"> f"));
+  }
+
   /** What opens no comment, tag or reference GitHub decodes stays as written. */
   @ParameterizedTest
   @ValueSource(
       strings = {
         "a <b\n\nc> d",
-        "a <b c=\"d<e\"> f",
         "a <b c=> d",
         "a <b c d=`e`> f",
         "a <b c/d> e",
@@ -130,7 +153,6 @@ class MarkupTextTest {
         "a <!x> b",
         "a <",
         "a <b",
-        "caf&eacute;",
         "&#; &#x; &#xZZ;",
         "&#12345678; &#x110000;",
         "& b &",
@@ -140,7 +162,6 @@ class MarkupTextTest {
         "[dated]\n(url)",
         "[dated](no close",
         "[dated][notes",
-        "[a [b] c](url)",
         "[dated",
         "[dated]",
       })

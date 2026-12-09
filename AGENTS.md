@@ -784,11 +784,14 @@ also posts a finding through the publisher and finds its thread from the stored 
   PR text it reads none. `stillHeld` is true while the text holds any passage it weighs, a one-word
   one as that whole word (`DescriptionGapScreen.holds`); `withdrawn` while it holds none and at
   least one is long enough to show it was taken out (`judged`); a quote with no letter or digit
-  holds only where the text has it word for word. The text is looked up as written and as GitHub
-  shows its markup (`MarkupText`, in one pass: HTML comments and tags out; an inline or reference
-  link read as its text; a tag, or a link's text, destination or label, running over at most one
-  line ending; character references decoded), a passage held either way being held, so reading
-  the markup can only hold more.
+  holds only where the text has it word for word. The text is the PR's title and description,
+  without the `Title: ` and `Description:` labels `PromptSections.prContext` puts before them, and
+  it is looked up as written and as GitHub shows its markup (`MarkupText`, in one pass: HTML
+  comments out; a tag out where CommonMark's tag grammar reads one, each blank in it holding at most
+  one line ending, the first character the grammar refuses or a `<` ending it; an inline or
+  reference link read as its text, its text, destination or label running over at most one line
+  ending; character references decoded), a passage held either way being held, so reading the markup
+  can only hold more.
   - The model's `resolved` is still needed. On a file unchanged since the raising round, or whose
     change is unknown with its anchor present, `ModelStatusScreen` lets it stand when the claim is
     withdrawn and holds it under `DESCRIPTION_HELD_NOTE` while the text still holds a passage.
@@ -807,33 +810,50 @@ also posts a finding through the publisher and finds its thread from the stored 
     `VerdictBuilder.RoundSources.prText`, never the claim text, which adds the linked-issue
     section. Given different texts the ids would drift: a `resolved` under one number could close
     another finding.
-  - Limits (the recognition ones, from the title to the passage length, are pinned in
-    `DescriptionClaimsTest.theStatedLimitsHold`). Never closed this way: a finding whose title
-    does not say what the PR text states (a bare "The description says" or "Description
-    claims", or a word between the name and the verb, as in
-    "PR description still says"), one written in another language than English (the cues read
-    English only, also with `review.language: pt-BR`), one with `suggestion_new`, one rated high
-    or critical, one that quotes nothing a PR-text cue attributes (a paraphrase, a bare "the
-    description says", a value in backticks, which is no quote), one whose only passages are too
-    short to show they went (a single word, or no letter at all: such a passage holds the finding
-    while the text has it, but its absence withdraws nothing), and one with no file; their exits
-    are a maintainer's clear or decline. A title that says what the PR text states above a quote
-    it never held reads as withdrawn, so such a finding is asked about every round and a mistaken
-    `resolved` stands; that takes two mistakes of the model's. A code defect framed as the PR's
-    claim ("Pull request states retries are idempotent but submit() is not", quoting "retries are
-    idempotent") closes on a description edit and one mistaken `resolved`. A passage the text
-    holds in other characters (fullwidth digits) or other words reads as gone. A passage a word
-    for word lookup finds is held: a quote with no letter is looked up as written, its blanks at
-    either end aside. A numbered older finding is shown without its thread replies, and its file
-    must be wholly in a call (`scopeStatusesToBatch`), or it stays held. A model `justified` on a
-    listed older finding is dropped, as before, so an answered one not reported resolved still
-    closes as a standing decline. A description finding cleared from the conversation is not
-    raised again
-    while its file is unchanged, whatever the description says later (#1430). The text is the one
-    the review read when it started; nothing is stored, the rule is recomputed every round, and a
-    closed finding stays closed if the description goes back to the old claim. When the
-    previous-findings section passes its token share, every entry is cut to its entry line and
-    then the last entries, these among them, are left out first
+  - Limits. Never closed this way: a finding whose title does not say what the PR text states (a
+    bare "The description says" or "Description claims", or a word between the name and the verb, as
+    in "PR description still says"), one written in another language than English (the cues read
+    English only, also with `review.language: pt-BR`), one that quotes nothing a PR-text cue
+    attributes (a paraphrase, a bare "the description says", a value in backticks, which is no
+    quote), one whose only passages are too short to show they went (a single word, or no letter or
+    digit at all: such a passage holds the finding while the title or description has it, but its
+    absence withdraws nothing), one with `suggestion_new`, one rated high or critical, and one with
+    no file; their exits are a maintainer's clear or decline.
+    `DescriptionClaimsTest.theStatedLimitsHold` pins the title, the language, the unattributed
+    quotes and the single word; `DescriptionClaimsTest.aQuoteWithNoWordTheTextLacksHoldsNothing` the
+    passage with no letter or digit;
+    `DescriptionFindingStatusTest.aDescriptionFindingWithSuggestedCodeOrRatedHighIsHeldToItsFile`
+    `suggestion_new` and the rating;
+    `ModelStatusScreenTest.aResolvedOnAFindingWithNoFileOrAnUnchangedRenameIsHeld` no file. A title
+    that says what the PR text states above a quote it never held reads as withdrawn, so such a
+    finding is asked about every round and a mistaken `resolved` stands; that takes two mistakes of
+    the model's
+    (`DescriptionClaimsTest.aPrNamingTitleThatQuotesWhatThePrNeverSaidReadsAsWithdrawn`). A code
+    defect framed as the PR's claim ("Pull request states retries are idempotent but submit() is
+    not", quoting "retries are idempotent") closes on a description edit and one mistaken `resolved`
+    (`theStatedLimitsHold`). A claim the text still makes reads as withdrawn, so the finding closes
+    if the model also reports it `resolved` by mistake, when the text makes it in other characters
+    (fullwidth digits) or other words (`theStatedLimitsHold`), or writes the quoted passage in a
+    rarer Markdown form that `MarkupText` reads otherwise than GitHub
+    (`MarkupTextTest.theFormsReadOtherwiseThanGitHubReadsThemAreTheStatedLimits`,
+    `DescriptionClaimsTest.markdownReadOtherwiseThanGitHubReadsItLeavesTheQuoteGone`): link text
+    that runs over three lines or more; brackets inside link text (`[see [the notes] dated](url)`);
+    a `[` inside a destination (`[dated](https://x.io/a[1])`); a destination with a line ending on
+    each side of it; a bracketed word just before a link, which GitHub shows as text and the link
+    (`[x][dated](url)`, read here as one reference link labelled `dated`); a named reference other
+    than `&nbsp;`, `&amp;`, `&lt;`, `&gt;`, `&quot;` and `&apos;`, such as the separators `&ensp;`,
+    `&emsp;`, `&thinsp;`, `&ndash;` and `&mdash;` (`dated&ensp;2026-12-04`); and a `<` inside a
+    quoted attribute value (`dated <span title="a<b">2026-12-04</span>`). A passage a word for word
+    lookup finds is held: a quote with no letter or digit is looked up as written in the title and
+    description, its blanks at either end aside. A numbered older finding is shown without its
+    thread replies, and its file must be wholly in a call (`scopeStatusesToBatch`), or it stays
+    held. A model `justified` on a listed older finding is dropped, as before, so an answered one
+    not reported resolved still closes as a standing decline. A description finding cleared from the
+    conversation is not raised again while its file is unchanged, whatever the description says
+    later (#1430). The text is the one the review read when it started; nothing is stored, the rule
+    is recomputed every round, and a closed finding stays closed if the description goes back to the
+    old claim. When the previous-findings section passes its token share, every entry is cut to its
+    entry line and then the last entries, these among them, are left out first
     (`DiffBudgetPlanner.boundPreviousFindings`); a left-out one is held.
 - **Every patch is parsed once, by one parser, with both sides** (#1321). `PatchIndex` is the
   only parser: `DiffLineResolver` (over `DiffIndex.ofPatches`, built once per review), the quote
