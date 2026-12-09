@@ -1762,7 +1762,14 @@ class RebuttalContradictionTest {
         arguments("See the executor (Main.scala)", "See the executor (Main.scala)."),
         arguments("The reply quotes \"done\"", "The reply quotes \"done\"."),
         arguments(")", ")."),
-        arguments(ModelStatusScreen.CONTRADICTED_NOTE, ModelStatusScreen.CONTRADICTED_NOTE));
+        arguments(ModelStatusScreen.CONTRADICTED_NOTE, ModelStatusScreen.CONTRADICTED_NOTE),
+        // The directives after the reason are code spans: a backtick of the reason that no run of
+        // its own closes is escaped, so it cannot pair with theirs, and a reason over two lines
+        // is put on the line they are on, where the backticks pair.
+        arguments("It still calls `run()", "It still calls \\`run()."),
+        arguments("It still calls `run()` and ``x", "It still calls `run()` and \\`\\`x."),
+        arguments("still\nthere", "still there."),
+        arguments("`run()` on\nthe `next line", "`run()` on the \\`next line."));
   }
 
   /**

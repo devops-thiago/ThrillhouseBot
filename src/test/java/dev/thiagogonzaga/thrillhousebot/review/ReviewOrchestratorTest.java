@@ -826,6 +826,45 @@ class ReviewOrchestratorTest {
     }
 
     @Test
+    void aBacktickTheModelsReasonLeavesOpenDoesNotTakeTheDirectivesOutOfTheirCodeSpans() {
+      // #1701: the directives follow the model's own words on one line. A backtick no run of the
+      // reason closes would pair with the first directive's, and the mentions would be posted as
+      // guarded text rather than as the commands the note names.
+      var weighed =
+          RebuttalContradiction.unsettledReplyNote(
+              "The handler still calls `run()` before\nthe `lock", BOT_ID);
+      var result =
+          new ReviewResult(
+              List.of(),
+              0,
+              0,
+              0,
+              0,
+              null,
+              ReviewState.COMMENT,
+              false,
+              "",
+              List.of(new ReviewResult.PreviousFindingStatus(1, "unresolved", weighed)),
+              List.of(),
+              0);
+
+      reviewPublisher.postReview("auth", "owner", "repo", 5, "sha", result, resolverFor());
+
+      var captor = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
+      verify(reviewClient)
+          .createReview(eq("auth"), anyString(), eq("owner"), eq("repo"), eq(5), captor.capture());
+      var body = captor.getValue().body();
+      assertTrue(
+          body.contains(
+              " To settle it, change the code, reply `@thrillhousebot resolved` on its thread, or"
+                  + " decline it on the PR conversation with `@thrillhousebot declined"
+                  + " <path>:<line> — <title>` and the reason on the next line."),
+          body);
+      assertTrue(body.contains("calls `run()` before the &#96;lock. To settle it,"), body);
+      assertFalse(body.contains("@" + MarkdownProse.MENTION_GUARD + "thrillhousebot"), body);
+    }
+
+    @Test
     void reopenedDeclineNoteAlsoReachesTheBodyOfARoundThatPostsFindings() {
       // #713: the note used to render only on the no-new-findings body, so any round that also
       // raised a finding took the with-findings path and dropped it — the maintainer was told the

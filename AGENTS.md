@@ -652,13 +652,19 @@ also posts a finding through the publisher and finds its thread from the stored 
   full stop, then the exits that settle it, whatever the number of replies: changing the code
   (editing the description named first under `DESCRIPTION_HELD_NOTE`), `@thrillhousebot resolved`
   replied on its thread (`clearedOnOwnThread`), and the `declined` directive on the PR
-  conversation (`declineNamedInConversation`), both under `BotIdentity.primaryMention`. A
-  further reply is only weighed again: `declineContradiction` acts on a `justified` alone, so no
-  rule ends this hold on a second reply, and on #1647 the model read both replies as a fix and the
-  content check held the finding both times. "Reply again" is said only where a second reply ends
-  a push-back: the re-check's notes (`NOTE_LEAD_IN`: `Contradiction.note`, `heldPremiseNote`,
-  `unconfirmedPremiseNote`) and `conversationRecheckHint`. `KeptFindingExitsTest` takes each exit
-  round after round.
+  conversation (`declineNamedInConversation`), both under `BotIdentity.primaryMention`. The
+  directives are code spans on the reason's line, so the reason is flattened to one line and each
+  backtick no run of its own closes is escaped (`CodeSpans.selfContained`): it would pair with the
+  first directive's and `prose` would post the mentions guarded. A further reply is only weighed
+  again: `declineContradiction` acts on a `justified` alone, so no rule ends this hold on a second
+  reply, and on #1647 the model read both replies as a fix and the content check held the finding
+  both times. "Reply again" is said only where a second reply ends a push-back: the re-check's
+  notes (`NOTE_LEAD_IN`: `Contradiction.note`, `heldPremiseNote`, `unconfirmedPremiseNote`) and
+  `conversationRecheckHint`. `KeptFindingExitsTest` takes each exit round after round. Known
+  limits: the thread clear needs the thread its marker finds (`markerRootComment`), while the note
+  is also written for one found by title alone; the conversation decline does not name a finding
+  whose posted locator another finding shares (`conversationMayName`); and with the re-check off
+  no note is written.
 - **Only a verified writer's comment changes a finding's status.** `VerifiedWritersResolver` asks
   GitHub for the collaborator permission of each distinct comment author whose
   `author_association` could hold write access, once per review in `ReviewContextLoader.load`

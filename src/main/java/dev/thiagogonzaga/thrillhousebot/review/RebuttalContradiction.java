@@ -17,6 +17,7 @@ package dev.thiagogonzaga.thrillhousebot.review;
 
 import dev.thiagogonzaga.thrillhousebot.CombiningMarks;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
+import dev.thiagogonzaga.thrillhousebot.review.ai.CodeSpans;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -565,12 +566,17 @@ final class RebuttalContradiction {
    * thread; and a {@code declined} directive on the PR conversation. The directives are code spans
    * under the installation's mention, as the bot's other hints are, and one full stop ends the
    * reason before them ({@link #endingASentence}).
+   *
+   * <p>The directives share a line with the model's own words, so the reason is put on that one
+   * line and each of its backticks that no run of its own closes is escaped ({@link
+   * CodeSpans#selfContained}): such a backtick would pair with the first directive's, and the
+   * review body would post the mentions and placeholders as escaped text, not as code.
    */
   static String unsettledReplyNote(String reason, BotIdentity botIdentity) {
-    var held = reason.strip();
+    var held = MarkdownSafe.oneLine(reason);
     return REPLY_LEAD_IN
         + " "
-        + endingASentence(held)
+        + endingASentence(CodeSpans.selfContained(held))
         + " To settle it, "
         + (ModelStatusScreen.DESCRIPTION_HELD_NOTE.equals(held)
             ? "edit the description, change the code"
