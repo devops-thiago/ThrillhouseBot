@@ -220,7 +220,9 @@ class DescriptionClaimsTest {
             "The PR's title and body state retries the code does not have",
             "Pull request title or description claim retries the code does not have",
             "PR description and title promised retries the code does not have",
-            "PR title and its description said retries the code does not have")) {
+            "PR title and its description said retries the code does not have",
+            "PR title and PR description say retries the code does not have",
+            "The PR and its description state retries the code does not have")) {
       var finding =
           titled(
               title,

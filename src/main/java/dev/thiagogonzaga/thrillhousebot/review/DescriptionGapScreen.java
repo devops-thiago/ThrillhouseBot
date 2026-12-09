@@ -147,13 +147,13 @@ final class DescriptionGapScreen {
   /**
    * What attributes a quote to the pull request's own text when a finding is held to that text
    * (#1701): the PR, or its description, title or body, stating or claiming something, the verb
-   * right after the name ("the PR description says", "the pull request states"), or two of those
-   * parts named together with a plural verb ("the PR title and description say", "the PR's title
-   * and body state"). Naming the text is not enough: "the PR description reaches the screen" or
-   * "the PR reads the value" is about code that handles it. Narrower than {@link #CLAIM_CUES},
-   * which reads a gap bullet: a finding is no bullet under the section's intro line, so a claim
-   * verb opening a clause has no elided subject, and the author's words, or another document's
-   * description, can be a thread reply or a file of the change, not the PR text.
+   * right after the name ("the PR description says", "the pull request states"), or two of them
+   * named together with a plural verb ("the PR title and description say", "the PR's title and body
+   * state", "the PR and its description state"). Naming the text is not enough: "the PR description
+   * reaches the screen" or "the PR reads the value" is about code that handles it. Narrower than
+   * {@link #CLAIM_CUES}, which reads a gap bullet: a finding is no bullet under the section's intro
+   * line, so a claim verb opening a clause has no elided subject, and the author's words, or
+   * another document's description, can be a thread reply or a file of the change, not the PR text.
    */
   private static final List<Pattern> PR_TEXT_CUES =
       List.of(
@@ -164,9 +164,9 @@ final class DescriptionGapScreen {
                   + CLAIM_VERBS
                   + "\\b"),
           Pattern.compile(
-              "(?i)\\b(?:pr|pull request)(?:['’]s)?\\s++"
+              "(?i)\\b(?:pr|pull request)(?:['’]s)?(?:\\s++"
                   + PR_TEXT_PART
-                  + "\\s++(?:and|or)\\s++(?:(?:its|the)\\s++)?"
+                  + ")?\\s++(?:and|or)\\s++(?:(?:its|the|(?:pr|pull request)(?:['’]s)?)\\s++)?"
                   + PR_TEXT_PART
                   + "\\s++"
                   + PLURAL_CLAIM_VERBS
