@@ -793,9 +793,9 @@ also posts a finding through the publisher and finds its thread from the stored 
   container build file named with a qualifier joined by `-` or `_` (`Dockerfile-prod`,
   `prod_Dockerfile`) is a Dockerfile to the screen and to the IaC scan (`IacScanner.isDockerfile`),
   as `prod.Dockerfile` is. The rule always runs, with the scan off too (`SecurityScan.disabled()`),
-  and only closes. `StandInSecretThreadsTest` pins each case, and `StandInThreadsCorpusTest` replays
-  round 20 of the corpus over the files its threads are on
-  (`src/test/resources/followup/stand-in-threads.json`).
+  and only closes. The `StandInThreads*Test` classes pin each case, by subject, on the fixtures in
+  `StandInThreads`, and `StandInThreadsCorpusTest` replays round 20 of the corpus over the files its
+  threads are on (`src/test/resources/followup/stand-in-threads.json`).
 - **A previous finding's status comes from its file's content first** (#1319). The review knows,
   per prior round, which files changed since the head that round reviewed:
   `review/RoundFileChanges`, one `GET /compare/{round head}...{head}` per distinct round head
