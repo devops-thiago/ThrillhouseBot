@@ -635,6 +635,7 @@ final class PurposeConformity {
       }
       var close = text.indexOf('`', i + 1);
       if (close < 0) {
+        masked[i] = ' ';
         continue;
       }
       var hasText = !text.substring(i + 1, close).isBlank();

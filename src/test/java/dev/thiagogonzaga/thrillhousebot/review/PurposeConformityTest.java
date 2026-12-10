@@ -486,6 +486,16 @@ class PurposeConformityTest {
                 answer("It adds caching, like `Redis` the issue requires."), true, PATHS)
             .prPurpose());
     assertEquals(
+        "It adds caching, like `Redis.",
+        PurposeConformity.screen(
+                answer("It adds caching, like `Redis the issue requires."), true, PATHS)
+            .prPurpose());
+    assertEquals(
+        "It adds caching.",
+        PurposeConformity.screen(
+                answer("It adds caching, like `` the issue requires."), true, PATHS)
+            .prPurpose());
+    assertEquals(
         "It adds caching.",
         PurposeConformity.screen(
                 answer("It adds caching, like the PR description says."), true, PATHS)
