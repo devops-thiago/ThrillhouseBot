@@ -65,6 +65,16 @@ All notable changes to ThrillhouseBot.
   its thread, or a `@thrillhousebot declined <path>:<line> — <title>` comment on the PR
   conversation with the reason on the next line. A decline that the re-check turned down still
   says to reply again, since a second reply ends that re-check.
+- **A draft marked ready for review is not reviewed again on a commit the bot already reviewed**
+  (#1680): marking a draft ready lifted the rate window and started a full review even when the
+  bot had just posted one of that same commit, for instance after a maintainer's `/review` on the
+  draft, so the commit was reviewed, and approved, twice. Past the one-minute window nothing
+  remembered the earlier review. The bot now remembers the commit it last posted a review of on
+  each pull request, whoever asked for it, and a `ready_for_review` for that commit starts no
+  review and is counted as skipped (`reason=ALREADY_REVIEWED`). A push, or a `/review`, still has
+  it reviewed, and so does marking it ready once the bot's approval of it was withdrawn. The memory
+  is per replica and a restart forgets it, after which the next `ready_for_review` is reviewed as
+  before. Opening, reopening and pushing are unchanged.
 
 ### Errata
 

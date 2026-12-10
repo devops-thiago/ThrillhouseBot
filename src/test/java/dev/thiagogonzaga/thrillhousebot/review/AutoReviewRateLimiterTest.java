@@ -439,6 +439,115 @@ class AutoReviewRateLimiterTest {
     }
   }
 
+  @Test
+  void thePostedHeadIsRememberedPerPullRequestAndComparedWithoutRegardToCase() {
+    var limiter = new AutoReviewRateLimiter(INTERVAL_MS, BIG_THRESHOLD, new MutableClock(0));
+
+    limiter.recordPosted("owner", "repo", 1, "sha-a");
+
+    assertTrue(limiter.postedReviewOf("owner", "repo", 1, "SHA-A"));
+    assertFalse(limiter.postedReviewOf("owner", "repo", 1, "sha-b"));
+    assertFalse(limiter.postedReviewOf("owner", "repo", 2, "sha-a"));
+    assertFalse(limiter.postedReviewOf("owner", "other-repo", 1, "sha-a"));
+    // An event with no head names no reviewed head.
+    assertFalse(limiter.postedReviewOf("owner", "repo", 1, null));
+    assertFalse(limiter.postedReviewOf("owner", "repo", 1, " "));
+  }
+
+  @Test
+  void onlyTheLastHeadAReviewWasPostedForIsRemembered() {
+    var limiter = new AutoReviewRateLimiter(INTERVAL_MS, BIG_THRESHOLD, new MutableClock(0));
+
+    limiter.recordPosted("owner", "repo", 1, "sha-a");
+    limiter.recordPosted("owner", "repo", 1, "sha-b");
+
+    assertFalse(limiter.postedReviewOf("owner", "repo", 1, "sha-a"));
+    assertTrue(limiter.postedReviewOf("owner", "repo", 1, "sha-b"));
+  }
+
+  @Test
+  void thePostedHeadOutlivesTheWindowAndOpensNone() {
+    var clock = new MutableClock(0);
+    var limiter = new AutoReviewRateLimiter(INTERVAL_MS, BIG_THRESHOLD, clock);
+
+    limiter.recordPosted("owner", "repo", 1, "sha-a");
+
+    // A posted review is not throttling: no window opens for it.
+    assertEquals(AutoReviewRateLimiter.Hold.NONE, limiter.hold("owner", "repo", 1, "sha-b"));
+    limiter.recordCompletion("owner", "repo", 1, "sha-a");
+    clock.advance(INTERVAL_MS * 24);
+    assertEquals(AutoReviewRateLimiter.Hold.NONE, limiter.hold("owner", "repo", 1, "sha-a"));
+    assertTrue(limiter.postedReviewOf("owner", "repo", 1, "sha-a"));
+  }
+
+  @Test
+  void thePostedHeadIsRememberedWithThrottlingOff() {
+    var limiter = new AutoReviewRateLimiter(0, BIG_THRESHOLD, new MutableClock(0));
+
+    limiter.recordPosted("owner", "repo", 1, "sha-a");
+
+    assertTrue(limiter.postedReviewOf("owner", "repo", 1, "sha-a"));
+    assertTrue(limiter.deadlines.isEmpty());
+  }
+
+  @Test
+  void thePostedHeadIsForgottenWhenItsApprovalIsWithdrawn() {
+    var limiter = new AutoReviewRateLimiter(INTERVAL_MS, BIG_THRESHOLD, new MutableClock(0));
+    limiter.recordPosted("owner", "repo", 1, "sha-a");
+    limiter.recordPosted("owner", "repo", 2, "sha-a");
+
+    limiter.forgetCoveredHead("owner", "repo", 1);
+
+    assertFalse(limiter.postedReviewOf("owner", "repo", 1, "sha-a"));
+    assertTrue(
+        limiter.postedReviewOf("owner", "repo", 2, "sha-a"), "another pull request keeps it");
+  }
+
+  @Test
+  void thePostedHeadIsForgottenOnlyWhenItIsOneOfTheNamedHeads() {
+    var limiter = new AutoReviewRateLimiter(INTERVAL_MS, BIG_THRESHOLD, new MutableClock(0));
+    // The window covers the head an automatic review approved; a manual review posted later was
+    // of another head.
+    limiter.recordCompletion("owner", "repo", 1, "sha-a");
+    limiter.recordPosted("owner", "repo", 1, "sha-b");
+
+    limiter.forgetCoveredHead("owner", "repo", 1, "sha-a"::equals);
+
+    assertTrue(limiter.postedReviewOf("owner", "repo", 1, "sha-b"));
+    assertTrue(limiter.hold("owner", "repo", 1, "sha-a").reviewDueAt().isPresent());
+
+    limiter.forgetCoveredHead("owner", "repo", 1, "sha-b"::equals);
+
+    assertFalse(limiter.postedReviewOf("owner", "repo", 1, "sha-b"));
+  }
+
+  @Test
+  void rememberedPostedHeadsAreBoundedDroppingTheOldestFirst() {
+    var clock = new MutableClock(0);
+    int threshold = 4;
+    var limiter = new AutoReviewRateLimiter(INTERVAL_MS, threshold, clock);
+    for (int pr = 1; pr <= 3; pr++) {
+      limiter.recordPosted("owner", "repo", pr, "sha-" + pr);
+      clock.advance(1);
+    }
+    // PR 1 is reviewed again, so it is no longer the oldest.
+    limiter.recordPosted("owner", "repo", 1, "sha-1b");
+    clock.advance(1);
+    limiter.recordPosted("owner", "repo", 4, "sha-4");
+    clock.advance(1);
+    assertEquals(threshold, limiter.postedHeads.size());
+
+    limiter.recordPosted("owner", "repo", 5, "sha-5");
+
+    // Half the threshold is kept, the newest, and then the one just recorded.
+    assertEquals(
+        java.util.Set.of("owner/repo#1", "owner/repo#4", "owner/repo#5"),
+        limiter.postedHeads.keySet());
+    assertTrue(limiter.postedReviewOf("owner", "repo", 1, "sha-1b"));
+    assertFalse(limiter.postedReviewOf("owner", "repo", 2, "sha-2"));
+    assertFalse(limiter.postedReviewOf("owner", "repo", 3, "sha-3"));
+  }
+
   /** A {@link LongSupplier} clock whose epoch-millis value can be advanced by tests. */
   private static final class MutableClock implements LongSupplier {
     private final AtomicLong millis;

@@ -402,6 +402,82 @@ class ReviewedHeadIsNotReviewedAgainTest {
         ReviewDispatcher.RateWindowHold.NOT_HELD, dispatcher.holdForRateWindow(automatic("sha3")));
   }
 
+  /**
+   * PR #1639 (#1680): a manual review approved the draft's head, and the draft was marked ready
+   * minutes later on that same commit. No window was ever open, and the head is still the one
+   * reviewed.
+   */
+  @Test
+  void aDraftMarkedReadyOnTheHeadAManualReviewPostedForIsAlreadyReviewed() {
+    theManualReviewIsOf("sha2");
+
+    dispatcher.dispatch(manual());
+    awaitIdle();
+
+    assertTrue(dispatcher.alreadyReviewed(automatic("SHA2")));
+    assertFalse(dispatcher.alreadyReviewed(automatic("sha3")));
+    // Remembering the head opened no window: a manual review still never delays an automatic one.
+    assertEquals(
+        ReviewDispatcher.RateWindowHold.NOT_HELD, dispatcher.holdForRateWindow(automatic("sha3")));
+    verifyNoInteractions(skipEmitter);
+  }
+
+  @Test
+  void theHeadAnAutomaticReviewPostedForIsStillAlreadyReviewedOnceItsWindowCloses() {
+    when(orchestrator.review(any())).thenAnswer(Reviews::posted);
+
+    dispatcher.dispatch(automatic("sha1"));
+    awaitIdle();
+    theWindowCloses();
+
+    assertEquals(
+        ReviewDispatcher.RateWindowHold.NOT_HELD, dispatcher.holdForRateWindow(automatic("sha1")));
+    assertTrue(dispatcher.alreadyReviewed(automatic("sha1")));
+  }
+
+  @Test
+  void aReviewThatWasNotPostedFailedOrReportsNoHeadLeavesItsHeadToBeReviewed() {
+    when(orchestrator.review(automatic("sha1"))).thenReturn(Reviews.notPosted());
+    when(orchestrator.review(automatic("sha2"))).thenThrow(new IllegalStateException("down"));
+    when(orchestrator.review(manual())).thenReturn(Optional.of(""));
+
+    dispatcher.dispatch(automatic("sha1"));
+    awaitIdle();
+    dispatcher.dispatch(automatic("sha2"));
+    awaitIdle();
+    dispatcher.dispatch(manual());
+    awaitIdle();
+
+    assertFalse(dispatcher.alreadyReviewed(automatic("sha1")));
+    assertFalse(dispatcher.alreadyReviewed(automatic("sha2")));
+    assertFalse(dispatcher.alreadyReviewed(automatic("")));
+  }
+
+  @Test
+  void aDraftMarkedReadyOnTheReviewedHeadDropsTheReviewALimitHeldBack() {
+    when(orchestrator.review(any())).thenAnswer(Reviews::posted);
+    aPushIsHeldBackInsideTheWindow();
+
+    // The branch is forced back to sha1 and the pull request marked ready: like an event for the
+    // head the window covers, it says the pull request is back on a head already reviewed.
+    assertTrue(dispatcher.alreadyReviewed(automatic("sha1")));
+
+    assertTrue(deferred.isEmpty());
+    theWindowCloses();
+    assertEquals(List.of(), deferred.takeDue());
+    verify(orchestrator, never()).review(automatic("sha2"));
+  }
+
+  @Test
+  void aDraftMarkedReadyOnAnotherHeadLeavesTheReviewALimitHeldBack() {
+    when(orchestrator.review(any())).thenAnswer(Reviews::posted);
+    aPushIsHeldBackInsideTheWindow();
+
+    assertFalse(dispatcher.alreadyReviewed(automatic("sha3")));
+
+    assertFalse(deferred.isEmpty());
+  }
+
   @Test
   void aHeldReviewThatWasPostedLeavesNoEntryBehind() {
     when(orchestrator.review(any())).thenAnswer(Reviews::posted);

@@ -79,7 +79,9 @@ import org.slf4j.LoggerFactory;
  * DeferredReviews#reviewed}). After a manual review, which names its head only once it has run, the
  * automatic request queued behind it for that head is dropped too, and inside an open rate window
  * the head counts as the one covered ({@link AutoReviewRateLimiter#coverHead}), so a later event
- * for it is skipped and not kept. All of it is decided by the commit id the review reports.
+ * for it is skipped and not kept. A draft marked ready on the head the bot last posted a review of,
+ * whoever asked for it, is not reviewed again either, inside a window or after it ({@link
+ * #alreadyReviewed}). All of it is decided by the commit id the review reports.
  *
  * <p>Each review and CI re-evaluation runs in a span of its own (#1263), the root of a trace that
  * holds every span the run makes, its model calls included. The span links to the span that was
@@ -251,6 +253,22 @@ public final class ReviewDispatcher {
         .forEach(
             state ->
                 state.ruleOutHeld(req.scope(), req.prNumber(), req.commitSha()::equalsIgnoreCase));
+  }
+
+  /**
+   * Whether the bot already posted a review of the head a draft was just marked ready on, whoever
+   * asked for that review and however long ago ({@link AutoReviewRateLimiter#postedReviewOf}): such
+   * an event needs no review (#1680). Like an event for the head the rate window covers, it says
+   * the pull request is on a head already reviewed, so what a limit held back for the pull request
+   * is ruled out the same way ({@link #ruleOutForCoveredHead}). The caller records the skip.
+   */
+  public boolean alreadyReviewed(ReviewOrchestrator.ReviewRequest req) {
+    if (!autoReviewRateLimiter.postedReviewOf(
+        req.owner(), req.repo(), req.prNumber(), req.commitSha())) {
+      return false;
+    }
+    ruleOutForCoveredHead(req);
+    return true;
   }
 
   private static boolean hasHead(ReviewOrchestrator.ReviewRequest req) {
@@ -1041,7 +1059,8 @@ public final class ReviewDispatcher {
    * has not started is stopped under any name of the repository, and an open rate window takes the
    * head as the one covered, without being moved. The automatic review a manual one makes
    * unnecessary is counted as skipped once, whether it waited in {@link DeferredReviews}, in the
-   * queue or in both.
+   * queue or in both. Whoever asked, the head is remembered as the last one reviewed, past any
+   * window, so a draft marked ready on it is not reviewed again ({@link #alreadyReviewed}).
    */
   private void afterPosted(PerPrState state, ReviewOrchestrator.ReviewRequest req, String head) {
     if (!req.isManualTrigger()) {
@@ -1051,6 +1070,7 @@ public final class ReviewDispatcher {
     if (head.isBlank()) {
       return;
     }
+    autoReviewRateLimiter.recordPosted(req.owner(), req.repo(), req.prNumber(), head);
     var heldDropped = deferredReviews.reviewed(req.scope(), req.prNumber(), head);
     if (req.isManualTrigger()) {
       autoReviewRateLimiter.coverHead(req.owner(), req.repo(), req.prNumber(), head);

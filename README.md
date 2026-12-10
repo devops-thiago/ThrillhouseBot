@@ -2385,7 +2385,7 @@ reason in the dashboard summary
    `WEBHOOK_IGNORED_BASE_BRANCHES`.
 6. **Rate window** (`reason=RATE_LIMITED`): an automatic review of the same
    commit already ran within `AUTO_REVIEW_MIN_INTERVAL` (default `1m`), as with
-   a reopen or a second ready-for-review. A push inside the window is kept:
+   a reopen. A push inside the window is kept:
    its review starts when the window closes, and the log says `deferred` until
    then. A push the bot could not keep is counted here too: 10,000 pull
    requests, or 1,000 of this repository, already had a review kept for later,
@@ -2411,9 +2411,12 @@ reason in the dashboard summary
 10. **Closed while a review was kept for later** (`reason=PULL_REQUEST_CLOSED`): the pull
     request was closed or merged before the review a limit had held back for it started. Nothing
     to do.
-11. **Already reviewed by a `/review`** (`reason=ALREADY_REVIEWED`): a manual `/review` of the
+11. **Already reviewed** (`reason=ALREADY_REVIEWED`): a manual `/review` of the
     same commit was posted while the automatic review waited, so the commit was not reviewed a
-    second time. Nothing to do.
+    second time. Nothing to do. A draft marked ready for review on the commit the bot last
+    reviewed, by a `/review` or automatically and however long ago, is counted here too; push a
+    commit or comment `/review` to have it reviewed again. A restart of the bot forgets which
+    commit that was, and the next ready-for-review is reviewed.
 
 A review that seems slow to start may be waiting for one of the repository's
 `AUTO_REVIEW_MAX_CONCURRENT_PER_REPO` slots.
