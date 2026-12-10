@@ -3866,6 +3866,49 @@ class PrSummaryGeneratorTest {
   }
 
   @Test
+  void aPointedCriterionLineActivatesPurposeConformityScreen() {
+    var purpose = "It rejects manifest batches larger than 500 vehicles, as issue #281 asks.";
+    var criterion = "Rejects manifest batches larger than 500 vehicles with HTTP 413";
+    var issue =
+        """
+        Issues this pull request is linked to: #281
+
+        ### Issue #281: Ferry terminal lane allocator
+        Linked by: a closing keyword in the PR body
+        Acceptance criteria (from the issue):
+        - [ ] Rejects manifest batches larger than 500 vehicles with HTTP 413
+        """;
+    var finding =
+        descriptionFinding(
+            "src/main/Ferry.java",
+            20,
+            "Issue #281 accepts large manifest batches",
+            "The linked issue requires rejecting manifest batches larger than 500 vehicles.");
+    var sources =
+        new PrSummaryGenerator.DescriptionSources(
+            "", Set.of(), issue, BaseCodeCitations.NONE, List.of());
+    var aiSummary = new ReviewResponse.Summary(1, 0, 1, 0, 0, "ok", purpose, List.of());
+
+    var summary =
+        generator.generate(
+            2,
+            40,
+            10,
+            FILES_307,
+            new CiFailureOverview.Overview(aiSummary, ""),
+            roundWith(List.of(finding), List.of()),
+            sources);
+
+    assertTrue(
+        summary.contains(
+            "### What this PR does\nIt rejects manifest batches larger than 500 vehicles.\n\n"),
+        summary);
+    assertTrue(
+        summary.contains("Linked issue #281: " + criterion + LinkedIssueCriteria.FINDING_SEPARATOR),
+        summary);
+  }
+
+  @Test
   void aPurposeClaimIsCutByAnUnmetCriterionRecordedOnTheSameHeadInAnEarlierRound() {
     var purpose = "It adds the waitlist and the lending flow, as issue #281 asks.";
     var criterion = "Rejects manifest batches larger than 500 vehicles with HTTP 413";
@@ -3927,6 +3970,46 @@ class PrSummaryGeneratorTest {
             "### What this PR does\n" + lead + " The change set also includes tests.\n\n"),
         summary);
     assertTrue(summary.contains("> " + lead + "\n"), summary);
+  }
+
+  @Test
+  void aPurposeLeadUsesEveryChangedPathWhenSomeRowsAreOmitted() {
+    var purpose =
+        "It implements what the PR description states. The change set also includes tests.";
+    var aiSummary = new ReviewResponse.Summary(0, 0, 0, 0, 0, "ok", purpose, List.of(GAP_307));
+    var request =
+        new PrSummaryGenerator.SummaryRequest(
+            2,
+            40,
+            10,
+            List.of(new PrSummaryGenerator.ChangedFile("src/main/Fee.java", "modified")),
+            aiSummary,
+            firstReview());
+    var inputs =
+        new PrSummaryGenerator.SummaryInputs(
+            NO_SOURCES,
+            null,
+            null,
+            "",
+            ReviewLanguage.ENGLISH,
+            List.of("src/main/Fee.java", "src/test/FeeTest.java"));
+
+    var summary = generator.generate(request, inputs);
+
+    var lead = "This pull request changes files under src/main/ and src/test/.";
+    assertTrue(
+        summary.contains(
+            "### What this PR does\n" + lead + " The change set also includes tests.\n\n"),
+        summary);
+  }
+
+  @Test
+  void summaryInputsTreatNullPurposePathsAsEmpty() {
+    var inputs =
+        new PrSummaryGenerator.SummaryInputs(
+            NO_SOURCES, null, null, "", ReviewLanguage.ENGLISH, null);
+
+    assertEquals(List.of(), inputs.purposePaths());
   }
 
   /** Nothing to screen when the caller has no changed files to compute a lead from. */

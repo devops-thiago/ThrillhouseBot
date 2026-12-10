@@ -643,21 +643,35 @@ public class PrSummaryGenerator {
    *     unavailable
    * @param commitSha reviewed head commit SHA, or {@code null} / blank when unavailable
    * @param reviewLanguage configured language for the review and summary prose
+   * @param purposePaths all changed paths, including files omitted from the rendered rows
    */
   public record SummaryInputs(
       DescriptionSources descriptionSources,
       String sessionUrl,
       String commitSha,
       String ciSentences,
-      String reviewLanguage) {
+      String reviewLanguage,
+      List<String> purposePaths) {
 
     public static final SummaryInputs NONE =
-        new SummaryInputs(DescriptionSources.NONE, null, null, "", ReviewLanguage.ENGLISH);
+        new SummaryInputs(
+            DescriptionSources.NONE, null, null, "", ReviewLanguage.ENGLISH, List.of());
 
     public SummaryInputs {
       descriptionSources = Objects.requireNonNullElse(descriptionSources, DescriptionSources.NONE);
       ciSentences = Objects.requireNonNullElse(ciSentences, "");
       reviewLanguage = Objects.requireNonNullElse(reviewLanguage, ReviewLanguage.ENGLISH);
+      purposePaths = purposePaths == null ? List.of() : List.copyOf(purposePaths);
+    }
+
+    /** Inputs with a configured prose language but no separate changed-path listing. */
+    public SummaryInputs(
+        DescriptionSources descriptionSources,
+        String sessionUrl,
+        String commitSha,
+        String ciSentences,
+        String reviewLanguage) {
+      this(descriptionSources, sessionUrl, commitSha, ciSentences, reviewLanguage, List.of());
     }
 
     /** Inputs without an explicit review language keep the default English behavior. */
@@ -759,11 +773,15 @@ public class PrSummaryGenerator {
         descriptionFindings(surfaces.gapFindings(), result.findings(), sources).stream()
             .filter(f -> !criteria.pointed().contains(f))
             .toList();
+    var purposePaths =
+        effectiveInputs.purposePaths().isEmpty()
+            ? changedPaths(changedFiles)
+            : effectiveInputs.purposePaths();
     var screened =
         PurposeConformity.screen(
             aiSummary,
             !split.unmet().isEmpty() || !gapFindings.isEmpty(),
-            changedPaths(changedFiles),
+            purposePaths,
             effectiveInputs.reviewLanguage());
     appendPrPurpose(sb, screened, ciSentences);
     sb.insert(

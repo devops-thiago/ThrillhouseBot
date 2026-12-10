@@ -19,6 +19,7 @@ import dev.thiagogonzaga.thrillhousebot.github.ReviewLanguage;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import io.quarkus.logging.Log;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
@@ -86,22 +87,28 @@ import java.util.regex.Pattern;
  */
 final class PurposeConformity {
 
+  private static final String SPACE_CLASS = "[\\s\\p{Zs}]";
+  private static final String SPACE = SPACE_CLASS + "++";
+
   /** The pull request's own text a claim may credit, with an optional possessive. */
   private static final String PR_SOURCE =
-      "(?:pr|pull\\s++request)(?:['’]s)?\\s++(?:description|body|title)";
+      "(?:pr|pull" + SPACE + "request)(?:['’]s)?" + SPACE + "(?:description|body|title)";
 
   /** A linked issue, with its number or key when the claim writes one. */
-  private static final String ISSUE_SOURCE = "(?:linked\\s++)?issue(?:\\s++[\\w./-]*+#?\\d{1,7})?";
+  private static final String ISSUE_SOURCE =
+      "(?:linked" + SPACE + ")?issue(?:" + SPACE + "[\\w./-]*+#?\\d{1,7})?";
 
   /** The acceptance criteria a linked issue lists. */
-  private static final String CRITERIA_SOURCE = "acceptance\\s++criteri(?:a|on)";
+  private static final String CRITERIA_SOURCE = "acceptance" + SPACE + "criteri(?:a|on)";
 
   /** A source named on its own, with its article: "the description", "its title", "the body". */
-  private static final String PLAIN_SOURCE = "(?:the|its)\\s++(?:description|body|title)";
+  private static final String PLAIN_SOURCE = "(?:the|its)" + SPACE + "(?:description|body|title)";
 
   /** One source, with the article a claim may write before it. */
   private static final String SOURCE =
-      "(?:(?:(?:the|its)\\s++)?(?:"
+      "(?:(?:(?:the|its)"
+          + SPACE
+          + ")?(?:"
           + PR_SOURCE
           + "|"
           + ISSUE_SOURCE
@@ -112,20 +119,35 @@ final class PurposeConformity {
           + ")";
 
   /** Two or more sources joined by "and": "the title and linked issue ThrillhouseBot-test#283". */
-  private static final String SOURCES = SOURCE + "(?:\\s++and\\s++" + SOURCE + ")*+";
+  private static final String SOURCES = SOURCE + "(?:" + SPACE + "and" + SPACE + SOURCE + ")*+";
 
   private static final int PORTUGUESE_PATTERN_FLAGS =
       Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE | Pattern.CANON_EQ;
 
   /** Portuguese sources named in a summary claim. */
   private static final String PORTUGUESE_DESCRIPTION_SOURCE =
-      "(?:[ao]s?\\s++)?(?:descrição|corpo|título)" + "(?:\\s++d[aeo]\\s++(?:pr|pull\\s++request))?";
+      "(?:[ao]s?"
+          + SPACE
+          + ")?(?:descrição|corpo|título)"
+          + "(?:"
+          + SPACE
+          + "d[aeo]"
+          + SPACE
+          + "(?:pr|pull"
+          + SPACE
+          + "request))?";
 
   private static final String PORTUGUESE_ISSUE_SOURCE =
-      "(?:(?:n[oa]s?|[ao]s?)\\s++)?(?:linked\\s++)?(?:issue|problema|questão|ticket)"
-          + "(?:\\s++#?\\d{1,7})?";
+      "(?:(?:n[oa]s?|[ao]s?)"
+          + SPACE
+          + ")?(?:linked"
+          + SPACE
+          + ")?(?:issue|problema|questão|ticket)"
+          + "(?:"
+          + SPACE
+          + "#?\\d{1,7})?";
   private static final String PORTUGUESE_CRITERIA_SOURCE =
-      "(?:[oa]s\\s++)?critério(?:s)?\\s++de\\s++aceitação";
+      "(?:[oa]s" + SPACE + ")?critério(?:s)?" + SPACE + "de" + SPACE + "aceitação";
   private static final String PORTUGUESE_SOURCE =
       "(?:"
           + PORTUGUESE_DESCRIPTION_SOURCE
@@ -135,9 +157,7 @@ final class PurposeConformity {
           + PORTUGUESE_CRITERIA_SOURCE
           + ")";
   private static final String PORTUGUESE_SOURCES =
-      PORTUGUESE_SOURCE + "(?:\\s++e\\s++" + PORTUGUESE_SOURCE + ")*+";
-
-  private static final String SPACE = "\\s++";
+      PORTUGUESE_SOURCE + "(?:" + SPACE + "e" + SPACE + PORTUGUESE_SOURCE + ")*+";
 
   /** English source verbs, divided into bounded groups for the regex engine and analyzer. */
   private static final List<String> ENGLISH_VERBS =
@@ -189,9 +209,7 @@ final class PurposeConformity {
 
   private static final List<Pattern> FREE_RELATIVE_PASSIVE_PATTERNS =
       freeRelativePassivePatterns(
-          List.of(
-              "(?:what|whatever|whichever|everything)(?:" + SPACE + "that)?",
-              "(?:who|whoever)(?:" + SPACE + "that)?"),
+          List.of("(?:what|whatever|whichever|everything)(?:" + SPACE + "that)?"),
           ENGLISH_PARTICIPLES,
           "(?:is|was|were|has" + SPACE + "been|have" + SPACE + "been|had" + SPACE + "been)?",
           "(?:in|by)",
@@ -214,12 +232,23 @@ final class PurposeConformity {
    * What may open the clause a claim sits in: a dash (including ASCII {@code --}), a comma, a
    * semicolon, a colon, a parenthesis or the "as" / "like" that leads into it.
    */
-  private static final Pattern CLAUSE_BREAK =
-      Pattern.compile(
-          "[—–]\\s*+|(?<=\\s)--\\s*+|(?<=\\s)-\\s++|,\\s*+|;\\s*+|:\\s*+|\\(\\s*+|(?<=\\s)(?i:as|like)\\s++|(?<=\\s)(?i:but)\\s++");
+  private static final String OPTIONAL_SPACE = SPACE_CLASS + "*+";
+
+  private static final String AFTER_SPACE = "(?<=" + SPACE_CLASS + ")";
+  private static final List<Pattern> CLAUSE_BREAKS =
+      List.of(
+          Pattern.compile("[—–]" + OPTIONAL_SPACE),
+          Pattern.compile(AFTER_SPACE + "--" + OPTIONAL_SPACE),
+          Pattern.compile(AFTER_SPACE + "-" + SPACE),
+          Pattern.compile("," + OPTIONAL_SPACE),
+          Pattern.compile(";" + OPTIONAL_SPACE),
+          Pattern.compile(":" + OPTIONAL_SPACE),
+          Pattern.compile("\\(" + OPTIONAL_SPACE),
+          Pattern.compile(AFTER_SPACE + "(?:as|like)" + SPACE, Pattern.CASE_INSENSITIVE),
+          Pattern.compile(AFTER_SPACE + "but" + SPACE, Pattern.CASE_INSENSITIVE));
 
   /** What may follow a claim that closes its sentence: closing punctuation and markup only. */
-  private static final Pattern CLOSING = Pattern.compile("[\\s\"'”’)\\]*_`.!?]*+");
+  private static final Pattern CLOSING = Pattern.compile("[\\s\\p{Zs}\"'”’)\\]*_`.!?]*+");
 
   /**
    * A free-relative object the claim completes: "what the description states" is a claim about the
@@ -227,18 +256,31 @@ final class PurposeConformity {
    */
   private static final Pattern FREE_RELATIVE =
       Pattern.compile(
-          "(?i)\\b(?:what|whatever|whichever|everything|who|whoever)"
-              + "(?:\\s++(?:the|its))?\\s*+\\z");
+          "(?i)\\b(?:what|whatever|whichever|everything)"
+              + "(?:"
+              + SPACE
+              + "(?:the|its))?[\\s\\p{Zs}]*+\\z");
 
   private static final Pattern PORTUGUESE_FREE_RELATIVE =
       Pattern.compile(
-          "\\b(?:o\\s++que|tudo\\s++(?:o\\s++)?que|qualquer\\s++coisa\\s++que|quem)\\s*+\\z",
+          "\\b(?:o"
+              + SPACE
+              + "que|tudo"
+              + SPACE
+              + "(?:o"
+              + SPACE
+              + ")?que|qualquer"
+              + SPACE
+              + "coisa"
+              + SPACE
+              + "que)[\\s\\p{Zs}]*+\\z",
           PORTUGUESE_PATTERN_FLAGS);
-  private static final Pattern PORTUGUESE_TUDO_PREFIX = Pattern.compile("(?i)\\btudo\\s++\\z");
+  private static final Pattern PORTUGUESE_TUDO_PREFIX =
+      Pattern.compile("(?i)\\btudo" + SPACE + "\\z");
 
   private static final Pattern PHRASE_WORD = Pattern.compile("[\\p{L}\\p{N}'’-]+");
   private static final Pattern PHRASE_WORDS =
-      Pattern.compile("[\\p{L}\\p{N}'’-]++(?:\\s++[\\p{L}\\p{N}'’-]++)*+");
+      Pattern.compile("[\\p{L}\\p{N}'’-]++(?:" + SPACE + "[\\p{L}\\p{N}'’-]++)*+");
   private static final Set<String> RESTRICTIVE_CONNECTORS =
       Set.of(
           "and",
@@ -257,14 +299,8 @@ final class PurposeConformity {
   private static final Set<String> ARTICLES =
       Set.of("a", "an", "the", "this", "that", "these", "those");
 
-  /** A concrete noun phrase immediately before a source relative. */
-  private static final Pattern CONCRETE_NOUN_PHRASE =
-      Pattern.compile(
-          "(?i)\\b(?:a|an|the|this|that|these|those)\\s++"
-              + "[\\p{L}\\p{N}'’-]++(?:\\s++[\\p{L}\\p{N}'’-]++)*+\\s*+\\z");
-
   /** Punctuation the facts before a claim may end with, which the cut leaves out. */
-  private static final Pattern TRAILING_BREAK = Pattern.compile("[,;:—–\\s-]++\\z");
+  private static final Pattern TRAILING_BREAK = Pattern.compile("[,;:—–\\s\\p{Zs}-]++\\z");
 
   /** A letter, without which the text before a claim states nothing. */
   private static final Pattern LETTER = Pattern.compile("\\p{L}");
@@ -303,12 +339,26 @@ final class PurposeConformity {
 
   /** A negation, which governs the claim in its clause and makes the sentence true. */
   private static final Pattern NEGATION =
-      Pattern.compile("(?i)\\b(?:not|cannot|never|nor|neither|no\\s++longer)\\b|n['’]t\\b");
+      Pattern.compile("(?i)\\b(?:not|cannot|never|nor|neither|no" + SPACE + "longer)\\b|n['’]t\\b");
+
+  private static final Pattern AS_LEAD_NEGATION =
+      Pattern.compile(
+          "(?i)\\b(?:(?:not|cannot|never|nor|neither|no"
+              + SPACE
+              + "longer)(?:"
+              + SPACE
+              + "(?:exactly|fully|really|entirely|strictly))?|n['’]t)\\b");
 
   /** Prepositional and contrast markers only govern the claim in the clause where they appear. */
   private static final Pattern PREPOSITIONAL_NEGATION =
       Pattern.compile(
-          "(?i)\\b(?:without|instead\\s++of|unlike|rather\\s++than|contrary\\s++to)\\b");
+          "(?i)\\b(?:without|instead"
+              + SPACE
+              + "of|unlike|rather"
+              + SPACE
+              + "than|contrary"
+              + SPACE
+              + "to)\\b");
 
   /** One line break of any kind, a CRLF counted once. */
   private static final Pattern LINE_BREAK = Pattern.compile("\\R");
@@ -404,9 +454,17 @@ final class PurposeConformity {
       return sentence;
     }
     var clauseStart = clauseStart(masked, claim);
-    var claimClause = masked.substring(Math.max(0, clauseStart), claim.start());
-    if (NEGATION.matcher(claimClause).find()
-        || PREPOSITIONAL_NEGATION.matcher(claimClause).find()) {
+    var asLeadClaim = startsWithAsLead(masked, claim);
+    var negationStart =
+        asLeadClaim ? clauseStart(masked, new Claim(0, claim.start())) : clauseStart;
+    var claimClause = masked.substring(Math.max(0, negationStart), claim.start());
+    var negated =
+        asLeadClaim
+            ? endsWithMatch(AS_LEAD_NEGATION, claimClause)
+                || endsWithMatch(PREPOSITIONAL_NEGATION, claimClause)
+            : NEGATION.matcher(claimClause).find()
+                || PREPOSITIONAL_NEGATION.matcher(claimClause).find();
+    if (negated) {
       return sentence;
     }
     if (clauseStart < 0) {
@@ -475,11 +533,56 @@ final class PurposeConformity {
   /** Whether {@code text} contains a conformity claim not restricting a concrete noun. */
   private static boolean hasNonRestrictiveClaim(String text, String language) {
     for (var claim : claims(text, language)) {
-      if (!CONCRETE_NOUN_PHRASE.matcher(text.substring(0, claim.start())).find()) {
+      if (!hasConcreteNounPhrase(text.substring(0, claim.start()))) {
         return true;
       }
     }
     return false;
+  }
+
+  /** Whether {@code text} ends with an article followed by a concrete noun phrase. */
+  private static boolean hasConcreteNounPhrase(String text) {
+    var words = PHRASE_WORD.matcher(text);
+    var articleSeen = false;
+    var nounAfterArticle = false;
+    var previousEnd = 0;
+    while (words.find()) {
+      var start = words.start();
+      if (!isNounPhraseSpaceOnly(text, previousEnd, start)) {
+        articleSeen = false;
+        nounAfterArticle = false;
+      }
+      var word = words.group().toLowerCase(Locale.ROOT);
+      if (ARTICLES.contains(word)) {
+        articleSeen = start == 0 || !isRegexWordCharacter(Character.codePointBefore(text, start));
+        nounAfterArticle = false;
+      } else if (articleSeen) {
+        nounAfterArticle = true;
+      }
+      previousEnd = words.end();
+    }
+    return nounAfterArticle && isNounPhraseSpaceOnly(text, previousEnd, text.length());
+  }
+
+  private static boolean isNounPhraseSpaceOnly(String text, int start, int end) {
+    for (var position = start; position < end; ) {
+      var codePoint = text.codePointAt(position);
+      if (!isNounPhraseSpace(codePoint)) {
+        return false;
+      }
+      position += Character.charCount(codePoint);
+    }
+    return true;
+  }
+
+  private static boolean isRegexWordCharacter(int codePoint) {
+    return Character.isLetterOrDigit(codePoint) || codePoint == '_';
+  }
+
+  private static boolean isNounPhraseSpace(int codePoint) {
+    return codePoint == ' '
+        || (codePoint >= '\t' && codePoint <= '\r')
+        || Character.getType(codePoint) == Character.SPACE_SEPARATOR;
   }
 
   /**
@@ -488,21 +591,7 @@ final class PurposeConformity {
    * clause.
    */
   private static String withoutCodeSpans(String text) {
-    var masked = text.toCharArray();
-    for (int i = 0; i < masked.length; i++) {
-      if (masked[i] != '`') {
-        continue;
-      }
-      var close = text.indexOf('`', i + 1);
-      if (close < 0) {
-        continue;
-      }
-      for (int j = i; j <= close; j++) {
-        masked[j] = ' ';
-      }
-      i = close;
-    }
-    return new String(masked);
+    return maskCodeSpans(text, false);
   }
 
   /** The claim that closes {@code sentence}, or {@code null} when none does. */
@@ -628,26 +717,42 @@ final class PurposeConformity {
   }
 
   private static String codeSpansAsNounTokens(String text) {
+    return maskCodeSpans(text, true);
+  }
+
+  private static String maskCodeSpans(String text, boolean preserveNonEmptyAsNoun) {
     var masked = text.toCharArray();
-    for (int i = 0; i < masked.length; i++) {
-      if (masked[i] != '`') {
-        continue;
+    var position = 0;
+    while (position < masked.length) {
+      var open = text.indexOf('`', position);
+      if (open < 0) {
+        break;
       }
-      var close = text.indexOf('`', i + 1);
+      var close = text.indexOf('`', open + 1);
       if (close < 0) {
-        masked[i] = ' ';
-        continue;
+        maskUnclosedCodeSpan(masked, open, preserveNonEmptyAsNoun);
+        break;
       }
-      var hasText = !text.substring(i + 1, close).isBlank();
-      for (int j = i; j <= close; j++) {
-        masked[j] = ' ';
-      }
-      if (hasText) {
-        masked[i + 1] = 'x';
-      }
-      i = close;
+      maskCodeSpan(text, masked, open, close, preserveNonEmptyAsNoun);
+      position = close + 1;
     }
     return new String(masked);
+  }
+
+  private static void maskCodeSpan(
+      String text, char[] masked, int open, int close, boolean preserveNonEmptyAsNoun) {
+    var hasText = preserveNonEmptyAsNoun && !text.substring(open + 1, close).isBlank();
+    Arrays.fill(masked, open, close + 1, ' ');
+    if (hasText) {
+      masked[open + 1] = 'x';
+    }
+  }
+
+  private static void maskUnclosedCodeSpan(
+      char[] masked, int open, boolean preserveNonEmptyAsNoun) {
+    if (preserveNonEmptyAsNoun) {
+      masked[open] = ' ';
+    }
   }
 
   private static String withoutLeadingArticle(String phrase) {
@@ -665,11 +770,33 @@ final class PurposeConformity {
    */
   private static int clauseStart(String sentence, Claim claim) {
     var at = -1;
-    var breaks = CLAUSE_BREAK.matcher(sentence).region(0, claim.end());
-    while (breaks.find()) {
-      at = breaks.start();
+    for (var pattern : CLAUSE_BREAKS) {
+      var breaks = pattern.matcher(sentence).region(0, claim.end());
+      while (breaks.find()) {
+        at = Math.max(at, breaks.start());
+      }
     }
     return at;
+  }
+
+  private static boolean startsWithAsLead(String sentence, Claim claim) {
+    return sentence.regionMatches(true, claim.start(), "as", 0, 2);
+  }
+
+  private static boolean endsWithMatch(Pattern pattern, String text) {
+    var matcher = pattern.matcher(text);
+    while (matcher.find()) {
+      if (isUnicodeWhitespaceOnly(text.substring(matcher.end()))) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private static boolean isUnicodeWhitespaceOnly(String text) {
+    return text.codePoints()
+        .allMatch(
+            character -> Character.isWhitespace(character) || Character.isSpaceChar(character));
   }
 
   /** Whether {@code facts} state something on their own, so the sentence can end with them. */
@@ -694,14 +821,11 @@ final class PurposeConformity {
   /** Whether a closed code span after the dangling word supplies its complement. */
   private static boolean codeSpanCompletesDanglingPhrase(String facts, int danglingStart) {
     var end = facts.length();
-    if (end < 2 || facts.charAt(end - 1) != '`') {
-      return false;
-    }
     var open = facts.lastIndexOf('`', end - 2);
-    if (open < danglingStart || facts.substring(open + 1, end - 1).isBlank()) {
-      return false;
-    }
-    return true;
+    return end >= 2
+        && facts.charAt(end - 1) == '`'
+        && open >= danglingStart
+        && !facts.substring(open + 1, end - 1).isBlank();
   }
 
   /** Whether every parenthesis in {@code text} opens before it closes and none is left open. */

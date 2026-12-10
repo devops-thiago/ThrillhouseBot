@@ -125,15 +125,21 @@ All notable changes to ThrillhouseBot.
   invalidate them. With `review.language: pt-BR`,
   common Portuguese active and passive source claims and free-relative forms are screened too,
   while sentences that merely report what a source says stay. Free-relative claims, including
-  `what was asked in issue #N` and `everything/whatever the issue requires`, are cut. A capitalized
-  one-letter label such as `module A` is not a dangling article. A cut that would leave facts
-  ending on a relative pronoun such as `that` drops the sentence instead of posting a fragment.
+  `what was asked in issue #N` and `everything/whatever the issue requires`, are cut; relative
+  clauses selecting people with `who`, `whoever` or Portuguese `quem` remain as behavior
+  statements. Long candidate noun phrases are scanned without recursive regex repetition. A
+  capitalized one-letter label such as `module A` is not a dangling article. A cut that would leave
+  facts ending on a relative pronoun such as `that` drops the sentence instead of posting a fragment.
   Bare `body`, `title` and `description` are sources only directly after `the` or `its`, unless
   PR/issue context names them. Code spans do not introduce clause breaks or words, but a closed
   final span can complete a preceding preposition. `without`, `instead of`, `unlike`, `rather than`
-  and `contrary to` negate only within their own clause, and ASCII `--` and `but` open a
-  clause. Otherwise the sentence goes; when another sentence follows, a lead computed from the
-  changed files replaces a removed opening sentence.
+  and `contrary to` negate only within their own clause; a negation immediately before an `as`-lead
+  claim, optionally followed by `exactly`, `fully`, `really`, `entirely` or `strictly`, keeps it,
+  while an earlier negation does not. Claim and clause matching treats non-breaking spaces as
+  whitespace, including between `as` and a participle or before the claim's source. ASCII
+  `--` and `but` open a clause. Otherwise the sentence goes; when another sentence follows,
+  `PurposeLead` uses every changed path, including files omitted from the walkthrough, to replace a
+  removed opening sentence.
   Only the claim is read, never the behaviour, so a sentence saying what the change does is still
   never cut, and a purpose that names an issue as its source ("from issue #N") stays.
 

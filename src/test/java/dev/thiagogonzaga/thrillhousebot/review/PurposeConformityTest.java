@@ -110,16 +110,50 @@ class PurposeConformityTest {
   }
 
   @ParameterizedTest
-  @ValueSource(
-      strings = {
-        "Adds input validation, rejecting fields the request body expects.",
-        "Stores display settings, including the page title the browser specifies.",
-        "Uses the field mapping, with the field description the schema requires."
-      })
-  void domainNounsAreNotTreatedAsPrSources(String purpose) {
+  @MethodSource("purposeSentencesWithoutClosingClaim")
+  void aPurposeWithoutAClosingConformityClaimIsKept(String purpose) {
     var summary = answer(purpose);
 
     assertSame(summary, PurposeConformity.screen(summary, true, PATHS));
+  }
+
+  static Stream<String> purposeSentencesWithoutClosingClaim() {
+    return Stream.of(
+        "Adds input validation, rejecting fields the request body expects.",
+        "Stores display settings, including the page title the browser specifies.",
+        "Uses the field mapping, with the field description the schema requires.",
+        "The PR description states that the endpoint returns 400.",
+        "The description says the fee is 5%.",
+        "The linked issue asks for a waitlist, which the store does not cap.",
+        "It implements the fee. The PR description states the cap is a ceiling.",
+        "The PR description states everything the linked issue requires.",
+        "The PR description says what was asked in issue #289.",
+        "It does not implement the features the PR description states.",
+        "It implements the fee, not the features the description promises.",
+        "Unlike what the issue asks, the store never caps the waitlist.",
+        "It cannot do what the description says.",
+        "Adds a parser without the bounds the PR description requires.",
+        "Adds a parser, without the bounds the PR description requires.",
+        "Adds a parser, instead of the validation the PR description requires.",
+        "Adds the floor, rather than the ceiling the PR description states.",
+        "Adds the floor, unlike the ceiling the PR description states.",
+        "Adds the floor, contrary to the ceiling the PR description states.",
+        "It implements the fee, which is not as described in the PR body.",
+        "It implements the fee, not as described in the PR body.",
+        "It implements the fee, not exactly as described in the PR body.",
+        "It implements the fee, not fully as described in the PR body.",
+        "It implements the fee, not really as described in the PR body.",
+        "It implements the fee, not entirely as described in the PR body.",
+        "It implements the fee, not strictly as described in the PR body.",
+        "Adds the endpoints the issue requires.",
+        "Adds the endpoint that the issue requires.",
+        "Implements the retry the issue asks for.",
+        "Adds the header the PR description expects.",
+        "Adds the fields the description listed.",
+        "The change delivers the features the description promises.",
+        "Adds a webhook that notifies who the issue lists.",
+        "Adds a webhook that notifies whoever the issue lists.",
+        "Adds a webhook that notifies whoever is listed in the PR body.");
   }
 
   /**
@@ -132,23 +166,6 @@ class PurposeConformityTest {
         answer("It implements the billed duration and the payable fee with a grace period.");
 
     assertSame(doing, PurposeConformity.screen(doing, true, PATHS));
-  }
-
-  /** A sentence that reports what a source says is not a claim that the change matches it. */
-  @ParameterizedTest
-  @ValueSource(
-      strings = {
-        "The PR description states that the endpoint returns 400.",
-        "The description says the fee is 5%.",
-        "The linked issue asks for a waitlist, which the store does not cap.",
-        "It implements the fee. The PR description states the cap is a ceiling.",
-        "The PR description states everything the linked issue requires.",
-        "The PR description says what was asked in issue #289."
-      })
-  void aSentenceReportingWhatASourceSaysIsKept(String purpose) {
-    var summary = answer(purpose);
-
-    assertSame(summary, PurposeConformity.screen(summary, true, PATHS));
   }
 
   @ParameterizedTest
@@ -178,25 +195,43 @@ class PurposeConformityTest {
     assertSame(inside, PurposeConformity.screen(inside, true, PATHS));
   }
 
-  /** A negated claim states what the change leaves out, which is true. */
+  @Test
+  void aPrepositionalNegationImmediatelyBeforeAnAsLeadClaimIsKept() {
+    var summary = answer("It implements the fee, rather than as described in the PR body.");
+
+    assertSame(summary, PurposeConformity.screen(summary, true, PATHS));
+  }
+
   @ParameterizedTest
   @ValueSource(
       strings = {
-        "It does not implement the features the PR description states.",
-        "It implements the fee, not the features the description promises.",
-        "Unlike what the issue asks, the store never caps the waitlist.",
-        "It cannot do what the description says.",
-        "Adds a parser without the bounds the PR description requires.",
-        "Adds a parser, without the bounds the PR description requires.",
-        "Adds a parser, instead of the validation the PR description requires.",
-        "Adds the floor, rather than the ceiling the PR description states.",
-        "Adds the floor, unlike the ceiling the PR description states.",
-        "Adds the floor, contrary to the ceiling the PR description states."
+        "It implements the fee, as\u00a0described in the PR body.",
+        "It implements the fee, as described in the PR\u00a0body."
       })
-  void aClaimANegationGovernsIsKept(String purpose) {
+  void aClosingClaimSeparatedByNonBreakingSpacesIsCut(String purpose) {
+    assertEquals(
+        "It implements the fee.",
+        PurposeConformity.screen(answer(purpose), true, PATHS).prPurpose());
+  }
+
+  @Test
+  void aNonBreakingSpaceBeforeAnAsLeadDoesNotHideItsNegation() {
+    var purpose = "It implements the fee, which is not\u00a0as described in the PR body.";
     var summary = answer(purpose);
 
     assertSame(summary, PurposeConformity.screen(summary, true, PATHS));
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "It implements the fee, which is not arbitrary, as described in the PR body.",
+        "It implements the fee, which is not arbitrary as described in the PR body."
+      })
+  void aNegationOfAnotherPredicateDoesNotProtectAnAsLeadClaim(String purpose) {
+    assertEquals(
+        "It implements the fee, which is not arbitrary.",
+        PurposeConformity.screen(answer(purpose), true, PATHS).prPurpose());
   }
 
   @ParameterizedTest
@@ -231,10 +266,8 @@ class PurposeConformityTest {
         "It does not add caching but implements the features the PR description states."
       })
   void aNegationInAnEarlierClauseDoesNotGovernTheClaim(String purpose) {
-    var separator = purpose.contains(" but ") ? purpose.indexOf(" but ") : purpose.indexOf(" —");
-
     assertEquals(
-        purpose.substring(0, separator) + ".",
+        purpose.substring(0, purpose.indexOf(purpose.contains(" but ") ? " but " : " —")) + ".",
         PurposeConformity.screen(answer(purpose), true, PATHS).prPurpose());
   }
 
@@ -317,27 +350,6 @@ class PurposeConformityTest {
             .prPurpose());
   }
 
-  /**
-   * A relative clause that restricts a concrete noun states what the change does, not that it
-   * matches everything a source says, so it stays: "the endpoints the issue requires" names which
-   * endpoints, unlike "what the issue requires", which claims the whole of it.
-   */
-  @ParameterizedTest
-  @ValueSource(
-      strings = {
-        "Adds the endpoints the issue requires.",
-        "Adds the endpoint that the issue requires.",
-        "Implements the retry the issue asks for.",
-        "Adds the header the PR description expects.",
-        "Adds the fields the description listed.",
-        "The change delivers the features the description promises."
-      })
-  void aSentenceFinalRelativeClauseIsKept(String purpose) {
-    var summary = answer(purpose);
-
-    assertSame(summary, PurposeConformity.screen(summary, true, PATHS));
-  }
-
   @Test
   void aRestrictiveRelativeInTheFactsDoesNotTripTheFactsVeto() {
     var purpose = "Adds the export endpoint the issue requires, as described in the PR body.";
@@ -364,6 +376,27 @@ class PurposeConformityTest {
     var summary = answer("It implements what was asked in issue #289, and adds a retry.");
 
     assertSame(summary, PurposeConformity.screen(summary, true, PATHS));
+  }
+
+  @Test
+  void aPortugueseSentenceDescribingWhoIsNotifiedIsKept() {
+    var summary = answer("Cria um webhook que notifica quem a issue lista.");
+
+    assertSame(summary, PurposeConformity.screen(summary, true, PATHS, ReviewLanguage.PT_BR));
+  }
+
+  @Test
+  void aLongRestrictiveRelativeIsMatchedWithoutStackOverflow() {
+    var nounPhrase = "endpoint ".repeat(5_000);
+    var summary =
+        answer(
+            "Adds the "
+                + nounPhrase
+                + "endpoints the issue requires, as described in the PR body.");
+
+    assertEquals(
+        "Adds the " + nounPhrase + "endpoints the issue requires.",
+        PurposeConformity.screen(summary, true, PATHS).prPurpose());
   }
 
   @Test
@@ -697,8 +730,12 @@ class PurposeConformityTest {
         "It adds the store.\n\nIt adds the tests.",
         PurposeConformity.screen(
                 answer(
-                    "It adds the store.\n\nIt implements what the PR description states. It"
-                        + " adds the tests."),
+                    """
+                    It adds the store.
+
+                    It implements what the PR description states. It adds the tests.
+                    """
+                        .stripTrailing()),
                 true,
                 PATHS)
             .prPurpose());
