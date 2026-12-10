@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.NavigableMap;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
@@ -198,6 +199,9 @@ final class StandInFile {
     private DockerInstructions instructions;
     private Map<String, List<SecretScanner.Assignment>> assignmentsByKey;
     private Boolean untrustedTrigger;
+    private StandInDeclarations declarations;
+    private final Map<String, Optional<DiffLineResolver.LineRange>> onlyRuns =
+        new ConcurrentHashMap<>();
 
     private View(
         NavigableMap<Integer, String> lines,
@@ -388,6 +392,36 @@ final class StandInFile {
                 .collect(Collectors.groupingBy(SecretScanner.Assignment::key));
       }
       return Optional.ofNullable(assignmentsByKey);
+    }
+
+    /**
+     * Whether the lines held fit in what the screen judges of one file ({@link
+     * #JUDGED_CHARACTERS}): what a check that needs every line of them, as the rails a carried
+     * finding is held to do (#1631), may read.
+     */
+    boolean withinJudgingBudget() {
+      return characters <= JUDGED_CHARACTERS;
+    }
+
+    /**
+     * The one run of the lines that {@code quote} stands on ({@link DiffLineResolver#onlyRun}),
+     * searched for once for each quote, so findings that quote the same lines share the search.
+     */
+    Optional<DiffLineResolver.LineRange> onlyRunOf(String quote) {
+      return onlyRuns.computeIfAbsent(
+          Objects.requireNonNullElse(quote, ""),
+          q -> DiffLineResolver.onlyRun(q, List.copyOf(lines.values())));
+    }
+
+    /**
+     * What the declaration rail a carried finding is held to reads of the lines ({@link
+     * StandInDeclarations}, #1631), worked out on first use.
+     */
+    StandInDeclarations declarations() {
+      if (declarations == null) {
+        declarations = StandInDeclarations.of(this, dockerfile);
+      }
+      return declarations;
     }
   }
 

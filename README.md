@@ -1411,6 +1411,11 @@ IaC rules (high confidence):
 | Final stage runs as root | Dockerfiles | `USER root` (or `0`) with no later `FROM` or `USER`, in a new file or in a last hunk that reaches the end of the file | medium |
 | Storage encryption off | `.tf` | `encrypted = false` or `storage_encrypted = false` | medium |
 
+A Dockerfile is a file named `Dockerfile` or `Containerfile`, alone, with a
+part before or after a dot (`prod.Dockerfile`, `Dockerfile.prod`), or with a
+qualifier joined by `-` or `_` (`Dockerfile-prod`, `prod_Dockerfile`), but not
+one ending in a documentation extension such as `.md`.
+
 A rule that needs context (a firewall rule's direction and port, an IAM
 statement's resource, what follows a `USER`) reads it from the same hunk. When
 the context is not in the patch the rule does not fire, and the model review
@@ -1573,6 +1578,32 @@ another step's output, a template or a command, and when a line of the file
 gives the copied variable a written-out value. The file is read at the head commit for that when
 the diff does not show all of it, and when it cannot be read there, only the
 lines the diff shows are checked.
+
+An open finding from an earlier review is held to the same rule on every later
+review. When it matches, it is closed as `resolved` with that reason, its
+review thread is resolved, and the counts drop; it is not closed or counted
+again. A finding a maintainer replied to on its thread, cleared or declined
+keeps the state that gives it; here a reply or directive from anyone whose
+association could give them write access counts even when the bot could not
+confirm it, and nothing is closed this way when the review threads could not
+all be read. A clear or decline in the PR conversation counts only when the
+review read it: one past the conversation read limit, or in a conversation that
+could not be read, does not stop the close. More conditions apply to such a
+finding: no line it reads, its own included, may give a credential a value from
+a command or an expression the check does not follow, such as
+`${{ inputs.X }}`; its line is read only when its file is unchanged since the review that
+raised it, or when the lines its suggestion quotes stand once in the file, on
+that line, and never when it was raised on lines the pull request removes; and,
+in any file, every variable those lines copy must be declared above the copy,
+with every line from the top of the file down to the copy readable in the diff
+or at the head commit. In any file other than a Dockerfile, where a value
+written below the copy can still be the one used (a workflow's keys come in any
+order, and a later definition wins in a properties file), the whole file must be
+readable once those lines copy any variable, a secret included. A value read
+from a `${{ secrets.X }}` or `${{ vars.X }}` reference needs no declaration; one
+read from `${{ env.X }}` copies `X` and needs one. A file larger than the part
+of a file the check judges keeps such a finding open whenever either condition
+needs the whole of it.
 
 **Later rounds.** A scan finding an earlier round raised is not posted again. It
 stays `unresolved` while the pattern is still on an added line, and becomes

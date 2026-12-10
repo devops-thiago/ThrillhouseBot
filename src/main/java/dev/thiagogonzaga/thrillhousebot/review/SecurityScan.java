@@ -260,6 +260,14 @@ public class SecurityScan {
           + " matches the same content.";
 
   /**
+   * Note on the {@code resolved} status of a finding carried from an earlier round that the
+   * stand-in rule closes ({@link #reportsCarriedStandInSecret}, #1631).
+   */
+  static final String STAND_IN_NOTE =
+      "The lines it reports on assign only an interpolation or a placeholder, not a written-out"
+          + " secret.";
+
+  /**
    * Hidden line a secret finding's description ends with: a fingerprint of the content it flagged,
    * which is what tells a later round whether a declined finding's line still carries the same
    * value. The title shows only the value's first characters and length, which a known format
@@ -778,14 +786,32 @@ public class SecurityScan {
    * rule.
    */
   boolean reportsStandInSecret(ReviewResponse.Finding finding, DiffLineResolver lineResolver) {
-    boolean titled = topicWords(words(finding.title()), SecurityRule.GENERIC_SECRET) > 0;
-    if (!titled && topicWords(words(finding.description()), SecurityRule.GENERIC_SECRET) < 2) {
-      return false;
-    }
-    var lines = StandInLines.of(finding, lineResolver);
+    return mayReportASecret(finding)
+        && reportsStandInSecret(finding, StandInLines.of(finding, lineResolver));
+  }
+
+  /**
+   * Whether {@code finding}'s own words can report a secret: a topic word of {@link
+   * SecurityRule#GENERIC_SECRET} in its title, or two in its description. Asked before any line is
+   * read, so a finding about something else costs no reading.
+   */
+  private static boolean mayReportASecret(ReviewResponse.Finding finding) {
+    return titled(finding)
+        || topicWords(words(finding.description()), SecurityRule.GENERIC_SECRET) >= 2;
+  }
+
+  private static boolean titled(ReviewResponse.Finding finding) {
+    return topicWords(words(finding.title()), SecurityRule.GENERIC_SECRET) > 0;
+  }
+
+  /**
+   * {@link #reportsStandInSecret(ReviewResponse.Finding, DiffLineResolver)} over {@code lines}, the
+   * lines the finding stands on, read once by the caller.
+   */
+  private boolean reportsStandInSecret(ReviewResponse.Finding finding, StandInLines lines) {
     boolean exposed = saysExposed(finding.title());
     boolean claims =
-        (titled && (lines.ownLineAssigns() || exposed))
+        (titled(finding) && (lines.ownLineAssigns() || exposed))
             || lines.namedByOwnLine(finding.title())
             || (lines.namedBy(finding.title()) && exposed);
     return claims && lines.assignOnlyStandIns(Math.min(entropyThreshold, STAND_IN_ENTROPY_BAR));
@@ -800,6 +826,45 @@ public class SecurityScan {
    */
   static boolean saysExposed(String title) {
     return words(title).stream().anyMatch(EXPOSURE_WORDS::contains);
+  }
+
+  /**
+   * Whether {@code finding}, carried open from the prior round at {@code round} (newest first, the
+   * order {@link DiffLineResolver#fileChangeSince} reads), reports a secret on lines that assign
+   * only stand-ins ({@link #reportsStandInSecret}), held to three more rails than a new finding
+   * (#1631), since a wrong close of an open thread is worse than a missed one:
+   *
+   * <ul>
+   *   <li>no line it reads, its own included, gives a credential-named key a value from a source
+   *       the screen does not follow, a command or an expression such as {@code ${{ inputs.X }}}
+   *       ({@link StandInLines#readsUnfollowedSource});
+   *   <li>its line is read only where it was raised ({@link StandInLines#citedAsRaised}): not at
+   *       all when it was raised on the lines the pull request removes, else when its file is
+   *       unchanged since that round, or its quote stands exactly once in the file, read whole, on
+   *       a run of lines holding it;
+   *   <li>in any file, every variable the lines read copy is declared above the line that copies
+   *       it, with every line from the first to the copy read as the copy check reads the file,
+   *       and, in any file but a Dockerfile, where a value written below the copy can still be the
+   *       one used, the whole file read once the lines copy any variable, a secret's name included
+   *       ({@link StandInLines#copiedVariablesDeclaredInView}). A value read from a secret or a
+   *       configuration variable ({@code ${{ secrets.X }}}, {@code ${{ vars.X }}}), which no file
+   *       declares, needs no declaration, and one read from {@code ${{ env.X }}} copies {@code X}.
+   * </ul>
+   *
+   * <p>A new finding is not held to the second: its line is the one the review read, and a stand-in
+   * copied from a variable the diff does not declare is still no written-out secret there (#926).
+   * The rule is read first, so a finding that reports no secret costs no more than it does there.
+   */
+  boolean reportsCarriedStandInSecret(
+      ReviewResponse.Finding finding, int round, DiffLineResolver lineResolver) {
+    if (!mayReportASecret(finding)) {
+      return false;
+    }
+    var lines = StandInLines.of(finding, lineResolver);
+    return reportsStandInSecret(finding, lines)
+        && !lines.readsUnfollowedSource()
+        && lines.citedAsRaised(finding, round, lineResolver)
+        && lines.copiedVariablesDeclaredInView();
   }
 
   /**

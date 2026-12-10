@@ -65,6 +65,28 @@ All notable changes to ThrillhouseBot.
   output, a template or a command), or when a line of the file gives the copied variable a
   written-out value. Angle brackets mark a placeholder only when no letter or digit stands outside
   them, on the finding's own line too.
+- **Open findings from earlier reviews are held to the same rule** (#1631): since v0.7.1 the rule
+  has applied only to the findings a review raises, so a thread an earlier review opened on lines
+  that assign only an interpolation or a placeholder stayed open and counted on every later review.
+  Such a finding is now closed as `resolved` with the reason in its status, its review thread is
+  resolved, and the counts drop. A finding a maintainer replied to on its thread, cleared or
+  declined keeps the state that gives it, and so does one answered by someone whose write access
+  could not be confirmed, or any finding when the review threads could not all be read. A clear or
+  decline in the conversation that the review could not read, because the read failed or stopped at
+  its 1,000-comment limit, does not stop the close. An earlier finding's line is read only when its
+  file is unchanged since that review or its suggestion's quoted lines stand once in the file, on
+  that line, never when it was raised on lines the pull request removes, and only when every
+  variable those lines copy, other than a repository secret or variable, is declared above them,
+  with every line down to them readable in the diff or at the head commit; in any file other than a
+  Dockerfile, where a value written below them can still be the one used, the whole file must be
+  readable once those lines copy any variable, a secret included. Such a finding also stays open
+  when a line it reads gives a credential a value from a command or an expression the screen does
+  not follow, such as `${{ inputs.X }}`, and when either check needs more of the file than the
+  screen judges of one.
+- **A Dockerfile named with a qualifier is read as one** (#1631): since v0.7.0 the scan has applied
+  its Dockerfile rules to `Dockerfile`, `prod.Dockerfile` and `Dockerfile.prod` but not to
+  `Dockerfile-prod`, `Dockerfile_prod` or `prod_Dockerfile`. These, and the same forms of
+  `Containerfile`, are now read as Dockerfiles, by the scan and by the stand-in screen.
 - **A finding about the PR description closes once the description is fixed** (#1701): such a
   finding sits on a line of code, and the review kept it open while that file was unchanged, even
   after the author corrected the description and the model reported the finding resolved. A
