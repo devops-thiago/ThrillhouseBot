@@ -233,6 +233,19 @@ final class SecretScanner {
   private static final Pattern NAMED_VARIABLE =
       Pattern.compile("\\$\\{?+([A-Za-z_]\\w{0,100}+)|%([A-Za-z_]\\w{0,100}+)%");
 
+  /** A GitHub expression or a template, whose quoted strings are literals: {@link #REFERENCE}. */
+  private static final String EXPRESSION_REFERENCE = "\\$?\\{\\{(?<quoting>.{0,400}?)}}";
+
+  /** A shell reference, with the fallback it may write out: {@link #REFERENCE}. */
+  private static final String FALLBACK_REFERENCE =
+      "\\$\\{[A-Za-z_]\\w{0,100}+(?::?[-=?+](?<fallback>[^}\\n]{0,200}+))?}";
+
+  /** A command whose output stands in: {@link #REFERENCE}. */
+  private static final String COMMAND_REFERENCE = "\\$\\((?<command>[^)\\n]{0,400}+)\\)";
+
+  /** A bare reference, which writes out nothing: {@link #REFERENCE}. */
+  private static final String BARE_REFERENCE = "\\$[A-Za-z_]\\w{0,100}+|%[A-Za-z_]\\w{0,100}+%";
+
   /**
    * A reference that stands in for a value, each form with what it writes out itself (#1631): a
    * GitHub {@code ${{ … }}} expression or a {@code {{ … }}} template (group {@code quoting}, whose
@@ -242,10 +255,13 @@ final class SecretScanner {
    */
   private static final Pattern REFERENCE =
       Pattern.compile(
-          "\\$?\\{\\{(?<quoting>.{0,400}?)}}"
-              + "|\\$\\{[A-Za-z_]\\w{0,100}+(?::?[-=?+](?<fallback>[^}\\n]{0,200}+))?}"
-              + "|\\$\\((?<command>[^)\\n]{0,400}+)\\)"
-              + "|\\$[A-Za-z_]\\w{0,100}+|%[A-Za-z_]\\w{0,100}+%");
+          EXPRESSION_REFERENCE
+              + "|"
+              + FALLBACK_REFERENCE
+              + "|"
+              + COMMAND_REFERENCE
+              + "|"
+              + BARE_REFERENCE);
 
   /**
    * An assignment whose quoted value holds blanks, which {@link #ASSIGNED_VALUE} does not read;
@@ -254,7 +270,7 @@ final class SecretScanner {
   private static final Pattern QUOTED_WITH_BLANKS =
       Pattern.compile(
           "([\\w.-]{1,80}+)[\"']?\\s{0,4}+(?::=|=>|=|:)\\s{0,4}+([\"'])"
-              + "([^\\s\"'\\n]{0,256}+(?:\\s++[^\\s\"'\\n]{0,256}+)++)\\2");
+              + "([^\\s\"']{0,256}+(?:\\s++[^\\s\"']{0,256}+)++)\\2");
 
   /**
    * A Dockerfile {@code ENV} instruction that parts its key from its value with a blank, the form
@@ -302,6 +318,16 @@ final class SecretScanner {
   /** A run between angle brackets, or one the end of the text cuts off: {@code <your}. */
   private static final Pattern BRACKETED = Pattern.compile("<[^>]*+(?:>|$)");
 
+  /** A {@link #BRACKETED_NAME} in upper case: {@code GITHUB_TOKEN}. */
+  private static final String UPPER_CASE_NAME = "[A-Z]{2,}+\\d{0,2}+(?:[_.-][A-Z]{2,}+\\d{0,2}+)*+";
+
+  /** A {@link #BRACKETED_NAME} in lower case: {@code your-token}. */
+  private static final String LOWER_CASE_NAME = "[a-z]{2,}+\\d{0,2}+(?:[_.-][a-z]{2,}+\\d{0,2}+)*+";
+
+  /** A {@link #BRACKETED_NAME} capitalised and run together: {@code GitHubToken}. */
+  private static final String CAMEL_CASE_NAME =
+      "(?:[A-Z][a-z]++|[a-z]{2,}+)(?:[A-Z][a-z]++)*+\\d{0,2}+";
+
   /**
    * A placeholder written as a name between angle brackets ({@code <GITHUB_TOKEN>}, {@code
    * <your-token>}, {@code <GitHubToken>}): words of two letters or more, each with at most two
@@ -310,9 +336,7 @@ final class SecretScanner {
    */
   private static final Pattern BRACKETED_NAME =
       Pattern.compile(
-          "<(?:[A-Z]{2,}+\\d{0,2}+(?:[_.-][A-Z]{2,}+\\d{0,2}+)*+"
-              + "|[a-z]{2,}+\\d{0,2}+(?:[_.-][a-z]{2,}+\\d{0,2}+)*+"
-              + "|(?:[A-Z][a-z]++|[a-z]{2,}+)(?:[A-Z][a-z]++)*+\\d{0,2}+)>");
+          "<(?:" + UPPER_CASE_NAME + "|" + LOWER_CASE_NAME + "|" + CAMEL_CASE_NAME + ")>");
 
   /** What parts the words of a value: anything but a letter or a digit. */
   private static final Pattern NON_ALPHANUMERIC = Pattern.compile("[^A-Za-z0-9]++");

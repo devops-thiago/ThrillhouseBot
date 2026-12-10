@@ -141,8 +141,13 @@ class StandInLinesTest {
   @Test
   void aStageWalkReachingALineTheDiffDoesNotShowKeepsTheFindingWithoutTheHeadFile() {
     var patch =
-        "@@ -1,2 +1,2 @@\n FROM alpine:3.20\n+ARG API_TOKEN\n"
-            + "@@ -20,1 +20,1 @@\n+ENV API_TOKEN=${API_TOKEN}\n";
+        """
+        @@ -1,2 +1,2 @@
+         FROM alpine:3.20
+        +ARG API_TOKEN
+        @@ -20,1 +20,1 @@
+        +ENV API_TOKEN=${API_TOKEN}
+        """;
 
     assertFalse(standsIn("Dockerfile", 2, null, patch));
   }
@@ -199,8 +204,13 @@ class StandInLinesTest {
   @Test
   void anEnvBlockReachingALineTheDiffDoesNotShowKeepsTheFindingWithoutTheHeadFile() {
     var patch =
-        "@@ -1,2 +1,2 @@\n jobs:\n+    env:\n"
-            + "@@ -20,1 +20,1 @@\n+      API_TOKEN: ${{ secrets.API_TOKEN }}\n";
+        """
+        @@ -1,2 +1,2 @@
+         jobs:
+        +    env:
+        @@ -20,1 +20,1 @@
+        +      API_TOKEN: ${{ secrets.API_TOKEN }}
+        """;
 
     assertFalse(standsIn("ci.yml", 2, null, patch));
   }
@@ -556,8 +566,13 @@ class StandInLinesTest {
     assertEquals(0, reads.get());
 
     var gap =
-        "@@ -1,2 +1,2 @@\n FROM alpine:3.20\n+ARG API_TOKEN\n"
-            + "@@ -20,1 +20,1 @@\n+ENV API_TOKEN=${API_TOKEN}\n";
+        """
+        @@ -1,2 +1,2 @@
+         FROM alpine:3.20
+        +ARG API_TOKEN
+        @@ -20,1 +20,1 @@
+        +ENV API_TOKEN=${API_TOKEN}
+        """;
     var head = new java.util.ArrayList<>(List.of("FROM alpine:3.20", "ARG API_TOKEN"));
     head.addAll(Collections.nCopies(17, "RUN echo step"));
     head.add("ENV API_TOKEN=${API_TOKEN}");
@@ -571,8 +586,13 @@ class StandInLinesTest {
   @Test
   void aHeadFileWithoutTheFindingsLineReadsNothing() {
     var gap =
-        "@@ -1,2 +1,2 @@\n FROM alpine:3.20\n+ARG API_TOKEN\n"
-            + "@@ -20,1 +20,1 @@\n+ENV API_TOKEN=${API_TOKEN}\n";
+        """
+        @@ -1,2 +1,2 @@
+         FROM alpine:3.20
+        +ARG API_TOKEN
+        @@ -20,1 +20,1 @@
+        +ENV API_TOKEN=${API_TOKEN}
+        """;
 
     var lines =
         StandInLines.of(
@@ -596,8 +616,12 @@ class StandInLinesTest {
   @Test
   void aCarriageReturnEndsNoInstructionLate() {
     var patch =
-        "@@ -0,0 +1,3 @@\n+FROM alpine:3.20\r\n+ARG RAIL_API_TOKEN\r\n"
-            + "+ENV RAIL_API_TOKEN=${RAIL_API_TOKEN}\r\n";
+        """
+        @@ -0,0 +1,3 @@
+        +FROM alpine:3.20\r
+        +ARG RAIL_API_TOKEN\r
+        +ENV RAIL_API_TOKEN=${RAIL_API_TOKEN}\r
+        """;
 
     assertTrue(standsIn("Dockerfile", 2, null, patch));
   }
@@ -675,8 +699,15 @@ class StandInLinesTest {
 
   /** A Dockerfile patch whose last hunk ends in three lines of context: the file goes on. */
   private static final String STOPS_BEFORE_THE_END =
-      "@@ -1,4 +1,6 @@\n FROM alpine:3.20\n+ARG API_TOKEN\n+ENV API_TOKEN=${API_TOKEN}\n"
-          + " RUN a\n RUN b\n RUN c\n";
+      """
+      @@ -1,4 +1,6 @@
+       FROM alpine:3.20
+      +ARG API_TOKEN
+      +ENV API_TOKEN=${API_TOKEN}
+       RUN a
+       RUN b
+       RUN c
+      """;
 
   @Test
   void aWalkRunningToTheLastLineOfADiffThatStopsBeforeTheEndIsIncomplete() {
@@ -697,8 +728,15 @@ class StandInLinesTest {
                 withHead("Dockerfile", STOPS_BEFORE_THE_END, head, new AtomicInteger()))
             .assignOnlyStandIns(3.5));
     var yaml =
-        "@@ -1,4 +1,6 @@\n jobs:\n+    env:\n+      API_TOKEN: ${{ secrets.API_TOKEN }}\n"
-            + "       A: 1\n       B: 2\n       C: 3\n";
+        """
+        @@ -1,4 +1,6 @@
+         jobs:
+        +    env:
+        +      API_TOKEN: ${{ secrets.API_TOKEN }}
+               A: 1
+               B: 2
+               C: 3
+        """;
     assertFalse(standsIn("ci.yml", 2, null, yaml));
   }
 
@@ -729,8 +767,15 @@ class StandInLinesTest {
   void aMissingLineAfterAStageWithNoNameEndsLeavesTheWalkOpenToo() {
     // A later stage the diff does not show may declare the argument again, receiving it.
     var patch =
-        "@@ -1,3 +1,4 @@\n FROM alpine:3.20\n+ARG API_TOKEN\n+ENV API_TOKEN=${API_TOKEN}\n"
-            + " FROM alpine:3.20\n@@ -30,1 +31,1 @@\n RUN ./start.sh\n";
+        """
+        @@ -1,3 +1,4 @@
+         FROM alpine:3.20
+        +ARG API_TOKEN
+        +ENV API_TOKEN=${API_TOKEN}
+         FROM alpine:3.20
+        @@ -30,1 +31,1 @@
+         RUN ./start.sh
+        """;
 
     assertFalse(standsIn("Dockerfile", 2, null, patch));
   }
@@ -739,8 +784,15 @@ class StandInLinesTest {
   void aMissingLineAfterANamedStageEndsLeavesTheWalkOpen() {
     // A later stage the diff does not show may build on the stage, inheriting its ENV.
     var patch =
-        "@@ -1,3 +1,4 @@\n FROM alpine:3.20 AS build\n+ARG API_TOKEN\n+ENV API_TOKEN=${API_TOKEN}\n"
-            + " FROM alpine:3.20\n@@ -30,1 +31,1 @@\n RUN ./start.sh\n";
+        """
+        @@ -1,3 +1,4 @@
+         FROM alpine:3.20 AS build
+        +ARG API_TOKEN
+        +ENV API_TOKEN=${API_TOKEN}
+         FROM alpine:3.20
+        @@ -30,1 +31,1 @@
+         RUN ./start.sh
+        """;
 
     assertFalse(standsIn("Dockerfile", 2, null, patch));
   }
