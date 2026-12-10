@@ -459,11 +459,18 @@ final class StandInLines {
     /**
      * The lines of the YAML mappings a walk stepped over, but for their {@code run:} values: a line
      * among them that names a key or a copied variable, such as an action's {@code with:} input,
-     * uses it, unless it is an entry of an {@code env:} block read ({@link #envEntries}).
+     * uses it whatever key it sets. An entry of an {@code env:} block read ({@link #envEntries}) is
+     * left to {@link #uses} instead, which takes it for a use only when it copies a key under one
+     * naming no credential.
      */
     private final Set<Integer> mappingLines = new HashSet<>();
 
-    /** The entries of the {@code env:} blocks read: they assign the keys, and use none. */
+    /**
+     * The entries of the {@code env:} blocks read: they assign the keys. One that copies a key
+     * under a key naming no credential ({@code VERSION: ${API_TOKEN}}) still uses it ({@link
+     * #uses}): the YAML reading follows no copy, so a {@code run:} value naming the copy would go
+     * unseen.
+     */
     private final Set<Integer> envEntries = new HashSet<>();
 
     /**

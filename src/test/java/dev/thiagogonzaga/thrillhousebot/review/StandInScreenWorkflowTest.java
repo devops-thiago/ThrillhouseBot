@@ -383,6 +383,61 @@ class StandInScreenWorkflowTest {
   }
 
   @Test
+  void anEnvEntryCopyingTheKeyUnderAKeyNamingNoCredentialUsesIt() {
+    // The YAML reading follows no copy, so a run value could send the plain copy on unseen.
+    var title = "API token secret is exported to every step but consumed by none";
+    var plainCopy = jobEnv("VERSION: ${API_TOKEN}");
+    var credentialCopy = jobEnv("TOKEN_COPY: $API_TOKEN");
+
+    assertKept(finding(".github/workflows/build.yml", 3, title, "d", null), plainCopy);
+    assertDropped(finding(".github/workflows/build.yml", 3, title, "d", null), credentialCopy);
+  }
+
+  @Test
+  void aNestedEnvEntryCopyingTheKeyUsesIt() {
+    // The job's env: key is no block the walk from the workflow's reads, so its entries are lines
+    // of the mapping walked, and one naming the key uses it whatever key it sets.
+    var title = "API token secret is exported to every job but consumed by none";
+
+    assertKept(
+        finding(".github/workflows/build.yml", 1, title, "d", null),
+        workflowAndJobEnv("VERSION: ${{ env.API_TOKEN }}"));
+    assertKept(
+        finding(".github/workflows/build.yml", 1, title, "d", null),
+        workflowAndJobEnv("TOKEN_COPY: ${{ env.API_TOKEN }}"));
+  }
+
+  /** A job whose {@code env:} key, on line 3, sets the API token and then {@code entry}. */
+  private static FileDiff jobEnv(String entry) {
+    return added(
+        ".github/workflows/build.yml",
+        "jobs:",
+        "  build:",
+        "    env:",
+        "      API_TOKEN: ${{ secrets.API_TOKEN }}",
+        "      " + entry,
+        "    steps:",
+        "      - run: make build");
+  }
+
+  /**
+   * A workflow whose {@code env:} key, on line 1, sets the API token, and whose job's own {@code
+   * env:} key sets {@code entry}.
+   */
+  private static FileDiff workflowAndJobEnv(String entry) {
+    return added(
+        ".github/workflows/build.yml",
+        "env:",
+        "  API_TOKEN: ${{ secrets.API_TOKEN }}",
+        "jobs:",
+        "  build:",
+        "    env:",
+        "      " + entry,
+        "    steps:",
+        "      - run: make build");
+  }
+
+  @Test
   void aHeadFileWithCarriageReturnsIsReadAsItsLfForm() {
     var literal = fake.genericSecret(28);
     // The diff shows neither the parser directive above the hunk nor the line the ENV continues on.
