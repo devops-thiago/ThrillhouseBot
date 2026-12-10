@@ -503,9 +503,12 @@ public final class DiffLineResolver {
    */
   NavigableMap<Integer, String> rightSideText(String file) {
     String key = file == null ? null : resolveKey(file, FileSide::hasLines);
-    return key == null
-        ? Collections.emptyNavigableMap()
-        : Collections.unmodifiableNavigableMap(new TreeMap<>(byFile.get(key).lineText()));
+    return key == null ? Collections.emptyNavigableMap() : linesOf(key);
+  }
+
+  /** The right-side lines of the diff file {@code key}, a key {@link #resolveKey} gave. */
+  private NavigableMap<Integer, String> linesOf(String key) {
+    return Collections.unmodifiableNavigableMap(new TreeMap<>(byFile.get(key).lineText()));
   }
 
   /**
@@ -522,7 +525,7 @@ public final class DiffLineResolver {
   private StandInFile newStandInFile(String key) {
     return new StandInFile(
         key,
-        rightSideText(key),
+        linesOf(key),
         index.files().get(key).lastHunkReachesEndOfFile(),
         () -> screenHeadFiles.lines(key));
   }
