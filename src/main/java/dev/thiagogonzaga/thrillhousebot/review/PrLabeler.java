@@ -15,6 +15,7 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
+import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubLabelClient;
@@ -47,23 +48,25 @@ public class PrLabeler {
 
   // Color for labels the bot creates when allow-create is enabled (GitHub's neutral grey).
   private static final String DEFAULT_NEW_LABEL_COLOR = "ededed";
-  private static final String CREATED_LABEL_DESCRIPTION = "Added by ThrillhouseBot";
 
   private final ThrillhouseConfig config;
   private final GitHubLabelClient labelClient;
   private final GitHubTokenReads reads;
   private final GitHubCommentClient commentClient;
+  private final BotIdentity botIdentity;
 
   @Inject
   public PrLabeler(
       ThrillhouseConfig config,
       @RestClient GitHubLabelClient labelClient,
       GitHubTokenReads reads,
-      @RestClient GitHubCommentClient commentClient) {
+      @RestClient GitHubCommentClient commentClient,
+      BotIdentity botIdentity) {
     this.config = config;
     this.labelClient = labelClient;
     this.reads = reads;
     this.commentClient = commentClient;
+    this.botIdentity = botIdentity;
   }
 
   /** Whether the feature is switched on at all. */
@@ -353,7 +356,7 @@ public class PrLabeler {
             request.owner(),
             request.repo(),
             new GitHubLabelClient.CreateLabelRequest(
-                name, DEFAULT_NEW_LABEL_COLOR, CREATED_LABEL_DESCRIPTION));
+                name, DEFAULT_NEW_LABEL_COLOR, createdLabelDescription()));
         applicable.add(name);
         Log.infof("Created repository label '%s' on %s/%s", name, request.owner(), request.repo());
       } catch (RuntimeException e) {
@@ -363,14 +366,23 @@ public class PrLabeler {
     return applicable;
   }
 
+  /**
+   * The description of a label the bot creates. GitHub shows a label's description as plain text,
+   * so the bot's display name goes in as it is.
+   */
+  private String createdLabelDescription() {
+    return "Added by " + botIdentity.displayName();
+  }
+
   private void suggestLabels(LabelRequest request, List<String> resolved) {
     var body =
         "🏷️ **Suggested labels:** "
             + resolved.stream()
                 .map(label -> "`" + MarkdownSafe.inlineCode(label) + "`")
                 .collect(Collectors.joining(", "))
-            + "\n\n*Set `thrillhousebot.review.labels.apply=true` to have ThrillhouseBot add these"
-            + " automatically.*";
+            + "\n\n*Set `thrillhousebot.review.labels.apply=true` to have "
+            + BrandChrome.proseName(botIdentity)
+            + " add these automatically.*";
     commentClient.createComment(
         request.auth(),
         ACCEPT,

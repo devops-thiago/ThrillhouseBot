@@ -344,7 +344,8 @@ class FollowUpReviewNoiseTest {
         .createComment(
             anyString(), anyString(), anyString(), anyString(), anyInt(), capture.capture());
     var body = capture.getValue().body();
-    assertTrue(body.startsWith(ReviewPublisher.REVIEW_REFUSED_NOTE), body);
+    assertTrue(
+        body.startsWith(ReviewPublisher.reviewRefusedNote(BrandChrome.proseName(BOT))), body);
     assertTrue(body.contains(PrSummaryGenerator.ZERO_ISSUES_MESSAGE), body);
     assertTrue(body.contains("**Previous findings resolved:** 1"), body);
     closedOnce(body);

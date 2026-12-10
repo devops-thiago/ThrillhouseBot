@@ -24,6 +24,7 @@ import static org.mockito.Mockito.*;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.thiagogonzaga.thrillhousebot.CapturedLog;
 import dev.thiagogonzaga.thrillhousebot.config.ActiveModelSettings;
+import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubAuthClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubGitDataClient;
@@ -50,6 +51,8 @@ import java.util.Base64;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.function.Consumer;
+import java.util.function.UnaryOperator;
 import java.util.logging.Level;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
@@ -65,6 +68,10 @@ import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
 
 class FixServiceTest {
+
+  /** The default logins' name, as the replies write it. */
+  private static final String BOT_NAME =
+      BrandChrome.proseName(BotIdentity.of("thrillhousebot[bot]"));
 
   private static final String AUTH = "token gh-abc";
   private static final String HEAD_SHA = "headsha1234567";
@@ -120,22 +127,26 @@ class FixServiceTest {
     when(instructionsResolver.resolve(any(), any(), any(), anyLong()))
         .thenReturn(InstructionsResolver.ResolvedInstructions.EMPTY);
     when(projectStackResolver.resolve(any(), any(), any(), anyLong())).thenReturn("");
-    service =
-        new FixService(
-            executor,
-            authClient,
-            prClient,
-            reviewClient,
-            gitDataClient,
-            diffFormatter,
-            instructionsResolver,
-            projectStackResolver,
-            fixGenerator,
-            parser,
-            config,
-            activeModel,
-            tokenLedger,
-            new TriggerDetector());
+    service = serviceFor(BotIdentity.of("thrillhousebot[bot]"));
+  }
+
+  private FixService serviceFor(BotIdentity identity) {
+    return new FixService(
+        executor,
+        authClient,
+        prClient,
+        reviewClient,
+        gitDataClient,
+        diffFormatter,
+        instructionsResolver,
+        projectStackResolver,
+        fixGenerator,
+        parser,
+        config,
+        activeModel,
+        tokenLedger,
+        new TriggerDetector(),
+        identity);
   }
 
   private FixService.FixTask task() {
@@ -291,7 +302,7 @@ class FixServiceTest {
     assertTrue(pr.getValue().body().contains("@alice"));
     assertTrue(pr.getValue().body().contains("#7"));
     assertTrue(pr.getValue().body().contains("discussion_r" + ROOT_COMMENT_ID));
-    assertTrue(pr.getValue().body().contains(FixService.PR_DISCLAIMER));
+    assertTrue(pr.getValue().body().contains(FixService.prDisclaimer(BOT_NAME)));
 
     assertTrue(threadReply().contains("https://github.com/owner/repo/pull/99"));
   }
@@ -358,7 +369,7 @@ class FixServiceTest {
 
     service.execute(task());
 
-    assertEquals(FixService.MODE_CHECK_FAILED, threadReply());
+    assertEquals(FixService.modeCheckFailed(BOT_NAME), threadReply());
     verifyNoGitWrites();
   }
 
@@ -372,7 +383,7 @@ class FixServiceTest {
 
     service.execute(task());
 
-    assertEquals(FixService.MODE_CHECK_FAILED, threadReply());
+    assertEquals(FixService.modeCheckFailed(BOT_NAME), threadReply());
     verifyNoGitWrites();
   }
 
@@ -386,7 +397,7 @@ class FixServiceTest {
 
     service.execute(task());
 
-    assertEquals(FixService.MODE_CHECK_FAILED, threadReply());
+    assertEquals(FixService.modeCheckFailed(BOT_NAME), threadReply());
     verifyNoGitWrites();
   }
 
@@ -400,7 +411,7 @@ class FixServiceTest {
 
     service.execute(task());
 
-    assertEquals(FixService.MODE_CHECK_FAILED, threadReply());
+    assertEquals(FixService.modeCheckFailed(BOT_NAME), threadReply());
     verifyNoGitWrites();
   }
 
@@ -413,7 +424,7 @@ class FixServiceTest {
 
     service.execute(task());
 
-    assertEquals(FixService.MODE_CHECK_FAILED, threadReply());
+    assertEquals(FixService.modeCheckFailed(BOT_NAME), threadReply());
     verifyNoGitWrites();
   }
 
@@ -479,7 +490,7 @@ class FixServiceTest {
 
     service.execute(task());
 
-    assertEquals(FixService.FORK_UNSUPPORTED, threadReply());
+    assertEquals(FixService.forkUnsupported(BOT_NAME), threadReply());
     verifyNoGitWrites();
     verifyNoInteractions(fixGenerator);
   }
@@ -636,7 +647,7 @@ class FixServiceTest {
 
     service.execute(task());
 
-    assertEquals(FixService.EDIT_MISMATCH, threadReply());
+    assertEquals(FixService.editMismatch(BOT_NAME), threadReply());
     verifyNoGitWrites();
   }
 
@@ -655,7 +666,7 @@ class FixServiceTest {
 
     service.execute(task());
 
-    assertEquals(FixService.EDIT_MISMATCH, threadReply());
+    assertEquals(FixService.editMismatch(BOT_NAME), threadReply());
     verifyNoGitWrites();
   }
 
@@ -726,7 +737,7 @@ class FixServiceTest {
 
     service.execute(task());
 
-    assertEquals(FixService.PATH_CHECK_FAILED, threadReply());
+    assertEquals(FixService.pathCheckFailed(BOT_NAME), threadReply());
     verifyNoGitWrites();
   }
 
@@ -770,7 +781,7 @@ class FixServiceTest {
 
     service.execute(task());
 
-    assertEquals(FixService.NOT_A_FINDING, threadReply());
+    assertEquals(FixService.notAFinding(BOT_NAME), threadReply());
     verifyNoInteractions(fixGenerator, prClient);
     verifyNoGitWrites();
   }
@@ -785,7 +796,7 @@ class FixServiceTest {
 
     service.execute(task());
 
-    assertEquals(FixService.NOT_A_FINDING, threadReply());
+    assertEquals(FixService.notAFinding(BOT_NAME), threadReply());
     verifyNoInteractions(fixGenerator);
   }
 
@@ -806,7 +817,7 @@ class FixServiceTest {
 
     service.execute(task());
 
-    assertEquals(FixService.PUSH_FAILED, threadReply());
+    assertEquals(FixService.pushFailed(BOT_NAME), threadReply());
     verify(gitDataClient, never()).createPullRequest(any(), any(), any(), any(), any());
   }
 
@@ -818,7 +829,7 @@ class FixServiceTest {
 
     service.execute(task());
 
-    assertEquals(FixService.NO_THREAD, threadReply());
+    assertEquals(FixService.noThread(BOT_NAME), threadReply());
     verifyNoGitWrites();
     verifyNoInteractions(fixGenerator);
   }
@@ -832,7 +843,7 @@ class FixServiceTest {
 
     service.execute(task());
 
-    assertEquals(FixService.GENERATION_FAILED, threadReply());
+    assertEquals(FixService.generationFailed(BOT_NAME), threadReply());
     verifyNoGitWrites();
   }
 
@@ -905,7 +916,7 @@ class FixServiceTest {
 
     service.execute(task());
 
-    assertEquals(FixService.NO_PR_DETAILS, threadReply());
+    assertEquals(FixService.noPrDetails(BOT_NAME), threadReply());
     verifyNoInteractions(fixGenerator);
   }
 
@@ -917,7 +928,7 @@ class FixServiceTest {
 
     service.execute(task());
 
-    assertEquals(FixService.NO_PR_DETAILS, threadReply());
+    assertEquals(FixService.noPrDetails(BOT_NAME), threadReply());
   }
 
   @Test
@@ -942,7 +953,7 @@ class FixServiceTest {
   void repliesNoThreadWhenGitHubReturnsNoRootComment() {
     service.execute(task());
 
-    assertEquals(FixService.NO_THREAD, threadReply());
+    assertEquals(FixService.noThread(BOT_NAME), threadReply());
   }
 
   @Test
@@ -951,7 +962,7 @@ class FixServiceTest {
 
     service.execute(task());
 
-    assertEquals(FixService.NO_THREAD, threadReply());
+    assertEquals(FixService.noThread(BOT_NAME), threadReply());
   }
 
   @Test
@@ -973,7 +984,7 @@ class FixServiceTest {
 
     service.execute(task());
 
-    assertEquals(FixService.GENERATION_FAILED, threadReply());
+    assertEquals(FixService.generationFailed(BOT_NAME), threadReply());
     verifyNoGitWrites();
   }
 
@@ -1020,7 +1031,7 @@ class FixServiceTest {
 
     service.execute(task());
 
-    assertEquals(FixService.FORK_UNSUPPORTED, threadReply());
+    assertEquals(FixService.forkUnsupported(BOT_NAME), threadReply());
     verifyNoGitWrites();
     verifyNoInteractions(fixGenerator);
   }
@@ -1034,7 +1045,7 @@ class FixServiceTest {
 
     service.execute(task());
 
-    assertEquals(FixService.NO_FILE_CONTEXT, threadReply());
+    assertEquals(FixService.noFileContext(BOT_NAME), threadReply());
     verifyNoInteractions(fixGenerator);
   }
 
@@ -1048,7 +1059,7 @@ class FixServiceTest {
 
     service.execute(task());
 
-    assertEquals(FixService.NO_FILE_CONTEXT, threadReply());
+    assertEquals(FixService.noFileContext(BOT_NAME), threadReply());
   }
 
   @Test
@@ -1061,7 +1072,7 @@ class FixServiceTest {
 
     service.execute(task());
 
-    assertEquals(FixService.NO_FILE_CONTEXT, threadReply());
+    assertEquals(FixService.noFileContext(BOT_NAME), threadReply());
   }
 
   @Test
@@ -1167,7 +1178,7 @@ class FixServiceTest {
 
     service.execute(task());
 
-    assertEquals(FixService.EDIT_MISMATCH, threadReply());
+    assertEquals(FixService.editMismatch(BOT_NAME), threadReply());
     verifyNoGitWrites();
   }
 
@@ -1249,7 +1260,7 @@ class FixServiceTest {
 
     service.execute(task());
 
-    assertEquals(FixService.PROTECTED_PATH, threadReply());
+    assertEquals(FixService.protectedPath(BOT_NAME), threadReply());
     verifyNoGitWrites();
   }
 
@@ -1333,7 +1344,7 @@ class FixServiceTest {
     verifyNoInteractions(reviewClient);
     work.getValue().run();
 
-    assertEquals(FixService.DISABLED, threadReply());
+    assertEquals(FixService.disabled(BOT_NAME), threadReply());
     verifyNoInteractions(fixGenerator);
   }
 
@@ -1351,6 +1362,254 @@ class FixServiceTest {
     service.execute(task());
 
     assertEquals("🔧 ThrillhouseBot declined to draft a fix for this finding.", threadReply());
+  }
+
+  /** A custom App names itself in its replies on the finding thread. */
+  @Test
+  void aCustomLoginNamesItselfInItsReplies() {
+    service = serviceFor(BotIdentity.of("acme-reviewer[bot]"));
+
+    service.execute(task());
+
+    assertEquals(
+        "🔧 Acme-reviewer could not load this finding thread to draft a fix. Please try `/fix`"
+            + " again.",
+        threadReply());
+  }
+
+  /** A custom App names itself in a thread it did not open, which is no finding of its own. */
+  @Test
+  void aCustomLoginNamesItselfWhenTheThreadIsNoFinding() {
+    service = serviceFor(BotIdentity.of("acme-reviewer[bot]"));
+    when(reviewClient.getPullRequestComment(
+            any(), any(), eq("owner"), eq("repo"), eq(ROOT_COMMENT_ID)))
+        .thenReturn(
+            new GitHubReviewClient.PullRequestComment(
+                ROOT_COMMENT_ID,
+                null,
+                "src/Foo.java",
+                "/fix",
+                new GitHubReviewClient.ReviewResponse.User("alice")));
+
+    service.execute(task());
+
+    assertEquals(
+        "🔧 `/fix` works on a specific finding: reply `/fix` on an Acme-reviewer finding thread"
+            + " (an inline review comment the bot opened). This thread was not opened by"
+            + " Acme-reviewer, so there is no finding to fix here.",
+        threadReply());
+  }
+
+  /** A custom App names itself in the fix commit and the fix pull request it opens. */
+  @Test
+  void aCustomLoginNamesItselfInTheFixItProposes() throws Exception {
+    service = serviceFor(BotIdentity.of("acme-reviewer[bot]"));
+
+    var pr = fixPrFor("Set x to 2");
+
+    assertTrue(
+        pr.body()
+            .startsWith(
+                "This PR was opened by Acme-reviewer in response to a `/fix` request by @alice"),
+        pr.body());
+    assertTrue(
+        pr.body()
+            .endsWith(
+                "> ⚠️ **AI-generated fix.** Acme-reviewer's changes are advisory — review, test,"
+                    + " and adjust before merging. Close this PR to discard the proposal."),
+        pr.body());
+    assertEquals(
+        """
+        proposed fix for a review finding on pull request #7
+
+        Proposed by Acme-reviewer in response to a /fix request by @alice on owner/repo#7. \
+        AI-generated — review before merging.""",
+        fixCommitMessage());
+  }
+
+  /**
+   * The fix commit is plain text that Git keeps as written, so it takes the name as it is; the fix
+   * pull request is markdown, so it takes the name escaped.
+   */
+  @Test
+  void theFixCommitKeepsTheNameAndTheFixPullRequestEscapesIt() throws Exception {
+    service = serviceFor(BotIdentity.of("acme<x[bot]"));
+
+    var pr = fixPrFor("Set x to 2");
+
+    assertTrue(
+        fixCommitMessage().contains("\n\nProposed by Acme<x in response"), fixCommitMessage());
+    assertTrue(pr.body().startsWith("This PR was opened by Acme&lt;x in response"), pr.body());
+    assertTrue(pr.body().contains("**AI-generated fix.** Acme&lt;x's changes"), pr.body());
+  }
+
+  /**
+   * Each reply that needs the files or the model's answer names the bot as a sentence of markdown
+   * writes it, so a name with an underscore shows as written: one case for each place the service
+   * takes the name for such a reply.
+   */
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("repliesAfterTheFilesLoad")
+  void eachReplyEscapesTheUnderscoresOfTheName(
+      String path, Consumer<FixServiceTest> arrange, UnaryOperator<String> reply) {
+    service = serviceFor(BotIdentity.of("acme_[bot]"));
+    findingThreadExists();
+    arrange.accept(this);
+
+    service.execute(task());
+
+    assertEquals(reply.apply("Acme\\_"), threadReply());
+  }
+
+  static Stream<Arguments> repliesAfterTheFilesLoad() {
+    return Stream.of(
+        reply("a file that is not UTF-8", FixServiceTest::fooIsNotUtf8, FixService::notUtf8),
+        reply(
+            "no file loads",
+            t -> t.prWithFiles(modified("src/Foo.java")),
+            FixService::noFileContext),
+        reply(
+            "a declined fix",
+            FixServiceTest::declinedFix,
+            name -> "🔧 " + name + " declined to draft a fix for this finding."),
+        reply("a model that fails", FixServiceTest::modelFails, FixService::generationFailed),
+        reply(
+            "an edit of a file that is not UTF-8",
+            FixServiceTest::modelEditsAFileThatIsNotUtf8,
+            FixService::notUtf8),
+        reply(
+            "an edit with no search",
+            t -> t.fooAndAnEdit("src/Foo.java", "replace", ""),
+            FixService::editMismatch),
+        reply(
+            "an edit of a protected path",
+            t -> t.fooAndAnEdit(".github/workflows/ci.yml", "create", ""),
+            FixService::protectedPath),
+        reply(
+            "an edit of a file not loaded",
+            t -> t.fooAndAnEdit("src/Other.java", "replace", "a"),
+            FixService::editMismatch),
+        reply("a snippet found twice", FixServiceTest::snippetFoundTwice, FixService::editMismatch),
+        reply("an edit of a link", t -> t.fooStoredAs("120000"), FixService::modeCheckFailed),
+        reply(
+            "modes that cannot be read",
+            FixServiceTest::modesCannotBeRead,
+            FixService::modeCheckFailed),
+        reply(
+            "an absolute created path",
+            t -> t.fooAndAnEdit("/etc/New.java", "create", ""),
+            FixService::editMismatch),
+        reply(
+            "a created path the model was shown",
+            t -> t.fooAndAnEdit("src/Foo.java", "create", ""),
+            FixService::editMismatch),
+        reply(
+            "a created path that exists",
+            FixServiceTest::createsAPathThatExists,
+            FixService::editMismatch),
+        reply(
+            "a path check refused over HTTP",
+            t -> t.createsAPathThatCannotBeChecked(new WebApplicationException(500)),
+            FixService::pathCheckFailed),
+        reply(
+            "a path check that fails outside HTTP",
+            t -> t.createsAPathThatCannotBeChecked(new IllegalStateException("connection reset")),
+            FixService::pathCheckFailed),
+        reply(
+            "a fix pull request GitHub refuses",
+            FixServiceTest::fixPullRequestRefused,
+            FixService::pushFailed),
+        reply("a branch GitHub refuses", FixServiceTest::branchRefused, FixService::pushFailed));
+  }
+
+  private static Arguments reply(
+      String path, Consumer<FixServiceTest> arrange, UnaryOperator<String> reply) {
+    return arguments(path, arrange, reply);
+  }
+
+  private void fooIsNotUtf8() {
+    prWithFooFile();
+    stubFileBytes("src/Foo.java", latin1("public class Foo {\n  int x = 1; // café\n}\n"));
+  }
+
+  private void declinedFix() {
+    prWithFooFile();
+    modelReturns(
+        """
+        {"summary": "s", "edits": [], "notes": ""}
+        """);
+  }
+
+  private void modelFails() {
+    prWithFooFile();
+    when(fixGenerator.generate(any(), any(), any(), any(), any(), any()))
+        .thenThrow(new IllegalStateException("provider 500"));
+  }
+
+  private void modelEditsAFileThatIsNotUtf8() {
+    prWithFiles(modified("src/Foo.java"), modified("src/Bar.java"));
+    stubFileContent("src/Foo.java", FOO_CONTENT);
+    stubFileBytes("src/Bar.java", latin1("class Bar {\n  int y = 1; // café\n}\n"));
+    modelEdits("src/Bar.java", "replace", "int y = 1;");
+  }
+
+  private void snippetFoundTwice() {
+    fooAndAnEdit("src/Foo.java", "replace", "int x = 1;");
+    stubFileContent("src/Foo.java", "int x = 1;\nint x = 1;\n");
+  }
+
+  private void fooStoredAs(String mode) {
+    fooAndAnEdit("src/Foo.java", "replace", "int x = 1;");
+    fooIsStoredWithMode(mode);
+  }
+
+  private void modesCannotBeRead() {
+    fooAndAnEdit("src/Foo.java", "replace", "int x = 1;");
+    when(prClient.getTree(any(), any(), eq("owner"), eq("repo"), eq(HEAD_SHA), eq("1")))
+        .thenThrow(new WebApplicationException(502));
+  }
+
+  private void createsAPathThatExists() {
+    fooAndAnEdit("src/Existing.java", "create", "");
+    stubFileContent("src/Existing.java", "class Existing {}\n");
+  }
+
+  private void createsAPathThatCannotBeChecked(RuntimeException lookupFailure) {
+    fooAndAnEdit("src/New.java", "create", "");
+    when(prClient.getFileContent(
+            any(), any(), eq("owner"), eq("repo"), eq("src/New.java"), eq(HEAD_SHA)))
+        .thenThrow(lookupFailure);
+  }
+
+  private void fixPullRequestRefused() {
+    fooAndAnEdit("src/Foo.java", "replace", "int x = 1;");
+    gitDataSucceeds();
+    when(gitDataClient.createPullRequest(any(), any(), eq("owner"), eq("repo"), any()))
+        .thenThrow(new WebApplicationException(422));
+  }
+
+  private void branchRefused() {
+    fooAndAnEdit("src/Foo.java", "replace", "int x = 1;");
+    gitDataSucceeds();
+    when(gitDataClient.createRef(any(), any(), eq("owner"), eq("repo"), any()))
+        .thenThrow(new IllegalStateException("403 Resource not accessible by integration"));
+  }
+
+  /** A pull request whose only file is {@code src/Foo.java}, and one edit the model answers. */
+  private void fooAndAnEdit(String file, String operation, String search) {
+    prWithFooFile();
+    modelEdits(file, operation, search);
+  }
+
+  /** A model that answers one edit of {@code file} that replaces {@code search} with {@code b}. */
+  private void modelEdits(String file, String operation, String search) {
+    modelReturns(
+        """
+        {"summary": "s", "edits": [
+          {"file": "%s", "operation": "%s", "search": "%s", "replace": "b"}
+        ], "notes": ""}
+        """
+            .formatted(file, operation, search));
   }
 
   /** The fix pull request's title for any answer: fixed text naming the original pull request. */
@@ -1526,7 +1785,7 @@ class FixServiceTest {
 
     service.execute(task());
 
-    assertEquals(FixService.NOT_UTF8, threadReply());
+    assertEquals(FixService.notUtf8(BOT_NAME), threadReply());
     verifyNoGitWrites();
     verifyNoInteractions(fixGenerator);
   }
@@ -1548,7 +1807,7 @@ class FixServiceTest {
 
     service.execute(task());
 
-    assertEquals(FixService.NOT_UTF8, threadReply());
+    assertEquals(FixService.notUtf8(BOT_NAME), threadReply());
     verifyNoGitWrites();
     assertFalse(generatorArgument(1).contains("class Bar"));
   }
@@ -1656,7 +1915,7 @@ class FixServiceTest {
 
     verify(gitDataClient)
         .deleteBotBranchOnce(any(), any(), eq("owner"), eq("repo"), eq("fix-7-555-abcdef0"));
-    assertEquals(FixService.PUSH_FAILED, threadReply());
+    assertEquals(FixService.pushFailed(BOT_NAME), threadReply());
   }
 
   @Test
@@ -1684,7 +1943,7 @@ class FixServiceTest {
           warnings.stream().anyMatch(line -> line.contains("could not push the branch")),
           warnings::toString);
     }
-    assertEquals(FixService.PUSH_FAILED, threadReply());
+    assertEquals(FixService.pushFailed(BOT_NAME), threadReply());
   }
 
   @Test
@@ -1699,7 +1958,7 @@ class FixServiceTest {
     service.execute(task());
 
     verify(gitDataClient, never()).deleteBotBranch(any(), any(), any(), any(), any());
-    assertEquals(FixService.PUSH_FAILED, threadReply());
+    assertEquals(FixService.pushFailed(BOT_NAME), threadReply());
   }
 
   @ParameterizedTest
@@ -1715,7 +1974,7 @@ class FixServiceTest {
     service.execute(task());
 
     verify(gitDataClient, never()).deleteBotBranch(any(), any(), any(), any(), any());
-    assertEquals(FixService.PUSH_FAILED, threadReply());
+    assertEquals(FixService.pushFailed(BOT_NAME), threadReply());
   }
 
   static Stream<Named<RuntimeException>> ambiguousOpenFailures() {

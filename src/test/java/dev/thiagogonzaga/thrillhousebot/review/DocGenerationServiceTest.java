@@ -23,6 +23,7 @@ import static org.mockito.Mockito.*;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.thiagogonzaga.thrillhousebot.config.ActiveModelSettings;
+import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubAuthClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
@@ -52,6 +53,10 @@ import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
 
 class DocGenerationServiceTest {
+
+  /** The default logins' name, as the service writes it. */
+  private static final String BOT_NAME =
+      BrandChrome.proseName(BotIdentity.of("thrillhousebot[bot]"));
 
   private static final String AUTH = "token gh-abc";
   private static final String HEAD_SHA = "headsha1234567";
@@ -115,6 +120,11 @@ class DocGenerationServiceTest {
 
   /** The service under test, wired around the given formatter. */
   private DocGenerationService serviceWith(ReviewDiffFormatter formatter) {
+    return serviceWith(formatter, BotIdentity.of("thrillhousebot[bot]"));
+  }
+
+  /** The service under test, wired around the given formatter and bot identity. */
+  private DocGenerationService serviceWith(ReviewDiffFormatter formatter, BotIdentity identity) {
     return new DocGenerationService(
         authClient,
         prClient,
@@ -130,7 +140,8 @@ class DocGenerationServiceTest {
         new DiffBudgetPlanner(formatter, new TokenCounter(), config, activeModel),
         activeModel,
         config,
-        mock(ReviewTokenLedger.class));
+        mock(ReviewTokenLedger.class),
+        identity);
   }
 
   /** A per-call budget with exactly {@code diffTokens} of room for diff text. */
@@ -234,7 +245,7 @@ class DocGenerationServiceTest {
 
     verify(reviewClient, never())
         .createPullRequestComment(any(), any(), any(), any(), anyInt(), any());
-    assertEquals(DocGenerationService.COULD_NOT_PLACE, postedSummary());
+    assertEquals(DocGenerationService.couldNotPlace(BOT_NAME), postedSummary());
   }
 
   @Test
@@ -379,7 +390,7 @@ class DocGenerationServiceTest {
 
     service.handle(task());
 
-    assertEquals(DocGenerationService.COULD_NOT_PLACE, postedSummary());
+    assertEquals(DocGenerationService.couldNotPlace(BOT_NAME), postedSummary());
   }
 
   @Test
@@ -478,7 +489,7 @@ class DocGenerationServiceTest {
             {"docs":[{"file":"src/Foo.java","line":99,"symbol":"ghost",
             "suggestion_old":"whatever","suggestion_new":"/** x */\\nwhatever"}]}
             """,
-            DocGenerationService.COULD_NOT_PLACE),
+            DocGenerationService.couldNotPlace(BOT_NAME)),
         arguments(
             "multi-line declaration cited far from every hunk",
             """
@@ -486,7 +497,7 @@ class DocGenerationServiceTest {
             "suggestion_old":"public int bar(int x) {\\n  return x * 2;",
             "suggestion_new":"/** x */\\npublic int bar(int x) {\\n  return x * 2;"}]}
             """,
-            DocGenerationService.COULD_NOT_PLACE),
+            DocGenerationService.couldNotPlace(BOT_NAME)),
         arguments(
             "replacement would drop the existing declaration line",
             """
@@ -494,21 +505,21 @@ class DocGenerationServiceTest {
             "suggestion_old":"public int bar(int x) {",
             "suggestion_new":"/** just a docstring, no code */"}]}
             """,
-            DocGenerationService.COULD_NOT_PLACE),
+            DocGenerationService.couldNotPlace(BOT_NAME)),
         arguments(
             "suggestion_new is blank (not postable)",
             """
             {"docs":[{"file":"src/Foo.java","line":1,"symbol":"bar",
             "suggestion_old":"public int bar(int x) {","suggestion_new":""}]}
             """,
-            DocGenerationService.UNUSABLE_SUGGESTIONS),
+            DocGenerationService.unusableSuggestions(BOT_NAME)),
         arguments(
             "suggestion_old is omitted (no anchor to verify against)",
             """
             {"docs":[{"file":"src/Foo.java","line":1,"symbol":"bar",
             "suggestion_old":"","suggestion_new":"/** d */\\npublic int bar(int x) {"}]}
             """,
-            DocGenerationService.UNUSABLE_SUGGESTIONS),
+            DocGenerationService.unusableSuggestions(BOT_NAME)),
         arguments(
             "file is not part of the diff",
             """
@@ -516,7 +527,7 @@ class DocGenerationServiceTest {
             "suggestion_old":"public int bar(int x) {",
             "suggestion_new":"/** d */\\npublic int bar(int x) {"}]}
             """,
-            DocGenerationService.COULD_NOT_PLACE));
+            DocGenerationService.couldNotPlace(BOT_NAME)));
   }
 
   @Test
@@ -542,7 +553,7 @@ class DocGenerationServiceTest {
 
     verify(reviewClient, never())
         .createPullRequestComment(any(), any(), any(), any(), anyInt(), any());
-    assertNotEquals(DocGenerationService.NOTHING_TO_DOCUMENT, postedSummary());
+    assertNotEquals(DocGenerationService.nothingToDocument(BOT_NAME), postedSummary());
     assertTrue(postedSummary().contains("came back incomplete"), postedSummary());
   }
 
@@ -555,7 +566,7 @@ class DocGenerationServiceTest {
 
     verify(reviewClient, never())
         .createPullRequestComment(any(), any(), any(), any(), anyInt(), any());
-    assertEquals(DocGenerationService.NOTHING_TO_DOCUMENT, postedSummary());
+    assertEquals(DocGenerationService.nothingToDocument(BOT_NAME), postedSummary());
   }
 
   @Test
@@ -567,8 +578,43 @@ class DocGenerationServiceTest {
 
     service.handle(task());
 
-    assertEquals(DocGenerationService.NO_FILES, postedSummary());
+    assertEquals(DocGenerationService.noFiles(BOT_NAME), postedSummary());
     verifyNoInteractions(docGenerator);
+  }
+
+  /** A custom App names itself in the notice of a pull request it could not load. */
+  @Test
+  void aCustomLoginNamesItselfWhenThePullRequestCannotBeLoaded() {
+    when(prClient.getPullRequest(any(), any(), eq("owner"), eq("repo"), eq(7)))
+        .thenThrow(new RuntimeException("404"));
+
+    serviceWith(diffFormatter, BotIdentity.of("acme-reviewer[bot]")).handle(task());
+
+    assertEquals(
+        "📝 Acme-reviewer could not load this pull request to generate documentation. Please try"
+            + " `/add-docs` again.",
+        postedSummary());
+  }
+
+  /** A custom App names itself in the summary of the documentation it suggested. */
+  @Test
+  void aCustomLoginNamesItselfInTheSummary() {
+    prWithFiles(fooWithPatch());
+    when(docGenerator.generate(any(), any(), any(), any()))
+        .thenReturn(
+            aiOk(
+                """
+            {"docs":[{"file":"src/Foo.java","line":2,"symbol":"baz(int)",
+            "suggestion_old":"public int baz(int y) {",
+            "suggestion_new":"/** Adds one. */\npublic int baz(int y) {"}]}
+            """));
+
+    serviceWith(diffFormatter, BotIdentity.of("acme-reviewer[bot]")).handle(task());
+
+    assertTrue(
+        postedSummary()
+            .startsWith("📝 Acme-reviewer added **1** documentation suggestion(s) for changed"),
+        postedSummary());
   }
 
   @Test
@@ -578,7 +624,7 @@ class DocGenerationServiceTest {
 
     service.handle(task());
 
-    assertEquals(DocGenerationService.NO_PR_DETAILS, postedSummary());
+    assertEquals(DocGenerationService.noPrDetails(BOT_NAME), postedSummary());
     verifyNoInteractions(docGenerator);
   }
 
@@ -589,7 +635,7 @@ class DocGenerationServiceTest {
 
     service.handle(task());
 
-    assertEquals(DocGenerationService.GENERATION_FAILED, postedSummary());
+    assertEquals(DocGenerationService.generationFailed(BOT_NAME), postedSummary());
     verify(reviewClient, never())
         .createPullRequestComment(any(), any(), any(), any(), anyInt(), any());
   }
@@ -608,7 +654,7 @@ class DocGenerationServiceTest {
 
     throwingService.handle(task());
 
-    assertEquals(DocGenerationService.GENERATION_FAILED, postedSummary());
+    assertEquals(DocGenerationService.generationFailed(BOT_NAME), postedSummary());
     verifyNoInteractions(docGenerator);
     verify(reviewClient, never())
         .createPullRequestComment(any(), any(), any(), any(), anyInt(), any());
@@ -678,7 +724,7 @@ class DocGenerationServiceTest {
 
     service.handle(task());
 
-    assertEquals(DocGenerationService.NOTHING_TO_DOCUMENT, postedSummary());
+    assertEquals(DocGenerationService.nothingToDocument(BOT_NAME), postedSummary());
   }
 
   @Test
@@ -709,7 +755,7 @@ class DocGenerationServiceTest {
 
     service.handle(task());
 
-    assertEquals(DocGenerationService.NO_PR_DETAILS, postedSummary());
+    assertEquals(DocGenerationService.noPrDetails(BOT_NAME), postedSummary());
     verifyNoInteractions(docGenerator);
   }
 
@@ -720,7 +766,7 @@ class DocGenerationServiceTest {
 
     service.handle(task());
 
-    assertEquals(DocGenerationService.NO_PR_DETAILS, postedSummary());
+    assertEquals(DocGenerationService.noPrDetails(BOT_NAME), postedSummary());
     verifyNoInteractions(docGenerator);
   }
 
@@ -733,7 +779,7 @@ class DocGenerationServiceTest {
 
     service.handle(task());
 
-    assertEquals(DocGenerationService.NO_FILES, postedSummary());
+    assertEquals(DocGenerationService.noFiles(BOT_NAME), postedSummary());
     verifyNoInteractions(docGenerator);
   }
 
@@ -746,7 +792,7 @@ class DocGenerationServiceTest {
 
     service.handle(task());
 
-    assertEquals(DocGenerationService.NO_FILES, postedSummary());
+    assertEquals(DocGenerationService.noFiles(BOT_NAME), postedSummary());
   }
 
   @Test
@@ -765,7 +811,7 @@ class DocGenerationServiceTest {
 
     service.handle(task());
 
-    assertEquals(DocGenerationService.COULD_NOT_PLACE, postedSummary());
+    assertEquals(DocGenerationService.couldNotPlace(BOT_NAME), postedSummary());
   }
 
   @Test
@@ -788,7 +834,7 @@ class DocGenerationServiceTest {
 
     service.handle(task());
 
-    assertEquals(DocGenerationService.NO_PR_DETAILS, postedSummary());
+    assertEquals(DocGenerationService.noPrDetails(BOT_NAME), postedSummary());
     verifyNoInteractions(docGenerator);
   }
 
@@ -836,7 +882,7 @@ class DocGenerationServiceTest {
 
     verify(reviewClient, never())
         .createPullRequestComment(any(), any(), any(), any(), anyInt(), any());
-    assertEquals(DocGenerationService.COULD_NOT_PLACE, postedSummary());
+    assertEquals(DocGenerationService.couldNotPlace(BOT_NAME), postedSummary());
     var sent = String.join("\n", diffsSentToGenerator());
     assertFalse(sent.contains("src/Other.java"), "the ignored file must not reach a batch");
     assertTrue(sent.contains("src/Foo.java"), "the in-scope file must still reach a batch");
@@ -968,7 +1014,7 @@ class DocGenerationServiceTest {
 
     verifyNoInteractions(docGenerator);
     var summary = postedSummary();
-    assertTrue(summary.startsWith(DocGenerationService.NOT_COVERED), summary);
+    assertTrue(summary.startsWith(DocGenerationService.notCovered(BOT_NAME)), summary);
     assertTrue(summary.contains("src/Foo.java"), summary);
     assertTrue(summary.contains("src/Other.java"), summary);
   }
@@ -1059,7 +1105,7 @@ class DocGenerationServiceTest {
 
     service.handle(task());
 
-    assertEquals(DocGenerationService.GENERATION_FAILED, postedSummary());
+    assertEquals(DocGenerationService.generationFailed(BOT_NAME), postedSummary());
     verify(reviewClient, never())
         .createPullRequestComment(any(), any(), any(), any(), anyInt(), any());
   }
@@ -1076,7 +1122,7 @@ class DocGenerationServiceTest {
 
     service.handle(task());
 
-    assertEquals(DocGenerationService.NO_FILES, postedSummary());
+    assertEquals(DocGenerationService.noFiles(BOT_NAME), postedSummary());
     verifyNoInteractions(docGenerator);
   }
 
@@ -1133,7 +1179,7 @@ class DocGenerationServiceTest {
     assertEquals(1, inline.line());
     var summary = postedSummary();
     assertTrue(summary.contains("**1**"), summary);
-    assertNotEquals(DocGenerationService.COULD_NOT_PLACE, summary);
+    assertNotEquals(DocGenerationService.couldNotPlace(BOT_NAME), summary);
   }
 
   @Test

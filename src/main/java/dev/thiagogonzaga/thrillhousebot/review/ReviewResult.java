@@ -799,13 +799,30 @@ public record ReviewResult(
   }
 
   /**
-   * Lead-in of the no-new-findings review body posted when CI checks hold approval back. Shared
-   * with {@link ReviewPublisher} so the recognizer above cannot drift from the producer.
+   * Lead-in of the no-new-findings review body posted when CI checks hold approval back, under
+   * {@code botName}. The body puts it under {@link ReadBackMarkers#STATUS}, by which a later round
+   * knows the body for the bot's own.
+   */
+  static String noIssuesCiPendingLeadIn(String botName) {
+    return botName + " found no issues in this PR, but some checks are still pending or failed:";
+  }
+
+  /** Lead-in of the no-new-findings review body posted when the CI status could not be read. */
+  static String noIssuesCiUnreadableLeadIn(String botName) {
+    return botName
+        + " found no issues in this PR, but the CI status could not be read, so approval is held"
+        + " until it can be confirmed.";
+  }
+
+  /**
+   * {@link #noIssuesCiPendingLeadIn} as bodies posted before the status marker (#1260) open, under
+   * the product's name: {@code FollowUpAnalyzer.isSelfAuthoredStatusBody} still recognizes them by
+   * it, so it stays word for word.
    */
   static final String NO_ISSUES_CI_PENDING_LEAD_IN =
       "ThrillhouseBot found no issues in this PR, but some checks are still pending or failed:";
 
-  /** Lead-in of the no-new-findings review body posted when the CI status could not be read. */
+  /** {@link #noIssuesCiUnreadableLeadIn} as bodies posted before the status marker open. */
   static final String NO_ISSUES_CI_UNREADABLE_LEAD_IN =
       "ThrillhouseBot found no issues in this PR, but the CI status could not be read, so approval"
           + " is held until it can be confirmed.";
@@ -813,8 +830,8 @@ public record ReviewResult(
   /**
    * Lead-in of the CI-hold section of a no-new-findings review body when earlier findings are still
    * open. That body opens with {@link #unresolvedPreviousMessage(long)}, so this one states only
-   * the CI hold: {@link #NO_ISSUES_CI_PENDING_LEAD_IN} says the PR has no issues, which is false
-   * while any finding is open (#933).
+   * the CI hold: {@link #noIssuesCiPendingLeadIn} says the PR has no issues, which is false while
+   * any finding is open (#933).
    */
   static final String CI_PENDING_ALSO_LEAD_IN = "Some checks are also still pending or failed:";
 

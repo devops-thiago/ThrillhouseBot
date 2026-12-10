@@ -54,6 +54,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
@@ -377,7 +378,7 @@ class ReviewPublisherTest {
   @Test
   void theFailureNoticeAsksForTheReviewWithTheDefaultMention() {
     assertEquals(
-        OutdatedOutputHider.REVIEW_FAILED_OPENING
+        OutdatedOutputHider.reviewFailedOpening(BrandChrome.proseName(BotIdentity.from(null)))
             + "\n\nThe review service encountered an error. Please reply with `/review` or"
             + " `@thrillhousebot review` to retry.",
         postedFailureNotice(publisherFor(BotIdentity.from(null))));
@@ -409,6 +410,88 @@ class ReviewPublisherTest {
 
     assertTrue(body.endsWith(" Please reply with `/review` or `@acmex|y review` to retry."), body);
     assertEquals(4, body.chars().filter(c -> c == '`').count(), body);
+  }
+
+  /** A custom App names itself in the opening of its failure notice. */
+  @Test
+  void theFailureNoticeOpensWithTheConfiguredName() {
+    var body = postedFailureNotice(publisherFor(BotIdentity.of("acme-reviewer[bot]")));
+
+    assertTrue(body.startsWith("⚠️ **Acme-reviewer review could not be completed.**\n\n"), body);
+  }
+
+  /**
+   * A custom App states a CI hold under its own name, as markdown writes it, behind the marker by
+   * which a later round knows the body for its own.
+   */
+  @ParameterizedTest
+  @CsvSource({"acme-reviewer[bot], Acme-reviewer", "acme_[bot], Acme\\_"})
+  void aCustomLoginHoldsItsApprovalOnCiUnderItsOwnName(String login, String name) {
+    publisherFor(BotIdentity.of(login))
+        .postReview(
+            new ReviewPublisher.PostReviewRequest(
+                "auth",
+                "o",
+                "r",
+                1,
+                "sha2",
+                heldOnCi(),
+                new DiffLineResolver(Map.of()),
+                false,
+                List.of(),
+                "",
+                List.of()));
+
+    var posted = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
+    verify(reviewClient)
+        .createReview(anyString(), anyString(), eq("o"), eq("r"), eq(1), posted.capture());
+    var body = posted.getValue().body();
+    assertTrue(
+        body.contains(
+            ReadBackMarkers.STATUS
+                + "\n"
+                + name
+                + " found no issues in this PR, but some checks are still pending or failed:\n"),
+        body);
+    assertTrue(FollowUpAnalyzer.isSelfAuthoredStatusBody(body), body);
+  }
+
+  /** A custom App names itself in the note above a review body GitHub refused. */
+  @Test
+  void aCustomLoginNamesItselfAboveARefusedReview() {
+    when(reviewClient.createReview(
+            anyString(), anyString(), anyString(), anyString(), anyInt(), any()))
+        .thenThrow(new WebApplicationException(422));
+
+    publisherFor(BotIdentity.of("acme-reviewer[bot]"))
+        .postReview(
+            new ReviewPublisher.PostReviewRequest(
+                "auth",
+                "o",
+                "r",
+                1,
+                "sha2",
+                withFinding(ReviewState.COMMENT),
+                new DiffLineResolver(Map.of()),
+                false,
+                List.of(),
+                "",
+                List.of()));
+
+    var posted = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
+    verify(commentClient)
+        .createComment(anyString(), anyString(), eq("o"), eq("r"), eq(1), posted.capture());
+    assertTrue(
+        posted
+            .getValue()
+            .body()
+            .startsWith(
+                """
+                ⚠️ GitHub refused the review post, so Acme-reviewer is posting the review as a \
+                regular comment instead.
+
+                """),
+        posted.getValue().body());
   }
 
   @Test
@@ -1500,7 +1583,7 @@ class ReviewPublisherTest {
             "r",
             1,
             reviewId,
-            ApprovalWithdrawals.approvalWithdrawnMessage(headSha));
+            ApprovalWithdrawals.approvalWithdrawnMessage(BotIdentity.of(BOT_LOGIN), headSha));
   }
 
   private void verifyNothingDismissed() {
@@ -1530,7 +1613,7 @@ class ReviewPublisherTest {
             "r",
             1,
             1L,
-            ApprovalWithdrawals.approvalWithdrawnMessage("sha2"));
+            ApprovalWithdrawals.approvalWithdrawnMessage(BotIdentity.of(BOT_LOGIN), "sha2"));
     order
         .verify(reviewClient)
         .createReview(anyString(), anyString(), eq("o"), eq("r"), eq(1), any());
@@ -1828,7 +1911,47 @@ class ReviewPublisherTest {
     assertEquals(
         "ThrillhouseBot withdrew this approval: its review round for sha2 did not approve the"
             + " pull request.",
-        ApprovalWithdrawals.approvalWithdrawnMessage("sha2"));
+        ApprovalWithdrawals.approvalWithdrawnMessage(BotIdentity.of(BOT_LOGIN), "sha2"));
+  }
+
+  /** A custom App withdraws its approvals under its own name, on a round and on a push. */
+  @Test
+  void aCustomLoginWithdrawsItsApprovalsUnderItsOwnName() {
+    var acme = publisherFor(BotIdentity.of("acme-reviewer[bot]"));
+
+    acme.postReview(
+        new ReviewPublisher.PostReviewRequest(
+            "auth",
+            "o",
+            "r",
+            1,
+            "sha2",
+            heldOnCi(),
+            new DiffLineResolver(Map.of()),
+            false,
+            List.of(),
+            "",
+            List.of(review(1L, "APPROVED", "sha1", "acme-reviewer[bot]"))));
+    acme.withdrawApprovalsAfterPush(
+        "auth", "o", "r", 1, "sha3", List.of(review(2L, "APPROVED", "sha2", "acme-reviewer[bot]")));
+
+    var messages = ArgumentCaptor.forClass(String.class);
+    verify(reviewClient, times(2))
+        .dismissReview(
+            anyString(),
+            anyString(),
+            anyString(),
+            anyString(),
+            anyInt(),
+            anyLong(),
+            messages.capture());
+    assertEquals(
+        List.of(
+            "Acme-reviewer withdrew this approval: its review round for sha2 did not approve the"
+                + " pull request.",
+            "Acme-reviewer withdrew this approval: commits were pushed after it, and sha3 has not"
+                + " been reviewed yet."),
+        messages.getAllValues());
   }
 
   @Test
@@ -1836,7 +1959,7 @@ class ReviewPublisherTest {
     assertEquals(
         "ThrillhouseBot withdrew this approval: commits were pushed after it, and sha2 has not"
             + " been reviewed yet.",
-        ApprovalWithdrawals.approvalWithdrawnOnPushMessage("sha2"));
+        ApprovalWithdrawals.approvalWithdrawnOnPushMessage(BotIdentity.of(BOT_LOGIN), "sha2"));
   }
 
   private void verifyDismissedOnPush(long reviewId, String headSha) {
@@ -1848,7 +1971,7 @@ class ReviewPublisherTest {
             "r",
             1,
             reviewId,
-            ApprovalWithdrawals.approvalWithdrawnOnPushMessage(headSha));
+            ApprovalWithdrawals.approvalWithdrawnOnPushMessage(BotIdentity.of(BOT_LOGIN), headSha));
   }
 
   @Test
@@ -1969,7 +2092,8 @@ class ReviewPublisherTest {
     // last bot review body for its previous-findings context must not hand them to the model as
     // issues "flagged in the previous review" and re-open every one of them (#455).
     var body =
-        ClosedFindingNames.reviewBodySection(RESOLVED_FOLLOW_UP, List.of(THREADLESS_PREVIOUS));
+        ClosedFindingNames.reviewBodySection(
+            RESOLVED_FOLLOW_UP, List.of(THREADLESS_PREVIOUS), BotIdentity.of(BOT_LOGIN));
 
     assertTrue(FollowUpAnalyzer.isSelfAuthoredStatusBody(body), body);
   }

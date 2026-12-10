@@ -328,7 +328,7 @@ final class AgentNextSteps {
    */
   private static void appendInteractionCheatsheet(StringBuilder sb, BotIdentity botIdentity) {
     sb.append("**")
-        .append(MarkdownSafe.inline(botIdentity.displayName()))
+        .append(BrandChrome.proseName(botIdentity))
         .append(" on this pull request** (comment on the PR");
     sb.append(" — write access required except `/help`):\n");
     sb.append("- `/review` or @")

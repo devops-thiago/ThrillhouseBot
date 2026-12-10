@@ -650,7 +650,7 @@ class ApprovalWithdrawalRetriesTest {
 
     assertFalse(world.waiting());
     assertEquals(
-        List.of(ApprovalWithdrawals.approvalWithdrawnOnPushMessage("shaC")),
+        List.of(ApprovalWithdrawals.approvalWithdrawnOnPushMessage(BotIdentity.of(BOT), "shaC")),
         world.dismissalReasons);
     // The run that waited for the older push is gone with it.
     world.laterRun();
