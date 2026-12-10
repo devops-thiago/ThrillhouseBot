@@ -907,7 +907,8 @@ public class PrSummaryGenerator {
             counts.getOrDefault(RiskLevel.MEDIUM, 0),
             counts.getOrDefault(RiskLevel.LOW, 0),
             highest,
-            round.reviewState(),
+            new ReviewResult.Verdict(
+                round.reviewState(), round.priorRoundsUnreadable(), round.checkRunSettings()),
             round.isFirstReview(),
             round.summaryMarkdown(),
             round.previousStatuses(),
@@ -917,8 +918,7 @@ public class PrSummaryGenerator {
             round.requiredContextsKnown(),
             round.truncation(),
             round.blockingWithheldByConfidence(),
-            open,
-            round.priorRoundsUnreadable());
+            open);
     return new CurrentState(result, carried);
   }
 

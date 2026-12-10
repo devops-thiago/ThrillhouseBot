@@ -51,7 +51,7 @@ class FindingsManifestTest {
         0,
         0,
         null,
-        ReviewState.COMMENT,
+        new ReviewResult.Verdict(ReviewState.COMMENT, false, ReviewResult.CheckRunSettings.DEFAULT),
         false,
         "summary",
         List.of(),
@@ -61,8 +61,7 @@ class FindingsManifestTest {
         true,
         null,
         0,
-        openPrevious,
-        false);
+        openPrevious);
   }
 
   private static JsonNode manifest(ReviewResult result) throws Exception {

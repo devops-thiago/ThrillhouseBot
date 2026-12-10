@@ -753,6 +753,30 @@ a check is red or grey: `Changes requested: 2 blocking findings`,
 `Held: required checks not green`. The check's name stays
 `ThrillhouseBot Review`.
 
+### Check-run failure threshold
+
+`REVIEW_CHECK_FAIL_ON` decides which open findings fail the
+`ThrillhouseBot Review` check run without changing the pull request review event
+(`COMMENT` vs `REQUEST_CHANGES`):
+
+| Value | Check concludes `failure` when |
+|---|---|
+| `blocking` (default) | The review is `REQUEST_CHANGES`, as before |
+| `medium` | The review is `REQUEST_CHANGES`, an open finding's confidence-weighted grade is `MEDIUM` or higher (see [Blocking strictness](#blocking-strictness)), its risk is unknown, or an unresolved earlier status has no matching finding record |
+| `any` | The review is `REQUEST_CHANGES`, any finding is open (new or from earlier rounds), or an unresolved earlier status has no matching finding record |
+
+A review with neither open findings nor status-only unresolved entries (including
+one held by CI gating) stays unchanged, and the pull request review event stays
+the same as before. A repository can
+override this setting in `.github/thrillhousebot.yml` under
+`review.check-fail-on` (see
+[Repository configuration](https://github.com/devops-thiago/ThrillhouseBot#repository-configuration)).
+Because that file is read from the repository's default branch, a pull request
+cannot loosen the threshold for itself.
+
+With `medium` or `any`, the title appends the configured failure threshold; if the
+check is red while the review is not `REQUEST_CHANGES`, the reason is visible.
+
 ### CI gating
 
 With `REVIEW_CI_GATING=strict`, a review that finds nothing while a required
@@ -2044,6 +2068,9 @@ review:
 
   # Language for review prose (default: English). Supported: en (or en-*), pt / pt-BR.
   language: "pt-BR"
+  # Which open findings fail the ThrillhouseBot Review check run: blocking, medium, or any.
+  # Overrides REVIEW_CHECK_FAIL_ON; read from the default branch so a PR cannot loosen it.
+  check-fail-on: "medium"
 ```
 
 **Ignore list: deployment list plus repository list.** A file is skipped if it
@@ -2115,6 +2142,15 @@ default English) to ask the model to write its review prose in that language
 while keeping JSON fields, code, and internal parser markers in English.
 Blank, missing, or English values leave prompts unchanged; an unknown or
 malformed tag falls back to English with a single warning.
+**Check-run failure threshold.** `review.check-fail-on` overrides the
+deployment's `REVIEW_CHECK_FAIL_ON` (`blocking`, `medium`, or `any`) without
+changing the pull request review event. `medium` fails when an open finding's
+confidence-weighted grade is MEDIUM or higher (see [Blocking strictness](#blocking-strictness)),
+when its risk is unknown, or when an unresolved earlier status has no matching
+finding record; `any` also fails for that status-only case. Because the file is
+read from the default branch, a pull request cannot loosen the threshold for
+itself; an unrecognized value logs a warning and falls back to the deployment
+setting.
 
 The setting reaches the review call and the summary call only. Finding titles
 and descriptions, the overview, the description gap explanations and the file
