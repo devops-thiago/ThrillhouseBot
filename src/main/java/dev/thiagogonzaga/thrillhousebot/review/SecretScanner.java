@@ -18,9 +18,12 @@ package dev.thiagogonzaga.thrillhousebot.review;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -191,6 +194,12 @@ final class SecretScanner {
   private static final Pattern CREDENTIAL_KEY = Pattern.compile("(?i)" + CREDENTIAL_WORD);
 
   /**
+   * A bare reference, {@code $X} or {@code %X%}, which writes out nothing: {@link
+   * #VARIABLE_REFERENCE}, and a form of {@link #REFERENCE}.
+   */
+  private static final String BARE_REFERENCE = "\\$[A-Za-z_]\\w{0,100}+|%[A-Za-z_]\\w{0,100}+%";
+
+  /**
    * A value read from the environment or a template rather than written out (#926): {@code ${VAR}},
    * {@code ${VAR:-default}}, {@code $(command)} and {@code {{ template }}} here, and {@code $VAR}
    * and Windows {@code %VAR%} in {@link #VARIABLE_REFERENCE}. The whole value must be one such
@@ -199,8 +208,143 @@ final class SecretScanner {
   private static final Pattern INTERPOLATION =
       Pattern.compile("\\$\\{[^}]{1,200}+}|\\$\\([^)]{1,200}+\\)|\\{\\{[^}]{1,200}+}}");
 
-  private static final Pattern VARIABLE_REFERENCE =
-      Pattern.compile("\\$[A-Za-z_]\\w{0,100}+|%[A-Za-z_]\\w{0,100}+%");
+  private static final Pattern VARIABLE_REFERENCE = Pattern.compile(BARE_REFERENCE);
+
+  /**
+   * A GitHub expression that reads one variable of a context, with any spacing inside its braces
+   * (#1631): {@code ${{ secrets.X }}}, {@code ${{ vars.X }}} or {@code ${{ env.X }}}. Group 1 is
+   * the context, group 2 the variable.
+   */
+  private static final Pattern CONTEXT_REFERENCE =
+      Pattern.compile("\\$\\{\\{\\s*+(secrets|vars|env)\\.([A-Za-z_]\\w{0,100}+)\\s*+}}");
+
+  /**
+   * The shell references a stand-in value copies a variable through, each with the variable as
+   * group 1 (#1631): {@code ${X}}, {@code ${X:-…}} or {@code ${X:?…}} and their kin, {@code $X} and
+   * {@code %X%}. Read from the start of the value, in this order.
+   */
+  private static final List<Pattern> COPIED_VARIABLE =
+      List.of(
+          Pattern.compile("\\$\\{([A-Za-z_]\\w{0,100}+)(?::?[-=?][^}]{0,200}+)?}"),
+          Pattern.compile("\\$([A-Za-z_]\\w{0,100}+)"),
+          Pattern.compile("%([A-Za-z_]\\w{0,100}+)%"));
+
+  /**
+   * A variable a shell reference names wherever it stands in a value (#1631): {@code ${X}}, {@code
+   * ${X:-…}} and their kin by what opens them, {@code $X} and {@code %X%}; group 1 or group 2 is
+   * the variable. The closing brace is not looked for, so each match reads a bounded run, and a
+   * value an assignment cut at a blank still names the variable a reference in it opens with.
+   */
+  private static final Pattern NAMED_VARIABLE =
+      Pattern.compile("\\$\\{?+([A-Za-z_]\\w{0,100}+)|%([A-Za-z_]\\w{0,100}+)%");
+
+  /** A GitHub expression or a template, whose quoted strings are literals: {@link #REFERENCE}. */
+  private static final String EXPRESSION_REFERENCE = "\\$?\\{\\{(?<quoting>.{0,400}?)}}";
+
+  /** A shell reference, with the fallback it may write out: {@link #REFERENCE}. */
+  private static final String FALLBACK_REFERENCE =
+      "\\$\\{[A-Za-z_]\\w{0,100}+(?::?[-=?+](?<fallback>[^}\\n]{0,200}+))?}";
+
+  /** A command whose output stands in: {@link #REFERENCE}. */
+  private static final String COMMAND_REFERENCE = "\\$\\((?<command>[^)\\n]{0,400}+)\\)";
+
+  /**
+   * A reference that stands in for a value, each form with what it writes out itself (#1631): a
+   * GitHub {@code ${{ … }}} expression or a {@code {{ … }}} template (group {@code quoting}, whose
+   * quoted strings are literals), a shell reference with a fallback, {@code ${X:-…}} and its kin
+   * (group {@code fallback}), a command, {@code $(…)} (group {@code command}), and a bare {@code
+   * ${X}}, {@code $X} or {@code %X%}, which writes out nothing. Every run is bounded.
+   */
+  private static final Pattern REFERENCE =
+      Pattern.compile(
+          EXPRESSION_REFERENCE
+              + "|"
+              + FALLBACK_REFERENCE
+              + "|"
+              + COMMAND_REFERENCE
+              + "|"
+              + BARE_REFERENCE);
+
+  /**
+   * An assignment whose quoted value holds blanks, which {@link #ASSIGNED_VALUE} does not read;
+   * group 1 is the key, group 3 the value.
+   */
+  private static final Pattern QUOTED_WITH_BLANKS =
+      Pattern.compile(
+          "([\\w.-]{1,80}+)[\"']?\\s{0,4}+(?::=|=>|=|:)\\s{0,4}+([\"'])"
+              + "([^\\s\"']{0,256}+(?:\\s++[^\\s\"']{0,256}+)++)\\2");
+
+  /**
+   * A Dockerfile {@code ENV} instruction that parts its key from its value with a blank, the form
+   * with no {@code =}; group 1 is the key, group 2 the value.
+   */
+  private static final Pattern ENV_SPACE_FORM =
+      Pattern.compile("(?i)\\s*+ENV\\s++([^\\s=]{1,80}+)\\s++(.{1,1000}+)");
+
+  /** A single- or double-quoted string; group 1 or group 2 is its content. */
+  private static final Pattern QUOTED_STRING =
+      Pattern.compile("'([^']{0,400}+)'|\"([^\"]{0,400}+)\"");
+
+  /** What parts the values of a line: blanks and quotes. */
+  private static final Pattern VALUE_BOUNDS = Pattern.compile("[\\s\"'`]+");
+
+  /**
+   * What a value is also cut into pieces at, each read on its own beside the whole: assignment and
+   * list punctuation, brackets, and the {@code :} and {@code /} of a URL or a path, so a password
+   * in a URL's user part is read apart from its scheme and its path. Marks a value often holds,
+   * such as {@code @}, {@code #}, {@code ?} and {@code &}, do not cut it.
+   */
+  private static final Pattern VALUE_DELIMITERS =
+      Pattern.compile("[\\s\"'`=,;:()\\[\\]{}<>|/\\\\]+");
+
+  /**
+   * The key and the operator a {@code KEY=value} or {@code KEY: value} run of a line opens with.
+   */
+  private static final Pattern KEY_PREFIX = Pattern.compile("[\\w.-]{1,80}+(?::=|=>|=|:)");
+
+  /** What a run of a line that is a key ends with: {@code DB_PASS:}, {@code KEY=}. */
+  private static final Pattern KEY_END = Pattern.compile("(?::|=|=>)$");
+
+  /**
+   * An upper-case variable a command line sets before its command ({@code NODE_OPTIONS=…}), the
+   * only key read off a run that follows a key.
+   */
+  private static final Pattern VARIABLE_PREFIX = Pattern.compile("[A-Z_][A-Z0-9_]{0,100}+=");
+
+  /** What an Amazon Resource Name opens with. */
+  private static final Pattern ARN = Pattern.compile("(?i)arn:");
+
+  /** The angle brackets a placeholder is written between, {@code <name>}. */
+  private static final Pattern ANGLE_BRACKETS = Pattern.compile("[<>]");
+
+  /** A run between angle brackets, or one the end of the text cuts off: {@code <your}. */
+  private static final Pattern BRACKETED = Pattern.compile("<[^>]*+(?:>|$)");
+
+  /** A {@link #BRACKETED_NAME} in upper case: {@code GITHUB_TOKEN}. */
+  private static final String UPPER_CASE_NAME = "[A-Z]{2,}+\\d{0,2}+(?:[_.-][A-Z]{2,}+\\d{0,2}+)*+";
+
+  /** A {@link #BRACKETED_NAME} in lower case: {@code your-token}. */
+  private static final String LOWER_CASE_NAME = "[a-z]{2,}+\\d{0,2}+(?:[_.-][a-z]{2,}+\\d{0,2}+)*+";
+
+  /** A {@link #BRACKETED_NAME} capitalised and run together: {@code GitHubToken}. */
+  private static final String CAMEL_CASE_NAME =
+      "(?:[A-Z][a-z]++|[a-z]{2,}+)(?:[A-Z][a-z]++)*+\\d{0,2}+";
+
+  /**
+   * A placeholder written as a name between angle brackets ({@code <GITHUB_TOKEN>}, {@code
+   * <your-token>}, {@code <GitHubToken>}): words of two letters or more, each with at most two
+   * digits after it, in one case and joined by {@code _}, {@code -} or {@code .}, or capitalised
+   * and run together. A run of letters and digits cased at random is no name.
+   */
+  private static final Pattern BRACKETED_NAME =
+      Pattern.compile(
+          "<(?:" + UPPER_CASE_NAME + "|" + LOWER_CASE_NAME + "|" + CAMEL_CASE_NAME + ")>");
+
+  /** What parts the words of a value: anything but a letter or a digit. */
+  private static final Pattern NON_ALPHANUMERIC = Pattern.compile("[^A-Za-z0-9]++");
+
+  /** A lower-case word with at most four digits after it, or a number. */
+  private static final Pattern LOWER_WORD = Pattern.compile("[a-z]++\\d{0,4}+|\\d++");
 
   /**
    * A shell reference with a default ({@code ${VAR:-default}}, {@code ${VAR-default}}, {@code
@@ -272,6 +416,11 @@ final class SecretScanner {
 
   private static final Pattern PEM_BODY_ON_HEADER_LINE =
       Pattern.compile("-----(?:\\\\n|\\\\r\\\\n)[A-Za-z0-9+/=]{40,}");
+
+  /**
+   * Lines {@link #assignments} parsed, for tests that pin one parse a line. Counted, never read.
+   */
+  static final AtomicLong ASSIGNMENT_PARSES = new AtomicLong();
 
   private SecretScanner() {}
 
@@ -570,6 +719,89 @@ final class SecretScanner {
   }
 
   /**
+   * Whether {@code line} writes out a value that {@linkplain #looksLikeSecret reads as a
+   * credential} at {@code bar}, under any key or none (#1631), whatever marks it holds: what the
+   * assignment rule reads and what it does not, such as a value parted from its key by a blank, a
+   * password in a URL's user part, or a quoted string inside a {@code ${{ … }}} expression. Each
+   * value is read whole and in pieces ({@link #writesOut}). A reference counts for what it writes
+   * out itself ({@link #REFERENCE}): the quoted strings of an expression or a template, a shell
+   * fallback, a command. A bare reference writes out nothing.
+   */
+  static boolean holdsWrittenOutValue(String line, double bar) {
+    var text = new StringBuilder();
+    Matcher reference = REFERENCE.matcher(line);
+    int at = 0;
+    while (reference.find()) {
+      text.append(line, at, reference.start()).append(' ');
+      at = reference.end();
+      var quoting = reference.group("quoting");
+      if (quoting != null) {
+        Matcher quoted = QUOTED_STRING.matcher(quoting);
+        while (quoted.find()) {
+          text.append(Objects.requireNonNullElse(quoted.group(1), quoted.group(2))).append(' ');
+        }
+      }
+      text.append(Objects.toString(reference.group("fallback"), ""))
+          .append(' ')
+          .append(Objects.toString(reference.group("command"), ""))
+          .append(' ');
+    }
+    text.append(line, at, line.length());
+    boolean afterKey = false;
+    for (var run : VALUE_BOUNDS.split(text)) {
+      boolean key = KEY_END.matcher(run).find();
+      if (writesOut(run, afterKey && !key ? VARIABLE_PREFIX : KEY_PREFIX, bar)) {
+        return true;
+      }
+      afterKey = key;
+    }
+    return false;
+  }
+
+  /**
+   * Whether {@code run}, a run of a line between blanks and quotes, writes out a credential: read
+   * whole, after the key {@code keyPrefix} finds it opening with, or in any of the pieces its marks
+   * cut it into ({@link #VALUE_DELIMITERS}). A run that follows a key ({@code DB_PASS: …}, {@code
+   * KEY="…"}) is that key's value, so only a variable a command line sets is read off it; any other
+   * run is read after the {@code KEY=} or {@code KEY:} it opens with. An ARN is read as it stands.
+   */
+  private static boolean writesOut(String run, Pattern keyPrefix, double bar) {
+    var key = keyPrefix.matcher(run);
+    var whole = key.lookingAt() && !ARN.matcher(run).lookingAt() ? run.substring(key.end()) : run;
+    return readsAsCredential(whole, bar)
+        || Arrays.stream(VALUE_DELIMITERS.split(run))
+            .anyMatch(piece -> !piece.isEmpty() && looksLikeSecret(piece, bar));
+  }
+
+  /**
+   * Whether {@code value} is one or more names between angle brackets with only marks around and
+   * between them ({@code <GITHUB_TOKEN>}, {@code <DOCKER_USER>:<DOCKER_PASSWORD>}): a placeholder.
+   */
+  private static boolean isBracketedNames(String value) {
+    var names = BRACKETED_NAME.matcher(value);
+    return names.find() && names.replaceAll("").chars().noneMatch(Character::isLetterOrDigit);
+  }
+
+  /**
+   * Whether {@code value}, read whole, {@linkplain #looksLikeSecret reads as a credential} and
+   * names no place: not an ARN, and not made only of lower-case words and numbers, as an image
+   * reference or a host and port are, whose marks alone can lift them past the entropy bar. A value
+   * made of names between angle brackets and marks alone ({@link #isBracketedNames}) is a
+   * placeholder, as the scan reads it (#926); in any other value the angle brackets are read as the
+   * plain marks they are, as a {@code #} would be, since a credential may hold them, around a word
+   * or as its only marks.
+   */
+  private static boolean readsAsCredential(String value, double bar) {
+    var text = ANGLE_BRACKETS.matcher(value).replaceAll("#");
+    return !text.isEmpty()
+        && !isBracketedNames(value)
+        && !ARN.matcher(text).lookingAt()
+        && !Arrays.stream(NON_ALPHANUMERIC.split(text))
+            .allMatch(word -> word.isEmpty() || LOWER_WORD.matcher(word).matches())
+        && looksLikeSecret(text, bar);
+  }
+
+  /**
    * Whether a generic assignment's literal reads as a credential: not a placeholder, not an
    * identifier, not a URL or path, at least one non-letter character and two character classes, and
    * a Shannon entropy at or above the threshold.
@@ -608,10 +840,12 @@ final class SecretScanner {
 
   /**
    * Whether a value stands in for a credential rather than writing one out: an {@link
-   * #isInterpolation interpolation} or a {@link #isPlaceholder placeholder}. A shell default
+   * #isInterpolation interpolation} or a {@link #isPlaceholder placeholder}, angle brackets marking
+   * one only when no letter or digit stands outside them ({@link #isBracketedPlaceholder}), any
+   * other value holding them read as it would be with a {@code #} for each (#1631). A shell default
    * ({@code ${API_TOKEN:-…}}) is written out, so it counts only when the default is empty or itself
-   * a stand-in: {@code ${API_TOKEN:-changeme}} is one, {@code ${API_TOKEN:-q8#Lm2…}} is a committed
-   * credential.
+   * a stand-in: {@code ${API_TOKEN:-changeme}} is one, and a default that writes a credential out
+   * is a committed credential.
    */
   private static boolean isStandIn(String value) {
     Matcher shellDefault = SHELL_DEFAULT.matcher(value);
@@ -619,7 +853,226 @@ final class SecretScanner {
       var fallback = shellDefault.group(1);
       return fallback.isEmpty() || isStandIn(fallback);
     }
-    return isInterpolation(value) || isPlaceholder(value);
+    return isInterpolation(value)
+        || isBracketedPlaceholder(value)
+        || isPlaceholder(ANGLE_BRACKETS.matcher(value).replaceAll("#"));
+  }
+
+  /**
+   * Whether {@code value} holds angle brackets with no letter or digit outside them: {@code
+   * <GITHUB_TOKEN>}, {@code <DOCKER_USER>:<DOCKER_PASSWORD>}, and {@code <your}, the start of
+   * {@code <your token here>} that an assignment's value stops at, a {@code <} the value's end cuts
+   * off running to that end. A placeholder written between them, as the scan reads it (#926).
+   */
+  private static boolean isBracketedPlaceholder(String value) {
+    return ANGLE_BRACKETS.matcher(value).find()
+        && BRACKETED.matcher(value).replaceAll("").chars().noneMatch(Character::isLetterOrDigit);
+  }
+
+  /** The GitHub expression context a value reads a variable from ({@link #CONTEXT_REFERENCE}). */
+  enum Context {
+    /** A secret the repository or the organization holds: no file declares its value. */
+    SECRETS,
+    /** A variable the repository or the organization holds: no file declares its value. */
+    VARS,
+    /** An environment variable the workflow, a job or a step declares in an {@code env:} block. */
+    ENV
+  }
+
+  /**
+   * One assignment a line makes, to any key ({@link #assignments}).
+   *
+   * @param key the key, lower-cased
+   * @param copied the variable the value copies, lower-cased, when the value is a stand-in that
+   *     opens with a reference to one: a shell reference ({@link #COPIED_VARIABLE}), or a {@code
+   *     secrets} or {@code env} expression; a {@code vars} expression copies nothing the file
+   *     holds. Otherwise {@code null}
+   * @param writtenOut whether the value is written out rather than a {@link #isStandIn stand-in}
+   * @param context the GitHub expression context the value reads its variable from, or {@code null}
+   *     for any other value
+   * @param references every variable the value names in those forms, anywhere in it and whatever
+   *     else it holds, lower-cased, each once ({@link SecretScanner#references}): {@code npm_token}
+   *     for {@code "Bearer $NPM_TOKEN"}; {@code copied} is among them when there is one
+   * @param unfollowed whether the value, a stand-in, reads a source the screen does not follow
+   *     ({@link SecretScanner#readsUnfollowedSource}): what it gives, a committed default or a
+   *     generated value, no line the screen reads shows
+   */
+  record Assignment(
+      String key,
+      String copied,
+      boolean writtenOut,
+      Context context,
+      List<String> references,
+      boolean unfollowed) {
+
+    /** Whether the key names a credential. */
+    boolean credential() {
+      return namesCredential(key);
+    }
+  }
+
+  /**
+   * Every assignment {@code line} makes, in line order (#926, #1631): {@code ENV
+   * VET_BOARD_API_TOKEN=${API_TOKEN}} assigns {@code vet_board_api_token} a stand-in that copies
+   * {@code api_token}. None for a line longer than {@link #MAX_GENERIC_LINE_LENGTH}.
+   */
+  static List<Assignment> assignments(String line) {
+    ASSIGNMENT_PARSES.incrementAndGet();
+    var assignments = new ArrayList<Assignment>();
+    if (line.length() > MAX_GENERIC_LINE_LENGTH) {
+      return assignments;
+    }
+    Matcher assigned = ASSIGNED_VALUE.matcher(line);
+    while (assigned.find()) {
+      assignments.add(assignment(line, assigned.group(1), assigned.group(3), assigned.start(3)));
+    }
+    return assignments;
+  }
+
+  /**
+   * The assignments of {@code line} that {@link #assignments} does not read, each of which writes a
+   * value out with a blank in it (#1631): a quoted value holding blanks, and, in a Dockerfile, an
+   * {@code ENV} instruction that parts its key from its value with one. They are read only to keep
+   * a finding: what they assign is never taken for a key a stand-in finding names.
+   */
+  static List<Assignment> spacedAssignments(String line, boolean dockerfile) {
+    var spaced = new ArrayList<Assignment>();
+    if (line.length() > MAX_GENERIC_LINE_LENGTH) {
+      return spaced;
+    }
+    if (line.indexOf('"') >= 0 || line.indexOf('\'') >= 0) {
+      Matcher quoted = QUOTED_WITH_BLANKS.matcher(line);
+      while (quoted.find()) {
+        spaced.add(assignment(line, quoted.group(1), quoted.group(3), quoted.start(3)));
+      }
+    }
+    Matcher env = ENV_SPACE_FORM.matcher(line);
+    if (dockerfile && env.matches()) {
+      spaced.add(assignment(line, env.group(1), env.group(2).strip(), env.start(2)));
+    }
+    return spaced;
+  }
+
+  /** {@code key} assigned {@code value}, which starts at {@code valueStart} on {@code line}. */
+  private static Assignment assignment(String line, String key, String value, int valueStart) {
+    var lowerKey = key.toLowerCase(Locale.ROOT);
+    var references = references(line, value, valueStart);
+    if (!isStandIn(value)) {
+      return new Assignment(lowerKey, null, true, null, references, false);
+    }
+    boolean unfollowed = readsUnfollowedSource(line, valueStart);
+    var expression = CONTEXT_REFERENCE.matcher(line).region(valueStart, line.length());
+    if (expression.lookingAt()) {
+      var context = Context.valueOf(expression.group(1).toUpperCase(Locale.ROOT));
+      var variable = expression.group(2).toLowerCase(Locale.ROOT);
+      return new Assignment(
+          lowerKey,
+          context == Context.VARS ? null : variable,
+          false,
+          context,
+          references,
+          unfollowed);
+    }
+    return new Assignment(
+        lowerKey, copiedVariable(line, valueStart), false, null, references, unfollowed);
+  }
+
+  /**
+   * Whether the value starting at {@code valueStart} on {@code line} reads a source the screen does
+   * not follow (#1631): a command, {@code $(…)} or one between backticks, or a {@code {{ … }}}
+   * expression or template other than a lone {@code secrets}, {@code vars} or {@code env}
+   * expression ({@link #CONTEXT_REFERENCE}). The value is read whole on the line, up to its closing
+   * quote or, unquoted, to a comment or the line's end, since an assignment's value stops at the
+   * first blank: {@code ${{ secrets.A }}-${{ inputs.b }}} reads an input. A {@code ${{
+   * inputs.api_token }}} whose default writes a credential out stands in as well as a secret's
+   * does, and only a line the screen does not read shows which it is.
+   */
+  private static boolean readsUnfollowedSource(String line, int valueStart) {
+    var whole = line.substring(valueStart, valueEnd(line, valueStart));
+    // A value follows its key, so a character stands before it: the quote that opens it, if any.
+    char opening = line.charAt(valueStart - 1);
+    if (opening == '`' || whole.contains("$(") || whole.indexOf('`') >= 0) {
+      return true;
+    }
+    var expression = CONTEXT_REFERENCE.matcher(line);
+    for (int at = whole.indexOf("{{"); at >= 0; at = whole.indexOf("{{", at + 2)) {
+      if (at == 0
+          || whole.charAt(at - 1) != '$'
+          || !expression.region(valueStart + at - 1, line.length()).lookingAt()) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Where the value starting at {@code valueStart} on {@code line} ends: at its closing quote;
+   * unquoted after a YAML key's colon, at a comment or the line's end, since a plain scalar holds
+   * blanks; otherwise at the first blank outside a {@code ${{ … }}} expression, which is read
+   * whole. The line's end when nothing closes it.
+   */
+  private static int valueEnd(String line, int valueStart) {
+    char opening = line.charAt(valueStart - 1);
+    int end;
+    if (opening == '"' || opening == '\'' || opening == '`') {
+      end = line.indexOf(opening, valueStart);
+    } else if (line.substring(0, valueStart).stripTrailing().endsWith(":")) {
+      end = line.indexOf(" #", valueStart);
+    } else {
+      end = unquotedEnd(line, valueStart);
+    }
+    return end < 0 ? line.length() : end;
+  }
+
+  /** Where an unquoted value after {@code =} ends: at a blank outside a {@code ${{ … }}}. */
+  private static int unquotedEnd(String line, int valueStart) {
+    int end = valueStart;
+    while (end < line.length() && !Character.isWhitespace(line.charAt(end))) {
+      int closes = line.startsWith("${{", end) ? line.indexOf("}}", end) : -1;
+      end = closes < 0 ? end + 1 : closes + 2;
+    }
+    return end;
+  }
+
+  /**
+   * The variables {@code value}, which starts at {@code valueStart} on {@code line}, names anywhere
+   * in it, lower-cased, each once (#1631): through a shell reference ({@link #NAMED_VARIABLE}), in
+   * the order they stand, then through a {@code secrets} or {@code env} expression, read from the
+   * line, since an expression holds blanks a value stops at. What the rest of the value reads as
+   * does not matter: {@code Bearer $NPM_TOKEN} names {@code npm_token}, as {@code $NPM_TOKEN} does.
+   * A {@code vars} expression names nothing the file holds.
+   */
+  private static List<String> references(String line, String value, int valueStart) {
+    var names = new LinkedHashSet<String>();
+    var named = NAMED_VARIABLE.matcher(value);
+    while (named.find()) {
+      var name = Objects.requireNonNullElse(named.group(1), named.group(2));
+      names.add(name.toLowerCase(Locale.ROOT));
+    }
+    var expression = CONTEXT_REFERENCE.matcher(line);
+    for (int at = value.indexOf("${{"); at >= 0; at = value.indexOf("${{", at + 1)) {
+      expression.region(valueStart + at, line.length());
+      if (expression.lookingAt() && !"vars".equals(expression.group(1))) {
+        names.add(expression.group(2).toLowerCase(Locale.ROOT));
+      }
+    }
+    return List.copyOf(names);
+  }
+
+  /**
+   * The variable a stand-in value starting at {@code valueStart} copies through a shell reference,
+   * lower-cased, or {@code null} when it opens with none: a placeholder, a command or a template.
+   * The value is read from the line itself, as the expression check before it reads it, since an
+   * expression holds spaces the assignment's value stops at.
+   */
+  private static String copiedVariable(String line, int valueStart) {
+    for (var reference : COPIED_VARIABLE) {
+      var copy = reference.matcher(line).region(valueStart, line.length());
+      if (copy.lookingAt()) {
+        return copy.group(1).toLowerCase(Locale.ROOT);
+      }
+    }
+    return null;
   }
 
   /**
@@ -627,17 +1080,12 @@ final class SecretScanner {
    * booking_api_token} for {@code ENV BOOKING_API_TOKEN=${BOOKING_API_TOKEN}}.
    */
   static List<String> assignedCredentialKeys(String line) {
-    var keys = new ArrayList<String>();
-    if (line.length() > MAX_GENERIC_LINE_LENGTH) {
-      return keys;
-    }
-    Matcher assigned = ASSIGNED_VALUE.matcher(line);
-    while (assigned.find()) {
-      if (CREDENTIAL_KEY.matcher(assigned.group(1)).find()) {
-        keys.add(assigned.group(1).toLowerCase(Locale.ROOT));
-      }
-    }
-    return keys;
+    return credentialKeys(assignments(line));
+  }
+
+  /** The credential-named keys of {@code assignments}, a line's, in line order. */
+  static List<String> credentialKeys(List<Assignment> assignments) {
+    return assignments.stream().filter(Assignment::credential).map(Assignment::key).toList();
   }
 
   /** Whether a key or identifier names a credential, by the generic rule's credential words. */
@@ -653,22 +1101,16 @@ final class SecretScanner {
    * FLEET_API_TOKEN=changeme}.
    */
   static boolean assignsOnlyStandIns(String line, double entropyThreshold) {
-    if (line.length() > MAX_GENERIC_LINE_LENGTH) {
-      return false;
-    }
-    Matcher assigned = ASSIGNED_VALUE.matcher(line);
-    boolean any = false;
-    while (assigned.find()) {
-      if (!CREDENTIAL_KEY.matcher(assigned.group(1)).find()) {
-        continue;
-      }
-      var value = assigned.group(3);
-      if (!isStandIn(value)) {
-        return false;
-      }
-      any = true;
-    }
-    return any && scan(line, null, entropyThreshold).isEmpty();
+    return assignsOnlyStandIns(line, assignments(line), entropyThreshold);
+  }
+
+  /** {@link #assignsOnlyStandIns(String, double)} over {@code assignments}, the line's, parsed. */
+  static boolean assignsOnlyStandIns(
+      String line, List<Assignment> assignments, double entropyThreshold) {
+    var credentials = assignments.stream().filter(Assignment::credential).toList();
+    return !credentials.isEmpty()
+        && credentials.stream().noneMatch(Assignment::writtenOut)
+        && scan(line, null, entropyThreshold).isEmpty();
   }
 
   /**

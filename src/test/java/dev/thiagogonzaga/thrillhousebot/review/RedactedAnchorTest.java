@@ -639,6 +639,10 @@ class RedactedAnchorTest {
     assertTrue(matcher.read(itsLine).matched());
     assertTrue(matcher.read(costly).gaveUp());
 
+    // Counted over a whole file, the quote stands once only when no line was given up.
+    assertTrue(DiffLineResolver.quotedOnceOn(anchor, List.of(itsLine, "x();", "y();"), 1));
+    assertFalse(DiffLineResolver.quotedOnceOn(anchor, List.of(itsLine, "x();", costly), 1));
+
     var alone = added("src/Legacy.java", itsLine, "x();", "y();");
     var withCostly = added("src/Legacy.java", itsLine, "x();", costly);
     var placedAlone = new DiffLineResolver(Map.of(alone.filename(), alone.patch()));
