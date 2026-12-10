@@ -149,6 +149,13 @@ final class StandInLines {
   private final Set<String> copied = new HashSet<>();
 
   /**
+   * The variables the lines read copy into a credential-named key inside a quoted value with a
+   * blank ({@link StandInFile.View#spacedAssignments}), lower-cased: the copy check follows them
+   * too ({@link #copiedVariableWrittenOut}), and nothing else reads them.
+   */
+  private final Set<String> copiedWithBlanks = new HashSet<>();
+
+  /**
    * Whether a line read beyond the finding's own gives a credential-named key a value from a source
    * the screen does not follow ({@link SecretScanner.Assignment#unfollowed}). The finding's own
    * line stands in on such a value, as it did before the screen read other lines.
@@ -171,6 +178,11 @@ final class StandInLines {
           .map(SecretScanner.Assignment::copied)
           .filter(Objects::nonNull)
           .forEach(copied::add);
+      view.spacedAssignments(line).stream()
+          .filter(SecretScanner.Assignment::credential)
+          .map(SecretScanner.Assignment::copied)
+          .filter(Objects::nonNull)
+          .forEach(copiedWithBlanks::add);
       unfollowedBeyondOwnLine |=
           line != own
               && Stream.concat(
@@ -1050,13 +1062,16 @@ final class StandInLines {
 
   /**
    * Whether a line of the file assigns a variable the lines read copy a written-out value, directly
-   * or through a variable that copy copies in turn. The file is read whole: from the diff when it
-   * shows every line, else from the head commit when it can be read, else from the lines the diff
-   * shows. A file past {@link StandInFile#WHOLE_FILE_CHARACTERS} is not read whole, and the check,
-   * which cannot complete, keeps the finding.
+   * or through a variable that copy copies in turn, a copy inside a quoted value with a blank
+   * included ({@link #copiedWithBlanks}). The file is read whole: from the diff when it shows every
+   * line, else from the head commit when it can be read, else from the lines the diff shows. A file
+   * past {@link StandInFile#WHOLE_FILE_CHARACTERS} is not read whole, and the check, which cannot
+   * complete, keeps the finding.
    */
   private boolean copiedVariableWrittenOut() {
-    if (copied.isEmpty()) {
+    var reached = new HashSet<>(copied);
+    reached.addAll(copiedWithBlanks);
+    if (reached.isEmpty()) {
       return false;
     }
     var whole = file.whole().assignmentsByKey();
@@ -1064,8 +1079,7 @@ final class StandInLines {
       return true;
     }
     var byKey = whole.get();
-    var reached = new HashSet<>(copied);
-    var pending = new ArrayDeque<>(copied);
+    var pending = new ArrayDeque<>(reached);
     while (!pending.isEmpty()) {
       for (var assignment : byKey.getOrDefault(pending.pop(), List.of())) {
         if (assignment.writtenOut() || assignment.unfollowed()) {
