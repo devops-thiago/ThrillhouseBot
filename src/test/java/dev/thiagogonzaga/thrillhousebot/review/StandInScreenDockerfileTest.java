@@ -832,6 +832,8 @@ class StandInScreenDockerfileTest {
             "ARG MSG=\"a\\\" API_TOKEN\"",
             "ARG MSG=\"C:\\dir\" API_TOKEN",
             "ARG MSG=a\\ b API_TOKEN",
+            "ARG MSG=a\\\"b API_TOKEN",
+            "ARG MSG=a` b API_TOKEN",
             "ARG \"API_TOKEN\" API_TOKEN")) {
       assertKept(
           finding("Dockerfile", 2, title, "d", null),

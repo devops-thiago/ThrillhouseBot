@@ -648,8 +648,7 @@ final class StandInLines {
      * The words of {@code instruction}, an {@code ARG} instruction with its lines joined, after its
      * keyword, as BuildKit parts them: at blanks outside quotes, a quoted default read whole with
      * its quotes ({@code MSG="deploy now"}). Empty when the quoting is not read simply: a quote
-     * left open, a quote in a name, or an escape character inside quotes or before a blank or a
-     * quote.
+     * left open, a quote in a name, or an escape character inside quotes or before a blank.
      */
     static Optional<List<String>> argumentWords(String instruction) {
       var words = new ArrayList<String>();
@@ -676,7 +675,7 @@ final class StandInLines {
         return Optional.empty();
       }
       addWord(words, word);
-      return Optional.of(words.isEmpty() ? List.of() : List.copyOf(words.subList(1, words.size())));
+      return Optional.of(words.stream().skip(1).toList());
     }
 
     /**
@@ -687,7 +686,7 @@ final class StandInLines {
       if (quote != 0) {
         return isEscape(c);
       }
-      return isEscape(previous) && (Character.isWhitespace(c) || isQuote(c))
+      return isEscape(previous) && Character.isWhitespace(c)
           || isQuote(c) && word.toString().indexOf('=') < 0;
     }
 
