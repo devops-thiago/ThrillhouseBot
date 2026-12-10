@@ -591,4 +591,69 @@ class StandInThreadsDeclarationTest {
       assertOpen(pullRequest.next(model), finding);
     }
   }
+
+  /**
+   * A script line copies a variable into a credential-named key in a quoted value with a blank in
+   * it, {@code AUTH_TOKEN="${OTHER} x"}, beside a key the stand-in rule weighs. The variable is
+   * written out only below the line: read whole, the file shows the copy undeclared above it, so
+   * the carried finding is held, as it is for the same copy without the blank.
+   */
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void aCarriedFindingWhoseLineCopiesAVariableInAQuotedValueWithABlankIsHeld(boolean earlierRound) {
+    var finding = on(DEPLOY_SCRIPT, 3, "API_TOKEN secret is exposed in the deploy script");
+    for (var quoted : new String[] {"\"${OTHER} x\"", "\"${OTHER}\""}) {
+      for (var model : MODELS) {
+        var pullRequest =
+            new PullRequest()
+                .adds(
+                    DEPLOY_SCRIPT,
+                    "#!/bin/sh",
+                    "SOURCE=changeme",
+                    "export API_TOKEN=${SOURCE} AUTH_TOKEN=" + quoted,
+                    "OTHER=" + fake.genericSecret(32),
+                    "./deploy.sh")
+                .carried(finding, earlierRound);
+
+        assertOpen(pullRequest.next(model), finding);
+      }
+    }
+  }
+
+  /**
+   * The same line with the copied variable declared above it, in a patch that shows only the top of
+   * the script: a definition below can still be the one used, so the file must be read whole, and
+   * the carried finding is held. Read whole, it is closed.
+   */
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void aCarriedFindingWhoseQuotedCopyWithABlankIsReadOnlyWhole(boolean earlierRound) {
+    var finding = on(DEPLOY_SCRIPT, 4, "API_TOKEN secret is exposed in the deploy script");
+    var lines =
+        new String[] {
+          "#!/bin/sh",
+          "set -eu",
+          "OTHER=changeme",
+          "export API_TOKEN=changeme AUTH_TOKEN=\"${OTHER} x\"",
+          "./build.sh",
+          "./test.sh",
+          "./deploy.sh"
+        };
+    // Three lines of context after the change: the file may run on past them.
+    var partial = new StringBuilder("@@ -1,7 +1,7 @@\n");
+    for (int number = 1; number <= lines.length; number++) {
+      partial.append(number == 4 ? "-export API_TOKEN=\n+" : " ").append(lines[number - 1]);
+      partial.append('\n');
+    }
+    for (var model : MODELS) {
+      var shown =
+          new PullRequest()
+              .patched(DEPLOY_SCRIPT, partial.toString())
+              .carried(finding, earlierRound);
+      assertOpen(shown.next(model), finding);
+
+      var whole = new PullRequest().adds(DEPLOY_SCRIPT, lines).carried(finding, earlierRound);
+      assertClosed(whole, whole.next(model), finding, earlierRound);
+    }
+  }
 }

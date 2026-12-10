@@ -18,12 +18,14 @@ package dev.thiagogonzaga.thrillhousebot.review;
 import static dev.thiagogonzaga.thrillhousebot.review.StandInThreads.ANGULAR;
 import static dev.thiagogonzaga.thrillhousebot.review.StandInThreads.ANGULAR_GAP_PATCH;
 import static dev.thiagogonzaga.thrillhousebot.review.StandInThreads.ANGULAR_LINES;
+import static dev.thiagogonzaga.thrillhousebot.review.StandInThreads.DOCKERFILE_PATH;
 import static dev.thiagogonzaga.thrillhousebot.review.StandInThreads.MODELS;
 import static dev.thiagogonzaga.thrillhousebot.review.StandInThreads.VET_BOARD_TOKEN;
 import static dev.thiagogonzaga.thrillhousebot.review.StandInThreads.added;
 import static dev.thiagogonzaga.thrillhousebot.review.StandInThreads.assertClosed;
 import static dev.thiagogonzaga.thrillhousebot.review.StandInThreads.assertHeld;
 import static dev.thiagogonzaga.thrillhousebot.review.StandInThreads.assertOpen;
+import static dev.thiagogonzaga.thrillhousebot.review.StandInThreads.on;
 import static dev.thiagogonzaga.thrillhousebot.review.StandInThreads.withLine;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -298,6 +300,63 @@ class StandInThreadsDockerfileDeclarationTest {
       var pullRequest = new PullRequest().adds(ANGULAR, lines).carried(copy, earlierRound);
 
       assertOpen(pullRequest.next(model), copy);
+    }
+  }
+
+  /**
+   * The legacy {@code ENV} form parts the key from its value with a blank: {@code ENV
+   * VET_BOARD_TOKEN ${API_TOKEN}} copies {@code API_TOKEN}, declared nowhere. The screen reads such
+   * an assignment only to keep a finding, never as a key a stand-in finding names, so the lines
+   * read assign no credential-named key, the finding reports no secret on stand-ins, and the
+   * carried finding is held.
+   */
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void aCarriedFindingOnALegacyEnvCopyIsHeld(boolean earlierRound) {
+    var finding = on(DOCKERFILE_PATH, 2, "VET_BOARD_TOKEN secret is baked into the image");
+    for (var model : MODELS) {
+      var pullRequest =
+          new PullRequest()
+              .adds(
+                  DOCKERFILE_PATH,
+                  "FROM alpine:3.20",
+                  "ENV VET_BOARD_TOKEN ${API_TOKEN}",
+                  "EXPOSE 80")
+              .carried(finding, earlierRound);
+
+      assertOpen(pullRequest.next(model), finding);
+    }
+  }
+
+  /**
+   * The same legacy copy with {@code ARG API_TOKEN} above it is held as well, for the same reason:
+   * it assigns no key the stand-in rule weighs. Its twin with {@code =} assigns one, and closes.
+   */
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void aCarriedFindingOnALegacyEnvCopyOfADeclaredArgumentIsHeldWhereItsTwinCloses(
+      boolean earlierRound) {
+    var finding = on(DOCKERFILE_PATH, 3, "VET_BOARD_TOKEN secret is baked into the image");
+    for (var model : MODELS) {
+      var legacy =
+          new PullRequest()
+              .adds(
+                  DOCKERFILE_PATH,
+                  "FROM alpine:3.20",
+                  "ARG API_TOKEN",
+                  "ENV VET_BOARD_TOKEN ${API_TOKEN}")
+              .carried(finding, earlierRound);
+      assertOpen(legacy.next(model), finding);
+
+      var twin =
+          new PullRequest()
+              .adds(
+                  DOCKERFILE_PATH,
+                  "FROM alpine:3.20",
+                  "ARG API_TOKEN",
+                  "ENV VET_BOARD_TOKEN=${API_TOKEN}")
+              .carried(finding, earlierRound);
+      assertClosed(twin, twin.next(model), finding, earlierRound);
     }
   }
 }

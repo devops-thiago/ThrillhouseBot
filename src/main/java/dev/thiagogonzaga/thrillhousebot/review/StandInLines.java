@@ -1168,22 +1168,35 @@ final class StandInLines {
   }
 
   /**
-   * Whether the copy check follows a variable the lines read copy, a secret's name included,
-   * through a file other than a Dockerfile that it does not read whole, where a written-out value
-   * can stand below the copy, past the lines read, and still be the one used.
+   * Whether the lines read copy a variable, a secret's name included, in a file other than a
+   * Dockerfile that is not read whole, where a written-out value can stand below the copy, past the
+   * lines read, and still be the one used: a copy the copy check follows, or one in a value with a
+   * blank in it ({@link StandInFile.View#spacedAssignments}).
    */
   private boolean copiesFollowedPastTheView() {
-    return !file.dockerfile() && !copied.isEmpty() && !file.whole().whole();
+    return !file.dockerfile()
+        && (!copied.isEmpty() || copiesInASpacedValue())
+        && !file.whole().whole();
+  }
+
+  /** Whether a line read copies a variable into a credential-named key in a spaced value. */
+  private boolean copiesInASpacedValue() {
+    return reading.read.stream()
+        .flatMap(line -> reading.view.spacedAssignments(line).stream())
+        .anyMatch(assignment -> assignment.credential() && assignment.copied() != null);
   }
 
   /**
-   * The variables the line read at {@code line} copies into a credential-named key, lower-cased,
-   * less those an assignment reads from a secret or a configuration variable no file declares
-   * ({@link #UNDECLARED_CONTEXTS}, by {@link SecretScanner.Assignment#context()}): a {@code ${{
-   * env.X }}} copies {@code X} as {@code ${X}} does.
+   * The variables the line read at {@code line} copies into a credential-named key, lower-cased, in
+   * its assignments and in those with a blank in their value ({@link
+   * StandInFile.View#spacedAssignments}), less those an assignment reads from a secret or a
+   * configuration variable no file declares ({@link #UNDECLARED_CONTEXTS}, by {@link
+   * SecretScanner.Assignment#context()}): a {@code ${{ env.X }}} copies {@code X} as {@code ${X}}
+   * does.
    */
   private Set<String> copiedBy(int line) {
-    return reading.view.assignments(line).stream()
+    return Stream.concat(
+            reading.view.assignments(line).stream(), reading.view.spacedAssignments(line).stream())
         .filter(SecretScanner.Assignment::credential)
         .filter(assignment -> !UNDECLARED_CONTEXTS.contains(assignment.context()))
         .map(SecretScanner.Assignment::copied)
