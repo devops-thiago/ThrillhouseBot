@@ -28,6 +28,7 @@ import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -219,6 +220,59 @@ class ContentStatusTest {
                 (List<ReviewResponse>) null, () -> diff, List.of(), BOT, KnownWriters.ALL)
             .findings()
             .size());
+  }
+
+  /**
+   * #1701: an older round's finding about the PR description, on a file unchanged since, is
+   * numbered once the PR text no longer holds what it quotes, after every finding the file rules
+   * number. Given no text, or the text it quotes from, the listing is a prefix of that one: no id
+   * the file rules hand out moves.
+   */
+  @Test
+  void theListingNumbersAnOlderDescriptionFindingLast() {
+    var unknownChange =
+        new ReviewResponse.Finding("medium", "high", "src/C.java", 7, "Unknown", "d", "z();", null);
+    var description = Pr1647Fixture.FINDING;
+    var rounds =
+        List.of(
+            new ReviewResponse(List.of(ELSEWHERE), List.of(), null),
+            new ReviewResponse(List.of(GUARD, description, unknownChange), List.of(), null));
+    var diff =
+        new DiffLineResolver(
+            Map.of(FILE, ANCHOR_KEPT, "pom.xml", Pr1647Fixture.POM_PATCH),
+            List.of(FILE, OTHER, "src/C.java", "pom.xml", "CHANGELOG.md"),
+            DiffLineResolver.HeadFiles.NONE,
+            (round, path) ->
+                switch (path) {
+                  case FILE -> FileChange.CHANGED;
+                  case "src/C.java" -> FileChange.UNKNOWN;
+                  default -> FileChange.UNCHANGED;
+                });
+
+    var listing =
+        FollowUpAnalyzer.priorListing(
+            rounds,
+            () -> diff,
+            List.of(),
+            BOT,
+            KnownWriters.ALL,
+            Pr1647Fixture.prText(Pr1647Fixture.FIXED));
+
+    assertEquals(List.of(ELSEWHERE, GUARD, unknownChange, description), listing.findings());
+    assertEquals(List.of(0, 1, 1, 1), listing.rounds());
+    assertEquals(1, listing.effective());
+    for (var text : Arrays.asList(null, Pr1647Fixture.prText(Pr1647Fixture.STALE))) {
+      assertEquals(
+          List.of(ELSEWHERE, GUARD, unknownChange),
+          FollowUpAnalyzer.priorListing(rounds, () -> diff, List.of(), BOT, KnownWriters.ALL, text)
+              .findings(),
+          String.valueOf(text));
+    }
+    assertEquals(
+        List.of(ELSEWHERE, GUARD, unknownChange),
+        FollowUpAnalyzer.priorListing(rounds, () -> diff, List.of(), BOT, KnownWriters.ALL)
+            .findings(),
+        "the listing with no text known");
   }
 
   // --- The effective round: no supersede on an unchanged file; a landed replacement resolves ---

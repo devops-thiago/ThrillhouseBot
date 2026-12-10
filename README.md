@@ -1139,6 +1139,27 @@ description is dropped when the quoted words are not in it. A finding that
 reports a mismatch with the description is named in the section by title and
 location.
 
+Such a finding sits on a line of code, but it is fixed by editing the
+description. On any later review the model's report that it is resolved stands
+once the description no longer holds the words the finding quotes from it, even
+though the finding's file is unchanged, and whichever earlier review raised it.
+At least one of those quoted passages must run to two words or more, or be one
+name that runs words together such as `retryForever`: a single plain word, or a
+passage with no letter or digit, is too short to show it was taken out, so a
+finding quoting only such passages keeps the check on its file. A maintainer's
+reply on its thread does not turn that fix into a decline. While the description
+still holds any of the quoted passages, the finding stays open and its status
+note says so.
+
+A finding counts as one about the description only when its title says what the
+PR, or its description, title or body, states, says, claims or promises, or what
+two of them say, state, claim or promise together ("the PR title and description
+say"), and only the words it quotes as the PR's are weighed. A finding about the
+code, one with a suggested code change, and one rated high or critical still
+need their file to change. A finding whose title says what the PR description
+states but quotes words the description never held reads as fixed once the model
+reports it resolved.
+
 A gap stays listed on later rounds until one of these happens: the summary call
 says what resolved it, the same gap is reported again, the quoted claim leaves
 the description, or the PR stops linking the issue the gap names. On the head
@@ -2140,13 +2161,16 @@ linked issue's acceptance criteria, and the one that cuts finding counts and
 change sizes from the overview. A criterion quoted or named in a different
 language from its issue is kept as written rather than judged, since a
 translation cannot be told from an invented criterion. With the default English
-setting both checks work exactly as before. Three checks recognise English
+setting both checks work exactly as before. Four checks recognise English
 wording only: the overview
 screen's reading of file summaries (a placeholder, a clause about the review's
 findings rather than the file, or one saying the file leaves a setting out),
 the invented-artifact check (a page, screen, migration or endpoint the change
-does not add) and the scrub of prompt wording copied into the review. A
-Portuguese sentence of those kinds is posted as the model wrote it.
+does not add), the scrub of prompt wording copied into the review, and the
+check that lets a finding about the PR description close once the description
+is fixed. A Portuguese sentence of the first three kinds is posted as the model
+wrote it, and a finding about the description written in Portuguese stays open
+until its file changes or a maintainer clears or declines it.
 
 **Loading and limits.** The file is read from the default branch and cached for
 five minutes. YAML anchors, aliases and merge keys are resolved; an oversized or

@@ -27,14 +27,20 @@ public final class PromptSections {
 
   private PromptSections() {}
 
+  /** What {@link #prContext} puts before the PR title, on the title's own line. */
+  static final String TITLE_LABEL = "Title: ";
+
+  /** What {@link #prContext} puts on its own line before the PR description. */
+  static final String DESCRIPTION_LABEL = "Description:\n";
+
   /** Title and author-description block the model checks the implementation against. */
   public static String prContext(String title, String description) {
     var sb = new StringBuilder();
     if (title != null && !title.isBlank()) {
-      sb.append("Title: ").append(title.strip()).append('\n');
+      sb.append(TITLE_LABEL).append(title.strip()).append('\n');
     }
     if (description != null && !description.isBlank()) {
-      sb.append("Description:\n").append(description.strip()).append('\n');
+      sb.append(DESCRIPTION_LABEL).append(description.strip()).append('\n');
     }
     return sb.toString();
   }

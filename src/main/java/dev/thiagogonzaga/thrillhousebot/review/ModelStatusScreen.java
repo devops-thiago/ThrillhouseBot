@@ -41,13 +41,17 @@ import java.util.Map;
  *       anywhere in the file, not only on the flagged line (#1364). It also stands when another
  *       file the finding's title or description names changed since then ({@link NamedFiles},
  *       #1316): a finding that a document and the code disagree is fixed in whichever file was
- *       wrong. Otherwise it is rewritten to {@code unresolved} under {@link #CONTRADICTED_NOTE},
- *       and the contradiction logged, when the file is unchanged. When that cannot be told (no
- *       comparison of the two heads), it stands when the flagged code is no longer in the diff
- *       ({@link FollowUpAnalyzer#isStillPresent}) or its suggested fix landed beside it ({@link
+ *       wrong. It stands too when the finding reports a mismatch with the PR description and the PR
+ *       text the review call was given no longer holds any passage the finding quotes from it
+ *       ({@link DescriptionClaims}, #1701): the author fixed the description, not the code.
+ *       Otherwise it is rewritten to {@code unresolved}, and the contradiction logged, when the
+ *       file is unchanged: under {@link #DESCRIPTION_HELD_NOTE} while the PR text still holds such
+ *       a passage, else under {@link #CONTRADICTED_NOTE}. When that cannot be told (no comparison
+ *       of the two heads), it stands when the flagged code is no longer in the diff ({@link
+ *       FollowUpAnalyzer#isStillPresent}) or its suggested fix landed beside it ({@link
  *       FollowUpAnalyzer#suggestedFixLanded}), the rule #1322 set, or when a file it names changed
- *       ({@link NamedFiles}), as above. A finding with no file cannot be placed, so its {@code
- *       resolved} is held.
+ *       ({@link NamedFiles}) or the PR text dropped what it quotes, as above. A finding with no
+ *       file cannot be placed, so its {@code resolved} is held.
  * </ol>
  *
  * <p>The ids are the listing's ({@link PriorListing}): the effective previous round's findings,
@@ -63,12 +67,20 @@ final class ModelStatusScreen {
       "reported resolved, but the finding's file is unchanged or its flagged code is still in the"
           + " diff and the suggested fix is not";
 
+  /**
+   * The note a {@code resolved} on a finding about the PR description is held {@code unresolved}
+   * under while the description still holds a passage the finding quotes from it (#1701).
+   */
+  static final String DESCRIPTION_HELD_NOTE =
+      "reported resolved, but the PR description still holds the passage this finding quotes.";
+
   private static final String STATUS_RESOLVED = "resolved";
   private static final String STATUS_UNRESOLVED = "unresolved";
 
   private final PriorListing listing;
   private final DiffLineResolver lineResolver;
   private final Map<String, String> renameTargets;
+  private final DescriptionClaims.Text prText;
 
   /**
    * @param previous the findings the prompt listed by number, in order, raised by rounds not known
@@ -83,15 +95,34 @@ final class ModelStatusScreen {
   }
 
   /**
+   * A screen with no PR text, so no finding is read as one about the PR description.
+   *
    * @param listing the findings the prompt listed by number, each with the round that raised it
    * @param lineResolver the current diff, and the files changed since each prior round
    * @param renameTargets each renamed file's new path, blank for a content-identical rename
    */
   ModelStatusScreen(
       PriorListing listing, DiffLineResolver lineResolver, Map<String, String> renameTargets) {
+    this(listing, lineResolver, renameTargets, null);
+  }
+
+  /**
+   * @param listing the findings the prompt listed by number, each with the round that raised it
+   * @param lineResolver the current diff, and the files changed since each prior round
+   * @param renameTargets each renamed file's new path, blank for a content-identical rename
+   * @param prText the PR title and description the review call was given, unfenced; {@code null}
+   *     when not known
+   */
+  ModelStatusScreen(
+      PriorListing listing,
+      DiffLineResolver lineResolver,
+      Map<String, String> renameTargets,
+      String prText) {
     this.listing = listing;
     this.lineResolver = lineResolver;
     this.renameTargets = Map.copyOf(renameTargets);
+    // Read once for the screen, however many statuses it weighs.
+    this.prText = DescriptionClaims.text(prText);
   }
 
   /** {@code response} with its statuses screened; the same instance when nothing changed. */
@@ -186,16 +217,34 @@ final class ModelStatusScreen {
     }
     return switch (lineResolver.fileChangeSince(round, finding.file())) {
       case CHANGED -> false;
-      case UNCHANGED -> !NamedFiles.changedSince(round, finding, lineResolver);
+      case UNCHANGED ->
+          !NamedFiles.changedSince(round, finding, lineResolver)
+              && !DescriptionClaims.withdrawn(finding, prText);
       case UNKNOWN ->
           FollowUpAnalyzer.isStillPresent(finding, lineResolver, renameTargets)
               && !FollowUpAnalyzer.suggestedFixLanded(finding, lineResolver, renameTargets)
-              && !NamedFiles.changedSince(round, finding, lineResolver);
+              && !NamedFiles.changedSince(round, finding, lineResolver)
+              && !DescriptionClaims.withdrawn(finding, prText);
     };
   }
 
-  private static ReviewResponse.PreviousFindingStatus held(
+  /**
+   * {@code status} held {@code unresolved}: under {@link #DESCRIPTION_HELD_NOTE} while the PR text
+   * still holds a passage the finding quotes from it, otherwise under {@link #CONTRADICTED_NOTE}.
+   */
+  private ReviewResponse.PreviousFindingStatus held(
       ReviewResponse.PreviousFindingStatus status, ReviewResponse.Finding finding) {
+    if (DescriptionClaims.stillHeld(finding, prText)) {
+      Log.infof(
+          "Holding previous finding #%d '%s' (%s:%d) unresolved: the model reported it resolved,"
+              + " but the PR description still holds a passage the finding quotes from it",
+          status.id(),
+          LogSafe.oneLine(finding.title()),
+          LogSafe.oneLine(finding.file()),
+          finding.line());
+      return new ReviewResponse.PreviousFindingStatus(
+          status.id(), STATUS_UNRESOLVED, DESCRIPTION_HELD_NOTE, status.key());
+    }
     Log.infof(
         "Holding previous finding #%d '%s' (%s:%d) unresolved: the model reported it resolved,"
             + " but the content check contradicts it (its file is unchanged since the round that"

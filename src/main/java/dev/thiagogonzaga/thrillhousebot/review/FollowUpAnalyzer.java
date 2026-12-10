@@ -442,7 +442,7 @@ public class FollowUpAnalyzer {
     if (finding.file() == null || finding.title() == null) {
       return;
     }
-    if (!seen.add(finding.file() + "#" + finding.title())) {
+    if (!seen.add(answeredIdentity(finding))) {
       return;
     }
     Long rootId = answeredRootComment(finding, inlineComments, botIdentity, writers);
@@ -3666,10 +3666,12 @@ public class FollowUpAnalyzer {
 
   /**
    * Note on the {@code resolved} status of an earlier round's finding this round's model reported
-   * resolved, on a file that changed since the round that raised it (#1319).
+   * resolved (#1319). The model is asked about one whose file changed since the round that raised
+   * it, whose change is not known, that names a file that changed, or whose quoted claim the PR
+   * description dropped (#1701), so the note names none of these.
    */
   static final String MODEL_RESOLVED_NOTE =
-      "Raised in an earlier review; reported resolved on a file that changed since.";
+      "Raised in an earlier review; reported resolved in this review.";
 
   /** Note on the {@code unresolved} status of a finding the backstop holds without a reply. */
   static final String HELD_NOTE =
@@ -5178,45 +5180,96 @@ public class FollowUpAnalyzer {
       ReviewContextLoader.ReviewContext ctx,
       DiffLineResolver lineResolver,
       BotIdentity botIdentity) {
-    return statusScreen(ctx, lineResolver, botIdentity).screen(response);
+    return screenModelStatuses(response, ctx, lineResolver, botIdentity, null);
+  }
+
+  /**
+   * {@code response} screened as {@link #screenModelStatuses(ReviewResponse,
+   * ReviewContextLoader.ReviewContext, DiffLineResolver, BotIdentity)} screens it, with the PR text
+   * the review call was given.
+   *
+   * @param prText the PR title and description the review call was given, unfenced
+   */
+  static ReviewResponse screenModelStatuses(
+      ReviewResponse response,
+      ReviewContextLoader.ReviewContext ctx,
+      DiffLineResolver lineResolver,
+      BotIdentity botIdentity,
+      String prText) {
+    return statusScreen(ctx, lineResolver, botIdentity, prText).screen(response);
   }
 
   /**
    * {@code statuses} screened the way {@link #screenModelStatuses(ReviewResponse,
-   * ReviewContextLoader.ReviewContext, DiffLineResolver, BotIdentity)} screens a response's.
+   * ReviewContextLoader.ReviewContext, DiffLineResolver, BotIdentity, String)} screens a
+   * response's.
+   *
+   * @param prText the PR title and description the review call was given, unfenced
    */
   static List<ReviewResponse.PreviousFindingStatus> screenModelStatuses(
       List<ReviewResponse.PreviousFindingStatus> statuses,
       ReviewContextLoader.ReviewContext ctx,
       DiffLineResolver lineResolver,
-      BotIdentity botIdentity) {
-    return statusScreen(ctx, lineResolver, botIdentity).screen(statuses);
+      BotIdentity botIdentity,
+      String prText) {
+    return statusScreen(ctx, lineResolver, botIdentity, prText).screen(statuses);
   }
 
   private static ModelStatusScreen statusScreen(
       ReviewContextLoader.ReviewContext ctx,
       DiffLineResolver lineResolver,
-      BotIdentity botIdentity) {
+      BotIdentity botIdentity,
+      String prText) {
     return new ModelStatusScreen(
-        priorListing(ctx, () -> lineResolver, botIdentity),
+        priorListing(ctx, () -> lineResolver, botIdentity, prText),
         lineResolver,
-        VerdictBuilder.renameTargets(ctx.files()));
+        VerdictBuilder.renameTargets(ctx.files()),
+        prText);
   }
 
   /**
-   * The findings the prompt lists by number this round ({@link PriorListing}), as {@link
-   * #priorListing(List, Supplier, List, BotIdentity, VerifiedWriters)} lists them for {@code ctx}.
+   * {@link #priorListing(ReviewContextLoader.ReviewContext, Supplier, BotIdentity, String)} with no
+   * PR text known.
    */
   static PriorListing priorListing(
       ReviewContextLoader.ReviewContext ctx,
       Supplier<DiffLineResolver> lineResolver,
       BotIdentity botIdentity) {
+    return priorListing(ctx, lineResolver, botIdentity, null);
+  }
+
+  /**
+   * The findings the prompt lists by number this round ({@link PriorListing}), as {@link
+   * #priorListing(List, Supplier, List, BotIdentity, VerifiedWriters, String)} lists them for
+   * {@code ctx}.
+   *
+   * @param prText the PR title and description the review read, unfenced
+   */
+  static PriorListing priorListing(
+      ReviewContextLoader.ReviewContext ctx,
+      Supplier<DiffLineResolver> lineResolver,
+      BotIdentity botIdentity,
+      String prText) {
     return priorListing(
         ctx.priorAiResponses(),
         lineResolver,
         ctx.inlineComments(),
         botIdentity,
-        ctx.verifiedWriters());
+        ctx.verifiedWriters(),
+        prText);
+  }
+
+  /**
+   * {@link #priorListing(List, Supplier, List, BotIdentity, VerifiedWriters, String)} with no PR
+   * text known, so no finding is listed for what the PR description no longer says.
+   */
+  static PriorListing priorListing(
+      List<ReviewResponse> priorAiResponses,
+      Supplier<DiffLineResolver> lineResolver,
+      List<GitHubReviewClient.PullRequestComment> inlineComments,
+      BotIdentity botIdentity,
+      VerifiedWriters writers) {
+    return priorListing(priorAiResponses, lineResolver, inlineComments, botIdentity, writers, null);
   }
 
   /**
@@ -5229,18 +5282,25 @@ public class FollowUpAnalyzer {
    * code). An older finding whose file and named files are unchanged is still open without asking:
    * no {@code resolved} could stand for it ({@link ModelStatusScreen}). One a maintainer answered
    * on its thread is weighed by the backstop and listed among the answered ones (#947), so it is
-   * not listed either. Read only from the stored rounds and the diff, so the prompt, the screen and
-   * the verdict list the same findings.
+   * not listed either. Last come the older findings about the PR description that neither rule
+   * lists, answered on their thread or not, whose quoted claims {@code prText} no longer holds
+   * ({@link DescriptionClaims#withdrawn}, #1701): the author fixed the description, not the file,
+   * so a {@code resolved} can stand for them. Coming last, they renumber nothing the other rules
+   * list. Read only from the stored rounds, the diff and the PR text, so the prompt, the screen and
+   * the verdict list the same findings when they are given the same text.
    *
    * @param priorAiResponses every completed prior round's parsed response, newest first
    * @param lineResolver the review's diff, read only when an older round left something open
+   * @param prText the PR title and description the review read, unfenced; {@code null} when not
+   *     known
    */
   static PriorListing priorListing(
       List<ReviewResponse> priorAiResponses,
       Supplier<DiffLineResolver> lineResolver,
       List<GitHubReviewClient.PullRequestComment> inlineComments,
       BotIdentity botIdentity,
-      VerifiedWriters writers) {
+      VerifiedWriters writers,
+      String prText) {
     var effective = effectivePreviousFindings(priorAiResponses);
     var findings = new ArrayList<>(effective);
     var rounds =
@@ -5250,66 +5310,161 @@ public class FollowUpAnalyzer {
       var replay = replayRounds(toChronological(priorAiResponses));
       var effectiveKeys = new HashSet<String>();
       replay.reportedRound().forEach(finding -> effectiveKeys.add(findingKey(finding)));
-      // #1316: the findings whose own file changed come first, then every other one a resolved
-      // could stand for: its file's change is not known, or a file it names changed.
-      var later = new ArrayList<OpenFinding>();
+      // One list per tier, in listing order, each in the replay's order; the last is not listed.
+      var tiers = Stream.generate(ArrayList<OpenFinding>::new).limit(NOT_LISTED + 1L).toList();
+      // The PR text is read once for the listing, however many findings it is asked about.
+      var withdrawn = DescriptionClaims.withdrawnIn(prText);
       for (var entry : replay.open().entrySet()) {
-        var open = entry.getValue();
-        if (effectiveKeys.contains(entry.getKey())
-            || answeredRootComment(open.finding(), open.id(), inlineComments, botIdentity, writers)
-                != null) {
-          continue;
-        }
-        var resolver = lineResolver.get();
-        var change = resolver.fileChangeSince(open.priorRound(), open.finding().file());
-        if (change == DiffLineResolver.FileChange.CHANGED) {
-          findings.add(open.finding());
-          rounds.add(open.priorRound());
-        } else if (change == DiffLineResolver.FileChange.UNKNOWN
-            || NamedFiles.changedSince(open.priorRound(), open.finding(), resolver)) {
-          later.add(open);
+        if (!effectiveKeys.contains(entry.getKey())) {
+          var open = entry.getValue();
+          tiers
+              .get(listingTier(open, lineResolver, inlineComments, botIdentity, writers, withdrawn))
+              .add(open);
         }
       }
-      for (var open : later) {
-        findings.add(open.finding());
-        rounds.add(open.priorRound());
+      for (var tier : tiers.subList(0, NOT_LISTED)) {
+        for (var open : tier) {
+          findings.add(open.finding());
+          rounds.add(open.priorRound());
+        }
       }
     }
     return new PriorListing(findings, rounds, effective.size());
   }
 
+  // The tiers priorListing lists an older round's open finding in, in listing order. An int, not
+  // an enum: a type of its own would take FollowUpAnalyzer past Sonar's 20 class dependencies.
+
+  /** Its file changed since the round that raised it. */
+  private static final int FILE_CHANGED = 0;
+
+  /** Whether its file changed is not known, or another file it names changed (#1316). */
+  private static final int MAY_HAVE_CHANGED = 1;
+
+  /** The PR text no longer holds what it quotes from it (#1701). */
+  private static final int CLAIM_WITHDRAWN = 2;
+
+  /** No {@code resolved} could stand for it: still open without asking. The last tier. */
+  private static final int NOT_LISTED = 3;
+
   /**
-   * The findings {@link #priorListing} lists for {@code ctx}, in listing order (id = index + 1).
+   * Which tier {@code open} is listed in. A finding a maintainer answered on its own thread is
+   * listed only for a withdrawn claim: otherwise the backstop weighs the reply (#947).
+   */
+  private static int listingTier(
+      OpenFinding open,
+      Supplier<DiffLineResolver> lineResolver,
+      List<GitHubReviewClient.PullRequestComment> inlineComments,
+      BotIdentity botIdentity,
+      VerifiedWriters writers,
+      Predicate<ReviewResponse.Finding> withdrawn) {
+    var finding = open.finding();
+    if (answeredRootComment(finding, open.id(), inlineComments, botIdentity, writers) == null) {
+      var resolver = lineResolver.get();
+      var change = resolver.fileChangeSince(open.priorRound(), finding.file());
+      if (change == DiffLineResolver.FileChange.CHANGED) {
+        return FILE_CHANGED;
+      }
+      if (change == DiffLineResolver.FileChange.UNKNOWN
+          || NamedFiles.changedSince(open.priorRound(), finding, resolver)) {
+        return MAY_HAVE_CHANGED;
+      }
+    }
+    return withdrawn.test(finding) ? CLAIM_WITHDRAWN : NOT_LISTED;
+  }
+
+  /**
+   * {@link #listedPreviousFindings(ReviewContextLoader.ReviewContext, DiffLineResolver,
+   * BotIdentity, String)} with no PR text known.
    */
   static List<ReviewResponse.Finding> listedPreviousFindings(
       ReviewContextLoader.ReviewContext ctx,
       DiffLineResolver lineResolver,
       BotIdentity botIdentity) {
-    return priorListing(ctx, () -> lineResolver, botIdentity).findings();
+    return listedPreviousFindings(ctx, lineResolver, botIdentity, null);
+  }
+
+  /**
+   * The findings {@link #priorListing} lists for {@code ctx}, in listing order (id = index + 1).
+   *
+   * @param prText the PR title and description the review read, unfenced
+   */
+  static List<ReviewResponse.Finding> listedPreviousFindings(
+      ReviewContextLoader.ReviewContext ctx,
+      DiffLineResolver lineResolver,
+      BotIdentity botIdentity,
+      String prText) {
+    return priorListing(ctx, () -> lineResolver, botIdentity, prText).findings();
   }
 
   /**
    * The model's statuses on the effective previous round's findings: {@code statuses} without those
    * on an older round's finding the prompt numbered after them ({@link
    * PriorListing#ofEffectiveRound}).
+   *
+   * @param prText the PR title and description the review read, unfenced
    */
   static List<ReviewResponse.PreviousFindingStatus> effectiveRoundStatuses(
       ReviewContextLoader.ReviewContext ctx,
       List<ReviewResponse.PreviousFindingStatus> statuses,
-      BotIdentity botIdentity) {
-    return priorListing(ctx, ctx::lineResolver, botIdentity).ofEffectiveRound(statuses);
+      BotIdentity botIdentity,
+      String prText) {
+    return priorListing(ctx, ctx::lineResolver, botIdentity, prText).ofEffectiveRound(statuses);
   }
 
   /**
    * The model's {@code resolved} statuses on an older round's finding the prompt numbered, each
    * under {@link #EARLIER_ROUND_ID} with that finding's key ({@link
    * PriorListing#earlierRoundResolutions}), for the backstop ({@link #heldPreviousFindings}).
+   *
+   * @param prText the PR title and description the review read, unfenced
    */
   static List<ReviewResponse.PreviousFindingStatus> earlierRoundResolutions(
       ReviewContextLoader.ReviewContext ctx,
       List<ReviewResponse.PreviousFindingStatus> statuses,
-      BotIdentity botIdentity) {
-    return priorListing(ctx, ctx::lineResolver, botIdentity).earlierRoundResolutions(statuses);
+      BotIdentity botIdentity,
+      String prText) {
+    return priorListing(ctx, ctx::lineResolver, botIdentity, prText)
+        .earlierRoundResolutions(statuses);
+  }
+
+  /**
+   * {@code olderAiResponses} without the findings {@code listing} numbers after the effective
+   * round's, matched as the "answered in earlier rounds" section matches a finding, by its file and
+   * title ({@link #answeredIdentity}): the rounds that section is built from. A finding answered on
+   * its thread that the listing numbers because the PR text dropped what it quotes (#1701) is
+   * reported on, so that section, which tells the model not to report on what it lists, must not
+   * list it, nor another copy of it on another line, which it would show with the same thread. The
+   * same list when nothing is left out.
+   */
+  static List<ReviewResponse> withoutNumbered(
+      List<ReviewResponse> olderAiResponses, PriorListing listing) {
+    var numbered = new HashSet<String>();
+    for (var id = listing.effective(); id < listing.findings().size(); id++) {
+      numbered.add(answeredIdentity(listing.findings().get(id)));
+    }
+    if (olderAiResponses.stream()
+        .flatMap(round -> round.findings().stream())
+        .noneMatch(finding -> numbered.contains(answeredIdentity(finding)))) {
+      return olderAiResponses;
+    }
+    return olderAiResponses.stream()
+        .map(
+            round ->
+                round.withFindings(
+                    round.findings().stream()
+                        .filter(finding -> !numbered.contains(answeredIdentity(finding)))
+                        .toList()))
+        .toList();
+  }
+
+  /**
+   * What the "answered in earlier rounds" section reads a finding by: its file and title, the
+   * thread it shows being found by title ({@link #answeredRootComment(ReviewResponse.Finding, List,
+   * BotIdentity, VerifiedWriters)}).
+   */
+  private static String answeredIdentity(ReviewResponse.Finding finding) {
+    return finding.file() + "#" + finding.title();
   }
 
   /**
