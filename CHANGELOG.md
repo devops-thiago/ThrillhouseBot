@@ -65,6 +65,31 @@ All notable changes to ThrillhouseBot.
   output, a template or a command), or when a line of the file gives the copied variable a
   written-out value. Angle brackets mark a placeholder only when no letter or digit stands outside
   them, on the finding's own line too.
+- **A finding about the PR description closes once the description is fixed** (#1701): such a
+  finding sits on a line of code, and the review kept it open while that file was unchanged, even
+  after the author corrected the description and the model reported the finding resolved. A
+  maintainer had to clear it with a `@thrillhousebot resolved` reply on its thread or decline it,
+  and on a finding raised before the latest review that had findings, any maintainer reply on its
+  thread closed it as declined. The model's report now stands once the PR title and description no
+  longer hold any passage the finding quotes from them, whichever earlier review raised it, as long
+  as one of those passages runs to two words or more, or is one name that runs words together, such
+  as `retryForever`; a single word is too short to show it was taken out. While they still hold one,
+  the finding stays open and its note says so. A finding counts as one about the description only
+  when its title says what the PR, or its description, title or body, states, says, claims or
+  promises, or what two of them say, state, claim or promise together, in English, and only the
+  words it quotes as the PR's are weighed: a finding about the code keeps the old check, as does one
+  with a suggested code change or rated high or critical.
+- **A finding kept open after a maintainer's reply now says what settles it** (#1701): the review
+  body's note on such a finding ended with "If the reply declines the finding, reply again to keep
+  the decline." Another reply is not sure to do that: the review weighs it like the first. When the
+  model reported the finding resolved but the bot found its file or its flagged code unchanged,
+  each reply the model read as a fix left the finding open again, and the note ran on into that
+  sentence ("…and the suggested fix is not If the reply declines the finding…"). The note now ends
+  its reason with a full stop and names what settles the finding: changing the code (for a finding
+  about the PR description, editing the description first), a `@thrillhousebot resolved` reply on
+  its thread, or a `@thrillhousebot declined <path>:<line> — <title>` comment on the PR
+  conversation with the reason on the next line. A decline that the re-check turned down still
+  says to reply again, since a second reply ends that re-check.
 
 ### Errata
 

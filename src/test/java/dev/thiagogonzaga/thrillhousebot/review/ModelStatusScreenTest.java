@@ -262,4 +262,32 @@ class ModelStatusScreenTest {
     assertEquals(criteria, screened.linkedIssueCriteria());
     assertEquals(List.of(finding), screened.findings());
   }
+
+  /**
+   * #1701: each note a held {@code resolved} is stored under is a sentence of its own, so the
+   * review body that puts it after a reply's lead-in and goes on after it reads as two sentences.
+   * On #1647 the body read "…and the suggested fix is not If the reply declines the finding, …".
+   */
+  @Test
+  void theNotesAHeldResolvedIsStoredUnderEndTheirSentence() {
+    for (var note :
+        List.of(ModelStatusScreen.CONTRADICTED_NOTE, ModelStatusScreen.DESCRIPTION_HELD_NOTE)) {
+      assertTrue(note.endsWith("."), note);
+      assertFalse(note.endsWith(".."), note);
+    }
+    var rounds = new FollowUpRounds(BlockingStrictness.BALANCED);
+    rounds.round(List.of(Pr1647Fixture.FINDING));
+    rounds.reply(Pr1647Fixture.FINDING, Pr1647Fixture.REPLY);
+    rounds.answer =
+        statuses ->
+            statuses.stream()
+                .map(s -> new ReviewResponse.PreviousFindingStatus(s.id(), "resolved", "", s.key()))
+                .toList();
+
+    var note = rounds.round(List.of()).previousStatuses().get(0).note();
+
+    assertTrue(note.contains(ModelStatusScreen.CONTRADICTED_NOTE + " "), note);
+    assertFalse(note.contains("is not If"), note);
+    assertFalse(note.contains(".."), note);
+  }
 }

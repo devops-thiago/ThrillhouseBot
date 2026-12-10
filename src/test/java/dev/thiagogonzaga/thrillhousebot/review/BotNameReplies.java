@@ -326,7 +326,8 @@ final class BotNameReplies {
 
   /**
    * The acknowledgements of a maintainer's clear and decline directives, the reply on a thread a
-   * maintainer cleared, and the status notes a later round reads.
+   * maintainer cleared, the status notes a later round reads, and the note on a finding kept open
+   * over a maintainer's reply.
    */
   static String maintainerReplies(BotIdentity identity) {
     return String.join(
@@ -340,7 +341,8 @@ final class BotNameReplies {
         ReviewPublisher.clearedThreadReply(identity),
         FollowUpAnalyzer.conversationClearedNote(identity),
         FollowUpAnalyzer.conversationDeclinedNote(identity),
-        FollowUpAnalyzer.threadClearedNote(identity));
+        FollowUpAnalyzer.threadClearedNote(identity),
+        RebuttalContradiction.unsettledReplyNote("the content check holds it", identity));
   }
 
   /**

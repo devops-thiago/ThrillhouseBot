@@ -39,6 +39,8 @@ import java.util.logging.Level;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.kohsuke.github.GHPermissionType;
 import org.kohsuke.github.GHRepository;
 import org.kohsuke.github.GitHub;
@@ -1579,6 +1581,78 @@ class ReviewContextLoaderTest {
       assertFalse(stillOpen.contains("Older finding"), context);
     }
 
+    /**
+     * #1701: the #1647 description finding, raised two rounds back on {@code pom.xml}, which is
+     * unchanged since, is numbered after the effective round's finding once the request's
+     * description no longer holds the date it quotes, and listed nowhere else, answered on its
+     * thread or not.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void anOlderDescriptionFindingWhoseQuoteTheDescriptionDroppedIsNumbered(boolean replied)
+        throws Exception {
+      var olderRound =
+          new ObjectMapper()
+              .writeValueAsString(
+                  new ReviewResponse(List.of(Pr1647Fixture.FINDING), List.of(), null));
+      stubLoad(List.of(POSTED_ROUND_JSON, olderRound));
+      when(sessionPersistence.findAllPriorCommitShas(any(), eq(1), anyLong()))
+          .thenReturn(List.of("midsha1", "oldsha1"));
+      when(prClient.compareCommits(
+              any(), any(), eq("owner"), eq("repo"), eq("oldsha1"), eq("headsha1")))
+          .thenReturn(
+              new GitHubPullRequestClient.CompareResponse(
+                  1,
+                  List.of(
+                      new GitHubPullRequestClient.FileDiff(
+                          "src/Main.java", "modified", 1, 0, 1, "@@ -10 +10 @@\n+guard(x)")),
+                  "ahead"));
+      var thread = new ArrayList<GitHubReviewClient.PullRequestComment>();
+      thread.add(olderThread(1L, 1, "pom.xml", 20, Pr1647Fixture.TITLE));
+      if (replied) {
+        thread.add(
+            new GitHubReviewClient.PullRequestComment(
+                2L,
+                1L,
+                "pom.xml",
+                Pr1647Fixture.REPLY,
+                new GitHubReviewClient.ReviewResponse.User("maintainer"),
+                "OWNER"));
+      }
+      when(reviewClient.listPullRequestComments(any(), any(), eq("owner"), eq("repo"), eq(1)))
+          .thenReturn(thread);
+      var session =
+          ReviewSession.create(
+              TestScopes.scope("owner/repo"), "owner/repo", 1, "Title", "headsha1");
+      session.id = 1L;
+
+      var context =
+          realAnalyzerLoader()
+              .load(
+                  "auth",
+                  new ReviewOrchestrator.ReviewRequest(
+                      "owner",
+                      "repo",
+                      1,
+                      "headsha1",
+                      Pr1647Fixture.PR_TITLE,
+                      Pr1647Fixture.body(Pr1647Fixture.FIXED),
+                      "basesha1",
+                      "main",
+                      99L,
+                      TestScopes.REPOSITORY_ID,
+                      false,
+                      "main"),
+                  session)
+              .previousFindings();
+
+      assertTrue(context.contains("Raised in earlier rounds and still open"), context);
+      assertTrue(context.contains(listed(2, "LOW", "pom.xml", 20, Pr1647Fixture.TITLE)), context);
+      assertFalse(
+          context.contains("- pom.xml:20 — " + Pr1647Fixture.TITLE),
+          "neither still open unnumbered nor answered: " + context);
+    }
+
     @Test
     void aReviewWithNothingStashedCarriesNothing() {
       stubLoad(List.of());
@@ -2315,7 +2389,9 @@ class ReviewContextLoaderTest {
               eq(true),
               any(),
               any(),
-              eq(parsed.subList(1, parsed.size())),
+              // U is numbered for a status, as no comparison says whether b.java changed, so the
+              // rounds the answered list is read from leave it out (#1701).
+              eq(List.of(parsed.get(1).withFindings(List.of()))),
               any(BotIdentity.class),
               any(),
               any(),

@@ -2976,7 +2976,8 @@ class FollowUpAnalyzerTest {
             () -> DISPATCHING_DIFF);
     assertEquals(1, kept.size());
     assertEquals("unresolved", kept.get(0).status());
-    assertEquals(RebuttalContradiction.unsettledReplyNote("still there", true), kept.get(0).note());
+    assertEquals(
+        RebuttalContradiction.unsettledReplyNote("still there", BOT_ID), kept.get(0).note());
     // No thread at all: nobody with write access declined it, so it does not stand.
     assertEquals(
         "unresolved",
@@ -3432,6 +3433,45 @@ class FollowUpAnalyzerTest {
     assertTrue(
         note.contains("A second `@thrillhousebot declined` comment naming this finding"),
         "a finding with no thread must be told which reply ends the re-check: " + note);
+  }
+
+  /**
+   * The hint after a reopened conversation decline is a code span, and the note before it quotes
+   * the maintainer's claim and the contradicting code line. A backtick either one leaves open would
+   * pair with the hint's own, and the review body would post the directive's mention guarded, not
+   * as the command it names.
+   */
+  @ParameterizedTest
+  @MethodSource("openBackticksBeforeTheConversationHint")
+  void aBacktickTheNoteQuotesLeavesOpenDoesNotTakeTheConversationHintOutOfItsCodeSpan(
+      String reason, String reviewedCode) {
+    var rechecked =
+        analyzer.recheckDeclines(
+            RACE_PREVIOUS,
+            unresolvedRace(),
+            List.of(),
+            declinesRace(reason),
+            BOT_ID,
+            KnownWriters.ALL,
+            () -> reviewedCode);
+
+    var note = rechecked.get(0).note();
+    assertEquals("unresolved", rechecked.get(0).status(), note);
+    var posted = MarkdownSafe.prose(note);
+    assertTrue(
+        posted.endsWith(
+            " A second `@thrillhousebot declined` comment naming this finding is that reply."),
+        posted);
+    assertFalse(posted.contains("@" + MarkdownProse.MENTION_GUARD + "thrillhousebot"), posted);
+  }
+
+  static Stream<Arguments> openBackticksBeforeTheConversationHint() {
+    var openClaim = ASYNC_AFTER_ACK.replace("the /pause command path", "the `/pause command path");
+    var openLine = DISPATCHING_DIFF.replace("execute(ctx));", "execute(`ctx));");
+    return Stream.of(
+        arguments(openClaim, DISPATCHING_DIFF),
+        arguments(ASYNC_AFTER_ACK, openLine),
+        arguments(openClaim, openLine));
   }
 
   @Test
@@ -6272,16 +6312,24 @@ class FollowUpAnalyzerTest {
         () -> "+counter.bump();");
   }
 
+  /**
+   * #1701: the note names what settles the finding, not a second reply. The model weighs a second
+   * reply as it weighed the first, and nothing ends its hold on one the way a second reply ends the
+   * decline re-check's push-back on a {@code justified}.
+   */
   @Test
   void aReplyTheModelDidNotAcceptCarriesTheModelsReasonUnderTheReplyLeadIn() {
     var statuses = modelUnresolved(analyzer, MODEL_REASON, RACE_WRONG_DECLINE);
 
     var note = statuses.get(0).note();
     assertEquals("unresolved", statuses.get(0).status());
-    assertTrue(note.startsWith(RebuttalContradiction.REPLY_LEAD_IN), note);
-    assertTrue(note.contains(MODEL_REASON), note);
-    assertTrue(
-        note.endsWith("If the reply declines the finding, reply again to keep the decline."), note);
+    assertEquals(
+        RebuttalContradiction.REPLY_LEAD_IN
+            + " "
+            + MODEL_REASON
+            + " To settle it, change the code,"
+            + EXITS,
+        note);
     assertEquals("still there", statuses.get(1).note(), "a finding nobody answered is untouched");
   }
 
@@ -6292,8 +6340,8 @@ class FollowUpAnalyzerTest {
             .get(0)
             .note();
 
-    assertTrue(note.startsWith(RebuttalContradiction.REPLY_LEAD_IN), note);
     assertFalse(note.contains("reply again"), note);
+    assertEquals(modelUnresolved(analyzer, MODEL_REASON, RACE_WRONG_DECLINE).get(0).note(), note);
   }
 
   /**
@@ -6347,6 +6395,109 @@ class FollowUpAnalyzerTest {
                 new FollowUpAnalyzer(new ObjectMapper(), false), MODEL_REASON, RACE_WRONG_DECLINE)
             .get(0)
             .note());
+  }
+
+  // #1701: the content check held a reported resolved on a finding a maintainer replied to.
+
+  /**
+   * A second reply on the #1647 finding's thread: the reason the maintainer gave at 16:54:26Z,
+   * without the directive that opened it, which is a reply of another kind.
+   */
+  private static final String PR_1647_SECOND_REPLY =
+      "Nothing to change in the code: `pom.xml` line 20 and the CHANGELOG heading carry the"
+          + " intended date, 2026-12-08. The stale date was in the PR description, which now says"
+          + " 2026-12-08 and gives the timestamp as `2026-12-08T16:09:40Z`.";
+
+  /** The writer who replied on the #1647 finding's thread. */
+  private static final VerifiedWriters PR_1647_WRITERS =
+      VerifiedWriters.of(List.of("devops-thiago"));
+
+  /** The #1647 finding's thread: the root the review posted, then the writer's replies. */
+  private static List<GitHubReviewClient.PullRequestComment> pr1647Thread(String... replies) {
+    var thread = new ArrayList<GitHubReviewClient.PullRequestComment>();
+    thread.add(
+        comment(
+            4843768134L,
+            null,
+            "pom.xml",
+            "**"
+                + Pr1647Fixture.TITLE
+                + "**\n\n"
+                + Pr1647Fixture.DESCRIPTION
+                + "\n\n"
+                + SuggestionFormatter.findingMarker(1, "pom.xml", 20, Pr1647Fixture.TITLE),
+            BOT));
+    for (var i = 0; i < replies.length; i++) {
+      thread.add(
+          comment(4843853885L + i, 4843768134L, "pom.xml", replies[i], "devops-thiago", "OWNER"));
+    }
+    return thread;
+  }
+
+  /** The note the re-check leaves on the #1647 finding held under {@code hold}. */
+  private String pr1647Note(String hold, String... replies) {
+    var statuses =
+        analyzer.recheckDeclines(
+            List.of(Pr1647Fixture.FINDING),
+            List.of(
+                new ReviewResponse.PreviousFindingStatus(1, "unresolved", hold, Pr1647Fixture.KEY)),
+            pr1647Thread(replies),
+            List.of(),
+            BOT_ID,
+            PR_1647_WRITERS,
+            () -> "+" + Pr1647Fixture.LINE_20);
+    assertEquals("unresolved", statuses.get(0).status(), statuses.toString());
+    return statuses.get(0).note();
+  }
+
+  /** What settles a finding the review keeps open over a reply, once the reason is given. */
+  private static final String EXITS =
+      " reply `@thrillhousebot resolved` on its thread, or decline it on the PR conversation with"
+          + " `@thrillhousebot declined <path>:<line> — <title>` and the reason on the next line.";
+
+  /**
+   * On #1647 the model read the 16:16:41Z reply as a fix and reported the finding resolved, the
+   * content check held it on its unchanged file, and the review body read "…the suggested fix is
+   * not If the reply declines the finding, reply again to keep the decline." A second reply is
+   * weighed like the first, and on #1647 it was read as a fix again. The note ends the check's
+   * reason and names what settles the finding.
+   */
+  @Test
+  void aContentCheckHoldOnTheRepliedPr1647FindingNamesAnExitThatWorks() {
+    var note = pr1647Note(ModelStatusScreen.CONTRADICTED_NOTE, Pr1647Fixture.REPLY);
+
+    assertFalse(note.contains("reply again to keep the decline"), note);
+    assertFalse(note.contains("is not If"), note);
+    assertEquals(
+        RebuttalContradiction.REPLY_LEAD_IN
+            + " reported resolved, but the finding's file is unchanged or its flagged code is still"
+            + " in the diff and the suggested fix is not. To settle it, change the code,"
+            + EXITS,
+        note);
+  }
+
+  /**
+   * The review at 16:55:47Z, after a second reply, gave the check's reason and nothing more: the
+   * exits do not depend on how many replies the thread carries.
+   */
+  @Test
+  void aContentCheckHoldNamesTheSameExitsAfterASecondReply() {
+    assertEquals(
+        pr1647Note(ModelStatusScreen.CONTRADICTED_NOTE, Pr1647Fixture.REPLY),
+        pr1647Note(ModelStatusScreen.CONTRADICTED_NOTE, Pr1647Fixture.REPLY, PR_1647_SECOND_REPLY));
+  }
+
+  /** A finding about the PR description is fixed in the description first. */
+  @Test
+  void aDescriptionHoldNamesEditingTheDescriptionFirst() {
+    var note = pr1647Note(ModelStatusScreen.DESCRIPTION_HELD_NOTE, Pr1647Fixture.REPLY);
+
+    assertEquals(
+        RebuttalContradiction.REPLY_LEAD_IN
+            + " reported resolved, but the PR description still holds the passage this finding"
+            + " quotes. To settle it, edit the description, change the code,"
+            + EXITS,
+        note);
   }
 
   @Test
