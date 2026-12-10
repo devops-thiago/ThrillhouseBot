@@ -317,7 +317,7 @@ class ReviewOrchestratorTest {
     lenient()
         .when(
             followUpAnalyzer.heldPreviousFindings(
-                any(), any(), any(), any(), any(), any(), any(), any(), any()))
+                any(ReviewContextLoader.ReviewContext.class), any(), any(), any(), any(), any()))
         .thenReturn(List.of());
     lenient()
         .when(followUpAnalyzer.clearNamedInConversation(any(), any(), any(), any(), any()))
@@ -8755,7 +8755,12 @@ class ReviewOrchestratorTest {
         when(aiReviewService.review(any(ReviewSession.class), any()))
             .thenReturn(new ReviewResponse(List.of(), List.of(), null));
         when(followUpAnalyzer.heldPreviousFindings(
-                any(), any(), any(), any(), any(), eq(BOT_ID), any(), any(), any()))
+                any(ReviewContextLoader.ReviewContext.class),
+                any(),
+                eq(BOT_ID),
+                any(),
+                any(),
+                any()))
             .thenReturn(
                 List.of(
                     new FollowUpAnalyzer.HeldPrevious(
@@ -8797,7 +8802,12 @@ class ReviewOrchestratorTest {
         var gone =
             new ReviewResponse.Finding("high", "src/Old.java", 3, "Gone finding", "d", "x", null);
         when(followUpAnalyzer.heldPreviousFindings(
-                any(), any(), any(), any(), any(), eq(BOT_ID), any(), any(), any()))
+                any(ReviewContextLoader.ReviewContext.class),
+                any(),
+                eq(BOT_ID),
+                any(),
+                any(),
+                any()))
             .thenReturn(
                 List.of(
                     new FollowUpAnalyzer.HeldPrevious(
@@ -9167,19 +9177,16 @@ class ReviewOrchestratorTest {
       when(followUpAnalyzer.parsePreviousResponses(any()))
           .thenAnswer(invocation -> realAnalyzer.parsePreviousResponses(invocation.getArgument(0)));
       when(followUpAnalyzer.heldPreviousFindings(
-              any(), any(), any(), any(), any(), eq(BOT_ID), any(), any(), any()))
+              any(ReviewContextLoader.ReviewContext.class), any(), eq(BOT_ID), any(), any(), any()))
           .thenAnswer(
               invocation ->
                   realAnalyzer.heldPreviousFindings(
-                      invocation.getArgument(0),
+                      invocation.<ReviewContextLoader.ReviewContext>getArgument(0),
                       invocation.getArgument(1),
                       invocation.getArgument(2),
                       invocation.getArgument(3),
                       invocation.getArgument(4),
-                      invocation.getArgument(5),
-                      invocation.getArgument(6),
-                      invocation.getArgument(7),
-                      invocation.getArgument(8)));
+                      invocation.getArgument(5)));
     }
 
     private static final String PRIOR_FINDING_JSON =

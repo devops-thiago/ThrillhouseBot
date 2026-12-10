@@ -33,6 +33,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.BiPredicate;
 import java.util.function.Function;
 import java.util.function.IntSupplier;
 import java.util.stream.Stream;
@@ -552,6 +553,18 @@ public class VerdictBuilder {
     // reported unresolved twice, or one naming no finding, must not be counted either (#934).
     effectiveStatuses =
         FollowUpAnalyzer.withoutPhantomUnresolved(ctx.previousFindingsList(), effectiveStatuses);
+    // #1631: a finding carried open that reports a secret on lines assigning only an interpolation
+    // or a placeholder is closed, as a new one is dropped, with three more rails for a line read a
+    // round or more later. The effective round's close is recorded by its id here, after the
+    // duplicates above are gone so each id is closed once, and later rounds settle it; an older
+    // round's is the backstop's. Whatever a maintainer said keeps its weight.
+    BiPredicate<ReviewResponse.Finding, Integer> standIns =
+        (finding, round) ->
+            securityScan.reportsCarriedStandInSecret(finding, round, ctx.lineResolver());
+    if (ctx.hasContext()) {
+      effectiveStatuses =
+          FollowUpAnalyzer.closeStandInSecrets(ctx, effectiveStatuses, botIdentity, standIns);
+    }
     // A double-check item that a later round, or this one, raised again as a thread, or as an
     // item rated no lower, is one defect with its later copy, which is the one counted (#951). A
     // stored round's copy counts as a thread only when its thread is on the pull request. An
@@ -582,15 +595,12 @@ public class VerdictBuilder {
         ctx.hasContext()
             ? followUpAnalyzer
                 .heldPreviousFindings(
-                    ctx.priorAiResponses(),
+                    ctx,
                     Stream.concat(effectiveStatuses.stream(), earlierResolutions.stream()).toList(),
-                    ctx.inlineComments(),
-                    ctx.conversationComments(),
-                    ctx.lineResolver(),
                     botIdentity,
-                    ctx.verifiedWriters(),
                     currentRenameTargets,
-                    reviewedCode)
+                    reviewedCode,
+                    standIns)
                 .stream()
                 .map(hold -> FollowUpAnalyzer.carriedByReplacement(hold, replaced, replacedNow))
                 .filter(Objects::nonNull)

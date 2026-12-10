@@ -2537,6 +2537,125 @@ public class FollowUpAnalyzer {
         : null;
   }
 
+  /**
+   * {@code statuses}, the effective previous round's, with each of its findings the stand-in rule
+   * closes recorded {@code resolved} under {@link SecurityScan#STAND_IN_NOTE} (#1631): one {@code
+   * standIns} closes at that round, that no newer round settled ({@link #settledPreviousIds}), that
+   * this round reports {@code unresolved} or not at all, and that no one who may be a maintainer
+   * answered ({@link #answeredByAMaintainer}). Its {@code unresolved} is rewritten in place; a
+   * finding the round reported nothing on gets the status after the others, in id order. Recorded
+   * by its id, the close is what a later round replays and settles, so the finding is neither
+   * closed, counted nor superseded again (#470), and the backstop, which drops every finding a
+   * status accounts for, does not hold it. A finding a maintainer answered keeps what the answer
+   * gives it: the reply, clear or decline is weighed by the step that weighs it today, on this path
+   * or the backstop's. Nothing is closed when the inline comments were not read in full ({@link
+   * InlineComments#complete}): a reply the read missed would be taken for none.
+   *
+   * <p>An older round's finding is closed by the backstop ({@link #backstopEntry}).
+   */
+  static List<ReviewResponse.PreviousFindingStatus> closeStandInSecrets(
+      ReviewContextLoader.ReviewContext ctx,
+      List<ReviewResponse.PreviousFindingStatus> statuses,
+      BotIdentity botIdentity,
+      BiPredicate<ReviewResponse.Finding, Integer> standIns) {
+    if (!ctx.inlineCommentsRead().complete()) {
+      return statuses;
+    }
+    var rounds = ctx.priorAiResponses();
+    var previous = effectivePreviousFindings(rounds);
+    var accounted = new HashSet<>(settledPreviousIds(rounds));
+    statuses.stream()
+        .filter(status -> !STATUS_UNRESOLVED.equalsIgnoreCase(status.status()))
+        .forEach(status -> accounted.add(status.id()));
+    var round = effectivePreviousRoundIndex(rounds);
+    var closing = new TreeSet<Integer>();
+    for (var id = 1; id <= previous.size(); id++) {
+      if (!accounted.contains(id) && standIns.test(previous.get(id - 1), round)) {
+        closing.add(id);
+      }
+    }
+    if (closing.isEmpty()) {
+      return statuses;
+    }
+    var shared = sharedAcrossRounds(rounds);
+    closing.removeIf(
+        id -> {
+          var finding = previous.get(id - 1);
+          return answeredByAMaintainer(
+              finding,
+              id,
+              ctx.inlineComments(),
+              ctx.conversationComments(),
+              botIdentity,
+              conversationMayName(finding, shared));
+        });
+    var rewritten = new ArrayList<ReviewResponse.PreviousFindingStatus>(statuses.size());
+    var reported = new HashSet<Integer>();
+    for (var status : statuses) {
+      reported.add(status.id());
+      rewritten.add(closing.contains(status.id()) ? standInClose(status.id()) : status);
+    }
+    for (var id : closing) {
+      logStandInClose(previous.get(id - 1));
+      if (!reported.contains(id)) {
+        rewritten.add(standInClose(id));
+      }
+    }
+    return rewritten;
+  }
+
+  /**
+   * Whether someone who may be a maintainer answered {@code finding}, at {@code id} in the round
+   * that raised it, which keeps the stand-in rule from closing it (#1631): a reply on its own
+   * thread ({@link #answeredRootComment(ReviewResponse.Finding, int, List, BotIdentity,
+   * VerifiedWriters)}), which a clear replied there is too, or a clear or decline directive naming
+   * it on the PR conversation, read only when a directive may name it ({@code
+   * conversationMayName}). Any non-bot author whose association could hold write access counts
+   * here, confirmed or not ({@link #possibleWriters}): a lookup that failed, or confirmed only some
+   * authors, must not let the rule close a finding a maintainer answered. Holding is the safe
+   * direction.
+   */
+  private static boolean answeredByAMaintainer(
+      ReviewResponse.Finding finding,
+      int id,
+      List<GitHubReviewClient.PullRequestComment> inlineComments,
+      List<GitHubCommentClient.IssueComment> conversationComments,
+      BotIdentity botIdentity,
+      boolean conversationMayName) {
+    var writers = possibleWriters(inlineComments, conversationComments);
+    if (answeredRootComment(finding, id, inlineComments, botIdentity, writers) != null) {
+      return true;
+    }
+    return conversationMayName
+        && (namedByClearDirective(finding, conversationComments, botIdentity, writers)
+            || !namingDeclines(
+                    finding, maintainerDeclines(conversationComments, botIdentity, writers))
+                .isEmpty());
+  }
+
+  /**
+   * Every author of {@code inlineComments} and {@code conversationComments}, taken as confirmed, so
+   * that their association alone decides whether they may hold write access ({@link
+   * VerifiedWriters#isWriter}). Read only to hold the stand-in rule's close, never to close.
+   */
+  private static VerifiedWriters possibleWriters(
+      List<GitHubReviewClient.PullRequestComment> inlineComments,
+      List<GitHubCommentClient.IssueComment> conversationComments) {
+    return VerifiedWriters.of(
+        Stream.concat(
+                inlineComments.stream().map(GitHubReviewClient.PullRequestComment::user),
+                conversationComments.stream().map(GitHubCommentClient.IssueComment::user))
+            .filter(Objects::nonNull)
+            .map(GitHubReviewClient.ReviewResponse.User::login)
+            .toList());
+  }
+
+  /** The effective round's status {@code id} closed by the stand-in rule (#1631). */
+  private static ReviewResponse.PreviousFindingStatus standInClose(int id) {
+    return new ReviewResponse.PreviousFindingStatus(
+        id, STATUS_RESOLVED, SecurityScan.STAND_IN_NOTE);
+  }
+
   /** Maps each previous finding's prompt id to its bot root comment, for thread resolution. */
   public Map<Integer, Long> matchFindingThreads(
       String previousAiResponseJson,
@@ -3717,7 +3836,67 @@ public class FollowUpAnalyzer {
       VerifiedWriters writers,
       Map<String, String> renameTargets,
       Supplier<String> reviewedCode) {
-    if (priorAiResponses == null || priorAiResponses.isEmpty() || lineResolver == null) {
+    return heldOverRounds(
+        priorAiResponses,
+        currentStatuses,
+        new BackstopInputs(
+            inlineComments,
+            conversationComments,
+            lineResolver,
+            botIdentity,
+            writers,
+            renameTargets,
+            reviewedCode,
+            Set.of(),
+            Set.of(),
+            CLOSES_NONE));
+  }
+
+  /**
+   * {@link #heldPreviousFindings(List, List, List, List, DiffLineResolver, BotIdentity,
+   * VerifiedWriters, Map, Supplier)} over what the review context {@code ctx} read, with {@code
+   * standIns} also closing an open finding no maintainer answered that reports a secret on lines
+   * that assign only an interpolation or a placeholder (#1631). It is given the finding and the
+   * position of the round that raised it among the prior rounds, newest first ({@link
+   * SecurityScan#reportsCarriedStandInSecret}). It closes nothing when the inline comments were not
+   * read in full ({@link InlineComments#complete}).
+   */
+  List<HeldPrevious> heldPreviousFindings(
+      ReviewContextLoader.ReviewContext ctx,
+      List<ReviewResponse.PreviousFindingStatus> currentStatuses,
+      BotIdentity botIdentity,
+      Map<String, String> renameTargets,
+      Supplier<String> reviewedCode,
+      BiPredicate<ReviewResponse.Finding, Integer> standIns) {
+    return heldOverRounds(
+        ctx.priorAiResponses(),
+        currentStatuses,
+        new BackstopInputs(
+            ctx.inlineComments(),
+            ctx.conversationComments(),
+            ctx.lineResolver(),
+            botIdentity,
+            ctx.verifiedWriters(),
+            renameTargets,
+            reviewedCode,
+            Set.of(),
+            Set.of(),
+            ctx.inlineCommentsRead().complete() ? standIns : CLOSES_NONE));
+  }
+
+  /** The stand-in test that closes nothing. */
+  private static final BiPredicate<ReviewResponse.Finding, Integer> CLOSES_NONE =
+      (finding, round) -> false;
+
+  /**
+   * The backstop's entries over the stored rounds, with what {@code in} reads; the two sets this
+   * round's statuses decide are filled in here ({@link BackstopInputs#withRound}).
+   */
+  private List<HeldPrevious> heldOverRounds(
+      List<ReviewResponse> priorAiResponses,
+      List<ReviewResponse.PreviousFindingStatus> currentStatuses,
+      BackstopInputs in) {
+    if (priorAiResponses == null || priorAiResponses.isEmpty() || in.lineResolver() == null) {
       return List.of();
     }
     var chrono = toChronological(priorAiResponses);
@@ -3729,20 +3908,11 @@ public class FollowUpAnalyzer {
         reportedKeys(replay.reportedRound(), currentStatuses, STATUS_SUPERSEDED);
     closeReported(replay.open(), replay.reportedRound(), currentStatuses);
     withoutReplacedByLaterRounds(
-        replay.open(), chrono, new PostedThreads(inlineComments, botIdentity)::holds);
+        replay.open(), chrono, new PostedThreads(in.inlineComments(), in.botIdentity())::holds);
     return heldEntries(
         replay.open().values(),
         sharedAcrossRounds(priorAiResponses),
-        new BackstopInputs(
-            inlineComments,
-            conversationComments,
-            lineResolver,
-            botIdentity,
-            writers,
-            renameTargets,
-            reviewedCode,
-            supersededThisRound,
-            earlierRoundResolutionKeys(currentStatuses)));
+        in.withRound(supersededThisRound, earlierRoundResolutionKeys(currentStatuses)));
   }
 
   /**
@@ -3787,7 +3957,12 @@ public class FollowUpAnalyzer {
     return keys;
   }
 
-  /** What {@link #heldEntries} reads besides the open findings themselves. */
+  /**
+   * What {@link #heldEntries} reads besides the open findings themselves.
+   *
+   * @param standIns whether an open finding no maintainer answered is closed by the stand-in rule,
+   *     given the finding and the position of the round that raised it (#1631)
+   */
   private record BackstopInputs(
       List<GitHubReviewClient.PullRequestComment> inlineComments,
       List<GitHubCommentClient.IssueComment> conversationComments,
@@ -3797,7 +3972,24 @@ public class FollowUpAnalyzer {
       Map<String, String> renameTargets,
       Supplier<String> reviewedCode,
       Set<String> supersededThisRound,
-      Set<String> modelResolvedKeys) {}
+      Set<String> modelResolvedKeys,
+      BiPredicate<ReviewResponse.Finding, Integer> standIns) {
+
+    /** These inputs with the two sets this round's statuses decide. */
+    BackstopInputs withRound(Set<String> supersededThisRound, Set<String> modelResolvedKeys) {
+      return new BackstopInputs(
+          inlineComments,
+          conversationComments,
+          lineResolver,
+          botIdentity,
+          writers,
+          renameTargets,
+          reviewedCode,
+          supersededThisRound,
+          modelResolvedKeys,
+          standIns);
+    }
+  }
 
   /**
    * {@code statuses} without the {@code unresolved} entries that name no finding: an id outside the
@@ -4850,7 +5042,10 @@ public class FollowUpAnalyzer {
    *       #declineNamedInConversation} re-checks it — {@code justified}, or held when a lone
    *       decline's premise is contradicted by the reviewed code;
    *   <li>its thread carries no maintainer reply: {@code resolved} when its suggested fix is now in
-   *       the diff ({@link #suggestedFixLanded}, #1066), else an {@code unresolved} hold;
+   *       the diff ({@link #suggestedFixLanded}, #1066), {@code resolved} under {@link
+   *       SecurityScan#STAND_IN_NOTE} when it reports a secret on lines that assign only an
+   *       interpolation or a placeholder (the stand-in test {@code in} carries, #1631) and no one
+   *       who may be a maintainer answered it, else an {@code unresolved} hold;
    *   <li>else the outcome of that reply ({@link #heldPreviousFindings(List, List, List, List,
    *       DiffLineResolver, BotIdentity, VerifiedWriters, Map, Supplier)}).
    * </ol>
@@ -4891,11 +5086,43 @@ public class FollowUpAnalyzer {
       return conversationDeclineEntry(member, facts, in, code);
     }
     if (facts.answeredRoot() == null) {
-      return suggestedFixLanded(member.finding(), in.lineResolver(), in.renameTargets())
-          ? closed(member, STATUS_RESOLVED, FIX_LANDED_NOTE, in)
-          : hold(member, HELD_NOTE);
+      return unansweredEntry(member, facts, in);
     }
     return threadReplyEntry(member, facts, in, code);
+  }
+
+  /**
+   * {@link #backstopEntry}'s entry for a present finding no maintainer answered: {@code resolved}
+   * when its suggested fix is in the diff, or when it reports a secret on lines that assign only an
+   * interpolation or a placeholder and no one who may be a maintainer answered it either ({@link
+   * #answeredByAMaintainer}, #1631), else an {@code unresolved} hold.
+   */
+  private static HeldPrevious unansweredEntry(
+      OpenFinding member, EntryFacts facts, BackstopInputs in) {
+    var finding = member.finding();
+    if (suggestedFixLanded(finding, in.lineResolver(), in.renameTargets())) {
+      return closed(member, STATUS_RESOLVED, FIX_LANDED_NOTE, in);
+    }
+    if (in.standIns().test(finding, member.priorRound())
+        && !answeredByAMaintainer(
+            finding,
+            member.id(),
+            in.inlineComments(),
+            in.conversationComments(),
+            in.botIdentity(),
+            facts.conversationNames())) {
+      logStandInClose(finding);
+      return closed(member, STATUS_RESOLVED, SecurityScan.STAND_IN_NOTE, in);
+    }
+    return hold(member, HELD_NOTE);
+  }
+
+  /** Logs the close of a carried finding the stand-in rule closes (#1631). */
+  private static void logStandInClose(ReviewResponse.Finding finding) {
+    Log.infof(
+        "Closing '%s' (%s:%d), open since an earlier review: the lines it reports on assign only an"
+            + " interpolation or a placeholder",
+        LogSafe.oneLine(finding.title()), LogSafe.oneLine(finding.file()), finding.line());
   }
 
   /**
@@ -4948,15 +5175,17 @@ public class FollowUpAnalyzer {
   /**
    * What {@link #backstopEntry} decides on for one open finding: whether it is still there ({@link
    * #isStillOpen}), the root of its own thread when a maintainer answered there, the note a
-   * maintainer's clear closes it under, the conversation directives declining it, and whether this
-   * round's model reported it {@code resolved} under its key.
+   * maintainer's clear closes it under, the conversation directives declining it, whether this
+   * round's model reported it {@code resolved} under its key, and whether a conversation directive
+   * may name it ({@link #conversationMayName}).
    */
   private record EntryFacts(
       boolean present,
       Long answeredRoot,
       String clearedNote,
       List<ConversationDecline> declines,
-      boolean modelResolved) {}
+      boolean modelResolved,
+      boolean conversationNames) {}
 
   /**
    * @param conversationNames whether a conversation directive may name the finding ({@link
@@ -4982,7 +5211,8 @@ public class FollowUpAnalyzer {
         namingDeclines(finding, directives),
         in.modelResolvedKeys()
             .contains(
-                SuggestionFormatter.findingKey(finding.file(), finding.line(), finding.title())));
+                SuggestionFormatter.findingKey(finding.file(), finding.line(), finding.title())),
+        conversationNames);
   }
 
   /**

@@ -34,6 +34,7 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Predicate;
 import java.util.function.ToIntFunction;
 import java.util.stream.IntStream;
@@ -384,16 +385,63 @@ public final class DiffLineResolver {
 
   private static boolean runStartsAt(
       List<String> fileLines, int start, List<Predicate<String>> anchorLines) {
+    return runEndAt(fileLines, start, anchorLines) >= 0;
+  }
+
+  /**
+   * The index of the last line of the run of {@code anchorLines} that starts at {@code start} in
+   * {@code fileLines}, matched as {@link #holdsRun} matches; {@code -1} when none starts there.
+   */
+  private static int runEndAt(
+      List<String> fileLines, int start, List<Predicate<String>> anchorLines) {
     int at = start;
     for (int i = 0; i < anchorLines.size(); i++) {
       if (i > 0) {
         at = nextLineAfterBlanks(fileLines, at + 1);
       }
       if (at >= fileLines.size() || !anchorLines.get(i).test(fileLines.get(at).strip())) {
-        return false;
+        return -1;
       }
     }
-    return true;
+    return at;
+  }
+
+  /**
+   * Whole-file searches for a quote ({@link #quotedOnceOn}), for tests that pin one search a file
+   * and quote whatever the number of findings. Counted, never read, in production.
+   */
+  static final AtomicLong QUOTE_SEARCHES = new AtomicLong();
+
+  /**
+   * Whether {@code quote} (a finding's {@code suggestion_old}) stands exactly once in {@code
+   * fileLines}, every line of a file in order, and that run holds line {@code line}, the lines
+   * matched as {@link #holdsRun} matches a head file (#1631). False for a blank quote, at a second
+   * run, and when a line was given up ({@link RedactedAnchor.LineMatcher#gaveUp}): where else the
+   * quote stands is then not known.
+   */
+  static boolean quotedOnceOn(String quote, List<String> fileLines, int line) {
+    return onlyRun(quote, fileLines).filter(run -> run.holds(line)).isPresent();
+  }
+
+  /**
+   * The one run of {@code fileLines} that {@code quote} stands on, as {@link #quotedOnceOn} reads
+   * it; empty for a blank quote, at a second run, and when a line was given up.
+   */
+  static Optional<LineRange> onlyRun(String quote, List<String> fileLines) {
+    QUOTE_SEARCHES.incrementAndGet();
+    var matchers = anchorMatchers(quote);
+    List<Predicate<String>> anchorLines = List.copyOf(matchers);
+    LineRange only = null;
+    for (int start = 0; start < fileLines.size() && !anchorLines.isEmpty(); start++) {
+      int end = runEndAt(fileLines, start, anchorLines);
+      if (end >= 0) {
+        if (only != null) {
+          return Optional.empty();
+        }
+        only = new LineRange(start + 1, end + 1);
+      }
+    }
+    return placed(matchers, Optional.ofNullable(only));
   }
 
   private static int nextLineAfterBlanks(List<String> fileLines, int from) {
@@ -757,7 +805,13 @@ public final class DiffLineResolver {
   }
 
   /** An inclusive right-side line range whose endpoints are both lines that exist in the diff. */
-  public record LineRange(int startLine, int endLine) {}
+  public record LineRange(int startLine, int endLine) {
+
+    /** Whether the range holds {@code line}. */
+    boolean holds(int line) {
+      return startLine <= line && line <= endLine;
+    }
+  }
 
   /**
    * Where a quote of removed code sits (#1321): its first and last line on the base (left) side,

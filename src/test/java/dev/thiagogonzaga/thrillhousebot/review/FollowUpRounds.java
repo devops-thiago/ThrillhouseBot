@@ -83,6 +83,12 @@ final class FollowUpRounds {
   /** The files a push took out of the diff. */
   private final Set<String> left = new HashSet<>();
 
+  /**
+   * The patch of each file whose lines the diff shows, by path; a file with none shows no line. A
+   * file a push took out of the diff shows nothing, whatever this holds.
+   */
+  final Map<String, String> patches = new HashMap<>();
+
   /** What the model answers in place of the statuses built for it. */
   UnaryOperator<List<ReviewResponse.PreviousFindingStatus>> answer = statuses -> statuses;
 
@@ -145,8 +151,15 @@ final class FollowUpRounds {
     priorRounds.forEach(round -> round.findings().forEach(f -> paths.add(f.file())));
     raised.forEach(f -> paths.add(f.file()));
     paths.removeAll(left);
+    var shown = new HashMap<String, String>();
+    patches.forEach(
+        (path, patch) -> {
+          if (paths.contains(path)) {
+            shown.put(path, patch);
+          }
+        });
     var files = new ArrayList<FileDiff>();
-    paths.forEach(path -> files.add(new FileDiff(path, "added", 1, 0, 1, null)));
+    paths.forEach(path -> files.add(new FileDiff(path, "added", 1, 0, 1, shown.get(path))));
     var rounds = stored.size();
     DiffLineResolver.RoundChanges unchanged =
         (round, path) ->
@@ -174,7 +187,7 @@ final class FollowUpRounds {
             "",
             "",
             files,
-            () -> new DiffLineResolver(Map.of(), paths, DiffLineResolver.HeadFiles.NONE, unchanged),
+            () -> new DiffLineResolver(shown, paths, DiffLineResolver.HeadFiles.NONE, unchanged),
             null,
             List.copyOf(conversation),
             List.of())

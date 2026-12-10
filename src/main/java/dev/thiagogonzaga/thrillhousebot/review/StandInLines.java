@@ -20,6 +20,7 @@ import java.util.ArrayDeque;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Deque;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -33,6 +34,7 @@ import java.util.TreeSet;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /**
@@ -70,7 +72,7 @@ import java.util.stream.Stream;
 final class StandInLines {
 
   /** A Dockerfile build argument declared with no value; group 1 is its name. */
-  private static final Pattern BARE_ARG = Pattern.compile("(?i)\\s*+ARG\\s++([A-Za-z_]\\w*+)\\s*+");
+  static final Pattern BARE_ARG = Pattern.compile("(?i)\\s*+ARG\\s++([A-Za-z_]\\w*+)\\s*+");
 
   /** The Dockerfile instructions that assign: a build argument and an environment variable. */
   private static final Set<String> ASSIGNING_INSTRUCTIONS = Set.of("ARG", "ENV");
@@ -97,6 +99,15 @@ final class StandInLines {
 
   /** What separates the words of an instruction. */
   private static final Pattern BLANKS = Pattern.compile("\\s++");
+
+  /**
+   * The GitHub expression contexts whose variables no file declares: a secret and a configuration
+   * variable the repository or the organization holds ({@code ${{ secrets.X }}}, {@code ${{ vars.X
+   * }}}). A {@code vars} value already copies nothing ({@link SecretScanner.Assignment#copied()});
+   * it is listed so that the declaration rail does not rest on that.
+   */
+  private static final Set<SecretScanner.Context> UNDECLARED_CONTEXTS =
+      EnumSet.of(SecretScanner.Context.SECRETS, SecretScanner.Context.VARS);
 
   /**
    * Names the use check has weighed, for tests that pin how it scales with the lines read. Counted,
@@ -148,6 +159,13 @@ final class StandInLines {
    */
   private boolean unfollowedBeyondOwnLine;
 
+  /**
+   * Whether any line read, the finding's own included, gives a credential-named key a value from a
+   * source the screen does not follow ({@link SecretScanner.Assignment#unfollowed}): what holds a
+   * carried finding ({@link #readsUnfollowedSource}).
+   */
+  private boolean unfollowedRead;
+
   private StandInLines(StandInFile file, Reading reading, int own) {
     this.file = file;
     this.reading = reading;
@@ -164,11 +182,11 @@ final class StandInLines {
           .map(SecretScanner.Assignment::copied)
           .filter(Objects::nonNull)
           .forEach(copied::add);
-      unfollowedBeyondOwnLine |=
-          line != own
-              && Stream.concat(
-                      view.assignments(line).stream(), view.spacedAssignments(line).stream())
-                  .anyMatch(assignment -> assignment.credential() && assignment.unfollowed());
+      boolean unfollowed =
+          Stream.concat(view.assignments(line).stream(), view.spacedAssignments(line).stream())
+              .anyMatch(assignment -> assignment.credential() && assignment.unfollowed());
+      unfollowedBeyondOwnLine |= unfollowed && line != own;
+      unfollowedRead |= unfollowed;
     }
     if (reading.read.contains(own)) {
       ownKeys.addAll(view.credentialKeys(own));
@@ -1055,6 +1073,119 @@ final class StandInLines {
       }
     }
     return false;
+  }
+
+  /**
+   * Whether a line read, the finding's own included, gives a credential-named key a value from a
+   * source the screen does not follow, a command or an expression other than a secret, a variable
+   * or an environment value (#1631). A new finding on its own line stands in on such a value; a
+   * carried one is held, since the line does not show what the value is. A variable the copy check
+   * follows to such a value keeps the finding already ({@link #assignOnlyStandIns}); another key's
+   * such value, a run number beside the credential, holds nothing.
+   */
+  boolean readsUnfollowedSource() {
+    return unfollowedRead;
+  }
+
+  /**
+   * Whether the line {@code finding}, carried from the prior round at {@code round} (newest first),
+   * cites is still the line it was raised on (#1631). Never when it was raised on the lines the
+   * pull request removes ({@link #raisedOnRemovedLines}): the line it cites holds what replaced
+   * them. Otherwise when its file is unchanged since that round ({@link
+   * DiffLineResolver#fileChangeSince}), or when its {@code suggestion_old} stands exactly once in
+   * the file, read whole as the copy check reads it ({@link StandInFile#whole}), on a run that
+   * holds the line ({@link DiffLineResolver#quotedOnceOn}). On a file that changed, or whose change
+   * is not known, the line may now hold other code: a quote that stands elsewhere says the
+   * finding's code moved off it, and one that stands twice, or a file not read whole or past what
+   * the screen judges of one ({@link StandInFile.View#withinJudgingBudget}), leaves that open.
+   */
+  boolean citedAsRaised(ReviewResponse.Finding finding, int round, DiffLineResolver resolver) {
+    if (raisedOnRemovedLines(finding, resolver)) {
+      return false;
+    }
+    if (resolver.fileChangeSince(round, finding.file()) == DiffLineResolver.FileChange.UNCHANGED) {
+      return true;
+    }
+    var shown = file.whole();
+    return shown.whole()
+        && shown.withinJudgingBudget()
+        && shown
+            .onlyRunOf(finding.suggestionOld())
+            .filter(run -> run.holds(finding.line()))
+            .isPresent();
+  }
+
+  /**
+   * Whether the lines read are judged on every line a written-out value for a variable they copy
+   * could stand on, in the file as the copy check reads it ({@link StandInFile#whole}: the diff
+   * when it shows every line, else the file at the head commit, else the lines the diff shows), and
+   * whether every variable a line read copies into a credential-named key is declared above it
+   * there.
+   *
+   * <p>In a Dockerfile an {@code ARG} or {@code ENV} comes before the instructions that use it, so
+   * every line from the first down to each copy is all that must be read. In any other file a value
+   * the copy check follows a copied variable to can stand below the copy and still be the one used:
+   * YAML keys come in any order, so a workflow's {@code env:} can follow its {@code jobs:}, and a
+   * job's its {@code steps:}; a later definition wins in a properties file; a shell function's body
+   * runs after the lines below it. Once the lines read copy any variable, a secret's name included
+   * ({@link SecretScanner.Assignment#copied()}), such a file must be read whole ({@link
+   * #copiesFollowedPastTheView}).
+   *
+   * <p>A declaration is, in a Dockerfile, a bare {@code ARG X}, and anywhere a line the copy check
+   * reads an assignment to the variable on ({@code ARG X=…}, {@code ENV X=…}, {@code ENV X …},
+   * {@code export X=…}), so the two read one set of declarations. A variable nothing above declares
+   * comes from where the file does not show, and a declaration below the copy, which YAML allows,
+   * holds the finding too. A value read from a secret or a configuration variable no file declares
+   * ({@code ${{ secrets.X }}}, {@code ${{ vars.X }}}) needs none ({@link #copiedBy}), and one read
+   * from {@code ${{ env.X }}} copies {@code X}. It reads a line only through the file's budget, as
+   * the screen does, whichever check runs first: never when the reading could not parse every line
+   * it holds, and the declarations stop at the first line the budget cannot parse, so a file past
+   * the budget holds the finding. Where the lines run unbroken from the first and where each
+   * variable is first declared are worked out once for each view of the file ({@link
+   * StandInFile.View#declarations}), so each copy costs a lookup whatever the number of copies or
+   * findings. Held only for a finding carried from an earlier round ({@link
+   * SecurityScan#reportsCarriedStandInSecret}).
+   */
+  boolean copiedVariablesDeclaredInView() {
+    if (reading.incomplete || copiesFollowedPastTheView()) {
+      return false;
+    }
+    for (int line : reading.read) {
+      var copiedThere = copiedBy(line);
+      if (!copiedThere.isEmpty()) {
+        var declarations = file.whole().declarations();
+        if (!declarations.holdsDownTo(line)
+            || !copiedThere.stream()
+                .allMatch(variable -> declarations.declaredAbove(variable, line))) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  /**
+   * Whether the copy check follows a variable the lines read copy, a secret's name included,
+   * through a file other than a Dockerfile that it does not read whole, where a written-out value
+   * can stand below the copy, past the lines read, and still be the one used.
+   */
+  private boolean copiesFollowedPastTheView() {
+    return !file.dockerfile() && !copied.isEmpty() && !file.whole().whole();
+  }
+
+  /**
+   * The variables the line read at {@code line} copies into a credential-named key, lower-cased,
+   * less those an assignment reads from a secret or a configuration variable no file declares
+   * ({@link #UNDECLARED_CONTEXTS}, by {@link SecretScanner.Assignment#context()}): a {@code ${{
+   * env.X }}} copies {@code X} as {@code ${X}} does.
+   */
+  private Set<String> copiedBy(int line) {
+    return reading.view.assignments(line).stream()
+        .filter(SecretScanner.Assignment::credential)
+        .filter(assignment -> !UNDECLARED_CONTEXTS.contains(assignment.context()))
+        .map(SecretScanner.Assignment::copied)
+        .filter(Objects::nonNull)
+        .collect(Collectors.toSet());
   }
 
   /**

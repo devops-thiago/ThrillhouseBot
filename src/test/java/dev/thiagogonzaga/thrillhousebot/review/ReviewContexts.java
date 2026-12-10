@@ -31,6 +31,47 @@ final class ReviewContexts {
     return ctx.withReviewLanguage(language);
   }
 
+  /**
+   * {@code ctx} with its inline comments as {@code read} holds them: a read that failed ({@link
+   * InlineComments#UNREAD}) or one that stopped at the page limit is not complete.
+   */
+  static ReviewContextLoader.ReviewContext withInlineCommentsRead(
+      ReviewContextLoader.ReviewContext ctx, InlineComments read) {
+    return new ReviewContextLoader.ReviewContext(
+        ctx.files(),
+        ctx.diff(),
+        ctx.baseComparison(),
+        ctx.omittedFiles(),
+        ctx.priorReviews(),
+        ctx.priorAiResponseJsons(),
+        ctx.priorAiResponses(),
+        ctx.isFirstVisibleReview(),
+        ctx.hasContext(),
+        ctx.previousAiResponseJson(),
+        read.comments(),
+        ctx.previousFindings(),
+        ctx.instructions(),
+        ctx.pathInstructions(),
+        ctx.repoLabels(),
+        ctx.projectStack(),
+        ctx.linkedIssuesContext(),
+        ctx.configKeyContext(),
+        ctx.patchCoverage(),
+        ctx.reviewableFiles(),
+        ctx.lineResolverSupplier(),
+        ctx.prTotals(),
+        ctx.conversationComments(),
+        ctx.unmatchedIgnoreGlobs(),
+        ctx.carried(),
+        ctx.coverageArtifactRefusal(),
+        ctx.previousRoundHeadUnchanged(),
+        ctx.verifiedWriters(),
+        ctx.priorRoundStarts(),
+        ctx.repoSettings(),
+        read.complete(),
+        ctx.repositoryListing());
+  }
+
   /** A first-round context with no files, in {@code language}. */
   static ReviewContextLoader.ReviewContext empty(String language) {
     return new ReviewContextLoader.ReviewContext(
