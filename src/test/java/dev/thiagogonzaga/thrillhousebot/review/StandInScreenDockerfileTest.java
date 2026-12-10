@@ -839,6 +839,15 @@ class StandInScreenDockerfileTest {
           finding("Dockerfile", 2, title, "d", null),
           added("Dockerfile", "FROM alpine:3.20", arg, "ENV API_TOKEN=${API_TOKEN}"));
     }
+    // An ARG the walk passes whose quoting is not read simply may declare the token again.
+    assertKept(
+        finding("Dockerfile", 2, title, "d", null),
+        added(
+            "Dockerfile",
+            "FROM alpine:3.20",
+            "ARG API_TOKEN",
+            "ENV API_TOKEN=${API_TOKEN}",
+            "ARG MSG=\"deploy now"));
     // A later stage's ARG reads its quoted default the same way: the word declares nothing
     // again, so the stage's command reads no value of the argument.
     assertDropped(
