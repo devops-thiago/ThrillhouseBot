@@ -816,6 +816,16 @@ final class IacScanner {
     return stripped.startsWith("#") || stripped.startsWith("//");
   }
 
+  /** Whether {@code filename} is a container build file, as the Dockerfile rules read one. */
+  static boolean isDockerfile(String filename) {
+    return kindOf(filename) == FileKind.DOCKERFILE;
+  }
+
+  /** Whether {@code filename} is a YAML file, as the YAML rules read one. */
+  static boolean isYaml(String filename) {
+    return kindOf(filename) == FileKind.YAML;
+  }
+
   private static FileKind kindOf(String filename) {
     var name = filename.substring(filename.lastIndexOf('/') + 1).toLowerCase(Locale.ROOT);
     if (name.endsWith(".tf")) {
