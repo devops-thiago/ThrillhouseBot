@@ -859,13 +859,20 @@ public class ReviewContextLoader {
     // Findings the rounds before the effective one left open are listed too, or a round after one
     // that raised something new is shown them as never reported and raises them again (#939).
     List<ReviewResponse.Finding> openEarlier = List.of();
+    var answeredEarlier = olderAiResponses;
     var earlierListed = "";
     if (hasContext && !olderAiResponses.isEmpty()) {
       // #1319: an older round's open finding whose file changed since is numbered for a status;
-      // the unnumbered list keeps the rest.
+      // the unnumbered list keeps the rest. #1701: so is one whose quoted claim the PR text the
+      // review call is given no longer holds, read here from the same title and description.
       var listing =
           FollowUpAnalyzer.priorListing(
-              priorAiResponses, lineResolverSupplier, inlineComments, botIdentity, verifiedWriters);
+              priorAiResponses,
+              lineResolverSupplier,
+              inlineComments,
+              botIdentity,
+              verifiedWriters,
+              PromptSections.prContext(req.prTitle(), req.prDescription()));
       var listed =
           Collections.newSetFromMap(new IdentityHashMap<ReviewResponse.Finding, Boolean>());
       listed.addAll(listing.findings());
@@ -880,6 +887,8 @@ public class ReviewContextLoader {
               .filter(finding -> !listed.contains(finding))
               .toList();
       earlierListed = FollowUpAnalyzer.formatEarlierListed(listing);
+      // A numbered finding is reported on: the answered list must not also say not to report it.
+      answeredEarlier = FollowUpAnalyzer.withoutNumbered(olderAiResponses, listing);
     }
     String previousFindings =
         hasContext
@@ -888,7 +897,7 @@ public class ReviewContextLoader {
                     previousResponsePersisted,
                     priorReviews,
                     inlineComments,
-                    olderAiResponses,
+                    answeredEarlier,
                     botIdentity,
                     verifiedWriters,
                     settledPreviousIds,

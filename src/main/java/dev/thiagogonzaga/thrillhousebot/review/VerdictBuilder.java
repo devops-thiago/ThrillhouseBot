@@ -341,7 +341,11 @@ public class VerdictBuilder {
    * What the summary is held to and reports beside the response: the claim text the Description vs.
    * Implementation section is held to, the CI-failure section read back, the linked-issue context,
    * the pipeline's checked inputs and, for the summary footer, the dashboard session URL and the
-   * reviewed head commit (#1452).
+   * reviewed head commit (#1452). Also the PR title and description the review read, alone and
+   * unfenced ({@code prText}), from which the older findings the prompt numbered are listed again
+   * (#1701); blank for none known, which lists none for what the description no longer says. The
+   * claim text cannot stand in for it: it adds the linked-issue section, which the prompt's listing
+   * did not read.
    */
   record RoundSources(
       String claimText,
@@ -349,7 +353,8 @@ public class VerdictBuilder {
       LinkedIssueContext linked,
       CheckedInputs checkedInputs,
       String sessionUrl,
-      String commitSha) {
+      String commitSha,
+      String prText) {
 
     RoundSources {
       claimText = Objects.requireNonNullElse(claimText, "");
@@ -357,6 +362,17 @@ public class VerdictBuilder {
       linked =
           Objects.requireNonNullElse(linked, new LinkedIssueContext("", BaseCodeCitations.NONE));
       checkedInputs = Objects.requireNonNullElse(checkedInputs, CheckedInputs.EMPTY);
+      prText = Objects.requireNonNullElse(prText, "");
+    }
+
+    RoundSources(
+        String claimText,
+        CiFailureCitations ciCitations,
+        LinkedIssueContext linked,
+        CheckedInputs checkedInputs,
+        String sessionUrl,
+        String commitSha) {
+      this(claimText, ciCitations, linked, checkedInputs, sessionUrl, commitSha, "");
     }
 
     RoundSources(
@@ -486,12 +502,13 @@ public class VerdictBuilder {
     var rawStatuses =
         FollowUpAnalyzer.withoutUnconfirmedDeclines(
             ctx.previousFindingsList(),
-            FollowUpAnalyzer.effectiveRoundStatuses(ctx, modelStatuses, botIdentity),
+            FollowUpAnalyzer.effectiveRoundStatuses(
+                ctx, modelStatuses, botIdentity, inputs.prText()),
             ctx.inlineComments(),
             botIdentity,
             ctx.verifiedWriters());
     var earlierResolutions =
-        FollowUpAnalyzer.earlierRoundResolutions(ctx, modelStatuses, botIdentity);
+        FollowUpAnalyzer.earlierRoundResolutions(ctx, modelStatuses, botIdentity, inputs.prText());
     // #1318/#1319: nothing whose file is unchanged since the round that raised it is superseded.
     var previousRound = FollowUpAnalyzer.effectivePreviousRoundIndex(ctx.priorAiResponses());
     var currentRenameTargets = renameTargets(ctx.files());

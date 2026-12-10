@@ -20,7 +20,9 @@ import static org.junit.jupiter.params.provider.Arguments.arguments;
 
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
+import java.time.Duration;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
@@ -80,6 +82,22 @@ class RebuttalContradictionTest {
         "the note must quote the maintainer's claim, was: " + contradiction.get().claim());
     assertEquals("executor.execute(() -> execute(ctx));", contradiction.get().evidence());
     assertTrue(contradiction.get().note().contains("executor.execute(() -> execute(ctx));"));
+  }
+
+  /**
+   * The note of a decline the re-check overturns ends by saying how to keep the decline: a second
+   * reply ends this push-back ({@code FollowUpAnalyzer.recheckDeclines}). A finding the review
+   * keeps open over a reply is told no such thing (#1701).
+   */
+  @Test
+  void aContradictionsNoteSaysAReplyAgainKeepsTheDecline() {
+    var note =
+        RebuttalContradiction.find(RACE_FINDING, "Declining: this runs serially.", DISPATCHING_CODE)
+            .orElseThrow()
+            .note();
+
+    assertTrue(note.startsWith(RebuttalContradiction.NOTE_LEAD_IN + " "), note);
+    assertTrue(note.endsWith(" Reply again to keep the decline."), note);
   }
 
   @ParameterizedTest
@@ -1719,6 +1737,150 @@ class RebuttalContradictionTest {
           RebuttalContradiction.unconfirmedDeclineNote(
               finding, BotIdentity.of("thrillhousebot[bot]")));
     }
+  }
+
+  // #1701: the note of a finding kept open over a reply ends its reason and names what settles it.
+
+  private static final BotIdentity BOT = BotIdentity.of("thrillhousebot[bot]");
+
+  /** The part of the note after its reason, for a finding about code. */
+  private static final String CODE_EXITS =
+      " To settle it, change the code, reply `@thrillhousebot resolved` on its thread, or decline"
+          + " it on the PR conversation with `@thrillhousebot declined <path>:<line> — <title>` and"
+          + " the reason on the next line.";
+
+  /**
+   * One full stop ends the reason before the exits: none is added after one that ends a sentence,
+   * closing quotes, brackets and emphasis markers aside, and the reason is put in as it reads,
+   * blanks around it cut.
+   */
+  @ParameterizedTest
+  @MethodSource("endedReasons")
+  void theReplyNoteEndsItsReasonWithOneFullStop(String reason, String ended) {
+    assertEquals(
+        RebuttalContradiction.REPLY_LEAD_IN + " " + ended + CODE_EXITS,
+        RebuttalContradiction.unsettledReplyNote(reason, BOT));
+  }
+
+  static Stream<Arguments> endedReasons() {
+    return Stream.of(
+        arguments("still there", "still there."),
+        arguments("  still there \n", "still there."),
+        arguments("The fix is not pushed yet.", "The fix is not pushed yet."),
+        arguments("Is it fixed?", "Is it fixed?"),
+        arguments("Not yet!", "Not yet!"),
+        arguments("It stops at…", "It stops at…"),
+        arguments("The reply says \"done.\"", "The reply says \"done.\""),
+        arguments("The reply says ‘done.’", "The reply says ‘done.’"),
+        arguments("The reply says “done.”", "The reply says “done.”"),
+        arguments("(See the executor.)", "(See the executor.)"),
+        arguments("[See the executor.]", "[See the executor.]"),
+        arguments("It still calls 'run'", "It still calls 'run'."),
+        arguments("It still calls `run()`", "It still calls `run()`."),
+        arguments("See the executor (Main.scala)", "See the executor (Main.scala)."),
+        arguments("The reply quotes \"done\"", "The reply quotes \"done\"."),
+        arguments(")", ")."),
+        arguments(ModelStatusScreen.CONTRADICTED_NOTE, ModelStatusScreen.CONTRADICTED_NOTE),
+        // The directives after the reason are code spans: a backtick of the reason that no run of
+        // its own closes is escaped, so it cannot pair with theirs, and a reason over two lines
+        // is put on the line they are on, where the backticks pair.
+        arguments("It still calls `run()", "It still calls \\`run()."),
+        arguments("It still calls `run()` and ``x", "It still calls `run()` and \\`\\`x."),
+        arguments("still\nthere", "still there."),
+        arguments("`run()` on\nthe `next line", "`run()` on the \\`next line."),
+        // A sentence that ends inside emphasis: GitHub would show the full stop twice.
+        arguments("The fix is **not in the diff.**", "The fix is **not in the diff.**"),
+        arguments("See *the executor.*", "See *the executor.*"),
+        arguments("See _the executor._", "See _the executor._"),
+        arguments("See __the executor.__", "See __the executor.__"),
+        arguments("The thread is ~~open.~~", "The thread is ~~open.~~"),
+        arguments("It says ***\"done.\"***", "It says ***\"done.\"***"),
+        arguments("The fix is **not in the diff**", "The fix is **not in the diff**."),
+        arguments("The thread is ~~open~~", "The thread is ~~open~~."),
+        arguments("**", "**."),
+        // A marker that opens no emphasis before it closes none: the sentence still needs its end.
+        arguments("The file still imports java.util.*", "The file still imports java.util.*."),
+        arguments("The pattern is .*", "The pattern is .*."),
+        arguments("It reads the files under src/**", "It reads the files under src/**."),
+        arguments("It still calls __init__", "It still calls __init__."),
+        arguments("It reads ~", "It reads ~."),
+        // A marker before it that could open emphasis is not enough: what the run closes must end
+        // a sentence after a word, which a pattern standing alone or after a blank does not.
+        arguments("Use *.java, not .*", "Use *.java, not .*."),
+        arguments("Matches src/*.java and .*", "Matches src/*.java and .*."),
+        arguments("It imports java.util.* and java.io.*", "It imports java.util.* and java.io.*."),
+        arguments("Matches *.java or src/.*", "Matches *.java or src/.*."),
+        arguments(".*", ".*."),
+        arguments("It splits on ** and then on a.*", "It splits on ** and then on a.*."),
+        // Emphasis that closes a sentence ended after a word, through brackets, a number or
+        // emphasis of another marker.
+        arguments("**See (the executor).**", "**See (the executor).**"),
+        arguments("**Released in 0.10.**", "**Released in 0.10.**"),
+        arguments("**Bold _and italic._**", "**Bold _and italic._**"),
+        arguments("**Done!**", "**Done!**"));
+  }
+
+  /**
+   * The known limit of reading a trailing marker as closing emphasis: after a word's full stop,
+   * with a marker before it that GitHub can open emphasis with, a pattern reads as emphasis (and
+   * GitHub shows it so), so the reason gets no full stop of its own.
+   */
+  @Test
+  void aPatternAfterAWordWithAnOpeningMarkerBeforeItReadsAsEmphasis() {
+    assertEquals(
+        RebuttalContradiction.REPLY_LEAD_IN + " Match *.java or foo.*" + CODE_EXITS,
+        RebuttalContradiction.unsettledReplyNote("Match *.java or foo.*", BOT));
+  }
+
+  /**
+   * The closers a reason ends with are read once, from the end, and each kind of marker among them
+   * is looked up once: a model's reason that ends in a long run of them takes time in proportion to
+   * its length.
+   */
+  @Test
+  void aLongRunOfClosersIsReadInOnePass() {
+    var reason = "It is open." + "*_\"".repeat(100_000);
+
+    var note =
+        assertTimeoutPreemptively(
+            Duration.ofSeconds(2), () -> RebuttalContradiction.unsettledReplyNote(reason, BOT));
+
+    assertTrue(note.endsWith("*_\"." + CODE_EXITS), note.substring(note.length() - 300));
+  }
+
+  /**
+   * No reply note says that replying again keeps a decline: a further reply on the thread is
+   * weighed like the first, and only the decline re-check's push-back ends on a second one.
+   */
+  @Test
+  void theReplyNoteNeverAsksForASecondReply() {
+    for (var reason :
+        List.of(
+            "The executor still runs it.",
+            ModelStatusScreen.CONTRADICTED_NOTE,
+            ModelStatusScreen.DESCRIPTION_HELD_NOTE)) {
+      var note = RebuttalContradiction.unsettledReplyNote(reason, BOT);
+      assertFalse(note.toLowerCase(Locale.ROOT).contains("reply again"), note);
+      assertTrue(note.startsWith(RebuttalContradiction.REPLY_LEAD_IN + " "), note);
+      assertTrue(RebuttalContradiction.explainsKeptFinding(note), note);
+    }
+  }
+
+  /** The exits name the installation's own mention, never the shipped one. */
+  @Test
+  void theReplyNoteNamesTheDirectivesUnderTheInstallationsMention() {
+    var note =
+        RebuttalContradiction.unsettledReplyNote(
+            ModelStatusScreen.DESCRIPTION_HELD_NOTE, BotIdentity.of("acme-reviewer[bot]"));
+
+    assertTrue(
+        note.endsWith(
+            " To settle it, edit the description, change the code, reply `@acme-reviewer"
+                + " resolved` on its thread, or decline it on the PR conversation with"
+                + " `@acme-reviewer declined <path>:<line> — <title>` and the reason on the next"
+                + " line."),
+        note);
+    assertFalse(note.contains("thrillhousebot"), note);
   }
 
   // A finding with no file is named by its line alone, as the other lists name it, not as "null".

@@ -741,7 +741,7 @@ class ReviewOrchestratorTest {
     void unresolvedBodyCarriesTheModelsReasonForAReplyItDidNotAccept() {
       // #963: the model's reason for keeping a replied-on finding open reaches the body under its
       // own lead-in, which does not claim the reply was a decline; a plain model note does not.
-      var weighed = RebuttalContradiction.unsettledReplyNote("The executor still runs it.", true);
+      var weighed = RebuttalContradiction.unsettledReplyNote("The executor still runs it.", BOT_ID);
       var result =
           new ReviewResult(
               List.of(),
@@ -769,6 +769,99 @@ class ReviewOrchestratorTest {
       assertTrue(body.contains("The executor still runs it."), body);
       assertFalse(body.contains(RebuttalContradiction.NOTE_LEAD_IN), body);
       assertFalse(body.contains("model-only note"), body);
+    }
+
+    @Test
+    void aHeldResolvedsReplyNoteReachesTheBodyAsWrittenWithItsDirectivesInCodeSpans() {
+      // #1701: the content check's reason ends in one full stop, and the directives the note names
+      // stay commands after the scrub and the prose escape: in code spans, under the bot's mention.
+      var held =
+          RebuttalContradiction.unsettledReplyNote(ModelStatusScreen.CONTRADICTED_NOTE, BOT_ID);
+      var heldToTheDescription =
+          RebuttalContradiction.unsettledReplyNote(ModelStatusScreen.DESCRIPTION_HELD_NOTE, BOT_ID);
+      var result =
+          new ReviewResult(
+              List.of(),
+              0,
+              0,
+              0,
+              0,
+              null,
+              ReviewState.COMMENT,
+              false,
+              "",
+              List.of(
+                  new ReviewResult.PreviousFindingStatus(1, "unresolved", held),
+                  new ReviewResult.PreviousFindingStatus(2, "unresolved", heldToTheDescription)),
+              List.of(),
+              0);
+
+      reviewPublisher.postReview("auth", "owner", "repo", 5, "sha", result, resolverFor());
+
+      var captor = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
+      verify(reviewClient)
+          .createReview(eq("auth"), anyString(), eq("owner"), eq("repo"), eq(5), captor.capture());
+      var body = captor.getValue().body();
+      assertTrue(
+          body.contains(
+              RebuttalContradiction.REPLY_LEAD_IN
+                  + " reported resolved, but the finding's file is unchanged or its flagged code is"
+                  + " still in the diff and the suggested fix is not. To settle it, change the code,"
+                  + " reply `@thrillhousebot resolved` on its thread, or decline it on the PR"
+                  + " conversation with `@thrillhousebot declined <path>:<line> — <title>` and the"
+                  + " reason on the next line."),
+          body);
+      assertTrue(
+          body.contains(
+              RebuttalContradiction.REPLY_LEAD_IN
+                  + " reported resolved, but the PR description still holds the passage this"
+                  + " finding quotes. To settle it, edit the description, change the code, reply"
+                  + " `@thrillhousebot resolved` on its thread, or decline it on the PR"
+                  + " conversation with `@thrillhousebot declined <path>:<line> — <title>` and the"
+                  + " reason on the next line."),
+          body);
+      assertFalse(body.contains(".."), body);
+      assertFalse(body.contains("is not If"), body);
+      assertFalse(body.contains("reply again"), body);
+    }
+
+    @Test
+    void aBacktickTheModelsReasonLeavesOpenDoesNotTakeTheDirectivesOutOfTheirCodeSpans() {
+      // #1701: the directives follow the model's own words on one line. A backtick no run of the
+      // reason closes would pair with the first directive's, and the mentions would be posted as
+      // guarded text rather than as the commands the note names.
+      var weighed =
+          RebuttalContradiction.unsettledReplyNote(
+              "The handler still calls `run()` before\nthe `lock", BOT_ID);
+      var result =
+          new ReviewResult(
+              List.of(),
+              0,
+              0,
+              0,
+              0,
+              null,
+              ReviewState.COMMENT,
+              false,
+              "",
+              List.of(new ReviewResult.PreviousFindingStatus(1, "unresolved", weighed)),
+              List.of(),
+              0);
+
+      reviewPublisher.postReview("auth", "owner", "repo", 5, "sha", result, resolverFor());
+
+      var captor = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
+      verify(reviewClient)
+          .createReview(eq("auth"), anyString(), eq("owner"), eq("repo"), eq(5), captor.capture());
+      var body = captor.getValue().body();
+      assertTrue(
+          body.contains(
+              " To settle it, change the code, reply `@thrillhousebot resolved` on its thread, or"
+                  + " decline it on the PR conversation with `@thrillhousebot declined"
+                  + " <path>:<line> — <title>` and the reason on the next line."),
+          body);
+      assertTrue(body.contains("calls `run()` before the &#96;lock. To settle it,"), body);
+      assertFalse(body.contains("@" + MarkdownProse.MENTION_GUARD + "thrillhousebot"), body);
     }
 
     @Test
@@ -2397,6 +2490,71 @@ class ReviewOrchestratorTest {
         var contextCaptor = ArgumentCaptor.forClass(VerdictBuilder.RoundSources.class);
         verify(verdictBuilder).build(any(), any(), any(), any(), contextCaptor.capture());
         assertTrue(contextCaptor.getValue().checkedInputs().staticAnalysisUsed());
+      }
+    }
+
+    /**
+     * #1701: the verdict lists the older findings from the text the review call was given, the
+     * request's title and description alone: the claim text beside it adds the linked-issue
+     * section, which the loader's listing never read.
+     */
+    @Test
+    void theVerdictListsFromTheSamePrTextTheReviewCallWasGiven() {
+      verdictBuilder = spy(verdictBuilder);
+      orchestrator = newOrchestrator();
+      var body = "Release preparation for v0.10.0, dated 2026-12-08.";
+
+      try (var mockedStatic = mockStatic(ReviewSession.class)) {
+        var session = mock(ReviewSession.class);
+        session.id = 1L;
+        when(session.getRepository()).thenReturn("owner/repo");
+        when(session.getPrNumber()).thenReturn(42);
+        when(session.getPrTitle()).thenReturn("Test PR");
+        when(session.getCommitSha()).thenReturn("abcdefgh");
+        when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+        mockedStatic
+            .when(
+                () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
+            .thenReturn(session);
+
+        when(authClient.getAuthHeader(123L, "repo")).thenReturn("Bearer test");
+        when(checkRunClient.createCheckRun(
+                anyString(), anyString(), anyString(), anyString(), any()))
+            .thenReturn(new GitHubCheckRunClient.CheckRunResponse(1L, "http://check"));
+        when(prClient.getPullRequestFiles(
+                anyString(), anyString(), anyString(), anyString(), anyInt()))
+            .thenReturn(List.of(FOO));
+        when(prClient.compareCommits(
+                anyString(), anyString(), anyString(), anyString(), anyString(), anyString()))
+            .thenReturn(new GitHubPullRequestClient.CompareResponse(0, List.of()));
+        when(reviewClient.listReviews(anyString(), anyString(), anyString(), anyString(), anyInt()))
+            .thenReturn(List.of());
+        when(instructionsResolver.resolve(anyString(), anyString(), anyString(), anyLong()))
+            .thenReturn(InstructionsResolver.ResolvedInstructions.EMPTY);
+        when(aiReviewService.review(any(ReviewSession.class), any()))
+            .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+
+        orchestrator.review(
+            new ReviewOrchestrator.ReviewRequest(
+                "owner",
+                "repo",
+                42,
+                "abcdefgh",
+                "Test PR",
+                body,
+                "base1234567",
+                "main",
+                123L,
+                TestScopes.REPOSITORY_ID,
+                false));
+
+        var text = PromptSections.prContext("Test PR", body);
+        var sources = ArgumentCaptor.forClass(VerdictBuilder.RoundSources.class);
+        verify(verdictBuilder).build(any(), any(), any(), any(), sources.capture());
+        assertEquals(text, sources.getValue().prText());
+        var inputs = ArgumentCaptor.forClass(AiReviewService.PromptInputs.class);
+        verify(aiReviewService).review(eq(session), inputs.capture());
+        assertEquals(text, PromptTemplateEscaper.unfence(inputs.getValue().prContext()));
       }
     }
 
