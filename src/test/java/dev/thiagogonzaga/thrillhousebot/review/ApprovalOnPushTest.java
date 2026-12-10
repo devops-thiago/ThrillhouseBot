@@ -129,7 +129,7 @@ class ApprovalOnPushTest {
             "r",
             1,
             reviewId,
-            ApprovalWithdrawals.approvalWithdrawnOnPushMessage(headSha));
+            ApprovalWithdrawals.approvalWithdrawnOnPushMessage(BotIdentity.of(BOT), headSha));
   }
 
   private void verifyNothingDismissed() {
@@ -283,7 +283,7 @@ class ApprovalOnPushTest {
               "r",
               1,
               1L,
-              ApprovalWithdrawals.approvalWithdrawnOnPushMessage("shaB"));
+              ApprovalWithdrawals.approvalWithdrawnOnPushMessage(BotIdentity.of(BOT), "shaB"));
       awaitIdle(dispatcher);
       reviewsAre(review(1L, "DISMISSED", "shaA", BOT));
 

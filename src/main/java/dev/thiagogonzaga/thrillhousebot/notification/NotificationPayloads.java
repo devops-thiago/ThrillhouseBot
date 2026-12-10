@@ -19,6 +19,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.review.Finding;
 import dev.thiagogonzaga.thrillhousebot.review.OpenFindings;
 import dev.thiagogonzaga.thrillhousebot.review.ReviewResult;
@@ -74,18 +75,23 @@ public final class NotificationPayloads {
 
   private NotificationPayloads() {}
 
-  /** The request body for {@code outcome} in the configured format, as UTF-8 JSON. */
+  /**
+   * The request body for {@code outcome} in the configured format, as UTF-8 JSON. A chat message
+   * names the bot by {@code botIdentity}'s display name; the structured payload's {@code bot.name}
+   * stays the product's, the same on every installation.
+   */
   public static byte[] render(
       ReviewOutcome outcome,
       NotificationFormat format,
       boolean includeContent,
       Instant timestamp,
-      String botVersion) {
+      String botVersion,
+      BotIdentity botIdentity) {
     var node =
         switch (format) {
           case JSON -> json(outcome, includeContent, timestamp, botVersion);
-          case SLACK -> slack(outcome, includeContent);
-          case DISCORD -> discord(outcome, includeContent);
+          case SLACK -> slack(outcome, includeContent, botIdentity);
+          case DISCORD -> discord(outcome, includeContent, botIdentity);
         };
     // JsonNode#toString renders valid JSON for a tree of plain nodes, with no checked exception.
     return node.toString().getBytes(StandardCharsets.UTF_8);
@@ -170,10 +176,10 @@ public final class NotificationPayloads {
   }
 
   /** A Slack incoming-webhook message. Visible for tests. */
-  static ObjectNode slack(ReviewOutcome outcome, boolean includeContent) {
+  static ObjectNode slack(ReviewOutcome outcome, boolean includeContent, BotIdentity botIdentity) {
     var text = new StringBuilder();
     var link = "<" + outcome.pullRequestUrl() + "|" + slackEscape(prLabel(outcome)) + ">";
-    text.append(headline(outcome, link, "*"));
+    text.append(headline(outcome, slackEscape(botIdentity.displayName()), link, "*"));
     for (var line : contentLines(outcome, includeContent)) {
       text.append("\n").append(slackEscape(line));
     }
@@ -186,10 +192,11 @@ public final class NotificationPayloads {
   }
 
   /** A Discord webhook message, with every mention disabled. Visible for tests. */
-  static ObjectNode discord(ReviewOutcome outcome, boolean includeContent) {
+  static ObjectNode discord(
+      ReviewOutcome outcome, boolean includeContent, BotIdentity botIdentity) {
     var text = new StringBuilder();
     var link = "[" + prLabel(outcome) + "](<" + outcome.pullRequestUrl() + ">)";
-    text.append(headline(outcome, link, "**"));
+    text.append(headline(outcome, discordEscape(botIdentity.displayName()), link, "**"));
     for (var line : contentLines(outcome, includeContent)) {
       text.append("\n").append(discordEscape(line));
     }
@@ -225,10 +232,15 @@ public final class NotificationPayloads {
     return lines;
   }
 
-  /** The one-line summary both chat formats open with; {@code bold} is the format's marker. */
-  private static String headline(ReviewOutcome outcome, String prLink, String bold) {
+  /**
+   * The one-line summary both chat formats open with, under {@code botName} as the format escapes
+   * it; {@code bold} is the format's marker.
+   */
+  private static String headline(
+      ReviewOutcome outcome, String botName, String prLink, String bold) {
     if (outcome.failure() != null) {
-      return "ThrillhouseBot review of "
+      return botName
+          + " review of "
           + prLink
           + " "
           + bold
@@ -240,7 +252,8 @@ public final class NotificationPayloads {
           + shortSha(outcome.headSha());
     }
     var result = outcome.result();
-    return "ThrillhouseBot review of "
+    return botName
+        + " review of "
         + prLink
         + ": "
         + bold

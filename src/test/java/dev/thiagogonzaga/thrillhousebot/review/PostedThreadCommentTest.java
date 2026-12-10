@@ -58,12 +58,13 @@ class PostedThreadCommentTest {
           + "\"message\":\"could not be resolved\"}]}";
 
   private GitHubReviewClient reviewClient;
+  private ThrillhouseConfig config;
   private ReviewPublisher publisher;
 
   @BeforeEach
   void setUp() {
     reviewClient = mock(GitHubReviewClient.class);
-    var config = mock(ThrillhouseConfig.class);
+    config = mock(ThrillhouseConfig.class);
     var reviewConfig = mock(ThrillhouseConfig.ReviewConfig.class);
     when(config.review()).thenReturn(reviewConfig);
     when(reviewConfig.maxReviewComments()).thenReturn(10);
@@ -71,17 +72,20 @@ class PostedThreadCommentTest {
     var githubConfig = mock(ThrillhouseConfig.GitHubConfig.class);
     when(config.github()).thenReturn(githubConfig);
     when(githubConfig.writeRetryBudget()).thenReturn(Duration.ofHours(1));
-    publisher =
-        new ReviewPublisher(
-            reviewClient,
-            mock(GitHubCommentClient.class),
-            mock(ReviewThreadService.class),
-            new SuggestionFormatter(),
-            mock(FollowUpAnalyzer.class),
-            mock(PrLabeler.class),
-            config,
-            BotIdentity.of("thrillhousebot[bot]"),
-            new PendingReviewGuard());
+    publisher = publisherFor(BotIdentity.of("thrillhousebot[bot]"));
+  }
+
+  private ReviewPublisher publisherFor(BotIdentity identity) {
+    return new ReviewPublisher(
+        reviewClient,
+        mock(GitHubCommentClient.class),
+        mock(ReviewThreadService.class),
+        new SuggestionFormatter(),
+        mock(FollowUpAnalyzer.class),
+        mock(PrLabeler.class),
+        config,
+        identity,
+        new PendingReviewGuard());
   }
 
   private static ReviewResult resultOf(Finding finding) {
@@ -184,6 +188,38 @@ class PostedThreadCommentTest {
             .startsWith(
                 "_Filed on the file: ThrillhouseBot could not open a thread on"
                     + " `x/@victim<img src=x>.txt:1`, so this finding"));
+  }
+
+  /** A custom App names itself in the note of a finding filed on the file. */
+  @Test
+  void aFileLevelThreadNamesACustomLoginAsItsApp() {
+    publisher = publisherFor(BotIdentity.of("acme-reviewer[bot]"));
+
+    var body = fileLevelBody("src/A.java");
+
+    assertTrue(
+        body.startsWith(
+            "_Filed on the file: Acme-reviewer could not open a thread on `src/A.java:1`, so this"
+                + " finding"),
+        body);
+  }
+
+  /**
+   * The note is set in emphasis, so an underscore at an end of the name would close it early or
+   * open another: the name comes in with each underscore escaped, and shows as written.
+   */
+  @Test
+  void aFileLevelThreadEscapesTheUnderscoresOfTheName() {
+    publisher = publisherFor(BotIdentity.of("acme_[bot]"));
+    var trailing = fileLevelBody("src/A.java");
+    reviewClient = mock(GitHubReviewClient.class);
+    publisher = publisherFor(BotIdentity.of("_acme[bot]"));
+    var leading = fileLevelBody("src/A.java");
+
+    assertTrue(
+        trailing.startsWith("_Filed on the file: Acme\\_ could not open a thread on"), trailing);
+    assertTrue(
+        leading.startsWith("_Filed on the file: \\_acme could not open a thread on"), leading);
   }
 
   // A name holding a pipe would split its span in a table row, so it is a code element instead,

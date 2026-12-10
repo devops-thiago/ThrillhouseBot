@@ -29,6 +29,7 @@ import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.review.PrLabeler;
 import jakarta.ws.rs.WebApplicationException;
@@ -171,7 +172,11 @@ class GitHubLabelClientTest {
       when(config.review().labels().maxLabels()).thenReturn(3);
       var labeler =
           new PrLabeler(
-              config, client, mock(GitHubTokenReads.class), mock(GitHubCommentClient.class));
+              config,
+              client,
+              mock(GitHubTokenReads.class),
+              mock(GitHubCommentClient.class),
+              BotIdentity.of("thrillhousebot[bot]"));
       when(client.createLabelOnce(anyString(), anyString(), anyString(), anyString(), any()))
           .thenAnswer(
               call -> {

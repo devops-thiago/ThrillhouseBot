@@ -21,6 +21,25 @@ All notable changes to ThrillhouseBot.
 
 ### Fixed
 
+- **A bot on a custom App names itself by its own name**: with a custom `GITHUB_BOT_LOGINS` slug,
+  0.10.0 still called the bot `ThrillhouseBot`, as 0.9.3 did, in most of what it wrote itself: the
+  Slack and Discord headline (`ThrillhouseBot review of …`), the labels comment and a created
+  label's description (`Added by ThrillhouseBot`), the notices the commands post (paused, resumed,
+  `/summary`, `/resolve`), the review failure notice, the review body's lists
+  (`ThrillhouseBot found …`), the file-level finding note, and the replies of `/describe`,
+  `/changelog`, `/add-docs` and `/generate-tests`. These now use the first slug with its first
+  letter upper-cased (`Acme-reviewer` for `acme-reviewer[bot]`), as the summary footer, the Agent
+  next steps cheat sheet, the headings of the command replies, `/help`, the empty `/learnings`
+  notice and the `/improve` replies already did, and so do the texts new in 0.10.0, such as the
+  `/fix` replies and the reason given when the bot dismisses its own approval. In GitHub comments
+  and in Discord, a name with an underscore, such as `Acme_`, shows as written: both escape the
+  underscore. On such an installation, a chat filter, a label search or anything else that matches
+  the old wording, such as `ThrillhouseBot review of` or `Added by ThrillhouseBot`, stops matching,
+  and a label created before keeps its old description. On the default logins the name is still
+  `ThrillhouseBot`. The summary and follow-up headings, the check name, the outgoing webhook's
+  `X-Thrillhousebot-*` headers, its `bot.name` (`thrillhousebot`) and its User-Agent
+  (`ThrillhouseBot/<version>`) are the same on every installation, and a notice posted under the old
+  wording is still hidden when a later review tidies the pull request (#1700).
 - **A finding about the PR description closes once the description is fixed** (#1701): such a
   finding sits on a line of code, and the review kept it open while that file was unchanged, even
   after the author corrected the description and the model reported the finding resolved. A

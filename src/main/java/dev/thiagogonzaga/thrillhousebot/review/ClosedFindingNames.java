@@ -15,6 +15,7 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
+import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.ArrayList;
 import java.util.List;
@@ -60,10 +61,19 @@ final class ClosedFindingNames {
   static final int NAMED_LIMIT = 10;
 
   /**
-   * Opening words of the review-body section. Kept as a constant because {@code
-   * FollowUpAnalyzer.isSelfAuthoredStatusBody} recognizes bodies by it: this section is the bot's
-   * own prose about findings it has just closed, so a later round must never read it back as
-   * "issues flagged in the previous review" and re-open them (#455).
+   * Opening words of the review-body section, under {@code botName}. This section is the bot's own
+   * prose about findings it has just closed, so a later round must never read it back as "issues
+   * flagged in the previous review" and re-open them (#455): it finds the section by the {@link
+   * ReadBackMarkers#PREVIOUS_START} line above these words.
+   */
+  static String reviewBodyLeadIn(String botName) {
+    return botName + " closed ";
+  }
+
+  /**
+   * {@link #reviewBodyLeadIn} as sections posted before the marker (#1260) open, under the
+   * product's name: {@code FollowUpAnalyzer.isSelfAuthoredStatusBody} still recognizes them by it,
+   * so it stays word for word.
    */
   static final String REVIEW_BODY_LEAD_IN = "ThrillhouseBot closed ";
 
@@ -80,7 +90,7 @@ final class ClosedFindingNames {
    * the names, resolved first, the order the delta comment puts them in.
    */
   static String reviewBodySection(
-      ReviewResult result, List<ReviewResponse.Finding> previousFindings) {
+      ReviewResult result, List<ReviewResponse.Finding> previousFindings, BotIdentity botIdentity) {
     var bullets =
         bulletList(result, previousFindings, "", RESOLVED)
             + bulletList(result, previousFindings, "", SUPERSEDED);
@@ -89,7 +99,7 @@ final class ClosedFindingNames {
     }
     return ReadBackMarkers.PREVIOUS_START
         + "\n"
-        + REVIEW_BODY_LEAD_IN
+        + reviewBodyLeadIn(BrandChrome.proseName(botIdentity))
         + (result.resolvedPreviousCount() + result.supersededPreviousCount())
         + " previous finding(s) this round:\n\n"
         + bullets

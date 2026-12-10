@@ -121,10 +121,6 @@ public abstract class AbstractPrSuggestionGenerator {
       ThrillhouseConfig config,
       ReviewTokenLedger tokenLedger) {}
 
-  protected AbstractPrSuggestionGenerator(Shared shared) {
-    this(shared, null);
-  }
-
   protected AbstractPrSuggestionGenerator(Shared shared, BotIdentity botIdentity) {
     this.prClient = shared.prClient();
     this.diffFormatter = shared.diffFormatter();
@@ -412,9 +408,12 @@ public abstract class AbstractPrSuggestionGenerator {
     return config;
   }
 
-  /** The install's name for a sentence that names the bot, never a hard-coded product name. */
+  /**
+   * The install's name for a sentence that names the bot, never a hard-coded product name: {@link
+   * BrandChrome#proseName}.
+   */
   protected String botDisplayName() {
-    return BrandChrome.displayName(botIdentity);
+    return BrandChrome.proseName(botIdentity);
   }
 
   /** Visual chrome resolved from the current branding configuration. */
