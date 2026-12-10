@@ -757,10 +757,12 @@ class StandInSecretThreadsTest {
                       + racing.title()
                       + "\nThe server is single-threaded.");
       pullRequest.reviewedDiff =
-          "diff --git a/srv/Pool.java b/srv/Pool.java\n"
-              + "+++ b/srv/Pool.java\n"
-              + "@@ -0,0 +1 @@\n"
-              + "+var pool = Executors.newCachedThreadPool();\n";
+          """
+          diff --git a/srv/Pool.java b/srv/Pool.java
+          +++ b/srv/Pool.java
+          @@ -0,0 +1 @@
+          +var pool = Executors.newCachedThreadPool();
+          """;
 
       var status = pullRequest.next(model).statusOf(racing);
 
@@ -877,10 +879,12 @@ class StandInSecretThreadsTest {
               .carried(racing, earlierRound)
               .reply(racing, "The server is single-threaded.");
       pullRequest.reviewedDiff =
-          "diff --git a/srv/Pool.java b/srv/Pool.java\n"
-              + "+++ b/srv/Pool.java\n"
-              + "@@ -0,0 +1 @@\n"
-              + "+var pool = Executors.newCachedThreadPool();\n";
+          """
+          diff --git a/srv/Pool.java b/srv/Pool.java
+          +++ b/srv/Pool.java
+          @@ -0,0 +1 @@
+          +var pool = Executors.newCachedThreadPool();
+          """;
 
       var replayed = pullRequest.next(model);
 
@@ -1102,20 +1106,24 @@ class StandInSecretThreadsTest {
    * {@code ENV} line that copies it, and the line below.
    */
   private static final String ANGULAR_GAP_PATCH =
-      "@@ -9,3 +9,3 @@\n"
-          + " ARG API_TOKEN\n"
-          + "-ENV VET_BOARD_TOKEN=${API_TOKEN}\n"
-          + "+ENV VET_BOARD_API_TOKEN=${API_TOKEN}\n"
-          + " COPY --from=nginx:1.27-alpine /etc/nginx/mime.types /etc/nginx/mime.types\n";
+      """
+      @@ -9,3 +9,3 @@
+       ARG API_TOKEN
+      -ENV VET_BOARD_TOKEN=${API_TOKEN}
+      +ENV VET_BOARD_API_TOKEN=${API_TOKEN}
+       COPY --from=nginx:1.27-alpine /etc/nginx/mime.types /etc/nginx/mime.types
+      """;
 
   @ParameterizedTest
   @ValueSource(booleans = {true, false})
   void aCarriedFindingIsHeldWhenTheDeclarationIsOutOfView(boolean earlierRound) {
     var patch =
-        "@@ -10,2 +10,2 @@\n"
-            + "-ENV VET_BOARD_TOKEN=${API_TOKEN}\n"
-            + "+ENV VET_BOARD_API_TOKEN=${API_TOKEN}\n"
-            + " COPY --from=nginx:1.27-alpine /etc/nginx/mime.types /etc/nginx/mime.types\n";
+        """
+        @@ -10,2 +10,2 @@
+        -ENV VET_BOARD_TOKEN=${API_TOKEN}
+        +ENV VET_BOARD_API_TOKEN=${API_TOKEN}
+         COPY --from=nginx:1.27-alpine /etc/nginx/mime.types /etc/nginx/mime.types
+        """;
     assertHeld(patch, VET_BOARD_TOKEN, earlierRound);
   }
 
@@ -1129,15 +1137,17 @@ class StandInSecretThreadsTest {
   void aCarriedFindingIsHeldWhenLinesBetweenTheDeclarationAndTheCopyAreOutOfView(
       boolean earlierRound) {
     var patch =
-        "@@ -1,3 +1,3 @@\n"
-            + " FROM nginx:latest\n"
-            + "-ARG BASE_URL\n"
-            + "+ARG API_TOKEN\n"
-            + " WORKDIR /srv\n"
-            + "@@ -20,2 +20,2 @@\n"
-            + "-ENV VET_BOARD_TOKEN=${API_TOKEN}\n"
-            + "+ENV VET_BOARD_API_TOKEN=${API_TOKEN}\n"
-            + " EXPOSE 80\n";
+        """
+        @@ -1,3 +1,3 @@
+         FROM nginx:latest
+        -ARG BASE_URL
+        +ARG API_TOKEN
+         WORKDIR /srv
+        @@ -20,2 +20,2 @@
+        -ENV VET_BOARD_TOKEN=${API_TOKEN}
+        +ENV VET_BOARD_API_TOKEN=${API_TOKEN}
+         EXPOSE 80
+        """;
     var copied =
         new ReviewResponse.Finding(
             VET_BOARD_TOKEN.risk(),
@@ -1384,11 +1394,13 @@ class StandInSecretThreadsTest {
   void aCarriedFindingInAScriptIsHeldWhenTheCopiedVariablesDeclarationIsOutOfView(
       boolean earlierRound) {
     var patch =
-        "@@ -19,3 +19,3 @@\n"
-            + " set -eu\n"
-            + "-export DEPLOY_TOKEN=${API_TOKEN}\n"
-            + "+export DEPLOY_API_TOKEN=${API_TOKEN}\n"
-            + " ./deploy --target prod\n";
+        """
+        @@ -19,3 +19,3 @@
+         set -eu
+        -export DEPLOY_TOKEN=${API_TOKEN}
+        +export DEPLOY_API_TOKEN=${API_TOKEN}
+         ./deploy --target prod
+        """;
     var finding = on(DEPLOY_SCRIPT, 20, EXPORTED_TITLE);
     for (var model : MODELS) {
       var pullRequest =
@@ -1907,14 +1919,16 @@ class StandInSecretThreadsTest {
   @ValueSource(booleans = {true, false})
   void aCopyOnTheLastLineInViewIsReadDownTo(boolean earlierRound) {
     var patch =
-        "@@ -1,6 +1,6 @@\n"
-            + " FROM alpine:3.20\n"
-            + " ARG API_TOKEN\n"
-            + "-RUN echo one\n"
-            + "+RUN echo first\n"
-            + " RUN echo two\n"
-            + " RUN echo three\n"
-            + " ENV APP_API_TOKEN=${API_TOKEN}\n";
+        """
+        @@ -1,6 +1,6 @@
+         FROM alpine:3.20
+         ARG API_TOKEN
+        -RUN echo one
+        +RUN echo first
+         RUN echo two
+         RUN echo three
+         ENV APP_API_TOKEN=${API_TOKEN}
+        """;
     var finding = on(DOCKERFILE_PATH, 6, "API_TOKEN is baked into the image");
     for (var model : MODELS) {
       var pullRequest =
@@ -2553,13 +2567,15 @@ class StandInSecretThreadsTest {
   @ValueSource(booleans = {true, false})
   void aCarriedFindingWhoseQuotedLineIsRemovedOnlyElsewhereIsClosed(boolean earlierRound) {
     var patch =
-        "@@ -1,6 +1,5 @@\n"
-            + " FROM nginx:latest\n"
-            + " ARG API_TOKEN\n"
-            + " ENV APP_API_TOKEN=${API_TOKEN}\n"
-            + " WORKDIR /srv\n"
-            + "-ENV APP_API_TOKEN=${API_TOKEN}\n"
-            + " EXPOSE 80\n";
+        """
+        @@ -1,6 +1,5 @@
+         FROM nginx:latest
+         ARG API_TOKEN
+         ENV APP_API_TOKEN=${API_TOKEN}
+         WORKDIR /srv
+        -ENV APP_API_TOKEN=${API_TOKEN}
+         EXPOSE 80
+        """;
     var finding =
         withQuote(
             on("Dockerfile", 3, "API_TOKEN is baked into the image"),
