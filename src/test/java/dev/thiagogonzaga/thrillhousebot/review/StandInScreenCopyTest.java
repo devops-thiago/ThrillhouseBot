@@ -242,6 +242,18 @@ class StandInScreenCopyTest {
         added("scripts/deploy.sh", plain, "OTHER=" + literal));
   }
 
+  @Test
+  void aVariableCopiedInsideAQuotedValueWithABlankIsFollowedOnlyUnderACredentialKey() {
+    var literal = fake.genericSecret(28);
+
+    assertDropped(
+        finding("scripts/deploy.sh", 1, "Hardcoded auth token in the deploy script", "d", null),
+        added(
+            "scripts/deploy.sh",
+            "export AUTH_TOKEN=${SOURCE} NOTE=\"${OTHER} x\"",
+            "OTHER=" + literal));
+  }
+
   // --- A finding is read on its own file only ---
 
   @Test
