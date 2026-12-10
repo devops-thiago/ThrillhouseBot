@@ -62,10 +62,13 @@ import java.util.Map;
  */
 final class ModelStatusScreen {
 
-  /** The note a {@code resolved} the code contradicts is held {@code unresolved} under. */
+  /**
+   * The note a {@code resolved} the code contradicts is held {@code unresolved} under: a sentence,
+   * so the review body can go on after it (#1701).
+   */
   static final String CONTRADICTED_NOTE =
       "reported resolved, but the finding's file is unchanged or its flagged code is still in the"
-          + " diff and the suggested fix is not";
+          + " diff and the suggested fix is not.";
 
   /**
    * The note a {@code resolved} on a finding about the PR description is held {@code unresolved}

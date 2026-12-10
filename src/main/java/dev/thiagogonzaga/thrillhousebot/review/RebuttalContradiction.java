@@ -17,6 +17,7 @@ package dev.thiagogonzaga.thrillhousebot.review;
 
 import dev.thiagogonzaga.thrillhousebot.CombiningMarks;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
+import dev.thiagogonzaga.thrillhousebot.review.ai.CodeSpans;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -550,18 +551,127 @@ final class RebuttalContradiction {
 
   /**
    * The note of a finding the review still reports open after a maintainer answered it on its
-   * thread (#963), the model's own reason under {@link #REPLY_LEAD_IN}, so the review body explains
-   * why the reply did not settle it as the deterministic re-check's notes do. Nothing here reads
-   * whether the reply declined the finding or acknowledged it, so the note does not say it was a
-   * decline: the hint to reply again is conditional on the reply having declined it.
+   * thread (#963): why it stays open, under {@link #REPLY_LEAD_IN}, so the review body explains why
+   * the reply did not settle it as the deterministic re-check's notes do, then what settles it
+   * (#1701). The reason is the model's own, or the content check's when it held a {@code resolved}
+   * the model reported ({@link ModelStatusScreen}). Nothing here reads whether the reply declined
+   * the finding or acknowledged it, so the note does not say it was a decline.
    *
-   * @param lone whether the thread carries a single maintainer reply, which the second one ends
+   * <p>The note asks for no further reply. One is weighed like the first: no rule settles this hold
+   * on a second reply the way a second reply ends the decline re-check's push-back, and on #1647
+   * the model read both replies as a fix and the content check held the finding both times. So the
+   * note names the exits that do settle it: changing the code, which lets the model's {@code
+   * resolved} stand (editing the description first, for a finding held to the PR description,
+   * {@link ModelStatusScreen#DESCRIPTION_HELD_NOTE}); a {@code resolved} directive replied on its
+   * thread; and a {@code declined} directive on the PR conversation. The directives are code spans
+   * under the installation's mention, as the bot's other hints are, and one full stop ends the
+   * reason before them ({@link #endingASentence}).
+   *
+   * <p>The directives share a line with the model's own words, which come first ({@link
+   * #beforeACodeSpan}).
    */
-  static String unsettledReplyNote(String reason, boolean lone) {
+  static String unsettledReplyNote(String reason, BotIdentity botIdentity) {
+    var held = beforeACodeSpan(reason);
     return REPLY_LEAD_IN
         + " "
-        + reason.strip()
-        + (lone ? " If the reply declines the finding, reply again to keep the decline." : "");
+        + endingASentence(held)
+        + " To settle it, "
+        + (ModelStatusScreen.DESCRIPTION_HELD_NOTE.equals(held)
+            ? "edit the description, change the code"
+            : "change the code")
+        + ", reply `@"
+        + botIdentity.primaryMention()
+        + " resolved` on its thread, or decline it on the PR conversation with `@"
+        + botIdentity.primaryMention()
+        + " declined <path>:<line> — <title>` and the reason on the next line.";
+  }
+
+  /**
+   * {@code text}, which may hold a reply's or a model's words, made ready for the bot to write a
+   * code span after it on one line: put on one line, and each of its backticks that no run of its
+   * own closes escaped ({@link CodeSpans#selfContained}). Such a backtick would pair with the
+   * span's opening one, and the review body would post the mention and placeholders the span holds
+   * as escaped text, not as the command they name.
+   */
+  static String beforeACodeSpan(String text) {
+    return CodeSpans.selfContained(MarkdownSafe.oneLine(text));
+  }
+
+  /** What ends a sentence: a full stop, a question or exclamation mark, or an ellipsis. */
+  private static final String SENTENCE_ENDS = ".?!…";
+
+  /** What may follow the end of a sentence and still close it: closing quotes and brackets. */
+  private static final String AFTER_SENTENCE_END = "\"'”’)]";
+
+  /**
+   * The markers that close emphasis ({@code *} or {@code _}, once or twice) or a strikethrough
+   * ({@code ~~}), which may follow the end of a sentence too ({@link #closesEmphasis}).
+   */
+  private static final String EMPHASIS_MARKERS = "*_~";
+
+  /**
+   * {@code text} as a sentence: as it is when it already ends one, otherwise with a full stop, so
+   * that a reason such as "still there" does not run into the sentence after it. It ends one when
+   * the character before the closing quotes, brackets and emphasis markers it ends with ({@link
+   * #pastClosers}) is a sentence end ({@link #SENTENCE_ENDS}) and those markers close emphasis
+   * around it ({@link #closesEmphasis}): "not in the diff.**" does not show its full stop twice,
+   * while {@code java.util.*} still gets one. The closers are read once, from the end.
+   */
+  private static String endingASentence(String text) {
+    var tail = pastClosers(text, text.length());
+    var ended =
+        tail > 0 && SENTENCE_ENDS.indexOf(text.charAt(tail - 1)) >= 0 && closesEmphasis(text, tail);
+    return ended ? text : text + ".";
+  }
+
+  /**
+   * Whether the emphasis markers among the closers that end {@code text} from {@code tail} on close
+   * emphasis around the sentence end before them, as in "not in the diff.**", rather than end a
+   * pattern, as in {@code src/*.java and .*}: there is none, or the sentence end follows a letter
+   * or digit, closing quotes and brackets aside (as in "(the executor).**"), and each marker has a
+   * run before {@code tail} that can open emphasis ({@link #opensBefore}). A marker the text holds
+   * nowhere before, as in {@code java.util.*}, or only before a blank, as in {@code java.util.* and
+   * java.io.*}, opens nothing.
+   */
+  private static boolean closesEmphasis(String text, int tail) {
+    var before = pastClosers(text, tail - 1);
+    var afterAWord = before > 0 && Character.isLetterOrDigit(text.charAt(before - 1));
+    for (var marker : EMPHASIS_MARKERS.toCharArray()) {
+      if (text.indexOf(marker, tail) >= 0 && !(afterAWord && opensBefore(text, marker, tail))) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /**
+   * Whether a run of {@code marker} before {@code end} in {@code text} can open emphasis: one that
+   * a character other than a blank follows, as GitHub requires of an opening run. In {@code
+   * java.util.* and} the marker is followed by a blank and opens nothing. Read from {@code end}
+   * back, the last marker of a run is met first, and it is the one the run's next character
+   * follows; {@code end} is right after a sentence end, so that character is in the text.
+   */
+  private static boolean opensBefore(String text, char marker, int end) {
+    for (var at = text.lastIndexOf(marker, end - 1);
+        at >= 0;
+        at = text.lastIndexOf(marker, at - 1)) {
+      var next = text.charAt(at + 1);
+      if (next != marker && !isHorizontalSpace(next)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** {@code at} moved back past the closing quotes, brackets and emphasis markers before it. */
+  private static int pastClosers(String text, int at) {
+    var end = at;
+    while (end > 0
+        && (AFTER_SENTENCE_END.indexOf(text.charAt(end - 1)) >= 0
+            || EMPHASIS_MARKERS.indexOf(text.charAt(end - 1)) >= 0)) {
+      end--;
+    }
+    return end;
   }
 
   /**

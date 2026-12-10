@@ -123,7 +123,7 @@ command word gets a written answer instead.
 | `/remember <text>` | Remember a convention for later reviews of this repository | write |
 | `/forget <id>` | Retract one remembered learning | write |
 | `@thrillhousebot resolved <path>:<line> — <title>` | Close an earlier finding that has no review thread (see **Clearing a finding with no thread** under Configuration), or, replied on a finding's own thread, close that finding and resolve the thread | write |
-| `@thrillhousebot declined <path>:<line> — <title>` | Decline an earlier finding that has no review thread, with the reason on the following lines (see **Declining a finding with no thread** under Configuration) | write |
+| `@thrillhousebot declined <path>:<line> — <title>` | Decline an earlier finding that has no review thread, or one the review keeps open after a reply on its thread, with the reason on the following lines (see **Declining a finding with no thread** under Configuration) | write |
 
 **Access.** Every slash command except `/help` needs write access to the
 repository, or a login listed in
@@ -1149,7 +1149,9 @@ passage with no letter or digit, is too short to show it was taken out, so a
 finding quoting only such passages keeps the check on its file. A maintainer's
 reply on its thread does not turn that fix into a decline. While the description
 still holds any of the quoted passages, the finding stays open and its status
-note says so.
+note says so. Once a maintainer has replied on its thread, the review body also
+names what settles it, editing the description first (see
+[Re-checking declines](#re-checking-declines)).
 
 A finding counts as one about the description only when its title says what the
 PR, or its description, title or body, states, says, claims or promises, or what
@@ -1212,12 +1214,19 @@ the claim and the contradicting line. The check is conservative:
   thread, the review body says why, while the decline re-check is enabled. A
   decline the re-check overturns reads "Decline re-checked against the code
   and not accepted: …" with the code (a line, or a comment that says the path
-  runs concurrently) that refutes the reply. Otherwise the model's status note
-  is quoted under "Reply on this finding's thread weighed, finding kept open:
-  …", since the reply may decline the finding or acknowledge it; while the
-  thread has a single reply, the note ends with "If the reply declines the
-  finding, reply again to keep the decline." A finding nobody replied to, or
-  whose status note is empty, gets no such note.
+  runs concurrently) that refutes the reply. Otherwise the status note is
+  quoted under "Reply on this finding's thread weighed, finding kept open:
+  …", since the reply may decline the finding or acknowledge it. That note is
+  the model's reason, or, when the model reported the finding resolved and the
+  bot kept it open because its file is unchanged or its flagged code is still
+  in the diff, the bot's reason. It ends with what settles the finding: "To
+  settle it, change the code, reply `@thrillhousebot resolved` on its thread,
+  or decline it on the PR conversation with
+  `@thrillhousebot declined <path>:<line> — <title>` and the reason on the
+  next line." For a finding about the PR description it names editing the
+  description first. It does not ask for another reply on the thread: the
+  review weighs that like the first. A finding nobody replied to, or whose
+  status note is empty, gets no such note.
 
 A follow-up round's model reports on the findings of the newest round that
 raised any. A decline on a finding from an older round is weighed by the
@@ -1342,6 +1351,11 @@ carrying the `path:line` and title still belongs to the directive.
 The value is validated two frames up, in `RequestGuard`, and this helper is
 private to that path.
 ```
+
+The same comment also declines a finding that has a thread, when the review
+keeps that finding open after a reply there. The review body's note on such a
+finding names this comment among the ways to settle it (see
+[Re-checking declines](#re-checking-declines)).
 
 The word is `declined`, not `decline`. All the rules for `resolved` apply
 unchanged: plain-text directive, both locator and title, write access, quoted

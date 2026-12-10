@@ -1457,10 +1457,11 @@ public class FollowUpAnalyzer {
 
   /**
    * Sentence appended to a contradiction note when the decline came from the PR conversation. The
-   * note's own closing line says to reply again; a finding declined this way has no thread to reply
-   * on, so it names the reply that ends the re-check for it. The directive is in a code span, as
-   * the bot's other hints are: the note is posted as prose ({@link MarkdownSafe#prose}), which
-   * guards a bare {@code @} and leaves a code span as written.
+   * note's own closing line says to reply again; a finding declined this way may have no thread to
+   * reply on, so it names the reply that ends the re-check for it. The directive is in a code span,
+   * as the bot's other hints are: the note is posted as prose ({@link MarkdownSafe#prose}), which
+   * guards a bare {@code @} and leaves a code span as written, and the note before it is made ready
+   * for one ({@link RebuttalContradiction#beforeACodeSpan}).
    */
   private static String conversationRecheckHint(BotIdentity botIdentity) {
     return " A second `@"
@@ -2999,8 +3000,11 @@ public class FollowUpAnalyzer {
    * the review body showed only the deterministic re-checks' notes: a maintainer who declined got
    * no answer on why the finding still blocks. Now the body carries the model's reason too ({@link
    * RebuttalContradiction#unsettledReplyNote}). The reply may decline or acknowledge the finding,
-   * and nothing here reads which, so the note does not call it a decline. A lone reply is told how
-   * to keep a decline; after a second one the model's verdict stands as it is.
+   * and nothing here reads which, so the note does not call it a decline. A {@code resolved} the
+   * content check held ({@link ModelStatusScreen}) arrives here as an {@code unresolved} under the
+   * check's note, which is put under the lead-in the same way. However many replies the thread
+   * carries, the note names what settles the finding and asks for no further reply, which would be
+   * weighed like the first (#1701).
    *
    * <p>Only while the re-check is enabled, as every decline note is, and only for a status with a
    * reason to show that does not already carry either lead-in.
@@ -3036,15 +3040,11 @@ public class FollowUpAnalyzer {
       return status;
     }
     Long rootId = rootCommentId(previous.get(id - 1), id, inlineComments, botIdentity);
-    var replies =
-        rootId == null
-            ? List.<String>of()
-            : humanReplies(rootId, inlineComments, botIdentity, writers);
-    if (replies.isEmpty()) {
+    if (rootId == null || humanReplies(rootId, inlineComments, botIdentity, writers).isEmpty()) {
       return status;
     }
     return new ReviewResponse.PreviousFindingStatus(
-        id, status.status(), RebuttalContradiction.unsettledReplyNote(note, replies.size() == 1));
+        id, status.status(), RebuttalContradiction.unsettledReplyNote(note, botIdentity));
   }
 
   /**
@@ -3374,7 +3374,9 @@ public class FollowUpAnalyzer {
    * as does a disabled re-check or a round with no reviewed code to check against. The reason is
    * handed to {@link RebuttalContradiction} raw, which strips quoted material itself; only the
    * clipped claim it returns is logged, and through {@link LogSafe} like every other maintainer- or
-   * model-supplied value.
+   * model-supplied value. The note quotes the claim and the contradicting code line, and the hint
+   * after it is a code span, so the note is made ready for one ({@link
+   * RebuttalContradiction#beforeACodeSpan}).
    */
   private static ReviewResponse.PreviousFindingStatus conversationDeclineStatus(
       int id,
@@ -3401,7 +3403,10 @@ public class FollowUpAnalyzer {
             + " reviewed code shows '%s'",
         id, LogSafe.oneLine(contradiction.claim()), LogSafe.oneLine(contradiction.evidence()));
     return new ReviewResponse.PreviousFindingStatus(
-        id, STATUS_UNRESOLVED, contradiction.note() + conversationRecheckHint(botIdentity));
+        id,
+        STATUS_UNRESOLVED,
+        RebuttalContradiction.beforeACodeSpan(contradiction.note())
+            + conversationRecheckHint(botIdentity));
   }
 
   /**

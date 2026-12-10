@@ -644,6 +644,38 @@ also posts a finding through the publisher and finds its thread from the stored 
   is numbered for the model (#1701, below), so its `resolved` closes the finding before the
   backstop records the reply as a decline; any other status leaves that standing decline. A
   finding about code is never numbered that way, so its decline keeps this re-check.
+- **A finding kept open over a reply is told what settles it, never to reply again** (#963,
+  #1701). An effective-round finding still `unresolved` after a write-access reply on its thread
+  gets `RebuttalContradiction.unsettledReplyNote` (`FollowUpAnalyzer.explainUnsettledReplies`,
+  while the re-check is enabled): the model's reason, or the content check's note when it held a
+  `resolved` (`CONTRADICTED_NOTE`, `DESCRIPTION_HELD_NOTE`), under `REPLY_LEAD_IN` and ended by one
+  full stop, then the exits that settle it, whatever the number of replies: changing the code
+  (editing the description named first under `DESCRIPTION_HELD_NOTE`), `@thrillhousebot resolved`
+  replied on its thread (`clearedOnOwnThread`), and the `declined` directive on the PR
+  conversation (`declineNamedInConversation`), both under `BotIdentity.primaryMention`. The
+  directives are code spans on the reason's line, so the reason is flattened to one line and each
+  backtick no run of its own closes is escaped (`RebuttalContradiction.beforeACodeSpan`, over
+  `CodeSpans.selfContained`): it would pair with the first directive's and `prose` would post the
+  mentions guarded. A reopened conversation decline's note, which quotes the claim and the code
+  line, gets the same before `conversationRecheckHint`. The reason's full stop is not doubled
+  after closing quotes, brackets or emphasis markers (`endingASentence`, one pass from the end).
+  A trailing `*`, `_` or `~` counts as closing emphasis only when a run of the same marker before
+  it can open emphasis (a character other than a blank follows it) and the sentence end before it
+  follows a letter or digit, closing quotes and brackets aside (`closesEmphasis`). So
+  `java.util.*`, `src/*.java and .*` and `java.util.* and java.io.*` still get a full stop. Known
+  limit: a pattern that ends in a word's `.*` after an opening marker, as in
+  `Match *.java or foo.*`, reads as emphasis, as GitHub shows it, and gets none
+  (`RebuttalContradictionTest.aPatternAfterAWordWithAnOpeningMarkerBeforeItReadsAsEmphasis`).
+  A further reply is only weighed again: `declineContradiction` acts on a `justified` alone, so no
+  rule ends this hold on a second reply, and on #1647 the model read both replies as a fix and the
+  content check held the finding both times. "Reply again" is said only where a second reply ends
+  a push-back: the re-check's notes (`NOTE_LEAD_IN`: `Contradiction.note`, `heldPremiseNote`,
+  `unconfirmedPremiseNote`) and `conversationRecheckHint`. `KeptFindingExitsTest` takes each exit
+  round after round. Known
+  limits: the thread clear needs the thread its marker finds (`markerRootComment`), while the note
+  is also written for one found by title alone; the conversation decline does not name a finding
+  whose posted locator another finding shares (`conversationMayName`); and with the re-check off
+  no note is written.
 - **Only a verified writer's comment changes a finding's status.** `VerifiedWritersResolver` asks
   GitHub for the collaborator permission of each distinct comment author whose
   `author_association` could hold write access, once per review in `ReviewContextLoader.load`
@@ -798,6 +830,8 @@ also posts a finding through the publisher and finds its thread from the stored 
   - The model's `resolved` is still needed. On a file unchanged since the raising round, or whose
     change is unknown with its anchor present, `ModelStatusScreen` lets it stand when the claim is
     withdrawn and holds it under `DESCRIPTION_HELD_NOTE` while the text still holds a passage.
+    After a maintainer's reply on its thread, the review body's note names editing the
+    description first among the exits (see the reply note rule above).
   - An older round's such finding that no file rule lists is numbered last (`priorListing`'s
     `CLAIM_WITHDRAWN` tier, after the changed and the unknown ones, so no other id moves), answered
     on its own thread or not, and left out of the "answered in earlier rounds" section by that
