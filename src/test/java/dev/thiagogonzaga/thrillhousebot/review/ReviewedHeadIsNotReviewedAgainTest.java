@@ -87,6 +87,26 @@ class ReviewedHeadIsNotReviewedAgainTest {
         "owner", "repo", 42, sha, "title", null, "", "main", 1L, TestScopes.REPOSITORY_ID, false);
   }
 
+  /**
+   * The automatic request a {@code pull_request} event makes, such as a {@code ready_for_review}:
+   * it carries the pull request's title, description and base.
+   */
+  private static ReviewOrchestrator.ReviewRequest event(String sha) {
+    return new ReviewOrchestrator.ReviewRequest(
+        "owner",
+        "repo",
+        42,
+        sha,
+        "title",
+        "description",
+        "",
+        "main",
+        1L,
+        TestScopes.REPOSITORY_ID,
+        false,
+        "main");
+  }
+
   private static ReviewOrchestrator.ReviewRequest manual() {
     return new ReviewOrchestrator.ReviewRequest(
         "owner",
@@ -105,7 +125,28 @@ class ReviewedHeadIsNotReviewedAgainTest {
   /** Every automatic review is posted for the head it names, and the manual one for this head. */
   private void theManualReviewIsOf(String head) {
     when(orchestrator.review(any())).thenAnswer(Reviews::posted);
-    when(orchestrator.review(manual())).thenReturn(Optional.of(head));
+    when(orchestrator.review(manual())).thenReturn(postedByTheManualReview(head));
+  }
+
+  /**
+   * The manual review was posted for {@code head}, with the title, description and base it read of
+   * the pull request: the ones {@link #event} carries.
+   */
+  private static Optional<ReviewOrchestrator.ReviewRequest> postedByTheManualReview(String head) {
+    return Optional.of(
+        new ReviewOrchestrator.ReviewRequest(
+            "owner",
+            "repo",
+            42,
+            head,
+            "title",
+            "description",
+            "",
+            "main",
+            1L,
+            TestScopes.REPOSITORY_ID,
+            true,
+            "main"));
   }
 
   private void awaitIdle() {
@@ -218,7 +259,7 @@ class ReviewedHeadIsNotReviewedAgainTest {
             invocation -> {
               started.countDown();
               assertTrue(finish.await(5, TimeUnit.SECONDS));
-              return Optional.of("sha2");
+              return postedByTheManualReview("sha2");
             });
     dispatcher.dispatch(manual());
     assertTrue(started.await(5, TimeUnit.SECONDS));
@@ -255,7 +296,7 @@ class ReviewedHeadIsNotReviewedAgainTest {
             invocation -> {
               started.countDown();
               assertTrue(finish.await(5, TimeUnit.SECONDS));
-              return Optional.of("sha2");
+              return postedByTheManualReview("sha2");
             });
     dispatcher.dispatch(manual());
     assertTrue(started.await(5, TimeUnit.SECONDS));
@@ -281,7 +322,7 @@ class ReviewedHeadIsNotReviewedAgainTest {
             invocation -> {
               started.countDown();
               assertTrue(finish.await(5, TimeUnit.SECONDS));
-              return Optional.of("sha2");
+              return postedByTheManualReview("sha2");
             });
     dispatcher.dispatch(manual());
     assertTrue(started.await(5, TimeUnit.SECONDS));
@@ -303,7 +344,7 @@ class ReviewedHeadIsNotReviewedAgainTest {
   void theEntryOfAHeldReviewThatAlreadyRanIsDroppedWithoutBeingCounted() {
     when(orchestrator.review(automatic("sha1"))).thenAnswer(Reviews::posted);
     when(orchestrator.review(automatic("sha2"))).thenReturn(Reviews.notPosted());
-    when(orchestrator.review(manual())).thenReturn(Optional.of("sha2"));
+    when(orchestrator.review(manual())).thenReturn(postedByTheManualReview("sha2"));
     aPushIsHeldBackInsideTheWindow();
     theWindowCloses();
     deferred.handBack(deferred.takeDue().getFirst(), dispatcher::dispatchDeferred);
@@ -327,7 +368,7 @@ class ReviewedHeadIsNotReviewedAgainTest {
             invocation -> {
               started.countDown();
               assertTrue(finish.await(5, TimeUnit.SECONDS));
-              return Optional.of("sha2");
+              return postedByTheManualReview("sha2");
             });
     dispatcher.dispatch(manual());
     assertTrue(started.await(5, TimeUnit.SECONDS));
@@ -414,8 +455,8 @@ class ReviewedHeadIsNotReviewedAgainTest {
     dispatcher.dispatch(manual());
     awaitIdle();
 
-    assertTrue(dispatcher.alreadyReviewed(automatic("SHA2")));
-    assertFalse(dispatcher.alreadyReviewed(automatic("sha3")));
+    assertTrue(dispatcher.alreadyReviewed(event("SHA2")));
+    assertFalse(dispatcher.alreadyReviewed(event("sha3")));
     // Remembering the head opened no window: a manual review still never delays an automatic one.
     assertEquals(
         ReviewDispatcher.RateWindowHold.NOT_HELD, dispatcher.holdForRateWindow(automatic("sha3")));
@@ -426,54 +467,117 @@ class ReviewedHeadIsNotReviewedAgainTest {
   void theHeadAnAutomaticReviewPostedForIsStillAlreadyReviewedOnceItsWindowCloses() {
     when(orchestrator.review(any())).thenAnswer(Reviews::posted);
 
-    dispatcher.dispatch(automatic("sha1"));
+    dispatcher.dispatch(event("sha1"));
     awaitIdle();
     theWindowCloses();
 
     assertEquals(
-        ReviewDispatcher.RateWindowHold.NOT_HELD, dispatcher.holdForRateWindow(automatic("sha1")));
-    assertTrue(dispatcher.alreadyReviewed(automatic("sha1")));
+        ReviewDispatcher.RateWindowHold.NOT_HELD, dispatcher.holdForRateWindow(event("sha1")));
+    assertTrue(dispatcher.alreadyReviewed(event("sha1")));
   }
 
   @Test
   void aReviewThatWasNotPostedFailedOrReportsNoHeadLeavesItsHeadToBeReviewed() {
-    when(orchestrator.review(automatic("sha1"))).thenReturn(Reviews.notPosted());
-    when(orchestrator.review(automatic("sha2"))).thenThrow(new IllegalStateException("down"));
-    when(orchestrator.review(manual())).thenReturn(Optional.of(""));
+    when(orchestrator.review(event("sha1"))).thenReturn(Reviews.notPosted());
+    when(orchestrator.review(event("sha2"))).thenThrow(new IllegalStateException("down"));
+    when(orchestrator.review(manual())).thenReturn(postedByTheManualReview(""));
 
-    dispatcher.dispatch(automatic("sha1"));
+    dispatcher.dispatch(event("sha1"));
     awaitIdle();
-    dispatcher.dispatch(automatic("sha2"));
+    dispatcher.dispatch(event("sha2"));
     awaitIdle();
     dispatcher.dispatch(manual());
     awaitIdle();
 
-    assertFalse(dispatcher.alreadyReviewed(automatic("sha1")));
-    assertFalse(dispatcher.alreadyReviewed(automatic("sha2")));
-    assertFalse(dispatcher.alreadyReviewed(automatic("")));
+    assertFalse(dispatcher.alreadyReviewed(event("sha1")));
+    assertFalse(dispatcher.alreadyReviewed(event("sha2")));
+    assertFalse(dispatcher.alreadyReviewed(event("")));
+  }
+
+  /** A review of sha1 is posted and opens the window, and a push of sha2 inside it is held back. */
+  private void aPushIsHeldBackAfterAReviewOfSha1() {
+    when(orchestrator.review(any())).thenAnswer(Reviews::posted);
+    dispatcher.dispatch(event("sha1"));
+    awaitIdle();
+    assertEquals(ReviewDispatcher.RateWindowHold.KEPT, dispatcher.holdForRateWindow(event("sha2")));
+  }
+
+  /**
+   * The sequence of the review of PR #1693 (#1680): a review of sha1 is posted and opens the
+   * window, a push of sha2 is held back by it, and only then is the {@code ready_for_review} for
+   * sha1 delivered. That event needs no review, and it does not show that the pull request left
+   * sha2: the review held back for sha2 is still kept, and runs when the window closes.
+   */
+  @Test
+  void aLateReadyForReviewOfTheReviewedHeadLeavesTheReviewHeldBackForANewerHead() {
+    aPushIsHeldBackAfterAReviewOfSha1();
+
+    assertTrue(dispatcher.alreadyReviewed(event("sha1")));
+
+    assertFalse(deferred.isEmpty(), "the review held back for sha2 is still kept");
+    theWindowCloses();
+    var due = deferred.takeDue();
+    assertEquals(List.of(automatic("sha2")), due);
+    assertEquals(
+        DeferredReviews.HandedOut.HANDED_BACK,
+        deferred.handBack(due.getFirst(), dispatcher::dispatchDeferred));
+    awaitIdle();
+    verify(orchestrator).review(automatic("sha2"));
+    verifyNoInteractions(skipEmitter);
   }
 
   @Test
-  void aDraftMarkedReadyOnTheReviewedHeadDropsTheReviewALimitHeldBack() {
+  void aDraftMarkedReadyOnTheReviewedHeadDropsTheReviewOfThatHeadALimitHeldBack() {
     when(orchestrator.review(any())).thenAnswer(Reviews::posted);
-    aPushIsHeldBackInsideTheWindow();
+    dispatcher.dispatch(event("sha1"));
+    awaitIdle();
+    // A review of sha1 itself that a limit held back, such as the repository's slots.
+    assertTrue(deferred.defer(event("sha1"), now.get()));
 
-    // The branch is forced back to sha1 and the pull request marked ready: like an event for the
-    // head the window covers, it says the pull request is back on a head already reviewed.
-    assertTrue(dispatcher.alreadyReviewed(automatic("sha1")));
+    assertTrue(dispatcher.alreadyReviewed(event("SHA1")));
 
     assertTrue(deferred.isEmpty());
-    theWindowCloses();
     assertEquals(List.of(), deferred.takeDue());
-    verify(orchestrator, never()).review(automatic("sha2"));
+    verify(orchestrator, never()).review(automatic("sha1"));
+  }
+
+  @Test
+  void aDraftMarkedReadyOnTheReviewedHeadStopsAHeldReviewOfThatHeadTheDispatcherTook()
+      throws Exception {
+    // A manual review of sha1 is posted, and opens no window.
+    theManualReviewIsOf("sha1");
+    dispatcher.dispatch(manual());
+    awaitIdle();
+    // Another manual review runs, and the review a limit held back for sha1 queues behind it.
+    var started = new CountDownLatch(1);
+    var finish = new CountDownLatch(1);
+    when(orchestrator.review(manual()))
+        .thenAnswer(
+            invocation -> {
+              started.countDown();
+              assertTrue(finish.await(5, TimeUnit.SECONDS));
+              return Reviews.notPosted();
+            });
+    dispatcher.dispatch(manual());
+    assertTrue(started.await(5, TimeUnit.SECONDS));
+    assertTrue(deferred.defer(event("sha1"), now.get()));
+    assertEquals(
+        DeferredReviews.HandedOut.HANDED_BACK,
+        deferred.handBack(deferred.takeDue().getFirst(), dispatcher::dispatchDeferred));
+
+    assertTrue(dispatcher.alreadyReviewed(event("sha1")));
+    finish.countDown();
+    awaitIdle();
+
+    verify(orchestrator, never()).review(automatic("sha1"));
+    assertTrue(deferred.isEmpty());
   }
 
   @Test
   void aDraftMarkedReadyOnAnotherHeadLeavesTheReviewALimitHeldBack() {
-    when(orchestrator.review(any())).thenAnswer(Reviews::posted);
-    aPushIsHeldBackInsideTheWindow();
+    aPushIsHeldBackAfterAReviewOfSha1();
 
-    assertFalse(dispatcher.alreadyReviewed(automatic("sha3")));
+    assertFalse(dispatcher.alreadyReviewed(event("sha3")));
 
     assertFalse(deferred.isEmpty());
   }

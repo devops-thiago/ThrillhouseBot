@@ -434,10 +434,11 @@ public class WebhookEvents {
 
   /**
    * Whether a draft was marked ready on the head the bot last posted a review of, whoever asked for
-   * it (#1680). That review stands, so no review starts and the event is a recorded skip; the rate
-   * window is not lifted for it, and what a limit held back for the pull request is ruled out as
-   * for a head the window covers ({@link ReviewDispatcher#alreadyReviewed}). A push or a {@code
-   * /review} has it reviewed again.
+   * it, with the title, description and base that review read (#1680). That review stands, so no
+   * review starts and the event is a recorded skip; the rate window is not lifted for it, and only
+   * what a limit held back for that same head is ruled out ({@link
+   * ReviewDispatcher#alreadyReviewed}). Once the title, description or base changed, marking it
+   * ready has it reviewed again; so does a push, or a {@code /review}.
    */
   private boolean readyOnAReviewedHead(String action, ReviewOrchestrator.ReviewRequest request) {
     if (!ACTION_READY_FOR_REVIEW.equals(action) || !reviewDispatcher.alreadyReviewed(request)) {

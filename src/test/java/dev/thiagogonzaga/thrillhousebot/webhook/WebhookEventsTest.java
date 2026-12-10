@@ -1491,6 +1491,73 @@ class WebhookEventsTest {
     }
   }
 
+  /**
+   * While the pull request was a draft, its title or description was edited, or its base changed,
+   * on the commit the {@code /review} approved: the review it got is not one of what is marked
+   * ready, so marking it ready has it reviewed. So has a title, description or base the review did
+   * not know: the safe side.
+   */
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("whatChangedSinceTheReview")
+  void aDraftMarkedReadyOnTheReviewedCommitIsReviewedWhenItsTextOrBaseIsNotTheOneReviewed(
+      String change, String title, String description, String baseRef) throws Exception {
+    try (var bot = new RunningBot()) {
+      bot.theManualReviewReads(title, description, baseRef);
+      bot.commentReview(1639);
+      bot.reviewsRanToTheirEnd();
+
+      deliverPullRequest("ready-1639", "ready_for_review", 1639, "owner/repo", PR_1639_HEAD);
+      bot.reviewsRanToTheirEnd();
+
+      verify(bot.orchestrator).review(automaticReviewOf(1639, PR_1639_HEAD));
+      verifyNoInteractions(skipEmitter);
+    }
+  }
+
+  /** What the {@code /review} read, when the {@code ready_for_review} says "Test PR title", ... */
+  static Stream<Arguments> whatChangedSinceTheReview() {
+    return Stream.of(
+        arguments("an edited title", "Draft: Test PR title", "PR body", "main"),
+        arguments("an edited description", "Test PR title", "PR body, work in progress", "main"),
+        arguments("a retargeted base", "Test PR title", "PR body", "develop"),
+        arguments("an unknown base", "Test PR title", "PR body", ""),
+        arguments("an unknown title and description", "", "", "main"));
+  }
+
+  /**
+   * The sequence of the review of PR #1693 (#1680): an automatic review of a commit is posted and
+   * opens the window, a push inside the window is held back, and the {@code ready_for_review} for
+   * the first commit is delivered only then. It is skipped as already reviewed, and the review held
+   * back for the push is still kept for when the window closes.
+   */
+  @Test
+  void aLateReadyForReviewOfTheReviewedCommitKeepsTheReviewHeldBackForANewerPush()
+      throws Exception {
+    try (var bot = new RunningBot()) {
+      deliverPullRequest("opened-x", "opened", 1639, "owner/repo", "sha-x");
+      bot.reviewsRanToTheirEnd();
+      deliverPullRequest("push-y", "synchronize", 1639, "owner/repo", "sha-y");
+      bot.reviewsRanToTheirEnd();
+      assertFalse(bot.deferred.isEmpty(), "the push inside the window is held back");
+
+      deliverPullRequest("late-ready-x", "ready_for_review", 1639, "owner/repo", "sha-x");
+      bot.reviewsRanToTheirEnd();
+
+      verify(bot.orchestrator, times(1)).review(any());
+      assertFalse(bot.deferred.isEmpty(), "the review held back for sha-y is still kept");
+      verify(skipEmitter)
+          .recordSkip(
+              ReviewSkipReason.ALREADY_REVIEWED,
+              12345L,
+              "owner",
+              "repo",
+              1639,
+              "marked ready for review on sha-x, which the bot already reviewed; push a commit or"
+                  + " comment /review to review it again");
+      verifyNoMoreInteractions(skipEmitter);
+    }
+  }
+
   private static ReviewOrchestrator.ReviewRequest automaticReviewOf(int prNumber, String headSha) {
     return new ReviewOrchestrator.ReviewRequest(
         "owner",
@@ -1509,13 +1576,18 @@ class WebhookEventsTest {
 
   /**
    * The webhook in front of a real dispatcher and the rate window as it ships, with a model stub
-   * that posts every review: a manual one of {@link #PR_1639_HEAD}, an automatic one of the head it
-   * names.
+   * that posts every review: a manual one of {@link #PR_1639_HEAD}, with the title, description and
+   * base it read, an automatic one of the head, title, description and base its event names.
    */
   private final class RunningBot implements AutoCloseable {
     private final ReviewOrchestrator orchestrator = mock(ReviewOrchestrator.class);
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private final DeferredReviews deferred = new DeferredReviews();
     private final AutoReviewRateLimiter limiter;
+    // What a manual review reads of the pull request: by default what its events carry.
+    private String manualTitle = "Test PR title";
+    private String manualDescription = "PR body";
+    private String manualBaseRef = "main";
 
     RunningBot() throws NoSuchMethodException {
       var shipped =
@@ -1530,7 +1602,8 @@ class WebhookEventsTest {
           .thenAnswer(
               invocation -> {
                 ReviewOrchestrator.ReviewRequest request = invocation.getArgument(0);
-                return Optional.of(request.isManualTrigger() ? PR_1639_HEAD : request.commitSha());
+                return Optional.of(
+                    request.isManualTrigger() ? readByAManualReview(request) : request);
               });
       events =
           newEvents(
@@ -1541,7 +1614,7 @@ class WebhookEventsTest {
                   orchestrator,
                   limiter,
                   new AutoReviewSlots(config),
-                  new DeferredReviews(),
+                  deferred,
                   skipEmitter,
                   mock(CiHoldRevisit.class),
                   mock(ApprovalOnPush.class),
@@ -1549,6 +1622,31 @@ class WebhookEventsTest {
                   mock(HeldReviewDraftCheck.class),
                   OpenTelemetry.noop(),
                   new WithdrawalTiming()));
+    }
+
+    /** The request as a manual review resolves it: the head and the text and base it reads. */
+    private ReviewOrchestrator.ReviewRequest readByAManualReview(
+        ReviewOrchestrator.ReviewRequest request) {
+      return new ReviewOrchestrator.ReviewRequest(
+          request.owner(),
+          request.repo(),
+          request.prNumber(),
+          PR_1639_HEAD,
+          manualTitle,
+          manualDescription,
+          "basesha456",
+          request.defaultBranch(),
+          request.installationId(),
+          request.repositoryId(),
+          true,
+          manualBaseRef);
+    }
+
+    /** What the pull request holds when a manual review reads it. */
+    void theManualReviewReads(String title, String description, String baseRef) {
+      manualTitle = title;
+      manualDescription = description;
+      manualBaseRef = baseRef;
     }
 
     /** A maintainer with write access comments {@code /review} on the pull request. */

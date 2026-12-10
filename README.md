@@ -2414,9 +2414,13 @@ reason in the dashboard summary
 11. **Already reviewed** (`reason=ALREADY_REVIEWED`): a manual `/review` of the
     same commit was posted while the automatic review waited, so the commit was not reviewed a
     second time. Nothing to do. A draft marked ready for review on the commit the bot last
-    reviewed, by a `/review` or automatically and however long ago, is counted here too; push a
-    commit or comment `/review` to have it reviewed again. A restart of the bot forgets which
-    commit that was, and the next ready-for-review is reviewed.
+    reviewed, by a `/review` or automatically and however long ago, is counted here too, while
+    its title, description and base branch are the ones that review read: after an edit to the
+    title or description, or a change of base, marking it ready has it reviewed. A review held
+    back for a newer push is still kept when such a ready-for-review arrives late. Replies such
+    as `resolved` or `declined`, and a change to `.github/thrillhousebot.yml`, are not looked at
+    here: push a commit or comment `/review` to have it reviewed again. A restart of the bot
+    forgets which commit that was, and the next ready-for-review is reviewed.
 
 A review that seems slow to start may be waiting for one of the repository's
 `AUTO_REVIEW_MAX_CONCURRENT_PER_REPO` slots.

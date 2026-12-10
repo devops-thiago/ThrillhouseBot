@@ -120,6 +120,12 @@ class ApprovalOnPushTest {
         id, "", state, commitSha, new GitHubReviewClient.ReviewResponse.User(login));
   }
 
+  /** A review of {@code sha} on the pull request, as it was posted or as a later event names it. */
+  private static ReviewOrchestrator.ReviewRequest reviewOf(String sha) {
+    return new ReviewOrchestrator.ReviewRequest(
+        "o", "r", 1, sha, "t", "b", "base", "main", 77L, 7L, false, "main");
+  }
+
   private void verifyDismissed(long reviewId, String headSha) {
     verify(reviewClient)
         .dismissReview(
@@ -167,35 +173,35 @@ class ApprovalOnPushTest {
   @Test
   void dismissalMakesAReadyForReviewOfTheCommitItApprovedReviewItAgain() {
     // A manual review approved sha1, so no window covers it; only the posted head is remembered.
-    limiter.recordPosted("o", "r", 1, "sha1");
+    limiter.recordPosted(reviewOf("sha1"));
     reviewsAre(review(1L, "APPROVED", "sha1", BOT));
 
     approvalOnPush.withdraw(PUSH);
 
     verifyDismissed(1L, "sha2");
-    assertFalse(limiter.postedReviewOf("o", "r", 1, "sha1"));
+    assertFalse(limiter.postedReviewOf(reviewOf("sha1")));
   }
 
   @Test
   void approvalAlreadyDismissedForThePostedHeadMakesItBeReviewedAgain() {
-    limiter.recordPosted("o", "r", 1, "sha1");
+    limiter.recordPosted(reviewOf("sha1"));
     // What "Dismiss stale pull request approvals" leaves behind: GitHub dismissed it on the push.
     reviewsAre(review(1L, "DISMISSED", "SHA1", BOT));
 
     approvalOnPush.withdraw(PUSH);
 
     verifyNothingDismissed();
-    assertFalse(limiter.postedReviewOf("o", "r", 1, "sha1"));
+    assertFalse(limiter.postedReviewOf(reviewOf("sha1")));
   }
 
   @Test
   void approvalOfAnotherHeadDismissedElsewhereLeavesThePostedHeadReviewed() {
-    limiter.recordPosted("o", "r", 1, "sha1");
+    limiter.recordPosted(reviewOf("sha1"));
     reviewsAre(review(1L, "DISMISSED", "sha0", BOT), review(2L, "COMMENTED", "sha1", BOT));
 
     approvalOnPush.withdraw(PUSH);
 
-    assertTrue(limiter.postedReviewOf("o", "r", 1, "sha1"));
+    assertTrue(limiter.postedReviewOf(reviewOf("sha1")));
   }
 
   @Test

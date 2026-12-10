@@ -382,7 +382,7 @@ class HeldReviewRuledOutTest {
             invocation -> {
               started.countDown();
               assertTrue(finish.await(5, TimeUnit.SECONDS));
-              return Optional.of("sha2");
+              return Reviews.posted(manual(), "sha2");
             });
     dispatcher.dispatch(manual());
     assertTrue(started.await(5, TimeUnit.SECONDS));
@@ -516,7 +516,7 @@ class HeldReviewRuledOutTest {
             1L,
             TestScopes.REPOSITORY_ID,
             true);
-    when(orchestrator.review(manual)).thenReturn(Optional.of("SHA2"));
+    when(orchestrator.review(manual)).thenReturn(Reviews.posted(manual, "SHA2"));
 
     dispatcher.dispatch(manual);
     var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);

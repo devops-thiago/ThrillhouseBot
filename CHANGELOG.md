@@ -69,12 +69,18 @@ All notable changes to ThrillhouseBot.
   (#1680): marking a draft ready lifted the rate window and started a full review even when the
   bot had just posted one of that same commit, for instance after a maintainer's `/review` on the
   draft, so the commit was reviewed, and approved, twice. Past the one-minute window nothing
-  remembered the earlier review. The bot now remembers the commit it last posted a review of on
-  each pull request, whoever asked for it, and a `ready_for_review` for that commit starts no
-  review and is counted as skipped (`reason=ALREADY_REVIEWED`). A push, or a `/review`, still has
-  it reviewed, and so does marking it ready once the bot's approval of it was withdrawn. The memory
-  is per replica and a restart forgets it, after which the next `ready_for_review` is reviewed as
-  before. Opening, reopening and pushing are unchanged.
+  remembered the earlier review. The bot now remembers what it last posted a review of on each
+  pull request, whoever asked for it: the commit, the title and description, and the base branch.
+  A `ready_for_review` for that commit, with the same title, description and base, starts no
+  review and is counted as skipped (`reason=ALREADY_REVIEWED`). One that arrives after the title
+  or description was edited, or the base changed, is reviewed, as is one where any of them is
+  unknown. A push, or a `/review`, still has it reviewed, and so does marking it ready once the
+  bot's approval of it was withdrawn. Such a skip leaves a review held back for a newer push in
+  place, so a `ready_for_review` delivered late does not drop it. `resolved` and `declined`
+  replies and a changed `.github/thrillhousebot.yml` on the same commit are not compared; comment
+  `/review` to have it reviewed again. The memory is per replica and a restart forgets it, after
+  which the next `ready_for_review` is reviewed as before. Opening, reopening and pushing are
+  unchanged.
 
 ### Errata
 

@@ -1329,9 +1329,10 @@ sentence `ReviewPublisher` adds above the footer is placed by it. A reader
   all default to a non-zero value, declared on `ThrillhouseConfig` and in `application.properties`
   alike (`CostLimitDefaultsTest`); `0` stays the operator's way to turn one off. `ready_for_review`
   lifts the window once per head (`AutoReviewRateLimiter.clearForReadyHead`, which remembers the
-  last eight heads of a pull request), but never for the head the bot last posted a review of:
-  that event is skipped before the window is touched (`WebhookEvents.readyOnAReviewedHead`, #1680,
-  below). An automatic review
+  last eight heads of a pull request), but never for the head the bot last posted a review of
+  while the title, description and base are the ones that review read: that event is skipped
+  before the window is touched (`WebhookEvents.readyOnAReviewedHead`, #1680, below). An automatic
+  review
   takes its repository's slot in `ReviewDispatcher.reviewWithinRepositoryLimit` and returns it
   however the review ends; it waits on its own worker, so a queued review is never dropped, and
   the rate window is read again once the slot is held. A manual review takes no slot, and a
@@ -1367,8 +1368,9 @@ sentence `ReviewPublisher` adds above the footer is placed by it. A reader
   calls `dispatchDeferred` inside the store's update of that entry, and `dispatch` forgets the
   entry before it queues, so a request handed back late cannot replace a newer push already queued
   for the pull request's worker. **A head is reviewed once, whoever asked.** `ReviewOrchestrator.review`
-  returns the head it posted a review of, which for a manual `/review` is known only then (its
-  request names none). `ReviewDispatcher.afterPosted` drops the entry held for that head
+  returns the request it posted a review of as it resolved it: its head, which for a manual
+  `/review` is known only then (its request names none), and the title, description and base it
+  read. `ReviewDispatcher.afterPosted` drops the entry held for that head
   (`DeferredReviews.reviewed`), and after a manual review also the request queued behind it for
   that head (`PerPrState.dropQueuedFor`) and makes an open rate window cover the head
   (`AutoReviewRateLimiter.coverHead`: the deadline does not move and no window is opened, so a
@@ -1376,15 +1378,24 @@ sentence `ReviewPublisher` adds above the footer is placed by it. A reader
   unnecessary is counted once as `ALREADY_REVIEWED`, whether it waited in the store, in the
   queue or in both; `dropQueuedFor` clears what was counted for the dropped request, and a
   `/review` that had been replaced in the queue by that request is answered
-  (`RunningReviewCoverage.notifyPosted`). `afterPosted` also records the head, for a manual and an
-  automatic review alike, as the pull request's last reviewed one
-  (`AutoReviewRateLimiter.recordPosted`: one head per pull request, kept whatever the interval and
-  past any window, bounded by dropping the oldest half at `SWEEP_THRESHOLD`). A `ready_for_review`
-  for that head (#1680) starts no review and lifts no window: `WebhookEvents.readyOnAReviewedHead`
-  asks `ReviewDispatcher.alreadyReviewed`, after the pause and the trigger filters and before
-  `heldByRateWindow`, which rules out what a limit held back like an event for a covered head
-  (`ruleOutForCoveredHead`), and records `ALREADY_REVIEWED`. No other action asks. The head is
-  forgotten with the covered head when the bot's approval of it is withdrawn
+  (`RunningReviewCoverage.notifyPosted`). `afterPosted` also records, for a manual and an
+  automatic review alike, what the pull request's last review was of
+  (`AutoReviewRateLimiter.recordPosted`, `PostedHead`): the head, the fingerprint of the PR text
+  the review read (`DescriptionGapCarryover.fingerprint` of the same title and description text
+  the summary's `pr-text` marker fingerprints) and the base ref. One entry per pull request, kept
+  whatever the interval and past any window, bounded by dropping the oldest half at
+  `SWEEP_THRESHOLD`. A `ready_for_review` (#1680) for that head (case-insensitive), with the same
+  PR text and the same base, starts no review and lifts no window:
+  `WebhookEvents.readyOnAReviewedHead` asks `ReviewDispatcher.alreadyReviewed`, after the pause and
+  the trigger filters and before `heldByRateWindow`, and records `ALREADY_REVIEWED`. An edited title
+  or description, or a retargeted base, on the same head is reviewed (the description gaps are
+  judged against the PR text), and so is a text or base not known on either side, the safe side.
+  `alreadyReviewed` rules out only held work of that same head (below), never another head's kept
+  review: a `ready_for_review` delivered late, after a push the window held back, does not show
+  the pull request left the pushed head, and this check applies however long ago the review was
+  posted. `resolved` and `declined` replies and a changed `.github/thrillhousebot.yml` on the same
+  head are not compared; the skip detail says to comment `/review`. No other action asks. The
+  entry is forgotten with the covered head when the bot's approval of its head is withdrawn
   (`AutoReviewRateLimiter.forgetCoveredHead`, same predicate), so a return to that commit is
   reviewed and can be approved again. It is in memory per replica: after a restart the next
   `ready_for_review` is reviewed, the safe side. Every one of these compares commit ids;
@@ -1416,15 +1427,18 @@ sentence `ReviewPublisher` adds above the footer is placed by it. A reader
   took it), is dropped with its entry; one the dispatcher took is stopped on its worker
   (`ruleOutHeld`, asked of every state: states are kept by name, and a repository renamed
   mid-flight has two), by installation, repository and number. Do not remove an entry for such
-  a reason anywhere else, with two exceptions that act on one entry only and must stay that
+  a reason anywhere else, with three exceptions that act on one entry only and must stay that
   way. `DeferredReviewRelease.handBack` drops and counts the entry it is handing back when it
   finds the pull request paused (`dropHandedOut`: only that entry, so a head kept after a
-  `/resume` that raced the lookup is not lost with it). An event for the head the window covers,
-  and a `ready_for_review` for the head last reviewed (`alreadyReviewed`), go through
-  `ruleOutForCoveredHead`, which forgets the entry as before and stops a review the dispatcher took
-  only when it is of that same head: a delivery can be late or out of order, so it does not
-  prove the pull request left another head, and a review that starts on a head the pull
-  request has left stands down by itself. **A held review that ends without running is counted as skipped exactly
+  `/resume` that raced the lookup is not lost with it). An event for the head the window covers
+  goes through `ruleOutForCoveredHead`, which forgets the entry as before and stops a review the
+  dispatcher took only when it is of that same head (`stopHeldReviewsOfHead`): a delivery can be
+  late or out of order, so it does not prove the pull request left another head, and a review
+  that starts on a head the pull request has left stands down by itself. A `ready_for_review` for
+  the head last reviewed (`alreadyReviewed`, #1680) does not go through it: it drops the entry
+  only when it is of that same head (`DeferredReviews.reviewed`, as a posted review of the head
+  does) and stops only a held review of that head, so the review kept for a newer push survives
+  a late delivery. **A held review that ends without running is counted as skipped exactly
   once**: by the event when it records a skip of its own (`ruleOut(scope, pr)`), by `ruleOut`
   with the caller's reason when the event records none (draft conversion, closure as
   `PULL_REQUEST_CLOSED`, `/pause`), by the worker for a draft found at the start, and by the

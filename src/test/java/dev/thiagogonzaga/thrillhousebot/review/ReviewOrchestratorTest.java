@@ -9703,8 +9703,13 @@ class ReviewOrchestratorTest {
         when(aiReviewService.review(any(ReviewSession.class), any()))
             .thenReturn(new ReviewResponse(List.of(), List.of(), null));
 
-        // The request named no head: the review reports the one it read and reviewed.
-        assertEquals(Optional.of("headsha1234"), orchestrator.review(manualRequest("")));
+        // The request named no head: the review reports the one it read and reviewed, with the
+        // title, description and base it read (#1680).
+        var posted = orchestrator.review(manualRequest("")).orElseThrow();
+        assertEquals("headsha1234", posted.commitSha());
+        assertEquals("add new API", posted.prTitle());
+        assertEquals("Adds a new API endpoint", posted.prDescription());
+        assertEquals("main", posted.baseRef());
 
         verify(session).setPrTitle("add new API");
         verify(session).setCommitSha("headsha1234");
