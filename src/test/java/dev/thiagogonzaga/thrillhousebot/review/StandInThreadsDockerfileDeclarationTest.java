@@ -233,6 +233,30 @@ class StandInThreadsDockerfileDeclarationTest {
   }
 
   /**
+   * An {@code ARG} that declares several names, {@code API_TOKEN} among them, starts the stage walk
+   * from each of them, but the rail counts only an {@code ARG} that declares one name alone: the
+   * carried finding is held whatever place the name takes, where its twin with {@code ARG
+   * API_TOKEN} alone closes.
+   */
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void aCarriedFindingBelowAnArgumentDeclaringSeveralNamesIsHeld(boolean earlierRound) {
+    for (var model : MODELS) {
+      var twin =
+          new PullRequest().adds(ANGULAR, ANGULAR_LINES).carried(VET_BOARD_TOKEN, earlierRound);
+      assertClosed(twin, twin.next(model), VET_BOARD_TOKEN, earlierRound);
+      for (var declaration : List.of("ARG API_TOKEN BUILD_ID", "ARG BUILD_ID API_TOKEN")) {
+        var pullRequest =
+            new PullRequest()
+                .adds(ANGULAR, withLine(ANGULAR_LINES, 9, declaration))
+                .carried(VET_BOARD_TOKEN, earlierRound);
+
+        assertOpen(pullRequest.next(model), VET_BOARD_TOKEN);
+      }
+    }
+  }
+
+  /**
    * A line that reads {@code ARG API_TOKEN} inside another instruction, here a heredoc body, is no
    * build argument: only an instruction that is a bare {@code ARG} declares one, so the carried
    * finding is held.
