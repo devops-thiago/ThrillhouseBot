@@ -111,8 +111,15 @@ class HeadFileLinesTest {
       // The walk from ARG API_TOKEN runs past the hunk, so the screen reads each file at the head.
       patches.put(
           "svc" + i + "/Dockerfile",
-          "@@ -1,4 +1,6 @@\n FROM alpine:3.20\n+ARG API_TOKEN\n+ENV API_TOKEN=${API_TOKEN}\n"
-              + " RUN a\n RUN b\n RUN c\n");
+          """
+          @@ -1,4 +1,6 @@
+           FROM alpine:3.20
+          +ARG API_TOKEN
+          +ENV API_TOKEN=${API_TOKEN}
+           RUN a
+           RUN b
+           RUN c
+          """);
     }
     patches.put("src/Late.java", "@@ -2,1 +2,1 @@\n-y();\n+x();\n");
     var resolver = new DiffLineResolver(patches, patches.keySet(), headFiles);
