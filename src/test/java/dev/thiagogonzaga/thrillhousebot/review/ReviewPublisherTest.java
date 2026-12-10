@@ -1983,7 +1983,7 @@ class ReviewPublisherTest {
         0,
         0,
         null,
-        ReviewState.COMMENT,
+        new ReviewResult.Verdict(ReviewState.COMMENT, true, ReviewResult.CheckRunSettings.DEFAULT),
         false,
         "summary",
         List.of(),
@@ -1993,8 +1993,7 @@ class ReviewPublisherTest {
         true,
         null,
         0,
-        List.of(),
-        true);
+        List.of());
   }
 
   /** A failed check is said to have failed, and a pending one to be pending. */

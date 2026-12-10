@@ -118,7 +118,7 @@ class FindingsManifestThreadTest {
         0,
         0,
         null,
-        ReviewState.COMMENT,
+        new ReviewResult.Verdict(ReviewState.COMMENT, false, ReviewResult.CheckRunSettings.DEFAULT),
         firstReview,
         "summary",
         List.of(),
@@ -128,8 +128,7 @@ class FindingsManifestThreadTest {
         true,
         null,
         0,
-        openPrevious,
-        false);
+        openPrevious);
   }
 
   /** {@code thread} by entry line, on a pull request that carries {@code inlineComments}. */
@@ -602,7 +601,8 @@ class FindingsManifestThreadTest {
             0,
             0,
             null,
-            ReviewState.COMMENT,
+            new ReviewResult.Verdict(
+                ReviewState.COMMENT, false, ReviewResult.CheckRunSettings.DEFAULT),
             true,
             " ",
             List.of(),
@@ -612,8 +612,7 @@ class FindingsManifestThreadTest {
             true,
             null,
             0,
-            List.of(),
-            false);
+            List.of());
     publish(blank, resolver);
     refuseTheFindingOn(2);
 

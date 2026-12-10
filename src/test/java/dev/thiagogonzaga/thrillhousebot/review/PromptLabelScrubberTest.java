@@ -346,7 +346,8 @@ class PromptLabelScrubberTest {
             1,
             0,
             RiskLevel.MEDIUM,
-            ReviewState.COMMENT,
+            new ReviewResult.Verdict(
+                ReviewState.COMMENT, false, ReviewResult.CheckRunSettings.DEFAULT),
             false,
             "## Summary",
             List.of(),
@@ -356,8 +357,7 @@ class PromptLabelScrubberTest {
             true,
             null,
             0,
-            List.of(carried),
-            false);
+            List.of(carried));
     var scrubbedOpen = PromptLabelScrubber.scrub(withOpen).openPreviousFindings();
     assertEquals(1, scrubbedOpen.size());
     assertEquals("Race.", scrubbedOpen.getFirst().description());
@@ -373,7 +373,8 @@ class PromptLabelScrubberTest {
             1,
             0,
             RiskLevel.MEDIUM,
-            ReviewState.COMMENT,
+            new ReviewResult.Verdict(
+                ReviewState.COMMENT, false, ReviewResult.CheckRunSettings.DEFAULT),
             false,
             "## Summary",
             List.of(),
@@ -383,8 +384,7 @@ class PromptLabelScrubberTest {
             true,
             null,
             0,
-            List.of(carried),
-            false);
+            List.of(carried));
     assertEquals(
         "Race.",
         PromptLabelScrubber.scrub(onlyCarriedLeaks)

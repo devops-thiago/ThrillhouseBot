@@ -4,6 +4,21 @@ All notable changes to ThrillhouseBot.
 
 ## [Unreleased]
 
+### Added
+
+- **Configurable check-run failure threshold (`REVIEW_CHECK_FAIL_ON`)** (#1540): operators can now
+  choose when the `ThrillhouseBot Review` check run concludes `failure` independently of when the
+  pull request review requests changes (`blocking` default = `REQUEST_CHANGES` only, `medium` = any
+  open finding whose confidence-weighted grade reaches `MEDIUM` or higher (see
+  `REVIEW_BLOCKING_STRICTNESS`), an unknown-risk finding, or a status-only unresolved finding from
+  an earlier round; `any` = any open finding or a status-only unresolved finding from an earlier
+  round). Non-default thresholds are named in the check title. Findings still open from earlier
+  rounds count the same as new ones, the PR review event itself (`COMMENT` / `APPROVE` /
+  `REQUEST_CHANGES`) does not change, and reviews with no open findings or unresolved statuses
+  (including those held by CI gating) stay as before. Repositories can also override this in
+  `.github/thrillhousebot.yml` under `review.check-fail-on` (read from the default branch so a PR
+  cannot loosen it for itself).
+
 ### Errata
 
 - The `[0.10.0]` section's **Fixed** entry "An unmet linked-issue criterion stays listed when a

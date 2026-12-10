@@ -1322,8 +1322,8 @@ class ReviewPromptAssemblerTest {
           false,
           VerifiedWriters.none(),
           List.of(),
+          new RepoSettings(List.of(), List.of(), "", null, "none", language),
           true,
-          language,
           CitedLocationResolver.RepositoryListing.NONE);
     }
 

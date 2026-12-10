@@ -509,7 +509,8 @@ class UnconfirmedDeclineAcrossRoundsTest {
             0,
             0,
             null,
-            ReviewState.COMMENT,
+            new ReviewResult.Verdict(
+                ReviewState.COMMENT, true, ReviewResult.CheckRunSettings.DEFAULT),
             false,
             "",
             List.of(),
@@ -519,8 +520,7 @@ class UnconfirmedDeclineAcrossRoundsTest {
             true,
             null,
             0,
-            List.of(),
-            true);
+            List.of());
 
     var checkSummary = CheckSummaries.of(partial);
 

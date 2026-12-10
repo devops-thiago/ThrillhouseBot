@@ -20,6 +20,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.review.BlockingStrictness;
+import dev.thiagogonzaga.thrillhousebot.review.CheckFailOn;
 import dev.thiagogonzaga.thrillhousebot.review.Confidence;
 import dev.thiagogonzaga.thrillhousebot.review.Finding;
 import dev.thiagogonzaga.thrillhousebot.review.OpenFindings;
@@ -444,5 +446,39 @@ class NotificationPayloadsTest {
     assertThat(NotificationPayloads.slackEscape("a & <b> c")).isEqualTo("a &amp; &lt;b&gt; c");
     assertThat(NotificationPayloads.discordEscape("\\*_~`|<>[]()#-x <t:1696100000:R>"))
         .isEqualTo("\\\\\\*\\_\\~\\`\\|\\<\\>\\[\\]\\(\\)\\#\\-x \\<t:1696100000:R\\>");
+  }
+
+  @Test
+  void jsonCheckConclusionReflectsCheckFailOnWhileKeepingVerdict() throws Exception {
+    var commentWithMedium =
+        new ReviewResult(
+            List.of(finding(RiskLevel.MEDIUM, "a.java", 1, "Medium issue")),
+            0,
+            0,
+            0,
+            1,
+            RiskLevel.MEDIUM,
+            new ReviewResult.Verdict(
+                ReviewState.COMMENT,
+                false,
+                new ReviewResult.CheckRunSettings(CheckFailOn.MEDIUM, BlockingStrictness.BALANCED)),
+            true,
+            "",
+            List.of(),
+            List.of(),
+            0,
+            false,
+            true,
+            ReviewResult.TruncationDetail.EMPTY,
+            0,
+            List.of());
+
+    var json =
+        parse(
+            NotificationPayloads.render(
+                completed(commentWithMedium), NotificationFormat.JSON, false, NOW, "0.7.0"));
+
+    assertThat(json.at("/review/verdict").asText()).isEqualTo("COMMENT");
+    assertThat(json.at("/review/check_conclusion").asText()).isEqualTo("failure");
   }
 }

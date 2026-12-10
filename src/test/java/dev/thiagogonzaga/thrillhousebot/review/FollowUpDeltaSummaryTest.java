@@ -89,7 +89,7 @@ class FollowUpDeltaSummaryTest {
         findings.size(),
         0,
         RiskLevel.MEDIUM,
-        ReviewState.COMMENT,
+        new ReviewResult.Verdict(ReviewState.COMMENT, false, ReviewResult.CheckRunSettings.DEFAULT),
         false,
         "summary",
         statuses,
@@ -99,8 +99,7 @@ class FollowUpDeltaSummaryTest {
         true,
         ReviewResult.TruncationDetail.EMPTY,
         0,
-        openPrevious,
-        false);
+        openPrevious);
   }
 
   private static ReviewResult.PreviousFindingStatus replaced(int id) {
