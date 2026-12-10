@@ -48,9 +48,11 @@ final class StandInFile {
   /**
    * Characters the screen judges of one file in a review, across every reading of it (#1631):
    * parsing a line for its assignments, and judging whether it stands in, each spend the line's
-   * length, up to the longest line the scanner reads, once, when first worked out. Past it, a
-   * reading that needs another line is incomplete and its finding is kept, so a file a pull request
-   * brings in at any size costs a bounded reading; the files a review meets judge far less.
+   * length, up to the longest line the scanner reads, once, when first worked out. The parse the
+   * copied-variable check makes of the whole file ({@link View#assignmentsByKey}) spends none of
+   * it; {@link #WHOLE_FILE_CHARACTERS} bounds that check instead. Past it, a reading that needs
+   * another line is incomplete and its finding is kept, so a file a pull request brings in at any
+   * size costs a bounded reading; the files a review meets judge far less.
    */
   static final int JUDGED_CHARACTERS = 128 * 1024;
 
