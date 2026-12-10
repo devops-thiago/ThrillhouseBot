@@ -16,6 +16,7 @@
 package dev.thiagogonzaga.thrillhousebot.review;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -25,8 +26,10 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
+import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
@@ -73,5 +76,72 @@ class HeadFileLinesTest {
     assertEquals(Optional.empty(), headFiles.lines("src/OneTooMany.java"));
     verify(prClient, times(HeadFileLines.MAX_FILES))
         .getFileContent(any(), any(), any(), any(), anyString(), any());
+  }
+
+  @Test
+  void aViewWithItsOwnBudgetSharesTheFilesReadButNotTheCount() {
+    when(prClient.getFileContent(any(), any(), any(), any(), anyString(), any()))
+        .thenReturn(content("x();"));
+    var screen = headFiles.withOwnBudget();
+    for (int i = 0; i < HeadFileLines.MAX_FILES; i++) {
+      assertEquals(Optional.of(List.of("x();")), screen.lines("src/F" + i + ".java"));
+    }
+    assertEquals(Optional.empty(), screen.lines("src/Refused.java"));
+
+    // Presence keeps its whole budget: it reads the file the other view was refused, and a file
+    // that view read already comes from the same read.
+    assertEquals(Optional.of(List.of("x();")), headFiles.lines("src/Refused.java"));
+    assertEquals(Optional.of(List.of("x();")), headFiles.lines("src/F0.java"));
+    verify(prClient, times(1)).getFileContent(any(), any(), any(), any(), eq("src/F0.java"), any());
+    verify(prClient, times(HeadFileLines.MAX_FILES + 1))
+        .getFileContent(any(), any(), any(), any(), anyString(), any());
+  }
+
+  @Test
+  void theStandInScreenReadingManyFilesLeavesPresenceItsBudget() {
+    var head =
+        "FROM alpine:3.20\nARG API_TOKEN\nENV API_TOKEN=${API_TOKEN}\nRUN a\nRUN b\nRUN c\nRUN d\n";
+    when(prClient.getFileContent(any(), any(), any(), any(), anyString(), any()))
+        .thenAnswer(
+            call ->
+                content("src/Late.java".equals(call.getArgument(4)) ? "late();\nx();\n" : head));
+    var patches = new HashMap<String, String>();
+    int dockerfiles = HeadFileLines.MAX_FILES + 2;
+    for (int i = 0; i < dockerfiles; i++) {
+      // The walk from ARG API_TOKEN runs past the hunk, so the screen reads each file at the head.
+      patches.put(
+          "svc" + i + "/Dockerfile",
+          """
+          @@ -1,4 +1,6 @@
+           FROM alpine:3.20
+          +ARG API_TOKEN
+          +ENV API_TOKEN=${API_TOKEN}
+           RUN a
+           RUN b
+           RUN c
+          """);
+    }
+    patches.put("src/Late.java", "@@ -2,1 +2,1 @@\n-y();\n+x();\n");
+    var resolver = new DiffLineResolver(patches, patches.keySet(), headFiles);
+    var scan = SecurityScan.disabled();
+    for (int i = 0; i < dockerfiles; i++) {
+      scan.reportsStandInSecret(
+          new ReviewResponse.Finding(
+              "high",
+              "medium",
+              "svc" + i + "/Dockerfile",
+              2,
+              "API token passed as build ARG is persisted in image metadata",
+              "d",
+              null,
+              null),
+          resolver);
+    }
+
+    assertTrue(resolver.isFindingPresent("src/Late.java", "late();"));
+    assertTrue(resolver.isFindingPresent("svc0/Dockerfile", "RUN d"));
+    assertTrue(resolver.isFindingPresent("svc" + (dockerfiles - 1) + "/Dockerfile", "RUN d"));
+    verify(prClient, times(1))
+        .getFileContent(any(), any(), any(), any(), eq("svc0/Dockerfile"), any());
   }
 }

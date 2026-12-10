@@ -25,11 +25,14 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.NavigableMap;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Predicate;
 import java.util.function.ToIntFunction;
@@ -73,6 +76,14 @@ public final class DiffLineResolver {
     HeadFiles NONE = path -> Optional.empty();
 
     Optional<List<String>> lines(String path);
+
+    /**
+     * These files for another reader, which counts what it reads apart, so neither reader can use
+     * up the other's reads; a file either reads is still read once. This reader itself by default.
+     */
+    default HeadFiles withOwnBudget() {
+      return this;
+    }
   }
 
   /** Whether a file's content changed since the head an earlier round reviewed (#1319). */
@@ -130,7 +141,14 @@ public final class DiffLineResolver {
   private final Map<String, FileSide> byFile;
   private final Set<String> changedFiles;
   private final HeadFiles headFiles;
+
+  /** The head files the stand-in screen reads, counted apart from presence's (#1631). */
+  private final HeadFiles screenHeadFiles;
+
   private final RoundChanges roundChanges;
+
+  /** What the stand-in screen reads of each file, built once per review (#1631). */
+  private final Map<String, StandInFile> standInFiles = new ConcurrentHashMap<>();
 
   public DiffLineResolver(Map<String, String> patchesByFile) {
     this(patchesByFile, List.of());
@@ -170,6 +188,7 @@ public final class DiffLineResolver {
     this.changedFiles = new HashSet<>(changedFiles);
     this.changedFiles.addAll(patchesByFile.keySet());
     this.headFiles = headFiles;
+    this.screenHeadFiles = headFiles.withOwnBudget();
     this.roundChanges = roundChanges;
     this.index = DiffIndex.ofPatches(patchesByFile);
     this.byFile = new HashMap<>();
@@ -198,9 +217,7 @@ public final class DiffLineResolver {
    * stored about the finding, this is {@link #isFindingPresent(String, String)}.
    */
   public boolean isFindingStillPresent(ReviewResponse.Finding finding, String currentPath) {
-    var raised =
-        roundChanges.raisedAnchor(
-            SuggestionFormatter.findingKey(finding.file(), finding.line(), finding.title()));
+    var raised = raisedAnchor(finding);
     var side = raised.map(RaisedAnchor::side).orElse(Side.RIGHT);
     if (isFindingPresent(currentPath, finding.suggestionOld(), side)) {
       return true;
@@ -213,6 +230,15 @@ public final class DiffLineResolver {
       return true;
     }
     return false;
+  }
+
+  /**
+   * How {@code finding} was anchored in the round that raised it, as stored with it under its
+   * marker key (#1319); empty when that is not known.
+   */
+  public Optional<RaisedAnchor> raisedAnchor(ReviewResponse.Finding finding) {
+    return roundChanges.raisedAnchor(
+        SuggestionFormatter.findingKey(finding.file(), finding.line(), finding.title()));
   }
 
   /**
@@ -468,6 +494,40 @@ public final class DiffLineResolver {
     }
     String key = resolveKey(file, FileSide::hasLines);
     return key == null ? null : byFile.get(key).lineText().get(line);
+  }
+
+  /**
+   * Every right-side line of {@code file} the diff shows, added or context, by its number in the
+   * new file, with its text as the diff holds it (#1631). The path resolves as in {@link
+   * #getLineText}; empty when the file has no line in the diff or the path names two diff files.
+   */
+  NavigableMap<Integer, String> rightSideText(String file) {
+    String key = file == null ? null : resolveKey(file, FileSide::hasLines);
+    return key == null ? Collections.emptyNavigableMap() : linesOf(key);
+  }
+
+  /** The right-side lines of the diff file {@code key}, a key {@link #resolveKey} gave. */
+  private NavigableMap<Integer, String> linesOf(String key) {
+    return Collections.unmodifiableNavigableMap(new TreeMap<>(byFile.get(key).lineText()));
+  }
+
+  /**
+   * {@code file} as the stand-in screen reads it (#1631), built on first use and kept for the
+   * review, so every finding on the file shares one reading of it: the lines the diff shows, and
+   * the file at the head commit, read only when a reading needs a line the diff does not show. The
+   * path resolves as in {@link #getLineText}; one that names no single diff file holds no line.
+   */
+  StandInFile standInFile(String file) {
+    String key = file == null ? null : resolveKey(file, FileSide::hasLines);
+    return key == null ? StandInFile.NONE : standInFiles.computeIfAbsent(key, this::newStandInFile);
+  }
+
+  private StandInFile newStandInFile(String key) {
+    return new StandInFile(
+        key,
+        linesOf(key),
+        index.files().get(key).lastHunkReachesEndOfFile(),
+        () -> screenHeadFiles.lines(key));
   }
 
   /**
@@ -797,6 +857,23 @@ public final class DiffLineResolver {
         onlyOne(
             nearCitedLine(
                 runs, RemovedRange::rightStartLine, RemovedRange::rightEndLine, citedLine)));
+  }
+
+  /**
+   * Whether {@code quote} stands among the lines {@code file}'s patch removes and on no right-side
+   * line of it (#1631): the code it quotes is gone from the new file wherever it sat, so a finding
+   * quoting it was raised on removed lines, whatever line it cites.
+   */
+  public boolean quotedOnRemovedLinesOnly(String file, String quote) {
+    List<Predicate<String>> quoteLines = List.copyOf(anchorMatchers(quote));
+    String left = file == null ? null : resolveKey(file, FileSide::hasLeftText);
+    if (quoteLines.isEmpty()
+        || left == null
+        || byFile.get(left).removedRuns(quoteLines).isEmpty()) {
+      return false;
+    }
+    String right = resolveKey(file, FileSide::hasRightText);
+    return right == null || byFile.get(right).rightRuns(quoteLines).isEmpty();
   }
 
   /**

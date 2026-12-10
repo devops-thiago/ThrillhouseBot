@@ -173,6 +173,58 @@ public class SecurityScan {
   /** What separates identifiers in a text: anything but a letter, digit or underscore. */
   private static final Pattern NON_IDENTIFIER = Pattern.compile("\\W+");
 
+  /**
+   * The highest bar the stand-in screen reads a written-out value with: the default of the scan's
+   * entropy threshold. The screen runs whether or not the scan is on, so a threshold raised to
+   * quiet the opt-in scan does not let it drop a finding whose lines write out a value (#1631).
+   */
+  static final double STAND_IN_ENTROPY_BAR = 3.5;
+
+  /**
+   * Title words that say a value is exposed, each with its inflections ({@link #saysExposed}). A
+   * hyphenated word is read joined, as {@link #words} reads it: "hard-coded" is "hardcoded". A
+   * value injected into an environment is exported to it, so the verb "inject" is one; the noun
+   * "injection" names an attack, not an exposed value, and is not.
+   */
+  static final Set<String> EXPOSURE_WORDS =
+      Set.of(
+          "bake",
+          "bakes",
+          "baked",
+          "baking",
+          "persist",
+          "persists",
+          "persisted",
+          "persisting",
+          "export",
+          "exports",
+          "exported",
+          "exporting",
+          "expose",
+          "exposes",
+          "exposed",
+          "exposing",
+          "leak",
+          "leaks",
+          "leaked",
+          "leaking",
+          "hardcode",
+          "hardcodes",
+          "hardcoded",
+          "hardcoding",
+          "commit",
+          "commits",
+          "committed",
+          "committing",
+          "embed",
+          "embeds",
+          "embedded",
+          "embedding",
+          "inject",
+          "injects",
+          "injected",
+          "injecting");
+
   /** Longest credential key name a title repeats. */
   private static final int MAX_KEY_NAME = 40;
 
@@ -674,15 +726,10 @@ public class SecurityScan {
   }
 
   /**
-   * Drops a model finding that reports a hardcoded secret on a line whose credential-named keys are
-   * all assigned an interpolation or a placeholder ({@link SecretScanner#assignsOnlyStandIns}),
-   * such as {@code ENV API_TOKEN=${API_TOKEN}} or {@code FLEET_API_TOKEN=changeme} (#926). The
-   * finding reports a secret when its title uses one of {@link SecurityRule#GENERIC_SECRET}'s topic
-   * words, or when its title names a key the line assigns and its description uses two of those
-   * words ("BOOKING_API_TOKEN is baked into the image via ARG/ENV", #952); the line is the
-   * finding's own line on the new side of the diff, and a finding whose line is not in the diff is
-   * kept. Runs whether or not the scan is on: the scan is opt-in because it adds findings, and this
-   * only removes a model claim the line itself contradicts.
+   * Drops each model finding of {@code response} that {@linkplain #reportsStandInSecret reports a
+   * secret on lines that assign only stand-ins}. Runs whether or not the scan is on: the scan is
+   * opt-in because it adds findings, and this only removes a model claim the lines themselves
+   * contradict.
    */
   public ReviewResponse withoutStandInSecrets(
       ReviewResponse response, DiffLineResolver lineResolver) {
@@ -703,24 +750,56 @@ public class SecurityScan {
         FindingVerificationService.recount(response.summary(), kept));
   }
 
-  private boolean reportsStandInSecret(
-      ReviewResponse.Finding finding, DiffLineResolver lineResolver) {
+  /**
+   * Whether {@code finding} reports a hardcoded secret on lines whose credential-named keys are all
+   * assigned an interpolation or a placeholder (#926), such as {@code ENV API_TOKEN=${API_TOKEN}}
+   * or {@code FLEET_API_TOKEN=changeme}. The lines are those the finding stands on in the new side
+   * of the diff ({@link StandInLines}): its own line, the lines its quote holds, the whole
+   * Dockerfile instructions they belong to and the instructions of the stage that name a build
+   * argument it declares with no value, and the entries of a YAML {@code env:} block or the value
+   * of a {@code run:} key it sits on. A finding whose line is not in the diff is not one, and
+   * neither is one whose reading runs into lines neither the diff nor the head file shows, one
+   * among whose lines a value is written out or a command uses a key they assign or a variable they
+   * copy ({@code RUN ./publish.sh --token "$API_TOKEN"}), or one whose copied variable a line of
+   * the file assigns a written-out value.
+   *
+   * <p>The finding reports a secret when its title uses one of {@link
+   * SecurityRule#GENERIC_SECRET}'s topic words, or when its description uses two of them and its
+   * title names a key its own line assigns ("BOOKING_API_TOKEN is baked into the image via
+   * ARG/ENV", #952). A title that names a key only another line read assigns, or a variable a
+   * credential-named stand-in copies, reports a secret only when it also {@linkplain #saysExposed
+   * says the value is exposed} ("API_TOKEN is baked into the image" on {@code ENV
+   * VET_BOARD_API_TOKEN=${API_TOKEN}}, #1631), and so does a title with a topic word when the
+   * finding's own line assigns no credential-named key, so the drop rests on other lines: on a bare
+   * {@code ARG API_TOKEN} or an {@code env:} key, "API token build argument is declared in the
+   * final stage only" reports no secret.
+   *
+   * <p>Package-private, and with no log of its own, so a carried finding can be held to the same
+   * rule.
+   */
+  boolean reportsStandInSecret(ReviewResponse.Finding finding, DiffLineResolver lineResolver) {
     boolean titled = topicWords(words(finding.title()), SecurityRule.GENERIC_SECRET) > 0;
     if (!titled && topicWords(words(finding.description()), SecurityRule.GENERIC_SECRET) < 2) {
       return false;
     }
-    var line = lineResolver.getLineText(finding.file(), finding.line());
-    if (line == null || !SecretScanner.assignsOnlyStandIns(line, entropyThreshold)) {
-      return false;
-    }
-    return titled || namesAssignedKey(finding.title(), line);
+    var lines = StandInLines.of(finding, lineResolver);
+    boolean exposed = saysExposed(finding.title());
+    boolean claims =
+        (titled && (lines.ownLineAssigns() || exposed))
+            || lines.namedByOwnLine(finding.title())
+            || (lines.namedBy(finding.title()) && exposed);
+    return claims && lines.assignOnlyStandIns(Math.min(entropyThreshold, STAND_IN_ENTROPY_BAR));
   }
 
-  /** Whether {@code title} names, as a whole identifier in any case, a key {@code line} assigns. */
-  private static boolean namesAssignedKey(String title, String line) {
-    // Set.copyOf, not Set.of: a title repeats a word, or splits into empty tokens, often.
-    var named = Set.copyOf(Arrays.asList(NON_IDENTIFIER.split(title.toLowerCase(Locale.ROOT))));
-    return SecretScanner.assignedCredentialKeys(line).stream().anyMatch(named::contains);
+  /**
+   * Whether {@code title} says a value is exposed, by one of {@link #EXPOSURE_WORDS}: what makes a
+   * title naming a variable the lines copy, or a key a line other than the finding's own assigns, a
+   * secret claim (#1631), and a title with a topic word one when the finding's own line assigns no
+   * credential-named key. Without one, such a title can report anything about the variable, as
+   * "GITHUB_TOKEN is granted write access the job never needs" does.
+   */
+  static boolean saysExposed(String title) {
+    return words(title).stream().anyMatch(EXPOSURE_WORDS::contains);
   }
 
   /**

@@ -40,6 +40,31 @@ All notable changes to ThrillhouseBot.
   `X-Thrillhousebot-*` headers, its `bot.name` (`thrillhousebot`) and its User-Agent
   (`ThrillhouseBot/<version>`) are the same on every installation, and a notice posted under the old
   wording is still hidden when a later review tidies the pull request (#1700).
+- **A model secret finding is judged by the lines it stands on** (#1631): since v0.7.1, a model
+  finding that reports a secret is dropped when its line assigns every credential-named key only an
+  interpolation or a placeholder, such as `ENV API_TOKEN=${API_TOKEN}`. That screen read the
+  finding's own line only, so it kept such a finding anchored on `ARG API_TOKEN` above that `ENV`
+  line, on a range from one to the other, or on a workflow's `env:` line above a
+  `${{ secrets.API_TOKEN }}` entry. It now reads the lines the finding stands on: the lines its
+  suggestion quotes, the whole Dockerfile instructions they belong to and the instructions of the
+  stage that name a build argument it declares or a key the argument is copied into, and of a later
+  stage built on that one or that declares the argument again, with or without a default, and the
+  lines below a YAML `env:` key with the `run:` values of the step, job or workflow it sets them
+  for, reading the file at the head commit when the diff does not show enough of it, and a finding
+  on a file the pull request removes, or raised on the lines it removes, is kept rather than judged
+  on lines the finding is not about; so is every finding on a workflow that `pull_request_target` or
+  `workflow_run` can start. A title
+  that names the variable a line copies (`API_TOKEN` on `ENV VET_BOARD_API_TOKEN=${API_TOKEN}`) or a
+  key only another of those lines assigns, or that uses a secret word while the finding's own line
+  assigns no credential-named key, reports a secret only when it also says the value is baked,
+  persisted, exported, injected, exposed, leaked, hardcoded, committed or embedded. The finding is
+  kept when one of its lines writes out a value that reads as a credential under any key, whatever
+  marks it holds, when a command among them uses the key, when one of them builds another value on
+  the build argument rather than copying it, when one beyond the finding's own line takes a
+  credential's value from a source the screen does not read (a workflow input, another step's
+  output, a template or a command), or when a line of the file gives the copied variable a
+  written-out value. Angle brackets mark a placeholder only when no letter or digit stands outside
+  them, on the finding's own line too.
 - **A finding about the PR description closes once the description is fixed** (#1701): such a
   finding sits on a line of code, and the review kept it open while that file was unchanged, even
   after the author corrected the description and the model reported the finding resolved. A

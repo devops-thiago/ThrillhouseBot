@@ -1527,11 +1527,52 @@ informs the verdict without deciding it. Under `balanced` strictness a critical
 or high scan finding requests changes on its own.
 
 **Model secret findings on a stand-in.** Whether or not the scan is on, a model
-finding whose title reports a secret is dropped when its own line assigns every
-credential-named key an interpolation (`${VAR}`, `$VAR`, `%VAR%`, `$(…)`,
-`{{ … }}`) or a placeholder (the list under "What is skipped"), and no scan rule
-matches the line. `ENV API_TOKEN=${API_TOKEN}` names where a credential comes
-from, and `API_TOKEN=changeme` in a sample stands in for one.
+finding that reports a secret is dropped when the lines it stands on assign
+every credential-named key an interpolation (`${VAR}`, `$VAR`, `%VAR%`, `$(…)`,
+`{{ … }}`, `${{ secrets.VAR }}`) or a placeholder (the list under "What is
+skipped"), and no scan rule matches them. Angle brackets mark a placeholder
+there only when no letter or digit stands outside them (`<API_TOKEN>`).
+`ENV API_TOKEN=${API_TOKEN}` names
+where a credential comes from, and `API_TOKEN=changeme` in a sample stands in
+for one. A finding is read on its own file only: one on a file the pull request
+removes, or on a path no changed file has, is kept, and so is one raised on the
+lines the pull request removes, such as one quoting a written-out value the
+change replaced. Every finding on a workflow that `pull_request_target` or
+`workflow_run` can start is kept, since such a run can hand the repository's
+secrets to a pull request's code. The lines read are the
+finding's own line, the lines its suggestion quotes, in a Dockerfile the whole
+instructions they belong to and the later instructions of the stage that name a
+build argument declared with no value (`ARG API_TOKEN`) or a key an `ENV` or
+`ARG` instruction copies it into, and of a later stage built on that one
+(`FROM base`), which keeps what its `ENV` instructions set, or that declares the
+argument again, with or without a default, and in YAML the lines below an `env:`
+key with no value, with the `run:` values of the step, job or workflow that key
+sets them for, and the value of a `run:` key; a step that runs an action
+(`uses:`) passes the entries to it, and the finding is kept. When those lines
+run past what the diff shows, the file is read at the head commit; when it
+cannot be read, the finding is kept. The screen spends at most 128 KB on one
+file in a review, parsing a line and judging it each counting the line's length,
+up to 1000 characters (so about 64 KB of lines read), and reads a file whole for a copied variable
+only up to 512 KB; past either, the finding is kept. A finding reports a secret when its title
+uses a secret word ("token", "password", "hardcoded" and the like), or when its
+description uses two and its title names a key its own line assigns. A title
+that names a key another of those lines assigns or a variable they copy, or that
+uses a secret word while the finding's own line assigns no credential-named key
+(a bare `ARG`, an `env:` key), must also say the value is baked, persisted,
+exported, injected, exposed, leaked, hardcoded, committed or embedded. The
+finding is kept when one of those lines writes out a value that reads as a
+credential under any key, whatever marks it holds (a value made only of
+lower-case words and numbers, such as an image reference or a host and port, or
+an ARN, does not read as one), when one of them runs a command that uses the
+key, such as a `RUN` or `run:` line naming it, or hands it to an action, as a
+`with:` input naming it does, when one of them builds another value on the build
+argument rather than copying it, as `ENV AUTH="Bearer $API_TOKEN"` does, when
+one beyond the finding's own line takes a credential's value from a source the
+screen does not read, such as a workflow input (`${{ inputs.api_token }}`),
+another step's output, a template or a command, and when a line of the file
+gives the copied variable a written-out value. The file is read at the head commit for that when
+the diff does not show all of it, and when it cannot be read there, only the
+lines the diff shows are checked.
 
 **Later rounds.** A scan finding an earlier round raised is not posted again. It
 stays `unresolved` while the pattern is still on an added line, and becomes
