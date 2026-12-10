@@ -194,6 +194,12 @@ final class SecretScanner {
   private static final Pattern CREDENTIAL_KEY = Pattern.compile("(?i)" + CREDENTIAL_WORD);
 
   /**
+   * A bare reference, {@code $X} or {@code %X%}, which writes out nothing: {@link
+   * #VARIABLE_REFERENCE}, and a form of {@link #REFERENCE}.
+   */
+  private static final String BARE_REFERENCE = "\\$[A-Za-z_]\\w{0,100}+|%[A-Za-z_]\\w{0,100}+%";
+
+  /**
    * A value read from the environment or a template rather than written out (#926): {@code ${VAR}},
    * {@code ${VAR:-default}}, {@code $(command)} and {@code {{ template }}} here, and {@code $VAR}
    * and Windows {@code %VAR%} in {@link #VARIABLE_REFERENCE}. The whole value must be one such
@@ -202,8 +208,7 @@ final class SecretScanner {
   private static final Pattern INTERPOLATION =
       Pattern.compile("\\$\\{[^}]{1,200}+}|\\$\\([^)]{1,200}+\\)|\\{\\{[^}]{1,200}+}}");
 
-  private static final Pattern VARIABLE_REFERENCE =
-      Pattern.compile("\\$[A-Za-z_]\\w{0,100}+|%[A-Za-z_]\\w{0,100}+%");
+  private static final Pattern VARIABLE_REFERENCE = Pattern.compile(BARE_REFERENCE);
 
   /**
    * A GitHub expression that reads one variable of a context, with any spacing inside its braces
@@ -242,9 +247,6 @@ final class SecretScanner {
 
   /** A command whose output stands in: {@link #REFERENCE}. */
   private static final String COMMAND_REFERENCE = "\\$\\((?<command>[^)\\n]{0,400}+)\\)";
-
-  /** A bare reference, which writes out nothing: {@link #REFERENCE}. */
-  private static final String BARE_REFERENCE = "\\$[A-Za-z_]\\w{0,100}+|%[A-Za-z_]\\w{0,100}+%";
 
   /**
    * A reference that stands in for a value, each form with what it writes out itself (#1631): a

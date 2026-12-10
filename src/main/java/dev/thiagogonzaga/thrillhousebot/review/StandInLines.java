@@ -71,7 +71,7 @@ final class StandInLines {
 
   /** A Dockerfile build argument declared with no value; group 1 is its name. */
   private static final Pattern BARE_ARG =
-      Pattern.compile("\\s*+(?i:ARG)\\s++([A-Za-z_]\\w*+)\\s*+");
+      Pattern.compile("\\s*+[Aa][Rr][Gg]\\s++([A-Za-z_]\\w*+)\\s*+");
 
   /** The Dockerfile instructions that assign: a build argument and an environment variable. */
   private static final Set<String> ASSIGNING_INSTRUCTIONS = Set.of("ARG", "ENV");
