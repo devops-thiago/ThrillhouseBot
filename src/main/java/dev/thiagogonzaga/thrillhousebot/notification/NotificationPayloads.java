@@ -134,7 +134,7 @@ public final class NotificationPayloads {
   private static ObjectNode review(ReviewResult result, boolean includeContent) {
     var review = NODES.objectNode();
     review.put("verdict", result.reviewState().name());
-    review.put("check_conclusion", result.reviewState().checkRunConclusion());
+    review.put("check_conclusion", result.checkRunConclusion());
     review.put("highest_risk", Objects.toString(result.highestRisk(), null));
     review.put("held_on_ci", result.heldOnCiOnly());
     review.put("partial_coverage", result.truncated());

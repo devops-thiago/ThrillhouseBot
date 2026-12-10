@@ -1934,10 +1934,10 @@ public class FollowUpAnalyzer {
    *
    * <p>Two paths that differ only past the bound read as one here, so a directive naming one names
    * the other as well; a file path with a run of more than {@code CombiningMarks.MAX_RUN} marks is
-   * the cost. Two findings with different paths or lines whose locators post as one name are
-   * named by no conversation directive ({@link #sharedAcrossRounds}): a title is matched as a
-   * part of the comment, so one title can be read inside the other's. Two findings with the same
-   * path and line are one locator, and a directive names them.
+   * the cost. Two findings with different paths or lines whose locators post as one name are named
+   * by no conversation directive ({@link #sharedAcrossRounds}): a title is matched as a part of the
+   * comment, so one title can be read inside the other's. Two findings with the same path and line
+   * are one locator, and a directive names them.
    */
   static final class Locator {
 

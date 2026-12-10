@@ -2413,7 +2413,7 @@ class SummaryAcrossRoundsTest {
         result.openPreviousFindings().stream().anyMatch(f -> CRITICAL.title().equals(f.title())));
     assertRisk(edited, 1, 2, 2, 1);
     assertEquals(ReviewState.REQUEST_CHANGES, result.reviewState());
-    assertEquals("failure", VerdictBuilder.conclusionForResult(result));
+    assertEquals("failure", result.checkRunConclusion());
   }
 
   // #951: a "Things to double-check" item raised again. Round one's DOUBLE_CHECK has no thread;

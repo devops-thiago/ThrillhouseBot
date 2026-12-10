@@ -34,6 +34,7 @@ import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSession;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
 import dev.thiagogonzaga.thrillhousebot.github.InstructionsResolver;
+import dev.thiagogonzaga.thrillhousebot.github.RepoSettings;
 import dev.thiagogonzaga.thrillhousebot.github.ReviewLanguage;
 import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
 import dev.thiagogonzaga.thrillhousebot.review.ai.AiResponseTruncatedException;
@@ -607,8 +608,8 @@ class PurposeLeadTest {
         false,
         KnownWriters.ALL,
         List.of(),
+        new RepoSettings(List.of(), List.of(), "", null, "none", language),
         true,
-        language,
         CitedLocationResolver.RepositoryListing.NONE);
   }
 

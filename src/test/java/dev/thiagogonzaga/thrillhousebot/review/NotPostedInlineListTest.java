@@ -122,7 +122,7 @@ class NotPostedInlineListTest {
         0,
         0,
         null,
-        ReviewState.COMMENT,
+        new ReviewResult.Verdict(ReviewState.COMMENT, false, ReviewResult.CheckRunSettings.DEFAULT),
         firstReview,
         "summary",
         List.of(),
@@ -132,8 +132,7 @@ class NotPostedInlineListTest {
         true,
         null,
         0,
-        openPrevious,
-        false);
+        openPrevious);
   }
 
   /**

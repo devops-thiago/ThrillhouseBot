@@ -25,6 +25,7 @@ import java.util.BitSet;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import org.slf4j.Logger;
@@ -155,12 +156,15 @@ final class RepoSettingsParser {
       var pathInstructions = readPathInstructions(review.path("path-instructions"), source);
       var coverageArtifact = readCoverageArtifact(review.path("coverage-artifact"), source);
       var language = readLanguage(review.path("language"), source);
+      var checkFailOn = readCheckFailOn(review.path("check-fail-on"), source);
       return ignoredFiles.isEmpty()
               && pathInstructions.isEmpty()
               && coverageArtifact.isEmpty()
               && language.isEmpty()
+              && checkFailOn == null
           ? RepoSettings.EMPTY
-          : new RepoSettings(ignoredFiles, pathInstructions, coverageArtifact, source, language);
+          : new RepoSettings(
+              ignoredFiles, pathInstructions, coverageArtifact, checkFailOn, source, language);
     } catch (RuntimeException e) {
       log.warn(
           "Could not parse repository config {}; continuing with the global settings only",
@@ -380,6 +384,24 @@ final class RepoSettingsParser {
       return "";
     }
     return normalized.get();
+  }
+
+  /**
+   * Reads {@code review.check-fail-on}, the repository's check-run failure threshold ({@code
+   * blocking}, {@code medium}, or {@code any}). Missing or explicit YAML null returns {@code null}
+   * without warning; a non-scalar logs a warning and returns {@code null}. Scalar values are
+   * stripped and lowercased here; the review boundary validates them and warns before falling back
+   * to the deployment setting for an unrecognized value.
+   */
+  private static String readCheckFailOn(JsonNode node, String source) {
+    if (node.isMissingNode() || node.isNull()) {
+      return null;
+    }
+    if (!node.isValueNode()) {
+      log.warn("Repository config {}: review.check-fail-on is not a scalar; ignoring it", source);
+      return null;
+    }
+    return node.asText().strip().toLowerCase(Locale.ROOT);
   }
 
   /**

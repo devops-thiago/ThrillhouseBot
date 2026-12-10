@@ -527,7 +527,10 @@ final class BotNameReplies {
         findings.isEmpty() ? 0 : 1,
         0,
         findings.isEmpty() ? null : RiskLevel.HIGH,
-        findings.isEmpty() ? ReviewState.COMMENT : ReviewState.REQUEST_CHANGES,
+        new ReviewResult.Verdict(
+            findings.isEmpty() ? ReviewState.COMMENT : ReviewState.REQUEST_CHANGES,
+            false,
+            ReviewResult.CheckRunSettings.DEFAULT),
         false,
         "",
         statuses,
@@ -537,8 +540,7 @@ final class BotNameReplies {
         true,
         null,
         0,
-        openPrevious,
-        false);
+        openPrevious);
   }
 
   /** A round with no finding whose approval a pending check holds back. */
