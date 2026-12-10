@@ -656,4 +656,46 @@ class StandInThreadsDeclarationTest {
       assertClosed(whole, whole.next(model), finding, earlierRound);
     }
   }
+
+  /**
+   * A value with a blank in it that copies nothing into a credential-named key, a copy under a key
+   * naming no credential or a placeholder under one, leaves nothing below the line to follow: the
+   * patch that shows only the top of the script is enough, and the carried finding is closed.
+   */
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = ';',
+      value = {
+        "'MESSAGE=\"${GREETING} world\"'; true",
+        "'MESSAGE=\"${GREETING} world\"'; false",
+        "'AUTH_TOKEN=\"changeme please\"'; true",
+        "'AUTH_TOKEN=\"changeme please\"'; false"
+      })
+  void aCarriedFindingWhoseSpacedValueCopiesNothingIntoACredentialIsClosedInPart(
+      String spaced, boolean earlierRound) {
+    var finding = on(DEPLOY_SCRIPT, 4, "API_TOKEN secret is exposed in the deploy script");
+    var lines =
+        new String[] {
+          "#!/bin/sh",
+          "set -eu",
+          "OTHER=changeme",
+          "export API_TOKEN=changeme " + spaced,
+          "./build.sh",
+          "./test.sh",
+          "./deploy.sh"
+        };
+    // Three lines of context after the change: the file may run on past them.
+    var partial = new StringBuilder("@@ -1,7 +1,7 @@\n");
+    for (int number = 1; number <= lines.length; number++) {
+      partial.append(number == 4 ? "-export API_TOKEN=\n+" : " ").append(lines[number - 1]);
+      partial.append('\n');
+    }
+    for (var model : MODELS) {
+      var shown =
+          new PullRequest()
+              .patched(DEPLOY_SCRIPT, partial.toString())
+              .carried(finding, earlierRound);
+      assertClosed(shown, shown.next(model), finding, earlierRound);
+    }
+  }
 }
