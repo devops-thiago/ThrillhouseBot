@@ -24,6 +24,7 @@ import io.quarkus.logging.Log;
 import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -70,9 +71,14 @@ import java.util.regex.Pattern;
  * Portuguese, by its cue or its sentence ({@link ProseLanguage}), is cut and read with the
  * Portuguese joiners, clause ends, affirmations and violations, and its words compared with their
  * accents folded. An English citation keeps the English rules, since a carried finding may be
- * English. A criterion whose language differs from the issue's is not judged: a faithful
- * translation cannot be told from an invented criterion. With the default English setting none of
- * this applies. The Portuguese patterns read letters and word boundaries as Unicode does.
+ * English, except that "as" joins nothing in a pt-BR review, where it is also the article (#1677).
+ * A criterion whose language differs from the issue's is not judged: a faithful translation cannot
+ * be told from an invented criterion. Its language is its own words', else its sentence's, else its
+ * cue's ("Acceptance criterion 'x' unmet." is English, #1676), else Portuguese; an issue's is
+ * {@link ProseLanguage#ofIssue}, the language whose markers it holds more of, however few. A
+ * citation is judged only when no issue it is attributed to is in another language, read as a set,
+ * so the issues' numbering cannot change the result (#1678). With the default English setting none
+ * of this applies. The Portuguese patterns read letters and word boundaries as Unicode does.
  */
 final class LinkedIssueCitations {
 
@@ -161,6 +167,13 @@ final class LinkedIssueCitations {
   /** An issue named by number: "issue #227", "issues #228 and #231" (the first number). */
   private static final Pattern ISSUE_NUMBER = Pattern.compile("(?i)\\bissues?+\\s*+(#\\d++)\\b");
 
+  /**
+   * {@link #ISSUE_NUMBER}, or the number after a Portuguese participle: "a issue vinculada #231",
+   * "as issues relacionadas #228 e #231". What a pt-BR review's citation is attributed to.
+   */
+  private static final Pattern PT_ISSUE_NUMBER =
+      Pattern.compile("(?i)\\bissues?+\\s*+(?:" + PT_LINKED + "\\s*+)?(#\\d++)\\b");
+
   /** The cues that name a criterion by its noun, after which unquoted words name its subject. */
   private static final List<Pattern> CRITERION_NOUNS =
       List.of(ACCEPTANCE_CRITERION, ISSUE_CRITERION, PT_ACCEPTANCE_CRITERION, PT_ISSUE_CRITERION);
@@ -204,10 +217,25 @@ final class LinkedIssueCitations {
       Pattern.compile(
           "(?i),\\s|\\s(?:and|or|because|since|as|although|though|while|whereas|despite)\\s");
 
-  /** The Portuguese joiners: "e", "ou", "porque", "pois", "já que", "embora", "apesar". */
+  /**
+   * {@link #JOINER} in a pt-BR review, without "as": there it is also the Portuguese article ("O
+   * handler descarta as exceções"), and a cut from it would leave the verb without its object. So
+   * it joins no citation in a pt-BR review, whatever the citation's language, as reading the
+   * sentence's language cannot tell the two apart: "O job processa as cobranças e the linked
+   * issue's '…' criterion is unmet" reads as English by its markers (#1677).
+   */
+  private static final Pattern PT_REVIEW_JOINER =
+      Pattern.compile(
+          "(?i),\\s|\\s(?:and|or|because|since|although|though|while|whereas|despite)\\s");
+
+  /**
+   * The Portuguese joiners: "e", "ou", "porque", "pois", "já que", "embora", "apesar", with the
+   * comma before one, so ", embora …" goes with the clause and leaves no comma behind.
+   */
   private static final Pattern PT_JOINER =
       portuguese(
-          "(?iU)\\s(?:e|ou|porque|pois|j[aá]\\s++que|visto\\s++que|como|embora|enquanto|apesar)\\s");
+          "(?iU),?+\\s(?:e|ou|porque|pois|j[aá]\\s++que|visto\\s++que|como|embora|enquanto|apesar)"
+              + "\\s");
 
   /** What separates clauses before a cue, for {@link #AFFIRMS}. */
   private static final Pattern CLAUSE_BREAK = Pattern.compile("[,;:\u2014\u2013]");
@@ -345,24 +373,41 @@ final class LinkedIssueCitations {
 
   /**
    * An issue's text as a citation is held to: normalized for quotes, its content words, the same
-   * with accents folded, and its language. The last two are read only in a pt-BR review.
+   * with accents folded, and the language each issue it reads is judged in ({@link
+   * ProseLanguage#ofIssue}). The last two are read only in a pt-BR review; an English review's
+   * sources carry no language. {@code whole} marks the whole section an unnamed citation reads.
    */
   private record Source(
-      String normalized, Set<String> words, Set<String> foldedWords, ProseLanguage language) {
-    static Source of(String text, boolean portuguese) {
+      String normalized,
+      Set<String> words,
+      Set<String> foldedWords,
+      Set<ProseLanguage> languages,
+      boolean whole) {
+    static Source of(String text, boolean portuguese, Set<ProseLanguage> languages, boolean whole) {
       var words = SummarySurfaceDeduplicator.claim(text).wordSet();
       return portuguese
           ? new Source(
               DescriptionGapScreen.normalize(text),
               words,
               LinkedIssueCitations.foldedWords(text),
-              ProseLanguage.of(ProseLanguage.issueProse(text)))
-          : new Source(DescriptionGapScreen.normalize(text), words, words, ProseLanguage.UNKNOWN);
+              languages,
+              whole)
+          : new Source(DescriptionGapScreen.normalize(text), words, words, Set.of(), whole);
     }
 
     /** The content words a citation is compared with, folded for a Portuguese one. */
     Set<String> wordsFor(boolean portugueseCitation) {
       return portugueseCitation ? foldedWords : words;
+    }
+
+    /**
+     * Whether a criterion in the {@code cited} language is judged against this source: no issue it
+     * reads is judged in another language (#1678; an issue judged {@link ProseLanguage#UNKNOWN}
+     * judges either). A set, so which issue is numbered first cannot matter. Always, in an English
+     * review.
+     */
+    boolean judges(ProseLanguage cited) {
+      return languages.stream().noneMatch(cited::differsFrom);
     }
   }
 
@@ -373,65 +418,42 @@ final class LinkedIssueCitations {
   private record Sources(Source all, Map<String, Source> numbered, boolean portuguese) {
     static Sources of(String linkedIssues, List<String> keys, boolean portuguese) {
       var numbered = new LinkedHashMap<String, Source>();
+      var languages = EnumSet.noneOf(ProseLanguage.class);
       for (var key : keys) {
-        numbered.put(
-            key, Source.of(DescriptionGapCarryover.issueSection(key, linkedIssues), portuguese));
+        var section = DescriptionGapCarryover.issueSection(key, linkedIssues);
+        var language =
+            portuguese ? Set.of(ProseLanguage.ofIssue(section)) : Set.<ProseLanguage>of();
+        languages.addAll(language);
+        numbered.put(key, Source.of(section, portuguese, language, false));
       }
-      return new Sources(Source.of(linkedIssues, portuguese), numbered, portuguese);
+      return new Sources(
+          Source.of(linkedIssues, portuguese, Set.copyOf(languages), true), numbered, portuguese);
     }
 
-    /**
-     * The named issues, read together. In a pt-BR review a citation is held only to the issues
-     * written in its language ({@code cited}): an issue in another language cannot confirm it or
-     * condemn it, whichever issue the section lists first.
-     */
-    Source forKeys(Set<String> keys, ProseLanguage cited) {
-      var sameLanguage = new ArrayList<Source>();
-      Source otherLanguage = null;
+    /** The named issues, read together; none when no issue the pull request links is named. */
+    Source forKeys(Set<String> keys) {
+      var named = new ArrayList<Source>();
       for (var key : keys) {
         var source = numbered.get(key);
-        if (source != null && portuguese && cited.differsFrom(source.language())) {
-          if (otherLanguage == null) {
-            otherLanguage = source;
-          }
-        } else if (source != null) {
-          sameLanguage.add(source);
+        if (source != null) {
+          named.add(source);
         }
       }
-      if (sameLanguage.isEmpty()) {
-        return otherLanguage == null
-            ? new Source("", Set.of(), Set.of(), ProseLanguage.UNKNOWN)
-            : new Source("", Set.of(), Set.of(), otherLanguage.language());
-      }
-      return merged(sameLanguage);
-    }
-
-    /**
-     * An unnamed citation. An English review reads the whole section. A pt-BR review reads the
-     * issues written in the citation's language, so a mixed section is not one language for every
-     * citation. With no issue in that language, or none whose language can be told, the whole
-     * section stands: a citation the markers cannot place is still held to every issue.
-     */
-    private Source unnamed(ProseLanguage cited) {
-      if (!portuguese) {
-        return all;
-      }
-      var scoped = forKeys(numbered.keySet(), cited);
-      return scoped.words().isEmpty() || scoped.language() == ProseLanguage.UNKNOWN ? all : scoped;
+      return named.isEmpty() ? new Source("", Set.of(), Set.of(), Set.of(), false) : merged(named);
     }
 
     private static Source merged(List<Source> sources) {
       var normalized = new StringBuilder();
       var words = new LinkedHashSet<String>();
       var folded = new LinkedHashSet<String>();
-      var language = ProseLanguage.UNKNOWN;
+      var languages = EnumSet.noneOf(ProseLanguage.class);
       for (var source : sources) {
         normalized.append(source.normalized()).append(' ');
         words.addAll(source.words());
         folded.addAll(source.foldedWords());
-        language = language == source.language() ? language : language.or(source.language());
+        languages.addAll(source.languages());
       }
-      return new Source(normalized.toString(), words, folded, language);
+      return new Source(normalized.toString(), words, folded, Set.copyOf(languages), false);
     }
   }
 
@@ -550,7 +572,7 @@ final class LinkedIssueCitations {
       String gap, List<String> keys, String linkedIssues, Sources sources) {
     var linked = DescriptionGapCarryover.linkedIssueGap(gap);
     if (linked != null) {
-      return criterionHeld(linked, keys, linkedIssues, sources.portuguese()) ? gap : null;
+      return criterionHeld(linked, keys, linkedIssues, sources) ? gap : null;
     }
     var held = withoutUnmatched(gap, keys, sources, Posted.PROSE_LINE);
     return held.isBlank() ? null : named(held, keys, sources.portuguese(), Posted.PROSE_LINE);
@@ -563,12 +585,14 @@ final class LinkedIssueCitations {
    * rewrites only on fresh bullets): a quoted passage in it must appear there, and otherwise at
    * least half of its content words must, since the summary call is told to shorten the criterion.
    * A criterion of too few words to judge is kept. In a pt-BR review, so is one whose language
-   * differs from every issue it names (the criterion's own, else the bullet's, else Portuguese). A
-   * bullet that names issues in its own language is judged against those alone, so a Portuguese
-   * issue listed beside an English one cannot keep an English criterion from being read.
+   * differs from every issue it names (the criterion's own, else the bullet's, else Portuguese),
+   * each issue read as {@link ProseLanguage#ofIssue} reads it. A bullet that names issues in its
+   * own language is judged against those alone, so a Portuguese issue listed beside an English one
+   * cannot keep an English criterion from being read. A bullet that names no linked issue is judged
+   * against the whole section only when no linked issue is in another language (#1678).
    */
   private static boolean criterionHeld(
-      Matcher linked, List<String> keys, String linkedIssues, boolean portuguese) {
+      Matcher linked, List<String> keys, String linkedIssues, Sources sources) {
     var named = DescriptionGapCarryover.issuesNamed(linked.group(1));
     var criterion = DescriptionGapCarryover.criterionOf(linked.group(2));
     var folded = foldQuotes(criterion);
@@ -581,27 +605,24 @@ final class LinkedIssueCitations {
     for (var key : named) {
       if (keys.contains(key)) {
         namedOne = true;
-        var section = DescriptionGapCarryover.issueSection(key, linkedIssues);
-        if (!portuguese
-            || !citedLanguage.differsFrom(ProseLanguage.of(ProseLanguage.issueProse(section)))) {
-          sections.append(section).append('\n');
+        if (sources.numbered().get(key).judges(citedLanguage)) {
+          sections.append(DescriptionGapCarryover.issueSection(key, linkedIssues)).append('\n');
         }
       }
     }
-    if (portuguese && namedOne && sections.isEmpty()) {
-      // Every issue the bullet names is in another language.
+    if (namedOne && sections.isEmpty()) {
+      // Every issue the bullet names is in another language (only ever in a pt-BR review).
+      return true;
+    }
+    if (!namedOne && !sources.all().judges(citedLanguage)) {
+      // A criterion in another language than an issue cannot be told from an invented one.
       return true;
     }
     var issue = sections.isEmpty() ? linkedIssues : sections.toString();
-    if (!namedOne
-        && portuguese
-        && citedLanguage.differsFrom(ProseLanguage.of(ProseLanguage.issueProse(issue)))) {
-      // A criterion in another language than the issue cannot be told from an invented one.
-      return true;
-    }
     if (!quotes.isEmpty()) {
       return DescriptionGapScreen.appearsIn(cited, DescriptionGapScreen.normalize(issue));
     }
+    var portuguese = sources.portuguese();
     var issueWords =
         portuguese ? foldedWords(issue) : SummarySurfaceDeduplicator.claim(issue).wordSet();
     return judgeWords(criterion, issueWords, portuguese) != Verdict.UNMATCHED;
@@ -718,7 +739,7 @@ final class LinkedIssueCitations {
       quotes = new QuotePositions(text);
       sentences = new Search(SENTENCE_END, text);
       precedingSentences = new Search(SENTENCE_END, text);
-      numbers = new Search(ISSUE_NUMBER, text);
+      numbers = new Search(sources.portuguese() ? PT_ISSUE_NUMBER : ISSUE_NUMBER, text);
       // Forward-only, as the citations come in order: a text with no clause end is read once.
       clauseEnds = new Search(CLAUSE_END, text);
       portugueseClauseEnds = sources.portuguese() ? new Search(PT_CLAUSE_END, text) : null;
@@ -772,14 +793,20 @@ final class LinkedIssueCitations {
       private final boolean noun;
       private final List<String> keys;
       private final boolean numbered;
-      private final boolean portuguese;
+
+      /** The language the cue is worded in; none for an issue number. */
+      private final ProseLanguage language;
 
       CueSearch(Pattern pattern, boolean noun, List<String> keys) {
         search = new Search(pattern, text);
         this.noun = noun;
         this.keys = keys;
         numbered = pattern == ISSUE_NUMBER;
-        portuguese = PT_CUES.contains(pattern);
+        if (PT_CUES.contains(pattern)) {
+          language = ProseLanguage.PORTUGUESE;
+        } else {
+          language = numbered ? ProseLanguage.UNKNOWN : ProseLanguage.ENGLISH;
+        }
       }
 
       Cue atOrAfter(int from) {
@@ -789,9 +816,7 @@ final class LinkedIssueCitations {
         while (found && (unlinked() || CodeSpans.inside(search.matcher.start(), spans))) {
           found = search.advance();
         }
-        return found
-            ? new Cue(search.matcher.start(), search.matcher.end(), noun, portuguese)
-            : null;
+        return found ? new Cue(search.matcher.start(), search.matcher.end(), noun, language) : null;
       }
 
       /** Whether the issue number found names no issue the pull request links. */
@@ -811,7 +836,7 @@ final class LinkedIssueCitations {
           && quote.start() - after <= MAX_CUE_TO_QUOTE
           && quote.start() < sentenceEnd) {
         var body = text.subSequence(quote.start() + 1, quote.end() - 1).toString();
-        var source = sourceFor(cue, quote.start(), citedLanguage(body, prose));
+        var source = sourceFor(cue, quote.start());
         var verdict =
             DescriptionGapScreen.appearsIn(body, source.normalized())
                 ? Verdict.MATCHED
@@ -824,23 +849,25 @@ final class LinkedIssueCitations {
       }
       var end = clauseEnd(after, portuguese);
       var words = text.subSequence(after, end).toString();
-      var source = sourceFor(cue, end, citedLanguage(words, prose));
+      var source = sourceFor(cue, end);
       var verdict = judgeWords(words, source.wordsFor(portuguese), portuguese);
       return new Citation(start, end, inLanguage(verdict, words, prose, source), portuguese);
     }
 
     /**
      * The language of the prose around a citation in a pt-BR review: Portuguese for a Portuguese
-     * cue, else its sentence's ({@link ProseLanguage}); English, with nothing read, in an English
-     * review. The sentence runs between two {@link #SENTENCE_END} marks and is keyed by the first,
-     * so each is read once however its cues are spaced: a cue right after a "?" with no blank opens
-     * no sentence of its own here.
+     * cue, else its sentence's ({@link ProseLanguage}), else, in a sentence too short to tell,
+     * English for an English cue ("Acceptance criterion 'instant refunds' unmet.", #1676); English,
+     * with nothing read, in an English review. An issue number is worded in no language. The
+     * sentence runs between two {@link #SENTENCE_END} marks and is keyed by the first, so each is
+     * read once however its cues are spaced: a cue right after a "?" with no blank opens no
+     * sentence of its own here.
      */
     private ProseLanguage proseLanguage(Cue cue, int sentenceEnd) {
       if (!sources.portuguese()) {
         return ProseLanguage.ENGLISH;
       }
-      if (cue.portuguese()) {
+      if (cue.language() == ProseLanguage.PORTUGUESE) {
         return ProseLanguage.PORTUGUESE;
       }
       sentenceStart(cue.start());
@@ -848,30 +875,34 @@ final class LinkedIssueCitations {
         languageSentenceStart = previousSentenceEnd;
         sentenceLanguage = ProseLanguage.of(text.subSequence(previousSentenceEnd, sentenceEnd));
       }
-      return sentenceLanguage;
+      return sentenceLanguage.or(cue.language());
     }
 
     /**
      * The language {@link #inLanguage} holds a criterion to: its own words, else the prose around
-     * it.
+     * it, else Portuguese.
      */
     private ProseLanguage citedLanguage(String criterion, ProseLanguage prose) {
       return ProseLanguage.of(criterion).or(prose).or(ProseLanguage.PORTUGUESE);
     }
 
     /**
-     * {@code verdict}, except that in a pt-BR review a criterion in another language than the issue
-     * it is held to is not judged unmatched: a faithful translation shares too few words with the
-     * issue to be told from an invented criterion, so it is left as it is written. The criterion's
-     * language is its own words', else the prose around it, else Portuguese.
+     * {@code verdict}, except that in a pt-BR review a criterion is judged only when no issue it is
+     * held to is judged in another language ({@link Source#judges}, a set, so the issues' numbering
+     * cannot matter, #1678): a faithful translation shares too few words with an issue in the other
+     * language to be told from an invented criterion, so it is left as it is written. The one
+     * exception is an unnamed citation that a linked issue holds, which stays matched whatever the
+     * issues' languages: it is held to the issues written in its language (#1653), and the one that
+     * holds it is the one it cites. The criterion's language is {@link #citedLanguage}.
      */
     private Verdict inLanguage(
         Verdict verdict, String criterion, ProseLanguage prose, Source source) {
-      if (verdict != Verdict.UNMATCHED || !sources.portuguese()) {
+      if (verdict == Verdict.UNJUDGED
+          || !sources.portuguese()
+          || source.judges(citedLanguage(criterion, prose))) {
         return verdict;
       }
-      var cited = ProseLanguage.of(criterion).or(prose).or(ProseLanguage.PORTUGUESE);
-      return cited.differsFrom(source.language()) ? Verdict.UNJUDGED : verdict;
+      return verdict == Verdict.MATCHED && source.whole() ? verdict : Verdict.UNJUDGED;
     }
 
     /**
@@ -889,22 +920,22 @@ final class LinkedIssueCitations {
       return end;
     }
 
-    /** The nearest numbered attribution before this citation, outside an earlier quoted passage. */
-    private Source sourceFor(Cue cue, int end, ProseLanguage cited) {
+    /**
+     * The nearest numbered attribution before this citation, outside an earlier quoted passage; the
+     * whole section for an unnamed citation, which names no issue. In a pt-BR review a number after
+     * a Portuguese participle names an issue too ("a issue vinculada #231").
+     */
+    private Source sourceFor(Cue cue, int end) {
       var from = Math.max(sentenceStart(cue.start()), quotes.endBefore(cue.start()));
       while (numbers.found && numbers.matcher.end() <= end) {
         previousNumberStart = numbers.matcher.start();
         numbers.advance();
       }
-      // An unnamed citation names no issue. In a pt-BR review it is held to the issues written in
-      // its language, the same gate a numbered one uses, rather than to one language for the
-      // whole section.
       return previousNumberStart < from
-          ? sources.unnamed(cited)
+          ? sources.all()
           : sources.forKeys(
               DescriptionGapCarryover.issuesNamed(
-                  text.subSequence(previousNumberStart, end).toString()),
-              cited);
+                  text.subSequence(previousNumberStart, end).toString()));
     }
 
     private int sentenceStart(int at) {
@@ -1008,8 +1039,11 @@ final class LinkedIssueCitations {
       }
     }
 
-    /** A cue naming an issue, or a criterion noun followed by words naming its subject. */
-    private record Cue(int start, int end, boolean noun, boolean portuguese) {}
+    /**
+     * A cue naming an issue, or a criterion noun followed by words naming its subject, and the
+     * language it is worded in ({@link ProseLanguage#UNKNOWN} for an issue number).
+     */
+    private record Cue(int start, int end, boolean noun, ProseLanguage language) {}
 
     /** A monotonically searched pattern, including a cached exhausted suffix. */
     private static final class Search {
@@ -1105,7 +1139,7 @@ final class LinkedIssueCitations {
     var out = text;
     var unmatched = firstUnmatched(out, keys, sources, posted);
     while (unmatched != null) {
-      out = cut(out, unmatched, posted);
+      out = cut(out, unmatched, posted, sources.portuguese());
       unmatched = firstUnmatched(out, keys, sources, posted);
     }
     return out;
@@ -1119,12 +1153,16 @@ final class LinkedIssueCitations {
   /**
    * {@code text} without {@code citation}: its clause from the joiner before it, or its sentence.
    * Every bound is read outside the code spans of {@code text} as it is {@code posted}, read once
-   * per cut, so a span goes whole with the cut or stays whole (#1667).
+   * per cut, so a span goes whole with the cut or stays whole (#1667). {@code portugueseReview} is
+   * whether the review is in pt-BR, where "as" joins nothing ({@link #PT_REVIEW_JOINER}).
    */
-  private static String cut(String text, Citation citation, Posted posted) {
+  private static String cut(
+      String text, Citation citation, Posted posted, boolean portugueseReview) {
     var spans = posted.spans(text);
     var sentenceStart = sentenceStart(text, citation.start(), spans);
-    var joiner = lastJoiner(text, sentenceStart, citation.start(), citation.portuguese(), spans);
+    var joiner =
+        lastJoiner(
+            text, sentenceStart, citation.start(), citation.portuguese(), portugueseReview, spans);
     if (joiner >= 0) {
       // The citation's clause goes with it: "…'refunds are instant' criterion was never met".
       var rest = text.substring(clauseEnd(text, citation.end(), citation.portuguese(), spans));
@@ -1139,15 +1177,22 @@ final class LinkedIssueCitations {
 
   /**
    * Where the last joiner between {@code from} and {@code to} starts, a Portuguese one too for a
-   * Portuguese citation; -1 without one.
+   * Portuguese citation; -1 without one. In a pt-BR review "as" is no joiner, whatever the
+   * citation's language (#1677).
    */
   private static int lastJoiner(
-      String text, int from, int to, boolean portuguese, List<Span> spans) {
+      String text,
+      int from,
+      int to,
+      boolean portuguese,
+      boolean portugueseReview,
+      List<Span> spans) {
     var region = text.substring(from, to);
     // A joiner inside a quote is part of the quote, not of the sentence.
     var quotes = QuotedPassages.in(foldQuotes(region));
     var after = from + (quotes.isEmpty() ? 0 : quotes.getLast().end());
-    var at = lastMatch(JOINER.matcher(region), from, after, spans);
+    var joiner = portugueseReview ? PT_REVIEW_JOINER : JOINER;
+    var at = lastMatch(joiner.matcher(region), from, after, spans);
     if (portuguese) {
       at = Math.max(at, lastMatch(PT_JOINER.matcher(region), from, after, spans));
     }

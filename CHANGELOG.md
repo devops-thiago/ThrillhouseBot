@@ -65,6 +65,21 @@ All notable changes to ThrillhouseBot.
   its thread, or a `@thrillhousebot declined <path>:<line> — <title>` comment on the PR
   conversation with the reason on the next line. A decline that the re-check turned down still
   says to reply again, since a second reply ends that re-check.
+- **A pt-BR review judges each linked-issue citation in its own language** (#1676, #1677, #1678,
+  #1679): with `review.language: pt-BR`, a terse English citation such as "Acceptance criterion
+  'instant refunds' unmet." was read as Portuguese and kept against an English issue; an English
+  cue now makes it English, so it is judged as in an English review (#1676). A cut no longer
+  starts at "as", which in Portuguese is also the article: "O handler descarta as exceções …" was
+  cut to "O handler descarta." In a pt-BR review "as" joins no clause, and a cut at a Portuguese
+  joiner such as ", embora" no longer leaves a comma before the full stop (#1677). A citation of
+  issues written in both languages is left as written whichever issue has the lower number, unless
+  it is an unnamed one the section holds word for word, and "a issue vinculada #231" attributes a
+  citation to #231 (#1678). Identifier parts (`is_active`, `to_json`), dotted or hyphenated names,
+  calls, runs of capitals, code spans and fenced blocks no longer count as English words, so they
+  no longer make a Portuguese issue read as English (#1679). A short issue is read in the language
+  whose function words it holds more of, however few: against "Retry failed charges up to three
+  times." an English citation is judged and a Portuguese one is kept as written. English reviews
+  are unchanged.
 
 ### Errata
 

@@ -1735,8 +1735,22 @@ bounded block bounded again is returned as it is.
   criterion (the changed code contradicts it) is held to the issue text deterministically
   (`LinkedIssueCitations`, #1073). A numbered attribution reads only that issue's body; explicitly
   plural attributions read the named bodies, and unnamed ones read the full linked-issue section
-  (#1109), except that in a pt-BR review an unnamed citation reads the issues written in its
-  language when that language is known. Each citation pass shares advancing cue/source/sentence searches and quote-position
+  (#1109). In a pt-BR review a criterion is judged only when no issue its attribution reads is
+  written in another language, the languages read as a set so the issues' numbering cannot change
+  the outcome (#1678); an unnamed citation the section holds word for word stays matched, and a
+  `Linked issue #N` gap naming issues is judged against those in its language. A criterion's
+  language is its own words', else its sentence's, else its cue's (an English cue makes a terse
+  citation English, #1676), else Portuguese. An issue's is `ProseLanguage.ofIssue`: the language
+  whose markers its prose holds more of, however few, so an issue too short for `ProseLanguage.of`
+  to tell is read in the language it leans to ("Retry failed charges up to three times." is
+  English: only an English criterion is judged against it). An issue holding as many markers of
+  each, most often none, is `UNKNOWN` and judges a criterion in either language. `ProseLanguage`
+  counts a marker only in a word that stands on its own: outside code
+  spans and fenced blocks, not joined by an underscore or a digit, nor by a dot or a hyphen to a
+  letter or digit, not opening a call, not a run of two or more capitals (#1679). In a pt-BR review
+  "as" joins no clause, whatever the citation's language, since it is also the Portuguese article;
+  a Portuguese joiner takes the comma before it (#1677). Each citation pass shares advancing
+  cue/source/sentence searches and quote-position
   indexes; it does not reread every preceding quote or absent-pattern suffix for each cue. Quote
   indexes preserve Unicode guards and prefix-only quote boundaries. Cuts remain sequential and
   recheck the changed text's attribution; this does not bound whole-string cut copying as linear.
