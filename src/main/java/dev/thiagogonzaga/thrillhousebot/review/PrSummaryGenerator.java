@@ -18,6 +18,7 @@ package dev.thiagogonzaga.thrillhousebot.review;
 import dev.thiagogonzaga.thrillhousebot.CombiningMarks;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
+import dev.thiagogonzaga.thrillhousebot.github.ReviewLanguage;
 import dev.thiagogonzaga.thrillhousebot.review.ai.PrReviewPrompts;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewDimension;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
@@ -633,7 +634,7 @@ public class PrSummaryGenerator {
   }
 
   /**
-   * Optional provenance and navigation inputs for the summary footer (#1452), paired with the
+   * Optional provenance, navigation and language inputs for the summary (#1452), paired with the
    * description sources so {@link #generate(SummaryRequest, SummaryInputs)} stays within the
    * 7-parameter limit.
    *
@@ -641,24 +642,36 @@ public class PrSummaryGenerator {
    * @param sessionUrl public dashboard URL for the review session, or {@code null} / blank when
    *     unavailable
    * @param commitSha reviewed head commit SHA, or {@code null} / blank when unavailable
+   * @param reviewLanguage configured language for the review and summary prose
    */
   public record SummaryInputs(
       DescriptionSources descriptionSources,
       String sessionUrl,
       String commitSha,
-      String ciSentences) {
+      String ciSentences,
+      String reviewLanguage) {
 
     public static final SummaryInputs NONE =
-        new SummaryInputs(DescriptionSources.NONE, null, null, "");
+        new SummaryInputs(DescriptionSources.NONE, null, null, "", ReviewLanguage.ENGLISH);
 
     public SummaryInputs {
       descriptionSources = Objects.requireNonNullElse(descriptionSources, DescriptionSources.NONE);
       ciSentences = Objects.requireNonNullElse(ciSentences, "");
+      reviewLanguage = Objects.requireNonNullElse(reviewLanguage, ReviewLanguage.ENGLISH);
+    }
+
+    /** Inputs without an explicit review language keep the default English behavior. */
+    public SummaryInputs(
+        DescriptionSources descriptionSources,
+        String sessionUrl,
+        String commitSha,
+        String ciSentences) {
+      this(descriptionSources, sessionUrl, commitSha, ciSentences, ReviewLanguage.ENGLISH);
     }
 
     /** Inputs carrying only footer deep links, with no description sources. */
     public SummaryInputs(String sessionUrl, String commitSha) {
-      this(DescriptionSources.NONE, sessionUrl, commitSha, "");
+      this(DescriptionSources.NONE, sessionUrl, commitSha, "", ReviewLanguage.ENGLISH);
     }
   }
 
@@ -718,7 +731,6 @@ public class PrSummaryGenerator {
             result.findings(),
             sources::echoedBy);
 
-    appendPrPurpose(sb, aiSummary, ciSentences);
     // #1093: every criterion of the one linked issue the round states unmet gets its own line; a
     // line pointing at a finding takes the place of that finding's bullet.
     // #1200: a criterion the review of the diff judged met leaves the list, carried or not.
@@ -747,6 +759,13 @@ public class PrSummaryGenerator {
         descriptionFindings(surfaces.gapFindings(), result.findings(), sources).stream()
             .filter(f -> !criteria.pointed().contains(f))
             .toList();
+    var screened =
+        PurposeConformity.screen(
+            aiSummary,
+            !split.unmet().isEmpty() || !gapFindings.isEmpty(),
+            changedPaths(changedFiles),
+            effectiveInputs.reviewLanguage());
+    appendPrPurpose(sb, screened, ciSentences);
     sb.insert(
         underHeading,
         ribbon.render(
@@ -756,7 +775,7 @@ public class PrSummaryGenerator {
                 split.unmet().size() + gapFindings.size(),
                 changedFiles,
                 largePrNudge.overThreshold(filesChanged, additions, deletions),
-                aiSummary == null ? null : aiSummary.prPurpose(),
+                screened == null ? null : screened.prPurpose(),
                 new SummaryRibbon.DiffSize(
                     filesChanged, Math.max(0, additions) + Math.max(0, deletions)))));
     appendDescriptionGaps(sb, split.unmet(), gapFindings, criteria.records());
@@ -1451,6 +1470,11 @@ public class PrSummaryGenerator {
     }
     sb.append("### What this PR does\n");
     sb.append(paragraph).append("\n\n");
+  }
+
+  /** The paths of {@code changedFiles}; none when the caller had no list of them to render. */
+  static List<String> changedPaths(List<ChangedFile> changedFiles) {
+    return changedFiles == null ? List.of() : changedFiles.stream().map(ChangedFile::path).toList();
   }
 
   /**

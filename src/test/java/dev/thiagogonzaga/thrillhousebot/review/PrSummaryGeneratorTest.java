@@ -20,6 +20,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
+import dev.thiagogonzaga.thrillhousebot.github.ReviewLanguage;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -1097,6 +1098,22 @@ class PrSummaryGeneratorTest {
     assertTrue(summary.contains("| File | Change | Summary |"));
     assertTrue(summary.contains("| `src/A.java` | Modified | Adds null guard to parse() |"));
     assertTrue(summary.contains("| `src/B.java` | Added | New cache wrapper |"));
+  }
+
+  @Test
+  void changedPathsAreEmptyWhenChangedFilesWereNotProvided() {
+    assertEquals(List.of(), PrSummaryGenerator.changedPaths(null));
+  }
+
+  @Test
+  void changedPathsPreserveTheChangedFilesAndTheirOrder() {
+    var changedFiles =
+        List.of(
+            new PrSummaryGenerator.ChangedFile("src/A.java", "modified"),
+            new PrSummaryGenerator.ChangedFile("src/B.java", "added"));
+
+    assertEquals(
+        List.of("src/A.java", "src/B.java"), PrSummaryGenerator.changedPaths(changedFiles));
   }
 
   /**
@@ -3671,5 +3688,261 @@ class PrSummaryGeneratorTest {
     assertTrue(summary.contains("### Risk Assessment\n<details open>"), summary);
     assertTrue(
         summary.contains("Changed Files table omitted (2 files exceeds limit of 1)."), summary);
+  }
+
+  /** What the summary call wrote on ThrillhouseBot-test#307 in round 20 (#1629). */
+  private static final String PURPOSE_307 =
+      "It implements the billed duration, the payable fee with grace period and rate handling, any"
+          + " refund due to the driver, and a formatted receipt line — the features the PR"
+          + " description states.";
+
+  /** What that paragraph says once the claim is cut at clause level. */
+  private static final String FACTS_307 =
+      "It implements the billed duration, the payable fee with grace period and rate handling, any"
+          + " refund due to the driver, and a formatted receipt line.";
+
+  /** The gap that refutes the claim, as the round's summary listed it. */
+  private static final String GAP_307 =
+      "Description states the daily cap is a ceiling; the code applies it as a floor";
+
+  private static final List<PrSummaryGenerator.ChangedFile> FILES_307 =
+      List.of(
+          new PrSummaryGenerator.ChangedFile("src/main/Fee.java", "modified"),
+          new PrSummaryGenerator.ChangedFile("src/test/FeeTest.java", "added"));
+
+  private static ReviewResult firstReview() {
+    return new ReviewResult(
+        List.of(), 0, 0, 0, 0, null, ReviewState.COMMENT, true, "", List.of(), List.of(), 0);
+  }
+
+  /**
+   * #307: the paragraph claimed the change delivers what the description states, right above the
+   * section saying it does not. The claim is cut, the facts before the dash stay, and the section
+   * still lists every gap and finding it listed.
+   */
+  @Test
+  void aPurposeClaimingTheDescriptionIsMetIsCutWhileTheSectionListsTheMismatch() {
+    var wrongSign =
+        descriptionFinding(
+            "src/main/Fee.java",
+            42,
+            "Refund is computed with the wrong sign",
+            "The refund is added instead of subtracted, contrary to the PR's stated behavior.");
+    var aiSummary = new ReviewResponse.Summary(1, 0, 1, 0, 0, "ok", PURPOSE_307, List.of(GAP_307));
+
+    var summary =
+        generator.generate(
+            2, 40, 10, FILES_307, aiSummary, roundWith(List.of(wrongSign), List.of()));
+
+    assertTrue(summary.contains("### What this PR does\n" + FACTS_307 + "\n\n"), summary);
+    assertFalse(summary.contains("the features the PR description states"), summary);
+    // The section, its gaps and the finding it names are the same as before the cut.
+    assertTrue(summary.contains(PrSummaryGenerator.GAPS_HEADING), summary);
+    assertTrue(summary.contains("- " + GAP_307 + "\n"), summary);
+    assertTrue(summary.contains("Refund is computed with the wrong sign"), summary);
+    // The ribbon reads the same screened paragraph: with one sentence left it quotes none, and the
+    // claim is nowhere in the comment.
+  }
+
+  /** With no gap, no unmet criterion and no description finding, the paragraph is untouched. */
+  @Test
+  void theSamePurposeIsRenderedUnchangedWhenTheSectionListsNothing() {
+    var aiSummary = new ReviewResponse.Summary(0, 0, 0, 0, 0, "ok", PURPOSE_307, List.of());
+
+    var summary = generator.generate(2, 40, 10, FILES_307, aiSummary, firstReview());
+
+    assertTrue(summary.contains("### What this PR does\n" + PURPOSE_307 + "\n\n"), summary);
+    assertFalse(summary.contains(PrSummaryGenerator.GAPS_HEADING), summary);
+  }
+
+  @Test
+  void aPortuguesePurposeClaimIsScreenedByTheConfiguredSummaryLanguage() {
+    var purpose = "Implementa a taxa cobrada — os recursos que a descrição do PR afirma.";
+    var aiSummary = new ReviewResponse.Summary(0, 0, 0, 0, 0, "ok", purpose, List.of(GAP_307));
+    var request =
+        new PrSummaryGenerator.SummaryRequest(2, 40, 10, FILES_307, aiSummary, firstReview());
+    var inputs =
+        new PrSummaryGenerator.SummaryInputs(NO_SOURCES, null, null, "", ReviewLanguage.PT_BR);
+
+    var summary = generator.generate(request, inputs);
+
+    assertTrue(summary.contains("### What this PR does\nImplementa a taxa cobrada.\n\n"), summary);
+    assertTrue(summary.contains(PrSummaryGenerator.GAPS_HEADING), summary);
+  }
+
+  /** Naming the issue as the source of the work is not claiming the change meets it. */
+  @Test
+  void aPurposeNamingTheIssueAsItsSourceIsKeptWhileTheSectionListsAGap() {
+    var purpose =
+        "Adds the tool library waitlist from issue ThrillhouseBot-test#289 across the lending and"
+            + " return flows.";
+    var aiSummary = new ReviewResponse.Summary(0, 0, 0, 0, 0, "ok", purpose, List.of(GAP_307));
+
+    var summary = generator.generate(2, 40, 10, FILES_307, aiSummary, firstReview());
+
+    assertTrue(summary.contains("### What this PR does\n" + purpose + "\n\n"), summary);
+    assertTrue(summary.contains(PrSummaryGenerator.GAPS_HEADING), summary);
+  }
+
+  /**
+   * rc8 (session 7451): one low-confidence finding about one case, and a gap, never cut the
+   * sentence saying what the change does. Only a conformity claim is read, so it stays.
+   */
+  @Test
+  void aFindingAboutOneCaseNeverCutsTheSentenceSayingWhatTheChangeDoes() {
+    var purpose = "It implements the billed duration and the payable fee with a grace period.";
+    var unsure =
+        new Finding(
+            RiskLevel.LOW,
+            Confidence.LOW,
+            "src/main/Fee.java",
+            7,
+            "Maybe off by one",
+            "d",
+            null,
+            null);
+    var aiSummary = new ReviewResponse.Summary(1, 0, 0, 0, 1, "ok", purpose, List.of(GAP_307));
+
+    var summary =
+        generator.generate(2, 40, 10, FILES_307, aiSummary, roundWith(List.of(unsure), List.of()));
+
+    assertTrue(summary.contains("### What this PR does\n" + purpose + "\n\n"), summary);
+    assertTrue(summary.contains(PrSummaryGenerator.GAPS_HEADING), summary);
+  }
+
+  /** An unmet linked-issue line refutes the claim as a description gap does. */
+  @Test
+  void aPurposeClaimingTheIssueIsMetIsCutWhileTheSectionListsAnUnmetCriterion() {
+    var purpose = "It adds the waitlist and the lending flow, as issue #289 asks.";
+    var criterion = "Linked issue #289: the waitlist must be capped — no changed file caps it";
+    var aiSummary = new ReviewResponse.Summary(0, 0, 0, 0, 0, "ok", purpose, List.of(criterion));
+
+    var summary = generator.generate(2, 40, 10, FILES_307, aiSummary, firstReview());
+
+    assertTrue(
+        summary.contains("### What this PR does\nIt adds the waitlist and the lending flow.\n\n"),
+        summary);
+    assertTrue(summary.contains("- " + criterion + "\n"), summary);
+  }
+
+  /** A record-backed criterion line refutes the claim as a gap does (#1629). */
+  @Test
+  void aPurposeClaimingTheIssueIsMetIsCutWhileARecordListsItUnmet() {
+    var purpose = "It adds the waitlist and the lending flow, as issue #281 asks.";
+    var criterion = "Rejects manifest batches larger than 500 vehicles with HTTP 413";
+    var issue =
+        """
+        Issues this pull request is linked to: #281
+
+        ### Issue #281: Ferry terminal lane allocator
+        Linked by: a closing keyword in the PR body
+        Acceptance criteria (from the issue):
+        - [ ] Rejects manifest batches larger than 500 vehicles with HTTP 413
+        """;
+    var verdicts =
+        List.of(new ReviewResponse.CriterionVerdict(criterion, "unmet", "no size check"));
+    var sources =
+        new PrSummaryGenerator.DescriptionSources(
+                "", Set.of(), issue, BaseCodeCitations.NONE, verdicts)
+            .withRecords(
+                LinkedIssueRecords.standing(
+                    LinkedIssueRecords.ofRound(verdicts, issue, "h"), List.of(), issue, "h"));
+    var aiSummary = new ReviewResponse.Summary(0, 0, 0, 0, 0, "ok", purpose, List.of());
+
+    var summary =
+        generator.generate(
+            2,
+            40,
+            10,
+            FILES_307,
+            new CiFailureOverview.Overview(aiSummary, ""),
+            firstReview(),
+            sources);
+
+    assertTrue(
+        summary.contains("### What this PR does\nIt adds the waitlist and the lending flow.\n\n"),
+        summary);
+    assertTrue(summary.contains("Linked issue #281: " + criterion), summary);
+  }
+
+  @Test
+  void aPurposeClaimIsCutByAnUnmetCriterionRecordedOnTheSameHeadInAnEarlierRound() {
+    var purpose = "It adds the waitlist and the lending flow, as issue #281 asks.";
+    var criterion = "Rejects manifest batches larger than 500 vehicles with HTTP 413";
+    var issue =
+        """
+        Issues this pull request is linked to: #281
+
+        ### Issue #281: Ferry terminal lane allocator
+        Linked by: a closing keyword in the PR body
+        Acceptance criteria (from the issue):
+        - [ ] Rejects manifest batches larger than 500 vehicles with HTTP 413
+        """;
+    var prior =
+        new ReviewResponse(
+            List.of(),
+            List.of(),
+            null,
+            List.of(),
+            LinkedIssueRecords.ofRound(
+                List.of(new ReviewResponse.CriterionVerdict(criterion, "unmet", "no size check")),
+                issue,
+                "h"));
+    var records = LinkedIssueRecords.standing(List.of(), List.of(prior), issue, "h");
+    var sources =
+        new PrSummaryGenerator.DescriptionSources(
+                "", Set.of(), issue, BaseCodeCitations.NONE, List.of())
+            .withRecords(records);
+    var aiSummary = new ReviewResponse.Summary(0, 0, 0, 0, 0, "ok", purpose, List.of());
+
+    var summary =
+        generator.generate(
+            2,
+            40,
+            10,
+            FILES_307,
+            new CiFailureOverview.Overview(aiSummary, ""),
+            firstReview(),
+            sources);
+
+    assertTrue(
+        summary.contains("### What this PR does\nIt adds the waitlist and the lending flow.\n\n"),
+        summary);
+    assertTrue(
+        summary.contains("Linked issue #281: " + criterion + " — unmet: no size check"), summary);
+  }
+
+  /** A first sentence that goes is replaced by a lead computed from the changed files (#1626). */
+  @Test
+  void aFirstSentenceThatGoesGetsALeadComputedFromTheChangedFiles() {
+    var purpose =
+        "It implements what the PR description states. The change set also includes tests.";
+    var aiSummary = new ReviewResponse.Summary(0, 0, 0, 0, 0, "ok", purpose, List.of(GAP_307));
+
+    var summary = generator.generate(2, 40, 10, FILES_307, aiSummary, firstReview());
+
+    var lead = "This pull request changes files under src/main/ and src/test/.";
+    assertTrue(
+        summary.contains(
+            "### What this PR does\n" + lead + " The change set also includes tests.\n\n"),
+        summary);
+    assertTrue(summary.contains("> " + lead + "\n"), summary);
+  }
+
+  /** Nothing to screen when the caller has no changed files to compute a lead from. */
+  @Test
+  void aCutLeadWithNoChangedFilesIsTheGenericOne() {
+    var purpose =
+        "It implements what the PR description states. The change set also includes tests.";
+    var aiSummary = new ReviewResponse.Summary(0, 0, 0, 0, 0, "ok", purpose, List.of(GAP_307));
+
+    var summary = generator.generate(0, 0, 0, null, aiSummary, firstReview());
+
+    assertTrue(
+        summary.contains(
+            "### What this PR does\n"
+                + PurposeLead.GENERIC
+                + " The change set also includes tests.\n\n"),
+        summary);
   }
 }

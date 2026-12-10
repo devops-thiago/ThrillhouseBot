@@ -112,6 +112,30 @@ All notable changes to ThrillhouseBot.
   its thread, or a `@thrillhousebot declined <path>:<line> — <title>` comment on the PR
   conversation with the reason on the next line. A decline that the re-check turned down still
   says to reply again, since a second reply ends that re-check.
+- **"What this PR does" no longer claims the change delivers what the description states while the
+  same summary lists the mismatch** (#1629): a purpose sentence such as "…, the features the PR
+  description states" or "…, as issue #N asks" was posted directly above a Description vs.
+  Implementation section saying the change does the opposite, with open threads reporting it. The
+  paragraph is now screened when the summary is rendered, with no extra model call, while the
+  section lists a gap or an unmet linked-issue line. Closing claims, including `claims` and
+  `claimed`, are cut at clause level only when their facts stand on their own (an unclosed
+  parenthesis takes the whole sentence). Restrictive relatives keep their concrete noun phrase
+  after connectors such as `such as`, `as well as`, `including`, `except`, `besides` and `like`,
+  even for example nouns without an article; a source-relative claim inside those facts does not
+  invalidate them. With `review.language: pt-BR`,
+  common Portuguese active and passive source claims and free-relative forms are screened too,
+  while sentences that merely report what a source says stay. Free-relative claims, including
+  `what was asked in issue #N` and `everything/whatever the issue requires`, are cut. A capitalized
+  one-letter label such as `module A` is not a dangling article. A cut that would leave facts
+  ending on a relative pronoun such as `that` drops the sentence instead of posting a fragment.
+  Bare `body`, `title` and `description` are sources only directly after `the` or `its`, unless
+  PR/issue context names them. Code spans do not introduce clause breaks or words, but a closed
+  final span can complete a preceding preposition. `without`, `instead of`, `unlike`, `rather than`
+  and `contrary to` negate only within their own clause, and ASCII `--` and `but` open a
+  clause. Otherwise the sentence goes; when another sentence follows, a lead computed from the
+  changed files replaces a removed opening sentence.
+  Only the claim is read, never the behaviour, so a sentence saying what the change does is still
+  never cut, and a purpose that names an issue as its source ("from issue #N") stays.
 
 ### Errata
 

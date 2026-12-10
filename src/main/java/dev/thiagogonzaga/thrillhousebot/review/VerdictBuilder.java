@@ -689,7 +689,8 @@ public class VerdictBuilder {
                             checkedInputs)),
                 inputs.sessionUrl(),
                 inputs.commitSha(),
-                ""),
+                "",
+                ctx.reviewLanguage()),
             new ReviewResult.CheckRunSettings(
                 effectiveCheckFailOn(ctx.repoCheckFailOn()),
                 checkRunSettings.blockingStrictness())),
