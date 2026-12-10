@@ -17,6 +17,7 @@ package dev.thiagogonzaga.thrillhousebot.review;
 
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Deque;
@@ -27,6 +28,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.SortedSet;
 import java.util.TreeMap;
@@ -74,6 +76,9 @@ final class StandInLines {
   /** A Dockerfile build argument declared with no value; group 1 is its name. */
   static final Pattern BARE_ARG = Pattern.compile("\\s*+[Aa][Rr][Gg]\\s++([A-Za-z_]\\w*+)\\s*+");
 
+  /** A build argument's name, as an {@code ARG} word with no default gives it. */
+  private static final Pattern ARGUMENT_NAME = Pattern.compile("[A-Za-z_]\\w*+");
+
   /** The Dockerfile instructions that assign: a build argument and an environment variable. */
   private static final Set<String> ASSIGNING_INSTRUCTIONS = Set.of("ARG", "ENV");
 
@@ -99,9 +104,6 @@ final class StandInLines {
 
   /** What separates identifiers in a text: anything but a letter, digit or underscore. */
   private static final Pattern NON_IDENTIFIER = Pattern.compile("\\W+");
-
-  /** What separates the words of an instruction. */
-  private static final Pattern BLANKS = Pattern.compile("\\s++");
 
   /**
    * The GitHub expression contexts whose variables no file declares: a secret and a configuration
@@ -156,6 +158,13 @@ final class StandInLines {
   private final Set<String> copied = new HashSet<>();
 
   /**
+   * The variables the lines read copy into a credential-named key inside a quoted value with a
+   * blank ({@link StandInFile.View#spacedAssignments}), lower-cased: the copy check follows them
+   * too ({@link #copiedVariableWrittenOut}), and nothing else reads them.
+   */
+  private final Set<String> copiedWithBlanks = new HashSet<>();
+
+  /**
    * Whether a line read beyond the finding's own gives a credential-named key a value from a source
    * the screen does not follow ({@link SecretScanner.Assignment#unfollowed}). The finding's own
    * line stands in on such a value, as it did before the screen read other lines.
@@ -185,6 +194,11 @@ final class StandInLines {
           .map(SecretScanner.Assignment::copied)
           .filter(Objects::nonNull)
           .forEach(copied::add);
+      view.spacedAssignments(line).stream()
+          .filter(SecretScanner.Assignment::credential)
+          .map(SecretScanner.Assignment::copied)
+          .filter(Objects::nonNull)
+          .forEach(copiedWithBlanks::add);
       boolean unfollowed =
           Stream.concat(view.assignments(line).stream(), view.spacedAssignments(line).stream())
               .anyMatch(assignment -> assignment.credential() && assignment.unfollowed());
@@ -323,17 +337,13 @@ final class StandInLines {
     }
 
     /**
-     * The build arguments the walk follows that {@code instruction}, an {@code ARG} instruction
-     * with its lines joined, declares again, each word after the keyword read as a name with or
-     * without a default ({@code name[=default]}), as BuildKit reads it: a stage that declares one
-     * receives the value passed, which replaces the default.
+     * The build arguments the walk follows that an {@code ARG} instruction whose words are {@code
+     * words} ({@link #argumentWords}) declares again, each word read as a name with or without a
+     * default ({@code name[=default]}), as BuildKit reads it: a stage that declares one receives
+     * the value passed, which replaces the default.
      */
-    List<String> declaredAgain(String instruction) {
-      return Arrays.stream(BLANKS.split(instruction.strip()))
-          .skip(1)
-          .map(StageWalk::argumentName)
-          .filter(arguments::contains)
-          .toList();
+    List<String> declaredAgain(List<String> words) {
+      return words.stream().map(StageWalk::argumentName).filter(arguments::contains).toList();
     }
 
     /** The name an {@code ARG} word declares: what stands before its {@code =}, if it has one. */
@@ -457,6 +467,13 @@ final class StandInLines {
     private final Set<String> carried = new HashSet<>();
 
     /**
+     * The build arguments, lower-cased, that the {@code ARG} instructions among the lines read
+     * declare with no value, the ones the stage walk starts from: a command naming one uses it,
+     * whether or not an {@code ENV} copies it into a key.
+     */
+    private final Set<String> arguments = new HashSet<>();
+
+    /**
      * The lines of the YAML mappings a walk stepped over, but for their {@code run:} values: a line
      * among them that names a key or a copied variable, such as an action's {@code with:} input,
      * uses it whatever key it sets. An entry of an {@code env:} block read ({@link #envEntries}) is
@@ -550,7 +567,9 @@ final class StandInLines {
         return;
       }
       var instructions = view.instructions();
-      var walk = new StageWalk(stageAbove(instructions, declared.firstKey()), declared.values());
+      var names = declared.values().stream().flatMap(List::stream).toList();
+      names.forEach(name -> arguments.add(name.toLowerCase(Locale.ROOT)));
+      var walk = new StageWalk(stageAbove(instructions, declared.firstKey()), names);
       int expected = declared.firstKey();
       for (int line : view.lines().tailMap(declared.firstKey(), true).keySet()) {
         STAGE_LINES_VISITED.incrementAndGet();
@@ -561,7 +580,7 @@ final class StandInLines {
           return;
         }
         expected = line + 1;
-        visit(instructions, line, declared, walk);
+        visit(instructions, line, walk);
         if (incomplete) {
           // A FROM the walk cannot place, or past the stages it follows: the finding is kept.
           return;
@@ -589,16 +608,27 @@ final class StandInLines {
       return "";
     }
 
-    /** The build arguments the lines read declare with no value, by the line of each. */
-    private TreeMap<Integer, String> declaredArguments() {
+    /**
+     * The build arguments the {@code ARG} instructions the lines read start declare with no value,
+     * by the line each instruction starts on: every word after the keyword that is a name with no
+     * {@code =}, the instruction's lines joined as Docker joins them ({@link #joined}), as BuildKit
+     * reads an {@code ARG} that declares several names ({@code ARG API_TOKEN BUILD_ID}).
+     */
+    private TreeMap<Integer, List<String>> declaredArguments() {
       var instructions = view.instructions();
-      var declared = new TreeMap<Integer, String>();
+      var declared = new TreeMap<Integer, List<String>>();
       for (int line : read) {
-        var argument = BARE_ARG.matcher(view.text(line));
-        if (instructions.startOf(line) == line
-            && "ARG".equals(instructions.keyword(line))
-            && argument.matches()) {
-          declared.put(line, argument.group(1));
+        if (instructions.startOf(line) == line && "ARG".equals(instructions.keyword(line))) {
+          var words = argumentWords(joined(instructions, line));
+          // An ARG whose quoting is not read simply may declare any name: the finding is kept.
+          incomplete |= words.isEmpty();
+          var names =
+              words.orElse(List.of()).stream()
+                  .filter(word -> ARGUMENT_NAME.matcher(word).matches())
+                  .toList();
+          if (!names.isEmpty()) {
+            declared.put(line, names);
+          }
         }
       }
       return declared;
@@ -606,27 +636,91 @@ final class StandInLines {
 
     /**
      * Steps the stage walk over {@code line}: a {@code FROM} ends the arguments' stage, keeping
-     * what an earlier stage it builds on carries on ({@link StageWalk#enter}), a declared argument
-     * joins them, and so does one a later stage declares again, an instruction naming one is taken
-     * in, and a key such an instruction copies one into joins them too.
+     * what an earlier stage it builds on carries on ({@link StageWalk#enter}), an {@code ARG} that
+     * declares an argument the walk follows, first or again, with or without a default, makes it
+     * active ({@link StageWalk#declaredAgain}), an instruction naming one is taken in, and a key
+     * such an instruction copies one into joins them too.
      */
-    private void visit(
-        DockerInstructions instructions, int line, Map<Integer, String> declared, StageWalk walk) {
+    private void visit(DockerInstructions instructions, int line, StageWalk walk) {
       int start = instructions.startOf(line);
       if (start == line && "FROM".equals(instructions.keyword(line))) {
         incomplete |= walk.enter(view.text(line), line);
       }
-      var name = declared.get(line);
-      if (name != null) {
-        walk.active.putIfAbsent(name, line);
-      } else if (start == line && "ARG".equals(instructions.keyword(start))) {
-        walk.declaredAgain(joined(instructions, start))
-            .forEach(again -> walk.active.putIfAbsent(again, start));
+      if (start == line && "ARG".equals(instructions.keyword(start))) {
+        var words = argumentWords(joined(instructions, start));
+        if (words.isEmpty()) {
+          // An ARG whose quoting is not read simply may declare an argument again.
+          incomplete = true;
+          return;
+        }
+        walk.declaredAgain(words.get()).forEach(again -> walk.active.putIfAbsent(again, start));
       }
       if (start != DockerInstructions.NONE && namesActive(line, start, walk)) {
         take(instructions, start);
         followCopies(instructions, line, start, walk);
       }
+    }
+
+    /**
+     * The words of {@code instruction}, an {@code ARG} instruction with its lines joined, after its
+     * keyword, as BuildKit parts them: at blanks outside quotes, a quoted default read whole with
+     * its quotes ({@code MSG="deploy now"}). Empty when the quoting is not read simply: a quote
+     * left open, a quote in a name, or an escape character inside quotes or before a blank.
+     */
+    static Optional<List<String>> argumentWords(String instruction) {
+      var words = new ArrayList<String>();
+      var word = new StringBuilder();
+      char quote = 0;
+      char previous = ' ';
+      for (char c : instruction.strip().toCharArray()) {
+        if (unreadable(c, previous, quote, word)) {
+          return Optional.empty();
+        }
+        if (quote == 0 && Character.isWhitespace(c)) {
+          addWord(words, word);
+        } else {
+          if (quote == 0 && isQuote(c)) {
+            quote = c;
+          } else if (c == quote) {
+            quote = 0;
+          }
+          word.append(c);
+        }
+        previous = c;
+      }
+      if (quote != 0) {
+        return Optional.empty();
+      }
+      addWord(words, word);
+      return Optional.of(words.stream().skip(1).toList());
+    }
+
+    /**
+     * Whether {@code c}, after {@code previous}, with {@code quote} open (0 when none) and {@code
+     * word} read so far, makes an ARG's quoting more than {@link #argumentWords} reads.
+     */
+    private static boolean unreadable(char c, char previous, char quote, CharSequence word) {
+      if (quote != 0) {
+        return isEscape(c);
+      }
+      return isEscape(previous) && Character.isWhitespace(c)
+          || isQuote(c) && word.toString().indexOf('=') < 0;
+    }
+
+    private static void addWord(List<String> words, StringBuilder word) {
+      if (!word.isEmpty()) {
+        words.add(word.toString());
+        word.setLength(0);
+      }
+    }
+
+    private static boolean isQuote(char c) {
+      return c == '"' || c == '\'';
+    }
+
+    /** Whether {@code c} is an escape character: {@code \}, or the backtick a directive names. */
+    private static boolean isEscape(char c) {
+      return c == '\\' || c == '`';
     }
 
     /**
@@ -1049,19 +1143,25 @@ final class StandInLines {
         .anyMatch(
             name -> {
               NAMES_WEIGHED.incrementAndGet();
-              return keys.contains(name) || copied.contains(name) || reading.carried.contains(name);
+              return keys.contains(name)
+                  || copied.contains(name)
+                  || reading.carried.contains(name)
+                  || reading.arguments.contains(name);
             });
   }
 
   /**
    * Whether a line of the file assigns a variable the lines read copy a written-out value, directly
-   * or through a variable that copy copies in turn. The file is read whole: from the diff when it
-   * shows every line, else from the head commit when it can be read, else from the lines the diff
-   * shows. A file past {@link StandInFile#WHOLE_FILE_CHARACTERS} is not read whole, and the check,
-   * which cannot complete, keeps the finding.
+   * or through a variable that copy copies in turn, a copy inside a quoted value with a blank
+   * included ({@link #copiedWithBlanks}). The file is read whole: from the diff when it shows every
+   * line, else from the head commit when it can be read, else from the lines the diff shows. A file
+   * past {@link StandInFile#WHOLE_FILE_CHARACTERS} is not read whole, and the check, which cannot
+   * complete, keeps the finding.
    */
   private boolean copiedVariableWrittenOut() {
-    if (copied.isEmpty()) {
+    var reached = new HashSet<>(copied);
+    reached.addAll(copiedWithBlanks);
+    if (reached.isEmpty()) {
       return false;
     }
     var whole = file.whole().assignmentsByKey();
@@ -1069,8 +1169,7 @@ final class StandInLines {
       return true;
     }
     var byKey = whole.get();
-    var reached = new HashSet<>(copied);
-    var pending = new ArrayDeque<>(copied);
+    var pending = new ArrayDeque<>(reached);
     while (!pending.isEmpty()) {
       for (var assignment : byKey.getOrDefault(pending.pop(), List.of())) {
         if (assignment.writtenOut() || assignment.unfollowed()) {

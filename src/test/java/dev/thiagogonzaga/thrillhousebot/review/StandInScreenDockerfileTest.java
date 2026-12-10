@@ -705,6 +705,182 @@ class StandInScreenDockerfileTest {
   }
 
   @Test
+  void everyNameAnArgDeclaresWithNoValueIsWalkedFrom() {
+    // An ARG may declare several names, each read as BuildKit reads it, on one line or continued.
+    var title = "API token build argument is baked into the image";
+
+    assertDropped(finding("Dockerfile", 2, title, "d", null), declaringBeside("BUILD_ID"));
+    assertDropped(finding("Dockerfile", 2, title, "d", null), declaringBeside("BUILD_ID=1"));
+    assertDropped(
+        finding("Dockerfile", 2, title, "d", null),
+        added(
+            "Dockerfile",
+            "FROM alpine:3.20",
+            "ARG API_TOKEN \\",
+            "    BUILD_ID",
+            "ENV API_TOKEN=${API_TOKEN}"));
+  }
+
+  @Test
+  void aWalkFromAnArgOfSeveralNamesKeepsWhatAWalkFromOneKeeps() {
+    var title = "API token build argument is baked into the image";
+    var using =
+        added(
+            "Dockerfile",
+            "FROM alpine:3.20",
+            "ARG API_TOKEN BUILD_ID",
+            "ENV API_TOKEN=${API_TOKEN}",
+            SENDS_THE_TOKEN);
+
+    assertKept(finding("Dockerfile", 2, title, "d", null), using);
+    assertKept(
+        finding("Dockerfile", 2, title, "d", null),
+        declaringBeside("DB_PASSWORD=" + fake.genericSecret(28)));
+  }
+
+  @Test
+  void aCommandUsingAnArgumentTheFindingsArgDeclaresKeepsIt() {
+    // The command uses the argument itself, which no ENV copies into a key the walk reads.
+    var title = "API token build argument leaks into the image history";
+    var release =
+        "RUN curl -fsS -H \"Authorization: Bearer $API_TOKEN\" https://api.example.com/release";
+
+    assertKept(
+        finding("Dockerfile", 2, title, "d", null),
+        added(
+            "Dockerfile",
+            "FROM node:22",
+            "ARG API_TOKEN NPM_TOKEN",
+            "ENV NPM_TOKEN=${NPM_TOKEN}",
+            release));
+    assertKept(
+        finding("Dockerfile", 2, title, "d", null),
+        added(
+            "Dockerfile",
+            "FROM node:22",
+            "ARG API_TOKEN \\",
+            "    NPM_TOKEN",
+            "ENV NPM_TOKEN=${NPM_TOKEN}",
+            release));
+    assertKept(
+        finding("Dockerfile", 2, title, "d", "ARG API_TOKEN\nARG NPM_TOKEN"),
+        added(
+            "Dockerfile",
+            "FROM node:22",
+            "ARG API_TOKEN",
+            "ARG NPM_TOKEN",
+            "ENV NPM_TOKEN=${NPM_TOKEN}",
+            release));
+    assertKept(
+        finding("Dockerfile", 2, title, "d", null),
+        added("Dockerfile", "FROM node:22", "ARG API_TOKEN DEPLOY_TOKEN=${OTHER}", release));
+  }
+
+  @Test
+  void aNameOnALineThatContinuesAnArgIsDeclaredByIt() {
+    var title = "API token build argument is baked into the image";
+
+    assertDropped(
+        finding("Dockerfile", 2, title, "d", null),
+        added(
+            "Dockerfile",
+            "FROM alpine:3.20",
+            "ARG BUILD_ID \\",
+            "  API_TOKEN",
+            "ENV API_TOKEN=${API_TOKEN}"));
+    assertDropped(
+        finding("Dockerfile", 2, title, "d", null),
+        added(
+            "Dockerfile",
+            "FROM alpine:3.20",
+            "ARG \\",
+            "# the token the release reads",
+            "  API_TOKEN",
+            "ENV API_TOKEN=${API_TOKEN}"));
+  }
+
+  @Test
+  void aWordInsideAQuotedDefaultIsNoName() {
+    var title = "API token build argument is baked into the image";
+
+    assertKept(
+        finding("Dockerfile", 2, title, "d", null),
+        added(
+            "Dockerfile",
+            "FROM alpine:3.20",
+            "ARG MSG=\"deploy API_TOKEN now\"",
+            "ENV DEPLOY_TOKEN=${API_TOKEN}"));
+    assertKept(
+        finding("Dockerfile", 2, title, "d", null),
+        added(
+            "Dockerfile",
+            "FROM alpine:3.20",
+            "ARG MSG='deploy API_TOKEN now'",
+            "ENV DEPLOY_TOKEN=${API_TOKEN}"));
+    // A quote left open is not read: the walk stops and keeps the finding.
+    assertKept(
+        finding("Dockerfile", 2, title, "d", null),
+        added(
+            "Dockerfile",
+            "FROM alpine:3.20",
+            "ARG MSG=\"deploy API_TOKEN",
+            "ENV DEPLOY_TOKEN=${API_TOKEN}"));
+    // An escape inside quotes or before a blank, or a quoted name, is not read: the walk stops
+    // and keeps the finding, even where BuildKit would declare the token (a Windows path).
+    for (var arg :
+        List.of(
+            "ARG MSG=\"a\\\" API_TOKEN\"",
+            "ARG MSG=\"C:\\dir\" API_TOKEN",
+            "ARG MSG=a\\ b API_TOKEN",
+            "ARG MSG=a\\\"b API_TOKEN",
+            "ARG MSG=a` b API_TOKEN",
+            "ARG \"API_TOKEN\" API_TOKEN")) {
+      assertKept(
+          finding("Dockerfile", 2, title, "d", null),
+          added("Dockerfile", "FROM alpine:3.20", arg, "ENV API_TOKEN=${API_TOKEN}"));
+    }
+    // An ARG the walk passes whose quoting is not read simply may declare the token again.
+    assertKept(
+        finding("Dockerfile", 2, title, "d", null),
+        added(
+            "Dockerfile",
+            "FROM alpine:3.20",
+            "ARG API_TOKEN",
+            "ENV API_TOKEN=${API_TOKEN}",
+            "ARG MSG=\"deploy now"));
+    // A later stage's ARG reads its quoted default the same way: the word declares nothing
+    // again, so the stage's command reads no value of the argument.
+    assertDropped(
+        finding("Dockerfile", 2, title, "d", null),
+        added(
+            "Dockerfile",
+            "FROM alpine:3.20 AS build",
+            "ARG API_TOKEN",
+            "ENV API_TOKEN=${API_TOKEN}",
+            "FROM debian:bookworm-slim",
+            "ARG MSG=\"deploy API_TOKEN now\"",
+            SENDS_THE_TOKEN));
+  }
+
+  @Test
+  void theArgKeywordIsNoName() {
+    assertDropped(
+        finding("Dockerfile", 2, "API token build argument is baked into the image", "d", null),
+        added(
+            "Dockerfile",
+            "FROM alpine:3.20",
+            "ARG API_TOKEN",
+            "ENV API_TOKEN=${API_TOKEN}",
+            "ARG DB_PASSWORD=" + fake.genericSecret(28)));
+  }
+
+  /** A stage whose ARG on line 2 declares the API token beside {@code other}, then copies it. */
+  private static FileDiff declaringBeside(String other) {
+    return added(
+        "Dockerfile", "FROM alpine:3.20", "ARG API_TOKEN " + other, "ENV API_TOKEN=${API_TOKEN}");
+  }
+
+  @Test
   void aFromNamingAStageIsNoUseOfAKeyOfTheSameName() {
     // The ENV key happens to share the stage's name; FROM base names the stage, not the key.
     var dockerfile =

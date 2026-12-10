@@ -227,6 +227,33 @@ class StandInScreenCopyTest {
     assertKept(finding("Dockerfile", 3, title, "d", null), required);
   }
 
+  @Test
+  void aVariableCopiedInsideAQuotedValueWithABlankIsFollowedToItsValue() {
+    var literal = fake.genericSecret(28);
+    var title = "Hardcoded API token in the deploy script";
+    var withBlank = "export API_TOKEN=${SOURCE} AUTH_TOKEN=\"${OTHER} x\"";
+    var plain = "export API_TOKEN=${SOURCE} AUTH_TOKEN=\"${OTHER}\"";
+
+    assertKept(
+        finding("scripts/deploy.sh", 1, title, "d", null),
+        added("scripts/deploy.sh", withBlank, "OTHER=" + literal));
+    assertKept(
+        finding("scripts/deploy.sh", 1, title, "d", null),
+        added("scripts/deploy.sh", plain, "OTHER=" + literal));
+  }
+
+  @Test
+  void aVariableCopiedInsideAQuotedValueWithABlankIsFollowedOnlyUnderACredentialKey() {
+    var literal = fake.genericSecret(28);
+
+    assertDropped(
+        finding("scripts/deploy.sh", 1, "Hardcoded auth token in the deploy script", "d", null),
+        added(
+            "scripts/deploy.sh",
+            "export AUTH_TOKEN=${SOURCE} NOTE=\"${OTHER} x\"",
+            "OTHER=" + literal));
+  }
+
   // --- A finding is read on its own file only ---
 
   @Test
