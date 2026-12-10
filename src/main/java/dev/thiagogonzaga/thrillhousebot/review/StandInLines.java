@@ -160,7 +160,8 @@ final class StandInLines {
   /**
    * The variables the lines read copy into a credential-named key inside a quoted value with a
    * blank ({@link StandInFile.View#spacedAssignments}), lower-cased: the copy check follows them
-   * too ({@link #copiedVariableWrittenOut}), and nothing else reads them.
+   * too ({@link #copiedVariableWrittenOut}), and the declaration rail reads a file that copies one
+   * whole ({@link #copiesFollowedPastTheView}).
    */
   private final Set<String> copiedWithBlanks = new HashSet<>();
 
@@ -1281,15 +1282,8 @@ final class StandInLines {
    */
   private boolean copiesFollowedPastTheView() {
     return !file.dockerfile()
-        && (!copied.isEmpty() || copiesInASpacedValue())
+        && !(copied.isEmpty() && copiedWithBlanks.isEmpty())
         && !file.whole().whole();
-  }
-
-  /** Whether a line read copies a variable into a credential-named key in a spaced value. */
-  private boolean copiesInASpacedValue() {
-    return reading.read.stream()
-        .flatMap(line -> reading.view.spacedAssignments(line).stream())
-        .anyMatch(assignment -> assignment.credential() && assignment.copied() != null);
   }
 
   /**
