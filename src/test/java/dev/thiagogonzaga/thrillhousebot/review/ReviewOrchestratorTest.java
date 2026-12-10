@@ -2978,7 +2978,12 @@ class ReviewOrchestratorTest {
             .when(refusing)
             .execute(any());
         notifier =
-            new ReviewNotifier(config, java.net.http.HttpClient.newHttpClient(), refusing, "test");
+            new ReviewNotifier(
+                config,
+                java.net.http.HttpClient.newHttpClient(),
+                refusing,
+                "test",
+                BotIdentity.of("thrillhousebot[bot]"));
         orchestrator = newOrchestrator();
 
         var surfaced =
@@ -3835,7 +3840,7 @@ class ReviewOrchestratorTest {
                 "repo",
                 42,
                 1L,
-                ApprovalWithdrawals.approvalWithdrawnMessage("abcdefgh"));
+                ApprovalWithdrawals.approvalWithdrawnMessage(BOT_ID, "abcdefgh"));
         verify(session).setStatus(ReviewSession.STATUS_COMPLETED);
       }
     }
@@ -5314,7 +5319,11 @@ class ReviewOrchestratorTest {
       verify(commentClient)
           .createComment(
               eq("Bearer tok"), anyString(), eq("owner"), eq("repo"), eq(7), captor.capture());
-      assertTrue(captor.getValue().body().startsWith(ReviewPublisher.REVIEW_REFUSED_NOTE));
+      assertTrue(
+          captor
+              .getValue()
+              .body()
+              .startsWith(ReviewPublisher.reviewRefusedNote(BrandChrome.proseName(BOT_ID))));
       assertTrue(captor.getValue().body().contains("body"));
     }
 
@@ -13622,7 +13631,8 @@ class ReviewOrchestratorTest {
               List.of(
                   new CommentVisibilityService.Entry(
                       "OLD",
-                      OutdatedOutputHider.REVIEW_FAILED_OPENING + "\n\nretry",
+                      OutdatedOutputHider.reviewFailedOpening(BrandChrome.proseName(BOT_ID))
+                          + "\n\nretry",
                       BOT_LOGIN,
                       java.time.Instant.EPOCH,
                       false,
@@ -13719,7 +13729,7 @@ class ReviewOrchestratorTest {
               "repo",
               42,
               7L,
-              ApprovalWithdrawals.approvalWithdrawnMessage("abcdefgh"));
+              ApprovalWithdrawals.approvalWithdrawnMessage(BOT_ID, "abcdefgh"));
       assertShippedFindingThread();
       assertSummaryPosted();
       assertOutdatedNoticeHidden();

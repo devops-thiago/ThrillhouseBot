@@ -52,7 +52,7 @@ import org.eclipse.microprofile.rest.client.inject.RestClient;
 @ApplicationScoped
 public class ReviewPublisher {
 
-  private static final String FOUND_PREFIX = "ThrillhouseBot found ";
+  private static final String FOUND = " found ";
   private static final String REVIEW_CHANGES_REQUESTED = "CHANGES_REQUESTED";
   private static final String ACCEPT = "application/vnd.github+json";
   private static final String EVENT_REQUEST_CHANGES = "REQUEST_CHANGES";
@@ -64,7 +64,7 @@ public class ReviewPublisher {
 
   /**
    * Room the still-open list leaves under {@link CommentBodyLimit#MAX_LENGTH} for what the write
-   * path puts ahead of a review body, such as {@link #REVIEW_REFUSED_NOTE}.
+   * path puts ahead of a review body, such as {@link #reviewRefusedNote}.
    */
   private static final int BODY_RESERVE = 2_000;
 
@@ -111,7 +111,8 @@ public class ReviewPublisher {
     this.pendingReviewGuard = pendingReviewGuard;
     this.approvalWithdrawals = new ApprovalWithdrawals(reviewClient, config, botIdentity);
     this.inlineThreads =
-        new InlineFindingThreads(reviewClient, reviewThreadService, suggestionFormatter, config);
+        new InlineFindingThreads(
+            reviewClient, reviewThreadService, suggestionFormatter, config, botIdentity);
   }
 
   /**
@@ -653,7 +654,7 @@ public class ReviewPublisher {
         owner,
         repo,
         prNumber,
-        OutdatedOutputHider.REVIEW_FAILED_OPENING
+        OutdatedOutputHider.reviewFailedOpening(BrandChrome.proseName(botIdentity))
             + "\n\nThe review service encountered an error. Please reply with `/review` or `@"
             + MarkdownSafe.inlineCode(botIdentity.primaryMention())
             + " review` to retry.");
@@ -676,7 +677,7 @@ public class ReviewPublisher {
         owner,
         repo,
         prNumber,
-        OutdatedOutputHider.REVIEW_FAILED_OPENING
+        OutdatedOutputHider.reviewFailedOpening(BrandChrome.proseName(botIdentity))
             + "\n\n"
             + """
             The model's response was cut on a length limit (`finish_reason=length`), so the \
@@ -702,7 +703,7 @@ public class ReviewPublisher {
         owner,
         repo,
         prNumber,
-        OutdatedOutputHider.REVIEW_FAILED_OPENING
+        OutdatedOutputHider.reviewFailedOpening(BrandChrome.proseName(botIdentity))
             + "\n\n"
             + """
             The provider rejected the review request because it exceeds the model's context \
@@ -1253,13 +1254,13 @@ public class ReviewPublisher {
   /**
    * Counts and closed names ride one section; default callers still name closures without a flag.
    */
-  private static String previousOutcomeSection(ReviewResult result, PostReviewRequest post) {
+  private String previousOutcomeSection(ReviewResult result, PostReviewRequest post) {
     return post.followUpDeltaSection().isBlank()
-        ? ClosedFindingNames.reviewBodySection(result, post.previousFindings())
+        ? ClosedFindingNames.reviewBodySection(result, post.previousFindings(), botIdentity)
         : post.followUpDeltaSection();
   }
 
-  private static void appendPreviousOutcome(
+  private void appendPreviousOutcome(
       List<String> bodyParts, ReviewResult result, PostReviewRequest post) {
     var section = previousOutcomeSection(result, post);
     if (!section.isEmpty()) {
@@ -1399,11 +1400,12 @@ public class ReviewPublisher {
    * <p>A finding that names a file the pull request does not change, with no changed file its path
    * could be mapped to, was never offered to GitHub, and the section says so (#925).
    */
-  private static String unanchoredFindingsBody(InlineFindingThreads.InlineCommentResult inline) {
+  private String unanchoredFindingsBody(InlineFindingThreads.InlineCommentResult inline) {
     var findings = inline.unanchored();
     var throttled = inline.throttled();
     var sb = new StringBuilder();
-    sb.append(FOUND_PREFIX)
+    sb.append(BrandChrome.proseName(botIdentity))
+        .append(FOUND)
         .append(findings.size())
         .append(" issue(s) GitHub accepted no review thread for");
     GitHubWriteBudget.exhausted()
@@ -1460,9 +1462,10 @@ public class ReviewPublisher {
    * The findings whose threads sat on a batched review GitHub did not submit (#1434): the pending
    * review was discarded with them, so they are listed here rather than lost.
    */
-  private static String unpublishedFindingsBody(List<Finding> findings) {
+  private String unpublishedFindingsBody(List<Finding> findings) {
     var sb = new StringBuilder();
-    sb.append(FOUND_PREFIX)
+    sb.append(BrandChrome.proseName(botIdentity))
+        .append(FOUND)
         .append(findings.size())
         .append(
             """
@@ -1474,9 +1477,10 @@ public class ReviewPublisher {
     return sb.toString();
   }
 
-  private static String capSkippedFindingsBody(List<Finding> findings) {
+  private String capSkippedFindingsBody(List<Finding> findings) {
     var sb = new StringBuilder();
-    sb.append(FOUND_PREFIX)
+    sb.append(BrandChrome.proseName(botIdentity))
+        .append(FOUND)
         .append(findings.size())
         .append(
             """
@@ -1496,10 +1500,10 @@ public class ReviewPublisher {
    * beside its name read as that section's total and disagreed with it (ThrillhouseBot-test#298: 1
    * here, 3 there).
    */
-  private static String confidenceSkippedFindingsBody(
-      List<Finding> findings, boolean summaryListsThem) {
+  private String confidenceSkippedFindingsBody(List<Finding> findings, boolean summaryListsThem) {
     var sb = new StringBuilder();
-    sb.append("ThrillhouseBot noted ")
+    sb.append(BrandChrome.proseName(botIdentity))
+        .append(" noted ")
         .append(findings.size())
         .append(" lower-confidence item(s)")
         .append(
@@ -1672,15 +1676,16 @@ public class ReviewPublisher {
    * string when CI held nothing. {@code previousOpen} picks the lead-ins: the "found no issues in
    * this PR" ones only when no earlier finding is open, the neutral ones otherwise (#933).
    */
-  private static String ciHoldSection(ReviewResult result, boolean previousOpen) {
+  private String ciHoldSection(ReviewResult result, boolean previousOpen) {
+    var botName = BrandChrome.proseName(botIdentity);
     return ciSection(
         result,
         previousOpen
             ? ReviewResult.CI_PENDING_ALSO_LEAD_IN
-            : ReviewResult.NO_ISSUES_CI_PENDING_LEAD_IN,
+            : ReviewResult.noIssuesCiPendingLeadIn(botName),
         previousOpen
             ? ReviewResult.CI_UNREADABLE_ALSO_LEAD_IN
-            : ReviewResult.NO_ISSUES_CI_UNREADABLE_LEAD_IN);
+            : ReviewResult.noIssuesCiUnreadableLeadIn(botName));
   }
 
   /**
@@ -1995,10 +2000,15 @@ public class ReviewPublisher {
     return landed;
   }
 
-  /** Lead-in for a review body preserved as an issue comment after GitHub refused it (#704). */
-  static final String REVIEW_REFUSED_NOTE =
-      "⚠️ GitHub refused the review post, so ThrillhouseBot is posting the review as a regular"
-          + " comment instead.";
+  /**
+   * Lead-in for a review body preserved as an issue comment after GitHub refused it (#704), under
+   * {@code botName}. {@link OutdatedOutputHider} finds such a comment by it.
+   */
+  static String reviewRefusedNote(String botName) {
+    return "⚠️ GitHub refused the review post, so "
+        + botName
+        + " is posting the review as a regular comment instead.";
+  }
 
   /**
    * Submits a PR review, falling back to a summary-only review when inline comments are rejected
@@ -2115,7 +2125,8 @@ public class ReviewPublisher {
           owner,
           repo,
           prNumber,
-          new GitHubCommentClient.CreateCommentRequest(REVIEW_REFUSED_NOTE + "\n\n" + outcome));
+          new GitHubCommentClient.CreateCommentRequest(
+              reviewRefusedNote(BrandChrome.proseName(botIdentity)) + "\n\n" + outcome));
     } catch (RuntimeException commentFailure) {
       var failure =
           new ReviewPostException(

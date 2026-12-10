@@ -29,8 +29,10 @@ import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
@@ -43,45 +45,62 @@ import java.util.stream.Stream;
 @ApplicationScoped
 public class OutdatedOutputHider {
 
-  /** Openings the writers of a notice build it from, so a reword cannot stop the hiding. */
-  public static final String REVIEW_FAILED_OPENING =
-      "⚠️ **ThrillhouseBot review could not be completed.**";
+  // Openings the writers of a notice build it from, so a reword cannot stop the hiding. Those
+  // that name the bot take the name as the notice writes it (BrandChrome.proseName).
 
-  public static final String PAUSE_OPENING = "⏸️ ThrillhouseBot is ";
-  public static final String RESUMED_NOTICE = "▶️ ThrillhouseBot resumed on this PR.";
-  public static final String NOT_PAUSED_NOTICE = "ThrillhouseBot was not paused on this PR.";
+  public static String reviewFailedOpening(String botName) {
+    return "⚠️ **" + botName + " review could not be completed.**";
+  }
+
+  public static String pauseOpening(String botName) {
+    return "⏸️ " + botName + " is ";
+  }
+
+  public static String resumedNotice(String botName) {
+    return "▶️ " + botName + " resumed on this PR.";
+  }
+
+  public static String notPausedNotice(String botName) {
+    return botName + " was not paused on this PR.";
+  }
+
+  public static String summaryPresentOpening(String botName) {
+    return "📋 " + BrandChrome.withOpeningArticle(botName) + " summary is already on this PR";
+  }
+
   public static final String RESOLVED_OPENING = "✅ Resolved ";
-  public static final String NOTHING_TO_RESOLVE_NOTICE =
-      "No open ThrillhouseBot finding threads to resolve.";
-  public static final String FINDING_THREADS = " ThrillhouseBot finding thread(s)";
+
+  public static String nothingToResolveNotice(String botName) {
+    return "No open " + botName + " finding threads to resolve.";
+  }
+
+  public static String findingThreads(String botName) {
+    return " " + botName + " finding thread(s)";
+  }
+
   public static final String LEFT_OPEN_OPENING = "⚠️ ";
-  public static final String NO_OUTPUT_OPENING = "🤖 ThrillhouseBot has no `";
+
+  public static String noOutputOpening(String botName) {
+    return "🤖 " + botName + " has no `";
+  }
+
   public static final String DISABLED_OPENING = "🚫 `";
   public static final String NEXT_REVIEW_OPENING = "The next review will ";
   public static final String NO_OPEN_FINDING_OPENING =
       "This comment names no open finding on record";
 
-  private static final Pattern THREADS_LEFT_OPEN =
-      Pattern.compile("^" + LEFT_OPEN_OPENING + "\\d+" + Pattern.quote(FINDING_THREADS));
-
   /**
-   * How the bot's short status notices and command acknowledgements open. They say what happened to
-   * one round or command, which a later review supersedes. Answers carrying content someone asked
-   * for ({@code /help}, {@code /describe}, a reply to a question) are not listed.
+   * How the bot's short status notices and command acknowledgements open, those that do not name
+   * the bot. They say what happened to one round or command, which a later review supersedes.
+   * Answers carrying content someone asked for ({@code /help}, {@code /describe}, a reply to a
+   * question) are not listed.
    */
   private static final List<String> NOTICE_OPENINGS =
       List.of(
-          REVIEW_FAILED_OPENING,
           "⚠️ GitHub does not let this App resolve review threads",
           "⚠️ GitHub did not return this pull request's review threads",
-          PAUSE_OPENING,
-          RESUMED_NOTICE,
-          NOT_PAUSED_NOTICE,
           "🔒 This pull request is closed or merged",
-          "📋 A ThrillhouseBot summary is already on this PR",
           RESOLVED_OPENING,
-          NOTHING_TO_RESOLVE_NOTICE,
-          NO_OUTPUT_OPENING,
           DISABLED_OPENING,
           NEXT_REVIEW_OPENING,
           NO_OPEN_FINDING_OPENING,
@@ -94,11 +113,15 @@ public class OutdatedOutputHider {
   private final CommentVisibilityService visibility;
   private final BotIdentity botIdentity;
 
+  /** The notices that name the bot, under each name its notices open with. */
+  private final List<NamedNotices> namedNotices;
+
   public OutdatedOutputHider(
       ThrillhouseConfig config, CommentVisibilityService visibility, BotIdentity botIdentity) {
     this.config = config;
     this.visibility = visibility;
     this.botIdentity = botIdentity;
+    this.namedNotices = NamedNotices.of(botIdentity);
   }
 
   /**
@@ -149,7 +172,7 @@ public class OutdatedOutputHider {
         comments.stream().filter(c -> ReviewContextLoader.isBotSummaryComment(c.body())).toList();
     summaries.stream().limit(Math.max(0, summaries.size() - 1)).forEach(c -> add(targets, c));
     comments.stream()
-        .filter(c -> c.createdAt().isBefore(startedAt) && isNotice(c.body()))
+        .filter(c -> c.createdAt().isBefore(startedAt) && isNotice(c.body(), namedNotices))
         .forEach(c -> add(targets, c));
     var keep = newestFullTextOf(stillOpen, reviews, comments);
     Stream.concat(
@@ -171,11 +194,68 @@ public class OutdatedOutputHider {
     }
   }
 
-  /** Whether {@code body} opens as one of the bot's status notices or acknowledgements. */
-  public static boolean isNotice(String body) {
+  /**
+   * The names a notice of the bot's opens with: {@code botIdentity}'s, as the notices write it, and
+   * the product's, which every notice carried before notices named the installation's bot, so a
+   * notice posted then under a custom login is still found.
+   */
+  private static List<String> botNames(BotIdentity botIdentity) {
+    return Stream.of(BrandChrome.proseName(botIdentity), BotIdentity.DEFAULT_DISPLAY_NAME)
+        .distinct()
+        .toList();
+  }
+
+  /**
+   * Whether {@code body} opens as one of the bot's status notices or acknowledgements, naming the
+   * bot as {@code botIdentity} names it or as notices named it before.
+   */
+  public static boolean isNotice(String body, BotIdentity botIdentity) {
+    return isNotice(body, NamedNotices.of(botIdentity));
+  }
+
+  private static boolean isNotice(String body, List<NamedNotices> namedNotices) {
     return NOTICE_OPENINGS.stream().anyMatch(body::startsWith)
         || RunningReviewCoverage.isReply(body)
-        || THREADS_LEFT_OPEN.matcher(body).find();
+        || namedNotices.stream().anyMatch(notices -> notices.open(body));
+  }
+
+  /**
+   * How the notices that name the bot open under one name: their openings, and the pattern of the
+   * notice that counts the threads left open. Each name's are built once and kept, so reading the
+   * comments of a busy pull request compiles no pattern. The names are the installation's and the
+   * product's, so a deployment keeps two.
+   */
+  private record NamedNotices(List<String> openings, Pattern threadsLeftOpen) {
+
+    private static final Map<String, NamedNotices> BY_NAME = new ConcurrentHashMap<>();
+
+    /** The notices under each name a notice of {@code botIdentity}'s opens with. */
+    static List<NamedNotices> of(BotIdentity botIdentity) {
+      return botNames(botIdentity).stream().map(NamedNotices::named).toList();
+    }
+
+    private static NamedNotices named(String botName) {
+      return BY_NAME.computeIfAbsent(botName, NamedNotices::build);
+    }
+
+    private static NamedNotices build(String botName) {
+      return new NamedNotices(
+          List.of(
+              reviewFailedOpening(botName),
+              pauseOpening(botName),
+              resumedNotice(botName),
+              notPausedNotice(botName),
+              summaryPresentOpening(botName),
+              nothingToResolveNotice(botName),
+              noOutputOpening(botName)),
+          Pattern.compile(
+              "^" + LEFT_OPEN_OPENING + "\\d+" + Pattern.quote(findingThreads(botName))));
+    }
+
+    /** Whether {@code body} opens as one of these notices. */
+    boolean open(String body) {
+      return openings.stream().anyMatch(body::startsWith) || threadsLeftOpen.matcher(body).find();
+    }
   }
 
   /**
@@ -201,7 +281,7 @@ public class OutdatedOutputHider {
   }
 
   /** For each finding, the newest review body that describes it in full. */
-  private static Set<String> newestFullTextOf(
+  private Set<String> newestFullTextOf(
       List<Finding> findings, List<Entry> reviews, List<Entry> comments) {
     var kept = new HashSet<String>();
     var candidates = Stream.concat(reviews.stream(), refusedReviews(comments).stream()).toList();
@@ -215,14 +295,14 @@ public class OutdatedOutputHider {
     return kept;
   }
 
-  private static List<Entry> refusedReviews(List<Entry> comments) {
-    return comments.stream()
-        .filter(c -> c.body().startsWith(ReviewPublisher.REVIEW_REFUSED_NOTE))
-        .toList();
+  /** Review bodies posted as comments under the note that GitHub refused them, by either name. */
+  private List<Entry> refusedReviews(List<Entry> comments) {
+    var notes = botNames(botIdentity).stream().map(ReviewPublisher::reviewRefusedNote).toList();
+    return comments.stream().filter(c -> notes.stream().anyMatch(c.body()::startsWith)).toList();
   }
 
   /** Review bodies GitHub refused as reviews and that something newer has since replaced. */
-  private static List<Entry> supersededRefusedReviews(List<Entry> comments, List<Entry> reviews) {
+  private List<Entry> supersededRefusedReviews(List<Entry> comments, List<Entry> reviews) {
     var refused = refusedReviews(comments);
     var newestReplacement =
         Stream.concat(refused.stream(), reviews.stream().filter(r -> !r.body().isBlank()))

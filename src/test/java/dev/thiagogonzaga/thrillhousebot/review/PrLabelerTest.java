@@ -19,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
+import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubLabelClient;
@@ -30,7 +31,6 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -44,16 +44,21 @@ class PrLabelerTest {
   @Mock private GitHubTokenReads reads;
   @Mock private GitHubCommentClient commentClient;
 
-  @InjectMocks private PrLabeler labeler;
+  private PrLabeler labeler;
 
   @BeforeEach
   void setUp() {
+    labeler = labelerFor(BotIdentity.of("thrillhousebot[bot]"));
     lenient().when(config.review()).thenReturn(reviewConfig);
     lenient().when(reviewConfig.labels()).thenReturn(labelsConfig);
     lenient().when(labelsConfig.enabled()).thenReturn(true);
     lenient().when(labelsConfig.apply()).thenReturn(true);
     lenient().when(labelsConfig.allowCreate()).thenReturn(false);
     lenient().when(labelsConfig.maxLabels()).thenReturn(3);
+  }
+
+  private PrLabeler labelerFor(BotIdentity identity) {
+    return new PrLabeler(config, labelClient, reads, commentClient, identity);
   }
 
   private static GitHubLabelClient.Label label(String name) {
@@ -80,6 +85,32 @@ class PrLabelerTest {
   void addLabelsRequestShouldNormalizeNullLabelsToEmpty() {
     var req = new GitHubLabelClient.AddLabelsRequest(null);
     assertTrue(req.labels().isEmpty());
+  }
+
+  /** A custom App names itself in the labels comment and on a label it creates. */
+  @Test
+  void aCustomLoginNamesItselfInTheLabelsItSuggestsAndCreates() {
+    var acme = labelerFor(BotIdentity.of("acme-reviewer[bot]"));
+    when(labelsConfig.allowCreate()).thenReturn(true);
+
+    acme.applyOrSuggest(request(false, List.of("area/api"), List.of()));
+    when(labelsConfig.apply()).thenReturn(false);
+    acme.applyOrSuggest(request(true, List.of("bug"), List.of(label("bug"))));
+
+    var created = ArgumentCaptor.forClass(GitHubLabelClient.CreateLabelRequest.class);
+    verify(labelClient)
+        .createLabel(eq("token"), anyString(), eq("octo"), eq("repo"), created.capture());
+    assertEquals("Added by Acme-reviewer", created.getValue().description());
+    var comment = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
+    verify(commentClient)
+        .createComment(anyString(), anyString(), eq("octo"), eq("repo"), eq(7), comment.capture());
+    assertEquals(
+        """
+        🏷️ **Suggested labels:** `bug`
+
+        *Set `thrillhousebot.review.labels.apply=true` to have Acme-reviewer add these \
+        automatically.*""",
+        comment.getValue().body());
   }
 
   @Test

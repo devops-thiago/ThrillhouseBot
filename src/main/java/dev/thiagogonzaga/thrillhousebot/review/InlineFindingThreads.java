@@ -16,6 +16,7 @@
 package dev.thiagogonzaga.thrillhousebot.review;
 
 import dev.thiagogonzaga.thrillhousebot.LogSafe;
+import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubApiError;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubGraphQLException;
@@ -52,16 +53,19 @@ final class InlineFindingThreads {
   private final ReviewThreadService reviewThreadService;
   private final SuggestionFormatter suggestionFormatter;
   private final ThrillhouseConfig config;
+  private final BotIdentity botIdentity;
 
   InlineFindingThreads(
       GitHubReviewClient reviewClient,
       ReviewThreadService reviewThreadService,
       SuggestionFormatter suggestionFormatter,
-      ThrillhouseConfig config) {
+      ThrillhouseConfig config,
+      BotIdentity botIdentity) {
     this.reviewClient = reviewClient;
     this.reviewThreadService = reviewThreadService;
     this.suggestionFormatter = suggestionFormatter;
     this.config = config;
+    this.botIdentity = botIdentity;
   }
 
   /**
@@ -580,8 +584,10 @@ final class InlineFindingThreads {
    * suggestion} block inside a line-anchored thread, so carrying one here would render an Apply
    * button that cannot work.
    */
-  private static String fileLevelLeadIn(Finding finding) {
-    return "_Filed on the file: ThrillhouseBot could not open a thread on "
+  private String fileLevelLeadIn(Finding finding) {
+    return "_Filed on the file: "
+        + BrandChrome.proseName(botIdentity)
+        + " could not open a thread on "
         + MarkdownSafe.codeSpan(finding.file() + ":" + finding.line())
         + ", so this finding has no line anchor and no applicable suggestion. Replies on this"
         + " thread still count._";

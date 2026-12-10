@@ -128,7 +128,7 @@ same diff.
 |---|---|
 | Dispatch, per-PR serialization, coalescing, the per-PR window and the per-repository slots for automatic reviews, and the reviews those limits hold back | `review/ReviewDispatcher` (with `AutoReviewRateLimiter`, `AutoReviewSlots`, `DeferredReviews`, `DeferredReviewRelease`) |
 | Top-level run: check run, context, plan, pipeline, verdict, publish | `review/ReviewOrchestrator` |
-| Tidying after a posted review (`REVIEW_HIDE_OUTDATED_ENABLED`, on by default): minimize the bot's superseded reviews, summaries, status notices and the roots of addressed threads GitHub would not resolve. Only the bot's own entries, never a delete; a new notice or acknowledgement is built from an opening constant there that `NOTICE_OPENINGS` lists, or is pinned in a test | `review/OutdatedOutputHider.hide`, the last write step in `ReviewOrchestrator` and after the held approval in `CiHoldRevisit`, over `github/CommentVisibilityService` |
+| Tidying after a posted review (`REVIEW_HIDE_OUTDATED_ENABLED`, on by default): minimize the bot's superseded reviews, summaries, status notices and the roots of addressed threads GitHub would not resolve. Only the bot's own entries, never a delete; a new notice or acknowledgement is built from an opening there (a constant `NOTICE_OPENINGS` lists, or a function of the bot's name the hider matches under the installation's name and under `ThrillhouseBot`, which every notice carried before), or is pinned in a test | `review/OutdatedOutputHider.hide`, the last write step in `ReviewOrchestrator` and after the held approval in `CiHoldRevisit`, over `github/CommentVisibilityService` |
 | Stand down before the first write: a chain of `review/PrePublishGuard`s run in order, first stand-down wins, shared consequences (skip counted, check run skipped) applied once. Order: head moved (#704, with the #806 carry-over), then a rejecting label gate (#1021). A new guard is added to the coordinator's list, not to the orchestrator. A head that moved while the context loaded (`ReviewContextLoader.StaleReviewException.headMoved`) gets the same consequences and is not a failure; it stashes nothing, and an entry it was due to take stays for the next review of the pull request (#1576; `SupersededFindingsCarryover.take` hands the entry to a review of any head and does not use it up, `ReviewStandDown.published` does once a review is posted, so a run that fails, is label-gated or never starts loses nothing: only a run that stands down for a moved head replaces the entry, and a run that ends without posting for any other reason leaves it as it found it but for the doubts it cast on carried findings, which are written to the entry when cast (`NotGot.doubted`, under "A run whose head moved stands down before its first write" below); do not drop the entry for a head again, and do not write it back from a run that was not superseded. The entry is keyed by installation id, repository id and number, never by name, and goes on closure. No head is compared: what a carried finding may claim is decided for each finding against the code the review has, by the rule under "A run whose head moved stands down before its first write" below): no failure notice, failed-outcome metric or failure notification (#1412); an unreadable head stays a failure | `review/ReviewStandDown.beforeFirstWrite` over `HeadMovedGuard` (with `SupersededFindingsCarryover`), `LabelGateGuard` (with `PullRequestLabelGate`); `ReviewStandDown.supersededWhileLoading` from `ReviewOrchestrator.closeSupersededWhileLoading` |
 | Load diff, every earlier round (from the stored `ReviewSession.aiResponseJson`), threads and conversation, instructions, labels, project stack, config-key and patch-coverage context | `review/ReviewContextLoader` (with `PatchCoverageResolver`, `ConfigKeyContextResolver`, `BugFixContextResolver`, `SupersededFindingsCarryover`) |
 | Previous-findings prompt section: the numbered effective round, then the unnumbered "still open from earlier rounds" and "answered in earlier rounds" sections, then the older rounds' open findings a `resolved` could stand for (file changed, change unknown, or a named file changed), numbered on after the effective round's (#1319, #1316) | `review/FollowUpAnalyzer.buildPreviousFindingsContext` (with `effectivePreviousRoundIndex`, `openEarlierRoundFindings`), `FollowUpAnalyzer.priorListing` / `formatEarlierListed` (`review/PriorListing`), joined in `ReviewContextLoader.load` |
@@ -1876,10 +1876,12 @@ bounded block bounded again is returned as it is.
   `StartupConfigValidator`, refuses a `GITHUB_BOT_LOGINS` entry that is not ASCII letters,
   digits, hyphens and underscores with an optional `[bot]`, so no login holds a backtick, a pipe
   or another character a span or a table reads. A change that lets another character into a
-  login escapes those places first. Where the mention stands outside a span, an underscore at its
-  start can pair with a later underscore on the same line as emphasis:
-  `- @_acme resolved src/x_y_.java:3` shows `acme resolved src/x_y` in italics. GitHub issues no
-  login that starts with an underscore, and the check does not refuse one. The refusal gives the
+  login escapes those places first. Where the mention stands outside a span, an underscore at
+  either end of it can pair with another underscore of the same paragraph as emphasis, across a
+  line break too. One at its start opens the emphasis: `- @_acme resolved src/x_y_.java:3` shows
+  `acme resolved src/x_y` in italics. One at its end closes an earlier opener:
+  `- see _this from @acme_ now` shows `this from @acme` in italics. GitHub issues no login that
+  starts with an underscore, and the check refuses neither form. The refusal gives the
   entry's position among the non-empty entries (SmallRye drops an empty list item before the
   check sees the list, so a count of what the operator wrote is not available) and shows the
   entry with every character outside printable ASCII as its code point (`<U+00A0>`), then
@@ -1906,21 +1908,43 @@ structured command replies, and generator output) must preserve these invariants
   read-back forms and keep `ThrillhouseBot` under a custom name, because a later round finds them
   by exact match: the summary heading (`PrSummaryGenerator.SUMMARY_HEADINGS`, written with
   `summaryHeading((String) null)`) and the follow-up delta heading
-  (`FollowUpDeltaSummary.DELTA_TITLE`, read by `isDeltaHeading`). Every other heading and footer,
-  the summary footer and `/improve` included, uses the configured name; the summary footer is
-  found by `ReadBackMarkers.FOOTER`, never by its text. These spellings of the brand are the same
-  on every installation: those two headings, the tagline "Everything's coming up Thrillhouse!",
-  the check name `ThrillhouseBot Review`, the outgoing webhook's `X-Thrillhousebot-*` headers, its
-  payload's `bot.name` and its User-Agent (`ThrillhouseBot/<version>`), the `thrillhousebot/fix-*`
-  branch namespace, the `<!-- thrillhousebot:... -->` markers, the config keys, the environment
-  variable names, the metric and cookie names, the fence around untrusted prompt data and the
-  documentation site's addresses. `BotNameSpellingTest` holds the sources under `src/main/java`
-  to these rules, and each exception it lists gives its reason:
-  - A spelling of the brand in a string literal or text block is `ThrillhouseBot`, the tagline,
-    a machine form in its shape (a key or file name, a marker, the branch namespace, a metric or
-    cookie name, an environment variable, a header or a site address) or a listed exception. An
-    `@` before the brand is always a listed exception, and so is a default slug or login written
-    out, which is listed with the code around it.
+  (`FollowUpDeltaSummary.DELTA_TITLE`, read by `isDeltaHeading`). Every other heading, footer
+  and sentence that names the bot, the summary footer and `/improve` included, uses the
+  configured name; the summary footer is found by `ReadBackMarkers.FOOTER`, never by its text.
+  Markdown prose takes the name through `BrandChrome.proseName`: escaped by
+  `MarkdownSafe.inline`, and each underscore escaped too, because a login may hold one and an
+  underscore at an end of the name pairs with another underscore of the sentence as emphasis.
+  The summary footer and a heading without the icon escape the name's underscores the same way;
+  a heading with the icon is an HTML block, which markdown does not read and where a backslash
+  would show, so it keeps the name as written. Plain text keeps the name as `displayName()` gives
+  it (the `/fix` commit message, the description of a label the bot creates), and the chat
+  headlines of the outgoing webhook escape it as their format escapes text: Slack leaves an
+  underscore as it is (how Slack shows one at an end of the name is not checked), Discord puts a
+  backslash before it. `BotNameEscapingTest` renders each
+  markdown text of the census that names the bot under `acme_[bot]`, and `FixServiceTest` each
+  `/fix` reply that needs the files or the model's answer: a bare `displayName()` at any place
+  markdown takes the name today fails one of them, and a new text that takes the name joins
+  `markdownTexts` there or those `/fix` cases. A name that opens with a vowel letter takes
+  "an" (`BrandChrome.withArticle`). A text a later round reads back takes the name too: the
+  notices `OutdatedOutputHider` finds by their opening (the last item of this section), and the
+  lead-ins behind a read-back marker (the closed and still-open lists, the CI-hold lead-ins of a
+  no-issues body), which a later round finds by the marker; the English lead-ins stay as
+  constants for bodies posted before the markers. These spellings of the brand are the same on
+  every installation: those two headings, the tagline "Everything's coming up Thrillhouse!", the
+  check name `ThrillhouseBot Review`, the outgoing webhook's `X-Thrillhousebot-*` headers, its
+  payload's `bot.name` and its User-Agent (`ThrillhouseBot/<version>`), the
+  `thrillhousebot/fix-*` branch namespace, the `<!-- thrillhousebot:... -->` markers, the config
+  keys, the environment variable names, the metric and cookie names, the fence around untrusted
+  prompt data, the documentation site's addresses, the model prompts ("You are ThrillhouseBot",
+  which change only with an evaluation run), the error the bot logs when it cannot start, and
+  the product's config file the ignore-glob note names. `BotNameSpellingTest` holds the sources
+  under `src/main/java` to these rules, and each exception it lists gives its reason:
+  - A spelling of the brand in a string literal or text block is the tagline, a machine form in
+    its shape (a key or file name, a marker, the branch namespace, a metric or cookie name, an
+    environment variable, a header or a site address) or a listed exception. `ThrillhouseBot`
+    itself is listed, in the forms above and the English lead-ins only. An `@` before the brand
+    is always a listed exception, and so is a default slug or login written out, which is listed
+    with the code around it.
   - A literal ending in an `@` that is concatenated or appended to an operand reads
     `primaryMention()`, as written or through a `MarkdownSafe` escape, or is listed.
   - Outside `BotIdentity`, only listed statements reach the shipped identity in these forms: a
@@ -1928,7 +1952,8 @@ structured command replies, and generator output) must preserve these invariants
     `BotIdentity.from(List.of())` or `BotIdentity.of()`; `new BotIdentity(`; `displayName`,
     `summaryHeading` or `summaryFooter` given a literal `null`, cast or not, as first argument, or
     `botHeading` given one as second. Listed today: `BrandChrome`'s two fallbacks, the `/help`
-    fallback, `PrSummaryGenerator`'s test constructors and its summary heading.
+    fallback, `PrSummaryGenerator`'s test constructors and its summary heading, and the product's
+    name `OutdatedOutputHider` also finds a notice by.
   - Outside `BotIdentity`, no statement upper-cases a mention (a `primaryMention()`,
     `mentionNames()`, `logins()` or `botLogins()` read, a variable assigned one with no semicolon
     between, or a name that says it holds a mention) by a call or a method reference to
@@ -1936,13 +1961,19 @@ structured command replies, and generator output) must preserve these invariants
     upper-casing one of its String parameters is a listed helper.
   - Three summary comments as `ReviewPublisher.publishSummary` posts them (a round with findings,
     the same without the agent block, and a clean round), each with the optional sections its
-    `SURFACES` row requires, and the review failure notice are rendered under both default logins
-    and a custom one. Every name on them is the installation's display name, `@` and its primary
-    mention, a machine form or a fixed form of that surface. A custom login's slug written in
-    another case, or with whitespace, `.`, `_`, `-` or nothing between its words, is flagged; one
-    joined by another character, such as `acme/reviewer`, is not read, and machine forms of the
-    default slugs, such as `thrillhouse_bot`, are allowed. A new surface that names the bot joins
-    the `SURFACES` table.
+    `SURFACES` row requires, the review failure notice, and the texts `BotNameReplies` renders
+    (the command replies and notices, each command's paused notice, the `/resolve` outcomes,
+    `/learnings`, the suggestion commands, the `/fix` replies, the maintainer acknowledgements and
+    status notes, the dismissal reasons, the chat headlines, the labels, the file-level finding
+    note, the review bodies, those that list findings no thread holds among them, and the failure
+    notices of a review cut on a length limit or over the context window) are rendered under both
+    default logins and a custom one. Every name on them is the installation's display name, `@`
+    and its primary mention, a machine form or a fixed form of that surface. A custom login's
+    slug written in another case, or with whitespace, `.`, `_`, `-` or nothing between its words,
+    is flagged; one joined by another character, such as `acme/reviewer`, or escaped inside its
+    word, such as Discord's `Acme\-reviewer`, is not read, and machine forms of the default
+    slugs, such as `thrillhouse_bot`, are allowed. A new surface that names the bot joins the
+    `SURFACES` table.
   - What the guard lets through is listed under "Known limits" in the test's class comment.
 - **GitHub Alert verdict mapping (`SummaryRibbon.alertKind` / `verdictCard`).** Wrap the summary
   verdict ribbon in a native GitHub Alert via `BrandChrome.alertCard(BrandChrome.AlertKind, List)`
@@ -2016,8 +2047,11 @@ structured command replies, and generator output) must preserve these invariants
 - **Minimal operational notices stay un-chromed.** Do not wrap short one-line operational replies
   (`/pause`, `/resume`, closed-PR notice, disabled/no-output notices, thread-resolution notices,
   failure notices) in heavy `BrandChrome` headings, alert cards, or footers.
-  `OutdatedOutputHider` matches their exact openings in `OutdatedOutputHider.NOTICE_OPENINGS` to
-  hide superseded notices cleanly.
+  `OutdatedOutputHider` matches their exact openings to hide superseded notices cleanly: the fixed
+  ones in `OutdatedOutputHider.NOTICE_OPENINGS`, and each one that names the bot, which the
+  notice's producer builds with the hider's own function of the name, under the installation's
+  name and under `ThrillhouseBot`, the name every notice carried before notices named the
+  installation's bot.
 
 ## GitHub addresses
 

@@ -17,6 +17,7 @@ package dev.thiagogonzaga.thrillhousebot.review;
 
 import dev.thiagogonzaga.thrillhousebot.LogSafe;
 import dev.thiagogonzaga.thrillhousebot.config.ActiveModelSettings;
+import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubAuthClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
@@ -77,41 +78,60 @@ public class DocGenerationService extends AbstractPrSuggestionGenerator {
   private static final String ACCEPT = "application/vnd.github+json";
   private static final String COMMAND = "/add-docs";
 
-  static final String NO_PR_DETAILS =
-      "📝 ThrillhouseBot could not load this pull request to generate documentation. "
-          + "Please try `/add-docs` again.";
-  static final String NO_FILES =
-      "📝 ThrillhouseBot found no reviewable changed files to document in this PR.";
-  static final String GENERATION_FAILED =
-      "📝 ThrillhouseBot could not generate documentation for this PR. "
-          + "Please try `/add-docs` again.";
-  static final String NOTHING_TO_DOCUMENT =
-      "📝 ThrillhouseBot found no changed symbols that need documentation in this PR.";
+  /** The opening of every reply of {@code botName}'s: the command's mark and the bot's name. */
+  private static String opening(String botName) {
+    return "📝 " + botName;
+  }
+
+  static String noPrDetails(String botName) {
+    return opening(botName)
+        + " could not load this pull request to generate documentation. Please try `/add-docs`"
+        + " again.";
+  }
+
+  static String noFiles(String botName) {
+    return opening(botName) + " found no reviewable changed files to document in this PR.";
+  }
+
+  static String generationFailed(String botName) {
+    return opening(botName)
+        + " could not generate documentation for this PR. Please try `/add-docs` again.";
+  }
+
+  static String nothingToDocument(String botName) {
+    return opening(botName) + " found no changed symbols that need documentation in this PR.";
+  }
 
   /**
    * Posted when the model named symbols but every entry it returned was missing a field a
    * suggestion needs — no file, no positive line, no declaration line to anchor against, or no
-   * replacement. Neither neighbour fits: {@link #NOTHING_TO_DOCUMENT} would assert a verdict on the
+   * replacement. Neither neighbour fits: {@link #nothingToDocument} would assert a verdict on the
    * code ("no changed symbol needs a doc comment") that a run which never got a usable suggestion
-   * cannot support, and {@link #COULD_NOT_PLACE} would blame the diff for a reply that carried no
+   * cannot support, and {@link #couldNotPlace} would blame the diff for a reply that carried no
    * anchor to place in the first place.
    */
-  static final String UNUSABLE_SUGGESTIONS =
-      "📝 ThrillhouseBot drafted documentation for this PR, but every suggestion came back"
-          + " incomplete, so none could be posted. Please try `/add-docs` again.";
+  static String unusableSuggestions(String botName) {
+    return opening(botName)
+        + " drafted documentation for this PR, but every suggestion came back incomplete, so none"
+        + " could be posted. Please try `/add-docs` again.";
+  }
 
-  static final String COULD_NOT_PLACE =
-      "📝 ThrillhouseBot generated documentation but could not anchor it to the current diff. "
-          + "This usually happens after a force-push — try `/add-docs` again.";
+  static String couldNotPlace(String botName) {
+    return opening(botName)
+        + " generated documentation but could not anchor it to the current diff. This usually"
+        + " happens after a force-push — try `/add-docs` again.";
+  }
 
   /**
    * Posted when the plan covered nothing: every changed file overflowed even a single-file batch.
-   * {@link #NOTHING_TO_DOCUMENT} here would be a verdict on code the model never read, so this
-   * names the budget as the cause instead.
+   * {@link #nothingToDocument} here would be a verdict on code the model never read, so this names
+   * the budget as the cause instead.
    */
-  static final String NOT_COVERED =
-      "📝 ThrillhouseBot could not fit any part of this PR into the per-call input-token budget, so"
-          + " it has nothing to document. Raise the input-token budget and re-run `/add-docs`.";
+  static String notCovered(String botName) {
+    return opening(botName)
+        + " could not fit any part of this PR into the per-call input-token budget, so it has"
+        + " nothing to document. Raise the input-token budget and re-run `/add-docs`.";
+  }
 
   /** The summary is assembled locally, so the whole max-ai-calls allowance goes to batch calls. */
   private static final int REDUCE_CALLS = 0;
@@ -142,7 +162,8 @@ public class DocGenerationService extends AbstractPrSuggestionGenerator {
       DiffBudgetPlanner budgetPlanner,
       ActiveModelSettings activeModel,
       ThrillhouseConfig config,
-      ReviewTokenLedger tokenLedger) {
+      ReviewTokenLedger tokenLedger,
+      BotIdentity botIdentity) {
     super(
         new Shared(
             prClient,
@@ -152,7 +173,8 @@ public class DocGenerationService extends AbstractPrSuggestionGenerator {
             budgetPlanner,
             activeModel,
             config,
-            tokenLedger));
+            tokenLedger),
+        botIdentity);
     this.authClient = authClient;
     this.prClient = prClient;
     this.reviewClient = reviewClient;
@@ -192,7 +214,7 @@ public class DocGenerationService extends AbstractPrSuggestionGenerator {
           SoftLoaders.pullRequest(
               prClient, auth, task.owner(), task.repo(), task.prNumber(), COMMAND);
       if (pr == null || pr.head() == null || isBlank(pr.head().sha())) {
-        postComment(auth, task, NO_PR_DETAILS);
+        postComment(auth, task, noPrDetails(botDisplayName()));
         return;
       }
 
@@ -204,7 +226,7 @@ public class DocGenerationService extends AbstractPrSuggestionGenerator {
       var reviewable =
           respectPerRepoIgnores(task.target(), COMMAND, diffFormatter().reviewableFiles(files));
       if (reviewable.isEmpty()) {
-        postComment(auth, task, NO_FILES);
+        postComment(auth, task, noFiles(botDisplayName()));
         return;
       }
 
@@ -216,13 +238,13 @@ public class DocGenerationService extends AbstractPrSuggestionGenerator {
         Log.debugf(
             "No file of %s/%s #%d fit an /add-docs batch",
             task.owner(), task.repo(), task.prNumber());
-        postComment(auth, task, NOT_COVERED + disclosure(planned.plan()));
+        postComment(auth, task, notCovered(botDisplayName()) + disclosure(planned.plan()));
         return;
       }
 
       var generated = generateEachBatch(planned);
       if (generated == null) {
-        postComment(auth, task, GENERATION_FAILED);
+        postComment(auth, task, generationFailed(botDisplayName()));
         return;
       }
       var outcome = postSuggestions(auth, task, pr.head().sha(), reviewable, generated.docs());
@@ -254,8 +276,8 @@ public class DocGenerationService extends AbstractPrSuggestionGenerator {
   /**
    * Resolves the per-call context and plans the token-budgeted batches, posting the failure notice
    * and returning {@code null} when planning throws — so the caller can bail without a nested try.
-   * Planning stays inside this handler on purpose: a planner failure must still surface {@code
-   * GENERATION_FAILED} to the user rather than be swallowed by {@link #handle}'s outer catch with
+   * Planning stays inside this handler on purpose: a planner failure must still surface {@link
+   * #generationFailed} to the user rather than be swallowed by {@link #handle}'s outer catch with
    * only a log line.
    */
   private PlannedRun planOrReportFailure(
@@ -293,7 +315,7 @@ public class DocGenerationService extends AbstractPrSuggestionGenerator {
     } catch (RuntimeException e) {
       Log.warnf(
           e, "Doc generation failed for %s/%s #%d", task.owner(), task.repo(), task.prNumber());
-      postComment(auth, task, GENERATION_FAILED);
+      postComment(auth, task, generationFailed(botDisplayName()));
       return null;
     }
   }
@@ -330,7 +352,7 @@ public class DocGenerationService extends AbstractPrSuggestionGenerator {
         // postability check gates the dedupe key: file is nullable, so keying on doc.file().strip()
         // first would throw on a malformed entry (losing every valid entry in the same reply), and
         // a non-postable entry consuming file:line would both block a later batch's valid
-        // suggestion for that declaration and leave a malformed reply reported as COULD_NOT_PLACE.
+        // suggestion for that declaration and leave a malformed reply reported as couldNotPlace.
         if (!doc.isPostable()) {
           unusable++;
           continue;
@@ -578,6 +600,7 @@ public class DocGenerationService extends AbstractPrSuggestionGenerator {
   }
 
   private String baseSummaryMessage(Generated generated, DocPostOutcome outcome) {
+    var botName = botDisplayName();
     var docs = generated.docs();
     int suggestions = outcome.suggestions();
     int notes = outcome.notes();
@@ -589,7 +612,8 @@ public class DocGenerationService extends AbstractPrSuggestionGenerator {
                 + " reached — re-run `/add-docs` after addressing these."
             : "";
     if (suggestions > 0 && notes > 0) {
-      return "📝 ThrillhouseBot added **"
+      return opening(botName)
+          + " added **"
           + suggestions
           + "** committable documentation suggestion(s) and drafted **"
           + notes
@@ -599,30 +623,33 @@ public class DocGenerationService extends AbstractPrSuggestionGenerator {
           + capSuffix;
     }
     if (suggestions > 0) {
-      return "📝 ThrillhouseBot added **"
+      return opening(botName)
+          + " added **"
           + suggestions
           + "** documentation suggestion(s) for changed symbols. "
           + "Review each one and commit the suggestions you want to keep."
           + capSuffix;
     }
     if (notes > 0) {
-      return "📝 ThrillhouseBot drafted documentation for **"
+      return opening(botName)
+          + " drafted documentation for **"
           + notes
           + "** symbol(s) it couldn't post as committable suggestions (the declaration doesn't map"
           + " cleanly onto the diff). Each note has the docs to add manually."
           + capSuffix;
     }
     if (outcome.skippedByCap() > 0) {
-      return "📝 ThrillhouseBot posted no documentation: the per-run comment cap was reached, so **"
+      return opening(botName)
+          + " posted no documentation: the per-run comment cap was reached, so **"
           + outcome.skippedByCap()
           + "** changed symbol(s) were not documented. Raise the comment cap or re-run `/add-docs`.";
     }
     if (!docs.isEmpty()) {
-      return COULD_NOT_PLACE;
+      return couldNotPlace(botName);
     }
     // Nothing usable came back. Only a run where the model returned no entries at all can claim
     // there was nothing to document; one whose entries were all incomplete says so instead.
-    return generated.unusable() > 0 ? UNUSABLE_SUGGESTIONS : NOTHING_TO_DOCUMENT;
+    return generated.unusable() > 0 ? unusableSuggestions(botName) : nothingToDocument(botName);
   }
 
   // Command-specific guidance for the repository-instructions section.

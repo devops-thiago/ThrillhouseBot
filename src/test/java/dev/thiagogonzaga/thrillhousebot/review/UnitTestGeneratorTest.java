@@ -51,6 +51,10 @@ import org.mockito.junit.jupiter.MockitoExtension;
 @ExtendWith(MockitoExtension.class)
 class UnitTestGeneratorTest {
 
+  /** The default logins' name, as the generator writes it. */
+  private static final String BOT_NAME =
+      BrandChrome.proseName(BotIdentity.of("thrillhousebot[bot]"));
+
   private static final String AUTH = "token gh-abc";
 
   private static final String ONE_TEST =
@@ -109,23 +113,26 @@ class UnitTestGeneratorTest {
     lenient()
         .when(sessionPersistence.findAllPriorAiResponseJsons(any(), anyInt(), anyLong()))
         .thenReturn(List.of());
-    generator =
-        new UnitTestGenerator(
-            prClient,
-            diffFormatter,
-            instructionsResolver,
-            repoSettingsResolver,
-            new DiffBudgetPlanner(diffFormatter, new TokenCounter(), config, activeModel),
-            activeModel,
-            config,
-            projectStackResolver,
-            testAssistant,
-            new UnitTestGenerationParser(new ObjectMapper()),
-            new SuggestionFormatter(),
-            sessionPersistence,
-            new FollowUpAnalyzer(new ObjectMapper()),
-            mock(ReviewTokenLedger.class),
-            BotIdentity.of("thrillhousebot[bot]"));
+    generator = generatorWith(BotIdentity.of("thrillhousebot[bot]"));
+  }
+
+  private UnitTestGenerator generatorWith(BotIdentity botIdentity) {
+    return new UnitTestGenerator(
+        prClient,
+        diffFormatter,
+        instructionsResolver,
+        repoSettingsResolver,
+        new DiffBudgetPlanner(diffFormatter, new TokenCounter(), config, activeModel),
+        activeModel,
+        config,
+        projectStackResolver,
+        testAssistant,
+        new UnitTestGenerationParser(new ObjectMapper()),
+        new SuggestionFormatter(),
+        sessionPersistence,
+        new FollowUpAnalyzer(new ObjectMapper()),
+        mock(ReviewTokenLedger.class),
+        botIdentity);
   }
 
   private static FileDiff foo() {
@@ -203,23 +210,7 @@ class UnitTestGeneratorTest {
     when(reviewConfig.branding()).thenReturn(branding);
     when(branding.iconEnabled()).thenReturn(false);
     when(branding.siteLinksEnabled()).thenReturn(false);
-    var customGenerator =
-        new UnitTestGenerator(
-            prClient,
-            diffFormatter,
-            instructionsResolver,
-            repoSettingsResolver,
-            new DiffBudgetPlanner(diffFormatter, new TokenCounter(), config, activeModel),
-            activeModel,
-            config,
-            projectStackResolver,
-            testAssistant,
-            new UnitTestGenerationParser(new ObjectMapper()),
-            new SuggestionFormatter(),
-            sessionPersistence,
-            new FollowUpAnalyzer(new ObjectMapper()),
-            mock(ReviewTokenLedger.class),
-            BotIdentity.of("acme-bot[bot]"));
+    var customGenerator = generatorWith(BotIdentity.of("acme-bot[bot]"));
     diffReturns();
     prDetails();
     when(testAssistant.generate(any(), any(), any(), any(), any())).thenReturn(aiOk(ONE_TEST));
@@ -310,7 +301,7 @@ class UnitTestGeneratorTest {
     String body = generate();
 
     assertNotNull(body);
-    assertTrue(body.startsWith(UnitTestGenerator.NOTHING_TO_TEST), body);
+    assertTrue(body.startsWith(UnitTestGenerator.nothingToTest(BOT_NAME)), body);
     assertTrue(body.contains("Only formatting changed."), body);
   }
 
@@ -350,7 +341,7 @@ class UnitTestGeneratorTest {
     String body = generate();
 
     assertNotNull(body);
-    assertTrue(body.startsWith(UnitTestGenerator.NOTHING_TO_TEST), body);
+    assertTrue(body.startsWith(UnitTestGenerator.nothingToTest(BOT_NAME)), body);
   }
 
   @Test
@@ -384,7 +375,7 @@ class UnitTestGeneratorTest {
     String body = generate();
 
     assertNotNull(body);
-    assertTrue(body.startsWith(UnitTestGenerator.NOTHING_TO_TEST), body);
+    assertTrue(body.startsWith(UnitTestGenerator.nothingToTest(BOT_NAME)), body);
     assertTrue(body.contains("partial coverage"), body);
     assertTrue(body.contains("src/Other.java"), body);
   }
@@ -568,7 +559,7 @@ class UnitTestGeneratorTest {
     // files look affordable, and the run ships a call whose real input is 20k characters over.
     verifyNoInteractions(testAssistant);
     assertNotNull(body);
-    assertTrue(body.startsWith(UnitTestGenerator.NOT_COVERED), body);
+    assertTrue(body.startsWith(UnitTestGenerator.notCovered(BOT_NAME)), body);
   }
 
   @Test
@@ -610,6 +601,44 @@ class UnitTestGeneratorTest {
     assertTrue(body.contains("Partial pass"), body);
   }
 
+  /** A custom App names itself when nothing in the pull request warrants a test. */
+  @Test
+  void aCustomLoginSaysItFoundNothingToTestUnderItsOwnName() {
+    diffReturns();
+    prDetails();
+    when(testAssistant.generate(any(), any(), any(), any(), any()))
+        .thenReturn(aiOk("{\"tests\":[],\"notes\":\"\"}"));
+
+    String body =
+        generatorWith(BotIdentity.of("acme-reviewer[bot]"))
+            .generate("owner", "repo", 7, "main", 12345L, TestScopes.REPOSITORY_ID, AUTH);
+
+    assertNotNull(body);
+    assertTrue(
+        body.startsWith(
+            "🧪 Acme-reviewer found nothing in this PR's changes that warrants a new unit test."),
+        body);
+  }
+
+  /** A custom App names itself when the budget could not cover a single file. */
+  @Test
+  void aCustomLoginSaysTheBudgetCoveredNothingUnderItsOwnName() {
+    when(activeModel.maxInputTokens()).thenReturn(10);
+    prWithFiles(foo(), otherFile());
+    prDetails();
+
+    String body =
+        generatorWith(BotIdentity.of("acme-reviewer[bot]"))
+            .generate("owner", "repo", 7, "main", 12345L, TestScopes.REPOSITORY_ID, AUTH);
+
+    assertNotNull(body);
+    assertTrue(
+        body.startsWith(
+            "🤖 Acme-reviewer could not fit any part of this PR into the per-call input-token"
+                + " budget, so it has nothing to propose tests from."),
+        body);
+  }
+
   @Test
   void namesTheFilesWhenTheBudgetCouldNotCoverASingleOne() {
     // Going quiet would hide a misconfigured budget, and NOTHING_TO_TEST would be a verdict on
@@ -621,7 +650,7 @@ class UnitTestGeneratorTest {
     String body = generate();
 
     assertNotNull(body);
-    assertTrue(body.startsWith(UnitTestGenerator.NOT_COVERED), body);
+    assertTrue(body.startsWith(UnitTestGenerator.notCovered(BOT_NAME)), body);
     assertTrue(body.contains("src/Foo.java"), body);
     assertTrue(body.contains("src/Other.java"), body);
     verifyNoInteractions(testAssistant);
@@ -820,7 +849,7 @@ class UnitTestGeneratorTest {
 
     verifyNoInteractions(testAssistant);
     assertNotNull(body);
-    assertTrue(body.startsWith(UnitTestGenerator.NOT_COVERED), body);
+    assertTrue(body.startsWith(UnitTestGenerator.notCovered(BOT_NAME)), body);
   }
 
   /** One changed file whose rendered diff section is a few hundred tokens. */

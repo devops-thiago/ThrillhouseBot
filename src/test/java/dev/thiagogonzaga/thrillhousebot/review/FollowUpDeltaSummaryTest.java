@@ -460,7 +460,8 @@ class FollowUpDeltaSummaryTest {
     var end = FollowUpDeltaSummary.endOfSection(lines, 0);
     assertTrue(lines.get(end - 1).startsWith("- **Previous findings still open:** 1"), body);
     assertTrue(
-        ClosedFindingNames.reviewBodySection(result, List.of(gone))
+        ClosedFindingNames.reviewBodySection(
+                result, List.of(gone), BotIdentity.of("thrillhousebot[bot]"))
             .startsWith(
                 ReadBackMarkers.PREVIOUS_START
                     + "\n"

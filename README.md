@@ -1009,11 +1009,18 @@ heading (or under the ribbon when there is one) and above the overview. It gives
 the head SHA and whether it changed since the last edit, how many findings are
 still open, the required checks that are not green yet, command hints for the
 current situation, and a fixed **on this pull request** list of commands titled
-with the configured bot login (`GITHUB_BOT_LOGINS`): `/review`, `/summary`,
+with the bot's name: `/review`, `/summary`,
 `/help`, `resolved` versus `/resolve`, and automatic reviews. It is built without
 a model call, so a coding agent needs no repository AGENTS.md to act on it. When
 the findings line lists open findings, the block points at that line instead of
 repeating file paths. `REVIEW_AGENT_NEXT_STEPS_ENABLED=false` leaves it out.
+The bot's name, in that list, the summary footer and the fixed replies and notices the bot
+writes itself, is `ThrillhouseBot` under the default logins, and otherwise the first
+`GITHUB_BOT_LOGINS` slug with its first letter upper-cased (`Acme-reviewer` for
+`acme-reviewer[bot]`). The summary and follow-up headings, the check name, the outgoing
+webhook's `X-Thrillhousebot-*` headers, its `bot.name` (`thrillhousebot`) and its User-Agent
+(`ThrillhouseBot/<version>`) are the same on every installation, and a reply the model writes,
+such as an answer to a question on a thread, can still call the bot `ThrillhouseBot`.
 
 When a round closes findings, the summary lists them folded under **Closed this
 round**: each title struck through with its file and line, whether it was

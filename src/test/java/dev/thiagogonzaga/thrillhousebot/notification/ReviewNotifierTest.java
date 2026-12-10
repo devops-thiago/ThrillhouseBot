@@ -26,6 +26,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
 import dev.thiagogonzaga.thrillhousebot.review.OpenFindings;
@@ -72,6 +73,7 @@ class ReviewNotifierTest {
       new ReviewResult(
           List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
   private static final String SESSION = "https://bot.example/session/x";
+  private static final BotIdentity BOT = BotIdentity.of("thrillhousebot[bot]");
 
   private final WebhookDelivery delivery = mock(WebhookDelivery.class);
   private final List<Runnable> queued = new ArrayList<>();
@@ -95,7 +97,7 @@ class ReviewNotifierTest {
   }
 
   private ReviewNotifier notifier(Optional<NotificationSettings> settings) {
-    return new ReviewNotifier(settings, delivery, executor, CLOCK, "0.7.0");
+    return new ReviewNotifier(settings, delivery, executor, CLOCK, "0.7.0", BOT);
   }
 
   private WebhookDelivery.Request runQueuedAndCapture() {
@@ -114,6 +116,34 @@ class ReviewNotifierTest {
         REQUEST, SESSION, CLEAN, () -> new OpenFindings("[{\"file\":\"src/A.java\"}]", 0));
 
     return new String(runQueuedAndCapture().body(), StandardCharsets.UTF_8);
+  }
+
+  /** A custom App names itself in the chat message it sends. */
+  @Test
+  void aCustomLoginNamesItselfInTheChatMessage() {
+    var slack =
+        new NotificationSettings(
+            URI.create("https://hooks.example/secret"),
+            NotificationFormat.SLACK,
+            Optional.empty(),
+            Set.of(ReviewOutcome.Event.COMPLETED),
+            false,
+            false,
+            Duration.ofSeconds(5),
+            3);
+    var notifier =
+        new ReviewNotifier(
+            Optional.of(slack),
+            delivery,
+            executor,
+            CLOCK,
+            "0.7.0",
+            BotIdentity.of("acme-reviewer[bot]"));
+
+    notifier.reviewCompleted(REQUEST, SESSION, CLEAN, null);
+
+    assertThat(new String(runQueuedAndCapture().body(), StandardCharsets.UTF_8))
+        .startsWith("{\"text\":\"Acme-reviewer review of <");
   }
 
   @Test
@@ -228,7 +258,8 @@ class ReviewNotifierTest {
             delivery,
             refusing,
             CLOCK,
-            "v");
+            "v",
+            BOT);
 
     assertThatCode(() -> notifier.reviewCompleted(REQUEST, SESSION, CLEAN, null))
         .doesNotThrowAnyException();
@@ -246,7 +277,7 @@ class ReviewNotifierTest {
     var executorService = mock(ExecutorService.class);
 
     var notifier =
-        new ReviewNotifier(config, HttpClient.newHttpClient(), executorService, "unknown");
+        new ReviewNotifier(config, HttpClient.newHttpClient(), executorService, "unknown", BOT);
     notifier.reviewCompleted(REQUEST, SESSION, CLEAN, null);
 
     verifyNoInteractions(executorService);
