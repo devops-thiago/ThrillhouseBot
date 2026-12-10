@@ -662,7 +662,7 @@ public final class PromptLabelScrubber {
         result.mediumCount(),
         result.lowCount(),
         result.highestRisk(),
-        result.reviewState(),
+        result.verdict(),
         result.isFirstReview(),
         summary,
         statuses,
@@ -672,8 +672,7 @@ public final class PromptLabelScrubber {
         result.requiredContextsKnown(),
         result.truncation(),
         result.blockingWithheldByConfidence(),
-        openPrevious,
-        result.priorRoundsUnreadable());
+        openPrevious);
   }
 
   /** Rendered markdown scrubbed against the files {@code findings} are filed on. */

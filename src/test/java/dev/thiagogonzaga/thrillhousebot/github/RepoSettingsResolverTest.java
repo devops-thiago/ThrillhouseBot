@@ -25,6 +25,7 @@ import static org.mockito.Mockito.doThrow;
 
 import dev.thiagogonzaga.thrillhousebot.CapturedLog;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
+import dev.thiagogonzaga.thrillhousebot.review.CheckFailOn;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.logging.Level;
@@ -733,13 +734,75 @@ class RepoSettingsResolverTest {
     void convenienceConstructorsAndNullLanguageDefaultToEmpty() {
       var threeArg = new RepoSettings(List.of("a/**"), List.of(), YML);
       var fourArg = new RepoSettings(List.of("a/**"), List.of(), "cov", YML);
-      var nullLang = new RepoSettings(List.of("a/**"), List.of(), "cov", YML, null);
+      var nullLang = new RepoSettings(List.of("a/**"), List.of(), "cov", null, YML, null);
       assertEquals("", threeArg.language());
       assertEquals("", fourArg.language());
       assertEquals("", nullLang.language());
       assertEquals(java.util.Optional.of(""), ReviewLanguage.normalize(null));
       assertEquals(java.util.Optional.of(""), ReviewLanguage.normalize("  "));
       assertEquals(java.util.Set.of("pt-BR"), ReviewLanguage.SUPPORTED_TAGS);
+    }
+  }
+
+  /** Per-repo {@code review.check-fail-on} override (#1540). */
+  @Nested
+  class CheckFailOnParsing {
+
+    @ParameterizedTest
+    @ValueSource(strings = {"blocking", "MEDIUM", "  any  "})
+    void readsAllowedCheckFailOnModes(String raw) throws Exception {
+      stubFile(YML, "review:\n  check-fail-on: \"" + raw + "\"\n");
+
+      var settings = resolve();
+
+      assertEquals(CheckFailOn.normalize(raw), settings.checkFailOn());
+      assertEquals(YML, settings.source());
+    }
+
+    @Test
+    void leavesCheckFailOnUnsetWhenAbsentOrNullWithoutWarning() {
+      try (var log = CapturedLog.of(RepoSettingsParser.class)) {
+        assertNull(RepoSettings.EMPTY.checkFailOn());
+        assertNull(RepoSettingsParser.parse("review:\n  check-fail-on:\n", YML).checkFailOn());
+        assertNull(RepoSettingsParser.parse("review:\n  check-fail-on: ~\n", YML).checkFailOn());
+        assertEquals(List.of(), log.at(Level.WARNING));
+      }
+    }
+
+    @Test
+    void unknownScalarIsKeptForReviewLayerWhileNonScalarIsIgnored() throws Exception {
+      try (var log = CapturedLog.of(RepoSettingsParser.class)) {
+        stubFile(
+            YML,
+            """
+            review:
+              ignored-files:
+                - "docs/generated/**"
+              check-fail-on: "strict"
+            """);
+
+        var invalid = resolve();
+        assertEquals(List.of("docs/generated/**"), invalid.ignoredFiles());
+        assertEquals("strict", invalid.checkFailOn());
+        assertTrue(log.at(Level.WARNING).isEmpty());
+      }
+
+      try (var log = CapturedLog.of(RepoSettingsParser.class)) {
+        var nonScalar =
+            RepoSettingsParser.parse(
+                "review:\n  coverage-artifact: jacoco\n  check-fail-on:\n    - medium\n", YML);
+        assertEquals("jacoco", nonScalar.coverageArtifact());
+        assertNull(nonScalar.checkFailOn());
+        assertFalse(log.at(Level.WARNING).isEmpty());
+      }
+    }
+
+    @Test
+    void legacyConstructorsDefaultCheckFailOnToNull() {
+      var threeArg = new RepoSettings(List.of(), List.of(), YML);
+      var fourArg = new RepoSettings(List.of(), List.of(), "cov", YML);
+      assertNull(threeArg.checkFailOn());
+      assertNull(fourArg.checkFailOn());
     }
   }
 

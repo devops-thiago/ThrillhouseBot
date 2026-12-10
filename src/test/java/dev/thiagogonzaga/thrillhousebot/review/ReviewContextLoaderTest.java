@@ -1016,7 +1016,9 @@ class ReviewContextLoaderTest {
               List.of("**/generated/**"),
               List.of(),
               "coverage-report",
-              ".github/thrillhousebot.yml");
+              "medium",
+              ".github/thrillhousebot.yml",
+              "");
       when(repoSettingsResolver.resolve("owner", "repo", "main", 99L)).thenReturn(settings);
       var session =
           ReviewSession.create(
@@ -1029,9 +1031,44 @@ class ReviewContextLoaderTest {
 
       assertEquals("### uncovered", ctx.patchCoverage());
       assertEquals("", ctx.coverageArtifactRefusal(), "a report that was read discloses nothing");
+      assertEquals(CheckFailOn.MEDIUM, ctx.repoCheckFailOn());
+      assertEquals(
+          CheckFailOn.MEDIUM, ctx.withVerifiedWriters(VerifiedWriters.none()).repoCheckFailOn());
       verify(patchCoverageResolver).resolve("auth", request(), settings, ctx.reviewableFiles());
       assertFalse(ctx.reviewableFiles().contains(ignored));
       verify(repoSettingsResolver, times(1)).resolve("owner", "repo", "main", 99L);
+    }
+
+    @Test
+    void invalidRepoCheckFailOnFallsBackToDeploymentAndLogsOneLineSafeValue() {
+      var files =
+          List.of(
+              new GitHubPullRequestClient.FileDiff(
+                  "payments/Charge.java", "modified", 1, 0, 1, "@@ -1 +1 @@\n+a"));
+      stubCommonLoadDeps(files);
+      var settings =
+          new RepoSettings(
+              List.of(), List.of(), "", "invalid\nvalue", ".github/thrillhousebot.yml", "");
+      when(repoSettingsResolver.resolve("owner", "repo", "main", 99L)).thenReturn(settings);
+      var session =
+          ReviewSession.create(
+              TestScopes.scope("owner/repo"), "owner/repo", 1, "Title", "headsha1");
+      session.id = 1L;
+      var ctx = loader.load("auth", request(), session);
+
+      try (var log = CapturedLog.of(ReviewContextLoader.ReviewContext.class)) {
+        assertNull(ctx.repoCheckFailOn());
+
+        var warnings = log.at(Level.WARNING);
+        assertEquals(1, warnings.size(), warnings.toString());
+        assertTrue(
+            warnings.getFirst().contains("Repository config .github/thrillhousebot.yml"),
+            warnings.getFirst());
+        assertTrue(
+            warnings.getFirst().contains("invalid review.check-fail-on 'invalid value'"),
+            warnings.getFirst());
+        assertFalse(warnings.getFirst().contains("\n"), warnings.getFirst());
+      }
     }
 
     /**
@@ -1071,7 +1108,7 @@ class ReviewContextLoaderTest {
                   "payments/Charge.java", "modified", 1, 0, 1, "@@ -1 +1 @@\n+a"));
       stubCommonLoadDeps(files);
       var settings =
-          new RepoSettings(List.of(), List.of(), "", ".github/thrillhousebot.yml", "pt-BR");
+          new RepoSettings(List.of(), List.of(), "", null, ".github/thrillhousebot.yml", "pt-BR");
       when(repoSettingsResolver.resolve("owner", "repo", "main", 99L)).thenReturn(settings);
       var session =
           ReviewSession.create(
@@ -2649,5 +2686,81 @@ class ReviewContextLoaderTest {
   private static List<ReviewResponse.Finding> findingsOf(
       SupersededFindingsCarryover.Carried carried) {
     return carried.verified().stream().map(SupersededFindingsCarryover.Verified::finding).toList();
+  }
+
+  /** #1540: a missing repository settings object falls back to empty settings. */
+  @Test
+  void nullRepoSettingsDefaultToEmptySettings() {
+    var priorStart = java.time.Instant.parse("2026-01-01T00:00:00Z");
+    var withStarts =
+        new ReviewContextLoader.ReviewContext(
+            List.of(),
+            "",
+            "",
+            0,
+            List.of(),
+            List.of(),
+            List.of(),
+            true,
+            false,
+            null,
+            List.of(),
+            "",
+            new InstructionsResolver.ResolvedInstructions("", ""),
+            PathScopedInstructions.NONE,
+            List.of(),
+            "",
+            "",
+            "",
+            "",
+            List.of(),
+            () -> new DiffLineResolver(Map.of()),
+            null,
+            List.of(),
+            List.of(),
+            SupersededFindingsCarryover.Carried.NONE,
+            "",
+            false,
+            VerifiedWriters.none(),
+            List.of(priorStart),
+            null,
+            true,
+            CitedLocationResolver.RepositoryListing.NONE);
+    assertEquals(RepoSettings.EMPTY, withStarts.repoSettings());
+    assertNull(withStarts.repoCheckFailOn());
+    assertTrue(withStarts.inlineCommentsComplete());
+
+    var withoutCheckFailOn =
+        new ReviewContextLoader.ReviewContext(
+            List.of(),
+            "",
+            "",
+            0,
+            List.of(),
+            List.of(),
+            List.of(),
+            true,
+            false,
+            null,
+            List.of(),
+            "",
+            new InstructionsResolver.ResolvedInstructions("", ""),
+            PathScopedInstructions.NONE,
+            List.of(),
+            "",
+            "",
+            "",
+            "",
+            List.of(),
+            () -> new DiffLineResolver(Map.of()),
+            null,
+            List.of(),
+            List.of(),
+            SupersededFindingsCarryover.Carried.NONE,
+            "",
+            false,
+            VerifiedWriters.none());
+    assertNull(withoutCheckFailOn.repoCheckFailOn());
+    assertTrue(withoutCheckFailOn.inlineCommentsComplete());
   }
 }

@@ -437,7 +437,7 @@ public class ReviewOrchestrator {
                   req.commitSha(),
                   prText));
 
-      String conclusion = VerdictBuilder.conclusionForResult(result);
+      String conclusion = result.checkRunConclusion();
       String checkTitle = verdictBuilder.checkTitle(result);
       String checkSummary = verdictBuilder.checkSummary(result, inlineCommentsRead);
       // #704/#1021: the model call can run for minutes. A push landing in that window supersedes
@@ -674,7 +674,8 @@ public class ReviewOrchestrator {
                 result,
                 PrSummaryGenerator.currentState(
                         result, BlockingStrictness.orBalanced(config.review().blockingStrictness()))
-                    .result())));
+                    .result()),
+            result.checkRunSettings()));
     Log.infof(
         "Holding the approval of %s/%s #%d on CI for %s — re-evaluated when its checks complete",
         req.owner(), req.repo(), req.prNumber(), req.commitSha());

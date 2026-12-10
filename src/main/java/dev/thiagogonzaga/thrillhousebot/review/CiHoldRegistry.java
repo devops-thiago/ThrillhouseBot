@@ -65,7 +65,13 @@ public class CiHoldRegistry {
       long checkRunId,
       String detailsUrl,
       boolean manualTrigger,
-      ReviewConfidence apartFromCi) {}
+      ReviewConfidence apartFromCi,
+      ReviewResult.CheckRunSettings checkRunSettings) {
+    public HeldVerdict {
+      checkRunSettings =
+          checkRunSettings == null ? ReviewResult.CheckRunSettings.DEFAULT : checkRunSettings;
+    }
+  }
 
   private record PrKey(String owner, String repo, int prNumber) {}
 
