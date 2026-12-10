@@ -705,6 +705,46 @@ class StandInScreenDockerfileTest {
   }
 
   @Test
+  void everyNameAnArgDeclaresWithNoValueIsWalkedFrom() {
+    // An ARG may declare several names, each read as BuildKit reads it, on one line or continued.
+    var title = "API token build argument is baked into the image";
+
+    assertDropped(finding("Dockerfile", 2, title, "d", null), declaringBeside("BUILD_ID"));
+    assertDropped(finding("Dockerfile", 2, title, "d", null), declaringBeside("BUILD_ID=1"));
+    assertDropped(
+        finding("Dockerfile", 2, title, "d", null),
+        added(
+            "Dockerfile",
+            "FROM alpine:3.20",
+            "ARG API_TOKEN \\",
+            "    BUILD_ID",
+            "ENV API_TOKEN=${API_TOKEN}"));
+  }
+
+  @Test
+  void aWalkFromAnArgOfSeveralNamesKeepsWhatAWalkFromOneKeeps() {
+    var title = "API token build argument is baked into the image";
+    var using =
+        added(
+            "Dockerfile",
+            "FROM alpine:3.20",
+            "ARG API_TOKEN BUILD_ID",
+            "ENV API_TOKEN=${API_TOKEN}",
+            SENDS_THE_TOKEN);
+
+    assertKept(finding("Dockerfile", 2, title, "d", null), using);
+    assertKept(
+        finding("Dockerfile", 2, title, "d", null),
+        declaringBeside("DB_PASSWORD=" + fake.genericSecret(28)));
+  }
+
+  /** A stage whose ARG on line 2 declares the API token beside {@code other}, then copies it. */
+  private static FileDiff declaringBeside(String other) {
+    return added(
+        "Dockerfile", "FROM alpine:3.20", "ARG API_TOKEN " + other, "ENV API_TOKEN=${API_TOKEN}");
+  }
+
+  @Test
   void aFromNamingAStageIsNoUseOfAKeyOfTheSameName() {
     // The ENV key happens to share the stage's name; FROM base names the stage, not the key.
     var dockerfile =

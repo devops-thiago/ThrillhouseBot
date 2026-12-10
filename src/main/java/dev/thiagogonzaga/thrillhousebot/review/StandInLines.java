@@ -73,6 +73,9 @@ final class StandInLines {
   private static final Pattern BARE_ARG =
       Pattern.compile("\\s*+[Aa][Rr][Gg]\\s++([A-Za-z_]\\w*+)\\s*+");
 
+  /** A build argument's name, as an {@code ARG} word with no default gives it. */
+  private static final Pattern ARGUMENT_NAME = Pattern.compile("[A-Za-z_]\\w*+");
+
   /** The Dockerfile instructions that assign: a build argument and an environment variable. */
   private static final Set<String> ASSIGNING_INSTRUCTIONS = Set.of("ARG", "ENV");
 
@@ -533,7 +536,10 @@ final class StandInLines {
         return;
       }
       var instructions = view.instructions();
-      var walk = new StageWalk(stageAbove(instructions, declared.firstKey()), declared.values());
+      var walk =
+          new StageWalk(
+              stageAbove(instructions, declared.firstKey()),
+              declared.values().stream().flatMap(List::stream).toList());
       int expected = declared.firstKey();
       for (int line : view.lines().tailMap(declared.firstKey(), true).keySet()) {
         STAGE_LINES_VISITED.incrementAndGet();
@@ -544,7 +550,7 @@ final class StandInLines {
           return;
         }
         expected = line + 1;
-        visit(instructions, line, declared, walk);
+        visit(instructions, line, walk);
         if (incomplete) {
           // A FROM the walk cannot place, or past the stages it follows: the finding is kept.
           return;
@@ -572,16 +578,25 @@ final class StandInLines {
       return "";
     }
 
-    /** The build arguments the lines read declare with no value, by the line of each. */
-    private TreeMap<Integer, String> declaredArguments() {
+    /**
+     * The build arguments the {@code ARG} instructions the lines read start declare with no value,
+     * by the line each instruction starts on: every word after the keyword that is a name with no
+     * {@code =}, the instruction's lines joined as Docker joins them ({@link #joined}), as BuildKit
+     * reads an {@code ARG} that declares several names ({@code ARG API_TOKEN BUILD_ID}).
+     */
+    private TreeMap<Integer, List<String>> declaredArguments() {
       var instructions = view.instructions();
-      var declared = new TreeMap<Integer, String>();
+      var declared = new TreeMap<Integer, List<String>>();
       for (int line : read) {
-        var argument = BARE_ARG.matcher(view.text(line));
-        if (instructions.startOf(line) == line
-            && "ARG".equals(instructions.keyword(line))
-            && argument.matches()) {
-          declared.put(line, argument.group(1));
+        if (instructions.startOf(line) == line && "ARG".equals(instructions.keyword(line))) {
+          var names =
+              Arrays.stream(BLANKS.split(joined(instructions, line).strip()))
+                  .skip(1)
+                  .filter(word -> ARGUMENT_NAME.matcher(word).matches())
+                  .toList();
+          if (!names.isEmpty()) {
+            declared.put(line, names);
+          }
         }
       }
       return declared;
@@ -589,20 +604,17 @@ final class StandInLines {
 
     /**
      * Steps the stage walk over {@code line}: a {@code FROM} ends the arguments' stage, keeping
-     * what an earlier stage it builds on carries on ({@link StageWalk#enter}), a declared argument
-     * joins them, and so does one a later stage declares again, an instruction naming one is taken
-     * in, and a key such an instruction copies one into joins them too.
+     * what an earlier stage it builds on carries on ({@link StageWalk#enter}), an {@code ARG} that
+     * declares an argument the walk follows, first or again, with or without a default, makes it
+     * active ({@link StageWalk#declaredAgain}), an instruction naming one is taken in, and a key
+     * such an instruction copies one into joins them too.
      */
-    private void visit(
-        DockerInstructions instructions, int line, Map<Integer, String> declared, StageWalk walk) {
+    private void visit(DockerInstructions instructions, int line, StageWalk walk) {
       int start = instructions.startOf(line);
       if (start == line && "FROM".equals(instructions.keyword(line))) {
         incomplete |= walk.enter(view.text(line), line);
       }
-      var name = declared.get(line);
-      if (name != null) {
-        walk.active.putIfAbsent(name, line);
-      } else if (start == line && "ARG".equals(instructions.keyword(start))) {
+      if (start == line && "ARG".equals(instructions.keyword(start))) {
         walk.declaredAgain(joined(instructions, start))
             .forEach(again -> walk.active.putIfAbsent(again, start));
       }
