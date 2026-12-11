@@ -660,7 +660,8 @@ public class CitedLocationResolver {
    * scattered anywhere below each other. A single-line quote is that run's degenerate case.
    *
    * <p>A quote that nearly matches at every line costs about the file's lines times the quote's
-   * lines, once per finding: {@link #MAX_FILE_BYTES} bounds the file, nothing bounds the quote.
+   * lines, once per finding. Only a file of at most {@link #MAX_FILE_BYTES} is read (a larger one
+   * is not read, and nothing is searched); nothing bounds the quote.
    */
   static QuoteMatch locateQuote(List<String> quoted, List<String> lines, int citedLine) {
     if (quoted.isEmpty()) {

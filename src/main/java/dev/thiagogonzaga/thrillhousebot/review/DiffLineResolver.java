@@ -430,10 +430,10 @@ public final class DiffLineResolver {
    * <p>Every line is tried as a start, each against up to every line of the quote, so a quote that
    * nearly matches at every start costs about the file's lines times the quote's lines. Nothing
    * here bounds either. The stand-in screen searches a file read whole, the patch's lines when they
-   * are all of it, else the head file, read only up to {@link
-   * CitedLocationResolver#MAX_FILE_BYTES}; only within {@link StandInFile#JUDGED_CHARACTERS}, a sum
-   * of characters to which an empty line adds nothing; and once per file view and quote ({@link
-   * StandInFile.View#onlyRunOf}).
+   * are all of it, else the head file when it is at most {@link
+   * CitedLocationResolver#MAX_FILE_BYTES} (a larger one is not read, and nothing is searched); only
+   * within {@link StandInFile#JUDGED_CHARACTERS}, a sum of characters to which an empty line adds
+   * nothing; and once per file view and quote ({@link StandInFile.View#onlyRunOf}).
    */
   static Optional<LineRange> onlyRun(String quote, List<String> fileLines) {
     QUOTE_SEARCHES.incrementAndGet();
