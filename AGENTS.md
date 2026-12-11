@@ -2079,6 +2079,14 @@ bounded block bounded again is returned as it is.
   the bound for one anchor line on one line: a search tries the anchor's first line on every
   line it reads (a patch's, and a head file's when the patch does not hold the anchor), and a
   finding is searched for in several places, so the cost per finding is that bound times those.
+  A quote that matches every line but its last at every start costs about the lines searched
+  times its own lines per search, bounded by the file and not by the quote's length or the
+  number of findings: `DiffLineResolver.locateQuote` pays it over the patch's right side on every
+  call, `CitedLocationResolver.locateQuote` over a head file of up to 512 KB (`MAX_FILE_BYTES`),
+  and the stand-in screen's `DiffLineResolver.onlyRun` once per file view and quote over a file
+  within `StandInFile.JUDGED_CHARACTERS`, a count of characters to which a blank line adds nothing
+  (20 findings each quoting 500 lines
+  over a 120,000-line file took about 13 s in a reviewer's probe).
   Text and a redacted value end in one place, so a line of any number of redacted values is
   read once (a cap on the pieces instead made a line of 22 or more values unmatchable, #932
   again). Key material markers that share one base64 run can use the readings up, and the scrub
