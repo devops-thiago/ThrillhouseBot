@@ -278,7 +278,8 @@ class RoundFinalStatusReplayTest {
 
   /**
    * A status keeps the first key the model echoed under its id; an entry without a key, or a
-   * repeated id, does not replace it.
+   * repeated id, does not replace it. The cleared finding the model reported three times is stored,
+   * and counted, as one resolved status.
    */
   @Test
   void theStoredStatusKeepsTheFirstKeyEchoedUnderItsId() {
@@ -297,9 +298,15 @@ class RoundFinalStatusReplayTest {
     var stored = result.recordedResponse(answer);
 
     assertEquals(
-        Arrays.asList(keyOf(SETTLED), keyOf(SETTLED), keyOf(SETTLED), null),
+        Arrays.asList(keyOf(SETTLED), null),
         stored.previousFindingsStatus().stream()
             .map(ReviewResponse.PreviousFindingStatus::key)
             .toList());
+    assertEquals(
+        List.of("resolved", "unresolved"),
+        stored.previousFindingsStatus().stream()
+            .map(ReviewResponse.PreviousFindingStatus::status)
+            .toList());
+    assertEquals(1, result.resolvedPreviousCount());
   }
 }
