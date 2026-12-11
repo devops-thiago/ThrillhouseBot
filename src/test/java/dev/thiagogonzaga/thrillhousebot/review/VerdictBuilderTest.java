@@ -1476,6 +1476,106 @@ class VerdictBuilderTest {
     assertFalse(result.hasSupersededPrevious());
   }
 
+  /** The model reported the prior round's one finding unresolved twice. */
+  private static final ReviewResponse UNRESOLVED_TWICE_RESPONSE =
+      new ReviewResponse(
+          List.of(),
+          List.of(
+              new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there"),
+              new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there")),
+          null);
+
+  private static final dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.ReviewResponse
+          .User
+      MAINTAINER =
+          new dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.ReviewResponse.User(
+              "maintainer");
+
+  /**
+   * The prior round's finding, still in the diff, with {@code inlineComments} on the pull request
+   * and {@code conversation} on its conversation.
+   */
+  private static ReviewContextLoader.ReviewContext unsafeRegexStillPresent(
+      List<dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.PullRequestComment>
+          inlineComments,
+      List<dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient.IssueComment> conversation) {
+    return new ReviewContextLoader.ReviewContext(
+        List.of(),
+        "diff",
+        "",
+        0,
+        List.of(),
+        List.of(PRIOR_JSON),
+        List.of(PRIOR_RESPONSE),
+        false,
+        true,
+        PRIOR_JSON,
+        inlineComments,
+        "",
+        new InstructionsResolver.ResolvedInstructions("", ""),
+        PathScopedInstructions.NONE,
+        List.of(),
+        "",
+        "",
+        "",
+        "",
+        List.of(new FileDiff("src/Gone.java", "modified", 1, 0, 1, "")),
+        () ->
+            new DiffLineResolver(Map.of("src/Gone.java", "@@ -10,1 +10,1 @@\n-old\n+quote(label)")),
+        null,
+        conversation,
+        List.of(),
+        SupersededFindingsCarryover.Carried.NONE,
+        "",
+        false,
+        KnownWriters.ALL);
+  }
+
+  /** The verdict over a round that reported the cleared finding unresolved twice. */
+  private ReviewResult buildOverUnresolvedTwice(ReviewContextLoader.ReviewContext ctx) {
+    var plan =
+        new DiffBudgetPlanner.BudgetPlan(
+            List.of(), List.of(), List.of(), true, null, null, null, null);
+    return builderWithRealAnalyzer(summaryGenerator)
+        .build(ctx, UNRESOLVED_TWICE_RESPONSE, CI_CLEAR, plan);
+  }
+
+  @Test
+  void aFindingClearedFromTheConversationIsCountedResolvedOnceWhenTheModelReportedItTwice() {
+    var clear =
+        IssueComments.of(
+            900L,
+            "@thrillhousebot resolved `src/Gone.java:10` — Unsafe regex",
+            MAINTAINER,
+            "MEMBER");
+
+    var result = buildOverUnresolvedTwice(unsafeRegexStillPresent(List.of(), List.of(clear)));
+
+    assertEquals(1, result.resolvedPreviousCount());
+    assertEquals(0, result.unresolvedPreviousCount());
+  }
+
+  @Test
+  void aFindingClearedOnItsOwnThreadIsCountedResolvedOnceWhenTheModelReportedItTwice() {
+    var threads =
+        List.of(
+            new dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.PullRequestComment(
+                300L,
+                null,
+                "src/Gone.java",
+                "**🟠 HIGH — Unsafe regex**\n\nd\n\n" + SuggestionFormatter.findingMarker(1),
+                new dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.ReviewResponse.User(
+                    "thrillhousebot[bot]"),
+                "NONE"),
+            new dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.PullRequestComment(
+                400L, 300L, "src/Gone.java", "@thrillhousebot resolved", MAINTAINER, "MEMBER"));
+
+    var result = buildOverUnresolvedTwice(unsafeRegexStillPresent(threads, List.of()));
+
+    assertEquals(1, result.resolvedPreviousCount());
+    assertEquals(0, result.unresolvedPreviousCount());
+  }
+
   /** Prior round from the dogfood PR: the pause() race the maintainer went on to decline. */
   private static final String RACE_FILE = "src/main/java/.../webhook/PrPauseService.java";
 
