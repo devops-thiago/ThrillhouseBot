@@ -2440,9 +2440,12 @@ public class FollowUpAnalyzer {
    * conversation, so without this pass a finding the maintainer explicitly closed keeps being
    * reported unresolved and keeps holding APPROVE — the same dead end the backstop had (#548).
    *
-   * <p>Only {@code unresolved} entries are touched: a {@code justified}/{@code resolved}/{@code
-   * superseded} verdict is already an accounting, and an id outside the prior round names no
-   * finding to check.
+   * <p>Only a finding reported {@code unresolved} is cleared: a {@code justified}/{@code
+   * resolved}/{@code superseded} verdict is already an accounting, and an id outside the prior
+   * round names no finding to check. A cleared finding is resolved once, however many times the
+   * model reported it: its first {@code resolved} or {@code unresolved} entry becomes the clear's
+   * {@code resolved}, and its later ones are dropped, so the round counts it as one resolved
+   * finding, and its thread still gets the reply that records the clear.
    */
   public List<ReviewResponse.PreviousFindingStatus> clearNamedInConversation(
       List<ReviewResponse.Finding> previous,
@@ -2490,31 +2493,62 @@ public class FollowUpAnalyzer {
     if (statuses == null || statuses.isEmpty()) {
       return statuses == null ? List.of() : statuses;
     }
-    var findings = previous.findings();
-    if (findings.isEmpty()) {
+    var cleared =
+        clearedNotes(
+            previous, statuses, conversationComments, inlineComments, botIdentity, writers);
+    if (cleared.isEmpty()) {
       return statuses;
     }
     var rewritten = new ArrayList<ReviewResponse.PreviousFindingStatus>(statuses.size());
-    var changed = false;
+    var counted = new HashSet<Integer>();
     for (var status : statuses) {
       var id = status.id();
-      var note =
-          STATUS_UNRESOLVED.equalsIgnoreCase(status.status()) && id >= 1 && id <= findings.size()
-              ? clearedNote(
-                  findings.get(id - 1),
-                  id,
-                  previous.conversationNaming(findings.get(id - 1), conversationComments),
-                  inlineComments,
-                  botIdentity,
-                  writers)
-              : null;
-      changed |= note != null;
-      rewritten.add(
-          note == null
-              ? status
-              : new ReviewResponse.PreviousFindingStatus(id, STATUS_RESOLVED, note));
+      var note = cleared.get(id);
+      if (note == null
+          || !(STATUS_UNRESOLVED.equalsIgnoreCase(status.status())
+              || STATUS_RESOLVED.equalsIgnoreCase(status.status()))) {
+        rewritten.add(status);
+      } else if (counted.add(id)) {
+        rewritten.add(new ReviewResponse.PreviousFindingStatus(id, STATUS_RESOLVED, note));
+      }
     }
-    return changed ? rewritten : statuses;
+    return rewritten;
+  }
+
+  /**
+   * The note each finding a maintainer cleared is resolved under ({@link #clearedNote}), by its id,
+   * for every finding {@code statuses} reports {@code unresolved} under an id in {@code previous}.
+   */
+  private static Map<Integer, String> clearedNotes(
+      PreviousRound previous,
+      List<ReviewResponse.PreviousFindingStatus> statuses,
+      List<GitHubCommentClient.IssueComment> conversationComments,
+      List<GitHubReviewClient.PullRequestComment> inlineComments,
+      BotIdentity botIdentity,
+      VerifiedWriters writers) {
+    var findings = previous.findings();
+    var cleared = new HashMap<Integer, String>();
+    for (var status : statuses) {
+      var id = status.id();
+      if (STATUS_UNRESOLVED.equalsIgnoreCase(status.status())
+          && id >= 1
+          && id <= findings.size()
+          && !cleared.containsKey(id)) {
+        var finding = findings.get(id - 1);
+        var note =
+            clearedNote(
+                finding,
+                id,
+                previous.conversationNaming(finding, conversationComments),
+                inlineComments,
+                botIdentity,
+                writers);
+        if (note != null) {
+          cleared.put(id, note);
+        }
+      }
+    }
+    return cleared;
   }
 
   /**

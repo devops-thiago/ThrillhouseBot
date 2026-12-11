@@ -7295,6 +7295,100 @@ class FollowUpAnalyzerTest {
     assertEquals("unresolved", rewritten.get(1).status());
   }
 
+  /** The model reported finding 1 twice, then finding 2. */
+  private static List<ReviewResponse.PreviousFindingStatus> findingOneReportedTwice(
+      String firstStatus) {
+    return List.of(
+        new ReviewResponse.PreviousFindingStatus(1, firstStatus, "first"),
+        new ReviewResponse.PreviousFindingStatus(1, "unresolved", "again"),
+        new ReviewResponse.PreviousFindingStatus(2, "unresolved", "still present"));
+  }
+
+  /** A finding the model reported unresolved twice and a maintainer cleared is resolved once. */
+  @Test
+  void aConversationClearResolvesAFindingTheModelReportedTwiceOnce() {
+    var rewritten =
+        analyzer.clearNamedInConversation(
+            previousFindings(),
+            findingOneReportedTwice("unresolved"),
+            List.of(maintainerSays(CLEARS_FINDING_ONE)),
+            BOT_ID,
+            KnownWriters.ALL);
+
+    assertEquals(
+        List.of(
+            new ReviewResponse.PreviousFindingStatus(
+                1, "resolved", FollowUpAnalyzer.conversationClearedNote(BOT_ID)),
+            new ReviewResponse.PreviousFindingStatus(2, "unresolved", "still present")),
+        rewritten);
+  }
+
+  /** The same through a clear replied on the finding's own thread (#1066). */
+  @Test
+  void aThreadClearResolvesAFindingTheModelReportedTwiceOnce() {
+    var threads =
+        List.of(
+            SQL_THREAD,
+            comment(400L, 300L, "src/A.java", "@thrillhousebot resolved", "maintainer"));
+
+    var rewritten =
+        analyzer.clearNamedInConversation(
+            previousFindings(),
+            findingOneReportedTwice("unresolved"),
+            List.of(),
+            threads,
+            BOT_ID,
+            KnownWriters.ALL);
+
+    assertEquals(
+        List.of(
+            new ReviewResponse.PreviousFindingStatus(
+                1, "resolved", FollowUpAnalyzer.threadClearedNote(BOT_ID)),
+            new ReviewResponse.PreviousFindingStatus(2, "unresolved", "still present")),
+        rewritten);
+  }
+
+  /**
+   * The model reported finding 1 resolved and unresolved, and a maintainer cleared it: it is
+   * resolved once, under the clear's note, so its thread still gets the reply recording the clear.
+   */
+  @Test
+  void aClearedFindingTheModelAlsoReportedResolvedIsResolvedOnceUnderTheClearsNote() {
+    var rewritten =
+        analyzer.clearNamedInConversation(
+            previousFindings(),
+            findingOneReportedTwice("resolved"),
+            List.of(maintainerSays(CLEARS_FINDING_ONE)),
+            BOT_ID,
+            KnownWriters.ALL);
+
+    assertEquals(
+        List.of(
+            new ReviewResponse.PreviousFindingStatus(
+                1, "resolved", FollowUpAnalyzer.conversationClearedNote(BOT_ID)),
+            new ReviewResponse.PreviousFindingStatus(2, "unresolved", "still present")),
+        rewritten);
+  }
+
+  /** A clear changes nothing about a finding the model reported only resolved. */
+  @Test
+  void aClearLeavesAFindingTheModelReportedResolvedOnlyAsItIs() {
+    var statuses =
+        List.of(
+            new ReviewResponse.PreviousFindingStatus(1, "resolved", "fixed"),
+            new ReviewResponse.PreviousFindingStatus(1, "resolved", "fixed again"),
+            new ReviewResponse.PreviousFindingStatus(2, "unresolved", "still present"));
+
+    assertSame(
+        statuses,
+        analyzer.clearNamedInConversation(
+            previousFindings(),
+            statuses,
+            List.of(maintainerSays(CLEARS_FINDING_ONE)),
+            BOT_ID,
+            KnownWriters.ALL));
+  }
+
   @Test
   void anEarlierRoundFindingDeclinedFromTheConversationIsJustified() {
     var entries =
