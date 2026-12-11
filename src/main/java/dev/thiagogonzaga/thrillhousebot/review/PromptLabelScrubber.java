@@ -73,6 +73,10 @@ import java.util.regex.Pattern;
  * description_gaps"), which reads as the section a reader sees; a clause routing a gap to the
  * summary ("the summary should carry the description gap"); and the injection rule's "Name the
  * exact layer to verify:" echoed as an imperative (#1195).
+ *
+ * <p>The heuristic section's label for a made-up input, "input not in the diff", stays: a reader
+ * needs it. The section's rule joined onto it ("inputs not in the diff that belong to this rule's
+ * domain") reads "that this code can receive" (#1707).
  */
 public final class PromptLabelScrubber {
 
@@ -567,6 +571,18 @@ public final class PromptLabelScrubber {
       Pattern.compile(
           "[Nn]ame (?:in the description )?the exact layer to verify[ \\t]*[:—–][ \\t]*(\\p{L})?");
 
+  /**
+   * "Inputs not in the diff that belong to this rule's domain" (#1707): the heuristic section's
+   * label for a made-up input, which stays, joined to that section's rule that such an input must
+   * belong to "the rule's expected domain". The clause reads "that this code can receive". Only
+   * right after the label, so "the cookie's domain" and "the domain model" stay.
+   */
+  private static final Pattern INPUT_RULE_DOMAIN =
+      Pattern.compile(
+          "\\b(inputs? not in the diff),? (?:that|which) belongs? to (?:this|the) rule['\u2019]s"
+              + " (?:expected )?domain\\b",
+          Pattern.CASE_INSENSITIVE);
+
   private PromptLabelScrubber() {}
 
   /** {@link #scrub(String, Collection)} for text that names no file of the pull request. */
@@ -783,6 +799,7 @@ public final class PromptLabelScrubber {
     s = removeNumberedLabels(CombiningMarks.bounded(s));
     s = GUIDANCE_ASIDE.matcher(s).replaceAll(" ");
     s = RESTATED_RULE.matcher(s).replaceAll("");
+    s = INPUT_RULE_DOMAIN.matcher(s).replaceAll("$1 that this code can receive");
     s = rewriteLearningIds(s);
     s = rewriteConfigKeyHeading(s);
     var headed = s;

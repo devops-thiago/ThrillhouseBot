@@ -1648,6 +1648,69 @@ class PromptLabelScrubberTest {
     }
   }
 
+  // #1707, round 21: ThrillhouseBot-test#292 discussion_r4833006773.
+  @Test
+  void theRuleDomainClauseAfterTheInputLabelReadsInPlainWords() {
+    var posted =
+        "sanitizeLane turns any value that fails the lane pattern into an empty string, and the"
+            + " consumer then treats empty as 'no filter': go/handler.go:57 reads `lane :="
+            + " sanitizeLane(r.URL.Query().Get(\"lane\"))` and sanitizeLane (go/handler.go:14-20)"
+            + " returns \"\" whenever `!laneIDPattern.MatchString(id)`; the scan loop in"
+            + " go/handler.go:57 then branches on `if lane == \"\" || l == lane {`. Inputs not in"
+            + " the diff that belong to this rule's domain, since lane is a client-authored query"
+            + " parameter: `?lane=a1` (lowercase fails ^[A-Z][0-9]{1,2}$), `?lane=A111` (too many"
+            + " digits), and `?lane=%3Bdelete` (all characters stripped, then fails the regex). In"
+            + " every one of these cases the caller asked to filter to a specific lane and instead"
+            + " receives the plate's bookings across EVERY lane and sailing.";
+
+    var scrubbed = PromptLabelScrubber.scrub(posted);
+
+    assertEquals(
+        posted.replace("that belong to this rule's domain", "that this code can receive"),
+        scrubbed);
+    assertFalse(scrubbed.contains("belong to this rule's domain"), "the prompt's rule is gone");
+    assertTrue(
+        scrubbed.contains(
+            "Inputs not in the diff that this code can receive, since lane is a client-authored"
+                + " query parameter: `?lane=a1`"),
+        "the label and the reason stay");
+    assertTrue(scrubbed.contains("`?lane=A111`"), "the second input");
+    assertTrue(scrubbed.contains("`?lane=%3Bdelete`"), "the third input");
+    assertEquals(scrubbed, PromptLabelScrubber.scrub(scrubbed), "a second scrub changes nothing");
+  }
+
+  /** #1707: the clause in the other forms the section's wording gives it. */
+  @Test
+  void theRuleDomainClauseIsRewrittenInItsOtherForms() {
+    assertEquals(
+        "Input not in the diff that this code can receive: `a1`.",
+        PromptLabelScrubber.scrub(
+            "Input not in the diff that belongs to the rule's expected domain: `a1`."));
+    assertEquals(
+        "An input not in the diff that this code can receive is `a1`.",
+        PromptLabelScrubber.scrub(
+            "An input not in the diff which belongs to this rule\u2019s domain is `a1`."));
+    assertEquals(
+        "These are inputs not in the diff that this code can receive.",
+        PromptLabelScrubber.scrub(
+            "These are inputs not in the diff, which belong to the rule's domain."));
+  }
+
+  /** #1707: the label on its own, and "domain" in its ordinary senses, stay as written. */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        // ThrillhouseBot-test#292, an earlier item on the same code.
+        "Inputs not in the diff that reach this: `lane=a1` fails the pattern.",
+        "the session cookie is scoped to the parent domain",
+        "The inputs belong to the domain model, not to the handler.",
+        "A value that belongs to this rule's domain is still rejected.",
+        "Input not in the diff: `a1`. The cookie's domain is unchanged."
+      })
+  void theInputLabelAndOrdinaryDomainsStay(String text) {
+    assertEquals(text, PromptLabelScrubber.scrub(text));
+  }
+
   /**
    * A description holding one run of 200,000 blanks. The patterns that open with a run of blanks
    * used to start at every blank of it and read the rest each time: 16,000 took 15 seconds.
