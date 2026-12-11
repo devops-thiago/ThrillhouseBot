@@ -116,7 +116,8 @@ All notable changes to ThrillhouseBot.
   an earlier finding twice in one follow-up review, and a maintainer had cleared it with
   `@thrillhousebot resolved` on the PR conversation or on its own thread, each report became a
   resolved finding, so the review said "Previous findings resolved: 2" for one finding. Such a
-  finding is now resolved once, and its thread still gets the reply that records the clear.
+  finding is now resolved once, and, when it was cleared on the PR conversation, its thread still
+  gets the reply that records the clear.
 
 ### Errata
 

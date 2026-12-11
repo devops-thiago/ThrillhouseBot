@@ -2445,7 +2445,8 @@ public class FollowUpAnalyzer {
    * round names no finding to check. A cleared finding is resolved once, however many times the
    * model reported it: its first {@code resolved} or {@code unresolved} entry becomes the clear's
    * {@code resolved}, and its later ones are dropped, so the round counts it as one resolved
-   * finding, and its thread still gets the reply that records the clear.
+   * finding, and, when it was cleared on the PR conversation, its thread still gets the reply that
+   * records the clear.
    */
   public List<ReviewResponse.PreviousFindingStatus> clearNamedInConversation(
       List<ReviewResponse.Finding> previous,
