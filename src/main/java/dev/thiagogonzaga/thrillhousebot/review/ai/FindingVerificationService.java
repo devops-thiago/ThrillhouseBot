@@ -732,19 +732,15 @@ public class FindingVerificationService {
     return verify(
         ledgerSessionId,
         response,
-        prContext,
-        diff,
-        projectStack,
-        previousFindings,
-        FindingEvidence.NONE,
+        new Material(prContext, diff, projectStack, previousFindings, FindingEvidence.NONE),
         coverageSink);
   }
 
   /**
-   * The variant that also hands each candidate the material it rests on that the verifier's own
-   * slots do not carry: what its cited {@code path:line} resolves to in the repository at the head
-   * commit (#650), and what the review context sections the verifier is not given say about it
-   * (#475).
+   * The variant the others delegate to, whose {@link Material} also hands each candidate the
+   * evidence it rests on that the verifier's own slots do not carry: what its cited {@code
+   * path:line} resolves to in the repository at the head commit (#650), and what the review context
+   * sections the verifier is not given say about it (#475).
    *
    * <p>The verifier's material is a diff, so a finding whose evidence sits in the same file just
    * outside the nearest hunk — or in a coverage report or a maintainer rule it was never handed —
@@ -756,30 +752,16 @@ public class FindingVerificationService {
    * <p>{@link FindingEvidence#NONE} is the honest default for a caller that resolved none, and
    * leaves both candidate fields out entirely.
    */
-  @SuppressWarnings("java:S107") // One verifier input per prompt slot; see the overloads above.
   public ReviewResponse verify(
       long ledgerSessionId,
       ReviewResponse response,
-      String prContext,
-      String diff,
-      String projectStack,
-      String previousFindings,
-      FindingEvidence evidence,
+      Material material,
       Consumer<VerificationCoverage> coverageSink) {
     return floorEstablishedConfidence(
-        floorInjectionSinkRisk(
-            audit(
-                ledgerSessionId,
-                response,
-                prContext,
-                diff,
-                projectStack,
-                previousFindings,
-                evidence,
-                coverageSink)),
+        floorInjectionSinkRisk(audit(ledgerSessionId, response, material, coverageSink)),
         response,
-        diff,
-        evidence);
+        material.diff(),
+        material.evidence());
   }
 
   /**
@@ -818,16 +800,12 @@ public class FindingVerificationService {
   }
 
   /** The audit itself; {@link #verify} applies the deterministic severity floor to its result. */
-  @SuppressWarnings("java:S107") // Mirrors the public overload it implements.
   private ReviewResponse audit(
       long ledgerSessionId,
       ReviewResponse response,
-      String prContext,
-      String diff,
-      String projectStack,
-      String previousFindings,
-      FindingEvidence evidence,
+      Material material,
       Consumer<VerificationCoverage> coverageSink) {
+    var evidence = material.evidence();
     ReviewResponse screened = demoteHedgedBlockingFindings(dropSelfRetractedFindings(response));
     if (!config.review().verifierEnabled() || screened.findings().isEmpty()) {
       return screened;
@@ -857,10 +835,10 @@ public class FindingVerificationService {
                   () ->
                       verifier.verify(
                           candidates,
-                          Objects.requireNonNullElse(prContext, ""),
-                          diff,
-                          projectStack,
-                          Objects.requireNonNullElse(previousFindings, ""),
+                          Objects.requireNonNullElse(material.prContext(), ""),
+                          material.diff(),
+                          material.projectStack(),
+                          Objects.requireNonNullElse(material.previousFindings(), ""),
                           systemPrompt));
       var raw = answerOrRepeat(ledgerSessionId, call, screened.findings().size());
       if (raw == null || raw.isBlank()) {
@@ -1889,6 +1867,29 @@ public class FindingVerificationService {
           evidence.contextEvidence().forFinding(f));
     }
   }
+
+  /**
+   * What {@link #verify} shows the verifier besides the candidates: one value per slot of its
+   * prompt, each already escaped for prompt templating like the value the review call is handed,
+   * and the evidence each candidate carries into it.
+   *
+   * @param prContext the PR title and description, escaped and fenced the way the review call
+   *     receives them (#711) and bounded to the verifier's share of the call's budget by the
+   *     production caller (#736); empty or {@code null} leaves the section out of the prompt rather
+   *     than sending an empty heading
+   * @param diff the reviewed diff
+   * @param projectStack the project stack section
+   * @param previousFindings the findings of earlier rounds, which let the verifier reject re-raises
+   *     of answered findings; {@code null} reads as empty
+   * @param evidence what each candidate rests on beyond the slots (#650, #475); {@link
+   *     FindingEvidence#NONE} attaches nothing
+   */
+  public record Material(
+      String prContext,
+      String diff,
+      String projectStack,
+      String previousFindings,
+      FindingEvidence evidence) {}
 
   /**
    * Per-finding evidence about where a finding's cited {@code path:line} really points (#650),

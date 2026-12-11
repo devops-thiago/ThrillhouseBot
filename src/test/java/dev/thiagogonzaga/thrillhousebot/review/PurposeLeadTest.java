@@ -163,7 +163,7 @@ class PurposeLeadTest {
         .thenReturn(new ReviewResponse(List.of(), List.of(), null));
     when(aiReviewService.review(any(), any()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), null));
-    when(findingVerification.verify(anyLong(), any(), any(), any(), any(), any(), any(), any()))
+    when(findingVerification.verify(anyLong(), any(), any(), any()))
         .thenAnswer(inv -> inv.getArgument(1));
     when(budgetPlanner.perCallInputBudget()).thenReturn(Integer.MAX_VALUE);
     pipelineLog = CapturedLog.of(PurposeLead.class);

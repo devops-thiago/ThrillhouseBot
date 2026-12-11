@@ -29,40 +29,60 @@ import java.util.concurrent.atomic.AtomicInteger;
  *
  * <p>Files are read the way {@link CitedLocationResolver} reads them ({@link
  * CitedLocationResolver#readLines}), each at most once per review and at most {@link #MAX_FILES}
- * files, counted apart from the verifier's evidence reads so neither can use up the other's. {@link
- * DiffLineResolver} only asks for a file the pull request changes, by the path GitHub lists it
- * under, never a path a model wrote. A file past the cap or unreadable answers empty, and presence
- * is then what the patch shows.
+ * files, counted apart from the verifier's evidence reads so neither can use up the other's. The
+ * stand-in screen reads through {@link #withOwnBudget}, a view with a count of its own over the
+ * same files read (#1631), so it cannot use up presence's reads either, and a file either reads is
+ * fetched once. {@link DiffLineResolver} only asks for a file the pull request changes, by the path
+ * GitHub lists it under, never a path a model wrote. A file past a reader's cap or unreadable
+ * answers empty, and presence is then what the patch shows; a file refused for the cap is not kept
+ * as unread, so the other reader can still read it.
  */
 final class HeadFileLines implements DiffLineResolver.HeadFiles {
 
-  /** Distinct files read per review for presence. */
+  /** Distinct files read per review for presence, and apart from them for the stand-in screen. */
   static final int MAX_FILES = 16;
 
-  private final GitHubPullRequestClient prClient;
-  private final String auth;
-  private final String owner;
-  private final String repo;
-  private final String ref;
-  private final Map<String, Optional<List<String>>> contents = new ConcurrentHashMap<>();
+  /** Where the files are read from, and what has been read, shared by every view. */
+  private record Source(
+      GitHubPullRequestClient prClient,
+      String auth,
+      String owner,
+      String repo,
+      String ref,
+      Map<String, Optional<List<String>>> contents) {
+
+    Optional<List<String>> read(String path) {
+      return CitedLocationResolver.readLines(prClient, auth, owner, repo, path, ref);
+    }
+  }
+
+  private final Source source;
   private final AtomicInteger reads = new AtomicInteger();
 
   HeadFileLines(
       GitHubPullRequestClient prClient, String auth, String owner, String repo, String ref) {
-    this.prClient = prClient;
-    this.auth = auth;
-    this.owner = owner;
-    this.repo = repo;
-    this.ref = ref;
+    this(new Source(prClient, auth, owner, repo, ref, new ConcurrentHashMap<>()));
+  }
+
+  private HeadFileLines(Source source) {
+    this.source = source;
   }
 
   @Override
   public Optional<List<String>> lines(String path) {
-    return contents.computeIfAbsent(
-        path,
-        p ->
-            reads.incrementAndGet() > MAX_FILES
-                ? Optional.empty()
-                : CitedLocationResolver.readLines(prClient, auth, owner, repo, p, ref));
+    var contents = source.contents();
+    if (contents.containsKey(path)) {
+      return contents.get(path);
+    }
+    // A refusal is answered, not stored, so the other view can still read the file.
+    return reads.incrementAndGet() > MAX_FILES
+        ? Optional.empty()
+        : contents.computeIfAbsent(path, source::read);
+  }
+
+  /** A view of the same files read, with a count of its own. */
+  @Override
+  public DiffLineResolver.HeadFiles withOwnBudget() {
+    return new HeadFileLines(source);
   }
 }

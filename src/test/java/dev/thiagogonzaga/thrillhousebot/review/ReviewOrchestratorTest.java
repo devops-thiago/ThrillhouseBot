@@ -308,8 +308,7 @@ class ReviewOrchestratorTest {
     when(projectStackResolver.resolve(any(), any(), any(), anyLong())).thenReturn("");
     when(summaryGenerator.generate(any(PrSummaryGenerator.SummaryRequest.class), any()))
         .thenReturn("");
-    when(findingVerificationService.verify(
-            anyLong(), any(), any(), any(), any(), any(), any(), any()))
+    when(findingVerificationService.verify(anyLong(), any(), any(), any()))
         .thenAnswer(invocation -> invocation.getArgument(1));
     when(followUpAnalyzer.dropRepliedDuplicates(any(), any(), any(), any(), any(), any()))
         .thenAnswer(invocation -> invocation.getArgument(0));
@@ -317,7 +316,7 @@ class ReviewOrchestratorTest {
     lenient()
         .when(
             followUpAnalyzer.heldPreviousFindings(
-                any(), any(), any(), any(), any(), any(), any(), any(), any()))
+                any(ReviewContextLoader.ReviewContext.class), any(), any(), any(), any(), any()))
         .thenReturn(List.of());
     lenient()
         .when(followUpAnalyzer.clearNamedInConversation(any(), any(), any(), any(), any()))
@@ -8913,7 +8912,12 @@ class ReviewOrchestratorTest {
         when(aiReviewService.review(any(ReviewSession.class), any()))
             .thenReturn(new ReviewResponse(List.of(), List.of(), null));
         when(followUpAnalyzer.heldPreviousFindings(
-                any(), any(), any(), any(), any(), eq(BOT_ID), any(), any(), any()))
+                any(ReviewContextLoader.ReviewContext.class),
+                any(),
+                eq(BOT_ID),
+                any(),
+                any(),
+                any()))
             .thenReturn(
                 List.of(
                     new FollowUpAnalyzer.HeldPrevious(
@@ -8955,7 +8959,12 @@ class ReviewOrchestratorTest {
         var gone =
             new ReviewResponse.Finding("high", "src/Old.java", 3, "Gone finding", "d", "x", null);
         when(followUpAnalyzer.heldPreviousFindings(
-                any(), any(), any(), any(), any(), eq(BOT_ID), any(), any(), any()))
+                any(ReviewContextLoader.ReviewContext.class),
+                any(),
+                eq(BOT_ID),
+                any(),
+                any(),
+                any()))
             .thenReturn(
                 List.of(
                     new FollowUpAnalyzer.HeldPrevious(
@@ -9325,19 +9334,16 @@ class ReviewOrchestratorTest {
       when(followUpAnalyzer.parsePreviousResponses(any()))
           .thenAnswer(invocation -> realAnalyzer.parsePreviousResponses(invocation.getArgument(0)));
       when(followUpAnalyzer.heldPreviousFindings(
-              any(), any(), any(), any(), any(), eq(BOT_ID), any(), any(), any()))
+              any(ReviewContextLoader.ReviewContext.class), any(), eq(BOT_ID), any(), any(), any()))
           .thenAnswer(
               invocation ->
                   realAnalyzer.heldPreviousFindings(
-                      invocation.getArgument(0),
+                      invocation.<ReviewContextLoader.ReviewContext>getArgument(0),
                       invocation.getArgument(1),
                       invocation.getArgument(2),
                       invocation.getArgument(3),
                       invocation.getArgument(4),
-                      invocation.getArgument(5),
-                      invocation.getArgument(6),
-                      invocation.getArgument(7),
-                      invocation.getArgument(8)));
+                      invocation.getArgument(5)));
     }
 
     private static final String PRIOR_FINDING_JSON =
@@ -11835,7 +11841,7 @@ class ReviewOrchestratorTest {
     private List<String> carriedTitlesPutToTheVerifier() {
       var verified = ArgumentCaptor.forClass(ReviewResponse.class);
       verify(findingVerificationService, atLeast(0))
-          .verify(anyLong(), verified.capture(), any(), any(), any(), any(), any(), any());
+          .verify(anyLong(), verified.capture(), any(), any());
       return verified.getAllValues().stream()
           .flatMap(response -> response.findings().stream())
           .map(ReviewResponse.Finding::title)
@@ -12125,8 +12131,7 @@ class ReviewOrchestratorTest {
         when(aiReviewService.review(any(ReviewSession.class), any())).thenAnswer(call);
         when(aiReviewService.reviewBatch(any(ReviewSession.class), any(), anyInt(), anyInt()))
             .thenAnswer(call);
-        when(findingVerificationService.verify(
-                anyLong(), any(), any(), any(), any(), any(), any(), any()))
+        when(findingVerificationService.verify(anyLong(), any(), any(), any()))
             .thenAnswer(
                 invocation -> {
                   ReviewResponse asked = invocation.getArgument(1);
@@ -12476,8 +12481,7 @@ class ReviewOrchestratorTest {
             .thenReturn(new ReviewResponse(List.of(verifiedByTheSupersededRun()), List.of(), null))
             .thenReturn(new ReviewResponse(List.of(), List.of(), null));
         var asked = new ArrayList<List<String>>();
-        when(findingVerificationService.verify(
-                anyLong(), any(), any(), any(), any(), any(), any(), any()))
+        when(findingVerificationService.verify(anyLong(), any(), any(), any()))
             .thenAnswer(
                 invocation -> {
                   ReviewResponse response = invocation.getArgument(1);
@@ -12673,8 +12677,7 @@ class ReviewOrchestratorTest {
               "the entry can be absent",
               TAIL_LINE.strip(),
               "return cache.getOrDefault(key, EMPTY).value();");
-      when(findingVerificationService.verify(
-              anyLong(), any(), any(), any(), any(), any(), any(), any()))
+      when(findingVerificationService.verify(anyLong(), any(), any(), any()))
           .thenAnswer(
               invocation -> {
                 ReviewResponse asked = invocation.getArgument(1);
@@ -13062,8 +13065,7 @@ class ReviewOrchestratorTest {
                         List.of(),
                         null));
         var putToTheSecondRunsVerifier = new ArrayList<String>();
-        when(findingVerificationService.verify(
-                anyLong(), any(), any(), any(), any(), any(), any(), any()))
+        when(findingVerificationService.verify(anyLong(), any(), any(), any()))
             .thenAnswer(
                 invocation -> {
                   ReviewResponse asked = invocation.getArgument(1);
@@ -13711,12 +13713,12 @@ class ReviewOrchestratorTest {
                           "high", "high", "src/Main.java", 10, "Bug", "Null deref", null, null)),
                   List.of(),
                   null));
-      when(findingVerificationService.verify(
-              anyLong(), any(), any(), any(), any(), any(), any(), any()))
+      when(findingVerificationService.verify(anyLong(), any(), any(), any()))
           .thenAnswer(
               inv -> {
                 var response = inv.getArgument(1, ReviewResponse.class);
-                var evidence = inv.getArgument(6, FindingVerificationService.FindingEvidence.class);
+                var evidence =
+                    inv.getArgument(2, FindingVerificationService.Material.class).evidence();
                 evidence
                     .outcomes()
                     .recordOutcome(response.findings().getFirst(), "kept by the second pass");

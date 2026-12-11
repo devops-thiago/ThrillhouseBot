@@ -736,15 +736,16 @@ class FindingVerificationServiceTest {
     service.verify(
         SESSION,
         original,
-        "",
-        "diff",
-        "stack",
-        "",
-        new FindingVerificationService.FindingEvidence(
-            FindingVerificationService.CitedLocations.NONE,
-            FindingVerificationService.ContextEvidence.NONE,
-            FindingVerificationService.FailingChecks.NONE,
-            (finding, outcome) -> outcomes.put(finding.title(), outcome)),
+        new FindingVerificationService.Material(
+            "",
+            "diff",
+            "stack",
+            "",
+            new FindingVerificationService.FindingEvidence(
+                FindingVerificationService.CitedLocations.NONE,
+                FindingVerificationService.ContextEvidence.NONE,
+                FindingVerificationService.FailingChecks.NONE,
+                (finding, outcome) -> outcomes.put(finding.title(), outcome))),
         coverage -> {});
     return outcomes;
   }
@@ -3291,15 +3292,16 @@ class FindingVerificationServiceTest {
     service.verify(
         SESSION,
         original,
-        "",
-        "diff",
-        "stack",
-        "",
-        new FindingVerificationService.FindingEvidence(
-            f ->
-                "The code the finding quotes is at line 118 of `src/Main.java`, not at the cited"
-                    + " line 109.",
-            FindingVerificationService.ContextEvidence.NONE),
+        new FindingVerificationService.Material(
+            "",
+            "diff",
+            "stack",
+            "",
+            new FindingVerificationService.FindingEvidence(
+                f ->
+                    "The code the finding quotes is at line 118 of `src/Main.java`, not at the"
+                        + " cited line 109.",
+                FindingVerificationService.ContextEvidence.NONE)),
         coverage -> {});
 
     var candidates = ArgumentCaptor.forClass(String.class);

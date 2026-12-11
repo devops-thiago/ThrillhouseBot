@@ -655,8 +655,9 @@ public record ReviewResult(
 
   /**
    * The earlier rounds' findings this round closed (#1066): each {@code resolved} (a maintainer's
-   * clear, its suggested fix landed, or the model reported it resolved when its file or a file it
-   * names changed, the change is not known, or the PR description dropped what it quotes, #1701) or
+   * clear, its suggested fix landed, the model reported it resolved when its file or a file it
+   * names changed, the change is not known, or the PR description dropped what it quotes, #1701, or
+   * it reports a secret on lines that assign only an interpolation or a placeholder, #1631) or
    * {@code superseded} (its code left the diff) status the backstop gave a finding raised before
    * the effective previous round, one per finding, in status order. They are named under the
    * round's closures.
