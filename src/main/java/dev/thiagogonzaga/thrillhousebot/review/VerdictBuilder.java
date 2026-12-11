@@ -689,7 +689,9 @@ public class VerdictBuilder {
                             checkedInputs)),
                 inputs.sessionUrl(),
                 inputs.commitSha(),
-                ""),
+                "",
+                ctx.reviewLanguage(),
+                ctx.files().stream().map(GitHubPullRequestClient.FileDiff::filename).toList()),
             new ReviewResult.CheckRunSettings(
                 effectiveCheckFailOn(ctx.repoCheckFailOn()),
                 checkRunSettings.blockingStrictness())),
@@ -1461,7 +1463,9 @@ public class VerdictBuilder {
             prSummaryInputs.descriptionSources(),
             prSummaryInputs.sessionUrl(),
             prSummaryInputs.commitSha(),
-            overview.ciSentences());
+            overview.ciSentences(),
+            prSummaryInputs.reviewLanguage(),
+            prSummaryInputs.purposePaths());
     var summaryRound =
         new ReviewResult(
             tally.findings(),

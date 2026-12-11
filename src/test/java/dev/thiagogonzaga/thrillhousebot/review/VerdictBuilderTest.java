@@ -132,8 +132,14 @@ class VerdictBuilderTest {
   /** Same context with a caller-supplied reviewable-file list. */
   private static ReviewContextLoader.ReviewContext contextWithLineCapOmissions(
       int lineCapOmitted, List<FileDiff> reviewableFiles) {
+    return contextWithLineCapOmissions(lineCapOmitted, List.of(), reviewableFiles);
+  }
+
+  /** Same context with caller-supplied pull-request and reviewable-file lists. */
+  private static ReviewContextLoader.ReviewContext contextWithLineCapOmissions(
+      int lineCapOmitted, List<FileDiff> files, List<FileDiff> reviewableFiles) {
     return new ReviewContextLoader.ReviewContext(
-            List.of(),
+            files,
             "diff",
             "",
             lineCapOmitted,
@@ -178,6 +184,31 @@ class VerdictBuilderTest {
 
   private static final CiStatusEvaluator.CiEvaluation CI_CLEAR =
       new CiStatusEvaluator.CiEvaluation(List.of(), false);
+
+  @Test
+  void summaryPurposeInputsKeepPathsForFilesOmittedFromTheWalkthrough() {
+    var visible = new FileDiff("src/main/Fee.java", "modified", 1, 0, 1, "");
+    var omitted = new FileDiff("src/test/FeeTest.java", "modified", 0, 0, 0, "");
+    var ctx = contextWithLineCapOmissions(0, List.of(visible, omitted), List.of(visible, omitted));
+    var plan =
+        new DiffBudgetPlanner.BudgetPlan(
+            List.of(), List.of("src/test/FeeTest.java"), List.of(), true, null, null, null, null);
+
+    builder.build(
+        ctx,
+        CLEAN_RESPONSE,
+        CI_CLEAR,
+        plan,
+        "claims",
+        CiFailureCitations.NONE,
+        new VerdictBuilder.LinkedIssueContext("", BaseCodeCitations.NONE, List.of(), ""));
+
+    var sources = ArgumentCaptor.forClass(PrSummaryGenerator.SummaryInputs.class);
+    verify(summaryGenerator)
+        .generate(any(PrSummaryGenerator.SummaryRequest.class), sources.capture());
+    assertEquals(
+        List.of("src/main/Fee.java", "src/test/FeeTest.java"), sources.getValue().purposePaths());
+  }
 
   @Test
   void theSummaryGetsTheCriteriaTheStoredRoundsAndThisOneLeaveUnmet() {

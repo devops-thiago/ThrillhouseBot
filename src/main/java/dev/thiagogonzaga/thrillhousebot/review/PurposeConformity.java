@@ -1,0 +1,905 @@
+/*
+ * Copyright 2026 Thiago Gonzaga
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package dev.thiagogonzaga.thrillhousebot.review;
+
+import dev.thiagogonzaga.thrillhousebot.github.ReviewLanguage;
+import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
+import io.quarkus.logging.Log;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.regex.Pattern;
+
+/**
+ * Cuts the sentence of "What this PR does" that credits the change with what the PR description,
+ * the PR title or a linked issue states, while the summary it is rendered in lists a mismatch with
+ * one of them (#1629). On ThrillhouseBot-test#307 the paragraph ended "… a formatted receipt line —
+ * the features the PR description states" directly above a Description vs. Implementation section
+ * saying the behaviour "is the inverse of the stated calculation semantics", and four open threads
+ * reporting it.
+ *
+ * <p>The summary call was asked for a purpose consistent with the findings and told the description
+ * holds the author's claims, never facts, and wrote the sentence anyway. The summary check cannot
+ * reach it either: it is told a statement restating what the description says is not contradicted,
+ * and {@link dev.thiagogonzaga.thrillhousebot.review.ai.SummaryStatements#cuttable} keeps a purpose
+ * sentence unless the evidence is the diff (rc8 session 7451). So this screen reads the claim
+ * itself, with no extra call: it runs when the rendered summary lists a Description vs.
+ * Implementation entry or an unmet linked-issue line, which are known only once the section's
+ * entries are computed ({@link PrSummaryGenerator#generate}).
+ *
+ * <p>What is read, and what is not:
+ *
+ * <ul>
+ *   <li><b>Only a claim that closes its sentence is judged.</b> A source and a verb of stating
+ *       together ("the features the PR description states", "as the description describes", "as
+ *       issue #N asks", "as described in the PR body") are a conformity claim when nothing but
+ *       closing punctuation follows them. A sentence that goes on after such a verb reports what a
+ *       source says ("The PR description states that the endpoint returns 400") and is kept, and so
+ *       is a claim that sits inside its sentence, since cutting it would either break the sentence
+ *       or drop the facts that follow it.
+ *   <li><b>A claim is never read against the behaviour.</b> The sentence's own facts are not
+ *       judged, and nothing here reads the findings: a finding about one case still cannot cut the
+ *       statement of what the change does (rc8).
+ *   <li><b>Naming a source is not claiming it is met.</b> "Adds the waitlist from issue
+ *       ThrillhouseBot-test#289" holds no verb of stating after the source, so it stays whatever
+ *       the section lists. So does a relative clause that restricts a concrete noun ("Adds the
+ *       endpoints the issue requires"), which states what the change does; a free-relative object
+ *       ("It implements what the PR description states") is the claim instead and is cut.
+ *   <li><b>A negated claim stays.</b> "It does not implement the features the PR description
+ *       states" is true, and a negation that governs the claim leaves the sentence alone. A
+ *       prepositional {@code without} or {@code instead of} does so only in the same clause.
+ *   <li><b>Punctuation and words inside a code span are code.</b> A comma or dash in a span such as
+ *       {@code `A,B`} never opens the claim's clause, and a word such as {@code in} cannot make the
+ *       facts before the claim dangle.
+ * </ul>
+ *
+ * <p>A claim that closes its sentence is cut at clause level when the facts before the dash, comma,
+ * semicolon, colon, parenthesis or "as" that opens its clause stand on their own: they are kept and
+ * the sentence ends as it did. A restrictive relative clause keeps its concrete noun phrase after
+ * connectors such as {@code such as}, {@code as well as}, {@code including}, {@code except}, {@code
+ * besides} and {@code like}, even when the example noun has no article; a source-relative claim
+ * inside those facts does not invalidate them. With {@code review.language: pt-BR}, common
+ * Portuguese active and passive source claims and free-relative forms are screened too, while a
+ * sentence that merely reports what a source says is kept. Free-relative claims such as "what was
+ * asked in issue #N" and "everything the issue requires" are cut. A capitalized one-letter label
+ * such as "module A" is not a dangling article. Bare {@code body}, {@code title} and {@code
+ * description} name a source only immediately after {@code the} or {@code its}; otherwise the
+ * source needs PR or issue context. Facts holding an unclosed parenthesis do not stand on their
+ * own, so the sentence goes; when it was the first one with a sentence after it the paragraph is
+ * opened by a lead computed from the changed files ({@link PurposeLead}). Nothing else in the
+ * summary is touched: findings, gaps and file summaries are carried through as they were.
+ */
+final class PurposeConformity {
+
+  private static final String SPACE_CLASS = "[\\s\\p{Zs}]";
+  private static final String SPACE = SPACE_CLASS + "++";
+
+  /** The pull request's own text a claim may credit, with an optional possessive. */
+  private static final String PR_SOURCE =
+      "(?:pr|pull" + SPACE + "request)(?:['’]s)?" + SPACE + "(?:description|body|title)";
+
+  /** A linked issue, with its number or key when the claim writes one. */
+  private static final String ISSUE_SOURCE =
+      "(?:linked" + SPACE + ")?issue(?:" + SPACE + "[\\w./-]*+#?\\d{1,7})?";
+
+  /** The acceptance criteria a linked issue lists. */
+  private static final String CRITERIA_SOURCE = "acceptance" + SPACE + "criteri(?:a|on)";
+
+  /** A source named on its own, with its article: "the description", "its title", "the body". */
+  private static final String PLAIN_SOURCE = "(?:the|its)" + SPACE + "(?:description|body|title)";
+
+  /** One source, with the article a claim may write before it. */
+  private static final String SOURCE =
+      "(?:(?:(?:the|its)"
+          + SPACE
+          + ")?(?:"
+          + PR_SOURCE
+          + "|"
+          + ISSUE_SOURCE
+          + "|"
+          + CRITERIA_SOURCE
+          + ")|"
+          + PLAIN_SOURCE
+          + ")";
+
+  /** Two or more sources joined by "and": "the title and linked issue ThrillhouseBot-test#283". */
+  private static final String SOURCES = SOURCE + "(?:" + SPACE + "and" + SPACE + SOURCE + ")*+";
+
+  private static final int PORTUGUESE_PATTERN_FLAGS =
+      Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE | Pattern.CANON_EQ;
+
+  /** Portuguese sources named in a summary claim. */
+  private static final String PORTUGUESE_DESCRIPTION_SOURCE =
+      "(?:[ao]s?"
+          + SPACE
+          + ")?(?:descrição|corpo|título)"
+          + "(?:"
+          + SPACE
+          + "d[aeo]"
+          + SPACE
+          + "(?:pr|pull"
+          + SPACE
+          + "request))?";
+
+  private static final String PORTUGUESE_ISSUE_SOURCE =
+      "(?:(?:n[oa]s?|[ao]s?)"
+          + SPACE
+          + ")?(?:linked"
+          + SPACE
+          + ")?(?:issue|problema|questão|ticket)"
+          + "(?:"
+          + SPACE
+          + "#?\\d{1,7})?";
+  private static final String PORTUGUESE_CRITERIA_SOURCE =
+      "(?:[oa]s" + SPACE + ")?critério(?:s)?" + SPACE + "de" + SPACE + "aceitação";
+  private static final String PORTUGUESE_SOURCE =
+      "(?:"
+          + PORTUGUESE_DESCRIPTION_SOURCE
+          + "|"
+          + PORTUGUESE_ISSUE_SOURCE
+          + "|"
+          + PORTUGUESE_CRITERIA_SOURCE
+          + ")";
+  private static final String PORTUGUESE_SOURCES =
+      PORTUGUESE_SOURCE + "(?:" + SPACE + "e" + SPACE + PORTUGUESE_SOURCE + ")*+";
+
+  /** English source verbs, divided into bounded groups for the regex engine and analyzer. */
+  private static final List<String> ENGLISH_VERBS =
+      List.of(
+          "(?:state[sd]?|says?|said|describes?|asks?(?:"
+              + SPACE
+              + "for)?|asked(?:"
+              + SPACE
+              + "for)?|requires?|required|specif(?:ies|y|ied)|requests?|requested)",
+          "(?:promises?|promised|lists?|listed|outlines?|outlined|calls?"
+              + SPACE
+              + "for|called"
+              + SPACE
+              + "for|expects?|expected|wants?|wanted|demands?|demanded|claims?|claimed)");
+
+  private static final List<Pattern> ACTIVE_PATTERNS =
+      activePatterns(SOURCES, ENGLISH_VERBS, Pattern.CASE_INSENSITIVE);
+
+  /** Portuguese source verbs, grouped so each source/verb pattern stays simple. */
+  private static final List<String> PORTUGUESE_VERBS =
+      List.of(
+          "(?:afirma(?:m|ou|ram)?|diz(?:em)?|disse(?:ram)?|descreve(?:m|u|ram)?)",
+          "(?:pede(?:m|iu|iram)?|solicita(?:m|ou|ram)?|requer(?:em|eu|eram)?)",
+          "(?:exige(?:m|iu|iram)?|especifica(?:m|ou|aram)?|promete(?:m|u|ram)?)",
+          "(?:lista(?:m|ou|aram)?|declara(?:m|ou|aram)?|alega(?:m|ou|aram)?)",
+          "(?:espera(?:m|ou|aram)?|demanda(?:m|ou|aram)?)");
+
+  private static final List<Pattern> PORTUGUESE_ACTIVE_PATTERNS =
+      activePatterns(PORTUGUESE_SOURCES, PORTUGUESE_VERBS, PORTUGUESE_PATTERN_FLAGS);
+
+  private static final List<String> ENGLISH_PARTICIPLES =
+      List.of(
+          "(?:said|described|stated|specified|required|requested|asked(?:" + SPACE + "for)?)",
+          "(?:expected|wanted|demanded|outlined|listed|promised|called" + SPACE + "for|claimed)");
+  private static final List<Pattern> PASSIVE_PATTERNS =
+      passivePatterns(SOURCES, ENGLISH_PARTICIPLES, "as", "(?:in|by)", Pattern.CASE_INSENSITIVE);
+
+  private static final List<String> PORTUGUESE_PARTICIPLES =
+      List.of(
+          "(?:afirmad[oa]s?|descrit[oa]s?|pedid[oa]s?|solicitad[oa]s?)",
+          "(?:exigid[oa]s?|requerid[oa]s?|especificad[oa]s?|prometid[oa]s?|listad[oa]s?|declarad[oa]s?|alegad[oa]s?)");
+  private static final List<Pattern> PORTUGUESE_PASSIVE_PATTERNS =
+      passivePatterns(
+          PORTUGUESE_SOURCES,
+          PORTUGUESE_PARTICIPLES,
+          "conforme",
+          "(?:em|na|no|pela|pelo)",
+          PORTUGUESE_PATTERN_FLAGS);
+
+  private static final List<Pattern> FREE_RELATIVE_PASSIVE_PATTERNS =
+      freeRelativePassivePatterns(
+          List.of("(?:what|whatever|whichever|everything)(?:" + SPACE + "that)?"),
+          ENGLISH_PARTICIPLES,
+          "(?:is|was|were|has" + SPACE + "been|have" + SPACE + "been|had" + SPACE + "been)?",
+          "(?:in|by)",
+          SOURCES,
+          Pattern.CASE_INSENSITIVE);
+
+  private static final List<Pattern> PORTUGUESE_FREE_RELATIVE_PASSIVE_PATTERNS =
+      freeRelativePassivePatterns(
+          List.of(
+              "o" + SPACE + "que",
+              "tudo" + SPACE + "(?:o" + SPACE + ")?que",
+              "qualquer" + SPACE + "coisa" + SPACE + "que"),
+          PORTUGUESE_PARTICIPLES,
+          "(?:foi|foram|é|são|tem" + SPACE + "sido)?",
+          "(?:em|na|no|pela|pelo)",
+          PORTUGUESE_SOURCE,
+          PORTUGUESE_PATTERN_FLAGS);
+
+  /**
+   * What may open the clause a claim sits in: a dash (including ASCII {@code --}), a comma, a
+   * semicolon, a colon, a parenthesis or the "as" / "like" that leads into it.
+   */
+  private static final String OPTIONAL_SPACE = SPACE_CLASS + "*+";
+
+  private static final String AFTER_SPACE = "(?<=" + SPACE_CLASS + ")";
+  private static final List<Pattern> CLAUSE_BREAKS =
+      List.of(
+          Pattern.compile("[—–]" + OPTIONAL_SPACE),
+          Pattern.compile(AFTER_SPACE + "--" + OPTIONAL_SPACE),
+          Pattern.compile(AFTER_SPACE + "-" + SPACE),
+          Pattern.compile("," + OPTIONAL_SPACE),
+          Pattern.compile(";" + OPTIONAL_SPACE),
+          Pattern.compile(":" + OPTIONAL_SPACE),
+          Pattern.compile("\\(" + OPTIONAL_SPACE),
+          Pattern.compile(AFTER_SPACE + "(?:as|like)" + SPACE, Pattern.CASE_INSENSITIVE),
+          Pattern.compile(AFTER_SPACE + "but" + SPACE, Pattern.CASE_INSENSITIVE));
+
+  /** What may follow a claim that closes its sentence: closing punctuation and markup only. */
+  private static final Pattern CLOSING = Pattern.compile("[\\s\\p{Zs}\"'”’)\\]*_`.!?]*+");
+
+  /**
+   * A free-relative object the claim completes: "what the description states" is a claim about the
+   * whole of what the source says, so the sentence goes when its facts cannot be cut away from it.
+   */
+  private static final Pattern FREE_RELATIVE =
+      Pattern.compile(
+          "(?i)\\b(?:what|whatever|whichever|everything)"
+              + "(?:"
+              + SPACE
+              + "(?:the|its))?[\\s\\p{Zs}]*+\\z");
+
+  private static final Pattern PORTUGUESE_FREE_RELATIVE =
+      Pattern.compile(
+          "\\b(?:o"
+              + SPACE
+              + "que|tudo"
+              + SPACE
+              + "(?:o"
+              + SPACE
+              + ")?que|qualquer"
+              + SPACE
+              + "coisa"
+              + SPACE
+              + "que)[\\s\\p{Zs}]*+\\z",
+          PORTUGUESE_PATTERN_FLAGS);
+  private static final Pattern PORTUGUESE_TUDO_PREFIX =
+      Pattern.compile("(?i)\\btudo" + SPACE + "\\z");
+
+  private static final Pattern PHRASE_WORD = Pattern.compile("[\\p{L}\\p{N}'’-]+");
+  private static final Pattern PHRASE_WORDS =
+      Pattern.compile("[\\p{L}\\p{N}'’-]++(?:" + SPACE + "[\\p{L}\\p{N}'’-]++)*+");
+  private static final Set<String> RESTRICTIVE_CONNECTORS =
+      Set.of(
+          "and",
+          "or",
+          "plus",
+          "in",
+          "on",
+          "for",
+          "to",
+          "with",
+          "as",
+          "including",
+          "except",
+          "besides",
+          "like");
+  private static final Set<String> ARTICLES =
+      Set.of("a", "an", "the", "this", "that", "these", "those");
+
+  /** Punctuation the facts before a claim may end with, which the cut leaves out. */
+  private static final Pattern TRAILING_BREAK = Pattern.compile("[,;:—–\\s\\p{Zs}-]++\\z");
+
+  /** A letter, without which the text before a claim states nothing. */
+  private static final Pattern LETTER = Pattern.compile("\\p{L}");
+
+  private static final Pattern FINAL_WORD = Pattern.compile("\\b([\\p{L}]+)\\W*+\\z");
+  private static final Set<String> DANGLING_WORDS =
+      Set.of(
+          "and",
+          "or",
+          "but",
+          "nor",
+          "that",
+          "which",
+          "who",
+          "whom",
+          "whose",
+          "plus",
+          "including",
+          "except",
+          "besides",
+          "with",
+          "as",
+          "such",
+          "than",
+          "to",
+          "of",
+          "for",
+          "in",
+          "on",
+          "at",
+          "by",
+          "from",
+          "the",
+          "a",
+          "an");
+
+  /** A negation, which governs the claim in its clause and makes the sentence true. */
+  private static final Pattern NEGATION =
+      Pattern.compile("(?i)\\b(?:not|cannot|never|nor|neither|no" + SPACE + "longer)\\b|n['’]t\\b");
+
+  private static final Pattern AS_LEAD_NEGATION =
+      Pattern.compile(
+          "(?i)\\b(?:(?:not|cannot|never|nor|neither|no"
+              + SPACE
+              + "longer)(?:"
+              + SPACE
+              + "(?:exactly|fully|really|entirely|strictly))?|n['’]t)\\b");
+
+  /** Prepositional and contrast markers only govern the claim in the clause where they appear. */
+  private static final Pattern PREPOSITIONAL_NEGATION =
+      Pattern.compile(
+          "(?i)\\b(?:without|instead"
+              + SPACE
+              + "of|unlike|rather"
+              + SPACE
+              + "than|contrary"
+              + SPACE
+              + "to)\\b");
+
+  /** One line break of any kind, a CRLF counted once. */
+  private static final Pattern LINE_BREAK = Pattern.compile("\\R");
+
+  /** One claim and where it sits in the sentence it was read in. */
+  private record Claim(int start, int end) {}
+
+  /**
+   * A screened purpose: what is left of it, whether anything was cut, and whether its lead went.
+   */
+  private record Screened(String purpose, boolean cut, boolean leadCut) {}
+
+  private PurposeConformity() {}
+
+  /**
+   * {@code summary} with the sentences of its purpose paragraph that credit the change with what
+   * the PR description, the title or a linked issue states cut, when {@code refuted}: the rendered
+   * summary lists a Description vs. Implementation entry or an unmet linked-issue line. The caller
+   * computes that section's own entries first, over the purpose as the call wrote it, so no gap,
+   * criterion line or finding changes with the cut, and renders the summary this returns, its
+   * ribbon included. {@code summary} itself when nothing is cut, and {@code null} for {@code null}.
+   * A lead this screen cut is replaced by one computed from {@code paths}, the changed files'
+   * paths. Findings, gaps and file summaries are never touched.
+   */
+  static ReviewResponse.Summary screen(
+      ReviewResponse.Summary summary, boolean refuted, List<String> paths) {
+    return screen(summary, refuted, paths, ReviewLanguage.ENGLISH);
+  }
+
+  static ReviewResponse.Summary screen(
+      ReviewResponse.Summary summary, boolean refuted, List<String> paths, String language) {
+    if (summary == null || !refuted || isBlank(summary.prPurpose())) {
+      return summary;
+    }
+    var screened = withoutConformity(summary.prPurpose(), language);
+    if (!screened.cut()) {
+      return summary;
+    }
+    return PurposeLead.openedFromPaths(
+        PurposeLead.withPurpose(summary, screened.purpose()), screened.leadCut(), paths);
+  }
+
+  /**
+   * {@code purpose} without the sentences holding a conformity claim; as it was when it has none.
+   */
+  private static Screened withoutConformity(String purpose, String language) {
+    var text = purpose.strip();
+    var sentences = OverviewScreen.sentences(text);
+    var spans = spansOf(text, sentences);
+    var kept = new StringBuilder();
+    var cut = false;
+    var leadCut = false;
+    var previous = -1;
+    for (int at = 0; at < sentences.size(); at++) {
+      var sentence = sentences.get(at);
+      var screened = screened(sentence, language);
+      if (screened == null) {
+        log("cut purpose sentence", at, sentences.size());
+        cut = true;
+        leadCut |= at == 0;
+        continue;
+      }
+      if (!screened.equals(sentence)) {
+        log("cut the closing clause of purpose sentence", at, sentences.size());
+        cut = true;
+      }
+      if (previous >= 0) {
+        kept.append(widestBreak(text, spans, previous, at));
+      }
+      kept.append(screened);
+      previous = at;
+    }
+    if (!cut) {
+      return new Screened(purpose, false, false);
+    }
+    var lead = purpose.substring(0, purpose.length() - purpose.stripLeading().length());
+    var tail = purpose.substring(purpose.stripTrailing().length());
+    return new Screened(lead + kept + tail, true, leadCut);
+  }
+
+  /**
+   * {@code sentence} without the clause that credits the change with what a source states, when
+   * that clause closes the sentence and the facts before it stand on their own; {@code null} when
+   * the sentence has to go; {@code sentence} itself when it holds no claim that closes it.
+   */
+  private static String screened(String sentence, String language) {
+    var masked = withoutCodeSpans(sentence);
+    if (isFreeRelativePassiveClaim(masked, language)) {
+      return null;
+    }
+    var claim = closingClaim(masked, language);
+    if (claim == null) {
+      return sentence;
+    }
+    var clauseStart = clauseStart(masked, claim);
+    var asLeadClaim = startsWithAsLead(masked, claim);
+    var negationStart =
+        asLeadClaim ? clauseStart(masked, new Claim(0, claim.start())) : clauseStart;
+    var claimClause = masked.substring(Math.max(0, negationStart), claim.start());
+    var negated =
+        asLeadClaim
+            ? endsWithMatch(AS_LEAD_NEGATION, claimClause)
+                || endsWithMatch(PREPOSITIONAL_NEGATION, claimClause)
+            : NEGATION.matcher(claimClause).find()
+                || PREPOSITIONAL_NEGATION.matcher(claimClause).find();
+    if (negated) {
+      return sentence;
+    }
+    if (clauseStart < 0) {
+      return hasFreeRelativeClaim(masked.substring(0, claim.start()), language) ? null : sentence;
+    }
+    var factsEnd = clauseStart;
+    if (hasRestrictiveNounPhrase(sentence.substring(clauseStart, claim.start()))) {
+      factsEnd = claim.start();
+    }
+    factsEnd = TRAILING_BREAK.matcher(sentence.substring(0, factsEnd)).replaceFirst("").length();
+    var facts = sentence.substring(0, factsEnd);
+    if (!stands(facts) || hasNonRestrictiveClaim(masked.substring(0, factsEnd), language)) {
+      return null;
+    }
+    return facts + terminal(sentence.substring(claim.end()), facts);
+  }
+
+  /**
+   * Whether {@code sentence} ends with a free-relative passive claim, rather than a source report.
+   */
+  private static boolean isFreeRelativePassiveClaim(String sentence, String language) {
+    return endsInFreeRelativePassiveClaim(sentence, FREE_RELATIVE_PASSIVE_PATTERNS, language)
+        || (ReviewLanguage.isPortuguese(language)
+            && endsInFreeRelativePassiveClaim(
+                sentence, PORTUGUESE_FREE_RELATIVE_PASSIVE_PATTERNS, language));
+  }
+
+  /**
+   * Whether a free-relative passive pattern closes the sentence without reporting another source.
+   */
+  private static boolean endsInFreeRelativePassiveClaim(
+      String sentence, List<Pattern> patterns, String language) {
+    for (var pattern : patterns) {
+      var match = pattern.matcher(sentence);
+      while (match.find()) {
+        if (CLOSING.matcher(sentence.substring(match.end())).matches()
+            && !(ReviewLanguage.isPortuguese(language)
+                && PORTUGUESE_TUDO_PREFIX.matcher(sentence.substring(0, match.start())).find())
+            && !sourceReportingPrefix(sentence.substring(0, match.start()), language)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  /** Whether {@code prefix} makes a free-relative conformity claim before its source clause. */
+  private static boolean hasFreeRelativeClaim(String prefix, String language) {
+    return hasFreeRelativeClaim(prefix, FREE_RELATIVE, language)
+        || (ReviewLanguage.isPortuguese(language)
+            && hasFreeRelativeClaim(prefix, PORTUGUESE_FREE_RELATIVE, language));
+  }
+
+  /** Whether {@code prefix} ends with a free-relative object rather than a source report. */
+  private static boolean hasFreeRelativeClaim(
+      String prefix, Pattern freeRelative, String language) {
+    var match = freeRelative.matcher(prefix);
+    while (match.find()) {
+      if (!sourceReportingPrefix(prefix.substring(0, match.start()), language)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** Whether {@code text} contains a conformity claim not restricting a concrete noun. */
+  private static boolean hasNonRestrictiveClaim(String text, String language) {
+    for (var claim : claims(text, language)) {
+      if (!hasConcreteNounPhrase(text.substring(0, claim.start()))) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** Whether {@code text} ends with an article followed by a concrete noun phrase. */
+  private static boolean hasConcreteNounPhrase(String text) {
+    var words = PHRASE_WORD.matcher(text);
+    var articleSeen = false;
+    var nounAfterArticle = false;
+    var previousEnd = 0;
+    while (words.find()) {
+      var start = words.start();
+      if (!isNounPhraseSpaceOnly(text, previousEnd, start)) {
+        articleSeen = false;
+        nounAfterArticle = false;
+      }
+      var word = words.group().toLowerCase(Locale.ROOT);
+      if (ARTICLES.contains(word)) {
+        articleSeen = start == 0 || !isRegexWordCharacter(Character.codePointBefore(text, start));
+        nounAfterArticle = false;
+      } else if (articleSeen) {
+        nounAfterArticle = true;
+      }
+      previousEnd = words.end();
+    }
+    return nounAfterArticle && isNounPhraseSpaceOnly(text, previousEnd, text.length());
+  }
+
+  private static boolean isNounPhraseSpaceOnly(String text, int start, int end) {
+    for (var position = start; position < end; ) {
+      var codePoint = text.codePointAt(position);
+      if (!isNounPhraseSpace(codePoint)) {
+        return false;
+      }
+      position += Character.charCount(codePoint);
+    }
+    return true;
+  }
+
+  private static boolean isRegexWordCharacter(int codePoint) {
+    return Character.isLetterOrDigit(codePoint) || codePoint == '_';
+  }
+
+  private static boolean isNounPhraseSpace(int codePoint) {
+    return codePoint == ' '
+        || (codePoint >= '\t' && codePoint <= '\r')
+        || Character.getType(codePoint) == Character.SPACE_SEPARATOR;
+  }
+
+  /**
+   * {@code text} with code spans blanked out, even a span that closes on a later line, every index
+   * kept: punctuation inside a code span is code, never the dash or comma that opens a claim's
+   * clause.
+   */
+  private static String withoutCodeSpans(String text) {
+    return maskCodeSpans(text, false);
+  }
+
+  /** The claim that closes {@code sentence}, or {@code null} when none does. */
+  private static Claim closingClaim(String sentence, String language) {
+    var found = claims(sentence, language);
+    if (found.isEmpty()) {
+      return null;
+    }
+    var last = found.getLast();
+    return CLOSING.matcher(sentence.substring(last.end())).matches() ? last : null;
+  }
+
+  /** Every claim of {@code text}, in the order they stand. */
+  private static List<Claim> claims(String text, String language) {
+    var found = new ArrayList<Claim>();
+    addClaims(text, ACTIVE_PATTERNS, found);
+    addClaims(text, PASSIVE_PATTERNS, found);
+    if (ReviewLanguage.isPortuguese(language)) {
+      addClaims(text, PORTUGUESE_ACTIVE_PATTERNS, found);
+      addClaims(text, PORTUGUESE_PASSIVE_PATTERNS, found);
+    }
+    found.sort(Comparator.comparingInt(Claim::start));
+    return found;
+  }
+
+  /** Adds every match of {@code patterns} in {@code text} to {@code found}. */
+  private static void addClaims(String text, List<Pattern> patterns, List<Claim> found) {
+    for (var pattern : patterns) {
+      var matcher = pattern.matcher(text);
+      while (matcher.find()) {
+        found.add(new Claim(matcher.start(), matcher.end()));
+      }
+    }
+  }
+
+  /** Compiles bounded source-verb patterns from their smaller alternatives. */
+  private static List<Pattern> activePatterns(String sources, List<String> verbs, int flags) {
+    var patterns = new ArrayList<Pattern>();
+    for (var verb : verbs) {
+      patterns.add(Pattern.compile("\\b" + sources + SPACE + verb + "\\b", flags));
+    }
+    return List.copyOf(patterns);
+  }
+
+  /** Compiles bounded passive source patterns from their smaller participle alternatives. */
+  private static List<Pattern> passivePatterns(
+      String sources, List<String> participles, String marker, String prepositions, int flags) {
+    var patterns = new ArrayList<Pattern>();
+    for (var participle : participles) {
+      patterns.add(
+          Pattern.compile(
+              "\\b" + marker + SPACE + participle + SPACE + prepositions + SPACE + sources + "\\b",
+              flags));
+    }
+    return List.copyOf(patterns);
+  }
+
+  /** Compiles free-relative passive patterns from their smaller alternatives. */
+  private static List<Pattern> freeRelativePassivePatterns(
+      List<String> relativeForms,
+      List<String> participles,
+      String auxiliary,
+      String prepositions,
+      String sources,
+      int flags) {
+    var patterns = new ArrayList<Pattern>();
+    for (var relativeForm : relativeForms) {
+      for (var participle : participles) {
+        patterns.add(
+            Pattern.compile(
+                "\\b"
+                    + relativeForm
+                    + SPACE
+                    + "(?:"
+                    + auxiliary
+                    + SPACE
+                    + ")?"
+                    + participle
+                    + SPACE
+                    + prepositions
+                    + SPACE
+                    + sources
+                    + "\\b",
+                flags));
+      }
+    }
+    return List.copyOf(patterns);
+  }
+
+  /** Whether {@code prefix} ends with an active source claim, with the selected language. */
+  private static boolean sourceReportingPrefix(String prefix, String language) {
+    var end = prefix.stripTrailing().length();
+    return hasPatternEndingAt(prefix, end, ACTIVE_PATTERNS)
+        || (ReviewLanguage.isPortuguese(language)
+            && hasPatternEndingAt(prefix, end, PORTUGUESE_ACTIVE_PATTERNS));
+  }
+
+  private static boolean hasPatternEndingAt(String text, int end, List<Pattern> patterns) {
+    for (var pattern : patterns) {
+      var matcher = pattern.matcher(text);
+      while (matcher.find()) {
+        if (matcher.end() == end) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  /** Whether the clause tail is a connector followed by a concrete noun phrase. */
+  private static boolean hasRestrictiveNounPhrase(String text) {
+    var phraseText = codeSpansAsNounTokens(text);
+    var connector = PHRASE_WORD.matcher(phraseText);
+    while (connector.find()) {
+      if (RESTRICTIVE_CONNECTORS.contains(connector.group().toLowerCase(Locale.ROOT))) {
+        var phrase = withoutLeadingArticle(phraseText.substring(connector.end()).strip());
+        if (PHRASE_WORDS.matcher(phrase).matches()) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  private static String codeSpansAsNounTokens(String text) {
+    return maskCodeSpans(text, true);
+  }
+
+  private static String maskCodeSpans(String text, boolean preserveNonEmptyAsNoun) {
+    var masked = text.toCharArray();
+    var position = 0;
+    while (position < masked.length) {
+      var open = text.indexOf('`', position);
+      if (open < 0) {
+        break;
+      }
+      var close = text.indexOf('`', open + 1);
+      if (close < 0) {
+        maskUnclosedCodeSpan(masked, open, preserveNonEmptyAsNoun);
+        break;
+      }
+      maskCodeSpan(text, masked, open, close, preserveNonEmptyAsNoun);
+      position = close + 1;
+    }
+    return new String(masked);
+  }
+
+  private static void maskCodeSpan(
+      String text, char[] masked, int open, int close, boolean preserveNonEmptyAsNoun) {
+    var hasText = preserveNonEmptyAsNoun && !text.substring(open + 1, close).isBlank();
+    Arrays.fill(masked, open, close + 1, ' ');
+    if (hasText) {
+      masked[open + 1] = 'x';
+    }
+  }
+
+  private static void maskUnclosedCodeSpan(
+      char[] masked, int open, boolean preserveNonEmptyAsNoun) {
+    if (preserveNonEmptyAsNoun) {
+      masked[open] = ' ';
+    }
+  }
+
+  private static String withoutLeadingArticle(String phrase) {
+    var firstWord = PHRASE_WORD.matcher(phrase);
+    if (firstWord.find() && ARTICLES.contains(firstWord.group().toLowerCase(Locale.ROOT))) {
+      return phrase.substring(firstWord.end()).strip();
+    }
+    return phrase;
+  }
+
+  /**
+   * Where the clause {@code claim} sits in starts, or {@code -1} when nothing opens one before it.
+   * The region runs to the claim's end, so the "as" a passive claim starts with opens its own
+   * clause.
+   */
+  private static int clauseStart(String sentence, Claim claim) {
+    var at = -1;
+    for (var pattern : CLAUSE_BREAKS) {
+      var breaks = pattern.matcher(sentence).region(0, claim.end());
+      while (breaks.find()) {
+        at = Math.max(at, breaks.start());
+      }
+    }
+    return at;
+  }
+
+  private static boolean startsWithAsLead(String sentence, Claim claim) {
+    return sentence.regionMatches(true, claim.start(), "as", 0, 2);
+  }
+
+  private static boolean endsWithMatch(Pattern pattern, String text) {
+    var matcher = pattern.matcher(text);
+    while (matcher.find()) {
+      if (isUnicodeWhitespaceOnly(text.substring(matcher.end()))) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private static boolean isUnicodeWhitespaceOnly(String text) {
+    return text.codePoints()
+        .allMatch(
+            character -> Character.isWhitespace(character) || Character.isSpaceChar(character));
+  }
+
+  /** Whether {@code facts} state something on their own, so the sentence can end with them. */
+  private static boolean stands(String facts) {
+    var masked = withoutCodeSpans(facts);
+    var dangling = FINAL_WORD.matcher(masked);
+    var hasDangling =
+        dangling.find() && DANGLING_WORDS.contains(dangling.group(1).toLowerCase(Locale.ROOT));
+    return LETTER.matcher(masked).find()
+        && (!hasDangling
+            || isUppercaseSingleLetterLabel(dangling.group(1))
+            || codeSpanCompletesDanglingPhrase(facts, dangling.start()))
+        && balanced(masked);
+  }
+
+  /** Whether the matched article is a capitalized one-letter label rather than a dangling word. */
+  private static boolean isUppercaseSingleLetterLabel(String dangling) {
+    var letters = dangling.codePoints().filter(Character::isLetter).toArray();
+    return letters.length == 1 && Character.isUpperCase(letters[0]);
+  }
+
+  /** Whether a closed code span after the dangling word supplies its complement. */
+  private static boolean codeSpanCompletesDanglingPhrase(String facts, int danglingStart) {
+    var end = facts.length();
+    var open = facts.lastIndexOf('`', end - 2);
+    return end >= 2
+        && facts.charAt(end - 1) == '`'
+        && open >= danglingStart
+        && !facts.substring(open + 1, end - 1).isBlank();
+  }
+
+  /** Whether every parenthesis in {@code text} opens before it closes and none is left open. */
+  private static boolean balanced(String text) {
+    var depth = 0;
+    for (int i = 0; i < text.length(); i++) {
+      var c = text.charAt(i);
+      if (c == '(') {
+        depth++;
+      } else if (c == ')' && --depth < 0) {
+        return false;
+      }
+    }
+    return depth == 0;
+  }
+
+  /**
+   * The mark {@code facts} end the sentence with, taken from what followed the claim; none when
+   * they already end with one. {@code facts} are never empty here: {@link #stands} requires a
+   * letter.
+   */
+  private static String terminal(String tail, String facts) {
+    if (".!?".indexOf(facts.charAt(facts.length() - 1)) >= 0) {
+      return "";
+    }
+    for (int i = tail.length() - 1; i >= 0; i--) {
+      var mark = tail.charAt(i);
+      if (".!?".indexOf(mark) >= 0) {
+        return String.valueOf(mark);
+      }
+    }
+    return "";
+  }
+
+  /** Where each sentence of {@code sentences} sits in {@code text}, in order. */
+  private static List<int[]> spansOf(String text, List<String> sentences) {
+    var spans = new ArrayList<int[]>(sentences.size());
+    var cursor = 0;
+    for (var sentence : sentences) {
+      var start = text.indexOf(sentence, cursor);
+      spans.add(new int[] {start, start + sentence.length()});
+      cursor = start + sentence.length();
+    }
+    return spans;
+  }
+
+  /**
+   * The break with the most line breaks among those between sentence {@code from} and sentence
+   * {@code to}; of equals, the last, so a paragraph break around a cut sentence stays.
+   */
+  private static String widestBreak(String text, List<int[]> spans, int from, int to) {
+    String widest = null;
+    for (int j = from; j < to; j++) {
+      var gap = text.substring(spans.get(j)[1], spans.get(j + 1)[0]);
+      if (widest == null || lineBreaks(gap) >= lineBreaks(widest)) {
+        widest = gap;
+      }
+    }
+    return widest;
+  }
+
+  /** The line breaks of {@code text}. */
+  private static long lineBreaks(String text) {
+    return LINE_BREAK.matcher(text).results().count();
+  }
+
+  /**
+   * Each cut, by what it took and the sentence's place; the sentence is model text, never logged.
+   */
+  private static void log(String what, int at, int of) {
+    Log.infof("Conformity screen %s %d of %d: PurposeConformity", what, at + 1, of);
+  }
+
+  private static boolean isBlank(String text) {
+    return text == null || text.isBlank();
+  }
+}
