@@ -112,8 +112,8 @@ All notable changes to ThrillhouseBot.
   its thread, or a `@thrillhousebot declined <path>:<line> — <title>` comment on the PR
   conversation with the reason on the next line. A decline that the re-check turned down still
   says to reply again, since a second reply ends that re-check.
-- **A cleared finding the model reported twice counts as resolved once** (#1731): when the model reported
-  an earlier finding twice in one follow-up review, and a maintainer had cleared it with
+- **A cleared finding the model reported twice counts as resolved once** (#1731): when the model
+  reported an earlier finding twice in one follow-up review, and a maintainer had cleared it with
   `@thrillhousebot resolved` on the PR conversation or on its own thread, each report became a
   resolved finding, so the review said "Previous findings resolved: 2" for one finding. Such a
   finding is now resolved once, and, when it was cleared on the PR conversation, its thread still
