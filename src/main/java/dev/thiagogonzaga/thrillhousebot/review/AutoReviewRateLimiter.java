@@ -19,6 +19,7 @@ import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.OptionalLong;
 import java.util.concurrent.ConcurrentHashMap;
@@ -45,6 +46,15 @@ import java.util.function.Predicate;
  * the same head is throttled like any other event, so converting a pull request to draft and back
  * cannot start one review after another. The last {@value #MAX_READY_HEADS} such heads of a pull
  * request are remembered, so moving the branch between a few commits lifts nothing either.
+ *
+ * <p>Apart from the window, what the bot last posted a review of is remembered per pull request,
+ * whoever asked for that review ({@link #recordPosted}): the head, the PR text and the base branch.
+ * A draft marked ready on that head, with that title, description and base, is not reviewed again
+ * however long ago the review was posted (#1680); an edit to the title or description, or a new
+ * base, has it reviewed. This is not throttling: it is kept whatever the interval, {@code 0}
+ * included, and forgotten when the approval of that head is withdrawn ({@link #forgetCoveredHead}).
+ * In memory and per replica as well, so a restart forgets it and the next ready-for-review is
+ * reviewed.
  */
 @ApplicationScoped
 public class AutoReviewRateLimiter {
@@ -60,6 +70,48 @@ public class AutoReviewRateLimiter {
 
   /** PR key → the heads a ready-for-review lifted the window for, and when the last one did. */
   final ConcurrentHashMap<String, ReadyHeads> readyHeads = new ConcurrentHashMap<>();
+
+  /** PR key → what the bot last posted a review of, whoever asked for it. */
+  final ConcurrentHashMap<String, PostedHead> postedHeads = new ConcurrentHashMap<>();
+
+  /**
+   * What the bot last posted a review of on a pull request, and the epoch millis that was recorded
+   * at: the head, the fingerprint of the PR text the review read, and its base branch. A text or
+   * base that is not known is {@code null}, and never matches.
+   *
+   * @param prText the {@linkplain DescriptionGapCarryover#fingerprint fingerprint} of the title and
+   *     description, taken of the same text as the one the summary comment marks ({@link
+   *     DescriptionGapCarryover#prTextMarker}), so an edit to whitespace, case or punctuation alone
+   *     is no edit here either
+   */
+  record PostedHead(String sha, String prText, String baseRef, long at) {
+
+    static PostedHead of(ReviewOrchestrator.ReviewRequest review, long at) {
+      return new PostedHead(review.commitSha(), prTextOf(review), known(review.baseRef()), at);
+    }
+
+    /**
+     * Whether {@code request} is for this head, compared without regard to case, with this PR text
+     * and this base. A text or base that is not known on either side is no match.
+     */
+    boolean covers(ReviewOrchestrator.ReviewRequest request) {
+      return sha.equalsIgnoreCase(request.commitSha())
+          && baseRef != null
+          && baseRef.equals(known(request.baseRef()))
+          && prText != null
+          && prText.equals(prTextOf(request));
+    }
+
+    /** The fingerprint of the request's title and description; {@code null} when both are blank. */
+    private static String prTextOf(ReviewOrchestrator.ReviewRequest request) {
+      var prText = PromptSections.prContext(request.prTitle(), request.prDescription());
+      return prText.isBlank() ? null : DescriptionGapCarryover.fingerprint(prText);
+    }
+
+    private static String known(String value) {
+      return value == null || value.isBlank() ? null : value;
+    }
+  }
 
   /**
    * The epoch-millis deadline until which automatic reviews of a PR are throttled, and the head the
@@ -152,29 +204,79 @@ public class AutoReviewRateLimiter {
   }
 
   /**
-   * Forgets which head the PR's last automatic review covered, leaving its window as it is. Called
-   * when the approval that review gave is withdrawn on a push ({@link ApprovalOnPush}): if the head
-   * then returns to that commit inside the window, the event is no longer one that "needs no review
-   * at all", so {@link #hold} keeps it for the window's end and the commit is reviewed, and can be
-   * approved, again. The heads a ready-for-review lifted the window for are not touched.
+   * Forgets which head the PR's last automatic review covered, leaving its window as it is, and
+   * what the bot last posted a review of ({@link #recordPosted}). Called when the approval that
+   * review gave is withdrawn on a push ({@link ApprovalOnPush}): if the head then returns to that
+   * commit, an event for it is no longer one that "needs no review at all". Inside the window
+   * {@link #hold} keeps it for the window's end, and a draft marked ready on it is reviewed, so the
+   * commit is reviewed, and can be approved, again. The heads a ready-for-review lifted the window
+   * for are not touched.
    */
   public void forgetCoveredHead(String owner, String repo, int prNumber) {
     forgetCoveredHead(owner, repo, prNumber, covered -> true);
   }
 
   /**
-   * {@link #forgetCoveredHead(String, String, int)}, only when {@code lostItsApproval} says so of
-   * the head the PR's last automatic review covered. For a caller that knows which heads have no
-   * approval left but not which one the window covers.
+   * {@link #forgetCoveredHead(String, String, int)}, for each of the two heads only when {@code
+   * lostItsApproval} says so of it: the head the PR's last automatic review covered, and the head
+   * the bot last posted a review of. For a caller that knows which heads have no approval left but
+   * not which one the window covers.
    */
   public void forgetCoveredHead(
       String owner, String repo, int prNumber, Predicate<String> lostItsApproval) {
+    var key = key(owner, repo, prNumber);
     deadlines.computeIfPresent(
-        key(owner, repo, prNumber),
+        key,
         (ignored, window) ->
             window.sha() != null && lostItsApproval.test(window.sha())
                 ? new Window(window.deadline(), null)
                 : window);
+    postedHeads.computeIfPresent(
+        key, (ignored, posted) -> lostItsApproval.test(posted.sha()) ? null : posted);
+  }
+
+  /**
+   * Records that a review was posted on the pull request, whoever asked for it: its head, and the
+   * PR text and base it read ({@link PostedHead}). Only the last such review of a pull request is
+   * kept, and whatever the interval: it says which ready-for-review needs no review ({@link
+   * #postedReviewOf}), not when the next review may start. Once {@code sweepThreshold} pull
+   * requests are remembered, the ones recorded longest ago are dropped until half are left; such a
+   * pull request is reviewed on its next ready-for-review, as after a restart.
+   *
+   * @param review the request as the posted review resolved it: the head it reports, never blank,
+   *     and the title, description and base it read
+   */
+  void recordPosted(ReviewOrchestrator.ReviewRequest review) {
+    if (postedHeads.size() >= sweepThreshold) {
+      dropOldestPostedHeads();
+    }
+    postedHeads.put(
+        key(review.owner(), review.repo(), review.prNumber()),
+        PostedHead.of(review, clock.getAsLong()));
+  }
+
+  /**
+   * Whether the bot last posted a review of the request's pull request for the same head, compared
+   * without regard to case, the same PR text and the same base ({@link PostedHead#covers}). {@code
+   * false} for a head that is {@code null} or blank, and when the text or the base is not known on
+   * either side: such a request is reviewed.
+   */
+  boolean postedReviewOf(ReviewOrchestrator.ReviewRequest request) {
+    var posted = postedHeads.get(key(request.owner(), request.repo(), request.prNumber()));
+    return posted != null && posted.covers(request);
+  }
+
+  /**
+   * Drops the pull requests whose head was recorded longest ago, leaving half of {@code
+   * sweepThreshold}. An entry recorded again meanwhile stays: it is removed only while it is the
+   * one that was read.
+   */
+  private void dropOldestPostedHeads() {
+    var entries = List.copyOf(postedHeads.entrySet());
+    entries.stream()
+        .sorted(Comparator.comparingLong(entry -> entry.getValue().at()))
+        .limit(Math.max(0, entries.size() - sweepThreshold / 2))
+        .forEach(entry -> postedHeads.remove(entry.getKey(), entry.getValue()));
   }
 
   /**

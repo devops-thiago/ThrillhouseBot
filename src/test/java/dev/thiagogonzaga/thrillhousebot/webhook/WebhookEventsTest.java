@@ -29,10 +29,13 @@ import dev.thiagogonzaga.thrillhousebot.github.RepoScope;
 import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
 import dev.thiagogonzaga.thrillhousebot.review.ApprovalOnPush;
 import dev.thiagogonzaga.thrillhousebot.review.AutoReviewRateLimiter;
+import dev.thiagogonzaga.thrillhousebot.review.AutoReviewSlots;
 import dev.thiagogonzaga.thrillhousebot.review.CiHoldRegistry;
 import dev.thiagogonzaga.thrillhousebot.review.CiHoldRevisit;
+import dev.thiagogonzaga.thrillhousebot.review.DeferredReviews;
 import dev.thiagogonzaga.thrillhousebot.review.FindingFeedbackCaptureService;
 import dev.thiagogonzaga.thrillhousebot.review.FixService;
+import dev.thiagogonzaga.thrillhousebot.review.HeldReviewDraftCheck;
 import dev.thiagogonzaga.thrillhousebot.review.MaintainerReplyDispatcher;
 import dev.thiagogonzaga.thrillhousebot.review.MaintainerReplyService;
 import dev.thiagogonzaga.thrillhousebot.review.PullRequestLabelGate;
@@ -40,6 +43,9 @@ import dev.thiagogonzaga.thrillhousebot.review.ReviewDispatcher;
 import dev.thiagogonzaga.thrillhousebot.review.ReviewOrchestrator;
 import dev.thiagogonzaga.thrillhousebot.review.ReviewSkipEmitter;
 import dev.thiagogonzaga.thrillhousebot.review.ReviewSkipReason;
+import dev.thiagogonzaga.thrillhousebot.review.RunningReviewCoverage;
+import dev.thiagogonzaga.thrillhousebot.review.WithdrawalTiming;
+import io.opentelemetry.api.OpenTelemetry;
 import io.quarkiverse.githubapp.GitHubEvent;
 import io.quarkiverse.githubapp.runtime.SimpleGitHubEvent;
 import io.vertx.core.json.JsonObject;
@@ -49,6 +55,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.logging.Handler;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
@@ -431,13 +440,26 @@ class WebhookEventsTest {
 
   private WebhookEvents newEvents(
       ReviewTriggerFilter filter, AutoReviewRateLimiter limiter, TriggerDetector detector) {
+    return newEvents(filter, limiter, detector, reviewDispatcher);
+  }
+
+  private WebhookEvents newEvents(
+      ReviewTriggerFilter filter, AutoReviewRateLimiter limiter, ReviewDispatcher dispatcher) {
+    return newEvents(filter, limiter, triggerDetector, dispatcher);
+  }
+
+  private WebhookEvents newEvents(
+      ReviewTriggerFilter filter,
+      AutoReviewRateLimiter limiter,
+      TriggerDetector detector,
+      ReviewDispatcher dispatcher) {
     return new WebhookEvents(
         config,
         detector,
         filter,
         labelGate,
         limiter,
-        reviewDispatcher,
+        dispatcher,
         replyDispatcher,
         deduplicator,
         manualReviewAuthorizer,
@@ -1235,6 +1257,102 @@ class WebhookEventsTest {
             eq(ReviewSkipReason.RATE_LIMITED), anyLong(), eq("org"), eq("svc"), eq(57), any());
   }
 
+  @ParameterizedTest
+  @MethodSource("reviewedHeads")
+  void aReadyForReviewOfAHeadTheBotAlreadyReviewedIsSkippedWithoutLiftingTheWindow(
+      String headSha, String shown) {
+    when(reviewDispatcher.alreadyReviewed(any())).thenReturn(true);
+    when(autoReviewRateLimiter.clearForReadyHead(any(), any(), anyInt(), any())).thenReturn(true);
+
+    deliverPullRequest("ready-reviewed", "ready_for_review", 57, "org/svc", headSha);
+
+    verify(reviewDispatcher)
+        .alreadyReviewed(
+            new ReviewOrchestrator.ReviewRequest(
+                "org",
+                "svc",
+                57,
+                headSha,
+                "Test PR title",
+                "PR body",
+                "basesha456",
+                "main",
+                12345L,
+                TestScopes.REPOSITORY_ID,
+                false,
+                "main"));
+    verify(reviewDispatcher, never()).dispatch(any(ReviewOrchestrator.ReviewRequest.class));
+    verify(reviewDispatcher, never()).holdForRateWindow(any());
+    verify(autoReviewRateLimiter, never()).clearForReadyHead(any(), any(), anyInt(), any());
+    verify(skipEmitter)
+        .recordSkip(
+            ReviewSkipReason.ALREADY_REVIEWED,
+            12345L,
+            "org",
+            "svc",
+            57,
+            "marked ready for review on "
+                + shown
+                + ", which the bot already reviewed; push a commit or comment /review to review it"
+                + " again");
+    verifyNoMoreInteractions(skipEmitter);
+    // Handled: the delivery stays recorded, so a redelivery is not reviewed either.
+    verify(deduplicator, never()).forget(anyString());
+  }
+
+  static Stream<Arguments> reviewedHeads() {
+    return Stream.of(
+        arguments("f763f2675a1b9c0d2e3f4a5b6c7d8e9f0a1b2c3d", "f763f26"),
+        arguments("sha57", "sha57"));
+  }
+
+  @Test
+  void aReadyForReviewOfAHeadNotYetReviewedIsAskedAboutFirstAndStillLiftsTheWindow() {
+    when(autoReviewRateLimiter.clearForReadyHead("org", "svc", 57, "sha57")).thenReturn(true);
+    when(reviewDispatcher.dispatch(any(ReviewOrchestrator.ReviewRequest.class))).thenReturn(true);
+
+    deliverPullRequest("ready-new", "ready_for_review", 57, "org/svc", "sha57");
+
+    var order = inOrder(reviewDispatcher, autoReviewRateLimiter);
+    order.verify(reviewDispatcher).alreadyReviewed(any());
+    order.verify(autoReviewRateLimiter).clearForReadyHead("org", "svc", 57, "sha57");
+    order.verify(reviewDispatcher).dispatch(any(ReviewOrchestrator.ReviewRequest.class));
+    verifyNoInteractions(skipEmitter);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"opened", "reopened", "synchronize"})
+  void onlyAReadyForReviewAsksWhetherItsHeadWasAlreadyReviewed(String action) {
+    when(reviewDispatcher.alreadyReviewed(any())).thenReturn(true);
+    when(reviewDispatcher.dispatch(any(ReviewOrchestrator.ReviewRequest.class))).thenReturn(true);
+
+    deliverPullRequest("not-ready", action, 57, "org/svc", "sha57");
+
+    verify(reviewDispatcher, never()).alreadyReviewed(any());
+    verify(reviewDispatcher).dispatch(any(ReviewOrchestrator.ReviewRequest.class));
+  }
+
+  @Test
+  void aPausedOrFilteredReadyForReviewIsSkippedBeforeItsHeadIsAskedAbout() {
+    when(reviewDispatcher.alreadyReviewed(any())).thenReturn(true);
+    when(prPauseService.isPaused(any(), eq("org"), eq("svc"), eq(57))).thenReturn(true);
+    deliverPullRequest("ready-paused", "ready_for_review", 57, "org/svc", "sha57");
+
+    when(triggerFilter.skipReason(any(), any()))
+        .thenReturn(
+            Optional.of(new ReviewTriggerFilter.Skip(ReviewSkipReason.DRAFT, "PR is a draft")));
+    deliverPullRequest("ready-filtered", "ready_for_review", 58, "org/svc", "sha58");
+
+    verify(reviewDispatcher, never()).alreadyReviewed(any());
+    verify(skipEmitter)
+        .recordSkip(eq(ReviewSkipReason.PAUSED), anyLong(), any(), any(), eq(57), any());
+    verify(skipEmitter)
+        .recordSkip(eq(ReviewSkipReason.DRAFT), anyLong(), any(), any(), eq(58), any());
+    verify(skipEmitter, never())
+        .recordSkip(
+            eq(ReviewSkipReason.ALREADY_REVIEWED), anyLong(), any(), any(), anyInt(), any());
+  }
+
   @Test
   void convertingToDraftAndBackDoesNotStartAReviewOfTheSameHeadAgain() {
     when(reviewConfig.autoReviewMinInterval()).thenReturn(Duration.ofHours(1));
@@ -1309,6 +1427,253 @@ class WebhookEventsTest {
     when(limiterConfig.review()).thenReturn(limiterReview);
     when(limiterReview.autoReviewMinInterval()).thenReturn(interval);
     return new AutoReviewRateLimiter(limiterConfig);
+  }
+
+  /** The head the bot approved on PR #1639 while it was a draft (#1680). */
+  private static final String PR_1639_HEAD = "f763f2675a1b9c0d2e3f4a5b6c7d8e9f0a1b2c3d";
+
+  /**
+   * PR #1639 (#1680): a maintainer's {@code /review} approved the draft's head, and two minutes
+   * later, past the shipped one-minute window, the draft was marked ready on that same commit. The
+   * bot reviewed and approved the commit a second time; it now records a skip instead.
+   */
+  @Test
+  void aDraftMarkedReadyOnTheCommitAManualReviewApprovedIsNotReviewedAgain() throws Exception {
+    try (var bot = new RunningBot()) {
+      bot.commentReview(1639);
+      bot.reviewsRanToTheirEnd();
+
+      deliverPullRequest("ready-1639", "ready_for_review", 1639, "owner/repo", PR_1639_HEAD);
+      bot.reviewsRanToTheirEnd();
+
+      verify(bot.orchestrator, times(1)).review(any());
+      verify(skipEmitter)
+          .recordSkip(
+              ReviewSkipReason.ALREADY_REVIEWED,
+              12345L,
+              "owner",
+              "repo",
+              1639,
+              "marked ready for review on f763f26, which the bot already reviewed; push a commit"
+                  + " or comment /review to review it again");
+      verifyNoMoreInteractions(skipEmitter);
+    }
+  }
+
+  @Test
+  void aDraftMarkedReadyOnAnotherCommitIsReviewed() throws Exception {
+    try (var bot = new RunningBot()) {
+      bot.commentReview(1639);
+      bot.reviewsRanToTheirEnd();
+
+      deliverPullRequest("ready-other", "ready_for_review", 1639, "owner/repo", "a1b2c3d4e5f6");
+      bot.reviewsRanToTheirEnd();
+
+      verify(bot.orchestrator).review(automaticReviewOf(1639, "a1b2c3d4e5f6"));
+      verifyNoInteractions(skipEmitter);
+    }
+  }
+
+  @Test
+  void aDraftMarkedReadyOnTheCommitWhoseApprovalWasWithdrawnIsReviewedAgain() throws Exception {
+    try (var bot = new RunningBot()) {
+      bot.commentReview(1639);
+      bot.reviewsRanToTheirEnd();
+      // A push dismissed the bot's approval of the commit (ApprovalOnPush), and the branch was
+      // then forced back to it while the pull request was a draft.
+      bot.limiter.forgetCoveredHead("owner", "repo", 1639);
+
+      deliverPullRequest("ready-again", "ready_for_review", 1639, "owner/repo", PR_1639_HEAD);
+      bot.reviewsRanToTheirEnd();
+
+      verify(bot.orchestrator).review(automaticReviewOf(1639, PR_1639_HEAD));
+      verifyNoInteractions(skipEmitter);
+    }
+  }
+
+  /**
+   * While the pull request was a draft, its title or description was edited, or its base changed,
+   * on the commit the {@code /review} approved: the review it got is not one of what is marked
+   * ready, so marking it ready has it reviewed. So has a title, description or base the review did
+   * not know: the safe side.
+   */
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("whatChangedSinceTheReview")
+  void aDraftMarkedReadyOnTheReviewedCommitIsReviewedWhenItsTextOrBaseIsNotTheOneReviewed(
+      String change, String title, String description, String baseRef) throws Exception {
+    try (var bot = new RunningBot()) {
+      bot.theManualReviewReads(title, description, baseRef);
+      bot.commentReview(1639);
+      bot.reviewsRanToTheirEnd();
+
+      deliverPullRequest("ready-1639", "ready_for_review", 1639, "owner/repo", PR_1639_HEAD);
+      bot.reviewsRanToTheirEnd();
+
+      verify(bot.orchestrator).review(automaticReviewOf(1639, PR_1639_HEAD));
+      verifyNoInteractions(skipEmitter);
+    }
+  }
+
+  /** What the {@code /review} read, when the {@code ready_for_review} says "Test PR title", ... */
+  static Stream<Arguments> whatChangedSinceTheReview() {
+    return Stream.of(
+        arguments("an edited title", "Draft: Test PR title", "PR body", "main"),
+        arguments("an edited description", "Test PR title", "PR body, work in progress", "main"),
+        arguments("a retargeted base", "Test PR title", "PR body", "develop"),
+        arguments("an unknown base", "Test PR title", "PR body", ""),
+        arguments("an unknown title and description", "", "", "main"));
+  }
+
+  /**
+   * The sequence of the review of PR #1693 (#1680): an automatic review of a commit is posted and
+   * opens the window, a push inside the window is held back, and the {@code ready_for_review} for
+   * the first commit is delivered only then. It is skipped as already reviewed, and the review held
+   * back for the push is still kept for when the window closes.
+   */
+  @Test
+  void aLateReadyForReviewOfTheReviewedCommitKeepsTheReviewHeldBackForANewerPush()
+      throws Exception {
+    try (var bot = new RunningBot()) {
+      deliverPullRequest("opened-x", "opened", 1639, "owner/repo", "sha-x");
+      bot.reviewsRanToTheirEnd();
+      deliverPullRequest("push-y", "synchronize", 1639, "owner/repo", "sha-y");
+      bot.reviewsRanToTheirEnd();
+      assertFalse(bot.deferred.isEmpty(), "the push inside the window is held back");
+
+      deliverPullRequest("late-ready-x", "ready_for_review", 1639, "owner/repo", "sha-x");
+      bot.reviewsRanToTheirEnd();
+
+      verify(bot.orchestrator, times(1)).review(any());
+      assertFalse(bot.deferred.isEmpty(), "the review held back for sha-y is still kept");
+      verify(skipEmitter)
+          .recordSkip(
+              ReviewSkipReason.ALREADY_REVIEWED,
+              12345L,
+              "owner",
+              "repo",
+              1639,
+              "marked ready for review on sha-x, which the bot already reviewed; push a commit or"
+                  + " comment /review to review it again");
+      verifyNoMoreInteractions(skipEmitter);
+    }
+  }
+
+  private static ReviewOrchestrator.ReviewRequest automaticReviewOf(int prNumber, String headSha) {
+    return new ReviewOrchestrator.ReviewRequest(
+        "owner",
+        "repo",
+        prNumber,
+        headSha,
+        "Test PR title",
+        "PR body",
+        "basesha456",
+        "main",
+        12345L,
+        TestScopes.REPOSITORY_ID,
+        false,
+        "main");
+  }
+
+  /**
+   * The webhook in front of a real dispatcher and the rate window as it ships, with a model stub
+   * that posts every review: a manual one of {@link #PR_1639_HEAD}, with the title, description and
+   * base it read, an automatic one of the head, title, description and base its event names.
+   */
+  private final class RunningBot implements AutoCloseable {
+    private final ReviewOrchestrator orchestrator = mock(ReviewOrchestrator.class);
+    private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private final DeferredReviews deferred = new DeferredReviews();
+    private final AutoReviewRateLimiter limiter;
+    // What a manual review reads of the pull request: by default what its events carry.
+    private String manualTitle = "Test PR title";
+    private String manualDescription = "PR body";
+    private String manualBaseRef = "main";
+
+    RunningBot() throws NoSuchMethodException {
+      var shipped =
+          io.quarkus.runtime.configuration.DurationConverter.parseDuration(
+              ThrillhouseConfig.ReviewConfig.class
+                  .getMethod("autoReviewMinInterval")
+                  .getAnnotation(io.smallrye.config.WithDefault.class)
+                  .value());
+      when(reviewConfig.autoReviewMinInterval()).thenReturn(shipped);
+      limiter = limiterWithInterval(shipped);
+      when(orchestrator.review(any()))
+          .thenAnswer(
+              invocation -> {
+                ReviewOrchestrator.ReviewRequest request = invocation.getArgument(0);
+                return Optional.of(
+                    request.isManualTrigger() ? readByAManualReview(request) : request);
+              });
+      events =
+          newEvents(
+              triggerFilter,
+              limiter,
+              new ReviewDispatcher(
+                  executor,
+                  orchestrator,
+                  limiter,
+                  new AutoReviewSlots(config),
+                  deferred,
+                  skipEmitter,
+                  mock(CiHoldRevisit.class),
+                  mock(ApprovalOnPush.class),
+                  mock(RunningReviewCoverage.class),
+                  mock(HeldReviewDraftCheck.class),
+                  OpenTelemetry.noop(),
+                  new WithdrawalTiming()));
+    }
+
+    /** The request as a manual review resolves it: the head and the text and base it reads. */
+    private ReviewOrchestrator.ReviewRequest readByAManualReview(
+        ReviewOrchestrator.ReviewRequest request) {
+      return new ReviewOrchestrator.ReviewRequest(
+          request.owner(),
+          request.repo(),
+          request.prNumber(),
+          PR_1639_HEAD,
+          manualTitle,
+          manualDescription,
+          "basesha456",
+          request.defaultBranch(),
+          request.installationId(),
+          request.repositoryId(),
+          true,
+          manualBaseRef);
+    }
+
+    /** What the pull request holds when a manual review reads it. */
+    void theManualReviewReads(String title, String description, String baseRef) {
+      manualTitle = title;
+      manualDescription = description;
+      manualBaseRef = baseRef;
+    }
+
+    /** A maintainer with write access comments {@code /review} on the pull request. */
+    void commentReview(int prNumber) {
+      when(triggerDetector.detectCommand("/review")).thenReturn(CommentCommand.REVIEW);
+      when(manualReviewAuthorizer.isAuthorized("owner", "repo", 12345L, "maintainer", "OWNER"))
+          .thenReturn(true);
+      deliver(
+          "issue_comment",
+          event(
+              "issue_comment",
+              "review-" + prNumber,
+              buildIssueCommentPayload(
+                  "created", prNumber, "owner/repo", "maintainer", "/review")));
+    }
+
+    /** Waits until every review dispatched so far has run, what follows its post included. */
+    void reviewsRanToTheirEnd() throws Exception {
+      // One worker thread: a task queued now runs once every review queued before it has ended.
+      executor.submit(() -> {}).get(5, TimeUnit.SECONDS);
+    }
+
+    @Override
+    public void close() throws InterruptedException {
+      executor.shutdownNow();
+      assertTrue(executor.awaitTermination(5, TimeUnit.SECONDS));
+    }
   }
 
   private void deliverPullRequest(

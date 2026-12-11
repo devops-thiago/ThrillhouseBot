@@ -66,7 +66,8 @@ public enum ReviewSkipReason {
   PULL_REQUEST_CLOSED,
   /**
    * A manual {@code /review} of the same head was posted while this automatic review waited behind
-   * it, so the head is not reviewed a second time.
+   * it, or a draft was marked ready on the head the bot last posted a review of (#1680), so the
+   * head is not reviewed a second time.
    */
   ALREADY_REVIEWED
 }

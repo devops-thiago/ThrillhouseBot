@@ -63,11 +63,12 @@ import java.util.stream.Collectors;
  * force-push back to the approved commit keeps it. Otherwise every standing approval goes, through
  * the walk a round that does not approve uses ({@link ReviewPublisher#withdrawApprovalsAfterPush}).
  * A review of the new head that approves posts a new approval as usual. A dismissal also makes the
- * rate limiter forget the head its last review covered ({@link
- * AutoReviewRateLimiter#forgetCoveredHead}), so a head that returns to the commit whose approval
- * was just withdrawn is reviewed when the window closes, not skipped as already reviewed. The same
- * is done when the listing shows that head's approval already dismissed, which is what GitHub's own
- * "Dismiss stale pull request approvals" setting leaves for this to find.
+ * rate limiter forget the head its last review covered and the head it last had a review posted for
+ * ({@link AutoReviewRateLimiter#forgetCoveredHead}), so a head that returns to the commit whose
+ * approval was just withdrawn is reviewed when the window closes, or when a draft is marked ready
+ * on it, not skipped as already reviewed. The same is done when the listing shows that head's
+ * approval already dismissed, which is what GitHub's own "Dismiss stale pull request approvals"
+ * setting leaves for this to find.
  */
 @ApplicationScoped
 public class ApprovalOnPush {

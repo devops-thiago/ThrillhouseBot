@@ -278,14 +278,16 @@ public class ReviewOrchestrator {
    * Main entry point for reviewing a PR. Called from WebhookEvents for pull_request (opened,
    * synchronize) and /review triggers.
    *
-   * @return the head the review was of, when its result was surfaced to GitHub (post-result steps
-   *     may still have failed): the commit the request named, or the one read for a request that
-   *     named none, such as a manual {@code /review}; blank if none was read. Empty when the review
-   *     failed or stood down before posting, so callers must not treat it as a completed review
-   *     (e.g. for rate-limit accounting).
+   * @return the request the review was of, as the review resolved it, when its result was surfaced
+   *     to GitHub (post-result steps may still have failed). Its head is the commit the request
+   *     named, or the one read for a request that named none, such as a manual {@code /review};
+   *     blank if none was read. Its title, description and base are the ones the review read, the
+   *     text the summary comment fingerprints. Empty when the review failed or stood down before
+   *     posting, so callers must not treat it as a completed review (e.g. for rate-limit
+   *     accounting).
    */
   @ActivateRequestContext
-  public Optional<String> review(ReviewRequest request) {
+  public Optional<ReviewRequest> review(ReviewRequest request) {
     var startedAt = Instant.now();
     Log.infof(
         "Starting review for %s/%s #%d (sha: %s)",
@@ -620,15 +622,16 @@ public class ReviewOrchestrator {
         ciHoldRegistry.release(req.owner(), req.repo(), req.prNumber());
       }
     }
-    return headReviewed(resultSurfaced, req);
+    return requestReviewed(resultSurfaced, req);
   }
 
   /**
-   * The head a posted review was of. A request that names no head has had one read by the time its
-   * review is posted, blank at worst, so the head is never null.
+   * The request a posted review was of, as it resolved it. A request that names no head has had one
+   * read by the time its review is posted, blank at worst, so the head is never null.
    */
-  private static Optional<String> headReviewed(boolean resultSurfaced, ReviewRequest req) {
-    return resultSurfaced ? Optional.of(req.commitSha()) : Optional.empty();
+  private static Optional<ReviewRequest> requestReviewed(
+      boolean resultSurfaced, ReviewRequest req) {
+    return resultSurfaced ? Optional.of(req) : Optional.empty();
   }
 
   /** Tells the dashboard's live activity page which step the review is on (#66). */

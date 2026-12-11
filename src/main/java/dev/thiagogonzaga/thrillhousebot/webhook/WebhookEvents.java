@@ -381,7 +381,7 @@ public class WebhookEvents {
                 repo.id(),
                 false,
                 pr.base().ref());
-        if (heldByRateWindow(action, request)) {
+        if (readyOnAReviewedHead(action, request) || heldByRateWindow(action, request)) {
           yield withdrawalQueued;
         }
 
@@ -430,6 +430,32 @@ public class WebhookEvents {
     return reviewDispatcher.dispatchApprovalWithdrawal(
         new ApprovalOnPush.Push(
             repo.owner().login(), repo.name(), pr.number(), headSha, payload.installation().id()));
+  }
+
+  /**
+   * Whether a draft was marked ready on the head the bot last posted a review of, whoever asked for
+   * it, with the title, description and base that review read (#1680). That review stands, so no
+   * review starts and the event is a recorded skip; the rate window is not lifted for it, and only
+   * what a limit held back for that same head is ruled out ({@link
+   * ReviewDispatcher#alreadyReviewed}). Once the title, description or base changed, marking it
+   * ready has it reviewed again; so does a push, or a {@code /review}.
+   */
+  private boolean readyOnAReviewedHead(String action, ReviewOrchestrator.ReviewRequest request) {
+    if (!ACTION_READY_FOR_REVIEW.equals(action) || !reviewDispatcher.alreadyReviewed(request)) {
+      return false;
+    }
+    var head = request.commitSha();
+    skipEmitter.recordSkip(
+        ReviewSkipReason.ALREADY_REVIEWED,
+        request.installationId(),
+        request.owner(),
+        request.repo(),
+        request.prNumber(),
+        "marked ready for review on "
+            + (head.length() > 7 ? head.substring(0, 7) : head)
+            + ", which the bot already reviewed; push a commit or comment /review to review it"
+            + " again");
+    return true;
   }
 
   /**

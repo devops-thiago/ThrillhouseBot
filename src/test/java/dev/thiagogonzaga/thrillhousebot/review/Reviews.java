@@ -24,16 +24,44 @@ final class Reviews {
   private Reviews() {}
 
   /**
-   * The review was posted, for the head its request names; blank for a request that names none, and
-   * for the call a test makes with a matcher while it stubs the method again.
+   * The review was posted, of its request as it came, for the head its request names; blank for a
+   * request that names none. Empty for the call a test makes with a matcher while it stubs the
+   * method again, whose answer is not used.
    */
-  static Optional<String> posted(InvocationOnMock invocation) {
+  static Optional<ReviewOrchestrator.ReviewRequest> posted(InvocationOnMock invocation) {
     ReviewOrchestrator.ReviewRequest request = invocation.getArgument(0);
-    return Optional.of(request == null || request.commitSha() == null ? "" : request.commitSha());
+    if (request == null) {
+      return Optional.empty();
+    }
+    return posted(request, request.commitSha() == null ? "" : request.commitSha());
+  }
+
+  /**
+   * The review of {@code request} was posted, for {@code head}: the one it read, for a request that
+   * names none, such as a manual {@code /review}. Its title, description and base are the ones the
+   * request carries.
+   */
+  static Optional<ReviewOrchestrator.ReviewRequest> posted(
+      ReviewOrchestrator.ReviewRequest request, String head) {
+    return Optional.of(
+        new ReviewOrchestrator.ReviewRequest(
+            request.owner(),
+            request.repo(),
+            request.prNumber(),
+            head,
+            request.prTitle(),
+            request.prDescription(),
+            request.baseSha(),
+            request.defaultBranch(),
+            request.installationId(),
+            request.repositoryId(),
+            request.isManualTrigger(),
+            request.baseRef(),
+            request.forceSummary()));
   }
 
   /** The review failed or stood down before it posted. */
-  static Optional<String> notPosted() {
+  static Optional<ReviewOrchestrator.ReviewRequest> notPosted() {
     return Optional.empty();
   }
 }
