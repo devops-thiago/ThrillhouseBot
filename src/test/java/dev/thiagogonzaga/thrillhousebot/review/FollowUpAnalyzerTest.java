@@ -7370,6 +7370,26 @@ class FollowUpAnalyzerTest {
         rewritten);
   }
 
+  /** A clear resolves the unresolved entry and leaves a decline beside it as it is. */
+  @Test
+  void aClearLeavesADeclineOnTheSameFindingAsItIs() {
+    var rewritten =
+        analyzer.clearNamedInConversation(
+            previousFindings(),
+            findingOneReportedTwice("justified"),
+            List.of(maintainerSays(CLEARS_FINDING_ONE)),
+            BOT_ID,
+            KnownWriters.ALL);
+
+    assertEquals(
+        List.of(
+            new ReviewResponse.PreviousFindingStatus(1, "justified", "first"),
+            new ReviewResponse.PreviousFindingStatus(
+                1, "resolved", FollowUpAnalyzer.conversationClearedNote(BOT_ID)),
+            new ReviewResponse.PreviousFindingStatus(2, "unresolved", "still present")),
+        rewritten);
+  }
+
   /** A clear changes nothing about a finding the model reported only resolved. */
   @Test
   void aClearLeavesAFindingTheModelReportedResolvedOnlyAsItIs() {
