@@ -77,8 +77,7 @@ class FindingScreenTest {
     when(frameworkFilter.filter(validated, QUOTE_SOURCE)).thenReturn(filtered);
     when(deduplicator.dedupe(filtered)).thenReturn(deduped);
     when(rejectionMemory.withoutRejectionsOnThisHead(eq(session), any())).thenReturn(candidates);
-    when(verification.verify(anyLong(), any(), any(), any(), any(), any(), any(), any()))
-        .thenReturn(verified);
+    when(verification.verify(anyLong(), any(), any(), any())).thenReturn(verified);
   }
 
   @Test
@@ -130,11 +129,13 @@ class FindingScreenTest {
         .verify(
             eq(ReviewTokenLedger.keyFor(session)),
             eq(candidates),
-            eq("pr ctx"),
-            eq("fenced diff"),
-            eq("stack"),
-            eq("prior"),
-            eq(FindingVerificationService.FindingEvidence.NONE),
+            eq(
+                new FindingVerificationService.Material(
+                    "pr ctx",
+                    "fenced diff",
+                    "stack",
+                    "prior",
+                    FindingVerificationService.FindingEvidence.NONE)),
             any());
     order.verify(rejectionMemory).remember(session, candidates.findings(), verified.findings());
   }
@@ -151,18 +152,16 @@ class FindingScreenTest {
     order.verify(frameworkFilter).filter(validated, QUOTE_SOURCE);
     // The batch's filtered findings go straight to the rejection screen; dedupe runs once later.
     order.verify(rejectionMemory).withoutRejectionsOnThisHead(session, filtered);
-    order
-        .verify(verification)
-        .verify(anyLong(), eq(candidates), any(), any(), any(), any(), any(), any());
+    order.verify(verification).verify(anyLong(), eq(candidates), any(), any());
     order.verify(rejectionMemory).remember(session, candidates.findings(), verified.findings());
   }
 
   @Test
   void theVerifierCoverageIsRecordedOnThePlan() {
-    when(verification.verify(anyLong(), any(), any(), any(), any(), any(), any(), any()))
+    when(verification.verify(anyLong(), any(), any(), any()))
         .thenAnswer(
             inv -> {
-              Consumer<VerificationCoverage> sink = inv.getArgument(7);
+              Consumer<VerificationCoverage> sink = inv.getArgument(3);
               sink.accept(new VerificationCoverage(3, 2));
               return verified;
             });
@@ -181,11 +180,11 @@ class FindingScreenTest {
 
     screen.screenSingleCall(session, raw, QUOTE_SOURCE, inputs, plan(), evidence);
 
-    var sent = ArgumentCaptor.forClass(String.class);
-    verify(verification)
-        .verify(anyLong(), any(), sent.capture(), any(), any(), any(), any(), any());
-    assertTrue(sent.getValue().length() < longContext.length(), "the context is clipped");
-    assertTrue(sent.getValue().contains(PrContextBudget.TRUNCATION_NOTICE), "and says so");
+    var sent = ArgumentCaptor.forClass(FindingVerificationService.Material.class);
+    verify(verification).verify(anyLong(), any(), sent.capture(), any());
+    var prContext = sent.getValue().prContext();
+    assertTrue(prContext.length() < longContext.length(), "the context is clipped");
+    assertTrue(prContext.contains(PrContextBudget.TRUNCATION_NOTICE), "and says so");
   }
 
   @Test
@@ -196,16 +195,14 @@ class FindingScreenTest {
     when(quoteValidator.validate(any(), any())).thenAnswer(inv -> inv.getArgument(0));
     when(frameworkFilter.filter(any(), any())).thenAnswer(inv -> inv.getArgument(0));
     // First round: the verifier rejects the only candidate.
-    when(verification.verify(anyLong(), any(), any(), any(), any(), any(), any(), any()))
-        .thenReturn(response());
+    when(verification.verify(anyLong(), any(), any(), any())).thenReturn(response());
     realScreen.screenBatch(session, response(claim), QUOTE_SOURCE, INPUTS, plan(), evidence);
 
     // Second round on the same head: the claim is screened out before the call.
     var sent = ArgumentCaptor.forClass(ReviewResponse.class);
     realScreen.screenBatch(session, response(claim), QUOTE_SOURCE, INPUTS, plan(), evidence);
 
-    verify(verification, times(2))
-        .verify(anyLong(), sent.capture(), any(), any(), any(), any(), any(), any());
+    verify(verification, times(2)).verify(anyLong(), sent.capture(), any(), any());
     assertEquals(List.of(claim), sent.getAllValues().get(0).findings());
     assertEquals(List.of(), sent.getAllValues().get(1).findings());
   }

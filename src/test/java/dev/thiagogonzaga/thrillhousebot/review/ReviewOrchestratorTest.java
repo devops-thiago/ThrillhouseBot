@@ -308,8 +308,7 @@ class ReviewOrchestratorTest {
     when(projectStackResolver.resolve(any(), any(), any(), anyLong())).thenReturn("");
     when(summaryGenerator.generate(any(PrSummaryGenerator.SummaryRequest.class), any()))
         .thenReturn("");
-    when(findingVerificationService.verify(
-            anyLong(), any(), any(), any(), any(), any(), any(), any()))
+    when(findingVerificationService.verify(anyLong(), any(), any(), any()))
         .thenAnswer(invocation -> invocation.getArgument(1));
     when(followUpAnalyzer.dropRepliedDuplicates(any(), any(), any(), any(), any(), any()))
         .thenAnswer(invocation -> invocation.getArgument(0));
@@ -11837,7 +11836,7 @@ class ReviewOrchestratorTest {
     private List<String> carriedTitlesPutToTheVerifier() {
       var verified = ArgumentCaptor.forClass(ReviewResponse.class);
       verify(findingVerificationService, atLeast(0))
-          .verify(anyLong(), verified.capture(), any(), any(), any(), any(), any(), any());
+          .verify(anyLong(), verified.capture(), any(), any());
       return verified.getAllValues().stream()
           .flatMap(response -> response.findings().stream())
           .map(ReviewResponse.Finding::title)
@@ -12127,8 +12126,7 @@ class ReviewOrchestratorTest {
         when(aiReviewService.review(any(ReviewSession.class), any())).thenAnswer(call);
         when(aiReviewService.reviewBatch(any(ReviewSession.class), any(), anyInt(), anyInt()))
             .thenAnswer(call);
-        when(findingVerificationService.verify(
-                anyLong(), any(), any(), any(), any(), any(), any(), any()))
+        when(findingVerificationService.verify(anyLong(), any(), any(), any()))
             .thenAnswer(
                 invocation -> {
                   ReviewResponse asked = invocation.getArgument(1);
@@ -12478,8 +12476,7 @@ class ReviewOrchestratorTest {
             .thenReturn(new ReviewResponse(List.of(verifiedByTheSupersededRun()), List.of(), null))
             .thenReturn(new ReviewResponse(List.of(), List.of(), null));
         var asked = new ArrayList<List<String>>();
-        when(findingVerificationService.verify(
-                anyLong(), any(), any(), any(), any(), any(), any(), any()))
+        when(findingVerificationService.verify(anyLong(), any(), any(), any()))
             .thenAnswer(
                 invocation -> {
                   ReviewResponse response = invocation.getArgument(1);
@@ -12675,8 +12672,7 @@ class ReviewOrchestratorTest {
               "the entry can be absent",
               TAIL_LINE.strip(),
               "return cache.getOrDefault(key, EMPTY).value();");
-      when(findingVerificationService.verify(
-              anyLong(), any(), any(), any(), any(), any(), any(), any()))
+      when(findingVerificationService.verify(anyLong(), any(), any(), any()))
           .thenAnswer(
               invocation -> {
                 ReviewResponse asked = invocation.getArgument(1);
@@ -13064,8 +13060,7 @@ class ReviewOrchestratorTest {
                         List.of(),
                         null));
         var putToTheSecondRunsVerifier = new ArrayList<String>();
-        when(findingVerificationService.verify(
-                anyLong(), any(), any(), any(), any(), any(), any(), any()))
+        when(findingVerificationService.verify(anyLong(), any(), any(), any()))
             .thenAnswer(
                 invocation -> {
                   ReviewResponse asked = invocation.getArgument(1);
@@ -13713,12 +13708,12 @@ class ReviewOrchestratorTest {
                           "high", "high", "src/Main.java", 10, "Bug", "Null deref", null, null)),
                   List.of(),
                   null));
-      when(findingVerificationService.verify(
-              anyLong(), any(), any(), any(), any(), any(), any(), any()))
+      when(findingVerificationService.verify(anyLong(), any(), any(), any()))
           .thenAnswer(
               inv -> {
                 var response = inv.getArgument(1, ReviewResponse.class);
-                var evidence = inv.getArgument(6, FindingVerificationService.FindingEvidence.class);
+                var evidence =
+                    inv.getArgument(2, FindingVerificationService.Material.class).evidence();
                 evidence
                     .outcomes()
                     .recordOutcome(response.findings().getFirst(), "kept by the second pass");
