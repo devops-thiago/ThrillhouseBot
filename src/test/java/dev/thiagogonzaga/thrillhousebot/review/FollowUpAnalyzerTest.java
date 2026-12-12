@@ -1423,10 +1423,8 @@ class FollowUpAnalyzerTest {
             previous,
             true,
             List.of(),
+            new FollowUpAnalyzer.ReplyThreads(List.of(), BOT_ID, KnownWriters.ALL),
             List.of(),
-            List.of(),
-            BOT_ID,
-            KnownWriters.ALL,
             Set.of(2),
             List.of());
 
@@ -5206,12 +5204,10 @@ class FollowUpAnalyzerTest {
     return analyzer.heldPreviousFindings(
         rounds,
         List.of(),
-        List.of(),
+        new FollowUpAnalyzer.ReplyThreads(List.of(), BOT_ID, KnownWriters.ALL),
         List.of(maintainerSays(decline)),
         new DiffLineResolver(
             Map.of(HIDDEN_PATH, patch(10), SHOWN_PATH, patch(10), OTHER_PATH, patch(10))),
-        BOT_ID,
-        KnownWriters.ALL,
         Map.of(),
         () -> "+unrelated();");
   }
@@ -5834,11 +5830,9 @@ class FollowUpAnalyzerTest {
         analyzer.heldPreviousFindings(
             prior,
             List.of(),
-            List.of(),
+            new FollowUpAnalyzer.ReplyThreads(List.of(), BOT_ID, KnownWriters.ALL),
             List.of(),
             resolver,
-            BOT_ID,
-            KnownWriters.ALL,
             Map.of(),
             null);
 
@@ -5891,11 +5885,9 @@ class FollowUpAnalyzerTest {
     return backstop.heldPreviousFindings(
         backstop.parsePreviousResponses(List.of(RACE_ROUND_JSON)),
         List.of(),
-        threads,
+        new FollowUpAnalyzer.ReplyThreads(threads, BOT_ID, KnownWriters.ALL),
         List.of(),
         resolver,
-        BOT_ID,
-        KnownWriters.ALL,
         Map.of(),
         code);
   }
@@ -6591,11 +6583,9 @@ class FollowUpAnalyzerTest {
         analyzer.heldPreviousFindings(
             analyzer.parsePreviousResponses(List.of(json)),
             List.of(),
-            threads,
+            new FollowUpAnalyzer.ReplyThreads(threads, BOT_ID, KnownWriters.ALL),
             List.of(),
             resolver,
-            BOT_ID,
-            KnownWriters.ALL,
             Map.of(),
             () -> {
               reads[0]++;
@@ -6750,11 +6740,9 @@ class FollowUpAnalyzerTest {
             .heldPreviousFindings(
                 List.of(roundTwo, roundOne),
                 List.of(),
-                threads,
+                new FollowUpAnalyzer.ReplyThreads(threads, BOT_ID, KnownWriters.ALL),
                 List.of(),
                 resolver,
-                BOT_ID,
-                KnownWriters.ALL,
                 Map.of(),
                 () -> "+counter.bump();")
             .stream()
@@ -6798,11 +6786,9 @@ class FollowUpAnalyzerTest {
             .heldPreviousFindings(
                 List.of(roundTwo, roundOne),
                 List.of(),
-                threads,
+                new FollowUpAnalyzer.ReplyThreads(threads, BOT_ID, KnownWriters.ALL),
                 List.of(),
                 resolver,
-                BOT_ID,
-                KnownWriters.ALL,
                 Map.of(),
                 () -> "+counter.bump();")
             .stream()
@@ -6843,11 +6829,9 @@ class FollowUpAnalyzerTest {
     return analyzer.heldPreviousFindings(
         analyzer.parsePreviousResponses(List.of(PREVIOUS_JSON)),
         List.of(),
-        threads,
+        new FollowUpAnalyzer.ReplyThreads(threads, BOT_ID, KnownWriters.ALL),
         conversation,
         new DiffLineResolver(patches),
-        BOT_ID,
-        KnownWriters.ALL,
         Map.of(),
         () -> "+unrelated();");
   }
@@ -6941,11 +6925,9 @@ class FollowUpAnalyzerTest {
         analyzer.heldPreviousFindings(
             analyzer.parsePreviousResponses(List.of(roundThree, roundTwo, roundOne)),
             List.of(),
-            List.of(SQL_THREAD),
+            new FollowUpAnalyzer.ReplyThreads(List.of(SQL_THREAD), BOT_ID, KnownWriters.ALL),
             List.of(),
             new DiffLineResolver(Map.of("src/B.java", patch(5), "src/C.java", patch(1))),
-            BOT_ID,
-            KnownWriters.ALL,
             Map.of(),
             () -> "+unrelated();");
 
@@ -6973,11 +6955,9 @@ class FollowUpAnalyzerTest {
         analyzer.heldPreviousFindings(
             List.of(roundTwo, roundOne),
             List.of(),
-            List.of(SQL_THREAD),
+            new FollowUpAnalyzer.ReplyThreads(List.of(SQL_THREAD), BOT_ID, KnownWriters.ALL),
             List.of(),
             new DiffLineResolver(Map.of("src/B.java", patch(5), "src/C.java", patch(1))),
-            BOT_ID,
-            KnownWriters.ALL,
             Map.of(),
             () -> "+unrelated();");
 
@@ -7021,11 +7001,9 @@ class FollowUpAnalyzerTest {
                 new ReviewResponse.PreviousFindingStatus(1, "superseded", "gone"),
                 new ReviewResponse.PreviousFindingStatus(0, "superseded", "no id"),
                 new ReviewResponse.PreviousFindingStatus(9, "superseded", "out of range")),
-            List.of(),
+            new FollowUpAnalyzer.ReplyThreads(List.of(), BOT_ID, KnownWriters.ALL),
             List.of(),
             new DiffLineResolver(Map.of("src/B.java", patch(5))),
-            BOT_ID,
-            KnownWriters.ALL,
             Map.of(),
             () -> "+unrelated();");
 
@@ -7330,11 +7308,9 @@ class FollowUpAnalyzerTest {
         analyzer.heldPreviousFindings(
             List.of(new ReviewResponse(RACE_PREVIOUS, List.of(), null)),
             List.of(),
-            List.of(),
+            new FollowUpAnalyzer.ReplyThreads(List.of(), BOT_ID, KnownWriters.ALL),
             declinesRace(ASYNC_AFTER_ACK),
             new DiffLineResolver(Map.of(PAUSE_FILE, patch(60))),
-            BOT_ID,
-            KnownWriters.ALL,
             Map.of(),
             () -> DISPATCHING_DIFF);
 
@@ -7354,11 +7330,9 @@ class FollowUpAnalyzerTest {
             .heldPreviousFindings(
                 List.of(new ReviewResponse(RACE_PREVIOUS, List.of(), null)),
                 null,
-                List.of(),
+                new FollowUpAnalyzer.ReplyThreads(List.of(), BOT_ID, KnownWriters.ALL),
                 declinesRace(ASYNC_AFTER_ACK),
                 new DiffLineResolver(Map.of(PAUSE_FILE, patch(60))),
-                BOT_ID,
-                KnownWriters.ALL,
                 Map.of(),
                 () -> DISPATCHING_DIFF);
 
@@ -7400,11 +7374,9 @@ class FollowUpAnalyzerTest {
                 new ReviewResponse(RACE_PREVIOUS, List.of(), null),
                 new ReviewResponse(RACE_PREVIOUS, List.of(), null)),
             List.of(),
-            List.of(),
+            new FollowUpAnalyzer.ReplyThreads(List.of(), BOT_ID, KnownWriters.ALL),
             declinesRace(ASYNC_AFTER_ACK),
             new DiffLineResolver(Map.of(PAUSE_FILE, patch(60))),
-            BOT_ID,
-            KnownWriters.ALL,
             Map.of(),
             () -> DISPATCHING_DIFF);
 
@@ -7421,11 +7393,13 @@ class FollowUpAnalyzerTest {
         analyzer.heldPreviousFindings(
             List.of(new ReviewResponse(RACE_PREVIOUS, List.of(), null)),
             List.of(),
-            raceThread("Accepted risk: GitHub retries the webhook and the insert fails loudly."),
+            new FollowUpAnalyzer.ReplyThreads(
+                raceThread(
+                    "Accepted risk: GitHub retries the webhook and the insert fails loudly."),
+                BOT_ID,
+                KnownWriters.ALL),
             List.of(),
             new DiffLineResolver(Map.of(PAUSE_FILE, patch(60))),
-            BOT_ID,
-            KnownWriters.ALL,
             Map.of(),
             () -> DISPATCHING_DIFF);
 
@@ -7732,11 +7706,9 @@ class FollowUpAnalyzerTest {
     return analyzer.heldPreviousFindings(
         List.of(roundTwo, roundOne),
         List.of(),
-        List.of(SQL_THREAD),
+        new FollowUpAnalyzer.ReplyThreads(List.of(SQL_THREAD), BOT_ID, KnownWriters.ALL),
         List.of(),
         new DiffLineResolver(Map.of("src/A.java", aPatch, "src/C.java", patch(1))),
-        BOT_ID,
-        KnownWriters.ALL,
         renames,
         () -> "+unrelated();");
   }
@@ -7861,11 +7833,9 @@ class FollowUpAnalyzerTest {
         analyzer.heldPreviousFindings(
             List.of(roundThree, roundTwo, roundOne),
             List.of(),
-            List.of(),
+            new FollowUpAnalyzer.ReplyThreads(List.of(), BOT_ID, KnownWriters.ALL),
             List.of(),
             new DiffLineResolver(Map.of("src/A.java", GUARD_ADDED, "src/C.java", patch(1))),
-            BOT_ID,
-            KnownWriters.ALL,
             Map.of(),
             () -> "+unrelated();");
 
@@ -7923,13 +7893,14 @@ class FollowUpAnalyzerTest {
         analyzer.heldPreviousFindings(
             analyzer.parsePreviousResponses(List.of(roundThree, roundTwo, roundOne)),
             List.of(),
-            List.of(
-                SQL_THREAD,
-                comment(400L, 300L, "src/A.java", "@thrillhousebot resolved", "maintainer")),
+            new FollowUpAnalyzer.ReplyThreads(
+                List.of(
+                    SQL_THREAD,
+                    comment(400L, 300L, "src/A.java", "@thrillhousebot resolved", "maintainer")),
+                BOT_ID,
+                KnownWriters.ALL),
             List.of(maintainerSays(CLEARS_FINDING_ONE)),
             new DiffLineResolver(Map.of("src/A.java", patch(10), "src/C.java", patch(1))),
-            BOT_ID,
-            KnownWriters.ALL,
             Map.of(),
             () -> "+unrelated();");
 
@@ -8200,5 +8171,15 @@ class FollowUpAnalyzerTest {
     assertEquals(
         java.util.Optional.of(43L),
         FollowUpAnalyzer.openFindingThread(finding, List.of(thread), BOT_ID));
+  }
+
+  @Test
+  void replyThreadsCopyTheCommentsReadAndKeepAnUnreadListNull() {
+    var read = new ArrayList<GitHubReviewClient.PullRequestComment>(List.of(SQL_THREAD));
+    var threads = new FollowUpAnalyzer.ReplyThreads(read, BOT_ID, KnownWriters.ALL);
+    read.clear();
+
+    assertEquals(List.of(SQL_THREAD), threads.inlineComments());
+    assertNull(new FollowUpAnalyzer.ReplyThreads(null, BOT_ID, KnownWriters.ALL).inlineComments());
   }
 }

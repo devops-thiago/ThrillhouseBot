@@ -516,10 +516,9 @@ class DescriptionFindingAcrossRoundsTest {
                 List.of(CODE),
                 true,
                 List.of(),
-                List.of(root, reply),
+                new FollowUpAnalyzer.ReplyThreads(
+                    List.of(root, reply), FollowUpRounds.BOT, KnownWriters.ALL),
                 FollowUpAnalyzer.withoutNumbered(older, listing),
-                FollowUpRounds.BOT,
-                KnownWriters.ALL,
                 Set.of(),
                 List.of());
 

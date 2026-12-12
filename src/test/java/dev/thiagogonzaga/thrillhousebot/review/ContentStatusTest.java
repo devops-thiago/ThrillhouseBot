@@ -353,11 +353,9 @@ class ContentStatusTest {
     return analyzer.heldPreviousFindings(
         List.of(effective, older),
         statuses,
-        List.of(),
+        new FollowUpAnalyzer.ReplyThreads(List.of(), BOT, KnownWriters.ALL),
         List.of(),
         diff,
-        BOT,
-        KnownWriters.ALL,
         Map.of(),
         null);
   }
@@ -569,11 +567,9 @@ class ContentStatusTest {
             .heldPreviousFindings(
                 priors,
                 List.of(unresolved(1)),
-                List.of(),
+                new FollowUpAnalyzer.ReplyThreads(List.of(), BOT, KnownWriters.ALL),
                 List.of(),
                 diff,
-                BOT,
-                KnownWriters.ALL,
                 Map.of(),
                 null)
             .stream()

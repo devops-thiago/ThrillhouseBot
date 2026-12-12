@@ -155,6 +155,26 @@ public class FollowUpAnalyzer {
   }
 
   /**
+   * The pull request's inline review threads together with who is read in them: the comments, the
+   * bot's own identity, which tells its findings from the replies under them, and the writers whose
+   * replies count. The three are read together wherever a reply is weighed, so they travel as one
+   * value (#1651).
+   *
+   * @param inlineComments the pull request's inline comments, as the round read them; {@code null}
+   *     stays {@code null}, which the readers that tell "not read" from "none" rely on
+   * @param botIdentity the identity the bot posts under
+   * @param writers who was confirmed to have write access; a reply from anyone else settles nothing
+   */
+  public record ReplyThreads(
+      List<GitHubReviewClient.PullRequestComment> inlineComments,
+      BotIdentity botIdentity,
+      VerifiedWriters writers) {
+    public ReplyThreads {
+      inlineComments = inlineComments == null ? null : List.copyOf(inlineComments);
+    }
+  }
+
+  /**
    * Builds a "previous findings" context string for the AI prompt. Prefers the structured findings
    * persisted from the previous review session; falls back to the last bot review body when no
    * structured response is available (e.g. sessions persisted before AI responses were stored).
@@ -229,10 +249,8 @@ public class FollowUpAnalyzer {
         previousFindings,
         previousResponsePersisted,
         priorReviews,
-        inlineComments,
+        new ReplyThreads(inlineComments, botIdentity, writers),
         olderAiResponses,
-        botIdentity,
-        writers,
         Set.of(),
         List.of());
   }
@@ -248,17 +266,17 @@ public class FollowUpAnalyzer {
    * after one that raised something new is still told what is already posted (#939). Without it
    * those findings reach the model as never reported, and it raises them again.
    */
-  @SuppressWarnings("java:S107")
   public String buildPreviousFindingsContext(
       List<ReviewResponse.Finding> previousFindings,
       boolean previousResponsePersisted,
       List<GitHubReviewClient.ReviewResponse> priorReviews,
-      List<GitHubReviewClient.PullRequestComment> inlineComments,
+      ReplyThreads threads,
       List<ReviewResponse> olderAiResponses,
-      BotIdentity botIdentity,
-      VerifiedWriters writers,
       Set<Integer> settledIds,
       List<ReviewResponse.Finding> openEarlier) {
+    var inlineComments = threads.inlineComments();
+    var botIdentity = threads.botIdentity();
+    var writers = threads.writers();
     var structured =
         formatStructuredFindings(
             previousFindings, inlineComments, botIdentity, writers, settledIds);
@@ -3267,9 +3285,9 @@ public class FollowUpAnalyzer {
    * The standing declines on earlier rounds' threads that are safe to remember (#958), under every
    * rule {@link #survivingDeclines} applies to the effective previous round's: the re-check is
    * enabled and had reviewed code, the backstop recorded the decline {@code justified} after
-   * re-checking it ({@link #heldPreviousFindings(List, List, List, List, DiffLineResolver,
-   * BotIdentity, VerifiedWriters, Map, Supplier)}), and every write-capable reply on the thread is
-   * a non-blank reason resting on no premise the code could contradict.
+   * re-checking it ({@link #heldPreviousFindings(List, List, ReplyThreads, List, DiffLineResolver,
+   * Map, Supplier)}), and every write-capable reply on the thread is a non-blank reason resting on
+   * no premise the code could contradict.
    *
    * <p>Such a status names no finding by id ({@link #EARLIER_ROUND_ID}), so the decline is read off
    * the thread the backstop located by the finding's marker and own content ({@link
@@ -3622,10 +3640,10 @@ public class FollowUpAnalyzer {
    * lists them as still present at their severity, so a held CRITICAL requests changes. A
    * maintainer reply on the thread settles the hold (the human is engaged; defer to them, matching
    * {@link #dropRepliedDuplicates}) unless it is a lone decline that does not hold up ({@link
-   * #heldPreviousFindings(List, List, List, List, DiffLineResolver, BotIdentity, VerifiedWriters,
-   * Map, Supplier)}), as does the model marking the finding resolved/justified, as does an
-   * {@code @thrillhousebot resolved} comment naming the finding on the PR conversation — the hatch
-   * for a finding that has no thread to reply on ({@link #clearedInConversation}).
+   * #heldPreviousFindings(List, List, ReplyThreads, List, DiffLineResolver, Map, Supplier)}), as
+   * does the model marking the finding resolved/justified, as does an {@code @thrillhousebot
+   * resolved} comment naming the finding on the PR conversation — the hatch for a finding that has
+   * no thread to reply on ({@link #clearedInConversation}).
    *
    * @param priorAiResponseJsons every completed prior round's persisted AI response, newest first
    *     (as {@link
@@ -3692,11 +3710,9 @@ public class FollowUpAnalyzer {
         heldPreviousFindings(
             priorAiResponses,
             currentStatuses,
-            inlineComments,
+            new ReplyThreads(inlineComments, botIdentity, writers),
             List.of(),
             lineResolver,
-            botIdentity,
-            writers,
             renameTargets,
             null));
   }
@@ -3720,11 +3736,9 @@ public class FollowUpAnalyzer {
         heldPreviousFindings(
             priorAiResponses,
             currentStatuses,
-            inlineComments,
+            new ReplyThreads(inlineComments, botIdentity, writers),
             conversationComments,
             lineResolver,
-            botIdentity,
-            writers,
             Map.of(),
             null));
   }
@@ -3832,26 +3846,23 @@ public class FollowUpAnalyzer {
    *     re-check against, in which case a decline on an earlier round's thread stands; read at most
    *     once per decline
    */
-  @SuppressWarnings("java:S107")
   public List<HeldPrevious> heldPreviousFindings(
       List<ReviewResponse> priorAiResponses,
       List<ReviewResponse.PreviousFindingStatus> currentStatuses,
-      List<GitHubReviewClient.PullRequestComment> inlineComments,
+      ReplyThreads threads,
       List<GitHubCommentClient.IssueComment> conversationComments,
       DiffLineResolver lineResolver,
-      BotIdentity botIdentity,
-      VerifiedWriters writers,
       Map<String, String> renameTargets,
       Supplier<String> reviewedCode) {
     return heldOverRounds(
         priorAiResponses,
         currentStatuses,
         new BackstopInputs(
-            inlineComments,
+            threads.inlineComments(),
             conversationComments,
             lineResolver,
-            botIdentity,
-            writers,
+            threads.botIdentity(),
+            threads.writers(),
             renameTargets,
             reviewedCode,
             Set.of(),
@@ -3860,13 +3871,13 @@ public class FollowUpAnalyzer {
   }
 
   /**
-   * {@link #heldPreviousFindings(List, List, List, List, DiffLineResolver, BotIdentity,
-   * VerifiedWriters, Map, Supplier)} over what the review context {@code ctx} read, with {@code
-   * standIns} also closing an open finding no maintainer answered that reports a secret on lines
-   * that assign only an interpolation or a placeholder (#1631). It is given the finding and the
-   * position of the round that raised it among the prior rounds, newest first ({@link
-   * SecurityScan#reportsCarriedStandInSecret}). It closes nothing when the inline comments were not
-   * read in full ({@link InlineComments#complete}).
+   * {@link #heldPreviousFindings(List, List, ReplyThreads, List, DiffLineResolver, Map, Supplier)}
+   * over what the review context {@code ctx} read, with {@code standIns} also closing an open
+   * finding no maintainer answered that reports a secret on lines that assign only an interpolation
+   * or a placeholder (#1631). It is given the finding and the position of the round that raised it
+   * among the prior rounds, newest first ({@link SecurityScan#reportsCarriedStandInSecret}). It
+   * closes nothing when the inline comments were not read in full ({@link
+   * InlineComments#complete}).
    */
   List<HeldPrevious> heldPreviousFindings(
       ReviewContextLoader.ReviewContext ctx,
@@ -4169,7 +4180,6 @@ public class FollowUpAnalyzer {
    *
    * @param priorAiResponses every completed prior round's parsed response, newest first
    */
-  @SuppressWarnings("java:S107")
   public static List<ReviewResponse.Finding> openEarlierRoundFindings(
       List<ReviewResponse> priorAiResponses,
       DiffLineResolver lineResolver,
@@ -5053,8 +5063,8 @@ public class FollowUpAnalyzer {
    *       SecurityScan#STAND_IN_NOTE} when it reports a secret on lines that assign only an
    *       interpolation or a placeholder (the stand-in test {@code in} carries, #1631) and no one
    *       who may be a maintainer answered it, else an {@code unresolved} hold;
-   *   <li>else the outcome of that reply ({@link #heldPreviousFindings(List, List, List, List,
-   *       DiffLineResolver, BotIdentity, VerifiedWriters, Map, Supplier)}).
+   *   <li>else the outcome of that reply ({@link #heldPreviousFindings(List, List, ReplyThreads,
+   *       List, DiffLineResolver, Map, Supplier)}).
    * </ol>
    *
    * <p>The conversation directives are the only hatches a finding with no thread has (#548, #709).
