@@ -258,13 +258,14 @@ public class FindingPipeline {
 
   /**
    * Calls the model on the assembled prompt, runs the raw response through the full post-AI chain
-   * ({@link #refine}), then makes the summary call on the refined findings ({@link #withSummary}) —
-   * the same review → refine → summary shape the multi-call lane has (#664). The {@code
-   * lineResolver} is shared with the verdict backstop, so the caller builds it once and passes it
-   * in. A budgeted plan is authoritative for what the model sees: even a single batch sends the
-   * planned (possibly hunk-clipped) text, never the uncapped raw diff — otherwise the budget would
-   * be bypassed in exactly the oversized-file case that motivated clipping. The legacy uncapped
-   * {@code ctx.diff()} is only sent when budgeting is explicitly disabled.
+   * ({@link FindingScreen#screenSingleCall}, then {@link #refine}), then makes the summary call on
+   * the refined findings ({@link #withSummary}) — the same review → refine → summary shape the
+   * multi-call lane has (#664). The {@code lineResolver} is shared with the verdict backstop, so
+   * the caller builds it once and passes it in. A budgeted plan is authoritative for what the model
+   * sees: even a single batch sends the planned (possibly hunk-clipped) text, never the uncapped
+   * raw diff — otherwise the budget would be bypassed in exactly the oversized-file case that
+   * motivated clipping. The legacy uncapped {@code ctx.diff()} is only sent when budgeting is
+   * explicitly disabled.
    */
   ReviewResponse run(
       ReviewSession session,
@@ -359,10 +360,13 @@ public class FindingPipeline {
     // #60: the deterministic scan's findings join after verification, so no model grades them.
     var mentions = pathMentions(ctx, promptInputs, evidence);
     aiResponse = SupersededFindingsCarryover.joined(aiResponse, carried, call, lineResolver);
+    // Evidence, quote validation, framework filter, dedupe, rejection memory, then the verifier.
+    aiResponse =
+        findingScreen.screenSingleCall(
+            session, aiResponse, quoteSource, singleInputs, plan, evidence);
     var refined =
         finish(
-            refine(
-                session, aiResponse, quoteSource, singleInputs, ctx, lineResolver, plan, evidence),
+            refine(aiResponse, ctx, lineResolver),
             new SupersededFindingsCarryover.Carry(carried, List.of(call), session),
             ctx,
             lineResolver,
@@ -1890,24 +1894,16 @@ public class FindingPipeline {
   }
 
   /**
-   * Runs the raw model response through the full post-AI chain. Persisting is left to the summary
+   * Runs the screened single-call response ({@link FindingScreen#screenSingleCall}, which the
+   * caller runs first) through the rest of the post-AI chain. Persisting is left to the summary
    * step that follows ({@link #withSummary}), which stores the response once, with its summary. The
    * {@code lineResolver} is shared with the caller's verdict backstop, so it is passed in rather
    * than built here.
    */
-  @SuppressWarnings("java:S107") // One post-AI stage's input per parameter; see the chain below.
   private ReviewResponse refine(
-      ReviewSession session,
       ReviewResponse aiResponse,
-      String diff,
-      AiReviewService.PromptInputs promptInputs,
       ReviewContextLoader.ReviewContext ctx,
-      DiffLineResolver lineResolver,
-      DiffBudgetPlanner.BudgetPlan plan,
-      ReviewEvidence evidence) {
-    // Evidence, quote validation, framework filter, dedupe, rejection memory, then the verifier.
-    aiResponse =
-        findingScreen.screenSingleCall(session, aiResponse, diff, promptInputs, plan, evidence);
+      DiffLineResolver lineResolver) {
     // #1320: placed before any later stage reads a finding's line (see the batched lane).
     aiResponse = populateMissingAnchors(aiResponse, lineResolver);
     // #773: the last word on the two graded fields, so the anchored infrastructure classes cannot
