@@ -98,8 +98,7 @@ class Pr1315ReplayTest {
       new CiStatusEvaluator.CiEvaluation(List.of(), false);
 
   private static final DiffBudgetPlanner.BudgetPlan PLAN =
-      new DiffBudgetPlanner.BudgetPlan(
-          List.of(), List.of(), List.of(), true, null, null, null, null);
+      DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
 
   private final VerdictBuilder builder =
       new VerdictBuilder(

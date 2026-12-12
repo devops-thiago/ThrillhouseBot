@@ -66,8 +66,7 @@ class DeclinedScanFindingAcrossRoundsTest {
           BlockingStrictness.BALANCED);
 
   private final DiffBudgetPlanner.BudgetPlan plan =
-      new DiffBudgetPlanner.BudgetPlan(
-          List.of(), List.of(), List.of(), true, null, null, null, null);
+      DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
 
   private List<FileDiff> head(String secret) {
     return List.of(

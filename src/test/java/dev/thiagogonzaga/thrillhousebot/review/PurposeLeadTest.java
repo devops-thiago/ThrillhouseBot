@@ -517,15 +517,10 @@ class PurposeLeadTest {
 
   private static DiffBudgetPlanner.BudgetPlan plan() {
     var file = new FileDiff("zig/src/main.zig", "modified", 3, 0, 3, "@@ -1 +1 @@\n+x\n");
-    return new DiffBudgetPlanner.BudgetPlan(
-        List.of(new DiffBudgetPlanner.DiffBatch("### zig/src/main.zig\n", List.of(file), 10)),
-        List.of(),
-        List.of(),
-        true,
-        null,
-        null,
-        null,
-        null);
+    return DiffBudgetPlanner.BudgetPlan.builder(
+            List.of(new DiffBudgetPlanner.DiffBatch("### zig/src/main.zig\n", List.of(file), 10)),
+            true)
+        .build();
   }
 
   private static List<FileDiff> files(String... paths) {

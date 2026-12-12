@@ -223,8 +223,7 @@ class FindingScreenTest {
   }
 
   private static DiffBudgetPlanner.BudgetPlan plan() {
-    return new DiffBudgetPlanner.BudgetPlan(
-        List.of(), List.of(), List.of(), true, null, null, null, null);
+    return DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
   }
 
   private static ReviewResponse.Finding finding(String title) {

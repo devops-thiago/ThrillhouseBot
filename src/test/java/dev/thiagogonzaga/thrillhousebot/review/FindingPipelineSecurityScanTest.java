@@ -201,9 +201,7 @@ class FindingPipelineSecurityScanTest {
         .thenReturn(new ReviewResponse(List.of(modelFinding), List.of(), null));
     var session = session();
     var ctx = context(List.of(secretFile));
-    var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(batch(secretFile)), List.of(), List.of(), true, null, null, null, null);
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(batch(secretFile)), true).build();
 
     var holder = new ArrayList<ReviewResponse>();
     var logs =
@@ -251,9 +249,7 @@ class FindingPipelineSecurityScanTest {
             null);
     when(aiReviewService.review(any(), any()))
         .thenReturn(new ReviewResponse(List.of(modelFinding), List.of(), null));
-    var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(batch(dockerfile)), List.of(), List.of(), true, null, null, null, null);
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(batch(dockerfile)), true).build();
 
     var result =
         pipeline.run(
@@ -276,15 +272,8 @@ class FindingPipelineSecurityScanTest {
         .thenReturn(new ReviewResponse(List.of(), List.of(), null));
     var session = session();
     var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(batch(secretFile), batch(podFile)),
-            List.of(),
-            List.of(),
-            true,
-            null,
-            null,
-            null,
-            null);
+        DiffBudgetPlanner.BudgetPlan.builder(List.of(batch(secretFile), batch(podFile)), true)
+            .build();
 
     var result =
         pipeline.run(

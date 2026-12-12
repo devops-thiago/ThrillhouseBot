@@ -272,8 +272,7 @@ class SummaryAcrossRoundsTest {
           List.of(new ReviewResult.CiCheck("test", "check-run", "failing", "failure")), false);
 
   private final DiffBudgetPlanner.BudgetPlan plan =
-      new DiffBudgetPlanner.BudgetPlan(
-          List.of(), List.of(), List.of(), true, null, null, null, null);
+      DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
 
   @Test
   void aReviewWithNoNewFindingsKeepsEveryStillOpenFindingInTheEditedSummary() {

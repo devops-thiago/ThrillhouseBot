@@ -488,9 +488,7 @@ class DiffBudgetPlannerTest {
 
   @Test
   void aPlanBuiltWithANullPatchlessListExposesAnEmptyOne() {
-    var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of(), List.of(), null, true, null, null, null, null, null);
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).patchlessFiles(null).build();
 
     assertEquals(List.of(), plan.patchlessFiles());
     assertFalse(plan.truncated());
@@ -572,9 +570,7 @@ class DiffBudgetPlannerTest {
     // The canonical constructor normalizes a null accumulator rather than storing it: a null here
     // would NPE the moment a failed batch recorded a gap, on the async review thread, taking the
     // whole review down with it.
-    var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of(), List.of(), true, null, null, null, null);
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
 
     assertTrue(plan.runtimeUncoveredFiles().isEmpty(), "a null accumulator normalizes to empty");
 
@@ -589,9 +585,7 @@ class DiffBudgetPlannerTest {
     // (verdict holds, summary discloses) while staying separately attributable so the disclosure
     // can name the spend ceiling rather than the diff budget. Nulls and duplicates are dropped
     // like recordUncoveredFiles does, and the accessor is a defensive copy.
-    var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of(), List.of(), true, null, null, null, null);
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
 
     plan.recordSpendCeilingSkippedFiles(Arrays.asList("a.java", null, "a.java", "b.java"));
 
@@ -607,9 +601,7 @@ class DiffBudgetPlannerTest {
   void aPlanBuiltWithANullSpendCeilingListStillAcceptsSkips() {
     // Same normalization contract as the runtime-gap list: a null accumulator must not NPE the
     // moment a ceiling-blocked batch records a skip on the review thread.
-    var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of(), List.of(), true, null, null, null, null);
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
 
     assertTrue(plan.spendCeilingSkippedFiles().isEmpty());
 
@@ -623,9 +615,7 @@ class DiffBudgetPlannerTest {
     // #500: a salvaged batch's files are partially reviewed — they must trip the truncation gate
     // (approval held, disclosure rendered) without joining the not-reviewed sets, keep dedupe/null
     // hygiene like the other recorders, and stay behind a defensive copy.
-    var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of(), List.of(), true, null, null, null, null);
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
 
     plan.recordResponseCutFiles(Arrays.asList("a.java", null, "a.java", "b.java"));
 
@@ -639,9 +629,7 @@ class DiffBudgetPlannerTest {
 
   @Test
   void aPlanBuiltWithANullResponseCutListStillAcceptsRecords() {
-    var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of(), List.of(), true, null, null, null, null);
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
 
     assertTrue(plan.responseCutFiles().isEmpty());
 
@@ -655,9 +643,7 @@ class DiffBudgetPlannerTest {
     // #500 scope A: the degradation slot rides the shared plan like the runtime-gap lists —
     // written after the plan is built, read by the verdict — and, like them, its record accessor
     // must not leak the mutable backing.
-    var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of(), List.of(), true, null, null, null, null);
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
     assertEquals(SummaryDegradation.NONE, plan.summaryDegradation());
 
     plan.recordSummaryDegradation(SummaryDegradation.RESPONSE_CUT);
@@ -676,9 +662,7 @@ class DiffBudgetPlannerTest {
   void summarySkippedAtCeilingIsRecordedLiveOverwritingTheSingleSlot() {
     // #518: the ceiling flavor rides the same single slot — one enum makes the meaningless
     // cut-and-skipped-at-once state unrepresentable where the old boolean pair allowed it.
-    var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of(), List.of(), true, null, null, null, null);
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
     assertEquals(SummaryDegradation.NONE, plan.summaryDegradation());
 
     plan.recordSummaryDegradation(SummaryDegradation.SKIPPED_AT_CEILING);
@@ -697,9 +681,7 @@ class DiffBudgetPlannerTest {
   /** #839 — the reasoning step-down rides its own slot, recorded live and read by the verdict. */
   @Test
   void reasoningStepDownStartsFalseAndIsRecordedLive() {
-    var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of(), List.of(), true, null, null, null, null);
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
     assertEquals(
         ReasoningStepDown.NONE,
         plan.reasoningStepDown(),
@@ -717,12 +699,70 @@ class DiffBudgetPlannerTest {
   }
 
   @Test
+  void aBuiltPlanStartsWithNothingLeftOutAndEmptySlots() {
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
+
+    assertTrue(plan.budgeted());
+    assertEquals(List.of(), plan.batches());
+    assertEquals(List.of(), plan.omittedFiles());
+    assertEquals(List.of(), plan.clippedFiles());
+    assertEquals(List.of(), plan.patchlessFiles());
+    assertEquals(List.of(), plan.runtimeUncoveredFiles());
+    assertEquals(List.of(), plan.spendCeilingSkippedFiles());
+    assertEquals(List.of(), plan.responseCutFiles());
+    assertEquals(SummaryDegradation.NONE, plan.summaryDegradation());
+    assertEquals(VerificationCoverage.EMPTY, plan.verificationCoverage());
+    assertEquals(ReasoningStepDown.NONE, plan.reasoningStepDown());
+    assertEquals(java.util.Map.of(), plan.callFailureCauses());
+  }
+
+  @Test
+  void aBuiltPlanCarriesWhatThePlannerDecided() {
+    var batch = new DiffBudgetPlanner.DiffBatch("diff", List.of(), 7);
+
+    var plan =
+        DiffBudgetPlanner.BudgetPlan.builder(List.of(batch), false)
+            .omittedFiles(List.of("big.java"))
+            .clippedFiles(List.of("long.java"))
+            .patchlessFiles(List.of("logo.png"))
+            .build();
+
+    assertFalse(plan.budgeted());
+    assertEquals(List.of(batch), plan.batches());
+    assertEquals(List.of("big.java"), plan.omittedFiles());
+    assertEquals(List.of("long.java"), plan.clippedFiles());
+    assertEquals(List.of("logo.png"), plan.patchlessFiles());
+  }
+
+  @Test
+  void aBuilderReadsAMissingPatchlessListAsTheRecordDoes() {
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).patchlessFiles(null).build();
+
+    assertEquals(List.of(), plan.patchlessFiles());
+  }
+
+  @Test
+  void eachBuiltPlanHasSlotsOfItsOwn() {
+    var builder = DiffBudgetPlanner.BudgetPlan.builder(List.of(), true);
+    var first = builder.build();
+    var second = builder.build();
+
+    first.recordUncoveredFiles(List.of("a.java"));
+    first.recordSummaryDegradation(SummaryDegradation.RESPONSE_CUT);
+
+    assertEquals(List.of("a.java"), first.runtimeUncoveredFiles());
+    assertEquals(List.of(), second.runtimeUncoveredFiles());
+    assertEquals(SummaryDegradation.NONE, second.summaryDegradation());
+  }
+
+  @Test
   void aPlanBuiltWithItsOwnStepDownSlotKeepsThatInstanceLive() {
     var stepDown = new ReasoningStepDown(false, true);
     var live = new java.util.concurrent.atomic.AtomicReference<>(stepDown);
     var plan =
         new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of(), List.of(), List.of(), true, null, null, null, null, null, live);
+            List.of(), List.of(), List.of(), List.of(), true, null, null, null, null, null, live,
+            null);
 
     assertEquals(stepDown, plan.reasoningStepDown());
     assertNotSame(live, plan.reasoningStepDownRef(), "the accessor returns a defensive snapshot");
@@ -739,7 +779,8 @@ class DiffBudgetPlannerTest {
     var live = new java.util.concurrent.atomic.AtomicReference<>(SummaryDegradation.RESPONSE_CUT);
     var plan =
         new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of(), List.of(), true, null, null, null, live);
+            List.of(), List.of(), List.of(), List.of(), true, null, null, null, live, null, null,
+            null);
 
     assertEquals(SummaryDegradation.RESPONSE_CUT, plan.summaryDegradation());
     assertNotSame(live, plan.summaryDegradationRef(), "the accessor returns a defensive snapshot");
@@ -756,8 +797,9 @@ class DiffBudgetPlannerTest {
     // No runtime gap: the clipped list passes through, so a partially analyzed file keeps its
     // "clipped" meaning rather than being reported as wholly uncovered.
     var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of(), List.of("src/Clipped.java"), true, null, null, null, null);
+        DiffBudgetPlanner.BudgetPlan.builder(List.of(), true)
+            .clippedFiles(List.of("src/Clipped.java"))
+            .build();
 
     assertEquals(List.of("src/Clipped.java"), plan.effectiveClippedFiles());
   }
@@ -767,15 +809,9 @@ class DiffBudgetPlannerTest {
     // A file that was clipped AND then lost to a failed batch must not be counted twice: it drops
     // out of the clipped list and is reported as omitted, so coverage is never overstated.
     var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(),
-            List.of(),
-            List.of("src/Clipped.java", "src/Other.java"),
-            true,
-            null,
-            null,
-            null,
-            null);
+        DiffBudgetPlanner.BudgetPlan.builder(List.of(), true)
+            .clippedFiles(List.of("src/Clipped.java", "src/Other.java"))
+            .build();
 
     plan.recordUncoveredFiles(List.of("src/Clipped.java"));
 
