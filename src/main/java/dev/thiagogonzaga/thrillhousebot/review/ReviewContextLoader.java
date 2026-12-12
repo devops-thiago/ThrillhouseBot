@@ -896,10 +896,8 @@ public class ReviewContextLoader {
                     previousFindingsSource,
                     previousResponsePersisted,
                     priorReviews,
-                    inlineComments,
+                    new FollowUpAnalyzer.ReplyThreads(inlineComments, botIdentity, verifiedWriters),
                     answeredEarlier,
-                    botIdentity,
-                    verifiedWriters,
                     settledPreviousIds,
                     openEarlier)
                 + earlierListed

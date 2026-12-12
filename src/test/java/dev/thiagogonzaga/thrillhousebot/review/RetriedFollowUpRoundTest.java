@@ -285,10 +285,8 @@ class RetriedFollowUpRoundTest {
             ctx.previousFindingsList(),
             true,
             List.of(),
-            threads,
+            new FollowUpAnalyzer.ReplyThreads(threads, BOT, KnownWriters.ALL),
             List.of(roundOne),
-            BOT,
-            KnownWriters.ALL,
             Set.of(),
             FollowUpAnalyzer.openEarlierRoundFindings(
                 ctx.priorAiResponses(), ctx.lineResolver(), Map.of(), threads, BOT));

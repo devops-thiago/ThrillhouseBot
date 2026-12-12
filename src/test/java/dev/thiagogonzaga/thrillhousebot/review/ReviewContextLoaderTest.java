@@ -2360,9 +2360,7 @@ class ReviewContextLoaderTest {
               anyList(),
               anyBoolean(),
               any(),
-              any(),
-              any(),
-              any(BotIdentity.class),
+              any(FollowUpAnalyzer.ReplyThreads.class),
               any(),
               any(),
               any()))
@@ -2388,12 +2386,10 @@ class ReviewContextLoaderTest {
               eq(parsed.get(0).findings()),
               eq(true),
               any(),
-              any(),
+              any(FollowUpAnalyzer.ReplyThreads.class),
               // U is numbered for a status, as no comparison says whether b.java changed, so the
               // rounds the answered list is read from leave it out (#1701).
               eq(List.of(parsed.get(1).withFindings(List.of()))),
-              any(BotIdentity.class),
-              any(),
               any(),
               any());
     }

@@ -408,10 +408,8 @@ class OpenThreadDuplicateGuardTest {
             roundTwo.findings(),
             true,
             List.of(),
-            threads,
+            new FollowUpAnalyzer.ReplyThreads(threads, BOT, KnownWriters.ALL),
             List.of(roundOne),
-            BOT,
-            KnownWriters.ALL,
             Set.of(),
             List.of(offByOne, pagination, offByOne));
 
@@ -449,10 +447,8 @@ class OpenThreadDuplicateGuardTest {
             List.of(offByOneAgain),
             true,
             List.of(),
-            threads,
+            new FollowUpAnalyzer.ReplyThreads(threads, BOT, KnownWriters.ALL),
             List.of(roundOne),
-            BOT,
-            KnownWriters.ALL,
             Set.of(),
             List.of(offByOne));
 
@@ -479,10 +475,8 @@ class OpenThreadDuplicateGuardTest {
             List.of(quadratic, paginationAgain),
             true,
             List.of(),
-            answered,
+            new FollowUpAnalyzer.ReplyThreads(answered, BOT, KnownWriters.ALL),
             List.of(roundOne),
-            BOT,
-            KnownWriters.ALL,
             Set.of(),
             List.of(offByOne, pagination));
 
@@ -520,10 +514,8 @@ class OpenThreadDuplicateGuardTest {
             roundTwo.findings(),
             true,
             List.of(),
-            posted,
+            new FollowUpAnalyzer.ReplyThreads(posted, BOT, KnownWriters.ALL),
             List.of(first),
-            BOT,
-            KnownWriters.ALL,
             Set.of(),
             open);
 
@@ -557,10 +549,8 @@ class OpenThreadDuplicateGuardTest {
             roundTwo.findings(),
             true,
             List.of(),
-            List.of(),
+            new FollowUpAnalyzer.ReplyThreads(List.of(), BOT, KnownWriters.ALL),
             List.of(roundOne),
-            BOT,
-            KnownWriters.ALL,
             Set.of(),
             List.of(offByOne, overflow, offByOne));
 
@@ -600,10 +590,8 @@ class OpenThreadDuplicateGuardTest {
             List.of(),
             false,
             List.of(),
-            threads,
+            new FollowUpAnalyzer.ReplyThreads(threads, BOT, KnownWriters.ALL),
             List.of(),
-            BOT,
-            KnownWriters.ALL,
             Set.of(),
             List.of(pagination));
 
