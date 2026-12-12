@@ -317,8 +317,16 @@ class ApprovalOnPushTest {
   }
 
   private static ReviewOrchestrator.ReviewRequest request(String sha) {
-    return new ReviewOrchestrator.ReviewRequest(
-        "o", "r", 1, sha, "title", "", "base", "main", 77L, 7L, false, "main");
+    return ReviewOrchestrator.ReviewRequest.builder("o", "r", 1)
+        .commitSha(sha)
+        .prTitle("title")
+        .prDescription("")
+        .baseSha("base")
+        .defaultBranch("main")
+        .installationId(77L)
+        .repositoryId(7L)
+        .baseRef("main")
+        .build();
   }
 
   private static void awaitIdle(ReviewDispatcher dispatcher) {

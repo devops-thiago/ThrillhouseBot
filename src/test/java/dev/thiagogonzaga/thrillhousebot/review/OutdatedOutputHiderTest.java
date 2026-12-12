@@ -327,19 +327,16 @@ class OutdatedOutputHiderTest {
   }
 
   private static ReviewOrchestrator.ReviewRequest request() {
-    return new ReviewOrchestrator.ReviewRequest(
-        "owner",
-        "repo",
-        7,
-        "abcdefgh",
-        "Test PR",
-        "",
-        "base1234567",
-        "main",
-        123L,
-        1L,
-        false,
-        "main");
+    return ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 7)
+        .commitSha("abcdefgh")
+        .prTitle("Test PR")
+        .prDescription("")
+        .baseSha("base1234567")
+        .defaultBranch("main")
+        .installationId(123L)
+        .repositoryId(1L)
+        .baseRef("main")
+        .build();
   }
 
   /** How many patterns {@code action} compiles. */

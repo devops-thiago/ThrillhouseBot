@@ -242,20 +242,16 @@ class ReviewPromptAssemblerTest {
               .build()
               .withVerifiedWriters(KnownWriters.ALL);
       var req =
-          new ReviewOrchestrator.ReviewRequest(
-              "o",
-              "r",
-              1,
-              "headsha",
-              title,
-              body,
-              "basesha",
-              "main",
-              1L,
-              TestScopes.REPOSITORY_ID,
-              false,
-              "main",
-              false);
+          ReviewOrchestrator.ReviewRequest.builder("o", "r", 1)
+              .commitSha("headsha")
+              .prTitle(title)
+              .prDescription(body)
+              .baseSha("basesha")
+              .defaultBranch("main")
+              .installationId(1L)
+              .repositoryId(TestScopes.REPOSITORY_ID)
+              .baseRef("main")
+              .build();
       return assembler.assemble(ctx, req).prContext();
     }
   }
@@ -301,20 +297,16 @@ class ReviewPromptAssemblerTest {
               .build()
               .withVerifiedWriters(KnownWriters.ALL);
       var req =
-          new ReviewOrchestrator.ReviewRequest(
-              "o",
-              "r",
-              1,
-              "headsha",
-              "t",
-              "",
-              "basesha",
-              "main",
-              1L,
-              TestScopes.REPOSITORY_ID,
-              false,
-              "main",
-              false);
+          ReviewOrchestrator.ReviewRequest.builder("o", "r", 1)
+              .commitSha("headsha")
+              .prTitle("t")
+              .prDescription("")
+              .baseSha("basesha")
+              .defaultBranch("main")
+              .installationId(1L)
+              .repositoryId(TestScopes.REPOSITORY_ID)
+              .baseRef("main")
+              .build();
       return assembler.assemble(ctx, req);
     }
   }
@@ -431,20 +423,16 @@ class ReviewPromptAssemblerTest {
               .build()
               .withVerifiedWriters(KnownWriters.ALL);
       var req =
-          new ReviewOrchestrator.ReviewRequest(
-              "o",
-              "r",
-              1,
-              "headsha",
-              "title",
-              "body",
-              "basesha",
-              "main",
-              1L,
-              TestScopes.REPOSITORY_ID,
-              false,
-              "main",
-              false);
+          ReviewOrchestrator.ReviewRequest.builder("o", "r", 1)
+              .commitSha("headsha")
+              .prTitle("title")
+              .prDescription("body")
+              .baseSha("basesha")
+              .defaultBranch("main")
+              .installationId(1L)
+              .repositoryId(TestScopes.REPOSITORY_ID)
+              .baseRef("main")
+              .build();
       return assembler.assemble(ctx, req);
     }
   }
@@ -537,20 +525,16 @@ class ReviewPromptAssemblerTest {
               .build()
               .withVerifiedWriters(KnownWriters.ALL);
       var req =
-          new ReviewOrchestrator.ReviewRequest(
-              "o",
-              "r",
-              1,
-              "headsha",
-              "title",
-              "body",
-              "basesha",
-              "main",
-              1L,
-              TestScopes.REPOSITORY_ID,
-              false,
-              "main",
-              false);
+          ReviewOrchestrator.ReviewRequest.builder("o", "r", 1)
+              .commitSha("headsha")
+              .prTitle("title")
+              .prDescription("body")
+              .baseSha("basesha")
+              .defaultBranch("main")
+              .installationId(1L)
+              .repositoryId(TestScopes.REPOSITORY_ID)
+              .baseRef("main")
+              .build();
       return assembler.assemble(ctx, req);
     }
   }
@@ -628,20 +612,16 @@ class ReviewPromptAssemblerTest {
               .build()
               .withVerifiedWriters(KnownWriters.ALL);
       var req =
-          new ReviewOrchestrator.ReviewRequest(
-              "o",
-              "r",
-              1,
-              "headsha",
-              "title",
-              "body",
-              "basesha",
-              "main",
-              1L,
-              TestScopes.REPOSITORY_ID,
-              false,
-              "main",
-              false);
+          ReviewOrchestrator.ReviewRequest.builder("o", "r", 1)
+              .commitSha("headsha")
+              .prTitle("title")
+              .prDescription("body")
+              .baseSha("basesha")
+              .defaultBranch("main")
+              .installationId(1L)
+              .repositoryId(TestScopes.REPOSITORY_ID)
+              .baseRef("main")
+              .build();
       return assembler.assemble(ctx, req);
     }
   }
@@ -757,20 +737,16 @@ class ReviewPromptAssemblerTest {
               .build()
               .withVerifiedWriters(KnownWriters.ALL);
       var req =
-          new ReviewOrchestrator.ReviewRequest(
-              "o",
-              "r",
-              1,
-              "headsha",
-              "title",
-              "body",
-              "basesha",
-              "main",
-              1L,
-              TestScopes.REPOSITORY_ID,
-              false,
-              "main",
-              false);
+          ReviewOrchestrator.ReviewRequest.builder("o", "r", 1)
+              .commitSha("headsha")
+              .prTitle("title")
+              .prDescription("body")
+              .baseSha("basesha")
+              .defaultBranch("main")
+              .installationId(1L)
+              .repositoryId(TestScopes.REPOSITORY_ID)
+              .baseRef("main")
+              .build();
       return assembler.assemble(
           ctx,
           req,
@@ -1005,20 +981,16 @@ class ReviewPromptAssemblerTest {
               .build()
               .withVerifiedWriters(KnownWriters.ALL);
       var req =
-          new ReviewOrchestrator.ReviewRequest(
-              "o",
-              "r",
-              1,
-              "headsha",
-              "title",
-              prBody,
-              "basesha",
-              "main",
-              1L,
-              TestScopes.REPOSITORY_ID,
-              false,
-              "main",
-              false);
+          ReviewOrchestrator.ReviewRequest.builder("o", "r", 1)
+              .commitSha("headsha")
+              .prTitle("title")
+              .prDescription(prBody)
+              .baseSha("basesha")
+              .defaultBranch("main")
+              .installationId(1L)
+              .repositoryId(TestScopes.REPOSITORY_ID)
+              .baseRef("main")
+              .build();
       return assembler.assemble(
           ctx, req, new ReviewPromptAssembler.TrailingContext("", "", linkedIssues, ""));
     }
@@ -1150,20 +1122,16 @@ class ReviewPromptAssemblerTest {
     }
 
     private static ReviewOrchestrator.ReviewRequest request() {
-      return new ReviewOrchestrator.ReviewRequest(
-          "o",
-          "r",
-          1,
-          "headsha",
-          "title",
-          "body",
-          "basesha",
-          "main",
-          1L,
-          TestScopes.REPOSITORY_ID,
-          false,
-          "main",
-          false);
+      return ReviewOrchestrator.ReviewRequest.builder("o", "r", 1)
+          .commitSha("headsha")
+          .prTitle("title")
+          .prDescription("body")
+          .baseSha("basesha")
+          .defaultBranch("main")
+          .installationId(1L)
+          .repositoryId(TestScopes.REPOSITORY_ID)
+          .baseRef("main")
+          .build();
     }
   }
 }

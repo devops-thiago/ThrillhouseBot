@@ -42,18 +42,15 @@ class HeldReviewDraftCheckTest {
   private final HeldReviewDraftCheck check =
       new HeldReviewDraftCheck(triggerFilter, authClient, prClient);
   private final ReviewOrchestrator.ReviewRequest req =
-      new ReviewOrchestrator.ReviewRequest(
-          "owner",
-          "repo",
-          7,
-          "sha",
-          "title",
-          "",
-          "base",
-          "main",
-          3L,
-          TestScopes.REPOSITORY_ID,
-          false);
+      ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 7)
+          .commitSha("sha")
+          .prTitle("title")
+          .prDescription("")
+          .baseSha("base")
+          .defaultBranch("main")
+          .installationId(3L)
+          .repositoryId(TestScopes.REPOSITORY_ID)
+          .build();
 
   private void draftsAreSkipped() {
     when(triggerFilter.skipsDrafts()).thenReturn(true);

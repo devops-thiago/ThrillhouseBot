@@ -368,19 +368,16 @@ public class WebhookEvents {
         }
 
         var request =
-            new ReviewOrchestrator.ReviewRequest(
-                repo.owner().login(),
-                repo.name(),
-                pr.number(),
-                pr.head().sha(),
-                pr.title(),
-                pr.body() != null ? pr.body() : "",
-                pr.base().sha(),
-                repo.defaultBranch(),
-                payload.installation().id(),
-                repo.id(),
-                false,
-                pr.base().ref());
+            ReviewOrchestrator.ReviewRequest.builder(repo.owner().login(), repo.name(), pr.number())
+                .commitSha(pr.head().sha())
+                .prTitle(pr.title())
+                .prDescription(pr.body() != null ? pr.body() : "")
+                .baseSha(pr.base().sha())
+                .defaultBranch(repo.defaultBranch())
+                .installationId(payload.installation().id())
+                .repositoryId(repo.id())
+                .baseRef(pr.base().ref())
+                .build();
         if (heldByRateWindow(action, request)) {
           yield withdrawalQueued;
         }
@@ -864,18 +861,14 @@ public class WebhookEvents {
     }
     log.info("Manual review triggered by @{} on PR #{}", ctx.login(), ctx.prNumber());
     return reviewDispatcher.dispatch(
-        new ReviewOrchestrator.ReviewRequest(
-            ctx.owner(),
-            ctx.repo(),
-            ctx.prNumber(),
-            "",
-            "(manual review)",
-            "",
-            "",
-            ctx.defaultBranch(),
-            ctx.installationId(),
-            ctx.repositoryId(),
-            true));
+        ReviewOrchestrator.ReviewRequest.builder(ctx.owner(), ctx.repo(), ctx.prNumber())
+            .prTitle("(manual review)")
+            .prDescription("")
+            .defaultBranch(ctx.defaultBranch())
+            .installationId(ctx.installationId())
+            .repositoryId(ctx.repositoryId())
+            .manualTrigger(true)
+            .build());
   }
 
   /**

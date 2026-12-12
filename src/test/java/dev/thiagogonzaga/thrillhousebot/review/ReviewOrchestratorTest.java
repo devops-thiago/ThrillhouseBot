@@ -1820,18 +1820,15 @@ class ReviewOrchestratorTest {
             .thenThrow(new RuntimeException("stop early"));
 
         orchestrator.review(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                42,
-                "abcdefgh",
-                "Test PR",
-                "",
-                "base1234567",
-                "main",
-                123L,
-                TestScopes.REPOSITORY_ID,
-                false));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("abcdefgh")
+                .prTitle("Test PR")
+                .prDescription("")
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .build());
 
         var inputsCaptor = ArgumentCaptor.forClass(AiReviewService.PromptInputs.class);
         verify(aiReviewService).review(eq(session), inputsCaptor.capture());
@@ -2026,18 +2023,15 @@ class ReviewOrchestratorTest {
                                 "retries 3 times", "unmet", "other words"))));
 
         orchestrator.review(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                42,
-                "abcdefgh",
-                "Test PR",
-                "",
-                "base1234567",
-                "main",
-                123L,
-                TestScopes.REPOSITORY_ID,
-                false));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("abcdefgh")
+                .prTitle("Test PR")
+                .prDescription("")
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .build());
 
         var stored = ArgumentCaptor.forClass(String.class);
         verify(session, atLeastOnce()).setAiResponseJson(stored.capture());
@@ -2113,18 +2107,15 @@ class ReviewOrchestratorTest {
                 new ReviewResponse(List.of(), List.of(), null).withLinkedIssueCriteria(verdicts));
 
         orchestrator.review(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                42,
-                head,
-                "Test PR",
-                "",
-                "base1234567",
-                "main",
-                123L,
-                TestScopes.REPOSITORY_ID,
-                false));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha(head)
+                .prTitle("Test PR")
+                .prDescription("")
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .build());
 
         var stored = ArgumentCaptor.forClass(String.class);
         verify(session, atLeastOnce()).setAiResponseJson(stored.capture());
@@ -2308,18 +2299,15 @@ class ReviewOrchestratorTest {
             .thenReturn(new ReviewResponse(List.of(), List.of(), null));
 
         orchestrator.review(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                42,
-                "abcdefgh",
-                "Test PR",
-                "",
-                "base1234567",
-                "main",
-                123L,
-                TestScopes.REPOSITORY_ID,
-                false));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("abcdefgh")
+                .prTitle("Test PR")
+                .prDescription("")
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .build());
 
         var contextCaptor = ArgumentCaptor.forClass(VerdictBuilder.RoundSources.class);
         verify(verdictBuilder).build(any(), any(), any(), any(), contextCaptor.capture());
@@ -2369,18 +2357,15 @@ class ReviewOrchestratorTest {
             .thenReturn(new ReviewResponse(List.of(), List.of(), null));
 
         orchestrator.review(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                42,
-                "abcdefgh",
-                "Test PR",
-                body,
-                "base1234567",
-                "main",
-                123L,
-                TestScopes.REPOSITORY_ID,
-                false));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("abcdefgh")
+                .prTitle("Test PR")
+                .prDescription(body)
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .build());
 
         var text = PromptSections.prContext("Test PR", body);
         var sources = ArgumentCaptor.forClass(VerdictBuilder.RoundSources.class);
@@ -2448,18 +2433,15 @@ class ReviewOrchestratorTest {
             .thenThrow(new RuntimeException("stop early"));
 
         orchestrator.review(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                42,
-                "abcdefgh",
-                "Test PR",
-                "",
-                "base1234567",
-                "main",
-                123L,
-                TestScopes.REPOSITORY_ID,
-                false));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("abcdefgh")
+                .prTitle("Test PR")
+                .prDescription("")
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .build());
 
         var inputsCaptor = ArgumentCaptor.forClass(AiReviewService.PromptInputs.class);
         verify(aiReviewService).review(eq(session), inputsCaptor.capture());
@@ -2507,18 +2489,15 @@ class ReviewOrchestratorTest {
             .thenThrow(new RuntimeException("AI service unavailable"));
 
         orchestrator.review(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                42,
-                "abcdefgh",
-                "Test PR",
-                "",
-                "base1234567",
-                "main",
-                123L,
-                TestScopes.REPOSITORY_ID,
-                false));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("abcdefgh")
+                .prTitle("Test PR")
+                .prDescription("")
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .build());
 
         verify(session).setStatus(ReviewSession.STATUS_FAILED);
         verify(session)
@@ -2572,18 +2551,15 @@ class ReviewOrchestratorTest {
             .thenThrow(new RuntimeException("GitHub check run API error"));
 
         orchestrator.review(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                42,
-                "abcdefgh",
-                "Test PR",
-                "",
-                "base1234567",
-                "main",
-                123L,
-                TestScopes.REPOSITORY_ID,
-                false));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("abcdefgh")
+                .prTitle("Test PR")
+                .prDescription("")
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .build());
 
         verify(checkRunClient, never())
             .updateCheckRun(anyString(), anyString(), anyString(), anyString(), anyLong(), any());
@@ -2635,18 +2611,15 @@ class ReviewOrchestratorTest {
             .updateCheckRun(anyString(), anyString(), anyString(), anyString(), anyLong(), any());
 
         orchestrator.review(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                42,
-                "abcdefgh",
-                "Test PR",
-                "",
-                "base1234567",
-                "main",
-                123L,
-                TestScopes.REPOSITORY_ID,
-                false));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("abcdefgh")
+                .prTitle("Test PR")
+                .prDescription("")
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .build());
 
         verify(checkRunClient, times(2))
             .updateCheckRun(anyString(), anyString(), anyString(), anyString(), eq(1L), any());
@@ -2698,18 +2671,15 @@ class ReviewOrchestratorTest {
             .updateCheckRun(anyString(), anyString(), anyString(), anyString(), anyLong(), any());
 
         orchestrator.review(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                42,
-                "abcdefgh",
-                "Test PR",
-                "",
-                "base1234567",
-                "main",
-                123L,
-                TestScopes.REPOSITORY_ID,
-                false));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("abcdefgh")
+                .prTitle("Test PR")
+                .prDescription("")
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .build());
 
         verify(reviewClient)
             .createReview(anyString(), anyString(), anyString(), anyString(), anyInt(), any());
@@ -2769,18 +2739,15 @@ class ReviewOrchestratorTest {
             .createComment(anyString(), anyString(), anyString(), anyString(), anyInt(), any());
 
         orchestrator.review(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                42,
-                "abcdefgh",
-                "Test PR",
-                "",
-                "base1234567",
-                "main",
-                123L,
-                TestScopes.REPOSITORY_ID,
-                false));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("abcdefgh")
+                .prTitle("Test PR")
+                .prDescription("")
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .build());
 
         verify(reviewClient)
             .createReview(anyString(), anyString(), anyString(), anyString(), anyInt(), any());
@@ -2825,18 +2792,15 @@ class ReviewOrchestratorTest {
             .thenThrow(new RuntimeException("502 Bad Gateway"));
 
         orchestrator.review(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                42,
-                "abcdefgh",
-                "Test PR",
-                "",
-                "base1234567",
-                "main",
-                123L,
-                TestScopes.REPOSITORY_ID,
-                false));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("abcdefgh")
+                .prTitle("Test PR")
+                .prDescription("")
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .build());
 
         verify(session).setStatus(ReviewSession.STATUS_FAILED);
         verify(commentClient)
@@ -2887,18 +2851,15 @@ class ReviewOrchestratorTest {
         doThrow(new RuntimeException("db down")).when(sessionPersistence).update(anyLong(), any());
 
         orchestrator.review(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                42,
-                "abcdefgh",
-                "Test PR",
-                "",
-                "base1234567",
-                "main",
-                123L,
-                TestScopes.REPOSITORY_ID,
-                false));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("abcdefgh")
+                .prTitle("Test PR")
+                .prDescription("")
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .build());
 
         verify(reviewClient)
             .createReview(anyString(), anyString(), anyString(), anyString(), anyInt(), any());
@@ -2981,18 +2942,15 @@ class ReviewOrchestratorTest {
         var surfaced =
             orchestrator
                 .review(
-                    new ReviewOrchestrator.ReviewRequest(
-                        "owner",
-                        "repo",
-                        42,
-                        "abcdefgh",
-                        "Test PR",
-                        "",
-                        "base1234567",
-                        "main",
-                        123L,
-                        TestScopes.REPOSITORY_ID,
-                        false))
+                    ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                        .commitSha("abcdefgh")
+                        .prTitle("Test PR")
+                        .prDescription("")
+                        .baseSha("base1234567")
+                        .defaultBranch("main")
+                        .installationId(123L)
+                        .repositoryId(TestScopes.REPOSITORY_ID)
+                        .build())
                 .isPresent();
 
         assertTrue(surfaced);
@@ -3027,18 +2985,15 @@ class ReviewOrchestratorTest {
             .thenThrow(new RuntimeException("500 Server Error"));
 
         orchestrator.review(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                42,
-                "abcdefgh",
-                "Test PR",
-                "",
-                "base1234567",
-                "main",
-                123L,
-                TestScopes.REPOSITORY_ID,
-                false));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("abcdefgh")
+                .prTitle("Test PR")
+                .prDescription("")
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .build());
 
         verify(reviewClient, never())
             .createReview(anyString(), anyString(), anyString(), anyString(), anyInt(), any());
@@ -3097,18 +3052,15 @@ class ReviewOrchestratorTest {
             .thenReturn("## Summary\nEverything's coming up Thrillhouse! 🎉");
 
         orchestrator.review(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                42,
-                "abcdefgh",
-                "Test PR",
-                "",
-                "base1234567",
-                "main",
-                123L,
-                TestScopes.REPOSITORY_ID,
-                false));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("abcdefgh")
+                .prTitle("Test PR")
+                .prDescription("")
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .build());
 
         verify(reviewClient)
             .createReview(
@@ -3185,18 +3137,15 @@ class ReviewOrchestratorTest {
             .thenReturn(new ReviewResponse(List.of(), List.of(), summary));
 
         orchestrator.review(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                42,
-                "abcdefgh",
-                "Test PR",
-                "",
-                "base1234567",
-                "main",
-                123L,
-                TestScopes.REPOSITORY_ID,
-                false));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("abcdefgh")
+                .prTitle("Test PR")
+                .prDescription("")
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .build());
 
         var captor = ArgumentCaptor.forClass(PrLabeler.LabelRequest.class);
         verify(labeler).applyOrSuggest(captor.capture());
@@ -3247,18 +3196,15 @@ class ReviewOrchestratorTest {
         doThrow(new RuntimeException("labeler boom")).when(labeler).applyOrSuggest(any());
 
         orchestrator.review(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                42,
-                "abcdefgh",
-                "Test PR",
-                "",
-                "base1234567",
-                "main",
-                123L,
-                TestScopes.REPOSITORY_ID,
-                false));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("abcdefgh")
+                .prTitle("Test PR")
+                .prDescription("")
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .build());
 
         verify(reviewClient)
             .createReview(
@@ -3326,18 +3272,15 @@ class ReviewOrchestratorTest {
             .thenReturn(new ReviewResponse(List.of(), List.of(), summary));
 
         orchestrator.review(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                42,
-                "abcdefgh",
-                "Test PR",
-                "",
-                "base1234567",
-                "main",
-                123L,
-                TestScopes.REPOSITORY_ID,
-                false));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("abcdefgh")
+                .prTitle("Test PR")
+                .prDescription("")
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .build());
 
         verify(reviewClient, times(1))
             .listReviews(anyString(), anyString(), anyString(), anyString(), anyInt());
@@ -3396,18 +3339,15 @@ class ReviewOrchestratorTest {
             .setAiResponseJson(anyString());
 
         orchestrator.review(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                42,
-                "abcdefgh",
-                "Test PR",
-                "",
-                "base1234567",
-                "main",
-                123L,
-                TestScopes.REPOSITORY_ID,
-                false));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("abcdefgh")
+                .prTitle("Test PR")
+                .prDescription("")
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .build());
 
         var updater = ArgumentCaptor.forClass(java.util.function.Consumer.class);
         verify(sessionPersistence).update(eq(1L), updater.capture());
@@ -3461,18 +3401,15 @@ class ReviewOrchestratorTest {
                     List.of(),
                     null));
         orchestrator.review(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                42,
-                "abcdefgh",
-                "Test PR",
-                "",
-                "base1234567",
-                "main",
-                123L,
-                TestScopes.REPOSITORY_ID,
-                false));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("abcdefgh")
+                .prTitle("Test PR")
+                .prDescription("")
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .build());
 
         verify(reviewClient)
             .createPullRequestComment(
@@ -3531,18 +3468,15 @@ class ReviewOrchestratorTest {
                     List.of(),
                     null));
         orchestrator.review(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                42,
-                "abcdefgh",
-                "Test PR",
-                "",
-                "base1234567",
-                "main",
-                123L,
-                TestScopes.REPOSITORY_ID,
-                false));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("abcdefgh")
+                .prTitle("Test PR")
+                .prDescription("")
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .build());
 
         var formatted = ArgumentCaptor.forClass(Finding.class);
         verify(suggestionFormatter, atLeastOnce())
@@ -3618,18 +3552,15 @@ class ReviewOrchestratorTest {
                     null));
 
         var request =
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                42,
-                "abcdefgh",
-                "Test PR",
-                "",
-                "base1234567",
-                "main",
-                123L,
-                TestScopes.REPOSITORY_ID,
-                false);
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("abcdefgh")
+                .prTitle("Test PR")
+                .prDescription("")
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .build();
         assertThrows(StackOverflowError.class, () -> orchestrator.review(request));
 
         // The summary was written and the review was not posted.
@@ -3688,18 +3619,15 @@ class ReviewOrchestratorTest {
                     null));
 
         orchestrator.review(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                42,
-                "abcdefgh",
-                "Test PR",
-                "",
-                "base1234567",
-                "main",
-                123L,
-                TestScopes.REPOSITORY_ID,
-                false));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("abcdefgh")
+                .prTitle("Test PR")
+                .prDescription("")
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .build());
 
         verify(reviewClient, never())
             .createReview(anyString(), anyString(), anyString(), anyString(), anyInt(), any());
@@ -3787,18 +3715,15 @@ class ReviewOrchestratorTest {
                     null));
 
         orchestrator.review(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                42,
-                "abcdefgh",
-                "Test PR",
-                "",
-                "base1234567",
-                "main",
-                123L,
-                TestScopes.REPOSITORY_ID,
-                false));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("abcdefgh")
+                .prTitle("Test PR")
+                .prDescription("")
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .build());
 
         verify(commentClient, never())
             .createComment(anyString(), anyString(), anyString(), anyString(), anyInt(), any());
@@ -3893,18 +3818,15 @@ class ReviewOrchestratorTest {
                     null));
 
         orchestrator.review(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                42,
-                "abcdefgh",
-                "Test PR",
-                "",
-                "base1234567",
-                "main",
-                123L,
-                TestScopes.REPOSITORY_ID,
-                false));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("abcdefgh")
+                .prTitle("Test PR")
+                .prDescription("")
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .build());
 
         // The round sends one review notification: verdict, delta and findings together.
         verify(commentClient, never())
@@ -4243,20 +4165,18 @@ class ReviewOrchestratorTest {
         when(followUpSummaryConfig.enabled()).thenThrow(new RuntimeException("config unavailable"));
       }
       orchestrator.review(
-          new ReviewOrchestrator.ReviewRequest(
-              "owner",
-              "repo",
-              42,
-              "abcdefgh",
-              "Test PR",
-              "",
-              "base1234567",
-              "main",
-              123L,
-              TestScopes.REPOSITORY_ID,
-              forceSummary,
-              "main",
-              forceSummary));
+          ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+              .commitSha("abcdefgh")
+              .prTitle("Test PR")
+              .prDescription("")
+              .baseSha("base1234567")
+              .defaultBranch("main")
+              .installationId(123L)
+              .repositoryId(TestScopes.REPOSITORY_ID)
+              .manualTrigger(forceSummary)
+              .baseRef("main")
+              .forceSummary(forceSummary)
+              .build());
       return session;
     }
 
@@ -4344,20 +4264,18 @@ class ReviewOrchestratorTest {
       when(aiReviewService.review(any(ReviewSession.class), any()))
           .thenReturn(new ReviewResponse(List.of(), List.of(), null));
       orchestrator.review(
-          new ReviewOrchestrator.ReviewRequest(
-              "owner",
-              "repo",
-              42,
-              "abcdefgh",
-              "Test PR",
-              "",
-              "base1234567",
-              "main",
-              123L,
-              TestScopes.REPOSITORY_ID,
-              true,
-              "main",
-              true));
+          ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+              .commitSha("abcdefgh")
+              .prTitle("Test PR")
+              .prDescription("")
+              .baseSha("base1234567")
+              .defaultBranch("main")
+              .installationId(123L)
+              .repositoryId(TestScopes.REPOSITORY_ID)
+              .manualTrigger(true)
+              .baseRef("main")
+              .forceSummary(true)
+              .build());
       return session;
     }
 
@@ -4432,18 +4350,15 @@ class ReviewOrchestratorTest {
                 anyString(), anyString(), anyString(), anyString(), anyInt(), any());
 
         orchestrator.review(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                42,
-                "abcdefgh",
-                "Test PR",
-                "",
-                "base1234567",
-                "main",
-                123L,
-                TestScopes.REPOSITORY_ID,
-                false));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("abcdefgh")
+                .prTitle("Test PR")
+                .prDescription("")
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .build());
 
         verify(reviewClient)
             .createReview(anyString(), anyString(), anyString(), anyString(), anyInt(), any());
@@ -4504,20 +4419,18 @@ class ReviewOrchestratorTest {
             .thenReturn(new ReviewResponse(List.of(), List.of(), null));
 
         orchestrator.review(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                42,
-                "abcdefgh",
-                "(manual summary)",
-                "",
-                "base1234567",
-                "main",
-                123L,
-                TestScopes.REPOSITORY_ID,
-                true,
-                "main",
-                true));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("abcdefgh")
+                .prTitle("(manual summary)")
+                .prDescription("")
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .manualTrigger(true)
+                .baseRef("main")
+                .forceSummary(true)
+                .build());
 
         var body = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
         verify(commentClient)
@@ -4591,20 +4504,18 @@ class ReviewOrchestratorTest {
             .createComment(anyString(), anyString(), anyString(), anyString(), anyInt(), any());
 
         orchestrator.review(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                42,
-                "abcdefgh",
-                "(manual summary)",
-                "",
-                "base1234567",
-                "main",
-                123L,
-                TestScopes.REPOSITORY_ID,
-                true,
-                "main",
-                true));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("abcdefgh")
+                .prTitle("(manual summary)")
+                .prDescription("")
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .manualTrigger(true)
+                .baseRef("main")
+                .forceSummary(true)
+                .build());
 
         var captor = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
         verify(reviewClient)
@@ -4682,20 +4593,18 @@ class ReviewOrchestratorTest {
         }
 
         orchestrator.review(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                42,
-                "abcdefgh",
-                "(manual summary)",
-                "",
-                "base1234567",
-                "main",
-                123L,
-                TestScopes.REPOSITORY_ID,
-                true,
-                "main",
-                true));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("abcdefgh")
+                .prTitle("(manual summary)")
+                .prDescription("")
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .manualTrigger(true)
+                .baseRef("main")
+                .forceSummary(true)
+                .build());
 
         var captor = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
         verify(reviewClient)
@@ -4760,18 +4669,15 @@ class ReviewOrchestratorTest {
                     null));
 
         orchestrator.review(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                42,
-                "abcdefgh",
-                "Test PR",
-                "",
-                "base1234567",
-                "main",
-                123L,
-                TestScopes.REPOSITORY_ID,
-                false));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("abcdefgh")
+                .prTitle("Test PR")
+                .prDescription("")
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .build());
 
         // The round held back by CI already posted the summary, so this round rewrites that comment
         // with its own render instead of posting a second one (#868).
@@ -4848,18 +4754,15 @@ class ReviewOrchestratorTest {
             .thenReturn(new ReviewResponse(List.of(), List.of(), null));
 
         orchestrator.review(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                42,
-                "abcdefgh",
-                "Test PR",
-                "",
-                "base1234567",
-                "main",
-                123L,
-                TestScopes.REPOSITORY_ID,
-                false));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("abcdefgh")
+                .prTitle("Test PR")
+                .prDescription("")
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .build());
 
         verify(aiReviewService).review(any(ReviewSession.class), any());
         verify(session).setStatus(ReviewSession.STATUS_COMPLETED);
@@ -4989,18 +4892,15 @@ class ReviewOrchestratorTest {
                     null));
 
         orchestrator.review(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                42,
-                "abcdefgh",
-                "Test PR",
-                "",
-                "base1234567",
-                "main",
-                123L,
-                TestScopes.REPOSITORY_ID,
-                false));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("abcdefgh")
+                .prTitle("Test PR")
+                .prDescription("")
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .build());
 
         verify(reviewClient)
             .createPullRequestComment(
@@ -5124,18 +5024,15 @@ class ReviewOrchestratorTest {
         var surfaced =
             orchestrator
                 .review(
-                    new ReviewOrchestrator.ReviewRequest(
-                        "owner",
-                        "repo",
-                        42,
-                        "abcdefgh",
-                        "Test PR",
-                        "",
-                        "base1234567",
-                        "main",
-                        123L,
-                        TestScopes.REPOSITORY_ID,
-                        false))
+                    ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                        .commitSha("abcdefgh")
+                        .prTitle("Test PR")
+                        .prDescription("")
+                        .baseSha("base1234567")
+                        .defaultBranch("main")
+                        .installationId(123L)
+                        .repositoryId(TestScopes.REPOSITORY_ID)
+                        .build())
                 .isPresent();
 
         assertFalse(surfaced);
@@ -5190,18 +5087,15 @@ class ReviewOrchestratorTest {
     }
 
     private static ReviewOrchestrator.ReviewRequest headRequest() {
-      return new ReviewOrchestrator.ReviewRequest(
-          "owner",
-          "repo",
-          42,
-          "abcdefgh",
-          "Test PR",
-          "",
-          "base1234567",
-          "main",
-          123L,
-          TestScopes.REPOSITORY_ID,
-          false);
+      return ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+          .commitSha("abcdefgh")
+          .prTitle("Test PR")
+          .prDescription("")
+          .baseSha("base1234567")
+          .defaultBranch("main")
+          .installationId(123L)
+          .repositoryId(TestScopes.REPOSITORY_ID)
+          .build();
     }
 
     @Test
@@ -5548,18 +5442,15 @@ class ReviewOrchestratorTest {
   class ReviewFailureHandling {
 
     private ReviewOrchestrator.ReviewRequest reviewRequest() {
-      return new ReviewOrchestrator.ReviewRequest(
-          "owner",
-          "repo",
-          42,
-          "abcdefgh",
-          "Test PR",
-          "",
-          "base1234567",
-          "main",
-          123L,
-          TestScopes.REPOSITORY_ID,
-          false);
+      return ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+          .commitSha("abcdefgh")
+          .prTitle("Test PR")
+          .prDescription("")
+          .baseSha("base1234567")
+          .defaultBranch("main")
+          .installationId(123L)
+          .repositoryId(TestScopes.REPOSITORY_ID)
+          .build();
     }
 
     @Test
@@ -7276,18 +7167,15 @@ class ReviewOrchestratorTest {
   class HandleReviewFailure {
 
     private ReviewOrchestrator.ReviewRequest reviewRequest() {
-      return new ReviewOrchestrator.ReviewRequest(
-          "owner",
-          "repo",
-          7,
-          "sha",
-          "title",
-          "",
-          "base",
-          "main",
-          99L,
-          TestScopes.REPOSITORY_ID,
-          false);
+      return ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 7)
+          .commitSha("sha")
+          .prTitle("title")
+          .prDescription("")
+          .baseSha("base")
+          .defaultBranch("main")
+          .installationId(99L)
+          .repositoryId(TestScopes.REPOSITORY_ID)
+          .build();
     }
 
     private ReviewSession reviewSession() {
@@ -9047,18 +8935,15 @@ class ReviewOrchestratorTest {
     }
 
     private ReviewOrchestrator.ReviewRequest followUpRequest() {
-      return new ReviewOrchestrator.ReviewRequest(
-          "owner",
-          "repo",
-          42,
-          "abcdefgh",
-          "Test PR",
-          "",
-          "base1234567",
-          "main",
-          123L,
-          TestScopes.REPOSITORY_ID,
-          false);
+      return ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+          .commitSha("abcdefgh")
+          .prTitle("Test PR")
+          .prDescription("")
+          .baseSha("base1234567")
+          .defaultBranch("main")
+          .installationId(123L)
+          .repositoryId(TestScopes.REPOSITORY_ID)
+          .build();
     }
   }
 
@@ -9068,8 +8953,15 @@ class ReviewOrchestratorTest {
     private static final String AUTH = "auth";
 
     private ReviewOrchestrator.ReviewRequest request() {
-      return new ReviewOrchestrator.ReviewRequest(
-          "owner", "repo", 5, "sha", "t", "", "base", "main", 1L, TestScopes.REPOSITORY_ID, false);
+      return ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 5)
+          .commitSha("sha")
+          .prTitle("t")
+          .prDescription("")
+          .baseSha("base")
+          .defaultBranch("main")
+          .installationId(1L)
+          .repositoryId(TestScopes.REPOSITORY_ID)
+          .build();
     }
 
     private GitHubReviewClient.PullRequestComment rootComment() {
@@ -9284,18 +9176,15 @@ class ReviewOrchestratorTest {
   class ResolveMissingPrDetailsIntegration {
 
     private ReviewOrchestrator.ReviewRequest manualRequest(String sha) {
-      return new ReviewOrchestrator.ReviewRequest(
-          "owner",
-          "repo",
-          7,
-          sha,
-          "(manual review)",
-          "",
-          "",
-          "main",
-          123L,
-          TestScopes.REPOSITORY_ID,
-          true);
+      return ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 7)
+          .commitSha(sha)
+          .prTitle("(manual review)")
+          .prDescription("")
+          .defaultBranch("main")
+          .installationId(123L)
+          .repositoryId(TestScopes.REPOSITORY_ID)
+          .manualTrigger(true)
+          .build();
     }
 
     @Test
@@ -9436,18 +9325,14 @@ class ReviewOrchestratorTest {
             .thenReturn(new ReviewResponse(List.of(), List.of(), null));
 
         orchestrator.review(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                7,
-                "",
-                "(manual review)",
-                "",
-                "",
-                "main",
-                123L,
-                TestScopes.REPOSITORY_ID,
-                true));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 7)
+                .prTitle("(manual review)")
+                .prDescription("")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .manualTrigger(true)
+                .build());
 
         verify(checkRunClient)
             .updateCheckRun(anyString(), anyString(), anyString(), anyString(), anyLong(), any());
@@ -9496,19 +9381,16 @@ class ReviewOrchestratorTest {
     }
 
     private ReviewOrchestrator.ReviewRequest request() {
-      return new ReviewOrchestrator.ReviewRequest(
-          "owner",
-          "repo",
-          42,
-          "abcdefgh",
-          "Test PR",
-          "",
-          "base1234567",
-          "main",
-          123L,
-          TestScopes.REPOSITORY_ID,
-          false,
-          "main");
+      return ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+          .commitSha("abcdefgh")
+          .prTitle("Test PR")
+          .prDescription("")
+          .baseSha("base1234567")
+          .defaultBranch("main")
+          .installationId(123L)
+          .repositoryId(TestScopes.REPOSITORY_ID)
+          .baseRef("main")
+          .build();
     }
 
     private static GitHubCheckRunClient.CheckRunsResponse buildCheck(
@@ -10082,23 +9964,21 @@ class ReviewOrchestratorTest {
                   "base64",
                   40));
       var described =
-          new ReviewOrchestrator.ReviewRequest(
-              "owner",
-              "repo",
-              42,
-              "abcdefgh",
-              "Test PR",
-              """
+          ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+              .commitSha("abcdefgh")
+              .prTitle("Test PR")
+              .prDescription(
+                  """
               Criteria 1 and 2 shipped in 0.7.1:
 
               - The check run reports the open total with the new count separate: \
-              `VerdictBuilder.newFindingsSummary`.""",
-              "base1234567",
-              "main",
-              123L,
-              TestScopes.REPOSITORY_ID,
-              false,
-              "main");
+              `VerdictBuilder.newFindingsSummary`.""")
+              .baseSha("base1234567")
+              .defaultBranch("main")
+              .installationId(123L)
+              .repositoryId(TestScopes.REPOSITORY_ID)
+              .baseRef("main")
+              .build();
 
       try (var mockedStatic = mockStatic(ReviewSession.class)) {
         var session = sessionWithPublicId();
@@ -10299,19 +10179,17 @@ class ReviewOrchestratorTest {
         assertTrue(
             orchestrator
                 .review(
-                    new ReviewOrchestrator.ReviewRequest(
-                        "owner",
-                        "repo",
-                        42,
-                        "abcdefgh",
-                        "Test PR",
-                        "",
-                        "base1234567",
-                        "main",
-                        123L,
-                        TestScopes.REPOSITORY_ID,
-                        true,
-                        "main"))
+                    ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                        .commitSha("abcdefgh")
+                        .prTitle("Test PR")
+                        .prDescription("")
+                        .baseSha("base1234567")
+                        .defaultBranch("main")
+                        .installationId(123L)
+                        .repositoryId(TestScopes.REPOSITORY_ID)
+                        .manualTrigger(true)
+                        .baseRef("main")
+                        .build())
                 .isPresent());
 
         verify(labelGate, never()).currentLabels(anyString(), anyString(), anyString(), anyInt());
@@ -10521,18 +10399,15 @@ class ReviewOrchestratorTest {
                     new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
                         1L, "build", "completed", "success", null))));
         var noBaseRef =
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                42,
-                "abcdefgh",
-                "Test PR",
-                "",
-                "base1234567",
-                "main",
-                123L,
-                TestScopes.REPOSITORY_ID,
-                false);
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("abcdefgh")
+                .prTitle("Test PR")
+                .prDescription("")
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .build();
 
         orchestrator.review(noBaseRef);
 
@@ -10975,18 +10850,15 @@ class ReviewOrchestratorTest {
     }
 
     private static ReviewOrchestrator.ReviewRequest requestFor(String sha) {
-      return new ReviewOrchestrator.ReviewRequest(
-          "owner",
-          "repo",
-          42,
-          sha,
-          "Test PR",
-          "",
-          "base1234567",
-          "main",
-          123L,
-          TestScopes.REPOSITORY_ID,
-          false);
+      return ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+          .commitSha(sha)
+          .prTitle("Test PR")
+          .prDescription("")
+          .baseSha("base1234567")
+          .defaultBranch("main")
+          .installationId(123L)
+          .repositoryId(TestScopes.REPOSITORY_ID)
+          .build();
     }
 
     private ReviewSession stubbedSession() {
@@ -12867,18 +12739,15 @@ class ReviewOrchestratorTest {
         when(aiReviewService.review(any(ReviewSession.class), any())).thenReturn(response);
 
         orchestrator.review(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                42,
-                "abcdefgh",
-                "Test PR",
-                "",
-                "base1234567",
-                "main",
-                123L,
-                TestScopes.REPOSITORY_ID,
-                false));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("abcdefgh")
+                .prTitle("Test PR")
+                .prDescription("")
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .build());
         return session;
       }
     }
@@ -13256,18 +13125,15 @@ class ReviewOrchestratorTest {
       var realOrchestrator = newOrchestrator();
 
       realOrchestrator.review(
-          new ReviewOrchestrator.ReviewRequest(
-              "owner",
-              "repo",
-              42,
-              "abcdefgh",
-              "Test PR",
-              "",
-              "base1234567",
-              "main",
-              123L,
-              TestScopes.REPOSITORY_ID,
-              false));
+          ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+              .commitSha("abcdefgh")
+              .prTitle("Test PR")
+              .prDescription("")
+              .baseSha("base1234567")
+              .defaultBranch("main")
+              .installationId(123L)
+              .repositoryId(TestScopes.REPOSITORY_ID)
+              .build());
 
       var postedSummary = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
       verify(commentClient)
@@ -13349,18 +13215,15 @@ class ReviewOrchestratorTest {
       var realOrchestrator = newOrchestrator();
 
       realOrchestrator.review(
-          new ReviewOrchestrator.ReviewRequest(
-              "owner",
-              "repo",
-              42,
-              "abcdefgh",
-              "Test PR",
-              "",
-              "base1234567",
-              "main",
-              123L,
-              TestScopes.REPOSITORY_ID,
-              false));
+          ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+              .commitSha("abcdefgh")
+              .prTitle("Test PR")
+              .prDescription("")
+              .baseSha("base1234567")
+              .defaultBranch("main")
+              .installationId(123L)
+              .repositoryId(TestScopes.REPOSITORY_ID)
+              .build());
 
       var postedComment =
           ArgumentCaptor.forClass(GitHubReviewClient.CreatePullRequestCommentRequest.class);
@@ -13598,19 +13461,16 @@ class ReviewOrchestratorTest {
             .thenReturn(InstructionsResolver.ResolvedInstructions.EMPTY);
         when(aiReviewService.review(any(ReviewSession.class), any())).thenReturn(ai);
         orchestrator.review(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                42,
-                "abcdefgh",
-                "Test PR",
-                "",
-                "base1234567",
-                "main",
-                123L,
-                TestScopes.REPOSITORY_ID,
-                false,
-                "main"));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("abcdefgh")
+                .prTitle("Test PR")
+                .prDescription("")
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .baseRef("main")
+                .build());
       }
     }
 
@@ -13695,18 +13555,15 @@ class ReviewOrchestratorTest {
         when(aiReviewService.review(any(ReviewSession.class), any())).thenReturn(response);
 
         orchestrator.review(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                42,
-                "abcdefgh",
-                "Test PR",
-                "",
-                "base1234567",
-                "main",
-                123L,
-                TestScopes.REPOSITORY_ID,
-                false));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("abcdefgh")
+                .prTitle("Test PR")
+                .prDescription("")
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .build());
       }
     }
 

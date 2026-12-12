@@ -42,18 +42,16 @@ final class PrePublishGuardFixtures {
   private PrePublishGuardFixtures() {}
 
   static ReviewOrchestrator.ReviewRequest request(boolean manual) {
-    return new ReviewOrchestrator.ReviewRequest(
-        "owner",
-        "repo",
-        42,
-        "abcdefgh",
-        "T",
-        "",
-        "base",
-        "main",
-        1L,
-        TestScopes.REPOSITORY_ID,
-        manual);
+    return ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+        .commitSha("abcdefgh")
+        .prTitle("T")
+        .prDescription("")
+        .baseSha("base")
+        .defaultBranch("main")
+        .installationId(1L)
+        .repositoryId(TestScopes.REPOSITORY_ID)
+        .manualTrigger(manual)
+        .build();
   }
 
   static PrePublishGuard.Review review(boolean manual, long checkRunId) {

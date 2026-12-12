@@ -425,17 +425,12 @@ class DeferredReviewReleaseTest {
    * what the store keeps of a request that carries both.
    */
   private static ReviewOrchestrator.ReviewRequest request(int prNumber, String sha) {
-    return new ReviewOrchestrator.ReviewRequest(
-        "owner",
-        "repo",
-        prNumber,
-        sha,
-        "title",
-        null,
-        "",
-        "main",
-        TestScopes.INSTALLATION_ID,
-        TestScopes.REPOSITORY_ID,
-        false);
+    return ReviewOrchestrator.ReviewRequest.builder("owner", "repo", prNumber)
+        .commitSha(sha)
+        .prTitle("title")
+        .defaultBranch("main")
+        .installationId(TestScopes.INSTALLATION_ID)
+        .repositoryId(TestScopes.REPOSITORY_ID)
+        .build();
   }
 }

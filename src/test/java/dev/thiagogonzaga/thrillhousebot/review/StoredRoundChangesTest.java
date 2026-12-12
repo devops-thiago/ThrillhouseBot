@@ -149,8 +149,16 @@ class StoredRoundChangesTest {
         new FindingStates(
             dev.thiagogonzaga.thrillhousebot.config.BotIdentity.from(List.of("bot[bot]")));
     var request =
-        new ReviewOrchestrator.ReviewRequest(
-            "owner", "repo", 1, "head", "t", "b", "base", "main", 1L, 2L, false, "main", false);
+        ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 1)
+            .commitSha("head")
+            .prTitle("t")
+            .prDescription("b")
+            .baseSha("base")
+            .defaultBranch("main")
+            .installationId(1L)
+            .repositoryId(2L)
+            .baseRef("main")
+            .build();
 
     assertSame(FALLBACK, states.roundChanges(request, List.of(), List.of(), FALLBACK));
   }

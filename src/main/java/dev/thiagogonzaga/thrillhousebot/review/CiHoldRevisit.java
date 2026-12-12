@@ -126,19 +126,14 @@ public class CiHoldRevisit {
     var startedAt = Instant.now();
     var auth = authClient.getAuthHeader(task.installationId(), task.repo());
     var req =
-        new ReviewOrchestrator.ReviewRequest(
-            task.owner(),
-            task.repo(),
-            task.prNumber(),
-            task.headSha(),
-            "",
-            "",
-            "",
-            "",
-            task.installationId(),
-            task.repositoryId(),
-            false,
-            verdict.baseRef());
+        ReviewOrchestrator.ReviewRequest.builder(task.owner(), task.repo(), task.prNumber())
+            .defaultBranch("")
+            .commitSha(task.headSha())
+            .prDescription("")
+            .installationId(task.installationId())
+            .repositoryId(task.repositoryId())
+            .baseRef(verdict.baseRef())
+            .build();
     var currentHead = contextLoader.currentHeadSha(auth, req);
     if (currentHead.isEmpty()) {
       Log.warnf(

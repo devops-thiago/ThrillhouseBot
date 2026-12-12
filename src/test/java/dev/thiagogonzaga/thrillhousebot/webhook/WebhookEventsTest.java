@@ -176,19 +176,16 @@ class WebhookEventsTest {
     verify(deduplicator).isDuplicate(DELIVERY);
     verify(reviewDispatcher)
         .dispatch(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                42,
-                "sha",
-                "Test PR title",
-                "PR body",
-                "basesha456",
-                "main",
-                12345L,
-                TestScopes.REPOSITORY_ID,
-                false,
-                "main"));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("sha")
+                .prTitle("Test PR title")
+                .prDescription("PR body")
+                .baseSha("basesha456")
+                .defaultBranch("main")
+                .installationId(12345L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .baseRef("main")
+                .build());
   }
 
   @ParameterizedTest
@@ -524,19 +521,16 @@ class WebhookEventsTest {
 
     verify(reviewDispatcher)
         .dispatch(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "myrepo",
-                99,
-                "headsha123",
-                "Test PR title",
-                "PR body",
-                "basesha456",
-                "default",
-                12345L,
-                TestScopes.REPOSITORY_ID,
-                false,
-                "default"));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "myrepo", 99)
+                .commitSha("headsha123")
+                .prTitle("Test PR title")
+                .prDescription("PR body")
+                .baseSha("basesha456")
+                .defaultBranch("default")
+                .installationId(12345L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .baseRef("default")
+                .build());
   }
 
   @Test
@@ -588,19 +582,16 @@ class WebhookEventsTest {
 
     verify(reviewDispatcher)
         .dispatch(
-            new ReviewOrchestrator.ReviewRequest(
-                "org",
-                "app",
-                55,
-                "newsha",
-                "Test PR title",
-                "PR body",
-                "basesha456",
-                "develop",
-                12345L,
-                TestScopes.REPOSITORY_ID,
-                false,
-                "develop"));
+            ReviewOrchestrator.ReviewRequest.builder("org", "app", 55)
+                .commitSha("newsha")
+                .prTitle("Test PR title")
+                .prDescription("PR body")
+                .baseSha("basesha456")
+                .defaultBranch("develop")
+                .installationId(12345L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .baseRef("develop")
+                .build());
   }
 
   @Test
@@ -614,19 +605,16 @@ class WebhookEventsTest {
 
     verify(reviewDispatcher)
         .dispatch(
-            new ReviewOrchestrator.ReviewRequest(
-                "a",
-                "b",
-                10,
-                "sha10",
-                "Test PR title",
-                "PR body",
-                "basesha456",
-                "main",
-                12345L,
-                TestScopes.REPOSITORY_ID,
-                false,
-                "main"));
+            ReviewOrchestrator.ReviewRequest.builder("a", "b", 10)
+                .commitSha("sha10")
+                .prTitle("Test PR title")
+                .prDescription("PR body")
+                .baseSha("basesha456")
+                .defaultBranch("main")
+                .installationId(12345L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .baseRef("main")
+                .build());
   }
 
   @Test
@@ -642,19 +630,16 @@ class WebhookEventsTest {
 
     verify(reviewDispatcher)
         .dispatch(
-            new ReviewOrchestrator.ReviewRequest(
-                "org",
-                "svc",
-                21,
-                "sha21",
-                "Test PR title",
-                "PR body",
-                "basesha456",
-                "main",
-                12345L,
-                TestScopes.REPOSITORY_ID,
-                false,
-                "main"));
+            ReviewOrchestrator.ReviewRequest.builder("org", "svc", 21)
+                .commitSha("sha21")
+                .prTitle("Test PR title")
+                .prDescription("PR body")
+                .baseSha("basesha456")
+                .defaultBranch("main")
+                .installationId(12345L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .baseRef("main")
+                .build());
   }
 
   @Test
@@ -668,19 +653,16 @@ class WebhookEventsTest {
 
     verify(reviewDispatcher)
         .dispatch(
-            new ReviewOrchestrator.ReviewRequest(
-                "a",
-                "b",
-                12,
-                "sha12",
-                "Test PR title",
-                "",
-                "basesha456",
-                "main",
-                12345L,
-                TestScopes.REPOSITORY_ID,
-                false,
-                "main"));
+            ReviewOrchestrator.ReviewRequest.builder("a", "b", 12)
+                .commitSha("sha12")
+                .prTitle("Test PR title")
+                .prDescription("")
+                .baseSha("basesha456")
+                .defaultBranch("main")
+                .installationId(12345L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .baseRef("main")
+                .build());
   }
 
   @Test
@@ -1579,18 +1561,14 @@ class WebhookEventsTest {
 
     verify(reviewDispatcher)
         .dispatch(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                77,
-                "",
-                "(manual review)",
-                "",
-                "",
-                "main",
-                12345L,
-                TestScopes.REPOSITORY_ID,
-                true));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 77)
+                .prTitle("(manual review)")
+                .prDescription("")
+                .defaultBranch("main")
+                .installationId(12345L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .manualTrigger(true)
+                .build());
   }
 
   @Test
@@ -1610,18 +1588,14 @@ class WebhookEventsTest {
     // even a PR deep inside the throttle window is reviewed on request.
     verify(reviewDispatcher)
         .dispatch(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                77,
-                "",
-                "(manual review)",
-                "",
-                "",
-                "main",
-                12345L,
-                TestScopes.REPOSITORY_ID,
-                true));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 77)
+                .prTitle("(manual review)")
+                .prDescription("")
+                .defaultBranch("main")
+                .installationId(12345L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .manualTrigger(true)
+                .build());
     verifyNoInteractions(autoReviewRateLimiter);
   }
 

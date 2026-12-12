@@ -411,6 +411,13 @@ also posts a finding through the publisher and finds its thread from the stored 
   runs always start empty, and the plan has no `toBuilder()`, because a copy would share those
   live slots with the plan it came from or lose what was recorded on them. A test that needs a
   plan built on a slot of its own calls the canonical constructor.
+  `ReviewOrchestrator.ReviewRequest.builder(owner, repo, prNumber)` (#1742) names the pull request
+  as GitHub does. The installation and repository ids are two adjacent `long`s, so each is set
+  by name and `build()` throws when one was never set; a builder argument pair could be swapped
+  as the constructor's could. The default branch is required the same way, because
+  `resolveMissingPrDetails` never fills it: a caller that does not know it passes an empty one.
+  Every other component starts as not known yet, and a description the request does not carry
+  stays `null` so that `resolveMissingPrDetails` reads it.
 - **A clean round is held once for every stored earlier round that cannot be read.**
   `ReviewContext.priorRoundsUnreadable` reads the stored rounds from the newest back and is true
   when it meets one that is not a persisted response (`FollowUpAnalyzer.isPersistedResponse`)

@@ -95,20 +95,16 @@ class PatchCoverageResolverTest {
   }
 
   private static ReviewOrchestrator.ReviewRequest request() {
-    return new ReviewOrchestrator.ReviewRequest(
-        "o",
-        "r",
-        7,
-        HEAD_SHA,
-        "title",
-        "body",
-        "basesha",
-        "main",
-        1L,
-        TestScopes.REPOSITORY_ID,
-        false,
-        "main",
-        false);
+    return ReviewOrchestrator.ReviewRequest.builder("o", "r", 7)
+        .commitSha(HEAD_SHA)
+        .prTitle("title")
+        .prDescription("body")
+        .baseSha("basesha")
+        .defaultBranch("main")
+        .installationId(1L)
+        .repositoryId(TestScopes.REPOSITORY_ID)
+        .baseRef("main")
+        .build();
   }
 
   private static RepoSettings settingsNaming(String artifact) {
@@ -202,35 +198,27 @@ class PatchCoverageResolverTest {
       assertEquals("", resolve(true, "   "), "whitespace is not an artifact name anyone uploaded");
 
       var noSha =
-          new ReviewOrchestrator.ReviewRequest(
-              "o",
-              "r",
-              7,
-              null,
-              "title",
-              "body",
-              "basesha",
-              "main",
-              1L,
-              TestScopes.REPOSITORY_ID,
-              false,
-              "main",
-              false);
+          ReviewOrchestrator.ReviewRequest.builder("o", "r", 7)
+              .commitSha(null)
+              .prTitle("title")
+              .prDescription("body")
+              .baseSha("basesha")
+              .defaultBranch("main")
+              .installationId(1L)
+              .repositoryId(TestScopes.REPOSITORY_ID)
+              .baseRef("main")
+              .build();
       var blankSha =
-          new ReviewOrchestrator.ReviewRequest(
-              "o",
-              "r",
-              7,
-              "  ",
-              "title",
-              "body",
-              "basesha",
-              "main",
-              1L,
-              TestScopes.REPOSITORY_ID,
-              false,
-              "main",
-              false);
+          ReviewOrchestrator.ReviewRequest.builder("o", "r", 7)
+              .commitSha("  ")
+              .prTitle("title")
+              .prDescription("body")
+              .baseSha("basesha")
+              .defaultBranch("main")
+              .installationId(1L)
+              .repositoryId(TestScopes.REPOSITORY_ID)
+              .baseRef("main")
+              .build();
       assertEquals(
           PatchCoverageResolver.Resolution.NONE,
           resolver(true).resolve("token", noSha, settingsNaming(ARTIFACT), changedFile()),
