@@ -742,6 +742,22 @@ class DiffBudgetPlannerTest {
   }
 
   @Test
+  void aBuilderRejectsTheNullListsTheRecordRejects() {
+    var builder = DiffBudgetPlanner.BudgetPlan.builder(List.of(), true);
+
+    assertThrows(
+        NullPointerException.class, () -> DiffBudgetPlanner.BudgetPlan.builder(null, true));
+    assertThrows(NullPointerException.class, () -> builder.omittedFiles(null));
+    assertThrows(NullPointerException.class, () -> builder.clippedFiles(null));
+    assertThrows(
+        NullPointerException.class,
+        () ->
+            new DiffBudgetPlanner.BudgetPlan(
+                List.of(), null, List.of(), List.of(), true, null, null, null, null, null, null,
+                null));
+  }
+
+  @Test
   void eachBuiltPlanHasSlotsOfItsOwn() {
     var builder = DiffBudgetPlanner.BudgetPlan.builder(List.of(), true);
     var first = builder.build();

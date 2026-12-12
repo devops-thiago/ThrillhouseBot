@@ -177,6 +177,9 @@ public class DiffBudgetPlanner {
      * whether a token budget applied, which picks between the plan's omissions and the legacy
      * line-cap count. The omitted, clipped and patchless files start empty.
      *
+     * <p>The builder reads a null list as the record does: null batches, omitted files or clipped
+     * files are rejected, and only null patchless files are read as none.
+     *
      * <p>The builder sets only what the planner decides. The slots the review pass writes while it
      * runs (the runtime file classes, the summary degradation, the verification coverage, the
      * reasoning step-down and the failure causes) always start empty and are filled through the
@@ -200,11 +203,13 @@ public class DiffBudgetPlanner {
         this.budgeted = budgeted;
       }
 
+      /** A null list is rejected, as the record rejects it. */
       public Builder omittedFiles(List<String> omittedFiles) {
         this.omittedFiles = List.copyOf(omittedFiles);
         return this;
       }
 
+      /** A null list is rejected, as the record rejects it. */
       public Builder clippedFiles(List<String> clippedFiles) {
         this.clippedFiles = List.copyOf(clippedFiles);
         return this;
