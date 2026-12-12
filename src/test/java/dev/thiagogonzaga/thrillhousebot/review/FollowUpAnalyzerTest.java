@@ -8172,4 +8172,14 @@ class FollowUpAnalyzerTest {
         java.util.Optional.of(43L),
         FollowUpAnalyzer.openFindingThread(finding, List.of(thread), BOT_ID));
   }
+
+  @Test
+  void replyThreadsCopyTheCommentsReadAndKeepAnUnreadListNull() {
+    var read = new ArrayList<GitHubReviewClient.PullRequestComment>(List.of(SQL_THREAD));
+    var threads = new FollowUpAnalyzer.ReplyThreads(read, BOT_ID, KnownWriters.ALL);
+    read.clear();
+
+    assertEquals(List.of(SQL_THREAD), threads.inlineComments());
+    assertNull(new FollowUpAnalyzer.ReplyThreads(null, BOT_ID, KnownWriters.ALL).inlineComments());
+  }
 }

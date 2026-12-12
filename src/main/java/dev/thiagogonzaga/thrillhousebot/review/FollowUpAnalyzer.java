@@ -160,14 +160,19 @@ public class FollowUpAnalyzer {
    * replies count. The three are read together wherever a reply is weighed, so they travel as one
    * value (#1651).
    *
-   * @param inlineComments the pull request's inline comments, as the round read them
+   * @param inlineComments the pull request's inline comments, as the round read them; {@code null}
+   *     stays {@code null}, which the readers that tell "not read" from "none" rely on
    * @param botIdentity the identity the bot posts under
    * @param writers who was confirmed to have write access; a reply from anyone else settles nothing
    */
   public record ReplyThreads(
       List<GitHubReviewClient.PullRequestComment> inlineComments,
       BotIdentity botIdentity,
-      VerifiedWriters writers) {}
+      VerifiedWriters writers) {
+    public ReplyThreads {
+      inlineComments = inlineComments == null ? null : List.copyOf(inlineComments);
+    }
+  }
 
   /**
    * Builds a "previous findings" context string for the AI prompt. Prefers the structured findings
