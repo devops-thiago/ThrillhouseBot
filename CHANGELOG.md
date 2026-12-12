@@ -112,6 +112,13 @@ All notable changes to ThrillhouseBot.
   its thread, or a `@thrillhousebot declined <path>:<line> — <title>` comment on the PR
   conversation with the reason on the next line. A decline that the re-check turned down still
   says to reply again, since a second reply ends that re-check.
+- **A finding on parsing or validation code no longer says its inputs "belong to this rule's
+  domain"** (#1707): the review call is asked to label an input it made up as "input not in the
+  diff", and to check that such an input belongs to the rule's expected domain. A finding joined
+  the two and posted "Inputs not in the diff that belong to this rule's domain", a rule its reader
+  never saw. Right after that label the clause now reads "that this code can receive", and the
+  prompt asks for the reason in the author's terms: who or what sends the input. The label itself
+  stays, and so does "domain" anywhere else.
 
 ### Errata
 
