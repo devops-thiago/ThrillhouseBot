@@ -132,29 +132,13 @@ class VerdictBuilderTest {
   /** Same context with a caller-supplied reviewable-file list. */
   private static ReviewContextLoader.ReviewContext contextWithLineCapOmissions(
       int lineCapOmitted, List<FileDiff> reviewableFiles) {
-    return new ReviewContextLoader.ReviewContext(
-            List.of(),
-            "diff",
-            "",
-            lineCapOmitted,
-            List.of(),
-            List.of(),
-            List.of(),
-            true,
-            false,
-            null,
-            List.of(),
-            "",
-            new InstructionsResolver.ResolvedInstructions("", ""),
-            PathScopedInstructions.NONE,
-            List.of(),
-            "",
-            "",
-            "",
-            "",
-            reviewableFiles,
-            () -> new DiffLineResolver(Map.of()),
-            null)
+    return ReviewContextLoader.ReviewContext.builder(
+            List.of(), () -> new DiffLineResolver(Map.of()))
+        .diff("diff")
+        .omittedFiles(lineCapOmitted)
+        .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+        .reviewableFiles(reviewableFiles)
+        .build()
         .withVerifiedWriters(KnownWriters.ALL);
   }
 
@@ -659,35 +643,16 @@ class VerdictBuilderTest {
                     null,
                     List.of()))
             .withLinkedIssueCriteria(verdicts);
-    return new ReviewContextLoader.ReviewContext(
-        List.of(file),
-        "diff",
-        "",
-        0,
-        List.of(),
-        List.of(),
-        List.of(prior),
-        false,
-        true,
-        null,
-        List.of(),
-        "",
-        new InstructionsResolver.ResolvedInstructions("", ""),
-        PathScopedInstructions.NONE,
-        List.of(),
-        "",
-        "",
-        "",
-        "",
-        List.of(file),
-        () -> new DiffLineResolver(Map.of()),
-        null,
-        List.of(),
-        List.of(),
-        SupersededFindingsCarryover.Carried.NONE,
-        "",
-        headUnchanged,
-        KnownWriters.ALL);
+    return ReviewContextLoader.ReviewContext.builder(
+            List.of(file), () -> new DiffLineResolver(Map.of()))
+        .diff("diff")
+        .priorAiResponses(List.of(prior))
+        .firstVisibleReview(false)
+        .hasContext(true)
+        .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+        .previousRoundHeadUnchanged(headUnchanged)
+        .verifiedWriters(KnownWriters.ALL)
+        .build();
   }
 
   /**
@@ -709,35 +674,16 @@ class VerdictBuilderTest {
                 + "\n\n### Changes Overview\n",
             new dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.ReviewResponse.User(
                 "thrillhousebot[bot]"));
-    return new ReviewContextLoader.ReviewContext(
-        List.of(file),
-        "diff",
-        "",
-        0,
-        List.of(),
-        List.of(),
-        List.of(),
-        false,
-        true,
-        null,
-        List.of(),
-        "",
-        new InstructionsResolver.ResolvedInstructions("", ""),
-        PathScopedInstructions.NONE,
-        List.of(),
-        "",
-        "",
-        "",
-        "",
-        List.of(file),
-        () -> new DiffLineResolver(Map.of()),
-        null,
-        List.of(summary),
-        List.of(),
-        SupersededFindingsCarryover.Carried.NONE,
-        "",
-        headUnchanged,
-        KnownWriters.ALL);
+    return ReviewContextLoader.ReviewContext.builder(
+            List.of(file), () -> new DiffLineResolver(Map.of()))
+        .diff("diff")
+        .firstVisibleReview(false)
+        .hasContext(true)
+        .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+        .conversationComments(List.of(summary))
+        .previousRoundHeadUnchanged(headUnchanged)
+        .verifiedWriters(KnownWriters.ALL)
+        .build();
   }
 
   @Test
@@ -1355,29 +1301,17 @@ class VerdictBuilderTest {
   /** The same context with a caller-supplied prior round. */
   private static ReviewContextLoader.ReviewContext followUpContext(
       String file, String priorJson, ReviewResponse priorResponse) {
-    return new ReviewContextLoader.ReviewContext(
-            List.of(),
-            "diff",
-            "",
-            0,
-            List.of(),
-            List.of(priorJson),
-            List.of(priorResponse),
-            false,
-            true,
-            priorJson,
-            List.of(),
-            "",
-            new InstructionsResolver.ResolvedInstructions("", ""),
-            PathScopedInstructions.NONE,
-            List.of(),
-            "",
-            "",
-            "",
-            "",
-            List.of(new FileDiff(file, "modified", 1, 0, 1, "")),
-            () -> new DiffLineResolver(Map.of(file, "@@ -10,1 +10,1 @@\n-old\n+new")),
-            null)
+    return ReviewContextLoader.ReviewContext.builder(
+            List.of(), () -> new DiffLineResolver(Map.of(file, "@@ -10,1 +10,1 @@\n-old\n+new")))
+        .diff("diff")
+        .priorAiResponseJsons(List.of(priorJson))
+        .priorAiResponses(List.of(priorResponse))
+        .firstVisibleReview(false)
+        .hasContext(true)
+        .previousAiResponseJson(priorJson)
+        .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+        .reviewableFiles(List.of(new FileDiff(file, "modified", 1, 0, 1, "")))
+        .build()
         .withVerifiedWriters(KnownWriters.ALL);
   }
 
@@ -1420,31 +1354,20 @@ class VerdictBuilderTest {
         new DiffBudgetPlanner.BudgetPlan(
             List.of(), List.of(), List.of(), true, null, null, null, null);
     var ctx =
-        new ReviewContextLoader.ReviewContext(
+        ReviewContextLoader.ReviewContext.builder(
                 List.of(),
-                "diff",
-                "",
-                0,
-                List.of(),
-                List.of(PRIOR_JSON),
-                List.of(PRIOR_RESPONSE),
-                false,
-                true,
-                PRIOR_JSON,
-                List.of(),
-                "",
-                new InstructionsResolver.ResolvedInstructions("", ""),
-                PathScopedInstructions.NONE,
-                List.of(),
-                "",
-                "",
-                "",
-                "",
-                List.of(new FileDiff("src/Gone.java", "modified", 1, 0, 1, "")),
                 () ->
                     new DiffLineResolver(
-                        Map.of("src/Gone.java", "@@ -10,1 +10,1 @@\n-old\n+quote(label)")),
-                null)
+                        Map.of("src/Gone.java", "@@ -10,1 +10,1 @@\n-old\n+quote(label)")))
+            .diff("diff")
+            .priorAiResponseJsons(List.of(PRIOR_JSON))
+            .priorAiResponses(List.of(PRIOR_RESPONSE))
+            .firstVisibleReview(false)
+            .hasContext(true)
+            .previousAiResponseJson(PRIOR_JSON)
+            .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+            .reviewableFiles(List.of(new FileDiff("src/Gone.java", "modified", 1, 0, 1, "")))
+            .build()
             .withVerifiedWriters(KnownWriters.ALL);
 
     var result = realBuilder.build(ctx, UNRESOLVED_PRIOR_RESPONSE, CI_CLEAR, plan);
@@ -1528,32 +1451,22 @@ class VerdictBuilderTest {
    * A follow-up context carrying the declined race finding, with {@code diff} as the legacy diff.
    */
   private static ReviewContextLoader.ReviewContext declinedRaceContext(String diff) {
-    return new ReviewContextLoader.ReviewContext(
+    return ReviewContextLoader.ReviewContext.builder(
             List.of(),
-            diff,
-            "",
-            0,
-            List.of(),
-            List.of("{}"),
-            List.of(RACE_PRIOR_RESPONSE),
-            false,
-            true,
-            "{}",
-            DECLINE_THREAD,
-            "",
-            new InstructionsResolver.ResolvedInstructions("", ""),
-            PathScopedInstructions.NONE,
-            List.of(),
-            "",
-            "",
-            "",
-            "",
-            List.of(new FileDiff(RACE_FILE, "modified", 1, 0, 1, "")),
             () ->
                 new DiffLineResolver(
                     Map.of(
-                        RACE_FILE, "@@ -60,1 +60,1 @@\n-old\n+if (repository.find(pr) == null) {")),
-            null)
+                        RACE_FILE, "@@ -60,1 +60,1 @@\n-old\n+if (repository.find(pr) == null) {")))
+        .diff(diff)
+        .priorAiResponseJsons(List.of("{}"))
+        .priorAiResponses(List.of(RACE_PRIOR_RESPONSE))
+        .firstVisibleReview(false)
+        .hasContext(true)
+        .previousAiResponseJson("{}")
+        .inlineComments(DECLINE_THREAD)
+        .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+        .reviewableFiles(List.of(new FileDiff(RACE_FILE, "modified", 1, 0, 1, "")))
+        .build()
         .withVerifiedWriters(KnownWriters.ALL);
   }
 
@@ -2195,32 +2108,16 @@ class VerdictBuilderTest {
   void noContextPathDoesNotTouchLineResolverSupplier() {
     var touched = new boolean[] {false};
     var ctx =
-        new ReviewContextLoader.ReviewContext(
+        ReviewContextLoader.ReviewContext.builder(
                 List.of(),
-                "diff",
-                "",
-                0,
-                List.of(),
-                List.of(),
-                List.of(),
-                true,
-                false,
-                null,
-                List.of(),
-                "",
-                new InstructionsResolver.ResolvedInstructions("", ""),
-                PathScopedInstructions.NONE,
-                List.of(),
-                "",
-                "",
-                "",
-                "",
-                List.of(new FileDiff("a.java", "modified", 1, 0, 1, "")),
                 () -> {
                   touched[0] = true;
                   return new DiffLineResolver(Map.of());
-                },
-                null)
+                })
+            .diff("diff")
+            .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+            .reviewableFiles(List.of(new FileDiff("a.java", "modified", 1, 0, 1, "")))
+            .build()
             .withVerifiedWriters(KnownWriters.ALL);
     var plan =
         new DiffBudgetPlanner.BudgetPlan(
@@ -2339,29 +2236,12 @@ class VerdictBuilderTest {
     var lock = new FileDiff("go/go.sum", "modified", 30, 2, 32, "@@ x");
     var source = new FileDiff("go/main.go", "modified", 3, 1, 4, "@@ -1 +1 @@\n-a\n+b");
     var ctx =
-        new ReviewContextLoader.ReviewContext(
-                List.of(lock, source),
-                "diff",
-                "",
-                0,
-                List.of(),
-                List.of(),
-                List.of(),
-                true,
-                false,
-                null,
-                List.of(),
-                "",
-                new InstructionsResolver.ResolvedInstructions("", ""),
-                PathScopedInstructions.NONE,
-                List.of(),
-                "",
-                "",
-                "",
-                "",
-                List.of(source),
-                () -> new DiffLineResolver(Map.of()),
-                null)
+        ReviewContextLoader.ReviewContext.builder(
+                List.of(lock, source), () -> new DiffLineResolver(Map.of()))
+            .diff("diff")
+            .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+            .reviewableFiles(List.of(source))
+            .build()
             .withVerifiedWriters(KnownWriters.ALL);
     var realSummaryBuilder =
         new VerdictBuilder(
@@ -2385,29 +2265,12 @@ class VerdictBuilderTest {
   void pureRenameRollupIsInsertedIntoPositiveSummaryAsAiReviewScope() {
     var pureRename = new FileDiff("new/Pure.java", "renamed", 0, 0, 0, null, "old/Pure.java");
     var ctx =
-        new ReviewContextLoader.ReviewContext(
-                List.of(pureRename),
-                "diff",
-                "",
-                0,
-                List.of(),
-                List.of(),
-                List.of(),
-                true,
-                false,
-                null,
-                List.of(),
-                "",
-                new InstructionsResolver.ResolvedInstructions("", ""),
-                PathScopedInstructions.NONE,
-                List.of(),
-                "",
-                "",
-                "",
-                "",
-                List.of(),
-                () -> new DiffLineResolver(Map.of()),
-                null)
+        ReviewContextLoader.ReviewContext.builder(
+                List.of(pureRename), () -> new DiffLineResolver(Map.of()))
+            .diff("diff")
+            .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+            .reviewableFiles(List.of())
+            .build()
             .withVerifiedWriters(KnownWriters.ALL);
     var realSummaryBuilder =
         new VerdictBuilder(
@@ -2723,33 +2586,14 @@ class VerdictBuilderTest {
       SupersededFindingsCarryover.Carried carried,
       String coverageArtifactRefusal) {
     var changed = new FileDiff("src/Main.java", "modified", 1, 0, 1, "@@ -1 +1 @@\n+x");
-    return new ReviewContextLoader.ReviewContext(
-            List.of(changed),
-            "diff",
-            "",
-            0,
-            List.of(),
-            List.of(),
-            List.of(),
-            true,
-            false,
-            null,
-            List.of(),
-            "",
-            new InstructionsResolver.ResolvedInstructions("", ""),
-            PathScopedInstructions.NONE,
-            List.of(),
-            "",
-            "",
-            "",
-            "",
-            List.of(changed),
-            () -> new DiffLineResolver(Map.of()),
-            null,
-            List.of(),
-            unmatched,
-            carried,
-            coverageArtifactRefusal)
+    return ReviewContextLoader.ReviewContext.builder(
+            List.of(changed), () -> new DiffLineResolver(Map.of()))
+        .diff("diff")
+        .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+        .unmatchedIgnoreGlobs(unmatched)
+        .carried(carried)
+        .coverageArtifactRefusal(coverageArtifactRefusal)
+        .build()
         .withVerifiedWriters(KnownWriters.ALL);
   }
 
@@ -2821,31 +2665,20 @@ class VerdictBuilderTest {
             List.of(),
             List.of(new ReviewResponse.PreviousFindingStatus(1, carriedStatus, "n")),
             null);
-    return new ReviewContextLoader.ReviewContext(
+    return ReviewContextLoader.ReviewContext.builder(
             List.of(),
-            "diff",
-            "",
-            0,
-            List.of(),
-            List.of("{\"findings\":[]}", CARRIED_ROUND_JSON),
-            List.of(zeroFindingRound, CARRIED_ROUND),
-            false,
-            true,
-            CARRIED_ROUND_JSON,
-            List.of(),
-            "",
-            new InstructionsResolver.ResolvedInstructions("", ""),
-            PathScopedInstructions.NONE,
-            List.of(),
-            "",
-            "",
-            "",
-            "",
-            List.of(new FileDiff(CARRIED_FILE, "modified", 1, 0, 1, "")),
             () ->
                 new DiffLineResolver(
-                    Map.of(CARRIED_FILE, "@@ -166,1 +166,1 @@\n-old\n+" + CARRIED_ANCHOR)),
-            null)
+                    Map.of(CARRIED_FILE, "@@ -166,1 +166,1 @@\n-old\n+" + CARRIED_ANCHOR)))
+        .diff("diff")
+        .priorAiResponseJsons(List.of("{\"findings\":[]}", CARRIED_ROUND_JSON))
+        .priorAiResponses(List.of(zeroFindingRound, CARRIED_ROUND))
+        .firstVisibleReview(false)
+        .hasContext(true)
+        .previousAiResponseJson(CARRIED_ROUND_JSON)
+        .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+        .reviewableFiles(List.of(new FileDiff(CARRIED_FILE, "modified", 1, 0, 1, "")))
+        .build()
         .withVerifiedWriters(KnownWriters.ALL);
   }
 
@@ -3380,34 +3213,20 @@ class VerdictBuilderTest {
             new FileDiff("package-lock.json", "modified", 10, 0, 10, ""));
     var reviewable = List.of(files.getFirst());
     var ctx =
-        new ReviewContextLoader.ReviewContext(
-                files,
-                "",
-                "",
-                0,
-                List.of(),
-                List.of(),
-                List.of(),
-                true,
-                false,
-                null,
-                List.of(),
-                "",
-                new InstructionsResolver.ResolvedInstructions("Follow style.", ".github/bot.md"),
+        ReviewContextLoader.ReviewContext.builder(files, () -> new DiffLineResolver(Map.of()))
+            .instructions(
+                new InstructionsResolver.ResolvedInstructions("Follow style.", ".github/bot.md"))
+            .pathInstructions(
                 new PathScopedInstructions(
                     List.of(
                         new PathScopedInstructions.AppliedScope(
                             "src/**", "Check nulls.", List.of("src/Main.java"))),
-                    ".github/thrillhousebot.yml"),
-                List.of(),
-                "",
-                "",
-                "Key docs",
-                "Line 1 uncovered",
-                reviewable,
-                () -> new DiffLineResolver(Map.of()),
-                null)
-            .withVerifiedWriters(KnownWriters.ALL);
+                    ".github/thrillhousebot.yml"))
+            .configKeyContext("Key docs")
+            .patchCoverage("Line 1 uncovered")
+            .reviewableFiles(reviewable)
+            .verifiedWriters(KnownWriters.ALL)
+            .build();
     var plan =
         new DiffBudgetPlanner.BudgetPlan(
             List.of(new DiffBudgetPlanner.DiffBatch("diff", reviewable, 10)),
@@ -3759,45 +3578,21 @@ class VerdictBuilderTest {
 
   private static ReviewContextLoader.ReviewContext contextWithRepoCheckFailOn(
       CheckFailOn repoCheckFailOn) {
-    return new ReviewContextLoader.ReviewContext(
-        List.of(),
-        "diff",
-        "",
-        0,
-        List.of(),
-        List.of(),
-        List.of(),
-        true,
-        false,
-        null,
-        List.of(),
-        "",
-        new InstructionsResolver.ResolvedInstructions("", ""),
-        PathScopedInstructions.NONE,
-        List.of(),
-        "",
-        "",
-        "",
-        "",
-        List.of(new FileDiff("a.java", "modified", 1, 0, 1, "")),
-        () -> new DiffLineResolver(Map.of()),
-        null,
-        List.of(),
-        List.of(),
-        SupersededFindingsCarryover.Carried.NONE,
-        "",
-        false,
-        KnownWriters.ALL,
-        List.of(),
-        new RepoSettings(
-            List.of(),
-            List.of(),
-            "",
-            repoCheckFailOn == null ? null : repoCheckFailOn.name().toLowerCase(Locale.ROOT),
-            ".github/thrillhousebot.yml",
-            ""),
-        true,
-        CitedLocationResolver.RepositoryListing.NONE);
+    return ReviewContextLoader.ReviewContext.builder(
+            List.of(), () -> new DiffLineResolver(Map.of()))
+        .diff("diff")
+        .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+        .reviewableFiles(List.of(new FileDiff("a.java", "modified", 1, 0, 1, "")))
+        .verifiedWriters(KnownWriters.ALL)
+        .repoSettings(
+            new RepoSettings(
+                List.of(),
+                List.of(),
+                "",
+                repoCheckFailOn == null ? null : repoCheckFailOn.name().toLowerCase(Locale.ROOT),
+                ".github/thrillhousebot.yml",
+                ""))
+        .build();
   }
 
   @Test

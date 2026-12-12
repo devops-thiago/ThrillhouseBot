@@ -137,29 +137,10 @@ class FindingPipelineSecurityScanTest {
   }
 
   private static ReviewContextLoader.ReviewContext context(List<FileDiff> reviewable) {
-    return new ReviewContextLoader.ReviewContext(
-            reviewable,
-            "",
-            "",
-            0,
-            List.of(),
-            List.of(),
-            List.of(),
-            true,
-            false,
-            null,
-            List.of(),
-            "",
-            new InstructionsResolver.ResolvedInstructions("", ""),
-            PathScopedInstructions.NONE,
-            List.of(),
-            "",
-            "",
-            "",
-            "",
-            reviewable,
-            () -> new DiffLineResolver(Map.of()),
-            null)
+    return ReviewContextLoader.ReviewContext.builder(
+            reviewable, () -> new DiffLineResolver(Map.of()))
+        .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+        .build()
         .withVerifiedWriters(KnownWriters.ALL);
   }
 

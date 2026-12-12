@@ -227,29 +227,13 @@ class FindingPipelineTest {
       List<FileDiff> reviewableFiles,
       ReviewContextLoader.PrTotals prTotals,
       List<ReviewResponse> priorAiResponses) {
-    return new ReviewContextLoader.ReviewContext(
-            files,
-            "raw legacy diff",
-            "",
-            0,
-            List.of(),
-            List.of(),
-            priorAiResponses,
-            true,
-            false,
-            null,
-            List.of(),
-            "",
-            new InstructionsResolver.ResolvedInstructions("", ""),
-            PathScopedInstructions.NONE,
-            List.of(),
-            "",
-            "",
-            "",
-            "",
-            reviewableFiles,
-            () -> new DiffLineResolver(Map.of()),
-            prTotals)
+    return ReviewContextLoader.ReviewContext.builder(files, () -> new DiffLineResolver(Map.of()))
+        .diff("raw legacy diff")
+        .priorAiResponses(priorAiResponses)
+        .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+        .reviewableFiles(reviewableFiles)
+        .prTotals(prTotals)
+        .build()
         .withVerifiedWriters(KnownWriters.ALL);
   }
 
@@ -524,30 +508,16 @@ class FindingPipelineTest {
       List<ReviewResponse> priorRounds,
       List<dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient.IssueComment>
           conversationComments) {
-    return new ReviewContextLoader.ReviewContext(
-            List.of(),
-            "raw legacy diff",
-            "",
-            0,
-            List.of(),
-            List.of(),
-            priorRounds,
-            false,
-            true,
-            null,
-            List.of(),
-            "",
-            new InstructionsResolver.ResolvedInstructions("", ""),
-            PathScopedInstructions.NONE,
-            List.of(),
-            "",
-            "",
-            "",
-            "",
-            List.of(new FileDiff("a.java", "modified", 3, 0, 3, "")),
-            () -> new DiffLineResolver(Map.of()),
-            null,
-            conversationComments)
+    return ReviewContextLoader.ReviewContext.builder(
+            List.of(), () -> new DiffLineResolver(Map.of()))
+        .diff("raw legacy diff")
+        .priorAiResponses(priorRounds)
+        .firstVisibleReview(false)
+        .hasContext(true)
+        .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+        .reviewableFiles(List.of(new FileDiff("a.java", "modified", 3, 0, 3, "")))
+        .conversationComments(conversationComments)
+        .build()
         .withVerifiedWriters(KnownWriters.ALL);
   }
 
@@ -2233,35 +2203,14 @@ class FindingPipelineTest {
       List<ReviewResponse> priorRounds,
       List<dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient.IssueComment> conversation) {
     var patches = files.stream().collect(Collectors.toMap(FileDiff::filename, FileDiff::patch));
-    return new ReviewContextLoader.ReviewContext(
-        files,
-        diff,
-        "",
-        0,
-        List.of(),
-        List.of(),
-        priorRounds,
-        true,
-        false,
-        null,
-        List.of(),
-        "",
-        new InstructionsResolver.ResolvedInstructions("", ""),
-        PathScopedInstructions.NONE,
-        List.of(),
-        "",
-        "",
-        "",
-        "",
-        files,
-        () -> new DiffLineResolver(patches),
-        null,
-        conversation,
-        List.of(),
-        carried,
-        "",
-        false,
-        KnownWriters.ALL);
+    return ReviewContextLoader.ReviewContext.builder(files, () -> new DiffLineResolver(patches))
+        .diff(diff)
+        .priorAiResponses(priorRounds)
+        .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+        .conversationComments(conversation)
+        .carried(carried)
+        .verifiedWriters(KnownWriters.ALL)
+        .build();
   }
 
   private static final String STANDS_UNCHANGED =
@@ -6172,35 +6121,34 @@ class FindingPipelineTest {
         .thenReturn(new ReviewResponse(List.of(), List.of(), answer));
     var listed = contextAfterASummaryListing(CARRIED_GAP);
     var sameHead =
-        new ReviewContextLoader.ReviewContext(
-            listed.files(),
-            listed.diff(),
-            listed.baseComparison(),
-            listed.omittedFiles(),
-            listed.priorReviews(),
-            listed.priorAiResponseJsons(),
-            listed.priorAiResponses(),
-            listed.isFirstVisibleReview(),
-            listed.hasContext(),
-            listed.previousAiResponseJson(),
-            listed.inlineComments(),
-            listed.previousFindings(),
-            listed.instructions(),
-            listed.pathInstructions(),
-            listed.repoLabels(),
-            listed.projectStack(),
-            listed.linkedIssuesContext(),
-            listed.configKeyContext(),
-            listed.patchCoverage(),
-            listed.reviewableFiles(),
-            listed.lineResolverSupplier(),
-            listed.prTotals(),
-            listed.conversationComments(),
-            listed.unmatchedIgnoreGlobs(),
-            listed.carried(),
-            listed.coverageArtifactRefusal(),
-            true,
-            KnownWriters.ALL);
+        ReviewContextLoader.ReviewContext.builder(listed.files(), listed.lineResolverSupplier())
+            .diff(listed.diff())
+            .baseComparison(listed.baseComparison())
+            .omittedFiles(listed.omittedFiles())
+            .priorReviews(listed.priorReviews())
+            .priorAiResponseJsons(listed.priorAiResponseJsons())
+            .priorAiResponses(listed.priorAiResponses())
+            .firstVisibleReview(listed.isFirstVisibleReview())
+            .hasContext(listed.hasContext())
+            .previousAiResponseJson(listed.previousAiResponseJson())
+            .inlineComments(listed.inlineComments())
+            .previousFindings(listed.previousFindings())
+            .instructions(listed.instructions())
+            .pathInstructions(listed.pathInstructions())
+            .repoLabels(listed.repoLabels())
+            .projectStack(listed.projectStack())
+            .linkedIssuesContext(listed.linkedIssuesContext())
+            .configKeyContext(listed.configKeyContext())
+            .patchCoverage(listed.patchCoverage())
+            .reviewableFiles(listed.reviewableFiles())
+            .prTotals(listed.prTotals())
+            .conversationComments(listed.conversationComments())
+            .unmatchedIgnoreGlobs(listed.unmatchedIgnoreGlobs())
+            .carried(listed.carried())
+            .coverageArtifactRefusal(listed.coverageArtifactRefusal())
+            .previousRoundHeadUnchanged(true)
+            .verifiedWriters(KnownWriters.ALL)
+            .build();
     var inputs =
         new AiReviewService.PromptInputs(
             "d",
@@ -6246,35 +6194,17 @@ class FindingPipelineTest {
                 List.of(new ReviewResponse.FileSummary("a.java", "adds the cache")),
                 null,
                 List.of()));
-    return new ReviewContextLoader.ReviewContext(
-        List.of(),
-        "raw legacy diff",
-        "",
-        0,
-        List.of(),
-        List.of(),
-        List.of(prior),
-        false,
-        true,
-        null,
-        List.of(),
-        "",
-        new InstructionsResolver.ResolvedInstructions("", ""),
-        PathScopedInstructions.NONE,
-        List.of(),
-        "",
-        "",
-        "",
-        "",
-        List.of(new FileDiff("a.java", "modified", 3, 0, 3, "")),
-        () -> new DiffLineResolver(Map.of()),
-        null,
-        List.of(),
-        List.of(),
-        SupersededFindingsCarryover.Carried.NONE,
-        "",
-        true,
-        KnownWriters.ALL);
+    return ReviewContextLoader.ReviewContext.builder(
+            List.of(), () -> new DiffLineResolver(Map.of()))
+        .diff("raw legacy diff")
+        .priorAiResponses(List.of(prior))
+        .firstVisibleReview(false)
+        .hasContext(true)
+        .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+        .reviewableFiles(List.of(new FileDiff("a.java", "modified", 3, 0, 3, "")))
+        .previousRoundHeadUnchanged(true)
+        .verifiedWriters(KnownWriters.ALL)
+        .build();
   }
 
   @Test
@@ -6309,35 +6239,32 @@ class FindingPipelineTest {
             new FileDiff("react/src/main.tsx", "added", 3, 0, 3, "+y"));
     var listed = litigatedContext(List.of(), List.of());
     var ctx =
-        new ReviewContextLoader.ReviewContext(
-            files,
-            listed.diff(),
-            listed.baseComparison(),
-            listed.omittedFiles(),
-            listed.priorReviews(),
-            listed.priorAiResponseJsons(),
-            listed.priorAiResponses(),
-            listed.isFirstVisibleReview(),
-            listed.hasContext(),
-            listed.previousAiResponseJson(),
-            listed.inlineComments(),
-            listed.previousFindings(),
-            listed.instructions(),
-            listed.pathInstructions(),
-            listed.repoLabels(),
-            listed.projectStack(),
-            listed.linkedIssuesContext(),
-            listed.configKeyContext(),
-            listed.patchCoverage(),
-            files,
-            listed.lineResolverSupplier(),
-            listed.prTotals(),
-            listed.conversationComments(),
-            listed.unmatchedIgnoreGlobs(),
-            listed.carried(),
-            listed.coverageArtifactRefusal(),
-            false,
-            KnownWriters.ALL);
+        ReviewContextLoader.ReviewContext.builder(files, listed.lineResolverSupplier())
+            .diff(listed.diff())
+            .baseComparison(listed.baseComparison())
+            .omittedFiles(listed.omittedFiles())
+            .priorReviews(listed.priorReviews())
+            .priorAiResponseJsons(listed.priorAiResponseJsons())
+            .priorAiResponses(listed.priorAiResponses())
+            .firstVisibleReview(listed.isFirstVisibleReview())
+            .hasContext(listed.hasContext())
+            .previousAiResponseJson(listed.previousAiResponseJson())
+            .inlineComments(listed.inlineComments())
+            .previousFindings(listed.previousFindings())
+            .instructions(listed.instructions())
+            .pathInstructions(listed.pathInstructions())
+            .repoLabels(listed.repoLabels())
+            .projectStack(listed.projectStack())
+            .linkedIssuesContext(listed.linkedIssuesContext())
+            .configKeyContext(listed.configKeyContext())
+            .patchCoverage(listed.patchCoverage())
+            .prTotals(listed.prTotals())
+            .conversationComments(listed.conversationComments())
+            .unmatchedIgnoreGlobs(listed.unmatchedIgnoreGlobs())
+            .carried(listed.carried())
+            .coverageArtifactRefusal(listed.coverageArtifactRefusal())
+            .verifiedWriters(KnownWriters.ALL)
+            .build();
 
     var result =
         pipeline.run(
@@ -6386,35 +6313,32 @@ class FindingPipelineTest {
             new FileDiff("docs/REACT-V17.md", "renamed", 0, 0, 0, null, "README.md"));
     var listed = litigatedContext(List.of(), List.of());
     var ctx =
-        new ReviewContextLoader.ReviewContext(
-            files,
-            listed.diff(),
-            listed.baseComparison(),
-            listed.omittedFiles(),
-            listed.priorReviews(),
-            listed.priorAiResponseJsons(),
-            listed.priorAiResponses(),
-            listed.isFirstVisibleReview(),
-            listed.hasContext(),
-            listed.previousAiResponseJson(),
-            listed.inlineComments(),
-            listed.previousFindings(),
-            listed.instructions(),
-            listed.pathInstructions(),
-            listed.repoLabels(),
-            listed.projectStack(),
-            listed.linkedIssuesContext(),
-            listed.configKeyContext(),
-            listed.patchCoverage(),
-            files,
-            listed.lineResolverSupplier(),
-            listed.prTotals(),
-            listed.conversationComments(),
-            listed.unmatchedIgnoreGlobs(),
-            listed.carried(),
-            listed.coverageArtifactRefusal(),
-            false,
-            KnownWriters.ALL);
+        ReviewContextLoader.ReviewContext.builder(files, listed.lineResolverSupplier())
+            .diff(listed.diff())
+            .baseComparison(listed.baseComparison())
+            .omittedFiles(listed.omittedFiles())
+            .priorReviews(listed.priorReviews())
+            .priorAiResponseJsons(listed.priorAiResponseJsons())
+            .priorAiResponses(listed.priorAiResponses())
+            .firstVisibleReview(listed.isFirstVisibleReview())
+            .hasContext(listed.hasContext())
+            .previousAiResponseJson(listed.previousAiResponseJson())
+            .inlineComments(listed.inlineComments())
+            .previousFindings(listed.previousFindings())
+            .instructions(listed.instructions())
+            .pathInstructions(listed.pathInstructions())
+            .repoLabels(listed.repoLabels())
+            .projectStack(listed.projectStack())
+            .linkedIssuesContext(listed.linkedIssuesContext())
+            .configKeyContext(listed.configKeyContext())
+            .patchCoverage(listed.patchCoverage())
+            .prTotals(listed.prTotals())
+            .conversationComments(listed.conversationComments())
+            .unmatchedIgnoreGlobs(listed.unmatchedIgnoreGlobs())
+            .carried(listed.carried())
+            .coverageArtifactRefusal(listed.coverageArtifactRefusal())
+            .verifiedWriters(KnownWriters.ALL)
+            .build();
     var prClient = mock(GitHubPullRequestClient.class);
     when(prClient.getTree(any(), any(), any(), any(), any(), any()))
         .thenReturn(
@@ -6571,35 +6495,14 @@ class FindingPipelineTest {
   private static ReviewContextLoader.ReviewContext sameHeadContext(
       ReviewResponse.Summary prior, List<FileDiff> files) {
     var priorRound = new ReviewResponse(List.of(finding("a.java", "Old")), List.of(), prior);
-    return new ReviewContextLoader.ReviewContext(
-        files,
-        "",
-        "",
-        0,
-        List.of(),
-        List.of(),
-        List.of(priorRound),
-        false,
-        true,
-        null,
-        List.of(),
-        "",
-        new InstructionsResolver.ResolvedInstructions("", ""),
-        PathScopedInstructions.NONE,
-        List.of(),
-        "",
-        "",
-        "",
-        "",
-        files,
-        () -> new DiffLineResolver(Map.of()),
-        null,
-        List.of(),
-        List.of(),
-        SupersededFindingsCarryover.Carried.NONE,
-        "",
-        true,
-        KnownWriters.ALL);
+    return ReviewContextLoader.ReviewContext.builder(files, () -> new DiffLineResolver(Map.of()))
+        .priorAiResponses(List.of(priorRound))
+        .firstVisibleReview(false)
+        .hasContext(true)
+        .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+        .previousRoundHeadUnchanged(true)
+        .verifiedWriters(KnownWriters.ALL)
+        .build();
   }
 
   private static final ReviewResponse.Summary PRIOR_OVERVIEW =

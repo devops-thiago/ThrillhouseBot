@@ -37,75 +37,47 @@ final class ReviewContexts {
    */
   static ReviewContextLoader.ReviewContext withInlineCommentsRead(
       ReviewContextLoader.ReviewContext ctx, InlineComments read) {
-    return new ReviewContextLoader.ReviewContext(
-        ctx.files(),
-        ctx.diff(),
-        ctx.baseComparison(),
-        ctx.omittedFiles(),
-        ctx.priorReviews(),
-        ctx.priorAiResponseJsons(),
-        ctx.priorAiResponses(),
-        ctx.isFirstVisibleReview(),
-        ctx.hasContext(),
-        ctx.previousAiResponseJson(),
-        read.comments(),
-        ctx.previousFindings(),
-        ctx.instructions(),
-        ctx.pathInstructions(),
-        ctx.repoLabels(),
-        ctx.projectStack(),
-        ctx.linkedIssuesContext(),
-        ctx.configKeyContext(),
-        ctx.patchCoverage(),
-        ctx.reviewableFiles(),
-        ctx.lineResolverSupplier(),
-        ctx.prTotals(),
-        ctx.conversationComments(),
-        ctx.unmatchedIgnoreGlobs(),
-        ctx.carried(),
-        ctx.coverageArtifactRefusal(),
-        ctx.previousRoundHeadUnchanged(),
-        ctx.verifiedWriters(),
-        ctx.priorRoundStarts(),
-        ctx.repoSettings(),
-        read.complete(),
-        ctx.repositoryListing());
+    return ReviewContextLoader.ReviewContext.builder(ctx.files(), ctx.lineResolverSupplier())
+        .diff(ctx.diff())
+        .baseComparison(ctx.baseComparison())
+        .omittedFiles(ctx.omittedFiles())
+        .priorReviews(ctx.priorReviews())
+        .priorAiResponseJsons(ctx.priorAiResponseJsons())
+        .priorAiResponses(ctx.priorAiResponses())
+        .firstVisibleReview(ctx.isFirstVisibleReview())
+        .hasContext(ctx.hasContext())
+        .previousAiResponseJson(ctx.previousAiResponseJson())
+        .inlineComments(read.comments())
+        .previousFindings(ctx.previousFindings())
+        .instructions(ctx.instructions())
+        .pathInstructions(ctx.pathInstructions())
+        .repoLabels(ctx.repoLabels())
+        .projectStack(ctx.projectStack())
+        .linkedIssuesContext(ctx.linkedIssuesContext())
+        .configKeyContext(ctx.configKeyContext())
+        .patchCoverage(ctx.patchCoverage())
+        .reviewableFiles(ctx.reviewableFiles())
+        .prTotals(ctx.prTotals())
+        .conversationComments(ctx.conversationComments())
+        .unmatchedIgnoreGlobs(ctx.unmatchedIgnoreGlobs())
+        .carried(ctx.carried())
+        .coverageArtifactRefusal(ctx.coverageArtifactRefusal())
+        .previousRoundHeadUnchanged(ctx.previousRoundHeadUnchanged())
+        .verifiedWriters(ctx.verifiedWriters())
+        .priorRoundStarts(ctx.priorRoundStarts())
+        .repoSettings(ctx.repoSettings())
+        .inlineCommentsComplete(read.complete())
+        .repositoryListing(ctx.repositoryListing())
+        .build();
   }
 
   /** A first-round context with no files, in {@code language}. */
   static ReviewContextLoader.ReviewContext empty(String language) {
-    return new ReviewContextLoader.ReviewContext(
-        List.of(),
-        "",
-        "",
-        0,
-        List.of(),
-        List.of(),
-        List.of(),
-        true,
-        false,
-        null,
-        List.of(),
-        "",
-        new InstructionsResolver.ResolvedInstructions("", ""),
-        PathScopedInstructions.NONE,
-        List.of(),
-        "",
-        "",
-        "",
-        "",
-        List.of(),
-        () -> new DiffLineResolver(Map.of()),
-        null,
-        List.of(),
-        List.of(),
-        SupersededFindingsCarryover.Carried.NONE,
-        "",
-        false,
-        KnownWriters.ALL,
-        List.of(),
-        new RepoSettings(List.of(), List.of(), "", null, "none", language),
-        true,
-        CitedLocationResolver.RepositoryListing.NONE);
+    return ReviewContextLoader.ReviewContext.builder(
+            List.of(), () -> new DiffLineResolver(Map.of()))
+        .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+        .verifiedWriters(KnownWriters.ALL)
+        .repoSettings(new RepoSettings(List.of(), List.of(), "", null, "none", language))
+        .build();
   }
 }

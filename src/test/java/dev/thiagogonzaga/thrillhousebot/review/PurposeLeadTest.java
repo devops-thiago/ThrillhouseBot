@@ -545,72 +545,24 @@ class PurposeLeadTest {
   /** A context over {@code files}; {@code sameHead} when the previous round reviewed this head. */
   private static ReviewContextLoader.ReviewContext context(
       List<FileDiff> files, List<ReviewResponse> priorRounds, boolean sameHead) {
-    return new ReviewContextLoader.ReviewContext(
-        files,
-        "",
-        "",
-        0,
-        List.of(),
-        List.of(),
-        priorRounds,
-        priorRounds.isEmpty(),
-        true,
-        null,
-        List.of(),
-        "",
-        new InstructionsResolver.ResolvedInstructions("", ""),
-        PathScopedInstructions.NONE,
-        List.of(),
-        "",
-        "",
-        "",
-        "",
-        files,
-        () -> new DiffLineResolver(Map.of()),
-        null,
-        List.of(),
-        List.of(),
-        SupersededFindingsCarryover.Carried.NONE,
-        "",
-        sameHead,
-        KnownWriters.ALL);
+    return ReviewContextLoader.ReviewContext.builder(files, () -> new DiffLineResolver(Map.of()))
+        .priorAiResponses(priorRounds)
+        .firstVisibleReview(priorRounds.isEmpty())
+        .hasContext(true)
+        .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+        .previousRoundHeadUnchanged(sameHead)
+        .verifiedWriters(KnownWriters.ALL)
+        .build();
   }
 
   /** A first-round context over {@code files} for a review in {@code language}. */
   private static ReviewContextLoader.ReviewContext context(List<FileDiff> files, String language) {
-    return new ReviewContextLoader.ReviewContext(
-        files,
-        "",
-        "",
-        0,
-        List.of(),
-        List.of(),
-        List.of(),
-        true,
-        true,
-        null,
-        List.of(),
-        "",
-        new InstructionsResolver.ResolvedInstructions("", ""),
-        PathScopedInstructions.NONE,
-        List.of(),
-        "",
-        "",
-        "",
-        "",
-        files,
-        () -> new DiffLineResolver(Map.of()),
-        null,
-        List.of(),
-        List.of(),
-        SupersededFindingsCarryover.Carried.NONE,
-        "",
-        false,
-        KnownWriters.ALL,
-        List.of(),
-        new RepoSettings(List.of(), List.of(), "", null, "none", language),
-        true,
-        CitedLocationResolver.RepositoryListing.NONE);
+    return ReviewContextLoader.ReviewContext.builder(files, () -> new DiffLineResolver(Map.of()))
+        .hasContext(true)
+        .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+        .verifiedWriters(KnownWriters.ALL)
+        .repoSettings(new RepoSettings(List.of(), List.of(), "", null, "none", language))
+        .build();
   }
 
   /** The summary comment a round with {@code summary} and no findings posts. */

@@ -80,30 +80,25 @@ class AssembledPromptVocabularyTest {
             new ReviewDiffFormatter(List.of(), 5000),
             ReviewDimensionRouter.disabled());
     var ctx =
-        new ReviewContextLoader.ReviewContext(
-                files,
-                DIFF,
-                "base comparison",
-                0,
-                List.of(),
-                List.of(),
-                List.of(),
-                false,
-                true,
-                null,
-                List.of(),
-                "1. (key ab12cd34) Charge rounds down — payments/Charge.java:3",
+        ReviewContextLoader.ReviewContext.builder(files, () -> new DiffLineResolver(Map.of()))
+            .diff(DIFF)
+            .baseComparison("base comparison")
+            .firstVisibleReview(false)
+            .hasContext(true)
+            .previousFindings("1. (key ab12cd34) Charge rounds down — payments/Charge.java:3")
+            .instructions(
                 new InstructionsResolver.ResolvedInstructions(
-                    "Prefer small diffs.", ".github/thrillhousebot.md"),
-                PathScopedInstructions.resolve(settings, List.of("payments/Charge.java")),
-                List.of(new GitHubLabelClient.Label("bug", "Something is broken", "d73a4a")),
-                "pom.xml: quarkus 3",
-                "### Linked issue #7\nCharges are rounded half up.",
-                ConfigKeyContextResolver.SECTION_HEADING + "\npayments/Config.java: CHARGE_UNIT",
-                PatchCoverageResolver.SECTION_HEADING + "\n- payments/Charge.java: 3-4",
-                files,
-                () -> new DiffLineResolver(Map.of()),
-                null)
+                    "Prefer small diffs.", ".github/thrillhousebot.md"))
+            .pathInstructions(
+                PathScopedInstructions.resolve(settings, List.of("payments/Charge.java")))
+            .repoLabels(
+                List.of(new GitHubLabelClient.Label("bug", "Something is broken", "d73a4a")))
+            .projectStack("pom.xml: quarkus 3")
+            .linkedIssuesContext("### Linked issue #7\nCharges are rounded half up.")
+            .configKeyContext(
+                ConfigKeyContextResolver.SECTION_HEADING + "\npayments/Config.java: CHARGE_UNIT")
+            .patchCoverage(PatchCoverageResolver.SECTION_HEADING + "\n- payments/Charge.java: 3-4")
+            .build()
             .withVerifiedWriters(KnownWriters.ALL);
     var req =
         new ReviewOrchestrator.ReviewRequest(
