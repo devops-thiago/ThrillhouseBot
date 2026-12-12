@@ -1696,6 +1696,25 @@ class PromptLabelScrubberTest {
             "These are inputs not in the diff, which belong to the rule's domain."));
   }
 
+  /** #1707: a description wrapped inside the clause, or spaced twice, loses it all the same. */
+  @Test
+  void theRuleDomainClauseIsRewrittenAcrossALineBreakOrSeveralBlanks() {
+    assertEquals(
+        "Inputs not in the diff that this code can receive: `a1`.",
+        PromptLabelScrubber.scrub(
+            "Inputs not in the diff\nthat belong to this rule's domain: `a1`."));
+    assertEquals(
+        "Inputs not in the diff that this code can receive: `a1`.",
+        PromptLabelScrubber.scrub(
+            "Inputs not in the diff  that belong to this rule's domain: `a1`."));
+    assertEquals(
+        "Inputs not in\nthe diff that this code can receive.",
+        PromptLabelScrubber.scrub(
+            "Inputs not in\nthe diff, which belong\r\n  to the rule's\texpected domain."));
+    var paragraphs = "Inputs not in the diff\n\nthat belong to this rule's domain stay apart.";
+    assertEquals(paragraphs, PromptLabelScrubber.scrub(paragraphs), "a blank line ends the phrase");
+  }
+
   /** #1707: the label on its own, and "domain" in its ordinary senses, stay as written. */
   @ParameterizedTest
   @ValueSource(

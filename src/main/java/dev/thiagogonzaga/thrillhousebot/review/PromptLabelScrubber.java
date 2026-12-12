@@ -91,6 +91,9 @@ public final class PromptLabelScrubber {
   /** The example locator the bot's instructions used, and its placeholder-shaped matcher. */
   private static final String EXAMPLE_PATH = "path/to/File.java";
 
+  /** What stands between two words of one phrase: blanks, with at most one line break. */
+  private static final String WORD_GAP = "(?:[ \\t]++(?:\\r?\\n[ \\t]*+)?|\\r?\\n[ \\t]*+)";
+
   private static final Pattern EXAMPLE_LOCATOR =
       Pattern.compile("(?<![\\w/.-])" + Pattern.quote(EXAMPLE_PATH) + "(:\\d+)?(?![\\w/])");
 
@@ -571,17 +574,20 @@ public final class PromptLabelScrubber {
       Pattern.compile(
           "[Nn]ame (?:in the description )?the exact layer to verify[ \\t]*[:—–][ \\t]*(\\p{L})?");
 
+  /** {@link #INPUT_RULE_DOMAIN} as written on one line; each space stands for a word gap. */
+  private static final String INPUT_RULE_DOMAIN_PHRASE =
+      "\\b(inputs? not in the diff),? (?:that|which) belongs? to (?:this|the) rule['\u2019]s"
+          + " (?:expected )?domain\\b";
+
   /**
    * "Inputs not in the diff that belong to this rule's domain" (#1707): the heuristic section's
    * label for a made-up input, which stays, joined to that section's rule that such an input must
    * belong to "the rule's expected domain". The clause reads "that this code can receive". Only
-   * right after the label, so "the cookie's domain" and "the domain model" stay.
+   * right after the label, so "the cookie's domain" and "the domain model" stay. The words may be
+   * apart by several blanks or one line break ({@link #WORD_GAP}), as in a wrapped description.
    */
   private static final Pattern INPUT_RULE_DOMAIN =
-      Pattern.compile(
-          "\\b(inputs? not in the diff),? (?:that|which) belongs? to (?:this|the) rule['\u2019]s"
-              + " (?:expected )?domain\\b",
-          Pattern.CASE_INSENSITIVE);
+      Pattern.compile(INPUT_RULE_DOMAIN_PHRASE.replace(" ", WORD_GAP), Pattern.CASE_INSENSITIVE);
 
   private PromptLabelScrubber() {}
 
